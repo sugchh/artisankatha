@@ -1,0 +1,13 @@
+# dependencies
+node_modules/
+
+# environment files hold secrets
+.env
+.env.*
+!.env.example
+
+# private keys
+*.pem
+
+# macOS
+.DS_Store
