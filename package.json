@@ -6,5 +6,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "npm run format:check"
+  },
+  "devDependencies": {
+    "prettier": "3.10.1"
   }
 }
