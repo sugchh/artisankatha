@@ -9,6 +9,16 @@ describe("formatINR", () => {
   })
 })
 
+it("shows paise only when there are some", () => {
+  expect(formatINR(paise(134950))).toBe("₹1,349.50")
+  expect(formatINR(paise(5))).toBe("₹0.05")
+})
+
+it("puts the minus before the rupee sign", () => {
+  expect(formatINR(paise(-25050))).toBe("-₹250.50")
+  expect(formatINR(paise(-250))).toBe("-₹2.50")
+})
+
 describe("paise", () => {
   it("refuses a number that isn't whole", () => {
     expect(() => paise(1499.5)).toThrow("Not a whole number of paise")
