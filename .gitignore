@@ -11,3 +11,6 @@ node_modules/
 
 # macOS
 .DS_Store
+
+# Turborepo's cache and logs
+.turbo/

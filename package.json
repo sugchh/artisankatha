@@ -2,12 +2,23 @@
   "name": "artisankatha",
   "version": "0.0.0",
   "private": true,
+  "devEngines": {
+    "packageManager": {
+      "name": "npm",
+      "version": "^10.9.0"
+    }
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "npm run format:check"
+    "check": "npm run format:check && turbo run typecheck test"
   },
   "devDependencies": {
-    "prettier": "3.10.1"
+    "prettier": "3.10.1",
+    "turbo": "2.11.10"
   }
 }
