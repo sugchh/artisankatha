@@ -5,7 +5,7 @@
   "devEngines": {
     "packageManager": {
       "name": "npm",
-      "version": "^10.9.0"
+      "version": "^11.19.0"
     }
   },
   "workspaces": [
