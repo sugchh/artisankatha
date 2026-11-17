@@ -2,6 +2,9 @@
   "$schema": "https://turborepo.dev/schema.json",
   "tasks": {
     "typecheck": {},
-    "test": {}
+    "test": {},
+    "//#test": {
+      "inputs": ["compose.yaml", "compose.test.mjs"]
+    }
   }
 }
