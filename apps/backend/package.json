@@ -1,0 +1,17 @@
+{
+  "name": "@artisankatha/backend",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The store's Medusa application: the server and Admin.",
+  "scripts": {
+    "dev": "medusa develop --host 127.0.0.1",
+    "typecheck": "tsc --noEmit",
+    "test:integration": "LOG_LEVEL=error NODE_OPTIONS=--experimental-vm-modules jest --silent --verbose --runInBand --forceExit"
+  },
+  "dependencies": {
+    "@medusajs/admin-sdk": "2.22.6",
+    "@medusajs/cli": "2.22.6",
+    "@medusajs/framework": "2.22.6",
+    "@medusajs/medusa": "2.22.6"
+  }
+}
