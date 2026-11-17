@@ -15,6 +15,7 @@
   "scripts": {
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "test": "node --test compose.test.mjs",
     "check": "npm run format:check && turbo run typecheck test"
   },
   "devDependencies": {
