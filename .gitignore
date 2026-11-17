@@ -14,3 +14,7 @@ node_modules/
 
 # Turborepo's cache and logs
 .turbo/
+
+# Medusa's generated files, and files uploaded in Admin
+.medusa/
+static/

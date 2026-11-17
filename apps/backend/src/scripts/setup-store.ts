@@ -1,0 +1,50 @@
+import type { ExecArgs, MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { createRegionsWorkflow, updateStoresWorkflow } from "@medusajs/medusa/core-flows"
+
+const STORE_NAME = "ArtisanKatha"
+const CURRENCY = "inr"
+const REGION = { name: "India", currency_code: CURRENCY, countries: ["in"] }
+
+/**
+ * Sets the store up to sell in India, in rupees. A second run changes nothing.
+ * Returns the key that the storefront sends with every request.
+ */
+export async function setupStore(container: MedusaContainer): Promise<{ publishableKey: string }> {
+  const [store] = await container
+    .resolve(Modules.STORE)
+    .listStores({}, { relations: ["supported_currencies"] })
+  if (!store) {
+    throw new Error("No store exists. Medusa makes one when the backend starts.")
+  }
+  const [currency, ...others] = store.supported_currencies ?? []
+  const sellsInRupeesOnly =
+    currency?.currency_code === CURRENCY && currency.is_default && others.length === 0
+  if (store.name !== STORE_NAME || !sellsInRupeesOnly) {
+    await updateStoresWorkflow(container).run({
+      input: {
+        selector: { id: store.id },
+        update: {
+          name: STORE_NAME,
+          supported_currencies: [{ currency_code: CURRENCY, is_default: true }],
+        },
+      },
+    })
+  }
+
+  const regions = await container.resolve(Modules.REGION).listRegions({ name: REGION.name })
+  if (regions.length === 0) {
+    await createRegionsWorkflow(container).run({ input: { regions: [REGION] } })
+  }
+  const [key] = await container.resolve(Modules.API_KEY).listApiKeys({ type: "publishable" })
+  if (!key) {
+    throw new Error("No publishable key exists. Medusa makes one when the backend starts.")
+  }
+  return { publishableKey: key.token }
+}
+
+export default async function run({ container }: ExecArgs): Promise<void> {
+  const { publishableKey } = await setupStore(container)
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  logger.info(`The storefront's publishable key: ${publishableKey}`)
+}

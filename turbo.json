@@ -5,6 +5,9 @@
     "test": {},
     "//#test": {
       "inputs": ["compose.yaml", "compose.test.mjs"]
+    },
+    "test:integration": {
+      "cache": false
     }
   }
 }

@@ -5,7 +5,7 @@
   "devEngines": {
     "packageManager": {
       "name": "npm",
-      "version": "^10.9.0"
+      "version": "^11.19.0"
     }
   },
   "workspaces": [
@@ -16,6 +16,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "node --test compose.test.mjs",
+    "test:integration": "turbo run test:integration",
     "check": "npm run format:check && turbo run typecheck test"
   },
   "devDependencies": {
