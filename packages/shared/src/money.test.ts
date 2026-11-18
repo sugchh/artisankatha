@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { formatINR, paise } from "./money"
+import { formatINR, paise, toPaise } from "./money"
 
 describe("formatINR", () => {
   it("shows whole rupees with Indian digit grouping", () => {
@@ -22,5 +22,15 @@ it("puts the minus before the rupee sign", () => {
 describe("paise", () => {
   it("refuses a number that isn't whole", () => {
     expect(() => paise(1499.5)).toThrow("Not a whole number of paise")
+  })
+})
+
+describe("toPaise", () => {
+  it("turns a rupee amount into paise", () => {
+    expect(toPaise(1499)).toBe(149900)
+  })
+
+  it("gives whole paise for an amount with a fraction", () => {
+    expect(toPaise(19.99)).toBe(1999)
   })
 })

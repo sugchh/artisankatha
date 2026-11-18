@@ -12,6 +12,11 @@ export function paise(value: number): Paise {
   return value
 }
 
+/** A rupee amount, such as Medusa's 1499 or 19.99, as paise. */
+export function toPaise(rupees: number): Paise {
+  return paise(Math.round(rupees * 100))
+}
+
 /** A price as rupees with Indian digit grouping, such as ₹1,499 and ₹1,00,000. */
 export function formatINR(amount: Paise): string {
   if (amount < 0) return `-${formatINR(paise(-amount))}`
