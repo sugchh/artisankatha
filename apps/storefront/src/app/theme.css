@@ -1,0 +1,106 @@
+@import "tailwindcss";
+
+/* The Haat theme: the stall's colours, type and shapes, each under one name.
+   Light only, by the owner's decision, so no dark variant is declared. */
+
+@theme {
+  /* The grounds, the hairline and the edge of a control. Tailwind's own colours go. */
+  --color-*: initial;
+  --color-cotton: #fffbf4;
+  --color-khadi: #f4e9d6;
+  --color-jute: #e4d5bc;
+  --color-sutli: #8c7f70;
+  /* Words: dust for secondary ones, kajal for every other. */
+  --color-dust: #6b6157;
+  --color-kajal: #221c16;
+  /* Haldi fills the one action and never writes. */
+  --color-haldi: #f2b035;
+  --color-haldi-press: #e39b1b;
+  --color-haldi-soft: #fce7b8;
+  /* Neem for links and what is fine, rani for errors. */
+  --color-neem: #2f5d3a;
+  --color-neem-soft: #e3ecdf;
+  --color-rani: #c7336a;
+  --color-rani-soft: #fbe3ea;
+  /* Type: one typeface, and nine sizes named for their job. */
+  --font-sans: var(--font-ui), "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  --text-*: initial;
+  --text-display: clamp(2.25rem, max(1.942rem + 1.262vw, 0.904rem + 2.885vw), 3.5rem);
+  --text-display--line-height: 1.0625;
+  --text-display--letter-spacing: -0.03em;
+  --text-display--font-weight: 700;
+  --text-h1: clamp(1.875rem, max(1.721rem + 0.631vw, 1.202rem + 1.442vw), 2.5rem);
+  --text-h1--line-height: 1.0909;
+  --text-h1--letter-spacing: -0.02em;
+  --text-h1--font-weight: 700;
+  --text-h2: clamp(1.5rem, max(1.423rem + 0.315vw, 1.01rem + 0.962vw), 1.875rem);
+  --text-h2--line-height: 1.1875;
+  --text-h2--letter-spacing: -0.015em;
+  --text-h2--font-weight: 700;
+  --text-h3: clamp(1.1875rem, max(1.149rem + 0.158vw, 0.942rem + 0.481vw), 1.375rem);
+  --text-h3--line-height: 1.25;
+  --text-h3--letter-spacing: -0.01em;
+  --text-h3--font-weight: 600;
+  --text-lead: clamp(1.0625rem, 1.024rem + 0.158vw, 1.125rem);
+  --text-lead--line-height: 1.5556;
+  --text-lead--font-weight: 500;
+  --text-body: 1rem;
+  --text-body--line-height: 1.5625;
+  --text-small: 0.875rem;
+  --text-small--line-height: 1.4286;
+  --text-label: 0.75rem;
+  --text-label--line-height: 1.3333;
+  --text-label--letter-spacing: 0.08em;
+  --text-label--font-weight: 700;
+  --text-price: clamp(1.25rem, max(1.173rem + 0.315vw, 1.067rem + 0.481vw), 1.5rem);
+  --text-price--line-height: 1.1429;
+  --text-price--font-weight: 700;
+
+  /* Shape and layout: six corners, four widths where the layout changes, two containers. */
+  --radius-*: initial;
+  --radius-sm: 8px;
+  --radius-thumb: 12px;
+  --radius-md: 16px;
+  --radius-tile: 20px;
+  --radius-lg: 24px;
+  --radius-pill: 999px;
+  --breakpoint-*: initial;
+  --breakpoint-sm: 40rem;
+  --breakpoint-md: 48rem;
+  --breakpoint-lg: 64rem;
+  --breakpoint-xl: 90rem;
+  --container-page: 82rem;
+  --container-measure: 40rem;
+}
+
+:root {
+  color-scheme: light;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-cotton);
+    color: var(--color-kajal);
+    accent-color: var(--color-haldi);
+    caret-color: var(--color-kajal);
+    scrollbar-color: var(--color-sutli) var(--color-cotton);
+  }
+  body {
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  ::selection {
+    background-color: var(--color-haldi-soft);
+    color: var(--color-kajal);
+  }
+}
