@@ -1,0 +1,26 @@
+{
+  "name": "@artisankatha/storefront",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The store's Next.js storefront: every page a shopper sees.",
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1",
+    "build": "next build",
+    "start": "next start --hostname 127.0.0.1",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@artisankatha/shared": "*",
+    "@medusajs/js-sdk": "2.22.6",
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "typescript": "5.9.3",
+    "vitest": "5.1.0"
+  }
+}

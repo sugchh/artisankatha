@@ -31,3 +31,15 @@ npm run dev
 ```
 
 Admin is at http://localhost:9000/app. `npm run test:integration` runs the backend's tests on Postgres.
+
+## Run the storefront
+
+The storefront is a Next.js application in `apps/storefront`. Its server reads the backend's address and the publishable key from `apps/storefront/.env.local`, which git never sees.
+
+```sh
+cd apps/storefront
+cp -n .env.example .env.local
+npm run dev
+```
+
+Put the key that `setup-store.ts` prints into `.env.local` first, and start the backend. The store is at http://localhost:3000.

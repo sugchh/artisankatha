@@ -4,6 +4,9 @@
   "private": true,
   "description": "Rules that the backend and the storefront share, starting with money.",
   "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

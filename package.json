@@ -17,7 +17,7 @@
     "format:check": "prettier --check .",
     "test": "node --test compose.test.mjs",
     "test:integration": "turbo run test:integration",
-    "check": "npm run format:check && turbo run typecheck test"
+    "check": "npm run format:check && turbo run typecheck test build"
   },
   "devDependencies": {
     "prettier": "3.10.1",
