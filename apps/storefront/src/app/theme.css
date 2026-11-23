@@ -103,4 +103,16 @@
     background-color: var(--color-haldi-soft);
     color: var(--color-kajal);
   }
+  a {
+    color: var(--color-neem);
+    text-decoration-line: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
+  }
+  /* The focus ring, for keyboard focus only: a kajal line with a haldi-soft halo outside it. */
+  :focus-visible {
+    outline: 2px solid var(--color-kajal);
+    outline-offset: 0;
+    box-shadow: 0 0 0 5px var(--color-haldi-soft);
+  }
 }

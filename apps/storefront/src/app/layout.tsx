@@ -4,6 +4,9 @@ import type { ReactNode } from "react"
 import { ui } from "./fonts"
 import "./theme.css"
 
+import { SiteFooter } from "@/components/layout/site-footer"
+import { SiteHeader } from "@/components/layout/site-header"
+
 export const metadata: Metadata = {
   title: { default: "ArtisanKatha", template: "%s | ArtisanKatha" },
   description:
@@ -14,7 +17,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en-IN" className={ui.variable}>
       <body>
-        <main>{children}</main>
+        <SiteHeader />
+        <main className="min-h-svh">{children}</main>
+        <SiteFooter />
       </body>
     </html>
   )
