@@ -4,7 +4,7 @@ import { medusa } from "@/lib/medusa/sdk"
 import { isHandle, toPiece, toPieceDetail, type Piece, type PieceDetail } from "@/lib/piece"
 
 /** The id of the store's one region. It sets the currency of every price. */
-async function regionId(): Promise<string> {
+export async function regionId(): Promise<string> {
   const { regions } = await medusa().store.region.list({ fields: "id" })
   const region = regions[0]
   if (!region) {
