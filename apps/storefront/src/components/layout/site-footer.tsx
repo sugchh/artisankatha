@@ -1,0 +1,22 @@
+import { Lockup } from "@/components/layout/lockup"
+import { pageContainer } from "@/lib/layout"
+
+const BLURB =
+  "ArtisanKatha is a project of Nanritam. It helps artisans from different regions of India earn a decent livelihood by selling their crafts."
+
+/** The footer of every page: the lockup, whose project the stall is, then the legal line. */
+export function SiteFooter() {
+  return (
+    <footer className="bg-khadi pt-10 pb-9 md:pt-16 md:pb-10">
+      <div className={pageContainer}>
+        <div className="flex max-w-105 flex-col items-start gap-5">
+          <Lockup place="footer" />
+          <p>{BLURB}</p>
+        </div>
+        <p className="mt-10 border-t border-jute pt-6 text-small text-dust lg:mt-12">
+          © {new Date().getFullYear()} Nanritam. GSTIN 19ACZFS8610F1ZG (SPECTRA). Prices in rupees.
+        </p>
+      </div>
+    </footer>
+  )
+}

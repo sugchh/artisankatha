@@ -1,11 +1,12 @@
 import { formatINR } from "@artisankatha/shared"
 
 import { listPieces } from "@/lib/data/pieces"
+import { pageContainer } from "@/lib/layout"
 
 export default async function Home() {
   const pieces = await listPieces()
   return (
-    <div className="mx-auto max-w-page px-5 py-12 md:px-8 lg:px-10 xl:px-16">
+    <div className={`${pageContainer} py-12`}>
       <h1 className="text-h1">ArtisanKatha</h1>
       <h2 className="mt-12 text-h2">Just in at the stall</h2>
       {pieces.length === 0 ? (
