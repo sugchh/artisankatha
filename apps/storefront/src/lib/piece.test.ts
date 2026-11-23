@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest"
-
-import { toPiece } from "./piece"
+import { isHandle, toPiece, toPieceDetail } from "./piece"
 
 describe("toPiece", () => {
   it("keeps the handle and the title, and turns Medusa's rupees into paise", () => {
@@ -33,5 +32,33 @@ describe("toPiece", () => {
     const product = { handle: "unpriced-bowl", title: "Unpriced bowl", variants: [{}] }
 
     expect(toPiece(product)).toBeNull()
+  })
+})
+
+describe("isHandle", () => {
+  it("accepts lower-case words and digits joined by single hyphens", () => {
+    expect(isHandle("dhokra-horse")).toBe(true)
+    expect(isHandle("saree-2")).toBe(true)
+  })
+
+  it.each(["", "Dhokra-Horse", "dhokra horse", "dhokra--horse", "-horse", "../admin", "a?b=1"])(
+    "refuses %j",
+    (text) => {
+      expect(isHandle(text)).toBe(false)
+    }
+  )
+})
+
+describe("toPieceDetail", () => {
+  it("adds the description, and gives null for an empty one", () => {
+    const product = {
+      handle: "dhokra-horse",
+      title: "Dhokra horse",
+      description: "A brass horse, cast by hand.",
+      variants: [{ calculated_price: { calculated_amount: 1499 } }],
+    }
+
+    expect(toPieceDetail(product)?.description).toBe("A brass horse, cast by hand.")
+    expect(toPieceDetail({ ...product, description: "" })?.description).toBeNull()
   })
 })
