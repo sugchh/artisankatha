@@ -1,10 +1,10 @@
 import { formatINR } from "@artisankatha/shared"
-
+import Link from "next/link"
 import { listPieces } from "@/lib/data/pieces"
 import { pageContainer } from "@/lib/layout"
 
 export default async function Home() {
-  const pieces = await listPieces()
+  const pieces = await listPieces(4)
   return (
     <div className={`${pageContainer} py-12`}>
       <h1 className="text-h1">ArtisanKatha</h1>
@@ -23,6 +23,9 @@ export default async function Home() {
           ))}
         </ul>
       )}
+      <p className="mt-8">
+        <Link href="/shop">See everything new</Link>
+      </p>
     </div>
   )
 }
