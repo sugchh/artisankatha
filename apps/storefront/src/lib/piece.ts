@@ -3,8 +3,8 @@ import { toPaise, type Paise } from "@artisankatha/shared"
 /** What a page shows for one piece. `photo` is the address of its first photograph, or null. */
 export type Piece = Readonly<{ handle: string; title: string; price: Paise; photo: string | null }>
 
-/** A piece on its own page: what a card shows, and the words that describe it, or null. */
-export type PieceDetail = Piece & Readonly<{ description: string | null }>
+/** A piece on its own page: what a card shows, its description or null, and the variant a bag holds. */
+export type PieceDetail = Piece & Readonly<{ description: string | null; variantId: string }>
 
 /** The part of a Store API product that a piece is made from. */
 type StoreProduct = Readonly<{
@@ -12,7 +12,9 @@ type StoreProduct = Readonly<{
   title: string
   description?: string | null
   images?: readonly { url: string }[] | null
-  variants?: readonly { calculated_price?: { calculated_amount?: number | null } | null }[] | null
+  variants?:
+    | readonly { id?: string; calculated_price?: { calculated_amount?: number | null } | null }[]
+    | null
 }>
 
 // Lower-case letters and digits, in words joined by single hyphens: "dhokra-horse".
@@ -31,8 +33,10 @@ export function toPiece(product: StoreProduct): Piece | null {
   return { handle: product.handle, title: product.title, price: toPaise(rupees), photo }
 }
 
-/** Turns a product into a piece for its own page, or null when it has no price. */
+/** Turns a product into a piece for its own page, or null when it has no price or no variant. */
 export function toPieceDetail(product: StoreProduct): PieceDetail | null {
   const piece = toPiece(product)
-  return piece && { ...piece, description: product.description || null }
+  const variantId = product.variants?.[0]?.id
+  if (!piece || !variantId) return null
+  return { ...piece, description: product.description || null, variantId }
 }
