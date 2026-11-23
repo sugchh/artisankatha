@@ -14,7 +14,19 @@ describe("toPiece", () => {
       handle: "dhokra-horse",
       title: "Dhokra horse",
       price: 149900,
+      photo: null,
     })
+  })
+
+  it("gives the address of the first photograph", () => {
+    const product = {
+      handle: "dokra-sarathi-figurine",
+      title: "Dokra Sarathi Figurine",
+      images: [{ url: "http://localhost:9000/static/sarathi-1.webp" }, { url: "sarathi-2.webp" }],
+      variants: [{ calculated_price: { calculated_amount: 5200 } }],
+    }
+
+    expect(toPiece(product)?.photo).toBe("http://localhost:9000/static/sarathi-1.webp")
   })
 
   it("gives null for a product that has no price in the region", () => {
