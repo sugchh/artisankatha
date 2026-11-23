@@ -116,3 +116,22 @@
     box-shadow: 0 0 0 5px var(--color-haldi-soft);
   }
 }
+
+@layer components {
+  /* A card's one link, on its name. Its ::after covers the card, so the whole card is the target. */
+  .card-link::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+    border-radius: var(--radius-tile);
+  }
+  /* The focus ring goes round the card, 4 px out, in place of the ring round the name. */
+  .card-link:focus-visible {
+    outline: none;
+    box-shadow: none;
+  }
+  .card-link:focus-visible::after {
+    outline: 2px solid var(--color-kajal);
+    box-shadow: 0 0 0 5px var(--color-haldi-soft);
+  }
+}

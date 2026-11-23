@@ -1,6 +1,6 @@
 import { formatINR } from "@artisankatha/shared"
 import Image from "next/image"
-
+import Link from "next/link"
 import type { Piece } from "@/lib/piece"
 
 /** When the browser fetches a photograph: first, at once, or when its card nears the screen. */
@@ -13,7 +13,7 @@ const SIZES = "(min-width: 90rem) 310px, (min-width: 64rem) 22vw, (min-width: 40
 /** One piece in a listing: its photograph in a 4:5 khadi well, then its name and its price. */
 export function PieceCard({ piece, fetch = "lazy" }: { piece: Piece; fetch?: PhotoFetch }) {
   return (
-    <article>
+    <article className="relative">
       {piece.photo ? (
         <Image
           src={piece.photo}
@@ -28,7 +28,15 @@ export function PieceCard({ piece, fetch = "lazy" }: { piece: Piece; fetch?: Pho
       ) : (
         <div className="aspect-4/5 rounded-md bg-khadi" />
       )}
-      <h2 className="mt-3 text-body font-medium">{piece.title}</h2>
+      <h2 className="mt-3 text-body font-medium">
+        <Link
+          href={`/products/${piece.handle}`}
+          prefetch={false}
+          className="card-link text-kajal no-underline hover:underline"
+        >
+          {piece.title}
+        </Link>
+      </h2>
       <p className="mt-1 text-lead font-bold tabular-nums">{formatINR(piece.price)}</p>
     </article>
   )
