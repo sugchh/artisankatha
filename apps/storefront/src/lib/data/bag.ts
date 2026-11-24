@@ -19,16 +19,23 @@ export const CART_FIELDS = [
   "items.total",
 ].join(",")
 
-/** The shopper's bag, or null when the cookie names no open cart. */
-export async function readBag(): Promise<Bag | null> {
+/** The open cart that the cookie names, with the bag's fields and any more asked for, or null. */
+export async function readCart(more: readonly string[] = []) {
   const id = await readCartId()
   if (!id) return null
   try {
-    const { cart } = await medusa().store.cart.retrieve(id, { fields: CART_FIELDS })
-    return cart.completed_at ? null : toBag(cart)
+    const fields = [CART_FIELDS, ...more].join(",")
+    const { cart } = await medusa().store.cart.retrieve(id, { fields })
+    return cart.completed_at ? null : cart
   } catch (error) {
     // Medusa no longer has this cart, so the shopper has no bag.
     if (error instanceof FetchError && error.status === 404) return null
     throw error
   }
+}
+
+/** The shopper's bag, or null when the cookie names no open cart. */
+export async function readBag(): Promise<Bag | null> {
+  const cart = await readCart()
+  return cart && toBag(cart)
 }
