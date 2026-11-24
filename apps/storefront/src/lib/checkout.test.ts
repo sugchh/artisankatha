@@ -36,3 +36,21 @@ describe("savedAddress", () => {
     expect(savedAddress(cart, "cus_asha")).toBeNull()
   })
 })
+
+describe("isAnothersCart", () => {
+  it("leaves a cart that is nobody's free to take", () => {
+    expect(isAnothersCart({ customer_id: null }, "cus_asha")).toBe(false)
+  })
+
+  it("lets a customer's own cart be saved again", () => {
+    expect(isAnothersCart({ customer_id: "cus_asha" }, "cus_asha")).toBe(false)
+  })
+
+  it("holds a cart that is another customer's", () => {
+    expect(isAnothersCart({ customer_id: "cus_asha" }, "cus_bela")).toBe(true)
+  })
+
+  it("holds a cart that doesn't say whose it is", () => {
+    expect(isAnothersCart({}, "cus_bela")).toBe(true)
+  })
+})
