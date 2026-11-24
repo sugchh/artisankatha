@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import Link from "next/link"
 
 import { NAME_MAX, PASSWORD_LENGTH, refusalMessage } from "@/lib/account"
 import { register } from "@/lib/actions/account"
@@ -110,6 +111,9 @@ export default async function RegisterPage({ searchParams }: Props) {
             Create account
           </button>
         </form>
+        <p className="text-center">
+          Already have an account? <Link href="/login">Sign in</Link>
+        </p>
       </div>
     </div>
   )
