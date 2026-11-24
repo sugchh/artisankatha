@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { cartCookie, isCartId, quantityIn, toBag } from "./bag"
+import { askedQuantity, cartCookie, isCartId, lineOf, quantityIn, toBag } from "./bag"
 
 describe("cartCookie", () => {
   it("is hidden from scripts, stays on this site and lasts 30 days", () => {
@@ -67,5 +67,31 @@ describe("toBag", () => {
     expect(bag.lines[1]).toMatchObject({ handle: "dokra-horse", unitPrice: 520_000 })
     expect(bag.count).toBe(3)
     expect(bag.subtotal).toBe(1_115_000)
+  })
+})
+
+describe("a press on a line's form", () => {
+  // Medusa promises no order for a cart's lines. Here the line that was added second comes first.
+  const basket = { id: "cali_02", title: "A basket", quantity: 1, unit_price: 750, total: 750 }
+  const diary = { id: "cali_01", title: "A diary", quantity: 1, unit_price: 750, total: 750 }
+  const bag = toBag({ id: "cart_01", item_total: 1500, items: [basket, diary] })
+
+  it("finds each line where it was, in the order the pieces were added", () => {
+    expect(bag.lines.map((held) => held.id)).toEqual(["cali_01", "cali_02"])
+  })
+
+  it("picks one of the bag's own lines, and no other", () => {
+    expect(lineOf(bag, "cali_02")?.title).toBe("A basket")
+    expect(lineOf(bag, "cali_03")).toBeUndefined()
+    expect(lineOf(bag, "../../customers/me")).toBeUndefined()
+    expect(lineOf(null, "cali_01")).toBeUndefined()
+  })
+
+  it("asks for a whole number from 0 to 10", () => {
+    expect(["0", "1", "10"].map(askedQuantity)).toEqual([0, 1, 10])
+  })
+
+  it.each(["", "11", "-1", "1.5", "1e1", " 2", "two", null])("refuses the quantity %j", (text) => {
+    expect(askedQuantity(text)).toBeNull()
   })
 })
