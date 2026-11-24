@@ -1,13 +1,41 @@
-/** One line of the bag: a variant of a piece, and how many of it. */
-type BagLine = Readonly<{ variantId: string | null; quantity: number }>
+import { toPaise, type Paise } from "@artisankatha/shared"
 
-/** The shopper's bag: the open cart's id and its lines. */
-export type Bag = Readonly<{ id: string; lines: readonly BagLine[] }>
+/** One line of the bag: a piece, how many of it, and what Medusa charges for them. */
+export type BagLine = Readonly<{
+  id: string
+  variantId: string | null
+  handle: string | null
+  title: string
+  quantity: number
+  unitPrice: Paise
+  total: Paise
+}>
+
+/** The shopper's bag: the open cart's id, its lines, how many pieces they hold, and their sum. */
+export type Bag = Readonly<{
+  id: string
+  lines: readonly BagLine[]
+  count: number
+  subtotal: Paise
+}>
+
+/** One line of a Store API cart. Medusa's amounts are in rupees. */
+type StoreLine = Readonly<{
+  id: string
+  variant_id?: string | null
+  product_handle?: string | null
+  product_title?: string | null
+  title: string
+  quantity: number
+  unit_price: number
+  total?: number
+}>
 
 /** The part of a Store API cart that a bag is made from. */
 type StoreCart = Readonly<{
   id: string
-  items?: readonly { variant_id?: string | null; quantity: number }[] | null
+  item_total: number
+  items?: readonly StoreLine[] | null
 }>
 
 // A Medusa cart's id: "cart_" and 26 capital letters and digits.
@@ -33,13 +61,25 @@ export function cartCookie(siteUrl: string) {
   } as const
 }
 
-/** Turns a cart from the Store API into a bag. */
+/** A line's total in rupees. Medusa sends it only when the read asks for `items.total`. */
+function totalOf(line: StoreLine): number {
+  if (line.total === undefined) throw new Error("The cart's read must ask for items.total.")
+  return line.total
+}
+
+/** Turns a cart from the Store API into a bag. Medusa has done the sums, and the bag keeps them. */
 export function toBag(cart: StoreCart): Bag {
   const lines = (cart.items ?? []).map((item) => ({
+    id: item.id,
     variantId: item.variant_id ?? null,
+    handle: item.product_handle ?? null,
+    title: item.product_title ?? item.title,
     quantity: item.quantity,
+    unitPrice: toPaise(item.unit_price),
+    total: toPaise(totalOf(item)),
   }))
-  return { id: cart.id, lines }
+  const count = lines.reduce((sum, line) => sum + line.quantity, 0)
+  return { id: cart.id, lines, count, subtotal: toPaise(cart.item_total) }
 }
 
 /** How many of one variant the bag holds. */
