@@ -11,13 +11,15 @@ vi.mock("next/link", () => ({
 }))
 
 describe("the shell", () => {
-  it("has a header whose one link goes home and is named for the store", () => {
+  it("has a header with two links: home, named for the store, and the bag", () => {
     const html = renderToStaticMarkup(<SiteHeader />)
 
     expect(html).toMatch(/^<header\b/)
     expect(html.match(/<a\b[^>]*>/g)).toEqual([
       expect.stringMatching(/href="\/".*aria-label="artisankatha, home"/),
+      expect.stringMatching(/href="\/bag"/),
     ])
+    expect(html).toContain(">Bag</a>")
   })
 
   it("has a footer that names Nanritam, SPECTRA's GSTIN and the currency", () => {
