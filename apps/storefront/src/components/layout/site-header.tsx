@@ -3,7 +3,7 @@ import Link from "next/link"
 import { Lockup } from "@/components/layout/lockup"
 import { pageContainer } from "@/lib/layout"
 
-/// A link at the header's end: a small label in capitals, in a box 44 px tall for a thumb.
+// A link at the header's end: a small label in capitals, in a box 44 px tall for a thumb.
 const END_LINK =
   "inline-flex min-h-11 min-w-11 items-center justify-center px-2 text-label font-semibold text-kajal uppercase no-underline hover:underline"
 
