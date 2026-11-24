@@ -40,6 +40,22 @@ export function askedAccount(form: FormData): AskedAccount | null {
   return { first_name, last_name, email, password }
 }
 
+/** What a shopper gives to sign in. */
+export type AskedSignIn = Pick<AskedAccount, "email" | "password">
+
+/** The sign-in that a form asks for, or null when a field is missing or too long. */
+export function askedSignIn(form: FormData): AskedSignIn | null {
+  const email = field(form, "email").toLowerCase()
+  const password = form.get("password")
+  if (typeof password !== "string") return null
+
+  // Register's minimum isn't asked here: the rule for a new password can change later.
+  const length = [...password].length
+  if (email === "" || email.length > EMAIL_MAX) return null
+  if (length === 0 || length > PASSWORD_LENGTH.max) return null
+  return { email, password }
+}
+
 /** The session cookie for a site's address: its name, and the flags a browser keeps it under. */
 export function sessionCookie(siteUrl: string) {
   const https = new URL(siteUrl).protocol === "https:"
@@ -64,13 +80,15 @@ export function isToken(text: string): boolean {
   return TOKEN.test(text)
 }
 
-// What Register says when it refuses. The address carries a key, and the page shows the sentence.
+// What Register and Sign in say when they refuse. The address carries a key, the page a sentence.
 const REFUSALS: Readonly<Record<string, string>> = {
   details: "Check your name, your email and your password, then try again.",
   taken: "That email already has an account.",
+  // One sentence for a wrong password and for an email with no account: a stranger learns nothing.
+  signin: "That email and password don't match. Check both, then try again.",
 }
 
-/** The sentence for a refusal's key from the address, or null for a key that Register doesn't know. */
+/** The sentence for a refusal's key from the address, or null for a key that no page knows. */
 export function refusalMessage(key: unknown): string | null {
   return typeof key === "string" && Object.hasOwn(REFUSALS, key) ? REFUSALS[key]! : null
 }
