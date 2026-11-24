@@ -55,10 +55,20 @@ describe("toPieceDetail", () => {
       handle: "dhokra-horse",
       title: "Dhokra horse",
       description: "A brass horse, cast by hand.",
-      variants: [{ calculated_price: { calculated_amount: 1499 } }],
+      variants: [{ id: "variant_01", calculated_price: { calculated_amount: 1499 } }],
     }
 
     expect(toPieceDetail(product)?.description).toBe("A brass horse, cast by hand.")
     expect(toPieceDetail({ ...product, description: "" })?.description).toBeNull()
+  })
+
+  it("carries the id of the variant that goes into a bag", () => {
+    const product = {
+      handle: "dhokra-horse",
+      title: "Dhokra horse",
+      variants: [{ id: "variant_01", calculated_price: { calculated_amount: 1499 } }],
+    }
+
+    expect(toPieceDetail(product)?.variantId).toBe("variant_01")
   })
 })

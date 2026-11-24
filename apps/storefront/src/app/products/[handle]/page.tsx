@@ -2,7 +2,9 @@ import { formatINR } from "@artisankatha/shared"
 import type { Metadata } from "next"
 import Image from "next/image"
 import { notFound } from "next/navigation"
-
+import { AddToBag } from "@/components/commerce/add-to-bag"
+import { quantityIn } from "@/lib/bag"
+import { readBag } from "@/lib/data/bag"
 import { readPiece } from "@/lib/data/pieces"
 import { pageContainer } from "@/lib/layout"
 
@@ -39,7 +41,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 /** A piece's own page: its photograph, then its name, its price and its description. */
 export default async function PiecePage({ params }: Props) {
   const { handle } = await params
-  const piece = await readPiece(handle)
+  const [piece, bag] = await Promise.all([readPiece(handle), readBag()])
   if (!piece) notFound()
   return (
     <div className={`${pageContainer} py-12 lg:grid lg:grid-cols-2 lg:gap-x-6`}>
@@ -47,6 +49,7 @@ export default async function PiecePage({ params }: Props) {
       <div className="mt-8 lg:mt-0">
         <h1 className="text-h1">{piece.title}</h1>
         <p className="mt-6 text-price tabular-nums">{formatINR(piece.price)}</p>
+        <AddToBag handle={piece.handle} inBag={quantityIn(bag, piece.variantId)} />
         {piece.description ? (
           <p className="mt-6 max-w-measure whitespace-pre-line">{piece.description}</p>
         ) : null}

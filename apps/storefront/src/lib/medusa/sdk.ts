@@ -5,7 +5,7 @@ import Medusa from "@medusajs/js-sdk"
 let client: Medusa | undefined
 
 /** Reads one setting from the environment, and stops the request when it is missing. */
-function setting(name: string): string {
+export function setting(name: string): string {
   const value = process.env[name]
   if (!value) {
     throw new Error(`${name} is not set. Copy .env.example to .env.local in apps/storefront.`)
