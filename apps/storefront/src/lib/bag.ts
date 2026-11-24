@@ -67,9 +67,13 @@ function totalOf(line: StoreLine): number {
   return line.total
 }
 
+// Medusa promises no order for a cart's lines, and a change can move one. A line's id begins
+// with the moment the line was made, so the ids give the order in which the pieces were added.
+const byId = (a: StoreLine, b: StoreLine) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+
 /** Turns a cart from the Store API into a bag. Medusa has done the sums, and the bag keeps them. */
 export function toBag(cart: StoreCart): Bag {
-  const lines = (cart.items ?? []).map((item) => ({
+  const lines = (cart.items ?? []).toSorted(byId).map((item) => ({
     id: item.id,
     variantId: item.variant_id ?? null,
     handle: item.product_handle ?? null,
@@ -86,4 +90,19 @@ export function toBag(cart: StoreCart): Bag {
 export function quantityIn(bag: Bag | null, variantId: string): number {
   const line = bag?.lines.find((candidate) => candidate.variantId === variantId)
   return line?.quantity ?? 0
+}
+
+/** The most of one piece that a line of the bag holds. */
+export const MAX_QUANTITY = 10
+
+/** The line of this bag that a form names. The form's text only picks one of the bag's own lines. */
+export function lineOf(bag: Bag | null, id: FormDataEntryValue | null): BagLine | undefined {
+  return bag?.lines.find((line) => line.id === id)
+}
+
+/** The quantity a form asks for: a whole number from 0 to the most a line holds, or null. */
+export function askedQuantity(value: FormDataEntryValue | null): number | null {
+  if (typeof value !== "string" || !/^\d{1,2}$/.test(value)) return null
+  const quantity = Number(value)
+  return quantity <= MAX_QUANTITY ? quantity : null
 }
