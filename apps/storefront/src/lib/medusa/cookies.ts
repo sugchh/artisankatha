@@ -33,3 +33,13 @@ export async function writeSessionToken(token: string): Promise<void> {
   const jar = await cookies()
   jar.set(name, token, options)
 }
+
+/** Sign out: drops the session cookie and the cart cookie. Only a Server Function can. */
+export async function clearSession(): Promise<void> {
+  const site = setting("SITE_URL")
+  const jar = await cookies()
+  for (const { name, options } of [sessionCookie(site), cartCookie(site)]) {
+    // Empty, for 0 seconds, under the same name and flags. The browser then drops its own.
+    jar.set(name, "", { ...options, maxAge: 0 })
+  }
+}
