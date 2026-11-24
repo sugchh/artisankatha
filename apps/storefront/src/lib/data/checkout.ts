@@ -1,5 +1,5 @@
 import { toBag, type Bag } from "@/lib/bag"
-import { savedAddress, type SavedAddress } from "@/lib/checkout"
+import { isAnothersCart, savedAddress, type SavedAddress } from "@/lib/checkout"
 import { readCustomer, type Customer } from "@/lib/data/account"
 import { readCart } from "@/lib/data/bag"
 
@@ -21,6 +21,8 @@ export type Checkout = Readonly<{
   customer: Customer
   bag: Bag | null
   address: SavedAddress | null
+  /** True when the cart is tied to another customer. */
+  isAnothers: boolean
 }>
 
 /** The checkout of the shopper who is signed in, or null when nobody is. */
@@ -33,5 +35,6 @@ export async function readCheckout(): Promise<Checkout | null> {
     bag: cart ? toBag(cart) : null,
     // A cart's address is shown only to the customer whose cart it is.
     address: cart ? savedAddress(cart, customer.id) : null,
+    isAnothers: cart ? isAnothersCart(cart, customer.id) : false,
   }
 }

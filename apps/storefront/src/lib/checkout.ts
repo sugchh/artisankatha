@@ -27,3 +27,9 @@ export function savedAddress(cart: StoreCheckout, customerId: string): SavedAddr
     postal_code: text("postal_code"),
   }
 }
+
+/** True when the cart is another customer's. A cart that doesn't say whose it is counts as that. */
+export function isAnothersCart(cart: StoreCheckout, customerId: string): boolean {
+  // Medusa answers null for nobody's. Undefined means that nobody asked it.
+  return cart.customer_id !== null && cart.customer_id !== customerId
+}

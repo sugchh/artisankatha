@@ -4,8 +4,8 @@ import { FetchError } from "@medusajs/js-sdk"
 import { redirect } from "next/navigation"
 
 import { askedAddress } from "@/lib/address"
-import { readBag } from "@/lib/data/bag"
-import { readSessionToken } from "@/lib/medusa/cookies"
+import { readCheckout } from "@/lib/data/checkout"
+import { clearCartId, readSessionToken } from "@/lib/medusa/cookies"
 import { medusa } from "@/lib/medusa/sdk"
 
 /** Ties a cart to the token's customer. Answers false when Medusa no longer accepts the token. */
@@ -30,7 +30,14 @@ export async function saveAddress(formData: FormData): Promise<void> {
   const address = askedAddress(formData)
   if (!address) redirect("/checkout?error=address")
 
-  const bag = await readBag()
+  const checkout = await readCheckout()
+  if (!checkout) redirect("/login")
+  // Another customer's cart keeps its owner and its address. This browser forgets it.
+  if (checkout.isAnothers) {
+    await clearCartId()
+    redirect("/bag")
+  }
+  const { bag } = checkout
   if (!bag || bag.count === 0) redirect("/bag")
   if (!(await claimCart(bag.id, token))) redirect("/login")
 

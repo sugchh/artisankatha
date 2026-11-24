@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { savedAddress } from "./checkout"
+import { isAnothersCart, savedAddress } from "./checkout"
 
 const kept = {
   first_name: "Asha",
