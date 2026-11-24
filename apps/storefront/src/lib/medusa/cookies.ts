@@ -34,6 +34,13 @@ export async function writeSessionToken(token: string): Promise<void> {
   jar.set(name, token, options)
 }
 
+/** Forgets the cart: drops the cart cookie. The cart itself stays at Medusa. */
+export async function clearCartId(): Promise<void> {
+  const { name, options } = cartCookie(setting("SITE_URL"))
+  const jar = await cookies()
+  jar.set(name, "", { ...options, maxAge: 0 })
+}
+
 /** Sign out: drops the session cookie and the cart cookie. Only a Server Function can. */
 export async function clearSession(): Promise<void> {
   const site = setting("SITE_URL")

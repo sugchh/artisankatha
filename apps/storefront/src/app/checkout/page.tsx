@@ -1,0 +1,210 @@
+import { INDIAN_STATES, formatINR } from "@artisankatha/shared"
+import type { Metadata } from "next"
+import Link from "next/link"
+import { redirect } from "next/navigation"
+import type { ComponentProps } from "react"
+
+import { NAME_MAX } from "@/lib/account"
+import { saveAddress } from "@/lib/actions/checkout"
+import { CITY_MAX, LINE_MAX } from "@/lib/address"
+import { readCheckout } from "@/lib/data/checkout"
+import { pageContainer } from "@/lib/layout"
+
+// A checkout belongs to one shopper, so a search engine is asked to leave this page out.
+export const metadata: Metadata = { title: "Check out", robots: { index: false, follow: false } }
+
+type Props = Readonly<{ searchParams: Promise<Record<string, string | string[] | undefined>> }>
+
+// A field's label: small and bold, above its field.
+const LABEL = "block text-small font-bold"
+// A field: cotton in a sutli edge, 52 px tall, with 16 px words so that a phone doesn't zoom in.
+const FIELD =
+  "mt-2 min-h-13 w-full min-w-0 rounded-sm border border-sutli bg-cotton px-4 py-2 text-body hover:border-dust"
+// The line under a field that says what to type.
+const HINT = "mt-2 text-small text-dust"
+// The store's filled button: haldi, a pill, 52 px tall and as wide as its form.
+const BUTTON =
+  "inline-flex min-h-13 w-full items-center justify-center rounded-pill border border-transparent bg-haldi px-8 py-2 font-bold text-kajal hover:bg-haldi-press active:bg-haldi-press"
+// A notice above the form: one bold sentence on a soft ground.
+const NOTICE = "rounded-sm px-4 py-3 font-bold"
+
+type FieldProps = ComponentProps<"input"> & Readonly<{ label: string; name: string; hint?: string }>
+
+/** One field of the form: its label above it, and under it a hint when it has one. */
+function Field({ label, name, hint, ...input }: FieldProps) {
+  const id = `checkout-${name}`
+  const hintId = hint ? `${id}-hint` : undefined
+  return (
+    <div className="min-w-0">
+      <label htmlFor={id} className={LABEL}>
+        {label}
+      </label>
+      <input id={id} name={name} required aria-describedby={hintId} className={FIELD} {...input} />
+      {hint ? (
+        <p id={hintId} className={HINT}>
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+/** The checkout: who is signed in, what the bag holds, and a form for the delivery address. */
+export default async function CheckoutPage({ searchParams }: Props) {
+  const checkout = await readCheckout()
+  // Checking out needs an account, and something to buy.
+  if (!checkout) redirect("/login")
+  const { customer, bag, address } = checkout
+  if (!bag || bag.count === 0) redirect("/bag")
+
+  const { error, saved } = await searchParams
+  const refused = error === "address"
+  return (
+    <div className={`${pageContainer} py-12`}>
+      <div className="mx-auto flex max-w-110 flex-col gap-8">
+        <div>
+          <h1 id="checkout-heading" className="text-h1">
+            Check out
+          </h1>
+          <p className="mt-2 text-dust">Every field is needed.</p>
+        </div>
+        {refused ? (
+          <p id="checkout-refusal" role="alert" className={`${NOTICE} bg-rani-soft`}>
+            Check each field of the address, then try again.
+          </p>
+        ) : null}
+        {saved === "1" && address && !refused ? (
+          <p role="status" className={`${NOTICE} bg-neem-soft`}>
+            Saved. Your order goes to this address.
+          </p>
+        ) : null}
+        <section aria-labelledby="order-heading" className="rounded-md bg-khadi p-5">
+          <div className="flex items-baseline justify-between gap-4">
+            <h2 id="order-heading" className="text-h3">
+              Your order
+            </h2>
+            <Link href="/bag" prefetch={false}>
+              Edit bag
+            </Link>
+          </div>
+          <p className="mt-3 flex items-baseline justify-between gap-4">
+            <span>{bag.count === 1 ? "1 piece" : `${bag.count} pieces`}</span>
+            <span className="font-bold tabular-nums">{formatINR(bag.subtotal)}</span>
+          </p>
+        </section>
+        <form
+          action={saveAddress}
+          aria-labelledby="checkout-heading"
+          className="flex flex-col gap-10"
+        >
+          <section aria-labelledby="contact-heading">
+            <div className="flex items-baseline justify-between gap-4">
+              <h2 id="contact-heading" className="text-h3">
+                Contact
+              </h2>
+              <p className="text-small text-dust">Signed in</p>
+            </div>
+            <p className="mt-4 mb-5">
+              <span className="font-bold">{customer.name}</span>
+              <br />
+              <span className="wrap-anywhere">{customer.email}</span>
+            </p>
+            <Field
+              label="Mobile number"
+              name="phone"
+              type="tel"
+              inputMode="numeric"
+              autoComplete="tel-national"
+              // Ten digits that start with 6 to 9, with +91, 91 or 0 in front if the shopper likes.
+              pattern="(\+91|91|0)?[ \-]?[6-9]([ \-]?[0-9]){9}"
+              title="10 digits, such as 98765 43210"
+              maxLength={20}
+              hint="10 digits. For the courier, if they need to reach you."
+              defaultValue={address?.phone}
+              autoFocus={refused}
+            />
+          </section>
+          <section aria-labelledby="address-heading" className="flex flex-col gap-5">
+            <h2 id="address-heading" className="text-h3">
+              Delivery address
+            </h2>
+            <div className="grid grid-cols-2 gap-3">
+              <Field
+                label="First name"
+                name="first_name"
+                autoComplete="given-name"
+                maxLength={NAME_MAX}
+                defaultValue={address?.first_name}
+              />
+              <Field
+                label="Last name"
+                name="last_name"
+                autoComplete="family-name"
+                maxLength={NAME_MAX}
+                defaultValue={address?.last_name}
+              />
+            </div>
+            <div className="max-w-40">
+              <Field
+                label="PIN code"
+                name="postal_code"
+                inputMode="numeric"
+                autoComplete="postal-code"
+                pattern="[1-9][0-9]{5}"
+                title="6 digits, such as 700019"
+                maxLength={6}
+                hint="6 digits."
+                defaultValue={address?.postal_code}
+              />
+            </div>
+            <Field
+              label="City or district"
+              name="city"
+              autoComplete="address-level2"
+              maxLength={CITY_MAX}
+              defaultValue={address?.city}
+            />
+            <div>
+              <label htmlFor="checkout-province" className={LABEL}>
+                State
+              </label>
+              {/* A row of its own, so that a long name fits. A menu's words start 4 px in. */}
+              <select
+                id="checkout-province"
+                name="province"
+                autoComplete="address-level1"
+                required
+                defaultValue={address?.province ?? ""}
+                className={`${FIELD} pl-3`}
+              >
+                <option value="">Choose state</option>
+                {INDIAN_STATES.map((state) => (
+                  <option key={state.code} value={state.code}>
+                    {state.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Field
+              label="House, flat or building"
+              name="address_1"
+              autoComplete="address-line1"
+              maxLength={LINE_MAX}
+              defaultValue={address?.address_1}
+            />
+            <Field
+              label="Street, area or locality"
+              name="address_2"
+              autoComplete="address-line2"
+              maxLength={LINE_MAX}
+              defaultValue={address?.address_2}
+            />
+          </section>
+          <button type="submit" className={BUTTON}>
+            Deliver to this address
+          </button>
+        </form>
+      </div>
+    </div>
+  )
+}

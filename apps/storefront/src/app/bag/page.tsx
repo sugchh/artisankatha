@@ -20,6 +20,9 @@ const STEP =
 // Remove: a quiet button that looks like a link, 44 px tall.
 const REMOVE =
   "min-h-11 px-2 text-small font-medium text-dust underline decoration-1 underline-offset-4 hover:text-kajal"
+// Check out: a link that looks like the store's filled button, 52 px tall.
+const CHECK_OUT =
+  "inline-flex min-h-13 w-full items-center justify-center rounded-pill border border-transparent bg-haldi px-8 py-2 font-bold text-kajal no-underline hover:bg-haldi-press active:bg-haldi-press"
 
 /** What a shopper with nothing in the bag sees: one sentence, and the way to the shop. */
 function EmptyBag() {
@@ -113,7 +116,7 @@ function Line({ line }: { line: BagLine }) {
   )
 }
 
-/** The bag page: each line with its form and its sum, then the subtotal. */
+/** The bag page: each line with its form and its sum, the subtotal, and the way to check out. */
 export default async function BagPage() {
   const bag = await readBag()
   if (!bag || bag.count === 0) return <EmptyBag />
@@ -131,6 +134,11 @@ export default async function BagPage() {
       <p className="mt-6 flex max-w-measure items-baseline justify-between font-bold">
         <span>Subtotal</span>
         <span className="text-price tabular-nums">{formatINR(bag.subtotal)}</span>
+      </p>
+      <p className="mt-8 max-w-measure">
+        <Link href="/checkout" prefetch={false} className={CHECK_OUT}>
+          Check out
+        </Link>
       </p>
     </div>
   )

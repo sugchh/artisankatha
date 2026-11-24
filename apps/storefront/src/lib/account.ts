@@ -18,7 +18,7 @@ const EMAIL_MAX = 254
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 /** One field of a form as text, trimmed. A missing field and a file are the empty text. */
-function field(form: FormData, name: string): string {
+export function field(form: FormData, name: string): string {
   const value = form.get(name)
   return typeof value === "string" ? value.trim() : ""
 }
