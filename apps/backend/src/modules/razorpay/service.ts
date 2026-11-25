@@ -45,6 +45,16 @@ const Session = z.object({
 })
 type Session = z.infer<typeof Session>
 
+/** True when this payment is for this order, whole, and Razorpay holds the money. */
+function pays(payment: RazorpayPayment, session: Session): boolean {
+  return (
+    payment.order_id === session.razorpay_order_id &&
+    payment.amount === session.amount &&
+    payment.currency === session.currency &&
+    (payment.status === "captured" || payment.status === "authorized")
+  )
+}
+
 /** An amount of Medusa's, in rupees, as whole paise. */
 function paiseOf(rupees: BigNumberInput): number {
   return MathBN.mult(rupees, 100).decimalPlaces(0).toNumber()
@@ -92,7 +102,17 @@ export default class RazorpayProvider extends AbstractPaymentProvider<RazorpayKe
 
   /** Decides whether the order is paid. Medusa asks when it turns the cart into an order. */
   async authorizePayment(input: AuthorizePaymentInput): Promise<AuthorizePaymentOutput> {
-    return { status: PaymentSessionStatus.AUTHORIZED, data: input.data }
+    const session = sessionOf(input.data)
+    const payments = await this.razorpay.orderPayments(session.razorpay_order_id)
+    const paid = payments.filter((payment) => pays(payment, session))
+    const payment = paid.find(({ status }) => status === "captured") ?? paid[0]
+    if (!payment) {
+      const why = "Razorpay holds no payment for this order."
+      throw new MedusaError(MedusaError.Types.PAYMENT_AUTHORIZATION_ERROR, why)
+    }
+    const { CAPTURED, AUTHORIZED } = PaymentSessionStatus
+    const status = payment.status === "captured" ? CAPTURED : AUTHORIZED
+    return { status, data: { ...session, razorpay_payment_id: payment.id } }
   }
 
   /** Takes the money that Razorpay holds. Razorpay may have taken it by itself, so this asks first. */

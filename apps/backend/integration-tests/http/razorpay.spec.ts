@@ -67,5 +67,35 @@ medusaIntegrationTestRunner({
         expect(() => RazorpayProvider.validateOptions(live)).toThrow("needs a test key")
       })
     })
+
+    describe("a Razorpay payment", () => {
+      it.each([
+        ["nobody paid", []],
+        ["less was paid", [{ amount: 100 }]],
+        ["the payment failed", [{ status: "failed" as const }]],
+        ["the money is in another currency", [{ currency: "USD" }]],
+        ["the payment is for another order", [{ order_id: "order_2" }]],
+      ])("makes no order when %s", async (_, payments) => {
+        const { cart, key } = await cartToPayFor()
+        await startToPay(cart, key)
+        payments.forEach((payment) => razorpay.pay(payment))
+
+        const { data } = await complete(cart, key)
+
+        expect(data.type).toBe("cart")
+      })
+
+      it("makes an order that is paid, when Razorpay holds the whole amount", async () => {
+        const { cart, key } = await cartToPayFor()
+        await startToPay(cart, key)
+        razorpay.pay({ status: "failed" })
+        razorpay.pay({ id: "pay_2" })
+
+        const { data } = await complete(cart, key)
+
+        const read = await api.get(`/store/orders/${data.order.id}?fields=payment_status`, key)
+        expect(read.data.order.payment_status).toBe("captured")
+      })
+    })
   },
 })
