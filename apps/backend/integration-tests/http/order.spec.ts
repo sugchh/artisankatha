@@ -129,7 +129,6 @@ medusaIntegrationTestRunner({
     }
 
     /** The ids that Medusa answers when this reader asks for one order by its id. */
-    /** The ids that Medusa answers when this reader asks for one order by its id. */
     async function idsRead(id: string, reader: object): Promise<string[]> {
       const { data } = await api.get(`/store/orders?id=${id}`, reader)
       return data.orders.map((order: { id: string }) => order.id)
