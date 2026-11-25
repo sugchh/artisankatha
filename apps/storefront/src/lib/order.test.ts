@@ -61,6 +61,12 @@ describe("toOrder", () => {
     expect(toOrder({ ...answered, payment_status }).money).toBe("paid")
   })
 
+  it("is paid online when Razorpay holds the money, captured or not", () => {
+    const payment_collections = [{ payments: [{ provider_id: "pp_razorpay_razorpay" }] }]
+    const order = toOrder({ ...answered, payment_collections })
+    expect(order).toMatchObject({ money: "online", payment: "Paid online" })
+  })
+
   it("owes nothing once it is cancelled", () => {
     expect(toOrder({ ...answered, status: "canceled" }).money).toBe("cancelled")
   })

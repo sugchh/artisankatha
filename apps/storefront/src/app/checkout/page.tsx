@@ -8,9 +8,10 @@ import { SubmitButton } from "@/components/commerce/submit-button"
 import { NAME_MAX } from "@/lib/account"
 import { placeOrder } from "@/lib/actions/checkout"
 import { CITY_MAX, LINE_MAX } from "@/lib/address"
-import { readCheckout, readDelivery, readPayment } from "@/lib/data/checkout"
+import { readCheckout, readDelivery, readPayments } from "@/lib/data/checkout"
 import { formatFee, orderTotal } from "@/lib/delivery"
 import { pageContainer } from "@/lib/layout"
+import { RAZORPAY } from "@/lib/payment"
 
 // A checkout belongs to one shopper, so a search engine is asked to leave this page out.
 export const metadata: Metadata = { title: "Check out", robots: { index: false, follow: false } }
@@ -31,12 +32,17 @@ const BUTTON =
 const NOTICE = "rounded-sm px-4 py-3 font-bold"
 // A row of the order's sums: its name at the left, and its amount at the right.
 const SUM = "flex flex-wrap items-baseline justify-between gap-x-4 py-3"
+// A way to pay: the whole card is its radio's label. The chosen card's edge is a 2 px kajal line.
+const CHOICE =
+  "flex cursor-pointer gap-4 rounded-md border border-jute p-5 has-checked:border-kajal has-checked:outline-2 has-checked:-outline-offset-2 has-checked:outline-kajal"
 
 // What the checkout says when it refuses. The address carries a key, and the page a sentence.
 const REFUSALS: Readonly<Record<string, string>> = {
   address: "Check each field of the address, then try again.",
   delivery: "We can't deliver this bag just now. Try again in a little while.",
   order: "We couldn't place your order, and you owe nothing. Try again in a little while.",
+  window:
+    "The payment window didn't open, so nothing is ordered. Try again, or choose cash on delivery.",
 }
 
 type FieldProps = ComponentProps<"input"> & Readonly<{ label: string; name: string; hint?: string }>
@@ -63,8 +69,8 @@ function Field({ label, name, hint, ...input }: FieldProps) {
 /** The checkout: who is signed in, what the bag holds, a form for the address, and how to pay. */
 export default async function CheckoutPage({ searchParams }: Props) {
   // Three reads that don't wait for each other.
-  const reads = [readCheckout(), readDelivery(), readPayment()] as const
-  const [checkout, delivery, payment] = await Promise.all(reads)
+  const reads = [readCheckout(), readDelivery(), readPayments()] as const
+  const [checkout, delivery, payments] = await Promise.all(reads)
   // Checking out needs an account, and something to buy.
   if (!checkout) redirect("/login")
   const { customer, bag, address } = checkout
@@ -75,6 +81,7 @@ export default async function CheckoutPage({ searchParams }: Props) {
     typeof error === "string" && Object.hasOwn(REFUSALS, error) ? REFUSALS[error] : null
   // What the order comes to, or null when Medusa offers no way to deliver it.
   const total = delivery ? formatINR(orderTotal(bag.subtotal, delivery.fee)) : null
+  const canPay = total !== null && payments.length > 0
   return (
     <div className={`${pageContainer} py-12`}>
       <div className="mx-auto flex max-w-110 flex-col gap-8">
@@ -120,7 +127,7 @@ export default async function CheckoutPage({ searchParams }: Props) {
         <form
           action={placeOrder}
           aria-labelledby="checkout-heading"
-          className="flex flex-col gap-10"
+          className="group/checkout flex flex-col gap-10"
         >
           <section aria-labelledby="contact-heading">
             <div className="flex items-baseline justify-between gap-4">
@@ -225,19 +232,49 @@ export default async function CheckoutPage({ searchParams }: Props) {
               defaultValue={address?.address_2}
             />
           </section>
-          <div>
-            <h2 className="text-h3">Payment</h2>
-            {payment && total ? (
-              <p className="mt-4">
-                <span className="font-bold">{payment.name}</span>
-                <br />
-                Pay {total} in cash when the parcel comes.
-              </p>
-            ) : (
+          {canPay ? (
+            <fieldset className="min-w-0">
+              <legend>
+                <h2 className="text-h3">Payment</h2>
+              </legend>
+              <div className="mt-4 flex flex-col gap-3">
+                {payments.map(({ id, choice }, index) => (
+                  <label key={id} className={CHOICE}>
+                    <input
+                      type="radio"
+                      name="payment"
+                      value={id}
+                      defaultChecked={index === 0}
+                      data-online={id === RAZORPAY ? "" : undefined}
+                      className="mt-0.5 size-5 shrink-0 accent-kajal"
+                    />
+                    <span>
+                      <span className="block font-bold">{choice}</span>
+                      <span className="mt-1 block text-small text-dust">
+                        {id === RAZORPAY
+                          ? "A secure payment window opens over this page."
+                          : `Pay ${total} in cash when the parcel comes.`}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ) : (
+            <div>
+              <h2 className="text-h3">Payment</h2>
               <p className="mt-4">We can&apos;t take an order for this bag just now.</p>
-            )}
-          </div>
-          {payment && total ? <SubmitButton className={BUTTON}>Place order</SubmitButton> : null}
+            </div>
+          )}
+          {canPay ? (
+            <SubmitButton className={BUTTON}>
+              {/* The chosen radio decides which of the two words the button says. */}
+              <span className="hidden group-has-[[data-online]:checked]/checkout:inline">
+                Pay {total}
+              </span>
+              <span className="group-has-[[data-online]:checked]/checkout:hidden">Place order</span>
+            </SubmitButton>
+          ) : null}
         </form>
       </div>
     </div>

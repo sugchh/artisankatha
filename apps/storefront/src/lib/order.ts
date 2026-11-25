@@ -1,7 +1,7 @@
 import { INDIAN_STATES, toPaise, type Paise } from "@artisankatha/shared"
 
 import type { SavedAddress } from "@/lib/checkout"
-import { toPayment } from "@/lib/payment"
+import { RAZORPAY, toPayments, type Payment } from "@/lib/payment"
 
 /** One line of an order: a piece, how many of it, and what they cost together. */
 export type OrderLine = Readonly<{ id: string; title: string; quantity: number; total: Paise }>
@@ -11,7 +11,7 @@ export type Order = Readonly<{
   /** The number that a shopper reads, and that the operator finds in Admin. */
   number: number
   /** Where the order's money stands. */
-  money: "due" | "paid" | "cancelled"
+  money: "due" | "paid" | "online" | "cancelled"
   lines: readonly OrderLine[]
   /** How many pieces the lines hold. */
   count: number
@@ -20,7 +20,7 @@ export type Order = Readonly<{
   total: Paise
   /** Where the parcel goes, one line of text for each line of the address. */
   address: readonly string[]
-  /** How the shopper pays, or null when the store has no name for it. */
+  /** How the order is paid, or null when the store has no name for it. */
   payment: string | null
 }>
 
@@ -64,9 +64,11 @@ function asked<Part>(part: Part | null | undefined, name: string): Part {
 // What Medusa says of a payment that the operator captured, also when money went back later.
 const PAID = ["captured", "partially_refunded", "refunded"]
 
-/** A cancelled order owes nothing. The operator captures a payment when the cash has come. */
-function moneyOf(order: StoreOrder): Order["money"] {
+/** Where an order's money stands. The operator captures a cash payment when the cash has come. */
+function moneyOf(order: StoreOrder, payment: Payment | undefined): Order["money"] {
   if (order.status === "canceled") return "cancelled"
+  // Medusa makes such an order only when Razorpay holds the money, so nothing is due at the door.
+  if (payment?.id === RAZORPAY) return "online"
   return PAID.includes(order.payment_status) ? "paid" : "due"
 }
 
@@ -96,16 +98,16 @@ export function toOrder(order: StoreOrder): Order {
   const payments = asked(order.payment_collections, "payment_collections").flatMap(
     (collection) => collection.payments ?? []
   )
-  const providers = payments.map(({ provider_id }) => ({ id: provider_id }))
+  const [payment] = toPayments(payments.map(({ provider_id }) => ({ id: provider_id })))
   return {
     number: asked(order.display_id, "display_id"),
-    money: moneyOf(order),
+    money: moneyOf(order, payment),
     lines,
     count: lines.reduce((sum, { quantity }) => sum + quantity, 0),
     subtotal: toPaise(order.item_total),
     delivery: { name: method.name, fee: toPaise(order.shipping_total) },
     total: toPaise(order.total),
     address: addressLines(asked(order.shipping_address, "shipping_address")),
-    payment: toPayment(providers)?.name ?? null,
+    payment: payment?.record ?? null,
   }
 }

@@ -7,7 +7,7 @@ import { askedAddress } from "@/lib/address"
 import { readCheckout, readDelivery } from "@/lib/data/checkout"
 import { clearCartId, readSessionToken } from "@/lib/medusa/cookies"
 import { medusa } from "@/lib/medusa/sdk"
-import { CASH_ON_DELIVERY } from "@/lib/payment"
+import { CASH_ON_DELIVERY, paymentSession, RAZORPAY, SESSION_FIELDS } from "@/lib/payment"
 
 /** Ties a cart to the token's customer. Answers false when Medusa no longer accepts the token. */
 async function claimCart(cartId: string, token: string): Promise<boolean> {
@@ -22,8 +22,8 @@ async function claimCart(cartId: string, token: string): Promise<boolean> {
   }
 }
 
-/** Saves the form's delivery address on the signed-in shopper's cart, and answers the cart's id. */
-async function saveAddress(formData: FormData): Promise<string> {
+/** Saves the form's delivery address on the signed-in shopper's cart, and answers the cart. */
+async function saveAddress(formData: FormData) {
   // The page asks for a sign-in, and a post can come without the page. So the function asks too.
   const token = await readSessionToken()
   if (!token) redirect("/login")
@@ -38,36 +38,61 @@ async function saveAddress(formData: FormData): Promise<string> {
     await clearCartId()
     redirect("/bag")
   }
-  const { bag } = checkout
+  const { bag, customer } = checkout
   if (!bag || bag.count === 0) redirect("/bag")
   if (!(await claimCart(bag.id, token))) redirect("/login")
 
   // Written whole, and twice: Medusa replaces an address, and the bill goes where the parcel goes.
   const both = { shipping_address: address, billing_address: address }
-  await medusa().store.cart.update(bag.id, both, { fields: "id" })
-  return bag.id
+  const fields = ["id", ...SESSION_FIELDS].join(",")
+  const { cart } = await medusa().store.cart.update(bag.id, both, { fields })
+  return { cart, prefill: { name: customer.name, email: customer.email, contact: address.phone } }
 }
 
-/** Place order: the form on /checkout posts a delivery address, and the shopper pays in cash. */
-export async function placeOrder(formData: FormData): Promise<void> {
-  const cartId = await saveAddress(formData)
+/** Says how the cart is delivered and paid. Answers Medusa's payment session, or null without one. */
+async function openSession(cartId: string, provider_id: string) {
   const { cart, payment } = medusa().store
-
   // Medusa names the way to deliver and works its price out. The form sends neither.
   const delivery = await readDelivery()
   if (!delivery) redirect("/checkout?error=delivery")
   const method = { option_id: delivery.id }
   const fields = "id,payment_collection.id"
   const withMethod = await cart.addShippingMethod(cartId, method, { fields })
+  try {
+    // A payment session says how the shopper pays. Its amount is the cart's total, from Medusa.
+    const opened = await payment.initiatePaymentSession(withMethod.cart, { provider_id })
+    const sessions = opened.payment_collection.payment_sessions
+    return sessions?.find((session) => session.provider_id === provider_id) ?? null
+  } catch (error) {
+    // The provider didn't answer, so there is nothing to pay yet.
+    if (error instanceof FetchError) return null
+    throw error
+  }
+}
 
-  // A payment session says how the shopper pays. Its amount is the cart's total, from Medusa.
-  await payment.initiatePaymentSession(withMethod.cart, { provider_id: CASH_ON_DELIVERY })
+/** Asks Medusa for the order, and opens its page. Comes back when Medusa makes none. */
+async function complete(cartId: string): Promise<void> {
+  try {
+    // Medusa turns a cart into an order once. A second press gets the same order.
+    const placed = await medusa().store.cart.complete(cartId, { fields: "id" })
+    if (placed.type !== "order") return
+    // The bag is an order now, so this browser forgets the cart.
+    await clearCartId()
+    redirect(`/order/confirmed/${placed.order.id}`)
+  } catch (error) {
+    // Medusa refused, so there is no order. After any other error nobody knows, and it goes on.
+    if (error instanceof FetchError && error.status === 400) return
+    throw error
+  }
+}
 
-  // Medusa turns a cart into an order once. A second press gets the same order.
-  const placed = await cart.complete(cartId, { fields: "id" })
-  if (placed.type !== "order") redirect("/checkout?error=order")
-
-  // The bag is an order now, so this browser forgets the cart.
-  await clearCartId()
-  redirect(`/order/confirmed/${placed.order.id}`)
+/** Place order: the form on /checkout posts a delivery address, and the shopper pays in cash. */
+export async function placeOrder(formData: FormData): Promise<void> {
+  const { cart } = await saveAddress(formData)
+  // Paying online needs the window. A browser that can't open it posts the form to here.
+  if (formData.get("payment") !== CASH_ON_DELIVERY) redirect("/checkout?error=window")
+  // An online payment that stands can be paid already. Then nothing is due at the door.
+  if (paymentSession(cart, RAZORPAY)) await complete(cart.id)
+  if (await openSession(cart.id, CASH_ON_DELIVERY)) await complete(cart.id)
+  redirect("/checkout?error=order")
 }

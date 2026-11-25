@@ -1,27 +1,34 @@
 import { describe, expect, it } from "vitest"
 
-import { CASH_ON_DELIVERY, toPayment } from "./payment"
+import { CASH_ON_DELIVERY, paymentSession, RAZORPAY, toPayments } from "./payment"
 
-describe("toPayment", () => {
-  it("names cash on delivery when Medusa offers it", () => {
-    expect(toPayment([{ id: CASH_ON_DELIVERY }])).toEqual({
-      id: "pp_system_default",
-      name: "Cash on delivery",
-    })
+const ids = (providers: string[]) => toPayments(providers.map((id) => ({ id }))).map(({ id }) => id)
+
+describe("toPayments", () => {
+  it("puts Pay online before cash, whatever Medusa's order is", () => {
+    expect(ids([CASH_ON_DELIVERY, RAZORPAY])).toEqual([RAZORPAY, CASH_ON_DELIVERY])
+  })
+
+  it("offers cash alone when the backend has no Razorpay", () => {
+    expect(ids([CASH_ON_DELIVERY])).toEqual([CASH_ON_DELIVERY])
   })
 
   it("leaves out a provider that the store has no name for", () => {
-    expect(toPayment([{ id: "pp_unknown" }, { id: CASH_ON_DELIVERY }])?.name).toBe(
-      "Cash on delivery"
-    )
-    expect(toPayment([{ id: "pp_unknown" }])).toBeNull()
+    expect(ids(["pp_unknown", "constructor"])).toEqual([])
+  })
+})
+
+describe("paymentSession", () => {
+  const session = { id: "payses_1", provider_id: RAZORPAY, data: { amount: 84900 } }
+  const cart = { payment_collection: { id: "pay_col_1", payment_sessions: [session] } }
+
+  it("finds the cart's session with a provider, and the collection it is in", () => {
+    expect(paymentSession(cart, RAZORPAY)).toEqual({ ...session, collectionId: "pay_col_1" })
   })
 
-  it("answers null when Medusa offers no way to pay", () => {
-    expect(toPayment([])).toBeNull()
-  })
-
-  it("takes no name from an object's own machinery", () => {
-    expect(toPayment([{ id: "constructor" }])).toBeNull()
+  it("finds none for another provider, or for a cart that nobody has started to pay for", () => {
+    expect(paymentSession(cart, CASH_ON_DELIVERY)).toBeNull()
+    expect(paymentSession({}, RAZORPAY)).toBeNull()
+    expect(paymentSession({ payment_collection: { id: "pay_col_1" } }, RAZORPAY)).toBeNull()
   })
 })
