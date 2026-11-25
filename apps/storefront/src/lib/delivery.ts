@@ -1,0 +1,23 @@
+import { formatINR, paise, toPaise, type Paise } from "@artisankatha/shared"
+
+/** How a cart is delivered: the name that a shopper reads, and what Medusa charges for it. */
+export type Delivery = Readonly<{ name: string; fee: Paise }>
+
+/** The part of a Store API shipping option that a delivery is made from. Its amount is in rupees. */
+type StoreOption = Readonly<{ name: string; amount: number }>
+
+/** The store's one way to deliver, from the options that Medusa offers a cart, or null. */
+export function toDelivery(options: readonly StoreOption[]): Delivery | null {
+  const [option] = options
+  return option ? { name: option.name, fee: toPaise(option.amount) } : null
+}
+
+/** A delivery's fee as a shopper reads it. */
+export function formatFee(fee: Paise): string {
+  return fee === 0 ? "Free" : formatINR(fee)
+}
+
+/** What an order comes to: its pieces and their delivery. */
+export function orderTotal(subtotal: Paise, fee: Paise): Paise {
+  return paise(subtotal + fee)
+}
