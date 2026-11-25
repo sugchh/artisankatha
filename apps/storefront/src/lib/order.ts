@@ -1,0 +1,111 @@
+import { INDIAN_STATES, toPaise, type Paise } from "@artisankatha/shared"
+
+import type { SavedAddress } from "@/lib/checkout"
+import { toPayment } from "@/lib/payment"
+
+/** One line of an order: a piece, how many of it, and what they cost together. */
+export type OrderLine = Readonly<{ id: string; title: string; quantity: number; total: Paise }>
+
+/** An order as its page shows it. Every amount is Medusa's. */
+export type Order = Readonly<{
+  /** The number that a shopper reads, and that the operator finds in Admin. */
+  number: number
+  /** Where the order's money stands. */
+  money: "due" | "paid" | "cancelled"
+  lines: readonly OrderLine[]
+  /** How many pieces the lines hold. */
+  count: number
+  subtotal: Paise
+  delivery: Readonly<{ name: string; fee: Paise }>
+  total: Paise
+  /** Where the parcel goes, one line of text for each line of the address. */
+  address: readonly string[]
+  /** How the shopper pays, or null when the store has no name for it. */
+  payment: string | null
+}>
+
+/** The part of a Store API order that its page is made from. Its amounts are in rupees. */
+type StoreOrder = Readonly<{
+  display_id?: number
+  status: string
+  payment_status: string
+  item_total: number
+  shipping_total: number
+  total: number
+  items?: readonly StoreLine[] | null
+  shipping_address?: StoreAddress | null
+  shipping_methods?: readonly Readonly<{ name: string }>[] | null
+  payment_collections?: readonly StoreCollection[] | null
+}>
+type StoreLine = Readonly<{
+  id: string
+  title: string
+  product_title?: string | null
+  quantity: number
+  total: number
+}>
+type StoreAddress = Readonly<Partial<Record<keyof SavedAddress, string | null>>>
+type StoreCollection = Readonly<{ payments?: readonly Readonly<{ provider_id: string }>[] }>
+
+// A Medusa order's id: "order_" and 26 capital letters and digits.
+const ORDER_ID = /^order_[0-9A-Z]{26}$/
+
+/** Whether a text from an address bar can be an order's id. */
+export function isOrderId(text: string): boolean {
+  return ORDER_ID.test(text)
+}
+
+/** A part that the read must ask for. Medusa drops a field that it doesn't take, with no error. */
+function asked<Part>(part: Part | null | undefined, name: string): Part {
+  if (part === null || part === undefined) throw new Error(`The order's read must ask for ${name}.`)
+  return part
+}
+
+// What Medusa says of a payment that the operator captured, also when money went back later.
+const PAID = ["captured", "partially_refunded", "refunded"]
+
+/** A cancelled order owes nothing. The operator captures a payment when the cash has come. */
+function moneyOf(order: StoreOrder): Order["money"] {
+  if (order.status === "canceled") return "cancelled"
+  return PAID.includes(order.payment_status) ? "paid" : "due"
+}
+
+/** An address as a parcel's label shows it, with the state's name and the phone in groups. */
+function addressLines(address: StoreAddress): string[] {
+  const state = INDIAN_STATES.find(({ code }) => code === address.province)?.name
+  const phone = address.phone?.replace(/^\+91(\d{5})(\d{5})$/, "+91 $1 $2")
+  const lines = [
+    `${address.first_name ?? ""} ${address.last_name ?? ""}`,
+    address.address_1,
+    address.address_2,
+    `${address.city ?? ""}, ${state ?? address.province ?? ""} ${address.postal_code ?? ""}`,
+    phone,
+  ]
+  return lines.filter((line): line is string => Boolean(line?.trim()))
+}
+
+/** Turns an order from the Store API into the order that its page shows. */
+export function toOrder(order: StoreOrder): Order {
+  const lines = asked(order.items, "items").map((item) => ({
+    id: item.id,
+    title: item.product_title ?? item.title,
+    quantity: item.quantity,
+    total: toPaise(item.total),
+  }))
+  const method = asked(order.shipping_methods?.[0], "shipping_methods")
+  const payments = asked(order.payment_collections, "payment_collections").flatMap(
+    (collection) => collection.payments ?? []
+  )
+  const providers = payments.map(({ provider_id }) => ({ id: provider_id }))
+  return {
+    number: asked(order.display_id, "display_id"),
+    money: moneyOf(order),
+    lines,
+    count: lines.reduce((sum, { quantity }) => sum + quantity, 0),
+    subtotal: toPaise(order.item_total),
+    delivery: { name: method.name, fee: toPaise(order.shipping_total) },
+    total: toPaise(order.total),
+    address: addressLines(asked(order.shipping_address, "shipping_address")),
+    payment: toPayment(providers)?.name ?? null,
+  }
+}
