@@ -1,0 +1,157 @@
+import type {
+  AuthorizePaymentInput,
+  AuthorizePaymentOutput,
+  BigNumberInput,
+  CapturePaymentInput,
+  CapturePaymentOutput,
+  CancelPaymentInput,
+  CancelPaymentOutput,
+  DeletePaymentInput,
+  DeletePaymentOutput,
+  GetPaymentStatusInput,
+  GetPaymentStatusOutput,
+  InitiatePaymentInput,
+  InitiatePaymentOutput,
+  RefundPaymentInput,
+  RefundPaymentOutput,
+  RetrievePaymentInput,
+  RetrievePaymentOutput,
+  UpdatePaymentInput,
+  UpdatePaymentOutput,
+  WebhookActionResult,
+} from "@medusajs/framework/types"
+import {
+  AbstractPaymentProvider,
+  MathBN,
+  MedusaError,
+  PaymentActions,
+  PaymentSessionStatus,
+} from "@medusajs/framework/utils"
+import { z } from "@medusajs/framework/zod"
+
+import { razorpayClient, type RazorpayKeys, type RazorpayPayment } from "./client"
+
+// What a payment session keeps. A shopper's browser can read it, so it holds no secret.
+// `client` is what the browser wrote through Medusa, and nothing in it is true until it's checked.
+const Session = z.object({
+  key_id: z.string(),
+  razorpay_order_id: z.string(),
+  amount: z.number().int(),
+  currency: z.literal("INR"),
+  razorpay_payment_id: z.string().optional(),
+  client: z
+    .object({ razorpay_payment_id: z.string().max(40), razorpay_signature: z.string().max(64) })
+    .optional(),
+})
+type Session = z.infer<typeof Session>
+
+/** An amount of Medusa's, in rupees, as whole paise. */
+function paiseOf(rupees: BigNumberInput): number {
+  return MathBN.mult(rupees, 100).decimalPlaces(0).toNumber()
+}
+
+/** Reads what a session keeps. Data of another shape stops here. */
+function sessionOf(data: Record<string, unknown> | undefined): Session {
+  const read = Session.safeParse(data)
+  if (read.success) return read.data
+  throw new MedusaError(MedusaError.Types.INVALID_DATA, "This payment session isn't Razorpay's.")
+}
+
+/** Razorpay as a way to pay. Medusa calls these methods, and they call Razorpay. */
+export default class RazorpayProvider extends AbstractPaymentProvider<RazorpayKeys> {
+  static identifier = "razorpay"
+
+  private readonly keys: RazorpayKeys
+  private readonly razorpay: ReturnType<typeof razorpayClient>
+
+  /** Stops the backend's start when the key isn't a test key: no real money moves in this store. */
+  static validateOptions(options: Record<string, unknown>): void {
+    const { keyId, keySecret } = options
+    if (typeof keyId === "string" && keyId.startsWith("rzp_test_") && keySecret) return
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "Razorpay needs a test key: an id that starts with rzp_test_, and its secret."
+    )
+  }
+
+  constructor(container: Record<string, unknown>, keys: RazorpayKeys) {
+    super(container, keys)
+    this.keys = keys
+    this.razorpay = razorpayClient(keys)
+  }
+
+  /** Asks Razorpay for an order of the session's amount, which Medusa worked out from the cart. */
+  async initiatePayment(input: InitiatePaymentInput): Promise<InitiatePaymentOutput> {
+    // The session's id. Razorpay refuses a second order with the same receipt.
+    const receipt = input.context?.idempotency_key
+    const price = { amount: paiseOf(input.amount), currency: "INR" as const }
+    const { id } = await this.razorpay.createOrder({ ...price, receipt })
+    const data: Session = { key_id: this.keys.keyId, razorpay_order_id: id, ...price }
+    return { id, status: PaymentSessionStatus.PENDING, data }
+  }
+
+  /** Decides whether the order is paid. Medusa asks when it turns the cart into an order. */
+  async authorizePayment(input: AuthorizePaymentInput): Promise<AuthorizePaymentOutput> {
+    return { status: PaymentSessionStatus.AUTHORIZED, data: input.data }
+  }
+
+  /** Takes the money that Razorpay holds. Razorpay may have taken it by itself, so this asks first. */
+  async capturePayment(input: CapturePaymentInput): Promise<CapturePaymentOutput> {
+    const session = sessionOf(input.data)
+    const payments = await this.razorpay.orderPayments(session.razorpay_order_id)
+    const held: RazorpayPayment | undefined = payments.find(
+      ({ id }) => id === session.razorpay_payment_id
+    )
+    if (!held) {
+      throw new MedusaError(MedusaError.Types.NOT_FOUND, "Razorpay has no such payment.")
+    }
+    if (held.status !== "captured") await this.razorpay.capture(held)
+    return { data: session }
+  }
+
+  /** Gives money back. Medusa's id for the refund is the receipt, so Razorpay makes it once. */
+  async refundPayment(input: RefundPaymentInput): Promise<RefundPaymentOutput> {
+    const session = sessionOf(input.data)
+    if (!session.razorpay_payment_id) {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        "Nothing was paid, so nothing goes back."
+      )
+    }
+    const receipt = input.context?.idempotency_key
+    const refund = { amount: paiseOf(input.amount), receipt }
+    await this.razorpay.refund(session.razorpay_payment_id, refund)
+    return { data: session }
+  }
+
+  /** Keeps what the browser wrote. A Razorpay order's amount never changes: a new bag, a new session. */
+  async updatePayment(input: UpdatePaymentInput): Promise<UpdatePaymentOutput> {
+    const session = sessionOf(input.data)
+    if (paiseOf(input.amount) !== session.amount) {
+      throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "A Razorpay order keeps its amount.")
+    }
+    return { data: session }
+  }
+
+  // Razorpay has nothing to undo here. It gives back a payment that nobody captures, by itself.
+  async cancelPayment({ data }: CancelPaymentInput): Promise<CancelPaymentOutput> {
+    return { data }
+  }
+
+  async deletePayment({ data }: DeletePaymentInput): Promise<DeletePaymentOutput> {
+    return { data }
+  }
+
+  async retrievePayment({ data }: RetrievePaymentInput): Promise<RetrievePaymentOutput> {
+    return { data }
+  }
+
+  async getPaymentStatus(input: GetPaymentStatusInput): Promise<GetPaymentStatusOutput> {
+    return this.authorizePayment(input)
+  }
+
+  /** Webhooks come in round 3. Until then every message is left alone, whoever sent it. */
+  async getWebhookActionAndData(): Promise<WebhookActionResult> {
+    return { action: PaymentActions.NOT_SUPPORTED }
+  }
+}

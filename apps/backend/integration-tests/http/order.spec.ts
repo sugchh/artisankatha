@@ -22,7 +22,8 @@ medusaIntegrationTestRunner({
 
         const { data } = await api.get(`/store/payment-providers?region_id=${region}`, key)
 
-        expect(data.payment_providers).toMatchObject([{ id: CASH_ON_DELIVERY }])
+        const cash = expect.objectContaining({ id: CASH_ON_DELIVERY })
+        expect(data.payment_providers).toContainEqual(cash)
       })
 
       it("is refused while the cart has no payment", async () => {

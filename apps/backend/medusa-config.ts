@@ -11,6 +11,20 @@ function setting(name: string): string {
   return value
 }
 
+// Razorpay as a way to pay. A backend without its keys has none, and takes cash only.
+const razorpay = process.env.RAZORPAY_KEY_ID
+  ? [
+      {
+        resolve: "./src/modules/razorpay",
+        id: "razorpay",
+        options: {
+          keyId: setting("RAZORPAY_KEY_ID"),
+          keySecret: setting("RAZORPAY_KEY_SECRET"),
+        },
+      },
+    ]
+  : []
+
 module.exports = defineConfig({
   projectConfig: {
     databaseUrl: setting("DATABASE_URL"),
@@ -23,4 +37,5 @@ module.exports = defineConfig({
       cookieSecret: setting("COOKIE_SECRET"),
     },
   },
+  modules: [{ resolve: "@medusajs/medusa/payment", options: { providers: razorpay } }],
 })
