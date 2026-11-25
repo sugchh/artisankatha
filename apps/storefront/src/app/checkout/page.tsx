@@ -4,9 +4,8 @@ import Link from "next/link"
 import { redirect } from "next/navigation"
 import type { ComponentProps } from "react"
 
-import { SubmitButton } from "@/components/commerce/submit-button"
+import { CheckoutForm } from "@/components/commerce/checkout-form"
 import { NAME_MAX } from "@/lib/account"
-import { placeOrder } from "@/lib/actions/checkout"
 import { CITY_MAX, LINE_MAX } from "@/lib/address"
 import { readCheckout, readDelivery, readPayments } from "@/lib/data/checkout"
 import { formatFee, orderTotal } from "@/lib/delivery"
@@ -124,10 +123,21 @@ export default async function CheckoutPage({ searchParams }: Props) {
             ) : null}
           </dl>
         </section>
-        <form
-          action={placeOrder}
-          aria-labelledby="checkout-heading"
-          className="group/checkout flex flex-col gap-10"
+        <CheckoutForm
+          buttonClass={BUTTON}
+          label={
+            canPay ? (
+              <>
+                {/* The chosen radio decides which of the two words the button says. */}
+                <span className="hidden group-has-[[data-online]:checked]/checkout:inline">
+                  Pay {total}
+                </span>
+                <span className="group-has-[[data-online]:checked]/checkout:hidden">
+                  Place order
+                </span>
+              </>
+            ) : null
+          }
         >
           <section aria-labelledby="contact-heading">
             <div className="flex items-baseline justify-between gap-4">
@@ -266,16 +276,7 @@ export default async function CheckoutPage({ searchParams }: Props) {
               <p className="mt-4">We can&apos;t take an order for this bag just now.</p>
             </div>
           )}
-          {canPay ? (
-            <SubmitButton className={BUTTON}>
-              {/* The chosen radio decides which of the two words the button says. */}
-              <span className="hidden group-has-[[data-online]:checked]/checkout:inline">
-                Pay {total}
-              </span>
-              <span className="group-has-[[data-online]:checked]/checkout:hidden">Place order</span>
-            </SubmitButton>
-          ) : null}
-        </form>
+        </CheckoutForm>
       </div>
     </div>
   )
