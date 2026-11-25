@@ -1,3 +1,4 @@
+import { Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import RazorpayProvider from "../../src/modules/razorpay/service"
@@ -10,6 +11,9 @@ jest.setTimeout(60 * 1000)
 // Every request to Razorpay goes to this stand-in. The keys in setup.js are nobody's.
 const razorpay = standInRazorpay()
 beforeEach(() => razorpay.reset())
+
+// Made with openssl: printf 'order_Test1|pay_Test1' | openssl dgst -sha256 -hmac 'not-a-real-secret'
+const SIGNATURE = "74f9b9a673d10e8c49d1667be8e68af36a04d251654238ce8f3cd9d4e8ba660b"
 
 medusaIntegrationTestRunner({
   testSuite: ({ api, getContainer }) => {
@@ -95,6 +99,83 @@ medusaIntegrationTestRunner({
 
         const read = await api.get(`/store/orders/${data.order.id}?fields=payment_status`, key)
         expect(read.data.order.payment_status).toBe("captured")
+      })
+
+      it.each([
+        ["takes", "Razorpay made", SIGNATURE, 200],
+        ["refuses", "nobody made", SIGNATURE.replace("2", "3"), 400],
+      ])("%s a signature that %s", async (_, __, razorpay_signature, expected) => {
+        const { cart, key } = await cartToPayFor()
+        const { path } = await startToPay(cart, key)
+        razorpay.pay()
+        const client_data = { razorpay_payment_id: "pay_Test1", razorpay_signature }
+        await api.post(path, { client_data }, key)
+
+        const { status } = await complete(cart, key)
+
+        expect(status).toBe(expected)
+      })
+    })
+
+    describe("after a Razorpay payment", () => {
+      it("needs a new session when the bag changes", async () => {
+        const { cart, key, items } = await cartToPayFor()
+        await startToPay(cart, key)
+        razorpay.pay()
+        await api.post(`/store/carts/${cart}/line-items`, items[0], key)
+
+        const { status, data } = await complete(cart, key)
+
+        expect(status).toBe(400)
+        expect(data.message).toBe("Payment sessions are required to complete cart")
+      })
+
+      it("keeps nothing about the payer but the payment's id", async () => {
+        const { cart, key } = await cartToPayFor()
+        await startToPay(cart, key)
+        razorpay.pay()
+        await complete(cart, key)
+
+        const [payment] = await getContainer().resolve(Modules.PAYMENT).listPayments({})
+
+        expect(payment.data).toMatchObject({ razorpay_payment_id: "pay_Test1" })
+        expect(JSON.stringify(payment)).not.toContain("asha@example.com")
+      })
+
+      const capture = {
+        call: "POST /payments/pay_Test1/capture",
+        body: { amount: 84900, currency: "INR" },
+      }
+      it.each([
+        ["takes the money once, when Razorpay holds it", "authorized" as const, [capture]],
+        ["takes nothing more, when Razorpay took it by itself", "captured" as const, []],
+      ])("%s", async (_, later, expected) => {
+        const { cart, key } = await cartToPayFor()
+        await startToPay(cart, key)
+        const held = razorpay.pay({ status: "authorized" })
+        await complete(cart, key)
+        held.status = later
+        const payments = getContainer().resolve(Modules.PAYMENT)
+        const [payment] = await payments.listPayments({})
+
+        await payments.capturePayment({ payment_id: payment.id })
+
+        expect(razorpay.asked.filter(({ call }) => call.endsWith("/capture"))).toEqual(expected)
+      })
+
+      it("gives the money back, in paise", async () => {
+        const { cart, key } = await cartToPayFor()
+        await startToPay(cart, key)
+        razorpay.pay()
+        await complete(cart, key)
+        const payments = getContainer().resolve(Modules.PAYMENT)
+        const [payment] = await payments.listPayments({})
+
+        await payments.refundPayment({ payment_id: payment.id, amount: 100 })
+
+        const refunds = razorpay.asked.filter(({ call }) => call.endsWith("/refund"))
+        const body = { amount: 10000, receipt: expect.stringMatching(/^ref_/) }
+        expect(refunds).toEqual([{ call: "POST /payments/pay_Test1/refund", body }])
       })
     })
   },

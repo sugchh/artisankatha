@@ -28,7 +28,7 @@ import {
   PaymentSessionStatus,
 } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
-
+import { isSigned } from "./signature"
 import { razorpayClient, type RazorpayKeys, type RazorpayPayment } from "./client"
 
 // What a payment session keeps. A shopper's browser can read it, so it holds no secret.
@@ -103,6 +103,10 @@ export default class RazorpayProvider extends AbstractPaymentProvider<RazorpayKe
   /** Decides whether the order is paid. Medusa asks when it turns the cart into an order. */
   async authorizePayment(input: AuthorizePaymentInput): Promise<AuthorizePaymentOutput> {
     const session = sessionOf(input.data)
+    const claim = session.client
+    if (claim && !isSigned(session.razorpay_order_id, claim, this.keys.keySecret)) {
+      throw new MedusaError(MedusaError.Types.INVALID_DATA, "Razorpay didn't sign this payment.")
+    }
     const payments = await this.razorpay.orderPayments(session.razorpay_order_id)
     const paid = payments.filter((payment) => pays(payment, session))
     const payment = paid.find(({ status }) => status === "captured") ?? paid[0]
