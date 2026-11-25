@@ -1,10 +1,39 @@
 import type { ExecArgs, MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
-import { createRegionsWorkflow, updateStoresWorkflow } from "@medusajs/medusa/core-flows"
+import {
+  createRegionsWorkflow,
+  createShippingProfilesWorkflow,
+  updateStoresWorkflow,
+} from "@medusajs/medusa/core-flows"
+
+import { setUpDeliveryWorkflow } from "../workflows/set-up-delivery"
 
 const STORE_NAME = "ArtisanKatha"
 const CURRENCY = "inr"
 const REGION = { name: "India", currency_code: CURRENCY, countries: ["in"] }
+
+/** The profile that Admin's "Default Shipping Profile" names. `medusa db:migrate` makes it. */
+async function defaultProfileId(container: MedusaContainer): Promise<string> {
+  const fulfillment = container.resolve(Modules.FULFILLMENT)
+  const [profile] = await fulfillment.listShippingProfiles({ type: "default" })
+  if (profile) return profile.id
+  // A test's database has none.
+  const { result } = await createShippingProfilesWorkflow(container).run({
+    input: { data: [{ name: "Default Shipping Profile", type: "default" }] },
+  })
+  return result[0].id
+}
+
+/** Lets a sales channel deliver in India. A store that has a shipping option keeps the one it has. */
+async function ensureDelivery(container: MedusaContainer, salesChannelId: string): Promise<void> {
+  const fulfillment = container.resolve(Modules.FULFILLMENT)
+  const [option] = await fulfillment.listShippingOptions({}, { take: 1 })
+  if (option) return
+  const shipping_profile_id = await defaultProfileId(container)
+  await setUpDeliveryWorkflow(container).run({
+    input: { sales_channel_id: salesChannelId, shipping_profile_id },
+  })
+}
 
 /**
  * Sets the store up to sell in India, in rupees. A second run changes nothing.
@@ -36,6 +65,11 @@ export async function setupStore(container: MedusaContainer): Promise<{ publisha
   if (regions.length === 0) {
     await createRegionsWorkflow(container).run({ input: { regions: [REGION] } })
   }
+  if (!store.default_sales_channel_id) {
+    throw new Error("The store has no sales channel. Medusa makes one when the backend starts.")
+  }
+  await ensureDelivery(container, store.default_sales_channel_id)
+
   const [key] = await container.resolve(Modules.API_KEY).listApiKeys({ type: "publishable" })
   if (!key) {
     throw new Error("No publishable key exists. Medusa makes one when the backend starts.")
