@@ -8,6 +8,8 @@ import { readCheckout, readDelivery } from "@/lib/data/checkout"
 import { clearCartId, readSessionToken } from "@/lib/medusa/cookies"
 import { medusa } from "@/lib/medusa/sdk"
 import { CASH_ON_DELIVERY, paymentSession, RAZORPAY, SESSION_FIELDS } from "@/lib/payment"
+import { readCart } from "@/lib/data/bag"
+import { askedClaim, toHandoff, type Handoff } from "@/lib/razorpay"
 
 /** Ties a cart to the token's customer. Answers false when Medusa no longer accepts the token. */
 async function claimCart(cartId: string, token: string): Promise<boolean> {
@@ -95,4 +97,30 @@ export async function placeOrder(formData: FormData): Promise<void> {
   if (paymentSession(cart, RAZORPAY)) await complete(cart.id)
   if (await openSession(cart.id, CASH_ON_DELIVERY)) await complete(cart.id)
   redirect("/checkout?error=order")
+}
+
+/** Pay: saves the address and starts an online payment. Answers what Razorpay's window needs. */
+export async function startPayment(formData: FormData): Promise<Handoff | null> {
+  const { cart, prefill } = await saveAddress(formData)
+  // A session that stands is for this total. If it's paid already, this press places the order.
+  const standing = paymentSession(cart, RAZORPAY)
+  if (standing) await complete(cart.id)
+  const session = standing ?? (await openSession(cart.id, RAZORPAY))
+  return session && toHandoff(session.data, prefill)
+}
+
+/** After the window: hands Medusa the claim and asks for the order. Comes back when there is none. */
+export async function finishPayment(sent: unknown): Promise<"changed" | "unconfirmed"> {
+  const claim = askedClaim(sent)
+  if (!claim) return "unconfirmed"
+  const cart = await readCart(SESSION_FIELDS)
+  const session = cart && paymentSession(cart, RAZORPAY)
+  // Medusa drops the session when the bag changes, so this payment is for another total.
+  if (!session) return "changed"
+
+  // Razorpay signed the claim. Medusa's provider checks that, and asks Razorpay for the payment.
+  const { payment } = medusa().store
+  await payment.updatePaymentSession(session.collectionId, session.id, { client_data: claim })
+  await complete(cart.id)
+  return "unconfirmed"
 }
