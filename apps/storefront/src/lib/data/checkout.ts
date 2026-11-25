@@ -4,9 +4,11 @@ import { toBag, type Bag } from "@/lib/bag"
 import { isAnothersCart, savedAddress, type SavedAddress } from "@/lib/checkout"
 import { readCustomer, type Customer } from "@/lib/data/account"
 import { readCart } from "@/lib/data/bag"
+import { regionId } from "@/lib/data/pieces"
 import { toDelivery, type Delivery } from "@/lib/delivery"
 import { readCartId } from "@/lib/medusa/cookies"
 import { medusa } from "@/lib/medusa/sdk"
+import { toPayment, type Payment } from "@/lib/payment"
 
 /** What the checkout reads from a cart beside the bag: whose cart it is, and where it goes. */
 const OWNER_AND_ADDRESS = [
@@ -57,4 +59,11 @@ export async function readDelivery(): Promise<Delivery | null> {
     if (error instanceof FetchError && error.status === 404) return null
     throw error
   }
+}
+
+/** How a shopper pays in the store's region, or null when Medusa offers no way the store names. */
+export async function readPayment(): Promise<Payment | null> {
+  const query = { region_id: await regionId(), fields: "id" }
+  const { payment_providers } = await medusa().store.payment.listPaymentProviders(query)
+  return toPayment(payment_providers)
 }

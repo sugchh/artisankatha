@@ -4,10 +4,11 @@ import Link from "next/link"
 import { redirect } from "next/navigation"
 import type { ComponentProps } from "react"
 
+import { SubmitButton } from "@/components/commerce/submit-button"
 import { NAME_MAX } from "@/lib/account"
-import { saveAddress } from "@/lib/actions/checkout"
+import { placeOrder } from "@/lib/actions/checkout"
 import { CITY_MAX, LINE_MAX } from "@/lib/address"
-import { readCheckout, readDelivery } from "@/lib/data/checkout"
+import { readCheckout, readDelivery, readPayment } from "@/lib/data/checkout"
 import { formatFee, orderTotal } from "@/lib/delivery"
 import { pageContainer } from "@/lib/layout"
 
@@ -31,6 +32,13 @@ const NOTICE = "rounded-sm px-4 py-3 font-bold"
 // A row of the order's sums: its name at the left, and its amount at the right.
 const SUM = "flex flex-wrap items-baseline justify-between gap-x-4 py-3"
 
+// What the checkout says when it refuses. The address carries a key, and the page a sentence.
+const REFUSALS: Readonly<Record<string, string>> = {
+  address: "Check each field of the address, then try again.",
+  delivery: "We can't deliver this bag just now. Try again in a little while.",
+  order: "We couldn't place your order, and you owe nothing. Try again in a little while.",
+}
+
 type FieldProps = ComponentProps<"input"> & Readonly<{ label: string; name: string; hint?: string }>
 
 /** One field of the form: its label above it, and under it a hint when it has one. */
@@ -52,17 +60,21 @@ function Field({ label, name, hint, ...input }: FieldProps) {
   )
 }
 
-/** The checkout: who is signed in, what the bag holds, and a form for the delivery address. */
+/** The checkout: who is signed in, what the bag holds, a form for the address, and how to pay. */
 export default async function CheckoutPage({ searchParams }: Props) {
-  // Two reads that don't wait for each other.
-  const [checkout, delivery] = await Promise.all([readCheckout(), readDelivery()])
+  // Three reads that don't wait for each other.
+  const reads = [readCheckout(), readDelivery(), readPayment()] as const
+  const [checkout, delivery, payment] = await Promise.all(reads)
   // Checking out needs an account, and something to buy.
   if (!checkout) redirect("/login")
   const { customer, bag, address } = checkout
   if (!bag || bag.count === 0) redirect("/bag")
 
-  const { error, saved } = await searchParams
-  const refused = error === "address"
+  const { error } = await searchParams
+  const refusal =
+    typeof error === "string" && Object.hasOwn(REFUSALS, error) ? REFUSALS[error] : null
+  // What the order comes to, or null when Medusa offers no way to deliver it.
+  const total = delivery ? formatINR(orderTotal(bag.subtotal, delivery.fee)) : null
   return (
     <div className={`${pageContainer} py-12`}>
       <div className="mx-auto flex max-w-110 flex-col gap-8">
@@ -72,14 +84,9 @@ export default async function CheckoutPage({ searchParams }: Props) {
           </h1>
           <p className="mt-2 text-dust">Every field is needed.</p>
         </div>
-        {refused ? (
+        {refusal ? (
           <p id="checkout-refusal" role="alert" className={`${NOTICE} bg-rani-soft`}>
-            Check each field of the address, then try again.
-          </p>
-        ) : null}
-        {saved === "1" && address && !refused ? (
-          <p role="status" className={`${NOTICE} bg-neem-soft`}>
-            Saved. Your order goes to this address.
+            {refusal}
           </p>
         ) : null}
         <section aria-labelledby="order-heading" className="rounded-md bg-khadi p-5">
@@ -104,16 +111,14 @@ export default async function CheckoutPage({ searchParams }: Props) {
                 </div>
                 <div className={`${SUM} font-bold`}>
                   <dt>Total</dt>
-                  <dd className="text-price tabular-nums">
-                    {formatINR(orderTotal(bag.subtotal, delivery.fee))}
-                  </dd>
+                  <dd className="text-price tabular-nums">{total}</dd>
                 </div>
               </>
             ) : null}
           </dl>
         </section>
         <form
-          action={saveAddress}
+          action={placeOrder}
           aria-labelledby="checkout-heading"
           className="flex flex-col gap-10"
         >
@@ -141,7 +146,7 @@ export default async function CheckoutPage({ searchParams }: Props) {
               maxLength={20}
               hint="10 digits. For the courier, if they need to reach you."
               defaultValue={address?.phone}
-              autoFocus={refused}
+              autoFocus={error === "address"}
             />
           </section>
           <section aria-labelledby="address-heading" className="flex flex-col gap-5">
@@ -220,9 +225,19 @@ export default async function CheckoutPage({ searchParams }: Props) {
               defaultValue={address?.address_2}
             />
           </section>
-          <button type="submit" className={BUTTON}>
-            Deliver to this address
-          </button>
+          <div>
+            <h2 className="text-h3">Payment</h2>
+            {payment && total ? (
+              <p className="mt-4">
+                <span className="font-bold">{payment.name}</span>
+                <br />
+                Pay {total} in cash when the parcel comes.
+              </p>
+            ) : (
+              <p className="mt-4">We can&apos;t take an order for this bag just now.</p>
+            )}
+          </div>
+          {payment && total ? <SubmitButton className={BUTTON}>Place order</SubmitButton> : null}
         </form>
       </div>
     </div>

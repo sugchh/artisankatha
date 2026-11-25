@@ -4,8 +4,9 @@ import { describe, expect, it } from "vitest"
 import { formatFee, orderTotal, toDelivery } from "./delivery"
 
 describe("toDelivery", () => {
-  it("keeps the name, and the fee in paise", () => {
-    expect(toDelivery([{ name: "Standard delivery", amount: 99 }])).toEqual({
+  it("keeps the id and the name, and the fee in paise", () => {
+    expect(toDelivery([{ id: "so_1", name: "Standard delivery", amount: 99 }])).toEqual({
+      id: "so_1",
       name: "Standard delivery",
       fee: 9900,
     })
@@ -16,7 +17,9 @@ describe("toDelivery", () => {
   })
 
   it("refuses an option without an amount, so that a delivery is never free by accident", () => {
-    expect(() => toDelivery([{ name: "Standard delivery", amount: Number.NaN }])).toThrow(TypeError)
+    const option = { id: "so_1", name: "Standard delivery", amount: Number.NaN }
+
+    expect(() => toDelivery([option])).toThrow(TypeError)
   })
 })
 
