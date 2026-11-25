@@ -18,6 +18,7 @@ const SUM = "flex flex-wrap items-baseline justify-between gap-x-4 py-3"
 const TOTAL: Readonly<Record<Order["money"], string>> = {
   due: "Pay on delivery",
   paid: "Paid in cash",
+  online: "Paid online",
   cancelled: "Total, cancelled",
 }
 

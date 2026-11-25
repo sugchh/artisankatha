@@ -1,0 +1,58 @@
+import type { Claim, Handoff } from "@/lib/razorpay"
+
+const SCRIPT = "https://checkout.razorpay.com/v1/checkout.js"
+
+type Options = Handoff &
+  Readonly<{
+    name: string
+    theme: Readonly<{ color: string }>
+    handler: (claim: Claim) => void
+    modal: Readonly<{ ondismiss: () => void }>
+  }>
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: Options) => { open: () => void }
+  }
+}
+
+let loading: Promise<boolean> | undefined
+
+/** Fetches Razorpay's script on the first call. Answers false when the browser can't have it. */
+export function loadRazorpay(): Promise<boolean> {
+  loading ??= new Promise((resolve) => {
+    const script = document.createElement("script")
+    const done = () => {
+      const loaded = window.Razorpay !== undefined
+      if (!loaded) {
+        // The next press tries again.
+        loading = undefined
+        script.remove()
+      }
+      resolve(loaded)
+    }
+    script.src = SCRIPT
+    script.onload = done
+    script.onerror = done
+    document.head.append(script)
+  })
+  return loading
+}
+
+/** Opens Razorpay's window over the page. Razorpay calls `paid` after a payment, or `closed`. */
+export function openRazorpay(
+  handoff: Handoff,
+  paid: (claim: Claim) => void,
+  closed: () => void
+): void {
+  if (!window.Razorpay) throw new Error("Razorpay's script didn't load.")
+  // The theme's own colour, read from the page, so that it's written down once.
+  const color = getComputedStyle(document.documentElement).getPropertyValue("--color-haldi").trim()
+  new window.Razorpay({
+    ...handoff,
+    name: "ArtisanKatha",
+    theme: { color },
+    handler: paid,
+    modal: { ondismiss: closed },
+  }).open()
+}

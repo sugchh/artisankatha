@@ -152,6 +152,24 @@ medusaIntegrationTestRunner({
         expect(data.message).toBe("Payment sessions are required to complete cart")
       })
 
+      it("makes no order when Medusa brings back a payment for an older total", async () => {
+        const { cart, key, variant } = await cartToPayFor()
+        await startToPay(cart, key)
+        // The bag grows while Razorpay makes the order of a second start, so that start fails.
+        razorpay.meanwhile(async () => {
+          const more = { variant_id: variant, quantity: 2 }
+          await api.post(`/store/carts/${cart}/line-items`, more, key)
+        })
+        await expect(startToPay(cart, key)).rejects.toThrow()
+        const { amount } = razorpay.pay()
+
+        const { status, data } = await complete(cart, key)
+
+        expect(amount).toBe(84900)
+        expect(status).toBe(400)
+        expect(data.message).toBe("This payment is for another total.")
+      })
+
       it("keeps nothing about the payer but the payment's id", async () => {
         const { cart, key } = await cartToPayFor()
         await startToPay(cart, key)
