@@ -7,7 +7,8 @@ import type { ComponentProps } from "react"
 import { NAME_MAX } from "@/lib/account"
 import { saveAddress } from "@/lib/actions/checkout"
 import { CITY_MAX, LINE_MAX } from "@/lib/address"
-import { readCheckout } from "@/lib/data/checkout"
+import { readCheckout, readDelivery } from "@/lib/data/checkout"
+import { formatFee, orderTotal } from "@/lib/delivery"
 import { pageContainer } from "@/lib/layout"
 
 // A checkout belongs to one shopper, so a search engine is asked to leave this page out.
@@ -27,6 +28,8 @@ const BUTTON =
   "inline-flex min-h-13 w-full items-center justify-center rounded-pill border border-transparent bg-haldi px-8 py-2 font-bold text-kajal hover:bg-haldi-press active:bg-haldi-press"
 // A notice above the form: one bold sentence on a soft ground.
 const NOTICE = "rounded-sm px-4 py-3 font-bold"
+// A row of the order's sums: its name at the left, and its amount at the right.
+const SUM = "flex flex-wrap items-baseline justify-between gap-x-4 py-3"
 
 type FieldProps = ComponentProps<"input"> & Readonly<{ label: string; name: string; hint?: string }>
 
@@ -51,7 +54,8 @@ function Field({ label, name, hint, ...input }: FieldProps) {
 
 /** The checkout: who is signed in, what the bag holds, and a form for the delivery address. */
 export default async function CheckoutPage({ searchParams }: Props) {
-  const checkout = await readCheckout()
+  // Two reads that don't wait for each other.
+  const [checkout, delivery] = await Promise.all([readCheckout(), readDelivery()])
   // Checking out needs an account, and something to buy.
   if (!checkout) redirect("/login")
   const { customer, bag, address } = checkout
@@ -87,10 +91,26 @@ export default async function CheckoutPage({ searchParams }: Props) {
               Edit bag
             </Link>
           </div>
-          <p className="mt-3 flex items-baseline justify-between gap-4">
-            <span>{bag.count === 1 ? "1 piece" : `${bag.count} pieces`}</span>
-            <span className="font-bold tabular-nums">{formatINR(bag.subtotal)}</span>
-          </p>
+          <dl className="mt-2 divide-y divide-jute">
+            <div className={SUM}>
+              <dt>{bag.count === 1 ? "1 piece" : `${bag.count} pieces`}</dt>
+              <dd className="font-bold tabular-nums">{formatINR(bag.subtotal)}</dd>
+            </div>
+            {delivery ? (
+              <>
+                <div className={SUM}>
+                  <dt>{delivery.name}</dt>
+                  <dd className="font-bold tabular-nums">{formatFee(delivery.fee)}</dd>
+                </div>
+                <div className={`${SUM} font-bold`}>
+                  <dt>Total</dt>
+                  <dd className="text-price tabular-nums">
+                    {formatINR(orderTotal(bag.subtotal, delivery.fee))}
+                  </dd>
+                </div>
+              </>
+            ) : null}
+          </dl>
         </section>
         <form
           action={saveAddress}
