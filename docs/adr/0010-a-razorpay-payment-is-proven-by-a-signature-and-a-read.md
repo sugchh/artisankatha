@@ -4,7 +4,7 @@ status: accepted
 
 # A Razorpay payment is proven by a signature and a read
 
-A shopper pays in Razorpay's window, and then the browser says that the payment is done. The backend believes neither the browser nor the amount it names. When the browser sends a payment's id and signature, the signature must be Razorpay's. Then the backend always reads the order's payments at Razorpay, and takes one that is of this order, of the whole amount, in rupees, and captured or authorized. The provider is the store's own, in `apps/backend/src/modules/razorpay`, and it calls Razorpay with `fetch`. The owner chose both on 25 November 2026.
+A shopper pays in Razorpay's window, and then the browser says that the payment is done. The backend believes neither the browser nor the amount it names. When the browser sends a payment's id and signature, the signature must be Razorpay's. Then the backend always reads the Razorpay order and its payments at Razorpay. The order must be the one that was made for this payment session, and its payment must be of the whole amount, in rupees, and captured or authorized. The provider is the store's own, in `apps/backend/src/modules/razorpay`, and it calls Razorpay with `fetch`. The owner chose both on 25 November 2026.
 
 ## Considered options
 
@@ -15,9 +15,9 @@ A shopper pays in Razorpay's window, and then the browser says that the payment 
 
 ## Consequences
 
-- Medusa's amount, in whole paise, sets the Razorpay order's amount. The session keeps that amount, and nothing that a browser sends changes it.
+- Medusa's amount, in whole paise, sets the Razorpay order's amount, and the payment is compared with that order. Medusa 2.22.6 saves what a browser sends with a session before the provider answers, so the session's data proves nothing. The order's receipt is the session's id, which Medusa passes apart from the data, and any other receipt is refused. A security review found this on 25 November 2026: one payment had bought two bags.
 - A cart without a payment that passes both checks makes no order. With no signature the read alone decides, so a webhook can finish an order in round 3.
-- Placing an order waits for one request to Razorpay. While Razorpay is down, no order is made, and a payment that was made stays at Razorpay.
+- Placing an order waits for two requests to Razorpay, side by side. While Razorpay is down, no order is made, and a payment that was made stays at Razorpay.
 - Money can reach Razorpay without an order, when the browser closes or the bag changes while the window is open. Round 3 brings the webhook and a hold on the bag.
 - The backend keeps the payment's id, and nothing else of the payer.
 - A key id must start with `rzp_test_`, or the backend doesn't start. Without keys it takes cash only. Going live means changing that rule, and that needs a decision of its own.

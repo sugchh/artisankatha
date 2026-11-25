@@ -29,13 +29,18 @@ import {
 } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
 import { isSigned } from "./signature"
-import { razorpayClient, type RazorpayKeys, type RazorpayPayment } from "./client"
+import {
+  razorpayClient,
+  type RazorpayKeys,
+  type RazorpayOrder,
+  type RazorpayPayment,
+} from "./client"
 
 // What a payment session keeps. A shopper's browser can read it, so it holds no secret.
 // `client` is what the browser wrote through Medusa, and nothing in it is true until it's checked.
 const Session = z.object({
   key_id: z.string(),
-  razorpay_order_id: z.string(),
+  razorpay_order_id: z.string().regex(/^order_\w+$/),
   amount: z.number().int(),
   currency: z.literal("INR"),
   razorpay_payment_id: z.string().optional(),
@@ -46,11 +51,11 @@ const Session = z.object({
 type Session = z.infer<typeof Session>
 
 /** True when this payment is for this order, whole, and Razorpay holds the money. */
-function pays(payment: RazorpayPayment, session: Session): boolean {
+function pays(payment: RazorpayPayment, order: RazorpayOrder): boolean {
   return (
-    payment.order_id === session.razorpay_order_id &&
-    payment.amount === session.amount &&
-    payment.currency === session.currency &&
+    payment.order_id === order.id &&
+    payment.amount === order.amount &&
+    payment.currency === order.currency &&
     (payment.status === "captured" || payment.status === "authorized")
   )
 }
@@ -107,8 +112,16 @@ export default class RazorpayProvider extends AbstractPaymentProvider<RazorpayKe
     if (claim && !isSigned(session.razorpay_order_id, claim, this.keys.keySecret)) {
       throw new MedusaError(MedusaError.Types.INVALID_DATA, "Razorpay didn't sign this payment.")
     }
-    const payments = await this.razorpay.orderPayments(session.razorpay_order_id)
-    const paid = payments.filter((payment) => pays(payment, session))
+    const [order, payments] = await Promise.all([
+      this.razorpay.order(session.razorpay_order_id),
+      this.razorpay.orderPayments(session.razorpay_order_id),
+    ])
+    // The receipt is the session's id, from Medusa. The session's data can hold what a browser sent.
+    const sessionId = input.context?.idempotency_key
+    if (!sessionId || order.receipt !== sessionId) {
+      throw new MedusaError(MedusaError.Types.INVALID_DATA, "This order is of another session.")
+    }
+    const paid = payments.filter((payment) => pays(payment, order))
     const payment = paid.find(({ status }) => status === "captured") ?? paid[0]
     if (!payment) {
       const why = "Razorpay holds no payment for this order."

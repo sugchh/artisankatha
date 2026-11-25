@@ -49,15 +49,22 @@ export function checkoutSteps({ api, getContainer }: Pick<Suite, "api" | "getCon
 
     const key = { headers: { "x-publishable-api-key": publishableKey } }
     const { regions } = (await api.get("/store/regions", key)).data
-    const items = [{ variant_id: pieces[0].variants[0].id, quantity: 1 }]
-    const opened = await api.post("/store/carts", { region_id: regions[0].id, items }, key)
+    const region: string = regions[0].id
+    const variant: string = pieces[0].variants[0].id
+    return { cart: await cartOf(variant, 1, region, key), key, region, variant }
+  }
+
+  /** A cart of this many pieces, with an address and a way to deliver. */
+  async function cartOf(variant: string, quantity: number, region: string, key: object) {
+    const items = [{ variant_id: variant, quantity }]
+    const opened = await api.post("/store/carts", { region_id: region, items }, key)
     const cart: string = opened.data.cart.id
     await api.post(`/store/carts/${cart}`, { shipping_address: ADDRESS }, key)
     const { shipping_options } = (await api.get(`/store/shipping-options?cart_id=${cart}`, key))
       .data
     const method = { option_id: shipping_options[0].id }
     await api.post(`/store/carts/${cart}/shipping-methods`, method, key)
-    return { cart, key, region: regions[0].id as string, items }
+    return cart
   }
 
   /** Asks Medusa to turn the cart into an order. A refusal is answered, not thrown. */
@@ -70,5 +77,5 @@ export function checkoutSteps({ api, getContainer }: Pick<Suite, "api" | "getCon
     }
   }
 
-  return { cartToPayFor, complete }
+  return { cartToPayFor, cartOf, complete }
 }

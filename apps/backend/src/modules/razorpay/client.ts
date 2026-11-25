@@ -9,7 +9,12 @@ const TIMEOUT_MS = 10_000
 
 // What the store reads of Razorpay's answers. Everything else is dropped here, so the payer's
 // email, phone and UPI id reach neither Medusa's database nor a log. Amounts are in paise.
-const Order = z.object({ id: z.string() })
+const Order = z.object({
+  id: z.string(),
+  amount: z.number().int(),
+  currency: z.string(),
+  receipt: z.string().nullable(),
+})
 const Payment = z.object({
   id: z.string(),
   order_id: z.string().nullable(),
@@ -20,6 +25,7 @@ const Payment = z.object({
 const Payments = z.object({ items: z.array(Payment) })
 const Refund = z.object({ id: z.string(), status: z.string() })
 
+export type RazorpayOrder = z.infer<typeof Order>
 export type RazorpayPayment = z.infer<typeof Payment>
 
 /** The calls that the store makes to Razorpay. */
@@ -45,6 +51,8 @@ export function razorpayClient({ keyId, keySecret }: RazorpayKeys) {
   return {
     createOrder: (order: Readonly<{ amount: number; currency: "INR"; receipt?: string }>) =>
       ask("create an order", Order, "/orders", order),
+
+    order: (orderId: string) => ask("read an order", Order, `/orders/${orderId}`),
 
     /** Every payment that was tried on the order, the failed ones too. */
     orderPayments: async (orderId: string) =>

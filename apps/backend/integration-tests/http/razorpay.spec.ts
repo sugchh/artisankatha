@@ -17,7 +17,7 @@ const SIGNATURE = "74f9b9a673d10e8c49d1667be8e68af36a04d251654238ce8f3cd9d4e8ba6
 
 medusaIntegrationTestRunner({
   testSuite: ({ api, getContainer }) => {
-    const { cartToPayFor, complete } = checkoutSteps({ api, getContainer })
+    const { cartToPayFor, cartOf, complete } = checkoutSteps({ api, getContainer })
 
     /** Opens a payment session with Razorpay, and answers what a browser would get. */
     async function startToPay(cart: string, key: object, data?: object) {
@@ -117,12 +117,34 @@ medusaIntegrationTestRunner({
       })
     })
 
+    it.each([
+      ["the same", 1],
+      ["a bigger", 3],
+    ])("pays for its own bag, and for no other with %s total", async (_, quantity) => {
+      const { cart, key, region, variant } = await cartToPayFor()
+      await startToPay(cart, key)
+      razorpay.pay()
+      await complete(cart, key)
+      const another = await cartOf(variant, quantity, region, key)
+      // The browser asks for an order while Razorpay is still making the second bag's payment.
+      const statuses: number[] = []
+      razorpay.meanwhile(async () => {
+        statuses.push((await complete(another, key)).status)
+      })
+
+      const paidFor = { razorpay_order_id: "order_Test1", amount: 84900, currency: "INR" }
+      await startToPay(another, key, { ...paidFor, key_id: process.env.RAZORPAY_KEY_ID })
+
+      expect(statuses).toEqual([400])
+    })
+
     describe("after a Razorpay payment", () => {
       it("needs a new session when the bag changes", async () => {
-        const { cart, key, items } = await cartToPayFor()
+        const { cart, key, variant } = await cartToPayFor()
         await startToPay(cart, key)
         razorpay.pay()
-        await api.post(`/store/carts/${cart}/line-items`, items[0], key)
+        const item = { variant_id: variant, quantity: 1 }
+        await api.post(`/store/carts/${cart}/line-items`, item, key)
 
         const { status, data } = await complete(cart, key)
 
