@@ -14,6 +14,8 @@ const CURRENCY = "inr"
 const REGION = { name: "India", currency_code: CURRENCY, countries: ["in"] }
 /** Cash on delivery: Medusa's own payment provider, which moves no money. */
 export const CASH_ON_DELIVERY = "pp_system_default"
+/** Razorpay: the store's own provider, in src/modules/razorpay. A backend with no keys has none. */
+export const RAZORPAY = "pp_razorpay_razorpay"
 
 /** The profile that Admin's "Default Shipping Profile" names. `medusa db:migrate` makes it. */
 async function defaultProfileId(container: MedusaContainer): Promise<string> {
@@ -41,8 +43,11 @@ async function ensureDelivery(container: MedusaContainer, salesChannelId: string
 /** A region as this script reads it: its id, and the payment providers that it takes. */
 type RegionWithProviders = { id: string; payment_providers?: ({ id: string } | null)[] | null }
 
-/** Lets the region take cash on delivery. A region that takes it already stays as it is. */
+/** Lets the region take every way to pay that this backend has. One that it takes already stays. */
 async function ensurePayment(container: MedusaContainer): Promise<void> {
+  const payment = container.resolve(Modules.PAYMENT)
+  const ways = { id: [CASH_ON_DELIVERY, RAZORPAY], is_enabled: true }
+  const offered = (await payment.listPaymentProviders(ways)).map(({ id }) => id)
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const { data } = await query.graph({
     entity: "region",
@@ -53,11 +58,12 @@ async function ensurePayment(container: MedusaContainer): Promise<void> {
   const [region] = data as RegionWithProviders[]
   if (!region) throw new Error("No region exists. This script makes one before it asks.")
   const taken = (region.payment_providers ?? []).flatMap((provider) => provider?.id ?? [])
-  if (taken.includes(CASH_ON_DELIVERY)) return
+  const missing = offered.filter((id) => !taken.includes(id))
+  if (missing.length === 0) return
   await updateRegionsWorkflow(container).run({
     input: {
       selector: { id: region.id },
-      update: { payment_providers: [...taken, CASH_ON_DELIVERY] },
+      update: { payment_providers: [...taken, ...missing] },
     },
   })
 }
