@@ -69,5 +69,5 @@ export async function placeOrder(formData: FormData): Promise<void> {
 
   // The bag is an order now, so this browser forgets the cart.
   await clearCartId()
-  redirect("/order/confirmed")
+  redirect(`/order/confirmed/${placed.order.id}`)
 }
