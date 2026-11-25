@@ -115,5 +115,38 @@ medusaIntegrationTestRunner({
         expect(read.data.order.payment_status).toBe("authorized")
       })
     })
+
+    /** Registers a shopper, and answers the headers that a request of theirs carries. */
+    async function signedIn(email: string, key: { headers: object }) {
+      const login = { email, password: "not-a-real-password" }
+      const as = (token: string) => ({
+        headers: { ...key.headers, authorization: `Bearer ${token}` },
+      })
+      const opened = await api.post("/auth/customer/emailpass/register", login)
+      await api.post("/store/customers", { email }, as(opened.data.token))
+      const { data } = await api.post("/auth/customer/emailpass", login)
+      return as(data.token)
+    }
+
+    /** The ids that Medusa answers when this reader asks for one order by its id. */
+    async function idsRead(id: string, reader: object): Promise<string[]> {
+      const { data } = await api.get(`/store/orders?id=${id}`, reader)
+      return data.orders.map((order: { id: string }) => order.id)
+    }
+
+    describe("a customer's order", () => {
+      it("is read by its customer, and by nobody else", async () => {
+        const { cart, key } = await cartToPayFor()
+        const asha = await signedIn("asha@example.com", key)
+        const bela = await signedIn("bela@example.com", key)
+        await api.post(`/store/carts/${cart}/customer`, {}, asha)
+        await payInCash(cart, key)
+        const { id } = (await complete(cart, key)).data.order
+
+        expect(await idsRead(id, asha)).toEqual([id])
+        expect(await idsRead(id, bela)).toEqual([])
+        await expect(idsRead(id, key)).rejects.toMatchObject({ response: { status: 401 } })
+      })
+    })
   },
 })
