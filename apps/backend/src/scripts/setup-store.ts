@@ -3,6 +3,7 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import {
   createRegionsWorkflow,
   createShippingProfilesWorkflow,
+  updateRegionsWorkflow,
   updateStoresWorkflow,
 } from "@medusajs/medusa/core-flows"
 
@@ -11,6 +12,8 @@ import { setUpDeliveryWorkflow } from "../workflows/set-up-delivery"
 const STORE_NAME = "ArtisanKatha"
 const CURRENCY = "inr"
 const REGION = { name: "India", currency_code: CURRENCY, countries: ["in"] }
+/** Cash on delivery: Medusa's own payment provider, which moves no money. */
+export const CASH_ON_DELIVERY = "pp_system_default"
 
 /** The profile that Admin's "Default Shipping Profile" names. `medusa db:migrate` makes it. */
 async function defaultProfileId(container: MedusaContainer): Promise<string> {
@@ -32,6 +35,30 @@ async function ensureDelivery(container: MedusaContainer, salesChannelId: string
   const shipping_profile_id = await defaultProfileId(container)
   await setUpDeliveryWorkflow(container).run({
     input: { sales_channel_id: salesChannelId, shipping_profile_id },
+  })
+}
+
+/** A region as this script reads it: its id, and the payment providers that it takes. */
+type RegionWithProviders = { id: string; payment_providers?: ({ id: string } | null)[] | null }
+
+/** Lets the region take cash on delivery. A region that takes it already stays as it is. */
+async function ensurePayment(container: MedusaContainer): Promise<void> {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const { data } = await query.graph({
+    entity: "region",
+    fields: ["id", "payment_providers.id"],
+    filters: { name: REGION.name },
+  })
+  // Medusa writes this answer's types when its dev server runs, and a fresh clone has none.
+  const [region] = data as RegionWithProviders[]
+  if (!region) throw new Error("No region exists. This script makes one before it asks.")
+  const taken = (region.payment_providers ?? []).flatMap((provider) => provider?.id ?? [])
+  if (taken.includes(CASH_ON_DELIVERY)) return
+  await updateRegionsWorkflow(container).run({
+    input: {
+      selector: { id: region.id },
+      update: { payment_providers: [...taken, CASH_ON_DELIVERY] },
+    },
   })
 }
 
@@ -65,6 +92,7 @@ export async function setupStore(container: MedusaContainer): Promise<{ publisha
   if (regions.length === 0) {
     await createRegionsWorkflow(container).run({ input: { regions: [REGION] } })
   }
+  await ensurePayment(container)
   if (!store.default_sales_channel_id) {
     throw new Error("The store has no sales channel. Medusa makes one when the backend starts.")
   }
