@@ -101,6 +101,16 @@ medusaIntegrationTestRunner({
         expect(read.data.order.payment_status).toBe("captured")
       })
 
+      it("makes an order above the limit for cash", async () => {
+        const { cart, key } = await cartToPayFor(6000)
+        await startToPay(cart, key)
+        razorpay.pay()
+
+        const { data } = await complete(cart, key)
+
+        expect(data).toMatchObject({ type: "order", order: { total: 6000 } })
+      })
+
       it.each([
         ["takes", "Razorpay made", SIGNATURE, 200],
         ["refuses", "nobody made", SIGNATURE.replace("2", "3"), 400],

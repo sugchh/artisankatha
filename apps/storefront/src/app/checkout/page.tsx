@@ -7,6 +7,7 @@ import type { ComponentProps } from "react"
 import { CheckoutForm } from "@/components/commerce/checkout-form"
 import { NAME_MAX } from "@/lib/account"
 import { CITY_MAX, LINE_MAX } from "@/lib/address"
+import { CASH_LIMIT, waysToPay } from "@/lib/cash"
 import { readCheckout, readDelivery, readPayments } from "@/lib/data/checkout"
 import { formatFee, orderTotal } from "@/lib/delivery"
 import { pageContainer } from "@/lib/layout"
@@ -79,8 +80,12 @@ export default async function CheckoutPage({ searchParams }: Props) {
   const refusal =
     typeof error === "string" && Object.hasOwn(REFUSALS, error) ? REFUSALS[error] : null
   // What the order comes to, or null when Medusa offers no way to deliver it.
-  const total = delivery ? formatINR(orderTotal(bag.subtotal, delivery.fee)) : null
-  const canPay = total !== null && payments.length > 0
+  const due = delivery ? orderTotal(bag.subtotal, delivery.fee) : null
+  const total = due === null ? null : formatINR(due)
+  const ways = due === null ? [] : waysToPay(payments, due)
+  const canPay = ways.length > 0
+  // The region takes cash, and this order is too large for it.
+  const isOverLimit = canPay && ways.length < payments.length
   return (
     <div className={`${pageContainer} py-12`}>
       <div className="mx-auto flex max-w-110 flex-col gap-8">
@@ -243,12 +248,21 @@ export default async function CheckoutPage({ searchParams }: Props) {
             />
           </section>
           {canPay ? (
-            <fieldset className="min-w-0">
+            <fieldset
+              className="min-w-0"
+              aria-describedby={isOverLimit ? "payment-limit" : undefined}
+            >
               <legend>
                 <h2 className="text-h3">Payment</h2>
               </legend>
+              {isOverLimit ? (
+                <p id="payment-limit" className="mt-2 text-dust">
+                  Cash on delivery is for orders up to {formatINR(CASH_LIMIT)}, so please pay online
+                  for this one.
+                </p>
+              ) : null}
               <div className="mt-4 flex flex-col gap-3">
-                {payments.map(({ id, choice }, index) => (
+                {ways.map(({ id, choice }, index) => (
                   <label key={id} className={CHOICE}>
                     <input
                       type="radio"

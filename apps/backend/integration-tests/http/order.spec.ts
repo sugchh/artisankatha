@@ -49,6 +49,25 @@ medusaIntegrationTestRunner({
         expect(second.data.order.id).toBe(first.data.order.id)
       })
 
+      it("is placed for ₹5,000, the most that may be paid in cash", async () => {
+        const { cart, key } = await cartToPayFor(5000)
+        await payInCash(cart, key)
+
+        const { data } = await complete(cart, key)
+
+        expect(data).toMatchObject({ type: "order", order: { total: 5000 } })
+      })
+
+      it("is refused above ₹5,000, also for a request that skips the checkout page", async () => {
+        const { cart, key } = await cartToPayFor(5001)
+        await payInCash(cart, key)
+
+        const { status, data } = await complete(cart, key)
+
+        expect(status).toBe(400)
+        expect(data.message).toBe("This order is too large for cash.")
+      })
+
       it("is authorized and not captured, because the cash comes with the parcel", async () => {
         const { cart, key } = await cartToPayFor()
         await payInCash(cart, key)
