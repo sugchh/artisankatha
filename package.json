@@ -13,9 +13,11 @@
     "packages/*"
   ],
   "scripts": {
+    "prepare": "[ ! -e .git ] || git config core.hooksPath .githooks",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "node --test compose.test.mjs scripts/check-skips.test.mjs",
+    "test": "node --test compose.test.mjs scripts/check-skips.test.mjs scripts/hooks.test.mjs && npm run test:scripts",
+    "test:scripts": "sh scripts/commit-msg.test.sh && sh scripts/check-staged-secrets.test.sh",
     "test:integration": "turbo run test:integration",
     "check": "npm run format:check && node scripts/check-skips.mjs && turbo run typecheck test build"
   },

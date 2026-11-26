@@ -1,0 +1,21 @@
+#!/bin/sh
+# Refuses a commit whose subject isn't `<type>: <short description>` with one
+# of six types. git's own subjects pass: a merge, a revert, and the fixup!,
+# squash! and amend! of an autosquash. --no-verify skips it (ADR 0012).
+set -eu
+
+types="feat|fix|refactor|test|docs|chore"
+
+# git hands the hook the file that holds the message. The subject is its
+# first line that is neither empty nor one of git's comments.
+subject="$(grep -v -e '^[[:space:]]*$' -e '^#' "$1" | head -n 1)"
+
+if printf '%s\n' "$subject" | grep -Eq -e "^($types): [^[:space:]]" \
+  -e '^(Merge |Revert "|fixup! |squash! |amend! )'; then
+  exit 0
+fi
+
+echo "commit-msg: the subject must read \`<type>: <short description>\` (ADR 0012)" >&2
+echo "commit-msg: types: $(echo "$types" | sed 's/|/, /g')" >&2
+echo "commit-msg: got: ${subject:-an empty subject}" >&2
+exit 1

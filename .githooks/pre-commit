@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stops a commit that stages an environment file or a key. --no-verify skips
+# it (ADR 0012).
+set -eu
+sh scripts/check-staged-secrets.sh
