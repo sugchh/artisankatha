@@ -6,7 +6,14 @@
       "dependsOn": ["^typecheck"]
     },
     "//#test": {
-      "inputs": ["compose.yaml", "compose.test.mjs", "scripts/**", ".githooks/**"]
+      "inputs": [
+        "compose.yaml",
+        "compose.test.mjs",
+        "scripts/**",
+        ".githooks/**",
+        ".npmrc",
+        "package-lock.json"
+      ]
     },
     "build": {
       "dependsOn": ["^typecheck"],
