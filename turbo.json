@@ -12,7 +12,8 @@
         "scripts/**",
         ".githooks/**",
         ".npmrc",
-        "package-lock.json"
+        "package-lock.json",
+        "apps/storefront/package.json"
       ]
     },
     "build": {
