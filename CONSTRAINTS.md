@@ -28,6 +28,8 @@ Each rule has a command, and a pull request fails when the command does.
 | The hooks pass their tests, and git can run them   | `npm test` in the root           | `npm run check`                   |
 | No push to `main`, and a pushed branch is checked  | `.githooks/pre-push`             | each push, on the owner's Mac     |
 | No high or critical advisory without an exception  | `node scripts/check-audit.mjs`   | the workflow, before `npm ci`     |
+| No dependency's install script runs unless allowed | `strict-allow-scripts=true`      | every `npm ci` and `npm install`  |
+| Every install script in the lockfile is denied     | `npm test` in the root           | `npm run check`                   |
 
 ## Enforced from its lesson
 
@@ -35,20 +37,21 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 
 | What          | Rule                                                                                                            | Tool                                | Lesson |
 | ------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------ |
-| Accessibility | axe finds no violation on any page, at phone and laptop widths                                                  | Playwright with axe                 | 28     |
-| Speed         | The rows of the old repo's `tests/lhci/budgets.cjs` hold, and for real visits LCP 2.5 s, INP 200 ms and CLS 0.1 | Lighthouse CI                       | 29     |
-| Coverage      | A test runs every function of `packages/shared`                                                                 | Vitest's threshold `functions: 100` | 31     |
+| Accessibility | axe finds no violation on any page, at phone and laptop widths                                                  | Playwright with axe                 | 29     |
+| Speed         | The rows of the old repo's `tests/lhci/budgets.cjs` hold, and for real visits LCP 2.5 s, INP 200 ms and CLS 0.1 | Lighthouse CI                       | 30     |
+| Coverage      | A test runs every function of `packages/shared`                                                                 | Vitest's threshold `functions: 100` | 32     |
 
 ## Measured on 26 November 2026
 
 | What                        | Today                                          | Direction                   |
 | --------------------------- | ---------------------------------------------- | --------------------------- |
-| Unit tests                  | 31 shared, 120 storefront, 12 in the repo root | may not fall                |
+| Unit tests                  | 31 shared, 120 storefront, 14 in the repo root | may not fall                |
 | Backend tests on Postgres   | 37                                             | may not fall                |
 | Test scripts of the hooks   | 4, with 59 cases                               | may not fall                |
 | Cases that wait for a slice | 5, for slice 83 in `scripts/pre-push.test.sh`  | back to 0 when round 4 ends |
-| The check on GitHub         | 2 min 49 s                                     | stays under 5 min           |
+| The check on GitHub         | 2 min 44 s                                     | stays under 5 min           |
 | `npm audit`                 | 14 moderate, none higher                       | may not reach high          |
+| Install scripts             | 6 denied, none allowed                         | an ADR for each one allowed |
 | Lab LCP of the pages        | 2.2 to 2.5 s (Issue 18)                        | falls to the old rows       |
 
 ## Exceptions
