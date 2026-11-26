@@ -21,8 +21,8 @@ const ADDRESS = {
 
 /** The steps of a checkout, for the tests of every way to pay. */
 export function checkoutSteps({ api, getContainer }: Pick<Suite, "api" | "getContainer">) {
-  /** A cart with one piece at ₹750, an address and a way to deliver: all but the payment. */
-  async function cartToPayFor() {
+  /** A cart with one piece, an address and a way to deliver: all but the payment. */
+  async function cartToPayFor(price = 750) {
     const container = getContainer()
     const { publishableKey } = await setupStore(container)
     const [channel] = await container.resolve(Modules.SALES_CHANNEL).listSalesChannels({})
@@ -38,7 +38,7 @@ export function checkoutSteps({ api, getContainer }: Pick<Suite, "api" | "getCon
                 title: "Default",
                 options: { Default: "Default" },
                 manage_inventory: false,
-                prices: [{ currency_code: "inr", amount: 750 }],
+                prices: [{ currency_code: "inr", amount: price }],
               },
             ],
             sales_channels: [{ id: channel.id }],
