@@ -26,5 +26,13 @@
   "devDependencies": {
     "prettier": "3.10.1",
     "turbo": "2.11.10"
+  },
+  "allowScripts": {
+    "@medusajs/telemetry": false,
+    "@swc/core": false,
+    "esbuild": false,
+    "fsevents": false,
+    "msgpackr-extract": false,
+    "protobufjs": false
   }
 }

@@ -29,5 +29,7 @@ git -C "$root" clone --quiet "$root" "$clone"
 git -C "$clone" checkout --quiet --detach "$commit"
 echo "check:clean: $(git -C "$clone" rev-parse --short HEAD) in $clone"
 cd "$clone"
-npm ci --silent
+# Not --silent: when npm refuses an install script that nobody decided about,
+# its error names the package, and that line must show here (ADR 0015).
+npm ci --loglevel=error --no-audit --no-fund
 npm run check
