@@ -67,6 +67,13 @@ run_hook "refs/heads/fix/main-menu $sha refs/heads/fix/main-menu $zero" ||
 [ "$(calls)" = "run check:clean -- $sha" ] ||
   fail "the hook ran '$(calls)'; it must run check:clean on the pushed head"
 
+# Two branches in one push: each head is checked. A deleted branch is not.
+other=3333333333333333333333333333333333333333
+run_hook "refs/heads/a $sha refs/heads/a $zero" "refs/heads/b $other refs/heads/b $zero" \
+  "(delete) $zero refs/heads/c $sha" || fail "the hook refused two branches and a deletion"
+[ "$(calls)" = "$(printf 'run check:clean -- %s\nrun check:clean -- %s' "$sha" "$other")" ] ||
+  fail "the hook ran '$(calls)'; it must check both heads, and no deletion"
+
 if false; then # slice 83: the release-tag check of a v* tag, three cases
 # A release tag runs the release-tag check on the object git pushes, and
 # never check:clean (ADR-314).
