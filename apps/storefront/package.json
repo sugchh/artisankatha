@@ -11,13 +11,13 @@
   },
   "dependencies": {
     "@artisankatha/shared": "*",
-    "@medusajs/js-sdk": "2.22.6",
+    "@medusajs/js-sdk": "2.22.7",
     "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@medusajs/types": "2.22.6",
+    "@medusajs/types": "2.22.7",
     "@tailwindcss/postcss": "4.3.5",
     "@types/node": "24.19.2",
     "@types/react": "19.3.0",
