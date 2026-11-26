@@ -15,6 +15,6 @@ The backend and the storefront will share rules, such as how a price reads. Both
 ## Consequences
 
 - `npm run check` checks the format, the types and the tests of every workspace. The workflow runs it on every pull request.
-- `turbo` has to know the package manager, so `devEngines.packageManager` in the root `package.json` says npm 10.9 or later.
+- `turbo` has to know the package manager, so `devEngines.packageManager` in the root `package.json` says npm 11.19 or later. Node 24.20 is the first to bring it, so `.nvmrc` names 24.22.
 - `packages/shared` has no build step and no `exports` yet. It gets both when an app first imports it.
 - A new workspace joins the check when its `package.json` has a `typecheck` and a `test` script.

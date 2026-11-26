@@ -6,7 +6,7 @@
       "dependsOn": ["^typecheck"]
     },
     "//#test": {
-      "inputs": ["compose.yaml", "compose.test.mjs"]
+      "inputs": ["compose.yaml", "compose.test.mjs", "scripts/**"]
     },
     "build": {
       "dependsOn": ["^typecheck"],
