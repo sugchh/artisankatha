@@ -28,6 +28,10 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
 
+      # Before anything is installed: a high or critical advisory stops the check (ADR 0014).
+      - name: Audit
+        run: node scripts/check-audit.mjs
+
       - name: Install
         run: npm ci
 
