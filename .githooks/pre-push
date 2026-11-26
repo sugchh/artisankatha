@@ -1,0 +1,25 @@
+#!/bin/sh
+# Refuses a push that updates or deletes main, master or develop, before any
+# check: main changes only through a pull request (ADR 0013). Each other
+# branch pushed passes npm run check:clean first, the check from a fresh
+# clone, so a push that would fail on GitHub stops here. --no-verify skips it.
+set -eu
+
+heads=
+while read -r _local_ref local_sha remote_ref _remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main | refs/heads/master | refs/heads/develop)
+      echo "pre-push: a push to ${remote_ref#refs/heads/} is refused; push your own branch and open a pull request (ADR 0013)" >&2
+      exit 1
+      ;;
+    refs/heads/*)
+      # A deleted branch comes with an object name of zeros: nothing to check.
+      case "$local_sha" in *[!0]*) heads="$heads $local_sha" ;; esac
+      ;;
+  esac
+done
+
+for sha in $heads; do
+  echo "pre-push: npm run check:clean $sha (git push --no-verify skips it)"
+  npm run check:clean -- "$sha"
+done
