@@ -27,6 +27,7 @@ Each rule has a command, and a pull request fails when the command does.
 | No `.env` file or key-shaped line in a commit      | `.githooks/pre-commit`           | each commit, on the owner's Mac   |
 | The hooks pass their tests, and git can run them   | `npm test` in the root           | `npm run check`                   |
 | No push to `main`, and a pushed branch is checked  | `.githooks/pre-push`             | each push, on the owner's Mac     |
+| No high or critical advisory without an exception  | `node scripts/check-audit.mjs`   | the workflow, before `npm ci`     |
 
 ## Enforced from its lesson
 
@@ -34,23 +35,24 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 
 | What          | Rule                                                                                                            | Tool                                | Lesson |
 | ------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------ |
-| Security      | No advisory of high severity or above stays open                                                                | `npm audit`, Dependabot             | 25     |
-| Accessibility | axe finds no violation on any page, at phone and laptop widths                                                  | Playwright with axe                 | 27     |
-| Speed         | The rows of the old repo's `tests/lhci/budgets.cjs` hold, and for real visits LCP 2.5 s, INP 200 ms and CLS 0.1 | Lighthouse CI                       | 28     |
-| Coverage      | A test runs every function of `packages/shared`                                                                 | Vitest's threshold `functions: 100` | 30     |
+| Accessibility | axe finds no violation on any page, at phone and laptop widths                                                  | Playwright with axe                 | 28     |
+| Speed         | The rows of the old repo's `tests/lhci/budgets.cjs` hold, and for real visits LCP 2.5 s, INP 200 ms and CLS 0.1 | Lighthouse CI                       | 29     |
+| Coverage      | A test runs every function of `packages/shared`                                                                 | Vitest's threshold `functions: 100` | 31     |
 
 ## Measured on 26 November 2026
 
 | What                        | Today                                          | Direction                   |
 | --------------------------- | ---------------------------------------------- | --------------------------- |
-| Unit tests                  | 31 shared, 120 storefront, 8 of the repo's own | may not fall                |
+| Unit tests                  | 31 shared, 120 storefront, 12 in the repo root | may not fall                |
 | Backend tests on Postgres   | 37                                             | may not fall                |
 | Test scripts of the hooks   | 4, with 59 cases                               | may not fall                |
 | Cases that wait for a slice | 5, for slice 83 in `scripts/pre-push.test.sh`  | back to 0 when round 4 ends |
-| The check on GitHub         | 2 min 57 s                                     | stays under 5 min           |
+| The check on GitHub         | 2 min 49 s                                     | stays under 5 min           |
 | `npm audit`                 | 14 moderate, none higher                       | may not reach high          |
 | Lab LCP of the pages        | 2.2 to 2.5 s (Issue 18)                        | falls to the old rows       |
 
 ## Exceptions
 
 None. An exception names its rule, its path, its reason, its owner and the day it ends.
+
+An exception to the audit is an entry in `audit-exceptions.json`: the advisory's id, the package and its path, the reason, the owner and the day it ends, as `YYYY-MM-DD`. From the day after it ends, the check stops again (ADR 0014).
