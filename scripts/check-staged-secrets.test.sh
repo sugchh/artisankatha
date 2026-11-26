@@ -106,6 +106,14 @@ fresh
 stage apps/storefront/src/app/page.tsx "export default function Page() { return null }"
 takes "an ordinary change"
 
+fresh
+stage apps/storefront/src/lib/pay.ts 'const keyId = "rzp_test_A1b2C3d4E5f6G7"'
+refuses apps/storefront/src/lib/pay.ts
+
+fresh
+stage apps/backend/integration-tests/setup.js 'process.env.RAZORPAY_KEY_ID = "rzp_test_notARealKey"'
+takes "a stand-in key in the setup of the integration tests"
+
 # The skill's grep is shown, never refused: a line naming a token passes, and
 # the hook lists it for a look.
 fresh

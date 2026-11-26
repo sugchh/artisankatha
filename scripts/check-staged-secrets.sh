@@ -22,7 +22,7 @@ fi
 # Each added line as "<file><tab><line>", so a match names its file. A
 # file's `+++` header comes between its `diff --git` line and its first
 # `@@`, so an added line that starts with `++` is never read as one.
-secret='-----BEGIN [A-Z ]*PRIVATE KEY-----|A[KS]IA[0-9A-Z]{16}|rzp_live_[A-Za-z0-9]{6,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{20,}|sntrys_[A-Za-z0-9+/=_]{20,}'
+secret='-----BEGIN [A-Z ]*PRIVATE KEY-----|A[KS]IA[0-9A-Z]{16}|rzp_(live|test)_[A-Za-z0-9]{6,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{20,}|sntrys_[A-Za-z0-9+/=_]{20,}'
 tab="$(printf '\t')"
 files="$(git diff --cached -U0 --no-color --diff-filter=ACMR --src-prefix=a/ --dst-prefix=b/ |
   awk '/^diff --git / { header = 1; next }
@@ -30,7 +30,7 @@ files="$(git diff --cached -U0 --no-color --diff-filter=ACMR --src-prefix=a/ --d
     /^@@/ { header = 0; next }
     !header && /^\+/ { print file "\t" substr($0, 2) }' |
   grep -E "^[^$tab]*$tab.*($secret)" | cut -f1 |
-  grep -Ev '(^|/)__tests__/|\.(test|spec)\.[^/]*$|^tests/fakes/' | sort -u || true)"
+  grep -Ev '(^|/)(__tests__|integration-tests)/|\.(test|spec)\.[^/]*$|^tests/fakes/' | sort -u || true)"
 if [ -n "$files" ]; then
   echo "pre-commit: a line this commit adds holds what looks like a secret; move its value into a file that git ignores (ADR 0012):" >&2
   printf '%s\n' "$files" | sed 's/^/  /' >&2
