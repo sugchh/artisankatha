@@ -23,6 +23,9 @@ Each rule has a command, and a pull request fails when the command does.
 | The storefront builds, which also checks its types | `turbo run build`                | `npm run check`                   |
 | Every backend test passes on Postgres              | `npm run test:integration`       | the workflow, and the owner's Mac |
 | The check on GitHub ends within 5 minutes          | `timeout-minutes: 5` in `ci.yml` | the workflow                      |
+| A commit subject has one of the six types          | `.githooks/commit-msg`           | each commit, on the owner's Mac   |
+| No `.env` file or key-shaped line in a commit      | `.githooks/pre-commit`           | each commit, on the owner's Mac   |
+| The hooks pass their tests, and git can run them   | `npm test` in the root           | `npm run check`                   |
 
 ## Enforced from its lesson
 
@@ -30,18 +33,19 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 
 | What          | Rule                                                                                                            | Tool                                | Lesson |
 | ------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------ |
-| Security      | Git stops a push to `main` and a staged secret on the Mac                                                       | git hooks                           | 23     |
-| Security      | No advisory of high severity or above stays open                                                                | `npm audit`, Dependabot             | 24     |
-| Accessibility | axe finds no violation on any page, at phone and laptop widths                                                  | Playwright with axe                 | 26     |
-| Speed         | The rows of the old repo's `tests/lhci/budgets.cjs` hold, and for real visits LCP 2.5 s, INP 200 ms and CLS 0.1 | Lighthouse CI                       | 27     |
-| Coverage      | A test runs every function of `packages/shared`                                                                 | Vitest's threshold `functions: 100` | 29     |
+| Security      | Git stops a push to `main`, and a pushed branch passes the check from a fresh clone                             | the pre-push hook                   | 24     |
+| Security      | No advisory of high severity or above stays open                                                                | `npm audit`, Dependabot             | 25     |
+| Accessibility | axe finds no violation on any page, at phone and laptop widths                                                  | Playwright with axe                 | 27     |
+| Speed         | The rows of the old repo's `tests/lhci/budgets.cjs` hold, and for real visits LCP 2.5 s, INP 200 ms and CLS 0.1 | Lighthouse CI                       | 28     |
+| Coverage      | A test runs every function of `packages/shared`                                                                 | Vitest's threshold `functions: 100` | 30     |
 
-## Measured on 26 November 2026, at v0.1.0
+## Measured on 26 November 2026
 
 | What                        | Today                                          | Direction                   |
 | --------------------------- | ---------------------------------------------- | --------------------------- |
-| Unit tests                  | 31 shared, 120 storefront, 7 of the repo's own | may not fall                |
+| Unit tests                  | 31 shared, 120 storefront, 8 of the repo's own | may not fall                |
 | Backend tests on Postgres   | 37                                             | may not fall                |
+| Test scripts of the hooks   | 2, with 47 cases                               | may not fall                |
 | Cases that wait for a slice | 0                                              | back to 0 when round 4 ends |
 | The check on GitHub         | 2 min 54 s                                     | stays under 5 min           |
 | `npm audit`                 | 14 moderate, none higher                       | may not reach high          |

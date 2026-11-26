@@ -25,3 +25,6 @@ next-env.d.ts
 
 # TypeScript's notes on its last build
 *.tsbuildinfo
+
+# Worktrees that Claude Code makes, such as the one /security-review left
+.claude/worktrees/
