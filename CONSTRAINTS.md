@@ -26,6 +26,7 @@ Each rule has a command, and a pull request fails when the command does.
 | A commit subject has one of the six types          | `.githooks/commit-msg`           | each commit, on the owner's Mac   |
 | No `.env` file or key-shaped line in a commit      | `.githooks/pre-commit`           | each commit, on the owner's Mac   |
 | The hooks pass their tests, and git can run them   | `npm test` in the root           | `npm run check`                   |
+| No push to `main`, and a pushed branch is checked  | `.githooks/pre-push`             | each push, on the owner's Mac     |
 
 ## Enforced from its lesson
 
@@ -33,7 +34,6 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 
 | What          | Rule                                                                                                            | Tool                                | Lesson |
 | ------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------ |
-| Security      | Git stops a push to `main`, and a pushed branch passes the check from a fresh clone                             | the pre-push hook                   | 24     |
 | Security      | No advisory of high severity or above stays open                                                                | `npm audit`, Dependabot             | 25     |
 | Accessibility | axe finds no violation on any page, at phone and laptop widths                                                  | Playwright with axe                 | 27     |
 | Speed         | The rows of the old repo's `tests/lhci/budgets.cjs` hold, and for real visits LCP 2.5 s, INP 200 ms and CLS 0.1 | Lighthouse CI                       | 28     |
@@ -45,9 +45,9 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 | --------------------------- | ---------------------------------------------- | --------------------------- |
 | Unit tests                  | 31 shared, 120 storefront, 8 of the repo's own | may not fall                |
 | Backend tests on Postgres   | 37                                             | may not fall                |
-| Test scripts of the hooks   | 2, with 47 cases                               | may not fall                |
-| Cases that wait for a slice | 0                                              | back to 0 when round 4 ends |
-| The check on GitHub         | 2 min 54 s                                     | stays under 5 min           |
+| Test scripts of the hooks   | 4, with 59 cases                               | may not fall                |
+| Cases that wait for a slice | 5, for slice 83 in `scripts/pre-push.test.sh`  | back to 0 when round 4 ends |
+| The check on GitHub         | 2 min 57 s                                     | stays under 5 min           |
 | `npm audit`                 | 14 moderate, none higher                       | may not reach high          |
 | Lab LCP of the pages        | 2.2 to 2.5 s (Issue 18)                        | falls to the old rows       |
 
