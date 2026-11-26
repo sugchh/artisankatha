@@ -1,0 +1,71 @@
+# ArtisanKatha
+
+ArtisanKatha is an online store for India that sells its own stock of Indian craft goods, most of them one of a kind. It starts with crafts from West Bengal. These are the store's words, taken from the old store's `CONTEXT.md`. Use them in code, tests and copy. A new word gets its entry in the pull request that first uses it.
+
+## Language
+
+### The store
+
+**ArtisanKatha**:
+The brand a shopper sees. Its domain is ArtisanKatha.com, and the name on a page has no `.com`.
+_Avoid_: ArtisanKatha.com as a displayed name, marketplace
+
+**Storefront**:
+Everything a shopper sees: the home page, the shop, a piece's page, the bag, the checkout, the order's page and the account pages.
+_Avoid_: Website, frontend in copy
+
+**Haat**:
+The storefront's look, modelled on a village market stall: a cotton ground, one loud colour for the action, and one plain typeface for every word.
+_Avoid_: Theme v2
+
+**The stall**:
+The warm name that copy gives the whole shop, as in "73 pieces in the stall". It never names a page.
+_Avoid_: The marketplace, the website, the platform
+
+**Shell**:
+The frame round every page: the header with the lockup, then the page, then the footer.
+_Avoid_: Layout, chrome, template
+
+**Operator**:
+The one person with full access to Admin, who runs the store day to day. Today the operator is the owner.
+_Avoid_: Admin user, staff, merchant
+
+### The catalogue
+
+**Piece**:
+One thing the store sells, as a shopper sees it: a single object, or a small batch of the same object under one listing. In code it is Medusa's product.
+_Avoid_: Product or SKU in copy, item
+
+**Catalogue**:
+Every published piece that a shopper can browse.
+_Avoid_: Inventory, product list
+
+### Bag, payment and orders
+
+**Shopping bag**:
+A shopper's choice of pieces before the checkout. In code it is the cart, and a shopper only ever reads "bag".
+_Avoid_: Cart in copy, basket
+
+**Bag line**:
+One piece in the bag, with its quantity and its amount. In code it is the cart's line item.
+_Avoid_: Cart item
+
+**Order summary**:
+The rows that sum an order: the subtotal of its pieces, delivery, and the total.
+_Avoid_: Cart totals, price breakdown
+
+**Standard delivery**:
+The one way to deliver: by courier, free from ₹1,500 and ₹99 below it.
+_Avoid_: Shipping method, shipping rate
+
+**Cash on delivery**:
+The buyer pays the courier when the parcel comes. The store takes it for an order of up to ₹5,000.
+_Avoid_: COD in copy, pay later
+
+**Customer account**:
+A shopper's registered identity. The checkout needs one, and browsing and the bag don't. Every order belongs to the account that placed it.
+_Avoid_: User, login, profile
+
+**Paise**:
+The unit the store's code counts money in: ₹1 is 100 paise, always a whole number. Medusa counts in rupees, and `toPaise` crosses over.
+_Avoid_: A rupee amount with decimals in code

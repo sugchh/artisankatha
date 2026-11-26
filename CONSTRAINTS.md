@@ -1,0 +1,52 @@
+# Constraints
+
+The bar that every pull request meets before it merges. The owner set it on 26 November 2026, in four answers. A change that can't meet a rule says so in its pull request. Nobody edits this file to make a change pass, and a lower number needs the owner's yes and an ADR.
+
+## Floor
+
+- A pull request merges only after `npm run check` and `npm run test:integration` passed on GitHub.
+- A test comes before its code, and fails first.
+- A failing test is fixed, or the code is. Nobody deletes it or skips it.
+- A skipped test waits for a later slice and names it: `it.skip("slice 63: …")`. No test is marked `only`.
+- No secret, key or `.env` file is committed.
+
+## Enforced today
+
+Each rule has a command, and a pull request fails when the command does.
+
+| Rule                                               | Command                          | Where it runs                     |
+| -------------------------------------------------- | -------------------------------- | --------------------------------- |
+| Prettier 3.10.1 finds nothing to change            | `npm run format:check`           | `npm run check`                   |
+| No skip without a slice, and no `only`             | `node scripts/check-skips.mjs`   | `npm run check`                   |
+| No type error in the backend or the shared package | `turbo run typecheck`            | `npm run check`                   |
+| Every unit test passes                             | `turbo run test`                 | `npm run check`                   |
+| The storefront builds, which also checks its types | `turbo run build`                | `npm run check`                   |
+| Every backend test passes on Postgres              | `npm run test:integration`       | the workflow, and the owner's Mac |
+| The check on GitHub ends within 5 minutes          | `timeout-minutes: 5` in `ci.yml` | the workflow                      |
+
+## Enforced from its lesson
+
+The owner chose the old repo's four: security, accessibility, speed and coverage. A rule without a command is a wish. So each rule below joins the table above in the lesson that brings its tool.
+
+| What          | Rule                                                                                                            | Tool                                | Lesson |
+| ------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------ |
+| Security      | Git stops a push to `main` and a staged secret on the Mac                                                       | git hooks                           | 23     |
+| Security      | No advisory of high severity or above stays open                                                                | `npm audit`, Dependabot             | 24     |
+| Accessibility | axe finds no violation on any page, at phone and laptop widths                                                  | Playwright with axe                 | 26     |
+| Speed         | The rows of the old repo's `tests/lhci/budgets.cjs` hold, and for real visits LCP 2.5 s, INP 200 ms and CLS 0.1 | Lighthouse CI                       | 27     |
+| Coverage      | A test runs every function of `packages/shared`                                                                 | Vitest's threshold `functions: 100` | 29     |
+
+## Measured on 26 November 2026, at v0.1.0
+
+| What                        | Today                                          | Direction                   |
+| --------------------------- | ---------------------------------------------- | --------------------------- |
+| Unit tests                  | 31 shared, 120 storefront, 7 of the repo's own | may not fall                |
+| Backend tests on Postgres   | 37                                             | may not fall                |
+| Cases that wait for a slice | 0                                              | back to 0 when round 4 ends |
+| The check on GitHub         | 2 min 54 s                                     | stays under 5 min           |
+| `npm audit`                 | 14 moderate, none higher                       | may not reach high          |
+| Lab LCP of the pages        | 2.2 to 2.5 s (Issue 18)                        | falls to the old rows       |
+
+## Exceptions
+
+None. An exception names its rule, its path, its reason, its owner and the day it ends.
