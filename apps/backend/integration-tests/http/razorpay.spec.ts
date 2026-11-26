@@ -20,10 +20,10 @@ medusaIntegrationTestRunner({
     const { cartToPayFor, cartOf, complete } = checkoutSteps({ api, getContainer })
 
     /** Opens a payment session with Razorpay, and answers what a browser would get. */
-    async function startToPay(cart: string, key: object, data?: object) {
+    async function startToPay(cart: string, key: object, data?: object, provider_id = RAZORPAY) {
       const opened = await api.post("/store/payment-collections", { cart_id: cart }, key)
       const sessions = `/store/payment-collections/${opened.data.payment_collection.id}/payment-sessions`
-      const answer = await api.post(sessions, { provider_id: RAZORPAY, data }, key)
+      const answer = await api.post(sessions, { provider_id, data }, key)
       const [session] = answer.data.payment_collection.payment_sessions
       return { session, path: `${sessions}/${session.id}` }
     }
@@ -176,6 +176,22 @@ medusaIntegrationTestRunner({
         const { status, data } = await complete(cart, key)
 
         expect(amount).toBe(84900)
+        expect(status).toBe(400)
+        expect(data.message).toBe("This payment is for another total.")
+      })
+
+      it("makes no cash order for an older total either", async () => {
+        const { cart, key, variant } = await cartToPayFor()
+        await startToPay(cart, key, undefined, CASH_ON_DELIVERY)
+        // The bag grows while a start with Razorpay is under way, so that start fails.
+        razorpay.meanwhile(async () => {
+          const more = { variant_id: variant, quantity: 2 }
+          await api.post(`/store/carts/${cart}/line-items`, more, key)
+        })
+        await expect(startToPay(cart, key)).rejects.toThrow()
+
+        const { status, data } = await complete(cart, key)
+
         expect(status).toBe(400)
         expect(data.message).toBe("This payment is for another total.")
       })
