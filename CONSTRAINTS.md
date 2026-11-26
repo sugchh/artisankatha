@@ -30,6 +30,7 @@ Each rule has a command, and a pull request fails when the command does.
 | No high or critical advisory without an exception  | `node scripts/check-audit.mjs`   | the workflow, before `npm ci`     |
 | No dependency's install script runs unless allowed | `strict-allow-scripts=true`      | every `npm ci` and `npm install`  |
 | Every install script in the lockfile is denied     | `npm test` in the root           | `npm run check`                   |
+| The storefront names `@medusajs/types` itself      | `npm test` in the root           | `npm run check`                   |
 
 ## Enforced from its lesson
 
@@ -45,11 +46,11 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 
 | What                        | Today                                          | Direction                   |
 | --------------------------- | ---------------------------------------------- | --------------------------- |
-| Unit tests                  | 31 shared, 120 storefront, 14 in the repo root | may not fall                |
+| Unit tests                  | 31 shared, 120 storefront, 15 in the repo root | may not fall                |
 | Backend tests on Postgres   | 37                                             | may not fall                |
 | Test scripts of the hooks   | 4, with 59 cases                               | may not fall                |
 | Cases that wait for a slice | 5, for slice 83 in `scripts/pre-push.test.sh`  | back to 0 when round 4 ends |
-| The check on GitHub         | 2 min 44 s                                     | stays under 5 min           |
+| The check on GitHub         | 2 min 23 s                                     | stays under 5 min           |
 | `npm audit`                 | 14 moderate, none higher                       | may not reach high          |
 | Install scripts             | 6 denied, none allowed                         | an ADR for each one allowed |
 | Lab LCP of the pages        | 2.2 to 2.5 s (Issue 18)                        | falls to the old rows       |
