@@ -1,4 +1,11 @@
-import { APP_ENVS, appEnvViolation, isPublicHttpsUrl, type AppEnv } from "@artisankatha/shared"
+import {
+  APP_ENVS,
+  appEnvViolation,
+  inProductionMode,
+  isPublicHttpsUrl,
+  runningAppEnv,
+  type AppEnv,
+} from "@artisankatha/shared"
 import { loadEnv, MedusaError } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
 
@@ -71,7 +78,7 @@ const PLACEHOLDER = /supersecret|changeme|your_|replace_|generate_/i
 // The web addresses whose pages may call the backend from a browser.
 const ORIGIN_LISTS = ["STORE_CORS", "ADMIN_CORS", "AUTH_CORS"] as const
 // Each development value of .env.example that would be dangerous in production carries this
-// mark, so production refuses a copied example.
+// mark, so production, and any process in production mode, refuses it.
 const NOT_FOR_PRODUCTION = /not-for-production/i
 
 /** Checks a source of settings for one phase: a frozen config, or one MedusaError that lists every fault. */
@@ -83,7 +90,10 @@ export function parseBackendEnv(source: EnvSource, phase: Phase): BackendConfig 
   const violations = secretFaults(values)
   const appEnvIssue = appEnvViolation(source)
   if (appEnvIssue) violations.push(appEnvIssue)
-  if (appEnv === "production") violations.push(...productionFaults(values))
+  if (appEnv === "production") violations.push(...corsFaults(values))
+  if (appEnv === "production" || inProductionMode(values.NODE_ENV)) {
+    violations.push(...markedFaults(values))
+  }
 
   const required = (name: keyof Values): string => {
     const value = values[name]
@@ -104,7 +114,7 @@ export function parseBackendEnv(source: EnvSource, phase: Phase): BackendConfig 
     razorpay: razorpayKeys(values, appEnv, violations),
   }
 
-  if (violations.length > 0) refuse(appEnv, phase, violations)
+  if (violations.length > 0) refuse(source, phase, violations)
   return Object.freeze(config)
 }
 
@@ -121,9 +131,8 @@ function secretFaults(values: Values): string[] {
   return faults
 }
 
-// In production the origins are https on a public host, and no value carries the mark of
-// .env.example's development values.
-function productionFaults(values: Values): string[] {
+// In production the origins are https on a public host.
+function corsFaults(values: Values): string[] {
   const faults: string[] = []
   for (const name of ORIGIN_LISTS) {
     const origins = values[name]?.split(",") ?? []
@@ -131,6 +140,14 @@ function productionFaults(values: Values): string[] {
       faults.push(`${name}: https origins on public hosts in production`)
     }
   }
+  return faults
+}
+
+// No value carries the mark of .env.example's development values, in production mode too,
+// whatever APP_ENV says. A process that runs as development reads the example, and a server
+// must never sign tokens with a secret that is in git.
+function markedFaults(values: Values): string[] {
+  const faults: string[] = []
   for (const [name, value] of Object.entries(values)) {
     if (typeof value === "string" && NOT_FOR_PRODUCTION.test(value)) {
       faults.push(`${name}: marked not-for-production`)
@@ -169,7 +186,7 @@ function parseShape(source: EnvSource, phase: Phase): Values {
   const parsed = Shape.safeParse(withoutBlanks(source))
   if (!parsed.success) {
     refuse(
-      source.APP_ENV || "development",
+      source,
       phase,
       parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`)
     )
@@ -178,10 +195,13 @@ function parseShape(source: EnvSource, phase: Phase): Values {
 }
 
 /** Stops the start. Each line names a setting and says what is wrong, never its value. */
-function refuse(appEnv: string, phase: Phase, lines: string[]): never {
+function refuse(source: EnvSource, phase: Phase, lines: string[]): never {
+  // The APP_ENV the process runs as: a production-mode process that was given none has none.
+  const appEnv = runningAppEnv(source)
+  const which = appEnv === undefined ? "no APP_ENV" : `APP_ENV=${appEnv}`
   throw new MedusaError(
     MedusaError.Types.INVALID_DATA,
-    `Invalid backend environment (APP_ENV=${appEnv}, phase=${phase}):\n${lines
+    `Invalid backend environment (${which}, phase=${phase}):\n${lines
       .map((line) => `- ${line}`)
       .join("\n")}`
   )
@@ -189,6 +209,10 @@ function refuse(appEnv: string, phase: Phase, lines: string[]): never {
 
 // Medusa's CLI has read .env by now. This adds .env.test under Jest, as Medusa's own projects do.
 loadEnv(process.env.NODE_ENV || "development", process.cwd())
+
+// A process that runs as development fills what .env doesn't hold from .env.example, as the
+// storefront does. One that runs as none reads nothing more (ADR 0023).
+if (runningAppEnv(process.env) === "development") process.loadEnvFile(".env.example")
 
 /** The backend's settings, read from process.env once, as this module loads. */
 export const config: BackendConfig = parseBackendEnv(process.env, detectPhase(process.argv))

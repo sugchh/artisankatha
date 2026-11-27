@@ -629,4 +629,12 @@ describe("the backend's settings today", () => {
     expect(message).toContain("JWT_SECRET: marked not-for-production")
     expect(parseBackendEnv(productionValues(), "run").phase).toBe("run")
   })
+
+  it("refuses a marked value in production mode, whatever APP_ENV says", () => {
+    const message = refusal(developmentValues({ APP_ENV: "development", NODE_ENV: "production" }))
+
+    expect(message).toContain("JWT_SECRET: marked not-for-production")
+    expect(message).toContain("COOKIE_SECRET: marked not-for-production")
+    expect(message).not.toContain("STORE_CORS")
+  })
 })
