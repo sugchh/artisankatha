@@ -1,0 +1,159 @@
+import { APP_ENVS, appEnvViolation, isPublicHttpsUrl, type AppEnv } from "@artisankatha/shared"
+import { PHASE_PRODUCTION_BUILD } from "next/constants"
+import { z } from "zod"
+
+// The one place the storefront reads process.env (ADR 0018). It reads once, into a frozen env
+// of one of two shapes. A build (next build) needs only the public values, which Next.js writes
+// into the pages, so a build holds no secret. A run (next dev, next start) needs every value,
+// and src/instrumentation.ts reads them as the server starts: a missing or wrong value stops the
+// start, and the refusal lists each one.
+
+export type Phase = "build" | "run"
+export type EnvSource = Readonly<Record<string, string | undefined>>
+
+/** next build sets NEXT_PHASE in its own process. next dev and next start set none. */
+export function detectPhase(source: EnvSource): Phase {
+  return source.NEXT_PHASE === PHASE_PRODUCTION_BUILD ? "build" : "run"
+}
+
+// What each value must look like whenever it is set. Whether it must be set is decided below.
+const httpUrl = z.url({ protocol: /^https?$/ })
+
+const Shape = z.object({
+  APP_ENV: z.enum(APP_ENVS).default("development"),
+  NODE_ENV: z.string().optional(),
+  MEDUSA_BACKEND_URL: httpUrl.optional(),
+  MEDUSA_PUBLISHABLE_KEY: z
+    .string()
+    .regex(/^pk_[A-Za-z0-9]+$/, "a publishable key (pk_…)")
+    .optional(),
+  NEXT_PUBLIC_SITE_URL: httpUrl.optional(),
+  NEXT_PUBLIC_MEDIA_URL: httpUrl.optional(),
+})
+type Values = z.infer<typeof Shape>
+
+/** The values Next.js writes into the pages at build. A shopper's browser may see them. */
+type PublicEnv = Readonly<{ siteUrl: string; mediaUrl: string }>
+
+/** The values only the storefront's server reads. */
+type ServerEnv = Readonly<{ medusaBackendUrl: string; medusaPublishableKey: string }>
+
+export type StorefrontEnv =
+  | Readonly<{ phase: "build"; appEnv: AppEnv; public: PublicEnv }>
+  | Readonly<{ phase: "run"; appEnv: AppEnv; public: PublicEnv; server: ServerEnv }>
+
+// Addresses a shopper's browser opens: https on a public host in production. The backend's
+// address is on the store's own network, and stays plain.
+const PUBLIC_URLS = ["NEXT_PUBLIC_SITE_URL", "NEXT_PUBLIC_MEDIA_URL"] as const
+
+/** Checks a source of settings for one phase: a frozen env, or one Error that lists every fault. */
+export function parseStorefrontEnv(source: EnvSource, phase: Phase): StorefrontEnv {
+  const values = parseShape(source, phase)
+  const appEnv = values.APP_ENV
+  const violations: string[] = []
+
+  const required = (name: keyof Values): string => {
+    const value = values[name]
+    if (value === undefined) {
+      violations.push(`${name}: required`)
+      return ""
+    }
+    return value
+  }
+
+  const publicEnv = Object.freeze({
+    siteUrl: required("NEXT_PUBLIC_SITE_URL"),
+    mediaUrl: required("NEXT_PUBLIC_MEDIA_URL"),
+  })
+
+  if (phase === "build") {
+    if (violations.length > 0) refuse(appEnv, phase, violations)
+    return Object.freeze({ phase, appEnv, public: publicEnv })
+  }
+
+  const appEnvIssue = appEnvViolation(source)
+  if (appEnvIssue) violations.push(appEnvIssue)
+
+  const server = Object.freeze({
+    medusaBackendUrl: required("MEDUSA_BACKEND_URL"),
+    medusaPublishableKey: required("MEDUSA_PUBLISHABLE_KEY"),
+  })
+
+  if (appEnv === "production") {
+    for (const name of PUBLIC_URLS) {
+      const value = values[name]
+      if (value !== undefined && !isPublicHttpsUrl(value)) {
+        violations.push(`${name}: https on a public host in production`)
+      }
+    }
+  }
+
+  if (violations.length > 0) refuse(appEnv, phase, violations)
+  return Object.freeze({ phase, appEnv, public: publicEnv, server })
+}
+
+// A blank value is an unset value: `NAME=` in an env file loads as "".
+function withoutBlanks(source: EnvSource): Record<string, string> {
+  const values: Record<string, string> = {}
+  for (const [name, value] of Object.entries(source)) {
+    if (value !== undefined && value !== "") values[name] = value
+  }
+  return values
+}
+
+function parseShape(source: EnvSource, phase: Phase): Values {
+  const parsed = Shape.safeParse(withoutBlanks(source))
+  if (!parsed.success) {
+    refuse(
+      source.APP_ENV || "development",
+      phase,
+      parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+    )
+  }
+  return parsed.data
+}
+
+/** Stops the build or the start. Each line names a setting and says what is wrong, never its value. */
+function refuse(appEnv: string, phase: Phase, lines: string[]): never {
+  throw new Error(
+    `Invalid storefront environment (APP_ENV=${appEnv}, phase=${phase}):\n${lines
+      .map((line) => `- ${line}`)
+      .join("\n")}`
+  )
+}
+
+// Each name written out in full: Next.js writes a NEXT_PUBLIC_ value into the code only where it
+// sees process.env.NAME, never through a loop.
+function readProcessEnv(): EnvSource {
+  return {
+    NEXT_PHASE: process.env.NEXT_PHASE,
+    APP_ENV: process.env.APP_ENV,
+    NODE_ENV: process.env.NODE_ENV,
+    MEDUSA_BACKEND_URL: process.env.MEDUSA_BACKEND_URL,
+    MEDUSA_PUBLISHABLE_KEY: process.env.MEDUSA_PUBLISHABLE_KEY,
+    NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL,
+    NEXT_PUBLIC_MEDIA_URL: process.env.NEXT_PUBLIC_MEDIA_URL,
+  }
+}
+
+let cached: StorefrontEnv | undefined
+
+/** The storefront's settings, read from process.env once. */
+export function env(): StorefrontEnv {
+  if (!cached) {
+    const source = readProcessEnv()
+    cached = parseStorefrontEnv(source, detectPhase(source))
+  }
+  return cached
+}
+
+/** The server's own values. A build has none, since a page that next build makes ahead of time never calls Medusa. */
+export function serverEnv(): ServerEnv {
+  const current = env()
+  if (current.phase === "build") {
+    throw new Error(
+      "The server values are not read during next build: a page that next build makes ahead of time called Medusa"
+    )
+  }
+  return current.server
+}
