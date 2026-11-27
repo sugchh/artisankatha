@@ -50,14 +50,28 @@ export function isGitSha(value: string): boolean {
   return /^[0-9a-f]{40}$/.test(value)
 }
 
-// A server in production mode (NODE_ENV=production) must say which APP_ENV it
-// is, or a container that forgets the value would boot on development values.
-// A blank APP_ENV counts as unset. Returns the violation to report, or nothing.
-export function appEnvViolation(source: {
-  APP_ENV?: string | undefined
-  NODE_ENV?: string | undefined
-}): string | undefined {
-  return !source.APP_ENV && source.NODE_ENV === "production"
-    ? "APP_ENV: required when NODE_ENV=production"
+// The two settings that decide how a process runs. A blank value counts as unset.
+type AppEnvSource = Readonly<{ APP_ENV?: string | undefined; NODE_ENV?: string | undefined }>
+
+// Next.js and Medusa run in production mode under NODE_ENV=production, and Medusa takes prod
+// too. Any NODE_ENV but development and test counts here, so a value the store doesn't know
+// fails closed. An unset NODE_ENV is development.
+export function inProductionMode(nodeEnv: string | undefined): boolean {
+  return Boolean(nodeEnv) && nodeEnv !== "development" && nodeEnv !== "test"
+}
+
+// The APP_ENV a process runs as: the one it was given, else development. A process in
+// production mode that wasn't given one runs as none. Both apps read .env.example only when
+// this says development (ADR 0023).
+export function runningAppEnv(source: AppEnvSource): string | undefined {
+  if (source.APP_ENV) return source.APP_ENV
+  return inProductionMode(source.NODE_ENV) ? undefined : "development"
+}
+
+// A server in production mode must say which APP_ENV it is, or a container that forgets the
+// value would boot on development values. Returns the violation to report, or nothing.
+export function appEnvViolation(source: AppEnvSource): string | undefined {
+  return runningAppEnv(source) === undefined
+    ? `APP_ENV: required when NODE_ENV=${source.NODE_ENV}`
     : undefined
 }

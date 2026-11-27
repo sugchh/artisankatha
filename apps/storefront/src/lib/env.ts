@@ -1,4 +1,10 @@
-import { APP_ENVS, appEnvViolation, isPublicHttpsUrl, type AppEnv } from "@artisankatha/shared"
+import {
+  APP_ENVS,
+  appEnvViolation,
+  isPublicHttpsUrl,
+  runningAppEnv,
+  type AppEnv,
+} from "@artisankatha/shared"
 import { PHASE_PRODUCTION_BUILD } from "next/constants"
 import { z } from "zod"
 
@@ -67,7 +73,7 @@ export function parseStorefrontEnv(source: EnvSource, phase: Phase): StorefrontE
   })
 
   if (phase === "build") {
-    if (violations.length > 0) refuse(appEnv, phase, violations)
+    if (violations.length > 0) refuse(source, phase, violations)
     return Object.freeze({ phase, appEnv, public: publicEnv })
   }
 
@@ -88,7 +94,7 @@ export function parseStorefrontEnv(source: EnvSource, phase: Phase): StorefrontE
     }
   }
 
-  if (violations.length > 0) refuse(appEnv, phase, violations)
+  if (violations.length > 0) refuse(source, phase, violations)
   return Object.freeze({ phase, appEnv, public: publicEnv, server })
 }
 
@@ -105,7 +111,7 @@ function parseShape(source: EnvSource, phase: Phase): Values {
   const parsed = Shape.safeParse(withoutBlanks(source))
   if (!parsed.success) {
     refuse(
-      source.APP_ENV || "development",
+      source,
       phase,
       parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`)
     )
@@ -114,9 +120,12 @@ function parseShape(source: EnvSource, phase: Phase): Values {
 }
 
 /** Stops the build or the start. Each line names a setting and says what is wrong, never its value. */
-function refuse(appEnv: string, phase: Phase, lines: string[]): never {
+function refuse(source: EnvSource, phase: Phase, lines: string[]): never {
+  // The APP_ENV the process runs as: a production-mode process that was given none has none.
+  const appEnv = runningAppEnv(source)
+  const which = appEnv === undefined ? "no APP_ENV" : `APP_ENV=${appEnv}`
   throw new Error(
-    `Invalid storefront environment (APP_ENV=${appEnv}, phase=${phase}):\n${lines
+    `Invalid storefront environment (${which}, phase=${phase}):\n${lines
       .map((line) => `- ${line}`)
       .join("\n")}`
   )

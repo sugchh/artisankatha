@@ -13,7 +13,8 @@
         ".githooks/**",
         ".npmrc",
         "package-lock.json",
-        "apps/storefront/package.json"
+        "apps/storefront/package.json",
+        ".github/workflows/**"
       ]
     },
     "build": {
