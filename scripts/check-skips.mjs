@@ -22,7 +22,9 @@ export function readSkips(text) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const listed = execFileSync("git", ["ls-files", "apps", "packages"], { encoding: "utf8" })
+  const listed = execFileSync("git", ["ls-files", "apps", "packages", "tests"], {
+    encoding: "utf8",
+  })
   const files = listed.split("\n").filter((file) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(file))
   let waiting = 0
   for (const file of files) {
