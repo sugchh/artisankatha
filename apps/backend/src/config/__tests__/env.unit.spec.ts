@@ -1,0 +1,628 @@
+import { readFileSync } from "node:fs"
+import path from "node:path"
+import { parseEnv as parseDotenv } from "node:util"
+
+// @ts-expect-error slice 26: the shared package has no business record yet
+import { BUSINESS, BUSINESS_PLACEHOLDER_MARKER, type Business } from "@artisankatha/shared"
+import { MedusaError } from "@medusajs/framework/utils"
+
+import {
+  detectPhase,
+  parseBackendEnv,
+  // @ts-expect-error slice 34: the seed's arguments come with the seed
+  scriptArguments,
+  // @ts-expect-error slice 34: the seed's refusal comes with the seed
+  seedRefusal,
+  type EnvSource,
+  type Phase,
+} from "../env"
+
+// The seam is the pure parser: a source object, a phase and the business
+// record in, a frozen config or one MedusaError that lists every violation
+// out. The module-level `config` is that same call on process.env,
+// process.argv and the committed BUSINESS.
+
+// The committed record holds the owner's values since ticket 51; the cases
+// about the launch marker pass this one, marked as the record was before.
+const marked = (field: string) => `${BUSINESS_PLACEHOLDER_MARKER}: ${field}`
+const markedRecord = (): Business => ({
+  ...BUSINESS,
+  legal_name: marked("legal name"),
+  gstin: marked("GSTIN"),
+  registered_address: { ...BUSINESS.registered_address, line1: marked("registered address line") },
+  grievance_officer: { ...BUSINESS.grievance_officer, email: marked("grievance officer email") },
+  support: { ...BUSINESS.support, email: marked("support email") },
+  shiprocket_pickup_location: marked("Shiprocket pickup location name"),
+})
+
+const exampleValues: EnvSource = parseDotenv(
+  readFileSync(path.join(process.cwd(), ".env.example"), "utf8")
+)
+
+function developmentValues(overrides: EnvSource = {}): EnvSource {
+  return { ...exampleValues, ...overrides }
+}
+
+function productionValues(overrides: EnvSource = {}): EnvSource {
+  return {
+    APP_ENV: "production",
+    NODE_ENV: "production",
+    DATABASE_URL: "postgres://artisankatha:ZmQ3YjIwYzQ@postgres:5432/artisankatha",
+    REDIS_URL: "redis://:NjI4ZDk1NzM@redis:6379",
+    JWT_SECRET: "c2f0a1d9e8b74c6f3a5e7d9b1c4f6a8e2d0b3c5f7a9e1d3b5c7f9a1e3d5b7c9f",
+    COOKIE_SECRET: "9e1d3b5c7f9a1e3d5b7c9f2f0a1d9e8b74c6f3a5e7d9b1c4f6a8e2d0b3c5f7a",
+    ORDER_LINK_SECRET: "5b7c9f2f0a1d9e8b74c6f3a5e7d9b1c4f6a8e2d0b3c5f7a9e1d3b5c7f9a1e3d",
+    AUTH_MFA_ENCRYPTION_KEY: "e3d5b7c9f2f0a1d9e8b74c6f3a5e7d9b1c4f6a8e2d0b3c5f7a9e1d3b5c7f9a1",
+    OTP_HASH_SECRET: "7a9e1d3b5c7f9a1e3d5b7c9f2f0a1d9e8b74c6f3a5e7d9b1c4f6a8e2d0b3c5f",
+    STOREFRONT_INTERNAL_URL: "http://storefront:3000",
+    STOREFRONT_URL: "https://www.artisankatha.com",
+    PUBLIC_API_URL: "https://api.artisankatha.com",
+    ADMIN_URL: "https://admin.artisankatha.com",
+    STORE_CORS: "https://www.artisankatha.com",
+    ADMIN_CORS: "https://admin.artisankatha.com",
+    AUTH_CORS: "https://admin.artisankatha.com",
+    S3_ENDPOINT: "https://0123456789abcdef.r2.cloudflarestorage.com",
+    S3_BUCKET: "artisankatha-media",
+    S3_ACCESS_KEY_ID: "r2-access-key-id",
+    S3_SECRET_ACCESS_KEY: "r2-secret-access-key",
+    S3_FILE_URL: "https://media.artisankatha.com",
+    S3_REGION: "auto",
+    S3_PREFIX: "store",
+    SHIPROCKET_EMAIL: "api@artisankatha.com",
+    SHIPROCKET_PASSWORD: "shiprocket-api-user-password",
+    SHIPROCKET_WEBHOOK_TOKEN: "shiprocket-webhook-token",
+    AWS_REGION: "ap-south-1",
+    AWS_SENDER_EMAIL: "orders@artisankatha.com",
+    AWS_ACCESS_KEY_ID: "AKIAIOSFODNN7EXAMPLE",
+    AWS_SECRET_ACCESS_KEY: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    TURNSTILE_SECRET_KEY: "0x4AAAAAAAExampleSecretKey",
+    GOOGLE_CLIENT_ID: "123456789012-production.apps.googleusercontent.com",
+    GOOGLE_CLIENT_SECRET: "GOCSPX-productionClientSecret",
+    SENTRY_DSN: "https://examplePublicKey@o0.ingest.sentry.io/0",
+    ...overrides,
+  }
+}
+
+function refusal(source: EnvSource, phase: Phase = "run", business?: Business): string {
+  try {
+    // @ts-expect-error slice 26: parseBackendEnv takes no business record yet
+    parseBackendEnv(source, phase, business)
+  } catch (error) {
+    expect(error).toBeInstanceOf(MedusaError)
+    expect((error as MedusaError).type).toBe(MedusaError.Types.INVALID_DATA)
+    return (error as Error).message
+  }
+  throw new Error("expected the environment to be refused")
+}
+
+describe("detectPhase", () => {
+  it("treats medusa build, the one command that only compiles, as the build phase", () => {
+    expect(detectPhase(["node", "/repo/node_modules/.bin/medusa", "build"])).toBe("build")
+    expect(detectPhase(["node", "/repo/node_modules/.bin/medusa", "build", "--admin-only"])).toBe(
+      "build"
+    )
+  })
+
+  it("treats every other medusa command, and every other process that loads the config, as a run", () => {
+    for (const command of ["start", "develop", "exec", "user", "db:migrate", "db:setup"]) {
+      expect(detectPhase(["node", "/repo/node_modules/.bin/medusa", command])).toBe("run")
+    }
+    expect(detectPhase(["node", "/repo/node_modules/jest/bin/jest.js", "--runInBand"])).toBe("run")
+    expect(detectPhase([])).toBe("run")
+  })
+})
+
+describe("scriptArguments", () => {
+  it.skip("slice 34: returns the tokens after the double dash, which medusa exec lets through unparsed", () => {
+    expect(
+      scriptArguments([
+        "node",
+        "/repo/node_modules/.bin/medusa",
+        "exec",
+        "./src/scripts/setup-store.ts",
+        "--",
+        "--check",
+      ])
+    ).toEqual(["--check"])
+    expect(scriptArguments(["node", "medusa", "exec", "./src/scripts/seed.ts", "--"])).toEqual([])
+  })
+
+  it.skip("slice 34: returns nothing when there is no double dash", () => {
+    expect(scriptArguments(["node", "medusa", "exec", "./src/scripts/setup-store.ts"])).toEqual([])
+    expect(scriptArguments([])).toEqual([])
+  })
+})
+
+describe("seedRefusal", () => {
+  const medusa = ["node", "/repo/node_modules/.bin/medusa"]
+  // The seed, its preview and the test customer as `npm run backend:exec --
+  // <script>` runs them, and as the backend image runs their compiled copies.
+  const seedRuns = ["seed", "seed-preview", "create-test-customer"].flatMap((script) => [
+    [...medusa, "exec", `./src/scripts/${script}.ts`, "--"],
+    [...medusa, "exec", `./src/scripts/${script}.js`],
+    [...medusa, "exec", `/app/src/scripts/${script}.js`, "--"],
+  ])
+
+  it.skip("slice 34: refuses the seed, its preview and the test customer with seed_refused_production for every APP_ENV but development and test", () => {
+    for (const argv of seedRuns) {
+      for (const appEnv of ["production", "staging", "prod", "Production", "demo"]) {
+        expect(seedRefusal({ APP_ENV: appEnv }, argv)).toMatch(/^seed_refused_production: /)
+      }
+      expect(seedRefusal({ APP_ENV: "development" }, argv)).toBeUndefined()
+      expect(seedRefusal({ APP_ENV: "test" }, argv)).toBeUndefined()
+    }
+  })
+
+  it.skip("slice 34: finds the script past the CLI's own options between exec and the path, as the Medusa CLI does", () => {
+    // Medusa 2.21.1's global options are booleans, which yargs accepts
+    // between `exec` and the file, with a value joined by `=` or following
+    // as `true` or `false`, and binds the file after them.
+    for (const script of ["seed", "seed-preview"]) {
+      for (const options of [["--verbose"], ["--json"], ["--json=true"], ["--verbose", "true"]]) {
+        const argv = [...medusa, "exec", ...options, `./src/scripts/${script}.js`]
+        expect([options, seedRefusal({ APP_ENV: "production" }, argv)]).toEqual([
+          options,
+          expect.stringMatching(new RegExp(`^seed_refused_production: ${script} runs only`)),
+        ])
+        expect(seedRefusal({ APP_ENV: "test" }, argv)).toBeUndefined()
+      }
+      const both = [
+        ...medusa,
+        "exec",
+        "--json",
+        "false",
+        "--verbose",
+        `/app/src/scripts/${script}.js`,
+      ]
+      expect(seedRefusal({ APP_ENV: "production" }, both)).toMatch(/^seed_refused_production: /)
+    }
+    // After `--` the CLI binds no file at all, so nothing runs to refuse.
+    expect(
+      seedRefusal({ APP_ENV: "production" }, [...medusa, "exec", "--", "./src/scripts/seed.js"])
+    ).toBeUndefined()
+  })
+
+  it.skip("slice 34: reads an unset APP_ENV as the env module does: development, but refused in a production-mode container", () => {
+    const [argv] = seedRuns
+    expect(seedRefusal({}, argv)).toBeUndefined()
+    expect(seedRefusal({ APP_ENV: "" }, argv)).toBeUndefined()
+    expect(seedRefusal({ NODE_ENV: "production" }, argv)).toMatch(/^seed_refused_production: /)
+    expect(seedRefusal({ APP_ENV: "", NODE_ENV: "production" }, argv)).toMatch(
+      /^seed_refused_production: /
+    )
+  })
+
+  it.skip("slice 34: leaves every other script and command alone", () => {
+    for (const argv of [
+      [...medusa, "exec", "./src/scripts/setup-store.ts", "--", "--check"],
+      [...medusa, "exec", "./src/scripts/seedling.ts"],
+      [...medusa, "exec", "./src/scripts/seed-previewer.ts"],
+      [...medusa, "start"],
+      [...medusa, "develop"],
+      [...medusa, "db:migrate"],
+      ["node", "/repo/node_modules/jest/bin/jest.js", "seed"],
+    ]) {
+      expect(seedRefusal({ APP_ENV: "production" }, argv)).toBeUndefined()
+    }
+  })
+
+  it.skip("slice 34: refuses at load, before the environment is validated, so a production refusal cannot be an env error", () => {
+    const saved = { argv: process.argv, env: { ...process.env } }
+    try {
+      // A production environment with nothing else set: validation alone
+      // would refuse it too, for want of every runtime value.
+      for (const script of ["seed", "seed-preview"]) {
+        process.argv = [...medusa, "exec", `./src/scripts/${script}.ts`, "--"]
+        for (const name of Object.keys(process.env)) delete process.env[name]
+        process.env.APP_ENV = "production"
+        jest.isolateModules(() => {
+          expect(() => require("../env")).toThrow(/^seed_refused_production: /)
+        })
+        process.env.APP_ENV = "development"
+        jest.isolateModules(() => {
+          expect(() => require("../env")).not.toThrow()
+        })
+      }
+    } finally {
+      process.argv = saved.argv
+      for (const name of Object.keys(process.env)) delete process.env[name]
+      Object.assign(process.env, saved.env)
+    }
+  })
+})
+
+describe("parseBackendEnv in the build phase", () => {
+  it("needs no value at all, so medusa build runs without secrets", () => {
+    expect(parseBackendEnv({}, "build")).toEqual({ phase: "build", appEnv: "development" })
+  })
+
+  it("does not demand APP_ENV of a production-mode build", () => {
+    expect(parseBackendEnv({ NODE_ENV: "production" }, "build").phase).toBe("build")
+  })
+
+  it("still rejects a value of the wrong shape", () => {
+    expect(refusal({ DATABASE_URL: "not a url" }, "build")).toContain("DATABASE_URL")
+    expect(refusal({ APP_ENV: "staging" }, "build")).toContain("APP_ENV")
+    expect(refusal({ PORT: "nine thousand" }, "build")).toContain("PORT")
+    expect(refusal({ LOG_LEVEL: "loud" }, "build")).toContain("LOG_LEVEL")
+  })
+
+  it("returns a frozen config", () => {
+    expect(Object.isFrozen(parseBackendEnv({}, "build"))).toBe(true)
+  })
+})
+
+describe("parseBackendEnv in the run phase, development", () => {
+  it.skip("slice 79: accepts the values of .env.example, so a fresh clone boots", () => {
+    const config = parseBackendEnv(developmentValues(), "run")
+
+    expect(config.phase).toBe("run")
+    if (config.phase !== "run") return
+    expect(config.appEnv).toBe("development")
+    expect(config.databaseUrl).toBe(exampleValues.DATABASE_URL)
+    expect(config.redisUrl).toBe(exampleValues.REDIS_URL)
+    // @ts-expect-error slice 76: the config has no MFA key yet
+    expect(config.authMfaEncryptionKey).toBe(exampleValues.AUTH_MFA_ENCRYPTION_KEY)
+    // @ts-expect-error slice 51: the config has no OTP secret yet
+    expect(config.otpHashSecret).toBe(exampleValues.OTP_HASH_SECRET)
+    expect(config.storeCors).toBe(exampleValues.STORE_CORS)
+    // @ts-expect-error slice 43: the config has no storefront address yet
+    expect(config.storefrontInternalUrl).toBe(exampleValues.STOREFRONT_INTERNAL_URL)
+    // @ts-expect-error slice 33: the config has no R2 media yet
+    expect(config.s3).toBeUndefined()
+    expect(config.razorpay).toMatchObject({
+      keyId: exampleValues.RAZORPAY_KEY_ID,
+      apiBaseUrl: exampleValues.RAZORPAY_API_BASE_URL,
+    })
+    // @ts-expect-error slice 40: the config has no Shiprocket account yet
+    expect(config.shiprocket).toMatchObject({ apiBaseUrl: exampleValues.SHIPROCKET_API_BASE_URL })
+    // @ts-expect-error slice 50: the config has no email yet
+    expect(config.email).toEqual({ mock: true, smtpUrl: exampleValues.SMTP_URL })
+    // @ts-expect-error slice 54: the config has no Google client yet
+    expect(config.google).toEqual({
+      clientId: exampleValues.GOOGLE_CLIENT_ID,
+      clientSecret: exampleValues.GOOGLE_CLIENT_SECRET,
+    })
+    // @ts-expect-error slice 79: the config has no Sentry DSN yet
+    expect(config.sentryDsn).toBeUndefined()
+    expect(Object.isFrozen(config)).toBe(true)
+  })
+
+  it.skip("slice 76: lists every missing runtime value in one refusal", () => {
+    const message = refusal({})
+
+    for (const name of [
+      "DATABASE_URL",
+      "REDIS_URL",
+      "JWT_SECRET",
+      "COOKIE_SECRET",
+      "ORDER_LINK_SECRET",
+      "AUTH_MFA_ENCRYPTION_KEY",
+      "OTP_HASH_SECRET",
+      "STOREFRONT_INTERNAL_URL",
+      "STOREFRONT_URL",
+      "PUBLIC_API_URL",
+      "ADMIN_URL",
+      "STORE_CORS",
+      "ADMIN_CORS",
+      "AUTH_CORS",
+      "TURNSTILE_SECRET_KEY",
+      "GOOGLE_CLIENT_ID",
+      "GOOGLE_CLIENT_SECRET",
+    ]) {
+      expect(message).toContain(name)
+    }
+  })
+
+  it("demands APP_ENV of a production-mode server, blank counting as unset", () => {
+    expect(refusal(developmentValues({ APP_ENV: undefined, NODE_ENV: "production" }))).toContain(
+      "APP_ENV"
+    )
+    expect(refusal(developmentValues({ APP_ENV: "", NODE_ENV: "production" }))).toContain("APP_ENV")
+  })
+
+  it.skip("slice 76: rejects a weak signing secret", () => {
+    expect(refusal(developmentValues({ JWT_SECRET: "short" }))).toContain("JWT_SECRET")
+    expect(
+      refusal(developmentValues({ COOKIE_SECRET: "supersecret-supersecret-supersecret-long" }))
+    ).toContain("COOKIE_SECRET")
+    expect(refusal(developmentValues({ ORDER_LINK_SECRET: "changeme".repeat(6) }))).toContain(
+      "ORDER_LINK_SECRET"
+    )
+    expect(refusal(developmentValues({ AUTH_MFA_ENCRYPTION_KEY: "too-short" }))).toContain(
+      "AUTH_MFA_ENCRYPTION_KEY"
+    )
+    expect(refusal(developmentValues({ OTP_HASH_SECRET: "too-short" }))).toContain(
+      "OTP_HASH_SECRET"
+    )
+  })
+
+  it.skip("slice 66: rejects a placeholder in a third party's secret too", () => {
+    expect(refusal(developmentValues({ RAZORPAY_KEY_SECRET: "your_razorpay_secret" }))).toContain(
+      "RAZORPAY_KEY_SECRET"
+    )
+    expect(
+      refusal(developmentValues({ SHIPROCKET_WEBHOOK_TOKEN: "replace_me_with_the_token" }))
+    ).toContain("SHIPROCKET_WEBHOOK_TOKEN")
+  })
+
+  it.skip("slice 60: rejects a half-filled credential group and names the missing members", () => {
+    const s3 = refusal(developmentValues({ S3_ENDPOINT: "https://r2.example", S3_BUCKET: "media" }))
+    expect(s3).toContain("S3_ACCESS_KEY_ID")
+    expect(s3).toContain("S3_PREFIX")
+
+    expect(refusal(developmentValues({ RAZORPAY_WEBHOOK_SECRET: undefined }))).toContain(
+      "RAZORPAY_WEBHOOK_SECRET"
+    )
+    expect(refusal(developmentValues({ SHIPROCKET_PASSWORD: undefined }))).toContain(
+      "SHIPROCKET_PASSWORD"
+    )
+    expect(
+      refusal(developmentValues({ AWS_SES_MOCK_EMAILS: "false", AWS_REGION: "ap-south-1" }))
+    ).toContain("AWS_SENDER_EMAIL")
+  })
+
+  it.skip("slice 33: treats a blank value as unset", () => {
+    const config = parseBackendEnv(
+      developmentValues({ S3_ENDPOINT: "", S3_BUCKET: "", SENTRY_DSN: "" }),
+      "run"
+    )
+    // @ts-expect-error slice 33: the config has no R2 media yet
+    expect(config.phase === "run" && config.s3).toBeUndefined()
+  })
+
+  it.skip("slice 50: requires the SES group whenever the mock is off, and then carries it", () => {
+    expect(refusal(developmentValues({ AWS_SES_MOCK_EMAILS: "false" }))).toContain("AWS_REGION")
+
+    const config = parseBackendEnv(
+      developmentValues({
+        AWS_SES_MOCK_EMAILS: "false",
+        AWS_REGION: "ap-south-1",
+        AWS_SENDER_EMAIL: "orders@example.com",
+        AWS_ACCESS_KEY_ID: "AKIAIOSFODNN7EXAMPLE",
+        AWS_SECRET_ACCESS_KEY: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      }),
+      "run"
+    )
+    // @ts-expect-error slice 50: the config has no email yet
+    expect(config.phase === "run" && config.email).toEqual({
+      mock: false,
+      ses: {
+        region: "ap-south-1",
+        senderEmail: "orders@example.com",
+        accessKeyId: "AKIAIOSFODNN7EXAMPLE",
+        secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      },
+    })
+  })
+
+  it.skip("slice 50: rejects a sender address that is not one plain address", () => {
+    expect(
+      refusal(
+        developmentValues({
+          AWS_SES_MOCK_EMAILS: "false",
+          AWS_REGION: "ap-south-1",
+          AWS_SENDER_EMAIL: "orders@example.com\r\nBcc: x@example.com",
+          AWS_ACCESS_KEY_ID: "AKIAIOSFODNN7EXAMPLE",
+          AWS_SECRET_ACCESS_KEY: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        })
+      )
+    ).toContain("AWS_SENDER_EMAIL")
+  })
+
+  it("rejects a live Razorpay key outside production", () => {
+    expect(refusal(developmentValues({ RAZORPAY_KEY_ID: "rzp_live_A1b2C3d4E5f6G7" }))).toContain(
+      "rzp_test_"
+    )
+  })
+
+  it.skip("slice 79: carries the image's git SHA as the release Sentry reports, and none outside an image", () => {
+    const sha = "1ad7ef9c3a7819ce159f8b3281d04e1ba0dbd439"
+    const inImage = parseBackendEnv(developmentValues({ GIT_SHA: sha }), "run")
+    const outside = parseBackendEnv(developmentValues(), "run")
+
+    // @ts-expect-error slice 79: the config has no release yet
+    expect(inImage.phase === "run" && inImage.release).toBe(sha)
+    // @ts-expect-error slice 79: the config has no release yet
+    expect(outside.phase === "run" && outside.release).toBeUndefined()
+    expect(refusal(developmentValues({ GIT_SHA: "1ad7ef9" }))).toContain("GIT_SHA")
+  })
+})
+
+describe("parseBackendEnv in the run phase, production", () => {
+  it.skip("slice 79: accepts a complete production environment", () => {
+    const config = parseBackendEnv(productionValues(), "run")
+
+    expect(config.phase).toBe("run")
+    if (config.phase !== "run") return
+    expect(config.appEnv).toBe("production")
+    // @ts-expect-error slice 33: the config has no R2 media yet
+    expect(config.s3).toEqual({
+      endpoint: "https://0123456789abcdef.r2.cloudflarestorage.com",
+      bucket: "artisankatha-media",
+      accessKeyId: "r2-access-key-id",
+      secretAccessKey: "r2-secret-access-key",
+      fileUrl: "https://media.artisankatha.com",
+      region: "auto",
+      prefix: "store",
+    })
+    expect(config.razorpay).toBeUndefined()
+    // @ts-expect-error slice 40: the config has no Shiprocket account yet
+    expect(config.shiprocket).toEqual({
+      email: "api@artisankatha.com",
+      password: "shiprocket-api-user-password",
+      webhookToken: "shiprocket-webhook-token",
+    })
+    // @ts-expect-error slice 50: the config has no email yet
+    expect(config.email.mock).toBe(false)
+    // @ts-expect-error slice 79: the config has no Sentry DSN yet
+    expect(config.sentryDsn).toBe("https://examplePublicKey@o0.ingest.sentry.io/0")
+  })
+
+  it.skip("slice 76: rejects the development values of .env.example wholesale", () => {
+    const message = refusal(developmentValues({ APP_ENV: "production", NODE_ENV: "production" }))
+
+    expect(message).toContain("JWT_SECRET")
+    expect(message).toContain("AUTH_MFA_ENCRYPTION_KEY")
+    expect(message).toContain("STOREFRONT_URL")
+    expect(message).toContain("AWS_SES_MOCK_EMAILS")
+    expect(message).toContain("RAZORPAY_API_BASE_URL")
+    expect(message).toContain("TURNSTILE_SECRET_KEY")
+    // The Google fake's client never signs a customer in to the live store (04 F.9).
+    expect(message).toContain("GOOGLE_CLIENT_ID")
+    expect(message).toContain("GOOGLE_CLIENT_SECRET")
+  })
+
+  it.skip("slice 63: rejects HTTP, localhost and wildcard public URLs and origins", () => {
+    expect(refusal(productionValues({ STOREFRONT_URL: "http://www.artisankatha.com" }))).toContain(
+      "STOREFRONT_URL"
+    )
+    expect(refusal(productionValues({ PUBLIC_API_URL: "https://localhost:9000" }))).toContain(
+      "PUBLIC_API_URL"
+    )
+    expect(refusal(productionValues({ ADMIN_URL: "https://127.0.0.1" }))).toContain("ADMIN_URL")
+    expect(
+      refusal(
+        productionValues({ STORE_CORS: "https://www.artisankatha.com,http://localhost:3000" })
+      )
+    ).toContain("STORE_CORS")
+    expect(refusal(productionValues({ ADMIN_CORS: "*" }))).toContain("ADMIN_CORS")
+    expect(refusal(productionValues({ S3_FILE_URL: "http://media.artisankatha.com" }))).toContain(
+      "S3_FILE_URL"
+    )
+  })
+
+  it.skip("slice 43: keeps the private network URLs on plain HTTP", () => {
+    const config = parseBackendEnv(
+      productionValues({ STOREFRONT_INTERNAL_URL: "http://storefront:3000" }),
+      "run"
+    )
+    // @ts-expect-error slice 43: the config has no storefront address yet
+    expect(config.phase === "run" && config.storefrontInternalUrl).toBe("http://storefront:3000")
+  })
+
+  it.skip("slice 60: rejects a Razorpay test key and accepts a live group", () => {
+    const testKeys = {
+      RAZORPAY_KEY_ID: "rzp_test_A1b2C3d4E5f6G7",
+      RAZORPAY_KEY_SECRET: "razorpay-key-secret",
+      RAZORPAY_WEBHOOK_SECRET: "razorpay-webhook-secret",
+    }
+    expect(refusal(productionValues(testKeys))).toContain("rzp_live_")
+
+    const config = parseBackendEnv(
+      productionValues({ ...testKeys, RAZORPAY_KEY_ID: "rzp_live_A1b2C3d4E5f6G7" }),
+      "run"
+    )
+    expect(config.phase === "run" && config.razorpay).toEqual({
+      keyId: "rzp_live_A1b2C3d4E5f6G7",
+      keySecret: "razorpay-key-secret",
+      webhookSecret: "razorpay-webhook-secret",
+    })
+  })
+
+  it.skip("slice 50: rejects the fake-service URLs and the email mock", () => {
+    for (const [name, value] of [
+      ["RAZORPAY_API_BASE_URL", "http://fakes:4010/razorpay"],
+      ["SHIPROCKET_API_BASE_URL", "http://fakes:4010/shiprocket"],
+      ["SMTP_URL", "smtp://mailpit:1025"],
+      ["AWS_SES_MOCK_EMAILS", "true"],
+    ]) {
+      expect(refusal(productionValues({ [name]: value }))).toContain(name)
+    }
+  })
+
+  it.skip("slice 79: requires the media, courier and email groups and the error reporting DSN", () => {
+    expect(refusal(productionValues({ S3_ENDPOINT: undefined }))).toContain("S3_ENDPOINT")
+    expect(refusal(productionValues({ SHIPROCKET_EMAIL: undefined }))).toContain("SHIPROCKET_EMAIL")
+    expect(refusal(productionValues({ AWS_ACCESS_KEY_ID: undefined }))).toContain(
+      "AWS_ACCESS_KEY_ID"
+    )
+    expect(refusal(productionValues({ SENTRY_DSN: undefined }))).toContain("SENTRY_DSN")
+  })
+
+  it.skip("slice 55: rejects Cloudflare's test Turnstile secret", () => {
+    expect(
+      refusal(productionValues({ TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA" }))
+    ).toContain("TURNSTILE_SECRET_KEY")
+  })
+
+  it.skip("slice 55: rejects any value marked not for production", () => {
+    expect(
+      refusal(
+        productionValues({ TURNSTILE_SECRET_KEY: "turnstile-secret-not-for-production-0123456789" })
+      )
+    ).toContain("TURNSTILE_SECRET_KEY")
+  })
+})
+
+describe("the business record (ADR-53)", () => {
+  it.skip("slice 26: refuses a production boot while any value still reads REPLACE BEFORE LAUNCH, naming each field", () => {
+    const message = refusal(productionValues(), "run", markedRecord())
+
+    expect(message).toContain(BUSINESS_PLACEHOLDER_MARKER)
+    for (const field of [
+      "legal_name",
+      "gstin",
+      "registered_address.line1",
+      "grievance_officer.email",
+      "support.email",
+      "shiprocket_pickup_location",
+    ]) {
+      expect(message).toContain(`business record ${field}:`)
+    }
+    expect(message).toContain("packages/shared/src/business.ts")
+    expect(message).not.toContain("trade_name")
+    expect(message).not.toContain("shipping")
+  })
+
+  it.skip("slice 26: boots production on the committed record, which carries no marker", () => {
+    expect(parseBackendEnv(productionValues(), "run").phase).toBe("run")
+  })
+
+  it.skip("slice 26: boots development and test on a marked record", () => {
+    // @ts-expect-error slice 26: parseBackendEnv takes no business record yet
+    expect(parseBackendEnv(developmentValues(), "run", markedRecord()).phase).toBe("run")
+    expect(
+      // @ts-expect-error slice 26: parseBackendEnv takes no business record yet
+      parseBackendEnv(developmentValues({ APP_ENV: "test" }), "run", markedRecord()).phase
+    ).toBe("run")
+  })
+})
+
+// This store's own cases: the rules the backend has today, whose old cases wait for a slice.
+describe("the backend's settings today", () => {
+  it("lists each of the seven missing values in one refusal", () => {
+    const message = refusal({})
+    expect(message.match(/: required$/gm)).toHaveLength(7)
+    expect(message).toContain("- DATABASE_URL: required")
+  })
+
+  it("refuses a short secret, and a placeholder in any secret", () => {
+    expect(refusal(developmentValues({ JWT_SECRET: "short" }))).toContain("JWT_SECRET: at least")
+    expect(refusal(developmentValues({ COOKIE_SECRET: "changeme".repeat(6) }))).toContain(
+      "COOKIE_SECRET: a placeholder"
+    )
+  })
+
+  it("takes both of Razorpay's keys or neither", () => {
+    const keys = { RAZORPAY_KEY_ID: "rzp_test_A1b2C3d4E5f6G7", RAZORPAY_KEY_SECRET: "a-key-secret" }
+    const config = parseBackendEnv(developmentValues(keys), "run")
+
+    expect(config.phase === "run" && config.razorpay).toEqual({
+      keyId: keys.RAZORPAY_KEY_ID,
+      keySecret: keys.RAZORPAY_KEY_SECRET,
+    })
+    expect(Object.isFrozen(config)).toBe(true)
+    expect(refusal(developmentValues({ RAZORPAY_KEY_SECRET: "a-key-secret" }))).toContain(
+      "both or neither"
+    )
+  })
+
+  it("refuses .env.example's values in production, and starts on production's own", () => {
+    const message = refusal(developmentValues({ APP_ENV: "production", NODE_ENV: "production" }))
+
+    expect(message).toContain("STORE_CORS: https origins on public hosts in production")
+    expect(message).toContain("JWT_SECRET: marked not-for-production")
+    expect(parseBackendEnv(productionValues(), "run").phase).toBe("run")
+  })
+})

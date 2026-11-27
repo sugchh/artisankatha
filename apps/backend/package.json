@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "medusa develop --host 127.0.0.1",
     "typecheck": "tsc --noEmit",
-    "test:integration": "LOG_LEVEL=error NODE_OPTIONS=--experimental-vm-modules jest --silent --verbose --runInBand --forceExit"
+    "test:integration": "TEST_TYPE=integration:http LOG_LEVEL=error NODE_OPTIONS=--experimental-vm-modules jest --silent --verbose --runInBand --forceExit",
+    "test": "TEST_TYPE=unit NODE_OPTIONS=--experimental-vm-modules jest --silent --runInBand"
   },
   "dependencies": {
     "@medusajs/admin-sdk": "2.22.7",
