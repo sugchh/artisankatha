@@ -1,11 +1,11 @@
+import { runningAppEnv } from "@artisankatha/shared"
 import type { NextConfig } from "next"
 
 import { parseStorefrontEnv } from "./src/lib/env"
 
-// Next.js has read .env.local by now. In development, a value that file doesn't hold comes from
-// .env.example, so a fresh clone builds and starts. Production has no such fallback (ADR 0018).
-if ((process.env.APP_ENV || "development") === "development") process.loadEnvFile(".env.example")
-
+// Next.js has read .env.local by now. A process that runs as development fills what that file
+// doesn't hold from .env.example. One that runs as none reads nothing more (ADR 0023).
+if (runningAppEnv(process.env) === "development") process.loadEnvFile(".env.example")
 // The public values, checked as a build checks them: a build stops here when one is missing.
 const site = parseStorefrontEnv(process.env, "build").public
 
