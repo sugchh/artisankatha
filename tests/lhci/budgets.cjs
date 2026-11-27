@@ -1,0 +1,75 @@
+// The speed budget's rows, from the old repo's tests/lhci/budgets.cjs. lighthouserc.cjs loads
+// each page and asserts what Lighthouse CI can read, and own-script.mjs weighs the store's own
+// JavaScript from the reports.
+const STOREFRONT_URL = "http://localhost:3000"
+const KB = 1024
+
+// One row for each kind of page: the store's own first-load JavaScript and the first view's
+// transfer as served (gzip, headers included), in KB, and lab LCP and TBT in ms where a row
+// departs from the 2.0 s and 200 ms most rows share. The piece is a demo piece of the browser
+// tests' seed (apps/backend/src/scripts/seed-demo.ts). A row loads as a visitor who isn't
+// signed in, and a row with `session` as the shopper that session.cjs registers.
+//
+// A row with `slice` waits for that slice: its page doesn't exist yet, or it doesn't yet do what
+// the old page did when the row was set (ADR 0026). The other rows load on every run.
+const ORDER_PAGES = { script: 180, transfer: 500, beacon: false }
+
+const ROWS = [
+  { path: "/", script: 155, transfer: 900 },
+  { path: "/shop", script: 155, transfer: 800 },
+  { path: "/crafts/kantha", script: 155, transfer: 800, slice: 41 },
+  { path: "/products/sky-blue-floral-diary", script: 160, transfer: 800 },
+  { path: "/search?q=kantha", script: 155, transfer: 800, slice: 42 },
+  { path: "/bag", script: 170, transfer: 500 },
+  // The old checkout drew a signed-in shopper's empty bag. Ours sends that shopper to /bag.
+  {
+    path: "/checkout",
+    script: 220,
+    transfer: 1200,
+    lcp: 2200,
+    tbt: 350,
+    beacon: false,
+    session: true,
+    slice: 57,
+  },
+  // The old page told a visitor how to find the order. Ours sends a visitor to Sign in.
+  { path: "/order/confirmed/1", ...ORDER_PAGES, slice: 61 },
+  { path: "/order/view", ...ORDER_PAGES, slice: 68 },
+  { path: "/login", ...ORDER_PAGES },
+  { path: "/register", ...ORDER_PAGES },
+  { path: "/register/confirm", ...ORDER_PAGES, state: "register", slice: 50 },
+  { path: "/forgot-password", ...ORDER_PAGES, slice: 53 },
+  { path: "/reset-password", ...ORDER_PAGES, state: "reset", slice: 53 },
+  { path: "/account", ...ORDER_PAGES, session: true },
+  { path: "/account/addresses", ...ORDER_PAGES, session: true, slice: 56 },
+  { path: "/account/addresses/new", ...ORDER_PAGES, session: true, slice: 56 },
+  { path: "/account/details", ...ORDER_PAGES, session: true, slice: 56 },
+  {
+    path: "/policies/delivery-and-returns",
+    script: 155,
+    transfer: 400,
+    lcp: 1800,
+    tbt: 150,
+    slice: 46,
+  },
+  { path: "/blog", script: 155, transfer: 900, tbt: 150, slice: 70 },
+  { path: "/blog/how-a-dokra-figure-is-cast", script: 155, transfer: 900, tbt: 150, slice: 70 },
+  { path: "/products/sky-blue-floral-diary/reviews", script: 155, transfer: 800, slice: 75 },
+]
+
+/** The rows whose pages load on every run. */
+const PAGES = ROWS.filter((row) => row.slice === undefined)
+
+// The analytics beacon's line: 3 requests and 12 KB on a page that loads it, and none on a page
+// with `beacon: false`. Slice 79 brings the beacon and sets BEACON_LOADS. Until then no page
+// may load anything from another site.
+const BEACON_LOADS = false
+const BEACON = { requests: 3, size: 12 }
+const NONE = { requests: 0, size: 0 }
+
+/** A row's third-party requests and their KB: the beacon's, or none. */
+const thirdPartyLine = (page) => (BEACON_LOADS && page.beacon !== false ? BEACON : NONE)
+
+const urlOf = (page) => `${STOREFRONT_URL}${page.path}`
+
+module.exports = { STOREFRONT_URL, KB, ROWS, PAGES, thirdPartyLine, urlOf }
