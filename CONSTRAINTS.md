@@ -34,6 +34,9 @@ Each rule has a command, and a pull request fails when the command does.
 | Every package of Medusa sits at the root           | `npm test` in the root           | `npm run check`                   |
 | The storefront refuses to start without a setting  | `turbo run test`                 | `npm run check`                   |
 | The backend refuses to start without a setting     | `turbo run test`                 | `npm run check`                   |
+| Only development reads `.env.example`              | `turbo run test`                 | `npm run check`                   |
+| No marked value in production mode, any APP_ENV    | `turbo run test`                 | `npm run check`                   |
+| No secret in the check, and its token only reads   | `npm test` in the root           | `npm run check`                   |
 
 ## Enforced from its lesson
 
@@ -49,11 +52,11 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 
 | What                        | Today                                                       | Direction                   |
 | --------------------------- | ----------------------------------------------------------- | --------------------------- |
-| Unit tests                  | 40 shared, 134 storefront, 13 backend, 16 in the repo root  | may not fall                |
+| Unit tests                  | 44 shared, 134 storefront, 14 backend, 18 in the repo root  | may not fall                |
 | Backend tests on Postgres   | 37                                                          | may not fall                |
 | Test scripts of the hooks   | 4, with 59 cases                                            | may not fall                |
 | Cases that wait for a slice | 47: 14 in the storefront, 28 in the backend, 5 for slice 83 | back to 0 when round 4 ends |
-| The check on GitHub         | 2 min 40 s                                                  | stays under 5 min           |
+| The check on GitHub         | 3 min 17 s                                                  | stays under 5 min           |
 | `npm audit`                 | 15 moderate, none higher                                    | may not reach high          |
 | Install scripts             | 6 denied, none allowed                                      | an ADR for each one allowed |
 | Lab LCP of the pages        | 2.2 to 2.5 s (Issue 18)                                     | falls to the old rows       |
