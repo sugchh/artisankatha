@@ -4,7 +4,7 @@ The bar that every pull request meets before it merges. The owner set it on 26 N
 
 ## Floor
 
-- A pull request merges only after `npm run check` and `npm run test:integration` passed on GitHub.
+- A pull request merges only after `npm run check`, `npm run test:integration` and `npm run test:e2e` passed on GitHub.
 - A test comes before its code, and fails first.
 - A failing test is fixed, or the code is. Nobody deletes it or skips it.
 - A skipped test waits for a later slice and names it: `it.skip("slice 63: …")`. No test is marked `only`.
@@ -18,17 +18,21 @@ Each rule has a command, and a pull request fails when the command does.
 | -------------------------------------------------- | -------------------------------- | --------------------------------- |
 | Prettier 3.10.1 finds nothing to change            | `npm run format:check`           | `npm run check`                   |
 | No skip without a slice, and no `only`             | `node scripts/check-skips.mjs`   | `npm run check`                   |
-| No type error in the backend or the shared package | `turbo run typecheck`            | `npm run check`                   |
+| No type error in the backend, shared or e2e        | `turbo run typecheck`            | `npm run check`                   |
 | Every unit test passes                             | `turbo run test`                 | `npm run check`                   |
 | The storefront builds, which also checks its types | `turbo run build`                | `npm run check`                   |
 | Every backend test passes on Postgres              | `npm run test:integration`       | the workflow, and the owner's Mac |
-| The check on GitHub ends within 5 minutes          | `timeout-minutes: 5` in `ci.yml` | the workflow                      |
+| axe finds nothing on a page at 360 or 1,280 px     | `npm run test:e2e`               | the workflow, and the owner's Mac |
+| Each page a shopper meets draws, within the screen | `npm run test:e2e`               | the workflow, and the owner's Mac |
+| Admin's sign-in page draws its form                | `npm run test:e2e`               | the workflow, and the owner's Mac |
+| The check on GitHub ends within 10 minutes         | `timeout-minutes: 10` (`ci.yml`) | the workflow                      |
 | A commit subject has one of the six types          | `.githooks/commit-msg`           | each commit, on the owner's Mac   |
 | No `.env` file or key-shaped line in a commit      | `.githooks/pre-commit`           | each commit, on the owner's Mac   |
 | The hooks pass their tests, and git can run them   | `npm test` in the root           | `npm run check`                   |
 | No push to `main`, and a pushed branch is checked  | `.githooks/pre-push`             | each push, on the owner's Mac     |
 | No high or critical advisory without an exception  | `node scripts/check-audit.mjs`   | the workflow, before `npm ci`     |
 | No dependency's install script runs unless allowed | `strict-allow-scripts=true`      | every `npm ci` and `npm install`  |
+| npm picks only versions at least 7 days old        | `min-release-age=7` in `.npmrc`  | every `npm install`               |
 | Every install script in the lockfile is denied     | `npm test` in the root           | `npm run check`                   |
 | The storefront names `@medusajs/types` itself      | `npm test` in the root           | `npm run check`                   |
 | Every package of Medusa sits at the root           | `npm test` in the root           | `npm run check`                   |
@@ -40,13 +44,12 @@ Each rule has a command, and a pull request fails when the command does.
 
 ## Enforced from its lesson
 
-The owner chose the old repo's four: security, accessibility, speed and coverage. A rule without a command is a wish. So each rule below joins the table above in the lesson that brings its tool.
+The owner chose the old repo's four: security, accessibility, speed and coverage. A rule without a command is a wish. So each rule below joins the table above in the lesson that brings its tool. Accessibility joined it in lesson 31.
 
-| What          | Rule                                                                                                            | Tool                                | Lesson |
-| ------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------ |
-| Accessibility | axe finds no violation on any page, at phone and laptop widths                                                  | Playwright with axe                 | 31     |
-| Speed         | The rows of the old repo's `tests/lhci/budgets.cjs` hold, and for real visits LCP 2.5 s, INP 200 ms and CLS 0.1 | Lighthouse CI                       | 32     |
-| Coverage      | A test runs every function of `packages/shared`                                                                 | Vitest's threshold `functions: 100` | 34     |
+| What     | Rule                                                                                                            | Tool                                | Lesson |
+| -------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------ |
+| Speed    | The rows of the old repo's `tests/lhci/budgets.cjs` hold, and for real visits LCP 2.5 s, INP 200 ms and CLS 0.1 | Lighthouse CI                       | 32     |
+| Coverage | A test runs every function of `packages/shared`                                                                 | Vitest's threshold `functions: 100` | 34     |
 
 ## Measured on 27 November 2026
 
@@ -54,9 +57,10 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 | --------------------------- | ----------------------------------------------------------- | --------------------------- |
 | Unit tests                  | 44 shared, 134 storefront, 14 backend, 18 in the repo root  | may not fall                |
 | Backend tests on Postgres   | 37                                                          | may not fall                |
+| Browser tests               | 7: three cases at two widths, and Admin's page              | may not fall                |
 | Test scripts of the hooks   | 4, with 59 cases                                            | may not fall                |
 | Cases that wait for a slice | 47: 14 in the storefront, 28 in the backend, 5 for slice 83 | back to 0 when round 4 ends |
-| The check on GitHub         | 3 min 17 s                                                  | stays under 5 min           |
+| The check on GitHub         | 3 min 17 s before the browser tests (pull request 85)       | stays under 10 min          |
 | `npm audit`                 | 15 moderate, none higher                                    | may not reach high          |
 | Install scripts             | 6 denied, none allowed                                      | an ADR for each one allowed |
 | Lab LCP of the pages        | 2.2 to 2.5 s (Issue 18)                                     | falls to the old rows       |

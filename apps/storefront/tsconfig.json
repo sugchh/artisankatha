@@ -30,8 +30,7 @@
     "**/*.tsx",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts",
-    "**/*.mts",
-    "../../tests/e2e/**/*.ts"
+    "**/*.mts"
   ],
   "exclude": ["node_modules"]
 }

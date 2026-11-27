@@ -15,7 +15,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -35,7 +35,7 @@ jobs:
       - name: Install
         run: npm ci
 
-      # The one check on every pull request into main. It runs the same commands you run on your Mac: npm run check, then the backend's tests on Postgres.
+      # The one check on every pull request into main. It runs the same commands you run on your Mac: npm run check, the backend's tests on Postgres, then the browser tests.
 
       - name: Check
         run: npm run check
@@ -45,3 +45,11 @@ jobs:
 
       - name: Test the backend
         run: npm run test:integration
+
+      # Chromium's headless shell and the libraries it needs on Ubuntu, by the lockfile's Playwright.
+      # Playwright's docs advise against caching it: restoring takes about as long as a download.
+      - name: Install the browser
+        run: npx --no-install playwright install --with-deps --only-shell chromium
+
+      - name: Test in the browser
+        run: npm run test:e2e
