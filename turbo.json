@@ -18,6 +18,8 @@
     },
     "build": {
       "dependsOn": ["^typecheck"],
+      "env": ["APP_ENV"],
+      "inputs": ["$TURBO_DEFAULT$", ".env.local"],
       "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"]
     },
     "test:integration": {

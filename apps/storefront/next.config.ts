@@ -1,8 +1,16 @@
 import type { NextConfig } from "next"
 
-// Where the photographs live. In development Medusa keeps the files that Admin uploads,
-// and serves them from the backend on this Mac.
-const photographs = new URL("http://localhost:9000/static/**")
+import { parseStorefrontEnv } from "./src/lib/env"
+
+// Next.js has read .env.local by now. In development, a value that file doesn't hold comes from
+// .env.example, so a fresh clone builds and starts. Production has no such fallback (ADR 0018).
+if ((process.env.APP_ENV || "development") === "development") process.loadEnvFile(".env.example")
+
+// The public values, checked as a build checks them: a build stops here when one is missing.
+const site = parseStorefrontEnv(process.env, "build").public
+
+// Where the photographs live: the one folder that Medusa's file provider serves them from.
+const photographs = new URL("/static/**", site.mediaUrl)
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
