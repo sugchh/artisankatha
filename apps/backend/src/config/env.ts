@@ -108,8 +108,6 @@ export function parseBackendEnv(source: EnvSource, phase: Phase): BackendConfig 
   return Object.freeze(config)
 }
 
-// Stage 4: type parseBackendEnv here, on the line under this one.
-
 // A signing secret of 32 characters or more, and no placeholder in any secret.
 function secretFaults(values: Values): string[] {
   const faults: string[] = []

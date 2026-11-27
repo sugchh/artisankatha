@@ -597,6 +597,10 @@ describe("the backend's settings today", () => {
     expect(message).toContain("- DATABASE_URL: required")
   })
 
+  it("checks everything when build is only a script's argument", () => {
+    expect(detectPhase(["node", "medusa", "exec", "setup-store.ts", "build"])).toBe("run")
+  })
+
   it("refuses a short secret, and a placeholder in any secret", () => {
     expect(refusal(developmentValues({ JWT_SECRET: "short" }))).toContain("JWT_SECRET: at least")
     expect(refusal(developmentValues({ COOKIE_SECRET: "changeme".repeat(6) }))).toContain(
