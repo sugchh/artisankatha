@@ -7,6 +7,7 @@ import {
   isGitSha,
   isPublicHttpsUrl,
   isTurnstileTestKey,
+  runningAppEnv,
 } from "./env"
 
 describe("APP_ENVS", () => {
@@ -84,5 +85,30 @@ describe("demoCountsAsMissing", () => {
     expect(demoCountsAsMissing("production")).toBe(true)
     expect(demoCountsAsMissing("development")).toBe(false)
     expect(demoCountsAsMissing("test")).toBe(false)
+  })
+})
+
+describe("runningAppEnv", () => {
+  it("runs as the APP_ENV it was given, in any mode", () => {
+    expect(runningAppEnv({ APP_ENV: "production", NODE_ENV: "production" })).toBe("production")
+    expect(runningAppEnv({ APP_ENV: "development", NODE_ENV: "production" })).toBe("development")
+    expect(runningAppEnv({ APP_ENV: "test", NODE_ENV: "test" })).toBe("test")
+  })
+
+  it("runs as development with no APP_ENV outside production mode", () => {
+    expect(runningAppEnv({})).toBe("development")
+    expect(runningAppEnv({ APP_ENV: "", NODE_ENV: "development" })).toBe("development")
+    expect(runningAppEnv({ NODE_ENV: "test" })).toBe("development")
+  })
+
+  it("runs as none in production mode with no APP_ENV, Medusa's prod too", () => {
+    expect(runningAppEnv({ NODE_ENV: "production" })).toBeUndefined()
+    expect(runningAppEnv({ APP_ENV: "", NODE_ENV: "prod" })).toBeUndefined()
+    expect(runningAppEnv({ NODE_ENV: "staging" })).toBeUndefined()
+  })
+
+  it("is the rule appEnvViolation refuses by, and names the NODE_ENV it saw", () => {
+    expect(appEnvViolation({ NODE_ENV: "prod" })).toBe("APP_ENV: required when NODE_ENV=prod")
+    expect(appEnvViolation({ APP_ENV: "development", NODE_ENV: "prod" })).toBeUndefined()
   })
 })
