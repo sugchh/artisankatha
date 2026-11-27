@@ -1,0 +1,68 @@
+import { expect, test, type Page } from "@playwright/test"
+
+import { expectAccessible, expectNoOverflow } from "../checks"
+
+/** A page as a shopper meets it: one heading, nothing wider than the screen, nothing for axe. */
+async function expectPage(page: Page, heading: string | RegExp) {
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(heading)
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+}
+
+test("an address that leads nowhere shows the not-found page", async ({ page }) => {
+  const response = await page.goto("/no-such-page")
+  expect(response?.status()).toBe(404)
+  await expectPage(page, "This page has wandered off")
+})
+
+test("a shopper finds a piece from the home page", async ({ page }) => {
+  await page.goto("/")
+  await expectPage(page, "ArtisanKatha")
+  await page.getByRole("link", { name: "See everything new" }).click()
+  await expectPage(page, "All pieces")
+  // Next.js's image optimizer fetches only from the address that next.config.ts allows (Issue 81).
+  const card = page.getByRole("article").filter({ hasText: "Sky Blue Floral Diary" })
+  const photo = card.locator("img")
+  await photo.scrollIntoViewIfNeeded()
+  await expect(photo).toHaveJSProperty("complete", true)
+  expect(await photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+  await card.getByRole("link").click()
+  await expectPage(page, "Sky Blue Floral Diary")
+})
+
+test("a shopper registers, fills the bag and pays in cash", async ({ page }, testInfo) => {
+  await page.goto("/bag")
+  await expectPage(page, "Your bag is empty")
+  await page.getByRole("banner").getByRole("link", { name: "Account" }).click()
+  await expectPage(page, "Sign in")
+  await page.getByRole("link", { name: "Create an account" }).click()
+  await expectPage(page, "Create an account")
+  await page.getByLabel("First name").fill("Asha")
+  await page.getByLabel("Last name").fill("Rao")
+  // The database is empty at each run, and each width registers its own shopper.
+  await page.getByLabel("Email").fill(`asha-${testInfo.project.name}@example.com`)
+  await page.getByLabel("Password").fill("a long test password")
+  await page.getByRole("button", { name: "Create account" }).click()
+  await expectPage(page, "Your account")
+
+  await page.goto("/products/bird-motif-lidded-basket")
+  await expectPage(page, "Bird Motif Lidded Basket")
+  await page.getByRole("button", { name: "Add to bag" }).click()
+  await page.getByRole("banner").getByRole("link", { name: "Bag" }).click()
+  await expectPage(page, "Your bag")
+  await page.getByRole("link", { name: "Check out" }).click()
+  await expectPage(page, "Check out")
+
+  await page.getByLabel("Mobile number").fill("98765 43210")
+  await page.getByLabel("First name").fill("Asha")
+  await page.getByLabel("Last name").fill("Rao")
+  await page.getByLabel("PIN code").fill("700019")
+  await page.getByLabel("City or district").fill("Kolkata")
+  await page.getByLabel("State").selectOption("West Bengal")
+  await page.getByLabel("House, flat or building").fill("Flat 4B")
+  await page.getByLabel("Street, area or locality").fill("12 Lake Road")
+  // Your .env's Razorpay test keys add "Pay online" on your Mac, and GitHub has cash only.
+  await page.getByRole("radio", { name: /^Cash on delivery/ }).check()
+  await page.getByRole("button", { name: "Place order" }).click()
+  await expectPage(page, /^Order \d+$/)
+})

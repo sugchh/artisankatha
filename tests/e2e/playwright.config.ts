@@ -19,7 +19,20 @@ export default defineConfig({
   use: { trace: "retain-on-failure" },
   // The old store's widths: a phone at 360 px, a laptop at 1,280 px, and Admin at 390 px.
   projects: [
-    // Stage 3: type the phone and the laptop here.
+    {
+      name: "phone",
+      testMatch: "browse/**/*.spec.ts",
+      use: { ...devices["Pixel 7"], baseURL: STOREFRONT, viewport: { width: 360, height: 740 } },
+    },
+    {
+      name: "laptop",
+      testMatch: "browse/**/*.spec.ts",
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: STOREFRONT,
+        viewport: { width: 1280, height: 800 },
+      },
+    },
     {
       name: "admin",
       testMatch: "admin/**/*.spec.ts",
