@@ -33,6 +33,7 @@ Each rule has a command, and a pull request fails when the command does.
 | The storefront names `@medusajs/types` itself      | `npm test` in the root           | `npm run check`                   |
 | Every package of Medusa sits at the root           | `npm test` in the root           | `npm run check`                   |
 | The storefront refuses to start without a setting  | `turbo run test`                 | `npm run check`                   |
+| The backend refuses to start without a setting     | `turbo run test`                 | `npm run check`                   |
 
 ## Enforced from its lesson
 
@@ -40,22 +41,22 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 
 | What          | Rule                                                                                                            | Tool                                | Lesson |
 | ------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------ |
-| Accessibility | axe finds no violation on any page, at phone and laptop widths                                                  | Playwright with axe                 | 30     |
-| Speed         | The rows of the old repo's `tests/lhci/budgets.cjs` hold, and for real visits LCP 2.5 s, INP 200 ms and CLS 0.1 | Lighthouse CI                       | 31     |
-| Coverage      | A test runs every function of `packages/shared`                                                                 | Vitest's threshold `functions: 100` | 33     |
+| Accessibility | axe finds no violation on any page, at phone and laptop widths                                                  | Playwright with axe                 | 31     |
+| Speed         | The rows of the old repo's `tests/lhci/budgets.cjs` hold, and for real visits LCP 2.5 s, INP 200 ms and CLS 0.1 | Lighthouse CI                       | 32     |
+| Coverage      | A test runs every function of `packages/shared`                                                                 | Vitest's threshold `functions: 100` | 34     |
 
 ## Measured on 27 November 2026
 
-| What                        | Today                                          | Direction                   |
-| --------------------------- | ---------------------------------------------- | --------------------------- |
-| Unit tests                  | 40 shared, 134 storefront, 16 in the repo root | may not fall                |
-| Backend tests on Postgres   | 37                                             | may not fall                |
-| Test scripts of the hooks   | 4, with 59 cases                               | may not fall                |
-| Cases that wait for a slice | 19: 14 in the storefront, 5 for slice 83       | back to 0 when round 4 ends |
-| The check on GitHub         | 2 min 10 s                                     | stays under 5 min           |
-| `npm audit`                 | 15 moderate, none higher                       | may not reach high          |
-| Install scripts             | 6 denied, none allowed                         | an ADR for each one allowed |
-| Lab LCP of the pages        | 2.2 to 2.5 s (Issue 18)                        | falls to the old rows       |
+| What                        | Today                                                       | Direction                   |
+| --------------------------- | ----------------------------------------------------------- | --------------------------- |
+| Unit tests                  | 40 shared, 134 storefront, 13 backend, 16 in the repo root  | may not fall                |
+| Backend tests on Postgres   | 37                                                          | may not fall                |
+| Test scripts of the hooks   | 4, with 59 cases                                            | may not fall                |
+| Cases that wait for a slice | 47: 14 in the storefront, 28 in the backend, 5 for slice 83 | back to 0 when round 4 ends |
+| The check on GitHub         | 2 min 40 s                                                  | stays under 5 min           |
+| `npm audit`                 | 15 moderate, none higher                                    | may not reach high          |
+| Install scripts             | 6 denied, none allowed                                      | an ADR for each one allowed |
+| Lab LCP of the pages        | 2.2 to 2.5 s (Issue 18)                                     | falls to the old rows       |
 
 ## Exceptions
 
