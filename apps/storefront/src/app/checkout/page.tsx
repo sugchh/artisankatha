@@ -1,4 +1,4 @@
-import { INDIAN_STATES, formatINR } from "@artisankatha/shared"
+import { CASH_LIMIT, INDIAN_STATES, RAZORPAY, formatINR } from "@artisankatha/shared"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { redirect } from "next/navigation"
@@ -7,11 +7,10 @@ import type { ComponentProps } from "react"
 import { CheckoutForm } from "@/components/commerce/checkout-form"
 import { NAME_MAX } from "@/lib/account"
 import { CITY_MAX, LINE_MAX } from "@/lib/address"
-import { CASH_LIMIT, waysToPay } from "@/lib/cash"
+import { waysToPay } from "@/lib/cash"
 import { readCheckout, readDelivery, readPayments } from "@/lib/data/checkout"
 import { formatFee, orderTotal } from "@/lib/delivery"
 import { pageContainer } from "@/lib/layout"
-import { RAZORPAY } from "@/lib/payment"
 
 // A checkout belongs to one shopper, so a search engine is asked to leave this page out.
 export const metadata: Metadata = { title: "Check out", robots: { index: false, follow: false } }

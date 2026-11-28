@@ -1,3 +1,4 @@
+import { toPaise } from "@artisankatha/shared"
 import type {
   AuthorizePaymentInput,
   AuthorizePaymentOutput,
@@ -60,9 +61,9 @@ function pays(payment: RazorpayPayment, order: RazorpayOrder): boolean {
   )
 }
 
-/** An amount of Medusa's, in rupees, as whole paise. */
+/** An amount of Medusa's, in rupees, as whole paise, by the shared rule that the pages use too. */
 function paiseOf(rupees: BigNumberInput): number {
-  return MathBN.mult(rupees, 100).decimalPlaces(0).toNumber()
+  return toPaise(MathBN.convert(rupees).toFixed())
 }
 
 /** Reads what a session keeps. Data of another shape stops here. */

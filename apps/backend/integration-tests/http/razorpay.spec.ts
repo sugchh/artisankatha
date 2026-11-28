@@ -1,8 +1,8 @@
+import { CASH_ON_DELIVERY, RAZORPAY } from "@artisankatha/shared"
 import { Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import RazorpayProvider from "../../src/modules/razorpay/service"
-import { CASH_ON_DELIVERY, RAZORPAY } from "../../src/scripts/setup-store"
 import { checkoutSteps } from "../helpers/cart"
 import { standInRazorpay } from "../helpers/razorpay"
 
