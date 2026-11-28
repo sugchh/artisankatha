@@ -12,7 +12,8 @@
   "workspaces": [
     "apps/*",
     "packages/*",
-    "tests/e2e"
+    "tests/e2e",
+    "tests/lhci"
   ],
   "scripts": {
     "prepare": "[ ! -e .git ] || git config core.hooksPath .githooks",
@@ -23,7 +24,8 @@
     "test:integration": "turbo run test:integration",
     "check:clean": "sh scripts/check-clean.sh",
     "check": "npm run format:check && node scripts/check-skips.mjs && APP_ENV=development turbo run typecheck test build",
-    "test:e2e": "APP_ENV=development turbo run build --filter=@artisankatha/storefront && npm run test:e2e --workspace @artisankatha/e2e"
+    "test:e2e": "APP_ENV=development turbo run build --filter=@artisankatha/storefront && npm run test:e2e --workspace @artisankatha/e2e",
+    "test:lhci": "APP_ENV=development turbo run build --filter=@artisankatha/storefront && npm run test:lhci --workspace @artisankatha/lhci"
   },
   "devDependencies": {
     "prettier": "3.10.1",

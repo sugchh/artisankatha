@@ -4,7 +4,7 @@ The bar that every pull request meets before it merges. The owner set it on 26 N
 
 ## Floor
 
-- A pull request merges only after `npm run check`, `npm run test:integration` and `npm run test:e2e` passed on GitHub.
+- A pull request merges only after `npm run check`, `npm run test:integration`, `npm run test:e2e` and `npm run test:lhci` passed on GitHub.
 - A test comes before its code, and fails first.
 - A failing test is fixed, or the code is. Nobody deletes it or skips it.
 - A skipped test waits for a later slice and names it: `it.skip("slice 63: …")`. No test is marked `only`.
@@ -25,6 +25,10 @@ Each rule has a command, and a pull request fails when the command does.
 | axe finds nothing on a page at 360 or 1,280 px     | `npm run test:e2e`               | the workflow, and the owner's Mac |
 | Each page a shopper meets draws, within the screen | `npm run test:e2e`               | the workflow, and the owner's Mac |
 | Admin's sign-in page draws its form                | `npm run test:e2e`               | the workflow, and the owner's Mac |
+| Each page keeps to its row's bytes, script, fonts  | `npm run test:lhci`              | the workflow, and the owner's Mac |
+| No image on a page weighs over 120 KB              | `npm run test:lhci`              | the workflow, and the owner's Mac |
+| Simulated LCP and TBT within a quarter of the row  | `npm run test:lhci`              | the workflow, and the owner's Mac |
+| No page loads anything from another site           | `npm run test:lhci`              | the workflow, and the owner's Mac |
 | The check on GitHub ends within 10 minutes         | `timeout-minutes: 10` (`ci.yml`) | the workflow                      |
 | A commit subject has one of the six types          | `.githooks/commit-msg`           | each commit, on the owner's Mac   |
 | No `.env` file or key-shaped line in a commit      | `.githooks/pre-commit`           | each commit, on the owner's Mac   |
@@ -44,26 +48,26 @@ Each rule has a command, and a pull request fails when the command does.
 
 ## Enforced from its lesson
 
-The owner chose the old repo's four: security, accessibility, speed and coverage. A rule without a command is a wish. So each rule below joins the table above in the lesson that brings its tool. Accessibility joined it in lesson 31.
+The owner chose the old repo's four: security, accessibility, speed and coverage. A rule without a command is a wish. So each rule below joins the table above in the lesson that brings its tool. Accessibility joined it in lesson 31, and the old speed rows in lesson 32.
 
-| What     | Rule                                                                                                            | Tool                                | Lesson |
-| -------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------ |
-| Speed    | The rows of the old repo's `tests/lhci/budgets.cjs` hold, and for real visits LCP 2.5 s, INP 200 ms and CLS 0.1 | Lighthouse CI                       | 32     |
-| Coverage | A test runs every function of `packages/shared`                                                                 | Vitest's threshold `functions: 100` | 34     |
+| What     | Rule                                                                | Tool                                | Lesson  |
+| -------- | ------------------------------------------------------------------- | ----------------------------------- | ------- |
+| Speed    | For real visits on phones, LCP 2.5 s, INP 200 ms and CLS 0.1 at p75 | the field data of slice 79          | round 3 |
+| Coverage | A test runs every function of `packages/shared`                     | Vitest's threshold `functions: 100` | 34      |
 
-## Measured on 27 November 2026
+## Measured on 28 November 2026
 
-| What                        | Today                                                       | Direction                   |
-| --------------------------- | ----------------------------------------------------------- | --------------------------- |
-| Unit tests                  | 44 shared, 134 storefront, 14 backend, 18 in the repo root  | may not fall                |
-| Backend tests on Postgres   | 37                                                          | may not fall                |
-| Browser tests               | 7: three cases at two widths, and Admin's page              | may not fall                |
-| Test scripts of the hooks   | 4, with 59 cases                                            | may not fall                |
-| Cases that wait for a slice | 47: 14 in the storefront, 28 in the backend, 5 for slice 83 | back to 0 when round 4 ends |
-| The check on GitHub         | 3 min 17 s before the browser tests (pull request 85)       | stays under 10 min          |
-| `npm audit`                 | 15 moderate, none higher                                    | may not reach high          |
-| Install scripts             | 6 denied, none allowed                                      | an ADR for each one allowed |
-| Lab LCP of the pages        | 2.2 to 2.5 s (Issue 18)                                     | falls to the old rows       |
+| What                        | Today                                                                          | Direction                   |
+| --------------------------- | ------------------------------------------------------------------------------ | --------------------------- |
+| Unit tests                  | 44 shared, 134 storefront, 14 backend, 18 in the repo root                     | may not fall                |
+| Backend tests on Postgres   | 37                                                                             | may not fall                |
+| Browser tests               | 7: three cases at two widths, and Admin's page                                 | may not fall                |
+| Test scripts of the hooks   | 4, with 59 cases                                                               | may not fall                |
+| Cases that wait for a slice | 47: 14 in the storefront, 28 in the backend, 5 for slice 83; and 15 speed rows | back to 0 when round 4 ends |
+| The check on GitHub         | 3 min 51 s with the browser tests (pull request 88)                            | stays under 10 min          |
+| `npm audit`                 | 15 moderate, none higher                                                       | may not reach high          |
+| Install scripts             | 6 denied, none allowed                                                         | an ADR for each one allowed |
+| Simulated LCP of the pages  | 0.76 s for text pages, 2.37 to 2.43 s for the shop and a piece (Issue 18)      | falls to the old rows       |
 
 ## Exceptions
 

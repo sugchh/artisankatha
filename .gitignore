@@ -32,3 +32,6 @@ next-env.d.ts
 # Playwright's results and report
 test-results/
 playwright-report/
+
+# Lighthouse CI's reports
+.lighthouseci/
