@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest"
 
 import {
-  // @ts-expect-error slice 20: the schemas of Medusa's answers bring zod to this package
+  // @ts-expect-error slice 60: Razorpay's answers in paise bring zod to this package
   PaiseAmount,
   formatINR,
   formatINRTakenOff,
-  // @ts-expect-error slice 20: the schemas of Medusa's answers bring zod to this package
+  // @ts-expect-error slice 60: Razorpay's answers in paise bring zod to this package
   isPaiseAmount,
   isWholeRupees,
   paise,
@@ -110,13 +110,13 @@ describe("isWholeRupees", () => {
 })
 
 describe("PaiseAmount", () => {
-  it.skip("slice 20: takes a non-negative whole number of paise and brands it", () => {
+  it.skip("slice 60: takes a non-negative whole number of paise and brands it", () => {
     const amount: Paise = PaiseAmount.parse(149900)
     expect(amount).toBe(149900)
     expect(PaiseAmount.parse(0)).toBe(0)
   })
 
-  it.skip("slice 20: refuses a fraction of a paisa, a negative amount and a string", () => {
+  it.skip("slice 60: refuses a fraction of a paisa, a negative amount and a string", () => {
     expect(PaiseAmount.safeParse(1349.5).success).toBe(false)
     expect(PaiseAmount.safeParse(-100).success).toBe(false)
     expect(PaiseAmount.safeParse("149900").success).toBe(false)
@@ -124,7 +124,7 @@ describe("PaiseAmount", () => {
 })
 
 describe("isPaiseAmount", () => {
-  it.skip("slice 20: is the same rule as a predicate, for a schema built on another zod", () => {
+  it.skip("slice 60: is the same rule as a predicate, for a schema built on another zod", () => {
     expect(isPaiseAmount(149900)).toBe(true)
     expect(isPaiseAmount(1349.5)).toBe(false)
     expect(isPaiseAmount(-1)).toBe(false)
