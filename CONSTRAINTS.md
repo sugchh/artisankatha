@@ -45,25 +45,25 @@ Each rule has a command, and a pull request fails when the command does.
 | Only development reads `.env.example`              | `turbo run test`                 | `npm run check`                   |
 | No marked value in production mode, any APP_ENV    | `turbo run test`                 | `npm run check`                   |
 | No secret in the check, and its token only reads   | `npm test` in the root           | `npm run check`                   |
+| A test runs every function of `packages/shared`    | Vitest's `functions: 100`        | `npm run check`                   |
 
 ## Enforced from its lesson
 
-The owner chose the old repo's four: security, accessibility, speed and coverage. A rule without a command is a wish. So each rule below joins the table above in the lesson that brings its tool. Accessibility joined it in lesson 31, and the old speed rows in lesson 32.
+The owner chose the old repo's four: security, accessibility, speed and coverage. A rule without a command is a wish. So each rule below joins the table above in the lesson that brings its tool. Accessibility joined it in lesson 31, the old speed rows in lesson 32, and coverage in lesson 34.
 
-| What     | Rule                                                                | Tool                                | Lesson  |
-| -------- | ------------------------------------------------------------------- | ----------------------------------- | ------- |
-| Speed    | For real visits on phones, LCP 2.5 s, INP 200 ms and CLS 0.1 at p75 | the field data of slice 79          | round 3 |
-| Coverage | A test runs every function of `packages/shared`                     | Vitest's threshold `functions: 100` | 34      |
+| What  | Rule                                                                | Tool                       | Lesson  |
+| ----- | ------------------------------------------------------------------- | -------------------------- | ------- |
+| Speed | For real visits on phones, LCP 2.5 s, INP 200 ms and CLS 0.1 at p75 | the field data of slice 79 | round 3 |
 
 ## Measured on 28 November 2026
 
 | What                        | Today                                                                          | Direction                   |
 | --------------------------- | ------------------------------------------------------------------------------ | --------------------------- |
-| Unit tests                  | 44 shared, 134 storefront, 14 backend, 18 in the repo root                     | may not fall                |
+| Unit tests                  | 55 shared, 134 storefront, 14 backend, 18 in the repo root                     | may not fall                |
 | Backend tests on Postgres   | 37                                                                             | may not fall                |
 | Browser tests               | 7: three cases at two widths, and Admin's page                                 | may not fall                |
 | Test scripts of the hooks   | 4, with 59 cases                                                               | may not fall                |
-| Cases that wait for a slice | 47: 14 in the storefront, 28 in the backend, 5 for slice 83; and 15 speed rows | back to 0 when round 4 ends |
+| Cases that wait for a slice | 50: 14 storefront, 28 backend, 3 shared, 5 for slice 83; and the 15 speed rows | back to 0 when round 4 ends |
 | The check on GitHub         | 9 min 7 s with the speed budget (pull request 89)                              | stays under 15 min          |
 | `npm audit`                 | 15 moderate, none higher                                                       | may not reach high          |
 | Install scripts             | 6 denied, none allowed                                                         | an ADR for each one allowed |

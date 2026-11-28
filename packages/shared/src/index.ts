@@ -17,4 +17,12 @@ export {
   normalizeIndianMobile,
   type IndianState,
 } from "./india"
-export { formatINR, paise, toPaise, type Paise } from "./money"
+export {
+  formatINR,
+  formatINRTakenOff,
+  isWholeRupees,
+  paise,
+  toPaise,
+  toRupees,
+  type Paise,
+} from "./money"

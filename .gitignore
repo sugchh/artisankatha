@@ -29,6 +29,9 @@ next-env.d.ts
 # Worktrees that Claude Code makes, such as the one /security-review left
 .claude/worktrees/
 
+# Vitest's coverage report
+coverage/
+
 # Playwright's results and report
 test-results/
 playwright-report/
