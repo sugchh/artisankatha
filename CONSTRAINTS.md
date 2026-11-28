@@ -45,15 +45,15 @@ Each rule has a command, and a pull request fails when the command does.
 | Only development reads `.env.example`              | `turbo run test`                 | `npm run check`                   |
 | No marked value in production mode, any APP_ENV    | `turbo run test`                 | `npm run check`                   |
 | No secret in the check, and its token only reads   | `npm test` in the root           | `npm run check`                   |
+| A test runs every function of `packages/shared`    | Vitest's `functions: 100`        | `npm run check`                   |
 
 ## Enforced from its lesson
 
-The owner chose the old repo's four: security, accessibility, speed and coverage. A rule without a command is a wish. So each rule below joins the table above in the lesson that brings its tool. Accessibility joined it in lesson 31, and the old speed rows in lesson 32.
+The owner chose the old repo's four: security, accessibility, speed and coverage. A rule without a command is a wish. So each rule below joins the table above in the lesson that brings its tool. Accessibility joined it in lesson 31, the old speed rows in lesson 32, and coverage in lesson 34.
 
-| What     | Rule                                                                | Tool                                | Lesson  |
-| -------- | ------------------------------------------------------------------- | ----------------------------------- | ------- |
-| Speed    | For real visits on phones, LCP 2.5 s, INP 200 ms and CLS 0.1 at p75 | the field data of slice 79          | round 3 |
-| Coverage | A test runs every function of `packages/shared`                     | Vitest's threshold `functions: 100` | 34      |
+| What  | Rule                                                                | Tool                       | Lesson  |
+| ----- | ------------------------------------------------------------------- | -------------------------- | ------- |
+| Speed | For real visits on phones, LCP 2.5 s, INP 200 ms and CLS 0.1 at p75 | the field data of slice 79 | round 3 |
 
 ## Measured on 28 November 2026
 
