@@ -1,4 +1,5 @@
 import { toPaise, type Paise } from "@artisankatha/shared"
+import { z } from "zod"
 
 /** What a page shows for one piece. `photo` is the address of its first photograph, or null. */
 export type Piece = Readonly<{ handle: string; title: string; price: Paise; photo: string | null }>
@@ -6,16 +7,23 @@ export type Piece = Readonly<{ handle: string; title: string; price: Paise; phot
 /** A piece on its own page: what a card shows, its description or null, and the variant a bag holds. */
 export type PieceDetail = Piece & Readonly<{ description: string | null; variantId: string }>
 
-/** The part of a Store API product that a piece is made from. */
-type StoreProduct = Readonly<{
-  handle: string
-  title: string
-  description?: string | null
-  images?: readonly { url: string }[] | null
-  variants?:
-    | readonly { id?: string; calculated_price?: { calculated_amount?: number | null } | null }[]
-    | null
-}>
+/** The part of a Store API product that a piece is made from. A read drops every other field. */
+export const StoreProduct = z.object({
+  handle: z.string(),
+  title: z.string(),
+  description: z.string().nullish(),
+  images: z.array(z.object({ url: z.string() })).nullish(),
+  variants: z
+    .array(
+      z.object({
+        id: z.string().optional(),
+        calculated_price: z.object({ calculated_amount: z.number().nullish() }).nullish(),
+      })
+    )
+    .nullish(),
+})
+
+type StoreProduct = z.infer<typeof StoreProduct>
 
 // Lower-case letters and digits, in words joined by single hyphens: "dhokra-horse".
 const HANDLE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
