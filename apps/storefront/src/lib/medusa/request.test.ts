@@ -1,8 +1,10 @@
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
 
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, describe, expect, expectTypeOf, it, vi } from "vitest"
 import { z } from "zod"
+
+import type { StorePath } from "./request"
 
 // The request wrapper (Issue 14): every Medusa read carries one deadline, set in one place, so a
 // backend that accepts the connection and then stalls fails the page fast instead of holding it
@@ -59,11 +61,11 @@ function fakeTimeout(ms: number): AbortSignal {
 
 describe("readStore", () => {
   it("rejects a read against a stalled backend at the deadline, with the timeout named", async () => {
-    const { READ_DEADLINE_MS, readStore } = wrapper
+    const { READ_DEADLINE_MS, readStore, storePath } = wrapper
     vi.useFakeTimers({ toFake: ["setTimeout"] })
     const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(fakeTimeout)
 
-    const read = readStore(z.object({}), "/store/stalled")
+    const read = readStore(z.object({}), storePath`/store/stalled`)
     // What the read ended in, or "waiting". A rejection lands here, so none goes unhandled.
     const outcome = read.then(
       () => "answered",
@@ -79,13 +81,35 @@ describe("readStore", () => {
   })
 
   it("parses an answer with the schema it is given", async () => {
-    const { readStore } = wrapper
+    const { readStore, storePath } = wrapper
     await expect(
-      readStore(z.object({ store: z.object({ name: z.string() }) }), "/store/storefront")
+      readStore(z.object({ store: z.object({ name: z.string() }) }), storePath`/store/storefront`)
     ).resolves.toEqual({ store: { name: "ArtisanKatha" } })
     await expect(
-      readStore(z.object({ store: z.object({ id: z.string() }) }), "/store/storefront")
+      readStore(z.object({ store: z.object({ id: z.string() }) }), storePath`/store/storefront`)
     ).rejects.toThrow()
+  })
+})
+
+describe("storePath", () => {
+  const cart = "cart_01KB2Z6X4Q8MJ3T5V7W9Y0A1C2"
+
+  it("puts a Medusa id into the path as it is", () => {
+    const { storePath } = wrapper
+    expect(storePath`/store/carts/${cart}`).toBe(`/store/carts/${cart}`)
+    expect(storePath`/store/regions`).toBe("/store/regions")
+  })
+
+  it("refuses any other text, which could change the route that the read asks", () => {
+    const { storePath } = wrapper
+    for (const text of ["..", "../admin", `${cart}?fields=*`, `${cart}/../..`, "", "CART_1"]) {
+      expect(() => storePath`/store/carts/${text}`).toThrow("Medusa ids only")
+    }
+  })
+
+  it("is the one way to make a path, since readStore takes no plain string", () => {
+    expectTypeOf<string>().not.toExtend<StorePath>()
+    expectTypeOf<StorePath>().toExtend<string>()
   })
 })
 

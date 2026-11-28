@@ -1,6 +1,7 @@
 import { INDIAN_STATES, RAZORPAY, toPaise, type Paise } from "@artisankatha/shared"
+import { z } from "zod"
 
-import type { SavedAddress } from "@/lib/checkout"
+import { StoreAddress } from "@/lib/checkout"
 import { toPayments, type Payment } from "@/lib/payment"
 
 /** One line of an order: a piece, how many of it, and what they cost together. */
@@ -24,28 +25,32 @@ export type Order = Readonly<{
   payment: string | null
 }>
 
+/** One line of a Store API order. Its total is in rupees. */
+const StoreLine = z.object({
+  id: z.string(),
+  title: z.string(),
+  product_title: z.string().nullish(),
+  quantity: z.number(),
+  total: z.number(),
+})
+
 /** The part of a Store API order that its page is made from. Its amounts are in rupees. */
-type StoreOrder = Readonly<{
-  display_id?: number
-  status: string
-  payment_status: string
-  item_total: number
-  shipping_total: number
-  total: number
-  items?: readonly StoreLine[] | null
-  shipping_address?: StoreAddress | null
-  shipping_methods?: readonly Readonly<{ name: string }>[] | null
-  payment_collections?: readonly StoreCollection[] | null
-}>
-type StoreLine = Readonly<{
-  id: string
-  title: string
-  product_title?: string | null
-  quantity: number
-  total: number
-}>
-type StoreAddress = Readonly<Partial<Record<keyof SavedAddress, string | null>>>
-type StoreCollection = Readonly<{ payments?: readonly Readonly<{ provider_id: string }>[] }>
+export const StoreOrder = z.object({
+  display_id: z.number().optional(),
+  status: z.string(),
+  payment_status: z.string(),
+  item_total: z.number(),
+  shipping_total: z.number(),
+  total: z.number(),
+  items: z.array(StoreLine).nullish(),
+  shipping_address: StoreAddress.nullish(),
+  shipping_methods: z.array(z.object({ name: z.string() })).nullish(),
+  payment_collections: z
+    .array(z.object({ payments: z.array(z.object({ provider_id: z.string() })).optional() }))
+    .nullish(),
+})
+
+type StoreOrder = z.infer<typeof StoreOrder>
 
 // A Medusa order's id: "order_" and 26 capital letters and digits.
 const ORDER_ID = /^order_[0-9A-Z]{26}$/

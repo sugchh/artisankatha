@@ -1,14 +1,20 @@
-import { FetchError } from "@medusajs/js-sdk"
+import { z } from "zod"
 
 import { toBag, type Bag } from "@/lib/bag"
 import { isAnothersCart, savedAddress, type SavedAddress } from "@/lib/checkout"
 import { readCustomer, type Customer } from "@/lib/data/account"
 import { readCart } from "@/lib/data/bag"
 import { regionId } from "@/lib/data/pieces"
-import { toDelivery, type Delivery } from "@/lib/delivery"
+import { StoreOption, toDelivery, type Delivery } from "@/lib/delivery"
 import { readCartId } from "@/lib/medusa/cookies"
-import { medusa } from "@/lib/medusa/sdk"
+import { isNotFound, readStore, storePath } from "@/lib/medusa/request"
 import { toPayments, type Payment } from "@/lib/payment"
+
+/** What the Store API answers for a cart's ways to deliver, as far as the store reads it. */
+const ShippingOptions = z.object({ shipping_options: z.array(StoreOption) })
+
+/** What the Store API answers for the region's ways to pay, as far as the store reads it. */
+const PaymentProviders = z.object({ payment_providers: z.array(z.object({ id: z.string() })) })
 
 /** What the checkout reads from a cart beside the bag: whose cart it is, and where it goes. */
 const OWNER_AND_ADDRESS = [
@@ -52,11 +58,12 @@ export async function readDelivery(): Promise<Delivery | null> {
   if (!cart_id) return null
   try {
     const query = { cart_id, fields: "id,name" }
-    const { shipping_options } = await medusa().store.fulfillment.listCartOptions(query)
+    const path = storePath`/store/shipping-options`
+    const { shipping_options } = await readStore(ShippingOptions, path, query)
     return toDelivery(shipping_options)
   } catch (error) {
     // Medusa no longer has this cart.
-    if (error instanceof FetchError && error.status === 404) return null
+    if (isNotFound(error)) return null
     throw error
   }
 }
@@ -64,6 +71,7 @@ export async function readDelivery(): Promise<Delivery | null> {
 /** The ways to pay in the store's region that Medusa offers and the store has a name for. */
 export async function readPayments(): Promise<Payment[]> {
   const query = { region_id: await regionId(), fields: "id" }
-  const { payment_providers } = await medusa().store.payment.listPaymentProviders(query)
+  const path = storePath`/store/payment-providers`
+  const { payment_providers } = await readStore(PaymentProviders, path, query)
   return toPayments(payment_providers)
 }

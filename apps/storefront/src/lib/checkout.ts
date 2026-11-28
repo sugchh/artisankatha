@@ -1,13 +1,31 @@
+import { z } from "zod"
+
 import type { AskedAddress } from "@/lib/address"
 
 /** A saved address as the form shows it again: every field is text, and the phone is ten digits. */
 export type SavedAddress = Readonly<Omit<AskedAddress, "country_code">>
 
+/** A Store API address, with the fields that the store writes. Medusa answers null for an empty one. */
+export const StoreAddress = z.object({
+  first_name: z.string().nullish(),
+  last_name: z.string().nullish(),
+  phone: z.string().nullish(),
+  address_1: z.string().nullish(),
+  address_2: z.string().nullish(),
+  city: z.string().nullish(),
+  province: z.string().nullish(),
+  postal_code: z.string().nullish(),
+})
+
+export type StoreAddress = z.infer<typeof StoreAddress>
+
 /** The part of a Store API cart that says whose it is and where it goes. */
-type StoreCheckout = Readonly<{
-  customer_id?: string | null
-  shipping_address?: Readonly<Partial<Record<keyof SavedAddress, string | null>>> | null
-}>
+export const StoreCheckout = z.object({
+  customer_id: z.string().nullish(),
+  shipping_address: StoreAddress.nullish(),
+})
+
+type StoreCheckout = z.infer<typeof StoreCheckout>
 
 /** The address that a cart keeps, for the customer whose cart it is. Anyone else gets null. */
 export function savedAddress(cart: StoreCheckout, customerId: string): SavedAddress | null {
