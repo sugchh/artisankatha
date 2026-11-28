@@ -1,7 +1,4 @@
-/** Razorpay: the store's own payment provider at the backend, and a window in the browser. */
-export const RAZORPAY = "pp_razorpay_razorpay"
-/** Cash on delivery: Medusa's own payment provider, which moves no money. */
-export const CASH_ON_DELIVERY = "pp_system_default"
+import { CASH_ON_DELIVERY, RAZORPAY } from "@artisankatha/shared"
 
 /** A way to pay: Medusa's id for its provider, its name as a choice, and its name on an order. */
 export type Payment = Readonly<{ id: string; choice: string; record: string }>

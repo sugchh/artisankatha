@@ -1,6 +1,7 @@
+import { CASH_ON_DELIVERY, RAZORPAY } from "@artisankatha/shared"
 import { describe, expect, it } from "vitest"
 
-import { CASH_ON_DELIVERY, paymentSession, RAZORPAY, toPayments } from "./payment"
+import { paymentSession, toPayments } from "./payment"
 
 const ids = (providers: string[]) => toPayments(providers.map((id) => ({ id }))).map(({ id }) => id)
 

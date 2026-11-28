@@ -1,7 +1,7 @@
-import { INDIAN_STATES, toPaise, type Paise } from "@artisankatha/shared"
+import { INDIAN_STATES, RAZORPAY, toPaise, type Paise } from "@artisankatha/shared"
 
 import type { SavedAddress } from "@/lib/checkout"
-import { RAZORPAY, toPayments, type Payment } from "@/lib/payment"
+import { toPayments, type Payment } from "@/lib/payment"
 
 /** One line of an order: a piece, how many of it, and what they cost together. */
 export type OrderLine = Readonly<{ id: string; title: string; quantity: number; total: Paise }>

@@ -1,6 +1,6 @@
+import { CASH_ON_DELIVERY } from "@artisankatha/shared"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
-import { CASH_ON_DELIVERY } from "../../src/scripts/setup-store"
 import { checkoutSteps } from "../helpers/cart"
 
 jest.setTimeout(60 * 1000)

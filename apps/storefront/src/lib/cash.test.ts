@@ -1,8 +1,8 @@
-import { paise } from "@artisankatha/shared"
+import { CASH_ON_DELIVERY, RAZORPAY, paise } from "@artisankatha/shared"
 import { describe, expect, it } from "vitest"
 
 import { waysToPay } from "./cash"
-import { CASH_ON_DELIVERY, RAZORPAY, toPayments } from "./payment"
+import { toPayments } from "./payment"
 
 const both = toPayments([{ id: RAZORPAY }, { id: CASH_ON_DELIVERY }])
 const cash = toPayments([{ id: CASH_ON_DELIVERY }])

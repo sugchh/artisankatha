@@ -1,3 +1,4 @@
+import { CASH_ON_DELIVERY, RAZORPAY } from "@artisankatha/shared"
 import type { ExecArgs, MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import {
@@ -12,10 +13,6 @@ import { setUpDeliveryWorkflow } from "../workflows/set-up-delivery"
 const STORE_NAME = "ArtisanKatha"
 const CURRENCY = "inr"
 const REGION = { name: "India", currency_code: CURRENCY, countries: ["in"] }
-/** Cash on delivery: Medusa's own payment provider, which moves no money. */
-export const CASH_ON_DELIVERY = "pp_system_default"
-/** Razorpay: the store's own provider, in src/modules/razorpay. A backend with no keys has none. */
-export const RAZORPAY = "pp_razorpay_razorpay"
 
 /** The profile that Admin's "Default Shipping Profile" names. `medusa db:migrate` makes it. */
 async function defaultProfileId(container: MedusaContainer): Promise<string> {

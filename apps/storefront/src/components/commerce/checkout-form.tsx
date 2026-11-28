@@ -1,11 +1,11 @@
 "use client"
 
+import { RAZORPAY } from "@artisankatha/shared"
 import { useEffect, useRef, useState, useTransition, type ReactNode, type SubmitEvent } from "react"
 
 import { loadRazorpay, openRazorpay } from "@/components/commerce/razorpay-window"
 import { SubmitButton } from "@/components/commerce/submit-button"
 import { finishPayment, placeOrder, startPayment } from "@/lib/actions/checkout"
-import { RAZORPAY } from "@/lib/payment"
 import type { Claim } from "@/lib/razorpay"
 
 // What the page says under the button, by where an online payment stands.

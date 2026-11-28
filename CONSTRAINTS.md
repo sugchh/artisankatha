@@ -59,7 +59,7 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 
 | What                        | Today                                                                          | Direction                   |
 | --------------------------- | ------------------------------------------------------------------------------ | --------------------------- |
-| Unit tests                  | 55 shared, 134 storefront, 14 backend, 18 in the repo root                     | may not fall                |
+| Unit tests                  | 56 shared, 134 storefront, 14 backend, 18 in the repo root                     | may not fall                |
 | Backend tests on Postgres   | 37                                                                             | may not fall                |
 | Browser tests               | 7: three cases at two widths, and Admin's page                                 | may not fall                |
 | Test scripts of the hooks   | 4, with 59 cases                                                               | may not fall                |
