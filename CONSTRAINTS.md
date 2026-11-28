@@ -59,11 +59,11 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 
 | What                        | Today                                                                          | Direction                   |
 | --------------------------- | ------------------------------------------------------------------------------ | --------------------------- |
-| Unit tests                  | 56 shared, 141 storefront, 14 backend, 18 in the repo root                     | may not fall                |
+| Unit tests                  | 56 shared, 145 storefront, 14 backend, 18 in the repo root                     | may not fall                |
 | Backend tests on Postgres   | 37                                                                             | may not fall                |
 | Browser tests               | 7: three cases at two widths, and Admin's page                                 | may not fall                |
 | Test scripts of the hooks   | 4, with 59 cases                                                               | may not fall                |
-| Cases that wait for a slice | 55: 19 storefront, 28 backend, 3 shared, 5 for slice 83; and the 15 speed rows | back to 0 when round 4 ends |
+| Cases that wait for a slice | 57: 21 storefront, 28 backend, 3 shared, 5 for slice 83; and the 15 speed rows | back to 0 when round 4 ends |
 | The check on GitHub         | 9 min 7 s with the speed budget (pull request 89)                              | stays under 15 min          |
 | `npm audit`                 | 15 moderate, none higher                                                       | may not reach high          |
 | Install scripts             | 6 denied, none allowed                                                         | an ADR for each one allowed |

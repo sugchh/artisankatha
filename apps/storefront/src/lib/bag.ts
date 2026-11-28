@@ -1,4 +1,5 @@
 import { toPaise, type Paise } from "@artisankatha/shared"
+import { z } from "zod"
 
 /** One line of the bag: a piece, how many of it, and what Medusa charges for them. */
 export type BagLine = Readonly<{
@@ -20,23 +21,27 @@ export type Bag = Readonly<{
 }>
 
 /** One line of a Store API cart. Medusa's amounts are in rupees. */
-type StoreLine = Readonly<{
-  id: string
-  variant_id?: string | null
-  product_handle?: string | null
-  product_title?: string | null
-  title: string
-  quantity: number
-  unit_price: number
-  total?: number
-}>
+const StoreLine = z.object({
+  id: z.string(),
+  variant_id: z.string().nullish(),
+  product_handle: z.string().nullish(),
+  product_title: z.string().nullish(),
+  title: z.string(),
+  quantity: z.number(),
+  unit_price: z.number(),
+  total: z.number().optional(),
+})
 
-/** The part of a Store API cart that a bag is made from. */
-type StoreCart = Readonly<{
-  id: string
-  item_total: number
-  items?: readonly StoreLine[] | null
-}>
+type StoreLine = z.infer<typeof StoreLine>
+
+/** The part of a Store API cart that a bag is made from. A read drops every other field. */
+export const StoreCart = z.object({
+  id: z.string(),
+  item_total: z.number(),
+  items: z.array(StoreLine).nullish(),
+})
+
+type StoreCart = z.infer<typeof StoreCart>
 
 // A Medusa cart's id: "cart_" and 26 capital letters and digits.
 const CART_ID = /^cart_[0-9A-Z]{26}$/
