@@ -35,7 +35,7 @@ jobs:
       - name: Install
         run: npm ci
 
-      # The one check on every pull request into main. It runs the same commands you run on your Mac: npm run check, the backend's tests on Postgres, then the browser tests.
+      # The one check on every pull request into main. It runs the same commands you run on your Mac: npm run check, the backend's tests on Postgres, the browser tests, then the speed budget.
 
       - name: Check
         run: npm run check
@@ -46,10 +46,15 @@ jobs:
       - name: Test the backend
         run: npm run test:integration
 
-      # Chromium's headless shell and the libraries it needs on Ubuntu, by the lockfile's Playwright.
-      # Playwright's docs advise against caching it: restoring takes about as long as a download.
-      - name: Install the browser
-        run: npx --no-install playwright install --with-deps --only-shell chromium
+      # Chromium for Lighthouse, its headless shell for the browser tests, and the libraries they
+      # need on Ubuntu, by the lockfile's Playwright. Playwright's docs advise against caching
+      # them: restoring takes about as long as a download.
+      - name: Install the browsers
+        run: npx --no-install playwright install --with-deps chromium
 
       - name: Test in the browser
         run: npm run test:e2e
+
+      # Seven pages, three runs each, on a simulated slow phone. A row over its budget fails.
+      - name: Measure the speed budget
+        run: npm run test:lhci
