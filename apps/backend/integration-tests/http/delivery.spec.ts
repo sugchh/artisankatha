@@ -4,6 +4,7 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { setupStore } from "../../src/scripts/setup-store"
 import { setUpDeliveryWorkflow } from "../../src/workflows/set-up-delivery"
+import { snapshot } from "../helpers/snapshot"
 
 jest.setTimeout(60 * 1000)
 
@@ -67,14 +68,12 @@ medusaIntegrationTestRunner({
         const container = getContainer()
         const [channel] = await container.resolve(Modules.SALES_CHANNEL).listSalesChannels({})
         const input = { sales_channel_id: channel.id, shipping_profile_id: "sp_none" }
+        const before = await snapshot(container)
 
         const run = setUpDeliveryWorkflow(container).run({ input })
 
         await expect(run).rejects.toMatchObject({ message: expect.stringContaining("sp_none") })
-        const locations = container.resolve(Modules.STOCK_LOCATION)
-        expect(await locations.listStockLocations({})).toHaveLength(0)
-        const fulfillment = container.resolve(Modules.FULFILLMENT)
-        expect(await fulfillment.listFulfillmentSets({})).toHaveLength(0)
+        expect(await snapshot(container)).toEqual(before)
       })
     })
   },
