@@ -1,36 +1,147 @@
 import { describe, expect, it } from "vitest"
 
-import { formatINR, paise, toPaise } from "./money"
+import {
+  // @ts-expect-error slice 20: the schemas of Medusa's answers bring zod to this package
+  PaiseAmount,
+  formatINR,
+  formatINRTakenOff,
+  // @ts-expect-error slice 20: the schemas of Medusa's answers bring zod to this package
+  isPaiseAmount,
+  isWholeRupees,
+  paise,
+  toPaise,
+  toRupees,
+  type Paise,
+} from "./money"
 
-describe("formatINR", () => {
-  it("shows whole rupees with Indian digit grouping", () => {
-    expect(formatINR(paise(149900))).toBe("₹1,499")
-    expect(formatINR(paise(10000000))).toBe("₹1,00,000")
+// The three worked examples of 03 §2.8 and §7.2: whole rupees, a half-rupee
+// total, and a sub-paise total that rounds half-up at the one rounding point.
+describe("toPaise", () => {
+  it("converts whole rupees", () => {
+    expect(toPaise(1499)).toBe(149900)
+  })
+
+  it("keeps paise that are present", () => {
+    expect(toPaise(1349.5)).toBe(134950)
+  })
+
+  it("rounds a sub-paise amount half-up instead of throwing", () => {
+    expect(toPaise(187.375)).toBe(18738)
+  })
+
+  it("does decimal-string arithmetic, so float noise never leaks in", () => {
+    expect(toPaise("0.1")).toBe(10)
+    expect(toPaise(0.1 + 0.2)).toBe(30)
+    expect(toPaise("1499.005")).toBe(149901)
+  })
+
+  it("reads numbers that JavaScript prints in exponent notation", () => {
+    expect(toPaise(1e-7)).toBe(0)
+    expect(toPaise(5e-3)).toBe(1)
+    expect(toPaise(-5e-3)).toBe(-1)
+    // ADR 0030: no number holds ₹1.5e21 in paise exactly, so the check refuses it.
+    expect(() => toPaise(1.5e21)).toThrow(RangeError)
+    expect(toPaise(1.25e2)).toBe(12500)
+  })
+
+  it("refuses values that are not a decimal amount", () => {
+    expect(() => toPaise(Number.NaN)).toThrow()
+    expect(() => toPaise("twelve")).toThrow()
   })
 })
 
-it("shows paise only when there are some", () => {
-  expect(formatINR(paise(134950))).toBe("₹1,349.50")
-  expect(formatINR(paise(5))).toBe("₹0.05")
+describe("formatINR", () => {
+  it("shows whole rupees with Indian digit grouping and no paise", () => {
+    expect(formatINR(toPaise(1499))).toBe("₹1,499")
+    expect(formatINR(toPaise(100000))).toBe("₹1,00,000")
+  })
+
+  it("shows paise only when they are non-zero", () => {
+    expect(formatINR(toPaise(1349.5))).toBe("₹1,349.50")
+    expect(formatINR(toPaise(187.375))).toBe("₹187.38")
+  })
+
+  it("formats zero and small amounts", () => {
+    expect(formatINR(toPaise(0))).toBe("₹0")
+    expect(formatINR(toPaise(5))).toBe("₹5")
+    expect(formatINR(toPaise("0.05"))).toBe("₹0.05")
+  })
+
+  it("keeps the sign of a negative amount, as a credit note line does", () => {
+    expect(formatINR(toPaise(-250.5))).toBe("-₹250.50")
+  })
 })
 
-it("puts the minus before the rupee sign", () => {
-  expect(formatINR(paise(-25050))).toBe("-₹250.50")
-  expect(formatINR(paise(-250))).toBe("-₹2.50")
+describe("formatINRTakenOff", () => {
+  it("writes an amount taken off a sum with the minus sign before the rupee sign, never a hyphen (05 §7.10)", () => {
+    expect(formatINRTakenOff(toPaise(100))).toBe("\u2212₹100")
+    expect(formatINRTakenOff(toPaise(187.37))).toBe("\u2212₹187.37")
+    expect(formatINRTakenOff(toPaise(4912.63))).toBe("\u2212₹4,912.63")
+  })
 })
 
+describe("formatINR guard", () => {
+  it("refuses a non-integer smuggled past the brand", () => {
+    expect(() => formatINR(1.5 as never)).toThrow()
+  })
+})
+
+describe("toRupees", () => {
+  it("turns a business-record amount into the major units Medusa stores", () => {
+    expect(toRupees(9900 as Paise)).toBe(99)
+    expect(toRupees(150000 as Paise)).toBe(1500)
+    expect(toRupees(150050 as Paise)).toBe(1500.5)
+    expect(toRupees(0 as Paise)).toBe(0)
+  })
+
+  it("refuses a non-integer smuggled past the brand", () => {
+    expect(() => toRupees(99.5 as never)).toThrow()
+  })
+})
+
+describe("isWholeRupees", () => {
+  it("is true for a whole-rupee amount and false once paise are present", () => {
+    expect(isWholeRupees(toPaise(3200))).toBe(true)
+    expect(isWholeRupees(toPaise(0))).toBe(true)
+    expect(isWholeRupees(toPaise("1499.50"))).toBe(false)
+    expect(isWholeRupees(toPaise("0.01"))).toBe(false)
+    expect(() => isWholeRupees(12.5 as Paise)).toThrow(TypeError)
+  })
+})
+
+describe("PaiseAmount", () => {
+  it.skip("slice 20: takes a non-negative whole number of paise and brands it", () => {
+    const amount: Paise = PaiseAmount.parse(149900)
+    expect(amount).toBe(149900)
+    expect(PaiseAmount.parse(0)).toBe(0)
+  })
+
+  it.skip("slice 20: refuses a fraction of a paisa, a negative amount and a string", () => {
+    expect(PaiseAmount.safeParse(1349.5).success).toBe(false)
+    expect(PaiseAmount.safeParse(-100).success).toBe(false)
+    expect(PaiseAmount.safeParse("149900").success).toBe(false)
+  })
+})
+
+describe("isPaiseAmount", () => {
+  it.skip("slice 20: is the same rule as a predicate, for a schema built on another zod", () => {
+    expect(isPaiseAmount(149900)).toBe(true)
+    expect(isPaiseAmount(1349.5)).toBe(false)
+    expect(isPaiseAmount(-1)).toBe(false)
+    expect(isPaiseAmount(null)).toBe(false)
+  })
+})
+
+// The store's own cases. paise() makes a Paise from a number the store writes itself, and toPaise
+// reads a price by its digits where a float's sum is a little off (Issue 15).
 describe("paise", () => {
   it("refuses a number that isn't whole", () => {
     expect(() => paise(1499.5)).toThrow("Not a whole number of paise")
   })
 })
 
-describe("toPaise", () => {
-  it("turns a rupee amount into paise", () => {
-    expect(toPaise(1499)).toBe(149900)
-  })
-
-  it("gives whole paise for an amount with a fraction", () => {
-    expect(toPaise(19.99)).toBe(1999)
+describe("toPaise, by the digits", () => {
+  it("reads ₹1.005 as 101 paise, where 1.005 * 100 gives 100.49999999999999", () => {
+    expect(toPaise(1.005)).toBe(101)
   })
 })
