@@ -29,7 +29,7 @@ Each rule has a command, and a pull request fails when the command does.
 | No image on a page weighs over 120 KB              | `npm run test:lhci`              | the workflow, and the owner's Mac |
 | Simulated LCP and TBT within a quarter of the row  | `npm run test:lhci`              | the workflow, and the owner's Mac |
 | No page loads anything from another site           | `npm run test:lhci`              | the workflow, and the owner's Mac |
-| The check on GitHub ends within 10 minutes         | `timeout-minutes: 10` (`ci.yml`) | the workflow                      |
+| The check on GitHub ends within 15 minutes         | `timeout-minutes: 15` (`ci.yml`) | the workflow                      |
 | A commit subject has one of the six types          | `.githooks/commit-msg`           | each commit, on the owner's Mac   |
 | No `.env` file or key-shaped line in a commit      | `.githooks/pre-commit`           | each commit, on the owner's Mac   |
 | The hooks pass their tests, and git can run them   | `npm test` in the root           | `npm run check`                   |
@@ -64,7 +64,7 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 | Browser tests               | 7: three cases at two widths, and Admin's page                                 | may not fall                |
 | Test scripts of the hooks   | 4, with 59 cases                                                               | may not fall                |
 | Cases that wait for a slice | 47: 14 in the storefront, 28 in the backend, 5 for slice 83; and 15 speed rows | back to 0 when round 4 ends |
-| The check on GitHub         | 3 min 51 s with the browser tests (pull request 88)                            | stays under 10 min          |
+| The check on GitHub         | 9 min 7 s with the speed budget (pull request 89)                              | stays under 15 min          |
 | `npm audit`                 | 15 moderate, none higher                                                       | may not reach high          |
 | Install scripts             | 6 denied, none allowed                                                         | an ADR for each one allowed |
 | Simulated LCP of the pages  | 0.76 s for text pages, 2.37 to 2.43 s for the shop and a piece (Issue 18)      | falls to the old rows       |

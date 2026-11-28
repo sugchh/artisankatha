@@ -15,7 +15,8 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The owner's limit (ADR 0027): the speed budget's rows that come back need the room.
+    timeout-minutes: 15
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -35,8 +36,8 @@ jobs:
       - name: Install
         run: npm ci
 
-      # The one check on every pull request into main. It runs the same commands you run on your Mac: npm run check, the backend's tests on Postgres, the browser tests, then the speed budget.
-
+      # The same commands you run on your Mac: npm run check, the backend's tests on Postgres,
+      # the browser tests, then the speed budget.
       - name: Check
         run: npm run check
 
