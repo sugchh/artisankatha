@@ -2,6 +2,7 @@ import { Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { setupStore } from "../../src/scripts/setup-store"
+import { snapshot } from "../helpers/snapshot"
 
 jest.setTimeout(60 * 1000)
 
@@ -41,9 +42,11 @@ medusaIntegrationTestRunner({
 
       it("changes nothing on a second run", async () => {
         await setupStore(getContainer())
-        const { publishableKey } = await setupStore(getContainer())
+        const before = await snapshot(getContainer())
 
-        expect(await readRegions(publishableKey)).toHaveLength(1)
+        await setupStore(getContainer())
+
+        expect(await snapshot(getContainer())).toEqual(before)
       })
     })
   },

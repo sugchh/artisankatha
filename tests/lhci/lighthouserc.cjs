@@ -11,7 +11,7 @@ const { chromium } = require("@playwright/test")
 // The throttling is simulated in the check, the owner's choice (ADR 0026): Lighthouse loads the
 // page at full speed and works out what that phone would paint, in about 10 s a run. The old repo
 // applied it instead (its ADR-112): Chrome itself is slowed while the page loads, which is closer
-// to the phone and takes about 27 s a run, too long for the check's 10 minutes. On the Mac,
+// to the phone and takes about 27 s a run, too long for the check's 15 minutes. On the Mac,
 // LHCI_THROTTLING=devtools applies it.
 //
 // The browser is the Chromium that the browser tests pin through Playwright, launched without
