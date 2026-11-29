@@ -195,6 +195,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Written by `npm run cn:tables`, and held to theme.css by cn-tables.test.ts.
+    "src/lib/cn-tables.ts",
   ]),
 ])
 

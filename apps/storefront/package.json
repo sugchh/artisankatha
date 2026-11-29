@@ -8,6 +8,7 @@
     "build": "next build",
     "start": "next start --hostname 127.0.0.1",
     "lint": "eslint . --max-warnings 0",
+    "cn:tables": "cn build --full --css src/app/theme.css --out src/lib/cn-tables.ts",
     "test": "vitest run"
   },
   "dependencies": {
