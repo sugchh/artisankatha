@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
-import { expectAccessible, expectNoOverflow } from "../checks"
+import { expectAccessible, expectNoOverflow } from "./checks"
 
 /** A page as a shopper meets it: one heading, nothing wider than the screen, nothing for axe. */
 async function expectPage(page: Page, heading: string | RegExp) {
