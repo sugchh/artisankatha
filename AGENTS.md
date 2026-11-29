@@ -7,6 +7,7 @@ A Medusa backend (`apps/backend`), a Next.js storefront (`apps/storefront`) and 
 - `CONSTRAINTS.md` is the bar for every pull request. Meet it as written. When a change can't, say so and stop.
 - `CONTEXT.md` holds the store's words. Use them in code, tests and copy.
 - `DESIGN.md` is the Haat design: each colour, type size and corner, and how each component looks. A visual change starts there, and `apps/storefront/src/app/theme.css` follows it.
+- A class comes from the theme. `npm run lint -w @artisankatha/storefront` refuses one that `theme.css` doesn't make, and names the one to use (ADR 0037).
 - A button takes its classes from `buttonVariants` in `apps/storefront/src/components/ui/button-variants.ts`, and a field from `input-styles.ts` beside it. A page adds only its place, such as a margin or a width (ADR 0036).
 - `docs/adr/` holds the decisions. Read the record for the part you touch, and keep to it until a new record replaces it.
 
@@ -20,7 +21,7 @@ A Medusa backend (`apps/backend`), a Next.js storefront (`apps/storefront`) and 
 
 Run both from the repo's root, on the Node that `.nvmrc` names.
 
-- `npm run check`: the format, the skip guard, the types, the unit tests and the build.
+- `npm run check`: the format, the skip guard, the types, the lint, the unit tests and the build.
 - `npm run test:integration`: the backend's tests on Postgres. Start the services first with `docker compose up --wait`.
 
 ## What the code keeps to
