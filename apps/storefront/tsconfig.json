@@ -32,5 +32,8 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules"]
+  // next dev writes this file with two imports that only a route handler uses. The store has no
+  // route handler yet, so noUnusedLocals fails the next build that reads it. The build checks its
+  // own copy in .next/types (Issue 21).
+  "exclude": ["node_modules", ".next/dev/types/validator.ts"]
 }

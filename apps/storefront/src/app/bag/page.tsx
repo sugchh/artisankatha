@@ -5,6 +5,7 @@ import Link from "next/link"
 import { rowButton, stepButton, stepperFrame } from "@/components/ui/button-variants"
 import { changeBagLine } from "@/lib/actions/bag"
 import { MAX_QUANTITY, type BagLine } from "@/lib/bag"
+import { pieces } from "@/lib/copy"
 import { readBag } from "@/lib/data/bag"
 import { pageContainer } from "@/lib/layout"
 
@@ -117,7 +118,7 @@ export default async function BagPage() {
     <div className={`${pageContainer} py-12`}>
       <h1 className="text-h1">Your bag</h1>
       <p role="status" className="mt-3 font-bold">
-        {bag.count === 1 ? "1 piece" : `${bag.count} pieces`}
+        {pieces(bag.count)}
       </p>
       <ul role="list" className="mt-8 max-w-measure border-t-1 border-jute">
         {bag.lines.map((line) => (

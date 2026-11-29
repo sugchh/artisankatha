@@ -3,6 +3,7 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound, redirect } from "next/navigation"
 
+import { pieces } from "@/lib/copy"
 import { readCustomer } from "@/lib/data/account"
 import { readOrder } from "@/lib/data/order"
 import { formatFee } from "@/lib/delivery"
@@ -20,11 +21,6 @@ const TOTAL: Readonly<Record<Order["money"], string>> = {
   paid: "Paid in cash",
   online: "Paid online",
   cancelled: "Total, cancelled",
-}
-
-/** A count of pieces in words. */
-function pieces(count: number): string {
-  return count === 1 ? "1 piece" : `${count} pieces`
 }
 
 /** What the page says first: that the order is placed, or that it is cancelled. */
