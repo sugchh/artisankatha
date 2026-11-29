@@ -1,1 +1,3 @@
 package-lock.json
+# Written by the storefront's `npm run cn:tables`, and held to theme.css by cn-tables.test.ts.
+apps/storefront/src/lib/cn-tables.ts

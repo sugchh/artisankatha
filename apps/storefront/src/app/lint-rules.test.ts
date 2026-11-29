@@ -399,14 +399,9 @@ describe.skip("slice 29: the route rule", () => {
   })
 })
 
-// Classes theme.css doesn't make yet. The two skipped cases at the end of the
-// next block name the slices that bring them.
-const later = new Set([
-  "focus-inset",
-  "focus-visible:border-ring",
-  "bg-destructive/50",
-  "first-line-icon",
-])
+// A class theme.css doesn't make yet. The skipped case at the end of the next
+// block names the slice that brings it.
+const later = new Set(["first-line-icon"])
 const now = (value: string) => !later.has(value)
 
 describe("the styling rule against theme.css", () => {
@@ -427,13 +422,6 @@ describe("the styling rule against theme.css", () => {
 
   it.each(neighbours.filter(now))("%s compiles", (value) => {
     expect(toCss(value)).not.toBeNull()
-  })
-
-  it.skip("slice 23: focus-inset, and shadcn's ring and destructive names, compile", () => {
-    expect(toCss("ring-offset-white")).toBeNull()
-    for (const value of ["focus-inset", "focus-visible:border-ring", "bg-destructive/50"]) {
-      expect(toCss(value)).not.toBeNull()
-    }
   })
 
   it.skip("slice 49: first-line-icon compiles", () => {

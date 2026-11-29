@@ -127,6 +127,28 @@
   --default-transition-timing-function: var(--ease-out);
 }
 
+/* The names shadcn's parts are written with, each pointing at the Haat colour for its job. Only a
+   file in components/ui may use them: the lint stops them anywhere else. */
+@theme inline {
+  --color-background: var(--color-cotton);
+  --color-foreground: var(--color-kajal);
+  --color-card: var(--color-khadi);
+  --color-card-foreground: var(--color-kajal);
+  --color-popover: var(--color-cotton);
+  --color-popover-foreground: var(--color-kajal);
+  --color-primary-foreground: var(--color-kajal);
+  --color-secondary: var(--color-neem);
+  --color-secondary-foreground: var(--color-cotton);
+  --color-muted: var(--color-khadi);
+  --color-muted-foreground: var(--color-dust);
+  --color-accent: var(--color-khadi);
+  --color-accent-foreground: var(--color-kajal);
+  --color-destructive: var(--color-rani);
+  --color-border: var(--color-jute);
+  --color-input: var(--color-sutli);
+  --color-ring: var(--color-kajal);
+}
+
 :root {
   color-scheme: light;
 }
@@ -196,6 +218,15 @@
   .card-link:focus-visible::after {
     outline: 2px solid var(--color-kajal);
     box-shadow: 0 0 0 5px var(--color-haldi-soft);
+  }
+}
+
+/* A row inside a scroll container, such as a menu row: the focus line is drawn 4 px inside the
+   row's edge, so the container never clips it, and without the halo. */
+@utility focus-inset {
+  &:focus-visible {
+    outline-offset: -4px;
+    box-shadow: none;
   }
 }
 

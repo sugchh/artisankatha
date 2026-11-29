@@ -8,11 +8,14 @@
     "build": "next build",
     "start": "next start --hostname 127.0.0.1",
     "lint": "eslint . --max-warnings 0",
+    "cn:tables": "cn build --full --css src/app/theme.css --out src/lib/cn-tables.ts",
     "test": "vitest run"
   },
   "dependencies": {
     "@artisankatha/shared": "*",
+    "@base-ui/react": "1.9.0",
     "@medusajs/js-sdk": "2.22.7",
+    "cn": "0.5.2",
     "lucide-react": "1.77.0",
     "next": "16.4.6",
     "react": "19.3.1",
