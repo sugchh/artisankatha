@@ -4,11 +4,10 @@
 import Link from "next/link"
 import { useEffect } from "react"
 
-// The page's one haldi button, and the quiet one beside it: 52 px tall, across a phone's column.
-const BUTTON =
-  "inline-flex min-h-13 w-full items-center justify-center rounded-pill border border-transparent bg-haldi px-8 py-2 font-bold text-kajal hover:bg-haldi-press active:bg-haldi-press md:w-auto"
-const OUTLINE_BUTTON =
-  "inline-flex min-h-13 w-full items-center justify-center rounded-pill border border-kajal px-8 py-2 font-bold text-kajal no-underline hover:bg-khadi active:bg-khadi md:w-auto"
+import { buttonVariants } from "@/components/ui/button-variants"
+
+// The page's one haldi button, and the outline one beside it: large, across a phone's column.
+const WIDE = "w-full md:w-auto"
 
 /**
  * What a page shows when it couldn't load (05 §8.17): what happened in plain words, that it was
@@ -29,10 +28,14 @@ export function ErrorState({ error, retry }: { error: unknown; retry: () => void
         This page didn&apos;t load, and it&apos;s nothing you did. Please try again in a moment.
       </p>
       <div className="mt-8 flex w-full flex-col gap-3 md:w-auto md:flex-row">
-        <button type="button" className={BUTTON} onClick={retry}>
+        <button
+          type="button"
+          className={`${buttonVariants({ size: "lg" })} ${WIDE}`}
+          onClick={retry}
+        >
           Try again
         </button>
-        <Link href="/" className={OUTLINE_BUTTON}>
+        <Link href="/" className={`${buttonVariants({ variant: "outline", size: "lg" })} ${WIDE}`}>
           Go to the home page
         </Link>
       </div>

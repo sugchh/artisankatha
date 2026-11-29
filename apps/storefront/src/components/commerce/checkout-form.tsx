@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useTransition, type ReactNode, type Submit
 
 import { loadRazorpay, openRazorpay } from "@/components/commerce/razorpay-window"
 import { SubmitButton } from "@/components/commerce/submit-button"
+import { rowButton } from "@/components/ui/button-variants"
 import { finishPayment, placeOrder, startPayment } from "@/lib/actions/checkout"
 import type { Claim } from "@/lib/razorpay"
 
@@ -30,10 +31,10 @@ const BUSY: readonly Step[] = ["opening", "confirming"]
 // Each of these brings the shopper back from the window, so the focus goes to the button.
 const BACK: readonly Step[] = ["closed", "blocked", "unconfirmed", "changed"]
 
-type Props = Readonly<{ children: ReactNode; label: ReactNode; buttonClass: string }>
+type Props = Readonly<{ children: ReactNode; label: ReactNode }>
 
 /** The checkout's form. Cash is the form's own action. Paying online opens Razorpay's window. */
-export function CheckoutForm({ children, label, buttonClass }: Props) {
+export function CheckoutForm({ children, label }: Props) {
   const [step, setStep] = useState<Step>("ready")
   // A transition sends an error of the server's to the checkout's error page.
   const [, startTransition] = useTransition()
@@ -81,7 +82,7 @@ export function CheckoutForm({ children, label, buttonClass }: Props) {
       {children}
       {label ? (
         <div>
-          <SubmitButton ref={button} disabled={BUSY.includes(step)} className={buttonClass}>
+          <SubmitButton ref={button} disabled={BUSY.includes(step)} className={rowButton()}>
             {label}
           </SubmitButton>
           <div role="status">

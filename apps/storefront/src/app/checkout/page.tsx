@@ -5,6 +5,7 @@ import { redirect } from "next/navigation"
 import type { ComponentProps } from "react"
 
 import { CheckoutForm } from "@/components/commerce/checkout-form"
+import { inputStyles, labelStyles, selectStyles } from "@/components/ui/input-styles"
 import { NAME_MAX } from "@/lib/account"
 import { CITY_MAX, LINE_MAX } from "@/lib/address"
 import { waysToPay } from "@/lib/cash"
@@ -17,16 +18,10 @@ export const metadata: Metadata = { title: "Check out", robots: { index: false, 
 
 type Props = Readonly<{ searchParams: Promise<Record<string, string | string[] | undefined>> }>
 
-// A field's label: small and bold, above its field.
-const LABEL = "block text-small font-bold"
-// A field: cotton in a sutli edge, 52 px tall, with 16 px words so that a phone doesn't zoom in.
-const FIELD =
-  "mt-2 min-h-13 w-full min-w-0 rounded-sm border border-sutli bg-cotton px-4 py-2 text-body hover:border-dust"
+// The store's one field, 8 px under its label.
+const FIELD = `${inputStyles} mt-2`
 // The line under a field that says what to type.
 const HINT = "mt-2 text-small text-dust"
-// The store's filled button: haldi, a pill, 52 px tall and as wide as its form.
-const BUTTON =
-  "inline-flex min-h-13 w-full items-center justify-center rounded-pill border border-transparent bg-haldi px-8 py-2 font-bold text-kajal hover:bg-haldi-press active:bg-haldi-press"
 // A notice above the form: one bold sentence on a soft ground.
 const NOTICE = "rounded-sm px-4 py-3 font-bold"
 // A row of the order's sums: its name at the left, and its amount at the right.
@@ -52,7 +47,7 @@ function Field({ label, name, hint, ...input }: FieldProps) {
   const hintId = hint ? `${id}-hint` : undefined
   return (
     <div className="min-w-0">
-      <label htmlFor={id} className={LABEL}>
+      <label htmlFor={id} className={labelStyles}>
         {label}
       </label>
       <input id={id} name={name} required aria-describedby={hintId} className={FIELD} {...input} />
@@ -128,7 +123,6 @@ export default async function CheckoutPage({ searchParams }: Props) {
           </dl>
         </section>
         <CheckoutForm
-          buttonClass={BUTTON}
           label={
             canPay ? (
               <>
@@ -211,7 +205,7 @@ export default async function CheckoutPage({ searchParams }: Props) {
               defaultValue={address?.city}
             />
             <div>
-              <label htmlFor="checkout-province" className={LABEL}>
+              <label htmlFor="checkout-province" className={labelStyles}>
                 State
               </label>
               {/* A row of its own, so that a long name fits. A menu's words start 4 px in. */}
@@ -221,7 +215,7 @@ export default async function CheckoutPage({ searchParams }: Props) {
                 autoComplete="address-level1"
                 required
                 defaultValue={address?.province ?? ""}
-                className={`${FIELD} pl-3`}
+                className={`${selectStyles} mt-2 pl-3`}
               >
                 <option value="">Choose state</option>
                 {INDIAN_STATES.map((state) => (

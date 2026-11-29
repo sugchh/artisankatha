@@ -1,0 +1,57 @@
+// The store's one button (DESIGN.md, Buttons): the classes of every button, and of every link
+// drawn as one. Two tables and a function, so a server page, a client island and a link take the
+// same string, and no class library comes to the browser (ADR 0036).
+
+/** What a button is for: the one action, a second action, a quiet one, or words. */
+export type ButtonVariant = "primary" | "neem" | "outline" | "ringed" | "link"
+/** 44 px tall, 52 px for the large size, or a 44 px circle round an icon. */
+export type ButtonSize = "default" | "lg" | "icon"
+
+// Every button is a pill with a 1.5 px edge and its label in Bricolage 700 on a 20 px line.
+// Only its colours change when it is pressed, over 120 ms. An icon in it is 20 px.
+const BASE =
+  "inline-flex shrink-0 items-center justify-center gap-2 rounded-pill border bg-clip-padding text-center text-body leading-5 font-bold transition-[color,background-color,border-color,text-decoration-color] select-none disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:size-5 [&_svg]:shrink-0"
+
+// A filled button that is disabled turns khadi inside a sutli edge with dust words. It is
+// never faded and never jute, because a shopper still has to read it.
+const DISABLED_FILL =
+  "disabled:border-sutli disabled:bg-khadi disabled:text-dust aria-disabled:border-sutli aria-disabled:bg-khadi aria-disabled:text-dust"
+
+// Each look names its own edge. A filled one has a transparent edge, which forced colours paint.
+// Each pill takes away the underline that every link has, so a link drawn as a pill reads as one.
+const VARIANTS: Record<ButtonVariant, string> = {
+  primary: `border-transparent bg-haldi text-kajal no-underline hover:bg-haldi-press active:bg-haldi-press ${DISABLED_FILL}`,
+  neem: `border-transparent bg-neem text-cotton no-underline hover:bg-kajal active:bg-kajal ${DISABLED_FILL}`,
+  outline:
+    "border-kajal text-kajal no-underline hover:bg-khadi active:bg-khadi disabled:border-sutli disabled:text-dust aria-disabled:border-sutli aria-disabled:text-dust",
+  ringed: "border-sutli text-kajal no-underline hover:bg-khadi active:bg-khadi",
+  link: "border-transparent text-neem underline decoration-1 underline-offset-4 hover:text-kajal hover:decoration-2 active:text-kajal active:decoration-2 disabled:text-dust disabled:no-underline aria-disabled:text-dust aria-disabled:no-underline",
+}
+
+const SIZES: Record<ButtonSize, string> = {
+  default: "min-h-11 py-2",
+  lg: "min-h-13 px-8 py-2",
+  icon: "size-11 p-0",
+}
+
+/** The classes of a button, or of a link drawn as one. No two of its classes set one property. */
+export function buttonVariants({
+  variant = "primary",
+  size = "default",
+}: { variant?: ButtonVariant; size?: ButtonSize } = {}): string {
+  // At the default size a pill's label sits 24 px in, and a link's words 8 px.
+  const padding = size !== "default" ? "" : variant === "link" ? "px-2" : "px-6"
+  return [BASE, VARIANTS[variant], SIZES[size], padding].filter(Boolean).join(" ")
+}
+
+/** A large button across its row: Add to bag, Check out, Pay, Place order, Sign in, Register. */
+export function rowButton(variant: "primary" | "outline" = "primary"): string {
+  return `${buttonVariants({ variant, size: "lg" })} w-full`
+}
+
+/** The quantity stepper: a 48 px cotton pill in a sutli edge that holds minus and plus. */
+export const stepperFrame = "flex min-h-12 items-center rounded-pill border border-sutli bg-cotton"
+
+/** Minus or plus, 44 px each way. At its stop it stays in place, and its sign turns dust. */
+export const stepButton =
+  "flex size-11 items-center justify-center rounded-pill text-h3 not-aria-disabled:hover:bg-khadi aria-disabled:text-dust"
