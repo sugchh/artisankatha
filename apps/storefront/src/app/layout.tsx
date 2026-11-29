@@ -6,6 +6,7 @@ import "./theme.css"
 
 import { SiteFooter } from "@/components/layout/site-footer"
 import { SiteHeader } from "@/components/layout/site-header"
+import { SkipLink } from "@/components/layout/skip-link"
 
 export const metadata: Metadata = {
   title: { default: "ArtisanKatha", template: "%s | ArtisanKatha" },
@@ -17,8 +18,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en-IN" className={`${ui.variable} ${chalk.variable}`}>
       <body>
+        <SkipLink />
         <SiteHeader />
-        <main className="min-h-svh">{children}</main>
+        {/* The skip link's target. A screen magnifier follows focus, so the landmark takes it. */}
+        <main id="content" tabIndex={-1} className="min-h-svh">
+          {children}
+        </main>
         <SiteFooter />
       </body>
     </html>

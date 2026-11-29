@@ -33,7 +33,7 @@ test("a shopper finds a piece from the home page", async ({ page }) => {
 test("a shopper registers, fills the bag and pays in cash", async ({ page }, testInfo) => {
   await page.goto("/bag")
   await expectPage(page, "Your bag is empty")
-  await page.getByRole("banner").getByRole("link", { name: "Account" }).click()
+  await page.getByRole("banner").getByRole("link", { name: "Sign in" }).click()
   await expectPage(page, "Sign in")
   await page.getByRole("link", { name: "Create an account" }).click()
   await expectPage(page, "Create an account")
@@ -44,11 +44,15 @@ test("a shopper registers, fills the bag and pays in cash", async ({ page }, tes
   await page.getByLabel("Password").fill("a long test password")
   await page.getByRole("button", { name: "Create account" }).click()
   await expectPage(page, "Your account")
+  // Signed in, the header shows the first name's initial where Sign in stood.
+  const account = page.getByRole("banner").getByRole("link", { name: "Account", exact: true })
+  await expect(account).toHaveText("A", { useInnerText: true })
 
   await page.goto("/products/bird-motif-lidded-basket")
   await expectPage(page, "Bird Motif Lidded Basket")
   await page.getByRole("button", { name: "Add to bag" }).click()
-  await page.getByRole("banner").getByRole("link", { name: "Bag" }).click()
+  // The header counts the piece once the action has drawn the page again.
+  await page.getByRole("banner").getByRole("link", { name: "Bag, 1 piece" }).click()
   await expectPage(page, "Your bag")
   await page.getByRole("link", { name: "Check out" }).click()
   await expectPage(page, "Check out")
@@ -65,4 +69,19 @@ test("a shopper registers, fills the bag and pays in cash", async ({ page }, tes
   await page.getByRole("radio", { name: /^Cash on delivery/ }).check()
   await page.getByRole("button", { name: "Place order" }).click()
   await expectPage(page, /^Order \d+$/)
+  // The order took the bag's pieces, so the header counts none.
+  await expect(
+    page.getByRole("banner").getByRole("link", { name: "Bag", exact: true })
+  ).toBeVisible()
+})
+
+// From the old repo's tests/e2e/browse/shell.spec.ts, which comes whole with the menu in lesson 42.
+test("the skip link is the first focusable element and reaches the content", async ({ page }) => {
+  await page.goto("/")
+  await page.keyboard.press("Tab")
+  const skip = page.getByRole("link", { name: "Skip to content" })
+  await expect(skip).toBeFocused()
+  await expect(skip).toBeVisible()
+  await skip.press("Enter")
+  await expect(page).toHaveURL(/#content$/)
 })
