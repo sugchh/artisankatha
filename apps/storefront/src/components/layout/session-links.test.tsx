@@ -2,10 +2,10 @@ import type { ComponentProps } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { CartResponse, toBag } from "@/lib/bag"
+import { StoreCart, toBag } from "@/lib/bag"
 import { connection } from "next/server"
 
-import { readBagOrNone } from "@/lib/data/cart"
+import { readBagOrNone } from "@/lib/data/bag"
 import { readHeaderAccount } from "@/lib/data/account"
 
 import { SessionLinks, SessionLinksContent } from "./session-links"
@@ -40,7 +40,7 @@ vi.mock("next/link", () => ({
   ),
 }))
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }))
-vi.mock("@/lib/data/cart", () => ({ readBagOrNone: vi.fn() }))
+vi.mock("@/lib/data/bag", () => ({ readBagOrNone: vi.fn() }))
 vi.mock("@/lib/data/account", () => ({ readHeaderAccount: vi.fn() }))
 
 const bag = vi.mocked(readBagOrNone)
@@ -48,26 +48,20 @@ const account = vi.mocked(readHeaderAccount)
 
 const bagOf = (...quantities: number[]) =>
   toBag(
-    CartResponse.parse({
-      cart: {
-        id: "cart_1",
-        completed_at: null,
-        original_item_total: 0,
-        item_total: 0,
-        shipping_total: 0,
+    StoreCart.parse({
+      id: "cart_1",
+      item_total: 0,
+      items: quantities.map((quantity, index) => ({
+        id: `line_${index}`,
+        title: "Standard",
+        variant_id: `variant_${index}`,
+        product_handle: "kantha-stole",
+        product_title: "Kantha stole in indigo",
+        quantity,
+        unit_price: 0,
         total: 0,
-        items: quantities.map((quantity, index) => ({
-          id: `line_${index}`,
-          title: "Standard",
-          variant_id: `variant_${index}`,
-          product_handle: "kantha-stole",
-          product_title: "Kantha stole in indigo",
-          quantity,
-          unit_price: 0,
-          total: 0,
-        })),
-      },
-    }).cart
+      })),
+    })
   )
 
 const slot = async () => renderToStaticMarkup(await SessionLinksContent())

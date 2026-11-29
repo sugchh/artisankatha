@@ -169,6 +169,10 @@
     outline-offset: 0;
     box-shadow: 0 0 0 5px var(--color-haldi-soft);
   }
+  /* DESIGN.md's icons: a 24 px Lucide icon draws its line at 1.75. A smaller one keeps Lucide's 2. */
+  svg.lucide[width="24"] {
+    stroke-width: 1.75;
+  }
 }
 
 @layer components {

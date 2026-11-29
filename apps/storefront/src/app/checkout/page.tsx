@@ -9,6 +9,7 @@ import { inputStyles, labelStyles, selectStyles } from "@/components/ui/input-st
 import { NAME_MAX } from "@/lib/account"
 import { CITY_MAX, LINE_MAX } from "@/lib/address"
 import { waysToPay } from "@/lib/cash"
+import { pieces } from "@/lib/copy"
 import { readCheckout, readDelivery, readPayments } from "@/lib/data/checkout"
 import { formatFee, orderTotal } from "@/lib/delivery"
 import { pageContainer } from "@/lib/layout"
@@ -105,7 +106,7 @@ export default async function CheckoutPage({ searchParams }: Props) {
           </div>
           <dl className="mt-2 divide-y-1 divide-jute">
             <div className={SUM}>
-              <dt>{bag.count === 1 ? "1 piece" : `${bag.count} pieces`}</dt>
+              <dt>{pieces(bag.count)}</dt>
               <dd className="font-bold tabular-nums">{formatINR(bag.subtotal)}</dd>
             </div>
             {delivery ? (

@@ -9,6 +9,7 @@ A Medusa backend (`apps/backend`), a Next.js storefront (`apps/storefront`) and 
 - `DESIGN.md` is the Haat design: each colour, type size and corner, and how each component looks. A visual change starts there, and `apps/storefront/src/app/theme.css` follows it.
 - A class comes from the theme. `npm run lint -w @artisankatha/storefront` refuses one that `theme.css` doesn't make, and names the one to use (ADR 0037).
 - A button takes its classes from `buttonVariants` in `apps/storefront/src/components/ui/button-variants.ts`, and a field from `input-styles.ts` beside it. A page adds only its place, such as a margin or a width (ADR 0036).
+- The header's account and bag read at request time, in `components/layout/session-links.tsx`. A read there fails soft: it logs with `reportFailure` and shows no count, so the page stays up (ADR 0038).
 - `docs/adr/` holds the decisions. Read the record for the part you touch, and keep to it until a new record replaces it.
 
 ## Who does what

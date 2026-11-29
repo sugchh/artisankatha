@@ -1,3 +1,4 @@
+import { cache } from "react"
 import { z } from "zod"
 
 import { StoreCart, toBag, type Bag } from "@/lib/bag"
@@ -5,6 +6,7 @@ import { StoreCheckout } from "@/lib/checkout"
 import { readCartId } from "@/lib/medusa/cookies"
 import { isNotFound, readStore, storePath } from "@/lib/medusa/request"
 import { StorePaymentCart } from "@/lib/payment"
+import { reportFailure } from "@/lib/report"
 
 /** What a bag reads from a cart. Every read and every write asks Medusa for these fields only. */
 export const CART_FIELDS = [
@@ -49,8 +51,24 @@ export async function readCart(more: readonly string[] = []) {
   }
 }
 
-/** The shopper's bag, or null when the cookie names no open cart. */
-export async function readBag(): Promise<Bag | null> {
+/**
+ * The shopper's bag, or null when the cookie names no open cart. React's cache keeps the answer for
+ * the rest of one server render, so the header's count and the page read the cart once.
+ */
+export const readBag = cache(async (): Promise<Bag | null> => {
   const cart = await readCart()
   return cart && toBag(cart)
+})
+
+/**
+ * The bag for the header's count: a read that fails is reported and reads as no bag, so the count
+ * goes and the page stays.
+ */
+export async function readBagOrNone(): Promise<Bag | null> {
+  try {
+    return await readBag()
+  } catch (error) {
+    reportFailure("bag_read_failed", error)
+    return null
+  }
 }

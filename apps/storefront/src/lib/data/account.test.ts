@@ -1,11 +1,11 @@
 import { FetchError } from "@medusajs/js-sdk"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { readSession } from "@/lib/data/session"
+import { readSessionToken } from "@/lib/medusa/cookies"
 import { readStore } from "@/lib/medusa/request"
 import { reportFailure } from "@/lib/report"
 
-import { readAccount, readForAccount, readHeaderAccount } from "./account"
+import { readCustomer, readHeaderAccount } from "./account"
 
 // The header's account (05 §7.22, 04 E.4.9; ADR-252, ADR-323): what the
 // account link and the menu's account row show, read from the session
@@ -30,20 +30,19 @@ vi.mock("react", async (importOriginal) => ({
 }))
 const newRender = () => renders.forEach((memo) => memo.clear())
 
-vi.mock("@/lib/data/session", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/data/session")>()),
-  readSession: vi.fn(),
-}))
+// The server-only guard is empty here, as in the wrapper's own test.
+vi.mock("server-only", () => ({}))
+vi.mock("@/lib/medusa/cookies", () => ({ readSessionToken: vi.fn() }))
 vi.mock("@/lib/medusa/request", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/medusa/request")>()),
   readStore: vi.fn(),
 }))
 vi.mock("@/lib/report", () => ({ reportFailure: vi.fn() }))
 
-const session = vi.mocked(readSession)
+const session = vi.mocked(readSessionToken)
 const store = vi.mocked(readStore)
 
-const signedIn = { token: "header.payload.signature", customerId: "cus_01" }
+const signedIn = "header.payload.signature"
 const customer = (first_name: string | null) => ({
   customer: { email: "asha@example.in", first_name, last_name: "Das", phone: null, addresses: [] },
 })
@@ -69,7 +68,7 @@ describe("readHeaderAccount", () => {
       expect.anything(),
       "/store/customers/me",
       expect.anything(),
-      { headers: { authorization: "Bearer header.payload.signature" } }
+      { authorization: "Bearer header.payload.signature" }
     )
   })
 
@@ -121,12 +120,9 @@ describe("readHeaderAccount", () => {
   it("shares one customer read with an account page in the same render", async () => {
     session.mockResolvedValue(signedIn)
     store.mockResolvedValue(customer("Asha"))
-    const [header, page] = await Promise.all([
-      readHeaderAccount(),
-      readForAccount("/account/details", readAccount),
-    ])
+    const [header, page] = await Promise.all([readHeaderAccount(), readCustomer()])
     expect(header).toEqual({ initial: "A", firstName: "Asha" })
-    expect(page.name).toBe("Asha Das")
+    expect(page?.name).toBe("Asha Das")
     expect(store).toHaveBeenCalledTimes(1)
   })
 })
