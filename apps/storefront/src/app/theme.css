@@ -85,6 +85,12 @@
   --breakpoint-xl: 90rem;
   --container-page: 82rem;
   --container-measure: 40rem;
+
+  /* Motion: a hover or a press changes a colour over 120 ms, easing out. */
+  --ease-*: initial;
+  --ease-out: cubic-bezier(0, 0, 0.58, 1);
+  --default-transition-duration: 120ms;
+  --default-transition-timing-function: var(--ease-out);
 }
 
 :root {
@@ -147,5 +153,14 @@
   .card-link:focus-visible::after {
     outline: 2px solid var(--color-kajal);
     box-shadow: 0 0 0 5px var(--color-haldi-soft);
+  }
+}
+
+/* A field: its edge becomes the 2 px focus line, drawn over the 1.5 px edge so the box keeps its
+   size, with the haldi-soft halo outside it. */
+@utility focus-field {
+  &:focus-visible {
+    outline-offset: -1.5px;
+    box-shadow: 0 0 0 3.5px var(--color-haldi-soft);
   }
 }
