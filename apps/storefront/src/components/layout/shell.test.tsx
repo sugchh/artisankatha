@@ -14,11 +14,17 @@ vi.mock("@/lib/data/account", () => ({ readHeaderAccount: vi.fn() }))
 vi.mock("@/lib/data/bag", () => ({ readBagOrNone: vi.fn() }))
 
 describe("the shell", () => {
-  it("has a header with the link home, named for the store, then the account's place and the bag", () => {
+  it("has a header with the menu's button, the link home, then the account's place and the bag", () => {
     const html = renderToStaticMarkup(<SiteHeader />)
 
-    // Before the session is read: the account's empty place, then the bag without a count.
+    // The menu's button comes first, closed. The drawer isn't in the page until it is opened.
     expect(html).toMatch(/^<header\b/)
+    expect(html.match(/<button\b[^>]*>/g)).toEqual([
+      expect.stringMatching(/aria-label="Open menu" aria-haspopup="dialog" aria-expanded="false"/),
+    ])
+    expect(html.indexOf('aria-label="Open menu"')).toBeLessThan(html.indexOf("<a"))
+    expect(html).not.toContain('role="dialog"')
+    // Before the session is read: the account's empty place, then the bag without a count.
     expect(html.match(/<a\b[^>]*>/g)).toEqual([
       expect.stringMatching(/href="\/".*aria-label="artisankatha, home"/),
       expect.stringMatching(/aria-label="Bag"/),
