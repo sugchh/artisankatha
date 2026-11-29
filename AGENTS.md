@@ -6,6 +6,7 @@ A Medusa backend (`apps/backend`), a Next.js storefront (`apps/storefront`) and 
 
 - `CONSTRAINTS.md` is the bar for every pull request. Meet it as written. When a change can't, say so and stop.
 - `CONTEXT.md` holds the store's words. Use them in code, tests and copy.
+- `DESIGN.md` is the Haat design: each colour, type size and corner, and how each component looks. A visual change starts there, and `apps/storefront/src/app/theme.css` follows it.
 - `docs/adr/` holds the decisions. Read the record for the part you touch, and keep to it until a new record replaces it.
 
 ## Who does what
