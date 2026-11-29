@@ -13,7 +13,7 @@ export function SiteFooter() {
           <Lockup place="footer" />
           <p>{BLURB}</p>
         </div>
-        <p className="mt-10 border-t border-jute pt-6 text-small text-dust lg:mt-12">
+        <p className="mt-10 border-t-1 border-jute pt-6 text-small text-dust lg:mt-12">
           © {new Date().getFullYear()} Nanritam. GSTIN 19ACZFS8610F1ZG (SPECTRA). Prices in rupees.
         </p>
       </div>

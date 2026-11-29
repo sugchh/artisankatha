@@ -10,7 +10,7 @@ const END_LINK =
 /** The header of every page: the lockup, which links home, then the account and the bag. */
 export function SiteHeader() {
   return (
-    <header className="border-b border-jute">
+    <header className="border-b-1 border-jute">
       <div
         className={`${pageContainer} flex min-h-14 items-center justify-between md:min-h-0 md:py-3`}
       >

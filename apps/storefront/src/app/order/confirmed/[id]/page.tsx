@@ -50,7 +50,7 @@ function Head({ order }: { order: Order }) {
 /** One line: the piece and how many of it, then Medusa's sum for the line. */
 function Line({ line }: { line: OrderLine }) {
   return (
-    <li className="flex items-baseline justify-between gap-6 border-b border-jute py-4">
+    <li className="flex items-baseline justify-between gap-6 border-b-1 border-jute py-4">
       <div>
         <h3 className="text-body font-medium">{line.title}</h3>
         <p className="mt-1 text-small text-dust">{pieces(line.quantity)}</p>
@@ -64,7 +64,7 @@ function Line({ line }: { line: OrderLine }) {
 function Sums({ order }: { order: Order }) {
   const { count, subtotal, delivery, total, money } = order
   return (
-    <dl className="divide-y divide-jute rounded-md bg-khadi px-5 py-2">
+    <dl className="divide-y-1 divide-jute rounded-md bg-khadi px-5 py-2">
       <div className={SUM}>
         <dt>{pieces(count)}</dt>
         <dd className="font-bold tabular-nums">{formatINR(subtotal)}</dd>
@@ -104,7 +104,7 @@ export default async function OrderPage({ params }: Props) {
         <Head order={order} />
         <div>
           <h2 className="text-h3">What you ordered</h2>
-          <ul role="list" className="mt-4 border-t border-jute">
+          <ul role="list" className="mt-4 border-t-1 border-jute">
             {order.lines.map((line) => (
               <Line key={line.id} line={line} />
             ))}
