@@ -1,6 +1,8 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 
+import { rowButton } from "@/components/ui/button-variants"
+import { inputStyles, labelStyles } from "@/components/ui/input-styles"
 import { refusalMessage } from "@/lib/account"
 import { signIn } from "@/lib/actions/account"
 import { pageContainer } from "@/lib/layout"
@@ -10,14 +12,8 @@ export const metadata: Metadata = { title: "Sign in", robots: { index: false, fo
 
 type Props = Readonly<{ searchParams: Promise<Record<string, string | string[] | undefined>> }>
 
-// A field's label: small and bold, above its field.
-const LABEL = "block text-small font-bold"
-// A field: cotton in a sutli edge, 52 px tall, with 16 px words so that a phone doesn't zoom in.
-const FIELD =
-  "mt-2 min-h-13 w-full min-w-0 rounded-sm border border-sutli bg-cotton px-4 py-2 text-body hover:border-dust"
-// The store's filled button: haldi, a pill, 52 px tall and as wide as its form.
-const BUTTON =
-  "inline-flex min-h-13 w-full items-center justify-center rounded-pill border border-transparent bg-haldi px-8 py-2 font-bold text-kajal hover:bg-haldi-press active:bg-haldi-press"
+// The store's one field, 8 px under its label.
+const FIELD = `${inputStyles} mt-2`
 
 /** Sign in: a form for a shopper's email and password. It posts to `signIn`. */
 export default async function SignInPage({ searchParams }: Props) {
@@ -42,7 +38,7 @@ export default async function SignInPage({ searchParams }: Props) {
         ) : null}
         <form action={signIn} aria-labelledby="sign-in-heading" className="flex flex-col gap-5">
           <div>
-            <label htmlFor="sign-in-email" className={LABEL}>
+            <label htmlFor="sign-in-email" className={labelStyles}>
               Email
             </label>
             <input
@@ -58,7 +54,7 @@ export default async function SignInPage({ searchParams }: Props) {
             />
           </div>
           <div>
-            <label htmlFor="sign-in-password" className={LABEL}>
+            <label htmlFor="sign-in-password" className={labelStyles}>
               Password
             </label>
             <input
@@ -71,7 +67,7 @@ export default async function SignInPage({ searchParams }: Props) {
               className={FIELD}
             />
           </div>
-          <button type="submit" className={BUTTON}>
+          <button type="submit" className={rowButton()}>
             Sign in
           </button>
         </form>

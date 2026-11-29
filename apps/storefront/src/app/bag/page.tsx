@@ -2,6 +2,7 @@ import { formatINR } from "@artisankatha/shared"
 import type { Metadata } from "next"
 import Link from "next/link"
 
+import { rowButton, stepButton, stepperFrame } from "@/components/ui/button-variants"
 import { changeBagLine } from "@/lib/actions/bag"
 import { MAX_QUANTITY, type BagLine } from "@/lib/bag"
 import { readBag } from "@/lib/data/bag"
@@ -12,17 +13,9 @@ export const metadata: Metadata = { title: "Your bag", robots: { index: false, f
 
 // A line's name looks like a card's name: kajal, and underlined under the pointer.
 const NAME = "text-kajal no-underline hover:underline"
-// The stepper: a cotton pill in a sutli edge, 48 px tall. It holds minus, the quantity and plus.
-const STEPPER = "flex min-h-12 items-center rounded-pill border border-sutli bg-cotton"
-// Minus and plus, 44 px each way. At its stop a button stays in place, and its sign turns dust.
-const STEP =
-  "flex size-11 items-center justify-center rounded-pill text-h3 not-aria-disabled:hover:bg-khadi aria-disabled:text-dust"
 // Remove: a quiet button that looks like a link, 44 px tall.
 const REMOVE =
   "min-h-11 px-2 text-small font-medium text-dust underline decoration-1 underline-offset-4 hover:text-kajal"
-// Check out: a link that looks like the store's filled button, 52 px tall.
-const CHECK_OUT =
-  "inline-flex min-h-13 w-full items-center justify-center rounded-pill border border-transparent bg-haldi px-8 py-2 font-bold text-kajal no-underline hover:bg-haldi-press active:bg-haldi-press"
 
 /** What a shopper with nothing in the bag sees: one sentence, and the way to the shop. */
 function EmptyBag() {
@@ -51,14 +44,14 @@ function LineForm({ line }: { line: BagLine }) {
       className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2"
     >
       <input type="hidden" name="line" value={id} />
-      <div className={STEPPER}>
+      <div className={stepperFrame}>
         <button
           type="submit"
           name="quantity"
           value={least ? quantity : quantity - 1}
           aria-label={`Decrease quantity of ${title}`}
           aria-disabled={least || undefined}
-          className={STEP}
+          className={stepButton}
         >
           −
         </button>
@@ -72,7 +65,7 @@ function LineForm({ line }: { line: BagLine }) {
           value={most ? quantity : quantity + 1}
           aria-label={`Increase quantity of ${title}`}
           aria-disabled={most || undefined}
-          className={STEP}
+          className={stepButton}
         >
           +
         </button>
@@ -136,7 +129,7 @@ export default async function BagPage() {
         <span className="text-price tabular-nums">{formatINR(bag.subtotal)}</span>
       </p>
       <p className="mt-8 max-w-measure">
-        <Link href="/checkout" prefetch={false} className={CHECK_OUT}>
+        <Link href="/checkout" prefetch={false} className={rowButton()}>
           Check out
         </Link>
       </p>

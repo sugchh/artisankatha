@@ -1,6 +1,8 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 
+import { rowButton } from "@/components/ui/button-variants"
+import { inputStyles, labelStyles } from "@/components/ui/input-styles"
 import { NAME_MAX, PASSWORD_LENGTH, refusalMessage } from "@/lib/account"
 import { register } from "@/lib/actions/account"
 import { pageContainer } from "@/lib/layout"
@@ -13,14 +15,8 @@ export const metadata: Metadata = {
 
 type Props = Readonly<{ searchParams: Promise<Record<string, string | string[] | undefined>> }>
 
-// A field's label: small and bold, above its field.
-const LABEL = "block text-small font-bold"
-// A field: cotton in a sutli edge, 52 px tall, with 16 px words so that a phone doesn't zoom in.
-const FIELD =
-  "mt-2 min-h-13 w-full min-w-0 rounded-sm border border-sutli bg-cotton px-4 py-2 text-body hover:border-dust"
-// The store's filled button: haldi, a pill, 52 px tall and as wide as its form.
-const BUTTON =
-  "inline-flex min-h-13 w-full items-center justify-center rounded-pill border border-transparent bg-haldi px-8 py-2 font-bold text-kajal hover:bg-haldi-press active:bg-haldi-press"
+// The store's one field, 8 px under its label.
+const FIELD = `${inputStyles} mt-2`
 
 /** Register: a form for a shopper's names, email and new password. It posts to `register`. */
 export default async function RegisterPage({ searchParams }: Props) {
@@ -46,7 +42,7 @@ export default async function RegisterPage({ searchParams }: Props) {
         <form action={register} aria-labelledby="register-heading" className="flex flex-col gap-5">
           <div className="grid grid-cols-2 gap-3">
             <div className="min-w-0">
-              <label htmlFor="register-first-name" className={LABEL}>
+              <label htmlFor="register-first-name" className={labelStyles}>
                 First name
               </label>
               <input
@@ -59,7 +55,7 @@ export default async function RegisterPage({ searchParams }: Props) {
               />
             </div>
             <div className="min-w-0">
-              <label htmlFor="register-last-name" className={LABEL}>
+              <label htmlFor="register-last-name" className={labelStyles}>
                 Last name
               </label>
               <input
@@ -73,7 +69,7 @@ export default async function RegisterPage({ searchParams }: Props) {
             </div>
           </div>
           <div>
-            <label htmlFor="register-email" className={LABEL}>
+            <label htmlFor="register-email" className={labelStyles}>
               Email
             </label>
             <input
@@ -89,7 +85,7 @@ export default async function RegisterPage({ searchParams }: Props) {
             />
           </div>
           <div>
-            <label htmlFor="register-password" className={LABEL}>
+            <label htmlFor="register-password" className={labelStyles}>
               Password
             </label>
             <input
@@ -107,7 +103,7 @@ export default async function RegisterPage({ searchParams }: Props) {
               {PASSWORD_LENGTH.min} to {PASSWORD_LENGTH.max} characters.
             </p>
           </div>
-          <button type="submit" className={BUTTON}>
+          <button type="submit" className={rowButton()}>
             Create account
           </button>
         </form>
