@@ -46,8 +46,11 @@ export function openRazorpay(
   closed: () => void
 ): void {
   if (!window.Razorpay) throw new Error("Razorpay's script didn't load.")
-  // The theme's own colour, read from the page, so that it's written down once.
-  const color = getComputedStyle(document.documentElement).getPropertyValue("--color-haldi").trim()
+  // The theme's colour for the one action, read from the page, so that it's written down once.
+  // theme.css writes it on :root whether a class uses it or not.
+  const color = getComputedStyle(document.documentElement)
+    .getPropertyValue("--color-primary")
+    .trim()
   new window.Razorpay({
     ...handoff,
     name: "ArtisanKatha",

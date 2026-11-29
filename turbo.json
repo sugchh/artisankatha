@@ -5,6 +5,10 @@
     "test": {
       "dependsOn": ["^typecheck"]
     },
+    "@artisankatha/storefront#test": {
+      "dependsOn": ["^typecheck"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/DESIGN.md"]
+    },
     "//#test": {
       "inputs": [
         "compose.yaml",

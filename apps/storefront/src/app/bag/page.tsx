@@ -93,7 +93,7 @@ function LineForm({ line }: { line: BagLine }) {
 /** One line: the piece's name and its form, then Medusa's sum for the line. */
 function Line({ line }: { line: BagLine }) {
   return (
-    <li className="flex justify-between gap-6 border-b border-jute py-4">
+    <li className="flex justify-between gap-6 border-b-1 border-jute py-4">
       <div>
         <h2 id={`name-${line.id}`} className="text-body font-medium">
           {line.handle ? (
@@ -126,7 +126,7 @@ export default async function BagPage() {
       <p role="status" className="mt-3 font-bold">
         {bag.count === 1 ? "1 piece" : `${bag.count} pieces`}
       </p>
-      <ul role="list" className="mt-8 max-w-measure border-t border-jute">
+      <ul role="list" className="mt-8 max-w-measure border-t-1 border-jute">
         {bag.lines.map((line) => (
           <Line key={line.id} line={line} />
         ))}

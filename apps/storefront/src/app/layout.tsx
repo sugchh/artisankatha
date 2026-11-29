@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import type { ReactNode } from "react"
 
-import { ui } from "./fonts"
+import { chalk, ui } from "./fonts"
 import "./theme.css"
 
 import { SiteFooter } from "@/components/layout/site-footer"
@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en-IN" className={ui.variable}>
+    <html lang="en-IN" className={`${ui.variable} ${chalk.variable}`}>
       <body>
         <SiteHeader />
         <main className="min-h-svh">{children}</main>

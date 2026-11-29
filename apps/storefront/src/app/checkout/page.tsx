@@ -108,7 +108,7 @@ export default async function CheckoutPage({ searchParams }: Props) {
               Edit bag
             </Link>
           </div>
-          <dl className="mt-2 divide-y divide-jute">
+          <dl className="mt-2 divide-y-1 divide-jute">
             <div className={SUM}>
               <dt>{bag.count === 1 ? "1 piece" : `${bag.count} pieces`}</dt>
               <dd className="font-bold tabular-nums">{formatINR(bag.subtotal)}</dd>
