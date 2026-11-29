@@ -6,6 +6,9 @@ import { fileURLToPath } from "node:url"
 
 const MARK = /\b(?:it|test|describe)\.(skip|only)\b/g
 const NAMED = /^\(\s*["'`]slice \d+: /
+// Inside a browser test, Playwright's skip by the run's width: `test.skip(isMobile, "why")` or
+// `test.skip(!isMobile, "why")`. The case runs at the other width, so nothing waits (ADR 0043).
+const BY_WIDTH = /^\(\s*!?isMobile\s*,\s*["'`]/
 
 /** What a test file leaves out: the lines that break the rule, and how many cases wait for a slice. */
 export function readSkips(text) {
@@ -16,6 +19,7 @@ export function readSkips(text) {
     const rest = text.slice(found.index + found[0].length)
     if (found[1] === "only") bad.push(`${line}: "only" stops every other test in the file`)
     else if (NAMED.test(rest)) waiting += 1
+    else if (found[0] === "test.skip" && BY_WIDTH.test(rest)) continue
     else bad.push(`${line}: a skipped test must be named "slice NN: …"`)
   }
   return { bad, waiting }

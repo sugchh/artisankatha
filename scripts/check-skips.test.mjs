@@ -20,3 +20,20 @@ test("a name on the next line still counts", () => {
 test("only is reported, because it stops every other test in the file", () => {
   assert.equal(readSkips('test.only("adds", () => {})').bad.length, 1)
 })
+
+test("a browser test's skip by the run's width is allowed, and no case waits", () => {
+  const file = [
+    'test("the lockup", async ({ isMobile }) => {',
+    '  test.skip(isMobile, "the desktop run sets each width itself")',
+    "})",
+    'test("the sheets", async ({ isMobile }) => {',
+    '  test.skip(!isMobile, "the sheets are a phone\'s")',
+    "})",
+  ].join("\n")
+  assert.deepEqual(readSkips(file), { bad: [], waiting: 0 })
+})
+
+test("a skip on any other condition is reported", () => {
+  assert.equal(readSkips('test.skip(true, "later")').bad.length, 1)
+  assert.equal(readSkips('it.skip(isMobile, "later")').bad.length, 1)
+})

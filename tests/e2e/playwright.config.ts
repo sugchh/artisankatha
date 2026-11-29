@@ -1,13 +1,9 @@
-import path from "node:path"
-
 import { defineConfig, devices } from "@playwright/test"
 
-// The addresses in both apps' .env.example. The storefront is the build that npm run check made,
-// and next.config.ts lets it resize photographs from the backend's /static/ folder only.
-const STOREFRONT = "http://localhost:3000"
-const BACKEND = "http://localhost:9000"
-// The backend's start writes the publishable key into this file, and the storefront's reads it.
-const KEY_FILE = path.join(__dirname, "test-results", "publishable-key")
+import { BACKEND, KEY_FILE, STOREFRONT } from "./stack/addresses"
+
+// The storefront is the build that npm run check made, and next.config.ts lets it resize
+// photographs from the backend's /static/ folder only.
 
 export default defineConfig({
   testDir: ".",

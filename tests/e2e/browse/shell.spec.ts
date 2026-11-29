@@ -203,7 +203,10 @@ async function expectShell(page: Page, isMobile: boolean) {
   await expect(footer.getByText(/within India only/)).toHaveCount(0)
 }
 
-test("every route renders inside the shell: the home page", async ({ page, isMobile }) => {
+test.skip("slice 70: every route renders inside the shell: the home page", async ({
+  page,
+  isMobile,
+}) => {
   const response = await page.goto("/")
   await expectShell(page, isMobile)
   await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toHaveText(
@@ -223,7 +226,7 @@ test("every route renders inside the shell: the home page", async ({ page, isMob
   await expectAccessible(page)
 })
 
-test("the navigation marks the page it leads to, by its path and its price band", async ({
+test.skip("slice 70: the navigation marks the page it leads to, by its path and its price band", async ({
   page,
   isMobile,
 }) => {
@@ -248,7 +251,7 @@ for (const [width, space] of [
   [1024, 8],
   [1440, 8],
 ] as const) {
-  test(`the nav row's cells stand ${space} px from each rule at ${width} px`, async ({
+  test.skip(`slice 46: the nav row's cells stand ${space} px from each rule at ${width} px`, async ({
     page,
     isMobile,
   }) => {
@@ -268,7 +271,7 @@ for (const [width, space] of [
   })
 }
 
-test("the craft rail heads the browse pages, with the craft whose page it is marked", async ({
+test.skip("slice 41: the craft rail heads the browse pages, with the craft whose page it is marked", async ({
   page,
 }) => {
   const rail = page.getByRole("main").getByRole("navigation", { name: "Crafts" })
@@ -291,7 +294,7 @@ test("the craft rail heads the browse pages, with the craft whose page it is mar
   }
 })
 
-test("at 768 px the tablet header shows, the menu opens and closes, and search opens the search page", async ({
+test.skip("slice 70: at 768 px the tablet header shows, the menu opens and closes, and search opens the search page", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 768, height: 1024 })
@@ -336,7 +339,9 @@ test("at 768 px the tablet header shows, the menu opens and closes, and search o
 // Reduced motion (05 §5.4): every slide becomes a fade in its final place.
 // The menu's opening is slowed a hundredfold through Chromium's animation
 // domain and read at its first frame: it starts off to the side, unless the
-// shopper asked for less motion, when it starts where it rests.
+// shopper asked for less motion, when it starts where it rests. This store's
+// drawer moves with the CSS translate property, so the frame reads translate,
+// where the old store's keyframes moved transform (ADR 0043).
 async function menuAtItsFirstFrame(page: Page): Promise<string> {
   await page.setViewportSize({ width: 768, height: 1024 })
   await page.goto("/")
@@ -351,11 +356,11 @@ async function menuAtItsFirstFrame(page: Page): Promise<string> {
     if (!opening) throw new Error("the menu opened without an animation")
     opening.pause()
     opening.currentTime = 0
-    return getComputedStyle(element).transform
+    return getComputedStyle(element).translate
   })
 }
 
-const AT_REST = /^(none|matrix\(1, 0, 0, 1, 0, 0\))$/
+const AT_REST = /^(none|0px)$/
 
 test("the menu slides in from the side", async ({ page }) => {
   expect(await menuAtItsFirstFrame(page)).not.toMatch(AT_REST)
@@ -376,7 +381,7 @@ test.describe("with reduced motion", () => {
 // the field, so the lockup's words stay inside its own box; the navigation
 // wraps onto further lines with every item on screen; and the footer's link
 // columns stack under the brand column.
-test("at 1024 px with enlarged text, the header and the footer wrap inside the screen", async ({
+test.skip("slice 70: at 1024 px with enlarged text, the header and the footer wrap inside the screen", async ({
   page,
   isMobile,
 }) => {
@@ -417,7 +422,7 @@ async function scrollHalfway(page: Page) {
   )
 }
 
-test("the header's top row is pinned to the top of the screen as a listing, a piece and the account's orders scroll", async ({
+test.skip("slice 23: the header's top row is pinned to the top of the screen as a listing, a piece and the account's orders scroll", async ({
   page,
   isMobile,
 }) => {
@@ -469,7 +474,7 @@ test("the header's top row is pinned to the top of the screen as a listing, a pi
 // keeps its 1 em alone at the top. At 125 % on a 390 × 844 phone the row
 // keeps its one line and stays pinned, its room grown with the text (its
 // need below 768 px is 17 em with the account in it, ADR-323).
-test("the header scrolls with the page where its row cannot keep its lines or the screen is short", async ({
+test.skip("slice 23: the header scrolls with the page where its row cannot keep its lines or the screen is short", async ({
   page,
   isMobile,
 }) => {
@@ -507,7 +512,7 @@ test("the header scrolls with the page where its row cannot keep its lines or th
 // keeps for it. A part added to the row without its need raised fails here,
 // on the full row and on the checkout's reduced one, each just inside its
 // need on a screen tall enough.
-test("at the largest text size the gate pins it at, the row keeps the lines it is drawn with", async ({
+test.skip("slice 23: at the largest text size the gate pins it at, the row keeps the lines it is drawn with", async ({
   page,
   isMobile,
 }) => {
@@ -543,7 +548,7 @@ test("at the largest text size the gate pins it at, the row keeps the lines it i
 // the filter and sort sheets and the lightbox's dialog open over a scrolled
 // page with the row drawn in its place under their scrim. The bag journey
 // reads the bag drawer the same way.
-test("opening the menu, the filter and sort sheets or the lightbox leaves the pinned row where it was", async ({
+test.skip("slice 23: opening the menu, the filter and sort sheets or the lightbox leaves the pinned row where it was", async ({
   page,
   isMobile,
 }) => {
@@ -580,7 +585,7 @@ test("opening the menu, the filter and sort sheets or the lightbox leaves the pi
 // view under the row, at the default size and with the text enlarged, on the
 // desktop and on a phone, where a piece's buy bar covers the foot too. The
 // bag and the checkout are the bag journey's walks.
-test("no focused control is entirely behind the pinned row on a listing, a piece's page and the account's orders", async ({
+test.skip("slice 23: no focused control is entirely behind the pinned row on a listing, a piece's page and the account's orders", async ({
   page,
   isMobile,
 }) => {
@@ -642,7 +647,7 @@ const ENLARGED_PAGES = [
 ]
 
 for (const path of ENLARGED_PAGES) {
-  test(`${path} keeps its content inside the screen with the text enlarged`, async ({
+  test.skip(`slice 70: ${path} keeps its content inside the screen with the text enlarged`, async ({
     page,
     isMobile,
   }) => {
@@ -701,7 +706,7 @@ async function expectHeadWordsOffCover(head: Locator) {
 }
 
 for (const path of ["/blog", BLOG_POST]) {
-  test(`${path} keeps its head's words clear of its cover with the text enlarged`, async ({
+  test.skip(`slice 70: ${path} keeps its head's words clear of its cover with the text enlarged`, async ({
     page,
     isMobile,
   }) => {
@@ -767,7 +772,7 @@ const WORDS_ROOM = [
 ] as const
 
 for (const [path, words, basis] of WORDS_ROOM) {
-  test(`${path} keeps its words their room beside its pictures with the text enlarged`, async ({
+  test.skip(`slice 70: ${path} keeps its words their room beside its pictures with the text enlarged`, async ({
     page,
     isMobile,
   }) => {
@@ -790,7 +795,7 @@ for (const [path, words, basis] of WORDS_ROOM) {
 // device's own face for the script (05 §3.3, §3.7; ADR-242): the store
 // declares no face that covers Bengali, and the page fetches its two font
 // files at most, Bricolage and the chalk aside's Kalam.
-test("a craft page draws its native name in the device's own face, fetching no Bengali file", async ({
+test.skip("slice 41: a craft page draws its native name in the device's own face, fetching no Bengali file", async ({
   page,
 }) => {
   const fonts: string[] = []
@@ -854,7 +859,7 @@ test("the lockup is the mark alone below 768 px and gains the wordmark from 768 
 // the counted search field, which sends q to the search page; New in,
 // Crafts of India and Help; the four kinds as pills on a phone only; and
 // "Just in at the stall", four cards at 1280 and two at 360.
-test("a missing path shows the not-found page inside the shell, with ways on and the newest pieces", async ({
+test.skip("slice 70: a missing path shows the not-found page inside the shell, with ways on and the newest pieces", async ({
   page,
   isMobile,
 }) => {
@@ -901,7 +906,7 @@ test("a missing path shows the not-found page inside the shell, with ways on and
   await expect(page).toHaveURL(/\/search\?q=kantha$/)
 })
 
-test("on the checkout the reduced header ends on the right-hand edge, with the way back before the lockup on a phone", async ({
+test.skip("slice 46: on the checkout the reduced header ends on the right-hand edge, with the way back before the lockup on a phone", async ({
   page,
   isMobile,
 }) => {
@@ -993,10 +998,58 @@ test("the skip link is the first focusable element and reaches the content", asy
   await expect(page).toHaveURL(/#content$/)
 })
 
-test("the header search submits a GET to /search", async ({ page, isMobile }) => {
+test.skip("slice 42: the header search submits a GET to /search", async ({ page, isMobile }) => {
   test.skip(isMobile, "below 1024 px search is a link to /search")
   await page.goto("/")
   await banner(page).getByRole("searchbox", { name: "Search the stall" }).fill("kantha")
   await page.keyboard.press("Enter")
   await expect(page).toHaveURL(/\/search\?q=kantha$/)
+})
+
+// From lesson 42, after the old expectMenu above, which waits for the menu's
+// crafts, Help and hours: below 1,024 px the menu opens over the page with the
+// account's row over its rows, keeps the focus inside, closes on Escape and
+// gives the focus back to its button; a row leads to its page and closes the
+// menu, and on that page the row is marked as the page shown (ADR 0042).
+test("below 1,024 px the menu leads to the shop, gives the focus back, and marks the shop", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto("/")
+  const open = banner(page).getByRole("button", { name: "Open menu" })
+  if (!isMobile) {
+    // A laptop has no menu. A tablet's 768 px has one.
+    await expect(open).toBeHidden()
+    await page.setViewportSize({ width: 768, height: 1024 })
+  }
+  await open.click()
+  const menu = page.getByRole("dialog", { name: "Menu" })
+  await expect(menu).toBeVisible()
+  await expect(menu.getByRole("link", { name: "artisankatha, home" })).toBeVisible()
+  const rows = menu.getByRole("navigation", { name: "Menu" }).getByRole("link")
+  await expectTargets(rows, [["New in", "/shop"]])
+  await expect(rows.first()).not.toHaveAttribute("aria-current")
+  const signIn = menu.getByRole("link", { name: "Sign in" })
+  await expect(signIn).toHaveAttribute("href", "/login")
+  expect((await signIn.boundingBox())!.y).toBeLessThan((await rows.first().boundingBox())!.y)
+  await expectAccessible(page)
+  // Past the last row, Base UI's guard sends the focus back to the first, a moment after the press.
+  for (let press = 0; press < 4; press++) {
+    await page.keyboard.press("Tab")
+    await expect
+      .poll(() => menu.evaluate((dialog) => dialog.contains(document.activeElement)))
+      .toBe(true)
+  }
+  await page.keyboard.press("Escape")
+  await expect(menu).toBeHidden()
+  await expect(open).toBeFocused()
+
+  await open.click()
+  await rows.first().click()
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("All pieces")
+  await expect(menu).toBeHidden()
+  await open.click()
+  await expect(rows.first()).toHaveAttribute("aria-current", "page")
+  await page.keyboard.press("Escape")
+  await expect(menu).toBeHidden()
 })
