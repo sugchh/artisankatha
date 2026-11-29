@@ -1,4 +1,8 @@
-@import "tailwindcss";
+@import "tailwindcss" source("../");
+
+/* Tailwind makes a class for each name it finds in src, but not in the tests: their strings name
+   classes no page uses, and the lint's test names every class the lint rejects. */
+@source not "../**/*.test.{ts,tsx}";
 
 /* The Haat theme: the stall's colours, type and shapes, each under one name, with the values
    DESIGN.md gives them (theme.test.ts holds the two equal). Light only, by the owner's decision,
@@ -30,9 +34,20 @@
 }
 
 @theme {
-  /* Type: Bricolage for every word but the chalk aside's Kalam, and ten sizes named for their job. */
+  /* Type: Bricolage for every word but the chalk aside's Kalam, four weights, and ten sizes named
+     for their job. A role brings its own line height and tracking; the one other tracking is for
+     digits, such as a PIN code. Tailwind's own faces, weights, tracking and leading go. */
+  --font-*: initial;
   --font-sans: var(--font-ui), "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
   --font-hand: var(--font-chalk, cursive), cursive;
+  --font-weight-*: initial;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --tracking-*: initial;
+  --tracking-digits: 0.06em;
+  --leading-*: initial;
   --text-*: initial;
   --text-display: clamp(2.25rem, max(1.942rem + 1.262vw, 0.904rem + 2.885vw), 3.5rem);
   --text-display--line-height: 1.0625;
@@ -68,8 +83,9 @@
   --text-chalk--line-height: 1.1818;
   --text-chalk--font-weight: 700;
 
-  /* Shape and layout: six corners, an edge of 1.5 px, four widths where the layout changes, two
-     containers. A rule that separates rows is 1 px: border-t-1, border-b-1 or divide-y-1. */
+  /* Shape and layout: six corners, an edge of 1.5 px, four widths where the layout changes, five
+     containers and three shapes of photograph. A rule that separates rows is 1 px: border-t-1,
+     border-b-1 or divide-y-1. */
   --radius-*: initial;
   --radius-sm: 8px;
   --radius-thumb: 12px;
@@ -78,17 +94,35 @@
   --radius-lg: 24px;
   --radius-pill: 999px;
   --default-border-width: 1.5px;
+  /* Flat: the one shadow is the sticker's hard offset, and nothing blurs or tilts in depth. */
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --text-shadow-*: initial;
+  --blur-*: initial;
+  --perspective-*: initial;
+  --shadow-sticker: 3px 4px 0 var(--color-kajal);
   --breakpoint-*: initial;
   --breakpoint-sm: 40rem;
   --breakpoint-md: 48rem;
   --breakpoint-lg: 64rem;
   --breakpoint-xl: 90rem;
+  --container-*: initial;
   --container-page: 82rem;
   --container-measure: 40rem;
+  --container-drawer: 27.5rem;
+  --container-menu: 25rem;
+  --container-dialog: 32.5rem;
+  --aspect-*: initial;
+  --aspect-piece: 4 / 5;
+  --aspect-hero: 3 / 4;
+  --aspect-landscape: 4 / 3;
 
-  /* Motion: a hover or a press changes a colour over 120 ms, easing out. */
+  /* Motion: a hover or a press changes a colour over 120 ms. What arrives eases out, and what
+     leaves eases in. */
   --ease-*: initial;
   --ease-out: cubic-bezier(0, 0, 0.58, 1);
+  --ease-in: cubic-bezier(0.42, 0, 1, 1);
   --default-transition-duration: 120ms;
   --default-transition-timing-function: var(--ease-out);
 }

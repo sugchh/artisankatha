@@ -22,6 +22,12 @@ import { beforeAll, describe, expect, it } from "vitest"
 // The route rule (04 E.1): no page opts out of caching with export const
 // dynamic. The social card rule (04 E.9, ADR-250): openGraph is written only
 // in lib/seo/canonical.ts, since a page's own replaces the brand card.
+//
+// The old repo's test, brought in lesson 40. Its owner decisions, 04 and 05
+// sections and ADR numbers are the old repo's; here eslint.config.mjs names
+// DESIGN.md's sections instead (ADR 0037). The link and route rules wait for
+// slice 29 and the social card rule for slice 44, with what they guard. Four
+// classes the theme doesn't make yet wait for the slices that bring them.
 
 const APP = new URL("./", import.meta.url)
 const STOREFRONT = new URL("../../", import.meta.url)
@@ -314,7 +320,7 @@ describe("the styling rule", () => {
   })
 })
 
-describe("the link rule", () => {
+describe.skip("slice 29: the link rule", () => {
   const link = (props: string) =>
     `import Link from "next/link"\nexport const probe = <Link href="/" ${props}>Home</Link>\n`
 
@@ -349,7 +355,7 @@ describe("the raw HTML rule", () => {
   })
 })
 
-describe("the social card rule", () => {
+describe.skip("slice 44: the social card rule", () => {
   const code = 'export const metadata = { title: "Help", openGraph: { title: "Help" } }\n'
 
   it("rejects openGraph outside the social card's builder", async () => {
@@ -381,7 +387,7 @@ describe("the social card rule", () => {
   })
 })
 
-describe("the route rule", () => {
+describe.skip("slice 29: the route rule", () => {
   it("rejects export const dynamic", async () => {
     const errors = await ruleErrors('export const dynamic = "force-dynamic"\n')
     expect(errors.some((message) => message.includes("static shell"))).toBe(true)
@@ -393,8 +399,18 @@ describe("the route rule", () => {
   })
 })
 
+// Classes theme.css doesn't make yet. The two skipped cases at the end of the
+// next block name the slices that bring them.
+const later = new Set([
+  "focus-inset",
+  "focus-visible:border-ring",
+  "bg-destructive/50",
+  "first-line-icon",
+])
+const now = (value: string) => !later.has(value)
+
 describe("the styling rule against theme.css", () => {
-  it.each([...cleared, ...retired])(
+  it.each([...cleared, ...retired].filter((row) => now(row.replacement ?? row.names)))(
     "$rejected compiles to nothing and $names compiles",
     ({ rejected, names, replacement }) => {
       expect(toCss(rejected)).toBeNull()
@@ -402,11 +418,25 @@ describe("the styling rule against theme.css", () => {
     }
   )
 
-  it.each(decided)("$rejected compiles, so 05 bans it by decision", ({ rejected }) => {
-    expect(toCss(rejected)).not.toBeNull()
+  it.each(decided.filter((row) => now(row.rejected)))(
+    "$rejected compiles, so 05 bans it by decision",
+    ({ rejected }) => {
+      expect(toCss(rejected)).not.toBeNull()
+    }
+  )
+
+  it.each(neighbours.filter(now))("%s compiles", (value) => {
+    expect(toCss(value)).not.toBeNull()
   })
 
-  it.each(neighbours)("%s compiles", (value) => {
-    expect(toCss(value)).not.toBeNull()
+  it.skip("slice 23: focus-inset, and shadcn's ring and destructive names, compile", () => {
+    expect(toCss("ring-offset-white")).toBeNull()
+    for (const value of ["focus-inset", "focus-visible:border-ring", "bg-destructive/50"]) {
+      expect(toCss(value)).not.toBeNull()
+    }
+  })
+
+  it.skip("slice 49: first-line-icon compiles", () => {
+    expect(toCss("first-line-icon")).not.toBeNull()
   })
 })
