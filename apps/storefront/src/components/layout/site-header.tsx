@@ -1,6 +1,7 @@
 import { MenuIcon } from "lucide-react"
 
 import { Lockup } from "@/components/layout/lockup"
+import { MenuAccount } from "@/components/layout/menu-sections"
 import { MobileNav } from "@/components/layout/mobile-nav"
 import { MENU_NAV } from "@/components/layout/navigation"
 import { SessionLinks } from "@/components/layout/session-links"
@@ -18,7 +19,7 @@ export function SiteHeader() {
     <header className="border-b-1 border-jute">
       <div className={ROW}>
         <div className="flex lg:hidden">
-          <MobileNav items={MENU_NAV} lockup={<Lockup place="menu" />}>
+          <MobileNav items={MENU_NAV} account={<MenuAccount />} lockup={<Lockup place="menu" />}>
             <MenuIcon size={24} className="size-6" focusable="false" />
           </MobileNav>
         </div>

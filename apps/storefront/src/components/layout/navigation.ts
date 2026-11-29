@@ -3,7 +3,12 @@ import type { UrlObject } from "node:url"
 // The shell's links, written once: the phone menu reads them now, and the header's row and the
 // footer will when they come. The order is code, reviewed in a pull request. Each link is a URL
 // object, as the header's are.
-export type NavItem = Readonly<{ label: string; href: UrlObject }>
+export type NavItem = Readonly<{
+  label: string
+  href: UrlObject
+  /** A path prefix, ending in "/", whose pages are the item's too: "/crafts/" for the crafts. */
+  section?: string
+}>
 
 /** New in: the shop, newest first. */
 export const NEW_IN: NavItem = { label: "New in", href: { pathname: "/shop" } }

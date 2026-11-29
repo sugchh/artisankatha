@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
-import { expectAccessible, expectNoOverflow } from "../checks"
+import { expectAccessible, expectNoOverflow } from "./checks"
 
 /** A page as a shopper meets it: one heading, nothing wider than the screen, nothing for axe. */
 async function expectPage(page: Page, heading: string | RegExp) {
@@ -73,54 +73,4 @@ test("a shopper registers, fills the bag and pays in cash", async ({ page }, tes
   await expect(
     page.getByRole("banner").getByRole("link", { name: "Bag", exact: true })
   ).toBeVisible()
-})
-
-// From the old repo's tests/e2e/browse/shell.spec.ts, which comes whole with the menu's account row.
-test("the skip link is the first focusable element and reaches the content", async ({ page }) => {
-  await page.goto("/")
-  await page.keyboard.press("Tab")
-  const skip = page.getByRole("link", { name: "Skip to content" })
-  await expect(skip).toBeFocused()
-  await expect(skip).toBeVisible()
-  await skip.press("Enter")
-  await expect(page).toHaveURL(/#content$/)
-})
-
-// After the old shell.spec.ts's menu check: below 1,024 px the menu opens over the page, keeps the
-// focus inside, closes on Escape and gives the focus back to its button, and a row leads to its
-// page and closes the menu.
-test("below 1,024 px the menu leads to the shop and gives the focus back", async ({
-  page,
-  isMobile,
-}) => {
-  await page.goto("/")
-  const open = page.getByRole("banner").getByRole("button", { name: "Open menu" })
-  if (!isMobile) {
-    // A laptop has no menu. A tablet's 768 px has one.
-    await expect(open).toBeHidden()
-    await page.setViewportSize({ width: 768, height: 1024 })
-  }
-  await open.click()
-  const menu = page.getByRole("dialog", { name: "Menu" })
-  await expect(menu).toBeVisible()
-  await expect(menu.getByRole("link", { name: "artisankatha, home" })).toBeVisible()
-  const rows = menu.getByRole("navigation", { name: "Menu" }).getByRole("link")
-  await expect(rows).toHaveText(["New in"])
-  await expect(rows.first()).toHaveAttribute("href", "/shop")
-  await expectAccessible(page)
-  // Past the last row, Base UI's guard sends the focus back to the first, a moment after the press.
-  for (let press = 0; press < 4; press++) {
-    await page.keyboard.press("Tab")
-    await expect
-      .poll(() => menu.evaluate((dialog) => dialog.contains(document.activeElement)))
-      .toBe(true)
-  }
-  await page.keyboard.press("Escape")
-  await expect(menu).toBeHidden()
-  await expect(open).toBeFocused()
-
-  await open.click()
-  await menu.getByRole("link", { name: "New in" }).click()
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("All pieces")
-  await expect(menu).toBeHidden()
 })
