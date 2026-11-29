@@ -36,7 +36,7 @@ vi.mock("next/link", () => ({
 }))
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }))
 vi.mock("@/lib/data/account", () => ({ readHeaderAccount: vi.fn() }))
-vi.mock("@/lib/data/cart", () => ({ readBagOrNone: vi.fn() }))
+vi.mock("@/lib/data/bag", () => ({ readBagOrNone: vi.fn() }))
 vi.mock("@/lib/data/catalog", () => ({ readCatalogOrNone: vi.fn() }))
 
 const account = vi.mocked(readHeaderAccount)
