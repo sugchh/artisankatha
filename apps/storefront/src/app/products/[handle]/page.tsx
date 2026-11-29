@@ -16,7 +16,7 @@ const SIZES =
 
 /** The piece's first photograph in a 4:5 khadi well. It is the page's largest paint. */
 function Photograph({ src }: { src: string | null }) {
-  if (!src) return <div className="aspect-4/5 rounded-md bg-khadi" />
+  if (!src) return <div className="aspect-piece rounded-md bg-khadi" />
   return (
     <Image
       src={src}
@@ -26,7 +26,7 @@ function Photograph({ src }: { src: string | null }) {
       sizes={SIZES}
       loading="eager"
       fetchPriority="high"
-      className="aspect-4/5 w-full rounded-md bg-khadi object-cover"
+      className="aspect-piece w-full rounded-md bg-khadi object-cover"
     />
   )
 }

@@ -19,6 +19,9 @@ Each rule has a command, and a pull request fails when the command does.
 | Prettier 3.10.1 finds nothing to change            | `npm run format:check`           | `npm run check`                   |
 | No skip without a slice, and no `only`             | `node scripts/check-skips.mjs`   | `npm run check`                   |
 | No type error in the backend, shared or e2e        | `turbo run typecheck`            | `npm run check`                   |
+| ESLint finds no error or warning in the storefront | `turbo run lint`                 | `npm run check`                   |
+| No class the theme lacks, and no colour literal    | `turbo run lint`                 | `npm run check`                   |
+| Each class the lint's messages name compiles       | `turbo run test`                 | `npm run check`                   |
 | Every unit test passes                             | `turbo run test`                 | `npm run check`                   |
 | The storefront builds, which also checks its types | `turbo run build`                | `npm run check`                   |
 | Every backend test passes on Postgres              | `npm run test:integration`       | the workflow, and the owner's Mac |
@@ -61,11 +64,11 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 
 | What                        | Today                                                                          | Direction                   |
 | --------------------------- | ------------------------------------------------------------------------------ | --------------------------- |
-| Unit tests                  | 56 shared, 176 storefront, 14 backend, 18 in the repo root                     | may not fall                |
+| Unit tests                  | 56 shared, 493 storefront, 14 backend, 18 in the repo root                     | may not fall                |
 | Backend tests on Postgres   | 37                                                                             | may not fall                |
 | Browser tests               | 7: three cases at two widths, and Admin's page                                 | may not fall                |
 | Test scripts of the hooks   | 4, with 59 cases                                                               | may not fall                |
-| Cases that wait for a slice | 64: 28 storefront, 28 backend, 3 shared, 5 for slice 83; and the 15 speed rows | back to 0 when round 4 ends |
+| Cases that wait for a slice | 69: 33 storefront, 28 backend, 3 shared, 5 for slice 83; and the 15 speed rows | back to 0 when round 4 ends |
 | The check on GitHub         | 9 min 7 s with the speed budget (pull request 89)                              | stays under 15 min          |
 | `npm audit`                 | 15 moderate, none higher                                                       | may not reach high          |
 | Install scripts             | 6 denied, none allowed                                                         | an ADR for each one allowed |

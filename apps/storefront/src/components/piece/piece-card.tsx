@@ -23,10 +23,10 @@ export function PieceCard({ piece, fetch = "lazy" }: { piece: Piece; fetch?: Pho
           sizes={SIZES}
           loading={fetch === "lazy" ? "lazy" : "eager"}
           fetchPriority={fetch === "high" ? "high" : undefined}
-          className="aspect-4/5 w-full rounded-md bg-khadi object-cover"
+          className="aspect-piece w-full rounded-md bg-khadi object-cover"
         />
       ) : (
-        <div className="aspect-4/5 rounded-md bg-khadi" />
+        <div className="aspect-piece rounded-md bg-khadi" />
       )}
       <h2 className="mt-3 text-body font-medium">
         <Link
