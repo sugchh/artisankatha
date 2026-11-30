@@ -33,6 +33,7 @@ const Shape = z.object({
     .string()
     .regex(/^pk_[A-Za-z0-9]+$/, "a publishable key (pk_…)")
     .optional(),
+  REVALIDATE_SECRET: z.string().min(32, "at least 32 characters").optional(),
   NEXT_PUBLIC_SITE_URL: httpUrl.optional(),
   NEXT_PUBLIC_MEDIA_URL: httpUrl.optional(),
 })
@@ -42,7 +43,12 @@ type Values = z.infer<typeof Shape>
 type PublicEnv = Readonly<{ siteUrl: string; mediaUrl: string }>
 
 /** The values only the storefront's server reads. */
-type ServerEnv = Readonly<{ medusaBackendUrl: string; medusaPublishableKey: string }>
+type ServerEnv = Readonly<{
+  medusaBackendUrl: string
+  medusaPublishableKey: string
+  /** What the backend sends to drop a cached read (app/api/revalidate/route.ts). */
+  revalidateSecret: string
+}>
 
 export type StorefrontEnv =
   | Readonly<{ phase: "build"; appEnv: AppEnv; public: PublicEnv }>
@@ -83,6 +89,7 @@ export function parseStorefrontEnv(source: EnvSource, phase: Phase): StorefrontE
   const server = Object.freeze({
     medusaBackendUrl: required("MEDUSA_BACKEND_URL"),
     medusaPublishableKey: required("MEDUSA_PUBLISHABLE_KEY"),
+    revalidateSecret: required("REVALIDATE_SECRET"),
   })
 
   if (appEnv === "production") {
@@ -140,6 +147,7 @@ function readProcessEnv(): EnvSource {
     NODE_ENV: process.env.NODE_ENV,
     MEDUSA_BACKEND_URL: process.env.MEDUSA_BACKEND_URL,
     MEDUSA_PUBLISHABLE_KEY: process.env.MEDUSA_PUBLISHABLE_KEY,
+    REVALIDATE_SECRET: process.env.REVALIDATE_SECRET,
     NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL,
     NEXT_PUBLIC_MEDIA_URL: process.env.NEXT_PUBLIC_MEDIA_URL,
   }

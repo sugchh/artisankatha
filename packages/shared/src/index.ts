@@ -26,5 +26,6 @@ export {
   toRupees,
   type Paise,
 } from "./money"
+export { CACHE_TAGS, type CacheTag } from "./cache-tags"
 export { CASH_LIMIT, cashAllowed } from "./cod"
 export { CASH_ON_DELIVERY, RAZORPAY } from "./payment"
