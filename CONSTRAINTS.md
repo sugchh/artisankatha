@@ -30,7 +30,7 @@ Each rule has a command, and a pull request fails when the command does.
 | Admin's sign-in page draws its form                | `npm run test:e2e`               | the workflow, and the owner's Mac |
 | Each page keeps to its row's bytes, script, fonts  | `npm run test:lhci`              | the workflow, and the owner's Mac |
 | No image on a page weighs over 120 KB              | `npm run test:lhci`              | the workflow, and the owner's Mac |
-| Simulated LCP and TBT within a quarter of the row  | `npm run test:lhci`              | the workflow, and the owner's Mac |
+| LCP and TBT within a quarter; photo pages slowed   | `npm run test:lhci`              | the workflow, and the owner's Mac |
 | No page loads anything from another site           | `npm run test:lhci`              | the workflow, and the owner's Mac |
 | The check on GitHub ends within 15 minutes         | `timeout-minutes: 15` (`ci.yml`) | the workflow                      |
 | A commit subject has one of the six types          | `.githooks/commit-msg`           | each commit, on the owner's Mac   |
