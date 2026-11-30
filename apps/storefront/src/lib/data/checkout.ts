@@ -1,3 +1,4 @@
+import { connection } from "next/server"
 import { z } from "zod"
 
 import { toBag, type Bag } from "@/lib/bag"
@@ -70,6 +71,8 @@ export async function readDelivery(): Promise<Delivery | null> {
 
 /** The ways to pay in the store's region that Medusa offers and the store has a name for. */
 export async function readPayments(): Promise<Payment[]> {
+  // The request first: a build that draws the checkout ahead of time must not ask Medusa (ADR 0048).
+  await connection()
   const query = { region_id: await regionId(), fields: "id" }
   const path = storePath`/store/payment-providers`
   const { payment_providers } = await readStore(PaymentProviders, path, query)

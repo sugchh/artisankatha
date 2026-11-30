@@ -6,6 +6,9 @@ import { pageContainer } from "@/lib/layout"
 
 export const metadata: Metadata = { title: "All pieces" }
 
+// Nothing of this page shows before its reads answer, so it may block (ADR 0048).
+export const instant = false
+
 /** The shop: every piece in the stall, the newest first. */
 export default async function ShopPage() {
   const pieces = await listPieces(60)

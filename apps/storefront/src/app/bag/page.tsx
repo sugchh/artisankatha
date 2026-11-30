@@ -110,6 +110,9 @@ function Line({ line }: { line: BagLine }) {
   )
 }
 
+// Nothing of this page shows before its reads answer, so it may block (ADR 0048).
+export const instant = false
+
 /** The bag page: each line with its form and its sum, the subtotal, and the way to check out. */
 export default async function BagPage() {
   const bag = await readBag()

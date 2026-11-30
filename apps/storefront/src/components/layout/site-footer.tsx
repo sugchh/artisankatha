@@ -1,3 +1,5 @@
+import { cacheLife } from "next/cache"
+
 import { Lockup } from "@/components/layout/lockup"
 import { pageContainer } from "@/lib/layout"
 
@@ -13,10 +15,22 @@ export function SiteFooter() {
           <Lockup place="footer" />
           <p>{BLURB}</p>
         </div>
-        <p className="mt-10 border-t-1 border-jute pt-6 text-small text-dust lg:mt-12">
-          © {new Date().getFullYear()} Nanritam. GSTIN 19ACZFS8610F1ZG (SPECTRA). Prices in rupees.
-        </p>
+        <LegalLine />
       </div>
     </footer>
+  )
+}
+
+/**
+ * The legal line, with the year read in a part that Next.js keeps for a day. A page drawn ahead of
+ * time holds it, and no page waits for a request to show the year.
+ */
+async function LegalLine() {
+  "use cache"
+  cacheLife("days")
+  return (
+    <p className="mt-10 border-t-1 border-jute pt-6 text-small text-dust lg:mt-12">
+      © {new Date().getFullYear()} Nanritam. GSTIN 19ACZFS8610F1ZG (SPECTRA). Prices in rupees.
+    </p>
   )
 }

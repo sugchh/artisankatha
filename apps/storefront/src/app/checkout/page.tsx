@@ -61,6 +61,9 @@ function Field({ label, name, hint, ...input }: FieldProps) {
   )
 }
 
+// Nothing of this page shows before its reads answer, so it may block (ADR 0048).
+export const instant = false
+
 /** The checkout: who is signed in, what the bag holds, a form for the address, and how to pay. */
 export default async function CheckoutPage({ searchParams }: Props) {
   // Three reads that don't wait for each other.

@@ -10,6 +10,9 @@ import { pageContainer } from "@/lib/layout"
 // An account belongs to one shopper, so a search engine is asked to leave this page out.
 export const metadata: Metadata = { title: "Your account", robots: { index: false, follow: false } }
 
+// Nothing of this page shows before its reads answer, so it may block (ADR 0048).
+export const instant = false
+
 /** The account page: who is signed in, and Sign out. Anyone else goes to Sign in. */
 export default async function AccountPage() {
   const customer = await readCustomer()
