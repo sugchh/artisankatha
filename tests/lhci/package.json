@@ -4,6 +4,7 @@
   "private": true,
   "description": "The store's speed budget: Lighthouse CI loads each page as a slow phone would, and fails a row that goes over.",
   "scripts": {
+    "test": "node --test *.test.mjs",
     "test:lhci": "LHCI_CPU_SLOWDOWN=$(node calibrate.mjs) lhci autorun --config lighthouserc.cjs && node lcp-image.mjs && node own-script.mjs"
   },
   "devDependencies": {
