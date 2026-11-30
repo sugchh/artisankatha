@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { describe, expect, it, vi } from "vitest"
+import { prerender } from "react-dom/static"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { SiteFooter } from "./site-footer"
 import { SiteHeader } from "./site-header"
@@ -12,6 +13,13 @@ vi.mock("next/link", () => ({
 // The header's account and bag read at request time. This test draws the header before they answer.
 vi.mock("@/lib/data/account", () => ({ readHeaderAccount: vi.fn() }))
 vi.mock("@/lib/data/bag", () => ({ readBagOrNone: vi.fn() }))
+// The footer's last line keeps its year for a day. The test reads which lifetime it asks for.
+const { cacheLife } = vi.hoisted(() => ({ cacheLife: vi.fn() }))
+vi.mock("next/cache", () => ({ cacheLife }))
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe("the shell", () => {
   it("has a header with the menu's button, the link home, then the account's place and the bag", () => {
@@ -32,10 +40,19 @@ describe("the shell", () => {
     expect(html).toMatch(/<span aria-hidden="true" class="[^"]*size-11[^"]*"><\/span><a\b/)
   })
 
-  it("has a footer that names Nanritam, SPECTRA's GSTIN and the currency", () => {
-    const html = renderToStaticMarkup(<SiteFooter />)
+  it("has a footer that names Nanritam, this year, SPECTRA's GSTIN and the currency", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2027-06-15T12:00:00Z"))
+
+    // The footer's last line is an async part, so the test draws the footer as a build does. React
+    // marks where one piece of text meets the next with <!-- -->, and the test reads past it.
+    const { prelude } = await prerender(<SiteFooter />)
+    const html = (await new Response(prelude).text()).replaceAll("<!-- -->", "")
 
     expect(html).toMatch(/^<footer\b/)
-    expect(html).toContain("Nanritam. GSTIN 19ACZFS8610F1ZG (SPECTRA). Prices in rupees.")
+    expect(html).toContain("ArtisanKatha is a project of Nanritam.")
+    expect(html).toContain("© 2027 Nanritam. GSTIN 19ACZFS8610F1ZG (SPECTRA). Prices in rupees.")
+    // The year is read in a part that Next.js keeps for a day, so no page waits for a request.
+    expect(cacheLife).toHaveBeenCalledWith("days")
   })
 })
