@@ -15,8 +15,8 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    # The owner's limit (ADR 0027): the speed budget's rows that come back need the room.
-    timeout-minutes: 15
+    # The owner's limit (ADR 0049): a slow runner took 14 min 52 s on pull request 121.
+    timeout-minutes: 20
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
