@@ -7,8 +7,9 @@ import { createProductsWorkflow, uploadFilesWorkflow } from "@medusajs/medusa/co
 
 import { setupStore } from "./setup-store"
 
-// Two pieces of the old store's catalogue, with the owner's own photograph of each
-// (apps/backend/seed/photos, as in the old repo). The browser tests browse and buy them.
+// Six pieces of the old store's catalogue, with the owner's own photograph of each
+// (apps/backend/seed/photos, as in the old repo). The browser tests browse and buy them, and the
+// home's "Just in at the stall" shows all six in two rows of three from 640 to 1023 px.
 const PIECES = [
   {
     handle: "bird-motif-lidded-basket",
@@ -25,6 +26,38 @@ const PIECES = [
       "A vivid sky-blue diary cover with rust, cream and gold-toned floral motifs over rows of pale running stitches. A small tab fastener closes the cover.",
     price: 750,
     photo: "sky-blue-floral-diary-1-de41df75f1b5.webp",
+  },
+  {
+    handle: "dokra-openwork-turtle",
+    title: "Dokra Openwork Turtle",
+    description:
+      "A gold-toned turtle figure with an upturned head, four low feet and an airy openwork shell of curled scrolls and ribbed bands.",
+    price: 2200,
+    photo: "dokra-openwork-turtle-1-74b90d91eb0a.webp",
+  },
+  {
+    handle: "black-white-fish-pattern-teapot",
+    title: "Black & White Fish Pattern Teapot",
+    description:
+      "A rounded white teapot form covered in bold black fish, patterned scales and floral details, with a loop handle, short spout and removable flower-painted lid. For decorative display only.",
+    price: 1600,
+    photo: "black-white-fish-pattern-teapot-1-faa0e2f0580e.webp",
+  },
+  {
+    handle: "scarlet-spiral-spectacle-case",
+    title: "Scarlet Spiral Spectacle Case",
+    description:
+      "A scarlet spectacle case with bold black and pale spiral stitching. A dark press stud closes the rounded flap, and the interior is a matching red.",
+    price: 550,
+    photo: "scarlet-spiral-spectacle-case-1-08d7a5504085.webp",
+  },
+  {
+    handle: "owl-pendant-jewellery-set",
+    title: "Owl Pendant Jewellery Set",
+    description:
+      "A gold-toned necklace with a small owl-shaped openwork pendant and matching owl drop earrings. Dark red bead accents sit above the owl forms.",
+    price: 1550,
+    photo: "owl-pendant-jewellery-set-1-f3233f859124.webp",
   },
 ]
 const PHOTOS = path.join(process.cwd(), "seed", "photos")
@@ -76,7 +109,7 @@ async function addPieces(container: MedusaContainer): Promise<void> {
 }
 
 /**
- * Sets the store up as setup-store.ts does, and adds two demo pieces with a photograph each.
+ * Sets the store up as setup-store.ts does, and adds six demo pieces with a photograph each.
  * Run: npx medusa exec ./src/scripts/seed-demo.ts [a file for the publishable key]
  */
 export default async function seedDemo({ container, args }: ExecArgs): Promise<void> {
