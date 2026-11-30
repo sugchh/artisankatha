@@ -36,7 +36,7 @@ const slowdownFor = (benchmarkIndex) =>
 const ORDER_PAGES = { script: 180, transfer: 500, beacon: false }
 
 const ROWS = [
-  { path: "/", script: 155, transfer: 900 },
+  { path: "/", script: 155, transfer: 900, photo: true },
   { path: "/shop", script: 155, transfer: 800, photo: true },
   { path: "/crafts/kantha", script: 155, transfer: 800, slice: 41 },
   { path: "/products/sky-blue-floral-diary", script: 160, transfer: 800, photo: true },
