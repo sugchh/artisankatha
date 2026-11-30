@@ -8,6 +8,7 @@ import budgets from "./budgets.cjs"
 // and what each of Lighthouse CI's two passes loads and reads (run.sh).
 const { STOREFRONT_URL, PAGES, slowdownFor, urlOf } = budgets
 const require = createRequire(import.meta.url)
+const HOME = `${STOREFRONT_URL}/`
 const SHOP = `${STOREFRONT_URL}/shop`
 const PIECE = `${STOREFRONT_URL}/products/sky-blue-floral-diary`
 
@@ -37,8 +38,12 @@ test("every page loads on Lighthouse's estimate", () => {
   assert.deepEqual(configFor("simulate").collect.url, PAGES.map(urlOf))
 })
 
-test("the shop and the piece's page load again, with Chrome itself slowed (ADR 0044)", () => {
-  assert.deepEqual(configFor("devtools").collect.url, [`${SHOP}#slowed`, `${PIECE}#slowed`])
+test("the home, the shop and the piece's page load again, with Chrome itself slowed (ADR 0044)", () => {
+  assert.deepEqual(configFor("devtools").collect.url, [
+    `${HOME}#slowed`,
+    `${SHOP}#slowed`,
+    `${PIECE}#slowed`,
+  ])
 })
 
 test("a photograph's page takes its LCP from the slowed load, and its TBT from the estimate", () => {

@@ -17,7 +17,7 @@ test("an address that leads nowhere shows the not-found page", async ({ page }) 
 
 test("a shopper finds a piece from the home page", async ({ page }) => {
   await page.goto("/")
-  await expectPage(page, "ArtisanKatha")
+  await expectPage(page, "Stitched, cast, woven and painted")
   await page.getByRole("link", { name: "See everything new" }).click()
   await expectPage(page, "All pieces")
   // Next.js's image optimizer fetches only from the address that next.config.ts allows (Issue 81).
