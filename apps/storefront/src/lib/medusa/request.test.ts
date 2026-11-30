@@ -34,6 +34,7 @@ beforeAll(async () => {
   vi.stubEnv("APP_ENV", "test")
   vi.stubEnv("MEDUSA_BACKEND_URL", backend.url)
   vi.stubEnv("MEDUSA_PUBLISHABLE_KEY", "pk_test0123456789")
+  vi.stubEnv("REVALIDATE_SECRET", "test-revalidate-secret-0123456789abcdef")
   vi.stubEnv("NEXT_PUBLIC_SITE_URL", "http://localhost:3000")
   vi.stubEnv("NEXT_PUBLIC_MEDIA_URL", "http://localhost:9000")
   // Loaded once, in a hook with a time of its own, so a slow first import can't fail a case.

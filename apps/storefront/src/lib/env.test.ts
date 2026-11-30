@@ -42,6 +42,7 @@ function productionValues(overrides: EnvSource = {}): EnvSource {
     NODE_ENV: "production",
     MEDUSA_BACKEND_URL: "http://backend:9000",
     MEDUSA_PUBLISHABLE_KEY: PUBLISHABLE_KEY,
+    REVALIDATE_SECRET: "a-production-secret-of-at-least-32-characters",
     NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
     SENTRY_DSN: "https://examplePublicKey@o0.ingest.sentry.io/0",
     NEXT_PUBLIC_SITE_URL: "https://www.artisankatha.com",
@@ -126,6 +127,7 @@ describe("parseStorefrontEnv in the run phase, development", () => {
     expect(env.server).toEqual({
       medusaBackendUrl: exampleValues.MEDUSA_BACKEND_URL,
       medusaPublishableKey: PUBLISHABLE_KEY,
+      revalidateSecret: exampleValues.REVALIDATE_SECRET,
       serverActionsEncryptionKey: undefined,
       sentryDsn: undefined,
       release: undefined,
@@ -305,6 +307,7 @@ describe("env() and serverEnv()", () => {
       "NODE_ENV",
       "MEDUSA_BACKEND_URL",
       "MEDUSA_PUBLISHABLE_KEY",
+      "REVALIDATE_SECRET",
       "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY",
       "SENTRY_DSN",
       "NEXT_PUBLIC_SITE_URL",
@@ -342,11 +345,18 @@ describe("parseStorefrontEnv for this store's own settings", () => {
     for (const name of [
       "MEDUSA_BACKEND_URL",
       "MEDUSA_PUBLISHABLE_KEY",
+      "REVALIDATE_SECRET",
       "NEXT_PUBLIC_SITE_URL",
       "NEXT_PUBLIC_MEDIA_URL",
     ]) {
       expect(message).toContain(`${name}: required`)
     }
+  })
+
+  it("refuses a revalidate secret shorter than 32 characters, and never prints it", () => {
+    const message = refusal(developmentValues({ REVALIDATE_SECRET: "short-secret" }))
+    expect(message).toContain("REVALIDATE_SECRET: at least 32 characters")
+    expect(message).not.toContain("short-secret")
   })
 
   it("refuses a public address on plain http in production", () => {

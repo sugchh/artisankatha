@@ -53,7 +53,6 @@ export function PieceCard({
       <Heading className="mt-3 text-body font-medium">
         <Link
           href={`/products/${piece.handle}`}
-          prefetch={false}
           className="card-link text-kajal no-underline hover:underline"
         >
           {piece.title}
