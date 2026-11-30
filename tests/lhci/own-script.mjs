@@ -6,9 +6,9 @@ import budgets from "./budgets.cjs"
 // first-load JavaScript, the scripts a page fetched from the storefront's address as served
 // (gzip, headers included), on the median of its three runs. A Lighthouse CI assertion weighs
 // every script a page loads, another site's too, so this script reads the store's own from the
-// reports that `lhci autorun` has just written beside it. It also fails a row whose load ended
-// at another address: an account page whose session the backend refused goes to Sign in, and
-// would otherwise pass on that page's numbers.
+// reports that run.sh's two passes have just written beside it. It also fails a row whose load
+// ended at another address: an account page whose session the backend refused goes to Sign in,
+// and would otherwise pass on that page's numbers.
 const { STOREFRONT_URL, KB, PAGES, urlOf } = budgets
 const REPORTS = ".lighthouseci"
 

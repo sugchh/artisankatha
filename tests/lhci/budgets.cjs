@@ -1,8 +1,24 @@
-// The speed budget's rows, from the old repo's tests/lhci/budgets.cjs. lighthouserc.cjs loads
-// each page and asserts what Lighthouse CI can read, and own-script.mjs weighs the store's own
-// JavaScript from the reports.
+// The speed budget's rows, from the old repo's tests/lhci/budgets.cjs, and the phone they mean.
+// lighthouserc.cjs loads each page and asserts what Lighthouse CI can read, own-script.mjs weighs
+// the store's own JavaScript from the reports, and calibrate.mjs asks for the CPU factor.
 const STOREFRONT_URL = "http://localhost:3000"
 const KB = 1024
+
+// The phone, from the old repo's tests/lhci/calibrate.mjs (its ADR-128). The rows' 4x was set on
+// a laptop that scores about 3,000 on Lighthouse's benchmark as calibrate.mjs runs it, so the
+// phone scores about 750.
+const LAPTOP_BENCHMARK = 3000
+const LAPTOP_SLOWDOWN = 4
+const PHONE_BENCHMARK = LAPTOP_BENCHMARK / LAPTOP_SLOWDOWN
+
+/**
+ * The CPU slowdown that makes a host with this benchmark the phone, to a tenth: less than 4x on a
+ * slower host, and never under 1x. A faster host gets the laptop's 4x and no more (ADR 0045):
+ * GitHub's fastest runners scored 4,239 and 4,437, and at 5.7x and 5.9x their blocking time went
+ * past 200 ms on pages that stayed under 100 ms on the laptop at the same factor.
+ */
+const slowdownFor = (benchmarkIndex) =>
+  Math.min(LAPTOP_SLOWDOWN, Math.max(1, Math.round((benchmarkIndex / PHONE_BENCHMARK) * 10) / 10))
 
 // One row for each kind of page: the store's own first-load JavaScript and the first view's
 // transfer as served (gzip, headers included), in KB, and lab LCP and TBT in ms where a row
@@ -10,15 +26,20 @@ const KB = 1024
 // tests' seed (apps/backend/src/scripts/seed-demo.ts). A row loads as a visitor who isn't
 // signed in, and a row with `session` as the shopper that session.cjs registers.
 //
+// A row with `photo` is a page whose largest paint is a photograph. Lighthouse's estimate counts
+// every script that ran before the photograph painted in its fast load, so such a page loads a
+// second time with Chrome itself slowed, at its address with `#slowed`, and its LCP comes from
+// that load (ADR 0044).
+//
 // A row with `slice` waits for that slice: its page doesn't exist yet, or it doesn't yet do what
 // the old page did when the row was set (ADR 0026). The other rows load on every run.
 const ORDER_PAGES = { script: 180, transfer: 500, beacon: false }
 
 const ROWS = [
   { path: "/", script: 155, transfer: 900 },
-  { path: "/shop", script: 155, transfer: 800 },
+  { path: "/shop", script: 155, transfer: 800, photo: true },
   { path: "/crafts/kantha", script: 155, transfer: 800, slice: 41 },
-  { path: "/products/sky-blue-floral-diary", script: 160, transfer: 800 },
+  { path: "/products/sky-blue-floral-diary", script: 160, transfer: 800, photo: true },
   { path: "/search?q=kantha", script: 155, transfer: 800, slice: 42 },
   { path: "/bag", script: 170, transfer: 500 },
   // The old checkout drew a signed-in shopper's empty bag. Ours sends that shopper to /bag.
@@ -72,4 +93,17 @@ const thirdPartyLine = (page) => (BEACON_LOADS && page.beacon !== false ? BEACON
 
 const urlOf = (page) => `${STOREFRONT_URL}${page.path}`
 
-module.exports = { STOREFRONT_URL, KB, ROWS, PAGES, thirdPartyLine, urlOf }
+/** The address of a photograph's page for its load with Chrome slowed. */
+const slowedUrlOf = (page) => `${urlOf(page)}#slowed`
+
+module.exports = {
+  STOREFRONT_URL,
+  KB,
+  PHONE_BENCHMARK,
+  ROWS,
+  PAGES,
+  slowdownFor,
+  thirdPartyLine,
+  urlOf,
+  slowedUrlOf,
+}
