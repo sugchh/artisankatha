@@ -1,5 +1,6 @@
+import { CACHE_TAGS } from "@artisankatha/shared"
+import { cacheLife, cacheTag } from "next/cache"
 import { connection } from "next/server"
-import { cache } from "react"
 import { z } from "zod"
 
 import { readStore, storePath } from "@/lib/medusa/request"
@@ -12,6 +13,10 @@ import {
   type PieceDetail,
 } from "@/lib/piece"
 
+// Every read here is kept in Next.js's cache for an hour, one entry for each argument, and shared
+// by every shopper (ADR 0050). POST /api/revalidate drops an entry sooner by its tag. A read takes
+// no cookie and no token, so no shopper's data can reach an entry.
+
 /** What the Store API's region list answers, as far as the store reads it. */
 const RegionList = z.object({ regions: z.array(z.object({ id: z.string() })) })
 
@@ -20,6 +25,9 @@ const ProductList = z.object({ products: z.array(StoreProduct) })
 
 /** The id of the store's one region. It sets the currency of every price. */
 export async function regionId(): Promise<string> {
+  "use cache"
+  cacheLife("hours")
+  cacheTag(CACHE_TAGS.settings)
   const { regions } = await readStore(RegionList, storePath`/store/regions`, { fields: "id" })
   const region = regions[0]
   if (!region) {
@@ -28,9 +36,19 @@ export async function regionId(): Promise<string> {
   return region.id
 }
 
-/** The newest pieces in the stall, `limit` at most, read from Medusa for each request. */
+/**
+ * The newest pieces in the stall, `limit` at most. It waits for a request first, so `next build`
+ * never asks Medusa, then takes the cached read.
+ */
 export async function listPieces(limit: number): Promise<Piece[]> {
   await connection()
+  return newestPieces(limit)
+}
+
+async function newestPieces(limit: number): Promise<Piece[]> {
+  "use cache"
+  cacheLife("hours")
+  cacheTag(CACHE_TAGS.catalog)
   const { products } = await readStore(ProductList, storePath`/store/products`, {
     region_id: await regionId(),
     fields: "handle,title,images.url,*variants.calculated_price",
@@ -41,13 +59,20 @@ export async function listPieces(limit: number): Promise<Piece[]> {
 }
 
 /**
- * One piece by its handle, or null when the stall has no such piece. A piece's page asks twice, for
- * its title and for itself. The deadline's signal stops Next.js from sharing the two fetches, so
- * React's cache shares the read within one request.
+ * One piece by its handle, or null when the stall has no such piece. A handle of the wrong shape
+ * costs no read. A piece's page asks twice, for its title and for itself, and both take the one
+ * entry: a cold page reads Medusa once.
  */
-export const readPiece = cache(async (handle: string): Promise<PieceDetail | null> => {
+export async function readPiece(handle: string): Promise<PieceDetail | null> {
   if (!isHandle(handle)) return null
   await connection()
+  return pieceByHandle(handle)
+}
+
+async function pieceByHandle(handle: string): Promise<PieceDetail | null> {
+  "use cache"
+  cacheLife("hours")
+  cacheTag(CACHE_TAGS.catalog)
   const { products } = await readStore(ProductList, storePath`/store/products`, {
     handle,
     region_id: await regionId(),
@@ -56,4 +81,4 @@ export const readPiece = cache(async (handle: string): Promise<PieceDetail | nul
   })
   const product = products[0]
   return product ? toPieceDetail(product) : null
-})
+}
