@@ -8,11 +8,14 @@ const { chromium } = require("@playwright/test")
 // round trip, about 1.6 Mbps down), with the CPU slowed to that phone's speed on whatever host
 // runs it (calibrate.mjs).
 //
-// The throttling is simulated in the check, the owner's choice (ADR 0026): Lighthouse loads the
-// page at full speed and works out what that phone would paint, in about 10 s a run. The old repo
-// applied it instead (its ADR-112): Chrome itself is slowed while the page loads, which is closer
-// to the phone and takes about 27 s a run, too long for the check's 15 minutes. On the Mac,
-// LHCI_THROTTLING=devtools applies it.
+// run.sh loads the pages in two passes, and LHCI_THROTTLING tells this file which pass it is. The
+// first loads every row on Lighthouse's simulated phone (ADR 0026): Lighthouse loads the page at
+// full speed and works out what that phone would paint, in about 10 s a run. That estimate counts
+// every script that ran before the largest paint, so it read the shop at 2.4 s where Chrome
+// slowed paints it at 1.5 s. So the second pass loads each page whose largest paint is a
+// photograph again, at its #slowed address, with the throttling applied as the old repo applied
+// it (its ADR-112): Chrome itself is slowed while the page loads, in about 22 s a run. That
+// page's LCP comes from the second pass, and every other number from the first (ADR 0044).
 //
 // The browser is the Chromium that the browser tests pin through Playwright, launched without
 // its sandbox as Playwright launches it: it loads this stack's pages and nothing else. Lighthouse
@@ -20,7 +23,7 @@ const { chromium } = require("@playwright/test")
 // through Puppeteer, so session.cjs can sign a row in before each load. Two lines that no
 // assertion here can read come from the reports after the runs: lcp-image.mjs weighs the images,
 // and own-script.mjs each row's JavaScript.
-const { KB, PAGES, thirdPartyLine, urlOf } = require("./budgets.cjs")
+const { KB, PAGES, slowedUrlOf, thirdPartyLine, urlOf } = require("./budgets.cjs")
 
 // The CPU slowdown that makes this host the phone the rows mean, measured by calibrate.mjs just
 // before the runs (the old ADR-128): 4x on the laptop the rows were set on, less on a slower
@@ -32,11 +35,16 @@ if (!(cpuSlowdownMultiplier >= 1)) {
   )
 }
 
-// Simulated unless LHCI_THROTTLING says devtools, and nothing else.
+// The pass: simulated unless LHCI_THROTTLING says devtools, and nothing else. The simulated pass
+// loads every row, and the devtools pass each row with `photo` at its #slowed address.
 const throttlingMethod = process.env.LHCI_THROTTLING ?? "simulate"
 if (!["simulate", "devtools"].includes(throttlingMethod)) {
   throw new Error(`LHCI_THROTTLING is ${throttlingMethod}: leave it unset, or set it to devtools`)
 }
+const urls =
+  throttlingMethod === "devtools"
+    ? PAGES.filter((page) => page.photo).map(slowedUrlOf)
+    : PAGES.map(urlOf)
 
 const exactly = (url) => `^${url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`
 const median = (maxNumericValue, level = "error") => [
@@ -51,10 +59,14 @@ const median = (maxNumericValue, level = "error") => [
 const TIMING_SLACK = 1.25
 const timing = (budget) => median(Math.round(budget * TIMING_SLACK))
 
+// The load whose LCP a row is held to: a photograph's page at its slowed load, every other page
+// on the estimate. The TBT and the bytes of every row come from the estimate.
+const lcpUrlOf = (page) => (page.photo ? slowedUrlOf(page) : urlOf(page))
+
 module.exports = {
   ci: {
     collect: {
-      url: PAGES.map(urlOf),
+      url: urls,
       numberOfRuns: 3,
       // stack.sh starts the backend, then the storefront, which prints "Ready in" last.
       startServerCommand: "sh stack.sh",
@@ -71,9 +83,10 @@ module.exports = {
         throttling: { cpuSlowdownMultiplier },
       },
     },
+    // One assertion reads both passes' reports.
     assert: {
       assertMatrix: [
-        // Every row shares its CLS and the font line.
+        // Every row shares its CLS and the font line, and so does each slowed load.
         {
           matchingUrlPattern: ".*",
           assertions: {
@@ -83,16 +96,20 @@ module.exports = {
           },
         },
         ...PAGES.map((page) => ({
+          matchingUrlPattern: exactly(lcpUrlOf(page)),
+          assertions: { "largest-contentful-paint": median(page.lcp ?? 2000, "warn") },
+        })),
+        ...PAGES.map((page) => ({
+          matchingUrlPattern: exactly(lcpUrlOf(page)),
+          assertions: { "largest-contentful-paint": timing(page.lcp ?? 2000) },
+        })),
+        ...PAGES.map((page) => ({
           matchingUrlPattern: exactly(urlOf(page)),
-          assertions: {
-            "largest-contentful-paint": median(page.lcp ?? 2000, "warn"),
-            "total-blocking-time": median(page.tbt ?? 200, "warn"),
-          },
+          assertions: { "total-blocking-time": median(page.tbt ?? 200, "warn") },
         })),
         ...PAGES.map((page) => ({
           matchingUrlPattern: exactly(urlOf(page)),
           assertions: {
-            "largest-contentful-paint": timing(page.lcp ?? 2000),
             "total-blocking-time": timing(page.tbt ?? 200),
             "resource-summary:third-party:count": median(thirdPartyLine(page).requests),
             "resource-summary:third-party:size": median(thirdPartyLine(page).size * KB),

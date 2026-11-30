@@ -26,15 +26,20 @@ const slowdownFor = (benchmarkIndex) =>
 // tests' seed (apps/backend/src/scripts/seed-demo.ts). A row loads as a visitor who isn't
 // signed in, and a row with `session` as the shopper that session.cjs registers.
 //
+// A row with `photo` is a page whose largest paint is a photograph. Lighthouse's estimate counts
+// every script that ran before the photograph painted in its fast load, so such a page loads a
+// second time with Chrome itself slowed, at its address with `#slowed`, and its LCP comes from
+// that load (ADR 0044).
+//
 // A row with `slice` waits for that slice: its page doesn't exist yet, or it doesn't yet do what
 // the old page did when the row was set (ADR 0026). The other rows load on every run.
 const ORDER_PAGES = { script: 180, transfer: 500, beacon: false }
 
 const ROWS = [
   { path: "/", script: 155, transfer: 900 },
-  { path: "/shop", script: 155, transfer: 800 },
+  { path: "/shop", script: 155, transfer: 800, photo: true },
   { path: "/crafts/kantha", script: 155, transfer: 800, slice: 41 },
-  { path: "/products/sky-blue-floral-diary", script: 160, transfer: 800 },
+  { path: "/products/sky-blue-floral-diary", script: 160, transfer: 800, photo: true },
   { path: "/search?q=kantha", script: 155, transfer: 800, slice: 42 },
   { path: "/bag", script: 170, transfer: 500 },
   // The old checkout drew a signed-in shopper's empty bag. Ours sends that shopper to /bag.
@@ -88,6 +93,9 @@ const thirdPartyLine = (page) => (BEACON_LOADS && page.beacon !== false ? BEACON
 
 const urlOf = (page) => `${STOREFRONT_URL}${page.path}`
 
+/** The address of a photograph's page for its load with Chrome slowed. */
+const slowedUrlOf = (page) => `${urlOf(page)}#slowed`
+
 module.exports = {
   STOREFRONT_URL,
   KB,
@@ -97,4 +105,5 @@ module.exports = {
   slowdownFor,
   thirdPartyLine,
   urlOf,
+  slowedUrlOf,
 }
