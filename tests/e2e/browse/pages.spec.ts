@@ -2,6 +2,14 @@ import { expect, test, type Page } from "@playwright/test"
 
 import { expectAccessible, expectNoOverflow } from "./checks"
 
+/**
+ * The field with this label on the page the shopper sees. With Cache Components, Next.js keeps a
+ * page the shopper left in the document, hidden, with its own fields (ADR 0048).
+ */
+function field(page: Page, label: string) {
+  return page.getByLabel(label).filter({ visible: true })
+}
+
 /** A page as a shopper meets it: one heading, nothing wider than the screen, nothing for axe. */
 async function expectPage(page: Page, heading: string | RegExp) {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(heading)
@@ -13,6 +21,26 @@ test("an address that leads nowhere shows the not-found page", async ({ page }) 
   const response = await page.goto("/no-such-page")
   expect(response?.status()).toBe(404)
   await expectPage(page, "This page has wandered off")
+})
+
+// A page's headers leave before it reads the request, so a missing piece answers 200 and the
+// browser itself goes to Sign in (ADR 0048). These two say what the shopper sees all the same.
+test("a piece the stall doesn't have shows the not-found page, kept out of search", async ({
+  page,
+}) => {
+  await page.goto("/products/no-such-piece")
+  await expectPage(page, "This page has wandered off")
+  const robots = await page
+    .locator('meta[name="robots"]')
+    .evaluateAll((tags) => tags.map((tag) => tag.getAttribute("content")))
+  expect(robots).not.toEqual([])
+  expect(robots.filter((content) => !content?.includes("noindex"))).toEqual([])
+})
+
+test("a shopper who isn't signed in and opens the checkout lands on Sign in", async ({ page }) => {
+  await page.goto("/checkout")
+  await expect(page).toHaveURL(/\/login$/)
+  await expectPage(page, "Sign in")
 })
 
 test("a shopper finds a piece from the home page", async ({ page }) => {
@@ -37,11 +65,11 @@ test("a shopper registers, fills the bag and pays in cash", async ({ page }, tes
   await expectPage(page, "Sign in")
   await page.getByRole("link", { name: "Create an account" }).click()
   await expectPage(page, "Create an account")
-  await page.getByLabel("First name").fill("Asha")
-  await page.getByLabel("Last name").fill("Rao")
+  await field(page, "First name").fill("Asha")
+  await field(page, "Last name").fill("Rao")
   // The database is empty at each run, and each width registers its own shopper.
-  await page.getByLabel("Email").fill(`asha-${testInfo.project.name}@example.com`)
-  await page.getByLabel("Password").fill("a long test password")
+  await field(page, "Email").fill(`asha-${testInfo.project.name}@example.com`)
+  await field(page, "Password").fill("a long test password")
   await page.getByRole("button", { name: "Create account" }).click()
   await expectPage(page, "Your account")
   // Signed in, the header shows the first name's initial where Sign in stood.
@@ -57,14 +85,14 @@ test("a shopper registers, fills the bag and pays in cash", async ({ page }, tes
   await page.getByRole("link", { name: "Check out" }).click()
   await expectPage(page, "Check out")
 
-  await page.getByLabel("Mobile number").fill("98765 43210")
-  await page.getByLabel("First name").fill("Asha")
-  await page.getByLabel("Last name").fill("Rao")
-  await page.getByLabel("PIN code").fill("700019")
-  await page.getByLabel("City or district").fill("Kolkata")
-  await page.getByLabel("State").selectOption("West Bengal")
-  await page.getByLabel("House, flat or building").fill("Flat 4B")
-  await page.getByLabel("Street, area or locality").fill("12 Lake Road")
+  await field(page, "Mobile number").fill("98765 43210")
+  await field(page, "First name").fill("Asha")
+  await field(page, "Last name").fill("Rao")
+  await field(page, "PIN code").fill("700019")
+  await field(page, "City or district").fill("Kolkata")
+  await field(page, "State").selectOption("West Bengal")
+  await field(page, "House, flat or building").fill("Flat 4B")
+  await field(page, "Street, area or locality").fill("12 Lake Road")
   // Your .env's Razorpay test keys add "Pay online" on your Mac, and GitHub has cash only.
   await page.getByRole("radio", { name: /^Cash on delivery/ }).check()
   await page.getByRole("button", { name: "Place order" }).click()

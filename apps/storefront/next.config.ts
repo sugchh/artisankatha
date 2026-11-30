@@ -13,6 +13,11 @@ const site = parseStorefrontEnv(process.env, "build").public
 const photographs = new URL("/static/**", site.mediaUrl)
 
 const nextConfig: NextConfig = {
+  // Cache Components: a part that reads nothing per request, or reads it in "use cache", is drawn
+  // ahead of time, and a page that reads the request says how it waits (ADR 0048). Partial
+  // Prefetching goes with it: a link prefetches its page's static shell, once for each page.
+  cacheComponents: true,
+  partialPrefetching: true,
   poweredByHeader: false,
   images: {
     // AVIF for a browser that reads it, and WebP for the others.

@@ -18,6 +18,9 @@ type Props = Readonly<{ searchParams: Promise<Record<string, string | string[] |
 // The store's one field, 8 px under its label.
 const FIELD = `${inputStyles} mt-2`
 
+// Nothing of this page shows before its reads answer, so it may block (ADR 0048).
+export const instant = false
+
 /** Register: a form for a shopper's names, email and new password. It posts to `register`. */
 export default async function RegisterPage({ searchParams }: Props) {
   const refusal = refusalMessage((await searchParams).error)

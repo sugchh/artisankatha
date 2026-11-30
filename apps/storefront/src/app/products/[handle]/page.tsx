@@ -31,6 +31,9 @@ function Photograph({ src }: { src: string | null }) {
   )
 }
 
+// Nothing of this page shows before its reads answer, so it may block (ADR 0048).
+export const instant = false
+
 /** The tab's title: the piece's name, or "Page not found" for a handle the stall doesn't have. */
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { handle } = await params

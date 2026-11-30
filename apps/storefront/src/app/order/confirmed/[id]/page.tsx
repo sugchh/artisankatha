@@ -77,6 +77,9 @@ function Sums({ order }: { order: Order }) {
   )
 }
 
+// Nothing of this page shows before its reads answer, so it may block (ADR 0048).
+export const instant = false
+
 /** The tab's title: the order's number. A search engine is asked to leave the page out. */
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params
