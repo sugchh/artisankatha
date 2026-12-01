@@ -1,1 +1,26 @@
-[]
+[
+  {
+    "advisory": "GHSA-ghv9-86vm-4v8m",
+    "package": "cross-spawn 7.0.6",
+    "path": "eslint and jest-changed-files' execa, dev tools only",
+    "reason": "Command injection when spawning batch files on Windows. The store runs on macOS and Linux. The fix, 7.1.0, came out on 28 November 2026, younger than .npmrc's 7 days; Dependabot's Monday run proposes it.",
+    "owner": "sugchh",
+    "ends": "2026-12-08"
+  },
+  {
+    "advisory": "GHSA-2rq8-3rm6-2w8f",
+    "package": "react-router 7.18.2",
+    "path": "react-router-dom 7.18.2, pinned by @medusajs/dashboard 2.22.7 (Admin)",
+    "reason": "Denial of service in React Router's server rendering. Admin uses React Router in the browser only, and no server of the store runs it. Medusa 2.23 pins the fix, 7.18.5: Dependabot's pull request 115.",
+    "owner": "sugchh",
+    "ends": "2026-12-15"
+  },
+  {
+    "advisory": "GHSA-qhgm-jj2j-75wj",
+    "package": "react-router 7.18.2",
+    "path": "react-router-dom 7.18.2, pinned by @medusajs/dashboard 2.22.7 (Admin)",
+    "reason": "Prototype pollution in the turbo-stream decoder of React Router's server data. Admin reads Medusa's JSON API, and its code holds no turbo-stream decoder. Medusa 2.23 pins the fix, 7.18.5: Dependabot's pull request 115.",
+    "owner": "sugchh",
+    "ends": "2026-12-15"
+  }
+]

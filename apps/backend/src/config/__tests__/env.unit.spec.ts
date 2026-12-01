@@ -54,6 +54,7 @@ function productionValues(overrides: EnvSource = {}): EnvSource {
     ORDER_LINK_SECRET: "5b7c9f2f0a1d9e8b74c6f3a5e7d9b1c4f6a8e2d0b3c5f7a9e1d3b5c7f9a1e3d",
     AUTH_MFA_ENCRYPTION_KEY: "e3d5b7c9f2f0a1d9e8b74c6f3a5e7d9b1c4f6a8e2d0b3c5f7a9e1d3b5c7f9a1",
     OTP_HASH_SECRET: "7a9e1d3b5c7f9a1e3d5b7c9f2f0a1d9e8b74c6f3a5e7d9b1c4f6a8e2d0b3c5f",
+    REVALIDATE_SECRET: "d9e8b74c6f3a5e7d9b1c4f6a8e2d0b3c5f7a9e1d3b5c7f9a1e3d5b7c9f2f0a1",
     STOREFRONT_INTERNAL_URL: "http://storefront:3000",
     STOREFRONT_URL: "https://www.artisankatha.com",
     PUBLIC_API_URL: "https://api.artisankatha.com",
@@ -266,7 +267,6 @@ describe("parseBackendEnv in the run phase, development", () => {
     // @ts-expect-error slice 51: the config has no OTP secret yet
     expect(config.otpHashSecret).toBe(exampleValues.OTP_HASH_SECRET)
     expect(config.storeCors).toBe(exampleValues.STORE_CORS)
-    // @ts-expect-error slice 43: the config has no storefront address yet
     expect(config.storefrontInternalUrl).toBe(exampleValues.STOREFRONT_INTERNAL_URL)
     // @ts-expect-error slice 33: the config has no R2 media yet
     expect(config.s3).toBeUndefined()
@@ -492,12 +492,11 @@ describe("parseBackendEnv in the run phase, production", () => {
     )
   })
 
-  it.skip("slice 43: keeps the private network URLs on plain HTTP", () => {
+  it("keeps the private network URLs on plain HTTP", () => {
     const config = parseBackendEnv(
       productionValues({ STOREFRONT_INTERNAL_URL: "http://storefront:3000" }),
       "run"
     )
-    // @ts-expect-error slice 43: the config has no storefront address yet
     expect(config.phase === "run" && config.storefrontInternalUrl).toBe("http://storefront:3000")
   })
 
@@ -591,9 +590,9 @@ describe("the business record (ADR-53)", () => {
 
 // This store's own cases: the rules the backend has today, whose old cases wait for a slice.
 describe("the backend's settings today", () => {
-  it("lists each of the seven missing values in one refusal", () => {
+  it("lists each of the nine missing values in one refusal", () => {
     const message = refusal({})
-    expect(message.match(/: required$/gm)).toHaveLength(7)
+    expect(message.match(/: required$/gm)).toHaveLength(9)
     expect(message).toContain("- DATABASE_URL: required")
   })
 
@@ -603,6 +602,9 @@ describe("the backend's settings today", () => {
 
   it("refuses a short secret, and a placeholder in any secret", () => {
     expect(refusal(developmentValues({ JWT_SECRET: "short" }))).toContain("JWT_SECRET: at least")
+    expect(refusal(developmentValues({ REVALIDATE_SECRET: "short" }))).toContain(
+      "REVALIDATE_SECRET: at least"
+    )
     expect(refusal(developmentValues({ COOKIE_SECRET: "changeme".repeat(6) }))).toContain(
       "COOKIE_SECRET: a placeholder"
     )
@@ -627,6 +629,7 @@ describe("the backend's settings today", () => {
 
     expect(message).toContain("STORE_CORS: https origins on public hosts in production")
     expect(message).toContain("JWT_SECRET: marked not-for-production")
+    expect(message).toContain("REVALIDATE_SECRET: marked not-for-production")
     expect(parseBackendEnv(productionValues(), "run").phase).toBe("run")
   })
 

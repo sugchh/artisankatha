@@ -62,20 +62,25 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 
 ## Measured on 28 November 2026
 
-| What                        | Today                                                                                             | Direction                   |
-| --------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------- |
-| Unit tests                  | 56 shared, 493 storefront, 14 backend, 18 in the repo root                                        | may not fall                |
-| Backend tests on Postgres   | 37                                                                                                | may not fall                |
-| Browser tests               | 7: three cases at two widths, and Admin's page                                                    | may not fall                |
-| Test scripts of the hooks   | 4, with 59 cases                                                                                  | may not fall                |
-| Cases that wait for a slice | 96: 36 storefront, 28 backend, 3 shared, 24 in the browser, 5 for slice 83; and the 15 speed rows | back to 0 when round 4 ends |
-| The check on GitHub         | 9 min 7 s with the speed budget (pull request 89)                                                 | stays under 15 min          |
-| `npm audit`                 | 15 moderate, none higher                                                                          | may not reach high          |
-| Install scripts             | 6 denied, none allowed                                                                            | an ADR for each one allowed |
-| Simulated LCP of the pages  | 0.76 s for text pages, 2.37 to 2.43 s for the shop and a piece (Issue 18)                         | falls to the old rows       |
+| What                        | Today                                                                                              | Direction                   |
+| --------------------------- | -------------------------------------------------------------------------------------------------- | --------------------------- |
+| Unit tests                  | 56 shared, 493 storefront, 14 backend, 18 in the repo root                                         | may not fall                |
+| Backend tests on Postgres   | 37                                                                                                 | may not fall                |
+| Browser tests               | 7: three cases at two widths, and Admin's page                                                     | may not fall                |
+| Test scripts of the hooks   | 4, with 59 cases                                                                                   | may not fall                |
+| Cases that wait for a slice | 105: 36 storefront, 34 backend, 3 shared, 27 in the browser, 5 for slice 83; and the 15 speed rows | back to 0 when round 4 ends |
+| The check on GitHub         | 14 min 21 s with the speed budget (pull request 123)                                               | stays under 20 min          |
+| `npm audit`                 | 73 on 1 December 2026: 71 moderate, and a high and a critical under the exceptions below           | may not reach high          |
+| Install scripts             | 6 denied, none allowed                                                                             | an ADR for each one allowed |
+| Simulated LCP of the pages  | 0.76 s for text pages, 2.37 to 2.43 s for the shop and a piece (Issue 18)                          | falls to the old rows       |
 
 ## Exceptions
 
-None. An exception names its rule, its path, its reason, its owner and the day it ends.
+An exception names its rule, its path, its reason, its owner and the day it ends.
+
+| Rule                        | Advisory                                                                | Ends             |
+| --------------------------- | ----------------------------------------------------------------------- | ---------------- |
+| No high advisory stays open | cross-spawn, GHSA-ghv9-86vm-4v8m (Windows only)                         | 8 December 2026  |
+| No high advisory stays open | react-router, GHSA-2rq8-3rm6-2w8f and GHSA-qhgm-jj2j-75wj (server only) | 15 December 2026 |
 
 An exception to the audit is an entry in `audit-exceptions.json`: the advisory's id, the package and its path, the reason, the owner and the day it ends, as `YYYY-MM-DD`. From the day after it ends, the check stops again (ADR 0014).

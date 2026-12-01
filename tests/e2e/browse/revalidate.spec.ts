@@ -1,0 +1,182 @@
+import { expect, request as newRequest, test, type APIRequestContext } from "@playwright/test"
+
+import {
+  adminApi,
+  // @ts-expect-error slice 44: the stock helper comes with a piece's offer
+  stockOf,
+  type AdminApi,
+  type Json,
+} from "../admin-api"
+import { BACKEND as BACKEND_URL } from "../stack/addresses"
+
+// The cached pages follow Admin (04 T4.6, E.2, D.4): the product page and the
+// listings read the catalogue through cached readers under the `catalog`
+// tag, and the backend posts that tag to the storefront's private
+// /api/revalidate when a product, its stock or its product_details change.
+// Each journey edits the scarlet spectacle case, a shown piece no other
+// journey reads, through the Admin API the dashboard calls, reads the
+// storefront's HTML as the server wrote it, and puts the piece back as it
+// found it; one restocks the sold turtle for the card a one-of-a-kind piece
+// in stock shows.
+//
+// A product_details save revalidates in its workflow's last step, so the
+// webhook has landed when the Admin route answers. An edit or a stock change
+// revalidates from a subscriber, after the route answers, so the journey
+// watches the shop, a cached read of its own, until it shows the change: the
+// webhook has then landed. The product page, cached before the edit and not
+// requested since, must show the change at its very next request; an
+// invalidation that serves stale content while it refreshes would answer that
+// request with the old page (ADR-108). The old journey watches the Sabai
+// craft page; the craft pages come with slice 41 (ADR 0051).
+
+const HANDLE = "scarlet-spiral-spectacle-case"
+const PRODUCT = `/products/${HANDLE}`
+const CRAFT = "/shop"
+const IN_STOCK = "https://schema.org/InStock"
+const OUT_OF_STOCK = "https://schema.org/OutOfStock"
+
+test.describe.configure({ mode: "serial" })
+
+let backend: APIRequestContext
+let api: AdminApi
+let productId: string
+
+test.beforeAll(async () => {
+  backend = await newRequest.newContext({ baseURL: BACKEND_URL })
+  api = await adminApi(backend)
+  const { products } = (await api.get(`/admin/products?handle=${HANDLE}&fields=id`)) as {
+    products: Json[]
+  }
+  productId = String(products[0]!.id)
+})
+
+test.afterAll(async () => {
+  await backend.dispose()
+})
+
+/** One request for a page, answered with the HTML the server wrote. */
+async function html(request: APIRequestContext, path: string): Promise<string> {
+  const response = await request.get(path)
+  expect(response.status(), path).toBe(200)
+  return response.text()
+}
+
+/** Reads the shop until it shows the change, which means the webhook has landed. */
+async function waitForCraftPage(request: APIRequestContext, shows: (page: string) => boolean) {
+  await expect.poll(async () => shows(await html(request, CRAFT)), { timeout: 30_000 }).toBe(true)
+}
+
+test("an Admin edit to a published piece shows on its page at the next request after the webhook", async ({
+  request,
+}) => {
+  const { product } = (await api.get(`/admin/products/${productId}?fields=title`)) as {
+    product: { title: string }
+  }
+  const edited = `${product.title} ${Date.now()}`
+  expect(await html(request, PRODUCT)).toContain(`>${product.title}</h1>`)
+  expect(await html(request, CRAFT)).toContain(`>${product.title}<`)
+
+  await api.post(`/admin/products/${productId}`, { title: edited })
+  try {
+    await waitForCraftPage(request, (page) => page.includes(edited))
+    expect(await html(request, PRODUCT)).toContain(`>${edited}</h1>`)
+  } finally {
+    await api.post(`/admin/products/${productId}`, { title: product.title })
+    await waitForCraftPage(request, (page) => !page.includes(edited))
+  }
+})
+
+test.skip("slice 44: a stock change through the inventory routes shows on the page at the next request after the webhook", async ({
+  request,
+}) => {
+  const stock = await stockOf(api, HANDLE)
+  // The piece's card on the craft page, and whether it is the last card and
+  // says Sold out: a craft page keeps its sold pieces, last (ADR-146).
+  const cards = (page: string) => page.split("<article").slice(1)
+  const card = (page: string) => cards(page).find((one) => one.includes(`href="${PRODUCT}"`))
+  const soldLast = (page: string) => {
+    const last = cards(page).at(-1) ?? ""
+    return last.includes(`href="${PRODUCT}"`) && last.includes("Sold out")
+  }
+  const forSale = (page: string) => !(card(page)?.includes("Sold out") ?? true)
+
+  expect(await html(request, PRODUCT)).toContain(IN_STOCK)
+  expect(forSale(await html(request, CRAFT))).toBe(true)
+
+  // Sold out, the piece moves to the end of its craft page's listing under
+  // the Sold out badge, and its page's offer says so at the next request.
+  await stock.set(0)
+  try {
+    await waitForCraftPage(request, soldLast)
+    const sold = await html(request, PRODUCT)
+    expect(sold).toContain(OUT_OF_STOCK)
+    expect(sold).not.toContain(IN_STOCK)
+  } finally {
+    await stock.set(stock.stocked)
+    await waitForCraftPage(request, forSale)
+  }
+  // Restocked, the same holds the other way.
+  expect(await html(request, PRODUCT)).toContain(IN_STOCK)
+})
+
+// The one-of-a-kind card (05 §7.30, ADR-151): the seed's only one-of-a-kind
+// piece is the sold Dokra turtle, so the journey leaves one in stock, reads
+// the art listing at 1280 and 360 px once it lists the turtle, and sells it
+// out again. Its card carries "One of a kind" and no count, whatever its
+// stock.
+const TURTLE = "dokra-openwork-turtle"
+const ART = "/shop/art"
+
+test.skip("slice 37: a restocked one-of-a-kind piece's card shows its badge and no count", async ({
+  page,
+  request,
+}) => {
+  const stock = await stockOf(api, TURTLE)
+  const listed = (listing: string) => listing.includes(`href="/products/${TURTLE}"`)
+  expect(listed(await html(request, ART))).toBe(false)
+
+  await stock.leaveOne()
+  try {
+    await expect.poll(async () => listed(await html(request, ART)), { timeout: 30_000 }).toBe(true)
+    for (const width of [1280, 360]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto(ART)
+      const card = page
+        .getByRole("main")
+        .getByRole("article")
+        .filter({ has: page.locator(`a[href="/products/${TURTLE}"]`) })
+      await expect(card.locator('[data-slot="badge"]')).toHaveText("One of a kind")
+      await expect(card.getByText("Dokra, Bankura")).toBeVisible()
+      await expect(card.getByText(/\d+ left/)).toHaveCount(0)
+    }
+  } finally {
+    await stock.set(stock.stocked)
+    await expect.poll(async () => listed(await html(request, ART)), { timeout: 30_000 }).toBe(false)
+  }
+})
+
+test.skip("slice 30: a product_details save shows on the page at its next request, revalidated before the save answers", async ({
+  request,
+}) => {
+  const { details } = (await api.get(`/admin/products/${productId}/details`)) as {
+    details: Json & { whats_included: { items: Json[]; excludes: string[] } }
+  }
+  const stamp = Date.now()
+  const exclude = `gift box ${stamp}`
+  expect(await html(request, PRODUCT)).not.toContain(`${stamp}`)
+
+  await api.post(`/admin/products/${productId}/details`, {
+    details: {
+      ...details,
+      whats_included: {
+        ...details.whats_included,
+        excludes: [...details.whats_included.excludes, exclude],
+      },
+    },
+  })
+  try {
+    expect(await html(request, PRODUCT)).toContain(`box ${stamp} not included.`)
+  } finally {
+    await api.post(`/admin/products/${productId}/details`, { details })
+  }
+})
