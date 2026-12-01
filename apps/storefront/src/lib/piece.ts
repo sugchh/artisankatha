@@ -12,7 +12,7 @@ export const StoreProduct = z.object({
   handle: z.string(),
   title: z.string(),
   description: z.string().nullish(),
-  images: z.array(z.object({ url: z.string() })).nullish(),
+  images: z.array(z.object({ url: z.string(), rank: z.number().nullish() })).nullish(),
   variants: z
     .array(
       z.object({
@@ -37,8 +37,21 @@ export function isHandle(text: string): boolean {
 export function toPiece(product: StoreProduct): Piece | null {
   const rupees = product.variants?.[0]?.calculated_price?.calculated_amount
   if (rupees == null) return null
-  const photo = product.images?.[0]?.url ?? null
-  return { handle: product.handle, title: product.title, price: toPaise(rupees), photo }
+  return {
+    handle: product.handle,
+    title: product.title,
+    price: toPaise(rupees),
+    photo: firstPhoto(product.images),
+  }
+}
+
+/**
+ * The address of the photograph the operator put first in Admin: the lowest rank. Medusa 2.22.7
+ * answers in that order, but its API reference doesn't promise it, so the store sorts anyway.
+ */
+function firstPhoto(images: StoreProduct["images"]): string | null {
+  const [first] = (images ?? []).toSorted((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
+  return first?.url ?? null
 }
 
 /** Turns a product into a piece for its own page, or null when it has no price or no variant. */

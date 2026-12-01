@@ -51,7 +51,7 @@ async function newestPieces(limit: number): Promise<Piece[]> {
   cacheTag(CACHE_TAGS.catalog)
   const { products } = await readStore(ProductList, storePath`/store/products`, {
     region_id: await regionId(),
-    fields: "handle,title,images.url,*variants.calculated_price",
+    fields: "handle,title,images.url,images.rank,*variants.calculated_price",
     order: "-created_at",
     limit,
   })
@@ -76,7 +76,7 @@ async function pieceByHandle(handle: string): Promise<PieceDetail | null> {
   const { products } = await readStore(ProductList, storePath`/store/products`, {
     handle,
     region_id: await regionId(),
-    fields: "handle,title,description,images.url,*variants.calculated_price",
+    fields: "handle,title,description,images.url,images.rank,*variants.calculated_price",
     limit: 1,
   })
   const product = products[0]
