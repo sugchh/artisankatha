@@ -15,4 +15,9 @@ docker compose exec -T postgres psql -U postgres -q \
 npx --no-install medusa db:migrate
 mkdir -p "$(dirname "$KEY_FILE")"
 npx --no-install medusa exec ./src/scripts/seed-demo.ts "$KEY_FILE"
+# The operator that the revalidate journey signs in as: Playwright passes the address and the
+# password (admin-api.ts). The speed budget's stack passes none, and needs no operator.
+if [ -n "${OPERATOR_EMAIL:-}" ]; then
+  npx --no-install medusa user --email "$OPERATOR_EMAIL" --password "$OPERATOR_PASSWORD"
+fi
 exec npx --no-install medusa start --host 127.0.0.1

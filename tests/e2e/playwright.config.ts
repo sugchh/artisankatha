@@ -1,9 +1,12 @@
 import { defineConfig, devices } from "@playwright/test"
 
+import { OPERATOR } from "./admin-api"
 import { BACKEND, KEY_FILE, STOREFRONT } from "./stack/addresses"
 
 // The storefront is the build that npm run check made, and next.config.ts lets it resize
 // photographs from the backend's /static/ folder only.
+
+const REVALIDATE = "browse/revalidate.spec.ts"
 
 export default defineConfig({
   testDir: ".",
@@ -18,11 +21,25 @@ export default defineConfig({
     {
       name: "phone",
       testMatch: "browse/**/*.spec.ts",
+      testIgnore: REVALIDATE,
       use: { ...devices["Pixel 7"], baseURL: STOREFRONT, viewport: { width: 360, height: 740 } },
     },
     {
       name: "laptop",
       testMatch: "browse/**/*.spec.ts",
+      testIgnore: REVALIDATE,
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: STOREFRONT,
+        viewport: { width: 1280, height: 800 },
+      },
+    },
+    // It changes a piece through Admin, and each change drops the catalogue for every page. So
+    // it runs alone, after both browse projects, at the laptop's width (ADR 0051).
+    {
+      name: "revalidate",
+      testMatch: REVALIDATE,
+      dependencies: ["phone", "laptop"],
       use: {
         ...devices["Desktop Chrome"],
         baseURL: STOREFRONT,
@@ -45,7 +62,12 @@ export default defineConfig({
     {
       command: "sh stack/backend.sh",
       url: `${BACKEND}/health`,
-      env: { KEY_FILE, PORT: new URL(BACKEND).port },
+      env: {
+        KEY_FILE,
+        PORT: new URL(BACKEND).port,
+        OPERATOR_EMAIL: OPERATOR.email,
+        OPERATOR_PASSWORD: OPERATOR.password,
+      },
       reuseExistingServer: false,
       timeout: 180_000,
     },
