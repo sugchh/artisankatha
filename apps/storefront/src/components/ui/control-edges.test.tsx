@@ -76,8 +76,7 @@ describe("ADR-186: controls are edged in sutli and never jute", () => {
     expect(radioMark.ring).toContain("border-sutli")
   })
 
-  it.skip("slice 37: draws a Previous with no page to go to as a sutli edge and dust words", async () => {
-    // @ts-expect-error slice 37: the shop's pages come with its sort and filters
+  it("draws a Previous with no page to go to as a sutli edge and dust words", async () => {
     const { PaginationPrevious } = await import("@/components/ui/pagination")
     const markup = renderToStaticMarkup(<PaginationPrevious href={null} />)
     expect(markup).toContain('aria-disabled="true"')
@@ -118,7 +117,6 @@ describe("ADR-186: controls are edged in sutli and never jute", () => {
   it.skip("slice 37: edges a filter pill that is a link and a page number in sutli", async () => {
     // @ts-expect-error slice 37: the filter pills come with the shop's filters
     const { pillLink } = await import("@/lib/layout")
-    // @ts-expect-error slice 37: the shop's pages come with its sort and filters
     const { PaginationLink } = await import("@/components/ui/pagination")
     expect(pillLink).toContain("border-sutli")
     const page = renderToStaticMarkup(

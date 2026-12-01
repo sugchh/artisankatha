@@ -1,22 +1,28 @@
 import { toPaise } from "@artisankatha/shared"
 import type { ComponentProps } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
+import type { UrlObject } from "node:url"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { listPieces } from "@/lib/data/pieces"
+import { readCatalog } from "@/lib/data/pieces"
 import type { Piece } from "@/lib/piece"
 
 import ShopPage from "./page"
 
-// The shop as the server draws it, with the read of the pieces stubbed. The old store's listing
+// The shop as the server draws it, with the catalogue's read stubbed. The old store's listing
 // tests are built on round 3's catalogue answer, so they come then (ADR 0052). Until then this
 // file is the store's own, and its empty case keeps the old one's words.
 
-// A test has no Next.js router, so a plain link stands in for next/link. Next.js's image loads
-// the root's React 18 under Node, so a plain image stands in for it.
+// A test has no Next.js router, so a plain link stands in for next/link, with an address written
+// out as Next.js writes one. Next.js's image loads the root's React 18 under Node, so a plain
+// image stands in for it.
 vi.mock("next/link", () => ({
-  default: ({ href, className, children }: ComponentProps<"a">) => (
-    <a href={href} className={className}>
+  default: ({
+    href,
+    children,
+    ...rest
+  }: Omit<ComponentProps<"a">, "href"> & { href: string | UrlObject }) => (
+    <a href={typeof href === "string" ? href : `${href.pathname}${href.search ?? ""}`} {...rest}>
       {children}
     </a>
   ),
@@ -25,9 +31,14 @@ vi.mock("next/image", () => ({
   // eslint-disable-next-line @next/next/no-img-element -- a test double for next/image
   default: ({ src, alt }: ComponentProps<"img">) => <img src={src} alt={alt} />,
 }))
-vi.mock("@/lib/data/pieces", () => ({ listPieces: vi.fn() }))
+vi.mock("next/navigation", () => ({
+  notFound: () => {
+    throw new Error("NEXT_HTTP_ERROR_FALLBACK;404")
+  },
+}))
+vi.mock("@/lib/data/pieces", () => ({ readCatalog: vi.fn() }))
 
-const read = vi.mocked(listPieces)
+const read = vi.mocked(readCatalog)
 
 const piece = (n: number): Piece => ({
   handle: `piece-${n}`,
@@ -36,7 +47,17 @@ const piece = (n: number): Piece => ({
   photo: `http://localhost:9000/static/piece-${n}.webp`,
 })
 
-const shop = async () => renderToStaticMarkup(await ShopPage())
+/** A page of the catalogue as readCatalog answers it: these cards, of `total` pieces. */
+const answer = (cards: Piece[], total: number, page = 1) => ({
+  cards,
+  total,
+  page,
+  page_size: 24,
+  page_count: Math.ceil(total / 24),
+})
+
+const shop = async (params: Record<string, string> = {}) =>
+  renderToStaticMarkup(await ShopPage({ searchParams: Promise.resolve(params) }))
 
 beforeEach(() => {
   read.mockReset()
@@ -44,17 +65,19 @@ beforeEach(() => {
 
 describe("the shop", () => {
   it("counts the pieces and lists each one as a card, its name an h2 under the page's h1", async () => {
-    read.mockResolvedValue([piece(1), piece(2), piece(3)])
+    read.mockResolvedValue(answer([piece(1), piece(2), piece(3)], 3))
     const markup = await shop()
 
     expect(markup).toMatch(/<h1[^>]*>All pieces<\/h1>/)
-    expect(markup).toContain("3 pieces")
+    expect(markup).toMatch(/<p role="status"[^>]*>3 pieces<\/p>/)
     expect(markup.match(/<li\b/g)).toHaveLength(3)
     expect(markup).toMatch(/<h2[^>]*><a href="\/products\/piece-1"[^>]*>Piece 1<\/a><\/h2>/)
+    // One page needs no pagination.
+    expect(markup).not.toContain('aria-label="Pagination"')
   })
 
   it("says the stall is empty in one sentence and leads home, with no count and no list", async () => {
-    read.mockResolvedValue([])
+    read.mockResolvedValue(answer([], 0))
     const markup = await shop()
 
     expect(markup).toMatch(/<h2[^>]*>No pieces here right now<\/h2>/)
@@ -62,5 +85,33 @@ describe("the shop", () => {
     expect(markup).toMatch(/href="\/"[^>]*>Back to home</)
     expect(markup).not.toMatch(/\d+ pieces?</)
     expect(markup).not.toContain("<ul")
+  })
+
+  it("reads its page from the address, and a page nobody could have meant as the first", async () => {
+    read.mockResolvedValue(answer([piece(25)], 73, 2))
+    await shop({ page: "2" })
+    await shop({ page: "two" })
+
+    expect(read.mock.calls).toEqual([[{ page: 2 }], [{ page: 1 }]])
+  })
+
+  it("counts every piece on each page, and links the pages under the grid, the page shown marked", async () => {
+    read.mockResolvedValue(answer([piece(25), piece(26)], 73, 2))
+    const markup = await shop({ page: "2" })
+
+    expect(markup).toMatch(/<p role="status"[^>]*>73 pieces<\/p>/)
+    expect(markup).toContain('aria-label="Pagination"')
+    expect(markup).toContain("Page 2 of 4")
+    expect(markup).toMatch(/<span[^>]*aria-current="page"[^>]*>2<\/span>/)
+    // The first page is the shop's bare address, and every other page carries its number.
+    expect(markup).toMatch(/<a href="\/shop"[^>]*data-slot="pagination-previous"/)
+    expect(markup).toMatch(/<a href="\/shop\?page=3"[^>]*aria-label="Page 3"/)
+    expect(markup).toMatch(/<a href="\/shop\?page=3"[^>]*data-slot="pagination-next"/)
+  })
+
+  it("is not found past its last page", async () => {
+    read.mockResolvedValue(answer([], 73, 5))
+
+    await expect(shop({ page: "5" })).rejects.toThrow("404")
   })
 })

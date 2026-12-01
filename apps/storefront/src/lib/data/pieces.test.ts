@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { readStore } from "@/lib/medusa/request"
 
-import { listPieces, readPiece, regionId } from "./pieces"
+import { readCatalog, readPiece, regionId } from "./pieces"
 
 // Which cache tag each catalogue read carries (ADR 0050), with the Store API read and Next.js's
 // cache stubbed. "use cache" does nothing under Vitest, so these cases read the calls that name
@@ -28,13 +28,15 @@ beforeEach(() => {
   vi.clearAllMocks()
   store.mockImplementation(
     async (_schema, path) =>
-      (path === "/store/regions" ? { regions: [{ id: REGION }] } : { products: [] }) as never
+      (path === "/store/regions"
+        ? { regions: [{ id: REGION }] }
+        : { products: [], count: 0 }) as never
   )
 })
 
 describe("the catalogue's reads", () => {
-  it("keep the newest pieces for an hour under the catalogue's tag, and the region under the settings'", async () => {
-    await listPieces(6)
+  it("keep the stall for an hour under the catalogue's tag, and the region under the settings'", async () => {
+    await readCatalog()
 
     expect(cacheTag.mock.calls).toEqual([["catalog"], ["settings"]])
     expect(cacheLife.mock.calls).toEqual([["hours"], ["hours"]])
@@ -49,7 +51,7 @@ describe("the catalogue's reads", () => {
   })
 
   it("wait for the request before a cached read, so no build asks Medusa", async () => {
-    await listPieces(6)
+    await readCatalog()
 
     expect(connection.mock.invocationCallOrder[0]).toBeLessThan(
       store.mock.invocationCallOrder[0] ?? 0
@@ -57,9 +59,36 @@ describe("the catalogue's reads", () => {
   })
 
   it("send no shopper's token or cart id, so every shopper can share an entry", async () => {
-    await Promise.all([listPieces(6), readPiece("sabai-basket"), regionId()])
+    await Promise.all([readCatalog(), readPiece("sabai-basket"), regionId()])
 
     expect(store).toHaveBeenCalled()
     for (const call of store.mock.calls) expect(call[3]).toBeUndefined()
+  })
+
+  it("list the stall newest first, and pieces saved in the same moment by their handle", async () => {
+    const product = (handle: string, created_at: string) => ({
+      handle,
+      title: handle,
+      created_at,
+      variants: [{ calculated_price: { calculated_amount: 750 } }],
+    })
+    store.mockImplementation(
+      async (_schema, path) =>
+        (path === "/store/regions"
+          ? { regions: [{ id: REGION }] }
+          : {
+              products: [
+                product("c-earlier", "2026-12-01T09:00:00.000Z"),
+                product("b-later", "2026-12-01T10:00:00.000Z"),
+                product("a-earlier", "2026-12-01T09:00:00.000Z"),
+              ],
+              count: 3,
+            }) as never
+    )
+
+    const { cards, total } = await readCatalog()
+
+    expect(cards.map((piece) => piece.handle)).toEqual(["b-later", "a-earlier", "c-earlier"])
+    expect(total).toBe(3)
   })
 })
