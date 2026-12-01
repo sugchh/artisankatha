@@ -13,11 +13,10 @@ import { BACKEND as BACKEND_URL } from "../stack/addresses"
 // listings read the catalogue through cached readers under the `catalog`
 // tag, and the backend posts that tag to the storefront's private
 // /api/revalidate when a product, its stock or its product_details change.
-// Each journey edits the scarlet spectacle case, a shown piece no other
-// journey reads, through the Admin API the dashboard calls, reads the
-// storefront's HTML as the server wrote it, and puts the piece back as it
-// found it; one restocks the sold turtle for the card a one-of-a-kind piece
-// in stock shows.
+// Each journey edits a Sabai basket, a shown piece no other journey reads,
+// through the Admin API the dashboard calls, reads the storefront's HTML as
+// the server wrote it, and puts the piece back as it found it; one restocks
+// the sold turtle for the card a one-of-a-kind piece in stock shows.
 //
 // A product_details save revalidates in its workflow's last step, so the
 // webhook has landed when the Admin route answers. An edit or a stock change
@@ -27,9 +26,10 @@ import { BACKEND as BACKEND_URL } from "../stack/addresses"
 // requested since, must show the change at its very next request; an
 // invalidation that serves stale content while it refreshes would answer that
 // request with the old page (ADR-108). The old journey watches the Sabai
-// craft page; the craft pages come with slice 41 (ADR 0051).
+// craft page; the craft pages come with slice 41 (ADR 0051), and the basket
+// is on the shop's first page (ADR 0053).
 
-const HANDLE = "scarlet-spiral-spectacle-case"
+const HANDLE = "pink-rim-round-lidded-basket"
 const PRODUCT = `/products/${HANDLE}`
 const CRAFT = "/shop"
 const IN_STOCK = "https://schema.org/InStock"
