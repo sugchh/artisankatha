@@ -4,7 +4,7 @@ import Link from "next/link"
 import { NEW_IN } from "@/components/layout/navigation"
 import { PieceGrid } from "@/components/piece/piece-card"
 import { buttonVariants, rowButton } from "@/components/ui/button-variants"
-import { listPieces } from "@/lib/data/pieces"
+import { readCatalog } from "@/lib/data/pieces"
 import { pageContainer } from "@/lib/layout"
 import { cn } from "@/lib/utils"
 
@@ -27,7 +27,7 @@ const shownAt = (index: number) => (index >= 4 ? "max-sm:hidden lg:hidden" : und
  * A button's classes show it with `inline-flex`, so cn drops that class where `hidden` comes after.
  */
 export async function JustInSection() {
-  const pieces = await listPieces(JUST_IN_PIECES)
+  const pieces = (await readCatalog()).cards.slice(0, JUST_IN_PIECES)
   if (pieces.length === 0) return null
   return (
     <section

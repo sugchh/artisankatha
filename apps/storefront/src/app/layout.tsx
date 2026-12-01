@@ -7,8 +7,11 @@ import "./theme.css"
 import { SiteFooter } from "@/components/layout/site-footer"
 import { SiteHeader } from "@/components/layout/site-header"
 import { SkipLink } from "@/components/layout/skip-link"
+import { env } from "@/lib/env"
 
 export const metadata: Metadata = {
+  // A page names its canonical as a path, and Next.js writes it on the site's own origin.
+  metadataBase: new URL(env().public.siteUrl),
   title: { default: "ArtisanKatha", template: "%s | ArtisanKatha" },
   description:
     "Indian craft pieces, each listed with its craft, its place and what you'll receive.",
