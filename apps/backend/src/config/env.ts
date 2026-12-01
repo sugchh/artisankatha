@@ -46,6 +46,9 @@ const Shape = z.object({
   STORE_CORS: originList.optional(),
   ADMIN_CORS: originList.optional(),
   AUTH_CORS: originList.optional(),
+  // The storefront on the store's own network, so plain http is allowed in production too.
+  STOREFRONT_INTERNAL_URL: httpUrl.optional(),
+  REVALIDATE_SECRET: z.string().optional(),
   RAZORPAY_KEY_ID: z
     .string()
     .regex(/^rzp_(test|live)_[A-Za-z0-9]+$/, "a Razorpay key id (rzp_test_… or rzp_live_…)")
@@ -64,16 +67,21 @@ type RuntimeConfig = Readonly<{
   storeCors: string
   adminCors: string
   authCors: string
+  /** Where the backend asks the storefront to drop a cache tag (lib/storefront-revalidate.ts). */
+  storefrontInternalUrl: string
+  /** What the storefront's POST /api/revalidate asks for: the same value in both apps. */
+  revalidateSecret: string
   /** Absent: the store takes cash only (ADR 0010). */
   razorpay: Readonly<{ keyId: string; keySecret: string }> | undefined
 }>
 
 export type BackendConfig = Readonly<{ phase: "build"; appEnv: AppEnv }> | RuntimeConfig
 
-// Medusa signs its tokens and cookies with these two.
-const SIGNING_SECRETS = ["JWT_SECRET", "COOKIE_SECRET"] as const
+// The store makes these itself: Medusa signs its tokens and cookies with the first two, and the
+// storefront asks for the third (ADR 0050).
+const OWN_SECRETS = ["JWT_SECRET", "COOKIE_SECRET", "REVALIDATE_SECRET"] as const
 // Any secret, the store's own or Razorpay's, is refused when it is a placeholder.
-const SECRETS = [...SIGNING_SECRETS, "RAZORPAY_KEY_SECRET"] as const
+const SECRETS = [...OWN_SECRETS, "RAZORPAY_KEY_SECRET"] as const
 const PLACEHOLDER = /supersecret|changeme|your_|replace_|generate_/i
 // The web addresses whose pages may call the backend from a browser.
 const ORIGIN_LISTS = ["STORE_CORS", "ADMIN_CORS", "AUTH_CORS"] as const
@@ -111,6 +119,8 @@ export function parseBackendEnv(source: EnvSource, phase: Phase): BackendConfig 
     storeCors: required("STORE_CORS"),
     adminCors: required("ADMIN_CORS"),
     authCors: required("AUTH_CORS"),
+    storefrontInternalUrl: required("STOREFRONT_INTERNAL_URL"),
+    revalidateSecret: required("REVALIDATE_SECRET"),
     razorpay: razorpayKeys(values, appEnv, violations),
   }
 
@@ -118,10 +128,10 @@ export function parseBackendEnv(source: EnvSource, phase: Phase): BackendConfig 
   return Object.freeze(config)
 }
 
-// A signing secret of 32 characters or more, and no placeholder in any secret.
+// A secret of the store's own of 32 characters or more, and no placeholder in any secret.
 function secretFaults(values: Values): string[] {
   const faults: string[] = []
-  for (const name of SIGNING_SECRETS) {
+  for (const name of OWN_SECRETS) {
     const length = values[name]?.length ?? 32
     if (length < 32) faults.push(`${name}: at least 32 characters`)
   }
