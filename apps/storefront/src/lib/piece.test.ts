@@ -28,6 +28,21 @@ describe("toPiece", () => {
     expect(toPiece(product)?.photo).toBe("http://localhost:9000/static/sarathi-1.webp")
   })
 
+  it("gives the photograph the operator put first in Admin, whatever order the answer has", () => {
+    const product = {
+      handle: "dokra-sarathi-figurine",
+      title: "Dokra Sarathi Figurine",
+      images: [
+        { url: "sarathi-back.webp", rank: 2 },
+        { url: "sarathi-front.webp", rank: 0 },
+        { url: "sarathi-side.webp", rank: 1 },
+      ],
+      variants: [{ calculated_price: { calculated_amount: 5200 } }],
+    }
+
+    expect(toPiece(product)?.photo).toBe("sarathi-front.webp")
+  })
+
   it("gives null for a product that has no price in the region", () => {
     const product = { handle: "unpriced-bowl", title: "Unpriced bowl", variants: [{}] }
 

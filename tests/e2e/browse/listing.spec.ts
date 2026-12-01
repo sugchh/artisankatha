@@ -1,0 +1,584 @@
+import { expect, test, type Locator, type Page } from "@playwright/test"
+
+import {
+  NOT_FOUND_HEADING,
+  chooseSort,
+  expectAccessible,
+  expectBrandCard,
+  expectCardsPerRow,
+  expectNoOverflow,
+  filterSheet,
+  filtersButton,
+  sortButton,
+  sortChoice,
+} from "./checks"
+
+// The listing journey (04 T4.3, E.4.2, E.9, E.7): /shop and a category from
+// the seeded catalogue the CI stack publishes, browsed through Caddy. The
+// header with its count, the filters where the listing has twelve or more
+// pieces (the filter sheet below 1440px, the facet panel from it), filters
+// and sort as one GET form, numbered pagination as real links, the canonical
+// and robots rule on every facet URL, and axe at 360 and 1280 px with
+// nothing overflowing the viewport.
+
+const PRICE = /^₹[\d,]+$/
+
+// Slice 4 puts the cards inside the shop's GET form, with its filters and sort. Until then they are
+// the main's articles (ADR 0052).
+function cards(page: Page): Locator {
+  return page.getByRole("main").getByRole("article")
+}
+
+// The toolbar's count is the page's one status region (05 §7.26).
+async function pieceCount(page: Page): Promise<number> {
+  const text = await page.getByRole("main").getByRole("status").textContent()
+  return Number(text?.match(/\d+/)?.[0])
+}
+
+// The cards' prices in the page's order, as numbers.
+async function prices(page: Page): Promise<number[]> {
+  const texts = await cards(page).getByText(PRICE).allTextContents()
+  expect(texts.length).toBeGreaterThan(0)
+  return texts.map((text) => Number(text.replace(/[₹,]/g, "")))
+}
+
+// The number a row or a button states: "Diary 9 pieces", "Show 9 diaries".
+async function numberIn(locator: Locator): Promise<number> {
+  return Number((await locator.textContent())?.match(/\d+/)?.[0])
+}
+
+async function expectCanonical(page: Page, path: string, index: boolean) {
+  const origin = new URL(page.url()).origin
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", `${origin}${path}`)
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+    "content",
+    index ? /^index, follow$/ : /^noindex, follow$/
+  )
+}
+
+test.skip("slice 4: the shop lists the catalogue with its count, its facets and its pages", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto("/shop")
+  const main = page.getByRole("main")
+  await expect(main.getByRole("heading", { level: 1 })).toHaveText("All pieces")
+  const breadcrumb = main.getByRole("navigation", { name: "Breadcrumb" })
+  await expect(
+    breadcrumb.getByRole("link", { name: isMobile ? "Back to Home" : "Home", exact: true })
+  ).toHaveAttribute("href", "/")
+
+  const total = await pieceCount(page)
+  expect(total).toBeGreaterThanOrEqual(12)
+  await expect(cards(page)).toHaveCount(Math.min(total, 24))
+  // Four across at 1280 px, the sheets' width, and two on a phone (ADR-243).
+  await expectCardsPerRow(cards(page), isMobile ? 2 : 4)
+  const first = cards(page).first()
+  await expect(first.getByRole("heading", { level: 2 })).toHaveText(/\S/)
+  await expect(first.getByRole("link")).toHaveAttribute("href", /^\/products\/[a-z0-9-]+$/)
+  await expect(first.getByRole("img")).toHaveAttribute("alt", /\S/)
+  await expect(first.getByText(PRICE)).toBeVisible()
+  // The shop has no photograph of its own, so its social card is the brand
+  // card (ADR-250).
+  await expectBrandCard(page)
+
+  // Below 1440px the filters are the Filters pill beside Sort, which opens
+  // the filter sheet; the facet panel's boxes stay in the GET form, hidden
+  // (05 §7.26, ADR-150).
+  const form = main.locator("form")
+  await expect(form).toHaveAttribute("action", "/shop")
+  await expect(form).not.toHaveAttribute("method", /post/i)
+  await expect(filtersButton(main)).toHaveAccessibleName("Filters")
+  await expect(filtersButton(main)).toHaveAttribute("aria-haspopup", "dialog")
+  await expect(page.locator("[data-facet-panel]")).toBeHidden()
+  expect(await form.locator('input[name="craft"]').count()).toBeGreaterThanOrEqual(2)
+  await expect(sortButton(main)).toHaveAccessibleName("Sort: Newest")
+  // No free-delivery note: the announcement bar says it (ADR-244).
+  await expect(main.getByText(/^Free delivery/)).toHaveCount(0)
+
+  // Numbered pagination as real links, the count on the page never the whole catalogue.
+  if (total > 24) {
+    const pagination = main.getByRole("navigation", { name: "Pagination" })
+    if (isMobile) {
+      // A phone's "Page 1 of 3" over one full-width "Next page" (05 §7.25).
+      await expect(pagination.getByText(/^Page 1 of \d+$/)).toBeVisible()
+      await expect(pagination.getByRole("link", { name: "Next page" })).toHaveAttribute(
+        "href",
+        "/shop?page=2"
+      )
+      await expect(pagination.getByRole("link", { name: /^Previous/ })).toHaveCount(0)
+    } else {
+      await expect(pagination.locator('[aria-current="page"]')).toHaveText("1")
+      await expect(pagination.getByRole("link", { name: "Page 2" })).toHaveAttribute(
+        "href",
+        "/shop?page=2"
+      )
+      await expect(pagination.getByRole("link", { name: "Next", exact: true })).toHaveAttribute(
+        "href",
+        "/shop?page=2"
+      )
+      // Page 1's Previous is drawn unavailable, with nowhere to go.
+      const previous = pagination.getByRole("link", { name: "Previous", exact: true })
+      await expect(previous).toHaveAttribute("aria-disabled", "true")
+      await expect(previous).not.toHaveAttribute("href")
+    }
+  }
+
+  await expectCanonical(page, "/shop", true)
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+})
+
+test.skip("slice 4: a filter and a sort are one GET form, and every state is a URL", async ({
+  page,
+}) => {
+  await page.goto("/shop")
+  const main = page.getByRole("main")
+  const before = await pieceCount(page)
+
+  // Choose the first craft in the filter sheet and apply it: the URL carries
+  // it, the chip records it, the count is the craft's own, and the page is
+  // not for the index.
+  await filtersButton(main).click()
+  const sheet = filterSheet(page)
+  const box = sheet.getByRole("group", { name: "Craft" }).getByRole("checkbox").first()
+  const label = (await box.locator("xpath=ancestor::label[1]").textContent())
+    ?.match(/^\D+/)?.[0]
+    ?.trim()
+  const key = await page
+    .locator(`[data-facet-panel] input[name="craft"]`)
+    .first()
+    .getAttribute("value")
+  await box.check()
+  await sheet.getByRole("button", { name: /^Show \d+ pieces?$/ }).click()
+  await expect(page).toHaveURL(new RegExp(`/shop\\?(?=.*craft=${key})`))
+  const chips = main.getByRole("list", { name: "Applied filters" })
+  const chip = chips.getByRole("link", { name: `Remove filter: ${label}` })
+  await expect(chip).toHaveAttribute("href", "/shop")
+  await expect(chips.getByRole("link", { name: "Clear all filters" })).toHaveAttribute(
+    "href",
+    "/shop"
+  )
+  const filtered = await pieceCount(page)
+  expect(filtered).toBeLessThanOrEqual(before)
+  expect(filtered).toBeGreaterThan(0)
+  await expectCanonical(page, "/shop", false)
+
+  // Sort by price, low to high, keeping the filter: the prices on the page
+  // never decrease.
+  await chooseSort(page, "Price, low to high")
+  await expect(page).toHaveURL(new RegExp(`/shop\\?(?=.*craft=${key})(?=.*sort=price_asc)`))
+  const ascending = await prices(page)
+  expect(ascending).toEqual([...ascending].sort((a, b) => a - b))
+
+  // The chip removes its filter, keeps the sort and returns to the first page.
+  await chip.click()
+  await expect(page).toHaveURL(/\/shop\?sort=price_asc$/)
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+})
+
+// The filter sheet (05 §7.26, §7.37; ADR-150), at 1280 and at 360: its
+// button counts the would-be result as the shopper chooses, from the
+// storefront's count route, and names the item type; a choice that matches
+// nothing reads "No pieces match" and applies nothing; once applied, the
+// toolbar counts exactly what the button stated, in its words. In the
+// seeded Home and living every diary is under ₹1,000 (board 3.11 draws the
+// same).
+test.skip("slice 4: the filter sheet counts what it will show, and the listing shows that many once applied", async ({
+  page,
+}) => {
+  await page.goto("/shop/home-and-living")
+  const main = page.getByRole("main")
+  const all = await pieceCount(page)
+  const filters = filtersButton(main)
+  await filters.click()
+  const sheet = filterSheet(page)
+  await expect(sheet.getByText(`Home and living, ${all} pieces`)).toBeVisible()
+  await expect(sheet.getByRole("button", { name: `Show ${all} pieces` })).toBeVisible()
+  await expect(sheet.getByRole("button", { name: "Clear all filters" })).toHaveCount(0)
+  // The groups in the panel's order.
+  await expect(sheet.locator("legend")).toHaveText(["Item type", "Craft", "Price"])
+
+  await sheet.getByRole("checkbox", { name: /^Diary\b/ }).check()
+  const show = sheet.getByRole("button", { name: /^Show \d+ diaries$/ })
+  await expect(show).toBeVisible()
+  const diaries = await numberIn(show)
+  expect(diaries).toBeGreaterThan(1)
+  await expect(sheet.getByRole("status")).toHaveText(`Show ${diaries} diaries`)
+
+  const band = sheet.getByRole("checkbox", { name: /^₹1,000 to ₹2,999\b/ })
+  await band.check()
+  const none = sheet.getByRole("button", { name: "No pieces match" })
+  await expect(none).toHaveAttribute("aria-disabled", "true")
+  // A press does nothing (an aria-disabled button stays focusable).
+  await none.focus()
+  await page.keyboard.press("Enter")
+  await expect(sheet).toBeVisible()
+  await expect(page).toHaveURL(/\/shop\/home-and-living$/)
+  await band.uncheck()
+  await expectAccessible(page)
+
+  await sheet.getByRole("button", { name: `Show ${diaries} diaries` }).click()
+  // The form carries its other fields too (the order, ADR-163).
+  await expect(page).toHaveURL(/\/shop\/home-and-living\?(?=.*type=diary)(?!.*price=)/)
+  await expect(sheet).toHaveCount(0)
+  await expect(filters).toBeFocused()
+  // The toolbar's count names the type as the button did (05 §7.26).
+  await expect(main.getByRole("status")).toHaveText(`${diaries} diaries`)
+  await expect(filters).toHaveAccessibleName("Filters, 1 applied")
+
+  // Under the diary, the crafts that make none stay, disabled at zero.
+  await filters.click()
+  const crafts = sheet.getByRole("group", { name: "Craft" })
+  const disabled = crafts.getByRole("checkbox", { disabled: true })
+  expect(await disabled.count()).toBeGreaterThan(0)
+  await expect(disabled.first().locator("xpath=ancestor::label[1]")).toHaveText(/0 pieces$/)
+  // "Clear all filters" clears the sheet's choices and counts the whole category again.
+  await sheet.getByRole("button", { name: "Clear all filters" }).click()
+  await expect(sheet.getByRole("button", { name: `Show ${all} pieces` })).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(sheet).toHaveCount(0)
+  await expect(filters).toBeFocused()
+  await expect(page).toHaveURL(/\/shop\/home-and-living\?(?=.*type=diary)(?!.*price=)/)
+  await expectNoOverflow(page)
+})
+
+// Two across below 640 px and three from 640 px, a 20 px gutter between
+// them, the rows 28 px apart until 768 px (ADR-263).
+for (const [width, perRow, gutter, rowGap] of [
+  [639, 2, 12, 24],
+  [640, 3, 20, 28],
+  [767, 3, 20, 28],
+] as const) {
+  test(`the shop is ${perRow} across at ${width} px`, async ({ page, isMobile }) => {
+    test.skip(isMobile, "the large phone's step is a desktop check")
+    await page.setViewportSize({ width, height: 1024 })
+    await page.goto("/shop")
+    await expectCardsPerRow(cards(page), perRow)
+    const [first, second, below] = await Promise.all(
+      [0, 1, perRow].map((index) => cards(page).nth(index).boundingBox())
+    )
+    expect(Math.round(second!.x - (first!.x + first!.width))).toBe(gutter)
+    expect(Math.round(below!.y - (first!.y + first!.height))).toBe(rowGap)
+    await expectNoOverflow(page)
+  })
+}
+
+test.skip("slice 4: at 768px the filter sheet opens and closes", async ({ page, isMobile }) => {
+  test.skip(isMobile, "the tablet check runs once, in the desktop project (ADR-137)")
+  await page.setViewportSize({ width: 768, height: 1024 })
+  await page.goto("/shop")
+  const filters = filtersButton(page.getByRole("main"))
+  await filters.click()
+  const sheet = filterSheet(page)
+  await expect(sheet).toBeVisible()
+  await sheet.getByRole("button", { name: "Close filters" }).click()
+  await expect(sheet).toHaveCount(0)
+  await expect(filters).toBeFocused()
+  await filters.click()
+  await expect(sheet).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(sheet).toHaveCount(0)
+  await expectNoOverflow(page)
+})
+
+// From 1440px the facet panel stands beside the grid (05 §4.7, §7.26): the
+// groups with their counts, six values then "Show N more", a ticked box
+// applying at once with no "Show pieces" once the page's scripts run, focus
+// back on the box, and the values with no pieces under the filter disabled.
+test.skip("slice 4: from 1440px the facet panel applies a ticked box at once", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "the panel is the wide screen's layout (05 §4.7)")
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto("/shop")
+  const main = page.getByRole("main")
+  const panel = page.locator("[data-facet-panel]")
+  await expect(panel).toBeVisible()
+  await expect(filtersButton(main)).toBeHidden()
+  await expect(panel.getByRole("button", { name: "Show pieces" })).toBeHidden()
+  await expect(panel.locator("legend")).toHaveText(["Item type", "Craft", "Price"])
+  const types = panel.getByRole("group", { name: "Item type" })
+  await expect(types.getByText(/^Show \d+ more$/)).toBeVisible()
+  const sidebar = await panel.boundingBox()
+  const card = await main.getByRole("article").first().boundingBox()
+  expect(sidebar && card && sidebar.x + sidebar.width <= card.x).toBe(true)
+  // Four across beside the panel too, never five (ADR-243).
+  await expectCardsPerRow(main.getByRole("article"), 4)
+
+  const box = panel.getByRole("checkbox", { name: /^Diary\b/ })
+  const diaries = await numberIn(box.locator("xpath=ancestor::label[1]"))
+  await box.check()
+  await expect(page).toHaveURL(/\/shop\?(?=.*type=diary)/)
+  expect(await pieceCount(page)).toBe(diaries)
+  await expect(panel.getByRole("checkbox", { name: /^Diary\b/ })).toBeChecked()
+  await expect(panel.getByRole("checkbox", { name: /^Diary\b/ })).toBeFocused()
+  const disabled = panel.getByRole("group", { name: "Craft" }).getByRole("checkbox", {
+    disabled: true,
+  })
+  expect(await disabled.count()).toBeGreaterThan(0)
+
+  // A value behind "Show N more": the group stays open, and focus on the
+  // box, through its tick and its untick.
+  await types.getByText(/^Show \d+ more$/).click()
+  const more = types.locator("details")
+  const value = await more.getByRole("checkbox").first().getAttribute("value")
+  const hidden = () => panel.locator(`input[name="type"][value="${value}"]`)
+  await hidden().check()
+  await expect(page).toHaveURL(new RegExp(`type=${value}`))
+  await expect(hidden()).toBeFocused()
+  await hidden().uncheck()
+  await expect(page).not.toHaveURL(new RegExp(`type=${value}`))
+  await expect(hidden()).toBeFocused()
+  await expect(more).toHaveAttribute("open", "")
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+})
+
+// Sort (05 §7.26, ADR-150, ADR-163): one pick reorders the listing. Below
+// 1440px, at 1280 and at 360, the pill opens the sort sheet; the order
+// applies the moment it is chosen, the sheet closes, focus is back on the
+// pill, which names the new order, and the order is in the address.
+test.skip("slice 4: a sort reorders the listing the moment it is chosen", async ({ page }) => {
+  await page.goto("/shop/home-and-living")
+  const main = page.getByRole("main")
+  const sort = sortButton(main)
+  await expect(sort).toHaveAccessibleName("Sort: Newest")
+  await expect(sort).toHaveAttribute("aria-haspopup", "dialog")
+  await sort.click()
+  const sheet = page.getByRole("dialog", { name: "Sort" })
+  await expect(sheet.getByRole("button", { name: "Newest" })).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  )
+  await expect(sheet.getByRole("button", { name: "Newest" })).toBeFocused()
+  await expectAccessible(page)
+  await sortChoice(page, "Price, high to low").click()
+  await expect(page).toHaveURL(/\/shop\/home-and-living\?sort=price_desc$/)
+  await expect(sheet).toHaveCount(0)
+  await expect(sort).toHaveAccessibleName("Sort: Price, high to low")
+  await expect(sort).toBeFocused()
+  await expect(sort).toHaveAttribute("aria-expanded", "false")
+  const descending = await prices(page)
+  expect(descending).toEqual([...descending].sort((a, b) => b - a))
+
+  // Escape closes the sheet with nothing changed, and focus goes back too.
+  await sort.click()
+  await expect(sheet).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(sheet).toHaveCount(0)
+  await expect(sort).toBeFocused()
+  await expect(page).toHaveURL(/\/shop\/home-and-living\?sort=price_desc$/)
+  await expectNoOverflow(page)
+})
+
+test.skip("slice 4: from 1440px Sort is a menu under its pill, by pointer and by keyboard", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "the menu is the wide screen's form (05 §7.26)")
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto("/shop/home-and-living")
+  const main = page.getByRole("main")
+  const sort = sortButton(main)
+  await expect(sort).toHaveAttribute("aria-haspopup", "menu")
+  await sort.click()
+  const menu = page.getByRole("menu", { name: "Sort by" })
+  await expect(menu.getByRole("menuitemradio", { name: "Newest" })).toHaveAttribute(
+    "aria-checked",
+    "true"
+  )
+  await expectAccessible(page)
+  await sortChoice(page, "Price, low to high").click()
+  await expect(page).toHaveURL(/\/shop\/home-and-living\?sort=price_asc$/)
+  await expect(menu).toHaveCount(0)
+  await expect(sort).toBeFocused()
+  const ascending = await prices(page)
+  expect(ascending).toEqual([...ascending].sort((a, b) => a - b))
+
+  // The keyboard opens the menu on the chosen order; the next one is an arrow away.
+  await page.keyboard.press("Enter")
+  await expect(menu.getByRole("menuitemradio", { name: "Price, low to high" })).toBeFocused()
+  await page.keyboard.press("ArrowDown")
+  await page.keyboard.press("Enter")
+  await expect(page).toHaveURL(/\/shop\/home-and-living\?sort=price_desc$/)
+  await expect(sort).toBeFocused()
+  await expect(sort).toHaveAccessibleName("Sort: Price, high to low")
+  await expectNoOverflow(page)
+})
+
+test.skip("slice 4: the second page is a real link with its own canonical", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto("/shop")
+  const main = page.getByRole("main")
+  // The seed must fill more than one page: a skip the run decides could hide the case for good (ADR 0052).
+  expect(await pieceCount(page)).toBeGreaterThan(24)
+  const pagination = main.getByRole("navigation", { name: "Pagination" })
+  await (
+    isMobile
+      ? pagination.getByRole("link", { name: "Next page" })
+      : pagination.getByRole("link", { name: "Page 2" })
+  ).click()
+  await expect(page).toHaveURL(/\/shop\?page=2$/)
+  expect(await cards(page).count()).toBeGreaterThan(0)
+  if (isMobile) {
+    await expect(pagination.getByText(/^Page 2 of \d+$/)).toBeVisible()
+  } else {
+    await expect(pagination.locator('[aria-current="page"]')).toHaveText("2")
+  }
+  await expect(
+    pagination.getByRole("link", { name: isMobile ? "Previous page" : "Previous", exact: true })
+  ).toHaveAttribute("href", "/shop")
+  await expectCanonical(page, "/shop?page=2", true)
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+})
+
+// The piece card (05 §7.9, §7.30; ADR-151, ADR-152) on two seeded textiles:
+// a small batch of three from the newest arrival batch, which no journey
+// buys, carries the arrival badge in its short date and "3 left" beside its
+// price; the made-to-order bedspread carries its badge and no count. The
+// one-of-a-kind card needs a piece in stock, which the seed has not, so the
+// revalidation journey restocks the sold turtle to check it.
+const SMALL_BATCH = "/products/ivory-bird-lotus-garden-saree"
+const MADE_TO_ORDER = "/products/bird-vine-medallion-bedspread"
+
+function cardFor(page: Page, href: string): Locator {
+  return cards(page).filter({ has: page.locator(`a[href="${href}"]`) })
+}
+
+test.skip("slice 27: a small batch's card counts what is left, and a made-to-order card shows only its badge", async ({
+  page,
+}) => {
+  await page.goto("/shop/textiles")
+  const batch = cardFor(page, SMALL_BATCH)
+  await expect(batch.locator('[data-slot="badge"]')).toHaveText(/^Arrived \d{1,2}\s\p{L}{3,4}$/u)
+  // A category mixes crafts, so its cards keep the craft and district (ADR-244).
+  await expect(batch.getByText("Kantha, Birbhum")).toBeVisible()
+  await expect(batch.getByText("3 left", { exact: true })).toBeVisible()
+
+  const made = cardFor(page, MADE_TO_ORDER)
+  await expect(made.locator('[data-slot="badge"]')).toHaveText("Made to order")
+  await expect(made.getByText(/\d+ left/)).toHaveCount(0)
+  await expectNoOverflow(page)
+})
+
+test.skip("slice 37: a category lists its own pieces under its name, and an unknown one is not found", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto("/shop/textiles")
+  const main = page.getByRole("main")
+  await expect(main.getByRole("heading", { level: 1 })).toHaveText("Textiles")
+  const breadcrumb = main.getByRole("navigation", { name: "Breadcrumb" })
+  await expect(
+    breadcrumb.getByRole("link", {
+      name: isMobile ? "Back to All pieces" : "All pieces",
+      exact: true,
+    })
+  ).toHaveAttribute("href", "/shop")
+  await expect(main.locator("form")).toHaveAttribute("action", "/shop/textiles")
+  const total = await pieceCount(page)
+  expect(total).toBeGreaterThan(0)
+  await expect(cards(page)).toHaveCount(Math.min(total, 24))
+  // The filters appear only from twelve pieces (E.4.2).
+  await expect(page.locator("[data-facet-panel]")).toHaveCount(total >= 12 ? 1 : 0)
+  await expect(filtersButton(main)).toHaveCount(total >= 12 ? 1 : 0)
+  await expect(main.getByText(/^Free delivery/)).toHaveCount(0)
+  await expectCanonical(page, "/shop/textiles", true)
+  await expectBrandCard(page)
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+
+  // The last page closes with the end panel: the rest of the stall, on the shop.
+  const lastPage = Math.ceil(total / 24)
+  if (lastPage > 1) await page.goto(`/shop/textiles?page=${lastPage}`)
+  await expect(main.getByText("That's every piece in Textiles")).toBeVisible()
+  await expect(main.getByText(/^\d+ more pieces? waits? in the rest of the stall\.$/)).toBeVisible()
+  await expect(main.getByRole("link", { name: /^See all \d+ pieces$/ })).toHaveAttribute(
+    "href",
+    "/shop"
+  )
+
+  await page.goto("/shop/no-such-category")
+  await expect(main.getByRole("heading", { level: 1 })).toHaveText(NOT_FOUND_HEADING)
+  // Next writes the noindex tag for a not-found route; every robots tag on
+  // the page must agree.
+  const robots = page.locator('meta[name="robots"]')
+  expect(await robots.count()).toBeGreaterThan(0)
+  for (const tag of await robots.all()) await expect(tag).toHaveAttribute("content", /noindex/)
+})
+
+test.skip("slice 4: the server writes the filters and sort as one plain GET form, whole", async ({
+  page,
+}) => {
+  // The form is HTML the server wrote, read as a crawler reads it: no
+  // method, so GET; the facets and the three orders as named fields; submit
+  // buttons for both, and the Filters pill as a disclosure. (With scripts
+  // off in a browser the streamed listing stays hidden, a property of the
+  // rendering model on every page, ADR-100.)
+  const response = await page.request.get("/shop")
+  expect(response.ok()).toBe(true)
+  const html = await response.text()
+  expect(html).toMatch(/<form[^>]* action="\/shop"[^>]*>/)
+  expect(html).not.toMatch(/<form[^>]* method=/)
+  expect(html).toMatch(/<input type="checkbox"[^>]* name="craft"[^>]* value="[a-z-]+"/)
+  expect(html.match(/<input type="radio"[^>]* name="sort"/g)).toHaveLength(3)
+  expect(html).toMatch(/<input type="radio"[^>]* name="sort" checked="" value="newest"/)
+  expect(html).toContain(">Show pieces</button>")
+  expect(html).toMatch(
+    /<details data-filters-toggle="">\s*<summary aria-label="Filters" aria-controls="listing-filters"/
+  )
+  expect(html).toContain(">Sort</button>")
+  expect(html).toContain('href="/shop?page=2"')
+})
+
+test.skip("slice 4: with the page's scripts off, Sort is a form whose submit sorts", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({ baseURL, javaScriptEnabled: false })
+  const page = await context.newPage()
+  await page.goto("/shop")
+  // The listing streams into a hidden section the page's scripts would
+  // reveal (ADR-100); the form inside it is whole, and the browser submits
+  // it as it would for a shopper: the chosen radio, then the Sort button.
+  const form = page.locator('form[action="/shop"]')
+  await form
+    .locator('input[name="sort"][value="price_asc"]')
+    .evaluate((radio: HTMLInputElement) => (radio.checked = true))
+  const submit = form.locator('button[type="submit"]', { hasText: /^Sort$/ })
+  await submit.evaluate((button: HTMLButtonElement) => button.form?.requestSubmit(button))
+  await page.waitForURL(/\/shop\?sort=price_asc$/)
+  const listed = (await page.locator("article").getByText(PRICE).allTextContents()).map((text) =>
+    Number(text.replace(/[₹,]/g, ""))
+  )
+  expect(listed.length).toBeGreaterThan(0)
+  expect(listed).toEqual([...listed].sort((a, b) => a - b))
+  await context.close()
+})
+
+test.skip("slice 4: with the page's scripts off, the filters are a form whose Show pieces filters", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({ baseURL, javaScriptEnabled: false })
+  const page = await context.newPage()
+  await page.goto("/shop/home-and-living")
+  // As with Sort: the form is whole inside the hidden streamed section; the
+  // browser submits the ticked box with "Show pieces".
+  const form = page.locator('form[action="/shop/home-and-living"]')
+  await form
+    .locator('input[name="type"][value="diary"]')
+    .evaluate((box: HTMLInputElement) => (box.checked = true))
+  const submit = form.locator('button[type="submit"]', { hasText: /^Show pieces$/ })
+  await submit.evaluate((button: HTMLButtonElement) => button.form?.requestSubmit(button))
+  await page.waitForURL(/\/shop\/home-and-living\?(?=.*type=diary)/)
+  await expect(page.locator('a[aria-label="Remove filter: Diary"]')).toHaveCount(1)
+  await expect(page.locator('input[name="type"][value="diary"]')).toBeChecked()
+  await context.close()
+})
