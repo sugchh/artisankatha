@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 
-import { PIECE_GRID, PieceCard, firstRowFetch } from "@/components/piece/piece-card"
+import { PieceGrid } from "@/components/piece/piece-card"
 import { listPieces } from "@/lib/data/pieces"
 import { pageContainer } from "@/lib/layout"
 
@@ -17,13 +17,7 @@ export default async function ShopPage() {
     <div className={`${pageContainer} py-12`}>
       <h1 className="text-h1">All pieces</h1>
       <p className="mt-3 font-bold">{count}</p>
-      <ul role="list" className={`mt-8 ${PIECE_GRID}`}>
-        {pieces.map((piece, index) => (
-          <li key={piece.handle}>
-            <PieceCard piece={piece} as="h2" fetch={firstRowFetch(index)} />
-          </li>
-        ))}
-      </ul>
+      <PieceGrid pieces={pieces} as="h2" className="mt-8" />
     </div>
   )
 }

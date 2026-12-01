@@ -2,7 +2,7 @@ import { ArrowRightIcon } from "lucide-react"
 import Link from "next/link"
 
 import { NEW_IN } from "@/components/layout/navigation"
-import { PIECE_GRID, PieceCard, firstRowFetch } from "@/components/piece/piece-card"
+import { PieceGrid } from "@/components/piece/piece-card"
 import { buttonVariants, rowButton } from "@/components/ui/button-variants"
 import { listPieces } from "@/lib/data/pieces"
 import { pageContainer } from "@/lib/layout"
@@ -46,13 +46,7 @@ export async function JustInSection() {
           <ArrowRightIcon size={20} focusable="false" />
         </Link>
       </div>
-      <ul role="list" className={`mt-6 lg:mt-8 ${PIECE_GRID}`}>
-        {pieces.map((piece, index) => (
-          <li key={piece.handle} className={shownAt(index)}>
-            <PieceCard piece={piece} as="h3" fetch={firstRowFetch(index)} />
-          </li>
-        ))}
-      </ul>
+      <PieceGrid pieces={pieces} as="h3" className="mt-6 lg:mt-8" cellClassName={shownAt} />
       <Link href={NEW_IN.href} className={cn(rowButton("outline"), "mt-8 md:hidden")}>
         {SEE_ALL}
         <ArrowRightIcon size={20} focusable="false" />
