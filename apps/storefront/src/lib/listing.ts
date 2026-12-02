@@ -18,3 +18,11 @@ export function pageWindow(page: number, pageCount: number): PageItem[] {
   if (page >= pageCount - 3) return [1, "gap", ...range(pageCount - 4, pageCount)]
   return [1, "gap", page - 1, page, page + 1, "gap", pageCount]
 }
+
+/**
+ * Whether a listing has the page its address asks for. The first page always is one, so a listing
+ * with no pieces shows its empty state, and any page past the last is an address nobody was given.
+ */
+export function hasPage({ page, page_count }: Readonly<{ page: number; page_count: number }>) {
+  return page === 1 || page <= page_count
+}

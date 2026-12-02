@@ -5,3 +5,8 @@
 export function pieces(count: number): string {
   return `${count} ${count === 1 ? "piece" : "pieces"}`
 }
+
+/** A listing's description for a search engine: "Every piece in the stall, the newest first, …". */
+export function listingDescription(opening: string): string {
+  return `${opening}, the newest first, each with its photograph and price.`
+}
