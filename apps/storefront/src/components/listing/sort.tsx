@@ -6,19 +6,13 @@ import { toolbarPillStyles } from "@/components/listing/toolbar-pill"
 import { buttonVariants } from "@/components/ui/button-variants"
 import { Radio } from "@/components/ui/choice"
 import { menuListStyles, menuRowStyles } from "@/components/ui/menu-styles"
+import { SORT_LABELS } from "@/lib/copy"
 
 // Sort (DESIGN.md, Sort), as the server writes it: a disclosure that needs no script. The pill is
 // its summary. It opens a list of the three sort orders as radios, the current one checked, over a
 // "Sort" button. The radios are fields of the listing's form, so the button submits them and the
 // sort order lands in the address (ADR 0057). A Server Component: none of this goes to the browser
 // as script.
-
-/** What a shopper reads for each sort order. */
-const SORT_LABELS: Readonly<Record<CatalogSort, string>> = {
-  newest: "Newest",
-  price_asc: "Price, low to high",
-  price_desc: "Price, high to low",
-}
 
 // The toolbar's pill in a sutli edge. `group/sort` sits on the details, so the chevron can turn
 // while it is open.
