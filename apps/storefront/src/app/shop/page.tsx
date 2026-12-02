@@ -33,6 +33,7 @@ export default async function ShopPage({ searchParams }: Props) {
     <ListingPage
       trail={[CRUMBS.home]}
       page={CRUMBS.shop}
+      sort={sort}
       catalogue={catalogue}
       // The shop is where every other way leads, so an empty one leads home.
       wayOn={{ label: "Back to home", path: CRUMBS.home.path }}

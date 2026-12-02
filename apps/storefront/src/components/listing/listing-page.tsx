@@ -1,10 +1,11 @@
-import { listingSearch } from "@artisankatha/shared"
+import { listingSearch, type CatalogSort } from "@artisankatha/shared"
 import Link from "next/link"
 
 import { EmptyState } from "@/components/feedback/empty-state"
 import type { Crumb } from "@/components/layout/navigation"
 import { PageBreadcrumb } from "@/components/layout/page-breadcrumb"
 import { ListingPagination } from "@/components/listing/listing-pagination"
+import { Sort } from "@/components/listing/sort"
 import { PieceGrid } from "@/components/piece/piece-card"
 import { buttonVariants } from "@/components/ui/button-variants"
 import type { CatalogResult } from "@/lib/catalogue"
@@ -14,13 +15,14 @@ import { pageContainer } from "@/lib/layout"
 /**
  * A listing as a page: the shop, and each kind of piece. The trail, then the listing's name as the
  * h1, with the operator's sentence about it when there is one: under the h1, and beside it from
- * 1,024 px. Then the count, the cards and the pages. Each page file reads its own catalogue and
- * hands it over, so this part reads nothing.
+ * 1,024 px. Then one form: the toolbar with the count and Sort, the cards and the pages. Each page
+ * file reads its own catalogue and hands it over, so this part reads nothing.
  */
 export function ListingPage({
   trail,
   page,
   intro = null,
+  sort,
   catalogue,
   wayOn,
 }: {
@@ -30,6 +32,8 @@ export function ListingPage({
   page: Crumb
   /** A sentence under the name. Only a category has one, and only when the operator wrote it. */
   intro?: string | null
+  /** The sort order the cards are in: Sort shows it, and each page's link keeps it. */
+  sort: CatalogSort
   catalogue: CatalogResult
   /** Where a listing with no pieces sends the shopper. */
   wayOn: Readonly<{ label: string; path: string }>
@@ -44,7 +48,7 @@ export function ListingPage({
         ) : null}
       </div>
       {catalogue.total === 0 ? (
-        // No count over nothing: the empty state, and one way on.
+        // No count and no Sort over nothing: the empty state, and one way on.
         <div className="mt-8">
           <EmptyState
             heading="No pieces here right now"
@@ -60,20 +64,30 @@ export function ListingPage({
           />
         </div>
       ) : (
-        <>
-          {/* The page's one status. Next.js reads the new title out after a page turn. */}
-          <p role="status" className="mt-3 font-bold">
-            {pieces(catalogue.total)}
-          </p>
+        // The listing is one plain HTML form with no method, so the browser sends it with GET: a
+        // submit asks for this listing's own path with the form's fields as the query. Sort's
+        // radios are its fields today, so every sort order is an address, and the form works with
+        // or without the page's scripts. A submit names no page, so a new sort order starts on
+        // the first one. A submit loads the page afresh: lesson 54's pill changes that (ADR 0057).
+        <form action={page.path} className="mt-8">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+            {/* The page's one status. Next.js reads the new title out after a page turn. */}
+            <p role="status" className="font-bold">
+              {pieces(catalogue.total)}
+            </p>
+            <div className="ml-auto max-w-full">
+              <Sort sort={sort} />
+            </div>
+          </div>
           <PieceGrid pieces={catalogue.cards} as="h2" className="mt-8" />
           {catalogue.page_count > 1 ? (
             <ListingPagination
               page={catalogue.page}
               pageCount={catalogue.page_count}
-              hrefFor={(to) => ({ pathname: page.path, search: listingSearch({ page: to }) })}
+              hrefFor={(to) => ({ pathname: page.path, search: listingSearch({ sort, page: to }) })}
             />
           ) : null}
-        </>
+        </form>
       )}
     </div>
   )

@@ -55,6 +55,7 @@ export default async function CategoryPage({ params, searchParams }: Props) {
       trail={[CRUMBS.home, CRUMBS.shop]}
       page={crumb(category)}
       intro={category.description}
+      sort={sort}
       catalogue={catalogue}
       // A category empties the day its last piece sells. The rest of the stall is one step away.
       wayOn={{ label: "See all pieces", path: CRUMBS.shop.path }}
