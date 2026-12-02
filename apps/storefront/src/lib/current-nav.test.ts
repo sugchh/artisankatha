@@ -31,7 +31,7 @@ describe("currentNavItem", () => {
     expect(current("/shop?sort=price_asc")).toBe("New in")
   })
 
-  it.skip("slice 37: keeps a category's own item when the category is filtered by price", () => {
+  it("keeps a category's own item when the category is filtered by price", () => {
     expect(current("/shop/textiles?price=under-1000")).toBe("Textiles")
   })
 

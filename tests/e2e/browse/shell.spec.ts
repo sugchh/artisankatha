@@ -8,6 +8,7 @@ import {
   expectCardsPerRow,
   expectFocusNeverBehindBar,
   expectNoOverflow,
+  expectPageHeading,
   expectTextInsideBoxes,
   filterSheet,
   filtersButton,
@@ -1011,7 +1012,7 @@ test.skip("slice 42: the header search submits a GET to /search", async ({ page,
 // account's row over its rows, keeps the focus inside, closes on Escape and
 // gives the focus back to its button; a row leads to its page and closes the
 // menu, and on that page the row is marked as the page shown (ADR 0042).
-test("below 1,024 px the menu leads to the shop, gives the focus back, and marks the shop", async ({
+test("below 1,024 px the menu leads to the shop and each kind of piece, gives the focus back, and marks the page shown", async ({
   page,
   isMobile,
 }) => {
@@ -1027,14 +1028,16 @@ test("below 1,024 px the menu leads to the shop, gives the focus back, and marks
   await expect(menu).toBeVisible()
   await expect(menu.getByRole("link", { name: "artisankatha, home" })).toBeVisible()
   const rows = menu.getByRole("navigation", { name: "Menu" }).getByRole("link")
-  await expectTargets(rows, [["New in", "/shop"]])
+  // New in and the four kinds of piece: the old menu's rows whose pages the store builds.
+  const built = NAV.slice(0, 5)
+  await expectTargets(rows, built)
   await expect(rows.first()).not.toHaveAttribute("aria-current")
   const signIn = menu.getByRole("link", { name: "Sign in" })
   await expect(signIn).toHaveAttribute("href", "/login")
   expect((await signIn.boundingBox())!.y).toBeLessThan((await rows.first().boundingBox())!.y)
   await expectAccessible(page)
   // Past the last row, Base UI's guard sends the focus back to the first, a moment after the press.
-  for (let press = 0; press < 4; press++) {
+  for (let press = 0; press < built.length + 3; press++) {
     await page.keyboard.press("Tab")
     await expect
       .poll(() => menu.evaluate((dialog) => dialog.contains(document.activeElement)))
@@ -1050,6 +1053,18 @@ test("below 1,024 px the menu leads to the shop, gives the focus back, and marks
   await expect(menu).toBeHidden()
   await open.click()
   await expect(rows.first()).toHaveAttribute("aria-current", "page")
+
+  // A kind of piece's row leads to its category's page, headed by the row's words, and on that
+  // page it is the one row marked (ADR 0055).
+  for (const [label] of built.slice(1)) {
+    const row = rows.and(menu.getByRole("link", { name: label, exact: true }))
+    await row.click()
+    await expectPageHeading(page.getByRole("main"), label)
+    await expect(menu).toBeHidden()
+    await open.click()
+    await expect(row).toHaveAttribute("aria-current", "page")
+    await expect(menu.locator('[aria-current="page"]')).toHaveCount(1)
+  }
   await page.keyboard.press("Escape")
   await expect(menu).toBeHidden()
 })

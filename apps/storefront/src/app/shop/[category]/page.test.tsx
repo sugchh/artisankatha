@@ -1,0 +1,167 @@
+import { toPaise } from "@artisankatha/shared"
+import type { ComponentProps } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import type { UrlObject } from "node:url"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+import { readCategory } from "@/lib/data/category"
+import { readCatalog } from "@/lib/data/pieces"
+import type { Piece } from "@/lib/piece"
+
+import CategoryPage, { generateMetadata } from "./page"
+
+// A kind of piece's page as the server draws it, with the category's and the catalogue's reads
+// stubbed. The old store's listing tests come with round 3's catalogue answer (ADR 0052), so this
+// file is the store's own, and its empty case keeps the old one's words.
+
+// A test has no Next.js router, so a plain link stands in for next/link, with an address written
+// out as Next.js writes one. Next.js's image loads the root's React 18 under Node, so a plain
+// image stands in for it.
+vi.mock("next/link", () => ({
+  default: ({
+    href,
+    children,
+    ...rest
+  }: Omit<ComponentProps<"a">, "href"> & { href: string | UrlObject }) => (
+    <a href={typeof href === "string" ? href : `${href.pathname}${href.search ?? ""}`} {...rest}>
+      {children}
+    </a>
+  ),
+}))
+vi.mock("next/image", () => ({
+  // eslint-disable-next-line @next/next/no-img-element -- a test double for next/image
+  default: ({ src, alt }: ComponentProps<"img">) => <img src={src} alt={alt} />,
+}))
+vi.mock("next/navigation", () => ({
+  notFound: () => {
+    throw new Error("NEXT_HTTP_ERROR_FALLBACK;404")
+  },
+}))
+vi.mock("@/lib/data/pieces", () => ({ readCatalog: vi.fn() }))
+vi.mock("@/lib/data/category", () => ({ readCategory: vi.fn() }))
+
+const read = vi.mocked(readCatalog)
+const category = vi.mocked(readCategory)
+
+const TEXTILES = { name: "Textiles", handle: "textiles", description: null }
+
+const piece = (n: number): Piece => ({
+  handle: `piece-${n}`,
+  title: `Piece ${n}`,
+  price: toPaise(1250),
+  photo: `http://localhost:9000/static/piece-${n}.webp`,
+})
+
+/** A page of the catalogue as readCatalog answers it: these cards, of `total` pieces. */
+const answer = (cards: Piece[], total: number, page = 1) => ({
+  cards,
+  total,
+  page,
+  page_size: 24,
+  page_count: Math.ceil(total / 24),
+})
+
+const props = (handle: string, search: Record<string, string> = {}) => ({
+  params: Promise.resolve({ category: handle }),
+  searchParams: Promise.resolve(search),
+})
+
+const open = async (handle: string, search?: Record<string, string>) =>
+  renderToStaticMarkup(await CategoryPage(props(handle, search)))
+
+beforeEach(() => {
+  read.mockReset()
+  category.mockReset()
+  category.mockImplementation(async (handle) => (handle === "textiles" ? TEXTILES : null))
+})
+
+describe("a kind of piece's page", () => {
+  it("is headed by the category's name, and counts and lists only its pieces", async () => {
+    read.mockResolvedValue(answer([piece(1), piece(2)], 2))
+    const markup = await open("textiles")
+
+    expect(markup).toMatch(/<h1[^>]*>Textiles<\/h1>/)
+    expect(markup).toMatch(/<p role="status"[^>]*>2 pieces<\/p>/)
+    expect(markup.match(/<article\b/g)).toHaveLength(2)
+    expect(read.mock.calls).toEqual([[{ category: "textiles", page: 1 }]])
+  })
+
+  it("opens with its trail: Home and All pieces as links, then the category as the page shown", async () => {
+    read.mockResolvedValue(answer([piece(1)], 1))
+    const markup = await open("textiles")
+    const trail = markup.match(/<nav aria-label="Breadcrumb".*?<\/nav>/)?.[0] ?? ""
+
+    expect(trail).toMatch(/<a[^>]*href="\/"[^>]*>Home<\/a>/)
+    expect(trail).toMatch(/<a[^>]*href="\/shop"[^>]*>All pieces<\/a>/)
+    expect(trail).toMatch(/<li[^>]*aria-current="page"[^>]*>Textiles<\/li>/)
+    // A phone's one link leads to the nearest parent, the shop.
+    expect(trail).toMatch(
+      /<a[^>]*href="\/shop"[^>]*data-slot="breadcrumb-back".*<span class="sr-only">Back to <\/span>All pieces/
+    )
+  })
+
+  it("shows the operator's sentence about the category under its name, and nothing without one", async () => {
+    read.mockResolvedValue(answer([piece(1)], 1))
+    expect(await open("textiles")).toMatch(/<h1[^>]*>Textiles<\/h1><\/div>/)
+
+    category.mockResolvedValue({ ...TEXTILES, description: "Stoles, sarees and quilts." })
+    expect(await open("textiles")).toMatch(
+      /<h1[^>]*>Textiles<\/h1><p[^>]*>Stoles, sarees and quilts\.<\/p><\/div>/
+    )
+  })
+
+  it("is not found for a handle Medusa has no category for, and reads no pieces for it", async () => {
+    await expect(open("sarees-of-the-week")).rejects.toThrow("404")
+
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  it("is a page with no count and one way on, to the shop, while the category has no pieces", async () => {
+    read.mockResolvedValue(answer([], 0))
+    const markup = await open("textiles")
+
+    expect(markup).toMatch(/<h1[^>]*>Textiles<\/h1>/)
+    expect(markup).toMatch(/<h2[^>]*>No pieces here right now<\/h2>/)
+    expect(markup).toMatch(/href="\/shop"[^>]*>See all pieces</)
+    expect(markup).not.toMatch(/\d+ pieces?</)
+  })
+
+  it("keeps the category in each page's link, and is not found past its last page", async () => {
+    read.mockResolvedValue(answer([piece(25)], 36, 2))
+    const markup = await open("textiles", { page: "2" })
+
+    expect(read.mock.calls).toEqual([[{ category: "textiles", page: 2 }]])
+    expect(markup).toContain("Page 2 of 2")
+    expect(markup).toMatch(/<a href="\/shop\/textiles"[^>]*data-slot="pagination-previous"/)
+
+    read.mockResolvedValue(answer([], 36, 3))
+    await expect(open("textiles", { page: "3" })).rejects.toThrow("404")
+  })
+})
+
+describe("a kind of piece's metadata", () => {
+  it("titles the page with the category's name and points at its own address", async () => {
+    expect(await generateMetadata(props("textiles"))).toMatchObject({
+      title: "Textiles",
+      description: "Textiles from the stall, the newest first, each with its photograph and price.",
+      alternates: { canonical: "/shop/textiles" },
+      robots: { index: true, follow: true },
+    })
+    expect(await generateMetadata(props("textiles", { page: "2" }))).toMatchObject({
+      title: "Textiles, page 2",
+      alternates: { canonical: "/shop/textiles?page=2" },
+    })
+  })
+
+  it("describes the category in the operator's words when there are some", async () => {
+    category.mockResolvedValue({ ...TEXTILES, description: "Stoles, sarees and quilts." })
+
+    expect(await generateMetadata(props("textiles"))).toMatchObject({
+      description: "Stoles, sarees and quilts.",
+    })
+  })
+
+  it("is titled as not found for a handle Medusa has no category for", async () => {
+    expect(await generateMetadata(props("sarees-of-the-week"))).toEqual({ title: "Page not found" })
+  })
+})

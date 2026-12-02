@@ -464,7 +464,7 @@ test.skip("slice 27: a small batch's card counts what is left, and a made-to-ord
   await expectNoOverflow(page)
 })
 
-test.skip("slice 37: a category lists its own pieces under its name, and an unknown one is not found", async ({
+test("a category lists its own pieces under its name, and an unknown one is not found", async ({
   page,
   isMobile,
 }) => {
@@ -478,18 +478,36 @@ test.skip("slice 37: a category lists its own pieces under its name, and an unkn
       exact: true,
     })
   ).toHaveAttribute("href", "/shop")
-  await expect(main.locator("form")).toHaveAttribute("action", "/shop/textiles")
   const total = await pieceCount(page)
   expect(total).toBeGreaterThan(0)
   await expect(cards(page)).toHaveCount(Math.min(total, 24))
+  await expect(main.getByText(/^Free delivery/)).toHaveCount(0)
+  await expectCanonical(page, "/shop/textiles", true)
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+
+  await page.goto("/shop/no-such-category")
+  await expect(main.getByRole("heading", { level: 1 })).toHaveText(NOT_FOUND_HEADING)
+  // Next writes the noindex tag for a not-found route; every robots tag on
+  // the page must agree.
+  const robots = page.locator('meta[name="robots"]')
+  expect(await robots.count()).toBeGreaterThan(0)
+  for (const tag of await robots.all()) await expect(tag).toHaveAttribute("content", /noindex/)
+})
+
+// The lines of the old category journey above that wait, moved here whole (ADR 0055): the
+// listing's form and its filters come with slice 4, and the brand card and the end panel with it.
+test.skip("slice 4: a category's listing is one form, with its filters from twelve pieces, the brand card and the end panel", async ({
+  page,
+}) => {
+  await page.goto("/shop/textiles")
+  const main = page.getByRole("main")
+  await expect(main.locator("form")).toHaveAttribute("action", "/shop/textiles")
+  const total = await pieceCount(page)
   // The filters appear only from twelve pieces (E.4.2).
   await expect(page.locator("[data-facet-panel]")).toHaveCount(total >= 12 ? 1 : 0)
   await expect(filtersButton(main)).toHaveCount(total >= 12 ? 1 : 0)
-  await expect(main.getByText(/^Free delivery/)).toHaveCount(0)
-  await expectCanonical(page, "/shop/textiles", true)
   await expectBrandCard(page)
-  await expectNoOverflow(page)
-  await expectAccessible(page)
 
   // The last page closes with the end panel: the rest of the stall, on the shop.
   const lastPage = Math.ceil(total / 24)
@@ -500,14 +518,6 @@ test.skip("slice 37: a category lists its own pieces under its name, and an unkn
     "href",
     "/shop"
   )
-
-  await page.goto("/shop/no-such-category")
-  await expect(main.getByRole("heading", { level: 1 })).toHaveText(NOT_FOUND_HEADING)
-  // Next writes the noindex tag for a not-found route; every robots tag on
-  // the page must agree.
-  const robots = page.locator('meta[name="robots"]')
-  expect(await robots.count()).toBeGreaterThan(0)
-  for (const tag of await robots.all()) await expect(tag).toHaveAttribute("content", /noindex/)
 })
 
 test.skip("slice 4: the server writes the filters and sort as one plain GET form, whole", async ({
