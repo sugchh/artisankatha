@@ -82,5 +82,6 @@ An exception names its rule, its path, its reason, its owner and the day it ends
 | --------------------------- | ----------------------------------------------------------------------- | ---------------- |
 | No high advisory stays open | cross-spawn, GHSA-ghv9-86vm-4v8m (Windows only)                         | 8 December 2026  |
 | No high advisory stays open | react-router, GHSA-2rq8-3rm6-2w8f and GHSA-qhgm-jj2j-75wj (server only) | 15 December 2026 |
+| No high advisory stays open | react-router, GHSA-x8j4-g9rr-8j87 (Admin's browser tab only)            | 15 December 2026 |
 
 An exception to the audit is an entry in `audit-exceptions.json`: the advisory's id, the package and its path, the reason, the owner and the day it ends, as `YYYY-MM-DD`. From the day after it ends, the check stops again (ADR 0014).
