@@ -3,31 +3,51 @@ import { MenuIcon } from "lucide-react"
 import { Lockup } from "@/components/layout/lockup"
 import { MenuAccount } from "@/components/layout/menu-sections"
 import { MobileNav } from "@/components/layout/mobile-nav"
-import { MENU_NAV } from "@/components/layout/navigation"
+import { NavLinks } from "@/components/layout/nav-links"
+import { MENU_NAV, PRIMARY_NAV } from "@/components/layout/navigation"
 import { SessionLinks } from "@/components/layout/session-links"
+import { pageContainer } from "@/lib/layout"
 
-// The header of every page (DESIGN.md, Header): one row over a jute rule.
+// The header of every page (DESIGN.md, Header): one row over a jute rule, then from 768 px the
+// navigation over a rule of its own.
 // - Below 768 px a 56 px row, 8 px and 12 px in from the screen's edges: the menu's button and the
-//   lockup at the left, the account and the bag 4 px apart at the right.
-// - From 768 px the page's margins, 12 px above and below, and 8 px between the icons. The menu's
-//   button stays until 1,024 px, where the navigation's row will take its place.
+//   lockup at the left, the account and the bag 4 px apart at the right. The navigation is in the
+//   menu.
+// - From 768 px the page's margins, 12 px above and below, and 8 px between the icons. Under the
+//   row's rule the navigation is a strip, 12 px from each rule, and the menu's button stays.
+// - From 1,024 px the navigation is a centred row, 8 px from each rule, and the menu's button is
+//   gone.
 const ROW =
   "mx-auto box-content flex min-h-14 max-w-page items-center gap-x-1 pr-3 pl-2 md:min-h-0 md:gap-x-2 md:px-8 md:py-3 lg:px-10 xl:px-16"
+// Until 1,024 px the strip reaches over the page's 32 px margins to the screen's edges and scrolls
+// sideways there. Its list takes the margin back as padding (nav-links.tsx), so the first item
+// starts on the column line, and an item that focus scrolls into view keeps a margin's room.
+const STRIP =
+  "-mx-8 overflow-x-auto overscroll-x-contain scroll-px-8 py-3 lg:mx-0 lg:overflow-visible lg:py-2"
 
 export function SiteHeader() {
   return (
-    <header className="border-b-1 border-jute">
-      <div className={ROW}>
-        <div className="flex lg:hidden">
-          <MobileNav items={MENU_NAV} account={<MenuAccount />} lockup={<Lockup place="menu" />}>
-            <MenuIcon size={24} className="size-6" focusable="false" />
-          </MobileNav>
-        </div>
-        <Lockup place="header" />
-        <div className="ml-auto flex items-center gap-1 md:gap-2">
-          <SessionLinks />
+    <header>
+      <div className="border-b-1 border-jute">
+        <div className={ROW}>
+          <div className="flex lg:hidden">
+            <MobileNav items={MENU_NAV} account={<MenuAccount />} lockup={<Lockup place="menu" />}>
+              <MenuIcon size={24} className="size-6" focusable="false" />
+            </MobileNav>
+          </div>
+          <Lockup place="header" />
+          <div className="ml-auto flex items-center gap-1 md:gap-2">
+            <SessionLinks />
+          </div>
         </div>
       </div>
+      <nav aria-label="Primary" className="hidden border-b-1 border-jute md:block">
+        <div className={pageContainer}>
+          <div className={STRIP}>
+            <NavLinks items={PRIMARY_NAV} />
+          </div>
+        </div>
+      </nav>
     </header>
   )
 }
