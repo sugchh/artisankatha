@@ -52,12 +52,21 @@ const median = (maxNumericValue, level = "error") => [
   { maxNumericValue, aggregationMethod: "median" },
 ]
 
+// Blocking time is read from the best of a page's three loads (ADR 0054). Next.js, Medusa and
+// Postgres share the runner's two CPUs with Chrome, and when one of them works in the middle of a
+// load, a task on the page runs longer. That noise only ever adds, so the lowest of the three is
+// the nearest to the page's own cost, and a page that really blocks longer raises all three.
+const best = (maxNumericValue, level = "error") => [
+  level,
+  { maxNumericValue, aggregationMethod: "optimistic" },
+]
+
 // The two lab timings vary with the shared runner, while the bytes, the layout shift and the
 // fonts don't. Past its row a timing is a warning, and it fails the check only past the row and
 // a quarter (the old ADR-128): a 2.0 s LCP fails past 2.5 s, the target for real visits, and a
 // 200 ms TBT past 250 ms.
 const TIMING_SLACK = 1.25
-const timing = (budget) => median(Math.round(budget * TIMING_SLACK))
+const past = (budget) => Math.round(budget * TIMING_SLACK)
 
 // The load whose LCP a row is held to: a photograph's page at its slowed load, every other page
 // on the estimate. The TBT and the bytes of every row come from the estimate.
@@ -101,16 +110,16 @@ module.exports = {
         })),
         ...PAGES.map((page) => ({
           matchingUrlPattern: exactly(lcpUrlOf(page)),
-          assertions: { "largest-contentful-paint": timing(page.lcp ?? 2000) },
+          assertions: { "largest-contentful-paint": median(past(page.lcp ?? 2000)) },
         })),
         ...PAGES.map((page) => ({
           matchingUrlPattern: exactly(urlOf(page)),
-          assertions: { "total-blocking-time": median(page.tbt ?? 200, "warn") },
+          assertions: { "total-blocking-time": best(page.tbt ?? 200, "warn") },
         })),
         ...PAGES.map((page) => ({
           matchingUrlPattern: exactly(urlOf(page)),
           assertions: {
-            "total-blocking-time": timing(page.tbt ?? 200),
+            "total-blocking-time": best(past(page.tbt ?? 200)),
             "resource-summary:third-party:count": median(thirdPartyLine(page).requests),
             "resource-summary:third-party:size": median(thirdPartyLine(page).size * KB),
             "resource-summary:total:size": median(page.transfer * KB),

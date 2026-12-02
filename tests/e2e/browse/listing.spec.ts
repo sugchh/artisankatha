@@ -409,10 +409,7 @@ test.skip("slice 4: from 1440px Sort is a menu under its pill, by pointer and by
   await expectNoOverflow(page)
 })
 
-test.skip("slice 4: the second page is a real link with its own canonical", async ({
-  page,
-  isMobile,
-}) => {
+test("the second page is a real link with its own canonical", async ({ page, isMobile }) => {
   await page.goto("/shop")
   const main = page.getByRole("main")
   // The seed must fill more than one page: a skip the run decides could hide the case for good (ADR 0052).

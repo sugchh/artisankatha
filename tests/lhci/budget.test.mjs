@@ -58,3 +58,36 @@ test("a photograph's page takes its LCP from the slowed load, and its TBT from t
   assert.equal(lines("total-blocking-time", SHOP), 2)
   assert.equal(lines("total-blocking-time", `${SHOP}#slowed`), 0)
 })
+
+// Chrome shares the runner's two CPUs with the stack, which only ever adds blocking time to a
+// load. Pull request 129 failed twice on the piece's page with two loads of three near 280 ms and
+// the third near 120 ms (ADR 0054).
+test("blocking time is read from the best of three loads, and LCP from their median", () => {
+  const { assertMatrix } = configFor("simulate").assert
+  const methods = (audit) => [
+    ...new Set(
+      assertMatrix
+        .filter((entry) => audit in entry.assertions)
+        .map((entry) => entry.assertions[audit][1].aggregationMethod)
+    ),
+  ]
+  assert.deepEqual(methods("total-blocking-time"), ["optimistic"])
+  assert.deepEqual(methods("largest-contentful-paint"), ["median"])
+  assert.deepEqual(methods("cumulative-layout-shift"), ["median"])
+})
+
+test("the piece's blocking time still warns past 200 ms and fails past 250 ms", () => {
+  const { assertMatrix } = configFor("simulate").assert
+  const lines = assertMatrix
+    .filter(
+      (entry) =>
+        "total-blocking-time" in entry.assertions &&
+        new RegExp(entry.matchingUrlPattern).test(PIECE)
+    )
+    .map((entry) => entry.assertions["total-blocking-time"])
+    .map(([level, { maxNumericValue }]) => [level, maxNumericValue])
+  assert.deepEqual(lines, [
+    ["warn", 200],
+    ["error", 250],
+  ])
+})

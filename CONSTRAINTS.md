@@ -68,7 +68,7 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 | Backend tests on Postgres   | 37                                                                                                 | may not fall                |
 | Browser tests               | 7: three cases at two widths, and Admin's page                                                     | may not fall                |
 | Test scripts of the hooks   | 4, with 59 cases                                                                                   | may not fall                |
-| Cases that wait for a slice | 118: 36 storefront, 34 backend, 3 shared, 40 in the browser, 5 for slice 83; and the 15 speed rows | back to 0 when round 4 ends |
+| Cases that wait for a slice | 116: 35 storefront, 34 backend, 3 shared, 39 in the browser, 5 for slice 83; and the 15 speed rows | back to 0 when round 4 ends |
 | The check on GitHub         | 12 min 56 s with the speed budget (pull request 125)                                               | stays under 20 min          |
 | `npm audit`                 | 73 on 1 December 2026: 71 moderate, and a high and a critical under the exceptions below           | may not reach high          |
 | Install scripts             | 6 denied, none allowed                                                                             | an ADR for each one allowed |
@@ -82,5 +82,6 @@ An exception names its rule, its path, its reason, its owner and the day it ends
 | --------------------------- | ----------------------------------------------------------------------- | ---------------- |
 | No high advisory stays open | cross-spawn, GHSA-ghv9-86vm-4v8m (Windows only)                         | 8 December 2026  |
 | No high advisory stays open | react-router, GHSA-2rq8-3rm6-2w8f and GHSA-qhgm-jj2j-75wj (server only) | 15 December 2026 |
+| No high advisory stays open | react-router, GHSA-x8j4-g9rr-8j87 (Admin's browser tab only)            | 15 December 2026 |
 
 An exception to the audit is an entry in `audit-exceptions.json`: the advisory's id, the package and its path, the reason, the owner and the day it ends, as `YYYY-MM-DD`. From the day after it ends, the check stops again (ADR 0014).

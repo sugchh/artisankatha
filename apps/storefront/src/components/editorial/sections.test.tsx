@@ -3,7 +3,7 @@ import type { ComponentProps } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { listPieces } from "@/lib/data/pieces"
+import { readCatalog } from "@/lib/data/pieces"
 import type { Piece } from "@/lib/piece"
 
 import { JustInSection } from "./just-in"
@@ -35,9 +35,9 @@ vi.mock("next/image", () => ({
   ),
 }))
 vi.mock("next/server", () => ({ connection: async () => {} }))
-vi.mock("@/lib/data/pieces", () => ({ listPieces: vi.fn() }))
+vi.mock("@/lib/data/pieces", () => ({ readCatalog: vi.fn() }))
 
-const read = vi.mocked(listPieces)
+const read = vi.mocked(readCatalog)
 
 const piece = (n: number): Piece => ({
   handle: `piece-${n}`,
@@ -46,6 +46,15 @@ const piece = (n: number): Piece => ({
   photo: `http://localhost:9000/static/piece-${n}.webp`,
 })
 const SIX = [1, 2, 3, 4, 5, 6].map(piece)
+
+/** The catalogue's first page as readCatalog answers it, with these cards. */
+const firstPage = (cards: Piece[]) => ({
+  cards,
+  total: cards.length,
+  page: 1,
+  page_size: 24,
+  page_count: Math.ceil(cards.length / 24),
+})
 
 /** The section as the server draws it, or null when it draws nothing. */
 async function justIn(): Promise<string | null> {
@@ -58,7 +67,7 @@ const tags = (html: string, name: string) => html.match(new RegExp(`<${name}\\b[
 
 beforeEach(() => {
   read.mockReset()
-  read.mockResolvedValue(SIX)
+  read.mockResolvedValue(firstPage([...SIX, piece(7), piece(8)]))
 })
 
 describe("the plate", () => {
@@ -79,10 +88,13 @@ describe("Just in at the stall", () => {
   it("shows the six newest pieces, each named in an h3 under the section's h2", async () => {
     const html = (await justIn())!
 
-    expect(read).toHaveBeenCalledWith(6)
+    // The catalogue's first page, newest first, which the shop's first page shares.
+    expect(read).toHaveBeenCalledWith()
     expect(html).toContain('<section aria-labelledby="just-in-heading"')
     expect(html).toMatch(/<h2 id="just-in-heading"[^>]*>Just in at the stall<\/h2>/)
     expect(tags(html, "h3")).toHaveLength(6)
+    expect(html).toContain(">Piece 6</a>")
+    expect(html).not.toContain(">Piece 7</a>")
     expect(tags(html, "h2")).toHaveLength(1)
   })
 
@@ -118,7 +130,7 @@ describe("Just in at the stall", () => {
   })
 
   it("isn't on the page while the stall has no piece, so the home doesn't read as a closed shop", async () => {
-    read.mockResolvedValue([])
+    read.mockResolvedValue(firstPage([]))
 
     expect(await justIn()).toBeNull()
   })

@@ -3,6 +3,7 @@ import { cacheLife, cacheTag } from "next/cache"
 import { connection } from "next/server"
 import { z } from "zod"
 
+import { resolveCatalog, type CatalogQuery, type CatalogResult } from "@/lib/catalogue"
 import { readStore, storePath } from "@/lib/medusa/request"
 import {
   isHandle,
@@ -20,8 +21,17 @@ import {
 /** What the Store API's region list answers, as far as the store reads it. */
 const RegionList = z.object({ regions: z.array(z.object({ id: z.string() })) })
 
-/** What the Store API's product list answers, as far as the store reads it. */
+/** What the Store API's product list answers for one piece, as far as the store reads it. */
 const ProductList = z.object({ products: z.array(StoreProduct) })
+
+/** What the Store API's product list answers for the stall: each piece with when it was saved. */
+const StallList = z.object({
+  products: z.array(StoreProduct.extend({ created_at: z.string() })),
+  count: z.number(),
+})
+
+/** The most pieces one read of the stall takes (ADR 0053). */
+const STALL_MAX = 500
 
 /** The id of the store's one region. It sets the currency of every price. */
 export async function regionId(): Promise<string> {
@@ -37,25 +47,37 @@ export async function regionId(): Promise<string> {
 }
 
 /**
- * The newest pieces in the stall, `limit` at most. It waits for a request first, so `next build`
- * never asks Medusa, then takes the cached read.
+ * One page of a listing. It waits for a request first, so `next build` never asks Medusa, then
+ * works the page out over the cached stall: every listing and every page share one entry, so an
+ * address the cache hasn't seen costs Medusa nothing (ADR 0053).
  */
-export async function listPieces(limit: number): Promise<Piece[]> {
+export async function readCatalog(query: CatalogQuery = {}): Promise<CatalogResult> {
   await connection()
-  return newestPieces(limit)
+  return resolveCatalog(await stall(), query)
 }
 
-async function newestPieces(limit: number): Promise<Piece[]> {
+/**
+ * Every piece in the stall, newest first: by the moment Medusa saved it, then by its handle, so
+ * pieces saved in the same moment keep one order. Medusa's own order matters only past STALL_MAX
+ * pieces, where it picks the newest; the read then logs a line.
+ */
+async function stall(): Promise<Piece[]> {
   "use cache"
   cacheLife("hours")
   cacheTag(CACHE_TAGS.catalog)
-  const { products } = await readStore(ProductList, storePath`/store/products`, {
+  const { products, count } = await readStore(StallList, storePath`/store/products`, {
     region_id: await regionId(),
-    fields: "handle,title,images.url,images.rank,*variants.calculated_price",
+    fields: "handle,title,created_at,images.url,images.rank,*variants.calculated_price",
     order: "-created_at",
-    limit,
+    limit: STALL_MAX,
   })
-  return products.map(toPiece).filter((piece) => piece !== null)
+  if (count > products.length) console.error("stall_larger_than_one_read", { count })
+  return products
+    .toSorted(
+      (a, b) => b.created_at.localeCompare(a.created_at) || a.handle.localeCompare(b.handle)
+    )
+    .map(toPiece)
+    .filter((piece) => piece !== null)
 }
 
 /**

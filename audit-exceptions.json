@@ -22,5 +22,13 @@
     "reason": "Prototype pollution in the turbo-stream decoder of React Router's server data. Admin reads Medusa's JSON API, and its code holds no turbo-stream decoder. Medusa 2.23 pins the fix, 7.18.5: Dependabot's pull request 115.",
     "owner": "sugchh",
     "ends": "2026-12-15"
+  },
+  {
+    "advisory": "GHSA-x8j4-g9rr-8j87",
+    "package": "react-router 7.18.2",
+    "path": "react-router-dom 7.18.2, pinned by @medusajs/dashboard 2.22.7 (Admin)",
+    "reason": "A crafted address makes React Router's route matching slow. Admin matches routes in the operator's browser only, so such a link could hang the operator's own tab, and no server of the store runs React Router. The fix is 7.18.3, and Medusa 2.23 pins 7.18.5: Dependabot's pull request 115.",
+    "owner": "sugchh",
+    "ends": "2026-12-15"
   }
 ]
