@@ -104,7 +104,18 @@ describe("the shop", () => {
     await shop({ page: "2" })
     await shop({ page: "two" })
 
-    expect(read.mock.calls).toEqual([[{ page: 2 }], [{ page: 1 }]])
+    expect(read.mock.calls).toEqual([[{ sort: "newest", page: 2 }], [{ sort: "newest", page: 1 }]])
+  })
+
+  it("reads its sort order from the address, and one the store doesn't offer as the newest first", async () => {
+    read.mockResolvedValue(answer([piece(1)], 1))
+    await shop({ sort: "price_asc" })
+    await shop({ sort: "cheapest" })
+
+    expect(read.mock.calls).toEqual([
+      [{ sort: "price_asc", page: 1 }],
+      [{ sort: "newest", page: 1 }],
+    ])
   })
 
   it("counts every piece on each page, and links the pages under the grid, the page shown marked", async () => {

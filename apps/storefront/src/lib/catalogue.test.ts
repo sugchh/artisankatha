@@ -71,4 +71,61 @@ describe("resolveCatalog", () => {
       page_count: 0,
     })
   })
+
+  // Four pieces in the stall's order, the newest first. Two cost the same.
+  const priced = (handle: string, title: string, rupees: number): StallPiece => ({
+    handle,
+    title,
+    price: toPaise(rupees),
+    photo: null,
+    categories: [],
+  })
+  const PRICED = [
+    priced("stole", "Kantha stole", 2400),
+    priced("basket", "Sabai basket", 950),
+    priced("horse", "Dokra horse", 950),
+    priced("scroll", "Pattachitra scroll", 5200),
+  ]
+
+  it("keeps the stall's order for the newest first, which is also the order nobody asked for", () => {
+    const stallOrder = ["stole", "basket", "horse", "scroll"]
+
+    expect(handles(resolveCatalog(PRICED, { sort: "newest" }).cards)).toEqual(stallOrder)
+    expect(handles(resolveCatalog(PRICED, {}).cards)).toEqual(stallOrder)
+  })
+
+  it("sorts by price both ways, and two pieces at one price by name", () => {
+    expect(handles(resolveCatalog(PRICED, { sort: "price_asc" }).cards)).toEqual([
+      "horse",
+      "basket",
+      "stole",
+      "scroll",
+    ])
+    expect(handles(resolveCatalog(PRICED, { sort: "price_desc" }).cards)).toEqual([
+      "scroll",
+      "stole",
+      "horse",
+      "basket",
+    ])
+  })
+
+  it("sorts the whole listing before it cuts a page, so page 2 goes on where page 1 ended", () => {
+    // Piece n costs ₹1,000 and n more, so from the highest price down it is piece 73 to piece 1.
+    const first = resolveCatalog(STALL, { sort: "price_desc" })
+    expect(handles(first.cards).at(0)).toBe("piece-73")
+    expect(handles(first.cards).at(-1)).toBe("piece-50")
+
+    const second = resolveCatalog(STALL, { sort: "price_desc", page: 2 })
+    expect(handles(second.cards).at(0)).toBe("piece-49")
+    expect(second).toMatchObject({ total: 73, page: 2, page_count: 4 })
+  })
+
+  it("sorts one category's pieces alone, and leaves the stall's own order as it was", () => {
+    const before = handles(MIXED)
+    const textiles = resolveCatalog(MIXED, { category: "textiles", sort: "price_desc" })
+
+    expect(handles(textiles.cards).slice(0, 3)).toEqual(["piece-59", "piece-57", "piece-55"])
+    expect(textiles).toMatchObject({ total: 31, page_count: 2 })
+    expect(handles(MIXED)).toEqual(before)
+  })
 })
