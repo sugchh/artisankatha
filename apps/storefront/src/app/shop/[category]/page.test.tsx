@@ -140,6 +140,8 @@ describe("a kind of piece's page", () => {
     expect(read.mock.calls).toEqual([[{ category: "textiles", sort: "newest", page: 2 }]])
     expect(markup).toContain("Page 2 of 2")
     expect(markup).toMatch(/<a href="\/shop\/textiles"[^>]*data-slot="pagination-previous"/)
+    // The form asks for the category's own path, so a sort stays in the category.
+    expect(markup).toMatch(/<form[^>]* action="\/shop\/textiles"/)
 
     read.mockResolvedValue(answer([], 36, 3))
     await expect(open("textiles", { page: "3" })).rejects.toThrow("404")
