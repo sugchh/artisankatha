@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { hasPage, pageWindow } from "./listing"
+import { hasPage, pageWindow, sortedAddress } from "./listing"
 
 // The store's own file until the old lib/listing.test.ts comes whole with slice 28 (ADR 0052): it
 // imports the old catalogue answer's fixtures. pageWindow's cases are the old file's, word for
@@ -34,5 +34,28 @@ describe("hasPage", () => {
   it("has a first page with no pieces, where the listing shows its empty state", () => {
     expect(hasPage({ page: 1, page_count: 0 })).toBe(true)
     expect(hasPage({ page: 2, page_count: 0 })).toBe(false)
+  })
+})
+
+describe("sortedAddress", () => {
+  it("asks for the listing's path with the sort order chosen, as the form without scripts does", () => {
+    const fields = new FormData()
+    fields.append("sort", "newest")
+
+    expect(sortedAddress("/shop", fields, "price_asc")).toBe("/shop?sort=price_asc")
+    expect(sortedAddress("/shop/textiles", fields, "newest")).toBe("/shop/textiles?sort=newest")
+  })
+
+  it("keeps the form's other fields, in their order, and sends one sort order", () => {
+    // The filters' fields come with slice 4. A field the form repeats is sent each time.
+    const fields = new FormData()
+    fields.append("craft", "kantha")
+    fields.append("sort", "price_asc")
+    fields.append("craft", "dokra")
+    fields.append("q", "red sari")
+
+    expect(sortedAddress("/shop", fields, "price_desc")).toBe(
+      "/shop?craft=kantha&craft=dokra&q=red+sari&sort=price_desc"
+    )
   })
 })

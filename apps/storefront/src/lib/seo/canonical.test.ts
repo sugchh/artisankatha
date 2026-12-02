@@ -1,3 +1,4 @@
+import type { SearchParams } from "@artisankatha/shared"
 import { describe, expect, it } from "vitest"
 
 import { listingMetadata, urlRule } from "./canonical"
@@ -69,5 +70,21 @@ describe("listingMetadata", () => {
       alternates: { canonical: "/shop/textiles" },
       robots: { index: false, follow: true },
     })
+  })
+
+  // The store's own case: the old store's title never names the sort order (ADR 0058).
+  it("names a sort order other than the newest first, between the listing's name and its page", () => {
+    const title = (params: SearchParams) =>
+      listingMetadata({ name: "All pieces", description: "Every piece.", path: "/shop", params })
+        .title
+
+    expect(title({ sort: "price_asc" })).toBe("All pieces, sorted by price, low to high")
+    expect(title({ sort: "price_desc", page: "2" })).toBe(
+      "All pieces, sorted by price, high to low, page 2"
+    )
+    // The newest first is the stall's own order, and a sort order the store doesn't offer reads
+    // as the newest first.
+    expect(title({ sort: "newest" })).toBe("All pieces")
+    expect(title({ sort: "cheapest" })).toBe("All pieces")
   })
 })
