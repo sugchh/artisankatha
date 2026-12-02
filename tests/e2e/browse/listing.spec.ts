@@ -340,7 +340,7 @@ test.skip("slice 4: from 1440px the facet panel applies a ticked box at once", a
 // 1440px, at 1280 and at 360, the pill opens the sort sheet; the order
 // applies the moment it is chosen, the sheet closes, focus is back on the
 // pill, which names the new order, and the order is in the address.
-test.skip("slice 4: a sort reorders the listing the moment it is chosen", async ({ page }) => {
+test("a sort reorders the listing the moment it is chosen", async ({ page }) => {
   await page.goto("/shop/home-and-living")
   const main = page.getByRole("main")
   const sort = sortButton(main)
@@ -549,35 +549,28 @@ test.skip("slice 4: the server writes the filters into the same GET form, whole"
   )
 })
 
-// The store's own, until the pill's sheet and menu come in lesson 54: with the page's scripts on,
-// the same form sorts with a page load, and the sort order holds over the listing's pages.
-test("Sort's list sorts the whole listing, and each page's link keeps the sort order", async ({
+// The store's own (ADR 0058): with the page's scripts on, a sort chosen in the sheet changes the page
+// without a full load. The title and the count's status name the sort order, and the sort order
+// holds over the listing's pages.
+test("a sort keeps the page, names the sort order in the title, and holds over the listing's pages", async ({
   page,
 }) => {
   await page.goto("/shop")
   const main = page.getByRole("main")
-  const sort = main.locator("details", { has: page.locator("summary", { hasText: "Sort" }) })
-  await expect(sort.locator("summary")).toHaveText("Sort Newest")
-  await sort.locator("summary").click()
-  const list = sort.getByRole("group", { name: "Sort by" })
-  await expect(list).toBeVisible()
-  await expect(sort.getByRole("radio", { name: "Newest" })).toBeChecked()
-  await expectAccessible(page)
-  await expectNoOverflow(page)
-  // With the text at twice its size the list is still whole on the screen.
-  await enlargeText(page, 200)
-  const box = (await list.boundingBox())!
-  expect(box.x).toBeGreaterThanOrEqual(0)
-  expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width)
-  await page.reload()
-  await sort.locator("summary").click()
+  const sort = sortButton(main)
+  await expect(sort).toHaveAccessibleName("Sort: Newest")
+  await expect(page).toHaveTitle(/^All pieces \|/)
+  // A mark on the window: a full load would wipe it.
+  await page.evaluate(() => Object.assign(window, { sameLoad: true }))
 
-  await sort.getByRole("radio", { name: "Price, low to high" }).check()
-  await sort.getByRole("button", { name: "Sort", exact: true }).click()
+  await chooseSort(page, "Price, low to high")
   await expect(page).toHaveURL(/\/shop\?sort=price_asc$/)
-  await expect(sort.locator("summary")).toHaveText("Sort Price, low to high")
-  // The submit loaded the page afresh, so the list is shut again over the cards.
-  await expect(sort.getByRole("group", { name: "Sort by" })).toBeHidden()
+  await expect(sort).toHaveAccessibleName("Sort: Price, low to high")
+  await expect(sort).toBeFocused()
+  await expect(page).toHaveTitle(/^All pieces, sorted by price, low to high \|/)
+  // Next.js's announcer reads the h1, so the status is what a screen reader hears.
+  await expect(main.getByRole("status")).toHaveText(/^\d+ pieces, sorted by price, low to high$/)
+  expect(await page.evaluate(() => "sameLoad" in window)).toBe(true)
   const first = await prices(page)
   expect(first).toEqual([...first].sort((a, b) => a - b))
 
@@ -592,6 +585,26 @@ test("Sort's list sorts the whole listing, and each page's link keeps the sort o
   expect(second).toEqual([...second].sort((a, b) => a - b))
   expect(second[0]).toBeGreaterThanOrEqual(first.at(-1)!)
   await expectCanonical(page, "/shop", false)
+})
+
+// The store's own (ADR 0057): until the page's scripts run, and without them, Sort is the list of
+// radios. With the text at twice its size the list is still whole on the screen. The page's own
+// scripts never arrive here, while the test's own still run, so it can enlarge the text.
+test("without the page's scripts, Sort's list stays whole on the screen at twice the text's size", async ({
+  page,
+}) => {
+  await page.route("**/_next/static/**/*.js", (route) => route.abort())
+  await page.goto("/shop")
+  const sort = page.getByRole("main").locator("details", { has: page.locator("summary") })
+  await expect(sort.locator("summary")).toHaveText("Sort Newest")
+  await sort.locator("summary").click()
+  const list = sort.getByRole("group", { name: "Sort by" })
+  await expect(list).toBeVisible()
+  await expect(sort.getByRole("radio", { name: "Newest" })).toBeChecked()
+  await enlargeText(page, 200)
+  const box = (await list.boundingBox())!
+  expect(box.x).toBeGreaterThanOrEqual(0)
+  expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width)
 })
 
 test("with the page's scripts off, Sort is a form whose submit sorts", async ({
