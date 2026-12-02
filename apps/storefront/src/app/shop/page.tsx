@@ -23,10 +23,10 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 // Nothing of this page shows before its reads answer, so it may block (ADR 0048).
 export const instant = false
 
-/** The shop: every piece in the stall, the newest first, 24 to a page. */
+/** The shop: every piece in the stall, in the sort order its address asks for, 24 to a page. */
 export default async function ShopPage({ searchParams }: Props) {
-  const { page } = parseListingParams(await searchParams)
-  const catalogue = await readCatalog({ page })
+  const { sort, page } = parseListingParams(await searchParams)
+  const catalogue = await readCatalog({ sort, page })
   // A page past the last is an address nobody was given.
   if (!hasPage(catalogue)) notFound()
   return (
