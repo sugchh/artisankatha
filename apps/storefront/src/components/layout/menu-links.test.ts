@@ -3,10 +3,11 @@ import { fileURLToPath } from "node:url"
 
 import { describe, expect, it } from "vitest"
 
-import { MENU_NAV } from "./navigation"
+import { MENU_NAV, PRIMARY_NAV } from "./navigation"
 
-// Every row of the menu leads to a page this store builds, so a shopper never meets the not-found
-// page from the menu. A row joins MENU_NAV in the pull request that builds its page (ADR 0041).
+// Every link of the header's row and of the menu leads to a page this store builds, so a shopper
+// never meets the not-found page from either. A link joins the navigation in the pull request
+// that builds its page (ADR 0041).
 const APP = fileURLToPath(new URL("../../app", import.meta.url))
 
 /**
@@ -26,22 +27,22 @@ function hasPageFile(pathname: string): boolean {
   return existsSync(`${folder}/page.tsx`)
 }
 
-describe("the menu's links", () => {
-  it.each(MENU_NAV.map((item) => [item.label, item.href.pathname ?? ""]))(
+/** Each link of the header's row and of the menu, once. */
+const LINKS = [...new Set([...PRIMARY_NAV, ...MENU_NAV])]
+
+describe("the navigation's links", () => {
+  it.each(LINKS.map((item) => [item.label, item.href.pathname ?? ""]))(
     "lead %s to a page the app builds, at %s",
     (_, pathname) => {
       expect(hasPageFile(pathname)).toBe(true)
     }
   )
 
-  it("lists New in, then the four kinds of piece", () => {
-    expect(MENU_NAV.map((item) => item.label)).toEqual([
-      "New in",
-      "Textiles",
-      "Home and living",
-      "Art",
-      "Jewellery",
-    ])
+  it("list New in, then the four kinds of piece, in the header's row and in the menu", () => {
+    const labels = ["New in", "Textiles", "Home and living", "Art", "Jewellery"]
+
+    expect(PRIMARY_NAV.map((item) => item.label)).toEqual(labels)
+    expect(MENU_NAV.map((item) => item.label)).toEqual(labels)
     expect(hasPageFile("/blog")).toBe(false)
   })
 })
