@@ -1,8 +1,8 @@
 import type { UrlObject } from "node:url"
 
-// The shell's links, written once: the phone menu reads them now, and the header's row and the
-// footer will when they come. The order is code, reviewed in a pull request. Each link is a URL
-// object, as the header's are.
+// The shell's links, written once: the phone menu and the pages' trails read them now, and the
+// header's row and the footer will when they come. The order is code, reviewed in a pull request.
+// Each link is a URL object, as the header's are.
 export type NavItem = Readonly<{
   label: string
   href: UrlObject
@@ -19,3 +19,12 @@ export const NEW_IN: NavItem = { label: "New in", href: { pathname: "/shop" } }
  * build yet (ADR 0041).
  */
 export const MENU_NAV: readonly NavItem[] = [NEW_IN]
+
+/** A step of a page's trail: the page's name, and its path. */
+export type Crumb = Readonly<{ name: string; path: string }>
+
+/** The trails' fixed steps. A listing's own step comes from its page. */
+export const CRUMBS = {
+  home: { name: "Home", path: "/" },
+  shop: { name: "All pieces", path: "/shop" },
+} as const satisfies Record<string, Crumb>
