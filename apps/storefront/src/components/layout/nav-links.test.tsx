@@ -76,14 +76,17 @@ describe("the header's navigation", () => {
     expect(classes[0]).toContain("aria-[current=page]:decoration-3")
   })
 
-  it("keeps each cell the width of its words at 700, so the mark moves no other item", () => {
+  it("keeps each cell the width of its words at 600 and at 700, so the mark moves no other item", () => {
     const links = linksAt("/shop/art")
 
     expect(links.map((link) => /data-label="([^"]*)"/.exec(link)?.[1])).toEqual(LABELS)
+    // An invisible copy of the words at the weight they aren't drawn in: 700 under an item at
+    // rest, 600 under the current one. A browser may draw either weight the wider.
     for (const link of links) {
-      expect(link).toContain("after:font-bold")
       expect(link).toContain("after:invisible")
       expect(link).toContain("after:content-[attr(data-label)_/_")
+      expect(link).toContain(" after:font-bold")
+      expect(link).toContain("aria-[current=page]:after:font-semibold")
     }
   })
 
