@@ -79,7 +79,7 @@ export function ListingPage({
               <span className="sr-only">{`, ${sortPhrase(sort)}`}</span>
             </p>
             <div className="ml-auto max-w-full">
-              <Sort sort={sort} />
+              <Sort sort={sort} path={page.path} />
             </div>
           </div>
           <PieceGrid pieces={catalogue.cards} as="h2" className="mt-8" />

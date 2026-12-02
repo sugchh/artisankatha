@@ -8,11 +8,14 @@ import { cn } from "@/lib/utils"
 
 // shadcn's Sheet as `npx shadcn add sheet` writes it, rewired by DESIGN.md's "Sheets and drawers":
 // - Cotton over a kajal scrim at 42 percent, with no shadow and no blur. The scrim does the lifting.
-// - The menu's side, the left: five sixths of a phone's screen with its open corners at 24 px, then
-//   at most 25rem from 768 px with 16 px corners. The bag drawer and the bottom sheets add their
-//   sides when they come.
-// - It slides in from the edge over 280 ms on a phone and 240 ms from 768 px, easing out, and leaves
-//   over 200 ms, easing in. The scrim fades over 200 ms. With reduced motion it fades in place.
+// - Two sides, each rounding only its open side. The left, for the menu: five sixths of a phone's
+//   screen with its open corners at 24 px, then at most 25rem from 768 px with 16 px corners. The
+//   bottom, for Sort's sheet: the screen's width and at most 85 % of its height, its two top
+//   corners at 24 px, with a 40 by 5 px jute grabber 8 px from the top. The grabber is a cue, not
+//   a control, so a screen reader skips it. The bag drawer adds the right side when it comes.
+// - It slides in from its edge, easing out: the menu over 280 ms on a phone and 240 ms from 768 px,
+//   the bottom sheet over 240 ms. It leaves over 200 ms, easing in. The scrim fades over 200 ms.
+//   With reduced motion it fades in place.
 // - The kit's trigger, header, footer, description and floating Close are left out. The menu's
 //   button is a plain button in every page's first load, and the menu draws its own top row.
 function Sheet(props: SheetPrimitive.Root.Props) {
@@ -36,19 +39,39 @@ function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
   )
 }
 
-/** The drawer from the left edge, over its scrim. */
-function SheetContent({ className, children, ...props }: SheetPrimitive.Popup.Props) {
+// Each side's place, size, corners and slide. The classes they share are in SheetContent.
+const SIDES = {
+  left: "inset-y-0 left-0 h-full w-5/6 rounded-r-lg data-open:duration-280 data-starting-style:-translate-x-full data-ending-style:-translate-x-full md:w-full md:max-w-menu md:rounded-r-md md:data-open:duration-240 motion-reduce:data-starting-style:translate-x-0 motion-reduce:data-ending-style:translate-x-0",
+  bottom:
+    "inset-x-0 bottom-0 max-h-[85dvh] rounded-t-lg data-open:duration-240 data-starting-style:translate-y-full data-ending-style:translate-y-full motion-reduce:data-starting-style:translate-y-0 motion-reduce:data-ending-style:translate-y-0",
+} as const
+
+/** The drawer from the left edge, or the sheet from the bottom, over its scrim. */
+function SheetContent({
+  side = "left",
+  className,
+  children,
+  ...props
+}: SheetPrimitive.Popup.Props & { side?: keyof typeof SIDES }) {
   return (
     <SheetPrimitive.Portal data-slot="sheet-portal">
       <SheetOverlay />
       <SheetPrimitive.Popup
         data-slot="sheet-content"
+        data-side={side}
         className={cn(
-          "fixed inset-y-0 left-0 z-50 flex h-full w-5/6 flex-col rounded-r-lg border border-transparent bg-cotton text-body text-kajal transition-[translate,opacity] duration-200 ease-in data-open:duration-280 data-open:ease-out data-starting-style:-translate-x-full data-ending-style:-translate-x-full md:w-full md:max-w-menu md:rounded-r-md md:data-open:duration-240 motion-reduce:data-starting-style:translate-x-0 motion-reduce:data-starting-style:opacity-0 motion-reduce:data-ending-style:translate-x-0 motion-reduce:data-ending-style:opacity-0",
+          "fixed z-50 flex flex-col border border-transparent bg-cotton text-body text-kajal transition-[translate,opacity] duration-200 ease-in data-open:ease-out motion-reduce:data-starting-style:opacity-0 motion-reduce:data-ending-style:opacity-0",
+          SIDES[side],
           className
         )}
         {...props}
       >
+        {side === "bottom" ? (
+          <div
+            aria-hidden="true"
+            className="mx-auto mt-2 h-1.25 w-10 shrink-0 rounded-pill bg-jute"
+          />
+        ) : null}
         {children}
       </SheetPrimitive.Popup>
     </SheetPrimitive.Portal>
