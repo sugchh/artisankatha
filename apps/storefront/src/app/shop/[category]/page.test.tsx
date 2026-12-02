@@ -83,7 +83,14 @@ describe("a kind of piece's page", () => {
     expect(markup).toMatch(/<h1[^>]*>Textiles<\/h1>/)
     expect(markup).toMatch(/<p role="status"[^>]*>2 pieces<\/p>/)
     expect(markup.match(/<article\b/g)).toHaveLength(2)
-    expect(read.mock.calls).toEqual([[{ category: "textiles", page: 1 }]])
+    expect(read.mock.calls).toEqual([[{ category: "textiles", sort: "newest", page: 1 }]])
+  })
+
+  it("reads its sort order from the address, beside the category", async () => {
+    read.mockResolvedValue(answer([piece(1)], 1))
+    await open("textiles", { sort: "price_desc" })
+
+    expect(read.mock.calls).toEqual([[{ category: "textiles", sort: "price_desc", page: 1 }]])
   })
 
   it("opens with its trail: Home and All pieces as links, then the category as the page shown", async () => {
@@ -130,9 +137,11 @@ describe("a kind of piece's page", () => {
     read.mockResolvedValue(answer([piece(25)], 36, 2))
     const markup = await open("textiles", { page: "2" })
 
-    expect(read.mock.calls).toEqual([[{ category: "textiles", page: 2 }]])
+    expect(read.mock.calls).toEqual([[{ category: "textiles", sort: "newest", page: 2 }]])
     expect(markup).toContain("Page 2 of 2")
     expect(markup).toMatch(/<a href="\/shop\/textiles"[^>]*data-slot="pagination-previous"/)
+    // The form asks for the category's own path, so a sort stays in the category.
+    expect(markup).toMatch(/<form[^>]* action="\/shop\/textiles"/)
 
     read.mockResolvedValue(answer([], 36, 3))
     await expect(open("textiles", { page: "3" })).rejects.toThrow("404")

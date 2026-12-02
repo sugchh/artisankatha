@@ -63,8 +63,7 @@ describe("ADR-186: controls are edged in sutli and never jute", () => {
     expect(inputStyles).toContain("read-only:bg-khadi")
   })
 
-  it.skip("slice 57: keeps the checkbox's and the radio's sutli edge when disabled, on khadi", async () => {
-    // @ts-expect-error slice 57: the checkout's ways to pay become the store's own radios
+  it("keeps the checkbox's and the radio's sutli edge when disabled, on khadi", async () => {
     const { Checkbox, Radio, radioMark } = await import("@/components/ui/choice")
     const checkbox = renderToStaticMarkup(<Checkbox disabled />)
     const radio = renderToStaticMarkup(<Radio disabled />)

@@ -97,6 +97,36 @@ describe("the shop", () => {
     expect(markup).toMatch(/href="\/"[^>]*>Back to home</)
     expect(markup).not.toMatch(/\d+ pieces?</)
     expect(markup).not.toContain("<ul")
+    // No form and no Sort over nothing.
+    expect(markup).not.toContain("<form")
+    expect(markup).not.toContain("Sort by")
+  })
+
+  it("is one GET form to its own path, which holds the count, Sort and every card", async () => {
+    read.mockResolvedValue(answer([piece(1), piece(2), piece(3)], 3))
+    const markup = await shop({ sort: "price_desc" })
+    const form = markup.match(/<form.*<\/form>/)?.[0] ?? ""
+
+    expect(form).toMatch(/^<form[^>]* action="\/shop"/)
+    // No method on a form means GET: the browser writes the fields into the address.
+    expect(form).not.toMatch(/^<form[^>]* method=/)
+    expect(form).toMatch(/<p role="status"[^>]*>3 pieces<\/p>/)
+    expect(form).toMatch(/<input type="radio"[^>]* name="sort" checked="" value="price_desc"/)
+    expect(form).toMatch(/<button type="submit"[^>]*>Sort<\/button>/)
+    expect(form.match(/<article\b/g)).toHaveLength(3)
+    // The page's number is no field of the form, so a new sort order starts on the first page.
+    expect(form).not.toMatch(/<input[^>]* name="page"/)
+  })
+
+  it("keeps the sort order in each page's link, and leaves the newest first out of the address", async () => {
+    read.mockResolvedValue(answer([piece(25), piece(26)], 73, 2))
+    const sorted = await shop({ sort: "price_asc", page: "2" })
+
+    expect(sorted).toMatch(/<a href="\/shop\?sort=price_asc"[^>]*data-slot="pagination-previous"/)
+    expect(sorted).toMatch(/<a href="\/shop\?sort=price_asc&amp;page=3"[^>]*aria-label="Page 3"/)
+
+    const newest = await shop({ sort: "newest", page: "2" })
+    expect(newest).toMatch(/<a href="\/shop\?page=3"[^>]*aria-label="Page 3"/)
   })
 
   it("reads its page from the address, and a page nobody could have meant as the first", async () => {
@@ -104,7 +134,18 @@ describe("the shop", () => {
     await shop({ page: "2" })
     await shop({ page: "two" })
 
-    expect(read.mock.calls).toEqual([[{ page: 2 }], [{ page: 1 }]])
+    expect(read.mock.calls).toEqual([[{ sort: "newest", page: 2 }], [{ sort: "newest", page: 1 }]])
+  })
+
+  it("reads its sort order from the address, and one the store doesn't offer as the newest first", async () => {
+    read.mockResolvedValue(answer([piece(1)], 1))
+    await shop({ sort: "price_asc" })
+    await shop({ sort: "cheapest" })
+
+    expect(read.mock.calls).toEqual([
+      [{ sort: "price_asc", page: 1 }],
+      [{ sort: "newest", page: 1 }],
+    ])
   })
 
   it("counts every piece on each page, and links the pages under the grid, the page shown marked", async () => {

@@ -41,20 +41,21 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 // Nothing of this page shows before its reads answer, so it may block (ADR 0048).
 export const instant = false
 
-/** One kind of piece: the pieces of a category, the newest first, 24 to a page. */
+/** One kind of piece: the pieces of a category, in the sort order its address asks for, 24 to a page. */
 export default async function CategoryPage({ params, searchParams }: Props) {
   const [{ category: handle }, search] = await Promise.all([params, searchParams])
   const category = await readCategory(handle)
   // A handle Medusa has no category for is an address nobody was given.
   if (!category) notFound()
-  const { page } = parseListingParams(search)
-  const catalogue = await readCatalog({ category: category.handle, page })
+  const { sort, page } = parseListingParams(search)
+  const catalogue = await readCatalog({ category: category.handle, sort, page })
   if (!hasPage(catalogue)) notFound()
   return (
     <ListingPage
       trail={[CRUMBS.home, CRUMBS.shop]}
       page={crumb(category)}
       intro={category.description}
+      sort={sort}
       catalogue={catalogue}
       // A category empties the day its last piece sells. The rest of the stall is one step away.
       wayOn={{ label: "See all pieces", path: CRUMBS.shop.path }}

@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 import {
   NOT_FOUND_HEADING,
   chooseSort,
+  enlargeText,
   expectAccessible,
   expectBrandCard,
   expectCardsPerRow,
@@ -23,10 +24,8 @@ import {
 
 const PRICE = /^₹[\d,]+$/
 
-// Slice 4 puts the cards inside the shop's GET form, with its filters and sort. Until then they are
-// the main's articles (ADR 0052).
 function cards(page: Page): Locator {
-  return page.getByRole("main").getByRole("article")
+  return page.getByRole("main").locator("form").getByRole("article")
 }
 
 // The toolbar's count is the page's one status region (05 §7.26).
@@ -478,6 +477,7 @@ test("a category lists its own pieces under its name, and an unknown one is not 
       exact: true,
     })
   ).toHaveAttribute("href", "/shop")
+  await expect(main.locator("form")).toHaveAttribute("action", "/shop/textiles")
   const total = await pieceCount(page)
   expect(total).toBeGreaterThan(0)
   await expect(cards(page)).toHaveCount(Math.min(total, 24))
@@ -496,13 +496,13 @@ test("a category lists its own pieces under its name, and an unknown one is not 
 })
 
 // The lines of the old category journey above that wait, moved here whole (ADR 0055): the
-// listing's form and its filters come with slice 4, and the brand card and the end panel with it.
-test.skip("slice 4: a category's listing is one form, with its filters from twelve pieces, the brand card and the end panel", async ({
+// listing's filters come with slice 4, and the brand card and the end panel with it. The form's
+// own line went back into the journey with lesson 53 (ADR 0057).
+test.skip("slice 4: a category's listing has its filters from twelve pieces, the brand card and the end panel", async ({
   page,
 }) => {
   await page.goto("/shop/textiles")
   const main = page.getByRole("main")
-  await expect(main.locator("form")).toHaveAttribute("action", "/shop/textiles")
   const total = await pieceCount(page)
   // The filters appear only from twelve pieces (E.4.2).
   await expect(page.locator("[data-facet-panel]")).toHaveCount(total >= 12 ? 1 : 0)
@@ -520,40 +520,91 @@ test.skip("slice 4: a category's listing is one form, with its filters from twel
   )
 })
 
-test.skip("slice 4: the server writes the filters and sort as one plain GET form, whole", async ({
-  page,
-}) => {
+// The old test "the server writes the filters and sort as one plain GET form, whole" is the next
+// two: Sort's lines run from lesson 53, and the filters' three lines wait for them (ADR 0057).
+test("the server writes Sort as one plain GET form, whole", async ({ page }) => {
   // The form is HTML the server wrote, read as a crawler reads it: no
-  // method, so GET; the facets and the three orders as named fields; submit
-  // buttons for both, and the Filters pill as a disclosure. (With scripts
-  // off in a browser the streamed listing stays hidden, a property of the
-  // rendering model on every page, ADR-100.)
+  // method, so GET; the three orders as named fields, and a submit button.
   const response = await page.request.get("/shop")
   expect(response.ok()).toBe(true)
   const html = await response.text()
   expect(html).toMatch(/<form[^>]* action="\/shop"[^>]*>/)
   expect(html).not.toMatch(/<form[^>]* method=/)
-  expect(html).toMatch(/<input type="checkbox"[^>]* name="craft"[^>]* value="[a-z-]+"/)
   expect(html.match(/<input type="radio"[^>]* name="sort"/g)).toHaveLength(3)
   expect(html).toMatch(/<input type="radio"[^>]* name="sort" checked="" value="newest"/)
-  expect(html).toContain(">Show pieces</button>")
-  expect(html).toMatch(
-    /<details data-filters-toggle="">\s*<summary aria-label="Filters" aria-controls="listing-filters"/
-  )
   expect(html).toContain(">Sort</button>")
   expect(html).toContain('href="/shop?page=2"')
 })
 
-test.skip("slice 4: with the page's scripts off, Sort is a form whose submit sorts", async ({
+test.skip("slice 4: the server writes the filters into the same GET form, whole", async ({
+  page,
+}) => {
+  // The facets as named fields, their submit button, and the Filters pill
+  // as a disclosure.
+  const html = await (await page.request.get("/shop")).text()
+  expect(html).toMatch(/<input type="checkbox"[^>]* name="craft"[^>]* value="[a-z-]+"/)
+  expect(html).toContain(">Show pieces</button>")
+  expect(html).toMatch(
+    /<details data-filters-toggle="">\s*<summary aria-label="Filters" aria-controls="listing-filters"/
+  )
+})
+
+// The store's own, until the pill's sheet and menu come in lesson 54: with the page's scripts on,
+// the same form sorts with a page load, and the sort order holds over the listing's pages.
+test("Sort's list sorts the whole listing, and each page's link keeps the sort order", async ({
+  page,
+}) => {
+  await page.goto("/shop")
+  const main = page.getByRole("main")
+  const sort = main.locator("details", { has: page.locator("summary", { hasText: "Sort" }) })
+  await expect(sort.locator("summary")).toHaveText("Sort Newest")
+  await sort.locator("summary").click()
+  const list = sort.getByRole("group", { name: "Sort by" })
+  await expect(list).toBeVisible()
+  await expect(sort.getByRole("radio", { name: "Newest" })).toBeChecked()
+  await expectAccessible(page)
+  await expectNoOverflow(page)
+  // With the text at twice its size the list is still whole on the screen.
+  await enlargeText(page, 200)
+  const box = (await list.boundingBox())!
+  expect(box.x).toBeGreaterThanOrEqual(0)
+  expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+  await page.reload()
+  await sort.locator("summary").click()
+
+  await sort.getByRole("radio", { name: "Price, low to high" }).check()
+  await sort.getByRole("button", { name: "Sort", exact: true }).click()
+  await expect(page).toHaveURL(/\/shop\?sort=price_asc$/)
+  await expect(sort.locator("summary")).toHaveText("Sort Price, low to high")
+  // The submit loaded the page afresh, so the list is shut again over the cards.
+  await expect(sort.getByRole("group", { name: "Sort by" })).toBeHidden()
+  const first = await prices(page)
+  expect(first).toEqual([...first].sort((a, b) => a - b))
+
+  // The second page goes on where the first ended, at the same or a higher price.
+  const next = main
+    .getByRole("navigation", { name: "Pagination" })
+    .locator('a[href="/shop?sort=price_asc&page=2"]')
+    .first()
+  await expect(next).toHaveCount(1)
+  await page.goto("/shop?sort=price_asc&page=2")
+  const second = await prices(page)
+  expect(second).toEqual([...second].sort((a, b) => a - b))
+  expect(second[0]).toBeGreaterThanOrEqual(first.at(-1)!)
+  await expectCanonical(page, "/shop", false)
+})
+
+test("with the page's scripts off, Sort is a form whose submit sorts", async ({
   browser,
   baseURL,
 }) => {
   const context = await browser.newContext({ baseURL, javaScriptEnabled: false })
   const page = await context.newPage()
   await page.goto("/shop")
-  // The listing streams into a hidden section the page's scripts would
-  // reveal (ADR-100); the form inside it is whole, and the browser submits
-  // it as it would for a shopper: the chosen radio, then the Sort button.
+  // The form is whole in the server's HTML, and the browser submits it as it
+  // would for a shopper: the chosen radio, then the Sort button. (The old
+  // store's listing waits hidden without scripts. This store's listing
+  // pages block, so the listing shows: ADR 0048.)
   const form = page.locator('form[action="/shop"]')
   await form
     .locator('input[name="sort"][value="price_asc"]')
