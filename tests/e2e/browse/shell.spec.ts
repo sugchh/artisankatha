@@ -272,6 +272,125 @@ for (const [width, space] of [
   })
 }
 
+// From lesson 52, beside the old navigation cases above, which wait for the Blog's and Help's
+// pages: from 768 px the header's row leads to the shop and to each kind of piece, and marks the
+// one item whose page is shown, after a load and after a press. The mark moves no item
+// (ADR 0056).
+test("from 768 px the navigation's row leads to each page it names, marks it, and moves no item", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "below 768 px the navigation is in the menu, which the menu check reads")
+  const nav = banner(page).getByRole("navigation", { name: "Primary" })
+  const links = nav.getByRole("link")
+  // Each item's left edge, read once the page's font is in: its words are narrower before.
+  const lefts = () =>
+    links.evaluateAll(async (cells) => {
+      await document.fonts.ready
+      return cells.map((cell) => cell.getBoundingClientRect().left)
+    })
+  // New in and the four kinds of piece: the old row's items whose pages the store builds.
+  const built = NAV.slice(0, 5)
+  await page.goto("/")
+  await expectTargets(links, built)
+  await expect(nav.locator('[aria-current="page"]')).toHaveCount(0)
+  const atRest = await lefts()
+
+  for (const [label, href] of built) {
+    await page.goto(href)
+    const item = nav.getByRole("link", { name: label, exact: true })
+    await expect(item).toHaveAttribute("aria-current", "page")
+    await expect(nav.locator('[aria-current="page"]')).toHaveCount(1)
+    await expect(item).toHaveCSS("font-weight", "700")
+    await expect(item).toHaveCSS("text-decoration-line", "underline")
+    expect(await lefts()).toEqual(atRest)
+  }
+  await expectAccessible(page)
+
+  // Every page reads the session, so the server draws the row with the address in hand: the HTML
+  // it sends already marks the item, before any script runs.
+  const html = await (await page.request.get("/shop/textiles")).text()
+  const marked = html.match(/<a\b[^>]*aria-current="page"[^>]*>/g) ?? []
+  expect(marked).toHaveLength(1)
+  expect(marked[0]).toContain('data-label="Textiles"')
+
+  // A press moves the mark without a new load: the router tells the row its new address.
+  await page.goto("/")
+  await nav.getByRole("link", { name: "Textiles", exact: true }).click()
+  await expectPageHeading(page.getByRole("main").filter({ visible: true }), "Textiles")
+  await expect(nav.locator('[aria-current="page"]')).toHaveText("Textiles")
+  await nav.getByRole("link", { name: "New in", exact: true }).click()
+  await expect(nav.locator('[aria-current="page"]')).toHaveText("New in")
+})
+
+// The row's place (DESIGN.md, Header): a strip 12 px from each rule with the menu's button beside
+// the lockup until 1,024 px, its first word on the column line, and then a centred row 8 px from
+// each rule with no menu's button. Below 768 px there is no row. The old cases for these
+// distances, above, open Help's page and wait for it.
+for (const [width, space, strip] of [
+  [768, 12, true],
+  [1023, 12, true],
+  [1024, 8, false],
+  [1440, 8, false],
+] as const) {
+  test(`at ${width} px the navigation's row stands ${space} px from each rule, ${strip ? "a strip beside the menu's button" : "centred, with no menu's button"}`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, "the desktop run sets each width itself")
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto("/")
+    const row = (await headerRow(page).boundingBox())!
+    const nav = banner(page).getByRole("navigation", { name: "Primary" })
+    const links = nav.getByRole("link")
+    const first = (await links.first().boundingBox())!
+    const last = (await links.last().boundingBox())!
+    const ruleBelow = await nav.evaluate(
+      (element) =>
+        element.getBoundingClientRect().bottom -
+        parseFloat(getComputedStyle(element).borderBottomWidth)
+    )
+    expect(Math.round(first.y - (row.y + row.height))).toBe(space)
+    expect(Math.round(ruleBelow - (first.y + first.height))).toBe(space)
+    expect(first.height).toBeGreaterThanOrEqual(44)
+    const menu = banner(page).getByRole("button", { name: "Open menu" })
+    if (strip) {
+      await expect(menu).toBeVisible()
+      // The first cell's words, 8 px inside it, start on the page's 32 px column line.
+      expect(Math.round(first.x)).toBe(24)
+    } else {
+      await expect(menu).toBeHidden()
+      expect(Math.abs(first.x - (width - (last.x + last.width)))).toBeLessThanOrEqual(1)
+    }
+    await expectNoOverflow(page)
+  })
+}
+
+test("the navigation's row is hidden below 768 px, and with enlarged text it scrolls or wraps inside the screen", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "the desktop run sets each width itself")
+  const nav = banner(page).getByRole("navigation", { name: "Primary" })
+  await page.setViewportSize({ width: 767, height: 900 })
+  await page.goto("/")
+  await expect(nav).toBeHidden()
+
+  // Until 1,024 px the strip scrolls sideways under the page, and focus brings the last item in.
+  await page.setViewportSize({ width: 768, height: 900 })
+  await enlargeText(page, 200)
+  const strip = nav.locator("ul").locator("..")
+  expect(await strip.evaluate((box) => box.scrollWidth > box.clientWidth)).toBe(true)
+  await expectNoOverflow(page)
+  await nav.getByRole("link").last().focus()
+  await expect(nav.getByRole("link").last()).toBeInViewport({ ratio: 1 })
+
+  // From 1,024 px the row wraps onto a second centred line instead.
+  await page.setViewportSize({ width: 1024, height: 900 })
+  expect(await strip.evaluate((box) => box.scrollWidth > box.clientWidth)).toBe(false)
+  await expectNoOverflow(page)
+})
+
 test.skip("slice 41: the craft rail heads the browse pages, with the craft whose page it is marked", async ({
   page,
 }) => {

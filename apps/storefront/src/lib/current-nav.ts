@@ -4,8 +4,8 @@ import type { NavItem } from "@/components/layout/navigation"
 // page when the path is its own and the query holds each value its link sets, or when the path is
 // inside the item's section (a craft's page will be Crafts of India's). Of several, the most
 // specific wins: the item's own path over a section, then the item whose link sets more of the
-// query, so /shop?price=under-1000 will be Gifts under ₹1,000 and not New in. The menu runs this
-// in the browser, so it imports nothing but a type.
+// query, so /shop?price=under-1000 will be Gifts under ₹1,000 and not New in. The header's row and
+// the menu run this in the browser, so it imports nothing but a type.
 
 /** The address's query, as the router's read-only search params give it. */
 type Search = Pick<URLSearchParams, "getAll">

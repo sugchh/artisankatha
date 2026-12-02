@@ -10,6 +10,11 @@ import { SiteHeader } from "./site-header"
 vi.mock("next/link", () => ({
   default: ({ children, ...rest }: ComponentProps<"a">) => <a {...rest}>{children}</a>,
 }))
+// The navigation's row reads the address from the router. Here the page is the home.
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/",
+  useSearchParams: () => new URLSearchParams(),
+}))
 // The header's account and bag read at request time. This test draws the header before they answer.
 vi.mock("@/lib/data/account", () => ({ readHeaderAccount: vi.fn() }))
 vi.mock("@/lib/data/bag", () => ({ readBagOrNone: vi.fn() }))
@@ -24,6 +29,8 @@ afterEach(() => {
 describe("the shell", () => {
   it("has a header with the menu's button, the link home, then the account's place and the bag", () => {
     const html = renderToStaticMarkup(<SiteHeader />)
+    // The header's first part is its row. The navigation follows it, in a landmark of its own.
+    const row = html.slice(0, html.indexOf("<nav"))
 
     // The menu's button comes first, closed. The drawer isn't in the page until it is opened.
     expect(html).toMatch(/^<header\b/)
@@ -33,11 +40,31 @@ describe("the shell", () => {
     expect(html.indexOf('aria-label="Open menu"')).toBeLessThan(html.indexOf("<a"))
     expect(html).not.toContain('role="dialog"')
     // Before the session is read: the account's empty place, then the bag without a count.
-    expect(html.match(/<a\b[^>]*>/g)).toEqual([
+    expect(row.match(/<a\b[^>]*>/g)).toEqual([
       expect.stringMatching(/href="\/".*aria-label="artisankatha, home"/),
       expect.stringMatching(/aria-label="Bag"/),
     ])
-    expect(html).toMatch(/<span aria-hidden="true" class="[^"]*size-11[^"]*"><\/span><a\b/)
+    expect(row).toMatch(/<span aria-hidden="true" class="[^"]*size-11[^"]*"><\/span><a\b/)
+  })
+
+  it("has the navigation under the header's row from 768 px, and the menu's button until 1,024 px", () => {
+    const html = renderToStaticMarkup(<SiteHeader />)
+    const nav = html.slice(html.indexOf("<nav"), html.indexOf("</nav>"))
+
+    // One landmark, named Primary. Below 768 px it is hidden, and the menu holds the same links.
+    expect(html.match(/<nav\b/g)).toHaveLength(1)
+    expect(nav).toMatch(/^<nav aria-label="Primary" class="hidden [^"]*md:block[^"]*"/)
+    expect([...nav.matchAll(/data-label="([^"]*)"/g)].map((link) => link[1])).toEqual([
+      "New in",
+      "Textiles",
+      "Home and living",
+      "Art",
+      "Jewellery",
+    ])
+    // The home is no item of the navigation, so nothing is marked there.
+    expect(nav).not.toContain("aria-current")
+    // From 1,024 px the row holds every link the menu does, and the menu's button leaves.
+    expect(html).toMatch(/<div class="flex lg:hidden"><button\b[^>]*aria-label="Open menu"/)
   })
 
   it("has a footer that names Nanritam, this year, SPECTRA's GSTIN and the currency", async () => {

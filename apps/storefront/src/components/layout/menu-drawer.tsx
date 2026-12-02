@@ -1,12 +1,11 @@
 import { ChevronRightIcon, XIcon } from "lucide-react"
 import Link from "next/link"
-import { usePathname, useSearchParams } from "next/navigation"
 import { useRef, type MouseEvent, type ReactNode, type RefObject } from "react"
 
+import { useCurrentNavItem } from "@/components/layout/nav-links"
 import type { NavItem } from "@/components/layout/navigation"
 import { buttonVariants } from "@/components/ui/button-variants"
 import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet"
-import { currentNavItem } from "@/lib/current-nav"
 
 // The phone menu (DESIGN.md, Header and Sheets and drawers): a sheet from the left. A 56 px top row
 // holds the lockup and the ringed Close, which takes the focus when the menu opens. Then the
@@ -38,7 +37,7 @@ export function MenuDrawer({
 }) {
   const close = useRef<HTMLButtonElement>(null)
   // The page's address is the browser's: the router gives it to the menu as it changes.
-  const current = currentNavItem(items, usePathname(), useSearchParams())
+  const current = useCurrentNavItem(items)
   const closeOnLink = (event: MouseEvent<HTMLElement>) => {
     if (event.target instanceof Element && event.target.closest("a")) onOpenChange(false)
   }

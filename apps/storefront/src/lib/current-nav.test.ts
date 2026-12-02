@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { MENU_NAV } from "@/components/layout/navigation"
+import { PRIMARY_NAV } from "@/components/layout/navigation"
 
 import { currentNavItem } from "./current-nav"
 
@@ -11,7 +11,7 @@ import { currentNavItem } from "./current-nav"
 
 const current = (address: string) => {
   const url = new URL(address, "http://storefront.test")
-  return currentNavItem(MENU_NAV, url.pathname, url.searchParams)?.label ?? null
+  return currentNavItem(PRIMARY_NAV, url.pathname, url.searchParams)?.label ?? null
 }
 
 describe("currentNavItem", () => {
