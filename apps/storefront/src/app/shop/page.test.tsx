@@ -70,10 +70,22 @@ describe("the shop", () => {
 
     expect(markup).toMatch(/<h1[^>]*>All pieces<\/h1>/)
     expect(markup).toMatch(/<p role="status"[^>]*>3 pieces<\/p>/)
-    expect(markup.match(/<li\b/g)).toHaveLength(3)
+    expect(markup.match(/<article\b/g)).toHaveLength(3)
     expect(markup).toMatch(/<h2[^>]*><a href="\/products\/piece-1"[^>]*>Piece 1<\/a><\/h2>/)
     // One page needs no pagination.
     expect(markup).not.toContain('aria-label="Pagination"')
+  })
+
+  it("opens with its trail: Home as a link, then the shop itself as the page shown", async () => {
+    read.mockResolvedValue(answer([piece(1)], 1))
+    const markup = await shop()
+    const trail = markup.match(/<nav aria-label="Breadcrumb".*?<\/nav>/)?.[0] ?? ""
+
+    expect(trail).toMatch(/<a[^>]*href="\/"[^>]*>Home<\/a>/)
+    expect(trail).toMatch(/<li[^>]*aria-current="page"[^>]*>All pieces<\/li>/)
+    // A phone shows the parent alone, and a screen reader hears where it leads.
+    expect(trail).toMatch(/<span class="sr-only">Back to <\/span>Home/)
+    expect(markup.indexOf("</nav>")).toBeLessThan(markup.indexOf("<h1"))
   })
 
   it("says the stall is empty in one sentence and leads home, with no count and no list", async () => {

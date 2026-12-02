@@ -1,0 +1,80 @@
+import { listingSearch } from "@artisankatha/shared"
+import Link from "next/link"
+
+import { EmptyState } from "@/components/feedback/empty-state"
+import type { Crumb } from "@/components/layout/navigation"
+import { PageBreadcrumb } from "@/components/layout/page-breadcrumb"
+import { ListingPagination } from "@/components/listing/listing-pagination"
+import { PieceGrid } from "@/components/piece/piece-card"
+import { buttonVariants } from "@/components/ui/button-variants"
+import type { CatalogResult } from "@/lib/catalogue"
+import { pieces } from "@/lib/copy"
+import { pageContainer } from "@/lib/layout"
+
+/**
+ * A listing as a page: the shop, and each kind of piece. The trail, then the listing's name as the
+ * h1, with the operator's sentence about it when there is one: under the h1, and beside it from
+ * 1,024 px. Then the count, the cards and the pages. Each page file reads its own catalogue and
+ * hands it over, so this part reads nothing.
+ */
+export function ListingPage({
+  trail,
+  page,
+  intro = null,
+  catalogue,
+  wayOn,
+}: {
+  /** The pages above this one, the nearest last. */
+  trail: readonly Crumb[]
+  /** This listing: its name heads the page, and its path carries each page's link. */
+  page: Crumb
+  /** A sentence under the name. Only a category has one, and only when the operator wrote it. */
+  intro?: string | null
+  catalogue: CatalogResult
+  /** Where a listing with no pieces sends the shopper. */
+  wayOn: Readonly<{ label: string; path: string }>
+}) {
+  return (
+    <div className={`${pageContainer} pt-4 pb-12 lg:pt-6`}>
+      <PageBreadcrumb trail={trail} page={page} />
+      <div className="mt-4 lg:grid lg:grid-cols-12 lg:items-end lg:gap-x-6">
+        <h1 className="text-h1 lg:col-span-7">{page.name}</h1>
+        {intro ? (
+          <p className="mt-3 max-w-measure text-lead lg:col-span-5 lg:mt-0">{intro}</p>
+        ) : null}
+      </div>
+      {catalogue.total === 0 ? (
+        // No count over nothing: the empty state, and one way on.
+        <div className="mt-8">
+          <EmptyState
+            heading="No pieces here right now"
+            sentence="The pieces here have found homes, or the next batch hasn't arrived yet."
+            action={
+              <Link
+                href={{ pathname: wayOn.path }}
+                className={buttonVariants({ variant: "outline" })}
+              >
+                {wayOn.label}
+              </Link>
+            }
+          />
+        </div>
+      ) : (
+        <>
+          {/* The page's one status. Next.js reads the new title out after a page turn. */}
+          <p role="status" className="mt-3 font-bold">
+            {pieces(catalogue.total)}
+          </p>
+          <PieceGrid pieces={catalogue.cards} as="h2" className="mt-8" />
+          {catalogue.page_count > 1 ? (
+            <ListingPagination
+              page={catalogue.page}
+              pageCount={catalogue.page_count}
+              hrefFor={(to) => ({ pathname: page.path, search: listingSearch({ page: to }) })}
+            />
+          ) : null}
+        </>
+      )}
+    </div>
+  )
+}

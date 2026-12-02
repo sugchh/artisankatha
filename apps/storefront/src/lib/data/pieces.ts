@@ -8,10 +8,10 @@ import { readStore, storePath } from "@/lib/medusa/request"
 import {
   isHandle,
   StoreProduct,
-  toPiece,
   toPieceDetail,
-  type Piece,
+  toStallPiece,
   type PieceDetail,
+  type StallPiece,
 } from "@/lib/piece"
 
 // Every read here is kept in Next.js's cache for an hour, one entry for each argument, and shared
@@ -48,8 +48,8 @@ export async function regionId(): Promise<string> {
 
 /**
  * One page of a listing. It waits for a request first, so `next build` never asks Medusa, then
- * works the page out over the cached stall: every listing and every page share one entry, so an
- * address the cache hasn't seen costs Medusa nothing (ADR 0053).
+ * works the page out over the cached stall: every listing, every category and every page share
+ * one entry, so an address the cache hasn't seen costs Medusa nothing (ADR 0053).
  */
 export async function readCatalog(query: CatalogQuery = {}): Promise<CatalogResult> {
   await connection()
@@ -58,16 +58,19 @@ export async function readCatalog(query: CatalogQuery = {}): Promise<CatalogResu
 
 /**
  * Every piece in the stall, newest first: by the moment Medusa saved it, then by its handle, so
- * pieces saved in the same moment keep one order. Medusa's own order matters only past STALL_MAX
- * pieces, where it picks the newest; the read then logs a line.
+ * pieces saved in the same moment keep one order. Each piece comes with the handles of its
+ * categories, so a category's listing needs no read of its own. Medusa's own order matters only
+ * past STALL_MAX pieces, where it picks the newest; the read then logs a line.
  */
-async function stall(): Promise<Piece[]> {
+async function stall(): Promise<StallPiece[]> {
   "use cache"
   cacheLife("hours")
   cacheTag(CACHE_TAGS.catalog)
   const { products, count } = await readStore(StallList, storePath`/store/products`, {
     region_id: await regionId(),
-    fields: "handle,title,created_at,images.url,images.rank,*variants.calculated_price",
+    // Medusa 2.22.7 answers a piece's categories only when asked for the whole relation: it
+    // drops "categories.handle" from the answer and says nothing.
+    fields: "handle,title,created_at,images.url,images.rank,*categories,*variants.calculated_price",
     order: "-created_at",
     limit: STALL_MAX,
   })
@@ -76,7 +79,7 @@ async function stall(): Promise<Piece[]> {
     .toSorted(
       (a, b) => b.created_at.localeCompare(a.created_at) || a.handle.localeCompare(b.handle)
     )
-    .map(toPiece)
+    .map(toStallPiece)
     .filter((piece) => piece !== null)
 }
 

@@ -4,6 +4,9 @@ import { z } from "zod"
 /** What a page shows for one piece. `photo` is the address of its first photograph, or null. */
 export type Piece = Readonly<{ handle: string; title: string; price: Paise; photo: string | null }>
 
+/** A piece as the stall holds it: what a card shows, and the handle of each category it is in. */
+export type StallPiece = Piece & Readonly<{ categories: readonly string[] }>
+
 /** A piece on its own page: what a card shows, its description or null, and the variant a bag holds. */
 export type PieceDetail = Piece & Readonly<{ description: string | null; variantId: string }>
 
@@ -13,6 +16,7 @@ export const StoreProduct = z.object({
   title: z.string(),
   description: z.string().nullish(),
   images: z.array(z.object({ url: z.string(), rank: z.number().nullish() })).nullish(),
+  categories: z.array(z.object({ handle: z.string() })).nullish(),
   variants: z
     .array(
       z.object({
@@ -43,6 +47,13 @@ export function toPiece(product: StoreProduct): Piece | null {
     price: toPaise(rupees),
     photo: firstPhoto(product.images),
   }
+}
+
+/** Turns a product into a piece of the stall, or null when it has no price. */
+export function toStallPiece(product: StoreProduct): StallPiece | null {
+  const piece = toPiece(product)
+  if (!piece) return null
+  return { ...piece, categories: (product.categories ?? []).map((category) => category.handle) }
 }
 
 /**
