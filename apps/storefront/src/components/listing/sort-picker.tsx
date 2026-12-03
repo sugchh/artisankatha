@@ -8,15 +8,16 @@ import { buttonVariants } from "@/components/ui/button-variants"
 import { radioMark } from "@/components/ui/choice"
 import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet"
 
-// The sort sheet behind the Sort pill (DESIGN.md, Sort and Sheets and drawers): a bottom sheet
-// titled "Sort" with a plain Close, "Close sort", over the three sort orders as 56 px rows at the
-// 12 px radius, each drawn with a radio's mark. The chosen row is haldi-soft at 700, and the focus
-// starts on it. A row is a button that says whether it is the chosen order (aria-pressed), not a
-// radio: an arrow key on a radio chooses it, and choosing here closes the sheet and reorders the
-// page. So a keyboard shopper moves between rows with Tab and chooses with Enter or Space. Choosing
-// closes the sheet, the focus goes back to the pill, and the router asks for the new address. From 1,440 px the old store opens a menu
-// in its place (lesson 55). sort-control.tsx fetches this module on demand, so it runs in the
-// browser without a directive of its own.
+// The sort sheet behind the Sort pill below 1,440 px (DESIGN.md, Sort and Sheets and drawers): a
+// bottom sheet titled "Sort" with a plain Close, "Close sort", over the three sort orders as 56 px
+// rows at the 12 px radius, each drawn with a radio's mark. The chosen row is haldi-soft at 700,
+// and the focus starts on it. A row is a button that says whether it is the chosen order
+// (aria-pressed), not a radio: an arrow key on a radio chooses it, and choosing here closes the
+// sheet and reorders the page. So a keyboard shopper moves between rows with Tab and chooses with
+// Enter or Space. Choosing closes the sheet, the focus goes back to the pill, and the router asks
+// for the new address. From 1,440 px the pill opens the sort menu, sort-menu.tsx, in its place
+// (ADR 0059). sort-control.tsx fetches each module on demand, so it runs in the browser without a
+// directive of its own.
 const ROW =
   "group/row focus-inset flex min-h-14 w-full items-center gap-3.5 rounded-thumb px-3.5 text-left text-body text-kajal transition-[color,background-color] hover:bg-khadi aria-pressed:bg-haldi-soft aria-pressed:font-bold"
 
@@ -32,7 +33,7 @@ export function SortPicker({
   onOpenChange: (open: boolean) => void
   value: CatalogSort
   options: readonly SortOption[]
-  /** The address a sort order asks for, or null for the sort order shown. */
+  /** The address a sort order asks for. */
   addressFor: (value: CatalogSort) => string | null
   /** The Sort pill, which takes the focus back when the sheet closes. */
   opener: RefObject<HTMLElement | null>
@@ -41,7 +42,7 @@ export function SortPicker({
   const router = useRouter()
   const choose = (next: CatalogSort) => {
     onOpenChange(false)
-    const address = addressFor(next)
+    const address = next === value ? null : addressFor(next)
     // The page keeps its place, so the pill stays where it was, with the focus back on it.
     if (address) router.push(address, { scroll: false })
   }

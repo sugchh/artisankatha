@@ -373,7 +373,7 @@ test("a sort reorders the listing the moment it is chosen", async ({ page }) => 
   await expectNoOverflow(page)
 })
 
-test.skip("slice 4: from 1440px Sort is a menu under its pill, by pointer and by keyboard", async ({
+test("from 1440px Sort is a menu under its pill, by pointer and by keyboard", async ({
   page,
   isMobile,
 }) => {
@@ -406,6 +406,39 @@ test.skip("slice 4: from 1440px Sort is a menu under its pill, by pointer and by
   await expect(sort).toBeFocused()
   await expect(sort).toHaveAccessibleName("Sort: Price, high to low")
   await expectNoOverflow(page)
+})
+
+// The store's own case for the menu (ADR 0059). Base UI moves the focus out of a menu only through
+// its own trigger, so the pill closes the menu on Tab. A second choice inside the menu's 300 ms wait
+// asks for its own page, and that page is the one the shopper gets.
+test("from 1440px Tab closes the Sort menu, and a second choice before it closes wins", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "the menu is the wide screen's form")
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto("/shop")
+  const sort = sortButton(page.getByRole("main"))
+  const menu = page.getByRole("menu", { name: "Sort by" })
+
+  await sort.focus()
+  await page.keyboard.press("Enter")
+  await expect(menu.getByRole("menuitemradio", { name: "Newest" })).toBeFocused()
+  await page.keyboard.press("Tab")
+  await expect(menu).toHaveCount(0)
+  await expect(sort).toBeFocused()
+
+  await page.keyboard.press("Enter")
+  await expect(menu.getByRole("menuitemradio", { name: "Newest" })).toBeFocused()
+  await page.keyboard.press("ArrowDown")
+  await page.keyboard.press("Enter")
+  await page.keyboard.press("ArrowUp")
+  await page.keyboard.press("Enter")
+  await expect(menu).toHaveCount(0)
+  await page.waitForLoadState("networkidle")
+  await expect(page).toHaveURL(/\/shop\?sort=newest$/)
+  await expect(sort).toHaveAccessibleName("Sort: Newest")
+  await expect(sort).toBeFocused()
 })
 
 test("the second page is a real link with its own canonical", async ({ page, isMobile }) => {

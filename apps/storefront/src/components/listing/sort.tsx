@@ -13,12 +13,13 @@ import { SORT_LABELS } from "@/lib/copy"
 // summary, and it opens a list of the three sort orders as radios, the current one checked, over a
 // "Sort" button. The radios are fields of the listing's form, so the button submits them and the
 // sort order lands in the address (ADR 0057). Once the page's scripts run, sort-control.tsx draws
-// the pill as a button that opens the sort sheet (ADR 0058). The words, the classes and the list
-// all live here, so the island carries no markup it doesn't use.
+// the pill as a button that opens the sort menu or the sort sheet (ADR 0058, ADR 0059). The
+// words, the classes and the list all live here, so the island carries no markup it doesn't use.
 
 const SORT_OPTIONS = CATALOG_SORTS.map((value) => ({ value, label: SORT_LABELS[value] }))
 
-// The toolbar's pill in a sutli edge. While the sheet is open the button wears the focus ring.
+// The toolbar's pill in a sutli edge. While the menu or the sheet is open the button wears the
+// focus ring.
 const PILL = `${toolbarPillStyles} border-sutli focus-open`
 
 // The list hangs under the pill, from the pill's right edge. It is 240 px wide, and never wider
@@ -32,7 +33,7 @@ const ROW = `${menuRowStyles} cursor-pointer hover:bg-khadi has-checked:bg-haldi
 
 /**
  * The pill's words: "Sort" in dust, the sort order at 700, and a chevron that turns up while the
- * list or the sheet is open. `group/sort` sits on the details and on the button.
+ * list, the menu or the sheet is open. `group/sort` sits on the details and on the button.
  */
 function PillLabel({ sort }: { sort: CatalogSort }) {
   return (

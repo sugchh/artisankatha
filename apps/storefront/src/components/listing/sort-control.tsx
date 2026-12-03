@@ -1,23 +1,24 @@
 "use client"
-// The Sort pill opens the sort sheet, and a sort order chosen there reorders the listing at once,
-// in the browser.
+// The Sort pill opens the sort menu from 1,440 px and the sort sheet below it, and a sort order
+// chosen there reorders the listing at once, in the browser.
 
 import type { CatalogSort } from "@artisankatha/shared"
-import { useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useRef, useState, type ReactNode } from "react"
 
 import { sortedAddress } from "@/lib/listing"
+import { useMediaQuery, WIDE_SCREEN } from "@/lib/media-query"
 import { useOnDemand } from "@/lib/on-demand"
 
 // The server writes Sort as a disclosure that needs no script (sort.tsx). Once the page's scripts
 // run, this island draws a button in its place, with the same classes and words, so nothing moves.
-// The sheet is a module of its own, fetched when a shopper first reaches for the button, by pointer
-// or by focus: it is in no page's first load. Choosing a sort order sends the router to the address
-// the form would send, so the page changes without a full load and the focus stays on the pill
-// (ADR 0058). The sheet holds the router, so a test that draws a page on the server needs none.
-const loadPicker = () => import("@/components/listing/sort-picker")
-
-// No outside store to watch: the two snapshots tell the server's HTML from the browser's.
-const subscribe = () => () => {}
+// From 1,440 px the button opens the sort menu, and below it the sort sheet (ADR 0059). Each is a
+// module of its own, fetched when a shopper first reaches for the button, by pointer or by focus:
+// neither is in a page's first load, and a phone never fetches the menu. Choosing a sort order
+// sends the router to the address the form would send, so the page changes without a full load
+// and the focus stays on the pill (ADR 0058). The modules hold the router, so a test that draws a
+// page on the server needs none.
+const loadMenu = () => import("@/components/listing/sort-menu")
+const loadSheet = () => import("@/components/listing/sort-picker")
 
 export type SortOption = Readonly<{ value: CatalogSort; label: string }>
 
@@ -46,24 +47,28 @@ export function SortControl({
   /** The server's disclosure, shown until this island runs. */
   children: ReactNode
 }) {
-  // False in the server's HTML and while the page hydrates, true once this island runs.
-  const scripted = useSyncExternalStore(
-    subscribe,
-    () => true,
-    () => false
-  )
+  // Whether Sort is a menu here: null in the server's HTML and while the page hydrates.
+  const wide = useMediaQuery(WIDE_SCREEN)
   const button = useRef<HTMLButtonElement>(null)
-  const picker = useOnDemand(loadPicker)
+  const menu = useOnDemand(loadMenu)
+  const sheet = useOnDemand(loadSheet)
   const [open, setOpen] = useState(false)
+  // A window that crosses 1,440 px while the list is open closes it: the next press opens the
+  // other one. This adjusts state during the draw, as React's docs do for a changed value.
+  const [openWide, setOpenWide] = useState(wide)
+  if (openWide !== wide) {
+    setOpenWide(wide)
+    setOpen(false)
+  }
 
-  if (!scripted) return children
+  if (wide === null) return children
+  const picker = wide ? menu : sheet
 
   // The address a sort order asks for: the listing's path with the form's fields and the new sort
-  // order. Null for the sort order shown, which needs no new page.
+  // order. Null before the button is drawn.
   const addressFor = (next: CatalogSort): string | null => {
     const form = button.current?.form
-    if (!form || next === value) return null
-    return sortedAddress(path, new FormData(form), next)
+    return form ? sortedAddress(path, new FormData(form), next) : null
   }
 
   return (
@@ -74,7 +79,7 @@ export function SortControl({
         ref={button}
         type="button"
         aria-label={accessibleName}
-        aria-haspopup="dialog"
+        aria-haspopup={wide ? "menu" : "dialog"}
         aria-expanded={open}
         onPointerEnter={picker.warm}
         onFocus={picker.warm}
@@ -83,8 +88,18 @@ export function SortControl({
       >
         {label}
       </button>
-      {picker.module ? (
-        <picker.module.SortPicker
+      {wide && menu.module ? (
+        <menu.module.SortMenu
+          open={open}
+          onOpenChange={setOpen}
+          value={value}
+          options={options}
+          addressFor={addressFor}
+          opener={button}
+        />
+      ) : null}
+      {!wide && sheet.module ? (
+        <sheet.module.SortPicker
           open={open}
           onOpenChange={setOpen}
           value={value}
