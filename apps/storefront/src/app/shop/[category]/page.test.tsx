@@ -15,8 +15,8 @@ import CategoryPage, { generateMetadata } from "./page"
 // file is the store's own, and its empty case keeps the old one's words.
 
 // A test has no Next.js router, so a plain link stands in for next/link, with an address written
-// out as Next.js writes one. Next.js's image loads the root's React 18 under Node, so a plain
-// image stands in for it.
+// out as Next.js writes one. getImageProps reads the build's image settings, which a test doesn't
+// have, so a stand-in hands back what it was asked for.
 vi.mock("next/link", () => ({
   default: ({
     href,
@@ -28,10 +28,7 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }))
-vi.mock("next/image", () => ({
-  // eslint-disable-next-line @next/next/no-img-element -- a test double for next/image
-  default: ({ src, alt }: ComponentProps<"img">) => <img src={src} alt={alt} />,
-}))
+vi.mock("next/image", () => ({ getImageProps: (asked: object) => ({ props: asked }) }))
 vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NEXT_HTTP_ERROR_FALLBACK;404")
