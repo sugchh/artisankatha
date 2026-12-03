@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import type { UrlObject } from "node:url"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import type { CatalogFacets } from "@/lib/catalogue"
 import { readCatalog } from "@/lib/data/pieces"
 import type { Piece } from "@/lib/piece"
 
@@ -44,16 +45,31 @@ const piece = (n: number): Piece => ({
   photo: `http://localhost:9000/static/piece-${n}.webp`,
 })
 
+/** The price facet as the stall answers it: the four bands, each with its count. */
+const bands = (under: number, low: number, mid: number, high: number) => [
+  { key: "under-1000", label: "Under ₹1,000", count: under },
+  { key: "1000-2999", label: "₹1,000 to ₹2,999", count: low },
+  { key: "3000-9999", label: "₹3,000 to ₹9,999", count: mid },
+  { key: "10000-and-over", label: "₹10,000 and over", count: high },
+]
+
 /** A page of the catalogue as readCatalog answers it: these cards, of `total` pieces. */
-const answer = (cards: Piece[], total: number, page = 1) => ({
+const answer = (
+  cards: Piece[],
+  total: number,
+  page = 1,
+  facets: CatalogFacets = { type: [], price: [] }
+) => ({
   cards,
   total,
   page,
   page_size: 24,
   page_count: Math.ceil(total / 24),
-
-  facets: { type: [], price: [] },
+  facets,
 })
+
+/** Twelve cards, the fewest a listing shows its filters for. */
+const twelve = Array.from({ length: 12 }, (_, index) => piece(index + 1))
 
 const shop = async (params: Record<string, string | string[]> = {}) =>
   renderToStaticMarkup(await ShopPage({ searchParams: Promise.resolve(params) }))
@@ -165,8 +181,15 @@ describe("the shop", () => {
     ])
   })
 
-  it("keeps the filters in each page's link, and in the form, so a sort keeps them too", async () => {
-    read.mockResolvedValue(answer([piece(25), piece(26)], 32, 2))
+  it("keeps the filters in each page's link, and ticks their boxes in the form, so a sort keeps them too", async () => {
+    const facets = {
+      type: [
+        { key: "diary", label: "Diary", count: 9 },
+        { key: "tray", label: "Tray", count: 7 },
+      ],
+      price: bands(32, 0, 0, 0),
+    }
+    read.mockResolvedValue(answer([piece(25), piece(26)], 32, 2, facets))
     const markup = await shop({ price: "under-1000", type: "diary", sort: "price_asc", page: "2" })
     const form = markup.match(/<form.*<\/form>/)?.[0] ?? ""
 
@@ -174,8 +197,68 @@ describe("the shop", () => {
     expect(markup).toMatch(
       /<a href="\/shop\?type=diary&amp;price=under-1000&amp;sort=price_asc"[^>]*data-slot="pagination-previous"/
     )
-    expect(form).toContain('<input type="hidden" name="type" value="diary"/>')
-    expect(form).toContain('<input type="hidden" name="price" value="under-1000"/>')
+    expect(form).toMatch(/<input type="checkbox"[^>]* name="type" checked="" value="diary"/)
+    expect(form).toMatch(/<input type="checkbox"[^>]* name="price" checked="" value="under-1000"/)
+    expect(form).toMatch(/<input type="checkbox"[^>]* name="type" value="tray"/)
+    // The boxes carry the filters now, so no hidden field repeats them.
+    expect(form).not.toContain('type="hidden"')
+  })
+
+  it("draws the filters from twelve pieces: the Filters pill, a box for each value with its count, and Show pieces", async () => {
+    const facets = {
+      type: [
+        { key: "diary", label: "Diary", count: 9 },
+        { key: "tray", label: "Tray", count: 3 },
+      ],
+      price: bands(10, 2, 0, 0),
+    }
+    read.mockResolvedValue(answer(twelve, 12, 1, facets))
+    const form = (await shop()).match(/<form.*<\/form>/)?.[0] ?? ""
+
+    // Below 1,440 px the pill is a disclosure that shows the panel, with no script.
+    expect(form).toMatch(
+      /<details data-filters-toggle=""><summary aria-label="Filters" aria-controls="listing-filters"/
+    )
+    // The panel is the page's search landmark named Filters, and holds the groups.
+    const panel = form.match(/<search id="listing-filters" aria-label="Filters".*<\/search>/)?.[0]
+    expect(
+      panel?.match(/<legend[^>]*>[^<]*/g)?.map((legend) => legend.replace(/<[^>]+>/, ""))
+    ).toEqual(["Item type", "Price"])
+    // Each box's label is its row: the value's name, then its count, read as pieces.
+    expect(panel).toMatch(
+      /<label[^>]*>.*?name="type" value="diary".*?<span[^>]*>Diary<\/span> <span[^>]*>9<span class="sr-only"> pieces<\/span><\/span><\/label>/
+    )
+    // A band with no pieces is drawn, disabled, with its 0.
+    expect(panel).toMatch(/<input type="checkbox"[^>]* disabled="" name="price" value="3000-9999"/)
+    expect(panel).toMatch(/<button type="submit"[^>]*>Show pieces<\/button><\/search>$/)
+    // From 1,440 px a card beside the panel is 227 px wide, so the browser picks a smaller photograph.
+    expect(form).toMatch(/sizes="\(min-width: 90rem\) 227px, /)
+  })
+
+  it("draws no filters under twelve pieces, and keeps them while a box applies one", async () => {
+    const facets = { type: [], price: bands(3, 8, 0, 0) }
+    read.mockResolvedValue(answer(twelve.slice(0, 11), 11, 1, facets))
+    const eleven = await shop()
+    expect(eleven).not.toContain("data-filters-toggle")
+    expect(eleven).not.toContain("<search")
+    expect(eleven).toMatch(/sizes="\(min-width: 90rem\) 310px, /)
+
+    read.mockResolvedValue(answer(twelve.slice(0, 3), 3, 1, facets))
+    const narrowed = await shop({ price: "under-1000" })
+    expect(narrowed).toMatch(/<summary aria-label="Filters, 1 applied"/)
+    expect(narrowed).toMatch(/<span aria-hidden="true"[^>]*>1<\/span><\/summary>/)
+  })
+
+  it("draws no box and no words for a value the address names that no piece holds (ADR 0062)", async () => {
+    const facets = { type: [{ key: "diary", label: "Diary", count: 9 }], price: bands(9, 3, 0, 0) }
+    read.mockResolvedValue(answer(twelve, 12, 1, facets))
+    const form =
+      (await shop({ type: ["diary", "call-us-now"] })).match(/<form.*<\/form>/)?.[0] ?? ""
+
+    expect(form).toMatch(/name="type" checked="" value="diary"/)
+    expect(form).not.toContain('value="call-us-now"')
+    expect(form).not.toMatch(/>[^<]*call-us-now/i)
+    expect(form).toMatch(/<summary aria-label="Filters, 1 applied"/)
   })
 
   it("counts every piece on each page, and links the pages under the grid, the page shown marked", async () => {

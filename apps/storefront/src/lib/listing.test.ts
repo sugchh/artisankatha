@@ -1,10 +1,27 @@
 import { describe, expect, it } from "vitest"
 
-import { hasPage, pageWindow, sortedAddress } from "./listing"
+import {
+  FACET_PANEL_MIN_PIECES,
+  appliedFilterCount,
+  hasPage,
+  pageWindow,
+  panelFacets,
+  showsFacetPanel,
+  sortedAddress,
+} from "./listing"
 
 // The store's own file until the old lib/listing.test.ts comes whole with slice 28 (ADR 0052): it
 // imports the old catalogue answer's fixtures. pageWindow's cases are the old file's, word for
-// word. hasPage is the store's own: the old listing page writes the rule inline.
+// word. hasPage is the store's own: the old listing page writes the rule inline. The panel's cases
+// are the old file's over the store's two facets, and the one for a value the answer doesn't list
+// says the opposite of the old one, by the owner's choice (ADR 0062).
+
+const saree = { key: "saree", label: "Saree", count: 17 }
+const diary = { key: "diary", label: "Diary", count: 9 }
+const hat = { key: "hat", label: "Hat", count: 0 }
+const under = { key: "under-1000", label: "Under ₹1,000", count: 9 }
+const mid = { key: "1000-2999", label: "₹1,000 to ₹2,999", count: 15 }
+const none = { type: [], price: [] }
 
 describe("pageWindow", () => {
   it("lists every page up to seven", () => {
@@ -57,5 +74,97 @@ describe("sortedAddress", () => {
     expect(sortedAddress("/shop", fields, "price_desc")).toBe(
       "/shop?craft=kantha&craft=dokra&q=red+sari&sort=price_desc"
     )
+  })
+})
+
+describe("showsFacetPanel", () => {
+  it("shows the panel from twelve pieces, and keeps it while a filter is applied", () => {
+    expect(showsFacetPanel(0, FACET_PANEL_MIN_PIECES - 1)).toBe(false)
+    expect(showsFacetPanel(0, FACET_PANEL_MIN_PIECES)).toBe(true)
+    expect(showsFacetPanel(1, 3)).toBe(true)
+  })
+})
+
+describe("panelFacets", () => {
+  it("renders only a facet with two or more values, in the panel's order, with what is applied", () => {
+    const facets = { type: [saree], price: [under, mid] }
+    const groups = panelFacets(facets, { type: [], price: ["under-1000"] })
+    expect(groups.map((group) => group.key)).toEqual(["price"])
+    expect(groups[0]).toMatchObject({ label: "Price", applied: ["under-1000"] })
+    // A facet of one value stays while that value is applied, so the shopper can untick it.
+    const ticked = panelFacets(facets, { type: ["saree"], price: [] })
+    expect(ticked.map((group) => group.key)).toEqual(["type", "price"])
+  })
+
+  it("orders the groups item type, price, and keeps only each value's key, label and count", () => {
+    const groups = panelFacets({ type: [saree, diary], price: [under, mid] }, none)
+    expect(groups.map((group) => group.label)).toEqual(["Item type", "Price"])
+    expect(groups[0]?.values).toEqual([
+      { key: "saree", label: "Saree", count: 17, disabled: false },
+      { key: "diary", label: "Diary", count: 9, disabled: false },
+    ])
+  })
+
+  it("draws a value with no pieces disabled, never hidden, unless it is applied", () => {
+    const groups = panelFacets(
+      { type: [diary, hat], price: [under, { ...mid, count: 0 }] },
+      { type: [], price: ["1000-2999"] }
+    )
+    expect(groups.map((group) => group.values.map((value) => [value.key, value.disabled]))).toEqual(
+      [
+        [
+          ["diary", false],
+          ["hat", true],
+        ],
+        [
+          ["under-1000", false],
+          ["1000-2999", false],
+        ],
+      ]
+    )
+  })
+
+  it('shows six values of a group and keeps the rest for "Show N more"', () => {
+    const types = Array.from({ length: 9 }, (_, index) => ({
+      key: `type-${index}`,
+      label: `Type ${index}`,
+      count: 9 - index,
+    }))
+    const [group] = panelFacets({ type: types, price: [] }, none)
+    expect(group?.values.map((value) => value.key)).toEqual([
+      "type-0",
+      "type-1",
+      "type-2",
+      "type-3",
+      "type-4",
+      "type-5",
+    ])
+    expect(group?.more.map((value) => value.key)).toEqual(["type-6", "type-7", "type-8"])
+    expect(panelFacets({ type: [saree, diary], price: [] }, none)[0]?.more).toEqual([])
+  })
+
+  it("gives no box to a value the answer doesn't list, so no word on the panel comes from the address (ADR 0062)", () => {
+    // A hand-written link can name any value. The answer lists only the values a piece holds.
+    const groups = panelFacets(
+      { type: [saree, diary], price: [under, mid] },
+      { type: ["basket", "diary"], price: ["call-us-now"] }
+    )
+    expect(groups[0]?.values.map((value) => value.key)).toEqual(["saree", "diary"])
+    expect(groups[0]?.applied).toEqual(["diary"])
+    expect(groups[1]?.applied).toEqual([])
+    // A facet of one value with only such a value applied is not drawn.
+    expect(panelFacets({ type: [saree], price: [] }, { type: ["basket"], price: [] })).toEqual([])
+  })
+})
+
+describe("appliedFilterCount", () => {
+  it("counts the values the panel's boxes apply, which the Filters pill shows", () => {
+    const facets = { type: [saree, diary], price: [under, mid] }
+    expect(appliedFilterCount(panelFacets(facets, none))).toBe(0)
+    const groups = panelFacets(facets, {
+      type: ["diary", "saree", "basket"],
+      price: ["under-1000"],
+    })
+    expect(appliedFilterCount(groups)).toBe(3)
   })
 })
