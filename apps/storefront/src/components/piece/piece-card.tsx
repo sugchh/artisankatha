@@ -1,11 +1,8 @@
 import { formatINR } from "@artisankatha/shared"
-import Image from "next/image"
 import Link from "next/link"
+import { Photograph, type PhotoFetch } from "@/components/piece/photograph"
 import type { Piece } from "@/lib/piece"
 import { cn } from "@/lib/utils"
-
-/** When the browser fetches a photograph: first, at once, or when its card nears the screen. */
-type PhotoFetch = "high" | "eager" | "lazy"
 
 /**
  * The fetch of a card's photograph by its place in a grid that opens in the first screen: the
@@ -67,20 +64,7 @@ function PieceCard({
 }) {
   return (
     <article className={`relative ${SUBGRID}`}>
-      {piece.photo ? (
-        <Image
-          src={piece.photo}
-          alt=""
-          width={640}
-          height={800}
-          sizes={SIZES}
-          loading={fetch === "lazy" ? "lazy" : "eager"}
-          fetchPriority={fetch === "high" ? "high" : undefined}
-          className="aspect-piece w-full rounded-md bg-khadi object-cover"
-        />
-      ) : (
-        <div className="aspect-piece rounded-md bg-khadi" />
-      )}
+      <Photograph src={piece.photo} width={640} sizes={SIZES} fetch={fetch} />
       <Heading className="mt-3 text-body font-medium">
         <Link
           href={`/products/${piece.handle}`}

@@ -14,9 +14,9 @@ import { Plate } from "./plate"
 // catalogue answer, so it comes then and takes this file's place (ADR 0046).
 
 // A test has no Next.js router, so a plain link stands in for next/link, and a URL object becomes
-// its path. Next.js's image loads the root's React 18 under Node, as the old store's test found,
-// so a plain image stands in that keeps how the card asks for its photograph. The read of the
-// pieces is stubbed, so each case hands the section its own.
+// its path. getImageProps reads the build's image settings, which a test doesn't have, so a
+// stand-in hands back what it was asked for, which keeps how the card asks for its photograph.
+// The read of the pieces is stubbed, so each case hands the section its own.
 vi.mock("next/link", () => ({
   default: ({
     href,
@@ -28,12 +28,7 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }))
-vi.mock("next/image", () => ({
-  default: ({ src, alt, loading, fetchPriority }: ComponentProps<"img">) => (
-    // eslint-disable-next-line @next/next/no-img-element -- a test double for next/image
-    <img src={src} alt={alt} loading={loading} fetchPriority={fetchPriority} />
-  ),
-}))
+vi.mock("next/image", () => ({ getImageProps: (asked: object) => ({ props: asked }) }))
 vi.mock("next/server", () => ({ connection: async () => {} }))
 vi.mock("@/lib/data/pieces", () => ({ readCatalog: vi.fn() }))
 

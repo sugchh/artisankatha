@@ -1,0 +1,80 @@
+import { getImageProps } from "next/image"
+import { renderToStaticMarkup } from "react-dom/server"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+import { Photograph } from "./photograph"
+
+// getImageProps reads the build's image settings, which a test doesn't have. So a stand-in hands
+// back what it was asked for, with one address added, as the optimiser would add several.
+vi.mock("next/image", () => ({
+  getImageProps: vi.fn((asked: { src: string }) => ({
+    props: { ...asked, srcSet: `${asked.src}?w=640 640w` },
+  })),
+}))
+
+const asked = vi.mocked(getImageProps)
+const SRC = "http://localhost:9000/static/diary.webp"
+
+beforeEach(() => {
+  asked.mockClear()
+})
+
+describe("a piece's photograph", () => {
+  it("asks Next.js for a 4:5 photograph of the width given, and writes the answer onto a plain img", () => {
+    const html = renderToStaticMarkup(
+      <Photograph src={SRC} width={640} sizes="44vw" fetch="lazy" />
+    )
+
+    expect(asked).toHaveBeenCalledExactlyOnceWith({
+      src: SRC,
+      alt: "",
+      width: 640,
+      height: 800,
+      sizes: "44vw",
+      loading: "lazy",
+      fetchPriority: undefined,
+    })
+    expect(html).toMatch(/^<img [^>]*\/>$/)
+    expect(html).toContain(`srcSet="${SRC}?w=640 640w"`)
+    expect(html).toContain('alt="" width="640" height="800" sizes="44vw" loading="lazy"')
+  })
+
+  it.each([
+    { fetch: "high", loading: "eager", priority: "high" },
+    { fetch: "eager", loading: "eager", priority: undefined },
+    { fetch: "lazy", loading: "lazy", priority: undefined },
+  ] as const)(
+    "fetched $fetch is loading $loading with priority $priority",
+    ({ fetch, loading, priority }) => {
+      renderToStaticMarkup(<Photograph src={SRC} width={960} sizes="100vw" fetch={fetch} />)
+
+      expect(asked).toHaveBeenCalledWith(
+        expect.objectContaining({ height: 1200, loading, fetchPriority: priority })
+      )
+    }
+  )
+
+  it("is preloaded by React when it doesn't wait, at the same widths, and not when it does", () => {
+    const draw = (fetch: "high" | "lazy") =>
+      renderToStaticMarkup(<Photograph src={SRC} width={640} sizes="44vw" fetch={fetch} />)
+
+    // React writes this link ahead of an img that loads at once. Next.js lifts it into the head.
+    expect(draw("high")).toMatch(
+      /^<link rel="preload" as="image" imageSrcSet="[^"]*\?w=640 640w" imageSizes="44vw" fetchPriority="high"\/><img /
+    )
+    expect(draw("lazy")).not.toContain("<link")
+  })
+
+  it("sits in the 4:5 khadi well, and a piece without one shows the well alone", () => {
+    const well = renderToStaticMarkup(
+      <Photograph src={null} width={640} sizes="44vw" fetch="lazy" />
+    )
+    const photo = renderToStaticMarkup(
+      <Photograph src={SRC} width={640} sizes="44vw" fetch="lazy" />
+    )
+
+    expect(well).toBe('<div class="aspect-piece rounded-md bg-khadi"></div>')
+    expect(asked).toHaveBeenCalledOnce()
+    expect(photo).toContain('class="aspect-piece rounded-md bg-khadi w-full object-cover"')
+  })
+})
