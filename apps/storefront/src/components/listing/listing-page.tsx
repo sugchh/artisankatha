@@ -12,7 +12,7 @@ import { PieceGrid } from "@/components/piece/piece-card"
 import { buttonVariants } from "@/components/ui/button-variants"
 import type { CatalogResult } from "@/lib/catalogue"
 import { pieces, sortPhrase } from "@/lib/copy"
-import { pageContainer, phonePairs } from "@/lib/layout"
+import { pageContainer } from "@/lib/layout"
 import { appliedFilterCount, panelFacets, showsFacetPanel } from "@/lib/listing"
 import { cn } from "@/lib/utils"
 
@@ -99,12 +99,14 @@ export function ListingPage({
               {pieces(catalogue.total)}
               <span className="sr-only">{`, ${sortPhrase(sort)}`}</span>
             </p>
-            {/* With the panel, Filters and Sort share a row: half each on a phone, above the count,
-                and at the row's two ends from 768 px. It stays after the count in reading order. */}
+            {/* With the panel, Filters and Sort share a row above the count. On a phone each pill
+                starts at half the row and is never narrower than its words, so the two sit side by
+                side, or take a row each once Sort's words can't show whole in half (ADR 0062). From
+                768 px they sit at the row's two ends. The row stays after the count in reading order. */}
             <div
               className={
                 panel
-                  ? `grid basis-full ${phonePairs} gap-2.5 max-xl:order-first md:flex md:justify-between xl:ml-auto xl:basis-auto`
+                  ? "flex basis-full flex-wrap gap-2.5 max-xl:order-first max-md:*:min-w-fit max-md:*:grow max-md:*:basis-[calc(50%_-_--spacing(1.25))] md:justify-between xl:ml-auto xl:basis-auto"
                   : "ml-auto max-w-full"
               }
             >
