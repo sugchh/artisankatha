@@ -124,4 +124,36 @@ describe("the catalogue's reads", () => {
     // No category in the query: the filter is the storefront's, over the one cached read.
     expect(stallRead?.[2]).not.toHaveProperty("category_id")
   })
+
+  it("ask Medusa for each piece's product type, and filter by it from the same read", async () => {
+    const product = (handle: string, type: string | null) => ({
+      handle,
+      title: handle,
+      created_at: "2026-12-01T09:00:00.000Z",
+      type: type === null ? null : { value: type },
+      variants: [{ calculated_price: { calculated_amount: 450 } }],
+    })
+    store.mockImplementation(
+      async (_schema, path) =>
+        (path === "/store/regions"
+          ? { regions: [{ id: REGION }] }
+          : {
+              products: [
+                product("a-diary", "Diary"),
+                product("b-tray", "Tray"),
+                product("c-bare", null),
+              ],
+              count: 3,
+            }) as never
+    )
+
+    const { cards, facets } = await readCatalog({ type: ["diary"] })
+
+    expect(cards.map((piece) => piece.handle)).toEqual(["a-diary"])
+    expect(facets.type.map(({ key }) => key)).toEqual(["diary", "tray"])
+    const stallRead = store.mock.calls.find(([, path]) => path === "/store/products")
+    // The whole relation, as with the categories.
+    expect(stallRead?.[2]?.fields).toContain(",*type,")
+    expect(stallRead?.[2]).not.toHaveProperty("type_id")
+  })
 })

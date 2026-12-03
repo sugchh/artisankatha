@@ -1,11 +1,14 @@
-import { toPaise, type Paise } from "@artisankatha/shared"
+import { SLUG_PATTERN, slugify, toPaise, type Paise } from "@artisankatha/shared"
 import { z } from "zod"
 
 /** What a page shows for one piece. `photo` is the address of its first photograph, or null. */
 export type Piece = Readonly<{ handle: string; title: string; price: Paise; photo: string | null }>
 
-/** A piece as the stall holds it: what a card shows, and the handle of each category it is in. */
-export type StallPiece = Piece & Readonly<{ categories: readonly string[] }>
+/** A piece's item type, such as Diary: the key a filter writes in an address, and its name. */
+export type ItemType = Readonly<{ key: string; label: string }>
+
+/** A piece as the stall holds it: what a card shows, its categories' handles and its item type. */
+export type StallPiece = Piece & Readonly<{ categories: readonly string[]; type: ItemType | null }>
 
 /** A piece on its own page: what a card shows, its description or null, and the variant a bag holds. */
 export type PieceDetail = Piece & Readonly<{ description: string | null; variantId: string }>
@@ -17,6 +20,7 @@ export const StoreProduct = z.object({
   description: z.string().nullish(),
   images: z.array(z.object({ url: z.string(), rank: z.number().nullish() })).nullish(),
   categories: z.array(z.object({ handle: z.string() })).nullish(),
+  type: z.object({ value: z.string() }).nullish(),
   variants: z
     .array(
       z.object({
@@ -29,12 +33,9 @@ export const StoreProduct = z.object({
 
 type StoreProduct = z.infer<typeof StoreProduct>
 
-// Lower-case letters and digits, in words joined by single hyphens: "dhokra-horse".
-const HANDLE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
-
-/** Whether a text from an address can be a piece's handle. */
+/** Whether a text from an address can be a piece's handle: "dhokra-horse". */
 export function isHandle(text: string): boolean {
-  return HANDLE.test(text)
+  return SLUG_PATTERN.test(text)
 }
 
 /** Turns a product from the Store API into a piece, or null when it has no price. */
@@ -53,7 +54,22 @@ export function toPiece(product: StoreProduct): Piece | null {
 export function toStallPiece(product: StoreProduct): StallPiece | null {
   const piece = toPiece(product)
   if (!piece) return null
-  return { ...piece, categories: (product.categories ?? []).map((category) => category.handle) }
+  return {
+    ...piece,
+    categories: (product.categories ?? []).map((category) => category.handle),
+    type: itemType(product.type),
+  }
+}
+
+/**
+ * A product's type in Medusa as the piece's item type: its name, and the name made into a key,
+ * "Spectacle case" into "spectacle-case". A product without a type has none. So has a type whose
+ * name keeps no letter or digit in a key, since no address could ask for it.
+ */
+function itemType(type: StoreProduct["type"]): ItemType | null {
+  if (!type) return null
+  const key = slugify(type.value)
+  return key === "" ? null : { key, label: type.value }
 }
 
 /**

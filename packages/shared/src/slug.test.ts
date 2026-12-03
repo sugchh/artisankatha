@@ -1,0 +1,32 @@
+import { describe, expect, it } from "vitest"
+
+import { SLUG_PATTERN, slugify } from "./slug"
+
+// One rule for every URL value the store derives from a display value: the
+// state slugs, the item type facet and the craft handles alike.
+
+describe("slugify", () => {
+  it("turns a display value into a lower-case hyphenated slug", () => {
+    expect(slugify("Cushion cover")).toBe("cushion-cover")
+    expect(slugify("Andaman and Nicobar Islands")).toBe("andaman-and-nicobar-islands")
+    expect(slugify("  Hand fan (set of 2) ")).toBe("hand-fan-set-of-2")
+    expect(slugify("Dadra & Nagar Haveli")).toBe("dadra-nagar-haveli")
+  })
+
+  it("gives what the slug pattern accepts", () => {
+    for (const value of ["Cushion cover", "Hand fan (set of 2)", "Jammu and Kashmir"]) {
+      expect(SLUG_PATTERN.test(slugify(value))).toBe(true)
+    }
+  })
+})
+
+describe("SLUG_PATTERN", () => {
+  it("accepts lower-case words joined by single hyphens and nothing else", () => {
+    expect(SLUG_PATTERN.test("chhau-mask-making")).toBe(true)
+    expect(SLUG_PATTERN.test("kantha")).toBe(true)
+    expect(SLUG_PATTERN.test("Kantha")).toBe(false)
+    expect(SLUG_PATTERN.test("hand--fan")).toBe(false)
+    expect(SLUG_PATTERN.test("-fan")).toBe(false)
+    expect(SLUG_PATTERN.test("hand fan")).toBe(false)
+  })
+})

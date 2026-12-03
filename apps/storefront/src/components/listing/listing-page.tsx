@@ -1,4 +1,4 @@
-import { listingSearch, type CatalogSort } from "@artisankatha/shared"
+import { listingSearch, type CatalogSort, type ListingState } from "@artisankatha/shared"
 import Link from "next/link"
 
 import { EmptyState } from "@/components/feedback/empty-state"
@@ -12,6 +12,9 @@ import type { CatalogResult } from "@/lib/catalogue"
 import { pieces, sortPhrase } from "@/lib/copy"
 import { pageContainer } from "@/lib/layout"
 
+/** The filters a listing offers, in the order an address writes them. */
+const FILTER_KEYS = ["type", "price"] as const
+
 /**
  * A listing as a page: the shop, and each kind of piece. The trail, then the listing's name as the
  * h1, with the operator's sentence about it when there is one: under the h1, and beside it from
@@ -22,6 +25,7 @@ export function ListingPage({
   trail,
   page,
   intro = null,
+  filters,
   sort,
   catalogue,
   wayOn,
@@ -32,6 +36,8 @@ export function ListingPage({
   page: Crumb
   /** A sentence under the name. Only a category has one, and only when the operator wrote it. */
   intro?: string | null
+  /** The values the address filters by. Each page's link keeps them. */
+  filters: Pick<ListingState, "type" | "price">
   /** The sort order the cards are in: Sort shows it, and each page's link keeps it. */
   sort: CatalogSort
   catalogue: CatalogResult
@@ -71,6 +77,12 @@ export function ListingPage({
         // the first one. Without scripts a submit loads the page afresh. With them, the Sort pill
         // asks the router for the same address, and the page keeps its place (ADR 0058).
         <form action={page.path} className="mt-8">
+          {/* The address's filters, as fields of the form, so a sort keeps them. */}
+          {FILTER_KEYS.flatMap((key) =>
+            filters[key].map((value) => (
+              <input key={`${key}=${value}`} type="hidden" name={key} value={value} />
+            ))
+          )}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
             {/* The page's one status. It stays the same element when a sort changes the page,
                 so a screen reader reads the new sort order out. The eye reads it on the pill. */}
@@ -87,7 +99,10 @@ export function ListingPage({
             <ListingPagination
               page={catalogue.page}
               pageCount={catalogue.page_count}
-              hrefFor={(to) => ({ pathname: page.path, search: listingSearch({ sort, page: to }) })}
+              hrefFor={(to) => ({
+                pathname: page.path,
+                search: listingSearch({ ...filters, sort, page: to }),
+              })}
             />
           ) : null}
         </form>

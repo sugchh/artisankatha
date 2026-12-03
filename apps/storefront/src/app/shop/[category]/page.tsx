@@ -47,14 +47,15 @@ export default async function CategoryPage({ params, searchParams }: Props) {
   const category = await readCategory(handle)
   // A handle Medusa has no category for is an address nobody was given.
   if (!category) notFound()
-  const { sort, page } = parseListingParams(search)
-  const catalogue = await readCatalog({ category: category.handle, sort, page })
+  const { type, price, sort, page } = parseListingParams(search)
+  const catalogue = await readCatalog({ category: category.handle, type, price, sort, page })
   if (!hasPage(catalogue)) notFound()
   return (
     <ListingPage
       trail={[CRUMBS.home, CRUMBS.shop]}
       page={crumb(category)}
       intro={category.description}
+      filters={{ type, price }}
       sort={sort}
       catalogue={catalogue}
       // A category empties the day its last piece sells. The rest of the stall is one step away.
