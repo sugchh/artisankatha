@@ -56,6 +56,8 @@ const answer = (cards: Piece[], total: number, page = 1) => ({
   page,
   page_size: 24,
   page_count: Math.ceil(total / 24),
+
+  facets: { type: [], price: [] },
 })
 
 const props = (handle: string, search: Record<string, string> = {}) => ({
@@ -82,14 +84,18 @@ describe("a kind of piece's page", () => {
       /<p role="status"[^>]*>2 pieces<span class="sr-only">, newest first<\/span><\/p>/
     )
     expect(markup.match(/<article\b/g)).toHaveLength(2)
-    expect(read.mock.calls).toEqual([[{ category: "textiles", sort: "newest", page: 1 }]])
+    expect(read.mock.calls).toEqual([
+      [{ category: "textiles", type: [], price: [], sort: "newest", page: 1 }],
+    ])
   })
 
   it("reads its sort order from the address, beside the category", async () => {
     read.mockResolvedValue(answer([piece(1)], 1))
     await open("textiles", { sort: "price_desc" })
 
-    expect(read.mock.calls).toEqual([[{ category: "textiles", sort: "price_desc", page: 1 }]])
+    expect(read.mock.calls).toEqual([
+      [{ category: "textiles", type: [], price: [], sort: "price_desc", page: 1 }],
+    ])
   })
 
   it("opens with its trail: Home and All pieces as links, then the category as the page shown", async () => {
@@ -136,7 +142,9 @@ describe("a kind of piece's page", () => {
     read.mockResolvedValue(answer([piece(25)], 36, 2))
     const markup = await open("textiles", { page: "2" })
 
-    expect(read.mock.calls).toEqual([[{ category: "textiles", sort: "newest", page: 2 }]])
+    expect(read.mock.calls).toEqual([
+      [{ category: "textiles", type: [], price: [], sort: "newest", page: 2 }],
+    ])
     expect(markup).toContain("Page 2 of 2")
     expect(markup).toMatch(/<a href="\/shop\/textiles"[^>]*data-slot="pagination-previous"/)
     // The form asks for the category's own path, so a sort stays in the category.

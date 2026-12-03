@@ -528,6 +528,35 @@ test("a category lists its own pieces under its name, and an unknown one is not 
   for (const tag of await robots.all()) await expect(tag).toHaveAttribute("content", /noindex/)
 })
 
+// The store's own (ADR 0061): until the filters' boxes come, the address filters a listing by
+// price band and item type, and each page's link keeps the filter. The seed is the old store's
+// catalogue (ADR 0053): 32 of its pieces cost under ₹1,000, and its diaries are home and living.
+test("the address filters a listing by price band and item type, and each page's link keeps the filter", async ({
+  page,
+}) => {
+  await page.goto("/shop")
+  const all = await pieceCount(page)
+  await page.goto("/shop?price=under-1000")
+  const main = page.getByRole("main")
+  const cheap = await pieceCount(page)
+  expect(cheap).toBeGreaterThan(24)
+  expect(cheap).toBeLessThan(all)
+  expect((await prices(page)).every((rupees) => rupees < 1000)).toBe(true)
+  await expect(
+    main
+      .getByRole("navigation", { name: "Pagination" })
+      .locator('a[href="/shop?price=under-1000&page=2"]')
+      .first()
+  ).toHaveCount(1)
+  await expectCanonical(page, "/shop", false)
+
+  await page.goto("/shop/home-and-living?type=diary")
+  const titles = await cards(page).getByRole("heading").allTextContents()
+  expect(titles.length).toBeGreaterThan(0)
+  for (const title of titles) expect(title).toMatch(/ Diary$/)
+  await expectCanonical(page, "/shop/home-and-living", false)
+})
+
 // The lines of the old category journey above that wait, moved here whole (ADR 0055): the
 // listing's filters come with slice 4, and the brand card and the end panel with it. The form's
 // own line went back into the journey with lesson 53 (ADR 0057).

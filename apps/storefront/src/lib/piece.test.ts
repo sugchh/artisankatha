@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { isHandle, toPiece, toPieceDetail } from "./piece"
+import { isHandle, toPiece, toPieceDetail, toStallPiece } from "./piece"
 
 describe("toPiece", () => {
   it("keeps the handle and the title, and turns Medusa's rupees into paise", () => {
@@ -47,6 +47,27 @@ describe("toPiece", () => {
     const product = { handle: "unpriced-bowl", title: "Unpriced bowl", variants: [{}] }
 
     expect(toPiece(product)).toBeNull()
+  })
+})
+
+describe("toStallPiece", () => {
+  const product = {
+    handle: "blue-chevron-diary",
+    title: "Blue & Coral Chevron Diary",
+    variants: [{ calculated_price: { calculated_amount: 450 } }],
+  }
+
+  it("names the item type by Medusa's product type: a key for the address, and its name", () => {
+    expect(toStallPiece({ ...product, type: { value: "Spectacle case" } })?.type).toEqual({
+      key: "spectacle-case",
+      label: "Spectacle case",
+    })
+  })
+
+  it("gives no item type to a piece without one, or with a name no address could ask for", () => {
+    expect(toStallPiece(product)?.type).toBeNull()
+    expect(toStallPiece({ ...product, type: null })?.type).toBeNull()
+    expect(toStallPiece({ ...product, type: { value: "साड़ी" } })?.type).toBeNull()
   })
 })
 

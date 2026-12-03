@@ -14,6 +14,7 @@ const piece = (n: number, ...categories: string[]): StallPiece => ({
   price: toPaise(1000 + n),
   photo: null,
   categories,
+  type: null,
 })
 const STALL = Array.from({ length: 73 }, (_, index) => piece(index + 1))
 
@@ -58,7 +59,7 @@ describe("resolveCatalog", () => {
     expect(second).toMatchObject({ total: 31, page: 2, page_count: 2 })
   })
 
-  it("hands a card what a card shows, and leaves the piece's categories behind", () => {
+  it("hands a card what a card shows, and leaves the piece's categories and item type behind", () => {
     const [card] = resolveCatalog(MIXED, { category: "textiles" }).cards
 
     expect(card).toEqual({ handle: "piece-1", title: "Piece 1", price: toPaise(1001), photo: null })
@@ -79,6 +80,7 @@ describe("resolveCatalog", () => {
     price: toPaise(rupees),
     photo: null,
     categories: [],
+    type: null,
   })
   const PRICED = [
     priced("stole", "Kantha stole", 2400),
@@ -127,5 +129,131 @@ describe("resolveCatalog", () => {
     expect(handles(textiles.cards).slice(0, 3)).toEqual(["piece-59", "piece-57", "piece-55"])
     expect(textiles).toMatchObject({ total: 31, page_count: 2 })
     expect(handles(MIXED)).toEqual(before)
+  })
+})
+
+// The old store's resolver tests count the craft facet as well. These are its cases for the item
+// type and price facets, over a stall of the store's own (ADR 0061).
+describe("resolveCatalog's filters and facets", () => {
+  // Seven pieces in the stall's order, the newest first: five item types and a bowl with none,
+  // the four price bands, three kinds of piece.
+  const held = (
+    handle: string,
+    type: Readonly<{ key: string; label: string }> | null,
+    rupees: number,
+    category: string
+  ): StallPiece => ({
+    handle,
+    title: handle,
+    price: toPaise(rupees),
+    photo: null,
+    categories: [category],
+    type,
+  })
+  const SAREE = { key: "saree", label: "Saree" }
+  const FACETED = [
+    held("indigo-saree", SAREE, 4500, "textiles"),
+    held("red-cushion", { key: "cushion-cover", label: "Cushion cover" }, 850, "home-and-living"),
+    held("jamdani-saree", SAREE, 950, "textiles"),
+    held("kantha-stole", { key: "stole", label: "Stole" }, 3200, "textiles"),
+    held("sabai-basket", { key: "basket", label: "Basket" }, 12000, "home-and-living"),
+    held("bell-metal-owl", { key: "figurine", label: "Figurine" }, 2200, "art"),
+    held("plain-bowl", null, 600, "home-and-living"),
+  ]
+  const counts = (values: readonly { key: string; count: number }[]) =>
+    values.map(({ key, count }) => [key, count])
+
+  it("filters by several values of one facet at once, in the stall's order", () => {
+    expect(handles(resolveCatalog(FACETED, { type: ["saree", "stole"] }).cards)).toEqual([
+      "indigo-saree",
+      "jamdani-saree",
+      "kantha-stole",
+    ])
+    expect(
+      handles(resolveCatalog(FACETED, { price: ["under-1000", "10000-and-over"] }).cards)
+    ).toEqual(["red-cushion", "jamdani-saree", "sabai-basket", "plain-bowl"])
+  })
+
+  it("keeps a piece only when it passes every facet, and counts and pages only those", () => {
+    const result = resolveCatalog(FACETED, { type: ["saree"], price: ["under-1000"] })
+
+    expect(handles(result.cards)).toEqual(["jamdani-saree"])
+    expect(result).toMatchObject({ total: 1, page_count: 1 })
+  })
+
+  it("counts each facet with the other filters applied but not its own", () => {
+    const sarees = resolveCatalog(FACETED, { type: ["saree"] })
+    // A ticked saree hides no other type's count.
+    expect(counts(sarees.facets.type)).toEqual([
+      ["saree", 2],
+      ["basket", 1],
+      ["cushion-cover", 1],
+      ["figurine", 1],
+      ["stole", 1],
+    ])
+    expect(counts(sarees.facets.price)).toEqual([
+      ["under-1000", 1],
+      ["1000-2999", 0],
+      ["3000-9999", 1],
+      ["10000-and-over", 0],
+    ])
+
+    const narrowed = resolveCatalog(FACETED, { type: ["saree"], price: ["under-1000"] })
+    expect(narrowed.facets.type).toEqual([
+      { key: "saree", label: "Saree", count: 1 },
+      { key: "basket", label: "Basket", count: 0 },
+      { key: "cushion-cover", label: "Cushion cover", count: 1 },
+      { key: "figurine", label: "Figurine", count: 0 },
+      { key: "stole", label: "Stole", count: 0 },
+    ])
+    expect(counts(narrowed.facets.price)).toEqual(counts(sarees.facets.price))
+  })
+
+  it("keeps every value the listing holds, at zero where the other filters leave it none, and the four price bands", () => {
+    // The types keep their places, most pieces first, whatever the filter.
+    const dearest = resolveCatalog(FACETED, { price: ["10000-and-over"] })
+    expect(counts(dearest.facets.type)).toEqual([
+      ["saree", 0],
+      ["basket", 1],
+      ["cushion-cover", 0],
+      ["figurine", 0],
+      ["stole", 0],
+    ])
+    expect(dearest.facets.price.map(({ label }) => label)).toEqual([
+      "Under ₹1,000",
+      "₹1,000 to ₹2,999",
+      "₹3,000 to ₹9,999",
+      "₹10,000 and over",
+    ])
+
+    // A category holds only its own values. The bowl has no item type, and its price counts.
+    const home = resolveCatalog(FACETED, { category: "home-and-living" })
+    expect(counts(home.facets.type)).toEqual([
+      ["basket", 1],
+      ["cushion-cover", 1],
+    ])
+    expect(counts(home.facets.price)).toEqual([
+      ["under-1000", 2],
+      ["1000-2999", 0],
+      ["3000-9999", 0],
+      ["10000-and-over", 1],
+    ])
+
+    // A listing with nothing in it offers no item type, and the bands at zero.
+    const empty = resolveCatalog(FACETED, { category: "jewellery" })
+    expect(empty.facets.type).toEqual([])
+    expect(empty.facets.price.map(({ count }) => count)).toEqual([0, 0, 0, 0])
+  })
+
+  it("leaves a piece without an item type out of a type filter, and lists a value nobody holds nowhere", () => {
+    expect(handles(resolveCatalog(FACETED, { type: ["basket", "cushion-cover"] }).cards)).toEqual([
+      "red-cushion",
+      "sabai-basket",
+    ])
+
+    const teapots = resolveCatalog(FACETED, { type: ["teapot"] })
+    expect(teapots).toMatchObject({ cards: [], total: 0, page_count: 0 })
+    expect(teapots.facets.type.map(({ key }) => key)).not.toContain("teapot")
+    expect(teapots.facets.price.map(({ count }) => count)).toEqual([0, 0, 0, 0])
   })
 })

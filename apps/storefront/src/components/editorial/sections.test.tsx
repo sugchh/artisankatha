@@ -49,6 +49,8 @@ const firstPage = (cards: Piece[]) => ({
   page: 1,
   page_size: 24,
   page_count: Math.ceil(cards.length / 24),
+
+  facets: { type: [], price: [] },
 })
 
 /** The section as the server draws it, or null when it draws nothing. */

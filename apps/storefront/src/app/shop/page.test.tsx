@@ -51,9 +51,11 @@ const answer = (cards: Piece[], total: number, page = 1) => ({
   page,
   page_size: 24,
   page_count: Math.ceil(total / 24),
+
+  facets: { type: [], price: [] },
 })
 
-const shop = async (params: Record<string, string> = {}) =>
+const shop = async (params: Record<string, string | string[]> = {}) =>
   renderToStaticMarkup(await ShopPage({ searchParams: Promise.resolve(params) }))
 
 beforeEach(() => {
@@ -137,7 +139,10 @@ describe("the shop", () => {
     await shop({ page: "2" })
     await shop({ page: "two" })
 
-    expect(read.mock.calls).toEqual([[{ sort: "newest", page: 2 }], [{ sort: "newest", page: 1 }]])
+    expect(read.mock.calls).toEqual([
+      [{ type: [], price: [], sort: "newest", page: 2 }],
+      [{ type: [], price: [], sort: "newest", page: 1 }],
+    ])
   })
 
   it("reads its sort order from the address, and one the store doesn't offer as the newest first", async () => {
@@ -146,9 +151,31 @@ describe("the shop", () => {
     await shop({ sort: "cheapest" })
 
     expect(read.mock.calls).toEqual([
-      [{ sort: "price_asc", page: 1 }],
-      [{ sort: "newest", page: 1 }],
+      [{ type: [], price: [], sort: "price_asc", page: 1 }],
+      [{ type: [], price: [], sort: "newest", page: 1 }],
     ])
+  })
+
+  it("reads the item types and price bands its address asks for, each once", async () => {
+    read.mockResolvedValue(answer([piece(1)], 1))
+    await shop({ type: ["diary", "tray", "diary"], price: "under-1000" })
+
+    expect(read.mock.calls).toEqual([
+      [{ type: ["diary", "tray"], price: ["under-1000"], sort: "newest", page: 1 }],
+    ])
+  })
+
+  it("keeps the filters in each page's link, and in the form, so a sort keeps them too", async () => {
+    read.mockResolvedValue(answer([piece(25), piece(26)], 32, 2))
+    const markup = await shop({ price: "under-1000", type: "diary", sort: "price_asc", page: "2" })
+    const form = markup.match(/<form.*<\/form>/)?.[0] ?? ""
+
+    // The address writes the filters in one order, whatever order they came in.
+    expect(markup).toMatch(
+      /<a href="\/shop\?type=diary&amp;price=under-1000&amp;sort=price_asc"[^>]*data-slot="pagination-previous"/
+    )
+    expect(form).toContain('<input type="hidden" name="type" value="diary"/>')
+    expect(form).toContain('<input type="hidden" name="price" value="under-1000"/>')
   })
 
   it("counts every piece on each page, and links the pages under the grid, the page shown marked", async () => {
