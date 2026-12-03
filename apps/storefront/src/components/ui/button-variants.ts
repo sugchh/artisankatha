@@ -2,8 +2,8 @@
 // drawn as one. Two tables and a function, so a server page, a client island and a link take the
 // same string, and no class library comes to the browser (ADR 0036).
 
-/** What a button is for: the one action, a second action, a quiet one, or words. */
-export type ButtonVariant = "primary" | "neem" | "outline" | "ringed" | "link"
+/** What a button is for: the one action, a second action, a quiet one, an icon alone, or words. */
+export type ButtonVariant = "primary" | "neem" | "outline" | "ringed" | "plain" | "link"
 /** 44 px tall, 52 px for the large size, or a 44 px circle round an icon. */
 export type ButtonSize = "default" | "lg" | "icon"
 
@@ -25,6 +25,8 @@ const VARIANTS: Record<ButtonVariant, string> = {
   outline:
     "border-kajal text-kajal no-underline hover:bg-khadi active:bg-khadi disabled:border-sutli disabled:text-dust aria-disabled:border-sutli aria-disabled:text-dust",
   ringed: "border-sutli text-kajal no-underline hover:bg-khadi active:bg-khadi",
+  // No fill and no edge: the Close of a phone's bottom sheet (DESIGN.md, Sheets and drawers).
+  plain: "border-transparent text-kajal no-underline hover:bg-khadi active:bg-khadi",
   link: "border-transparent text-neem underline decoration-1 underline-offset-4 hover:text-kajal hover:decoration-2 active:text-kajal active:decoration-2 disabled:text-dust disabled:no-underline aria-disabled:text-dust aria-disabled:no-underline",
 }
 

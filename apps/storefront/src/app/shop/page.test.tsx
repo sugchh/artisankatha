@@ -69,7 +69,9 @@ describe("the shop", () => {
     const markup = await shop()
 
     expect(markup).toMatch(/<h1[^>]*>All pieces<\/h1>/)
-    expect(markup).toMatch(/<p role="status"[^>]*>3 pieces<\/p>/)
+    expect(markup).toMatch(
+      /<p role="status"[^>]*>3 pieces<span class="sr-only">, newest first<\/span><\/p>/
+    )
     expect(markup.match(/<article\b/g)).toHaveLength(3)
     expect(markup).toMatch(/<h2[^>]*><a href="\/products\/piece-1"[^>]*>Piece 1<\/a><\/h2>/)
     // One page needs no pagination.
@@ -110,7 +112,11 @@ describe("the shop", () => {
     expect(form).toMatch(/^<form[^>]* action="\/shop"/)
     // No method on a form means GET: the browser writes the fields into the address.
     expect(form).not.toMatch(/^<form[^>]* method=/)
-    expect(form).toMatch(/<p role="status"[^>]*>3 pieces<\/p>/)
+    // The count's status names the sort order for a screen reader, which reads it out when a
+    // sort changes it (ADR 0058).
+    expect(form).toMatch(
+      /<p role="status"[^>]*>3 pieces<span class="sr-only">, sorted by price, high to low<\/span><\/p>/
+    )
     expect(form).toMatch(/<input type="radio"[^>]* name="sort" checked="" value="price_desc"/)
     expect(form).toMatch(/<button type="submit"[^>]*>Sort<\/button>/)
     expect(form.match(/<article\b/g)).toHaveLength(3)
@@ -152,7 +158,9 @@ describe("the shop", () => {
     read.mockResolvedValue(answer([piece(25), piece(26)], 73, 2))
     const markup = await shop({ page: "2" })
 
-    expect(markup).toMatch(/<p role="status"[^>]*>73 pieces<\/p>/)
+    expect(markup).toMatch(
+      /<p role="status"[^>]*>73 pieces<span class="sr-only">, newest first<\/span><\/p>/
+    )
     expect(markup).toContain('aria-label="Pagination"')
     expect(markup).toContain("Page 2 of 4")
     expect(markup).toMatch(/<span[^>]*aria-current="page"[^>]*>2<\/span>/)

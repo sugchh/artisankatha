@@ -151,6 +151,9 @@
 
 :root {
   color-scheme: light;
+  /* The focus ring's two parts: a 2 px kajal line, and a haldi-soft halo outside it. */
+  --focus-line: 2px solid var(--color-kajal);
+  --focus-halo: 0 0 0 5px var(--color-haldi-soft);
 }
 
 @layer base {
@@ -185,11 +188,11 @@
     text-decoration-thickness: 1px;
     text-underline-offset: 4px;
   }
-  /* The focus ring, for keyboard focus only: a kajal line with a haldi-soft halo outside it. */
+  /* The focus ring, for keyboard focus only. */
   :focus-visible {
-    outline: 2px solid var(--color-kajal);
+    outline: var(--focus-line);
     outline-offset: 0;
-    box-shadow: 0 0 0 5px var(--color-haldi-soft);
+    box-shadow: var(--focus-halo);
   }
   /* The main landmark takes focus from the skip link, but it is no control, so it draws no ring. */
   main:focus-visible {
@@ -216,8 +219,8 @@
     box-shadow: none;
   }
   .card-link:focus-visible::after {
-    outline: 2px solid var(--color-kajal);
-    box-shadow: 0 0 0 5px var(--color-haldi-soft);
+    outline: var(--focus-line);
+    box-shadow: var(--focus-halo);
   }
 }
 
@@ -227,6 +230,15 @@
   &:focus-visible {
     outline-offset: -4px;
     box-shadow: none;
+  }
+}
+
+/* A button whose list or sheet is open wears the focus ring until it closes, however it was
+   pressed (DESIGN.md, Sort). */
+@utility focus-open {
+  &[aria-expanded="true"] {
+    outline: var(--focus-line);
+    box-shadow: var(--focus-halo);
   }
 }
 

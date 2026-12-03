@@ -81,7 +81,9 @@ describe("a kind of piece's page", () => {
     const markup = await open("textiles")
 
     expect(markup).toMatch(/<h1[^>]*>Textiles<\/h1>/)
-    expect(markup).toMatch(/<p role="status"[^>]*>2 pieces<\/p>/)
+    expect(markup).toMatch(
+      /<p role="status"[^>]*>2 pieces<span class="sr-only">, newest first<\/span><\/p>/
+    )
     expect(markup.match(/<article\b/g)).toHaveLength(2)
     expect(read.mock.calls).toEqual([[{ category: "textiles", sort: "newest", page: 1 }]])
   })

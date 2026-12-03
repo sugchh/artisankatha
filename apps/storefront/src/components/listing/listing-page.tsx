@@ -9,7 +9,7 @@ import { Sort } from "@/components/listing/sort"
 import { PieceGrid } from "@/components/piece/piece-card"
 import { buttonVariants } from "@/components/ui/button-variants"
 import type { CatalogResult } from "@/lib/catalogue"
-import { pieces } from "@/lib/copy"
+import { pieces, sortPhrase } from "@/lib/copy"
 import { pageContainer } from "@/lib/layout"
 
 /**
@@ -68,15 +68,18 @@ export function ListingPage({
         // submit asks for this listing's own path with the form's fields as the query. Sort's
         // radios are its fields today, so every sort order is an address, and the form works with
         // or without the page's scripts. A submit names no page, so a new sort order starts on
-        // the first one. A submit loads the page afresh: lesson 54's pill changes that (ADR 0057).
+        // the first one. Without scripts a submit loads the page afresh. With them, the Sort pill
+        // asks the router for the same address, and the page keeps its place (ADR 0058).
         <form action={page.path} className="mt-8">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-            {/* The page's one status. Next.js reads the new title out after a page turn. */}
+            {/* The page's one status. It stays the same element when a sort changes the page,
+                so a screen reader reads the new sort order out. The eye reads it on the pill. */}
             <p role="status" className="font-bold">
               {pieces(catalogue.total)}
+              <span className="sr-only">{`, ${sortPhrase(sort)}`}</span>
             </p>
             <div className="ml-auto max-w-full">
-              <Sort sort={sort} />
+              <Sort sort={sort} path={page.path} />
             </div>
           </div>
           <PieceGrid pieces={catalogue.cards} as="h2" className="mt-8" />

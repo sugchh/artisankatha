@@ -9,14 +9,14 @@ import { Sort } from "./sort"
 
 describe("Sort", () => {
   it("is a disclosure whose summary names the sort order shown", () => {
-    const markup = renderToStaticMarkup(<Sort sort="price_desc" />)
+    const markup = renderToStaticMarkup(<Sort sort="price_desc" path="/shop" />)
 
     expect(markup).toMatch(/^<details/)
     expect(markup).toMatch(/<summary[^>]*>.*Sort.*Price, high to low.*<\/summary>/)
   })
 
   it("lists the three sort orders as radios named sort, the one shown checked", () => {
-    const markup = renderToStaticMarkup(<Sort sort="price_desc" />)
+    const markup = renderToStaticMarkup(<Sort sort="price_desc" path="/shop" />)
 
     expect(markup.match(/<input type="radio"[^>]* name="sort"/g)).toHaveLength(3)
     expect(markup).toMatch(/<input type="radio"[^>]* name="sort" checked="" value="price_desc"/)
@@ -27,7 +27,7 @@ describe("Sort", () => {
   })
 
   it("groups the radios under a legend, and gives each label its own radio's id", () => {
-    const markup = renderToStaticMarkup(<Sort sort="newest" />)
+    const markup = renderToStaticMarkup(<Sort sort="newest" path="/shop" />)
     const targets = [...markup.matchAll(/<label for="([^"]+)"/g)].map((match) => match[1])
     const ids = [...markup.matchAll(/<input type="radio"[^>]* id="([^"]+)"/g)].map(
       (match) => match[1]
@@ -39,7 +39,7 @@ describe("Sort", () => {
   })
 
   it("ends in a submit button, so a shopper can sort without the page's scripts", () => {
-    const markup = renderToStaticMarkup(<Sort sort="newest" />)
+    const markup = renderToStaticMarkup(<Sort sort="newest" path="/shop" />)
 
     expect(markup).toMatch(/<button type="submit"[^>]*>Sort<\/button>/)
     expect(markup).not.toContain("<script")
