@@ -59,8 +59,9 @@ export async function readCatalog(query: CatalogQuery = {}): Promise<CatalogResu
 /**
  * Every piece in the stall, newest first: by the moment Medusa saved it, then by its handle, so
  * pieces saved in the same moment keep one order. Each piece comes with the handles of its
- * categories, so a category's listing needs no read of its own. Medusa's own order matters only
- * past STALL_MAX pieces, where it picks the newest; the read then logs a line.
+ * categories and with its product type, so a category's listing and the item type filter need no
+ * read of their own. Medusa's own order matters only past STALL_MAX pieces, where it picks the
+ * newest; the read then logs a line.
  */
 async function stall(): Promise<StallPiece[]> {
   "use cache"
@@ -69,8 +70,9 @@ async function stall(): Promise<StallPiece[]> {
   const { products, count } = await readStore(StallList, storePath`/store/products`, {
     region_id: await regionId(),
     // Medusa 2.22.7 answers a piece's categories only when asked for the whole relation: it
-    // drops "categories.handle" from the answer and says nothing.
-    fields: "handle,title,created_at,images.url,images.rank,*categories,*variants.calculated_price",
+    // drops "categories.handle" from the answer and says nothing. The type is asked for whole too.
+    fields:
+      "handle,title,created_at,images.url,images.rank,*categories,*type,*variants.calculated_price",
     order: "-created_at",
     limit: STALL_MAX,
   })

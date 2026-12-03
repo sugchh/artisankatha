@@ -25,14 +25,15 @@ export const instant = false
 
 /** The shop: every piece in the stall, in the sort order its address asks for, 24 to a page. */
 export default async function ShopPage({ searchParams }: Props) {
-  const { sort, page } = parseListingParams(await searchParams)
-  const catalogue = await readCatalog({ sort, page })
+  const { type, price, sort, page } = parseListingParams(await searchParams)
+  const catalogue = await readCatalog({ type, price, sort, page })
   // A page past the last is an address nobody was given.
   if (!hasPage(catalogue)) notFound()
   return (
     <ListingPage
       trail={[CRUMBS.home]}
       page={CRUMBS.shop}
+      filters={{ type, price }}
       sort={sort}
       catalogue={catalogue}
       // The shop is where every other way leads, so an empty one leads home.

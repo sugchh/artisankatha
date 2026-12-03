@@ -26,6 +26,8 @@ export {
   toRupees,
   type Paise,
 } from "./money"
+export { SLUG_PATTERN, slugify } from "./slug"
+export { PRICE_BANDS, priceBandOf, type PriceBand } from "./vocab/index"
 export { CACHE_TAGS, type CacheTag } from "./cache-tags"
 export { CASH_LIMIT, cashAllowed } from "./cod"
 export { CASH_ON_DELIVERY, RAZORPAY } from "./payment"
