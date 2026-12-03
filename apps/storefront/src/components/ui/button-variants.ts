@@ -46,6 +46,12 @@ export function buttonVariants({
   return [BASE, VARIANTS[variant], SIZES[size], padding].filter(Boolean).join(" ")
 }
 
+/**
+ * A link's look on a line of its own that starts where the text above starts: the offset undoes
+ * the link's 8 px of padding. "Show 8 more" under a group of the filters.
+ */
+export const flushLink = `${buttonVariants({ variant: "link" })} -ml-2`
+
 /** A large button across its row: Add to bag, Check out, Pay, Place order, Sign in, Register. */
 export function rowButton(variant: "primary" | "outline" = "primary"): string {
   return `${buttonVariants({ variant, size: "lg" })} w-full`

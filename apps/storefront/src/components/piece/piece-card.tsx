@@ -22,30 +22,39 @@ const PIECE_GRID =
 const SUBGRID = "row-span-3 grid grid-rows-subgrid gap-y-0"
 
 // How wide a card is in each layout of the grid. The browser reads this before it lays the
-// page out, and picks a photograph of that width.
-const SIZES = "(min-width: 90rem) 310px, (min-width: 64rem) 22vw, (min-width: 40rem) 30vw, 44vw"
+// page out, and picks a photograph of that width. From 1,440 px a card is 310 px, or 227 px when
+// the facet panel takes three of the twelve columns.
+const sizes = (besidePanel: boolean) =>
+  `(min-width: 90rem) ${besidePanel ? "227px" : "310px"}, (min-width: 64rem) 22vw, (min-width: 40rem) 30vw, 44vw`
 
 /**
  * The pieces as a list of cards. Their names are h2 straight under the page's h1, and h3 under a
  * section's h2. `cellClassName` gives a card's cell classes by its place, for a card that a narrow
- * row leaves out.
+ * row leaves out. `besidePanel` says the facet panel stands beside the grid from 1,440 px.
  */
 export function PieceGrid({
   pieces,
   as,
   className,
   cellClassName,
+  besidePanel = false,
 }: {
   pieces: readonly Piece[]
   as: "h2" | "h3"
   className?: string
   cellClassName?: (index: number) => string | undefined
+  besidePanel?: boolean
 }) {
   return (
     <ul role="list" className={cn(PIECE_GRID, className)}>
       {pieces.map((piece, index) => (
         <li key={piece.handle} className={cn(SUBGRID, cellClassName?.(index))}>
-          <PieceCard piece={piece} as={as} fetch={firstRowFetch(index)} />
+          <PieceCard
+            piece={piece}
+            as={as}
+            fetch={firstRowFetch(index)}
+            sizes={sizes(besidePanel)}
+          />
         </li>
       ))}
     </ul>
@@ -57,14 +66,16 @@ function PieceCard({
   piece,
   as: Heading,
   fetch,
+  sizes,
 }: {
   piece: Piece
   as: "h2" | "h3"
   fetch: PhotoFetch
+  sizes: string
 }) {
   return (
     <article className={`relative ${SUBGRID}`}>
-      <Photograph src={piece.photo} width={640} sizes={SIZES} fetch={fetch} />
+      <Photograph src={piece.photo} width={640} sizes={sizes} fetch={fetch} />
       <Heading className="mt-3 text-body font-medium">
         <Link
           href={`/products/${piece.handle}`}

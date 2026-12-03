@@ -3,9 +3,14 @@
 
 import type { CatalogSort } from "@artisankatha/shared"
 
+/** The word a count of pieces takes: "piece" for one, "pieces" for any other number. */
+export function pieceNoun(count: number): string {
+  return count === 1 ? "piece" : "pieces"
+}
+
 /** A count of pieces: "1 piece", "24 pieces". */
 export function pieces(count: number): string {
-  return `${count} ${count === 1 ? "piece" : "pieces"}`
+  return `${count} ${pieceNoun(count)}`
 }
 
 /** A listing's description for a search engine: "Every piece in the stall, the newest first, …". */

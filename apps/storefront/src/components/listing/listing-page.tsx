@@ -4,22 +4,24 @@ import Link from "next/link"
 import { EmptyState } from "@/components/feedback/empty-state"
 import type { Crumb } from "@/components/layout/navigation"
 import { PageBreadcrumb } from "@/components/layout/page-breadcrumb"
+import { FacetPanel } from "@/components/listing/facet-panel"
+import { Filters } from "@/components/listing/filters"
 import { ListingPagination } from "@/components/listing/listing-pagination"
 import { Sort } from "@/components/listing/sort"
 import { PieceGrid } from "@/components/piece/piece-card"
 import { buttonVariants } from "@/components/ui/button-variants"
 import type { CatalogResult } from "@/lib/catalogue"
 import { pieces, sortPhrase } from "@/lib/copy"
-import { pageContainer } from "@/lib/layout"
-
-/** The filters a listing offers, in the order an address writes them. */
-const FILTER_KEYS = ["type", "price"] as const
+import { pageContainer, phonePairs } from "@/lib/layout"
+import { appliedFilterCount, panelFacets, showsFacetPanel } from "@/lib/listing"
+import { cn } from "@/lib/utils"
 
 /**
  * A listing as a page: the shop, and each kind of piece. The trail, then the listing's name as the
  * h1, with the operator's sentence about it when there is one: under the h1, and beside it from
- * 1,024 px. Then one form: the toolbar with the count and Sort, the cards and the pages. Each page
- * file reads its own catalogue and hands it over, so this part reads nothing.
+ * 1,024 px. Then one form: the toolbar with the count, Filters and Sort, the facet panel, the cards
+ * and the pages. Each page file reads its own catalogue and hands it over, so this part reads
+ * nothing.
  */
 export function ListingPage({
   trail,
@@ -36,7 +38,7 @@ export function ListingPage({
   page: Crumb
   /** A sentence under the name. Only a category has one, and only when the operator wrote it. */
   intro?: string | null
-  /** The values the address filters by. Each page's link keeps them. */
+  /** The values the address filters by. The panel ticks them, and each page's link keeps them. */
   filters: Pick<ListingState, "type" | "price">
   /** The sort order the cards are in: Sort shows it, and each page's link keeps it. */
   sort: CatalogSort
@@ -44,6 +46,9 @@ export function ListingPage({
   /** Where a listing with no pieces sends the shopper. */
   wayOn: Readonly<{ label: string; path: string }>
 }) {
+  const groups = panelFacets(catalogue.facets, filters)
+  const applied = appliedFilterCount(groups)
+  const panel = showsFacetPanel(applied, catalogue.total)
   return (
     <div className={`${pageContainer} pt-4 pb-12 lg:pt-6`}>
       <PageBreadcrumb trail={trail} page={page} />
@@ -72,39 +77,65 @@ export function ListingPage({
       ) : (
         // The listing is one plain HTML form with no method, so the browser sends it with GET: a
         // submit asks for this listing's own path with the form's fields as the query. Sort's
-        // radios are its fields today, so every sort order is an address, and the form works with
-        // or without the page's scripts. A submit names no page, so a new sort order starts on
-        // the first one. Without scripts a submit loads the page afresh. With them, the Sort pill
-        // asks the router for the same address, and the page keeps its place (ADR 0058).
-        <form action={page.path} className="mt-8">
-          {/* The address's filters, as fields of the form, so a sort keeps them. */}
-          {FILTER_KEYS.flatMap((key) =>
-            filters[key].map((value) => (
-              <input key={`${key}=${value}`} type="hidden" name={key} value={value} />
-            ))
-          )}
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        // radios and the panel's checkboxes are its fields, so every state is an address, and the
+        // form works with or without the page's scripts. A submit names no page, so a new sort
+        // order or filter starts on the first one. Without scripts a submit loads the page afresh.
+        // With them, the Sort pill asks the router for the same address (ADR 0058). With the
+        // panel, the form is a grid from 1,440 px: the panel in the first three columns, the
+        // toolbar and the cards in the other nine.
+        <form
+          action={page.path}
+          className={cn("mt-8", panel && "xl:grid xl:grid-cols-12 xl:gap-x-6")}
+        >
+          <div
+            className={cn(
+              "flex flex-wrap items-center gap-x-4",
+              panel ? "gap-y-5 xl:col-start-4 xl:col-end-13 xl:row-start-1" : "gap-y-3"
+            )}
+          >
             {/* The page's one status. It stays the same element when a sort changes the page,
                 so a screen reader reads the new sort order out. The eye reads it on the pill. */}
             <p role="status" className="font-bold">
               {pieces(catalogue.total)}
               <span className="sr-only">{`, ${sortPhrase(sort)}`}</span>
             </p>
-            <div className="ml-auto max-w-full">
+            {/* With the panel, Filters and Sort share a row: half each on a phone, above the count,
+                and at the row's two ends from 768 px. It stays after the count in reading order. */}
+            <div
+              className={
+                panel
+                  ? `grid basis-full ${phonePairs} gap-2.5 max-xl:order-first md:flex md:justify-between xl:ml-auto xl:basis-auto`
+                  : "ml-auto max-w-full"
+              }
+            >
+              {panel ? <Filters applied={applied} /> : null}
               <Sort sort={sort} path={page.path} />
             </div>
           </div>
-          <PieceGrid pieces={catalogue.cards} as="h2" className="mt-8" />
-          {catalogue.page_count > 1 ? (
-            <ListingPagination
-              page={catalogue.page}
-              pageCount={catalogue.page_count}
-              hrefFor={(to) => ({
-                pathname: page.path,
-                search: listingSearch({ ...filters, sort, page: to }),
-              })}
-            />
+          {panel ? (
+            // A box keeps its tick in the browser when the router moves to another state of the
+            // address, as the Back button does after a sort. So the panel is drawn afresh for each
+            // state, and never shows a filter the address no longer applies.
+            <div className="xl:col-start-1 xl:col-end-4 xl:row-start-1 xl:row-end-3">
+              <FacetPanel
+                key={listingSearch({ ...filters, sort, page: catalogue.page })}
+                groups={groups}
+              />
+            </div>
           ) : null}
+          <div className={cn("mt-8", panel && "xl:col-start-4 xl:col-end-13 xl:row-start-2")}>
+            <PieceGrid pieces={catalogue.cards} as="h2" besidePanel={panel} />
+            {catalogue.page_count > 1 ? (
+              <ListingPagination
+                page={catalogue.page}
+                pageCount={catalogue.page_count}
+                hrefFor={(to) => ({
+                  pathname: page.path,
+                  search: listingSearch({ ...filters, sort, page: to }),
+                })}
+              />
+            ) : null}
+          </div>
         </form>
       )}
     </div>
