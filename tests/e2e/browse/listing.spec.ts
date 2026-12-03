@@ -8,6 +8,7 @@ import {
   expectBrandCard,
   expectCardsPerRow,
   expectNoOverflow,
+  expectTextInsideBoxes,
   filterSheet,
   filtersButton,
   sortButton,
@@ -660,6 +661,47 @@ test("below 1440px the Filters pill shows the panel under the toolbar, and Show 
   // The closed panel is out of the accessibility tree, so the box is found as a field of the form.
   await expect(main.locator('input[name="price"][value="under-1000"]')).toBeChecked()
 })
+
+// The store's own (ADR 0062): on a phone Filters and Sort take half the row each, or a row each once
+// Sort's words can't show whole in half of it. Whatever the order, each pill keeps its words on one
+// line. With the text at twice its size, the two still fit the screen and hold their words.
+for (const [order, address] of [
+  ["Newest", "/shop"],
+  ["Price, high to low", "/shop?sort=price_desc"],
+] as const) {
+  test(`on a phone Filters and Sort share the row or take a row each, sorted by ${order}`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(!isMobile, "the two pills pair up on a phone")
+    await page.goto(address)
+    const main = page.getByRole("main")
+    const sort = sortButton(main)
+    await expect(sort).toHaveAccessibleName(`Sort: ${order}`)
+    const filtersPill = main.locator("summary", { hasText: "Filters" })
+    const filters = (await filtersPill.boundingBox())!
+    const sorted = (await sort.boundingBox())!
+    // A pill is 44 px tall while its words fit on one line.
+    expect(filters.height).toBeLessThanOrEqual(44)
+    expect(sorted.height).toBeLessThanOrEqual(44)
+    // Half the row each, side by side, or the whole row each, Sort under Filters.
+    expect(Math.abs(sorted.width - filters.width)).toBeLessThanOrEqual(1)
+    if (Math.abs(sorted.y - filters.y) > 1) {
+      expect(sorted.y).toBeGreaterThanOrEqual(filters.y + filters.height)
+      expect(Math.abs(sorted.x - filters.x)).toBeLessThanOrEqual(1)
+    }
+
+    // At twice the text's size the header's icons run past a 360 px screen, as before this lesson
+    // (lesson 58's Issue), so the case reads the pills' own edges.
+    await enlargeText(page, 200)
+    const screen = page.viewportSize()!.width
+    for (const pill of [filtersPill, sort]) {
+      const box = (await pill.boundingBox())!
+      expect(box.x + box.width).toBeLessThanOrEqual(screen)
+    }
+    await expectTextInsideBoxes(page)
+  })
+}
 
 // The store's own (ADR 0062): from 1,440 px the panel stands beside the cards, with no Filters
 // pill. Until lesson 60 a tick waits for "Show pieces". The seed has 14 item types: six show, and
