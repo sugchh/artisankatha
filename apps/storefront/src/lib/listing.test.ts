@@ -2,14 +2,18 @@ import { describe, expect, it } from "vitest"
 
 import {
   FACET_PANEL_MIN_PIECES,
+  NO_FILTERS,
   appliedFilterCount,
   appliedFilters,
   filterChips,
+  filteredAddress,
   hasPage,
   pageWindow,
   panelFacets,
+  sameFilters,
   showsFacetPanel,
   sortedAddress,
+  toggled,
   withoutChip,
 } from "./listing"
 
@@ -18,7 +22,8 @@ import {
 // word. hasPage is the store's own: the old listing page writes the rule inline. The panel's cases
 // are the old file's over the store's two facets, and the one for a value the answer doesn't list
 // says the opposite of the old one, by the owner's choice (ADR 0062). The chips' cases are the
-// store's own: the old ones read a chip's name from the address too (ADR 0063).
+// store's own: the old ones read a chip's name from the address too (ADR 0063). The filter sheet's
+// cases are the store's own: the old sheet sent the panel's form (ADR 0064).
 
 const saree = { key: "saree", label: "Saree", count: 17 }
 const diary = { key: "diary", label: "Diary", count: 9 }
@@ -204,5 +209,45 @@ describe("the chips", () => {
     expect(withoutChip(applied, band!)).toEqual({ type: ["saree", "diary"], price: [] })
     // The filters a chip was built from stay as they were.
     expect(applied).toEqual({ type: ["saree", "diary"], price: ["under-1000"] })
+  })
+})
+
+describe("the filter sheet", () => {
+  const facets = { type: [saree, diary, hat], price: [under, mid] }
+  const groups = panelFacets(facets, none)
+
+  it("ticks and unticks a value, and keeps each facet in its boxes' order", () => {
+    const diaries = toggled(groups, NO_FILTERS, "type", "diary")
+    expect(diaries).toEqual({ type: ["diary"], price: [] })
+    // Saree is ticked after Diary, and stands before it, as its box does.
+    const both = toggled(groups, diaries, "type", "saree")
+    expect(both).toEqual({ type: ["saree", "diary"], price: [] })
+    expect(toggled(groups, both, "type", "diary")).toEqual({ type: ["saree"], price: [] })
+    // The filters a tick was made from stay as they were.
+    expect(diaries).toEqual({ type: ["diary"], price: [] })
+    // A value with no box never reaches the filters, so it never reaches the address.
+    expect(toggled(groups, diaries, "type", "basket")).toEqual({ type: ["diary"], price: [] })
+  })
+
+  it("tells two sets of filters apart by their values, not their order", () => {
+    expect(
+      sameFilters({ type: ["saree", "diary"], price: [] }, { type: ["diary", "saree"], price: [] })
+    ).toBe(true)
+    expect(
+      sameFilters({ type: ["diary"], price: [] }, { type: ["diary"], price: ["under-1000"] })
+    ).toBe(false)
+    expect(sameFilters({ type: ["diary"], price: [] }, { type: ["saree"], price: [] })).toBe(false)
+    expect(sameFilters(NO_FILTERS, none)).toBe(true)
+  })
+
+  it("writes one address for one state, as the listing's links write it (ADR 0064)", () => {
+    // No newest and no page: the form without scripts would write "?sort=newest&type=diary".
+    expect(filteredAddress("/shop", { type: ["diary"], price: [] }, "newest")).toBe(
+      "/shop?type=diary"
+    )
+    expect(
+      filteredAddress("/shop/art", { type: ["saree"], price: ["under-1000"] }, "price_asc")
+    ).toBe("/shop/art?type=saree&price=under-1000&sort=price_asc")
+    expect(filteredAddress("/shop", NO_FILTERS, "newest")).toBe("/shop")
   })
 })
