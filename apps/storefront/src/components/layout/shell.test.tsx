@@ -60,6 +60,7 @@ describe("the shell", () => {
       "Home and living",
       "Art",
       "Jewellery",
+      "Gifts under ₹1,000",
     ])
     // The home is no item of the navigation, so nothing is marked there.
     expect(nav).not.toContain("aria-current")

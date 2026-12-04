@@ -1,3 +1,4 @@
+import { PRICE_BANDS } from "@artisankatha/shared"
 import type { UrlObject } from "node:url"
 
 // The shell's links, written once: the header's row, the phone menu and the pages' trails read
@@ -29,12 +30,23 @@ export const KINDS: readonly NavItem[] = [
   kind("Jewellery", "jewellery"),
 ]
 
+const [LOWEST_BAND] = PRICE_BANDS
+
+/**
+ * Gifts under ₹1,000: the shop filtered to the lowest price band, named from the band. The address
+ * sets the band, so `currentNavItem` tells it from New in (ADR 0063).
+ */
+const GIFTS: NavItem = {
+  label: `Gifts ${LOWEST_BAND.label.toLowerCase()}`,
+  href: { pathname: "/shop", query: { price: LOWEST_BAND.key } },
+}
+
 /**
  * The navigation, in order: the header's row from 768 px. The old store's also holds Crafts of
- * India, the Blog and Gifts under ₹1,000. Each joins here with its page, so no link leads to a
- * page this store doesn't build yet (ADR 0041).
+ * India and the Blog, before the gifts. Each joins with its page, so no link leads to a page this
+ * store doesn't build yet (ADR 0041).
  */
-export const PRIMARY_NAV: readonly NavItem[] = [NEW_IN, ...KINDS]
+export const PRIMARY_NAV: readonly NavItem[] = [NEW_IN, ...KINDS, GIFTS]
 
 /**
  * The menu's rows: the navigation's own, today. Crafts of India will join the navigation and stay

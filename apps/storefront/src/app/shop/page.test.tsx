@@ -249,16 +249,95 @@ describe("the shop", () => {
     expect(narrowed).toMatch(/<span aria-hidden="true"[^>]*>1<\/span><\/summary>/)
   })
 
-  it("draws no box and no words for a value the address names that no piece holds (ADR 0062)", async () => {
+  it("draws no box, no chip and no link with a value the address names that no piece holds (ADR 0062, 0063)", async () => {
     const facets = { type: [{ key: "diary", label: "Diary", count: 9 }], price: bands(9, 3, 0, 0) }
-    read.mockResolvedValue(answer(twelve, 12, 1, facets))
-    const form =
-      (await shop({ type: ["diary", "call-us-now"] })).match(/<form.*<\/form>/)?.[0] ?? ""
+    // Thirty pieces: two pages, so the page links are drawn too.
+    read.mockResolvedValue(answer(twelve, 30, 1, facets))
+    const markup = await shop({ type: ["diary", "call-us-now"] })
 
-    expect(form).toMatch(/name="type" checked="" value="diary"/)
-    expect(form).not.toContain('value="call-us-now"')
-    expect(form).not.toMatch(/>[^<]*call-us-now/i)
-    expect(form).toMatch(/<summary aria-label="Filters, 1 applied"/)
+    expect(markup).toMatch(/name="type" checked="" value="diary"/)
+    expect(markup).toMatch(/<summary aria-label="Filters, 1 applied"/)
+    // The chip, Clear all filters and the next page's link keep diary and drop the stray value.
+    expect(markup).toMatch(/<a href="\/shop" aria-label="Remove filter: Diary"/)
+    expect(markup).toMatch(/<a href="\/shop\?type=diary&amp;page=2"[^>]*aria-label="Page 2"/)
+    expect(markup).not.toMatch(/call-us-now/i)
+  })
+
+  it("names each applied filter in a chip that removes it, and ends the row with Clear all filters", async () => {
+    const facets = {
+      type: [
+        { key: "diary", label: "Diary", count: 9 },
+        { key: "tray", label: "Tray", count: 7 },
+      ],
+      price: bands(32, 0, 0, 0),
+    }
+    read.mockResolvedValue(answer([piece(25), piece(26)], 32, 2, facets))
+    const markup = await shop({ price: "under-1000", type: "diary", sort: "price_asc", page: "2" })
+    const chips = markup.match(/<ul aria-label="Applied filters".*?<\/ul>/)?.[0] ?? ""
+
+    // A chip drops its own value and the page, and keeps the sort and the other filter.
+    expect(chips).toMatch(
+      /<a href="\/shop\?price=under-1000&amp;sort=price_asc" aria-label="Remove filter: Diary"[^>]*>Diary<svg[^>]* aria-hidden="true"/
+    )
+    expect(chips).toMatch(
+      /<a href="\/shop\?type=diary&amp;sort=price_asc" aria-label="Remove filter: Under ₹1,000"[^>]*>Under ₹1,000<svg/
+    )
+    // Clear all filters keeps the sort too.
+    expect(chips).toMatch(
+      /<a href="\/shop\?sort=price_asc"[^>]*>Clear all filters<\/a><\/li><\/ul>$/
+    )
+    // The count, then the chips, then the pills, so a keyboard meets the chips before Filters.
+    expect(markup.indexOf('role="status"')).toBeLessThan(markup.indexOf("Applied filters"))
+    expect(markup.indexOf("Applied filters")).toBeLessThan(markup.indexOf("data-filters-toggle"))
+  })
+
+  it("draws no chips while no filter applies", async () => {
+    read.mockResolvedValue(answer(twelve, 12, 1, { type: [], price: bands(10, 2, 0, 0) }))
+    const markup = await shop({ sort: "price_asc" })
+
+    expect(markup).not.toContain("Applied filters")
+    expect(markup).not.toContain("Clear all filters")
+  })
+
+  it("says no piece matches the filters, keeps their chips above, and offers Clear all filters once", async () => {
+    // Every diary costs under ₹1,000, so the dearest band leaves nothing.
+    const facets = {
+      type: [
+        { key: "diary", label: "Diary", count: 0 },
+        { key: "tray", label: "Tray", count: 0 },
+      ],
+      price: bands(9, 0, 0, 0),
+    }
+    read.mockResolvedValue(answer([], 0, 1, facets))
+    const markup = await shop({ type: "diary", price: "10000-and-over" })
+    const form = markup.match(/<form.*<\/form>/)?.[0] ?? ""
+
+    expect(form).toMatch(
+      /<p role="status"[^>]*>0 pieces<span class="sr-only">, newest first<\/span><\/p>/
+    )
+    expect(form).toContain('aria-label="Remove filter: Diary"')
+    expect(form).toContain('aria-label="Remove filter: ₹10,000 and over"')
+    expect(form).toMatch(/<h2[^>]*>No pieces match these filters<\/h2>/)
+    expect(form).toContain("Remove a filter above, or clear them all.")
+    // One Clear all filters: the empty state's, so the row of chips leaves its own out.
+    expect(form.match(/>Clear all filters</g)).toHaveLength(1)
+    expect(form).toMatch(/<a href="\/shop" class="[^"]*border-kajal[^"]*">Clear all filters<\/a>/)
+    // The panel stays, so the shopper can untick a box, and no card is drawn.
+    expect(form).toContain("<search")
+    expect(form).not.toContain("<article")
+    expect(markup).not.toContain("No pieces here right now")
+  })
+
+  it("says no piece matches a filter no piece holds, with no chip and no word from the address", async () => {
+    const facets = { type: [{ key: "diary", label: "Diary", count: 9 }], price: bands(9, 3, 0, 0) }
+    read.mockResolvedValue(answer([], 0, 1, facets))
+    const markup = await shop({ type: "call-us-now" })
+
+    expect(markup).toMatch(/<h2[^>]*>No pieces match these filters<\/h2>/)
+    expect(markup).toContain("Clear the filters to see every piece.")
+    expect(markup).toMatch(/<a href="\/shop"[^>]*>Clear all filters<\/a>/)
+    expect(markup).not.toContain("Applied filters")
+    expect(markup).not.toMatch(/call-us-now/i)
   })
 
   it("counts every piece on each page, and links the pages under the grid, the page shown marked", async () => {

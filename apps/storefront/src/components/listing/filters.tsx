@@ -25,7 +25,8 @@ export function Filters({ applied }: { applied: number }) {
             aria-hidden="true"
             focusable="false"
           />
-          Filters
+          {/* The space keeps the pill's words "Filters 1", as its name holds them. */}
+          Filters{" "}
           {applied > 0 ? (
             <span
               aria-hidden="true"

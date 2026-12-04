@@ -38,8 +38,15 @@ describe("the navigation's links", () => {
     }
   )
 
-  it("list New in, then the four kinds of piece, in the header's row and in the menu", () => {
-    const labels = ["New in", "Textiles", "Home and living", "Art", "Jewellery"]
+  it("list New in, the four kinds of piece, then Gifts under ₹1,000, in the header's row and in the menu", () => {
+    const labels = [
+      "New in",
+      "Textiles",
+      "Home and living",
+      "Art",
+      "Jewellery",
+      "Gifts under ₹1,000",
+    ]
 
     expect(PRIMARY_NAV.map((item) => item.label)).toEqual(labels)
     expect(MENU_NAV.map((item) => item.label)).toEqual(labels)

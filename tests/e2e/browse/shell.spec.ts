@@ -289,8 +289,8 @@ test("from 768 px the navigation's row leads to each page it names, marks it, an
       await document.fonts.ready
       return cells.map((cell) => cell.getBoundingClientRect().left)
     })
-  // New in and the four kinds of piece: the old row's items whose pages the store builds.
-  const built = NAV.slice(0, 5)
+  // The old row's items whose pages the store builds: all but Crafts of India and the Blog.
+  const built = NAV.filter(([label]) => label !== "Crafts of India" && label !== "Blog")
   await page.goto("/")
   await expectTargets(links, built)
   await expect(nav.locator('[aria-current="page"]')).toHaveCount(0)
@@ -1131,7 +1131,7 @@ test.skip("slice 42: the header search submits a GET to /search", async ({ page,
 // account's row over its rows, keeps the focus inside, closes on Escape and
 // gives the focus back to its button; a row leads to its page and closes the
 // menu, and on that page the row is marked as the page shown (ADR 0042).
-test("below 1,024 px the menu leads to the shop and each kind of piece, gives the focus back, and marks the page shown", async ({
+test("below 1,024 px the menu leads to the shop, each kind of piece and the gifts, gives the focus back, and marks the page shown", async ({
   page,
   isMobile,
 }) => {
@@ -1147,8 +1147,8 @@ test("below 1,024 px the menu leads to the shop and each kind of piece, gives th
   await expect(menu).toBeVisible()
   await expect(menu.getByRole("link", { name: "artisankatha, home" })).toBeVisible()
   const rows = menu.getByRole("navigation", { name: "Menu" }).getByRole("link")
-  // New in and the four kinds of piece: the old menu's rows whose pages the store builds.
-  const built = NAV.slice(0, 5)
+  // The old menu's rows whose pages the store builds: all but the Blog.
+  const built = MENU_NAV.filter(([label]) => label !== "Blog")
   await expectTargets(rows, built)
   await expect(rows.first()).not.toHaveAttribute("aria-current")
   const signIn = menu.getByRole("link", { name: "Sign in" })
@@ -1173,12 +1173,16 @@ test("below 1,024 px the menu leads to the shop and each kind of piece, gives th
   await open.click()
   await expect(rows.first()).toHaveAttribute("aria-current", "page")
 
-  // A kind of piece's row leads to its category's page, headed by the row's words, and on that
-  // page it is the one row marked (ADR 0055).
+  // A kind of piece's row leads to its category's page, headed by the row's words (ADR 0055). The
+  // gifts' row leads to the shop with the lowest band ticked (ADR 0063). On each page its row is
+  // the one marked.
   for (const [label] of built.slice(1)) {
     const row = rows.and(menu.getByRole("link", { name: label, exact: true }))
     await row.click()
-    await expectPageHeading(page.getByRole("main"), label)
+    await expectPageHeading(
+      page.getByRole("main"),
+      label === "Gifts under ₹1,000" ? "All pieces" : label
+    )
     await expect(menu).toBeHidden()
     await open.click()
     await expect(row).toHaveAttribute("aria-current", "page")

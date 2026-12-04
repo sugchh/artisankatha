@@ -744,6 +744,69 @@ test("from 1440px the panel stands beside the cards, and Show pieces filters", a
   await expect(panel.locator('input[name="price"]:disabled')).toHaveCount(3)
 })
 
+// The store's own (ADR 0063): a chip for each applied filter, named as the panel names its box,
+// each a link that removes its own value and keeps the sort; then "Clear all filters". A filter
+// that matches nothing keeps its chips and says so, with one "Clear all filters". Every diary
+// costs under ₹1,000 on the seed, so diaries of ₹10,000 and over match nothing.
+test("a chip removes its filter, and a filter that matches nothing says so and clears", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto("/shop?type=diary&sort=price_asc")
+  const main = page.getByRole("main")
+  const chips = main.getByRole("list", { name: "Applied filters" })
+  const diaries = await pieceCount(page)
+  expect(diaries).toBeGreaterThan(0)
+  await expect(chips.getByRole("link", { name: "Remove filter: Diary" })).toHaveAttribute(
+    "href",
+    "/shop?sort=price_asc"
+  )
+  await expect(chips.getByRole("link", { name: "Clear all filters" })).toHaveAttribute(
+    "href",
+    "/shop?sort=price_asc"
+  )
+
+  await page.goto("/shop?type=diary&price=10000-and-over")
+  await expect(main.getByRole("heading", { name: "No pieces match these filters" })).toBeVisible()
+  await expect(main.getByRole("status")).toHaveText(/^0 pieces/)
+  await expect(chips.getByRole("link")).toHaveText(["Diary", "₹10,000 and over"])
+  await expect(main.getByRole("link", { name: "Clear all filters" })).toHaveCount(1)
+  await expect(cards(page)).toHaveCount(0)
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+  if (!isMobile) {
+    // From 1,440 px the panel is taller than the empty state, and the toolbar stays on top of it.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const count = (await main.getByRole("status").boundingBox())!
+    const empty = (await main
+      .getByRole("heading", { name: "No pieces match these filters" })
+      .boundingBox())!
+    expect(empty.y - (count.y + count.height)).toBeLessThan(120)
+    await page.setViewportSize({ width: 1280, height: 720 })
+  } else {
+    // With the text at twice its size, each chip still ends inside the screen and holds its words.
+    // The header runs past the screen at that size (lesson 58's Issue), so the case reads the chips.
+    await enlargeText(page, 200)
+    const screen = page.viewportSize()!.width
+    for (const chip of await chips.getByRole("link").all()) {
+      const box = (await chip.boundingBox())!
+      expect(box.x).toBeGreaterThanOrEqual(0)
+      expect(box.x + box.width).toBeLessThanOrEqual(screen)
+    }
+    await expectTextInsideBoxes(page)
+    await enlargeText(page, 100)
+  }
+
+  // The chip takes its own band away and leaves Diary.
+  await chips.getByRole("link", { name: "Remove filter: ₹10,000 and over" }).click()
+  await expect(page).toHaveURL(/\/shop\?type=diary$/)
+  await expect.poll(() => pieceCount(page)).toBe(diaries)
+  await chips.getByRole("link", { name: "Clear all filters" }).click()
+  await expect(page).toHaveURL(/\/shop$/)
+  await expect(chips).toHaveCount(0)
+  expect(await pieceCount(page)).toBeGreaterThan(diaries)
+})
+
 // The store's own (ADR 0058): with the page's scripts on, a sort chosen in the sheet changes the page
 // without a full load. The title and the count's status name the sort order, and the sort order
 // holds over the listing's pages.
@@ -830,15 +893,15 @@ test("with the page's scripts off, Sort is a form whose submit sorts", async ({
   await context.close()
 })
 
-test.skip("slice 4: with the page's scripts off, the filters are a form whose Show pieces filters", async ({
+test("with the page's scripts off, the filters are a form whose Show pieces filters", async ({
   browser,
   baseURL,
 }) => {
   const context = await browser.newContext({ baseURL, javaScriptEnabled: false })
   const page = await context.newPage()
   await page.goto("/shop/home-and-living")
-  // As with Sort: the form is whole inside the hidden streamed section; the
-  // browser submits the ticked box with "Show pieces".
+  // As with Sort: the form is whole in the server's HTML, and the browser
+  // submits the ticked box with "Show pieces".
   const form = page.locator('form[action="/shop/home-and-living"]')
   await form
     .locator('input[name="type"][value="diary"]')

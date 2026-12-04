@@ -1,8 +1,7 @@
 // The listing's own rules, as pure functions, so a page reads its catalogue and then calls these.
-// The old store's lib/listing.ts holds the rest of them: the chips' and the filter sheet's come
-// with lessons 59 and 60.
+// The old store's lib/listing.ts holds the rest of them: the filter sheet's come with lesson 60.
 
-import type { CatalogSort } from "@artisankatha/shared"
+import type { CatalogSort, ListingState } from "@artisankatha/shared"
 
 import type { CatalogFacets } from "@/lib/catalogue"
 
@@ -119,4 +118,38 @@ export function appliedFilterCount(groups: readonly PanelFacet[]): number {
  */
 export function showsFacetPanel(applied: number, total: number): boolean {
   return applied > 0 || total >= FACET_PANEL_MIN_PIECES
+}
+
+/** The filters the panel applies: the address's values that the answer lists, facet by facet. */
+export type AppliedFilters = Pick<ListingState, keyof CatalogFacets>
+
+/**
+ * The values the panel's boxes tick. A value with no box leaves every link the listing draws, and
+ * that never changes which pieces show: no piece holds it (ADR 0063).
+ */
+export function appliedFilters(groups: readonly PanelFacet[]): AppliedFilters {
+  const of = (key: keyof CatalogFacets) => [
+    ...(groups.find((group) => group.key === key)?.applied ?? []),
+  ]
+  return { type: of("type"), price: of("price") }
+}
+
+/** An applied value as its chip shows it: the facet, the value's key, and its name. */
+export type Chip = Readonly<{ key: keyof CatalogFacets; value: string; label: string }>
+
+/**
+ * The applied values as chips, group by group, each in its box's place. A chip is a ticked box, so
+ * a value with no box gets no chip, and a chip's name is the answer's (ADR 0063).
+ */
+export function filterChips(groups: readonly PanelFacet[]): Chip[] {
+  return groups.flatMap(({ key, values, more, applied }) =>
+    [...values, ...more]
+      .filter((value) => applied.includes(value.key))
+      .map((value) => ({ key, value: value.key, label: value.label }))
+  )
+}
+
+/** The filters without a chip's value: what the chip's link applies. */
+export function withoutChip(filters: AppliedFilters, chip: Chip): AppliedFilters {
+  return { ...filters, [chip.key]: filters[chip.key].filter((value) => value !== chip.value) }
 }
