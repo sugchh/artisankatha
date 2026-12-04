@@ -125,6 +125,14 @@ describe("the catalogue's reads", () => {
     expect(stallRead?.[2]).not.toHaveProperty("category_id")
   })
 
+  it("ask Medusa for a piece's categories with the piece, as the whole relation", async () => {
+    await readPiece("sabai-basket")
+
+    const pieceRead = store.mock.calls.find(([, path]) => path === "/store/products")
+    expect(pieceRead?.[2]).toMatchObject({ handle: "sabai-basket", limit: 1 })
+    expect(pieceRead?.[2]?.fields).toContain(",*categories,")
+  })
+
   it("ask Medusa for each piece's product type, and filter by it from the same read", async () => {
     const product = (handle: string, type: string | null) => ({
       handle,

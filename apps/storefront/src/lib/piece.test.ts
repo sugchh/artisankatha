@@ -107,4 +107,36 @@ describe("toPieceDetail", () => {
 
     expect(toPieceDetail(product)?.variantId).toBe("variant_01")
   })
+
+  it("gives every photograph, in the order the operator gave them in Admin", () => {
+    const product = {
+      handle: "dokra-sarathi-figurine",
+      title: "Dokra Sarathi Figurine",
+      images: [
+        { url: "sarathi-back.webp", rank: 2 },
+        { url: "sarathi-front.webp", rank: 0 },
+        { url: "sarathi-side.webp", rank: 1 },
+      ],
+      variants: [{ id: "variant_01", calculated_price: { calculated_amount: 5200 } }],
+    }
+
+    expect(toPieceDetail(product)?.photos).toEqual([
+      "sarathi-front.webp",
+      "sarathi-side.webp",
+      "sarathi-back.webp",
+    ])
+    expect(toPieceDetail({ ...product, images: null })?.photos).toEqual([])
+  })
+
+  it("carries the handles of the piece's categories, for its trail", () => {
+    const product = {
+      handle: "dokra-sarathi-figurine",
+      title: "Dokra Sarathi Figurine",
+      categories: [{ handle: "art" }, { handle: "staff-picks" }],
+      variants: [{ id: "variant_01", calculated_price: { calculated_amount: 5200 } }],
+    }
+
+    expect(toPieceDetail(product)?.categories).toEqual(["art", "staff-picks"])
+    expect(toPieceDetail({ ...product, categories: null })?.categories).toEqual([])
+  })
 })

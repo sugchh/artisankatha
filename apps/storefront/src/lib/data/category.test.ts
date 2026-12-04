@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { readStore } from "@/lib/medusa/request"
 
-import { readCategory } from "./category"
+import { readCategory, readFirstCategory } from "./category"
 
 // The kinds of piece are Medusa's product categories, read through its own list route and kept in
 // Next.js's cache (ADR 0055). "use cache" does nothing under Vitest, so these cases read the calls
@@ -72,5 +72,30 @@ describe("readCategory", () => {
       store.mock.invocationCallOrder[0] ?? 0
     )
     expect(store.mock.calls[0]?.[3]).toBeUndefined()
+  })
+})
+
+describe("readFirstCategory", () => {
+  it("finds the first of a piece's categories that Medusa's list shows, past one it keeps internal", async () => {
+    // "staff-picks" stands for a category the operator keeps internal: Medusa's list leaves it out.
+    expect(await readFirstCategory(["staff-picks", "art", "textiles"])).toMatchObject({
+      name: "Art",
+      handle: "art",
+    })
+  })
+
+  it("answers null for a piece with no category a shopper may see", async () => {
+    expect(await readFirstCategory(["staff-picks"])).toBeNull()
+    expect(await readFirstCategory([])).toBeNull()
+  })
+
+  it("reads the one cached list, after the request", async () => {
+    await readFirstCategory(["art"])
+
+    expect(store).toHaveBeenCalledOnce()
+    expect(cacheTag.mock.calls).toEqual([["catalog"]])
+    expect(connection.mock.invocationCallOrder[0]).toBeLessThan(
+      store.mock.invocationCallOrder[0] ?? 0
+    )
   })
 })
