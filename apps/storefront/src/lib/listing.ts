@@ -1,9 +1,10 @@
 // The listing's own rules, as pure functions, so a page reads its catalogue and then calls these.
-// The old store's lib/listing.ts holds the rest of them: the sheet's count comes with lesson 61.
+// The old store's lib/listing.ts holds the rest of them: the craft's, the search's and the batch's.
 
 import { listingSearch, type CatalogSort, type ListingState } from "@artisankatha/shared"
 
 import type { CatalogFacets } from "@/lib/catalogue"
+import { pieces } from "@/lib/copy"
 
 /** A page's number, or a gap between page numbers. */
 export type PageItem = number | "gap"
@@ -190,4 +191,41 @@ export function sameFilters(a: AppliedFilters, b: AppliedFilters): boolean {
  */
 export function filteredAddress(path: string, filters: AppliedFilters, sort: CatalogSort): string {
   return `${path}${listingSearch({ ...filters, sort })}`
+}
+
+/**
+ * The filter sheet's button for the pieces its ticks would show: "Show 9 pieces", or "No pieces
+ * match", which applies nothing. A count the store couldn't read leaves "Show pieces", which still
+ * applies the ticks.
+ */
+export function showPiecesLabel(total: number | null): string {
+  if (total === null) return "Show pieces"
+  return total === 0 ? "No pieces match" : `Show ${pieces(total)}`
+}
+
+/**
+ * The filter sheet's line under its title: the listing's name and every piece it holds before any
+ * filter, "Home and living, 34 pieces". The shop gives no name, and counts its pieces alone.
+ */
+export function sheetContext(name: string | null, total: number): string {
+  return name === null ? pieces(total) : `${name}, ${pieces(total)}`
+}
+
+/** The storefront's route that counts the pieces a set of filters would show (ADR 0065). */
+const COUNT_PATH = "/api/listing-count"
+
+/** What the count route answers: how many pieces the ticks would show. */
+export type ListingCount = Readonly<{ total: number }>
+
+/**
+ * The count route's address for the sheet's ticks: the listing's category, or none for the whole
+ * stall, then the ticks group by group. No sort and no page, since neither changes the count.
+ */
+export function countAddress(category: string | null, filters: AppliedFilters): string {
+  const query = new URLSearchParams(category === null ? {} : { category })
+  for (const { key } of PANEL_GROUPS) {
+    for (const value of filters[key]) query.append(key, value)
+  }
+  const search = query.toString()
+  return search === "" ? COUNT_PATH : `${COUNT_PATH}?${search}`
 }
