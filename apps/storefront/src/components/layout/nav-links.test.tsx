@@ -15,7 +15,10 @@ vi.mock("next/link", () => ({
     children,
     ...rest
   }: Omit<ComponentProps<"a">, "href"> & { href: UrlObject }) => (
-    <a href={href.pathname ?? ""} {...rest}>
+    <a
+      href={`${href.pathname ?? ""}${href.query ? `?${new URLSearchParams(href.query as Record<string, string>)}` : ""}`}
+      {...rest}
+    >
       {children}
     </a>
   ),
@@ -36,10 +39,10 @@ function linksAt(path: string, query = "", known = true): string[] {
   return renderToStaticMarkup(<NavLinks items={PRIMARY_NAV} />).match(/<a\b[^>]*>/g) ?? []
 }
 const marked = (links: string[]) => links.filter((link) => link.includes('aria-current="page"'))
-const LABELS = ["New in", "Textiles", "Home and living", "Art", "Jewellery"]
+const LABELS = ["New in", "Textiles", "Home and living", "Art", "Jewellery", "Gifts under ₹1,000"]
 
 describe("the header's navigation", () => {
-  it("holds a link to the shop and to each kind of piece, in the navigation's order", () => {
+  it("holds a link to the shop, to each kind of piece and to the gifts, in the navigation's order", () => {
     const markup = renderToStaticMarkup(<NavLinks items={PRIMARY_NAV} />)
 
     expect(markup).toMatch(/^<ul\b/)
@@ -50,6 +53,7 @@ describe("the header's navigation", () => {
       "/shop/home-and-living",
       "/shop/art",
       "/shop/jewellery",
+      "/shop?price=under-1000",
     ])
   })
 
@@ -59,6 +63,9 @@ describe("the header's navigation", () => {
     ])
     expect(marked(linksAt("/shop", "sort=price_asc"))).toEqual([
       expect.stringContaining('data-label="New in"'),
+    ])
+    expect(marked(linksAt("/shop", "type=diary&price=under-1000"))).toEqual([
+      expect.stringContaining('data-label="Gifts under ₹1,000"'),
     ])
   })
 

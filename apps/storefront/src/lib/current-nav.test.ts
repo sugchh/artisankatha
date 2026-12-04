@@ -24,7 +24,7 @@ describe("currentNavItem", () => {
     expect(current("/crafts")).toBe("Crafts of India")
   })
 
-  it.skip("slice 4: tells Gifts under ₹1,000 from New in by the price band, whatever else the address holds", () => {
+  it("tells Gifts under ₹1,000 from New in by the price band, whatever else the address holds", () => {
     expect(current("/shop?price=under-1000")).toBe("Gifts under ₹1,000")
     expect(current("/shop?craft=kantha&price=under-1000&page=2")).toBe("Gifts under ₹1,000")
     expect(current("/shop?price=1000-2999")).toBe("New in")
