@@ -194,6 +194,19 @@ export function filteredAddress(path: string, filters: AppliedFilters, sort: Cat
 }
 
 /**
+ * The address a tick in the facet panel asks for, from 1,440 px once the page's scripts run: the
+ * form's ticked boxes, facet by facet in the boxes' order, as `filteredAddress` writes them. The
+ * boxes come from the form, not from the server's last answer, so a second tick counts the first
+ * even before its page arrives. The form's other fields stay out: the server hands over the sort
+ * order, and a new filter starts on the first page (ADR 0066).
+ */
+export function panelAddress(path: string, fields: FormData, sort: CatalogSort): string {
+  const ticked = (key: keyof CatalogFacets) =>
+    fields.getAll(key).filter((value) => typeof value === "string")
+  return filteredAddress(path, { type: ticked("type"), price: ticked("price") }, sort)
+}
+
+/**
  * The filter sheet's button for the pieces its ticks would show: "Show 9 pieces", or "No pieces
  * match", which applies nothing. A count the store couldn't read leaves "Show pieces", which still
  * applies the ticks.
