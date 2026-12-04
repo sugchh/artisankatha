@@ -98,6 +98,17 @@ describe("a kind of piece's page", () => {
     ])
   })
 
+  it("reads the whole category once more while filters apply, for the filter sheet's line", async () => {
+    read.mockResolvedValue(answer([piece(1)], 1))
+    await open("textiles", { type: "saree", sort: "price_asc" })
+
+    expect(read.mock.calls).toEqual([
+      [{ category: "textiles", type: ["saree"], price: [], sort: "price_asc", page: 1 }],
+      // The line names every piece the category holds: "Textiles, 18 pieces".
+      [{ category: "textiles" }],
+    ])
+  })
+
   it("opens with its trail: Home and All pieces as links, then the category as the page shown", async () => {
     read.mockResolvedValue(answer([piece(1)], 1))
     const markup = await open("textiles")

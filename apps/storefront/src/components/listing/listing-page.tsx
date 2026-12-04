@@ -19,6 +19,7 @@ import {
   appliedFilters,
   filterChips,
   panelFacets,
+  sheetContext,
   showsFacetPanel,
   withoutChip,
 } from "@/lib/listing"
@@ -38,6 +39,7 @@ export function ListingPage({
   filters,
   sort,
   catalogue,
+  scope,
   wayOn,
 }: {
   /** The pages above this one, the nearest last. */
@@ -51,6 +53,11 @@ export function ListingPage({
   /** The sort order the cards are in: Sort shows it, and each page's link keeps it. */
   sort: CatalogSort
   catalogue: CatalogResult
+  /**
+   * The listing before any filter: its category, null for the whole stall, and how many pieces it
+   * holds. The filter sheet counts within it, and its line names it.
+   */
+  scope: Readonly<{ category: string | null; total: number }>
   /** Where a listing with no pieces and no filter sends the shopper. */
   wayOn: Readonly<{ label: string; path: string }>
 }) {
@@ -144,7 +151,18 @@ export function ListingPage({
               }
             >
               {panel ? (
-                <Filters applied={ticked} sheet={{ groups, path: page.path, sort }} />
+                <Filters
+                  applied={ticked}
+                  sheet={{
+                    groups,
+                    path: page.path,
+                    sort,
+                    total: catalogue.total,
+                    // The shop's line counts its pieces alone. A category's names it first.
+                    context: sheetContext(scope.category === null ? null : page.name, scope.total),
+                    category: scope.category,
+                  }}
+                />
               ) : null}
               <Sort sort={sort} path={page.path} />
             </div>

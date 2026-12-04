@@ -26,6 +26,12 @@ export type FilterSheetData = Readonly<{
   path: string
   /** The listing's sort order, which "Show pieces" keeps. */
   sort: CatalogSort
+  /** How many pieces the listing shows now. The button counts them until a tick asks again. */
+  total: number
+  /** The line under the sheet's title: "Home and living, 34 pieces". */
+  context: string
+  /** The listing's category, within which the count route counts. Null for the whole stall. */
+  category: string | null
 }>
 
 export function FilterControl({

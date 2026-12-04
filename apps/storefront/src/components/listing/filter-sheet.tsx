@@ -10,21 +10,52 @@ import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/she
 import {
   NO_FILTERS,
   appliedFilters,
+  countAddress,
   filteredAddress,
   sameFilters,
+  showPiecesLabel,
   toggled,
   type AppliedFilters,
+  type ListingCount,
 } from "@/lib/listing"
 
 // The filter sheet behind the Filters pill below 1,440 px (DESIGN.md, Filters and Sheets and
-// drawers): a bottom sheet titled "Filters" with a Close, "Close filters", plain on a phone and
-// ringed from 768 px. Then the panel's groups in 48 px rows, scrolling: one column on a phone, two
-// from 768 px, three from 1,024 px. Then a footer under a 1 px jute rule: "Clear all filters" while
-// anything is ticked, and the one haldi button, "Show pieces". A tick stays in the sheet until
-// "Show pieces" applies it. Closing the sheet any other way drops the ticks, and it opens next time
-// on what the address applies. "Show pieces" closes the sheet, the focus goes back to the pill, and
-// the router asks for the new address (ADR 0064). filter-control.tsx fetches this module on demand,
-// so it runs in the browser without a directive of its own.
+// drawers): a bottom sheet titled "Filters", with the listing's line beside it ("Home and living,
+// 34 pieces"), and a Close, "Close filters", plain on a phone and ringed from 768 px. Then the
+// panel's groups in 48 px rows, scrolling: one column on a phone, two from 768 px, three from
+// 1,024 px. Then a footer under a 1 px jute rule: "Clear all filters" while anything is ticked, and
+// the one haldi button, which counts what it will show: "Show 9 pieces". A tick stays in the sheet
+// until the button applies it, and asks the storefront's count route how many pieces it would show
+// (ADR 0065). The button names the answer, and a polite status says it again. At zero it reads "No
+// pieces match" and does nothing. Closing the sheet any other way drops the ticks, and it opens next
+// time on what the address applies. The button closes the sheet, the focus goes back to the pill,
+// and the router asks for the new address (ADR 0064). filter-control.tsx fetches this module on
+// demand, so it runs in the browser without a directive of its own.
+
+/** The sheet's ticks, and what the button counts for them. */
+type Draft = Readonly<{
+  filters: AppliedFilters
+  /** How many pieces the ticks would show: the last count read, or null when it couldn't be read. */
+  total: number | null
+  /** Whether a newer count is on its way. Until it lands, the button keeps the last number. */
+  counting: boolean
+}>
+
+/** Whether the count route's answer holds a count. */
+const isCount = (body: unknown): body is ListingCount =>
+  typeof body === "object" && body !== null && "total" in body && typeof body.total === "number"
+
+/** How many pieces a set of ticks would show, asked of the count route; null when it can't say. */
+async function readCount(address: string, signal: AbortSignal): Promise<number | null> {
+  try {
+    const response = await fetch(address, { signal })
+    const body: unknown = response.ok ? await response.json() : null
+    return isCount(body) ? body.total : null
+  } catch {
+    // A later tick stopped this request, or no answer came: the button still applies the ticks.
+    return null
+  }
+}
 
 export function FilterSheet({
   open,
@@ -33,6 +64,9 @@ export function FilterSheet({
   groups,
   path,
   sort,
+  total,
+  context,
+  category,
 }: FilterSheetData & {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -43,12 +77,29 @@ export function FilterSheet({
   const body = useRef<HTMLDivElement>(null)
   const firstBox = () => body.current?.querySelector<HTMLElement>("input:enabled")
   const applied = appliedFilters(groups)
-  // Null until a box is ticked or unticked. Until then the sheet shows what the address applies.
-  const [choices, setChoices] = useState<AppliedFilters | null>(null)
-  const chosen = choices ?? applied
+  // Null until a box is ticked or unticked. Until then the sheet shows what the address applies,
+  // and the button counts what the page shows.
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const request = useRef<AbortController | null>(null)
+  const chosen = draft?.filters ?? applied
   const anyChosen = chosen.type.length > 0 || chosen.price.length > 0
+  const shown = draft ? draft.total : total
+  const nothing = shown === 0
+
+  const choose = async (filters: AppliedFilters) => {
+    setDraft({ filters, total: shown, counting: true })
+    request.current?.abort()
+    const asked = new AbortController()
+    request.current = asked
+    const counted = await readCount(countAddress(category, filters), asked.signal)
+    // A later tick has asked again, or the sheet has closed: this answer names nothing.
+    if (request.current !== asked) return
+    setDraft({ filters, total: counted, counting: false })
+  }
 
   const apply = () => {
+    // "No pieces match" is aria-disabled: it keeps the focus, and a press does nothing.
+    if (nothing) return
     onOpenChange(false)
     // The filters the address already applies ask for nothing.
     if (sameFilters(chosen, applied)) return
@@ -57,7 +108,10 @@ export function FilterSheet({
   }
   // Once the sheet has closed, by any way, the next opening starts on what the address applies.
   const forget = (opened: boolean) => {
-    if (!opened) setChoices(null)
+    if (opened) return
+    request.current?.abort()
+    request.current = null
+    setDraft(null)
   }
 
   return (
@@ -65,7 +119,10 @@ export function FilterSheet({
       <SheetContent side="bottom" initialFocus={() => firstBox() ?? true} finalFocus={opener}>
         <div className="mx-auto flex min-h-0 w-full max-w-page flex-1 flex-col">
           <div className="flex min-h-13 shrink-0 items-center justify-between gap-3 pr-3 pl-5 md:pt-1.5 md:pr-6 md:pl-8">
-            <SheetTitle>Filters</SheetTitle>
+            <div className="flex flex-wrap items-baseline gap-x-3">
+              <SheetTitle>Filters</SheetTitle>
+              <p className="text-small text-dust">{context}</p>
+            </div>
             <SheetClose
               aria-label="Close filters"
               className={`${buttonVariants({ variant: "plain", size: "icon" })} md:border-sutli`}
@@ -86,7 +143,7 @@ export function FilterSheet({
                   <Checkbox
                     checked={chosen[group.key].includes(value.key)}
                     disabled={value.disabled}
-                    onChange={() => setChoices(toggled(groups, chosen, group.key, value.key))}
+                    onChange={() => void choose(toggled(groups, chosen, group.key, value.key))}
                   />
                 )}
               />
@@ -98,7 +155,7 @@ export function FilterSheet({
               <button
                 type="button"
                 onClick={() => {
-                  setChoices(NO_FILTERS)
+                  void choose(NO_FILTERS)
                   // The button leaves with the last tick, so the focus goes to the first box.
                   firstBox()?.focus()
                 }}
@@ -109,12 +166,18 @@ export function FilterSheet({
             ) : null}
             <button
               type="button"
+              aria-disabled={nothing || undefined}
+              aria-busy={draft?.counting || undefined}
               onClick={apply}
               className={`${buttonVariants({ size: "lg" })} min-w-fit flex-1 md:ml-auto md:w-80 md:flex-none`}
             >
-              Show pieces
+              {showPiecesLabel(shown)}
             </button>
           </div>
+          {/* Says the button's words once a count lands, so a screen reader hears each one. */}
+          <p role="status" className="sr-only">
+            {draft && !draft.counting ? showPiecesLabel(draft.total) : ""}
+          </p>
         </div>
       </SheetContent>
     </Sheet>

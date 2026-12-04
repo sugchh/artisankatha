@@ -172,12 +172,14 @@ describe("the shop", () => {
     ])
   })
 
-  it("reads the item types and price bands its address asks for, each once", async () => {
+  it("reads the item types and price bands its address asks for, each once, then the whole stall", async () => {
     read.mockResolvedValue(answer([piece(1)], 1))
     await shop({ type: ["diary", "tray", "diary"], price: "under-1000" })
 
     expect(read.mock.calls).toEqual([
       [{ type: ["diary", "tray"], price: ["under-1000"], sort: "newest", page: 1 }],
+      // While filters apply, the filter sheet's line counts every piece: "73 pieces".
+      [],
     ])
   })
 

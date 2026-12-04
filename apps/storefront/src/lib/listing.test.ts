@@ -5,12 +5,15 @@ import {
   NO_FILTERS,
   appliedFilterCount,
   appliedFilters,
+  countAddress,
   filterChips,
   filteredAddress,
   hasPage,
   pageWindow,
   panelFacets,
   sameFilters,
+  sheetContext,
+  showPiecesLabel,
   showsFacetPanel,
   sortedAddress,
   toggled,
@@ -23,7 +26,9 @@ import {
 // are the old file's over the store's two facets, and the one for a value the answer doesn't list
 // says the opposite of the old one, by the owner's choice (ADR 0062). The chips' cases are the
 // store's own: the old ones read a chip's name from the address too (ADR 0063). The filter sheet's
-// cases are the store's own: the old sheet sent the panel's form (ADR 0064).
+// cases are the store's own: the old sheet sent the panel's form (ADR 0064). The count's cases
+// are the store's own too: the old label names one item type, which waits for its plural, and the
+// old count route reads a scope the store doesn't have yet (ADR 0065).
 
 const saree = { key: "saree", label: "Saree", count: 17 }
 const diary = { key: "diary", label: "Diary", count: 9 }
@@ -249,5 +254,31 @@ describe("the filter sheet", () => {
       filteredAddress("/shop/art", { type: ["saree"], price: ["under-1000"] }, "price_asc")
     ).toBe("/shop/art?type=saree&price=under-1000&sort=price_asc")
     expect(filteredAddress("/shop", NO_FILTERS, "newest")).toBe("/shop")
+  })
+})
+
+describe("the filter sheet's count", () => {
+  it("names what Show pieces would show, and says when nothing matches", () => {
+    expect(showPiecesLabel(9)).toBe("Show 9 pieces")
+    expect(showPiecesLabel(1)).toBe("Show 1 piece")
+    expect(showPiecesLabel(0)).toBe("No pieces match")
+    // A count the store couldn't read leaves a button that still applies the ticks.
+    expect(showPiecesLabel(null)).toBe("Show pieces")
+  })
+
+  it("names the listing and every piece it holds under the sheet's title, and the shop its pieces alone", () => {
+    expect(sheetContext("Home and living", 34)).toBe("Home and living, 34 pieces")
+    expect(sheetContext("Jewellery", 1)).toBe("Jewellery, 1 piece")
+    expect(sheetContext(null, 73)).toBe("73 pieces")
+  })
+
+  it("asks the count route within the listing's category, for the ticks alone (ADR 0065)", () => {
+    expect(countAddress("home-and-living", { type: ["diary"], price: ["under-1000"] })).toBe(
+      "/api/listing-count?category=home-and-living&type=diary&price=under-1000"
+    )
+    expect(countAddress(null, { type: [], price: ["under-1000"] })).toBe(
+      "/api/listing-count?price=under-1000"
+    )
+    expect(countAddress(null, NO_FILTERS)).toBe("/api/listing-count")
   })
 })

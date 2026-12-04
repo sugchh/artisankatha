@@ -283,12 +283,13 @@ test("from 768 px the navigation's row leads to each page it names, marks it, an
   test.skip(isMobile, "below 768 px the navigation is in the menu, which the menu check reads")
   const nav = banner(page).getByRole("navigation", { name: "Primary" })
   const links = nav.getByRole("link")
-  // Each item's left edge, read once the page's font is in: its words are narrower before.
-  const lefts = () =>
-    links.evaluateAll(async (cells) => {
-      await document.fonts.ready
-      return cells.map((cell) => cell.getBoundingClientRect().left)
-    })
+  // Each item's left edge, read once the page's font is in: its words are narrower before. The
+  // cells are found and measured in one step after the wait, as the box checks do: the row stands
+  // behind a Suspense boundary, and a cell React swaps out during a wait reads 0 (lesson 61).
+  const lefts = async () => {
+    await page.evaluate(() => document.fonts.ready)
+    return links.evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().left))
+  }
   // The old row's items whose pages the store builds: all but Crafts of India and the Blog.
   const built = NAV.filter(([label]) => label !== "Crafts of India" && label !== "Blog")
   await page.goto("/")
