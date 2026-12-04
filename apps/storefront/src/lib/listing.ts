@@ -1,7 +1,10 @@
 // The listing's own rules, as pure functions, so a page reads its catalogue and then calls these.
-// The old store's lib/listing.ts holds the rest of them, which come with the filters.
+// The old store's lib/listing.ts holds the rest of them: the chips' and the filter sheet's come
+// with lessons 59 and 60.
 
 import type { CatalogSort } from "@artisankatha/shared"
+
+import type { CatalogFacets } from "@/lib/catalogue"
 
 /** A page's number, or a gap between page numbers. */
 export type PageItem = number | "gap"
@@ -44,4 +47,76 @@ export function sortedAddress(path: string, fields: FormData, sort: CatalogSort)
   }
   query.append("sort", sort)
   return `${path}?${query}`
+}
+
+/** The facet panel shows for a listing of this many pieces or more. */
+export const FACET_PANEL_MIN_PIECES = 12
+/** A facet is drawn only when it has this many values, unless one of them is applied. */
+const FACET_MIN_VALUES = 2
+/** A group shows this many values, and keeps the rest behind "Show 8 more". */
+const GROUP_SHOWN_VALUES = 6
+
+/** The panel's groups, in their order and with their names. The craft joins with the crafts. */
+const PANEL_GROUPS = [
+  { key: "type", label: "Item type" },
+  { key: "price", label: "Price" },
+] as const
+
+/** One value of a group, as its row draws it. */
+export type PanelValue = Readonly<{ key: string; label: string; count: number; disabled: boolean }>
+
+/** One group of the panel: its first six values, the rest, and the values the address applies. */
+export type PanelFacet = Readonly<{
+  key: keyof CatalogFacets
+  label: string
+  values: readonly PanelValue[]
+  more: readonly PanelValue[]
+  applied: readonly string[]
+}>
+
+/**
+ * The panel's groups from the answer's facets and the filters in the address. Each value carries
+ * the name and the count the answer gives it, so no word on the panel comes from the address. A
+ * value the address names that the answer doesn't list gets no box, and the next submit drops it
+ * (ADR 0062). A value with no pieces stays, disabled, so a group keeps its shape as the shopper
+ * narrows. An applied value is never disabled: a disabled box sends nothing, so its filter would
+ * drop without the shopper unticking it.
+ */
+export function panelFacets(
+  facets: CatalogFacets,
+  filters: Readonly<Record<keyof CatalogFacets, readonly string[]>>
+): PanelFacet[] {
+  return PANEL_GROUPS.flatMap(({ key, label }) => {
+    const listed = facets[key]
+    const applied = filters[key].filter((value) => listed.some((one) => one.key === value))
+    const values = listed.map((value) => ({
+      key: value.key,
+      label: value.label,
+      count: value.count,
+      disabled: value.count === 0 && !applied.includes(value.key),
+    }))
+    if (values.length < FACET_MIN_VALUES && applied.length === 0) return []
+    return [
+      {
+        key,
+        label,
+        values: values.slice(0, GROUP_SHOWN_VALUES),
+        more: values.slice(GROUP_SHOWN_VALUES),
+        applied,
+      },
+    ]
+  })
+}
+
+/** How many values the panel's boxes apply: the number on the Filters pill. */
+export function appliedFilterCount(groups: readonly PanelFacet[]): number {
+  return groups.reduce((count, group) => count + group.applied.length, 0)
+}
+
+/**
+ * Whether a listing shows its filters: from twelve pieces, and while a box applies a filter, so a
+ * shopper who narrowed the listing below twelve can widen it again. A sort is not a filter.
+ */
+export function showsFacetPanel(applied: number, total: number): boolean {
+  return applied > 0 || total >= FACET_PANEL_MIN_PIECES
 }

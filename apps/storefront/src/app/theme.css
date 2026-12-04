@@ -250,3 +250,15 @@
     box-shadow: 0 0 0 3.5px var(--color-haldi-soft);
   }
 }
+
+/* The facet panel (DESIGN.md, Filters): beside the cards from 1,440 px. Below that width it
+   hides, and shows under the toolbar while the Filters pill's disclosure is open, with no script.
+   `:where()` keeps the rule's weight at one class. */
+@utility facet-panel {
+  @media (width < 90rem) {
+    display: none;
+    :where(form:has([data-filters-toggle][open])) & {
+      display: block;
+    }
+  }
+}
