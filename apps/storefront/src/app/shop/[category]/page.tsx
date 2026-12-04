@@ -50,6 +50,11 @@ export default async function CategoryPage({ params, searchParams }: Props) {
   const { type, price, sort, page } = parseListingParams(search)
   const catalogue = await readCatalog({ category: category.handle, type, price, sort, page })
   if (!hasPage(catalogue)) notFound()
+  // The filter sheet's line counts every piece in the category, whatever the address filters.
+  const whole =
+    type.length > 0 || price.length > 0
+      ? await readCatalog({ category: category.handle })
+      : catalogue
   return (
     <ListingPage
       trail={[CRUMBS.home, CRUMBS.shop]}
@@ -58,6 +63,7 @@ export default async function CategoryPage({ params, searchParams }: Props) {
       filters={{ type, price }}
       sort={sort}
       catalogue={catalogue}
+      scope={{ category: category.handle, total: whole.total }}
       // A category empties the day its last piece sells. The rest of the stall is one step away.
       wayOn={{ label: "See all pieces", path: CRUMBS.shop.path }}
     />

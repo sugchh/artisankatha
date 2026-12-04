@@ -29,6 +29,8 @@ export default async function ShopPage({ searchParams }: Props) {
   const catalogue = await readCatalog({ type, price, sort, page })
   // A page past the last is an address nobody was given.
   if (!hasPage(catalogue)) notFound()
+  // The filter sheet's line counts every piece in the stall, whatever the address filters.
+  const stall = type.length > 0 || price.length > 0 ? await readCatalog() : catalogue
   return (
     <ListingPage
       trail={[CRUMBS.home]}
@@ -36,6 +38,7 @@ export default async function ShopPage({ searchParams }: Props) {
       filters={{ type, price }}
       sort={sort}
       catalogue={catalogue}
+      scope={{ category: null, total: stall.total }}
       // The shop is where every other way leads, so an empty one leads home.
       wayOn={{ label: "Back to home", path: CRUMBS.home.path }}
     />
