@@ -99,7 +99,8 @@ export function ListingPage({
         // radios and the panel's checkboxes are its fields, so every state is an address, and the
         // form works with or without the page's scripts. A submit names no page, so a new sort
         // order or filter starts on the first one. Without scripts a submit loads the page afresh.
-        // With them, the Sort pill asks the router for the same address (ADR 0058). With the
+        // With them, the Sort pill asks the router for the same address (ADR 0058), and the filter
+        // sheet's "Show pieces" for the address the listing's links write (ADR 0064). With the
         // panel, the form is a grid from 1,440 px: the panel in the first three columns, the
         // toolbar and the cards in the other nine. The toolbar's row is as tall as the toolbar, and
         // the cards' row takes the rest of the panel's height, so a short result keeps the toolbar
@@ -142,7 +143,9 @@ export function ListingPage({
                   : "ml-auto max-w-full"
               }
             >
-              {panel ? <Filters applied={ticked} /> : null}
+              {panel ? (
+                <Filters applied={ticked} sheet={{ groups, path: page.path, sort }} />
+              ) : null}
               <Sort sort={sort} path={page.path} />
             </div>
           </div>
