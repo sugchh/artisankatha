@@ -160,10 +160,6 @@ describe("the client references of the not-found page", () => {
     expect(pages).toContain(PIECE_PAGE)
   })
 
-  it.each(pages.filter((page) => page !== PIECE_PAGE))("%s holds each of them itself", holdsThem)
-
-  // The piece's page draws no link of its own until its trail comes.
-  it.skip("slice 38: app/products/[handle]/page.tsx holds each of them itself", () => {
-    holdsThem(PIECE_PAGE)
-  })
+  // The piece's page holds them through its trail, since lesson 63.
+  it.each(pages)("%s holds each of them itself", holdsThem)
 })

@@ -23,20 +23,8 @@ test("an address that leads nowhere shows the not-found page", async ({ page }) 
   await expectPage(page, "This page has wandered off")
 })
 
-// A page's headers leave before it reads the request, so a missing piece answers 200 and the
-// browser itself goes to Sign in (ADR 0048). These two say what the shopper sees all the same.
-test("a piece the stall doesn't have shows the not-found page, kept out of search", async ({
-  page,
-}) => {
-  await page.goto("/products/no-such-piece")
-  await expectPage(page, "This page has wandered off")
-  const robots = await page
-    .locator('meta[name="robots"]')
-    .evaluateAll((tags) => tags.map((tag) => tag.getAttribute("content")))
-  expect(robots).not.toEqual([])
-  expect(robots.filter((content) => !content?.includes("noindex"))).toEqual([])
-})
-
+// A page's headers leave before it reads the request, so a missing piece answers 200 (product.spec.ts
+// says what the shopper sees) and the browser itself goes to Sign in (ADR 0048).
 test("a shopper who isn't signed in and opens the checkout lands on Sign in", async ({ page }) => {
   await page.goto("/checkout")
   await expect(page).toHaveURL(/\/login$/)
