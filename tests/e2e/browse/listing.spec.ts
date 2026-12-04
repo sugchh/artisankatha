@@ -292,10 +292,10 @@ test("at 768px the filter sheet opens and closes", async ({ page, isMobile }) =>
 // groups with their counts, six values then "Show N more", a ticked box
 // applying at once with no "Show pieces" once the page's scripts run, focus
 // back on the box, and the values with no pieces under the filter disabled.
-test.skip("slice 4: from 1440px the facet panel applies a ticked box at once", async ({
-  page,
-  isMobile,
-}) => {
+// The old case's craft lines wait for the crafts in the next case, whole: the price group stands
+// in for the craft group's disabled box. Two lines of lesson 58's own case join it, and the case
+// of lesson 58 gives way to this one (ADR 0066).
+test("from 1440px the facet panel applies a ticked box at once", async ({ page, isMobile }) => {
   test.skip(isMobile, "the panel is the wide screen's layout (05 §4.7)")
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto("/shop")
@@ -304,9 +304,13 @@ test.skip("slice 4: from 1440px the facet panel applies a ticked box at once", a
   await expect(panel).toBeVisible()
   await expect(filtersButton(main)).toBeHidden()
   await expect(panel.getByRole("button", { name: "Show pieces" })).toBeHidden()
-  await expect(panel.locator("legend")).toHaveText(["Item type", "Craft", "Price"])
+  await expect(panel.locator("legend")).toHaveText(["Item type", "Price"])
   const types = panel.getByRole("group", { name: "Item type" })
   await expect(types.getByText(/^Show \d+ more$/)).toBeVisible()
+  // Lesson 58's lines: the eight behind "Show 8 more" are fields of the form, but out of sight
+  // and out of the accessibility tree until the group opens.
+  await expect(types.locator('input[name="type"]')).toHaveCount(14)
+  await expect(types.getByRole("checkbox")).toHaveCount(6)
   const sidebar = await panel.boundingBox()
   const card = await main.getByRole("article").first().boundingBox()
   expect(sidebar && card && sidebar.x + sidebar.width <= card.x).toBe(true)
@@ -320,7 +324,8 @@ test.skip("slice 4: from 1440px the facet panel applies a ticked box at once", a
   expect(await pieceCount(page)).toBe(diaries)
   await expect(panel.getByRole("checkbox", { name: /^Diary\b/ })).toBeChecked()
   await expect(panel.getByRole("checkbox", { name: /^Diary\b/ })).toBeFocused()
-  const disabled = panel.getByRole("group", { name: "Craft" }).getByRole("checkbox", {
+  // Every diary on the seed costs under ₹1,000, so the other three bands are disabled.
+  const disabled = panel.getByRole("group", { name: "Price" }).getByRole("checkbox", {
     disabled: true,
   })
   expect(await disabled.count()).toBeGreaterThan(0)
@@ -340,6 +345,45 @@ test.skip("slice 4: from 1440px the facet panel applies a ticked box at once", a
   await expect(more).toHaveAttribute("open", "")
   await expectNoOverflow(page)
   await expectAccessible(page)
+})
+
+test.skip("slice 27: from 1440px the facet panel's craft group disables a craft with no pieces under the filter", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "the panel is the wide screen's layout (05 §4.7)")
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto("/shop?type=diary")
+  const panel = page.locator("[data-facet-panel]")
+  await expect(panel.locator("legend")).toHaveText(["Item type", "Craft", "Price"])
+  const disabled = panel.getByRole("group", { name: "Craft" }).getByRole("checkbox", {
+    disabled: true,
+  })
+  expect(await disabled.count()).toBeGreaterThan(0)
+})
+
+// The store's own (ADR 0066): a tick by keyboard applies at once too, and the page stays where it
+// stood, so the box stays under the shopper's eyes with the focus on it. The router would scroll to
+// the top on its own. The shop's 73 pieces make a page long enough to scroll.
+test("from 1440px a tick in the panel keeps the page where it stood, by keyboard too", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "the panel is the wide screen's layout")
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto("/shop")
+  const panel = page.getByRole("main").getByRole("search", { name: "Filters" })
+  await expect(panel.getByRole("button", { name: "Show pieces" })).toBeHidden()
+  const band = panel.getByRole("checkbox", { name: /^Under ₹1,000 \d+ pieces$/ })
+  await band.focus()
+  await page.evaluate(() => window.scrollTo(0, 240))
+  const stood = await page.evaluate(() => window.scrollY)
+  expect(stood).toBe(240)
+  await page.keyboard.press("Space")
+  await expect(page).toHaveURL(/\/shop\?price=under-1000$/)
+  await expect(band).toBeChecked()
+  await expect(band).toBeFocused()
+  expect(await page.evaluate(() => window.scrollY)).toBe(stood)
 })
 
 // Sort (05 §7.26, ADR-150, ADR-163): one pick reorders the listing. Below
@@ -771,47 +815,6 @@ for (const [order, address] of [
     await expectTextInsideBoxes(page)
   })
 }
-
-// The store's own (ADR 0062): from 1,440 px the panel stands beside the cards, with no Filters
-// pill. Until lesson 62 a tick waits for "Show pieces". The seed has 14 item types: six show, and
-// "Show 8 more" holds the rest.
-test("from 1440px the panel stands beside the cards, and Show pieces filters", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(isMobile, "the panel is the wide screen's layout")
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto("/shop")
-  const main = page.getByRole("main")
-  const panel = main.getByRole("search", { name: "Filters" })
-  await expect(panel).toBeVisible()
-  await expect(filtersButton(main)).toBeHidden()
-  await expect(panel.locator("legend")).toHaveText(["Item type", "Price"])
-  const types = panel.getByRole("group", { name: "Item type" })
-  // The eight behind "Show 8 more" are fields of the form, but out of sight and out of the
-  // accessibility tree until the group opens.
-  await expect(types.locator('input[name="type"]')).toHaveCount(14)
-  await expect(types.getByRole("checkbox")).toHaveCount(6)
-  await expect(types.getByText(/^Show 8 more$/)).toBeVisible()
-  const sidebar = await panel.boundingBox()
-  const card = await cards(page).first().boundingBox()
-  expect(sidebar!.x + sidebar!.width).toBeLessThanOrEqual(card!.x)
-  // Four across beside the panel too, never five.
-  await expectCardsPerRow(cards(page), 4)
-  await expectNoOverflow(page)
-  await expectAccessible(page)
-
-  const box = panel.getByRole("checkbox", { name: /^Diary \d+ pieces$/ })
-  const diaries = await numberIn(box.locator("xpath=ancestor::label[1]"))
-  await box.check()
-  await panel.getByRole("button", { name: "Show pieces" }).click()
-  await expect(page).toHaveURL(/\/shop\?(?=.*type=diary)(?!.*price=)/)
-  expect(await pieceCount(page)).toBe(diaries)
-  await expect(panel.getByRole("checkbox", { name: /^Diary / })).toBeChecked()
-  // Every diary costs under ₹1,000, so the other three bands stay, disabled, each with its 0.
-  await expect(panel.locator('input[name="price"]')).toHaveCount(4)
-  await expect(panel.locator('input[name="price"]:disabled')).toHaveCount(3)
-})
 
 // The store's own (ADR 0063): a chip for each applied filter, named as the panel names its box,
 // each a link that removes its own value and keeps the sort; then "Clear all filters". A filter
