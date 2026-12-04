@@ -1,7 +1,7 @@
 // The listing's own rules, as pure functions, so a page reads its catalogue and then calls these.
-// The old store's lib/listing.ts holds the rest of them: the filter sheet's come with lesson 60.
+// The old store's lib/listing.ts holds the rest of them: the sheet's count comes with lesson 61.
 
-import type { CatalogSort, ListingState } from "@artisankatha/shared"
+import { listingSearch, type CatalogSort, type ListingState } from "@artisankatha/shared"
 
 import type { CatalogFacets } from "@/lib/catalogue"
 
@@ -152,4 +152,42 @@ export function filterChips(groups: readonly PanelFacet[]): Chip[] {
 /** The filters without a chip's value: what the chip's link applies. */
 export function withoutChip(filters: AppliedFilters, chip: Chip): AppliedFilters {
   return { ...filters, [chip.key]: filters[chip.key].filter((value) => value !== chip.value) }
+}
+
+/** No filter at all: what "Clear all filters" leaves in the filter sheet. */
+export const NO_FILTERS: AppliedFilters = { type: [], price: [] }
+
+/**
+ * The filters with one value ticked or unticked, as a box of the filter sheet does. Each facet
+ * keeps its values in the boxes' order, whatever order the shopper ticks them in, so one set of
+ * filters has one address.
+ */
+export function toggled(
+  groups: readonly PanelFacet[],
+  filters: AppliedFilters,
+  key: keyof CatalogFacets,
+  value: string
+): AppliedFilters {
+  const ticked = filters[key].includes(value)
+    ? filters[key].filter((one) => one !== value)
+    : [...filters[key], value]
+  const group = groups.find((one) => one.key === key)
+  const order = group ? [...group.values, ...group.more].map((one) => one.key) : []
+  return { ...filters, [key]: order.filter((one) => ticked.includes(one)) }
+}
+
+/** Whether two sets of filters tick the same values, whatever their order. */
+export function sameFilters(a: AppliedFilters, b: AppliedFilters): boolean {
+  const same = (x: readonly string[], y: readonly string[]) =>
+    x.length === y.length && x.every((value) => y.includes(value))
+  return same(a.type, b.type) && same(a.price, b.price)
+}
+
+/**
+ * The address of the listing with these filters, in this sort order, on its first page: written as
+ * every link of the listing writes it, with no `sort=newest` and no `page=1`. So "Show pieces" in
+ * the filter sheet, a chip and a page's link spell one state one way (ADR 0064).
+ */
+export function filteredAddress(path: string, filters: AppliedFilters, sort: CatalogSort): string {
+  return `${path}${listingSearch({ ...filters, sort })}`
 }
