@@ -3,18 +3,22 @@ import { describe, expect, it } from "vitest"
 import {
   FACET_PANEL_MIN_PIECES,
   appliedFilterCount,
+  appliedFilters,
+  filterChips,
   hasPage,
   pageWindow,
   panelFacets,
   showsFacetPanel,
   sortedAddress,
+  withoutChip,
 } from "./listing"
 
 // The store's own file until the old lib/listing.test.ts comes whole with slice 28 (ADR 0052): it
 // imports the old catalogue answer's fixtures. pageWindow's cases are the old file's, word for
 // word. hasPage is the store's own: the old listing page writes the rule inline. The panel's cases
 // are the old file's over the store's two facets, and the one for a value the answer doesn't list
-// says the opposite of the old one, by the owner's choice (ADR 0062).
+// says the opposite of the old one, by the owner's choice (ADR 0062). The chips' cases are the
+// store's own: the old ones read a chip's name from the address too (ADR 0063).
 
 const saree = { key: "saree", label: "Saree", count: 17 }
 const diary = { key: "diary", label: "Diary", count: 9 }
@@ -166,5 +170,39 @@ describe("appliedFilterCount", () => {
       price: ["under-1000"],
     })
     expect(appliedFilterCount(groups)).toBe(3)
+  })
+})
+
+describe("the chips", () => {
+  const facets = { type: [saree, diary, hat], price: [under, mid] }
+
+  it("gives each applied value a chip in its box's place, named as the answer names it", () => {
+    // The address names diary first. The panel lists saree first, and so do the chips.
+    const groups = panelFacets(facets, { type: ["diary", "saree"], price: ["1000-2999"] })
+
+    expect(filterChips(groups)).toEqual([
+      { key: "type", value: "saree", label: "Saree" },
+      { key: "type", value: "diary", label: "Diary" },
+      { key: "price", value: "1000-2999", label: "₹1,000 to ₹2,999" },
+    ])
+    expect(filterChips(panelFacets(facets, none))).toEqual([])
+  })
+
+  it("gives no chip to a value the answer doesn't list, and leaves it out of the filters applied (ADR 0063)", () => {
+    const groups = panelFacets(facets, { type: ["basket", "diary"], price: ["call-us-now"] })
+
+    expect(filterChips(groups).map((chip) => chip.label)).toEqual(["Diary"])
+    expect(appliedFilters(groups)).toEqual({ type: ["diary"], price: [] })
+  })
+
+  it("takes a chip's own value out of the filters, and keeps every other", () => {
+    const groups = panelFacets(facets, { type: ["saree", "diary"], price: ["under-1000"] })
+    const applied = appliedFilters(groups)
+    const [first, , band] = filterChips(groups)
+
+    expect(withoutChip(applied, first!)).toEqual({ type: ["diary"], price: ["under-1000"] })
+    expect(withoutChip(applied, band!)).toEqual({ type: ["saree", "diary"], price: [] })
+    // The filters a chip was built from stay as they were.
+    expect(applied).toEqual({ type: ["saree", "diary"], price: ["under-1000"] })
   })
 })
