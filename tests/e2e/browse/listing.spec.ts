@@ -180,12 +180,14 @@ test.skip("slice 4: a filter and a sort are one GET form, and every state is a U
 
 // The filter sheet (05 §7.26, §7.37; ADR-150), at 1280 and at 360: its
 // button counts the would-be result as the shopper chooses, from the
-// storefront's count route, and names the item type; a choice that matches
-// nothing reads "No pieces match" and applies nothing; once applied, the
-// toolbar counts exactly what the button stated, in its words. In the
-// seeded Home and living every diary is under ₹1,000 (board 3.11 draws the
-// same).
-test.skip("slice 4: the filter sheet counts what it will show, and the listing shows that many once applied", async ({
+// storefront's count route; a choice that matches nothing reads "No pieces
+// match" and applies nothing; once applied, the toolbar counts exactly what
+// the button stated. In the seeded Home and living every diary is under
+// ₹1,000 (board 3.11 draws the same). Until the crafts come (slice 27) the
+// sheet has no Craft group, and until each item type has its plural the
+// button counts pieces, "Show 9 pieces", where the old one names the type,
+// "Show 9 diaries" (ADR 0065).
+test("the filter sheet counts what it will show, and the listing shows that many once applied", async ({
   page,
 }) => {
   await page.goto("/shop/home-and-living")
@@ -198,14 +200,16 @@ test.skip("slice 4: the filter sheet counts what it will show, and the listing s
   await expect(sheet.getByRole("button", { name: `Show ${all} pieces` })).toBeVisible()
   await expect(sheet.getByRole("button", { name: "Clear all filters" })).toHaveCount(0)
   // The groups in the panel's order.
-  await expect(sheet.locator("legend")).toHaveText(["Item type", "Craft", "Price"])
+  await expect(sheet.locator("legend")).toHaveText(["Item type", "Price"])
 
   await sheet.getByRole("checkbox", { name: /^Diary\b/ }).check()
-  const show = sheet.getByRole("button", { name: /^Show \d+ diaries$/ })
-  await expect(show).toBeVisible()
-  const diaries = await numberIn(show)
+  // The status speaks once the count has come, and the button says the same.
+  const status = sheet.getByRole("status")
+  await expect(status).toHaveText(/^Show \d+ pieces$/)
+  const diaries = await numberIn(status)
   expect(diaries).toBeGreaterThan(1)
-  await expect(sheet.getByRole("status")).toHaveText(`Show ${diaries} diaries`)
+  expect(diaries).toBeLessThan(all)
+  await expect(sheet.getByRole("button", { name: `Show ${diaries} pieces` })).toBeVisible()
 
   const band = sheet.getByRole("checkbox", { name: /^₹1,000 to ₹2,999\b/ })
   await band.check()
@@ -217,30 +221,31 @@ test.skip("slice 4: the filter sheet counts what it will show, and the listing s
   await expect(sheet).toBeVisible()
   await expect(page).toHaveURL(/\/shop\/home-and-living$/)
   await band.uncheck()
+  await expect(status).toHaveText(`Show ${diaries} pieces`)
   await expectAccessible(page)
 
-  await sheet.getByRole("button", { name: `Show ${diaries} diaries` }).click()
-  // The form carries its other fields too (the order, ADR-163).
-  await expect(page).toHaveURL(/\/shop\/home-and-living\?(?=.*type=diary)(?!.*price=)/)
+  await sheet.getByRole("button", { name: `Show ${diaries} pieces` }).click()
+  await expect(page).toHaveURL(/\/shop\/home-and-living\?type=diary$/)
   await expect(sheet).toHaveCount(0)
   await expect(filters).toBeFocused()
-  // The toolbar's count names the type as the button did (05 §7.26).
-  await expect(main.getByRole("status")).toHaveText(`${diaries} diaries`)
+  await expect(main.getByRole("status")).toHaveText(new RegExp(`^${diaries} pieces`))
   await expect(filters).toHaveAccessibleName("Filters, 1 applied")
 
-  // Under the diary, the crafts that make none stay, disabled at zero.
+  // Under the diary, the bands with none stay, disabled at zero.
   await filters.click()
-  const crafts = sheet.getByRole("group", { name: "Craft" })
-  const disabled = crafts.getByRole("checkbox", { disabled: true })
+  const prices = sheet.getByRole("group", { name: "Price" })
+  const disabled = prices.getByRole("checkbox", { disabled: true })
   expect(await disabled.count()).toBeGreaterThan(0)
   await expect(disabled.first().locator("xpath=ancestor::label[1]")).toHaveText(/0 pieces$/)
+  // The line still names every piece of the category, whatever the address filters.
+  await expect(sheet.getByText(`Home and living, ${all} pieces`)).toBeVisible()
   // "Clear all filters" clears the sheet's choices and counts the whole category again.
   await sheet.getByRole("button", { name: "Clear all filters" }).click()
   await expect(sheet.getByRole("button", { name: `Show ${all} pieces` })).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(sheet).toHaveCount(0)
   await expect(filters).toBeFocused()
-  await expect(page).toHaveURL(/\/shop\/home-and-living\?(?=.*type=diary)(?!.*price=)/)
+  await expect(page).toHaveURL(/\/shop\/home-and-living\?type=diary$/)
   await expectNoOverflow(page)
 })
 
@@ -621,9 +626,9 @@ test.skip("slice 27: the server writes the craft facet's boxes into the same GET
 
 // The store's own (ADR 0064): below 1,440 px the Filters pill opens the filter sheet, which holds
 // its ticks until "Show pieces" applies them at the address the listing's links write: the filter,
-// then the sort order. Closing it any other way drops them. The old store's journey counts as it
-// goes, and waits above for lesson 61's count. The seed is the old store's catalogue (ADR 0053):
-// 32 of its pieces cost under ₹1,000.
+// then the sort order. Closing it any other way drops them. The old store's journey above counts as
+// it goes (ADR 0065). The seed is the old store's catalogue (ADR 0053): 32 of its pieces cost under
+// ₹1,000, and the button says so before it is pressed.
 test("below 1440px the Filters pill opens the filter sheet, and Show pieces applies its ticks", async ({
   page,
 }) => {
@@ -658,7 +663,7 @@ test("below 1440px the Filters pill opens the filter sheet, and Show pieces appl
   await expectNoOverflow(page)
   await expectAccessible(page)
 
-  await sheet.getByRole("button", { name: "Show pieces" }).click()
+  await sheet.getByRole("button", { name: `Show ${cheap} pieces` }).click()
   await expect(page).toHaveURL(/\/shop\?price=under-1000&sort=price_asc$/)
   await expect(sheet).toHaveCount(0)
   await expect(filters).toBeFocused()
@@ -681,8 +686,10 @@ test("below 1440px the Filters pill opens the filter sheet, and Show pieces appl
 })
 
 // The store's own (ADR 0064): on a phone the sheet's two buttons keep their words on one line, side
-// by side, or a row each once they can't, as Filters and Sort do (ADR 0062). With the text at twice
-// its size they take a row each, and still hold their words.
+// by side, or a row each once they can't, as Filters and Sort do (ADR 0062). Since lesson 61 the
+// button's words hold a count, so which of the two depends on the number and the font, and the case
+// takes either (ADR 0065). With the text at twice its size they take a row each, and still hold
+// their words.
 test("on a phone the filter sheet's buttons keep their words whole, at twice the text's size too", async ({
   page,
   isMobile,
@@ -691,24 +698,25 @@ test("on a phone the filter sheet's buttons keep their words whole, at twice the
   await page.goto("/shop?price=under-1000")
   await filtersButton(page.getByRole("main")).click()
   const sheet = filterSheet(page)
-  // Both buttons' boxes in one frame, since the sheet slides in: Clear all filters, then Show pieces.
+  await expect(sheet.getByRole("button", { name: /^Show \d+ pieces$/ })).toBeVisible()
+  // Both buttons' boxes in one frame, since the sheet slides in: Clear all filters, then the count.
   const footer = () =>
     sheet.evaluate((dialog) =>
-      ["Clear all filters", "Show pieces"].map((words) => {
-        const button = [...dialog.querySelectorAll("button")].find(
-          (one) => one.textContent?.trim() === words
+      [/^Clear all filters$/, /^Show \d+ pieces$/].map((words) => {
+        const button = [...dialog.querySelectorAll("button")].find((one) =>
+          words.test(one.textContent?.trim() ?? "")
         )
         const box = button!.getBoundingClientRect()
         return { top: box.top, bottom: box.bottom, height: box.height }
       })
     )
-  // Side by side on one line, Show pieces the large button's 52 px.
+  // Each on one line: the link's 44 px and the large button's 52 px. Side by side, or the count
+  // under the link.
   await expect
     .poll(async () => {
       const [clear, show] = await footer()
-      return (
-        Math.abs(clear!.top + clear!.bottom - (show!.top + show!.bottom)) <= 2 && show!.height <= 52
-      )
+      const sideBySide = Math.abs(clear!.top + clear!.bottom - (show!.top + show!.bottom)) <= 2
+      return clear!.height <= 44 && show!.height <= 52 && (sideBySide || show!.top >= clear!.bottom)
     })
     .toBe(true)
 
