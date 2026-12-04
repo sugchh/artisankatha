@@ -10,6 +10,7 @@ import {
   filteredAddress,
   hasPage,
   pageWindow,
+  panelAddress,
   panelFacets,
   sameFilters,
   sheetContext,
@@ -28,7 +29,8 @@ import {
 // store's own: the old ones read a chip's name from the address too (ADR 0063). The filter sheet's
 // cases are the store's own: the old sheet sent the panel's form (ADR 0064). The count's cases
 // are the store's own too: the old label names one item type, which waits for its plural, and the
-// old count route reads a scope the store doesn't have yet (ADR 0065).
+// old count route reads a scope the store doesn't have yet (ADR 0065). The panel's tick is the
+// store's own as well: the old panel submitted the form (ADR 0066).
 
 const saree = { key: "saree", label: "Saree", count: 17 }
 const diary = { key: "diary", label: "Diary", count: 9 }
@@ -280,5 +282,36 @@ describe("the filter sheet's count", () => {
       "/api/listing-count?price=under-1000"
     )
     expect(countAddress(null, NO_FILTERS)).toBe("/api/listing-count")
+  })
+})
+
+describe("a tick in the panel", () => {
+  /** The listing form's fields, in the order the browser reads them from its boxes and radios. */
+  const form = (...pairs: [string, string][]) => {
+    const fields = new FormData()
+    for (const [name, value] of pairs) fields.append(name, value)
+    return fields
+  }
+
+  it("asks for the address the listing's links write, from the form's ticked boxes (ADR 0066)", () => {
+    // The form without scripts would write "?sort=newest&type=diary".
+    expect(panelAddress("/shop", form(["sort", "newest"], ["type", "diary"]), "newest")).toBe(
+      "/shop?type=diary"
+    )
+    expect(
+      panelAddress("/shop/art", form(["type", "saree"], ["price", "under-1000"]), "price_asc")
+    ).toBe("/shop/art?type=saree&price=under-1000&sort=price_asc")
+  })
+
+  it("keeps the boxes' order, and leaves every other field of the form out", () => {
+    const fields = form(["sort", "price_desc"], ["type", "saree"], ["type", "diary"], ["page", "3"])
+    // The server hands over the sort order, and a new filter starts on the first page.
+    expect(panelAddress("/shop", fields, "price_asc")).toBe(
+      "/shop?type=saree&type=diary&sort=price_asc"
+    )
+  })
+
+  it("asks for the bare listing once the last box is unticked", () => {
+    expect(panelAddress("/shop", form(["sort", "newest"]), "newest")).toBe("/shop")
   })
 })
