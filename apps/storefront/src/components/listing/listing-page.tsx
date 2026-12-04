@@ -6,6 +6,7 @@ import type { Crumb } from "@/components/layout/navigation"
 import { PageBreadcrumb } from "@/components/layout/page-breadcrumb"
 import { FacetChips } from "@/components/listing/facet-chips"
 import { FacetPanel } from "@/components/listing/facet-panel"
+import { FacetPanelLive } from "@/components/listing/facet-panel-live"
 import { Filters } from "@/components/listing/filters"
 import { ListingPagination } from "@/components/listing/listing-pagination"
 import { Sort } from "@/components/listing/sort"
@@ -67,6 +68,8 @@ export function ListingPage({
   // The links below spell only the values the panel ticks, so no word of the address reaches them.
   const applied = appliedFilters(groups)
   const chips = filterChips(groups)
+  // The state the address asks for. The panel is drawn afresh for each one.
+  const state = listingSearch({ ...applied, sort, page: catalogue.page })
   const hrefFor = (state: Partial<ListingState>) => ({
     pathname: page.path,
     search: listingSearch(state),
@@ -170,12 +173,12 @@ export function ListingPage({
           {panel ? (
             // A box keeps its tick in the browser when the router moves to another state of the
             // address, as the Back button does after a sort. So the panel is drawn afresh for each
-            // state, and never shows a filter the address no longer applies.
+            // state, and never shows a filter the address no longer applies. From 1,440 px its
+            // island applies a tick at once, and puts the focus back on the new box (ADR 0066).
             <div className="xl:col-start-1 xl:col-end-4 xl:row-start-1 xl:row-end-3">
-              <FacetPanel
-                key={listingSearch({ ...applied, sort, page: catalogue.page })}
-                groups={groups}
-              />
+              <FacetPanelLive path={page.path} sort={sort} state={state}>
+                <FacetPanel key={state} groups={groups} />
+              </FacetPanelLive>
             </div>
           ) : null}
           <div className={cn("mt-8", panel && "xl:col-start-4 xl:col-end-13 xl:row-start-2")}>

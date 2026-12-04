@@ -33,6 +33,8 @@ vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NEXT_HTTP_ERROR_FALLBACK;404")
   },
+  // The facet panel's island asks for the router as it draws (ADR 0066).
+  useRouter: () => ({ push: () => undefined }),
 }))
 vi.mock("@/lib/data/pieces", () => ({ readCatalog: vi.fn() }))
 
