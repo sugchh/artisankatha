@@ -8,8 +8,9 @@ import type { PanelFacet } from "@/lib/listing"
 // carries each ticked box as `type=diary`. From 1,440 px the panel stands beside the cards. Below
 // it the panel waits behind the Filters pill (filters.tsx): without scripts the `facet-panel` rule
 // in theme.css shows it under the toolbar while the pill is open, and with them the pill opens the
-// filter sheet instead (ADR 0064). It is a search landmark named Filters, so a screen reader can
-// jump to it (ADR 0062).
+// filter sheet instead (ADR 0064). From 1,440 px, once the scripts run, a tick applies at once
+// (facet-panel-live.tsx), so "Show pieces" hides (ADR 0066). It is a search landmark named Filters,
+// so a screen reader can jump to it (ADR 0062).
 
 /** The panel's id, which the Filters pill names as what it opens. */
 export const FACET_PANEL_ID = "listing-filters"
@@ -40,7 +41,7 @@ export function FacetPanel({ groups }: { groups: readonly PanelFacet[] }) {
           />
         ))}
       </div>
-      <button type="submit" className={`${buttonVariants()} mt-6`}>
+      <button type="submit" className={`${buttonVariants()} mt-6 in-data-panel-live:hidden`}>
         Show pieces
       </button>
     </search>
