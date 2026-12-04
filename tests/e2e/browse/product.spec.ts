@@ -1,0 +1,993 @@
+import { expect, test, type Locator, type Page } from "@playwright/test"
+
+import {
+  CRAFT_LINE,
+  NOT_FOUND_HEADING,
+  enlargeText,
+  expectAccessible,
+  expectBarReserved,
+  expectCardsPerRow,
+  expectFocusNeverBehindBar,
+  expectNoBarRoom,
+  expectNoOverflow,
+  expectPageEndClearOfBar,
+  expectPageHeading,
+  expectPhotographCard,
+  headerRow,
+  waitForStreamedSections,
+} from "./checks"
+
+// Brought whole from the old repo in lesson 63 (ADR 0011). The not-found case and the store's own
+// cases at the end run. The rest wait for their slice: the gallery's thumbnails, dots and
+// lightbox for lessons 64 and 65 of slice 38, the buy column under the pinned row for slice 23,
+// the buy bar for slice 48, the delivery check for slice 40, and every case that reads a piece's
+// facts (its craft and place, its stock, an assorted design, a made-to-order piece, a sold one)
+// for slice 27 (ADR 0067).
+//
+// The product journey (04 T4.5, E.4.4, E.3, E.7, E.9): the seeded pieces the
+// CI stack publishes, browsed through Caddy, in the four demo states the
+// owner put in the seed for this ticket (issue #23): the saree with a
+// blouse-piece option whose second value is sold out, the assorted hand
+// fan, the made-to-order bedspread and the sold one-of-a-kind turtle. The
+// page shows what each piece's facts support; the price, the stock line and
+// the buy row follow `?variant=` in the server's own HTML, read as a crawler
+// reads it, with no script; the delivery check answers the fakes' PINs; a
+// handle the backend does not serve is not found; axe at 360 and 1280 px,
+// nothing overflowing the viewport. On a phone the buy bar pins the price
+// and Add to bag to the foot of the screen and adds the piece; from 768px
+// there is none (ADR-142, #214). Over its button it names the bedspread's
+// terms and the saree's chosen option, and a one-variant piece's bar is the
+// button alone, the page reserving each bar's height (ADR-192, #244), and a
+// page a client link reaches from it reserves none, though Next keeps the
+// piece's page and its bar mounted, hidden (ADR-194, #254). On a phone the
+// gallery's dots move it, and from 640 px its thumbnails under a photograph
+// no taller than 60 % of the screen (ADR-343); the lightbox steps through
+// the photographs with Previous and Next from 768px and its dots on a
+// phone, its counter following, with no thumbnails, and returns focus on
+// Escape (ADR-150, #215, ADR-270). The sold
+// turtle's page leads with "This piece has found a home" over its muted
+// price, then the way on to more dokra in the first screen, its record and
+// the similar pieces, with no craft passage (ADR-146, ADR-153, #216).
+
+const SAREE = "/products/yellow-floral-stripe-saree"
+const FAN = "/products/painted-figural-hand-fan-set"
+const BEDSPREAD = "/products/bird-vine-medallion-bedspread"
+const TURTLE = "/products/dokra-openwork-turtle"
+/** A small batch of three in one variant, which no journey buys. */
+const IVORY_SAREE = "/products/ivory-bird-lotus-garden-saree"
+/** A small batch's caption under its gallery (ADR-245). */
+const BATCH_CAPTION = "These photos show the batch. Yours is one of its near-identical pieces."
+/** 05's dust (#6B6157), the muted price's colour, as the browser computes it. */
+const DUST = "rgb(107, 97, 87)"
+/** 05's kajal (#221C16), the ink. */
+const KAJAL = "rgb(34, 28, 22)"
+
+async function expectCanonical(page: Page, path: string) {
+  const origin = new URL(page.url()).origin
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", `${origin}${path}`)
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /^index, follow$/)
+}
+
+/** The display price's line: the amount beside its GST note (the seller block repeats the amount as the MRP). */
+function priceLine(main: Locator): Locator {
+  return main.getByText("incl. GST", { exact: true }).locator("..")
+}
+
+/** The buy row's own Add to bag; on a phone the buy bar's "Add to bag, ₹…" is a second one. */
+const addToBag = (main: Locator) => main.getByRole("button", { name: "Add to bag", exact: true })
+
+type Offer = { url: string; availability: string }
+
+/** The Product JSON-LD's offers: one per variant, each at its `?variant=` URL. */
+async function offersOf(page: Page): Promise<Offer[]> {
+  const scripts = page.locator('script[type="application/ld+json"]')
+  await expect(scripts).toHaveCount(2)
+  const product = JSON.parse((await scripts.first().textContent()) ?? "{}")
+  expect(product["@type"]).toBe("Product")
+  const offers = product.offers
+  return offers["@type"] === "AggregateOffer" ? offers.offers : [offers]
+}
+
+test.skip("slice 27: a product page shows the piece, its provenance, its price and its live stock, and the option chosen", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto(SAREE)
+  const main = page.getByRole("main")
+  await expect(main.getByRole("heading", { level: 1 })).toHaveText("Yellow Floral Stripe Saree")
+  const breadcrumb = main.getByRole("navigation", { name: "Breadcrumb" })
+  await expect(
+    breadcrumb.getByRole("link", { name: isMobile ? "Back to Textiles" : "Textiles", exact: true })
+  ).toHaveAttribute("href", "/shop/textiles")
+  // The trail ends at the category, since the h1 names the piece (ADR-244).
+  await expect(breadcrumb.getByText("Yellow Floral Stripe Saree")).toHaveCount(0)
+
+  // The page's one chalk aside over the title (ADR-136).
+  await expect(main.locator('[lang="hi-Latn"]')).toHaveText("Achha chunaav!")
+  await expect(main.locator('[lang="hi-Latn"] + h1')).toHaveCount(1)
+
+  // The provenance line: the craft links, the place is plain, and the
+  // wording says the place is the craft's association (owner decision 29).
+  const provenance = main.locator("h1 + p")
+  await expect(provenance).toHaveText("Kantha, a craft of Birbhum, West Bengal.")
+  await expect(provenance.getByRole("link", { name: "Kantha" })).toHaveAttribute(
+    "href",
+    "/crafts/kantha"
+  )
+
+  // The gallery: a focusable track of the owner's photographs with alt text,
+  // the batch's caption under it, and the controls the width calls for: on a
+  // phone a 24px dot button per photograph and no arrows (ADR-150), from
+  // 640px the thumbnails (ADR-343).
+  const photos = main.getByRole("region", { name: "Photos" })
+  await expect(photos).toHaveAttribute("tabindex", "0")
+  const images = photos.getByRole("img")
+  await expect(images).toHaveCount(2)
+  for (const image of await images.all()) await expect(image).toHaveAttribute("alt", /\S/)
+  // The piece's first photograph is its social card, in place of the brand
+  // card (ADR-218, ADR-250).
+  await expectPhotographCard(page, images.first())
+  await expect(main.locator("figcaption")).toHaveText(`${BATCH_CAPTION} Photo 1 of 2`)
+  await expect(main.getByRole("button", { name: "View larger", exact: true })).toBeVisible()
+  await expect(main.getByRole("button", { name: /^(Previous|Next) photo$/ })).toHaveCount(0)
+  const dot = main.getByRole("button", { name: "Photo 2 of 2", exact: true })
+  const thumbnail = main.getByRole("button", { name: "Up close. Photo 2 of 2" })
+  if (isMobile) {
+    await expect(thumbnail).toBeHidden()
+    const box = await dot.boundingBox()
+    expect(box?.width).toBeGreaterThanOrEqual(24)
+    expect(box?.height).toBeGreaterThanOrEqual(24)
+    await dot.click()
+    await expect(main.locator("figcaption")).toHaveText(`${BATCH_CAPTION} Photo 2 of 2`)
+    await expect(dot).toHaveAttribute("aria-current", "true")
+    // At 360 by 740 the saree's 108px bar stands over the dots (ADR-192), so
+    // the click scrolls the page to reach one. Once the track's glide has
+    // come to rest on the last photograph (a page scroll during it would
+    // stop it), the photographs are brought back into view to read it.
+    await expect
+      .poll(() =>
+        photos.evaluate((track) =>
+          Math.round(track.scrollWidth - track.clientWidth - track.scrollLeft)
+        )
+      )
+      .toBe(0)
+    await photos.scrollIntoViewIfNeeded()
+    await expect(images.nth(1)).toBeInViewport({ ratio: 0.9 })
+    await expect(images.nth(0)).not.toBeInViewport()
+  } else {
+    await expect(dot).toBeHidden()
+    await expect(thumbnail).toBeVisible()
+    await thumbnail.click()
+    await expect(main.locator("figcaption")).toHaveText(`${BATCH_CAPTION} Photo 2 of 2`)
+    await expect(thumbnail).toHaveAttribute("aria-current", "true")
+  }
+
+  // The price of the selected variant with its GST note.
+  await expect(priceLine(main)).toContainText("₹3,300")
+  await expect(main.getByText("incl. GST", { exact: true })).toBeVisible()
+
+  // The option picker: the chosen value is the current link, the sold-out
+  // value is no link, disabled with its reason.
+  const options = main.getByRole("list", { name: "Blouse piece" })
+  const chosen = options.getByRole("link", { name: "Not included" })
+  await expect(chosen).toHaveAttribute("aria-current", "true")
+  await expect(chosen).toHaveAttribute("href", /\?variant=variant_/)
+  const sold = options.getByText("Included (sold out)")
+  await expect(sold).toHaveAttribute("aria-disabled", "true")
+  expect(await options.getByRole("link", { name: /Included \(sold out\)/ }).count()).toBe(0)
+
+  // The live stock and dispatch lines, the quantity choice, the buy row and the service line.
+  await expect(main.locator("#stock-line")).toHaveText("3 left in this batch")
+  await expect(main.getByText("Ready to ship. Leaves within 2 days.")).toBeVisible()
+  await expect(main.getByRole("group", { name: "Quantity", exact: true })).toBeVisible()
+  // The stock line gives the count, so nothing beside the quantity repeats it (ADR-244).
+  await expect(main.getByText(/^\d+ available$/)).toHaveCount(0)
+  await expect(addToBag(main)).toBeVisible()
+  await expect(
+    main.getByText(
+      "Cash on delivery available. Return it within 7 days of delivery and we'll pick it up free."
+    )
+  ).toBeVisible()
+
+  // About this piece: the description ending with the colour note, then the
+  // facts with what's included; the delivery and seller rows closed under it.
+  const about = main.getByRole("region", { name: "About this piece" })
+  await expect(about.getByText("Photographed in daylight against a grey card.")).toBeVisible()
+  await expect(about.locator("dt", { hasText: "Saree length" })).toBeVisible()
+  await expect(about.locator("dd", { hasText: "One saree." })).toBeVisible()
+  await expect(about.getByRole("link", { name: "Read about Kantha" })).toHaveCount(0)
+  await expect(main.locator("details[open]")).toHaveCount(0)
+  await main.locator("summary", { hasText: "Seller details" }).click()
+  await expect(main.locator("dd", { hasText: "KANTHA-SAR-017" })).toBeVisible()
+
+  // The craft passage after the record: the craft's name, its summary from
+  // its content file, the link and the craft's count in the stall, before
+  // the similar pieces; the provenance line gives the place, so the passage
+  // does not (ADR-244).
+  const passage = main.getByRole("region", { name: "About Kantha", exact: true })
+  await expect(passage.getByRole("heading", { level: 2 })).toContainText("Kantha")
+  await expect(passage).toContainText("Embroidery in simple running stitches")
+  await expect(passage.getByText(/^Recorded in/)).toHaveCount(0)
+  await expect(passage.getByRole("link", { name: "Read about Kantha" })).toHaveAttribute(
+    "href",
+    "/crafts/kantha"
+  )
+  await expect(passage.getByText(/^\d+ pieces in the stall$/)).toBeVisible()
+  const passageBox = await passage.boundingBox()
+  const recordBox = await about.boundingBox()
+  const similar = main.getByRole("region", { name: "Similar pieces" })
+  const similarBox = await similar.boundingBox()
+  expect(recordBox && passageBox && recordBox.y < passageBox.y).toBe(true)
+  expect(passageBox && similarBox && passageBox.y < similarBox.y).toBe(true)
+
+  // Similar pieces rank the category first, then the craft (owner decision
+  // 28): the saree's row is Textiles sarees, not the newer Kantha spectacle
+  // cases of Home and living; two on a phone, four from 1024px.
+  const similarTitles = similar.getByRole("heading", { level: 3 })
+  await expect(similarTitles).toHaveCount(isMobile ? 2 : 4)
+  await expectCardsPerRow(similar.getByRole("article"), isMobile ? 2 : 4)
+  for (const title of await similarTitles.all()) await expect(title).toHaveText(/ Saree$/)
+  // Similar pieces mix crafts and days, so each card keeps its craft and district (ADR-244).
+  await expect(
+    similar.getByRole("article").filter({ visible: true }).getByText(CRAFT_LINE)
+  ).toHaveCount(isMobile ? 2 : 4)
+
+  // Product JSON-LD with one offer per variant, and the canonical without a variant.
+  const offers = await offersOf(page)
+  expect(offers.map((offer) => offer.availability).sort()).toEqual([
+    "https://schema.org/InStock",
+    "https://schema.org/OutOfStock",
+  ])
+  await expectCanonical(page, SAREE)
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+})
+
+/** The screen's height in the gallery's band journeys. */
+const BAND_HEIGHT = 900
+
+test.skip("slice 38: from 640 to 767 px the gallery's thumbnails run in a row under a photograph no taller than 60 % of the screen, with no dots", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "the band is wider than the phone's 360 px")
+  // From 640 px the gallery takes the row of thumbnails and the capped well
+  // it has from 768 px; the lightbox keeps its dots below 768 px (ADR-343,
+  // ADR-270).
+  for (const width of [640, 700, 767]) {
+    await page.setViewportSize({ width, height: BAND_HEIGHT })
+    await page.goto(SAREE)
+    const main = page.getByRole("main")
+    const photos = main.getByRole("region", { name: "Photos" })
+    const well = (await photos.getByRole("button").first().boundingBox())!
+    const caption = (await main.locator("figcaption").boundingBox())!
+    const thumbnail = main.getByRole("button", { name: "Up close. Photo 2 of 2" })
+    await expect(main.getByRole("button", { name: "Photo 2 of 2", exact: true })).toBeHidden()
+    await expect(thumbnail).toBeVisible()
+    expect(well.height).toBeLessThanOrEqual(BAND_HEIGHT * 0.6 + 1)
+    expect((await thumbnail.boundingBox())!.y).toBeGreaterThan(caption.y + caption.height)
+    await thumbnail.click()
+    await expect(main.locator("figcaption")).toHaveText(`${BATCH_CAPTION} Photo 2 of 2`)
+    await expect(thumbnail).toHaveAttribute("aria-current", "true")
+    await expectNoOverflow(page)
+    if (width !== 700) continue
+    await expectAccessible(page)
+    await main.getByRole("button", { name: "View larger", exact: true }).click()
+    const dialog = page.getByRole("dialog")
+    await expect(dialog.getByRole("button", { name: "Photo 1 of 2", exact: true })).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(dialog).toBeHidden()
+  }
+})
+
+test.skip("slice 38: at 639 px the gallery keeps the phone's dots under a 4:5 photograph", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "the band's edge is wider than the phone's 360 px")
+  await page.setViewportSize({ width: 639, height: BAND_HEIGHT })
+  await page.goto(SAREE)
+  const main = page.getByRole("main")
+  const well = (await main
+    .getByRole("region", { name: "Photos" })
+    .getByRole("button")
+    .first()
+    .boundingBox())!
+  await expect(main.getByRole("button", { name: "Up close. Photo 2 of 2" })).toBeHidden()
+  await expect(main.getByRole("button", { name: "Photo 2 of 2", exact: true })).toBeVisible()
+  expect(well.height).toBeCloseTo((well.width * 5) / 4, 0)
+})
+
+test.skip("slice 27: the price, the stock line and the buy row follow ?variant= in the server's own HTML", async ({
+  page,
+}) => {
+  await page.goto(SAREE)
+  const offers = await offersOf(page)
+  const sold = offers.find((offer) => offer.availability.endsWith("OutOfStock"))
+  const inStock = offers.find((offer) => offer.availability.endsWith("InStock"))
+  if (!sold || !inStock) throw new Error("the saree has an in-stock and a sold-out variant")
+
+  // Read as a crawler reads it: the HTML the server wrote, no script run.
+  const soldHtml = await (await page.request.get(sold.url)).text()
+  expect(soldHtml).toContain("₹3,800")
+  expect(soldHtml).toContain(">Sold out<")
+  expect(soldHtml).not.toContain(">Add to bag<")
+  expect(soldHtml).not.toContain("data-buy-bar")
+  // The chosen chip carries its check icon before the value.
+  expect(soldHtml).toMatch(
+    /aria-current="true"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Included(?:<!-- -->)? \(sold out\)</
+  )
+  expect(soldHtml).toMatch(
+    /<link rel="canonical" href="[^"]*\/products\/yellow-floral-stripe-saree"/
+  )
+  const inStockHtml = await (await page.request.get(inStock.url)).text()
+  expect(inStockHtml).toContain("₹3,300")
+  expect(inStockHtml).toContain("3 left in this batch")
+  expect(inStockHtml).toContain(">Add to bag<")
+  // The phone's bar is in the server's HTML too, submitting the buy row's form.
+  expect(inStockHtml).toMatch(
+    /<button type="submit" form="add-to-bag"[^>]*>.*?Add to bag, ₹3,300<\/button>/
+  )
+
+  // And in the browser, the same URL shows the same state.
+  await page.goto(new URL(sold.url).pathname + new URL(sold.url).search)
+  const main = page.getByRole("main")
+  await expect(priceLine(main)).toContainText("₹3,800")
+  await expect(main.locator("#stock-line")).toHaveText("Sold out")
+  await expect(main.getByRole("button", { name: /^Add to bag/ })).toHaveCount(0)
+  await expect(page.locator("[data-buy-bar]")).toHaveCount(0)
+  await expect(
+    main.getByRole("list", { name: "Blouse piece" }).getByRole("link", { name: "Not included" })
+  ).not.toHaveAttribute("aria-current", "true")
+  await expectCanonical(page, SAREE)
+  await expectAccessible(page)
+})
+
+test.skip("slice 27: an assorted design captions its first photograph and says what you receive", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto(FAN)
+  const main = page.getByRole("main")
+  await expect(main.getByRole("heading", { level: 1 })).toHaveText("Painted Figural Hand Fan")
+  await expect(main.locator("figcaption")).toHaveText(
+    "This photo shows the full set. We choose the one you get. Photo 1 of 4"
+  )
+  await expect(main.locator("dd", { hasText: "One hand fan." })).toBeVisible()
+  await expect(
+    main.getByText("One fan, design chosen by us; the photographs show the range.")
+  ).toBeVisible()
+  await expect(priceLine(main)).toContainText("₹599")
+  if (!isMobile) {
+    await expect(main.getByRole("button", { name: /Photo \d of 4$/ })).toHaveCount(4)
+  }
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+})
+
+test.skip("slice 27: a made-to-order piece states its lead time and its terms as facts", async ({
+  page,
+}) => {
+  await page.goto(BEDSPREAD)
+  const main = page.getByRole("main")
+  await expect(main.getByText("Made after you order. Leaves in 21 to 28 days.")).toBeVisible()
+  await expect(main.locator("#stock-line")).toHaveCount(0)
+  await expect(main.getByText("Quantity 1", { exact: true })).toBeVisible()
+  await expect(main.getByRole("group", { name: "Quantity", exact: true })).toHaveCount(0)
+  // The service line under the buy row, which the phone's bar repeats over
+  // its button (ADR-192): in the page at every width, the bar's copy hidden
+  // from 768px.
+  const terms = main.getByText("Made to order: no returns, no cash on delivery.")
+  await expect(terms).toHaveCount(2)
+  await expect(terms.first()).toBeVisible()
+  await expect(main.getByText("One bedspread. Frame not included.")).toBeVisible()
+  expect(await main.getByText("Cash on delivery available").count()).toBe(0)
+  await expect(addToBag(main)).toBeVisible()
+  // A fact, never a warning: no notice on the page, and its two live
+  // regions (the buy row's and the delivery check's) wait empty; the
+  // gallery's third states the photograph's place.
+  await expect(page.locator("main [data-slot='notice']")).toHaveCount(0)
+  const statuses = page.locator("main [role='status']")
+  await expect(page.locator("main figcaption [role='status']")).toHaveText(/^Photo 1 of \d$/)
+  await expect(statuses.filter({ hasNotText: /^Photo \d of \d$/ })).toHaveText(["", ""])
+  const offers = await offersOf(page)
+  expect(offers.map((offer) => offer.availability)).toEqual(["https://schema.org/PreOrder"])
+  await expectAccessible(page)
+})
+
+/** Where each locator's box starts down the page, in the order given. */
+const topsOf = (locators: readonly Locator[]) =>
+  Promise.all(locators.map(async (locator) => (await locator.boundingBox())?.y ?? Number.NaN))
+
+test.skip("slice 27: a sold one-of-a-kind piece leads with having found a home over its muted price, a way on to more of its craft and its record, then similar pieces, with nothing to buy and no craft passage", async ({
+  page,
+  isMobile,
+}) => {
+  expect((await page.request.get(TURTLE)).status()).toBe(200)
+  await page.goto(TURTLE)
+  const main = page.getByRole("main")
+  const title = main.getByRole("heading", { level: 1 })
+  await expect(title).toHaveText("Dokra Openwork Turtle")
+  const stock = main.locator("#stock-line")
+  await expect(stock).toHaveText("This piece has found a home")
+  // Nothing outranks the line (#158): the price muted in dust at every size
+  // (ADR-146), no larger than the line, and no aside over the title.
+  const price = priceLine(main)
+  const amount = price.getByText("₹2,200", { exact: true })
+  await expect(amount).toHaveCSS("color", DUST)
+  const fontSize = (locator: Locator) =>
+    locator.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize))
+  expect(await fontSize(amount)).toBeLessThanOrEqual(
+    await fontSize(stock.getByText("This piece has found a home"))
+  )
+  await expect(main.locator('[lang="hi-Latn"]')).toHaveCount(0)
+  // The note: the craft's other pieces still in the stall, and the way to them.
+  const more = main.getByRole("link", { name: "See more Dokra" })
+  await expect(more).toHaveAttribute("href", "/crafts/dokra")
+  await expect(more.locator("..")).toContainText(
+    /^\d+ other Dokra pieces? (?:is|are) still in the stall\./
+  )
+  const about = main.getByRole("heading", { name: "About this piece", level: 2 })
+  const record = main.locator("details")
+  await expect(record).toHaveCount(2)
+  const similar = main.getByRole("region", { name: "Similar pieces" })
+  await expect(similar.getByRole("heading", { level: 2 })).toHaveText("Similar pieces")
+  // The row holds three or more; a phone shows its first two.
+  expect(await similar.locator("article").count()).toBeGreaterThanOrEqual(3)
+  // Nothing to buy, and no craft passage (ADR-153): the provenance line and
+  // the note lead to the craft.
+  await expect(main.getByRole("button", { name: /^Add to bag/ })).toHaveCount(0)
+  await expect(page.locator("[data-buy-bar]")).toHaveCount(0)
+  await expect(main.getByLabel("PIN code")).toHaveCount(0)
+  await expect(main.getByRole("region", { name: "About Dokra", exact: true })).toHaveCount(0)
+
+  // The page's order, the same at every size: the title, the stock line,
+  // the price, the note's link, the record, then the similar pieces.
+  const tops = await topsOf([title, stock, price, more, about, record.last(), similar])
+  expect(tops).not.toContain(Number.NaN)
+  expect(tops).toEqual(tops.toSorted((a, b) => a - b))
+  // The record stands in the buy column, on the title's line: from 1024px
+  // beside the gallery, where the column stood empty.
+  const titleBox = await title.boundingBox()
+  const aboutBox = await about.boundingBox()
+  expect(titleBox && aboutBox && Math.abs(aboutBox.x - titleBox.x) < 1).toBe(true)
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+
+  // #158's target: at 1280 by 800 and 1440 by 900 the way on to pieces that
+  // can still be bought is in the first screen.
+  if (!isMobile) {
+    for (const viewport of [
+      { width: 1280, height: 800 },
+      { width: 1440, height: 900 },
+    ]) {
+      await page.setViewportSize(viewport)
+      await page.goto(TURTLE)
+      const box = await more.boundingBox()
+      expect(box && box.y + box.height <= viewport.height).toBe(true)
+    }
+  }
+
+  const offers = await offersOf(page)
+  expect(offers.map((offer) => offer.availability)).toEqual(["https://schema.org/OutOfStock"])
+  await expectCanonical(page, TURTLE)
+  // A sold piece leaves the listings.
+  await page.goto("/shop/art")
+  expect(await page.getByRole("main").locator(`a[href="${TURTLE}"]`).count()).toBe(0)
+  await expectAccessible(page)
+})
+
+test.skip("slice 40: the delivery check answers a served PIN with a dated window, a PIN nobody serves with a refusal, and a short PIN with the field's error", async ({
+  page,
+}) => {
+  await page.goto(SAREE)
+  const main = page.getByRole("main")
+  const field = main.getByLabel("PIN code")
+  const check = main.getByRole("button", { name: "Check" })
+  await expect(main.getByText("When will it reach you?")).toBeVisible()
+  await expect(field).toHaveValue("")
+  await expect(field).toHaveAttribute("inputmode", "numeric")
+  await expect(field).toHaveAttribute("autocomplete", "postal-code")
+
+  await field.fill("700029")
+  await check.click()
+  const status = main.locator("form:has([name='pincode']) [role='status']")
+  await expect(status).toHaveText(
+    /^Reaches 700029 by \p{L}+ \d{1,2}\s\p{L}+\. Cash on delivery is available there\.$/u
+  )
+
+  await field.fill("794001")
+  await check.click()
+  await expect(status).toHaveText("We can't deliver to 794001 yet. Try another PIN code.")
+  // The one answer that asks for another PIN marks the field, with itself as the reason.
+  await expect(field).toHaveAttribute("aria-invalid", "true")
+  await expect(field).toHaveAccessibleDescription(
+    "We can't deliver to 794001 yet. Try another PIN code."
+  )
+
+  await field.fill("12")
+  await check.click()
+  await expect(main.getByText("Enter all 6 digits of your PIN code, like 700019.")).toBeVisible()
+  await expect(field).toHaveAttribute("aria-invalid", "true")
+  await expect(field).toBeFocused()
+  await expectAccessible(page)
+
+  // A made-to-order piece's window counts its own lead time, and says
+  // nothing about cash on delivery.
+  await page.goto(BEDSPREAD)
+  await page.getByRole("main").getByLabel("PIN code").fill("700029")
+  await page.getByRole("main").getByRole("button", { name: "Check" }).click()
+  await expect(page.locator("main form:has([name='pincode']) [role='status']")).toHaveText(
+    /^Reaches 700029 by \p{L}+ \d{1,2}\s\p{L}+\.$/u
+  )
+})
+
+// From 1024 px a piece's buy column stays in view 24 px under the header's
+// pinned row on a screen tall enough to hold it under the row, 55.5 rem (05
+// §7.11; ADR-166, ADR-253): at 1440 × 900 it sticks there as the gallery
+// scrolls; at 1280 × 800 it scrolls with the page.
+test.skip("slice 23: from 1024 px the buy column stays 24 px under the pinned row at 1440 × 900 and scrolls with the page at 1280 × 800", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "the buy column is beside the gallery from 1024 px")
+  // The nearest sticky box round the piece's title, and its top.
+  const stuck = () =>
+    page
+      .getByRole("main")
+      .getByRole("heading", { level: 1 })
+      .evaluate((heading) => {
+        for (let box = heading.parentElement; box; box = box.parentElement) {
+          if (getComputedStyle(box).position === "sticky") return box.getBoundingClientRect().top
+        }
+        return null
+      })
+  for (const [width, height, sticks] of [
+    [1440, 900, true],
+    [1280, 800, false],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    await page.goto(SAREE)
+    await waitForStreamedSections(page)
+    await page.evaluate(() => window.scrollTo(0, 400))
+    const row = (await headerRow(page).boundingBox())!
+    expect(row.y).toBe(0)
+    if (sticks) await expect.poll(stuck).toBeCloseTo(row.height + 24, 0)
+    else expect(await stuck()).toBeNull()
+  }
+})
+
+test.skip("slice 38: View larger, and the photograph itself, open the lightbox, which steps through the photographs and closes on Escape", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto(SAREE)
+  const main = page.getByRole("main")
+  const viewLarger = main.getByRole("button", { name: "View larger", exact: true })
+  await viewLarger.click()
+  const dialog = page.getByRole("dialog", { name: "Yellow Floral Stripe Saree" })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeFocused()
+
+  // The counter, the photograph's scroller and the batch caption (05 §7.12),
+  // and no thumbnails at any width: the photographs are its only images (ADR-270).
+  const counter = dialog.getByRole("status")
+  const photograph = (name: string) => dialog.getByRole("region", { name, exact: true })
+  await expect(counter).toHaveText("Photo 1 of 2")
+  await expect(photograph("Photo 1 of 2")).toBeVisible()
+  await expect(dialog.getByRole("button", { name: /^Up close\./ })).toHaveCount(0)
+  await expect(dialog.locator("img")).toHaveCount(2)
+  await expect(dialog.getByText(BATCH_CAPTION)).toBeVisible()
+
+  // A second press once the first has drawn but before its smooth scroll has
+  // started, as on a busy phone: the second wins, and the scroll still on its
+  // way to the first photograph neither moves the track nor leaves the next
+  // swipe unheard (lib/slide-track.ts). A phone presses its dots, a wider
+  // screen Next and then Previous.
+  const presses = await dialog.evaluate(
+    async (node, [forth, back]) => {
+      const press = (name: string) =>
+        node.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)?.click()
+      const track = node.querySelector('[role="region"]')?.parentElement
+      press(forth)
+      await Promise.resolve()
+      const between = {
+        counter: node.querySelector('[role="status"]')?.textContent,
+        scrolled: track?.scrollLeft,
+      }
+      press(back)
+      // A smooth scroll still under way would have landed within a second.
+      await new Promise((resolve) => setTimeout(resolve, 1_000))
+      return { between, rest: track?.scrollLeft }
+    },
+    isMobile
+      ? (["Photo 2 of 2", "Photo 1 of 2"] as const)
+      : (["Next photo", "Previous photo"] as const)
+  )
+  expect(presses).toEqual({ between: { counter: "Photo 2 of 2", scrolled: 0 }, rest: 0 })
+  await expect(counter).toHaveText("Photo 1 of 2")
+
+  const previous = dialog.getByRole("button", { name: "Previous photo" })
+  const next = dialog.getByRole("button", { name: "Next photo" })
+  if (isMobile) {
+    // A phone swipes, presses a dot or pinches: no arrows and no zoom buttons.
+    await expect(next).toBeHidden()
+    await expect(dialog.getByRole("button", { name: "Zoom in" })).toBeHidden()
+    await expect(dialog.getByText("Swipe for the next photo. Pinch to look closer.")).toBeVisible()
+    // A 24px dot per photograph, under the photograph; the pressed one is current.
+    const dot = dialog.getByRole("button", { name: "Photo 2 of 2", exact: true })
+    expect(await dot.boundingBox()).toMatchObject({ width: 24, height: 24 })
+    await dot.click()
+    await expect(counter).toHaveText("Photo 2 of 2")
+    await expect(dot).toHaveAttribute("aria-current", "true")
+    await dialog.getByRole("button", { name: "Photo 1 of 2", exact: true }).click()
+    await expect(counter).toHaveText("Photo 1 of 2")
+    await expect(dot).not.toHaveAttribute("aria-current")
+    // From the photograph at rest, a touch swipe moves it, and a pinch zooms
+    // the photograph shown.
+    await expect
+      .poll(() => photograph("Photo 1 of 2").evaluate((node) => node.parentElement?.scrollLeft))
+      .toBe(0)
+    const cdp = await page.context().newCDPSession(page)
+    const box = await photograph("Photo 1 of 2").boundingBox()
+    if (!box) throw new Error("The lightbox's photograph has no box")
+    const [x, y] = [Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2)]
+    // One finger dragged across nine tenths of the photograph, as touch
+    // events: Chromium on Linux, where the release runs, turns a synthesized
+    // touch scroll gesture into no scroll at all (release run 38116544742,
+    // reproduced in Playwright's Linux image), while a dragged touch scrolls
+    // there as on macOS.
+    const [from, to] = [box.x + box.width * 0.95, box.x + box.width * 0.05]
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: from, y, id: 1 }],
+    })
+    for (let step = 1; step <= 12; step++) {
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: from + ((to - from) * step) / 12, y, id: 1 }],
+      })
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+    await expect(counter).toHaveText("Photo 2 of 2")
+    const fingers = (spread: number) => [
+      { x: x - spread, y, id: 1 },
+      { x: x + spread, y, id: 2 },
+    ]
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: fingers(30) })
+    for (const spread of [50, 70, 90]) {
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: fingers(spread),
+      })
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+    await expect(photograph("Photo 2 of 2, zoomed")).toBeVisible()
+  } else {
+    // On a 1280 by 720 laptop the photograph's square is bound by the
+    // height, which only the caption shares, so it is larger than the 474px
+    // a strip of thumbnails would leave it (ADR-270).
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await expect
+      .poll(() =>
+        photograph("Photo 1 of 2").evaluate((node) => {
+          const square = node.parentElement?.parentElement
+          const [width, height] = [square?.offsetWidth ?? 0, square?.offsetHeight ?? 0]
+          return {
+            square: width === height,
+            boundByHeight: height === square?.parentElement?.clientHeight,
+            larger: width > 474,
+          }
+        })
+      )
+      .toEqual({ square: true, boundByHeight: true, larger: true })
+    // Previous is disabled on the first, Next on the last; the counter follows.
+    await expect(previous).toHaveAttribute("aria-disabled", "true")
+    await next.click()
+    await expect(counter).toHaveText("Photo 2 of 2")
+    await expect(photograph("Photo 2 of 2")).toBeVisible()
+    await expect(next).toHaveAttribute("aria-disabled", "true")
+    await expect(previous).not.toHaveAttribute("aria-disabled")
+    await previous.click()
+    await expect(counter).toHaveText("Photo 1 of 2")
+    await expect(previous).toHaveAttribute("aria-disabled", "true")
+    // The arrow keys step through them too, and focus stays on the photograph shown.
+    await photograph("Photo 1 of 2").focus()
+    await page.keyboard.press("ArrowRight")
+    await expect(counter).toHaveText("Photo 2 of 2")
+    await expect(photograph("Photo 2 of 2")).toBeFocused()
+    await page.keyboard.press("ArrowLeft")
+    await expect(counter).toHaveText("Photo 1 of 2")
+    // Zoom in draws the photograph larger than its scroller, which then pans.
+    await dialog.getByRole("button", { name: "Zoom in" }).click()
+    const zoomed = photograph("Photo 1 of 2, zoomed")
+    await expect
+      .poll(() => zoomed.evaluate((node) => node.scrollWidth > node.clientWidth))
+      .toBe(true)
+    await dialog.getByRole("button", { name: "Zoom out" }).click()
+    await expect(dialog.getByRole("button", { name: "Zoom out" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
+  }
+  await expectAccessible(page)
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeHidden()
+  await expect(viewLarger).toBeFocused()
+  // It opens on the photograph the gallery shows.
+  await main
+    .getByRole("button", {
+      name: isMobile ? "Photo 2 of 2" : "Up close. Photo 2 of 2",
+      exact: true,
+    })
+    .click()
+  await viewLarger.click()
+  await expect(counter).toHaveText("Photo 2 of 2")
+  await expect(photograph("Photo 2 of 2")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeHidden()
+  // The photograph is a trigger too, and takes focus back when the viewer closes.
+  const photo = main.getByRole("region", { name: "Photos" }).getByRole("button").first()
+  await expect(photo).toHaveAccessibleName(/^View larger: /)
+  await photo.click()
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeHidden()
+  await expect(photo).toBeFocused()
+})
+
+test.skip("slice 48: on a phone the buy bar pins the price and Add to bag to the first screen and adds the piece; from 768px there is none", async ({
+  page,
+  isMobile,
+}) => {
+  // The saree's bar carries its chosen option over the button (ADR-192).
+  const bar = page.locator('[data-buy-bar="piece-line"]')
+  if (!isMobile) {
+    await page.goto(SAREE)
+    await expect(addToBag(page.getByRole("main"))).toBeVisible()
+    await expect(bar).toBeHidden()
+    // Nor its room: the page keeps nothing free for a bar it does not show.
+    await expectNoBarRoom(page)
+    return
+  }
+  // #157's target: the price and the action in the first screen of the
+  // phones it measured, and of the journey's own 360 by 740.
+  for (const viewport of [
+    { width: 360, height: 800 },
+    { width: 390, height: 844 },
+    { width: 360, height: 740 },
+  ]) {
+    await page.setViewportSize(viewport)
+    await page.goto(SAREE)
+    const button = bar.getByRole("button", { name: "Add to bag, ₹3,300" })
+    await expect(button).toBeVisible()
+    const box = await bar.boundingBox()
+    expect(box && box.y >= 0 && box.y + box.height <= viewport.height + 0.5).toBe(true)
+    // The page keeps the bar's height free at its foot.
+    await expectBarReserved(page, bar, 108)
+  }
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+
+  // The bar submits the buy row's own form: the piece goes into the bag,
+  // the bag drawer confirms it, and the bar hides while the drawer is open.
+  const banner = page.getByRole("banner")
+  await bar.getByRole("button", { name: "Add to bag, ₹3,300" }).click()
+  const drawer = page.getByRole("dialog", { name: "Added to your bag" })
+  await expect(drawer).toBeVisible()
+  await expect(drawer).toContainText("Yellow Floral Stripe Saree")
+  await expect(bar).toBeHidden()
+  await drawer.getByRole("button", { name: "Close bag" }).click()
+  await expect(drawer).toBeHidden()
+  await expect(bar).toBeVisible()
+  // Once the sheet has gone, focus is back on the bar that opened it (05
+  // §7.37), on its control as the add redrew it, never on the buy row's button.
+  await expect(page.locator("[data-slot=sheet-content]")).toHaveCount(0)
+  await expect(bar.locator("a[href], button").first()).toBeFocused()
+  await expect(banner.getByRole("link", { name: /^Bag/ })).toHaveAccessibleName(/1 piece/)
+})
+
+test.skip("slice 27: on a phone the bar names a made-to-order piece's terms or the chosen option 12px over Add to bag, and a one-variant piece's bar is the button alone", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "the bar is a phone's (ADR-142)")
+  for (const { path, line, colour } of [
+    { path: BEDSPREAD, line: "Made to order: no returns, no cash on delivery.", colour: KAJAL },
+    { path: SAREE, line: "Blouse piece: Not included", colour: DUST },
+  ]) {
+    await page.goto(path)
+    const bar = page.locator('[data-buy-bar="piece-line"]')
+    const button = bar.getByRole("button", { name: /^Add to bag, ₹/ })
+    const words = bar.getByText(line, { exact: true })
+    await expect(button).toBeVisible()
+    await expect(words).toBeVisible()
+    await expect(words).toHaveCSS("color", colour)
+    // The line describes the button, so a screen reader hears it there too.
+    await expect(button).toHaveAccessibleDescription(line)
+    const [above, below] = await Promise.all([words.boundingBox(), button.boundingBox()])
+    expect(above && below && below.y - (above.y + above.height)).toBeCloseTo(12, 0)
+    await expectBarReserved(page, bar, 108)
+    await expectNoOverflow(page)
+  }
+
+  // A one-variant small batch: no line, and the 76px bar.
+  await page.goto(IVORY_SAREE)
+  const bar = page.locator('[data-buy-bar="piece"]')
+  await expect(bar.getByRole("button", { name: "Add to bag, ₹4,800" })).toBeVisible()
+  await expect(bar.locator("p")).toHaveCount(0)
+  await expect(page.locator('[data-buy-bar="piece-line"]')).toHaveCount(0)
+  await expectBarReserved(page, bar, 76)
+  await expectNoOverflow(page)
+})
+
+// Enlarged text on a phone (WCAG 2.2 1.4.4 and 2.4.11; ADR-195, #296): the
+// bar grows with its words, its line kept to one line, and the room it
+// takes is its own, so the page's end scrolls clear of it at any size and
+// a keyboard walk leaves no control entirely behind it.
+test.skip("slice 48: on a phone with the text enlarged, the bar's line stays one line, no focused control is entirely behind the bar, and the page's end scrolls clear of it", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "the bar is a phone's (ADR-142)")
+  for (const { path, kind, line } of [
+    {
+      path: BEDSPREAD,
+      kind: "piece-line",
+      line: "Made to order: no returns, no cash on delivery.",
+    },
+    { path: SAREE, kind: "piece-line", line: "Blouse piece: Not included" },
+    { path: IVORY_SAREE, kind: "piece", line: null },
+  ]) {
+    for (const percent of [150, 200]) {
+      await test.step(`${path} at ${percent} %`, async () => {
+        await page.goto(path)
+        await waitForStreamedSections(page)
+        await enlargeText(page, percent)
+        const bar = page.locator(`[data-buy-bar="${kind}"]`)
+        const button = bar.getByRole("button", { name: /^Add to bag, ₹/ })
+        await expect(button).toBeVisible()
+        if (line) {
+          // One line, cut short where it must, its words in full in the button's description.
+          const words = bar.locator("p")
+          const [height, lineHeight] = await words.evaluate((element) => [
+            element.getBoundingClientRect().height,
+            Number.parseFloat(getComputedStyle(element).lineHeight),
+          ])
+          expect(height).toBeCloseTo(lineHeight, 0)
+          await expect(button).toHaveAccessibleDescription(line)
+        }
+        await expectFocusNeverBehindBar(page, bar)
+        await expectPageEndClearOfBar(page, bar)
+        await expectNoOverflow(page)
+      })
+    }
+  }
+})
+
+test.skip("slice 48: on a phone a page reached from a piece's page by a client link keeps no room for the piece's bar, and the piece's page keeps it again on the way back", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "the bar is a phone's (ADR-142)")
+  await page.goto(IVORY_SAREE)
+  const bar = page.locator('[data-buy-bar="piece"]')
+  await expect(bar.getByRole("button", { name: "Add to bag, ₹4,800" })).toBeVisible()
+  await expectBarReserved(page, bar, 76)
+
+  // The lockup is a client link: Next keeps the piece's page mounted and
+  // hidden, its bar with it (ADR-122), and the bar counts for nothing on the
+  // home page, which has none of its own.
+  await page.getByRole("banner").getByRole("link", { name: "artisankatha, home" }).click()
+  await expect(page).toHaveURL((url) => url.pathname === "/")
+  await expectPageHeading(page.getByRole("main"), /\S/)
+  await expect(bar).toHaveCount(1)
+  await expect(bar).toBeHidden()
+  await expectNoBarRoom(page)
+
+  // Back on the piece's page, its bar is shown and counts again.
+  await page.goBack()
+  await expectPageHeading(page.getByRole("main"), "Ivory Bird & Lotus Garden Saree")
+  await expect(bar).toBeVisible()
+  await expectBarReserved(page, bar, 76)
+})
+
+test("a handle the backend does not serve is not found", async ({ page }) => {
+  await page.goto("/products/no-such-piece")
+  const main = page.getByRole("main")
+  await expect(main.getByRole("heading", { level: 1 })).toHaveText(NOT_FOUND_HEADING)
+  const robots = page.locator('meta[name="robots"]')
+  expect(await robots.count()).toBeGreaterThan(0)
+  for (const tag of await robots.all()) await expect(tag).toHaveAttribute("content", /noindex/)
+  // A handle off the slug rule never reaches the backend, and answers the same.
+  await page.goto("/products/Not%20A%20Handle")
+  await expect(main.getByRole("heading", { level: 1 })).toHaveText(NOT_FOUND_HEADING)
+})
+
+// The store's own cases, for what lesson 63 builds while the old cases above wait (ADR 0067).
+
+/** Three photographs, in Home and living. */
+const DIARY = "/products/sky-blue-floral-diary"
+
+test("a piece's trail ends at its kind, on a phone as the way back, and About this piece follows", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto(SAREE)
+  const main = page.getByRole("main")
+  await expectPageHeading(main, "Yellow Floral Stripe Saree")
+  // The old first case's trail, which waits above with the piece's facts.
+  const breadcrumb = main.getByRole("navigation", { name: "Breadcrumb" })
+  await expect(
+    breadcrumb.getByRole("link", { name: isMobile ? "Back to Textiles" : "Textiles", exact: true })
+  ).toHaveAttribute("href", "/shop/textiles")
+  await expect(breadcrumb.getByText("Yellow Floral Stripe Saree")).toHaveCount(0)
+  const about = main.getByRole("region", { name: "About this piece" })
+  await expect(about.getByRole("heading", { level: 2 })).toHaveText("About this piece")
+  await expect(about.getByRole("paragraph").last()).toHaveText(
+    "Photographed in daylight against a grey card. Your screen may shift the colour slightly."
+  )
+  await expectAccessible(page)
+  await expectNoOverflow(page)
+})
+
+test("a piece's photographs sit in one row that the keyboard reaches and moves a photograph at a time", async ({
+  page,
+}) => {
+  await page.goto(DIARY)
+  const main = page.getByRole("main")
+  const photos = main.getByRole("region", { name: "Photos" })
+  const slides = photos.getByRole("group")
+  await expect(slides).toHaveCount(3)
+  await expect(slides.nth(1)).toHaveAccessibleName("2 of 3")
+  const imgs = photos.getByRole("img", { name: "Sky Blue Floral Diary" })
+  await expect(imgs.first()).toHaveAttribute("fetchpriority", "high")
+  await expect(imgs.nth(1)).toHaveAttribute("fetchpriority", "low")
+  // The row comes next after the trail, and an arrow key moves it on by one whole photograph.
+  await main.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link").last().focus()
+  await page.keyboard.press("Tab")
+  await expect(photos).toBeFocused()
+  const place = () => photos.evaluate((row) => row.scrollLeft / row.clientWidth)
+  await page.keyboard.press("ArrowRight")
+  await expect.poll(place).toBeCloseTo(1, 2)
+  await expect
+    .poll(() => imgs.nth(1).evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth))
+    .toBeGreaterThan(0)
+  await page.keyboard.press("ArrowLeft")
+  await expect.poll(place).toBeCloseTo(0, 2)
+  await expectNoOverflow(page)
+})
+
+test("from 1024 px the buy column stands beside the gallery, 24 px under the screen's top at 1440 × 900, and scrolls with the page at 1280 × 800", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "the buy column is beside the gallery from 1024 px")
+  // The old case above holds it 24 px under the header's pinned row, which slice 23 brings.
+  // Until then the column stops 24 px under the top of the screen.
+  const main = page.getByRole("main")
+  const title = main.getByRole("heading", { level: 1 })
+  const stuck = () =>
+    title.evaluate((heading) => {
+      for (let box = heading.parentElement; box; box = box.parentElement) {
+        if (getComputedStyle(box).position === "sticky") return box.getBoundingClientRect().top
+      }
+      return null
+    })
+  for (const [width, height, sticks] of [
+    [1440, 900, true],
+    [1280, 800, false],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    await page.goto(DIARY)
+    const photos = main.getByRole("region", { name: "Photos" })
+    await expect(photos).toBeVisible()
+    const row = (await photos.boundingBox())!
+    const words = (await title.boundingBox())!
+    expect(words.x).toBeGreaterThan(row.x + row.width)
+    expect(words.y).toBeCloseTo(row.y, 0)
+    await page.evaluate(() => window.scrollTo(0, 400))
+    if (sticks) await expect.poll(stuck).toBeCloseTo(24, 0)
+    else expect(await stuck()).toBeNull()
+  }
+})

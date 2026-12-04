@@ -103,7 +103,9 @@ async function pieceByHandle(handle: string): Promise<PieceDetail | null> {
   const { products } = await readStore(ProductList, storePath`/store/products`, {
     handle,
     region_id: await regionId(),
-    fields: "handle,title,description,images.url,images.rank,*variants.calculated_price",
+    // The whole relation again, for the handles of the piece's categories (see stall above).
+    fields:
+      "handle,title,description,images.url,images.rank,*categories,*variants.calculated_price",
     limit: 1,
   })
   const product = products[0]

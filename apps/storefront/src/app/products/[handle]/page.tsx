@@ -1,18 +1,30 @@
 import { formatINR } from "@artisankatha/shared"
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
+
 import { AddToBag } from "@/components/commerce/add-to-bag"
-import { Photograph } from "@/components/piece/photograph"
+import { categoryCrumb, CRUMBS } from "@/components/layout/navigation"
+import { PageBreadcrumb } from "@/components/layout/page-breadcrumb"
+import { AboutPiece } from "@/components/piece/about-piece"
+import { PieceGallery } from "@/components/piece/piece-gallery"
 import { quantityIn } from "@/lib/bag"
 import { readBag } from "@/lib/data/bag"
+import { readFirstCategory } from "@/lib/data/category"
 import { readPiece } from "@/lib/data/pieces"
 import { pageContainer } from "@/lib/layout"
 
 type Props = Readonly<{ params: Promise<{ handle: string }> }>
 
-// How wide the photograph is: half the page's column from 1,024 px, and the whole column below.
-const SIZES =
-  "(min-width: 90rem) 644px, (min-width: 64rem) 45vw, (min-width: 48rem) calc(100vw - 4rem), calc(100vw - 2.5rem)"
+// From 1,024 px the page is a grid of 12 columns. The gallery, with the trail at its head, takes
+// 6 (7 from 1,440 px), and "About this piece" sits under it. The buy column takes the rest, its
+// first line level with the photograph's top: under the trail's 44 px and the 16 px after it.
+const GALLERY_CELL = "lg:col-span-6 lg:row-start-1 xl:col-span-7"
+const RECORD_CELL = "mt-8 lg:col-span-6 lg:row-start-2 xl:col-span-7"
+// The buy column stays in view while the gallery and the record scroll, 24 px under the top of
+// the screen, on a screen tall enough to hold it (55.5rem). When the header's row is pinned
+// (slice 23), the column stops 24 px under the row. Below 1,024 px the page is one column.
+const BUY_COLUMN =
+  "mt-8 max-w-measure lg:col-span-6 lg:col-start-7 lg:row-span-2 lg:row-start-1 lg:mt-15 lg:self-start xl:col-span-5 xl:col-start-8 lg:top-6 lg:[@media(min-height:55.5rem)]:sticky"
 
 // Nothing of this page shows before its reads answer, so it may block (ADR 0048).
 export const instant = false
@@ -24,22 +36,29 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: piece ? piece.title : "Page not found" }
 }
 
-/** A piece's own page: its photograph, then its name, its price and its description. */
+/** A piece's own page: its trail and photographs, its name, price and buy row, then its story. */
 export default async function PiecePage({ params }: Props) {
   const { handle } = await params
   const [piece, bag] = await Promise.all([readPiece(handle), readBag()])
   if (!piece) notFound()
+  const category = await readFirstCategory(piece.categories)
+  // The trail ends at the piece's kind, since the h1 names the piece.
+  const trail = [CRUMBS.home, CRUMBS.shop, ...(category ? [categoryCrumb(category)] : [])]
   return (
-    <div className={`${pageContainer} py-12 lg:grid lg:grid-cols-2 lg:gap-x-6`}>
-      {/* The page's largest paint, so the browser fetches it first. */}
-      <Photograph src={piece.photo} width={960} sizes={SIZES} fetch="high" />
-      <div className="mt-8 lg:mt-0">
+    <div className={`${pageContainer} py-12 lg:grid lg:grid-cols-12 lg:gap-x-6`}>
+      <div className={GALLERY_CELL}>
+        <PageBreadcrumb trail={trail} />
+        <div className="mt-4">
+          <PieceGallery photos={piece.photos} title={piece.title} />
+        </div>
+      </div>
+      <div className={BUY_COLUMN}>
         <h1 className="text-h1">{piece.title}</h1>
         <p className="mt-6 text-price tabular-nums">{formatINR(piece.price)}</p>
         <AddToBag handle={piece.handle} inBag={quantityIn(bag, piece.variantId)} />
-        {piece.description ? (
-          <p className="mt-6 max-w-measure whitespace-pre-line">{piece.description}</p>
-        ) : null}
+      </div>
+      <div className={RECORD_CELL}>
+        <AboutPiece description={piece.description} />
       </div>
     </div>
   )
