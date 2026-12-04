@@ -67,9 +67,6 @@ describe("the client islands of a page's first load", () => {
   it("are found", () => {
     expect(islands).toContain("components/layout/mobile-nav.tsx")
     expect(islands).toContain("components/listing/sort-control.tsx")
-  })
-
-  it.skip("slice 4: the filters' island is found", () => {
     expect(islands).toContain("components/listing/filter-control.tsx")
   })
 

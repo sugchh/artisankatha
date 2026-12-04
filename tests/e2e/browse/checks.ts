@@ -291,9 +291,10 @@ export async function enlargeText(page: Page, percent: number) {
 // its class, so text hidden only at some widths (the cookie table's column
 // names in a panel under 28 rem, ADR-240) is still read where it shows. A
 // box's padding is not read, and a field's value is
-// `expectFieldValuesWhole`'s.
-export async function expectTextInsideBoxes(page: Page) {
-  const escapes = await page.getByRole("main").evaluate((main) => {
+// `expectFieldValuesWhole`'s. A sheet or a dialog sits outside the main
+// content, and is read when it is passed as the scope.
+export async function expectTextInsideBoxes(page: Page, scope: Locator = page.getByRole("main")) {
+  const escapes = await scope.evaluate((main) => {
     const visuallyHidden = (element: Element | null) => {
       for (let node = element; node; node = node.parentElement) {
         const style = getComputedStyle(node)

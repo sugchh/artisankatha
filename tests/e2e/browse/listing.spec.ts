@@ -265,7 +265,7 @@ for (const [width, perRow, gutter, rowGap] of [
   })
 }
 
-test.skip("slice 4: at 768px the filter sheet opens and closes", async ({ page, isMobile }) => {
+test("at 768px the filter sheet opens and closes", async ({ page, isMobile }) => {
   test.skip(isMobile, "the tablet check runs once, in the desktop project (ADR-137)")
   await page.setViewportSize({ width: 768, height: 1024 })
   await page.goto("/shop")
@@ -619,47 +619,108 @@ test.skip("slice 27: the server writes the craft facet's boxes into the same GET
   expect(html).toMatch(/<input type="checkbox"[^>]* name="craft"[^>]* value="[a-z-]+"/)
 })
 
-// The store's own (ADR 0062): below 1,440 px, until lesson 60's filter sheet, the Filters pill is a
-// disclosure that shows the panel under the toolbar, and "Show pieces" sends the ticked boxes. The
-// seed is the old store's catalogue (ADR 0053): 32 of its pieces cost under ₹1,000.
-test("below 1440px the Filters pill shows the panel under the toolbar, and Show pieces filters", async ({
+// The store's own (ADR 0064): below 1,440 px the Filters pill opens the filter sheet, which holds
+// its ticks until "Show pieces" applies them at the address the listing's links write: the filter,
+// then the sort order. Closing it any other way drops them. The old store's journey counts as it
+// goes, and waits above for lesson 61's count. The seed is the old store's catalogue (ADR 0053):
+// 32 of its pieces cost under ₹1,000.
+test("below 1440px the Filters pill opens the filter sheet, and Show pieces applies its ticks", async ({
   page,
 }) => {
-  await page.goto("/shop")
+  await page.goto("/shop?sort=price_asc")
   const main = page.getByRole("main")
-  const pill = main.locator("summary", { hasText: "Filters" })
-  const panel = main.getByRole("search", { name: "Filters" })
-  await expect(pill).toHaveAccessibleName("Filters")
-  await expect(panel).toBeHidden()
+  const filters = filtersButton(main)
+  await expect(filters).toHaveAccessibleName("Filters")
+  await expect(filters).toHaveAttribute("aria-haspopup", "dialog")
+  await expect(page.locator("[data-facet-panel]")).toBeHidden()
 
-  await pill.click()
-  await expect(panel).toBeVisible()
-  // Under the toolbar, over the cards.
-  const [pillBox, panelBox, cardBox] = await Promise.all([
-    pill.boundingBox(),
-    panel.boundingBox(),
-    cards(page).first().boundingBox(),
-  ])
-  expect(panelBox!.y).toBeGreaterThan(pillBox!.y + pillBox!.height)
-  expect(cardBox!.y).toBeGreaterThan(panelBox!.y + panelBox!.height)
-  await expectNoOverflow(page)
-  await expectAccessible(page)
+  await filters.click()
+  const sheet = filterSheet(page)
+  // While the sheet is open the page under it is out of the accessibility tree, so the pill is
+  // found by its markup.
+  await expect(page.locator('main button[aria-label^="Filters"]')).toHaveAttribute(
+    "aria-expanded",
+    "true"
+  )
+  await expect(sheet.locator("legend")).toHaveText(["Item type", "Price"])
+  // The focus starts on the first box, and nothing is ticked yet to clear.
+  await expect(sheet.getByRole("checkbox").first()).toBeFocused()
+  await expect(sheet.getByRole("button", { name: "Clear all filters" })).toHaveCount(0)
 
-  const box = panel.getByRole("checkbox", { name: /^Under ₹1,000 \d+ pieces$/ })
+  const box = sheet.getByRole("checkbox", { name: /^Under ₹1,000 \d+ pieces$/ })
   // The row reads "Under ₹1,000 32 pieces": the count is the number before "pieces".
   const row = await box.locator("xpath=ancestor::label[1]").textContent()
   const cheap = Number(row?.match(/(\d+) pieces?$/)?.[1])
   await box.check()
-  await panel.getByRole("button", { name: "Show pieces" }).click()
-  // The form sends every field: Sort's order too, and no page, so the listing starts on page 1.
-  await expect(page).toHaveURL(/\/shop\?(?=.*price=under-1000)(?!.*page=)/)
+  // A tick waits in the sheet: the address stays.
+  await expect(page).toHaveURL(/\/shop\?sort=price_asc$/)
+  await expect(sheet.getByRole("button", { name: "Clear all filters" })).toBeVisible()
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+
+  await sheet.getByRole("button", { name: "Show pieces" }).click()
+  await expect(page).toHaveURL(/\/shop\?price=under-1000&sort=price_asc$/)
+  await expect(sheet).toHaveCount(0)
+  await expect(filters).toBeFocused()
+  await expect(filters).toHaveAccessibleName("Filters, 1 applied")
   expect(await pieceCount(page)).toBe(cheap)
   expect((await prices(page)).every((rupees) => rupees < 1000)).toBe(true)
-  // The new page is drawn closed, its box ticked, and the pill counts the filter.
-  await expect(pill).toHaveAccessibleName("Filters, 1 applied")
-  await expect(panel).toBeHidden()
-  // The closed panel is out of the accessibility tree, so the box is found as a field of the form.
-  await expect(main.locator('input[name="price"][value="under-1000"]')).toBeChecked()
+
+  // "Clear all filters" unticks every box in the sheet, and Escape drops that: the address stays.
+  await filters.click()
+  await expect(box).toBeChecked()
+  await sheet.getByRole("button", { name: "Clear all filters" }).click()
+  await expect(box).not.toBeChecked()
+  await page.keyboard.press("Escape")
+  await expect(sheet).toHaveCount(0)
+  await expect(filters).toBeFocused()
+  await expect(page).toHaveURL(/\/shop\?price=under-1000&sort=price_asc$/)
+  // Opened again, the sheet shows what the address applies.
+  await filters.click()
+  await expect(box).toBeChecked()
+})
+
+// The store's own (ADR 0064): on a phone the sheet's two buttons keep their words on one line, side
+// by side, or a row each once they can't, as Filters and Sort do (ADR 0062). With the text at twice
+// its size they take a row each, and still hold their words.
+test("on a phone the filter sheet's buttons keep their words whole, at twice the text's size too", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "the sheet's buttons pair up on a phone")
+  await page.goto("/shop?price=under-1000")
+  await filtersButton(page.getByRole("main")).click()
+  const sheet = filterSheet(page)
+  // Both buttons' boxes in one frame, since the sheet slides in: Clear all filters, then Show pieces.
+  const footer = () =>
+    sheet.evaluate((dialog) =>
+      ["Clear all filters", "Show pieces"].map((words) => {
+        const button = [...dialog.querySelectorAll("button")].find(
+          (one) => one.textContent?.trim() === words
+        )
+        const box = button!.getBoundingClientRect()
+        return { top: box.top, bottom: box.bottom, height: box.height }
+      })
+    )
+  // Side by side on one line, Show pieces the large button's 52 px.
+  await expect
+    .poll(async () => {
+      const [clear, show] = await footer()
+      return (
+        Math.abs(clear!.top + clear!.bottom - (show!.top + show!.bottom)) <= 2 && show!.height <= 52
+      )
+    })
+    .toBe(true)
+
+  // A row each. The sheet is drawn outside the main content, so the box check reads the sheet.
+  await enlargeText(page, 200)
+  await expect
+    .poll(async () => {
+      const [clear, show] = await footer()
+      return show!.top >= clear!.bottom
+    })
+    .toBe(true)
+  await expectTextInsideBoxes(page, sheet)
 })
 
 // The store's own (ADR 0062): on a phone Filters and Sort take half the row each, or a row each once
@@ -678,7 +739,7 @@ for (const [order, address] of [
     const main = page.getByRole("main")
     const sort = sortButton(main)
     await expect(sort).toHaveAccessibleName(`Sort: ${order}`)
-    const filtersPill = main.locator("summary", { hasText: "Filters" })
+    const filtersPill = filtersButton(main)
     const filters = (await filtersPill.boundingBox())!
     const sorted = (await sort.boundingBox())!
     // A pill is 44 px tall while its words fit on one line.
@@ -704,7 +765,7 @@ for (const [order, address] of [
 }
 
 // The store's own (ADR 0062): from 1,440 px the panel stands beside the cards, with no Filters
-// pill. Until lesson 60 a tick waits for "Show pieces". The seed has 14 item types: six show, and
+// pill. Until lesson 62 a tick waits for "Show pieces". The seed has 14 item types: six show, and
 // "Show 8 more" holds the rest.
 test("from 1440px the panel stands beside the cards, and Show pieces filters", async ({
   page,
@@ -716,7 +777,7 @@ test("from 1440px the panel stands beside the cards, and Show pieces filters", a
   const main = page.getByRole("main")
   const panel = main.getByRole("search", { name: "Filters" })
   await expect(panel).toBeVisible()
-  await expect(main.locator("summary", { hasText: "Filters" })).toBeHidden()
+  await expect(filtersButton(main)).toBeHidden()
   await expect(panel.locator("legend")).toHaveText(["Item type", "Price"])
   const types = panel.getByRole("group", { name: "Item type" })
   // The eight behind "Show 8 more" are fields of the form, but out of sight and out of the
