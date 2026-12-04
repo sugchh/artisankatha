@@ -43,6 +43,7 @@ describe("a piece's photograph", () => {
     { fetch: "high", loading: "eager", priority: "high" },
     { fetch: "eager", loading: "eager", priority: undefined },
     { fetch: "lazy", loading: "lazy", priority: undefined },
+    { fetch: "hidden", loading: "lazy", priority: "low" },
   ] as const)(
     "fetched $fetch is loading $loading with priority $priority",
     ({ fetch, loading, priority }) => {
@@ -76,5 +77,15 @@ describe("a piece's photograph", () => {
     expect(well).toBe('<div class="aspect-piece rounded-md bg-khadi"></div>')
     expect(asked).toHaveBeenCalledOnce()
     expect(photo).toContain('class="aspect-piece rounded-md bg-khadi w-full object-cover"')
+  })
+
+  it("is shown whole in its slide's box, with the alt it is given, in a gallery", () => {
+    const html = renderToStaticMarkup(
+      <Photograph src={SRC} width={960} sizes="100vw" fetch="hidden" alt="Diary" whole />
+    )
+
+    expect(asked).toHaveBeenCalledWith(expect.objectContaining({ alt: "Diary" }))
+    expect(html).toContain('alt="Diary"')
+    expect(html).toContain('class="size-full rounded-md bg-khadi object-contain"')
   })
 })
