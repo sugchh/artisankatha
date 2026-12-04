@@ -2,10 +2,10 @@ import { parseListingParams, type SearchParams } from "@artisankatha/shared"
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 
-import { CRUMBS, type Crumb } from "@/components/layout/navigation"
+import { categoryCrumb, CRUMBS } from "@/components/layout/navigation"
 import { ListingPage } from "@/components/listing/listing-page"
 import { listingDescription } from "@/lib/copy"
-import { readCategory, type Category } from "@/lib/data/category"
+import { readCategory } from "@/lib/data/category"
 import { readCatalog } from "@/lib/data/pieces"
 import { hasPage } from "@/lib/listing"
 import { listingMetadata } from "@/lib/seo/canonical"
@@ -19,12 +19,6 @@ type Props = Readonly<{
   searchParams: Promise<SearchParams>
 }>
 
-/** A category as a step of a trail: its name, and its page's path. */
-const crumb = (category: Category): Crumb => ({
-  name: category.name,
-  path: `${CRUMBS.shop.path}/${category.handle}`,
-})
-
 /** The tab's title and the canonical, or "Page not found" for a handle Medusa has no category for. */
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const [{ category: handle }, search] = await Promise.all([params, searchParams])
@@ -33,7 +27,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   return listingMetadata({
     name: category.name,
     description: category.description ?? listingDescription(`${category.name} from the stall`),
-    path: crumb(category).path,
+    path: categoryCrumb(category).path,
     params: search,
   })
 }
@@ -58,7 +52,7 @@ export default async function CategoryPage({ params, searchParams }: Props) {
   return (
     <ListingPage
       trail={[CRUMBS.home, CRUMBS.shop]}
-      page={crumb(category)}
+      page={categoryCrumb(category)}
       intro={category.description}
       filters={{ type, price }}
       sort={sort}

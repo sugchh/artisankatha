@@ -62,3 +62,9 @@ export const CRUMBS = {
   home: { name: "Home", path: "/" },
   shop: { name: "All pieces", path: "/shop" },
 } as const satisfies Record<string, Crumb>
+
+/** A kind of piece as a step of a trail: its name, and its page's path. */
+export const categoryCrumb = (category: Readonly<{ name: string; handle: string }>): Crumb => ({
+  name: category.name,
+  path: `${CRUMBS.shop.path}/${category.handle}`,
+})
