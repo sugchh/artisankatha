@@ -34,6 +34,21 @@ export async function readCategory(handle: string): Promise<Category | null> {
   return (await categories()).find((category) => category.handle === handle) ?? null
 }
 
+/**
+ * The first of a piece's categories that a shopper may see, or null: a piece's trail ends on it.
+ * Medusa's answer for a piece lists every category it is in, the ones the operator keeps
+ * internal too, so each handle is looked up in the one cached list of the categories shown.
+ */
+export async function readFirstCategory(handles: readonly string[]): Promise<Category | null> {
+  await connection()
+  const shown = await categories()
+  for (const handle of handles) {
+    const category = shown.find((candidate) => candidate.handle === handle)
+    if (category) return category
+  }
+  return null
+}
+
 /** Every category a shopper may see, kept an hour and dropped with the catalogue's tag. */
 async function categories(): Promise<Category[]> {
   "use cache"

@@ -10,8 +10,17 @@ export type ItemType = Readonly<{ key: string; label: string }>
 /** A piece as the stall holds it: what a card shows, its categories' handles and its item type. */
 export type StallPiece = Piece & Readonly<{ categories: readonly string[]; type: ItemType | null }>
 
-/** A piece on its own page: what a card shows, its description or null, and the variant a bag holds. */
-export type PieceDetail = Piece & Readonly<{ description: string | null; variantId: string }>
+/**
+ * A piece on its own page: what a card shows, every photograph in the operator's order, the
+ * handles of its categories, its description or null, and the variant a bag holds.
+ */
+export type PieceDetail = Piece &
+  Readonly<{
+    photos: readonly string[]
+    categories: readonly string[]
+    description: string | null
+    variantId: string
+  }>
 
 /** The part of a Store API product that a piece is made from. A read drops every other field. */
 export const StoreProduct = z.object({
@@ -46,7 +55,7 @@ export function toPiece(product: StoreProduct): Piece | null {
     handle: product.handle,
     title: product.title,
     price: toPaise(rupees),
-    photo: firstPhoto(product.images),
+    photo: photosOf(product.images)[0] ?? null,
   }
 }
 
@@ -73,12 +82,12 @@ function itemType(type: StoreProduct["type"]): ItemType | null {
 }
 
 /**
- * The address of the photograph the operator put first in Admin: the lowest rank. Medusa 2.22.7
- * answers in that order, but its API reference doesn't promise it, so the store sorts anyway.
+ * The addresses of a piece's photographs in the order the operator gave them in Admin: by rank,
+ * the lowest first. Medusa 2.22.7 answers in that order, but its API reference doesn't promise
+ * it, so the store sorts anyway.
  */
-function firstPhoto(images: StoreProduct["images"]): string | null {
-  const [first] = (images ?? []).toSorted((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
-  return first?.url ?? null
+function photosOf(images: StoreProduct["images"]): string[] {
+  return (images ?? []).toSorted((a, b) => (a.rank ?? 0) - (b.rank ?? 0)).map(({ url }) => url)
 }
 
 /** Turns a product into a piece for its own page, or null when it has no price or no variant. */
@@ -86,5 +95,11 @@ export function toPieceDetail(product: StoreProduct): PieceDetail | null {
   const piece = toPiece(product)
   const variantId = product.variants?.[0]?.id
   if (!piece || !variantId) return null
-  return { ...piece, description: product.description || null, variantId }
+  return {
+    ...piece,
+    photos: photosOf(product.images),
+    categories: (product.categories ?? []).map((category) => category.handle),
+    description: product.description || null,
+    variantId,
+  }
 }
