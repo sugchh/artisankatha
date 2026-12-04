@@ -4,6 +4,7 @@ import Link from "next/link"
 import { EmptyState } from "@/components/feedback/empty-state"
 import type { Crumb } from "@/components/layout/navigation"
 import { PageBreadcrumb } from "@/components/layout/page-breadcrumb"
+import { FacetChips } from "@/components/listing/facet-chips"
 import { FacetPanel } from "@/components/listing/facet-panel"
 import { Filters } from "@/components/listing/filters"
 import { ListingPagination } from "@/components/listing/listing-pagination"
@@ -13,15 +14,22 @@ import { buttonVariants } from "@/components/ui/button-variants"
 import type { CatalogResult } from "@/lib/catalogue"
 import { pieces, sortPhrase } from "@/lib/copy"
 import { pageContainer } from "@/lib/layout"
-import { appliedFilterCount, panelFacets, showsFacetPanel } from "@/lib/listing"
+import {
+  appliedFilterCount,
+  appliedFilters,
+  filterChips,
+  panelFacets,
+  showsFacetPanel,
+  withoutChip,
+} from "@/lib/listing"
 import { cn } from "@/lib/utils"
 
 /**
  * A listing as a page: the shop, and each kind of piece. The trail, then the listing's name as the
  * h1, with the operator's sentence about it when there is one: under the h1, and beside it from
- * 1,024 px. Then one form: the toolbar with the count, Filters and Sort, the facet panel, the cards
- * and the pages. Each page file reads its own catalogue and hands it over, so this part reads
- * nothing.
+ * 1,024 px. Then one form: the toolbar with the count, the chips, Filters and Sort, the facet
+ * panel, the cards and the pages. Each page file reads its own catalogue and hands it over, so this
+ * part reads nothing.
  */
 export function ListingPage({
   trail,
@@ -43,12 +51,23 @@ export function ListingPage({
   /** The sort order the cards are in: Sort shows it, and each page's link keeps it. */
   sort: CatalogSort
   catalogue: CatalogResult
-  /** Where a listing with no pieces sends the shopper. */
+  /** Where a listing with no pieces and no filter sends the shopper. */
   wayOn: Readonly<{ label: string; path: string }>
 }) {
   const groups = panelFacets(catalogue.facets, filters)
-  const applied = appliedFilterCount(groups)
-  const panel = showsFacetPanel(applied, catalogue.total)
+  const ticked = appliedFilterCount(groups)
+  const panel = showsFacetPanel(ticked, catalogue.total)
+  // The links below spell only the values the panel ticks, so no word of the address reaches them.
+  const applied = appliedFilters(groups)
+  const chips = filterChips(groups)
+  const hrefFor = (state: Partial<ListingState>) => ({
+    pathname: page.path,
+    search: listingSearch(state),
+  })
+  // "Clear all filters" keeps the sort order, and goes back to the first page.
+  const cleared = hrefFor({ sort })
+  const empty = catalogue.total === 0
+  const filtered = filters.type.length > 0 || filters.price.length > 0
   return (
     <div className={`${pageContainer} pt-4 pb-12 lg:pt-6`}>
       <PageBreadcrumb trail={trail} page={page} />
@@ -58,7 +77,7 @@ export function ListingPage({
           <p className="mt-3 max-w-measure text-lead lg:col-span-5 lg:mt-0">{intro}</p>
         ) : null}
       </div>
-      {catalogue.total === 0 ? (
+      {empty && !filtered ? (
         // No count and no Sort over nothing: the empty state, and one way on.
         <div className="mt-8">
           <EmptyState
@@ -82,10 +101,15 @@ export function ListingPage({
         // order or filter starts on the first one. Without scripts a submit loads the page afresh.
         // With them, the Sort pill asks the router for the same address (ADR 0058). With the
         // panel, the form is a grid from 1,440 px: the panel in the first three columns, the
-        // toolbar and the cards in the other nine.
+        // toolbar and the cards in the other nine. The toolbar's row is as tall as the toolbar, and
+        // the cards' row takes the rest of the panel's height, so a short result keeps the toolbar
+        // at the top.
         <form
           action={page.path}
-          className={cn("mt-8", panel && "xl:grid xl:grid-cols-12 xl:gap-x-6")}
+          className={cn(
+            "mt-8",
+            panel && "xl:grid xl:grid-cols-12 xl:grid-rows-[auto_1fr] xl:gap-x-6"
+          )}
         >
           <div
             className={cn(
@@ -99,6 +123,14 @@ export function ListingPage({
               {pieces(catalogue.total)}
               <span className="sr-only">{`, ${sortPhrase(sort)}`}</span>
             </p>
+            {/* After the count and before the pills, so a keyboard meets the chips first. */}
+            {chips.length > 0 ? (
+              <FacetChips
+                chips={chips}
+                hrefFor={(chip) => hrefFor({ ...withoutChip(applied, chip), sort })}
+                clearHref={empty ? null : cleared}
+              />
+            ) : null}
             {/* With the panel, Filters and Sort share a row above the count. On a phone each pill
                 starts at half the row and is never narrower than its words, so the two sit side by
                 side, or take a row each once Sort's words can't show whole in half (ADR 0062). From
@@ -110,7 +142,7 @@ export function ListingPage({
                   : "ml-auto max-w-full"
               }
             >
-              {panel ? <Filters applied={applied} /> : null}
+              {panel ? <Filters applied={ticked} /> : null}
               <Sort sort={sort} path={page.path} />
             </div>
           </div>
@@ -120,23 +152,39 @@ export function ListingPage({
             // state, and never shows a filter the address no longer applies.
             <div className="xl:col-start-1 xl:col-end-4 xl:row-start-1 xl:row-end-3">
               <FacetPanel
-                key={listingSearch({ ...filters, sort, page: catalogue.page })}
+                key={listingSearch({ ...applied, sort, page: catalogue.page })}
                 groups={groups}
               />
             </div>
           ) : null}
           <div className={cn("mt-8", panel && "xl:col-start-4 xl:col-end-13 xl:row-start-2")}>
-            <PieceGrid pieces={catalogue.cards} as="h2" besidePanel={panel} />
-            {catalogue.page_count > 1 ? (
-              <ListingPagination
-                page={catalogue.page}
-                pageCount={catalogue.page_count}
-                hrefFor={(to) => ({
-                  pathname: page.path,
-                  search: listingSearch({ ...filters, sort, page: to }),
-                })}
+            {empty ? (
+              // The filters matched nothing: the chips above say which, and one action clears them.
+              <EmptyState
+                heading="No pieces match these filters"
+                sentence={
+                  chips.length > 0
+                    ? "Remove a filter above, or clear them all."
+                    : "Clear the filters to see every piece."
+                }
+                action={
+                  <Link href={cleared} className={buttonVariants({ variant: "outline" })}>
+                    Clear all filters
+                  </Link>
+                }
               />
-            ) : null}
+            ) : (
+              <>
+                <PieceGrid pieces={catalogue.cards} as="h2" besidePanel={panel} />
+                {catalogue.page_count > 1 ? (
+                  <ListingPagination
+                    page={catalogue.page}
+                    pageCount={catalogue.page_count}
+                    hrefFor={(to) => hrefFor({ ...applied, sort, page: to })}
+                  />
+                ) : null}
+              </>
+            )}
           </div>
         </form>
       )}
