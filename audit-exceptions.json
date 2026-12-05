@@ -16,6 +16,14 @@
     "ends": "2026-12-08"
   },
   {
+    "advisory": "GHSA-w3gc-668g-rf8f",
+    "package": "cross-spawn 7.0.6",
+    "path": "eslint and jest-changed-files' execa, dev tools only",
+    "reason": "Command injection on Windows when the command is not a plain program name or path. The store runs on macOS and Linux. The fix is 7.1.1, which came out on 28 November 2026 and is younger than .npmrc's 7 days until 6 December; Dependabot's Monday run proposes 7.1.2, which fixes all three cross-spawn advisories.",
+    "owner": "sugchh",
+    "ends": "2026-12-08"
+  },
+  {
     "advisory": "GHSA-2rq8-3rm6-2w8f",
     "package": "react-router 7.18.2",
     "path": "react-router-dom 7.18.2, pinned by @medusajs/dashboard 2.22.7 (Admin)",
