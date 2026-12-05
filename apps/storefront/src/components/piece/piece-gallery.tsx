@@ -17,7 +17,8 @@ const SLIDE = "aspect-piece sm:max-lg:aspect-auto sm:max-lg:h-[min(60svh,40rem)]
  * A piece's photographs, in the operator's order, the first fetched before anything else on the
  * page. One photograph stands alone. More sit in a row that scrolls sideways and stops on each,
  * moved by a swipe or the arrow keys with no script, and by the gallery's dots and thumbnails once
- * its island runs. A screen reader hears the row as a carousel of slides, "2 of 3".
+ * its island runs. A screen reader hears the row as a carousel of slides, "2 of 3". The island
+ * also opens the lightbox, which draws the photographs again, larger.
  */
 export function PieceGallery({ photos, title }: { photos: readonly string[]; title: string }) {
   const [first, ...rest] = photos
@@ -38,8 +39,11 @@ export function PieceGallery({ photos, title }: { photos: readonly string[]; tit
   }
   return (
     <GalleryTrack
+      photos={photos}
+      title={title}
+      // Each slide sits in a button that opens the lightbox, so its box is a span.
       slides={photos.map((src, index) => (
-        <div key={src} className={SLIDE}>
+        <span key={src} className={`block ${SLIDE}`}>
           <Photograph
             src={src}
             alt={title}
@@ -49,7 +53,7 @@ export function PieceGallery({ photos, title }: { photos: readonly string[]; tit
             fetch={index === 0 ? "high" : "hidden"}
             look="slide"
           />
-        </div>
+        </span>
       ))}
       // A thumbnail's button carries its name, so its photograph says nothing.
       thumbnails={photos.map((src) => (

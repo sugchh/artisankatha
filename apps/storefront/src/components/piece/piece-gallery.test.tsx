@@ -4,8 +4,9 @@ import { describe, expect, it, vi } from "vitest"
 import { PieceGallery } from "./piece-gallery"
 
 // The gallery as the server writes it, its island included. Scrolling the row, and what a dot, a
-// thumbnail and the status do once the island runs, need a browser: product.spec.ts's cases "a
-// piece's photographs sit in one row" and "the gallery's dots on a phone …" check them.
+// thumbnail, the status and the lightbox do once the island runs, need a browser: product.spec.ts's
+// cases "a piece's photographs sit in one row", "the gallery's dots on a phone …" and "View larger
+// …" check them.
 // getImageProps reads the build's image settings, which a test doesn't have, so a stand-in hands
 // back what it was asked for, and each img shows its alt, its width, its loading and its priority.
 vi.mock("next/image", () => ({
@@ -54,9 +55,11 @@ describe("a piece's gallery", () => {
   it("names a thumbnail's button and a dot by the photograph's place, the first marked as shown", () => {
     const markup = draw(PHOTOS)
     const names = ["Photo 1 of 3", "Photo 2 of 3", "Photo 3 of 3"]
+    const views = Array.from(PHOTOS, () => `View larger: ${TITLE}`)
 
-    // The thumbnails' column from 1,024 px, the dots below 640 px, the thumbnails' row between.
-    expect(values(markup, "button", "aria-label")).toEqual([...names, ...names, ...names])
+    // The thumbnails' column from 1,024 px, the photographs, the dots below 640 px, and the
+    // thumbnails' row between. "View larger" is named by its words.
+    expect(values(markup, "button", "aria-label")).toEqual([...names, ...views, ...names, ...names])
     expect(values(markup, "button", "aria-current")).toEqual(["true", "true", "true"])
     // Each thumbnail twice, 64 px wide and lazy, with no alt of its own: its button names it.
     const thumbnails = markup.replace(rowOf(markup), "")
@@ -64,6 +67,19 @@ describe("a piece's gallery", () => {
     expect(new Set(values(thumbnails, "img", "width"))).toEqual(new Set(["64"]))
     expect(new Set(values(thumbnails, "img", "loading"))).toEqual(new Set(["lazy"]))
     expect(new Set(values(thumbnails, "img", "alt"))).toEqual(new Set([""]))
+  })
+
+  it("opens the lightbox from View larger and from each photograph, the photographs out of the tab order", () => {
+    const markup = draw(PHOTOS)
+    const row = rowOf(markup)
+
+    expect(markup).toMatch(
+      /<button type="button" aria-haspopup="dialog" class="[^"]*">View larger<\/button>/
+    )
+    expect(values(row, "button", "aria-haspopup")).toEqual(["dialog", "dialog", "dialog"])
+    expect(values(row, "button", "tabindex")).toEqual(["-1", "-1", "-1"])
+    // Each photograph is still drawn inside its slide, now inside its button.
+    expect(values(row, "img", "src")).toEqual(PHOTOS)
   })
 
   it("says nothing in its status as the page opens", () => {

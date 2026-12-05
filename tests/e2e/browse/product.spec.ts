@@ -18,12 +18,13 @@ import {
 } from "./checks"
 
 // Brought whole from the old repo in lesson 63 (ADR 0011). The not-found case and the store's own
-// cases at the end run. The rest wait for their slice: the lightbox for lesson 65 of slice 38,
-// the buy column under the pinned row for slice 23, the buy bar for slice 48, the delivery check
-// for slice 40, and every case that reads a piece's facts (its craft and place, its stock, an
-// assorted design, a made-to-order piece, a sold one) for slice 27 (ADR 0067). The gallery's two
-// band cases name each thumbnail by its shot ("Up close."), so they wait for slice 27 too, and the
-// store's own case for the band stands in until then (ADR 0068).
+// cases at the end run. The rest wait for their slice: the buy column under the pinned row for
+// slice 23, the buy bar for slice 48, the delivery check for slice 40, and every case that reads a
+// piece's facts (its craft and place, its stock, an assorted design, a made-to-order piece, a sold
+// one) for slice 27 (ADR 0067). The gallery's two band cases name each thumbnail by its shot ("Up
+// close."), so they wait for slice 27 too, and the store's own case for the band stands in until
+// then (ADR 0068). So does the lightbox's case, which reads a small batch's caption: the store's
+// own lightbox case stands in, and lesson 66 adds the zoom to it (ADR 0069).
 //
 // The product journey (04 T4.5, E.4.4, E.3, E.7, E.9): the seeded pieces the
 // CI stack publishes, browsed through Caddy, in the four demo states the
@@ -558,7 +559,7 @@ test.skip("slice 23: from 1024 px the buy column stays 24 px under the pinned ro
   }
 })
 
-test.skip("slice 38: View larger, and the photograph itself, open the lightbox, which steps through the photographs and closes on Escape", async ({
+test.skip("slice 27: View larger, and the photograph itself, open the lightbox, which steps through the photographs and closes on Escape", async ({
   page,
   isMobile,
 }) => {
@@ -614,7 +615,8 @@ test.skip("slice 38: View larger, and the photograph itself, open the lightbox, 
     // A phone swipes, presses a dot or pinches: no arrows and no zoom buttons.
     await expect(next).toBeHidden()
     await expect(dialog.getByRole("button", { name: "Zoom in" })).toBeHidden()
-    await expect(dialog.getByText("Swipe for the next photo. Pinch to look closer.")).toBeVisible()
+    // The owner dropped the old hint under the photograph on 5 December 2026 (ADR 0069).
+    await expect(dialog.getByText(/^Swipe for the next photo/)).toHaveCount(0)
     // A 24px dot per photograph, under the photograph; the pressed one is current.
     const dot = dialog.getByRole("button", { name: "Photo 2 of 2", exact: true })
     expect(await dot.boundingBox()).toMatchObject({ width: 24, height: 24 })
@@ -1021,6 +1023,156 @@ test("from 640 to 1023 px the gallery's thumbnails run in a row under a photogra
     }
     await expectNoOverflow(page)
   }
+})
+
+test("View larger and each photograph open the lightbox on the photograph shown, which steps by its dots on a phone and its arrows from 768 px, and gives the focus back on Escape", async ({
+  page,
+  isMobile,
+}) => {
+  // The old case above reads a small batch's caption and zooms: slice 27 and lesson 66.
+  await page.goto(DIARY)
+  const main = page.getByRole("main")
+  const viewLarger = main.getByRole("button", { name: "View larger", exact: true })
+  // Under the photograph, as wide as its words, at every width.
+  await expect(viewLarger).toBeVisible()
+  const row = (await main.getByRole("region", { name: "Photos" }).boundingBox())!
+  const words = (await viewLarger.boundingBox())!
+  expect(words.y).toBeGreaterThan(row.y + row.height)
+  expect(words.width).toBeLessThan(row.width / 2)
+  await viewLarger.click()
+  const dialog = page.getByRole("dialog", { name: "Sky Blue Floral Diary" })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeFocused()
+  const counter = dialog.getByRole("status")
+  const photograph = (name: string) => dialog.getByRole("region", { name, exact: true })
+  await expect(counter).toHaveText("Photo 1 of 3")
+  await expect(photograph("Photo 1 of 3")).toBeVisible()
+  await expect(dialog.locator("img")).toHaveCount(3)
+
+  // A second press once the first has drawn but before its smooth scroll has started, as on a busy
+  // phone: the second wins, and the scroll on its way to the first neither moves the row nor
+  // leaves the next swipe unheard. A phone presses its dots, a wider screen Next, then Previous.
+  const presses = await dialog.evaluate(
+    async (node, [forth, back]) => {
+      const press = (name: string) =>
+        node.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)?.click()
+      const row = node.querySelector('[role="region"]')?.parentElement
+      press(forth)
+      await Promise.resolve()
+      const between = {
+        counter: node.querySelector('[role="status"]')?.textContent,
+        scrolled: row?.scrollLeft,
+      }
+      press(back)
+      // A smooth scroll still under way would have landed within a second.
+      await new Promise((resolve) => setTimeout(resolve, 1_000))
+      return { between, rest: row?.scrollLeft }
+    },
+    isMobile
+      ? (["Photo 2 of 3", "Photo 1 of 3"] as const)
+      : (["Next photo", "Previous photo"] as const)
+  )
+  expect(presses).toEqual({ between: { counter: "Photo 2 of 3", scrolled: 0 }, rest: 0 })
+  await expect(counter).toHaveText("Photo 1 of 3")
+
+  const previous = dialog.getByRole("button", { name: "Previous photo" })
+  const next = dialog.getByRole("button", { name: "Next photo" })
+  if (isMobile) {
+    // A phone swipes or presses a dot: no arrows, and no hint in words.
+    await expect(next).toBeHidden()
+    await expect(dialog.getByText(/^Swipe for the next photo/)).toHaveCount(0)
+    // A 24 px dot per photograph, under the photograph; the pressed one is current.
+    const dot = dialog.getByRole("button", { name: "Photo 3 of 3", exact: true })
+    expect(await dot.boundingBox()).toMatchObject({ width: 24, height: 24 })
+    await dot.click()
+    await expect(counter).toHaveText("Photo 3 of 3")
+    await expect(dot).toHaveAttribute("aria-current", "true")
+    await dialog.getByRole("button", { name: "Photo 1 of 3", exact: true }).click()
+    await expect(counter).toHaveText("Photo 1 of 3")
+    await expect(dot).not.toHaveAttribute("aria-current")
+    // From the photograph at rest, one finger dragged across nine tenths of it moves the row on.
+    // Touch events, as the old case sends them: Linux's Chromium turns a synthesized touch scroll
+    // gesture into no scroll at all. One move a frame, as a finger sends them: twelve moves sent at
+    // once left the row where it was in one run of eight on a busy Mac.
+    await expect
+      .poll(() => photograph("Photo 1 of 3").evaluate((node) => node.parentElement?.scrollLeft))
+      .toBe(0)
+    const box = (await photograph("Photo 1 of 3").boundingBox())!
+    const y = Math.round(box.y + box.height / 2)
+    const [from, to] = [box.x + box.width * 0.95, box.x + box.width * 0.05]
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: from, y, id: 1 }],
+    })
+    for (let step = 1; step <= 12; step++) {
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: from + ((to - from) * step) / 12, y, id: 1 }],
+      })
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)))
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+    await expect(counter).toHaveText("Photo 2 of 3")
+  } else {
+    // On a 1280 by 720 laptop the photograph's square takes the room under the top row up to its
+    // 620 px, larger than the 474 px a strip of thumbnails would leave it.
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await expect
+      .poll(() =>
+        photograph("Photo 1 of 3").evaluate((node) => {
+          const square = node.parentElement?.parentElement
+          const [width, height] = [square?.offsetWidth ?? 0, square?.offsetHeight ?? 0]
+          const room = square?.parentElement?.clientHeight ?? 0
+          return {
+            square: width === height,
+            boundByRoom: height === Math.min(620, room),
+            larger: width > 474,
+          }
+        })
+      )
+      .toEqual({ square: true, boundByRoom: true, larger: true })
+    // Previous is disabled on the first, Next on the last; the counter follows.
+    await expect(previous).toHaveAttribute("aria-disabled", "true")
+    await next.click()
+    await expect(counter).toHaveText("Photo 2 of 3")
+    await next.click()
+    await expect(counter).toHaveText("Photo 3 of 3")
+    await expect(photograph("Photo 3 of 3")).toBeVisible()
+    await expect(next).toHaveAttribute("aria-disabled", "true")
+    await expect(previous).not.toHaveAttribute("aria-disabled")
+    await previous.click()
+    await expect(counter).toHaveText("Photo 2 of 3")
+    // The arrow keys step through them too, and the focus stays on the photograph shown.
+    await photograph("Photo 2 of 3").focus()
+    await page.keyboard.press("ArrowRight")
+    await expect(counter).toHaveText("Photo 3 of 3")
+    await expect(photograph("Photo 3 of 3")).toBeFocused()
+    await page.keyboard.press("ArrowLeft")
+    await page.keyboard.press("ArrowLeft")
+    await expect(counter).toHaveText("Photo 1 of 3")
+    await expect(photograph("Photo 1 of 3")).toBeFocused()
+  }
+  await expectAccessible(page)
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeHidden()
+  await expect(viewLarger).toBeFocused()
+  // It opens on the photograph the gallery shows.
+  await main.getByRole("button", { name: "Photo 2 of 3", exact: true }).click()
+  await viewLarger.click()
+  await expect(counter).toHaveText("Photo 2 of 3")
+  await expect(photograph("Photo 2 of 3")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeHidden()
+  // The photograph is a way in too, and takes the focus back when the lightbox closes.
+  const photo = main.getByRole("region", { name: "Photos" }).getByRole("button").first()
+  await expect(photo).toHaveAccessibleName(/^View larger: /)
+  await photo.click()
+  await expect(dialog).toBeVisible()
+  await expect(counter).toHaveText("Photo 1 of 3")
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeHidden()
+  await expect(photo).toBeFocused()
 })
 
 test("from 1024 px the buy column stands beside the gallery, 24 px under the screen's top at 1440 × 900, and scrolls with the page at 1280 × 800", async ({

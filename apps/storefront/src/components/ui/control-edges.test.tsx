@@ -2,7 +2,13 @@ import type { ComponentProps } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
 
-import { buttonVariants, stepButton, stepperFrame } from "@/components/ui/button-variants"
+import {
+  buttonVariants,
+  lightboxClose,
+  lightboxStep,
+  stepButton,
+  stepperFrame,
+} from "@/components/ui/button-variants"
 import { inputStyles, selectStyles } from "@/components/ui/input-styles"
 
 // ADR-186 (05 §2.3 rules 6 and 11): sutli edges every control, and a disabled
@@ -46,6 +52,15 @@ describe("ADR-186: controls are edged in sutli and never jute", () => {
     expect(outline).toContain("aria-disabled:border-sutli")
     expect(outline).toContain("aria-disabled:text-dust")
     expect(buttonVariants({ variant: "ringed", size: "icon" })).toContain("border-sutli")
+  })
+
+  it("draws the lightbox's Close as the one jute edge, and an arrow at its end as a sutli ring", () => {
+    // On the kajal backdrop a sutli edge would be lost, so Close takes jute, and the focus is cotton.
+    expect(lightboxClose).toContain("border-jute")
+    expect(lightboxClose).toContain("focus-visible:outline-cotton")
+    expect(lightboxStep).toContain("aria-disabled:border-sutli")
+    expect(lightboxStep).toContain("aria-disabled:text-sutli")
+    expect(lightboxStep).not.toMatch(/\bjute\b/)
   })
 
   it("draws the stepper in a sutli edge, a button at its stop in dust", () => {

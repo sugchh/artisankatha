@@ -6,8 +6,8 @@ import { getImageProps } from "next/image"
  */
 export type PhotoFetch = "high" | "eager" | "lazy" | "hidden"
 
-/** Where a photograph is drawn: on a card, in a gallery's slide, or as a gallery's thumbnail. */
-export type PhotoLook = "card" | "slide" | "thumbnail"
+/** Where a photograph is drawn: on a card, in a slide, as a thumbnail, or in the lightbox. */
+export type PhotoLook = "card" | "slide" | "thumbnail" | "lightbox"
 
 // The 4:5 khadi well a piece's photograph sits in. A piece without one shows the well alone.
 const WELL = "aspect-piece rounded-md bg-khadi"
@@ -18,6 +18,8 @@ const LOOKS: Record<PhotoLook, string> = {
   slide: "size-full rounded-md bg-khadi object-contain",
   // A thumbnail is cropped to 64 by 80 px, at the 12 px corner that sits inside its ring.
   thumbnail: "block h-20 w-16 rounded-thumb bg-khadi object-cover",
+  // The lightbox's photograph is shown whole in the khadi square its slide fills.
+  lightbox: "size-full object-contain",
 }
 
 /**

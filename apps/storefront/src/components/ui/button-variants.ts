@@ -63,3 +63,20 @@ export const stepperFrame = "flex min-h-12 items-center rounded-pill border bord
 /** Minus or plus, 44 px each way. At its stop it stays in place, and its sign turns dust. */
 export const stepButton =
   "flex size-11 items-center justify-center rounded-pill text-h3 not-aria-disabled:hover:bg-khadi aria-disabled:text-dust"
+
+// The lightbox's two controls, on its kajal backdrop at 92 percent (DESIGN.md, Colors). Its words
+// and icons are cotton there, and so is the focus line.
+const ON_KAJAL = "focus-visible:outline-cotton"
+
+/**
+ * The lightbox's Close: a 44 px ring round a cotton cross on a phone, then the word beside it from
+ * 768 px. Its jute edge is the one light edge on the dark backdrop, the one control drawn in jute.
+ */
+export const lightboxClose = `${BASE} ${ON_KAJAL} border-jute text-cotton hover:bg-khadi hover:text-kajal size-11 p-0 md:w-auto md:px-5`
+
+/**
+ * Previous and Next beside the lightbox's photograph from 768 px: 56 px cotton circles with 24 px
+ * kajal chevrons, khadi under the pointer. At either end, an empty sutli ring round a sutli
+ * chevron, so it never reads as a live arrow. The lightbox places them and shows them.
+ */
+export const lightboxStep = `${ON_KAJAL} size-14 items-center justify-center rounded-pill border border-transparent bg-cotton text-kajal transition-[color,background-color,border-color] not-aria-disabled:hover:bg-khadi aria-disabled:border-sutli aria-disabled:bg-transparent aria-disabled:text-sutli [&_svg]:size-6`
