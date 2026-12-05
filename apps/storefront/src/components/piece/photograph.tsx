@@ -6,10 +6,19 @@ import { getImageProps } from "next/image"
  */
 export type PhotoFetch = "high" | "eager" | "lazy" | "hidden"
 
+/** Where a photograph is drawn: on a card, in a gallery's slide, or as a gallery's thumbnail. */
+export type PhotoLook = "card" | "slide" | "thumbnail"
+
 // The 4:5 khadi well a piece's photograph sits in. A piece without one shows the well alone.
 const WELL = "aspect-piece rounded-md bg-khadi"
-// A gallery's photograph fills the box its slide gives it, shown whole on the khadi.
-const WHOLE = "size-full rounded-md bg-khadi object-contain"
+const LOOKS: Record<PhotoLook, string> = {
+  // A card crops its photograph to the well.
+  card: `${WELL} w-full object-cover`,
+  // A gallery's photograph fills the box its slide gives it, shown whole on the khadi.
+  slide: "size-full rounded-md bg-khadi object-contain",
+  // A thumbnail is cropped to 64 by 80 px, at the 12 px corner that sits inside its ring.
+  thumbnail: "block h-20 w-16 rounded-thumb bg-khadi object-cover",
+}
 
 /**
  * A piece's photograph, written on the server as a plain img. `getImageProps` works out what
@@ -23,19 +32,23 @@ export function Photograph({
   sizes,
   fetch,
   alt = "",
-  whole = false,
+  look = "card",
 }: {
   /** The photograph's address, or null for a piece without one. */
   src: string | null
   /** The widest the photograph is drawn, in CSS pixels. Its height follows, at 4:5. */
   width: number
-  /** How wide the photograph is in each layout. The browser reads it to pick one address. */
-  sizes: string
+  /**
+   * How wide the photograph is in each layout. The browser reads it to pick one address. Left out
+   * for a photograph drawn at its width in every layout, such as a thumbnail: Next.js then gives
+   * it two addresses, at 1x and 2x.
+   */
+  sizes?: string
   fetch: PhotoFetch
   /** What a screen reader says. A card's is empty, since the piece's name beside it says it. */
   alt?: string
-  /** Show the whole photograph in its slide's box, where a card crops it to the 4:5 well. */
-  whole?: boolean
+  /** Where it is drawn: on a card, unless said otherwise. */
+  look?: PhotoLook
 }) {
   if (!src) return <div className={WELL} />
   const { props } = getImageProps({
@@ -50,5 +63,5 @@ export function Photograph({
   // The alt is written out again here, because the lint rule that wants an alt on every img
   // can't see inside `props`.
   // eslint-disable-next-line @next/next/no-img-element -- getImageProps wrote this img's attributes
-  return <img {...props} alt={alt} className={whole ? WHOLE : `${WELL} w-full object-cover`} />
+  return <img {...props} alt={alt} className={LOOKS[look]} />
 }
