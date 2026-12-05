@@ -23,8 +23,9 @@ import {
 // piece's facts (its craft and place, its stock, an assorted design, a made-to-order piece, a sold
 // one) for slice 27 (ADR 0067). The gallery's two band cases name each thumbnail by its shot ("Up
 // close."), so they wait for slice 27 too, and the store's own case for the band stands in until
-// then (ADR 0068). So does the lightbox's case, which reads a small batch's caption: the store's
-// own lightbox case stands in, and lesson 66 adds the zoom to it (ADR 0069).
+// then (ADR 0068); the one at 639 px expects a square well, where the old store's was 4:5
+// (ADR 0070). The lightbox's case waits for slice 27 too, since it reads a small batch's caption:
+// the store's own lightbox case stands in, and lesson 67 adds the zoom to it (ADR 0069, ADR 0070).
 //
 // The product journey (04 T4.5, E.4.4, E.3, E.7, E.9): the seeded pieces the
 // CI stack publishes, browsed through Caddy, in the four demo states the
@@ -282,7 +283,7 @@ test.skip("slice 27: from 640 to 767 px the gallery's thumbnails run in a row un
   }
 })
 
-test.skip("slice 27: at 639 px the gallery keeps the phone's dots under a 4:5 photograph", async ({
+test.skip("slice 27: at 639 px the gallery keeps the phone's dots under a square photograph", async ({
   page,
   isMobile,
 }) => {
@@ -297,7 +298,8 @@ test.skip("slice 27: at 639 px the gallery keeps the phone's dots under a 4:5 ph
     .boundingBox())!
   await expect(main.getByRole("button", { name: "Up close. Photo 2 of 2" })).toBeHidden()
   await expect(main.getByRole("button", { name: "Photo 2 of 2", exact: true })).toBeVisible()
-  expect(well.height).toBeCloseTo((well.width * 5) / 4, 0)
+  // A square well, where the old store's was 4:5 (ADR 0070).
+  expect(well.height).toBeCloseTo(well.width, 0)
 })
 
 test.skip("slice 27: the price, the stock line and the buy row follow ?variant= in the server's own HTML", async ({
@@ -997,7 +999,7 @@ test("the gallery's dots on a phone, and its thumbnails at its left from 1024 px
   await expectAccessible(page)
 })
 
-test("from 640 to 1023 px the gallery's thumbnails run in a row under a photograph no taller than 60 % of the screen, and at 639 px its dots sit under a 4:5 photograph", async ({
+test("from 640 to 1023 px the gallery's thumbnails run in a row under a square photograph no taller than 60 % of the screen, and at 639 px its dots sit under a square photograph", async ({
   page,
   isMobile,
 }) => {
@@ -1013,9 +1015,9 @@ test("from 640 to 1023 px the gallery's thumbnails run in a row under a photogra
     const well = (await slide.boundingBox())!
     const second = (await marker.boundingBox())!
     expect(second.y).toBeGreaterThan(well.y + well.height)
+    expect(well.height).toBeCloseTo(well.width, 0)
     if (width === 639) {
       expect(second.width).toBe(24)
-      expect(well.height).toBeCloseTo((well.width * 5) / 4, 0)
     } else {
       // A 64 px photograph, 3 px inside its 2 px ring.
       expect(second.width).toBe(74)
@@ -1029,7 +1031,7 @@ test("View larger and each photograph open the lightbox on the photograph shown,
   page,
   isMobile,
 }) => {
-  // The old case above reads a small batch's caption and zooms: slice 27 and lesson 66.
+  // The old case above reads a small batch's caption and zooms: slice 27 and lesson 67.
   await page.goto(DIARY)
   const main = page.getByRole("main")
   const viewLarger = main.getByRole("button", { name: "View larger", exact: true })
@@ -1115,23 +1117,40 @@ test("View larger and each photograph open the lightbox on the photograph shown,
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
     await expect(counter).toHaveText("Photo 2 of 3")
   } else {
-    // On a 1280 by 720 laptop the photograph's square takes the room under the top row up to its
-    // 620 px, larger than the 474 px a strip of thumbnails would leave it.
+    // On a 1280 by 720 laptop the photograph's square sits at the screen's middle, with the top
+    // row's 88 px kept clear under it too, larger than the 474 px a strip of thumbnails would
+    // leave it. The photograph keeps its own shape inside it, with no khadi round it (ADR 0071).
     await page.setViewportSize({ width: 1280, height: 720 })
     await expect
       .poll(() =>
         photograph("Photo 1 of 3").evaluate((node) => {
-          const square = node.parentElement?.parentElement
-          const [width, height] = [square?.offsetWidth ?? 0, square?.offsetHeight ?? 0]
-          const room = square?.parentElement?.clientHeight ?? 0
+          const row = node.parentElement
+          const box = row?.parentElement?.getBoundingClientRect()
+          const img = node.querySelector("img")?.getBoundingClientRect()
+          const natural = node.querySelector("img")
+          if (!row || !box || !img || !natural?.naturalWidth) return null
           return {
-            square: width === height,
-            boundByRoom: height === Math.min(620, room),
-            larger: width > 474,
+            square: box.width === box.height,
+            middle: Math.abs(box.top + box.height / 2 - innerHeight / 2) <= 1,
+            clearBelow: innerHeight - box.bottom >= 88,
+            larger: box.width > 474,
+            ownShape:
+              Math.abs(img.width / img.height - natural.naturalWidth / natural.naturalHeight) <
+              0.02,
+            fills: Math.round(Math.max(img.width, img.height)) === Math.round(box.width),
+            noWell: getComputedStyle(row).backgroundColor === "rgba(0, 0, 0, 0)",
           }
         })
       )
-      .toEqual({ square: true, boundByRoom: true, larger: true })
+      .toEqual({
+        square: true,
+        middle: true,
+        clearBelow: true,
+        larger: true,
+        ownShape: true,
+        fills: true,
+        noWell: true,
+      })
     // Previous is disabled on the first, Next on the last; the counter follows.
     await expect(previous).toHaveAttribute("aria-disabled", "true")
     await next.click()
@@ -1175,6 +1194,56 @@ test("View larger and each photograph open the lightbox on the photograph shown,
   await expect(photo).toBeFocused()
 })
 
+test("a piece with one photograph opens it larger from View larger and from the photograph, with no place, dots or arrows", async ({
+  page,
+}) => {
+  await page.goto("/products/lord-krishna-wall-art")
+  const main = page.getByRole("main")
+  await expect(main.getByRole("region", { name: "Photos" })).toHaveCount(0)
+  // The photograph fills a square well, cropped; the lightbox shows it whole (ADR 0070).
+  const photo = main.getByRole("button", { name: "View larger: Lord Krishna Wall Art" })
+  const well = (await photo.boundingBox())!
+  expect(well.height).toBeCloseTo(well.width, 0)
+  await expect(photo.locator("img")).toHaveCSS("object-fit", "cover")
+  const viewLarger = main.getByRole("button", { name: "View larger", exact: true })
+  await viewLarger.click()
+  const dialog = page.getByRole("dialog", { name: "Lord Krishna Wall Art" })
+  await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeFocused()
+  await expect(dialog.getByRole("region", { name: "Photo 1 of 1", exact: true })).toBeVisible()
+  await expect(dialog.locator("img")).toHaveCSS("object-fit", "contain")
+  // In its own shape, with no khadi round it, and as tall as its square, since it is taller than
+  // wide (ADR 0071).
+  await expect
+    .poll(() =>
+      dialog.locator("img").evaluate((img: HTMLImageElement) => {
+        const box = img.getBoundingClientRect()
+        const square = img.closest('[role="region"]')?.parentElement?.parentElement
+        const side = square?.getBoundingClientRect().height ?? 0
+        const natural = img.naturalWidth / img.naturalHeight
+        return {
+          ownShape: img.naturalWidth > 0 && Math.abs(box.width / box.height - natural) < 0.02,
+          fills: Math.round(box.height) === Math.round(side),
+        }
+      })
+    )
+    .toEqual({ ownShape: true, fills: true })
+  // Nothing to step to: no place, no dots and no arrows, at any width.
+  await expect(dialog.getByRole("status")).toHaveCount(0)
+  await expect(dialog.getByRole("button")).toHaveCount(1)
+  // axe reads the colours as drawn, so it waits for the lightbox's 280 ms fade to end.
+  await page.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)))
+  await expectAccessible(page)
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeHidden()
+  await expect(viewLarger).toBeFocused()
+  // The photograph is a way in too, and takes the focus back.
+  await photo.click()
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeHidden()
+  await expect(photo).toBeFocused()
+})
+
 test("from 1024 px the buy column stands beside the gallery, 24 px under the screen's top at 1440 × 900, and scrolls with the page at 1280 × 800", async ({
   page,
   isMobile,
@@ -1203,6 +1272,12 @@ test("from 1024 px the buy column stands beside the gallery, 24 px under the scr
     const words = (await title.boundingBox())!
     expect(words.x).toBeGreaterThan(row.x + row.width)
     expect(words.y).toBeCloseTo(row.y, 0)
+    // The gallery takes 6 of the 12 columns at both widths: at 1440 its square is 558 px, beside
+    // the thumbnails' column (ADR 0070).
+    if (width === 1440) {
+      expect(row.width).toBeCloseTo(558, 0)
+      expect(row.height).toBeCloseTo(558, 0)
+    }
     await page.evaluate(() => window.scrollTo(0, 400))
     if (sticks) await expect.poll(stuck).toBeCloseTo(24, 0)
     else expect(await stuck()).toBeNull()

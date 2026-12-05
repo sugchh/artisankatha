@@ -82,21 +82,37 @@ describe("a piece's gallery", () => {
     expect(values(row, "img", "src")).toEqual(PHOTOS)
   })
 
+  it("sets each photograph in a square well, a piece with one photograph too", () => {
+    const wells = (markup: string) =>
+      markup.match(/<span class="block aspect-square">(?:<link [^>]*>)?<img /g)?.length ?? 0
+
+    expect(wells(draw(PHOTOS))).toBe(3)
+    expect(wells(draw(PHOTOS.slice(0, 1)))).toBe(1)
+  })
+
   it("says nothing in its status as the page opens", () => {
     expect(draw(PHOTOS)).toContain('<p role="status" class="sr-only"></p>')
   })
 
-  it("shows a single photograph alone, with no row, dot or thumbnail", () => {
-    const markup = draw(["diary-front.webp"])
+  it("shows a single photograph alone, with no row, dot or thumbnail, and opens it larger", () => {
+    const markup = draw(PHOTOS.slice(0, 1))
 
     expect(markup).not.toContain("<section")
-    expect(markup).not.toContain("tabindex")
-    expect(markup).not.toContain("<button")
+    expect(markup).not.toContain('role="status"')
     expect(values(markup, "img", "alt")).toEqual([TITLE])
     expect(values(markup, "img", "fetchPriority")).toEqual(["high"])
+    // The photograph and "View larger" open the lightbox, as in a gallery of more.
+    expect(values(markup, "button", "aria-label")).toEqual([`View larger: ${TITLE}`])
+    expect(values(markup, "button", "aria-haspopup")).toEqual(["dialog", "dialog"])
+    expect(values(markup, "button", "tabindex")).toEqual(["-1"])
+    expect(markup).toMatch(
+      /<button type="button" aria-haspopup="dialog" class="[^"]*">View larger<\/button>/
+    )
   })
 
-  it("shows the empty khadi well for a piece with no photograph", () => {
-    expect(draw([])).toBe('<div class="aspect-piece rounded-md bg-khadi"></div>')
+  it("shows an empty square khadi well for a piece with no photograph", () => {
+    expect(draw([])).toBe(
+      '<div class="sm:max-lg:max-w-[min(60svh,40rem)]"><div class="aspect-square rounded-md bg-khadi"></div></div>'
+    )
   })
 })

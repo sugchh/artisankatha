@@ -79,14 +79,15 @@ describe("a piece's photograph", () => {
     expect(photo).toContain('class="aspect-piece rounded-md bg-khadi w-full object-cover"')
   })
 
-  it("is shown whole in its slide's box, with the alt it is given, in a gallery", () => {
+  it("fills its slide's square, cropped round the middle, with the alt it is given, in a gallery", () => {
     const html = renderToStaticMarkup(
       <Photograph src={SRC} width={960} sizes="100vw" fetch="hidden" alt="Diary" look="slide" />
     )
 
     expect(asked).toHaveBeenCalledWith(expect.objectContaining({ alt: "Diary" }))
     expect(html).toContain('alt="Diary"')
-    expect(html).toContain('class="size-full rounded-md bg-khadi object-contain"')
+    // The lightbox shows it whole (ADR 0070).
+    expect(html).toContain('class="size-full rounded-md bg-khadi object-cover"')
   })
 
   it("is a 64 by 80 px thumbnail with no sizes, so Next.js gives it a 1x and a 2x address", () => {
@@ -98,5 +99,15 @@ describe("a piece's photograph", () => {
       expect.objectContaining({ width: 64, height: 80, sizes: undefined, loading: "lazy" })
     )
     expect(html).toContain('class="block h-20 w-16 rounded-thumb bg-khadi object-cover"')
+  })
+
+  it("keeps its own shape in the lightbox, rounded, as wide as its slide's square", () => {
+    const html = renderToStaticMarkup(
+      <Photograph src={SRC} width={620} sizes="620px" fetch="eager" alt="Diary" look="lightbox" />
+    )
+
+    // No khadi round it: the lightbox's dark ground shows around the photograph. A photograph
+    // taller than wide is drawn as tall as the square instead: product.spec.ts checks it (ADR 0071).
+    expect(html).toContain('class="h-auto w-full max-h-full rounded-tile object-contain"')
   })
 })

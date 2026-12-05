@@ -1,4 +1,5 @@
 import { getImageProps } from "next/image"
+import type { SyntheticEvent } from "react"
 
 /**
  * When the browser fetches a photograph: first, at once, when it nears the screen, or, for a
@@ -6,20 +7,25 @@ import { getImageProps } from "next/image"
  */
 export type PhotoFetch = "high" | "eager" | "lazy" | "hidden"
 
-/** Where a photograph is drawn: on a card, in a slide, as a thumbnail, or in the lightbox. */
-export type PhotoLook = "card" | "slide" | "thumbnail" | "lightbox"
+/**
+ * Where a photograph is drawn: on a card, in a slide, as a thumbnail, or in the lightbox, where a
+ * photograph taller than wide is drawn by its height.
+ */
+export type PhotoLook = "card" | "slide" | "thumbnail" | "lightbox" | "lightboxTall"
 
 // The 4:5 khadi well a piece's photograph sits in. A piece without one shows the well alone.
 const WELL = "aspect-piece rounded-md bg-khadi"
 const LOOKS: Record<PhotoLook, string> = {
   // A card crops its photograph to the well.
   card: `${WELL} w-full object-cover`,
-  // A gallery's photograph fills the box its slide gives it, shown whole on the khadi.
-  slide: "size-full rounded-md bg-khadi object-contain",
+  // A gallery's photograph fills its slide's square, cropped round its middle (ADR 0070).
+  slide: "size-full rounded-md bg-khadi object-cover",
   // A thumbnail is cropped to 64 by 80 px, at the 12 px corner that sits inside its ring.
   thumbnail: "block h-20 w-16 rounded-thumb bg-khadi object-cover",
-  // The lightbox's photograph is shown whole in the khadi square its slide fills.
-  lightbox: "size-full object-contain",
+  // The lightbox's photograph keeps its own shape on the lightbox's dark ground, as wide as its
+  // slide's square, or as tall for one taller than wide (ADR 0071).
+  lightbox: "h-auto w-full max-h-full rounded-tile object-contain",
+  lightboxTall: "h-full w-auto max-w-full rounded-tile object-contain",
 }
 
 /**
@@ -35,6 +41,7 @@ export function Photograph({
   fetch,
   alt = "",
   look = "card",
+  onLoad,
 }: {
   /** The photograph's address, or null for a piece without one. */
   src: string | null
@@ -51,6 +58,8 @@ export function Photograph({
   alt?: string
   /** Where it is drawn: on a card, unless said otherwise. */
   look?: PhotoLook
+  /** Called once the file has loaded: the lightbox reads the photograph's shape there. */
+  onLoad?: (event: SyntheticEvent<HTMLImageElement>) => void
 }) {
   if (!src) return <div className={WELL} />
   const { props } = getImageProps({
@@ -65,5 +74,5 @@ export function Photograph({
   // The alt is written out again here, because the lint rule that wants an alt on every img
   // can't see inside `props`.
   // eslint-disable-next-line @next/next/no-img-element -- getImageProps wrote this img's attributes
-  return <img {...props} alt={alt} className={LOOKS[look]} />
+  return <img {...props} alt={alt} className={LOOKS[look]} onLoad={onLoad} />
 }
