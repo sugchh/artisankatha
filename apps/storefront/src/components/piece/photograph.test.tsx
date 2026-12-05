@@ -100,4 +100,14 @@ describe("a piece's photograph", () => {
     )
     expect(html).toContain('class="block h-20 w-16 rounded-thumb bg-khadi object-cover"')
   })
+
+  it("keeps its own shape in the lightbox, rounded, as wide as its slide's square", () => {
+    const html = renderToStaticMarkup(
+      <Photograph src={SRC} width={620} sizes="620px" fetch="eager" alt="Diary" look="lightbox" />
+    )
+
+    // No khadi round it: the lightbox's dark ground shows around the photograph. A photograph
+    // taller than wide is drawn as tall as the square instead: product.spec.ts checks it (ADR 0071).
+    expect(html).toContain('class="h-auto w-full max-h-full rounded-tile object-contain"')
+  })
 })

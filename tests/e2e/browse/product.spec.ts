@@ -1117,23 +1117,40 @@ test("View larger and each photograph open the lightbox on the photograph shown,
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
     await expect(counter).toHaveText("Photo 2 of 3")
   } else {
-    // On a 1280 by 720 laptop the photograph's square takes the room under the top row up to its
-    // 620 px, larger than the 474 px a strip of thumbnails would leave it.
+    // On a 1280 by 720 laptop the photograph's square sits at the screen's middle, with the top
+    // row's 88 px kept clear under it too, larger than the 474 px a strip of thumbnails would
+    // leave it. The photograph keeps its own shape inside it, with no khadi round it (ADR 0071).
     await page.setViewportSize({ width: 1280, height: 720 })
     await expect
       .poll(() =>
         photograph("Photo 1 of 3").evaluate((node) => {
-          const square = node.parentElement?.parentElement
-          const [width, height] = [square?.offsetWidth ?? 0, square?.offsetHeight ?? 0]
-          const room = square?.parentElement?.clientHeight ?? 0
+          const row = node.parentElement
+          const box = row?.parentElement?.getBoundingClientRect()
+          const img = node.querySelector("img")?.getBoundingClientRect()
+          const natural = node.querySelector("img")
+          if (!row || !box || !img || !natural?.naturalWidth) return null
           return {
-            square: width === height,
-            boundByRoom: height === Math.min(620, room),
-            larger: width > 474,
+            square: box.width === box.height,
+            middle: Math.abs(box.top + box.height / 2 - innerHeight / 2) <= 1,
+            clearBelow: innerHeight - box.bottom >= 88,
+            larger: box.width > 474,
+            ownShape:
+              Math.abs(img.width / img.height - natural.naturalWidth / natural.naturalHeight) <
+              0.02,
+            fills: Math.round(Math.max(img.width, img.height)) === Math.round(box.width),
+            noWell: getComputedStyle(row).backgroundColor === "rgba(0, 0, 0, 0)",
           }
         })
       )
-      .toEqual({ square: true, boundByRoom: true, larger: true })
+      .toEqual({
+        square: true,
+        middle: true,
+        clearBelow: true,
+        larger: true,
+        ownShape: true,
+        fills: true,
+        noWell: true,
+      })
     // Previous is disabled on the first, Next on the last; the counter follows.
     await expect(previous).toHaveAttribute("aria-disabled", "true")
     await next.click()
@@ -1194,6 +1211,22 @@ test("a piece with one photograph opens it larger from View larger and from the 
   await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeFocused()
   await expect(dialog.getByRole("region", { name: "Photo 1 of 1", exact: true })).toBeVisible()
   await expect(dialog.locator("img")).toHaveCSS("object-fit", "contain")
+  // In its own shape, with no khadi round it, and as tall as its square, since it is taller than
+  // wide (ADR 0071).
+  await expect
+    .poll(() =>
+      dialog.locator("img").evaluate((img: HTMLImageElement) => {
+        const box = img.getBoundingClientRect()
+        const square = img.closest('[role="region"]')?.parentElement?.parentElement
+        const side = square?.getBoundingClientRect().height ?? 0
+        const natural = img.naturalWidth / img.naturalHeight
+        return {
+          ownShape: img.naturalWidth > 0 && Math.abs(box.width / box.height - natural) < 0.02,
+          fills: Math.round(box.height) === Math.round(side),
+        }
+      })
+    )
+    .toEqual({ ownShape: true, fills: true })
   // Nothing to step to: no place, no dots and no arrows, at any width.
   await expect(dialog.getByRole("status")).toHaveCount(0)
   await expect(dialog.getByRole("button")).toHaveCount(1)
