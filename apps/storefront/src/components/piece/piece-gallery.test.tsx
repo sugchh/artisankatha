@@ -3,10 +3,11 @@ import { describe, expect, it, vi } from "vitest"
 
 import { PieceGallery } from "./piece-gallery"
 
-// The gallery as the server writes it. Scrolling it by a swipe, the scrollbar and the arrow keys
-// needs a browser: product.spec.ts's case "a piece's photographs sit in one row" checks them.
+// The gallery as the server writes it, its island included. Scrolling the row, and what a dot, a
+// thumbnail and the status do once the island runs, need a browser: product.spec.ts's cases "a
+// piece's photographs sit in one row" and "the gallery's dots on a phone …" check them.
 // getImageProps reads the build's image settings, which a test doesn't have, so a stand-in hands
-// back what it was asked for, and each img shows its alt, its loading and its priority.
+// back what it was asked for, and each img shows its alt, its width, its loading and its priority.
 vi.mock("next/image", () => ({
   getImageProps: vi.fn((asked: object) => ({ props: asked })),
 }))
@@ -23,6 +24,9 @@ const values = (markup: string, tag: string, name: string) =>
     (match) => match[1]
   )
 
+/** The row's own markup, inside its section. */
+const rowOf = (markup: string) => markup.match(/<section [^>]*>(.*)<\/section>/)?.[1] ?? ""
+
 describe("a piece's gallery", () => {
   it("holds every photograph in one row the keyboard reaches, a slide each, named by its place", () => {
     const markup = draw(PHOTOS)
@@ -30,26 +34,48 @@ describe("a piece's gallery", () => {
     expect(markup).toContain(
       '<section aria-roledescription="carousel" aria-label="Photos" tabindex="0" '
     )
-    expect(values(markup, "div", "aria-roledescription")).toEqual(["slide", "slide", "slide"])
-    expect(values(markup, "div", "aria-label")).toEqual(["1 of 3", "2 of 3", "3 of 3"])
-    expect(values(markup, "img", "src")).toEqual(PHOTOS)
+    const row = rowOf(markup)
+    expect(values(row, "div", "aria-roledescription")).toEqual(["slide", "slide", "slide"])
+    expect(values(row, "div", "aria-label")).toEqual(["1 of 3", "2 of 3", "3 of 3"])
+    expect(values(row, "img", "src")).toEqual(PHOTOS)
   })
 
   it("fetches the first photograph first, and the others, out of sight, later", () => {
     const markup = draw(PHOTOS)
+    const row = rowOf(markup)
 
-    expect(values(markup, "img", "loading")).toEqual(["eager", "lazy", "lazy"])
-    expect(values(markup, "img", "fetchPriority")).toEqual(["high", "low", "low"])
-    expect(values(markup, "img", "alt")).toEqual([TITLE, TITLE, TITLE])
+    expect(values(row, "img", "loading")).toEqual(["eager", "lazy", "lazy"])
+    expect(values(row, "img", "fetchPriority")).toEqual(["high", "low", "low"])
+    expect(values(row, "img", "alt")).toEqual([TITLE, TITLE, TITLE])
     // React writes a preload link ahead of a photograph that loads at once: the first alone.
     expect(values(markup, "link", "href")).toEqual([PHOTOS[0]])
   })
 
-  it("shows a single photograph alone, with no row to scroll", () => {
+  it("names a thumbnail's button and a dot by the photograph's place, the first marked as shown", () => {
+    const markup = draw(PHOTOS)
+    const names = ["Photo 1 of 3", "Photo 2 of 3", "Photo 3 of 3"]
+
+    // The thumbnails' column from 1,024 px, the dots below 640 px, the thumbnails' row between.
+    expect(values(markup, "button", "aria-label")).toEqual([...names, ...names, ...names])
+    expect(values(markup, "button", "aria-current")).toEqual(["true", "true", "true"])
+    // Each thumbnail twice, 64 px wide and lazy, with no alt of its own: its button names it.
+    const thumbnails = markup.replace(rowOf(markup), "")
+    expect(values(thumbnails, "img", "src")).toEqual([...PHOTOS, ...PHOTOS])
+    expect(new Set(values(thumbnails, "img", "width"))).toEqual(new Set(["64"]))
+    expect(new Set(values(thumbnails, "img", "loading"))).toEqual(new Set(["lazy"]))
+    expect(new Set(values(thumbnails, "img", "alt"))).toEqual(new Set([""]))
+  })
+
+  it("says nothing in its status as the page opens", () => {
+    expect(draw(PHOTOS)).toContain('<p role="status" class="sr-only"></p>')
+  })
+
+  it("shows a single photograph alone, with no row, dot or thumbnail", () => {
     const markup = draw(["diary-front.webp"])
 
     expect(markup).not.toContain("<section")
     expect(markup).not.toContain("tabindex")
+    expect(markup).not.toContain("<button")
     expect(values(markup, "img", "alt")).toEqual([TITLE])
     expect(values(markup, "img", "fetchPriority")).toEqual(["high"])
   })
