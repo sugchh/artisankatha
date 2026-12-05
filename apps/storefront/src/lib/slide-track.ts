@@ -1,7 +1,7 @@
 // Where a gallery's row of photographs stands, worked out from what happens to it. The browser
 // scrolls and snaps the row under a swipe, the scrollbar or the arrow keys, and a dot or a
-// thumbnail scrolls it to one photograph. This keeps the record, with no DOM: the island that
-// feeds it the row's events is components/piece/gallery-track.tsx (ADR 0068).
+// thumbnail scrolls it to one photograph. This keeps the record, with no DOM: the hook that
+// feeds it the row's events is lib/use-slide-track.ts (ADR 0068, ADR 0069).
 
 /** Where the row stands. */
 export type TrackState = Readonly<{
@@ -22,6 +22,9 @@ export type TrackEvent =
 
 /** The row as the page opens: on the first photograph, with nothing said. */
 export const OPENED: TrackState = { shown: 0, target: null, rested: null }
+
+/** What a dot, a thumbnail or a status calls a photograph: its place, as in "Photo 2 of 3". */
+export const photoName = (index: number, count: number) => `Photo ${index + 1} of ${count}`
 
 /** The photograph nearest the row's scroll position, for slides as wide as the row. */
 export function nearestSlide(scrollLeft: number, width: number, count: number): number {
