@@ -1,5 +1,5 @@
 import { getImageProps } from "next/image"
-import type { SyntheticEvent } from "react"
+import type { CSSProperties, SyntheticEvent } from "react"
 
 /**
  * When the browser fetches a photograph: first, at once, when it nears the screen, or, for a
@@ -29,6 +29,18 @@ const LOOKS: Record<PhotoLook, string> = {
 }
 
 /**
+ * The lightbox's photograph, zoomed: that many times as wide as it fits, or as tall for one taller
+ * than wide. It overflows its slide, which scrolls to pan it, so it neither shrinks to the slide
+ * nor stops at its edge: Tailwind's base styles hold every img to its box's width (ADR 0072).
+ */
+function zoomed(look: PhotoLook, zoom: number): CSSProperties | undefined {
+  if (zoom <= 1) return undefined
+  const size = `${zoom * 100}%`
+  const side = look === "lightboxTall" ? { height: size } : { width: size }
+  return { ...side, maxWidth: "none", maxHeight: "none", flexShrink: 0 }
+}
+
+/**
  * A piece's photograph, written on the server as a plain img. `getImageProps` works out what
  * Next.js's `<Image>` would put on its img: the photograph's address at each width through the
  * optimiser, and the width and height that hold its place while it loads. `<Image>` is a client
@@ -41,6 +53,7 @@ export function Photograph({
   fetch,
   alt = "",
   look = "card",
+  zoom = 1,
   onLoad,
 }: {
   /** The photograph's address, or null for a piece without one. */
@@ -58,6 +71,8 @@ export function Photograph({
   alt?: string
   /** Where it is drawn: on a card, unless said otherwise. */
   look?: PhotoLook
+  /** How many times its size the lightbox draws it: 1, its whole size, unless zoomed. */
+  zoom?: number
   /** Called once the file has loaded: the lightbox reads the photograph's shape there. */
   onLoad?: (event: SyntheticEvent<HTMLImageElement>) => void
 }) {
@@ -73,6 +88,14 @@ export function Photograph({
   })
   // The alt is written out again here, because the lint rule that wants an alt on every img
   // can't see inside `props`.
-  // eslint-disable-next-line @next/next/no-img-element -- getImageProps wrote this img's attributes
-  return <img {...props} alt={alt} className={LOOKS[look]} onLoad={onLoad} />
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- getImageProps wrote this img's attributes
+    <img
+      {...props}
+      alt={alt}
+      className={LOOKS[look]}
+      style={{ ...props.style, ...zoomed(look, zoom) }}
+      onLoad={onLoad}
+    />
+  )
 }

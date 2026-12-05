@@ -5,8 +5,8 @@ import { describe, expect, it, vi } from "vitest"
 import { GalleryViewer } from "./gallery-viewer"
 
 // The lightbox drawn open, with Base UI's Dialog parts replaced by plain elements: a portal draws
-// nothing on the server. Its swipes, its focus and its layout need a browser: product.spec.ts's
-// case "View larger …" checks them. getImageProps hands back what it was asked for, as in
+// nothing on the server. Its swipes, its zoom, its focus and its layout need a browser:
+// product.spec.ts's case "View larger …" checks them. getImageProps hands back what it was asked for, as in
 // piece-gallery.test.tsx.
 vi.mock("next/image", () => ({
   getImageProps: vi.fn((asked: object) => ({ props: asked })),
@@ -92,12 +92,36 @@ describe("the gallery's lightbox", () => {
     expect(draw()).toMatch(/<button type="button" aria-label="Close" class="[^"]*">/)
   })
 
-  it("gives a piece with one photograph no place, no dots and no arrows: Close is its one button", () => {
+  it("zooms by Zoom out and Zoom in from 768 px, and opens whole, where Zoom out is disabled", () => {
+    const zoom = [...draw().matchAll(/<button [^>]*aria-label="(Zoom (?:out|in))"[^>]*>/g)]
+
+    expect(zoom.map((button) => button[1])).toEqual(["Zoom out", "Zoom in"])
+    expect(zoom.map((button) => /aria-disabled="true"/.test(button[0]))).toEqual([true, false])
+    // A phone pinches and double taps instead (ADR 0072).
+    expect(zoom.every((button) => /class="[^"]*\bhidden md:inline-flex\b/.test(button[0]))).toBe(
+      true
+    )
+  })
+
+  it("draws the photograph shown whole under the zoom-in cursor, and keeps a pinch for itself", () => {
+    const markup = draw()
+    const region = markup.match(/<div role="region"[^>]*>/)?.[0] ?? ""
+
+    expect(region).toMatch(/\bcursor-zoom-in\b/)
+    // A finger still pans, and the browser never zooms the page under the photograph (ADR 0072).
+    expect(region).toMatch(/\btouch-pan-x touch-pan-y\b/)
+    expect(values(markup, "img", "style")).toEqual([])
+    expect(new Set(values(markup, "img", "sizes"))).toEqual(
+      new Set(["(min-width: 48rem) 620px, calc(100vw - 1.5rem)"])
+    )
+  })
+
+  it("gives a piece with one photograph no place, no dots and no arrows: Close and the zoom", () => {
     const markup = draw(0, PHOTOS.slice(0, 1))
 
     expect(values(markup, "img", "src")).toEqual(PHOTOS.slice(0, 1))
     expect(markup).toMatch(/<div role="region" aria-label="Photo 1 of 1" tabindex="0"/)
     expect(markup).not.toContain('role="status"')
-    expect(values(markup, "button", "aria-label")).toEqual(["Close"])
+    expect(values(markup, "button", "aria-label")).toEqual(["Zoom out", "Zoom in", "Close"])
   })
 })

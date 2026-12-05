@@ -25,7 +25,7 @@ import {
 // close."), so they wait for slice 27 too, and the store's own case for the band stands in until
 // then (ADR 0068); the one at 639 px expects a square well, where the old store's was 4:5
 // (ADR 0070). The lightbox's case waits for slice 27 too, since it reads a small batch's caption:
-// the store's own lightbox case stands in, and lesson 67 adds the zoom to it (ADR 0069, ADR 0070).
+// the store's own lightbox case stands in, and zooms as the old one does (ADR 0069, ADR 0072).
 //
 // The product journey (04 T4.5, E.4.4, E.3, E.7, E.9): the seeded pieces the
 // CI stack publishes, browsed through Caddy, in the four demo states the
@@ -1027,11 +1027,11 @@ test("from 640 to 1023 px the gallery's thumbnails run in a row under a square p
   }
 })
 
-test("View larger and each photograph open the lightbox on the photograph shown, which steps by its dots on a phone and its arrows from 768 px, and gives the focus back on Escape", async ({
+test("View larger and each photograph open the lightbox on the photograph shown, which steps by its dots on a phone and its arrows from 768 px, zooms by a pinch, a double tap and its buttons, and gives the focus back on Escape", async ({
   page,
   isMobile,
 }) => {
-  // The old case above reads a small batch's caption and zooms: slice 27 and lesson 67.
+  // The old case above also reads a small batch's caption, which waits for slice 27.
   await page.goto(DIARY)
   const main = page.getByRole("main")
   const viewLarger = main.getByRole("button", { name: "View larger", exact: true })
@@ -1080,8 +1080,9 @@ test("View larger and each photograph open the lightbox on the photograph shown,
   const previous = dialog.getByRole("button", { name: "Previous photo" })
   const next = dialog.getByRole("button", { name: "Next photo" })
   if (isMobile) {
-    // A phone swipes or presses a dot: no arrows, and no hint in words.
+    // A phone swipes, presses a dot or pinches: no arrows, no zoom buttons and no hint in words.
     await expect(next).toBeHidden()
+    await expect(dialog.getByRole("button", { name: "Zoom in" })).toBeHidden()
     await expect(dialog.getByText(/^Swipe for the next photo/)).toHaveCount(0)
     // A 24 px dot per photograph, under the photograph; the pressed one is current.
     const dot = dialog.getByRole("button", { name: "Photo 3 of 3", exact: true })
@@ -1116,6 +1117,65 @@ test("View larger and each photograph open the lightbox on the photograph shown,
     }
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
     await expect(counter).toHaveText("Photo 2 of 3")
+
+    // Two fingers spread apart zoom the photograph shown about the point between them: three times
+    // as far apart, three times the size, its middle kept in the middle (ADR 0072). They go down
+    // once the row has come to rest on it.
+    await expect
+      .poll(() =>
+        photograph("Photo 2 of 3").evaluate(
+          (node: HTMLElement) =>
+            Math.abs((node.parentElement?.scrollLeft ?? 0) - node.offsetLeft) < 1
+        )
+      )
+      .toBe(true)
+    const square = (await photograph("Photo 2 of 3").boundingBox())!
+    const [x, middle] = [square.x + square.width / 2, square.y + square.height / 2]
+    const fingers = (spread: number) => [
+      { x: x - spread, y: middle, id: 1 },
+      { x: x + spread, y: middle, id: 2 },
+    ]
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: fingers(30) })
+    for (const spread of [50, 70, 90]) {
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: fingers(spread),
+      })
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)))
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+    const zoomed = photograph("Photo 2 of 3, zoomed")
+    await expect
+      .poll(() =>
+        zoomed.evaluate((node) => {
+          const img = node.querySelector("img")!.getBoundingClientRect()
+          return {
+            level: Math.round((Math.max(img.width, img.height) / node.clientWidth) * 10) / 10,
+            middle: Math.abs(node.scrollLeft + node.clientWidth / 2 - node.scrollWidth / 2) <= 1,
+          }
+        })
+      )
+      .toEqual({ level: 3, middle: true })
+    // One finger then pans the photograph, and the row holds still.
+    const panned = await zoomed.evaluate((node) => node.scrollLeft)
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: x + 60, y: middle, id: 1 }],
+    })
+    for (let step = 1; step <= 6; step++) {
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: x + 60 - step * 20, y: middle, id: 1 }],
+      })
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)))
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+    await expect.poll(() => zoomed.evaluate((node) => node.scrollLeft)).toBeGreaterThan(panned)
+    await expect(counter).toHaveText("Photo 2 of 3")
+    // A double tap takes it back to whole size.
+    await page.touchscreen.tap(x, middle)
+    await page.touchscreen.tap(x, middle)
+    await expect(photograph("Photo 2 of 3")).toBeVisible()
   } else {
     // On a 1280 by 720 laptop the photograph's square sits at the screen's middle, with the top
     // row's 88 px kept clear under it too, larger than the 474 px a strip of thumbnails would
@@ -1171,6 +1231,71 @@ test("View larger and each photograph open the lightbox on the photograph shown,
     await page.keyboard.press("ArrowLeft")
     await expect(counter).toHaveText("Photo 1 of 3")
     await expect(photograph("Photo 1 of 3")).toBeFocused()
+
+    // Zoom in draws the photograph twice its size, about its middle, and its square scrolls to pan
+    // it. The browser picks a wider file from the same srcset (ADR 0072).
+    const zoomIn = dialog.getByRole("button", { name: "Zoom in" })
+    const zoomOut = dialog.getByRole("button", { name: "Zoom out" })
+    const file = (name: string) =>
+      photograph(name)
+        .locator("img")
+        // Empty while the browser swaps files, though it still draws the one it had.
+        .evaluate((img: HTMLImageElement) =>
+          img.currentSrc ? Number(new URL(img.currentSrc).searchParams.get("w")) : 0
+        )
+    const whole = await file("Photo 1 of 3")
+    await expect(zoomOut).toHaveAttribute("aria-disabled", "true")
+    await zoomIn.click()
+    const zoomed = photograph("Photo 1 of 3, zoomed")
+    await expect
+      .poll(() =>
+        zoomed.evaluate((node) => {
+          const img = node.querySelector("img")!.getBoundingClientRect()
+          return {
+            level: Math.round((Math.max(img.width, img.height) / node.clientWidth) * 10) / 10,
+            middle:
+              Math.abs(node.scrollLeft + node.clientWidth / 2 - node.scrollWidth / 2) <= 1 &&
+              Math.abs(node.scrollTop + node.clientHeight / 2 - node.scrollHeight / 2) <= 1,
+          }
+        })
+      )
+      .toEqual({ level: 2, middle: true })
+    await expect.poll(() => file("Photo 1 of 3, zoomed")).toBeGreaterThan(whole)
+    await expectAccessible(page)
+    // The arrow keys pan the zoomed photograph now, and step no more.
+    await zoomed.focus()
+    const scrolled = await zoomed.evaluate((node) => node.scrollLeft)
+    await page.keyboard.press("ArrowRight")
+    await expect.poll(() => zoomed.evaluate((node) => node.scrollLeft)).toBeGreaterThan(scrolled)
+    await expect(counter).toHaveText("Photo 1 of 3")
+    // Zoom in stops at four times, and Zoom out at whole size.
+    await zoomIn.click()
+    await zoomIn.click()
+    await expect(zoomIn).toHaveAttribute("aria-disabled", "true")
+    for (let step = 0; step < 3; step++) await zoomOut.click()
+    await expect(zoomOut).toHaveAttribute("aria-disabled", "true")
+    await expect(photograph("Photo 1 of 3")).toBeVisible()
+    // A double click zooms to twice and keeps the point under the pointer under it. A second goes
+    // back to whole size.
+    const rest = (await photograph("Photo 1 of 3").locator("img").boundingBox())!
+    const [x, y] = [rest.x + rest.width / 4, rest.y + rest.height / 2]
+    await page.mouse.dblclick(x, y)
+    await expect
+      .poll(async () => {
+        const img = (await zoomed.locator("img").boundingBox())!
+        return [((x - img.x) / img.width).toFixed(2), ((y - img.y) / img.height).toFixed(2)]
+      })
+      .toEqual(["0.25", "0.50"])
+    await page.mouse.dblclick(x, y)
+    await expect(photograph("Photo 1 of 3")).toBeVisible()
+    // Next shows the next photograph whole.
+    await zoomIn.click()
+    await next.click()
+    await expect(counter).toHaveText("Photo 2 of 3")
+    await expect(photograph("Photo 2 of 3")).toBeVisible()
+    await expect(zoomOut).toHaveAttribute("aria-disabled", "true")
+    await previous.click()
+    await expect(counter).toHaveText("Photo 1 of 3")
   }
   await expectAccessible(page)
   await page.keyboard.press("Escape")
@@ -1194,8 +1319,9 @@ test("View larger and each photograph open the lightbox on the photograph shown,
   await expect(photo).toBeFocused()
 })
 
-test("a piece with one photograph opens it larger from View larger and from the photograph, with no place, dots or arrows", async ({
+test("a piece with one photograph opens it larger from View larger and from the photograph, with no place, dots or arrows, and zooms it", async ({
   page,
+  isMobile,
 }) => {
   await page.goto("/products/lord-krishna-wall-art")
   const main = page.getByRole("main")
@@ -1227,9 +1353,33 @@ test("a piece with one photograph opens it larger from View larger and from the 
       })
     )
     .toEqual({ ownShape: true, fills: true })
-  // Nothing to step to: no place, no dots and no arrows, at any width.
+  // Nothing to step to: no place, no dots and no arrows, at any width. Close is its one button on a
+  // phone, and Zoom out and Zoom in join it from 768 px.
   await expect(dialog.getByRole("status")).toHaveCount(0)
-  await expect(dialog.getByRole("button")).toHaveCount(1)
+  await expect(dialog.getByRole("button")).toHaveCount(isMobile ? 1 : 3)
+  // It zooms as any photograph does: twice as tall as its square, which pans it (ADR 0072).
+  const square = dialog.getByRole("region", { name: "Photo 1 of 1", exact: true })
+  const box = (await square.boundingBox())!
+  if (isMobile) {
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+  } else {
+    await dialog.getByRole("button", { name: "Zoom in" }).click()
+  }
+  const zoomed = dialog.getByRole("region", { name: "Photo 1 of 1, zoomed", exact: true })
+  await expect
+    .poll(() =>
+      zoomed.evaluate(
+        (node) =>
+          Math.round(node.querySelector("img")!.getBoundingClientRect().height) ===
+            node.clientHeight * 2 && node.scrollHeight > node.clientHeight
+      )
+    )
+    .toBe(true)
+  if (!isMobile) {
+    await dialog.getByRole("button", { name: "Zoom out" }).click()
+    await expect(square).toBeVisible()
+  }
   // axe reads the colours as drawn, so it waits for the lightbox's 280 ms fade to end.
   await page.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)))
   await expectAccessible(page)
