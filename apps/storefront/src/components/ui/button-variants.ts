@@ -64,7 +64,7 @@ export const stepperFrame = "flex min-h-12 items-center rounded-pill border bord
 export const stepButton =
   "flex size-11 items-center justify-center rounded-pill text-h3 not-aria-disabled:hover:bg-khadi aria-disabled:text-dust"
 
-// The lightbox's two controls, on its kajal backdrop at 92 percent (DESIGN.md, Colors). Its words
+// The lightbox's controls, on its kajal backdrop at 92 percent (DESIGN.md, Colors). Their words
 // and icons are cotton there, and so is the focus line.
 const ON_KAJAL = "focus-visible:outline-cotton"
 
@@ -80,3 +80,10 @@ export const lightboxClose = `${BASE} ${ON_KAJAL} border-jute text-cotton hover:
  * chevron, so it never reads as a live arrow. The lightbox places them and shows them.
  */
 export const lightboxStep = `${ON_KAJAL} size-14 items-center justify-center rounded-pill border border-transparent bg-cotton text-kajal transition-[color,background-color,border-color] not-aria-disabled:hover:bg-khadi aria-disabled:border-sutli aria-disabled:bg-transparent aria-disabled:text-sutli [&_svg]:size-6`
+
+/**
+ * Zoom out and Zoom in, in the lightbox's top row from 768 px: 44 px circles with no edge round a
+ * cotton icon, khadi under the pointer with a kajal icon. At either end the icon turns sutli, which
+ * still reads on the backdrop. The lightbox shows them.
+ */
+export const lightboxZoom = `${ON_KAJAL} size-11 items-center justify-center rounded-pill border border-transparent text-cotton transition-[color,background-color,border-color] not-aria-disabled:hover:bg-khadi not-aria-disabled:hover:text-kajal aria-disabled:text-sutli [&_svg]:size-5`

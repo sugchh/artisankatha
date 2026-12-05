@@ -1,9 +1,10 @@
-import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react"
+import { ChevronLeftIcon, ChevronRightIcon, XIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react"
 import {
   useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
+  type MouseEvent,
   type RefObject,
   type SyntheticEvent,
 } from "react"
@@ -11,19 +12,31 @@ import {
 import { DotPager } from "@/components/piece/dot-pager"
 import { Photograph } from "@/components/piece/photograph"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog"
-import { lightboxClose, lightboxStep } from "@/components/ui/button-variants"
+import { lightboxClose, lightboxStep, lightboxZoom } from "@/components/ui/button-variants"
 import { photoName } from "@/lib/slide-track"
 import { useSlideTrack } from "@/lib/use-slide-track"
+import { anchoredScroll, clampZoom, doubleTapZoom, stepZoom } from "@/lib/zoom"
 
 // The lightbox's photograph fits a square of up to 620 px, the screen's width less 24 px on a phone.
 const SIZES = "(min-width: 48rem) 620px, calc(100vw - 1.5rem)"
+// Zoomed, it is drawn that many times as wide, so the browser picks a wider file from the same
+// srcset. By whole levels, so a pinch asks for a file at 2, 3 and 4 times, not at every move.
+const zoomedSizes = (level: number) => {
+  const whole = Math.ceil(level)
+  return `(min-width: 48rem) ${620 * whole}px, calc((100vw - 1.5rem) * ${whole})`
+}
+
+/** A point on the screen, as a pointer or a touch gives it. */
+type Point = { clientX: number; clientY: number }
 
 /**
  * The gallery's lightbox: a piece's photographs over kajal at 92 percent, one at a time, whole and
  * in their own shape, at the screen's middle (ADR 0071). Above them the piece's name, the
  * photograph's place and Close, which takes the focus. Below 768 px the dots sit under the square, and from 768 px Previous and Next stand beside
  * it. A swipe, the arrow keys, a dot or an arrow moves to another photograph. A piece with one
- * photograph has no place, no dots and no arrows (ADR 0070). Escape or Close closes
+ * photograph has no place, no dots and no arrows (ADR 0070). A double tap, or Zoom in and Zoom out
+ * from 768 px, zooms the photograph shown up to four times, and its square scrolls to pan it
+ * (ADR 0072). Escape or Close closes
  * it, and the focus goes back to the control that opened it. The gallery's island fetches this
  * module, Base UI with it, when a shopper first reaches for "View larger" or a photograph
  * (ADR 0069), so it runs in the browser without a directive of its own.
@@ -76,6 +89,13 @@ function Lightbox({
   // One photograph has nothing to step to.
   const steps = count > 1
   const { track, show, row } = useSlideTrack<HTMLDivElement>(count, start)
+  // How far the photograph shown is zoomed. Another photograph shown starts whole: React's docs set
+  // state while drawing for a value that follows one from the draw before.
+  const [zoom, setZoom] = useState({ slide: start, level: 1 })
+  if (zoom.slide !== track.shown) setZoom({ slide: track.shown, level: 1 })
+  const level = zoom.level
+  // The point a zoom holds still, kept until the photograph is drawn at its new size.
+  const anchor = useRef<{ x: number; y: number; left: number; top: number; from: number }>(null)
   // A photograph taller than wide fills its square's height, the others its width. Medusa stores
   // no photograph's shape, so the lightbox reads it from each file once it has loaded (ADR 0071).
   const [tall, setTall] = useState<ReadonlySet<string>>(() => new Set())
@@ -93,12 +113,48 @@ function Lightbox({
     }
   }, [track.shown, row.ref])
 
+  // The zoomed photograph keeps the point under the fingers, the pointer or the middle where it was.
+  useLayoutEffect(() => {
+    const slide = row.ref.current?.children[track.shown]
+    const from = anchor.current
+    anchor.current = null
+    if (!slide || !from) return
+    slide.scrollTo({
+      left: anchoredScroll(from.left, from.x, from.from, level),
+      top: anchoredScroll(from.top, from.y, from.from, level),
+      behavior: "instant",
+    })
+  })
+
   const go = (slide: number) => {
     if (slide >= 0 && slide < count && slide !== track.shown) show(slide)
   }
 
+  const zoomTo = (next: number, at?: Point) => {
+    const slide = row.ref.current?.children[track.shown]
+    const photo = slide?.querySelector("img")
+    const to = clampZoom(next)
+    if (!slide || !photo || to === level) return
+    const frame = slide.getBoundingClientRect()
+    const box = photo.getBoundingClientRect()
+    anchor.current = {
+      x: at ? at.clientX - frame.left : frame.width / 2,
+      y: at ? at.clientY - frame.top : frame.height / 2,
+      // How far the photograph's edge lies before its square's: its scroll once it overflows, and
+      // less than nothing while it is smaller and centred. anchoredScroll takes it as the scroll.
+      left: frame.left - box.left,
+      top: frame.top - box.top,
+      from: level,
+    }
+    setZoom({ slide: track.shown, level: to })
+  }
+
+  // A double tap, or a double click, zooms about the point under it.
+  const onDoubleClick = (event: MouseEvent<HTMLDivElement>) => zoomTo(doubleTapZoom(level), event)
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    // Zoomed, the arrow keys pan the photograph: its square scrolls by itself.
+    if (level > 1 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     const by = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0
     if (by === 0) return
     event.preventDefault()
@@ -117,10 +173,31 @@ function Lightbox({
             </p>
           ) : null}
         </div>
-        <DialogClose ref={close} aria-label="Close" className={lightboxClose}>
-          <span className="hidden md:inline">Close</span>
-          <XIcon size={20} focusable="false" />
-        </DialogClose>
+        <div className="flex shrink-0 items-center gap-2">
+          {/* A phone pinches and double taps: the buttons show from 768 px. */}
+          <button
+            type="button"
+            aria-label="Zoom out"
+            aria-disabled={stepZoom(level, -1) === level || undefined}
+            onClick={() => zoomTo(stepZoom(level, -1))}
+            className={`${lightboxZoom} hidden md:inline-flex`}
+          >
+            <ZoomOutIcon size={20} focusable="false" />
+          </button>
+          <button
+            type="button"
+            aria-label="Zoom in"
+            aria-disabled={stepZoom(level, 1) === level || undefined}
+            onClick={() => zoomTo(stepZoom(level, 1))}
+            className={`${lightboxZoom} hidden md:inline-flex`}
+          >
+            <ZoomInIcon size={20} focusable="false" />
+          </button>
+          <DialogClose ref={close} aria-label="Close" className={lightboxClose}>
+            <span className="hidden md:inline">Close</span>
+            <XIcon size={20} focusable="false" />
+          </DialogClose>
+        </div>
       </div>
 
       {/* On a phone 24 px stays clear under the dots, so they never sit on the screen's edge. From
@@ -141,29 +218,37 @@ function Lightbox({
           ) : null}
           <div
             {...row}
-            className="flex size-full touch-manipulation snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] motion-safe:scroll-smooth"
+            // Zoomed, the row holds still, so a swipe pans the photograph.
+            className={`flex size-full touch-manipulation snap-x snap-mandatory overflow-y-hidden overscroll-x-contain [scrollbar-width:none] motion-safe:scroll-smooth ${level > 1 ? "overflow-x-hidden" : "overflow-x-auto"}`}
           >
             {photos.map((src, index) => {
               const shown = index === track.shown
+              const zoomed = shown && level > 1
               return (
                 // The photograph shown is a region the focus can reach, named by its place. The
-                // others are hidden from a screen reader until they are shown.
+                // others are hidden from a screen reader until they are shown. A finger pans, and a
+                // pinch is the lightbox's: the browser never zooms the page under a photograph.
+                // Zoomed, the square scrolls, with `safe` centring so no side is out of reach.
                 <div
                   key={src}
                   role={shown ? "region" : undefined}
-                  aria-label={shown ? photoName(index, count) : undefined}
+                  aria-label={
+                    shown ? `${photoName(index, count)}${zoomed ? ", zoomed" : ""}` : undefined
+                  }
                   aria-hidden={shown ? undefined : true}
                   tabIndex={shown ? 0 : -1}
-                  className="focus-inset flex size-full shrink-0 snap-center items-center justify-center"
+                  onDoubleClick={shown ? onDoubleClick : undefined}
+                  className={`focus-inset flex size-full shrink-0 snap-center items-center-safe justify-center-safe touch-pan-x touch-pan-y ${zoomed ? "cursor-zoom-out overflow-auto overscroll-contain rounded-tile" : "cursor-zoom-in"}`}
                 >
                   <Photograph
                     src={src}
                     alt={title}
                     width={620}
-                    sizes={SIZES}
+                    sizes={zoomed ? zoomedSizes(level) : SIZES}
                     // The photograph shown and its two neighbours load at once, the rest on the way.
                     fetch={Math.abs(index - track.shown) <= 1 ? "eager" : "lazy"}
                     look={tall.has(src) ? "lightboxTall" : "lightbox"}
+                    zoom={shown ? level : 1}
                     onLoad={measure(src)}
                   />
                 </div>
