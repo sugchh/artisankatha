@@ -18,11 +18,12 @@ import {
 } from "./checks"
 
 // Brought whole from the old repo in lesson 63 (ADR 0011). The not-found case and the store's own
-// cases at the end run. The rest wait for their slice: the gallery's thumbnails, dots and
-// lightbox for lessons 64 and 65 of slice 38, the buy column under the pinned row for slice 23,
-// the buy bar for slice 48, the delivery check for slice 40, and every case that reads a piece's
-// facts (its craft and place, its stock, an assorted design, a made-to-order piece, a sold one)
-// for slice 27 (ADR 0067).
+// cases at the end run. The rest wait for their slice: the lightbox for lesson 65 of slice 38,
+// the buy column under the pinned row for slice 23, the buy bar for slice 48, the delivery check
+// for slice 40, and every case that reads a piece's facts (its craft and place, its stock, an
+// assorted design, a made-to-order piece, a sold one) for slice 27 (ADR 0067). The gallery's two
+// band cases name each thumbnail by its shot ("Up close."), so they wait for slice 27 too, and the
+// store's own case for the band stands in until then (ADR 0068).
 //
 // The product journey (04 T4.5, E.4.4, E.3, E.7, E.9): the seeded pieces the
 // CI stack publishes, browsed through Caddy, in the four demo states the
@@ -246,7 +247,7 @@ test.skip("slice 27: a product page shows the piece, its provenance, its price a
 /** The screen's height in the gallery's band journeys. */
 const BAND_HEIGHT = 900
 
-test.skip("slice 38: from 640 to 767 px the gallery's thumbnails run in a row under a photograph no taller than 60 % of the screen, with no dots", async ({
+test.skip("slice 27: from 640 to 767 px the gallery's thumbnails run in a row under a photograph no taller than 60 % of the screen, with no dots", async ({
   page,
   isMobile,
 }) => {
@@ -280,7 +281,7 @@ test.skip("slice 38: from 640 to 767 px the gallery's thumbnails run in a row un
   }
 })
 
-test.skip("slice 38: at 639 px the gallery keeps the phone's dots under a 4:5 photograph", async ({
+test.skip("slice 27: at 639 px the gallery keeps the phone's dots under a 4:5 photograph", async ({
   page,
   isMobile,
 }) => {
@@ -933,6 +934,7 @@ test("a piece's trail ends at its kind, on a phone as the way back, and About th
 
 test("a piece's photographs sit in one row that the keyboard reaches and moves a photograph at a time", async ({
   page,
+  isMobile,
 }) => {
   await page.goto(DIARY)
   const main = page.getByRole("main")
@@ -943,9 +945,10 @@ test("a piece's photographs sit in one row that the keyboard reaches and moves a
   const imgs = photos.getByRole("img", { name: "Sky Blue Floral Diary" })
   await expect(imgs.first()).toHaveAttribute("fetchpriority", "high")
   await expect(imgs.nth(1)).toHaveAttribute("fetchpriority", "low")
-  // The row comes next after the trail, and an arrow key moves it on by one whole photograph.
+  // The row comes next after the trail, and after the three thumbnails that stand at its left from
+  // 1024 px. An arrow key moves it on by one whole photograph.
   await main.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link").last().focus()
-  await page.keyboard.press("Tab")
+  for (let press = 0; press < (isMobile ? 1 : 4); press += 1) await page.keyboard.press("Tab")
   await expect(photos).toBeFocused()
   const place = () => photos.evaluate((row) => row.scrollLeft / row.clientWidth)
   await page.keyboard.press("ArrowRight")
@@ -956,6 +959,68 @@ test("a piece's photographs sit in one row that the keyboard reaches and moves a
   await page.keyboard.press("ArrowLeft")
   await expect.poll(place).toBeCloseTo(0, 2)
   await expectNoOverflow(page)
+})
+
+test("the gallery's dots on a phone, and its thumbnails at its left from 1024 px, move the row, mark the photograph shown, and say its place", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto(DIARY)
+  const main = page.getByRole("main")
+  const photos = main.getByRole("region", { name: "Photos" })
+  const place = () => photos.evaluate((row) => row.scrollLeft / row.clientWidth)
+  const photo = (n: number) => main.getByRole("button", { name: `Photo ${n} of 3`, exact: true })
+  const said = main.getByRole("status").filter({ hasText: /^Photo \d of 3$/ })
+  // A dot is a 24 px button under the row. A thumbnail stands at the row's left.
+  await expect(photo(1)).toBeVisible()
+  const row = (await photos.boundingBox())!
+  const first = (await photo(1).boundingBox())!
+  if (isMobile) {
+    expect(first.width).toBe(24)
+    expect(first.y).toBeGreaterThan(row.y + row.height)
+  } else expect(first.x + first.width).toBeLessThan(row.x)
+  await expect(photo(1)).toHaveAttribute("aria-current", "true")
+  await expect(said).toHaveCount(0)
+  await photo(3).click()
+  await expect(photo(3)).toHaveAttribute("aria-current", "true")
+  await expect(photo(1)).not.toHaveAttribute("aria-current")
+  await expect.poll(place).toBeCloseTo(2, 2)
+  await expect(said).toHaveText("Photo 3 of 3")
+  // The row moved by its own keys marks and says its new place as well.
+  await photos.focus()
+  await page.keyboard.press("ArrowLeft")
+  await expect.poll(place).toBeCloseTo(1, 2)
+  await expect(photo(2)).toHaveAttribute("aria-current", "true")
+  await expect(said).toHaveText("Photo 2 of 3")
+  await expectAccessible(page)
+})
+
+test("from 640 to 1023 px the gallery's thumbnails run in a row under a photograph no taller than 60 % of the screen, and at 639 px its dots sit under a 4:5 photograph", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "the band is wider than the phone's 360 px")
+  // The two old band cases above wait for each thumbnail's name by its shot (slice 27).
+  for (const width of [639, 640, 1023]) {
+    await page.setViewportSize({ width, height: BAND_HEIGHT })
+    await page.goto(DIARY)
+    const main = page.getByRole("main")
+    const slide = main.getByRole("region", { name: "Photos" }).getByRole("group").first()
+    const marker = main.getByRole("button", { name: "Photo 2 of 3", exact: true })
+    await expect(marker).toBeVisible()
+    const well = (await slide.boundingBox())!
+    const second = (await marker.boundingBox())!
+    expect(second.y).toBeGreaterThan(well.y + well.height)
+    if (width === 639) {
+      expect(second.width).toBe(24)
+      expect(well.height).toBeCloseTo((well.width * 5) / 4, 0)
+    } else {
+      // A 64 px photograph, 3 px inside its 2 px ring.
+      expect(second.width).toBe(74)
+      expect(well.height).toBeLessThanOrEqual(BAND_HEIGHT * 0.6 + 1)
+    }
+    await expectNoOverflow(page)
+  }
 })
 
 test("from 1024 px the buy column stands beside the gallery, 24 px under the screen's top at 1440 × 900, and scrolls with the page at 1280 × 800", async ({
