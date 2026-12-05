@@ -341,6 +341,9 @@ for (const [width, space, strip] of [
     test.skip(isMobile, "the desktop run sets each width itself")
     await page.setViewportSize({ width, height: 900 })
     await page.goto("/")
+    // React may swap the row's stand-in links for its streamed ones after the load: a link found
+    // before the swap is gone after it, and its box reads null (lesson 68).
+    await waitForStreamedSections(page)
     const row = (await headerRow(page).boundingBox())!
     const nav = banner(page).getByRole("navigation", { name: "Primary" })
     const links = nav.getByRole("link")
