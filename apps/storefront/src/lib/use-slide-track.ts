@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef } from "react"
+import { useLayoutEffect, useReducer, useRef } from "react"
 
 import { nearestSlide, nextTrack, OPENED } from "@/lib/slide-track"
 
@@ -8,13 +8,14 @@ const REST_WAIT = 100
 /**
  * A row of photographs that the browser scrolls and snaps, and the record of where it stands: the
  * gallery's row and the lightbox's. It feeds the row's events to `nextTrack` and scrolls the row
- * to a photograph for a press. Spread `row` on the scrolling element.
+ * to a photograph for a press. Spread `row` on the scrolling element. The row starts on `start`,
+ * or, with none, where it stands when the script runs, for a shopper who swiped before.
  */
-export function useSlideTrack(count: number) {
-  const ref = useRef<HTMLElement>(null)
+export function useSlideTrack<Row extends HTMLElement = HTMLElement>(count: number, start = 0) {
+  const ref = useRef<Row>(null)
   const frame = useRef(0)
   const wait = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const [track, dispatch] = useReducer(nextTrack, OPENED)
+  const [track, dispatch] = useReducer(nextTrack, start, (slide) => ({ ...OPENED, shown: slide }))
 
   const nearest = () => {
     const node = ref.current
@@ -23,12 +24,13 @@ export function useSlideTrack(count: number) {
   const rest = () => dispatch({ type: "rest", nearest: nearest() })
   const handBack = () => dispatch({ type: "handBack" })
 
-  // A shopper may swipe before the script runs. The record starts where the row stands.
-  useEffect(() => {
+  // Before the first paint, so a lightbox never shows its first photograph on the way to its own.
+  useLayoutEffect(() => {
     const node = ref.current
     if (!node) return
+    if (start > 0) node.scrollTo({ left: start * node.clientWidth, behavior: "instant" })
     dispatch({ type: "scroll", nearest: nearestSlide(node.scrollLeft, node.clientWidth, count) })
-  }, [count])
+  }, [count, start])
 
   /** Scrolls the row to a photograph: smoothly, or at once under reduced motion. */
   const show = (slide: number) => {
