@@ -1,27 +1,56 @@
 "use client"
 
-import type { ReactNode } from "react"
+import { useRef, useState, type MouseEvent, type ReactNode } from "react"
 
 import { DotPager } from "@/components/piece/dot-pager"
+import { flushLink } from "@/components/ui/button-variants"
+import { useOnDemand } from "@/lib/on-demand"
 import { photoName } from "@/lib/slide-track"
 import { useSlideTrack } from "@/lib/use-slide-track"
+
+// The lightbox, with Base UI's Dialog under it, is a module of its own, fetched when a shopper
+// first reaches for "View larger" or a photograph, by pointer or by focus (ADR 0069).
+const loadViewer = () => import("@/components/piece/gallery-viewer")
 
 /**
  * The gallery's island, over the row of photographs: dots under it below 640 px, a row of
  * thumbnails under it to 1,023 px, a column of them at its left from 1,024 px, and the place said
  * once the row comes to rest. The browser still scrolls and snaps the row under a swipe or the
  * arrow keys, with or without this script. The photographs come drawn from the server, so the
- * island holds no image code, and its classes are joined as written (ADR 0068).
+ * island holds no image code, and its classes are joined as written (ADR 0068). "View larger" and
+ * each photograph open the lightbox on the photograph shown.
  */
 export function GalleryTrack({
+  photos,
+  title,
   slides,
   thumbnails,
 }: {
+  /** The photographs' addresses, for the lightbox to draw. */
+  photos: readonly string[]
+  title: string
   slides: readonly ReactNode[]
   thumbnails: readonly ReactNode[]
 }) {
   const count = slides.length
   const { track, show, row } = useSlideTrack(count)
+  const opener = useRef<HTMLElement>(null)
+  const viewer = useOnDemand(loadViewer)
+  const [viewing, setViewing] = useState(false)
+  const [start, setStart] = useState(0)
+
+  /** Opens the lightbox on a photograph, and keeps the control that opened it for the focus. */
+  const view = async (event: MouseEvent<HTMLElement>, slide: number) => {
+    opener.current = event.currentTarget
+    setStart(slide)
+    setViewing(await viewer.fetch())
+  }
+  const trigger = {
+    type: "button",
+    "aria-haspopup": "dialog",
+    onPointerEnter: viewer.warm,
+    onFocus: viewer.warm,
+  } as const
 
   /** The thumbnails, a button each, the one shown inside a 2 px kajal ring. */
   const thumbnailButtons = (place: string) => (
@@ -64,7 +93,16 @@ export function GalleryTrack({
             aria-label={`${index + 1} of ${count}`}
             className="w-full shrink-0 snap-center"
           >
-            {slide}
+            {/* A pointer's way in, out of the tab order: "View larger" is the keyboard's. */}
+            <button
+              {...trigger}
+              tabIndex={-1}
+              aria-label={`View larger: ${title}`}
+              onClick={(event) => view(event, index)}
+              className="block w-full cursor-zoom-in noscript:cursor-auto"
+            >
+              {slide}
+            </button>
           </div>
         ))}
       </section>
@@ -75,10 +113,27 @@ export function GalleryTrack({
         tone="cotton"
         className="mt-3 sm:hidden noscript:hidden"
       />
+      <button
+        {...trigger}
+        onClick={(event) => view(event, track.shown)}
+        className={`${flushLink} mt-2 noscript:hidden lg:col-start-2 lg:justify-self-start`}
+      >
+        View larger
+      </button>
       {thumbnailButtons("mt-3 hidden flex-wrap gap-3 sm:flex lg:hidden")}
       <p role="status" className="sr-only">
         {track.rested === null ? "" : photoName(track.rested, count)}
       </p>
+      {viewer.module ? (
+        <viewer.module.GalleryViewer
+          photos={photos}
+          title={title}
+          start={start}
+          open={viewing}
+          onOpenChange={setViewing}
+          opener={opener}
+        />
+      ) : null}
     </div>
   )
 }
