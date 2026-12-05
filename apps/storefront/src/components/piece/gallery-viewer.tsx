@@ -1,5 +1,7 @@
 import { ChevronLeftIcon, ChevronRightIcon, XIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react"
 import {
+  useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -29,14 +31,17 @@ const zoomedSizes = (level: number) => {
 /** A point on the screen, as a pointer or a touch gives it. */
 type Point = { clientX: number; clientY: number }
 
+/** How far apart two fingers are. */
+const spread = (a: Touch, b: Touch) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+
 /**
  * The gallery's lightbox: a piece's photographs over kajal at 92 percent, one at a time, whole and
  * in their own shape, at the screen's middle (ADR 0071). Above them the piece's name, the
  * photograph's place and Close, which takes the focus. Below 768 px the dots sit under the square, and from 768 px Previous and Next stand beside
  * it. A swipe, the arrow keys, a dot or an arrow moves to another photograph. A piece with one
- * photograph has no place, no dots and no arrows (ADR 0070). A double tap, or Zoom in and Zoom out
- * from 768 px, zooms the photograph shown up to four times, and its square scrolls to pan it
- * (ADR 0072). Escape or Close closes
+ * photograph has no place, no dots and no arrows (ADR 0070). A pinch, a double tap, or Zoom in and
+ * Zoom out from 768 px, zooms the photograph shown up to four times, and its square scrolls to pan
+ * it (ADR 0072). Escape or Close closes
  * it, and the focus goes back to the control that opened it. The gallery's island fetches this
  * module, Base UI with it, when a shopper first reaches for "View larger" or a photograph
  * (ADR 0069), so it runs in the browser without a directive of its own.
@@ -151,6 +156,38 @@ function Lightbox({
 
   // A double tap, or a double click, zooms about the point under it.
   const onDoubleClick = (event: MouseEvent<HTMLDivElement>) => zoomTo(doubleTapZoom(level), event)
+
+  // A pinch zooms about the point between the two fingers, by how much further apart they are than
+  // when it began. One finger still swipes the row, or pans a zoomed photograph.
+  const pinch = useRef<{ spread: number; level: number }>(null)
+  const onTouch = useEffectEvent((event: TouchEvent) => {
+    const [a, b] = [event.touches[0], event.touches[1]]
+    // Two fingers on one point have no spread to compare a move with.
+    const apart = a && b && event.touches.length === 2 ? spread(a, b) : 0
+    if (!a || !b || apart === 0) {
+      pinch.current = null
+    } else if (event.type !== "touchmove" || !pinch.current) {
+      pinch.current = { spread: apart, level }
+    } else {
+      // The browser would zoom the page itself: this is why the move can't be a passive listener.
+      if (event.cancelable) event.preventDefault()
+      zoomTo((pinch.current.level * apart) / pinch.current.spread, {
+        clientX: (a.clientX + b.clientX) / 2,
+        clientY: (a.clientY + b.clientY) / 2,
+      })
+    }
+  })
+  useEffect(() => {
+    const node = row.ref.current
+    if (!node) return
+    const listening = new AbortController()
+    const { signal } = listening
+    for (const type of ["touchstart", "touchend", "touchcancel"] as const) {
+      node.addEventListener(type, (event) => onTouch(event), { signal, passive: true })
+    }
+    node.addEventListener("touchmove", (event) => onTouch(event), { signal, passive: false })
+    return () => listening.abort()
+  }, [row.ref])
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // Zoomed, the arrow keys pan the photograph: its square scrolls by itself.
