@@ -21,10 +21,10 @@ vi.mock("@/components/ui/dialog", () => ({
 const TITLE = "Sky Blue Floral Diary"
 const PHOTOS = ["diary-front.webp", "diary-open.webp", "diary-back.webp"]
 
-const draw = (start = 0) =>
+const draw = (start = 0, photos: readonly string[] = PHOTOS) =>
   renderToStaticMarkup(
     <GalleryViewer
-      photos={PHOTOS}
+      photos={photos}
       title={TITLE}
       start={start}
       open
@@ -90,5 +90,14 @@ describe("the gallery's lightbox", () => {
     expect(disabled(draw(2), "Previous photo")).toBe(false)
     expect(disabled(draw(2), "Next photo")).toBe(true)
     expect(draw()).toMatch(/<button type="button" aria-label="Close" class="[^"]*">/)
+  })
+
+  it("gives a piece with one photograph no place, no dots and no arrows: Close is its one button", () => {
+    const markup = draw(0, PHOTOS.slice(0, 1))
+
+    expect(values(markup, "img", "src")).toEqual(PHOTOS.slice(0, 1))
+    expect(markup).toMatch(/<div role="region" aria-label="Photo 1 of 1" tabindex="0"/)
+    expect(markup).not.toContain('role="status"')
+    expect(values(markup, "button", "aria-label")).toEqual(["Close"])
   })
 })

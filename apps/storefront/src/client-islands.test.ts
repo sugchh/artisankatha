@@ -78,6 +78,7 @@ describe("the client islands of a page's first load", () => {
     expect(islands).toContain("components/listing/filter-control.tsx")
     expect(islands).toContain("components/listing/facet-panel-live.tsx")
     expect(islands).toContain("components/piece/gallery-track.tsx")
+    expect(islands).toContain("components/piece/photo-alone.tsx")
   })
 
   it.skip("slice 70: the Blog's share list is found", () => {

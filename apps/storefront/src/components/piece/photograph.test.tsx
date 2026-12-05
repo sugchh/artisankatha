@@ -79,14 +79,15 @@ describe("a piece's photograph", () => {
     expect(photo).toContain('class="aspect-piece rounded-md bg-khadi w-full object-cover"')
   })
 
-  it("is shown whole in its slide's box, with the alt it is given, in a gallery", () => {
+  it("fills its slide's square, cropped round the middle, with the alt it is given, in a gallery", () => {
     const html = renderToStaticMarkup(
       <Photograph src={SRC} width={960} sizes="100vw" fetch="hidden" alt="Diary" look="slide" />
     )
 
     expect(asked).toHaveBeenCalledWith(expect.objectContaining({ alt: "Diary" }))
     expect(html).toContain('alt="Diary"')
-    expect(html).toContain('class="size-full rounded-md bg-khadi object-contain"')
+    // The lightbox shows it whole (ADR 0070).
+    expect(html).toContain('class="size-full rounded-md bg-khadi object-cover"')
   })
 
   it("is a 64 by 80 px thumbnail with no sizes, so Next.js gives it a 1x and a 2x address", () => {
