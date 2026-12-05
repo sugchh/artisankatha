@@ -5,10 +5,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { Photograph } from "./photograph"
 
 // getImageProps reads the build's image settings, which a test doesn't have. So a stand-in hands
-// back what it was asked for, with one address added, as the optimiser would add several.
+// back what it was asked for, with one address added, as the optimiser would add several, and the
+// style Next.js gives every img, which hides the alt text while the file loads.
 vi.mock("next/image", () => ({
   getImageProps: vi.fn((asked: { src: string }) => ({
-    props: { ...asked, srcSet: `${asked.src}?w=640 640w` },
+    props: { ...asked, srcSet: `${asked.src}?w=640 640w`, style: { color: "transparent" } },
   })),
 }))
 
@@ -109,5 +110,22 @@ describe("a piece's photograph", () => {
     // No khadi round it: the lightbox's dark ground shows around the photograph. A photograph
     // taller than wide is drawn as tall as the square instead: product.spec.ts checks it (ADR 0071).
     expect(html).toContain('class="h-auto w-full max-h-full rounded-tile object-contain"')
+  })
+
+  it("is drawn that many times its size when the lightbox zooms it, by its height if taller than wide, keeping Next.js's style", () => {
+    const draw = (look: "lightbox" | "lightboxTall", zoom: number) =>
+      renderToStaticMarkup(
+        <Photograph src={SRC} width={620} sizes="620px" fetch="eager" look={look} zoom={zoom} />
+      )
+
+    // Larger than its slide, which scrolls to pan it: it neither shrinks nor stops at the slide's
+    // edge (ADR 0072). Next.js's own style stays, zoomed or not.
+    expect(draw("lightbox", 2)).toContain(
+      'style="color:transparent;width:200%;max-width:none;max-height:none;flex-shrink:0"'
+    )
+    expect(draw("lightboxTall", 2.5)).toContain(
+      'style="color:transparent;height:250%;max-width:none;max-height:none;flex-shrink:0"'
+    )
+    expect(draw("lightbox", 1)).toContain('style="color:transparent"')
   })
 })
