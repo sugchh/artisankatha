@@ -546,7 +546,7 @@ Eleven colours from a village market at nine in the morning, plus sutli for the 
 ### Neutral
 
 - **Unbleached cotton** (`cotton`, #FFFBF4): the page ground. The header, every field's fill, drawers, sheets, dialogs, menus, the phone buy bar, the lightbox's controls, and the words on neem, rani and kajal fills. It stands in for white: the system has none.
-- **Hand-spun khadi** (`khadi`, #F4E9D6): a flat band laid on the page. The footer, bands, the well behind every photograph, craft rail tiles, the order summary and other panels, the hover wash on outline controls and menu rows, the `+91` cell, skeletons, and information notices.
+- **Hand-spun khadi** (`khadi`, #F4E9D6): a flat band laid on the page. The footer, bands, the well behind every photograph but the lightbox's, craft rail tiles, the order summary and other panels, the hover wash on outline controls and menu rows, the `+91` cell, skeletons, and information notices.
 - **Jute sacking** (`jute`, #E4D5BC): hairlines and decoration. Hairlines between and around panels, the header's nav rule, a fact tag's edge, a bottom sheet's grabber, the timeline's dashed connector. Never text, and never the edge of a control.
 - **Jute twine** (`sutli`, #8C7F70): the edge of every control. Fields, the search field, checkboxes, radios and the quantity stepper; unselected filter and outline pills, the sort trigger, ringed icon buttons, page numbers and disabled controls; 3.78:1 on cotton and 3.24:1 on khadi, so every control is always found, past what WCAG asks of a pill whose words name it. Also the scrollbar's thumb, and the phone pager's dots in the gallery and the lightbox, each the only mark of its button.
 - **Road dust** (`dust`, #6B6157): secondary words. Craft and district on cards, notes, help text, placeholders, meta, footer headings, breadcrumbs, the legal row, the muted price of a sold piece, a disabled label. It passes 4.5:1 on every ground it meets (5.86:1 on cotton, 5.03:1 on khadi).
@@ -886,7 +886,7 @@ Skeletons are khadi shapes at the real sizes and radii of what replaces them, ba
 
 - **Do** fill the one action in a view with haldi (`haldi`, #F2B035), and set its words in kajal.
 - **Do** keep rani for the arrival badge, the last-few dot and errors.
-- **Do** put every photograph in a khadi well with its radius (16px on a card), and keep badges, names, prices and actions below it.
+- **Do** put every photograph in a khadi well with its radius (16px on a card), and keep badges, names, prices and actions below it. The lightbox alone shows a photograph in its own shape on its near-black ground, at 20px.
 - **Do** edge every control (fields, checkboxes, radios, the stepper, pills and ringed icon buttons) in sutli at 1.5px, and lift every drawer, sheet and dialog with the kajal scrim at 42 percent.
 - **Do** use the one hard offset (3 by 4px kajal) under the one tilted sticker, and nowhere else.
 - **Do** round what you press into a pill, and soften corners as things grow (8, 12, 16, 20, 24px).
