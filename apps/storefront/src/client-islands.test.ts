@@ -14,8 +14,12 @@ import { describe, expect, it } from "vitest"
 const SRC = fileURLToPath(new URL(".", import.meta.url))
 
 // The Base UI parts are client modules by the kit's convention, and are reached only through an
-// island's dynamic import. The old list's dialog.tsx comes with the first dialog.
-const ON_DEMAND = new Set(["components/ui/dropdown-menu.tsx", "components/ui/sheet.tsx"])
+// island's dynamic import: the Dialog through the gallery's lightbox since lesson 65 (ADR 0069).
+const ON_DEMAND = new Set([
+  "components/ui/dialog.tsx",
+  "components/ui/dropdown-menu.tsx",
+  "components/ui/sheet.tsx",
+])
 const MERGE_ENGINE = "lib/utils.ts"
 
 const sources = readdirSync(SRC, { recursive: true, encoding: "utf8" })
@@ -63,6 +67,10 @@ function reached(island: string): string[] {
 
 describe("the client islands of a page's first load", () => {
   const islands = sources.filter((file) => directive(file) === "client" && !ON_DEMAND.has(file))
+
+  it("find each part that is fetched on demand, the Dialog included", () => {
+    expect(sources).toEqual(expect.arrayContaining([...ON_DEMAND]))
+  })
 
   it("are found", () => {
     expect(islands).toContain("components/layout/mobile-nav.tsx")
