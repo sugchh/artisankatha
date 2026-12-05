@@ -1,28 +1,40 @@
 import { GalleryTrack } from "@/components/piece/gallery-track"
 import { Photograph } from "@/components/piece/photograph"
 
-// How wide a slide is drawn: 7 of the 12 columns from 1,440 px and 6 from 1,024 px, less the
-// thumbnails' column and its gap (86 px), then the page's whole column inside its margins.
+// How wide a slide is drawn: 6 of the 12 columns from 1,024 px less the thumbnails' column and its
+// gap (86 px), so 558 px once the page's container is full at 1,440 px. From 640 to 1,023 px it is
+// at most 40rem, and below 640 px it takes the page's whole column inside its margins.
 const SIZES =
-  "(min-width: 90rem) 670px, (min-width: 64rem) calc(50vw - 138px), (min-width: 48rem) calc(100vw - 4rem), calc(100vw - 2.5rem)"
+  "(min-width: 90rem) 558px, (min-width: 64rem) calc(50vw - 138px), (min-width: 40rem) 40rem, calc(100vw - 2.5rem)"
 // A photograph alone has no thumbnails beside it, and takes the gallery's columns whole.
 const SIZES_ALONE =
-  "(min-width: 90rem) 756px, (min-width: 64rem) calc(50vw - 52px), (min-width: 48rem) calc(100vw - 4rem), calc(100vw - 2.5rem)"
+  "(min-width: 90rem) 644px, (min-width: 64rem) calc(50vw - 52px), (min-width: 40rem) 40rem, calc(100vw - 2.5rem)"
 
-// A slide's box: 4:5, and from 640 to 1,023 px the column's width at no more than 60 percent of
-// the screen's height, so the buy column under the gallery starts nearer a tablet's first screen.
-const SLIDE = "aspect-piece sm:max-lg:aspect-auto sm:max-lg:h-[min(60svh,40rem)]"
+// The gallery's block: from 640 to 1,023 px no wider than 60 percent of the screen's height, or
+// 40rem, so the buy column under it starts nearer a tablet's first screen. The small viewport's
+// unit holds still while a phone's address bar comes and goes (ADR 0070).
+const GALLERY = "sm:max-lg:max-w-[min(60svh,40rem)]"
+// A slide's box: a square at every width, the photograph cropped to fill it (ADR 0070).
+const SLIDE = "aspect-square"
 
 /**
- * A piece's photographs, in the operator's order, the first fetched before anything else on the
- * page. One photograph stands alone. More sit in a row that scrolls sideways and stops on each,
- * moved by a swipe or the arrow keys with no script, and by the gallery's dots and thumbnails once
- * its island runs. A screen reader hears the row as a carousel of slides, "2 of 3". The island
- * also opens the lightbox, which draws the photographs again, larger.
+ * A piece's photographs, in the operator's order, each cropped to a square, the first fetched
+ * before anything else on the page. One photograph stands alone. More sit in a row that scrolls
+ * sideways and stops on each, moved by a swipe or the arrow keys with no script, and by the
+ * gallery's dots and thumbnails once its island runs. A screen reader hears the row as a carousel
+ * of slides, "2 of 3". The island also opens the lightbox, which shows the photographs whole.
  */
 export function PieceGallery({ photos, title }: { photos: readonly string[]; title: string }) {
+  return (
+    <div className={GALLERY}>
+      <Photos photos={photos} title={title} />
+    </div>
+  )
+}
+
+function Photos({ photos, title }: { photos: readonly string[]; title: string }) {
   const [first, ...rest] = photos
-  if (!first) return <Photograph src={null} width={960} sizes={SIZES_ALONE} fetch="high" />
+  if (!first) return <div className={`${SLIDE} rounded-md bg-khadi`} />
   if (rest.length === 0) {
     return (
       <div className={SLIDE}>

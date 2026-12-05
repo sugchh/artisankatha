@@ -16,15 +16,15 @@ import { pageContainer } from "@/lib/layout"
 type Props = Readonly<{ params: Promise<{ handle: string }> }>
 
 // From 1,024 px the page is a grid of 12 columns. The gallery, with the trail at its head, takes
-// 6 (7 from 1,440 px), and "About this piece" sits under it. The buy column takes the rest, its
-// first line level with the photograph's top: under the trail's 44 px and the 16 px after it.
-const GALLERY_CELL = "lg:col-span-6 lg:row-start-1 xl:col-span-7"
-const RECORD_CELL = "mt-8 lg:col-span-6 lg:row-start-2 xl:col-span-7"
+// 6, and "About this piece" sits under it. The buy column takes the other 6, its first line level
+// with the photograph's top: under the trail's 44 px and the 16 px after it (ADR 0070).
+const GALLERY_CELL = "lg:col-span-6 lg:row-start-1"
+const RECORD_CELL = "mt-8 lg:col-span-6 lg:row-start-2"
 // The buy column stays in view while the gallery and the record scroll, 24 px under the top of
 // the screen, on a screen tall enough to hold it (55.5rem). When the header's row is pinned
 // (slice 23), the column stops 24 px under the row. Below 1,024 px the page is one column.
 const BUY_COLUMN =
-  "mt-8 max-w-measure lg:col-span-6 lg:col-start-7 lg:row-span-2 lg:row-start-1 lg:mt-15 lg:self-start xl:col-span-5 xl:col-start-8 lg:top-6 lg:[@media(min-height:55.5rem)]:sticky"
+  "mt-8 max-w-measure lg:col-span-6 lg:col-start-7 lg:row-span-2 lg:row-start-1 lg:mt-15 lg:self-start lg:top-6 lg:[@media(min-height:55.5rem)]:sticky"
 
 // Nothing of this page shows before its reads answer, so it may block (ADR 0048).
 export const instant = false

@@ -14,8 +14,8 @@ const WELL = "aspect-piece rounded-md bg-khadi"
 const LOOKS: Record<PhotoLook, string> = {
   // A card crops its photograph to the well.
   card: `${WELL} w-full object-cover`,
-  // A gallery's photograph fills the box its slide gives it, shown whole on the khadi.
-  slide: "size-full rounded-md bg-khadi object-contain",
+  // A gallery's photograph fills its slide's square, cropped round its middle (ADR 0070).
+  slide: "size-full rounded-md bg-khadi object-cover",
   // A thumbnail is cropped to 64 by 80 px, at the 12 px corner that sits inside its ring.
   thumbnail: "block h-20 w-16 rounded-thumb bg-khadi object-cover",
   // The lightbox's photograph is shown whole in the khadi square its slide fills.
