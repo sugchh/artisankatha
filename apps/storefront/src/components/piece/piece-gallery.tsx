@@ -1,4 +1,5 @@
 import { GalleryTrack } from "@/components/piece/gallery-track"
+import { PhotoAlone } from "@/components/piece/photo-alone"
 import { Photograph } from "@/components/piece/photograph"
 
 // How wide a slide is drawn: 6 of the 12 columns from 1,024 px less the thumbnails' column and its
@@ -35,18 +36,21 @@ export function PieceGallery({ photos, title }: { photos: readonly string[]; tit
 function Photos({ photos, title }: { photos: readonly string[]; title: string }) {
   const [first, ...rest] = photos
   if (!first) return <div className={`${SLIDE} rounded-md bg-khadi`} />
+  // One photograph opens the lightbox too, from itself and from "View larger".
   if (rest.length === 0) {
     return (
-      <div className={SLIDE}>
-        <Photograph
-          src={first}
-          alt={title}
-          width={960}
-          sizes={SIZES_ALONE}
-          fetch="high"
-          look="slide"
-        />
-      </div>
+      <PhotoAlone photo={first} title={title}>
+        <span className={`block ${SLIDE}`}>
+          <Photograph
+            src={first}
+            alt={title}
+            width={960}
+            sizes={SIZES_ALONE}
+            fetch="high"
+            look="slide"
+          />
+        </span>
+      </PhotoAlone>
     )
   }
   return (
