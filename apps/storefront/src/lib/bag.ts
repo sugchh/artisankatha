@@ -1,6 +1,8 @@
 import { toPaise, type Paise } from "@artisankatha/shared"
 import { z } from "zod"
 
+import type { Available } from "@/lib/piece"
+
 /** One line of the bag: a piece, how many of it, and what Medusa charges for them. */
 export type BagLine = Readonly<{
   id: string
@@ -95,6 +97,21 @@ export function toBag(cart: StoreCart): Bag {
 export function quantityIn(bag: Bag | null, variantId: string): number {
   const line = bag?.lines.find((candidate) => candidate.variantId === variantId)
   return line?.quantity ?? 0
+}
+
+/**
+ * Whether the bag holds every piece of a variant that the stall can sell now, which turns Add to
+ * bag into View bag. A piece the stall doesn't count has no such number. A piece it has none of
+ * keeps Add to bag, whose press shows the stall's refusal, until the stock line says Sold out
+ * (slice 27).
+ */
+export function holdsAllAvailable(
+  bag: Bag | null,
+  variantId: string,
+  available: Available
+): boolean {
+  if (available === null || available === 0) return false
+  return quantityIn(bag, variantId) >= available
 }
 
 /** The most of one piece that a line of the bag holds. */

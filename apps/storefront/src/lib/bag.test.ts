@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest"
-import { askedQuantity, cartCookie, isCartId, lineOf, quantityIn, toBag } from "./bag"
+import {
+  askedQuantity,
+  cartCookie,
+  holdsAllAvailable,
+  isCartId,
+  lineOf,
+  quantityIn,
+  toBag,
+} from "./bag"
 
 describe("cartCookie", () => {
   it("is hidden from scripts, stays on this site and lasts 30 days", () => {
@@ -93,5 +101,49 @@ describe("a press on a line's form", () => {
 
   it.each(["", "11", "-1", "1.5", "1e1", " 2", "two", null])("refuses the quantity %j", (text) => {
     expect(askedQuantity(text)).toBeNull()
+  })
+})
+
+describe("holdsAllAvailable", () => {
+  // The old bag.test.ts's cases. The old store reads a variant's state from an availability route
+  // of its own (slice 27), and this one reads Medusa's count: a case gives the count alone, and the
+  // old made-to-order piece is one the stall doesn't count (ADR 0076).
+  const bagOf = (...items: Readonly<{ variant_id: string; quantity: number }>[]) =>
+    toBag({
+      id: "cart_01",
+      item_total: 0,
+      items: items.map((item, index) => ({
+        id: `cali_0${index + 1}`,
+        title: "A diary",
+        unit_price: 750,
+        total: 750 * item.quantity,
+        ...item,
+      })),
+    })
+
+  it("is true once the bag holds every piece that can be bought now", () => {
+    const bag = bagOf({ variant_id: "variant_1", quantity: 1 })
+    expect(holdsAllAvailable(bag, "variant_1", 1)).toBe(true)
+    expect(holdsAllAvailable(bag, "variant_1", 3)).toBe(false)
+  })
+
+  it("is false without a bag, with an empty bag and for a piece the bag does not hold", () => {
+    expect(holdsAllAvailable(null, "variant_1", 1)).toBe(false)
+    expect(holdsAllAvailable(bagOf(), "variant_1", 1)).toBe(false)
+    expect(holdsAllAvailable(bagOf({ variant_id: "variant_2", quantity: 1 }), "variant_1", 1)).toBe(
+      false
+    )
+  })
+
+  it("never caps a piece the stall doesn't count", () => {
+    const bag = bagOf({ variant_id: "variant_1", quantity: 4 })
+    expect(holdsAllAvailable(bag, "variant_1", null)).toBe(false)
+  })
+
+  it("is false for a piece the stall has none of, so the press shows the stall's refusal", () => {
+    expect(holdsAllAvailable(null, "variant_1", 0)).toBe(false)
+    expect(holdsAllAvailable(bagOf({ variant_id: "variant_1", quantity: 2 }), "variant_1", 0)).toBe(
+      false
+    )
   })
 })
