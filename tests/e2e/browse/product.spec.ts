@@ -1482,3 +1482,57 @@ test("Similar pieces close a piece's page with the newest others of its kind, tw
   await expectNoOverflow(page)
   await expectAccessible(page)
 })
+
+/**
+ * Waits until React owns an element. Until the page has hydrated, a press on a form's button posts
+ * the form as a plain one, with no waiting state. React keeps an element's props under a key of
+ * its own once it has hydrated the element.
+ */
+async function waitForHydration(element: Locator) {
+  const owned = () =>
+    element.evaluate((node) => Object.keys(node).some((key) => key.startsWith("__reactProps$")))
+  await expect.poll(owned).toBe(true)
+}
+
+test("Add to bag says Adding while the stall answers, takes two presses as one piece, and says why a piece can't go in", async ({
+  page,
+}) => {
+  await page.goto(DIARY)
+  const main = page.getByRole("main")
+  const banner = page.getByRole("banner")
+  const add = main.getByRole("button", { name: "Add to bag" })
+  await waitForHydration(add)
+
+  // The press's request waits here until the test has read the waiting state.
+  const posts: string[] = []
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  await page.route(DIARY, async (route) => {
+    if (route.request().method() === "POST") {
+      posts.push(route.request().url())
+      await held
+    }
+    await route.fallback()
+  })
+  await add.click()
+  const adding = main.getByRole("button", { name: "Adding" })
+  await expect(adding).toHaveAttribute("aria-busy", "true")
+  // A second press while the first is on its way sends nothing.
+  await adding.click()
+  answer()
+  await expect(banner.getByRole("link", { name: "Bag, 1 piece" })).toBeVisible()
+  await expect(add).not.toHaveAttribute("aria-busy")
+  expect(posts).toHaveLength(1)
+  await page.unroute(DIARY)
+
+  // A piece the stall doesn't sell goes into no bag, and the buy row says so where it was pressed.
+  await main
+    .locator('input[name="variant"]')
+    .evaluate((input: HTMLInputElement) => (input.value = "variant_01NOSUCHPIECE"))
+  await add.click()
+  const refusal = main.getByRole("status").filter({ hasText: "This piece is no longer available." })
+  await expect(refusal).toBeVisible()
+  await expect(banner.getByRole("link", { name: "Bag, 1 piece" })).toBeVisible()
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+})
