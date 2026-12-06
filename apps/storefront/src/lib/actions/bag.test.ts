@@ -1,0 +1,195 @@
+import { FetchError } from "@medusajs/js-sdk"
+import { refresh } from "next/cache"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+import { readBag } from "@/lib/data/bag"
+import { readPiece } from "@/lib/data/pieces"
+import { writeCartId } from "@/lib/medusa/cookies"
+import type { PieceDetail } from "@/lib/piece"
+import { toPaise } from "@artisankatha/shared"
+
+import { addToBag } from "./bag"
+
+// The store's own cases for Add to bag's answers, from the old actions/bag.test.ts. The old file
+// comes whole with the bag drawer, whose words every add answers there. The reads, the SDK and the
+// cookie are stubbed: each case says what is written to Medusa and what the buy row is told.
+
+const cart = { create: vi.fn(), createLineItem: vi.fn() }
+
+// The server-only guard is empty here, as in the data reads' own tests.
+vi.mock("server-only", () => ({}))
+vi.mock("next/cache", () => ({ refresh: vi.fn() }))
+vi.mock("@/lib/data/pieces", () => ({
+  readPiece: vi.fn(),
+  regionId: vi.fn(async () => "reg_india"),
+}))
+vi.mock("@/lib/data/bag", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/data/bag")>()),
+  readBag: vi.fn(),
+}))
+vi.mock("@/lib/medusa/cookies", () => ({ writeCartId: vi.fn() }))
+vi.mock("@/lib/medusa/sdk", () => ({ medusa: () => ({ store: { cart } }) }))
+
+const piece = vi.mocked(readPiece)
+const bag = vi.mocked(readBag)
+
+const DIARY: PieceDetail = {
+  handle: "sky-blue-floral-diary",
+  title: "Sky Blue Floral Diary",
+  price: toPaise(450),
+  photo: null,
+  photos: [],
+  categories: [],
+  description: null,
+  variantId: "variant_1",
+}
+
+const form = (fields: Record<string, string>) => {
+  const data = new FormData()
+  for (const [name, value] of Object.entries(fields)) data.set(name, value)
+  return data
+}
+const diary = form({ handle: DIARY.handle, variant: "variant_1" })
+
+/** The cart routes' answer, with the diary in it as many times as asked. */
+const answer = (id: string, quantity = 1) => ({
+  cart: {
+    id,
+    item_total: 450 * quantity,
+    items: [
+      {
+        id: "line_1",
+        title: "Default",
+        variant_id: "variant_1",
+        product_handle: DIARY.handle,
+        product_title: DIARY.title,
+        quantity,
+        unit_price: 450,
+        total: 450 * quantity,
+      },
+    ],
+  },
+})
+
+const FAILED = {
+  ok: false,
+  code: "add_failed",
+  message: "We couldn't add this piece to your bag just now. Try again in a moment.",
+}
+const UNAVAILABLE = {
+  ok: false,
+  code: "unavailable",
+  message: "This piece is no longer available.",
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  piece.mockResolvedValue(DIARY)
+  bag.mockResolvedValue(null)
+  cart.create.mockResolvedValue(answer("cart_new"))
+  cart.createLineItem.mockResolvedValue(answer("cart_open", 2))
+})
+
+describe("addToBag", () => {
+  it("starts a bag in the India region with a first piece, in one request, sets the cookie and answers the add", async () => {
+    expect(await addToBag(null, diary)).toEqual({ ok: true })
+
+    expect(piece).toHaveBeenCalledWith(DIARY.handle)
+    // The cart is made with its piece, so a refused first piece leaves no cart behind.
+    expect(cart.create).toHaveBeenCalledWith(
+      { region_id: "reg_india", items: [{ variant_id: "variant_1", quantity: 1 }] },
+      { fields: expect.stringContaining("items.quantity") }
+    )
+    expect(cart.createLineItem).not.toHaveBeenCalled()
+    expect(writeCartId).toHaveBeenCalledWith("cart_new")
+    expect(refresh).toHaveBeenCalled()
+  })
+
+  it("adds to the open bag the cookie names, without starting another", async () => {
+    bag.mockResolvedValue({ id: "cart_open", lines: [], count: 0, subtotal: toPaise(0) })
+
+    expect(await addToBag(null, diary)).toEqual({ ok: true })
+    expect(cart.createLineItem).toHaveBeenCalledWith(
+      "cart_open",
+      { variant_id: "variant_1", quantity: 1 },
+      { fields: expect.stringContaining("items.quantity") }
+    )
+    expect(cart.create).not.toHaveBeenCalled()
+    expect(writeCartId).toHaveBeenCalledWith("cart_open")
+  })
+
+  it("writes nothing for a piece the stall does not show, or a variant the piece does not have", async () => {
+    piece.mockResolvedValueOnce(null)
+    expect(await addToBag(null, diary)).toEqual(UNAVAILABLE)
+    expect(await addToBag(null, form({ handle: DIARY.handle, variant: "variant_x" }))).toEqual(
+      UNAVAILABLE
+    )
+    expect(await addToBag(null, form({}))).toEqual(UNAVAILABLE)
+    expect(bag).not.toHaveBeenCalled()
+    expect(cart.create).not.toHaveBeenCalled()
+    expect(cart.createLineItem).not.toHaveBeenCalled()
+    expect(writeCartId).not.toHaveBeenCalled()
+  })
+
+  it("writes nothing when the bag holds the most of the piece a line takes, and says so", async () => {
+    bag.mockResolvedValue({
+      id: "cart_open",
+      lines: [
+        {
+          id: "line_1",
+          variantId: "variant_1",
+          handle: DIARY.handle,
+          title: DIARY.title,
+          quantity: 10,
+          unitPrice: toPaise(450),
+          total: toPaise(4500),
+        },
+      ],
+      count: 10,
+      subtotal: toPaise(4500),
+    })
+
+    expect(await addToBag(null, diary)).toEqual({
+      ok: false,
+      code: "most_in_bag",
+      message: "Your bag holds 10 of this piece, the most it takes.",
+    })
+    expect(cart.createLineItem).not.toHaveBeenCalled()
+  })
+
+  it("writes nothing when the piece cannot be read, and says the add failed in the buy row's own words", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    piece.mockRejectedValueOnce(new TypeError("fetch failed"))
+
+    expect(await addToBag(null, diary)).toEqual(FAILED)
+    expect(logged).toHaveBeenCalledWith("bag_add_failed", expect.any(Object))
+    expect(cart.create).not.toHaveBeenCalled()
+    expect(writeCartId).not.toHaveBeenCalled()
+    logged.mockRestore()
+  })
+
+  it("answers any other failure in plain words, names no service and sets no cookie", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+
+    cart.create.mockRejectedValueOnce(new FetchError("No regions found", "Not Found", 404))
+    expect(await addToBag(null, diary)).toEqual(FAILED)
+
+    cart.create.mockRejectedValueOnce(new TypeError("fetch failed"))
+    expect(await addToBag(null, diary)).toEqual(FAILED)
+
+    // An answer the cart routes don't promise is a failure too.
+    cart.create.mockResolvedValueOnce({ cart: { id: "cart_new" } })
+    expect(await addToBag(null, diary)).toEqual(FAILED)
+
+    // So is an answer without the line just added.
+    cart.create.mockResolvedValueOnce({ cart: { id: "cart_new", item_total: 0, items: [] } })
+    expect(await addToBag(null, diary)).toEqual(FAILED)
+
+    expect(refresh).not.toHaveBeenCalled()
+    expect(writeCartId).not.toHaveBeenCalled()
+    expect(logged).toHaveBeenCalledTimes(4)
+    // The SDK's FetchError keeps the name Error, as report.test.ts says.
+    expect(logged).toHaveBeenCalledWith("bag_add_failed", { name: "Error", status: 404 })
+    logged.mockRestore()
+  })
+})
