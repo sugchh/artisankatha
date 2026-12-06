@@ -67,7 +67,11 @@ export default async function PiecePage({ params }: Props) {
         <div className={BUY_COLUMN}>
           <h1 className="text-h1">{piece.title}</h1>
           <p className="mt-6 text-price tabular-nums">{formatINR(piece.price)}</p>
-          <AddToBag handle={piece.handle} inBag={quantityIn(bag, piece.variantId)} />
+          <AddToBag
+            handle={piece.handle}
+            variantId={piece.variantId}
+            inBag={quantityIn(bag, piece.variantId)}
+          />
         </div>
         <div className={RECORD_CELL}>
           <AboutPiece description={piece.description} />
