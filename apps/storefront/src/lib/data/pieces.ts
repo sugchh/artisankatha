@@ -60,6 +60,22 @@ export async function readCatalog(query: CatalogQuery = {}): Promise<CatalogResu
 }
 
 /**
+ * The stall's newest pieces, for a row under a page that isn't about them: the not-found page's.
+ * They come from the cached stall, the shop's first page. A read that fails is reported and leaves
+ * the row out, so the not-found page still answers when Medusa doesn't. The wait for the request
+ * comes before the catch: a build's prerender stops there, and that is no failure.
+ */
+export async function readNewest(count: number): Promise<Piece[]> {
+  await connection()
+  try {
+    return (await readCatalog()).cards.slice(0, count)
+  } catch (error) {
+    reportFailure("newest_pieces_unavailable", error)
+    return []
+  }
+}
+
+/**
  * The pieces a piece's page offers as similar. They are worked out from the cached stall and the
  * cached categories, so they cost no read of their own, and the page asks for them beside the
  * piece itself. A handle of the wrong shape costs nothing. A read that fails is reported and

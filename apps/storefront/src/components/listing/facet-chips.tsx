@@ -2,8 +2,9 @@ import { XIcon } from "lucide-react"
 import Link from "next/link"
 import type { UrlObject } from "node:url"
 
-import { flushLink } from "@/components/ui/button-variants"
+import { flushLink, pillLink } from "@/components/ui/button-variants"
 import type { Chip } from "@/lib/listing"
+import { cn } from "@/lib/utils"
 
 // The applied filters (DESIGN.md, Filter pill): a chip for each ticked value, after the count. A
 // chip is a filter pill that is on, haldi-soft in a kajal edge with its words at 700, and a 16 px
@@ -12,8 +13,7 @@ import type { Chip } from "@/lib/listing"
 // enlarged text its words wrap inside it, and it grows taller. "Clear all filters" ends the row,
 // except on an empty result, whose empty state has its own (ADR 0063). Its words start 12 px after
 // the last chip, or on the column's line when the row wraps it onto a line of its own.
-const CHIP =
-  "inline-flex min-h-11 max-w-full items-center gap-2 rounded-pill border border-kajal bg-haldi-soft px-4 py-2 text-body font-bold text-kajal no-underline transition-colors hover:bg-khadi active:bg-khadi"
+const CHIP = cn(pillLink, "border-kajal bg-haldi-soft font-bold")
 
 /** The row of chips, and "Clear all filters" at its end when `clearHref` is given. */
 export function FacetChips({

@@ -52,6 +52,15 @@ export function buttonVariants({
  */
 export const flushLink = `${buttonVariants({ variant: "link" })} -ml-2`
 
+/**
+ * A filter pill that is a link (DESIGN.md, Filter pill): 44 px tall, 16 px in, a sutli edge on
+ * cotton, its words in Body 500 kajal, khadi under the pointer. Never wider than its row: at enlarged
+ * text its words wrap inside it. The not-found page's kinds on a phone, and under an applied
+ * filter's chip.
+ */
+export const pillLink =
+  "inline-flex min-h-11 max-w-full items-center gap-2 rounded-pill border border-sutli bg-cotton px-4 py-2 text-body font-medium text-kajal no-underline transition-colors hover:bg-khadi active:bg-khadi"
+
 /** A large button across its row: Add to bag, Check out, Pay, Place order, Sign in, Register. */
 export function rowButton(variant: "primary" | "outline" = "primary"): string {
   return `${buttonVariants({ variant, size: "lg" })} w-full`
