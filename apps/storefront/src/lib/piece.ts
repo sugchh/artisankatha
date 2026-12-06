@@ -42,6 +42,33 @@ export const StoreProduct = z.object({
 
 type StoreProduct = z.infer<typeof StoreProduct>
 
+/**
+ * How many of a variant the stall can sell now, or null when nothing caps it: Medusa keeps no
+ * count of the variant, or sells it past its stock (ADR 0076).
+ */
+export type Available = number | null
+
+/** The part of a Store API variant that says what the stall can sell of it now. */
+export const StoreStock = z.object({
+  id: z.string(),
+  manage_inventory: z.boolean().nullish(),
+  allow_backorder: z.boolean().nullish(),
+  inventory_quantity: z.number().nullish(),
+})
+
+type StoreStock = z.infer<typeof StoreStock>
+
+/**
+ * What the stall can sell of a variant now, by the rule Medusa's cart applies (ADR 0076): it
+ * checks only a variant it counts, and lets one that takes backorders go past its stock. Its count
+ * is what the locations of the store's sales channel hold, less what orders hold: none for a
+ * variant without a stock level, and below nought when orders hold more than the shelf has.
+ */
+export function availableOf(variant: Omit<StoreStock, "id">): Available {
+  if (!variant.manage_inventory || variant.allow_backorder) return null
+  return Math.max(0, variant.inventory_quantity ?? 0)
+}
+
 /** Whether a text from an address can be a piece's handle: "dhokra-horse". */
 export function isHandle(text: string): boolean {
   return SLUG_PATTERN.test(text)
