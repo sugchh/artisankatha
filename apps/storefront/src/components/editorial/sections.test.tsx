@@ -136,21 +136,20 @@ describe("Just in at the stall", () => {
 describe("Just in as one row, under a page that already leads to the newest pieces", () => {
   const row = (pieces: Piece[]) => renderToStaticMarkup(<JustInRow pieces={pieces} />)
 
-  it("draws the four newest as one row named by its h2, with no link of its own", () => {
+  it("draws the four newest named by its h2, every one at every width, with no link of its own", () => {
     const html = row(SIX.slice(0, 4))
 
     expect(html).toMatch(/^<section aria-labelledby="just-in-heading"/)
     expect(html).toMatch(/<h2 id="just-in-heading"[^>]*>Just in at the stall<\/h2>/)
     expect(tags(html, "h3")).toHaveLength(4)
     expect(html).not.toContain("See everything new")
-    // One row: the third card hides below 640 px and the fourth below 1,024 px.
-    const items = tags(html, "li")
-    expect(items.slice(0, 2).join(" ")).not.toContain("hidden")
-    expect(items[2]).toContain(" max-sm:hidden")
-    expect(items[3]).toContain(" max-lg:hidden")
+    // Two by two on a phone, four across from 768 px: no card hides (ADR 0073).
+    expect(tags(html, "li").join(" ")).not.toContain("hidden")
+    expect(html).toMatch(/<ul role="list" class="grid grid-cols-2 [^"]*md:grid-cols-4/)
+    expect(html).toContain('sizes="(min-width: 90rem) 310px, (min-width: 48rem) 22vw, 44vw"')
   })
 
-  it("loads the two cards every width shows at once at low priority, and lets the other two wait", () => {
+  it("loads the first two cards' photographs at once at low priority, and lets the other two wait", () => {
     const html = row(SIX.slice(0, 4))
     const images = tags(html, "img")
 

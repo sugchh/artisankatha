@@ -1444,7 +1444,7 @@ const DIARY_SIMILAR = [
   "Black Accent Square Lidded Basket",
 ]
 
-test("Similar pieces close a piece's page with the newest others of its kind, two on a phone and four from 1024 px, and fetch no photograph a hidden card holds", async ({
+test("Similar pieces close a piece's page with the newest others of its kind, two by two on a phone and four across from 768 px, every photograph lazy", async ({
   page,
   isMobile,
 }) => {
@@ -1452,10 +1452,8 @@ test("Similar pieces close a piece's page with the newest others of its kind, tw
   const main = page.getByRole("main")
   const similar = main.getByRole("region", { name: "Similar pieces" })
   await expect(similar.getByRole("heading", { level: 2 })).toHaveText("Similar pieces")
-  // One row: a phone hides the third and fourth cards, so it names the first two.
-  await expect(similar.getByRole("heading", { level: 3 })).toHaveText(
-    isMobile ? DIARY_SIMILAR.slice(0, 2) : DIARY_SIMILAR
-  )
+  // Every piece at every width: two by two on a phone, four across from 768 px (ADR 0073).
+  await expect(similar.getByRole("heading", { level: 3 })).toHaveText(DIARY_SIMILAR)
   await expectCardsPerRow(similar.getByRole("article"), isMobile ? 2 : 4)
   // The row comes after the piece's story, below the first screen, so its photographs wait.
   const about = main.getByRole("region", { name: "About this piece" })
@@ -1467,13 +1465,11 @@ test("Similar pieces close a piece's page with the newest others of its kind, tw
     await expect(photo).toHaveAttribute("loading", "lazy")
     await expect(photo).not.toHaveAttribute("fetchpriority")
   }
-  // Once the row is in view, the cards shown load their photographs, and a hidden card never does.
+  // Once the row is in view, every card loads its photograph.
   await similar.scrollIntoViewIfNeeded()
   const loaded = () =>
     photos.evaluateAll((all) => all.map((img) => (img as HTMLImageElement).naturalWidth > 0))
-  await expect
-    .poll(loaded)
-    .toEqual(isMobile ? [true, true, false, false] : [true, true, true, true])
+  await expect.poll(loaded).toEqual([true, true, true, true])
   if (!isMobile) {
     // At 1440 × 900 the buy column stays in view while the gallery and the story scroll, and it
     // stops above the row: it never stands over a card.

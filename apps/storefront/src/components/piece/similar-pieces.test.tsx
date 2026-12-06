@@ -45,12 +45,14 @@ describe("SimilarPieces", () => {
     expect(three.match(/<h3/g)).toHaveLength(3)
   })
 
-  it("keeps to one row: the third card hides below 640 px, and the fourth below 1,024 px", () => {
-    const cells = row(4).match(/<li class="[^"]*"/g) ?? []
+  it("shows every card at every width: two across, and four from 768 px (ADR 0073)", () => {
+    const four = row(4)
+    const cells = four.match(/<li class="[^"]*"/g) ?? []
     expect(cells).toHaveLength(4)
-    expect(cells.slice(0, 2).join(" ")).not.toContain("hidden")
-    expect(cells[2]).toContain(" max-sm:hidden")
-    expect(cells[3]).toContain(" max-lg:hidden")
+    expect(cells.join(" ")).not.toContain("hidden")
+    expect(four).toMatch(/<ul role="list" class="grid grid-cols-2 [^"]*md:grid-cols-4/)
+    expect(four).not.toContain("sm:grid-cols-3")
+    expect(four).toContain('sizes="(min-width: 90rem) 310px, (min-width: 48rem) 22vw, 44vw"')
   })
 
   it("lets every photograph wait until it nears the screen, with no priority of its own", () => {

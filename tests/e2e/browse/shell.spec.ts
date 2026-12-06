@@ -1046,13 +1046,14 @@ test("a missing path offers New in, the kinds on a phone and the four newest pie
   if (isMobile) await expectTargets(kinds.getByRole("link"), NAV.slice(1, 5))
   else await expect(kinds).toBeHidden()
 
-  // One row with no link of its own: New in above already leads to the newest pieces.
+  // Every piece at every width, two by two on a phone (ADR 0073), and no link of its own: New in
+  // above already leads to the newest pieces.
   const justIn = main.getByRole("region", { name: "Just in at the stall" })
-  await expect(justIn.getByRole("heading", { level: 3 })).toHaveCount(isMobile ? 2 : 4)
+  await expect(justIn.getByRole("heading", { level: 3 })).toHaveCount(4)
   await expectCardsPerRow(justIn.getByRole("article"), isMobile ? 2 : 4)
   await expect(justIn.getByRole("link", { name: "See everything new" })).toHaveCount(0)
-  // The two cards every width shows load their photographs at once, at low priority. The two a
-  // phone hides wait, so a phone never fetches them.
+  // The first two cards load their photographs at once, at low priority. The other two wait: on a
+  // phone they are below the first screen.
   const photos = justIn.locator("img")
   for (const [index, photo] of (await photos.all()).entries()) {
     await expect(photo).toHaveAttribute("loading", index < 2 ? "eager" : "lazy")
@@ -1062,9 +1063,7 @@ test("a missing path offers New in, the kinds on a phone and the four newest pie
   await justIn.scrollIntoViewIfNeeded()
   const loaded = () =>
     photos.evaluateAll((all) => all.map((img) => (img as HTMLImageElement).naturalWidth > 0))
-  await expect
-    .poll(loaded)
-    .toEqual(isMobile ? [true, true, false, false] : [true, true, true, true])
+  await expect.poll(loaded).toEqual([true, true, true, true])
   await expectNoOverflow(page)
   await expectAccessible(page)
 
