@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { availableOf, isHandle, toPiece, toPieceDetail, toStallPiece } from "./piece"
+import { availableOf, isHandle, stockLine, toPiece, toPieceDetail, toStallPiece } from "./piece"
 
 describe("toPiece", () => {
   it("keeps the handle and the title, and turns Medusa's rupees into paise", () => {
@@ -149,9 +149,13 @@ describe("availableOf", () => {
   })
 
   it("gives none for a variant without a stock level, or with every piece held by orders", () => {
-    expect(availableOf({ ...counted, inventory_quantity: null })).toBe(0)
     expect(availableOf({ ...counted, inventory_quantity: 0 })).toBe(0)
     expect(availableOf({ ...counted, inventory_quantity: -2 })).toBe(0)
+  })
+
+  it("gives no count where the answer leaves the count out, so no piece reads as sold out by mistake", () => {
+    expect(availableOf({ ...counted, inventory_quantity: null })).toBeNull()
+    expect(availableOf({ ...counted })).toBeNull()
   })
 
   it("caps nothing for a variant Medusa doesn't count, or sells past its stock", () => {
@@ -159,5 +163,24 @@ describe("availableOf", () => {
       availableOf({ manage_inventory: false, allow_backorder: false, inventory_quantity: null })
     ).toBeNull()
     expect(availableOf({ ...counted, allow_backorder: true, inventory_quantity: 0 })).toBeNull()
+  })
+})
+
+// The old store's availabilityLines cases for a small batch, in its words, with what the stall can
+// sell for the live state: every piece reads as a small batch until slice 27 (ADR 0077).
+describe("stockLine", () => {
+  it("counts a small batch in digits beside the last-few dot while five or fewer are left, and says in stock past the ceiling", () => {
+    expect(stockLine(1)).toEqual({ mark: "last-few", lead: "1 left in this batch" })
+    expect(stockLine(3)).toEqual({ mark: "last-few", lead: "3 left in this batch" })
+    expect(stockLine(5)?.lead).toBe("5 left in this batch")
+    expect(stockLine(6)).toEqual({ mark: "dot", lead: "In stock" })
+  })
+
+  it("says sold out beside a ring when the stall has none", () => {
+    expect(stockLine(0)).toEqual({ mark: "ring", lead: "Sold out" })
+  })
+
+  it("writes no line where nothing caps the variant, or its count couldn't be read", () => {
+    expect(stockLine(null)).toBeNull()
   })
 })
