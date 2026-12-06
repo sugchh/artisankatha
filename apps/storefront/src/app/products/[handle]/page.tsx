@@ -8,11 +8,13 @@ import { PageBreadcrumb } from "@/components/layout/page-breadcrumb"
 import { AboutPiece } from "@/components/piece/about-piece"
 import { PieceGallery } from "@/components/piece/piece-gallery"
 import { SimilarPieces } from "@/components/piece/similar-pieces"
+import { StockLineView } from "@/components/piece/stock-line"
 import { holdsAllAvailable, quantityIn } from "@/lib/bag"
 import { readBag } from "@/lib/data/bag"
 import { readFirstCategory } from "@/lib/data/category"
 import { readAvailable, readPiece, readSimilar } from "@/lib/data/pieces"
 import { pageContainer } from "@/lib/layout"
+import { stockLine } from "@/lib/piece"
 
 type Props = Readonly<{ params: Promise<{ handle: string }> }>
 
@@ -40,19 +42,22 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 /**
- * A piece's own page: its trail and photographs, its name, price and buy row, then its story, then
- * "Similar pieces". The page asks for the piece, the bag, the stock and the similar pieces side by
- * side: the bag and the stock at each request, the others from the cache.
+ * A piece's own page: its trail and photographs, its name, price, stock line and buy row, then its
+ * story, then "Similar pieces". The page asks for the piece, the bag, the stock and the similar
+ * pieces side by side: the bag and the stock at each request, the others from the cache. A piece
+ * the stall has none of shows no buy row, as in the old store (ADR 0077).
  */
 export default async function PiecePage({ params }: Props) {
   const { handle } = await params
-  const [piece, bag, available, similar] = await Promise.all([
+  const [piece, bag, stock, similar] = await Promise.all([
     readPiece(handle),
     readBag(),
     readAvailable(handle),
     readSimilar(handle),
   ])
   if (!piece) notFound()
+  const available = stock.get(piece.variantId) ?? null
+  const line = stockLine(available)
   const category = await readFirstCategory(piece.categories)
   // The trail ends at the piece's kind, since the h1 names the piece.
   const trail = [CRUMBS.home, CRUMBS.shop, ...(category ? [categoryCrumb(category)] : [])]
@@ -68,16 +73,15 @@ export default async function PiecePage({ params }: Props) {
         <div className={BUY_COLUMN}>
           <h1 className="text-h1">{piece.title}</h1>
           <p className="mt-6 text-price tabular-nums">{formatINR(piece.price)}</p>
-          <AddToBag
-            handle={piece.handle}
-            variantId={piece.variantId}
-            inBag={quantityIn(bag, piece.variantId)}
-            holdsAll={holdsAllAvailable(
-              bag,
-              piece.variantId,
-              available.get(piece.variantId) ?? null
-            )}
-          />
+          {line ? <StockLineView line={line} /> : null}
+          {available === 0 ? null : (
+            <AddToBag
+              handle={piece.handle}
+              variantId={piece.variantId}
+              inBag={quantityIn(bag, piece.variantId)}
+              holdsAll={holdsAllAvailable(bag, piece.variantId, available)}
+            />
+          )}
         </div>
         <div className={RECORD_CELL}>
           <AboutPiece description={piece.description} />

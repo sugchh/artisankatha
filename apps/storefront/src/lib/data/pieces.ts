@@ -5,7 +5,6 @@ import { z } from "zod"
 
 import { resolveCatalog, similarTo, type CatalogQuery, type CatalogResult } from "@/lib/catalogue"
 import { readShownCategories } from "@/lib/data/category"
-import { readCartId } from "@/lib/medusa/cookies"
 import { readStore, storePath } from "@/lib/medusa/request"
 import {
   availableOf,
@@ -26,7 +25,7 @@ import { reportFailure } from "@/lib/report"
 // no cookie and no token, so no shopper's data can reach an entry.
 //
 // readAvailable is the one exception. It is never cached, since it asks for the stock at each
-// request, and it looks for the cart cookie only to skip the read for a shopper without a bag.
+// request. It takes no cookie either: the stock is the same for every visitor.
 
 /** What the Store API's region list answers, as far as the store reads it. */
 const RegionList = z.object({ regions: z.array(z.object({ id: z.string() })) })
@@ -162,18 +161,17 @@ async function pieceByHandle(handle: string): Promise<PieceDetail | null> {
 }
 
 /**
- * What the stall can sell now of each of a piece's variants, by the variant's id, for the buy row
- * (ADR 0076). It reads Medusa at each request and is never cached, so an Admin change shows at the
- * next request. A visitor without a bag costs no read, since the row can't turn to View bag for an
- * empty bag; the cookie only decides whether to read, and goes nowhere. Nor does a handle of the
- * wrong shape. A read that fails is reported and gives no count, so the buy row keeps Add to bag
- * and the stall still decides at the press. The wait for the request comes before the catch, as
- * in readNewest.
+ * What the stall can sell now of each of a piece's variants, by the variant's id, for the stock
+ * line and the buy row (ADR 0076, ADR 0077). It reads Medusa at each request and is never cached,
+ * so an Admin change or an order shows at the next request. Every visitor costs a read, since the
+ * stock line is for everyone; a handle of the wrong shape costs none. A read that fails is
+ * reported and gives no count, so the page shows no stock line, the buy row keeps Add to bag, and
+ * the stall still decides at the press. The wait for the request comes before the catch, as in
+ * readNewest.
  */
 export async function readAvailable(handle: string): Promise<ReadonlyMap<string, Available>> {
   if (!isHandle(handle)) return new Map()
   await connection()
-  if (!(await readCartId())) return new Map()
   try {
     const { products } = await readStore(StockList, storePath`/store/products`, {
       handle,
