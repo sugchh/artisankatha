@@ -1,12 +1,8 @@
-import { PieceGrid } from "@/components/piece/piece-card"
+import { oneRow, PieceGrid } from "@/components/piece/piece-card"
 import type { Piece } from "@/lib/piece"
 
 /** "Similar pieces" shows from this many: two would leave a wide row half empty. */
 const SIMILAR_MIN = 3
-
-/** One row of cards: two on a phone, three from 640 px and four from 1,024 px. */
-const oneRow = (index: number) =>
-  index === 2 ? "max-sm:hidden" : index === 3 ? "max-lg:hidden" : undefined
 
 /**
  * "Similar pieces" at the end of a piece's page, or nothing while the stall has fewer than three.

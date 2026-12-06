@@ -11,6 +11,13 @@ import { cn } from "@/lib/utils"
 const firstRowFetch = (index: number): PhotoFetch =>
   index < 2 ? "high" : index < 4 ? "eager" : "lazy"
 
+/**
+ * A grid's cells as one row: two cards on a phone, three from 640 px and four from 1,024 px. A card
+ * the row hides never fetches a photograph that waits. "Similar pieces" and Just in's row.
+ */
+export const oneRow = (index: number) =>
+  index === 2 ? "max-sm:hidden" : index === 3 ? "max-lg:hidden" : undefined
+
 /** A grid of cards: two across on a phone, three from 640 px and four from 1,024 px. */
 const PIECE_GRID =
   "grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-x-5 sm:gap-y-7 md:gap-y-8 lg:grid-cols-4 lg:gap-x-6"

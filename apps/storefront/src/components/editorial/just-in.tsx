@@ -2,10 +2,11 @@ import { ArrowRightIcon } from "lucide-react"
 import Link from "next/link"
 
 import { NEW_IN } from "@/components/layout/navigation"
-import { PieceGrid } from "@/components/piece/piece-card"
+import { oneRow, PieceGrid } from "@/components/piece/piece-card"
 import { buttonVariants, rowButton } from "@/components/ui/button-variants"
 import { readCatalog } from "@/lib/data/pieces"
 import { pageContainer } from "@/lib/layout"
+import type { Piece } from "@/lib/piece"
 import { cn } from "@/lib/utils"
 
 // "Just in at the stall": the newest pieces as cards, one row of four from 1,024 px, two rows of
@@ -19,6 +20,15 @@ const SEE_ALL = "See everything new"
 
 /** The fifth and sixth cards show only where the rows are three across. */
 const shownAt = (index: number) => (index >= 4 ? "max-sm:hidden lg:hidden" : undefined)
+
+/** The section's heading, the home's and the row's: the section is named by it. */
+function JustInHeading() {
+  return (
+    <h2 id="just-in-heading" className="text-h2 text-kajal">
+      Just in at the stall
+    </h2>
+  )
+}
 
 /**
  * The section, or nothing while the stall has no piece: an empty section reads as a closed shop.
@@ -35,9 +45,7 @@ export async function JustInSection() {
       className={`${pageContainer} mt-12 lg:mt-16 xl:mt-24`}
     >
       <div className="flex items-end justify-between gap-6">
-        <h2 id="just-in-heading" className="text-h2 text-kajal">
-          Just in at the stall
-        </h2>
+        <JustInHeading />
         <Link
           href={NEW_IN.href}
           className={cn(buttonVariants({ variant: "link" }), "-mr-2 hidden md:inline-flex")}
@@ -51,6 +59,33 @@ export async function JustInSection() {
         {SEE_ALL}
         <ArrowRightIcon size={20} focusable="false" />
       </Link>
+    </section>
+  )
+}
+
+/** Just in's row: as many pieces as one row holds at its widest. */
+export const JUST_IN_ROW = 4
+
+/**
+ * Just in as one row with no link of its own, under a page that already leads to the newest
+ * pieces: the not-found page's, under its New in link. Nothing while the stall has no piece. The
+ * row reaches into the first screen, so the two cards every width shows load their photographs at
+ * once, but at low priority: every page's answer carries the not-found page, and React preloads a
+ * photograph there that loads at once at any higher priority, on every page. The two a phone
+ * hides wait, so a phone never fetches them. The place is the caller's.
+ */
+export function JustInRow({ pieces, className }: { pieces: readonly Piece[]; className?: string }) {
+  if (pieces.length === 0) return null
+  return (
+    <section aria-labelledby="just-in-heading" className={className}>
+      <JustInHeading />
+      <PieceGrid
+        pieces={pieces}
+        as="h3"
+        className="mt-6 lg:mt-8"
+        cellClassName={oneRow}
+        photoFetch={(index) => (index < 2 ? "low" : "lazy")}
+      />
     </section>
   )
 }
