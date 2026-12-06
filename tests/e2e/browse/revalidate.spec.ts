@@ -23,7 +23,9 @@ import { BACKEND as BACKEND_URL } from "../stack/addresses"
 // craft page; the craft pages come with slice 41 (ADR 0051), and the basket
 // is on the shop's first page (ADR 0053). The store's own buy row case
 // changes the basket's stock and reads the buy row, which reads the stock at
-// each request, so the next request shows the change (ADR 0076).
+// each request, so the next request shows the change (ADR 0076). Its stock line case reads the
+// line the same way: "In stock" above five, the count at five or fewer, and "Sold out" with no
+// buy row at none (ADR 0077).
 
 const HANDLE = "pink-rim-round-lidded-basket"
 const PRODUCT = `/products/${HANDLE}`
@@ -103,6 +105,35 @@ test("a stock change in Admin shows on the buy row at the next request", async (
     await stock.set(stock.stocked)
   }
   await page.reload()
+  await expect(add).toBeVisible()
+})
+
+test("a stock change in Admin shows on the stock line at the next request, and Sold out takes the buy row away", async ({
+  page,
+}) => {
+  const stock = await stockOf(api, HANDLE)
+  const main = page.getByRole("main")
+  const line = main.locator("#stock-line")
+  const add = main.getByRole("button", { name: "Add to bag" })
+  // The seed's three: a small batch states its count while five or fewer are left.
+  await page.goto(PRODUCT)
+  await expect(line).toHaveText("3 left in this batch")
+
+  try {
+    // Above five, the line says the piece is in stock and gives no count.
+    await stock.set(6)
+    await page.reload()
+    await expect(line).toHaveText("In stock")
+    // None left: the line says so, and there is nothing to buy.
+    await stock.set(0)
+    await page.reload()
+    await expect(line).toHaveText("Sold out")
+    await expect(add).toHaveCount(0)
+  } finally {
+    await stock.set(stock.stocked)
+  }
+  await page.reload()
+  await expect(line).toHaveText("3 left in this batch")
   await expect(add).toBeVisible()
 })
 

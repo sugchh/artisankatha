@@ -64,8 +64,10 @@ test("a shopper registers, fills the bag and pays in cash", async ({ page }, tes
   const account = page.getByRole("banner").getByRole("link", { name: "Account", exact: true })
   await expect(account).toHaveText("A", { useInnerText: true })
 
-  await page.goto("/products/bird-motif-lidded-basket")
-  await expectPage(page, "Bird Motif Lidded Basket")
+  // A basket no other journey reads: its order holds one at each width, and the bag journey sets
+  // the bird basket's stock, so the two never meet (ADR 0077).
+  await page.goto("/products/pink-pattern-keepsake-basket")
+  await expectPage(page, "Pink Pattern Keepsake Basket")
   await page.getByRole("button", { name: "Add to bag" }).click()
   // The header counts the piece once the action has drawn the page again.
   await page.getByRole("banner").getByRole("link", { name: "Bag, 1 piece" }).click()
