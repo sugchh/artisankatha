@@ -6,6 +6,7 @@ import {
   buttonVariants,
   lightboxClose,
   lightboxStep,
+  pillLink,
   stepButton,
   stepperFrame,
 } from "@/components/ui/button-variants"
@@ -52,6 +53,13 @@ describe("ADR-186: controls are edged in sutli and never jute", () => {
     expect(outline).toContain("aria-disabled:border-sutli")
     expect(outline).toContain("aria-disabled:text-dust")
     expect(buttonVariants({ variant: "ringed", size: "icon" })).toContain("border-sutli")
+  })
+
+  it("edges a filter pill that is a link in sutli on cotton, its words in kajal", () => {
+    expect(pillLink).toContain("border-sutli")
+    expect(pillLink).toContain("bg-cotton")
+    expect(pillLink).toContain("text-kajal")
+    expect(pillLink).not.toMatch(/\bjute\b/)
   })
 
   it("draws the lightbox's Close as the one jute edge, and an arrow at its end as a sutli ring", () => {

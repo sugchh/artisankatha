@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { readCatalog } from "@/lib/data/pieces"
 import type { Piece } from "@/lib/piece"
 
-import { JustInSection } from "./just-in"
+import { JustInRow, JustInSection } from "./just-in"
 import { Plate } from "./plate"
 
 // The home's two sections that this store can draw before round 3: the plate in the store's own
@@ -130,5 +130,39 @@ describe("Just in at the stall", () => {
     read.mockResolvedValue(firstPage([]))
 
     expect(await justIn()).toBeNull()
+  })
+})
+
+describe("Just in as one row, under a page that already leads to the newest pieces", () => {
+  const row = (pieces: Piece[]) => renderToStaticMarkup(<JustInRow pieces={pieces} />)
+
+  it("draws the four newest as one row named by its h2, with no link of its own", () => {
+    const html = row(SIX.slice(0, 4))
+
+    expect(html).toMatch(/^<section aria-labelledby="just-in-heading"/)
+    expect(html).toMatch(/<h2 id="just-in-heading"[^>]*>Just in at the stall<\/h2>/)
+    expect(tags(html, "h3")).toHaveLength(4)
+    expect(html).not.toContain("See everything new")
+    // One row: the third card hides below 640 px and the fourth below 1,024 px.
+    const items = tags(html, "li")
+    expect(items.slice(0, 2).join(" ")).not.toContain("hidden")
+    expect(items[2]).toContain(" max-sm:hidden")
+    expect(items[3]).toContain(" max-lg:hidden")
+  })
+
+  it("loads the two cards every width shows at once at low priority, and lets the other two wait", () => {
+    const html = row(SIX.slice(0, 4))
+    const images = tags(html, "img")
+
+    expect(images).toHaveLength(4)
+    for (const image of images.slice(0, 2))
+      expect(image).toMatch(/loading="eager" fetchPriority="low"/)
+    for (const image of images.slice(2)) expect(image).toMatch(/loading="lazy"(?!.*fetchPriority)/)
+    // Every page's answer carries the not-found page, so a preload here would be on every page.
+    expect(html).not.toContain('rel="preload"')
+  })
+
+  it("draws nothing while the stall has no piece, or couldn't be read", () => {
+    expect(row([])).toBe("")
   })
 })

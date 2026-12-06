@@ -152,16 +152,17 @@ describe("a photograph", () => {
 
 // Every page's answer carries the not-found page's element, so the layout can show it without a
 // request. A reference of the not-found page that a page does not hold is listed with the
-// not-found page's chunks, and the page then fetches them. The app has one not-found page, the
-// root one, and this reads it. Today it holds a link and nothing more. Its ways on come with
-// slice 38, and this rule is here for that day.
+// not-found page's chunks, and the page then fetches them. What the layout holds, every page
+// holds: the header draws lucide's menu icon, so the not-found page's arrow costs no page a chunk
+// (lucide's one client module is the layout's). The app has one not-found page, the root one.
 const PIECE_PAGE = "app/products/[handle]/page.tsx"
 
 describe("the client references of the not-found page", () => {
   const notFound = [...clientReferences("app/not-found.tsx")]
   const pages = sources.filter((file) => /^app\/(.+\/)?page\.tsx$/.test(file))
+  const layout = clientReferences("app/layout.tsx")
   const holdsThem = (page: string) => {
-    const held = clientReferences(page)
+    const held = new Set([...layout, ...clientReferences(page)])
     expect(notFound.filter((reference) => !held.has(reference))).toEqual([])
   }
 
