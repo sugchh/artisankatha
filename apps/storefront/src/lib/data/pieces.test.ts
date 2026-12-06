@@ -1,10 +1,11 @@
 import { FetchError } from "@medusajs/js-sdk"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { readCartId } from "@/lib/medusa/cookies"
 import { readStore } from "@/lib/medusa/request"
 import { reportFailure } from "@/lib/report"
 
-import { readCatalog, readNewest, readPiece, readSimilar, regionId } from "./pieces"
+import { readAvailable, readCatalog, readNewest, readPiece, readSimilar, regionId } from "./pieces"
 
 // Which cache tag each catalogue read carries (ADR 0050), with the Store API read and Next.js's
 // cache stubbed. "use cache" does nothing under Vitest, so these cases read the calls that name
@@ -19,12 +20,17 @@ vi.mock("next/cache", () => ({ cacheLife, cacheTag }))
 vi.mock("next/server", () => ({ connection }))
 vi.mock("server-only", () => ({}))
 vi.mock("@/lib/report", () => ({ reportFailure: vi.fn() }))
+// A shopper with a bag, unless a case says otherwise.
+vi.mock("@/lib/medusa/cookies", () => ({
+  readCartId: vi.fn(async () => "cart_01KB2Z6X4Q8MJ3T5V7W9Y0A1C2"),
+}))
 vi.mock("@/lib/medusa/request", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/medusa/request")>()),
   readStore: vi.fn(),
 }))
 
 const store = vi.mocked(readStore)
+const cartId = vi.mocked(readCartId)
 const REGION = "reg_01KB2Z6X4Q8MJ3T5V7W9Y0A1C2"
 
 beforeEach(() => {
@@ -258,5 +264,56 @@ describe("readNewest", () => {
     connection.mockRejectedValueOnce(stopped)
     await expect(readNewest(4)).rejects.toBe(stopped)
     expect(reportFailure).not.toHaveBeenCalled()
+  })
+})
+
+describe("readAvailable", () => {
+  const variant = { id: "variant_01", manage_inventory: true, allow_backorder: false }
+
+  it("reads what the stall can sell of each variant at each request, with no cache", async () => {
+    store.mockResolvedValue({
+      products: [
+        {
+          variants: [
+            { ...variant, inventory_quantity: 2 },
+            { ...variant, id: "variant_02", manage_inventory: false, inventory_quantity: null },
+          ],
+        },
+      ],
+    } as never)
+
+    const available = await readAvailable("sabai-basket")
+
+    expect(available.get("variant_01")).toBe(2)
+    expect(available.get("variant_02")).toBeNull()
+    expect(cacheTag).not.toHaveBeenCalled()
+    expect(connection.mock.invocationCallOrder[0]).toBeLessThan(
+      store.mock.invocationCallOrder[0] ?? 0
+    )
+    const [, path, query, headers] = store.mock.calls[0] ?? []
+    expect(path).toBe("/store/products")
+    expect(query).toMatchObject({ handle: "sabai-basket", limit: 1 })
+    // Medusa's guide: the count at the locations of the publishable key's sales channel.
+    expect(query?.fields).toContain("+variants.inventory_quantity")
+    expect(headers).toBeUndefined()
+  })
+
+  it("reads nothing for a handle of the wrong shape", async () => {
+    expect((await readAvailable("no such/piece")).size).toBe(0)
+    expect(store).not.toHaveBeenCalled()
+  })
+
+  it("reads nothing for a visitor without a bag, whose buy row can't turn to View bag", async () => {
+    cartId.mockResolvedValueOnce(null)
+
+    expect((await readAvailable("sabai-basket")).size).toBe(0)
+    expect(store).not.toHaveBeenCalled()
+  })
+
+  it("reports a read that fails and gives no count, so the stall decides at the press", async () => {
+    store.mockRejectedValue(new FetchError("Bad Gateway", "Bad Gateway", 502))
+
+    expect((await readAvailable("sabai-basket")).size).toBe(0)
+    expect(reportFailure).toHaveBeenCalledWith("stock_read_failed", expect.any(FetchError))
   })
 })
