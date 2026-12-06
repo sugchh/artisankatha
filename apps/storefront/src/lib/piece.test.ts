@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { isHandle, toPiece, toPieceDetail, toStallPiece } from "./piece"
+import { availableOf, isHandle, toPiece, toPieceDetail, toStallPiece } from "./piece"
 
 describe("toPiece", () => {
   it("keeps the handle and the title, and turns Medusa's rupees into paise", () => {
@@ -138,5 +138,26 @@ describe("toPieceDetail", () => {
 
     expect(toPieceDetail(product)?.categories).toEqual(["art", "staff-picks"])
     expect(toPieceDetail({ ...product, categories: null })?.categories).toEqual([])
+  })
+})
+
+describe("availableOf", () => {
+  const counted = { manage_inventory: true, allow_backorder: false }
+
+  it("gives what Medusa counts at the stall's locations, for a variant it counts", () => {
+    expect(availableOf({ ...counted, inventory_quantity: 3 })).toBe(3)
+  })
+
+  it("gives none for a variant without a stock level, or with every piece held by orders", () => {
+    expect(availableOf({ ...counted, inventory_quantity: null })).toBe(0)
+    expect(availableOf({ ...counted, inventory_quantity: 0 })).toBe(0)
+    expect(availableOf({ ...counted, inventory_quantity: -2 })).toBe(0)
+  })
+
+  it("caps nothing for a variant Medusa doesn't count, or sells past its stock", () => {
+    expect(
+      availableOf({ manage_inventory: false, allow_backorder: false, inventory_quantity: null })
+    ).toBeNull()
+    expect(availableOf({ ...counted, allow_backorder: true, inventory_quantity: 0 })).toBeNull()
   })
 })
