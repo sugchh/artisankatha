@@ -170,12 +170,13 @@ test.skip("slice 46: the home shows the type rail, the plate, Just in, the craft
 })
 
 // Two by two below 640 px, two rows of three from 640 px, one row of four
-// from 1024 px (ADR-243, ADR-263).
+// from 768 px (ADR-243, ADR-263). The old store's row of four began at
+// 1024 px, and showed six three across at 768 px (ADR 0073).
 for (const [width, shown, perRow] of [
   [639, 4, 2],
   [640, 6, 3],
   [767, 6, 3],
-  [768, 6, 3],
+  [768, 4, 4],
   [1024, 4, 4],
   [1440, 4, 4],
 ] as const) {

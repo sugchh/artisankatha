@@ -25,4 +25,5 @@ On 6 December 2026, at about 15:15 IST, the owner chose to show all the pieces a
 
 - A phone's row is about one card row taller, around 250 px more to scroll at the end of a piece's page and of the not-found page.
 - A phone fetches four photographs where it fetched two. Each is about 10 to 20 KB at `w=384`, and they wait until they near the screen.
+- `home.spec.ts`, brought whole from the old repo in lesson 45, counted six cards three across at 768 px. It counts four, four across, now: the old count pinned the old layout, and this ADR is the reason for the change.
 - The old store's tests for these rows, when they come (slice 28's `product-page.test.tsx`, the old `shell.spec.ts` case), count two cards on a phone. They pin the old layout, and this ADR changes those counts.
