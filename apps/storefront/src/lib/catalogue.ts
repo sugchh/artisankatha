@@ -160,3 +160,30 @@ export function resolveCatalog(stall: readonly StallPiece[], query: CatalogQuery
     facets: { type: countFacet(scoped, "type", query), price: countPrices(scoped, query) },
   }
 }
+
+/** The most pieces "Similar pieces" offers: the grid's one row from 1,024 px. */
+export const SIMILAR_MAX = 4
+
+/**
+ * The pieces a piece's page offers as similar: the stall's other pieces that share a category with
+ * it, in the stall's order, so the newest first, four at most. Only a category in `shown` counts,
+ * so one the operator keeps internal makes no piece similar. A piece the stall doesn't hold has
+ * none. The old store fills the row from the piece's craft once its categories run out, and
+ * leaves sold pieces out: the craft comes with slice 27, and the stock with round 3.
+ */
+export function similarTo(
+  handle: string,
+  stall: readonly StallPiece[],
+  shown: ReadonlySet<string>
+): Piece[] {
+  const piece = stall.find((candidate) => candidate.handle === handle)
+  if (!piece) return []
+  const kinds = piece.categories.filter((category) => shown.has(category))
+  return stall
+    .filter(
+      (other) =>
+        other.handle !== handle && other.categories.some((category) => kinds.includes(category))
+    )
+    .slice(0, SIMILAR_MAX)
+    .map(toCard)
+}
