@@ -3,16 +3,19 @@ import { cacheLife, cacheTag } from "next/cache"
 import { connection } from "next/server"
 import { z } from "zod"
 
-import { resolveCatalog, type CatalogQuery, type CatalogResult } from "@/lib/catalogue"
+import { resolveCatalog, similarTo, type CatalogQuery, type CatalogResult } from "@/lib/catalogue"
+import { readShownCategories } from "@/lib/data/category"
 import { readStore, storePath } from "@/lib/medusa/request"
 import {
   isHandle,
   StoreProduct,
   toPieceDetail,
   toStallPiece,
+  type Piece,
   type PieceDetail,
   type StallPiece,
 } from "@/lib/piece"
+import { reportFailure } from "@/lib/report"
 
 // Every read here is kept in Next.js's cache for an hour, one entry for each argument, and shared
 // by every shopper (ADR 0050). POST /api/revalidate drops an entry sooner by its tag. A read takes
@@ -54,6 +57,24 @@ export async function regionId(): Promise<string> {
 export async function readCatalog(query: CatalogQuery = {}): Promise<CatalogResult> {
   await connection()
   return resolveCatalog(await stall(), query)
+}
+
+/**
+ * The pieces a piece's page offers as similar. They are worked out from the cached stall and the
+ * cached categories, so they cost no read of their own, and the page asks for them beside the
+ * piece itself. A handle of the wrong shape costs nothing. A read that fails is reported and
+ * leaves the row out, so "Similar pieces" never takes a piece's page down with it.
+ */
+export async function readSimilar(handle: string): Promise<Piece[]> {
+  if (!isHandle(handle)) return []
+  await connection()
+  try {
+    const [pieces, shown] = await Promise.all([stall(), readShownCategories()])
+    return similarTo(handle, pieces, shown)
+  } catch (error) {
+    reportFailure("similar_pieces_unavailable", error)
+    return []
+  }
 }
 
 /**

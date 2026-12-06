@@ -30,31 +30,30 @@ const sizes = (besidePanel: boolean) =>
 /**
  * The pieces as a list of cards. Their names are h2 straight under the page's h1, and h3 under a
  * section's h2. `cellClassName` gives a card's cell classes by its place, for a card that a narrow
- * row leaves out. `besidePanel` says the facet panel stands beside the grid from 1,440 px.
+ * row leaves out. `photoFetch` says how each card fetches its photograph by its place: by default
+ * as the first row of a grid in the first screen. `besidePanel` says the facet panel stands beside
+ * the grid from 1,440 px.
  */
 export function PieceGrid({
   pieces,
   as,
   className,
   cellClassName,
+  photoFetch = firstRowFetch,
   besidePanel = false,
 }: {
   pieces: readonly Piece[]
   as: "h2" | "h3"
   className?: string
   cellClassName?: (index: number) => string | undefined
+  photoFetch?: (index: number) => PhotoFetch
   besidePanel?: boolean
 }) {
   return (
     <ul role="list" className={cn(PIECE_GRID, className)}>
       {pieces.map((piece, index) => (
         <li key={piece.handle} className={cn(SUBGRID, cellClassName?.(index))}>
-          <PieceCard
-            piece={piece}
-            as={as}
-            fetch={firstRowFetch(index)}
-            sizes={sizes(besidePanel)}
-          />
+          <PieceCard piece={piece} as={as} fetch={photoFetch(index)} sizes={sizes(besidePanel)} />
         </li>
       ))}
     </ul>

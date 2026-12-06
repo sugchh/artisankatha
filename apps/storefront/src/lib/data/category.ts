@@ -49,6 +49,12 @@ export async function readFirstCategory(handles: readonly string[]): Promise<Cat
   return null
 }
 
+/** The handles of every category a shopper may see, from the one cached list. */
+export async function readShownCategories(): Promise<ReadonlySet<string>> {
+  await connection()
+  return new Set((await categories()).map((category) => category.handle))
+}
+
 /** Every category a shopper may see, kept an hour and dropped with the catalogue's tag. */
 async function categories(): Promise<Category[]> {
   "use cache"

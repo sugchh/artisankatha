@@ -1,8 +1,10 @@
+import { FetchError } from "@medusajs/js-sdk"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { readStore } from "@/lib/medusa/request"
+import { reportFailure } from "@/lib/report"
 
-import { readCatalog, readPiece, regionId } from "./pieces"
+import { readCatalog, readPiece, readSimilar, regionId } from "./pieces"
 
 // Which cache tag each catalogue read carries (ADR 0050), with the Store API read and Next.js's
 // cache stubbed. "use cache" does nothing under Vitest, so these cases read the calls that name
@@ -16,6 +18,7 @@ const { cacheLife, cacheTag, connection } = vi.hoisted(() => ({
 vi.mock("next/cache", () => ({ cacheLife, cacheTag }))
 vi.mock("next/server", () => ({ connection }))
 vi.mock("server-only", () => ({}))
+vi.mock("@/lib/report", () => ({ reportFailure: vi.fn() }))
 vi.mock("@/lib/medusa/request", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/medusa/request")>()),
   readStore: vi.fn(),
@@ -163,5 +166,57 @@ describe("the catalogue's reads", () => {
     // The whole relation, as with the categories.
     expect(stallRead?.[2]?.fields).toContain(",*type,")
     expect(stallRead?.[2]).not.toHaveProperty("type_id")
+  })
+})
+
+describe("readSimilar", () => {
+  const product = (handle: string, ...categories: string[]) => ({
+    handle,
+    title: handle,
+    created_at: "2026-12-01T09:00:00.000Z",
+    categories: categories.map((category) => ({ handle: category })),
+    variants: [{ calculated_price: { calculated_amount: 750 } }],
+  })
+
+  it("works a piece's similar pieces out of the cached stall and categories, asking for no piece", async () => {
+    const answers: Record<string, unknown> = {
+      "/store/regions": { regions: [{ id: REGION }] },
+      "/store/product-categories": {
+        product_categories: [{ name: "Art", handle: "art", description: null }],
+      },
+      "/store/products": {
+        products: [
+          product("a-owl", "art"),
+          product("b-stole", "textiles", "featured"),
+          product("c-mask", "art", "featured"),
+          product("d-tray", "art"),
+        ],
+        count: 4,
+      },
+    }
+    store.mockImplementation(async (_schema, path) => answers[path] as never)
+
+    const similar = await readSimilar("c-mask")
+
+    expect(similar.map((piece) => piece.handle)).toEqual(["a-owl", "d-tray"])
+    expect(store.mock.calls.map(([, path]) => path).sort()).toEqual([
+      "/store/product-categories",
+      "/store/products",
+      "/store/regions",
+    ])
+    for (const call of store.mock.calls) expect(call[2]).not.toHaveProperty("handle")
+    expect(new Set(cacheTag.mock.calls.flat())).toEqual(new Set(["catalog", "settings"]))
+  })
+
+  it("leaves the row out when a read fails, reported by its label alone", async () => {
+    const down = new FetchError("Service Unavailable", "Service Unavailable", 503)
+    store.mockRejectedValue(down)
+    expect(await readSimilar("c-mask")).toEqual([])
+    expect(reportFailure).toHaveBeenCalledExactlyOnceWith("similar_pieces_unavailable", down)
+  })
+
+  it("reads nothing for a handle of the wrong shape", async () => {
+    expect(await readSimilar("no such/piece")).toEqual([])
+    expect(store).not.toHaveBeenCalled()
   })
 })
