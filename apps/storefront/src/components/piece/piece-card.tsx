@@ -12,15 +12,15 @@ const firstRowFetch = (index: number): PhotoFetch =>
   index < 2 ? "high" : index < 4 ? "eager" : "lazy"
 
 /**
- * How a grid lays its cards out: `grid` is two across on a phone, three from 640 px and four from
- * 1,024 px, for a listing. `four` is a row of up to four pieces that shows every one at every
- * width: two by two on a phone, four across from 768 px (ADR 0073).
+ * How a grid lays its cards out. Both are two across on a phone and three from 640 px. `grid`, a
+ * listing's, turns four across at 1,024 px. `four`, a row of pieces and the home's Just in, turns
+ * four across at 768 px (ADR 0073).
  */
 type GridLayout = "grid" | "four"
 
 const GRIDS: Record<GridLayout, string> = {
   grid: "grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-x-5 sm:gap-y-7 md:gap-y-8 lg:grid-cols-4 lg:gap-x-6",
-  four: "grid grid-cols-2 gap-x-3 gap-y-6 sm:gap-x-5 sm:gap-y-7 md:grid-cols-4 md:gap-y-8 lg:gap-x-6",
+  four: "grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-x-5 sm:gap-y-7 md:grid-cols-4 md:gap-y-8 lg:gap-x-6",
 }
 
 // A card takes three of the grid's rows: its photograph, its name, its price. Each row is as tall
@@ -31,11 +31,9 @@ const SUBGRID = "row-span-3 grid grid-rows-subgrid gap-y-0"
 
 // How wide a card is in each layout of the grid. The browser reads this before it lays the
 // page out, and picks a photograph of that width. From 1,440 px a card is 310 px, or 227 px when
-// the facet panel takes three of the twelve columns. Four across starts at 768 px.
+// the facet panel takes three of the twelve columns. A grid of `four` turns four across at 768 px.
 const sizes = (layout: GridLayout, besidePanel: boolean) =>
-  layout === "four"
-    ? "(min-width: 90rem) 310px, (min-width: 48rem) 22vw, 44vw"
-    : `(min-width: 90rem) ${besidePanel ? "227px" : "310px"}, (min-width: 64rem) 22vw, (min-width: 40rem) 30vw, 44vw`
+  `(min-width: 90rem) ${besidePanel ? "227px" : "310px"}, (min-width: ${layout === "four" ? "48rem" : "64rem"}) 22vw, (min-width: 40rem) 30vw, 44vw`
 
 /**
  * The pieces as a list of cards. Their names are h2 straight under the page's h1, and h3 under a

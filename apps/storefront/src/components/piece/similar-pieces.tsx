@@ -6,7 +6,8 @@ const SIMILAR_MIN = 3
 
 /**
  * "Similar pieces" at the end of a piece's page, or nothing while the stall has fewer than three.
- * Every piece shows at every width: two by two on a phone, four across from 768 px (ADR 0073). The
+ * Every piece shows at every width: two across on a phone, three from 640 px, four from 768 px
+ * (ADR 0073). The
  * row stands below the first screen at every width, so each photograph waits until its card nears
  * the screen. The gallery's first photograph stays the one the page fetches first. Sections are 48 px apart, and 64 px from
  * 1,440 px (DESIGN.md's `spacing.section`).
