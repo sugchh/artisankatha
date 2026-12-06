@@ -61,12 +61,41 @@ type StoreStock = z.infer<typeof StoreStock>
 /**
  * What the stall can sell of a variant now, by the rule Medusa's cart applies (ADR 0076): it
  * checks only a variant it counts, and lets one that takes backorders go past its stock. Its count
- * is what the locations of the store's sales channel hold, less what orders hold: none for a
+ * is what the locations of the store's sales channel hold, less what orders hold: nought for a
  * variant without a stock level, and below nought when orders hold more than the shelf has.
+ * Medusa writes a count on every variant it counts, so an answer without one is a read that lost
+ * the field. That count is unknown, never nought, or every piece would read as sold out (ADR 0077).
  */
 export function availableOf(variant: Omit<StoreStock, "id">): Available {
   if (!variant.manage_inventory || variant.allow_backorder) return null
-  return Math.max(0, variant.inventory_quantity ?? 0)
+  if (variant.inventory_quantity == null) return null
+  return Math.max(0, variant.inventory_quantity)
+}
+
+/**
+ * The most a small batch's count is stated: above it, the stock line says "In stock". The old
+ * store keeps it in its business record (ADR-151), which comes in round 3.
+ */
+const COUNT_STATED_MAX = 5
+
+/** What stands before the stock line's words: a neem dot, the rani dot of the last few, a ring. */
+export type StockMark = "dot" | "last-few" | "ring"
+
+/** The stock line under a piece's price: its mark and its words. */
+export type StockLine = Readonly<{ mark: StockMark; lead: string }>
+
+/**
+ * The stock line for what the stall can sell of a variant, as the old store writes a small
+ * batch's (ADR 0077): the count in digits while five or fewer are left, "In stock" above that,
+ * and "Sold out" at none. A variant that nothing caps has no line. Every piece reads as a small
+ * batch until the store's own catalogue says which are one of a kind or made to order, slice 27.
+ */
+export function stockLine(available: Available): StockLine | null {
+  if (available === null) return null
+  if (available === 0) return { mark: "ring", lead: "Sold out" }
+  return available <= COUNT_STATED_MAX
+    ? { mark: "last-few", lead: `${available} left in this batch` }
+    : { mark: "dot", lead: "In stock" }
 }
 
 /** Whether a text from an address can be a piece's handle: "dhokra-horse". */
