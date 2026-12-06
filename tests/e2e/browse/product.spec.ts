@@ -26,6 +26,8 @@ import {
 // then (ADR 0068); the one at 639 px expects a square well, where the old store's was 4:5
 // (ADR 0070). The lightbox's case waits for slice 27 too, since it reads a small batch's caption:
 // the store's own lightbox case stands in, and zooms as the old one does (ADR 0069, ADR 0072).
+// The first case's Similar pieces read each card's craft and place, so the store's own case for
+// the row stands in until slice 27 too.
 //
 // The product journey (04 T4.5, E.4.4, E.3, E.7, E.9): the seeded pieces the
 // CI stack publishes, browsed through Caddy, in the four demo states the
@@ -1432,4 +1434,55 @@ test("from 1024 px the buy column stands beside the gallery, 24 px under the scr
     if (sticks) await expect.poll(stuck).toBeCloseTo(24, 0)
     else expect(await stuck()).toBeNull()
   }
+})
+
+/** The four newest pieces in Home and living after the diary, in the stall's order. */
+const DIARY_SIMILAR = [
+  "Bird Motif Lidded Basket",
+  "Black & White Fish Pattern Teapot",
+  "Blue Accent Lidded Basket",
+  "Black Accent Square Lidded Basket",
+]
+
+test("Similar pieces close a piece's page with the newest others of its kind, two on a phone and four from 1024 px, and fetch no photograph a hidden card holds", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto(DIARY)
+  const main = page.getByRole("main")
+  const similar = main.getByRole("region", { name: "Similar pieces" })
+  await expect(similar.getByRole("heading", { level: 2 })).toHaveText("Similar pieces")
+  // One row: a phone hides the third and fourth cards, so it names the first two.
+  await expect(similar.getByRole("heading", { level: 3 })).toHaveText(
+    isMobile ? DIARY_SIMILAR.slice(0, 2) : DIARY_SIMILAR
+  )
+  await expectCardsPerRow(similar.getByRole("article"), isMobile ? 2 : 4)
+  // The row comes after the piece's story, below the first screen, so its photographs wait.
+  const about = main.getByRole("region", { name: "About this piece" })
+  const [story, row] = [(await about.boundingBox())!, (await similar.boundingBox())!]
+  expect(row.y).toBeGreaterThan(story.y + story.height)
+  expect(row.y).toBeGreaterThan(page.viewportSize()!.height)
+  const photos = similar.locator("img")
+  for (const photo of await photos.all()) {
+    await expect(photo).toHaveAttribute("loading", "lazy")
+    await expect(photo).not.toHaveAttribute("fetchpriority")
+  }
+  // Once the row is in view, the cards shown load their photographs, and a hidden card never does.
+  await similar.scrollIntoViewIfNeeded()
+  const loaded = () =>
+    photos.evaluateAll((all) => all.map((img) => (img as HTMLImageElement).naturalWidth > 0))
+  await expect
+    .poll(loaded)
+    .toEqual(isMobile ? [true, true, false, false] : [true, true, true, true])
+  if (!isMobile) {
+    // At 1440 × 900 the buy column stays in view while the gallery and the story scroll, and it
+    // stops above the row: it never stands over a card.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await similar.scrollIntoViewIfNeeded()
+    const column = main.getByRole("heading", { level: 1 }).locator("..")
+    const [buy, cards] = [(await column.boundingBox())!, (await similar.boundingBox())!]
+    expect(buy.y + buy.height).toBeLessThanOrEqual(cards.y)
+  }
+  await expectNoOverflow(page)
+  await expectAccessible(page)
 })
