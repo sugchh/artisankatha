@@ -36,10 +36,23 @@ export default defineConfig({
     },
     // It changes a piece through Admin, and each change drops the catalogue for every page. So
     // it runs alone, after both browse projects, at the laptop's width (ADR 0051).
+    // The bag journey leaves one of a basket in stock through Admin while it runs, which drops
+    // every page's cached catalogue, so it runs after the phone's and the laptop's journeys and
+    // before the revalidation journey, as in the old store. It sets its own phone width at 360 px.
+    {
+      name: "bag",
+      testMatch: "bag.spec.ts",
+      dependencies: ["phone", "laptop"],
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: STOREFRONT,
+        viewport: { width: 1280, height: 800 },
+      },
+    },
     {
       name: "revalidate",
       testMatch: REVALIDATE,
-      dependencies: ["phone", "laptop"],
+      dependencies: ["phone", "laptop", "bag"],
       use: {
         ...devices["Desktop Chrome"],
         baseURL: STOREFRONT,
