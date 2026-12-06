@@ -115,11 +115,9 @@ describe("storePath", () => {
 })
 
 describe("refusalCode", () => {
-  it.skip("slice 48: reads a coded refusal back from the SDK error's status and message, and nothing from any other failure", async () => {
-    // @ts-expect-error slice 48: the shared refusal codes come with add to bag made right
+  it("reads a coded refusal back from the SDK error's status and message, and nothing from any other failure", async () => {
     const { refusalCode } = wrapper
     const { FetchError } = await import("@medusajs/js-sdk")
-    // @ts-expect-error slice 48: the shared refusal codes come with add to bag made right
     const { customerMessage } = await import("@artisankatha/shared")
 
     expect(

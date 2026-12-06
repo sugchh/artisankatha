@@ -1,5 +1,6 @@
 import "server-only"
 
+import { errorCodeOf, type ErrorCode } from "@artisankatha/shared"
 import { FetchError } from "@medusajs/js-sdk"
 import type { ZodType } from "zod"
 
@@ -59,4 +60,15 @@ export function isNotFound(error: unknown): boolean {
 /** Whether a read failed because Medusa no longer accepts the shopper's token. */
 export function isUnauthorized(error: unknown): boolean {
   return error instanceof FetchError && error.status === 401
+}
+
+/**
+ * The shared code of a refused request, such as `insufficient_inventory`, or undefined for any
+ * other failure (ADR 0075). The SDK's error keeps the answer's status and message and drops its
+ * code. The backend answers every coded refusal with the shared words, so the two name the code.
+ */
+export function refusalCode(error: unknown): ErrorCode | undefined {
+  return error instanceof FetchError && error.status !== undefined
+    ? errorCodeOf(error.status, error.message)
+    : undefined
 }

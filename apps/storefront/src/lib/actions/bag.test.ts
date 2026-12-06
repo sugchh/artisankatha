@@ -6,15 +6,15 @@ import { readBag } from "@/lib/data/bag"
 import { readPiece } from "@/lib/data/pieces"
 import { writeCartId } from "@/lib/medusa/cookies"
 import type { PieceDetail } from "@/lib/piece"
-import { toPaise } from "@artisankatha/shared"
+import { customerMessage, toPaise } from "@artisankatha/shared"
 
-import { addToBag } from "./bag"
+import { addToBag, changeBagLine } from "./bag"
 
 // The store's own cases for Add to bag's answers, from the old actions/bag.test.ts. The old file
 // comes whole with the bag drawer, whose words every add answers there. The reads, the SDK and the
 // cookie are stubbed: each case says what is written to Medusa and what the buy row is told.
 
-const cart = { create: vi.fn(), createLineItem: vi.fn() }
+const cart = { create: vi.fn(), createLineItem: vi.fn(), updateLineItem: vi.fn() }
 
 // The server-only guard is empty here, as in the data reads' own tests.
 vi.mock("server-only", () => ({}))
@@ -157,6 +157,33 @@ describe("addToBag", () => {
     expect(cart.createLineItem).not.toHaveBeenCalled()
   })
 
+  it("answers the stall's stock refusal in the shared words, logs no failure and draws the page again", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    const refusal = new FetchError(customerMessage("insufficient_inventory"), "Bad Request", 400)
+    const refused = {
+      ok: false,
+      code: "insufficient_inventory",
+      message: "We don't have that many of this piece. Try a smaller number.",
+    }
+
+    // One more than the stall has, added to the open bag.
+    bag.mockResolvedValue({ id: "cart_open", lines: [], count: 0, subtotal: toPaise(0) })
+    cart.createLineItem.mockRejectedValue(refusal)
+    expect(await addToBag(null, diary)).toEqual(refused)
+    expect(refresh).toHaveBeenCalledTimes(1)
+
+    // A first piece that sold while the page was open: the one request is refused whole.
+    bag.mockResolvedValue(null)
+    cart.create.mockRejectedValue(refusal)
+    expect(await addToBag(null, diary)).toEqual(refused)
+    expect(cart.createLineItem).toHaveBeenCalledTimes(1)
+    expect(refresh).toHaveBeenCalledTimes(2)
+    expect(writeCartId).not.toHaveBeenCalled()
+    // A refusal is the stall answering, not a failure to report.
+    expect(logged).not.toHaveBeenCalled()
+    logged.mockRestore()
+  })
+
   it("writes nothing when the piece cannot be read, and says the add failed in the buy row's own words", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {})
     piece.mockRejectedValueOnce(new TypeError("fetch failed"))
@@ -191,5 +218,50 @@ describe("addToBag", () => {
     // The SDK's FetchError keeps the name Error, as report.test.ts says.
     expect(logged).toHaveBeenCalledWith("bag_add_failed", { name: "Error", status: 404 })
     logged.mockRestore()
+  })
+})
+
+describe("changeBagLine", () => {
+  const three = {
+    id: "cart_open",
+    lines: [
+      {
+        id: "line_1",
+        variantId: "variant_1",
+        handle: DIARY.handle,
+        title: DIARY.title,
+        quantity: 3,
+        unitPrice: toPaise(450),
+        total: toPaise(1350),
+      },
+    ],
+    count: 3,
+    subtotal: toPaise(1350),
+  }
+
+  it("keeps a line at its quantity when the stall refuses a raise, and draws the page again", async () => {
+    bag.mockResolvedValue(three)
+    cart.updateLineItem.mockRejectedValue(
+      new FetchError(customerMessage("insufficient_inventory"), "Bad Request", 400)
+    )
+
+    await expect(changeBagLine(form({ line: "line_1", quantity: "4" }))).resolves.toBeUndefined()
+    expect(cart.updateLineItem).toHaveBeenCalledWith(
+      "cart_open",
+      "line_1",
+      { quantity: 4 },
+      { fields: "id" }
+    )
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("lets any other failure reach the error page", async () => {
+    bag.mockResolvedValue(three)
+    cart.updateLineItem.mockRejectedValue(new TypeError("fetch failed"))
+
+    await expect(changeBagLine(form({ line: "line_1", quantity: "4" }))).rejects.toThrow(
+      "fetch failed"
+    )
+    expect(refresh).not.toHaveBeenCalled()
   })
 })

@@ -1,5 +1,6 @@
 "use server"
 
+import { customerMessage, type ErrorCode } from "@artisankatha/shared"
 import { refresh } from "next/cache"
 import { unstable_rethrow } from "next/navigation"
 import type { GuardCode } from "@/lib/action-state"
@@ -7,6 +8,7 @@ import { MAX_QUANTITY, StoreCart, askedQuantity, lineOf, quantityIn, toBag } fro
 import { CART_FIELDS, readBag } from "@/lib/data/bag"
 import { readPiece, regionId } from "@/lib/data/pieces"
 import { writeCartId } from "@/lib/medusa/cookies"
+import { refusalCode } from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
 import { reportFailure } from "@/lib/report"
 
@@ -15,7 +17,7 @@ export type AddToBagState =
   | Readonly<{ ok: true }>
   | Readonly<{
       ok: false
-      code: "unavailable" | "most_in_bag" | "add_failed" | GuardCode
+      code: ErrorCode | "unavailable" | "most_in_bag" | "add_failed" | GuardCode
       message: string
     }>
   | null
@@ -58,6 +60,13 @@ export async function addToBag(
   } catch (error) {
     // Next's own signals, such as a redirect, pass through. Nothing above sends one today.
     unstable_rethrow(error)
+    // The stall refused the piece, such as one more than it has: say why, in the shared words.
+    const code = refusalCode(error)
+    if (code) {
+      // Draw the page again, so it shows the bag as it is now, which another tab may have changed.
+      refresh()
+      return { ok: false, code, message: customerMessage(code) }
+    }
     reportFailure("bag_add_failed", error)
     return { ok: false, code: "add_failed", message: ADD_FAILED }
   }
@@ -72,7 +81,12 @@ export async function changeBagLine(formData: FormData): Promise<void> {
   const line = lineOf(bag, formData.get("line"))
   if (bag && line && quantity !== line.quantity) {
     // Medusa's address gets the bag's own ids, never the form's text. Nought removes the line.
-    await medusa().store.cart.updateLineItem(bag.id, line.id, { quantity }, { fields: "id" })
+    try {
+      await medusa().store.cart.updateLineItem(bag.id, line.id, { quantity }, { fields: "id" })
+    } catch (error) {
+      // More than the stall has: the line keeps its quantity. Any other failure is an error.
+      if (!refusalCode(error)) throw error
+    }
   }
   // Draw the page again in every case, so that it shows the bag as it is now.
   refresh()

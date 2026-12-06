@@ -4,6 +4,7 @@ import path from "node:path"
 import type { ExecArgs, MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules, ProductStatus } from "@medusajs/framework/utils"
 import {
+  createInventoryLevelsWorkflow,
   createProductCategoriesWorkflow,
   createProductsWorkflow,
   createProductTypesWorkflow,
@@ -14,8 +15,8 @@ import { setupStore } from "./setup-store"
 
 // The old store's demo catalogue: 73 pieces in seed/catalogue.json, with the owner's own
 // photographs of each in seed/photos (both copied whole from the old repo). The seed takes a
-// piece's name, words, price, photographs, category and item type. The rest of a record, such as
-// its craft, district and stock, is a piece's facts, which wait for the store's own catalogue
+// piece's name, words, price, photographs, category, item type and stock. The rest of a record,
+// such as its craft and district, is a piece's facts, which wait for the store's own catalogue
 // module, slice 27 in round 3. The browser tests browse and buy these pieces.
 const SEED = path.join(process.cwd(), "seed")
 
@@ -27,18 +28,19 @@ const CATEGORIES = [
   { handle: "art", name: "Art" },
 ]
 
-/** One choice of a piece, such as a saree with its blouse piece or without, at its own price. */
-type Choice = Readonly<{ value: string; price: number }>
+/** One choice of a piece, such as a saree with its blouse piece or without, at its own price and stock. */
+type Choice = Readonly<{ value: string; price: number; quantity: number }>
 
 /**
- * The part of a record in catalogue.json that the seed reads. A record has its one price, or an
- * option with a price for each of its values.
+ * The part of a record in catalogue.json that the seed reads. A record has its one price and
+ * stock, or an option with a price and a stock for each of its values.
  */
 type Record = Readonly<{
   handle: string
   title: string
   description: string
   price?: number
+  quantity?: number
   option?: Readonly<{ title: string; variants: readonly Choice[] }>
   category: string
   item_type: string
@@ -79,24 +81,59 @@ async function typeIds(container: MedusaContainer, names: string[]): Promise<Map
   return new Map(have.map((type) => [type.value, type.id]))
 }
 
+/** A piece's option: the record's own, or one value at the record's price and stock. */
+function optionOf(record: Record) {
+  return (
+    record.option ?? {
+      title: "Default",
+      variants: [{ value: "Default", price: record.price!, quantity: record.quantity! }],
+    }
+  )
+}
+
 /**
- * A piece's option and its variants: one variant at the record's price, or one for each value of
- * its option. The tests buy a piece on every run, so no variant's stock ever runs out.
+ * A piece's option and its variants, one for each value of its option. Medusa keeps each one's
+ * stock, so its cart check refuses more of a piece than the studio has.
  */
 function variantsOf(record: Record) {
-  const option = record.option ?? {
-    title: "Default",
-    variants: [{ value: "Default", price: record.price! }],
-  }
+  const option = optionOf(record)
   return {
     options: [{ title: option.title, values: option.variants.map(({ value }) => value) }],
     variants: option.variants.map(({ value, price }) => ({
       title: value,
       options: { [option.title]: value },
-      manage_inventory: false,
+      manage_inventory: true,
       prices: [{ currency_code: "inr", amount: price }],
     })),
   }
+}
+
+/**
+ * Puts each variant's stock at the studio, as the record gives it. Medusa made an inventory item
+ * for each variant it keeps stock of. The browser tests' database is empty at each run, so a
+ * piece they buy is back in stock the next time.
+ */
+async function stock(
+  container: MedusaContainer,
+  record: Record,
+  productId: string,
+  studioId: string
+): Promise<void> {
+  const stockOf = new Map(optionOf(record).variants.map(({ value, quantity }) => [value, quantity]))
+  const { data: variants } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "product_variant",
+    fields: ["title", "inventory_items.inventory_item_id"],
+    filters: { product_id: productId },
+  })
+  await createInventoryLevelsWorkflow(container).run({
+    input: {
+      inventory_levels: variants.map((variant) => ({
+        inventory_item_id: variant.inventory_items![0]!.inventory_item_id,
+        location_id: studioId,
+        stocked_quantity: stockOf.get(variant.title!)!,
+      })),
+    },
+  })
 }
 
 /** Saves a piece's photographs with Medusa's file provider, which serves them under /static/. */
@@ -134,12 +171,14 @@ async function addPieces(container: MedusaContainer): Promise<void> {
   const [profile] = await container
     .resolve(Modules.FULFILLMENT)
     .listShippingProfiles({ type: "default" })
+  // The studio that setup-store makes, where the store keeps its stock.
+  const [studio] = await container.resolve(Modules.STOCK_LOCATION).listStockLocations({})
   for (const record of [...missing].reverse()) {
     const photos = await upload(
       container,
       record.images.map((image) => image.file)
     )
-    await createProductsWorkflow(container).run({
+    const { result } = await createProductsWorkflow(container).run({
       input: {
         products: [
           {
@@ -159,6 +198,7 @@ async function addPieces(container: MedusaContainer): Promise<void> {
         ],
       },
     })
+    await stock(container, record, result[0].id, studio.id)
   }
 }
 
