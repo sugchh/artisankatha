@@ -1536,3 +1536,26 @@ test("Add to bag says Adding while the stall answers, takes two presses as one p
   await expectNoOverflow(page)
   await expectAccessible(page)
 })
+
+test("Add to bag stops at what the stall has, and says why in plain words", async ({ page }) => {
+  // The diary is a batch of three in the seed, and a bag holds none of them back for itself.
+  await page.goto(DIARY)
+  const main = page.getByRole("main")
+  const banner = page.getByRole("banner")
+  const add = main.getByRole("button", { name: "Add to bag" })
+  await waitForHydration(add)
+
+  for (const name of ["Bag, 1 piece", "Bag, 2 pieces", "Bag, 3 pieces"]) {
+    await add.click()
+    await expect(banner.getByRole("link", { name })).toBeVisible()
+  }
+  // A fourth is more than the stall has, so the stall refuses it, in words written for a shopper.
+  await add.click()
+  const refusal = main
+    .getByRole("status")
+    .filter({ hasText: "We don't have that many of this piece. Try a smaller number." })
+  await expect(refusal).toBeVisible()
+  await expect(main.getByText("3 in your bag")).toBeVisible()
+  await expect(banner.getByRole("link", { name: "Bag, 3 pieces" })).toBeVisible()
+  await expectAccessible(page)
+})
