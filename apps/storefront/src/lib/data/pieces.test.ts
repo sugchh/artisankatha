@@ -303,11 +303,13 @@ describe("readAvailable", () => {
     expect(store).not.toHaveBeenCalled()
   })
 
-  it("reads nothing for a visitor without a bag, whose buy row can't turn to View bag", async () => {
+  it("reads for a visitor without a bag too, since the stock line is for every visitor", async () => {
     cartId.mockResolvedValueOnce(null)
+    store.mockResolvedValue({
+      products: [{ variants: [{ ...variant, inventory_quantity: 3 }] }],
+    } as never)
 
-    expect((await readAvailable("sabai-basket")).size).toBe(0)
-    expect(store).not.toHaveBeenCalled()
+    expect((await readAvailable("sabai-basket")).get("variant_01")).toBe(3)
   })
 
   it("reports a read that fails and gives no count, so the stall decides at the press", async () => {
