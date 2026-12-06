@@ -30,6 +30,14 @@ export { SLUG_PATTERN, slugify } from "./slug"
 export { PRICE_BANDS, priceBandOf, type PriceBand } from "./vocab/index"
 export { CACHE_TAGS, type CacheTag } from "./cache-tags"
 export { CASH_LIMIT, cashAllowed } from "./cod"
+export {
+  ERROR_CODES,
+  customerMessage,
+  errorCodeOf,
+  isErrorCode,
+  type ErrorBody,
+  type ErrorCode,
+} from "./errors"
 export { CASH_ON_DELIVERY, RAZORPAY } from "./payment"
 export {
   CATALOG_PAGE_SIZE,

@@ -119,7 +119,6 @@ describe("refusalCode", () => {
     // @ts-expect-error slice 48: the shared refusal codes come with add to bag made right
     const { refusalCode } = wrapper
     const { FetchError } = await import("@medusajs/js-sdk")
-    // @ts-expect-error slice 48: the shared refusal codes come with add to bag made right
     const { customerMessage } = await import("@artisankatha/shared")
 
     expect(

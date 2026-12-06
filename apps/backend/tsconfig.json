@@ -1,6 +1,9 @@
 {
   "compilerOptions": {
     "target": "ES2021",
+    // Node 24 runs the backend, so the type check knows ES2022's library, such as Object.hasOwn,
+    // which the shared package uses.
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "esModuleInterop": true,
     "module": "Node16",
     "moduleResolution": "Node16",

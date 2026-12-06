@@ -1,0 +1,43 @@
+// The refusals the backend answers with a code, and the sentence a shopper reads for each (ADR
+// 0075). The backend's error handler answers a coded refusal with this table's status and words.
+// The Medusa JS SDK's error keeps only an answer's status and message, so the storefront reads the
+// code back from those two. The words never name a service. A code joins the table in the lesson
+// that first needs it, as the old store's table has them.
+export const ERROR_CODES = {
+  // Medusa's own check refuses a cart that would hold more of a piece than the stall has.
+  insufficient_inventory: {
+    status: 400,
+    message: "We don't have that many of this piece. Try a smaller number.",
+  },
+  // The request wrapper's old test reads this one back too. The rate limits come in round 4.
+  rate_limited: {
+    status: 429,
+    message: "That's a lot of tries. Wait a moment, then try again.",
+  },
+} as const satisfies Record<string, Readonly<{ status: number; message: string }>>
+
+export type ErrorCode = keyof typeof ERROR_CODES
+
+/** The body the backend answers a coded refusal with: Medusa's `type`, the code and its words. */
+export type ErrorBody = Readonly<{ type: string; code: ErrorCode; message: string }>
+
+/** Whether a value is one of the table's codes. A name every object has, such as "toString", isn't. */
+export function isErrorCode(value: unknown): value is ErrorCode {
+  return typeof value === "string" && Object.hasOwn(ERROR_CODES, value)
+}
+
+/** The sentence a shopper reads for a code. */
+export function customerMessage(code: ErrorCode): string {
+  return ERROR_CODES[code].message
+}
+
+/**
+ * The code of a refusal, read back from its status and its message. The backend answers every
+ * coded refusal with the table's words as its message, so the pair names the code. Any other
+ * answer, Medusa's own wording included, names none.
+ */
+export function errorCodeOf(status: number, message: string): ErrorCode | undefined {
+  return (Object.keys(ERROR_CODES) as ErrorCode[]).find(
+    (code) => ERROR_CODES[code].status === status && ERROR_CODES[code].message === message
+  )
+}
