@@ -27,7 +27,9 @@ import {
 // (ADR 0070). The lightbox's case waits for slice 27 too, since it reads a small batch's caption:
 // the store's own lightbox case stands in, and zooms as the old one does (ADR 0069, ADR 0072).
 // The first case's Similar pieces read each card's craft and place, so the store's own case for
-// the row stands in until slice 27 too.
+// the row stands in until slice 27 too. The old bag.spec.ts's View bag cases open a piece by its
+// stock line, "1 left in this batch", so the store's own buy row cases stand in for them until
+// slice 27 as well, with revalidate.spec.ts's buy row case (ADR 0076).
 //
 // The product journey (04 T4.5, E.4.4, E.3, E.7, E.9): the seeded pieces the
 // CI stack publishes, browsed through Caddy, in the four demo states the
@@ -1537,25 +1539,52 @@ test("Add to bag says Adding while the stall answers, takes two presses as one p
   await expectAccessible(page)
 })
 
-test("Add to bag stops at what the stall has, and says why in plain words", async ({ page }) => {
-  // The diary is a batch of three in the seed, and a bag holds none of them back for itself.
+/** A tab's buy row: Add to bag while the stall has more, and View bag once the bag holds it all. */
+const buyRow = (page: Page) => ({
+  add: page.getByRole("main").getByRole("button", { name: "Add to bag" }),
+  viewBag: page.getByRole("main").getByRole("link", { name: "View bag" }),
+})
+
+test("Add to bag turns to View bag once the bag holds all the stall has, and an older tab's press is refused", async ({
+  page,
+  context,
+}) => {
+  // The diary is a batch of three in the seed, and a bag holds none of them back for itself. A
+  // second tab of the same shopper opens it first and still offers it after the bag is full.
+  const older = await context.newPage()
+  await older.goto(DIARY)
   await page.goto(DIARY)
   const main = page.getByRole("main")
   const banner = page.getByRole("banner")
-  const add = main.getByRole("button", { name: "Add to bag" })
+  const { add, viewBag } = buyRow(page)
   await waitForHydration(add)
 
   for (const name of ["Bag, 1 piece", "Bag, 2 pieces", "Bag, 3 pieces"]) {
     await add.click()
     await expect(banner.getByRole("link", { name })).toBeVisible()
   }
-  // A fourth is more than the stall has, so the stall refuses it, in words written for a shopper.
-  await add.click()
-  const refusal = main
+  // The bag holds all three: the button is now an outline View bag link, and the focus is on it.
+  await expect(viewBag).toBeFocused()
+  await expect(viewBag).toHaveAttribute("href", "/bag")
+  await expect(add).toHaveCount(0)
+  await expect(main.getByText("3 in your bag")).toBeVisible()
+  await expectAccessible(page)
+  // The server draws it, from the bag and the stock it reads at each request.
+  await page.reload()
+  await expect(viewBag).toBeVisible()
+  await expect(add).toHaveCount(0)
+
+  // The older tab's press asks for a fourth, so the stall refuses it, in words written for a
+  // shopper, and its buy row turns to View bag too.
+  const row = buyRow(older)
+  await waitForHydration(row.add)
+  await row.add.click()
+  const refusal = older
+    .getByRole("main")
     .getByRole("status")
     .filter({ hasText: "We don't have that many of this piece. Try a smaller number." })
   await expect(refusal).toBeVisible()
-  await expect(main.getByText("3 in your bag")).toBeVisible()
-  await expect(banner.getByRole("link", { name: "Bag, 3 pieces" })).toBeVisible()
-  await expectAccessible(page)
+  await expect(row.viewBag).toBeFocused()
+  await expect(row.add).toHaveCount(0)
+  await expectAccessible(older)
 })

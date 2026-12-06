@@ -1,12 +1,6 @@
 import { expect, request as newRequest, test, type APIRequestContext } from "@playwright/test"
 
-import {
-  adminApi,
-  // @ts-expect-error slice 44: the stock helper comes with a piece's offer
-  stockOf,
-  type AdminApi,
-  type Json,
-} from "../admin-api"
+import { adminApi, stockOf, type AdminApi, type Json } from "../admin-api"
 import { BACKEND as BACKEND_URL } from "../stack/addresses"
 
 // The cached pages follow Admin (04 T4.6, E.2, D.4): the product page and the
@@ -27,7 +21,9 @@ import { BACKEND as BACKEND_URL } from "../stack/addresses"
 // invalidation that serves stale content while it refreshes would answer that
 // request with the old page (ADR-108). The old journey watches the Sabai
 // craft page; the craft pages come with slice 41 (ADR 0051), and the basket
-// is on the shop's first page (ADR 0053).
+// is on the shop's first page (ADR 0053). The store's own buy row case
+// changes the basket's stock and reads the buy row, which reads the stock at
+// each request, so the next request shows the change (ADR 0076).
 
 const HANDLE = "pink-rim-round-lidded-basket"
 const PRODUCT = `/products/${HANDLE}`
@@ -84,6 +80,30 @@ test("an Admin edit to a published piece shows on its page at the next request a
     await api.post(`/admin/products/${productId}`, { title: product.title })
     await waitForCraftPage(request, (page) => !page.includes(edited))
   }
+})
+
+test("a stock change in Admin shows on the buy row at the next request", async ({ page }) => {
+  const stock = await stockOf(api, HANDLE)
+  const main = page.getByRole("main")
+  const add = main.getByRole("button", { name: "Add to bag" })
+  const viewBag = main.getByRole("link", { name: "View bag" })
+  // One of the basket's three in the bag: the stall has more, so the button stays.
+  await page.goto(PRODUCT)
+  await add.click()
+  await expect(main.getByText("1 in your bag")).toBeVisible()
+  await expect(add).toBeVisible()
+
+  // Admin leaves one: the bag now holds all the stall has, and the next request reads it so.
+  await stock.set(1)
+  try {
+    await page.reload()
+    await expect(viewBag).toBeVisible()
+    await expect(add).toHaveCount(0)
+  } finally {
+    await stock.set(stock.stocked)
+  }
+  await page.reload()
+  await expect(add).toBeVisible()
 })
 
 test.skip("slice 44: a stock change through the inventory routes shows on the page at the next request after the webhook", async ({
