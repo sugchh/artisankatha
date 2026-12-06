@@ -2,7 +2,7 @@ import { ArrowRightIcon } from "lucide-react"
 import Link from "next/link"
 
 import { NEW_IN } from "@/components/layout/navigation"
-import { oneRow, PieceGrid } from "@/components/piece/piece-card"
+import { PieceGrid } from "@/components/piece/piece-card"
 import { buttonVariants, rowButton } from "@/components/ui/button-variants"
 import { readCatalog } from "@/lib/data/pieces"
 import { pageContainer } from "@/lib/layout"
@@ -63,16 +63,17 @@ export async function JustInSection() {
   )
 }
 
-/** Just in's row: as many pieces as one row holds at its widest. */
+/** Just in's row: four pieces, as many as a row holds from 768 px. */
 export const JUST_IN_ROW = 4
 
 /**
- * Just in as one row with no link of its own, under a page that already leads to the newest
- * pieces: the not-found page's, under its New in link. Nothing while the stall has no piece. The
- * row reaches into the first screen, so the two cards every width shows load their photographs at
- * once, but at low priority: every page's answer carries the not-found page, and React preloads a
- * photograph there that loads at once at any higher priority, on every page. The two a phone
- * hides wait, so a phone never fetches them. The place is the caller's.
+ * Just in's four newest with no link of its own, under a page that already leads to the newest
+ * pieces: the not-found page's, under its New in link. Nothing while the stall has no piece. Every
+ * piece shows at every width: two by two on a phone, four across from 768 px (ADR 0073). The row
+ * reaches into the first screen, so the first two cards load their photographs at once, but at
+ * low priority: every page's answer carries the not-found page, and React preloads a photograph
+ * there that loads at once at any higher priority, on every page. The other two wait: on a phone
+ * they are below the first screen. The place is the caller's.
  */
 export function JustInRow({ pieces, className }: { pieces: readonly Piece[]; className?: string }) {
   if (pieces.length === 0) return null
@@ -83,7 +84,7 @@ export function JustInRow({ pieces, className }: { pieces: readonly Piece[]; cla
         pieces={pieces}
         as="h3"
         className="mt-6 lg:mt-8"
-        cellClassName={oneRow}
+        layout="four"
         photoFetch={(index) => (index < 2 ? "low" : "lazy")}
       />
     </section>
