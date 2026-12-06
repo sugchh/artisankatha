@@ -5,12 +5,16 @@ import { z } from "zod"
 
 import { resolveCatalog, similarTo, type CatalogQuery, type CatalogResult } from "@/lib/catalogue"
 import { readShownCategories } from "@/lib/data/category"
+import { readCartId } from "@/lib/medusa/cookies"
 import { readStore, storePath } from "@/lib/medusa/request"
 import {
+  availableOf,
   isHandle,
   StoreProduct,
+  StoreStock,
   toPieceDetail,
   toStallPiece,
+  type Available,
   type Piece,
   type PieceDetail,
   type StallPiece,
@@ -20,12 +24,20 @@ import { reportFailure } from "@/lib/report"
 // Every read here is kept in Next.js's cache for an hour, one entry for each argument, and shared
 // by every shopper (ADR 0050). POST /api/revalidate drops an entry sooner by its tag. A read takes
 // no cookie and no token, so no shopper's data can reach an entry.
+//
+// readAvailable is the one exception. It is never cached, since it asks for the stock at each
+// request, and it looks for the cart cookie only to skip the read for a shopper without a bag.
 
 /** What the Store API's region list answers, as far as the store reads it. */
 const RegionList = z.object({ regions: z.array(z.object({ id: z.string() })) })
 
 /** What the Store API's product list answers for one piece, as far as the store reads it. */
 const ProductList = z.object({ products: z.array(StoreProduct) })
+
+/** What the Store API's product list answers for one piece's stock, as far as the store reads it. */
+const StockList = z.object({
+  products: z.array(z.object({ variants: z.array(StoreStock).nullish() })),
+})
 
 /** What the Store API's product list answers for the stall: each piece with when it was saved. */
 const StallList = z.object({
@@ -147,4 +159,33 @@ async function pieceByHandle(handle: string): Promise<PieceDetail | null> {
   })
   const product = products[0]
   return product ? toPieceDetail(product) : null
+}
+
+/**
+ * What the stall can sell now of each of a piece's variants, by the variant's id, for the buy row
+ * (ADR 0076). It reads Medusa at each request and is never cached, so an Admin change shows at the
+ * next request. A visitor without a bag costs no read, since the row can't turn to View bag for an
+ * empty bag; the cookie only decides whether to read, and goes nowhere. Nor does a handle of the
+ * wrong shape. A read that fails is reported and gives no count, so the buy row keeps Add to bag
+ * and the stall still decides at the press. The wait for the request comes before the catch, as
+ * in readNewest.
+ */
+export async function readAvailable(handle: string): Promise<ReadonlyMap<string, Available>> {
+  if (!isHandle(handle)) return new Map()
+  await connection()
+  if (!(await readCartId())) return new Map()
+  try {
+    const { products } = await readStore(StockList, storePath`/store/products`, {
+      handle,
+      // Medusa's guide adds each variant's count at the locations of the key's sales channel.
+      fields:
+        "variants.id,variants.manage_inventory,variants.allow_backorder,+variants.inventory_quantity",
+      limit: 1,
+    })
+    const variants = products[0]?.variants ?? []
+    return new Map(variants.map((variant) => [variant.id, availableOf(variant)]))
+  } catch (error) {
+    reportFailure("stock_read_failed", error)
+    return new Map()
+  }
 }

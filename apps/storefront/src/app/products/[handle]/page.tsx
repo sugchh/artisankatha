@@ -8,10 +8,10 @@ import { PageBreadcrumb } from "@/components/layout/page-breadcrumb"
 import { AboutPiece } from "@/components/piece/about-piece"
 import { PieceGallery } from "@/components/piece/piece-gallery"
 import { SimilarPieces } from "@/components/piece/similar-pieces"
-import { quantityIn } from "@/lib/bag"
+import { holdsAllAvailable, quantityIn } from "@/lib/bag"
 import { readBag } from "@/lib/data/bag"
 import { readFirstCategory } from "@/lib/data/category"
-import { readPiece, readSimilar } from "@/lib/data/pieces"
+import { readAvailable, readPiece, readSimilar } from "@/lib/data/pieces"
 import { pageContainer } from "@/lib/layout"
 
 type Props = Readonly<{ params: Promise<{ handle: string }> }>
@@ -41,14 +41,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 /**
  * A piece's own page: its trail and photographs, its name, price and buy row, then its story, then
- * "Similar pieces". The similar pieces come from cached reads, so the page asks for them beside
- * the piece and the bag rather than after them.
+ * "Similar pieces". The page asks for the piece, the bag, the stock and the similar pieces side by
+ * side: the bag and the stock at each request, the others from the cache.
  */
 export default async function PiecePage({ params }: Props) {
   const { handle } = await params
-  const [piece, bag, similar] = await Promise.all([
+  const [piece, bag, available, similar] = await Promise.all([
     readPiece(handle),
     readBag(),
+    readAvailable(handle),
     readSimilar(handle),
   ])
   if (!piece) notFound()
@@ -71,6 +72,11 @@ export default async function PiecePage({ params }: Props) {
             handle={piece.handle}
             variantId={piece.variantId}
             inBag={quantityIn(bag, piece.variantId)}
+            holdsAll={holdsAllAvailable(
+              bag,
+              piece.variantId,
+              available.get(piece.variantId) ?? null
+            )}
           />
         </div>
         <div className={RECORD_CELL}>
