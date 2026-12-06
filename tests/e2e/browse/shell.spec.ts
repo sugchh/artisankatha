@@ -1030,6 +1030,49 @@ test.skip("slice 70: a missing path shows the not-found page inside the shell, w
   await expect(page).toHaveURL(/\/search\?q=kantha$/)
 })
 
+// The store's own case until slice 70's above: the not-found page's ways on that this store has
+// today. The search field, Crafts of India, Help and contact, and the sticker join with their slices.
+test("a missing path offers New in, the kinds on a phone and the four newest pieces, whose photographs no other page asks for", async ({
+  page,
+  isMobile,
+}) => {
+  const response = await page.goto("/no-such-page")
+  expect(response?.status()).toBe(404)
+  const main = page.getByRole("main")
+  await expect(main.getByRole("heading", { level: 1 })).toHaveText(NOT_FOUND_HEADING)
+  await expect(main.getByText("Start from one of these.", { exact: false })).toBeVisible()
+  await expectTargets(main.getByRole("list").first().getByRole("link"), [["New in", "/shop"]])
+  const kinds = main.getByRole("navigation", { name: "Or browse by kind" })
+  if (isMobile) await expectTargets(kinds.getByRole("link"), NAV.slice(1, 5))
+  else await expect(kinds).toBeHidden()
+
+  // Every piece at every width, two by two on a phone (ADR 0073), and no link of its own: New in
+  // above already leads to the newest pieces.
+  const justIn = main.getByRole("region", { name: "Just in at the stall" })
+  await expect(justIn.getByRole("heading", { level: 3 })).toHaveCount(4)
+  await expectCardsPerRow(justIn.getByRole("article"), isMobile ? 2 : 4)
+  await expect(justIn.getByRole("link", { name: "See everything new" })).toHaveCount(0)
+  // The first two cards load their photographs at once, at low priority. The other two wait: on a
+  // phone they are below the first screen.
+  const photos = justIn.locator("img")
+  for (const [index, photo] of (await photos.all()).entries()) {
+    await expect(photo).toHaveAttribute("loading", index < 2 ? "eager" : "lazy")
+    if (index < 2) await expect(photo).toHaveAttribute("fetchpriority", "low")
+    else await expect(photo).not.toHaveAttribute("fetchpriority")
+  }
+  await justIn.scrollIntoViewIfNeeded()
+  const loaded = () =>
+    photos.evaluateAll((all) => all.map((img) => (img as HTMLImageElement).naturalWidth > 0))
+  await expect.poll(loaded).toEqual([true, true, true, true])
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+
+  // Every page's answer carries the not-found page, and React preloads each photograph in it that
+  // loads at once above low priority. Sign in shows no photograph, so it asks for none.
+  await page.goto("/login")
+  await expect(page.locator('link[rel="preload"][as="image"]')).toHaveCount(0)
+})
+
 test.skip("slice 46: on the checkout the reduced header ends on the right-hand edge, with the way back before the lockup on a phone", async ({
   page,
   isMobile,

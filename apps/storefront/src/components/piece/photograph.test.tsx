@@ -45,6 +45,7 @@ describe("a piece's photograph", () => {
     { fetch: "eager", loading: "eager", priority: undefined },
     { fetch: "lazy", loading: "lazy", priority: undefined },
     { fetch: "hidden", loading: "lazy", priority: "low" },
+    { fetch: "low", loading: "eager", priority: "low" },
   ] as const)(
     "fetched $fetch is loading $loading with priority $priority",
     ({ fetch, loading, priority }) => {
@@ -56,8 +57,8 @@ describe("a piece's photograph", () => {
     }
   )
 
-  it("is preloaded by React when it doesn't wait, at the same widths, and not when it does", () => {
-    const draw = (fetch: "high" | "lazy") =>
+  it("is preloaded by React when it doesn't wait, at the same widths, and not when it waits or is low", () => {
+    const draw = (fetch: "high" | "lazy" | "low") =>
       renderToStaticMarkup(<Photograph src={SRC} width={640} sizes="44vw" fetch={fetch} />)
 
     // React writes this link ahead of an img that loads at once. Next.js lifts it into the head.
@@ -65,6 +66,7 @@ describe("a piece's photograph", () => {
       /^<link rel="preload" as="image" imageSrcSet="[^"]*\?w=640 640w" imageSizes="44vw" fetchPriority="high"\/><img /
     )
     expect(draw("lazy")).not.toContain("<link")
+    expect(draw("low")).not.toContain("<link")
   })
 
   it("sits in the 4:5 khadi well, and a piece without one shows the well alone", () => {

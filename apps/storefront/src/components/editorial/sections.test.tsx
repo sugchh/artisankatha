@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { readCatalog } from "@/lib/data/pieces"
 import type { Piece } from "@/lib/piece"
 
-import { JustInSection } from "./just-in"
+import { JustInRow, JustInSection } from "./just-in"
 import { Plate } from "./plate"
 
 // The home's two sections that this store can draw before round 3: the plate in the store's own
@@ -95,12 +95,17 @@ describe("Just in at the stall", () => {
     expect(tags(html, "h2")).toHaveLength(1)
   })
 
-  it("shows the fifth and sixth only from 640 to 1023 px, where its rows are three across", async () => {
-    const items = tags((await justIn())!, "li")
+  it("is four across from 768 px, and shows the fifth and sixth only from 640 to 767 px, where its rows are three across", async () => {
+    const html = (await justIn())!
+    const items = tags(html, "li")
 
     expect(items).toHaveLength(6)
     for (const item of items.slice(0, 4)) expect(item).not.toContain("hidden")
-    for (const item of items.slice(4)) expect(item).toMatch(/max-sm:hidden lg:hidden/)
+    for (const item of items.slice(4)) expect(item).toMatch(/max-sm:hidden md:hidden/)
+    expect(html).toMatch(/<ul role="list" class="[^"]*sm:grid-cols-3 [^"]*md:grid-cols-4/)
+    expect(html).toContain(
+      'sizes="(min-width: 90rem) 310px, (min-width: 48rem) 22vw, (min-width: 40rem) 30vw, 44vw"'
+    )
   })
 
   it("fetches the first row's photographs first, since the plate above them has none", async () => {
@@ -130,5 +135,42 @@ describe("Just in at the stall", () => {
     read.mockResolvedValue(firstPage([]))
 
     expect(await justIn()).toBeNull()
+  })
+})
+
+describe("Just in as one row, under a page that already leads to the newest pieces", () => {
+  const row = (pieces: Piece[]) => renderToStaticMarkup(<JustInRow pieces={pieces} />)
+
+  it("draws the four newest named by its h2, every one at every width, with no link of its own", () => {
+    const html = row(SIX.slice(0, 4))
+
+    expect(html).toMatch(/^<section aria-labelledby="just-in-heading"/)
+    expect(html).toMatch(/<h2 id="just-in-heading"[^>]*>Just in at the stall<\/h2>/)
+    expect(tags(html, "h3")).toHaveLength(4)
+    expect(html).not.toContain("See everything new")
+    // Two across on a phone, three from 640 px, four from 768 px: no card hides (ADR 0073).
+    expect(tags(html, "li").join(" ")).not.toContain("hidden")
+    expect(html).toMatch(
+      /<ul role="list" class="grid grid-cols-2 [^"]*sm:grid-cols-3 [^"]*md:grid-cols-4/
+    )
+    expect(html).toContain(
+      'sizes="(min-width: 90rem) 310px, (min-width: 48rem) 22vw, (min-width: 40rem) 30vw, 44vw"'
+    )
+  })
+
+  it("loads the first two cards' photographs at once at low priority, and lets the other two wait", () => {
+    const html = row(SIX.slice(0, 4))
+    const images = tags(html, "img")
+
+    expect(images).toHaveLength(4)
+    for (const image of images.slice(0, 2))
+      expect(image).toMatch(/loading="eager" fetchPriority="low"/)
+    for (const image of images.slice(2)) expect(image).toMatch(/loading="lazy"(?!.*fetchPriority)/)
+    // Every page's answer carries the not-found page, so a preload here would be on every page.
+    expect(html).not.toContain('rel="preload"')
+  })
+
+  it("draws nothing while the stall has no piece, or couldn't be read", () => {
+    expect(row([])).toBe("")
   })
 })

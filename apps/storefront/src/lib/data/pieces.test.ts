@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { readStore } from "@/lib/medusa/request"
 import { reportFailure } from "@/lib/report"
 
-import { readCatalog, readPiece, readSimilar, regionId } from "./pieces"
+import { readCatalog, readNewest, readPiece, readSimilar, regionId } from "./pieces"
 
 // Which cache tag each catalogue read carries (ADR 0050), with the Store API read and Next.js's
 // cache stubbed. "use cache" does nothing under Vitest, so these cases read the calls that name
@@ -218,5 +218,45 @@ describe("readSimilar", () => {
   it("reads nothing for a handle of the wrong shape", async () => {
     expect(await readSimilar("no such/piece")).toEqual([])
     expect(store).not.toHaveBeenCalled()
+  })
+})
+
+describe("readNewest", () => {
+  const product = (handle: string, created_at: string) => ({
+    handle,
+    title: handle,
+    created_at,
+    variants: [{ calculated_price: { calculated_amount: 750 } }],
+  })
+
+  it("gives the stall's newest pieces, as many as asked, from the cached read", async () => {
+    store.mockImplementation(
+      async (_schema, path) =>
+        (path === "/store/regions"
+          ? { regions: [{ id: REGION }] }
+          : {
+              products: ["a", "b", "c", "d", "e"].map((handle, day) =>
+                product(handle, `2026-12-0${day + 1}T09:00:00.000Z`)
+              ),
+              count: 5,
+            }) as never
+    )
+
+    expect((await readNewest(4)).map((piece) => piece.handle)).toEqual(["e", "d", "c", "b"])
+    expect(cacheTag.mock.calls).toEqual([["catalog"], ["settings"]])
+  })
+
+  it("leaves the row out when the stall can't be read, reported by its label alone", async () => {
+    const down = new FetchError("Service Unavailable", "Service Unavailable", 503)
+    store.mockRejectedValue(down)
+    expect(await readNewest(4)).toEqual([])
+    expect(reportFailure).toHaveBeenCalledExactlyOnceWith("newest_pieces_unavailable", down)
+  })
+
+  it("lets a prerender stop at the wait for the request, and reports no failure", async () => {
+    const stopped = new Error("The prerender stopped")
+    connection.mockRejectedValueOnce(stopped)
+    await expect(readNewest(4)).rejects.toBe(stopped)
+    expect(reportFailure).not.toHaveBeenCalled()
   })
 })

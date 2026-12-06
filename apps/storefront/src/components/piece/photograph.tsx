@@ -3,9 +3,11 @@ import type { CSSProperties, SyntheticEvent } from "react"
 
 /**
  * When the browser fetches a photograph: first, at once, when it nears the screen, or, for a
- * slide the gallery keeps out of sight, when it nears the screen and after the rest.
+ * slide the gallery keeps out of sight, when it nears the screen and after the rest. `low` is at
+ * once but at low priority, which React never preloads: for a photograph in the not-found page,
+ * which every page's answer carries, so a preload there would be on every page.
  */
-export type PhotoFetch = "high" | "eager" | "lazy" | "hidden"
+export type PhotoFetch = "high" | "eager" | "lazy" | "hidden" | "low"
 
 /**
  * Where a photograph is drawn: on a card, in a slide, as a thumbnail, or in the lightbox, where a
@@ -83,8 +85,9 @@ export function Photograph({
     width,
     height: (width * 5) / 4,
     sizes,
-    loading: fetch === "high" || fetch === "eager" ? "eager" : "lazy",
-    fetchPriority: fetch === "high" ? "high" : fetch === "hidden" ? "low" : undefined,
+    loading: fetch === "high" || fetch === "eager" || fetch === "low" ? "eager" : "lazy",
+    fetchPriority:
+      fetch === "high" ? "high" : fetch === "hidden" || fetch === "low" ? "low" : undefined,
   })
   // The alt is written out again here, because the lint rule that wants an alt on every img
   // can't see inside `props`.

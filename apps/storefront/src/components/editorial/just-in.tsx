@@ -6,11 +6,13 @@ import { PieceGrid } from "@/components/piece/piece-card"
 import { buttonVariants, rowButton } from "@/components/ui/button-variants"
 import { readCatalog } from "@/lib/data/pieces"
 import { pageContainer } from "@/lib/layout"
+import type { Piece } from "@/lib/piece"
 import { cn } from "@/lib/utils"
 
-// "Just in at the stall": the newest pieces as cards, one row of four from 1,024 px, two rows of
-// three from 640 px and two by two below it. So the fifth and sixth cards are hidden outside 640
-// to 1,023 px, and their photographs, which wait until a card nears the screen, are never fetched.
+// "Just in at the stall": the newest pieces as cards, one row of four from 768 px, two rows of
+// three from 640 px and two by two below it, as every row of pieces turns four across at 768 px
+// (ADR 0073). So the fifth and sixth cards are hidden outside 640 to 767 px, and their photographs,
+// which wait until a card nears the screen, are never fetched.
 // The old store lets every photograph here wait, since the plate's photographs fill the first
 // screen. This plate has none until slice 28, so Just in's first row sits in a phone's first
 // screen, and its photographs are fetched as the shop's are: the first of them is the home's LCP.
@@ -18,7 +20,16 @@ const JUST_IN_PIECES = 6
 const SEE_ALL = "See everything new"
 
 /** The fifth and sixth cards show only where the rows are three across. */
-const shownAt = (index: number) => (index >= 4 ? "max-sm:hidden lg:hidden" : undefined)
+const shownAt = (index: number) => (index >= 4 ? "max-sm:hidden md:hidden" : undefined)
+
+/** The section's heading, the home's and the row's: the section is named by it. */
+function JustInHeading() {
+  return (
+    <h2 id="just-in-heading" className="text-h2 text-kajal">
+      Just in at the stall
+    </h2>
+  )
+}
 
 /**
  * The section, or nothing while the stall has no piece: an empty section reads as a closed shop.
@@ -35,9 +46,7 @@ export async function JustInSection() {
       className={`${pageContainer} mt-12 lg:mt-16 xl:mt-24`}
     >
       <div className="flex items-end justify-between gap-6">
-        <h2 id="just-in-heading" className="text-h2 text-kajal">
-          Just in at the stall
-        </h2>
+        <JustInHeading />
         <Link
           href={NEW_IN.href}
           className={cn(buttonVariants({ variant: "link" }), "-mr-2 hidden md:inline-flex")}
@@ -46,11 +55,46 @@ export async function JustInSection() {
           <ArrowRightIcon size={20} focusable="false" />
         </Link>
       </div>
-      <PieceGrid pieces={pieces} as="h3" className="mt-6 lg:mt-8" cellClassName={shownAt} />
+      <PieceGrid
+        pieces={pieces}
+        as="h3"
+        className="mt-6 lg:mt-8"
+        cellClassName={shownAt}
+        layout="four"
+      />
       <Link href={NEW_IN.href} className={cn(rowButton("outline"), "mt-8 md:hidden")}>
         {SEE_ALL}
         <ArrowRightIcon size={20} focusable="false" />
       </Link>
+    </section>
+  )
+}
+
+/** Just in's row: four pieces, as many as a row holds from 768 px. */
+export const JUST_IN_ROW = 4
+
+/**
+ * Just in's four newest with no link of its own, under a page that already leads to the newest
+ * pieces: the not-found page's, under its New in link. Nothing while the stall has no piece. Every
+ * piece shows at every width: two across on a phone, three from 640 px, four from 768 px, so
+ * from 640 to 767 px the fourth stands on a second line (ADR 0073). The row
+ * reaches into the first screen, so the first two cards load their photographs at once, but at
+ * low priority: every page's answer carries the not-found page, and React preloads a photograph
+ * there that loads at once at any higher priority, on every page. The other two wait: on a phone
+ * they are below the first screen. The place is the caller's.
+ */
+export function JustInRow({ pieces, className }: { pieces: readonly Piece[]; className?: string }) {
+  if (pieces.length === 0) return null
+  return (
+    <section aria-labelledby="just-in-heading" className={className}>
+      <JustInHeading />
+      <PieceGrid
+        pieces={pieces}
+        as="h3"
+        className="mt-6 lg:mt-8"
+        layout="four"
+        photoFetch={(index) => (index < 2 ? "low" : "lazy")}
+      />
     </section>
   )
 }
