@@ -69,9 +69,14 @@ test("a shopper registers, fills the bag and pays in cash", async ({ page }, tes
   await page.goto("/products/pink-pattern-keepsake-basket")
   await expectPage(page, "Pink Pattern Keepsake Basket")
   await page.getByRole("button", { name: "Add to bag" }).click()
-  // The header counts the piece once the action has drawn the page again.
-  await page.getByRole("banner").getByRole("link", { name: "Bag, 1 piece" }).click()
+  // The drawer confirms the add, and its View bag opens the bag.
+  const drawer = page.getByRole("dialog", { name: "Added to your bag" })
+  await drawer.getByRole("link", { name: "View bag" }).click()
   await expectPage(page, "Your bag")
+  // The drawer closed as its link navigated. Next.js keeps the piece's page in the document, hidden,
+  // and a drawer left open there would hold the focus and hide the next pages from a screen reader.
+  // Base UI marks an open dialog with data-open.
+  await expect(page.locator('[role="dialog"][data-open]')).toHaveCount(0)
   await page.getByRole("link", { name: "Check out" }).click()
   await expectPage(page, "Check out")
 

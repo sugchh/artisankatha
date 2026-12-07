@@ -30,8 +30,10 @@ import {
 // the row stands in until slice 27 too. The old bag.spec.ts's View bag cases open a piece by its
 // stock line, "1 left in this batch", so the store's own buy row cases stand in for them until
 // slice 27 as well, with revalidate.spec.ts's buy row case (ADR 0076). The old bag.spec.ts's
-// quantity case reads the bag drawer, so the store's own quantity cases stand in until lesson 76
-// (ADR 0078).
+// quantity case reads the drawer's note on free delivery, which comes with the bag page (slice
+// 49), so the store's own quantity cases stand in until then (ADR 0078). Its drawer cases read a
+// piece's craft and place, that note, the note on cash on delivery and the phone's buy bar, so the
+// store's own drawer case stands in for them (ADR 0079).
 //
 // The product journey (04 T4.5, E.4.4, E.3, E.7, E.9): the seeded pieces the
 // CI stack publishes, browsed through Caddy, in the four demo states the
@@ -1524,6 +1526,7 @@ test("Add to bag says Adding while the stall answers, takes two presses as one p
   // A second press while the first is on its way sends nothing.
   await adding.click()
   answer()
+  await keepBrowsing(page)
   await expect(banner.getByRole("link", { name: "Bag, 1 piece" })).toBeVisible()
   await expect(add).not.toHaveAttribute("aria-busy")
   expect(posts).toHaveLength(1)
@@ -1547,6 +1550,16 @@ const buyRow = (page: Page) => ({
   viewBag: page.getByRole("main").getByRole("link", { name: "View bag" }),
 })
 
+/** The drawer each add opens: from the right from 768 px, and from the foot on a phone. */
+const addedDrawer = (page: Page) => page.getByRole("dialog", { name: "Added to your bag" })
+
+/** Closes the drawer an add opened, by Keep browsing. While it is open, the page under it is hidden. */
+async function keepBrowsing(page: Page) {
+  const drawer = addedDrawer(page)
+  await drawer.getByRole("button", { name: "Keep browsing" }).click()
+  await expect(drawer).toBeHidden()
+}
+
 test("Add to bag turns to View bag once the bag holds all the stall has, and an older tab's press is refused", async ({
   page,
   context,
@@ -1563,13 +1576,15 @@ test("Add to bag turns to View bag once the bag holds all the stall has, and an 
 
   for (const name of ["Bag, 1 piece", "Bag, 2 pieces", "Bag, 3 pieces"]) {
     await add.click()
+    await keepBrowsing(page)
     await expect(banner.getByRole("link", { name })).toBeVisible()
   }
-  // The bag holds all three: the button is now an outline View bag link, and the focus is on it.
+  // The bag holds all three: the button is now an outline View bag link, and the drawer gave the
+  // focus to it as it closed.
   await expect(viewBag).toBeFocused()
   await expect(viewBag).toHaveAttribute("href", "/bag")
   await expect(add).toHaveCount(0)
-  await expect(main.getByText("3 in your bag")).toBeVisible()
+  await expect(main.getByText("in your bag")).toHaveCount(0)
   await expectAccessible(page)
   // The server draws it, from the bag and the stock it reads at each request.
   await page.reload()
@@ -1608,7 +1623,6 @@ test("a batch piece takes a quantity before Add to bag, stopped at one and at wh
   // The diary is a batch of three in the seed. The quantity starts at one, and nothing beside the
   // pill repeats the stock line's count.
   await page.goto(DIARY)
-  const main = page.getByRole("main")
   const banner = page.getByRole("banner")
   const { group, minus, plus, shown } = quantityOf(page)
   const { add, viewBag } = buyRow(page)
@@ -1639,6 +1653,7 @@ test("a batch piece takes a quantity before Add to bag, stopped at one and at wh
   await minus.click()
   await minus.click()
   await add.click()
+  await keepBrowsing(page)
   await expect(banner.getByRole("link", { name: "Bag, 1 piece" })).toBeVisible()
   await expect(shown).toHaveText("Quantity 1")
   await expect(group.locator("..")).toContainText("2 more available. Your bag holds 1.")
@@ -1648,11 +1663,70 @@ test("a batch piece takes a quantity before Add to bag, stopped at one and at wh
 
   // Two go in with one press, so the bag holds all three and the row turns to View bag.
   await add.click()
+  await expect(addedDrawer(page)).toContainText("Quantity 3")
+  await keepBrowsing(page)
   await expect(banner.getByRole("link", { name: "Bag, 3 pieces" })).toBeVisible()
-  await expect(main.getByText("3 in your bag")).toBeVisible()
   await expect(viewBag).toBeFocused()
   await expect(group).toHaveCount(0)
   expect(posts).toHaveLength(2)
+})
+
+test("Add to bag opens the drawer, from the right from 768 px and from the foot on a phone, which confirms the add and gives the focus back", async ({
+  page,
+  isMobile,
+}) => {
+  // The diary is a batch of three at ₹750 in the seed. Two go in with the first press.
+  await page.goto(DIARY)
+  const { add, viewBag } = buyRow(page)
+  await waitForHydration(add)
+  await quantityOf(page).plus.click()
+  await add.click()
+
+  // Only what confirms the add: the line as the bag now holds it, the bag's subtotal with its
+  // count, and the three ways on. Nothing in it changes the bag.
+  const drawer = addedDrawer(page)
+  await expect(drawer.getByRole("heading", { level: 2, name: "Added to your bag" })).toBeFocused()
+  await expect(drawer).toContainText("Sky Blue Floral Diary")
+  await expect(drawer).toContainText("Quantity 2")
+  await expect(drawer.locator("dl")).toHaveText("Bag subtotal, 2 pieces₹1,500")
+  await expect(drawer.getByRole("link", { name: "Checkout" })).toHaveAttribute("href", "/checkout")
+  await expect(drawer.getByRole("link", { name: "View bag" })).toHaveAttribute("href", "/bag")
+  await expect(drawer.getByRole("button", { name: /Remove|Decrease|Increase/ })).toHaveCount(0)
+  // The whole phrase, said once the drawer has opened.
+  await expect(drawer.getByRole("status")).toHaveText("Added. Subtotal ₹1,500.")
+  // From 768 px a drawer from the right, the screen's full height and 440 px wide. On a phone a
+  // sheet from the foot, the screen's width, with a grabber at its top that a screen reader skips.
+  const viewport = page.viewportSize()!
+  const box = (await drawer.boundingBox())!
+  const grabber = drawer.locator("[data-slot=sheet-grabber]")
+  if (isMobile) {
+    expect(box.width).toBe(viewport.width)
+    expect(box.x).toBe(0)
+    expect(box.y + box.height).toBeCloseTo(viewport.height, 0)
+    await expect(grabber).toBeVisible()
+    await expect(grabber).toHaveAttribute("aria-hidden", "true")
+  } else {
+    expect(box.width).toBe(440)
+    expect(box.x + box.width).toBeCloseTo(viewport.width, 0)
+    expect(box.height).toBeCloseTo(viewport.height, 0)
+    await expect(grabber).toHaveCount(0)
+  }
+  await expect(drawer.getByRole("button", { name: "Keep browsing" })).toBeInViewport()
+  await expectAccessible(page)
+  await expectNoOverflow(page)
+
+  // Keep browsing closes it and gives the focus back to Add to bag, since the stall has one more.
+  await keepBrowsing(page)
+  await expect(add).toBeFocused()
+  await expect(page.getByRole("banner").getByRole("link", { name: "Bag, 2 pieces" })).toBeVisible()
+
+  // The next add opens it again. The bag now holds all three, so Close gives the focus to View bag,
+  // which took the button's place behind the drawer.
+  await add.click()
+  await expect(drawer.locator("dl")).toHaveText("Bag subtotal, 3 pieces₹2,250")
+  await drawer.getByRole("button", { name: "Close bag" }).click()
+  await expect(drawer).toBeHidden()
+  await expect(viewBag).toBeFocused()
 })
 
 test("with the page's scripts off, the row shows no quantity, and Add to bag adds one", async ({
@@ -1666,9 +1740,12 @@ test("with the page's scripts off, the row shows no quantity, and Add to bag add
   // goes in once. A plain form on the bag page changes the quantity.
   await expect(page.getByRole("main").getByText("3 left in this batch")).toBeVisible()
   await expect(quantityOf(page).group).toBeHidden()
-  // The page that answers the post says what the bag holds. (The header's count streams in by a
-  // script, so it can't show here.)
+  // Without a script the page that answers the post can't show what the bag holds (Issue 185,
+  // item 2), and the header's count streams in by a script. The bag page, drawn whole on the
+  // server, shows the one piece.
   await Promise.all([page.waitForEvent("load"), buyRow(page).add.click()])
-  await expect(page.getByRole("main").getByText("1 in your bag")).toBeVisible()
+  await page.goto("/bag")
+  const line = page.getByRole("main").getByRole("listitem").filter({ hasText: "Sky Blue Floral" })
+  await expect(line).toContainText("Quantity 1")
   await context.close()
 })

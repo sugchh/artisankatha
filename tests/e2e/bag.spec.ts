@@ -28,8 +28,10 @@ import { installCheckoutFakes } from "./checkout/fakes"
 import { BACKEND as BACKEND_URL } from "./stack/addresses"
 
 // Brought whole from the old repo in lesson 74 (ADR 0011), with checkout/fakes.ts, which one of
-// its checkout cases imports. The case of a plain form post runs. The rest wait for their slice:
-// the drawer, the quantity and the phone's sheet for slice 48, the bag page, its toast and its bar
+// its checkout cases imports. The case of a plain form post runs, and since lesson 76 the second
+// copy refused and the two shoppers who hold the last piece, which open the drawer. The rest wait
+// for their slice: the phone's sheet for slice 48, the quantity's case, which reads the drawer's
+// note on free delivery, for slice 49 (ADR 0079), the bag page, its toast and its bar
 // for slice 49, the delivery check's PIN for slice 40, the checkout for slice 57, and a case that
 // reads a piece's craft and place or a made-to-order piece for slice 27. Every case opens its piece
 // by the stock line, which the store's own catalogue brings in the old store; this store states it
@@ -472,7 +474,7 @@ test.skip("slice 27: Add to bag puts the piece in a cookie cart, opens the drawe
   await expectAccessible(page)
 })
 
-test.skip("slice 48: a second copy of a quantity-1 piece is refused in plain words and the button says View bag", async ({
+test("a second copy of a quantity-1 piece is refused in plain words and the button says View bag", async ({
   page,
   context,
 }) => {
@@ -492,7 +494,7 @@ test.skip("slice 48: a second copy of a quantity-1 piece is refused in plain wor
   await expectAccessible(second)
 })
 
-test.skip("slice 48: two shoppers hold the same last piece in their bags, and it stays on sale", async ({
+test("two shoppers hold the same last piece in their bags, and it stays on sale", async ({
   browser,
   baseURL,
 }) => {
@@ -566,7 +568,7 @@ test.skip("slice 40: a page left open across a deploy shows the notice on both f
   await expectAccessible(page)
 })
 
-test.skip("slice 48: a batch piece takes a quantity on its product page, stopped at what can still be added", async ({
+test.skip("slice 49: a batch piece takes a quantity on its product page, stopped at what can still be added", async ({
   page,
 }) => {
   await openBatch(page)
