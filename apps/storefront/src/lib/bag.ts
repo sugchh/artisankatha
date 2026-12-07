@@ -2,7 +2,13 @@ import { formatINR, toPaise, type Paise } from "@artisankatha/shared"
 import { z } from "zod"
 
 import { pieces } from "@/lib/copy"
-import { statesCount, type Available, type PieceDetail } from "@/lib/piece"
+import {
+  statesCount,
+  stockLine,
+  type Available,
+  type PieceDetail,
+  type StockLine,
+} from "@/lib/piece"
 
 /** One line of the bag: a piece, how many of it, and what Medusa charges for them. */
 export type BagLine = Readonly<{
@@ -124,6 +130,11 @@ export const MOST_IN_A_BAG = `A bag takes ${MAX_QUANTITY} of a piece at most`
 /** What stands beside a quantity at its stop when the stall's stock is what stops it. */
 const NO_MORE = "No more available"
 
+/** Why a quantity stops: the stall's stock, or the ten a line takes when the stall has more. */
+function stopWords(available: Available): string {
+  return available !== null && available <= MAX_QUANTITY ? NO_MORE : MOST_IN_A_BAG
+}
+
 /** The buy row's quantity: the most one add takes, the words beside the stepper, and at its stop. */
 export type QuantityChoice = Readonly<{ max: number; note: string | null; limit: string }>
 
@@ -144,7 +155,7 @@ export function quantityChoice(
   const held = quantityIn(bag, variantId)
   const max = Math.min(available, MAX_QUANTITY) - held
   if (max < 2) return null
-  const stop = available > MAX_QUANTITY ? MOST_IN_A_BAG : NO_MORE
+  const stop = stopWords(available)
   if (held === 0) return { max, note: null, limit: stop }
   const holds = `Your bag holds ${held}.`
   const limit = `${stop}. ${holds}`
@@ -183,6 +194,99 @@ export function drawerView(piece: PieceDetail, bag: Bag): DrawerView {
     subtotalLabel: `Bag subtotal, ${pieces(bag.count)}`,
     subtotal,
     announcement: `Added. Subtotal ${subtotal}.`,
+  }
+}
+
+/** A bag line's minus and plus: the quantity each press asks for, null at its stop, and its words. */
+type LineStepper = Readonly<{ down: number | null; up: number | null; note: string | null }>
+
+/** What the bag page shows for one line, every word written on the server. */
+export type LineView = Readonly<{
+  id: string
+  title: string
+  /** The way back to the piece, or null for a piece the stall no longer shows. */
+  href: string | null
+  photo: string | null
+  /** Medusa's sum for the line, and "₹950 each" beside more than one piece. */
+  price: string
+  each: string | null
+  quantity: number
+  /** The stock line's mark and words, while the line can be bought as it stands. */
+  stock: StockLine | null
+  /** Null where there is nothing to step: the line then shows "Quantity 2" in words. */
+  stepper: LineStepper | null
+  /** What changed, while the line can't be bought as it stands. */
+  notice: string | null
+}>
+
+/**
+ * A line's stock line, stepper and notice for what the stall can sell now, as in the old store: a
+ * piece that sold, and a quantity above what is left, each say what changed in place of the stock
+ * line, and stay in the list. Minus then asks for what is left in one press, since Medusa refuses
+ * any quantity above the stock. Otherwise the stepper stops at one, at the stock, and at the ten a
+ * line takes (ADR 0078), with how many more beside it while the stock line states the count.
+ */
+function lineState(
+  quantity: number,
+  available: Available
+): Pick<LineView, "stock" | "stepper" | "notice"> {
+  if (available === 0) {
+    return { stock: null, stepper: null, notice: "Sold while it waited in your bag." }
+  }
+  if (available !== null && quantity > available) {
+    return {
+      stock: null,
+      stepper: { down: available, up: null, note: null },
+      notice: `Only ${available} left now.`,
+    }
+  }
+  const stock = stockLine(available)
+  const most = Math.min(available ?? MAX_QUANTITY, MAX_QUANTITY)
+  if (most <= 1) return { stock, stepper: null, notice: null }
+  const down = quantity > 1 ? quantity - 1 : null
+  const up = quantity < most ? quantity + 1 : null
+  if (up === null) return { stock, stepper: { down, up, note: stopWords(available) }, notice: null }
+  const note =
+    available !== null && statesCount(available) ? `${available - quantity} more available` : null
+  return { stock, stepper: { down, up, note }, notice: null }
+}
+
+/** A piece's read that failed: the line keeps the cart's own words, with no photograph. */
+export const UNREAD = "unread" as const
+
+/**
+ * One line as the bag page shows it (ADR 0083): its name, way back and photograph from the piece's
+ * cached read, and its stock line, stepper and notice from what the stall can sell now. A piece
+ * the stall no longer shows, or whose variant is no longer the line's, keeps the line under the
+ * cart's own words, with only Remove. A piece has one variant until slice 27 brings options. A
+ * piece whose read failed keeps the cart's own words too, but nothing says it has gone.
+ */
+export function lineView(
+  line: BagLine,
+  piece: PieceDetail | null | typeof UNREAD,
+  available: Available
+): LineView {
+  const base = { id: line.id, price: formatINR(line.total), quantity: line.quantity }
+  if (piece === null || (piece !== UNREAD && piece.variantId !== line.variantId)) {
+    return {
+      ...base,
+      title: line.title,
+      href: null,
+      photo: null,
+      each: null,
+      stock: null,
+      stepper: null,
+      notice: "No longer available.",
+    }
+  }
+  const shown = piece === UNREAD ? { title: line.title, handle: line.handle, photo: null } : piece
+  return {
+    ...base,
+    title: shown.title,
+    href: shown.handle && `/products/${shown.handle}`,
+    photo: shown.photo,
+    each: line.quantity > 1 ? `${formatINR(line.unitPrice)} each` : null,
+    ...lineState(line.quantity, available),
   }
 }
 

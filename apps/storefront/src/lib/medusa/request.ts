@@ -14,8 +14,8 @@ import { medusa } from "@/lib/medusa/sdk"
  */
 export const READ_DEADLINE_MS = 10_000
 
-/** A read's query: each value goes into the address as `name=value`. */
-export type StoreQuery = Readonly<Record<string, string | number | undefined>>
+/** A read's query: each value goes into the address as `name=value`, and a list as `name[0]=value`. */
+export type StoreQuery = Readonly<Record<string, string | number | readonly string[] | undefined>>
 
 /** A Store API path that `storePath` built. A plain string isn't one, so no path skips the check. */
 export type StorePath = string & { readonly __brand: "StorePath" }

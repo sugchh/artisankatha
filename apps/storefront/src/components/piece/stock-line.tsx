@@ -12,11 +12,16 @@ const MARKS: Readonly<Record<StockMark, string>> = {
   ring: "size-2 shrink-0 rounded-pill border border-kajal",
 }
 
+/** The mark before the words. A bag line's small form of the stock line sets it too. */
+export function StockMarkIcon({ mark }: { mark: StockMark }) {
+  return <span aria-hidden="true" className={MARKS[mark]} />
+}
+
 /** A piece's stock line under its price. */
 export function StockLineView({ line }: { line: StockLine }) {
   return (
     <p id="stock-line" className="mt-3 flex items-center gap-x-2 text-body text-kajal">
-      <span aria-hidden="true" className={MARKS[line.mark]} />
+      <StockMarkIcon mark={line.mark} />
       <span className="font-bold">{line.lead}</span>
     </p>
   )

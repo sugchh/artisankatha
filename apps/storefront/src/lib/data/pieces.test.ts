@@ -5,7 +5,15 @@ import { readCartId } from "@/lib/medusa/cookies"
 import { readStore } from "@/lib/medusa/request"
 import { reportFailure } from "@/lib/report"
 
-import { readAvailable, readCatalog, readNewest, readPiece, readSimilar, regionId } from "./pieces"
+import {
+  readAvailable,
+  readCatalog,
+  readNewest,
+  readPiece,
+  readSimilar,
+  readStock,
+  regionId,
+} from "./pieces"
 
 // Which cache tag each catalogue read carries (ADR 0050), with the Store API read and Next.js's
 // cache stubbed. "use cache" does nothing under Vitest, so these cases read the calls that name
@@ -316,6 +324,49 @@ describe("readAvailable", () => {
     store.mockRejectedValue(new FetchError("Bad Gateway", "Bad Gateway", 502))
 
     expect((await readAvailable("sabai-basket")).size).toBe(0)
+    expect(reportFailure).toHaveBeenCalledWith("stock_read_failed", expect.any(FetchError))
+  })
+})
+
+describe("readStock", () => {
+  const variant = { manage_inventory: true, allow_backorder: false }
+
+  it("reads what the stall can sell of every line's variant in one read at each request", async () => {
+    store.mockResolvedValue({
+      variants: [
+        { ...variant, id: "variant_01", inventory_quantity: 3 },
+        { ...variant, id: "variant_02", inventory_quantity: 0 },
+      ],
+    } as never)
+
+    const available = await readStock(["variant_01", "variant_02", "variant_03"])
+
+    expect(available.get("variant_01")).toBe(3)
+    expect(available.get("variant_02")).toBe(0)
+    // A variant the answer leaves out has no count: the stall decides at the press.
+    expect(available.has("variant_03")).toBe(false)
+    expect(store).toHaveBeenCalledOnce()
+    expect(cacheTag).not.toHaveBeenCalled()
+    expect(connection.mock.invocationCallOrder[0]).toBeLessThan(
+      store.mock.invocationCallOrder[0] ?? 0
+    )
+    const [, path, query, headers] = store.mock.calls[0] ?? []
+    expect(path).toBe("/store/product-variants")
+    expect(query).toMatchObject({ id: ["variant_01", "variant_02", "variant_03"], limit: 3 })
+    // The count at the locations of the publishable key's sales channel, as readAvailable asks.
+    expect(query?.fields).toContain("+inventory_quantity")
+    expect(headers).toBeUndefined()
+  })
+
+  it("reads nothing for a bag with no variant to count", async () => {
+    expect((await readStock([])).size).toBe(0)
+    expect(store).not.toHaveBeenCalled()
+  })
+
+  it("reports a read that fails and gives no count, so the bag still opens", async () => {
+    store.mockRejectedValue(new FetchError("Bad Gateway", "Bad Gateway", 502))
+
+    expect((await readStock(["variant_01"])).size).toBe(0)
     expect(reportFailure).toHaveBeenCalledWith("stock_read_failed", expect.any(FetchError))
   })
 })
