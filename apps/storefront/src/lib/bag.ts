@@ -1,7 +1,7 @@
 import { toPaise, type Paise } from "@artisankatha/shared"
 import { z } from "zod"
 
-import type { Available } from "@/lib/piece"
+import { statesCount, type Available } from "@/lib/piece"
 
 /** One line of the bag: a piece, how many of it, and what Medusa charges for them. */
 export type BagLine = Readonly<{
@@ -116,6 +116,40 @@ export function holdsAllAvailable(
 
 /** The most of one piece that a line of the bag holds. */
 export const MAX_QUANTITY = 10
+
+/** What a bag says at its stop of ten, on the buy row and in Add to bag's refusal. */
+export const MOST_IN_A_BAG = `A bag takes ${MAX_QUANTITY} of a piece at most`
+
+/** What stands beside a quantity at its stop when the stall's stock is what stops it. */
+const NO_MORE = "No more available"
+
+/** The buy row's quantity: the most one add takes, the words beside the stepper, and at its stop. */
+export type QuantityChoice = Readonly<{ max: number; note: string | null; limit: string }>
+
+/**
+ * The quantity a piece's page offers before Add to bag, as in the old store (ADR 0078): only when
+ * two or more can go in, up to what the stall can sell less what the bag holds, and never past the
+ * ten a line takes. Beside the buttons nothing while the bag holds none, since the stock line gives
+ * the count. Once the bag holds some, why the stop is lower, with how many more while the stock
+ * line states the count. At the stop, the words say why it stops. A piece the stall doesn't count
+ * goes in one press at a time.
+ */
+export function quantityChoice(
+  bag: Bag | null,
+  variantId: string,
+  available: Available
+): QuantityChoice | null {
+  if (available === null) return null
+  const held = quantityIn(bag, variantId)
+  const max = Math.min(available, MAX_QUANTITY) - held
+  if (max < 2) return null
+  const stop = available > MAX_QUANTITY ? MOST_IN_A_BAG : NO_MORE
+  if (held === 0) return { max, note: null, limit: stop }
+  const holds = `Your bag holds ${held}.`
+  const limit = `${stop}. ${holds}`
+  if (!statesCount(available)) return { max, note: holds, limit }
+  return { max, note: `${max} more available. ${holds}`, limit }
+}
 
 /** The line of this bag that a form names. The form's text only picks one of the bag's own lines. */
 export function lineOf(bag: Bag | null, id: FormDataEntryValue | null): BagLine | undefined {

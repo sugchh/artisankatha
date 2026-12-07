@@ -4,7 +4,15 @@ import { customerMessage, type ErrorCode } from "@artisankatha/shared"
 import { refresh } from "next/cache"
 import { unstable_rethrow } from "next/navigation"
 import type { GuardCode } from "@/lib/action-state"
-import { MAX_QUANTITY, StoreCart, askedQuantity, lineOf, quantityIn, toBag } from "@/lib/bag"
+import {
+  MAX_QUANTITY,
+  MOST_IN_A_BAG,
+  StoreCart,
+  askedQuantity,
+  lineOf,
+  quantityIn,
+  toBag,
+} from "@/lib/bag"
 import { CART_FIELDS, readBag } from "@/lib/data/bag"
 import { readPiece, regionId } from "@/lib/data/pieces"
 import { writeCartId } from "@/lib/medusa/cookies"
@@ -23,14 +31,19 @@ export type AddToBagState =
   | null
 
 const UNAVAILABLE = "This piece is no longer available."
-const MOST_IN_BAG = `Your bag holds ${MAX_QUANTITY} of this piece, the most it takes.`
+const MOST_IN_BAG = `${MOST_IN_A_BAG}.`
 const ADD_FAILED = "We couldn't add this piece to your bag just now. Try again in a moment."
 
-/** Adds one of a piece to the shopper's bag. The buy row posts the handle and the page's variant. */
+/**
+ * Adds a piece to the shopper's bag. The buy row posts the handle, the page's variant and, for a
+ * piece that can go in more than once, the quantity chosen.
+ */
 export async function addToBag(
   _previous: AddToBagState,
   formData: FormData
 ): Promise<AddToBagState> {
+  // The quantity chosen, or one where the row offers none. A form's text asks for ten at most.
+  const quantity = Math.max(askedQuantity(formData.get("quantity")) ?? 1, 1)
   try {
     const handle = formData.get("handle")
     const piece = typeof handle === "string" ? await readPiece(handle) : null
@@ -39,13 +52,13 @@ export async function addToBag(
       return { ok: false, code: "unavailable", message: UNAVAILABLE }
     }
     const open = await readBag()
-    // A line holds ten of a piece at most, however often the button is pressed.
-    if (quantityIn(open, piece.variantId) >= MAX_QUANTITY) {
+    // A line holds ten of a piece at most: a quantity that takes it past ten writes nothing.
+    if (quantityIn(open, piece.variantId) + quantity > MAX_QUANTITY) {
       return { ok: false, code: "most_in_bag", message: MOST_IN_BAG }
     }
 
     const { cart } = medusa().store
-    const line = { variant_id: piece.variantId, quantity: 1 }
+    const line = { variant_id: piece.variantId, quantity }
     const query = { fields: CART_FIELDS }
     const answer = open
       ? await cart.createLineItem(open.id, line, query)
