@@ -33,10 +33,9 @@ import {
 // the row stands in until slice 27 too. The old bag.spec.ts's View bag cases open a piece by its
 // stock line, "1 left in this batch", so the store's own buy row cases stand in for them until
 // slice 27 as well, with revalidate.spec.ts's buy row case (ADR 0076). The old bag.spec.ts's
-// quantity case reads the drawer's note on free delivery, which comes with the bag page (slice
-// 49), so the store's own quantity cases stand in until then (ADR 0078). Its drawer cases read a
-// piece's craft and place, that note, the note on cash on delivery and the phone's buy bar, so the
-// store's own drawer case stands in for them (ADR 0079).
+// quantity case runs since lesson 80 (ADR 0084), and the store's own quantity cases stay for the
+// words beside the stepper once the bag holds some (ADR 0078). Its first drawer case reads a
+// piece's craft and place, so the store's own drawer case stands in until slice 27 (ADR 0079).
 //
 // The product journey (04 T4.5, E.4.4, E.3, E.7, E.9): the seeded pieces the
 // CI stack publishes, browsed through Caddy, in the four demo states the
