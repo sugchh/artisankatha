@@ -4,6 +4,7 @@ import { MinusIcon, PlusIcon, ShoppingBagIcon } from "lucide-react"
 import Link from "next/link"
 import { useId, useRef, useState } from "react"
 
+import { BuyBar } from "@/components/commerce/buy-bar"
 import { ActionFailure } from "@/components/feedback/action-failure"
 import { rowButton, stepButton, stepperFrame } from "@/components/ui/button-variants"
 import { Spinner } from "@/components/ui/spinner"
@@ -44,15 +45,23 @@ const takeFocus = (link: HTMLAnchorElement | null) => {
  * tied to the reason it stops: the quantity for minus, the words beside the pill for plus. Both
  * stop while an add is on its way, and the quantity starts at one again after each add. With scripts off the pill isn't shown, and the row
  * adds one, as for a piece that goes in once.
+ *
+ * Below 768 px the phone's buy bar holds the same action at the foot of the screen (ADR 0080):
+ * "Add to bag" with the price, inside the row's form, so it posts the same quantity, or View bag.
+ * While an add is on its way both buttons say Adding. When the bar sent the add, the bar's control
+ * takes the focus back as the drawer closes.
  */
 export function AddToBag({
   handle,
   variantId,
+  price,
   holdsAll,
   choice,
 }: {
   handle: string
   variantId: string
+  /** The piece's price as its page writes it, which the bar's button names. */
+  price: string
   /** Whether the bag holds every piece of the variant that the stall can sell now. */
   holdsAll: boolean
   /** The quantity a piece that can go in more than once offers, or null. */
@@ -67,7 +76,13 @@ export function AddToBag({
   const [closed, setClosed] = useState<AddToBagState>(null)
   const [drawer, setDrawer] = useState<Awaited<ReturnType<typeof loadDrawer>>>()
   const fetchDrawer = () => void loadDrawer().then(setDrawer, () => undefined)
+  // Either button fetches it as a shopper reaches for it.
+  const reachFor = { onPointerEnter: fetchDrawer, onFocus: fetchDrawer }
   const row = useRef<HTMLDivElement>(null)
+  // The button that sent the last add, the row's or the bar's, takes the focus back: as the drawer
+  // closes, or as View bag takes its place.
+  const [sentFrom, setSentFrom] = useState<"row" | "bar">("row")
+  const focusTo = state ? sentFrom : null
   // The quantity stepped to since the action last answered. Each answer starts it at one again.
   const [stepped, setStepped] = useState<{ since: AddToBagState; quantity: number } | null>(null)
   const id = useId()
@@ -80,22 +95,42 @@ export function AddToBag({
     const next = quantity + change
     if (!pending && next >= 1 && next <= max) setStepped({ since: answer, quantity: next })
   }
+  // The bar's control if the bar sent the add and is shown at this width, or else the row's. A bar
+  // hidden from 768 px, as on a phone turned on its side while the drawer is open, has no boxes.
+  const returnFocus = () => {
+    if (sentFrom === "bar") {
+      const bar = row.current?.querySelector<HTMLElement>("[data-buy-bar] :is(a, button)")
+      if (bar && bar.getClientRects().length > 0) return bar
+    }
+    return row.current?.querySelector<HTMLElement>("a, button[type=submit]") ?? null
+  }
 
   return (
     <div ref={row} className="mt-6 max-w-measure">
       {holdsAll ? (
         // When a press of this visit brought the link, the focus moves to it from the button that
         // is gone. A page that opens with the link takes no focus.
-        <Link href="/bag" ref={state ? takeFocus : undefined} className={VIEW_BAG}>
-          View bag
-        </Link>
+        <>
+          <Link href="/bag" ref={focusTo === "row" ? takeFocus : undefined} className={VIEW_BAG}>
+            View bag
+          </Link>
+          <BuyBar>
+            <Link href="/bag" ref={focusTo === "bar" ? takeFocus : undefined} className={VIEW_BAG}>
+              View bag
+            </Link>
+          </BuyBar>
+        </>
       ) : (
         <form
           action={formAction}
           onSubmit={(event) => {
             // React would queue a second press and send it after the first.
-            if (pending) event.preventDefault()
-            else fetchDrawer()
+            if (pending) {
+              event.preventDefault()
+              return
+            }
+            fetchDrawer()
+            setSentFrom(event.nativeEvent.submitter?.closest("[data-buy-bar]") ? "bar" : "row")
           }}
         >
           <input type="hidden" name="handle" value={handle} />
@@ -148,8 +183,7 @@ export function AddToBag({
           <button
             type="submit"
             aria-busy={pending || undefined}
-            onPointerEnter={fetchDrawer}
-            onFocus={fetchDrawer}
+            {...reachFor}
             className={ADD_BUTTON}
           >
             {pending ? (
@@ -159,6 +193,24 @@ export function AddToBag({
             )}
             {pending ? "Adding" : "Add to bag"}
           </button>
+          <BuyBar>
+            <button
+              type="submit"
+              aria-busy={pending || undefined}
+              {...reachFor}
+              className={`${ADD_BUTTON} tabular-nums`}
+            >
+              {pending ? (
+                <Spinner />
+              ) : (
+                <ShoppingBagIcon size={20} aria-hidden="true" focusable="false" />
+              )}
+              {/* A price longer than the pill breaks inside it, not past its ends. */}
+              <span className="min-w-0 wrap-anywhere">
+                {pending ? "Adding" : `Add to bag, ${price}`}
+              </span>
+            </button>
+          </BuyBar>
         </form>
       )}
       <div role="status" aria-atomic="true" className="mt-3 empty:mt-0">
@@ -171,9 +223,7 @@ export function AddToBag({
           onOpenChange={(open) => {
             if (!open) setClosed(added)
           }}
-          returnFocus={() =>
-            row.current?.querySelector<HTMLElement>("a, button[type=submit]") ?? null
-          }
+          returnFocus={returnFocus}
         />
       ) : null}
     </div>
