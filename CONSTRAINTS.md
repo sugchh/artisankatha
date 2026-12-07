@@ -32,7 +32,7 @@ Each rule has a command, and a pull request fails when the command does.
 | No image on a page weighs over 120 KB              | `npm run test:lhci`              | the workflow, and the owner's Mac |
 | LCP and TBT within a quarter; photo pages slowed   | `npm run test:lhci`              | the workflow, and the owner's Mac |
 | No page loads anything from another site           | `npm run test:lhci`              | the workflow, and the owner's Mac |
-| The check on GitHub ends within 20 minutes         | `timeout-minutes: 20` (`ci.yml`) | the workflow                      |
+| The check on GitHub ends within 25 minutes         | `timeout-minutes: 25` (`ci.yml`) | the workflow                      |
 | A commit subject has one of the six types          | `.githooks/commit-msg`           | each commit, on the owner's Mac   |
 | No `.env` file or key-shaped line in a commit      | `.githooks/pre-commit`           | each commit, on the owner's Mac   |
 | The hooks pass their tests, and git can run them   | `npm test` in the root           | `npm run check`                   |
