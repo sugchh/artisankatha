@@ -10,9 +10,11 @@ import { customerMessage, toPaise } from "@artisankatha/shared"
 
 import { addToBag, changeBagLine } from "./bag"
 
-// The store's own cases for Add to bag's answers, from the old actions/bag.test.ts. The old file
-// comes whole with the bag drawer, whose words every add answers there. The reads, the SDK and the
-// cookie are stubbed: each case says what is written to Medusa and what the buy row is told.
+// The store's own cases for Add to bag's answers, from the old actions/bag.test.ts. Each add
+// answers the bag drawer's words, as there (ADR 0079). The old file comes whole with the bag page
+// (slice 49): most of it is that page's changes, and its add cases read the drawer's notes on cash
+// on delivery and on a pause, which wait for slices 27 and 47. The reads, the SDK and the cookie
+// are stubbed: each case says what is written to Medusa and what the buy row is told.
 
 const cart = { create: vi.fn(), createLineItem: vi.fn(), updateLineItem: vi.fn() }
 
@@ -91,8 +93,21 @@ beforeEach(() => {
 })
 
 describe("addToBag", () => {
-  it("starts a bag in the India region with a first piece, in one request, sets the cookie and answers the add", async () => {
-    expect(await addToBag(null, diary)).toEqual({ ok: true })
+  it("starts a bag in the India region with a first piece, in one request, sets the cookie and answers the drawer's words", async () => {
+    expect(await addToBag(null, diary)).toEqual({
+      ok: true,
+      drawer: {
+        line: {
+          title: "Sky Blue Floral Diary",
+          quantity: "Quantity 1",
+          price: "₹450",
+          photo: null,
+        },
+        subtotalLabel: "Bag subtotal, 1 piece",
+        subtotal: "₹450",
+        announcement: "Added. Subtotal ₹450.",
+      },
+    })
 
     expect(piece).toHaveBeenCalledWith(DIARY.handle)
     // The cart is made with its piece, so a refused first piece leaves no cart behind.
@@ -108,7 +123,11 @@ describe("addToBag", () => {
   it("adds to the open bag the cookie names, without starting another", async () => {
     bag.mockResolvedValue({ id: "cart_open", lines: [], count: 0, subtotal: toPaise(0) })
 
-    expect(await addToBag(null, diary)).toEqual({ ok: true })
+    // The drawer says what the bag holds after the write: the open bag held one already.
+    expect(await addToBag(null, diary)).toMatchObject({
+      ok: true,
+      drawer: { line: { quantity: "Quantity 2", price: "₹900" }, subtotal: "₹900" },
+    })
     expect(cart.createLineItem).toHaveBeenCalledWith(
       "cart_open",
       { variant_id: "variant_1", quantity: 1 },
@@ -122,7 +141,10 @@ describe("addToBag", () => {
     const three = form({ handle: DIARY.handle, variant: "variant_1", quantity: "3" })
     cart.create.mockResolvedValue(answer("cart_new", 3))
 
-    expect(await addToBag(null, three)).toEqual({ ok: true })
+    expect(await addToBag(null, three)).toMatchObject({
+      ok: true,
+      drawer: { line: { quantity: "Quantity 3" }, subtotalLabel: "Bag subtotal, 3 pieces" },
+    })
     expect(cart.create).toHaveBeenCalledWith(
       { region_id: "reg_india", items: [{ variant_id: "variant_1", quantity: 3 }] },
       { fields: expect.stringContaining("items.quantity") }
