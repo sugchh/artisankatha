@@ -6,22 +6,39 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { StoreCart, toBag } from "@/lib/bag"
 import { readBag } from "@/lib/data/bag"
 import { readDelivery } from "@/lib/data/delivery"
+import { readPiece, readStock } from "@/lib/data/pieces"
 import type { Delivery } from "@/lib/delivery"
+import type { PieceDetail } from "@/lib/piece"
+import { reportFailure } from "@/lib/report"
 
 import BagPage from "./page"
 
-// The bag page as the server draws it, with the bag's and the delivery's reads stubbed. The old
-// bag-page.test.tsx comes case by case with slice 49's lessons. Here: its head, with the count
-// still a status region and the h1's tabindex left for the toast that gives the h1 the focus; its
-// phone bar, with the classes of this store's bar (ADR 0080); and its summary, which waits for the
-// hold's note (slice 58), so a case of the store's own sums the summary from Medusa's delivery
-// (ADR 0081). Its case of the read after the request is left out: the cookie's read already waits
-// for the request.
+// The bag page as the server draws it, with the bag's, the delivery's, the pieces' and the stock's
+// reads stubbed. The old bag-page.test.tsx comes case by case with slice 49's lessons. Here: its
+// head, with the count still a status region and the h1's tabindex left for the toast that gives
+// the h1 the focus; its phone bar, with the classes of this store's bar (ADR 0080); its summary,
+// which waits for the hold's note (slice 58), so a case of the store's own sums the summary from
+// Medusa's delivery (ADR 0081); and its lines (ADR 0083). The old case of a line's words waits for
+// the craft and place, slice 27, so a case of the store's own stands in; its stepper, its stops,
+// a sold piece and a gone one come whole. Its case of the read after the request is left out: the
+// cookie's read already waits for the request.
 
 vi.mock("lucide-react", () => {
   const icon = (props: ComponentProps<"svg">) => <svg {...props} />
-  return { ArrowLeftIcon: icon, ArrowRightIcon: icon }
+  return {
+    ArrowLeftIcon: icon,
+    ArrowRightIcon: icon,
+    InfoIcon: icon,
+    MinusIcon: icon,
+    PlusIcon: icon,
+    TrashIcon: icon,
+  }
 })
+// getImageProps reads the build's image settings, which a test doesn't have: a stand-in hands back
+// what it was asked for, as photograph.test.tsx's does.
+vi.mock("next/image", () => ({
+  getImageProps: (asked: Record<string, unknown>) => ({ props: asked }),
+}))
 // A plain link stands in for Next's, which a test has no router for: its address, classes, words.
 vi.mock("next/link", () => ({
   default: ({ href, className, children }: ComponentProps<"a">) => (
@@ -30,12 +47,18 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }))
-vi.mock("@/lib/actions/bag", () => ({ changeBagLine: vi.fn() }))
+// The static renderer writes a form's action as given: a path stands in for the Server Function,
+// so the markup shows each line's form posts.
+vi.mock("@/lib/actions/bag", () => ({ changeBagLine: "/change" }))
 vi.mock("@/lib/data/bag", () => ({ readBag: vi.fn() }))
 vi.mock("@/lib/data/delivery", () => ({ readDelivery: vi.fn() }))
+vi.mock("@/lib/data/pieces", () => ({ readPiece: vi.fn(), readStock: vi.fn() }))
+vi.mock("@/lib/report", () => ({ reportFailure: vi.fn() }))
 
 const bag = vi.mocked(readBag)
 const delivery = vi.mocked(readDelivery)
+const piece = vi.mocked(readPiece)
+const stock = vi.mocked(readStock)
 
 type Item = { variant_id: string; handle: string; title: string; quantity: number; total: number }
 
@@ -81,11 +104,49 @@ const standard = (subtotal: Paise): Delivery => ({
   freeFrom: paise(150000),
 })
 
+/** A piece as the cached read gives it, with its one variant. */
+const pieceOf = (handle: string, title: string, variantId: string, price: number): PieceDetail => ({
+  handle,
+  title,
+  price: paise(price),
+  photo: `http://localhost:9000/static/${handle}-1.webp`,
+  photos: [`http://localhost:9000/static/${handle}-1.webp`],
+  categories: [],
+  description: null,
+  variantId,
+})
+const basket = pieceOf("sabai-basket", "Sabai basket with lid", "variant_b", 125000)
+const stole = pieceOf("kantha-stole", "Kantha stole in indigo", "variant_1", 519000)
+
+/** The photograph's plate: 64 by 80 at 12px, and 144 by 180 at 16px from 1024px (05 §7.18). */
+const PLATE =
+  /<img [^>]*class="[^"]*\bh-20 w-16 rounded-thumb\b[^"]*\blg:h-45 lg:w-36 lg:rounded-md\b/
+
 const render = async () => renderToStaticMarkup(await BagPage())
+
+/** One line's markup, from its list item to the next. */
+const lineOf = (markup: string, title: string) =>
+  markup
+    .split("<li ")
+    .map((part) => part.split("</li>")[0] ?? "")
+    .find((part) => part.includes(`>${title}</a>`) || part.includes(`>${title}</h2>`)) ?? ""
+
+/** A line's quantity or Remove button: React writes a button's name after its other attributes. */
+const button = (markup: string, value: number) =>
+  markup.match(new RegExp(`<button type="submit" value="${value}"[^>]* name="quantity">`))?.[0]
 
 beforeEach(() => {
   vi.clearAllMocks()
   bag.mockResolvedValue(bagOf(baskets(2), oneStole))
+  piece.mockImplementation(async (handle) =>
+    handle === "sabai-basket" ? basket : handle === "kantha-stole" ? stole : null
+  )
+  stock.mockResolvedValue(
+    new Map([
+      ["variant_b", 3],
+      ["variant_1", 1],
+    ])
+  )
   // Medusa prices the delivery from the bag the cookie names.
   delivery.mockImplementation(async () => {
     const held = await bag()
@@ -99,6 +160,244 @@ describe("the bag page", () => {
     expect(markup.match(/<h1/g)).toHaveLength(1)
     expect(markup).toMatch(
       /<h1 class="[^"]*\btext-h1\b[^"]*">Your bag<\/h1><p class="[^"]*" role="status">3 pieces<\/p><a href="\/shop"[^>]*>.*Keep browsing<\/a>/
+    )
+  })
+
+  it.skip("slice 27: lists each line with its piece's words, read from the catalogue and the live stock", async () => {
+    const markup = await render()
+
+    expect(markup.match(/<li class="group\/line/g)).toHaveLength(2)
+    expect(piece.mock.calls.map(([handle]) => handle)).toEqual(["sabai-basket", "kantha-stole"])
+    expect(stock).toHaveBeenCalledWith(["variant_b", "variant_1"])
+
+    const line = lineOf(markup, "Sabai basket with lid")
+    expect(line).toMatch(
+      /<h2 class="text-body font-medium text-kajal"><a href="\/products\/sabai-basket" class="[^"]*inline-block py-1[^"]*">Sabai basket with lid<\/a>/
+    )
+    // The craft and district with what is included, then the stock line's
+    // small form with its rani dot and the returns, in small type.
+    expect(line).toMatch(
+      /<p class="[^"]*\btext-dust\b[^"]*">Kantha, Birbhum\. One basket with lid\.<\/p>/
+    )
+    expect(line).toMatch(
+      /<p class="flex items-center gap-2 font-bold text-kajal"><span aria-hidden="true" class="[^"]*\bbg-rani\b[^"]*"><\/span>3 left in this batch<\/p>/
+    )
+    expect(line).toContain(
+      '<p class="text-dust">Return it within 7 days of delivery and we&#x27;ll pick it up free.</p>'
+    )
+    expect(lineOf(markup, "Kantha stole in indigo")).toMatch(/<\/span>One of a kind<\/p>/)
+    // The amount of two, and what each costs.
+    expect(line).toContain("₹2,500")
+    expect(line).toContain("₹1,250 each")
+    expect(lineOf(markup, "Kantha stole in indigo")).not.toContain("each")
+    // The photograph: 64 by 80, and 144 by 180 from 1024px, with sizes that say so.
+    expect(line).toMatch(PLATE)
+    expect(line).toMatch(/<img src="[^"]+" alt="[^"]+" sizes="\(min-width: 64rem\) 144px, 64px"\/>/)
+    expect(markup).toMatch(
+      /<li class="[^"]*\bgrid-cols-\[4rem_1fr\][^"]*\blg:grid-cols-\[9rem_1fr\]/
+    )
+  })
+
+  // The store's own case until slice 27's craft and place let the old one above run.
+  it("lists each line with its photograph, its stock line and its amount, from the piece and one stock read", async () => {
+    const markup = await render()
+
+    expect(markup.match(/<li class="[^"]*\bgroup\/line\b/g)).toHaveLength(2)
+    // Each piece from the cached read, and every line's stock from one read at this request.
+    expect(piece.mock.calls.map(([handle]) => handle)).toEqual(["sabai-basket", "kantha-stole"])
+    expect(stock).toHaveBeenCalledExactlyOnceWith(["variant_b", "variant_1"])
+
+    const line = lineOf(markup, "Sabai basket with lid")
+    expect(line).toMatch(
+      /<h2 class="text-body font-medium text-kajal"><a href="\/products\/sabai-basket" class="[^"]*inline-block py-1[^"]*">Sabai basket with lid<\/a>/
+    )
+    // The stock line's small form: its rani dot, and its words in Small 700.
+    expect(line).toMatch(
+      /<p class="flex items-center gap-2 font-bold text-kajal"><span aria-hidden="true" class="[^"]*\bbg-rani\b[^"]*"><\/span>3 left in this batch<\/p>/
+    )
+    expect(lineOf(markup, "Kantha stole in indigo")).toMatch(/<\/span>1 left in this batch<\/p>/)
+    // The amount of two, and what each costs.
+    expect(line).toContain("₹2,500")
+    expect(line).toContain("₹1,250 each")
+    expect(lineOf(markup, "Kantha stole in indigo")).not.toContain("each")
+    // The photograph: 64 by 80, and 144 by 180 from 1024px, with sizes that say so. Its name stands
+    // beside it, so its alt is empty. The first line's is fetched first, and the next at once.
+    expect(line).toMatch(PLATE)
+    expect(line).toMatch(
+      /<img src="http:\/\/localhost:9000\/static\/sabai-basket-1\.webp" alt="" width="144" height="180" sizes="\(min-width: 64rem\) 144px, 64px" loading="eager" fetchPriority="high"/
+    )
+    expect(lineOf(markup, "Kantha stole in indigo")).toMatch(/<img [^>]*loading="eager"/)
+    expect(lineOf(markup, "Kantha stole in indigo")).not.toContain("fetchPriority")
+    expect(markup).toMatch(
+      /<li class="[^"]*\bgrid-cols-\[4rem_1fr\][^"]*\blg:grid-cols-\[9rem_1fr\]/
+    )
+  })
+
+  it("gives a batch line the stepper, submit buttons of its own form, with how many more are available, and Remove", async () => {
+    const line = lineOf(await render(), "Sabai basket with lid")
+
+    expect(line).toMatch(/<form[^>]* action="\/change"/)
+    expect(line).toContain('<input type="hidden" name="line" value="line_1"/>')
+    // The 48px pill in a sutli edge holding 44px buttons (05 §7.18).
+    expect(line).toMatch(
+      /<div role="group" aria-label="Quantity of Sabai basket with lid" class="[^"]*\bmin-h-12\b[^"]*\bborder-sutli\b/
+    )
+    expect(button(line, 1)).toContain('aria-label="Decrease quantity of Sabai basket with lid"')
+    expect(button(line, 3)).toContain('aria-label="Increase quantity of Sabai basket with lid"')
+    for (const value of [1, 3]) {
+      expect(button(line, value)).toMatch(/class="[^"]*\bsize-11\b/)
+      expect(button(line, value)).not.toContain('aria-disabled="')
+    }
+    expect(line).toContain('<span class="sr-only">Quantity </span>2</span>')
+    expect(line).toMatch(/<p id="[^"]+" class="[^"]*">1 more available<\/p>/)
+    // The form is the line's own grid cell: the full width below 768px.
+    expect(line).toMatch(/<form[^>]* class="[^"]*\bcol-span-2\b[^"]*\bmd:col-start-2\b/)
+    // Remove is the line's own submit button, a quiet link with its trash: a quantity of nought.
+    expect(button(line, 0)).toContain('aria-label="Remove Sabai basket with lid"')
+    expect(button(line, 0)).toMatch(/class="[^"]*\bmin-h-11\b[^"]*\btext-dust\b[^"]*\bunderline\b/)
+    expect(line).toMatch(/<svg aria-hidden="true" focusable="false"><\/svg>Remove<\/button>/)
+  })
+
+  it("stops plus at what is available and minus at one, each tied to its reason", async () => {
+    bag.mockResolvedValue(bagOf(baskets(3)))
+    const most = lineOf(await render(), "Sabai basket with lid")
+    const note = most.match(/<p id="([^"]+)" class="[^"]*">No more available<\/p>/)?.[1]
+    expect(note).toBeDefined()
+    // A stopped button stays focusable and asks for the quantity as it is.
+    const plus = most.match(/<button type="submit" value="3" aria-label="Increase[^>]*>/)?.[0]
+    expect(plus).toContain('aria-disabled="true"')
+    expect(plus).toContain(`aria-describedby="${note}"`)
+
+    bag.mockResolvedValue(bagOf(baskets(1)))
+    const least = lineOf(await render(), "Sabai basket with lid")
+    const quantity = least.match(
+      /<span id="([^"]+)" class="[^"]*"><span class="sr-only">Quantity /
+    )?.[1]
+    expect(quantity).toBeDefined()
+    const minus = least.match(/<button type="submit" value="1" aria-label="Decrease[^>]*>/)?.[0]
+    expect(minus).toContain('aria-disabled="true"')
+    expect(minus).toContain(`aria-describedby="${quantity}"`)
+  })
+
+  it("keeps the room for what each costs while a press can change the quantity", async () => {
+    bag.mockResolvedValue(bagOf(baskets(1), oneStole))
+    const markup = await render()
+    expect(lineOf(markup, "Sabai basket with lid")).toContain(
+      '<p class="min-h-[1lh] text-small text-dust"></p>'
+    )
+    // A line with nothing to step keeps no room.
+    expect(lineOf(markup, "Kantha stole in indigo")).not.toContain("min-h-[1lh]")
+  })
+
+  it("shows a one-of-a-kind piece as Quantity 1, with Remove and no stepper", async () => {
+    const line = lineOf(await render(), "Kantha stole in indigo")
+    expect(line).toContain(">Quantity 1</p>")
+    expect(line).not.toContain("Decrease quantity")
+    expect(line).not.toContain("Increase quantity")
+    expect(button(line, 0)).toContain('aria-label="Remove Kantha stole in indigo"')
+  })
+
+  it.skip("slice 27: keeps a made-to-order line at a fixed quantity, with its tag, and says cash on delivery isn't offered, with why", async () => {
+    // Slice 27's catalogue makes the stole a made-to-order piece, 21 to 28 days, not returnable
+    // and not for cash on delivery; Medusa doesn't count it.
+    bag.mockResolvedValue(bagOf(oneStole))
+    stock.mockResolvedValue(new Map([["variant_1", null]]))
+    const markup = await render()
+    const line = lineOf(markup, "Kantha stole in indigo")
+    // A fact tag on cotton in a jute edge, in dust (05 §7.4).
+    expect(line).toMatch(
+      /<span class="[^"]*\bmin-h-7\b[^"]*\bborder-jute bg-cotton text-dust">Made to order, 21 to 28 days<\/span>/
+    )
+    expect(line).toContain(
+      '<p class="text-dust">You can&#x27;t return this piece (made to order).</p>'
+    )
+    expect(line).toContain(">Quantity 1</p>")
+    expect(line).not.toContain("Increase quantity")
+    expect(button(line, 0)).toBeDefined()
+    // The card in the summary column: its title, then the shared rule's reason.
+    expect(markup).toMatch(
+      /<div class="[^"]*\brounded-md border border-jute\b[^"]*"><svg[^>]*><\/svg><div><p class="font-bold text-kajal">Cash on delivery isn(&#x27;|')t offered for this bag<\/p><p class="mt-1 text-dust">Kantha stole in indigo is made to order and can(&#x27;|')t be paid for on delivery, so this order needs paying online\.<\/p><\/div><\/div>/
+    )
+  })
+
+  it.skip("slice 58: says Temporarily reserved with its explanation, as a warning, at request time, with Remove", async () => {
+    // Slice 58's payment holds: another shopper's payment holds the stole's last piece.
+    stock.mockResolvedValue(
+      new Map([
+        ["variant_b", 3],
+        ["variant_1", 0],
+      ])
+    )
+    const line = lineOf(await render(), "Kantha stole in indigo")
+    expect(line).toMatch(
+      /<div data-slot="notice" role="status" class="[^"]*\bbg-haldi-soft\b[^"]*"><svg[^>]*><\/svg><p><span class="font-bold">Temporarily reserved\.<\/span> Someone is paying for the last one right now\. If their payment doesn(&#x27;|')t go through, it(&#x27;|')s back within 10 minutes\.<\/p><\/div>/
+    )
+    // The notice says the stock line's words, once.
+    expect(line).not.toContain("One of a kind")
+    expect(button(line, 0)).toBeDefined()
+  })
+
+  it("says a piece sold while it waited in the bag instead of dropping the line, with Remove", async () => {
+    stock.mockResolvedValue(
+      new Map([
+        ["variant_b", 0],
+        ["variant_1", 1],
+      ])
+    )
+    const line = lineOf(await render(), "Sabai basket with lid")
+    expect(line).toMatch(
+      /<div data-slot="notice" class="[^"]*\bbg-khadi\b[^"]*"><svg[^>]*><\/svg><p><span class="font-bold">Sold while it waited in your bag\.<\/span><\/p><\/div>/
+    )
+    expect(line).toContain(">Quantity 2</p>")
+    expect(line).not.toContain("Increase quantity")
+    expect(line).not.toContain("Returnable")
+    expect(button(line, 0)).toBeDefined()
+  })
+
+  it("keeps a line the catalogue no longer shows, under the cart's own title, with only Remove", async () => {
+    piece.mockResolvedValue(null)
+    bag.mockResolvedValue(bagOf(oneStole))
+    const line = lineOf(await render(), "Kantha stole in indigo")
+    expect(line).not.toContain("<a href")
+    expect(line).not.toContain("<img")
+    expect(line).toContain("No longer available.</span></p>")
+    expect(button(line, 0)).toBeDefined()
+  })
+
+  it("ties a stopped plus to the notice when the bag holds more than the stall has left", async () => {
+    bag.mockResolvedValue(bagOf(baskets(3)))
+    stock.mockResolvedValue(new Map([["variant_b", 2]]))
+    const line = lineOf(await render(), "Sabai basket with lid")
+    const notice = line.match(/<div id="([^"]+)" class="mt-3"><div data-slot="notice"/)?.[1]
+    expect(notice).toBeDefined()
+    expect(line).toContain("Only 2 left now.")
+    // Minus asks for what is left in one press, and plus stays in place with its reason.
+    expect(button(line, 2)).toContain('aria-label="Decrease quantity of Sabai basket with lid"')
+    const plus = line.match(/<button type="submit" value="3" aria-label="Increase[^>]*>/)?.[0]
+    expect(plus).toContain('aria-disabled="true"')
+    expect(plus).toContain(`aria-describedby="${notice}"`)
+  })
+
+  it("draws a line whose piece can't be read from the cart's own words, and reports the read", async () => {
+    const failure = new Error("Medusa took too long")
+    piece.mockImplementation(async (handle) => {
+      if (handle === "sabai-basket") throw failure
+      return stole
+    })
+    const markup = await render()
+    const line = lineOf(markup, "Sabai basket with lid")
+    expect(line).toContain('<a href="/products/sabai-basket"')
+    expect(line).not.toContain("<img")
+    expect(line).not.toContain("No longer available.")
+    expect(button(line, 3)).toContain('aria-label="Increase quantity of Sabai basket with lid"')
+    expect(lineOf(markup, "Kantha stole in indigo")).toContain("<img")
+    expect(reportFailure).toHaveBeenCalledExactlyOnceWith("bag_piece_read_failed", failure)
+  })
+
+  it("keeps the summary in view beside the lines from 1,024 px, on a screen tall enough to hold it", async () => {
+    const summary = (await render()).match(/<div class="([^"]*)"><section aria-labelledby/)?.[1]
+    expect(summary?.split(" ")).toEqual(
+      expect.arrayContaining(["lg:self-start", "lg:top-6", "lg:[@media(min-height:40rem)]:sticky"])
     )
   })
 

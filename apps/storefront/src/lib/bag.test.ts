@@ -10,7 +10,9 @@ import {
   holdsAllAvailable,
   isCartId,
   lineOf,
+  lineView,
   quantityChoice,
+  UNREAD,
   quantityIn,
   toBag,
 } from "./bag"
@@ -283,5 +285,140 @@ describe("drawerView", () => {
   it("refuses a bag without the piece just added", () => {
     const bag = toBag({ id: "cart_01", item_total: 5200, items: [horse] })
     expect(() => drawerView(diary, bag)).toThrow("no line for the piece just added")
+  })
+})
+
+// The old store's bagView cases for a line, in this store's fields (ADR 0083). Its fields for the
+// craft and place, the facts and the returns come with slice 27, a reserved piece with slice 58,
+// and what Update my bag sets a line to with the changed bag, lesson 82.
+describe("lineView", () => {
+  const basket: PieceDetail = {
+    handle: "sabai-basket",
+    title: "Sabai basket with lid",
+    price: toPaise(1250),
+    photo: "https://media.localhost/basket-1.webp",
+    photos: ["https://media.localhost/basket-1.webp"],
+    categories: [],
+    description: null,
+    variantId: "variant_b",
+  }
+  const [two] = toBag({
+    id: "cart_01",
+    item_total: 2500,
+    items: [
+      {
+        id: "cali_01",
+        variant_id: "variant_b",
+        product_handle: "sabai-basket",
+        product_title: "Sabai basket",
+        title: "Default variant",
+        quantity: 2,
+        unit_price: 1250,
+        total: 2500,
+      },
+    ],
+  }).lines
+  if (!two) throw new Error("The fixture's bag holds a line.")
+  const holding = (quantity: number) => ({ ...two, quantity, total: toPaise(1250 * quantity) })
+
+  it("writes a line from its piece: name, way back, photograph, stock line, amount and stepper", () => {
+    expect(lineView(two, basket, 3)).toEqual({
+      id: "cali_01",
+      // The piece's own name, not the words the cart kept when the line was made.
+      title: "Sabai basket with lid",
+      href: "/products/sabai-basket",
+      photo: "https://media.localhost/basket-1.webp",
+      price: "₹2,500",
+      // More than one piece: what each costs, so the amount needs no sum.
+      each: "₹1,250 each",
+      quantity: 2,
+      // The stock line's mark and words, as the piece's page states them.
+      stock: { mark: "last-few", lead: "3 left in this batch" },
+      // How many more the bag can take, beside the stepper.
+      stepper: { down: 1, up: 3, note: "1 more available" },
+      notice: null,
+    })
+    expect(lineView(holding(1), basket, 3).each).toBeNull()
+  })
+
+  it("stops the stepper at one, at what the stall has and at the ten a line takes", () => {
+    const stepper = (quantity: number, available: number | null) =>
+      lineView(holding(quantity), basket, available).stepper
+    expect(stepper(1, 3)).toEqual({ down: null, up: 2, note: "2 more available" })
+    // At the stop the words say why plus has stopped.
+    expect(stepper(3, 3)).toEqual({ down: 2, up: null, note: "No more available" })
+    // The last of a batch, one in the bag: nothing to step.
+    expect(stepper(1, 1)).toBeNull()
+    // Above five the stock line says In stock, so the stepper states no count either.
+    expect(stepper(2, 12)).toEqual({ down: 1, up: 3, note: null })
+    // Past the stall's stock, a line stops at ten (ADR 0078).
+    expect(stepper(10, 12)).toEqual({
+      down: 9,
+      up: null,
+      note: "A bag takes 10 of a piece at most",
+    })
+  })
+
+  it("says a piece sold while it waited in the bag instead of dropping the line", () => {
+    expect(lineView(two, basket, 0)).toMatchObject({
+      title: "Sabai basket with lid",
+      quantity: 2,
+      // The notice stands in for the stock line, and the line offers only Remove.
+      stock: null,
+      stepper: null,
+      notice: "Sold while it waited in your bag.",
+    })
+  })
+
+  it("says how many are left when the bag holds more, and minus asks for that in one press", () => {
+    expect(lineView(holding(3), basket, 2)).toMatchObject({
+      stock: null,
+      stepper: { down: 2, up: null, note: null },
+      notice: "Only 2 left now.",
+    })
+    // Medusa refuses any quantity above the stock: three in the bag, one left.
+    expect(lineView(holding(3), basket, 1).stepper).toEqual({ down: 1, up: null, note: null })
+  })
+
+  it("keeps a line the stall no longer shows, under the cart's own words, with only Remove", () => {
+    const gone = {
+      href: null,
+      photo: null,
+      each: null,
+      stock: null,
+      stepper: null,
+      notice: "No longer available.",
+    }
+    expect(lineView(two, null, 3)).toMatchObject({
+      ...gone,
+      title: "Sabai basket",
+      price: "₹2,500",
+    })
+    // The piece is there, but the line's variant is no longer one of its own.
+    expect(lineView(two, { ...basket, variantId: "variant_c" }, 3)).toMatchObject(gone)
+  })
+
+  it("keeps a line whose piece couldn't be read under the cart's own words, and still steps it", () => {
+    expect(lineView(two, UNREAD, 3)).toEqual({
+      id: "cali_01",
+      title: "Sabai basket",
+      href: "/products/sabai-basket",
+      photo: null,
+      price: "₹2,500",
+      each: "₹1,250 each",
+      quantity: 2,
+      stock: { mark: "last-few", lead: "3 left in this batch" },
+      stepper: { down: 1, up: 3, note: "1 more available" },
+      // A read that failed is no sign the piece has gone.
+      notice: null,
+    })
+  })
+
+  it("states no count for a piece the stall doesn't count, or whose stock couldn't be read", () => {
+    expect(lineView(two, basket, null)).toMatchObject({
+      stock: null,
+      stepper: { down: 1, up: 3, note: null },
+      notice: null,
+    })
   })
 })
