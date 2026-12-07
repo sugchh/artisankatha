@@ -9,9 +9,11 @@ import {
   MOST_IN_A_BAG,
   StoreCart,
   askedQuantity,
+  drawerView,
   lineOf,
   quantityIn,
   toBag,
+  type DrawerView,
 } from "@/lib/bag"
 import { CART_FIELDS, readBag } from "@/lib/data/bag"
 import { readPiece, regionId } from "@/lib/data/pieces"
@@ -20,9 +22,12 @@ import { refusalCode } from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
 import { reportFailure } from "@/lib/report"
 
-/** What Add to bag answers the buy row: the piece went in, or why not, in words the row shows. */
+/**
+ * What Add to bag answers the buy row: the piece went in, with the words of the drawer that
+ * confirms it, or why not, in words the row shows.
+ */
 export type AddToBagState =
-  | Readonly<{ ok: true }>
+  | Readonly<{ ok: true; drawer: DrawerView }>
   | Readonly<{
       ok: false
       code: ErrorCode | "unavailable" | "most_in_bag" | "add_failed" | GuardCode
@@ -63,13 +68,14 @@ export async function addToBag(
     const answer = open
       ? await cart.createLineItem(open.id, line, query)
       : await cart.create({ region_id: await regionId(), items: [line] }, query)
-    // An answer the cart routes don't promise, or one without the piece, sets no cookie.
+    // An answer the cart routes don't promise, or one without the piece, sets no cookie: the
+    // drawer's words are written from the line the answer holds.
     const bag = toBag(StoreCart.parse(answer.cart))
-    if (quantityIn(bag, piece.variantId) === 0) throw new Error("The answer lacks the piece.")
+    const drawer = drawerView(piece, bag)
     await writeCartId(bag.id)
     // Draw the page again, so the header's count and the buy row show the bag as it is now.
     refresh()
-    return { ok: true }
+    return { ok: true, drawer }
   } catch (error) {
     // Next's own signals, such as a redirect, pass through. Nothing above sends one today.
     unstable_rethrow(error)

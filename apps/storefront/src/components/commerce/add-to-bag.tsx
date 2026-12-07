@@ -2,7 +2,7 @@
 
 import { MinusIcon, PlusIcon, ShoppingBagIcon } from "lucide-react"
 import Link from "next/link"
-import { useId, useState } from "react"
+import { useId, useRef, useState } from "react"
 
 import { ActionFailure } from "@/components/feedback/action-failure"
 import { rowButton, stepButton, stepperFrame } from "@/components/ui/button-variants"
@@ -14,6 +14,8 @@ import type { QuantityChoice } from "@/lib/bag"
 const ADD_BUTTON = rowButton()
 const VIEW_BAG = rowButton("outline")
 
+const loadDrawer = () => import("@/components/commerce/bag-drawer")
+
 /**
  * Gives the focus to the View bag link as it takes the place of the button just pressed. The focus
  * fell to the page with that button, unless the shopper moved it while the stall answered.
@@ -24,10 +26,17 @@ const takeFocus = (link: HTMLAnchorElement | null) => {
 
 /**
  * The buy row of a piece's page: a form that posts the piece and the variant its page shows, then
- * what the bag holds. While the action runs the button says Adding, and a second press sends
- * nothing. Once the bag holds all the stall can sell, the server draws an outline View bag link in
- * the button's place (ADR 0076). A refusal shows under the button, in a status region that is
- * there before any answer.
+ * the words of the drawer that confirms the add. While the action runs the button says Adding, and
+ * a second press sends nothing. Once the bag holds all the stall can sell, the server draws an
+ * outline View bag link in the button's place (ADR 0076). A refusal shows under the button, in a
+ * status region that is there before any answer.
+ *
+ * Each add opens the bag drawer (ADR 0079), and nothing under the button repeats what it says. The
+ * drawer's module, with Base UI behind it, isn't in the page's first load: it is fetched when a
+ * shopper points at the button, focuses it or presses it, and drawn closed until an add answers.
+ * A fetch that fails leaves the page as it is, so the add's own answer still shows. The drawer
+ * opens for each add and stays closed once the shopper closes it, until the next. As it closes, the
+ * focus goes back to the row's control as the add redrew it: Add to bag, or View bag.
  *
  * A piece that can go in more than once takes a quantity first (ADR 0078): minus and plus in the
  * stepper's pill, with the quantity between them, which the form posts. It stops at one and at
@@ -39,23 +48,26 @@ const takeFocus = (link: HTMLAnchorElement | null) => {
 export function AddToBag({
   handle,
   variantId,
-  inBag,
   holdsAll,
   choice,
 }: {
   handle: string
   variantId: string
-  /** How many of the piece the bag holds, as the server read it. */
-  inBag: number
   /** Whether the bag holds every piece of the variant that the stall can sell now. */
   holdsAll: boolean
   /** The quantity a piece that can go in more than once offers, or null. */
   choice: QuantityChoice | null
 }) {
   const [answer, formAction, pending] = useGuardedActionState(addToBag, null, failedPress)
-  // A return to the page by Back starts without the refusal it showed.
+  // A return to the page by Back starts without the drawer it opened or the refusal it showed.
   const state = useAnswerOfThisVisit(answer)
   const failure = state && !state.ok ? state : null
+  const added = state?.ok ? state : null
+  // The add whose drawer the shopper closed. A later add is a new answer, and opens it again.
+  const [closed, setClosed] = useState<AddToBagState>(null)
+  const [drawer, setDrawer] = useState<Awaited<ReturnType<typeof loadDrawer>>>()
+  const fetchDrawer = () => void loadDrawer().then(setDrawer, () => undefined)
+  const row = useRef<HTMLDivElement>(null)
   // The quantity stepped to since the action last answered. Each answer starts it at one again.
   const [stepped, setStepped] = useState<{ since: AddToBagState; quantity: number } | null>(null)
   const id = useId()
@@ -70,7 +82,7 @@ export function AddToBag({
   }
 
   return (
-    <div className="mt-6 max-w-measure">
+    <div ref={row} className="mt-6 max-w-measure">
       {holdsAll ? (
         // When a press of this visit brought the link, the focus moves to it from the button that
         // is gone. A page that opens with the link takes no focus.
@@ -83,6 +95,7 @@ export function AddToBag({
           onSubmit={(event) => {
             // React would queue a second press and send it after the first.
             if (pending) event.preventDefault()
+            else fetchDrawer()
           }}
         >
           <input type="hidden" name="handle" value={handle} />
@@ -132,7 +145,13 @@ export function AddToBag({
               <input type="hidden" name="quantity" value={quantity} />
             </div>
           ) : null}
-          <button type="submit" aria-busy={pending || undefined} className={ADD_BUTTON}>
+          <button
+            type="submit"
+            aria-busy={pending || undefined}
+            onPointerEnter={fetchDrawer}
+            onFocus={fetchDrawer}
+            className={ADD_BUTTON}
+          >
             {pending ? (
               <Spinner />
             ) : (
@@ -145,9 +164,18 @@ export function AddToBag({
       <div role="status" aria-atomic="true" className="mt-3 empty:mt-0">
         {failure ? <ActionFailure failure={failure} /> : null}
       </div>
-      <p role="status" className="mt-3 min-h-lh font-medium">
-        {inBag > 0 ? `${inBag} in your bag` : null}
-      </p>
+      {drawer ? (
+        <drawer.BagDrawer
+          view={added?.drawer ?? null}
+          open={added !== null && added !== closed}
+          onOpenChange={(open) => {
+            if (!open) setClosed(added)
+          }}
+          returnFocus={() =>
+            row.current?.querySelector<HTMLElement>("a, button[type=submit]") ?? null
+          }
+        />
+      ) : null}
     </div>
   )
 }

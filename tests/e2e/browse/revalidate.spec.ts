@@ -92,7 +92,10 @@ test("a stock change in Admin shows on the buy row at the next request", async (
   // One of the basket's three in the bag: the stall has more, so the button stays.
   await page.goto(PRODUCT)
   await add.click()
-  await expect(main.getByText("1 in your bag")).toBeVisible()
+  // The drawer confirms the add, and hides the page under it until Keep browsing closes it.
+  const drawer = page.getByRole("dialog", { name: "Added to your bag" })
+  await drawer.getByRole("button", { name: "Keep browsing" }).click()
+  await expect(drawer).toBeHidden()
   await expect(add).toBeVisible()
 
   // Admin leaves one: the bag now holds all the stall has, and the next request reads it so.

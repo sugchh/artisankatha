@@ -1,7 +1,12 @@
+import { toPaise } from "@artisankatha/shared"
 import { describe, expect, it } from "vitest"
+
+import type { PieceDetail } from "@/lib/piece"
+
 import {
   askedQuantity,
   cartCookie,
+  drawerView,
   holdsAllAvailable,
   isCartId,
   lineOf,
@@ -218,5 +223,65 @@ describe("quantityChoice", () => {
   it("offers none for a piece the stall doesn't count, or has none of", () => {
     expect(quantityChoice(null, "variant_1", null)).toBeNull()
     expect(quantityChoice(null, "variant_1", 0)).toBeNull()
+  })
+})
+
+// The old drawerView cases (ADR 0079): the line, the subtotal with its count, the announcement and
+// the photograph. Its notes on free delivery and cash on delivery, the piece's craft and place, its
+// option and the pause notice wait for their slices.
+describe("drawerView", () => {
+  const diary: PieceDetail = {
+    handle: "sky-blue-floral-diary",
+    title: "Sky Blue Floral Diary",
+    price: toPaise(750),
+    photo: "https://media.localhost/diary-1.webp",
+    photos: ["https://media.localhost/diary-1.webp", "https://media.localhost/diary-2.webp"],
+    categories: [],
+    description: null,
+    variantId: "variant_01",
+  }
+  const line = (id: string, variant: string, quantity: number, price: number) => ({
+    id,
+    variant_id: variant,
+    title: "Default variant",
+    quantity,
+    unit_price: price,
+    total: price * quantity,
+  })
+  const horse = line("cali_01", "variant_02", 1, 5200)
+
+  it("writes the line just added as the bag holds it, the bag's subtotal with its count, and the announcement", () => {
+    const bag = toBag({
+      id: "cart_01",
+      item_total: 6700,
+      items: [horse, line("cali_02", "variant_01", 2, 750)],
+    })
+    expect(drawerView(diary, bag)).toEqual({
+      line: {
+        title: "Sky Blue Floral Diary",
+        quantity: "Quantity 2",
+        price: "₹1,500",
+        photo: "https://media.localhost/diary-1.webp",
+      },
+      subtotalLabel: "Bag subtotal, 3 pieces",
+      subtotal: "₹6,700",
+      announcement: "Added. Subtotal ₹6,700.",
+    })
+  })
+
+  it("counts one piece as one, and shows no photograph for a piece without one", () => {
+    const bag = toBag({
+      id: "cart_01",
+      item_total: 750,
+      items: [line("cali_02", "variant_01", 1, 750)],
+    })
+    const view = drawerView({ ...diary, photo: null, photos: [] }, bag)
+    expect(view.line.photo).toBeNull()
+    expect(view.subtotalLabel).toBe("Bag subtotal, 1 piece")
+  })
+
+  it("refuses a bag without the piece just added", () => {
+    const bag = toBag({ id: "cart_01", item_total: 5200, items: [horse] })
+    expect(() => drawerView(diary, bag)).toThrow("no line for the piece just added")
   })
 })
