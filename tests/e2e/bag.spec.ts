@@ -900,6 +900,60 @@ test.skip("slice 49: a piece that sells while it is in a bag says so, stays in t
   }
 })
 
+// The store's own cases for the bag's lines (ADR 0083), until slice 27 brings the craft and place
+// the old case above reads, and the changed bag brings the Checkout the old sold case stops.
+test("a bag line shows its photograph and stock line, and stops plus at what the stall has", async ({
+  page,
+}) => {
+  await openBatch(page)
+  const drawer = await addToBag(page)
+  await drawer.getByRole("link", { name: "View bag" }).click()
+  await expectPageHeading(page, "Your bag")
+
+  const { line, plus, quantity } = bagLine(page, BATCH.title)
+  // The piece's own photograph, loaded, and its stock line read at this request.
+  const photo = line.locator("img")
+  await expect(photo).toBeVisible()
+  expect(await photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+  await expect(line).toContainText("3 left in this batch")
+  await expect(quantity).toContainText("Quantity 1")
+  await expect(line).toContainText("2 more available")
+
+  await plus.click()
+  await expect(quantity).toContainText("Quantity 2")
+  await expect(line).toContainText("₹950 each")
+  await plus.click()
+  await expect(quantity).toContainText("Quantity 3")
+  // The stall has three: plus stays in place, says why, and asks for three again.
+  await expect(plus).toHaveAttribute("aria-disabled", "true")
+  await expect(plus).toHaveAccessibleDescription("No more available")
+  await expectAccessible(page)
+})
+
+test("a piece that sells while it is in a bag says so, and stays in the list with Remove", async ({
+  page,
+}) => {
+  await openBasket(page)
+  await addToBag(page)
+  // The last one sells to someone else.
+  await stock.set(0)
+  try {
+    await page.goto("/bag")
+    const { line, plus, remove } = bagLine(page, "Bird Motif Lidded Basket")
+    await expect(line).toHaveCount(1)
+    await expect(line).toContainText("Sold while it waited in your bag.")
+    await expect(line.getByText("Quantity 1", { exact: true })).toBeVisible()
+    await expect(line).not.toContainText("left in this batch")
+    await expect(plus).toHaveCount(0)
+    await expectAccessible(page)
+
+    await remove.click()
+    await expect(page.getByRole("heading", { level: 1, name: "Your bag is empty" })).toBeVisible()
+  } finally {
+    await stock.set(1)
+  }
+})
+
 test.skip("slice 49: a changed bag says so once, and Update my bag fixes every line, after which Checkout is on", async ({
   page,
 }) => {
@@ -1266,7 +1320,7 @@ test.describe("on a phone", () => {
     await expectNoOverflow(page)
   })
 
-  test.skip("slice 49: the bag page and the quantity choice fit 360 px, with nothing overflowing", async ({
+  test("the bag page and the quantity choice fit 360 px, with nothing overflowing", async ({
     page,
   }) => {
     await openBatch(page)
@@ -1292,6 +1346,29 @@ test.describe("on a phone", () => {
     await expect(quantity).toContainText("Quantity 3")
     await expect(bagLink(page)).toHaveText("3", { useInnerText: true })
     await expectNoOverflow(page)
+  })
+
+  // Enlarged text (DESIGN.md, Bag line): a line gives way inside the screen, its amount going under
+  // its name, at the right. The header is wider than 360 px at 200 % (Issue 137, item 4), so the
+  // case reads the list's own box, not the page's.
+  test("with the text enlarged, a bag line keeps its words and its stepper inside the screen", async ({
+    page,
+  }) => {
+    await openBatch(page)
+    await quantityChoice(page).plus.click()
+    await addToBag(page)
+    await page.goto("/bag")
+    const list = page.getByRole("main").getByRole("list").first()
+    await expect(bagLine(page, BATCH.title).quantity).toContainText("Quantity 2")
+    for (const percent of [150, 200]) {
+      await test.step(`at ${percent} %`, async () => {
+        await enlargeText(page, percent)
+        const box = (await list.boundingBox())!
+        expect(box.x + box.width).toBeLessThanOrEqual(360)
+        expect(await list.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0)
+        await expectTextInsideBoxes(page, list)
+      })
+    }
   })
 
   // Enlarged text (WCAG 2.2 1.4.4 and 2.4.11; ADR-195, #296): the bag's and
