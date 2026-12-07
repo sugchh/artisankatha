@@ -9,7 +9,7 @@ import { AboutPiece } from "@/components/piece/about-piece"
 import { PieceGallery } from "@/components/piece/piece-gallery"
 import { SimilarPieces } from "@/components/piece/similar-pieces"
 import { StockLineView } from "@/components/piece/stock-line"
-import { holdsAllAvailable, quantityIn } from "@/lib/bag"
+import { holdsAllAvailable, quantityChoice, quantityIn } from "@/lib/bag"
 import { readBag } from "@/lib/data/bag"
 import { readFirstCategory } from "@/lib/data/category"
 import { readAvailable, readPiece, readSimilar } from "@/lib/data/pieces"
@@ -80,6 +80,7 @@ export default async function PiecePage({ params }: Props) {
               variantId={piece.variantId}
               inBag={quantityIn(bag, piece.variantId)}
               holdsAll={holdsAllAvailable(bag, piece.variantId, available)}
+              choice={quantityChoice(bag, piece.variantId, available)}
             />
           )}
         </div>

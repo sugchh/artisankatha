@@ -118,6 +118,36 @@ describe("addToBag", () => {
     expect(writeCartId).toHaveBeenCalledWith("cart_open")
   })
 
+  it("puts the chosen quantity in the bag, on a first piece and on a later one", async () => {
+    const three = form({ handle: DIARY.handle, variant: "variant_1", quantity: "3" })
+    cart.create.mockResolvedValue(answer("cart_new", 3))
+
+    expect(await addToBag(null, three)).toEqual({ ok: true })
+    expect(cart.create).toHaveBeenCalledWith(
+      { region_id: "reg_india", items: [{ variant_id: "variant_1", quantity: 3 }] },
+      { fields: expect.stringContaining("items.quantity") }
+    )
+
+    bag.mockResolvedValue({ id: "cart_open", lines: [], count: 0, subtotal: toPaise(0) })
+    await addToBag(null, three)
+    expect(cart.createLineItem).toHaveBeenCalledWith(
+      "cart_open",
+      { variant_id: "variant_1", quantity: 3 },
+      { fields: expect.stringContaining("items.quantity") }
+    )
+  })
+
+  it("adds one piece when the form carries no quantity, or one that is no count", async () => {
+    for (const quantity of ["", "0", "-2", "1.5", "many", "11"]) {
+      cart.create.mockClear()
+      await addToBag(null, form({ handle: DIARY.handle, variant: "variant_1", quantity }))
+      expect(cart.create).toHaveBeenCalledWith(
+        { region_id: "reg_india", items: [{ variant_id: "variant_1", quantity: 1 }] },
+        { fields: expect.stringContaining("items.quantity") }
+      )
+    }
+  })
+
   it("writes nothing for a piece the stall does not show, or a variant the piece does not have", async () => {
     piece.mockResolvedValueOnce(null)
     expect(await addToBag(null, diary)).toEqual(UNAVAILABLE)
@@ -131,8 +161,8 @@ describe("addToBag", () => {
     expect(writeCartId).not.toHaveBeenCalled()
   })
 
-  it("writes nothing when the bag holds the most of the piece a line takes, and says so", async () => {
-    bag.mockResolvedValue({
+  it("writes nothing when the quantity would take a line past the ten it holds, and says so", async () => {
+    const holding = (quantity: number) => ({
       id: "cart_open",
       lines: [
         {
@@ -140,20 +170,22 @@ describe("addToBag", () => {
           variantId: "variant_1",
           handle: DIARY.handle,
           title: DIARY.title,
-          quantity: 10,
+          quantity,
           unitPrice: toPaise(450),
-          total: toPaise(4500),
+          total: toPaise(450 * quantity),
         },
       ],
-      count: 10,
-      subtotal: toPaise(4500),
+      count: quantity,
+      subtotal: toPaise(450 * quantity),
     })
+    const MOST = { ok: false, code: "most_in_bag", message: "A bag takes 10 of a piece at most." }
 
-    expect(await addToBag(null, diary)).toEqual({
-      ok: false,
-      code: "most_in_bag",
-      message: "Your bag holds 10 of this piece, the most it takes.",
-    })
+    bag.mockResolvedValue(holding(10))
+    expect(await addToBag(null, diary)).toEqual(MOST)
+    // Eight in the bag and three more asked for: a page drawn before the bag took some.
+    bag.mockResolvedValue(holding(8))
+    const three = form({ handle: DIARY.handle, variant: "variant_1", quantity: "3" })
+    expect(await addToBag(null, three)).toEqual(MOST)
     expect(cart.createLineItem).not.toHaveBeenCalled()
   })
 

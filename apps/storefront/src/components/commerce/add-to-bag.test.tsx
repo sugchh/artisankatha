@@ -4,17 +4,25 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { STALE_ACTION_MESSAGE, useGuardedActionState } from "@/lib/action-state"
 import type { AddToBagState } from "@/lib/actions/bag"
+import type { QuantityChoice } from "@/lib/bag"
 
 import { AddToBag } from "./add-to-bag"
 
 // The buy row's island, rendered as the server renders it for each state its action can answer,
-// with the action's state stubbed. The store's own cases, from the old add-to-bag.test.tsx: its
-// quantity and buy bar cases come with lessons 74 and 76, and the old file whole with the bag
-// drawer (lesson 75). A second press, the bag's count and the focus are the browser's.
+// with the action's state stubbed. The store's own cases, from the old add-to-bag.test.tsx, and its
+// quantity cases (lesson 75). Its buy bar cases come with lesson 77, and the old file whole with
+// the bag drawer (lesson 76). A second press, the bag's count, the focus and a step without a
+// round trip are the browser's.
 
 vi.mock("lucide-react", () => {
   const icon = (props: ComponentProps<"svg">) => <svg {...props} />
-  return { CircleAlertIcon: icon, InfoIcon: icon, ShoppingBagIcon: icon }
+  return {
+    CircleAlertIcon: icon,
+    InfoIcon: icon,
+    MinusIcon: icon,
+    PlusIcon: icon,
+    ShoppingBagIcon: icon,
+  }
 })
 // Next's own Link would load the root's copy of React here: a plain link stands in for it.
 vi.mock("next/link", () => ({
@@ -36,7 +44,15 @@ const actionState = vi.mocked(useGuardedActionState)
 // hook returns, so the markup shows the form posts.
 const dispatch = "/add" as unknown as (payload: unknown) => void
 
-const render = (state: AddToBagState, { pending = false, inBag = 0, holdsAll = false } = {}) => {
+const render = (
+  state: AddToBagState,
+  {
+    pending = false,
+    inBag = 0,
+    holdsAll = false,
+    choice = null,
+  }: { pending?: boolean; inBag?: number; holdsAll?: boolean; choice?: QuantityChoice | null } = {}
+) => {
   actionState.mockReturnValue([state, dispatch, pending])
   return renderToStaticMarkup(
     <AddToBag
@@ -44,6 +60,7 @@ const render = (state: AddToBagState, { pending = false, inBag = 0, holdsAll = f
       variantId="variant_1"
       inBag={inBag}
       holdsAll={holdsAll}
+      choice={choice}
     />
   )
 }
@@ -131,5 +148,85 @@ describe("AddToBag", () => {
       /<div role="status" aria-atomic="true"[^>]*><div data-slot="notice" class="[^"]*\bbg-rani-soft\b[^"]*" tabindex="-1"><svg[^>]*><\/svg><p><span class="block font-bold">We didn(&#x27;|')t hear back from the stall<\/span> <span class="block text-small">Check your connection, then try again\.<\/span><\/p><\/div><\/div>/
     )
     expect(markup).toContain(">Add to bag</button>")
+  })
+
+  describe("the quantity choice", () => {
+    // The old cases, as the server draws the row. The old minus and plus were submit buttons of the
+    // form, so that a press before the page's scripts ran posted it and the answer drew the next
+    // quantity. Next.js 16.4.6 doesn't draw an answer into the page a plain post loads, so here
+    // they are plain buttons that step the quantity in the browser: a case finds each by its name,
+    // and the quantity at its stop is the browser case's (ADR 0078).
+    const three = { max: 3, note: null, limit: "No more available" }
+    const buttonOf = (markup: string, name: "Decrease quantity" | "Increase quantity") =>
+      markup.match(new RegExp(`<button type="button" aria-label="${name}"[^>]*>`))?.[0]
+
+    it("is not there for a piece that goes in once: no buttons, no quantity field", () => {
+      const markup = render(null)
+      expect(markup).not.toContain("quantity")
+      expect(markup).not.toContain("Quantity")
+    })
+
+    it("starts at one between two 44px buttons inside the form, in a pill, with no count beside them, which the stock line gives", () => {
+      const markup = render(null, { choice: three })
+      expect(markup).toMatch(
+        /<div role="group" aria-label="Quantity" class="[^"]*\brounded-pill\b[^"]*\bborder-sutli\b/
+      )
+      for (const name of ["Decrease quantity", "Increase quantity"] as const) {
+        expect(buttonOf(markup, name)).toMatch(/class="[^"]*\bsize-11\b/)
+      }
+      expect(markup).toMatch(
+        /<span id="[^"]+" role="status" aria-atomic="true"[^>]*><span class="sr-only">Quantity <\/span>1<\/span>/
+      )
+      expect(markup).toContain('<input type="hidden" name="quantity" value="1"/>')
+      expect(markup).not.toContain("available")
+      // The pill sits inside the form the "Add to bag" button submits, which posts the quantity.
+      expect(markup.indexOf("<form")).toBeLessThan(markup.indexOf('aria-label="Quantity"'))
+      expect(markup.indexOf('name="quantity"')).toBeLessThan(markup.indexOf("Add to bag</button>"))
+    })
+
+    it("stops minus at one, tied to the quantity, with the buttons named for what they do", () => {
+      const markup = render(null, { choice: three })
+      const quantity = markup.match(/<span id="([^"]+)" role="status"/)?.[1]
+      expect(buttonOf(markup, "Decrease quantity")).toContain(`aria-describedby="${quantity}"`)
+      expect(buttonOf(markup, "Decrease quantity")).toContain('aria-disabled="true"')
+      expect(buttonOf(markup, "Increase quantity")).not.toContain('aria-disabled="')
+    })
+
+    it("stops both buttons while an add is on its way", () => {
+      const markup = render(null, { choice: three, pending: true })
+      expect(buttonOf(markup, "Decrease quantity")).toContain('aria-disabled="true"')
+      expect(buttonOf(markup, "Increase quantity")).toContain('aria-disabled="true"')
+    })
+
+    it("hides the pill from a browser that runs no script, whose row adds one", () => {
+      const markup = render(null, { choice: three })
+      expect(markup).toMatch(
+        /<div class="[^"]*\[@media\(scripting:none\)\]:hidden[^"]*"><div role="group"/
+      )
+    })
+
+    it("says how many more can go in, and why, once the bag took some", () => {
+      const choice = {
+        max: 2,
+        note: "2 more available. Your bag holds 1.",
+        limit: "No more available. Your bag holds 1.",
+      }
+      const one = render(null, { choice })
+      expect(one).toMatch(
+        /<p id="[^"]+" class="[^"]*\btext-dust\b[^"]*">2 more available\. Your bag holds 1\.<\/p>/
+      )
+      expect(one).not.toContain("No more available")
+    })
+
+    it("shows no words beside the buttons until the choice reaches the most", () => {
+      const markup = render(null, { choice: { max: 10, note: null, limit: "No more available" } })
+      expect(markup).not.toContain("available")
+      expect(buttonOf(markup, "Increase quantity")).not.toContain("aria-describedby")
+    })
+
+    it("goes with the form once the bag holds what is available", () => {
+      const markup = render(null, { inBag: 3, holdsAll: true })
+      expect(markup).not.toContain("Quantity")
+    })
   })
 })

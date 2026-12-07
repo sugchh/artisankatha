@@ -5,6 +5,7 @@ import {
   holdsAllAvailable,
   isCartId,
   lineOf,
+  quantityChoice,
   quantityIn,
   toBag,
 } from "./bag"
@@ -104,23 +105,24 @@ describe("a press on a line's form", () => {
   })
 })
 
+/** A bag holding these lines of a diary, in this order. */
+const bagOf = (...items: Readonly<{ variant_id: string; quantity: number }>[]) =>
+  toBag({
+    id: "cart_01",
+    item_total: 0,
+    items: items.map((item, index) => ({
+      id: `cali_0${index + 1}`,
+      title: "A diary",
+      unit_price: 750,
+      total: 750 * item.quantity,
+      ...item,
+    })),
+  })
+
 describe("holdsAllAvailable", () => {
   // The old bag.test.ts's cases. The old store reads a variant's state from an availability route
   // of its own (slice 27), and this one reads Medusa's count: a case gives the count alone, and the
   // old made-to-order piece is one the stall doesn't count (ADR 0076).
-  const bagOf = (...items: Readonly<{ variant_id: string; quantity: number }>[]) =>
-    toBag({
-      id: "cart_01",
-      item_total: 0,
-      items: items.map((item, index) => ({
-        id: `cali_0${index + 1}`,
-        title: "A diary",
-        unit_price: 750,
-        total: 750 * item.quantity,
-        ...item,
-      })),
-    })
-
   it("is true once the bag holds every piece that can be bought now", () => {
     const bag = bagOf({ variant_id: "variant_1", quantity: 1 })
     expect(holdsAllAvailable(bag, "variant_1", 1)).toBe(true)
@@ -145,5 +147,76 @@ describe("holdsAllAvailable", () => {
     expect(holdsAllAvailable(bagOf({ variant_id: "variant_1", quantity: 2 }), "variant_1", 0)).toBe(
       false
     )
+  })
+})
+
+describe("quantityChoice", () => {
+  // The old bag.test.ts's cases, with Medusa's count in place of the old availability route's
+  // state, as for holdsAllAvailable. The old store has no stop of ten for a line, so its case of
+  // twelve on sale stops at ten here, and says why (ADR 0078).
+  it("offers every piece on sale when the bag holds none, with no count beside it, which the stock line gives, and says when the choice reaches it", () => {
+    const choice = { max: 3, note: null, limit: "No more available" }
+    expect(quantityChoice(null, "variant_1", 3)).toEqual(choice)
+    expect(quantityChoice(bagOf(), "variant_1", 3)).toEqual(choice)
+  })
+
+  it("caps at what is available less what the bag holds, and says why", () => {
+    const bag = bagOf({ variant_id: "variant_1", quantity: 1 })
+    expect(quantityChoice(bag, "variant_1", 3)).toEqual({
+      max: 2,
+      note: "2 more available. Your bag holds 1.",
+      limit: "No more available. Your bag holds 1.",
+    })
+  })
+
+  it("states how many more only while the stock line states the count", () => {
+    expect(quantityChoice(bagOf({ variant_id: "variant_1", quantity: 2 }), "variant_1", 8)).toEqual(
+      {
+        max: 6,
+        note: "Your bag holds 2.",
+        limit: "No more available. Your bag holds 2.",
+      }
+    )
+    const one = bagOf({ variant_id: "variant_1", quantity: 1 })
+    expect(quantityChoice(one, "variant_1", 5)).toEqual({
+      max: 4,
+      note: "4 more available. Your bag holds 1.",
+      limit: "No more available. Your bag holds 1.",
+    })
+  })
+
+  it("stops at the ten a line takes, and says a bag takes ten, when the stall has more", () => {
+    expect(quantityChoice(null, "variant_1", 12)).toEqual({
+      max: 10,
+      note: null,
+      limit: "A bag takes 10 of a piece at most",
+    })
+    expect(
+      quantityChoice(bagOf({ variant_id: "variant_1", quantity: 2 }), "variant_1", 12)
+    ).toEqual({
+      max: 8,
+      note: "Your bag holds 2.",
+      limit: "A bag takes 10 of a piece at most. Your bag holds 2.",
+    })
+    // Ten on sale: the stall's stock and the line's stop are the same, and the stock is said.
+    expect(quantityChoice(null, "variant_1", 10)?.limit).toBe("No more available")
+  })
+
+  it("offers no choice when one piece, or none, can be added", () => {
+    expect(quantityChoice(null, "variant_1", 1)).toBeNull()
+    expect(
+      quantityChoice(bagOf({ variant_id: "variant_1", quantity: 2 }), "variant_1", 3)
+    ).toBeNull()
+    expect(
+      quantityChoice(bagOf({ variant_id: "variant_1", quantity: 3 }), "variant_1", 3)
+    ).toBeNull()
+    expect(
+      quantityChoice(bagOf({ variant_id: "variant_1", quantity: 9 }), "variant_1", 12)
+    ).toBeNull()
+  })
+
+  it("offers none for a piece the stall doesn't count, or has none of", () => {
+    expect(quantityChoice(null, "variant_1", null)).toBeNull()
+    expect(quantityChoice(null, "variant_1", 0)).toBeNull()
   })
 })

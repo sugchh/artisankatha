@@ -78,6 +78,11 @@ export function availableOf(variant: Omit<StoreStock, "id">): Available {
  */
 const COUNT_STATED_MAX = 5
 
+/** Whether the stock line states a count this size, or says "In stock" in its place. */
+export function statesCount(available: number): boolean {
+  return available <= COUNT_STATED_MAX
+}
+
 /** What stands before the stock line's words: a neem dot, the rani dot of the last few, a ring. */
 export type StockMark = "dot" | "last-few" | "ring"
 
@@ -93,7 +98,7 @@ export type StockLine = Readonly<{ mark: StockMark; lead: string }>
 export function stockLine(available: Available): StockLine | null {
   if (available === null) return null
   if (available === 0) return { mark: "ring", lead: "Sold out" }
-  return available <= COUNT_STATED_MAX
+  return statesCount(available)
     ? { mark: "last-few", lead: `${available} left in this batch` }
     : { mark: "dot", lead: "In stock" }
 }

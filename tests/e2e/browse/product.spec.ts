@@ -29,7 +29,9 @@ import {
 // The first case's Similar pieces read each card's craft and place, so the store's own case for
 // the row stands in until slice 27 too. The old bag.spec.ts's View bag cases open a piece by its
 // stock line, "1 left in this batch", so the store's own buy row cases stand in for them until
-// slice 27 as well, with revalidate.spec.ts's buy row case (ADR 0076).
+// slice 27 as well, with revalidate.spec.ts's buy row case (ADR 0076). The old bag.spec.ts's
+// quantity case reads the bag drawer, so the store's own quantity cases stand in until lesson 76
+// (ADR 0078).
 //
 // The product journey (04 T4.5, E.4.4, E.3, E.7, E.9): the seeded pieces the
 // CI stack publishes, browsed through Caddy, in the four demo states the
@@ -1587,4 +1589,86 @@ test("Add to bag turns to View bag once the bag holds all the stall has, and an 
   await expect(row.viewBag).toBeFocused()
   await expect(row.add).toHaveCount(0)
   await expectAccessible(older)
+})
+
+/** The buy row's quantity: its pill, minus and plus, and the quantity said between them. */
+const quantityOf = (page: Page) => {
+  const group = page.getByRole("main").getByRole("group", { name: "Quantity", exact: true })
+  return {
+    group,
+    minus: group.getByRole("button", { name: "Decrease quantity" }),
+    plus: group.getByRole("button", { name: "Increase quantity" }),
+    shown: group.getByRole("status"),
+  }
+}
+
+test("a batch piece takes a quantity before Add to bag, stopped at one and at what the stall can still add", async ({
+  page,
+}) => {
+  // The diary is a batch of three in the seed. The quantity starts at one, and nothing beside the
+  // pill repeats the stock line's count.
+  await page.goto(DIARY)
+  const main = page.getByRole("main")
+  const banner = page.getByRole("banner")
+  const { group, minus, plus, shown } = quantityOf(page)
+  const { add, viewBag } = buyRow(page)
+  await waitForHydration(add)
+  const posts: string[] = []
+  page.on("request", (request) => {
+    if (request.method() === "POST") posts.push(request.url())
+  })
+  await expect(shown).toHaveText("Quantity 1")
+  await expect(minus).toHaveAttribute("aria-disabled", "true")
+  await expect(group.locator("..")).not.toContainText("available")
+
+  // Plus stops at three and says why. A press at the stop changes nothing (Playwright presses a
+  // stopped button only when forced), and a step posts nothing.
+  await plus.click()
+  await expect(shown).toHaveText("Quantity 2")
+  await plus.click()
+  await expect(shown).toHaveText("Quantity 3")
+  await expect(plus).toHaveAttribute("aria-disabled", "true")
+  await expect(plus).toHaveAccessibleDescription("No more available")
+  await plus.click({ force: true })
+  await expect(shown).toHaveText("Quantity 3")
+  expect(posts).toHaveLength(0)
+  await expectAccessible(page)
+  await expectNoOverflow(page)
+
+  // One goes in, and the quantity starts at one again. Now the words say why the stop is lower.
+  await minus.click()
+  await minus.click()
+  await add.click()
+  await expect(banner.getByRole("link", { name: "Bag, 1 piece" })).toBeVisible()
+  await expect(shown).toHaveText("Quantity 1")
+  await expect(group.locator("..")).toContainText("2 more available. Your bag holds 1.")
+  await expectAccessible(page)
+  await plus.click()
+  await expect(plus).toHaveAccessibleDescription("No more available. Your bag holds 1.")
+
+  // Two go in with one press, so the bag holds all three and the row turns to View bag.
+  await add.click()
+  await expect(banner.getByRole("link", { name: "Bag, 3 pieces" })).toBeVisible()
+  await expect(main.getByText("3 in your bag")).toBeVisible()
+  await expect(viewBag).toBeFocused()
+  await expect(group).toHaveCount(0)
+  expect(posts).toHaveLength(2)
+})
+
+test("with the page's scripts off, the row shows no quantity, and Add to bag adds one", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({ baseURL, javaScriptEnabled: false })
+  const page = await context.newPage()
+  await page.goto(DIARY)
+  // Minus and plus need the page's scripts, so the row is Add to bag alone, as for a piece that
+  // goes in once. A plain form on the bag page changes the quantity.
+  await expect(page.getByRole("main").getByText("3 left in this batch")).toBeVisible()
+  await expect(quantityOf(page).group).toBeHidden()
+  // The page that answers the post says what the bag holds. (The header's count streams in by a
+  // script, so it can't show here.)
+  await Promise.all([page.waitForEvent("load"), buyRow(page).add.click()])
+  await expect(page.getByRole("main").getByText("1 in your bag")).toBeVisible()
+  await context.close()
 })
