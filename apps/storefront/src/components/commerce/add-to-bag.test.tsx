@@ -143,6 +143,11 @@ describe("AddToBag", () => {
         },
         subtotalLabel: "Bag subtotal, 1 piece",
         subtotal: "₹750",
+        notes: {
+          free: { text: "Add ₹750 more for free delivery.", met: false },
+          cash: "Cash on delivery is available for this bag.",
+          line: "Add ₹750 more for free delivery. Cash on delivery is available for this bag.",
+        },
         announcement: "Added. Subtotal ₹750.",
       },
     })

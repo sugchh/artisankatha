@@ -1,6 +1,7 @@
 import { toPaise } from "@artisankatha/shared"
 import { describe, expect, it } from "vitest"
 
+import type { Delivery } from "@/lib/delivery"
 import type { PieceDetail } from "@/lib/piece"
 
 import {
@@ -228,9 +229,10 @@ describe("quantityChoice", () => {
   })
 })
 
-// The old drawerView cases (ADR 0079): the line, the subtotal with its count, the announcement and
-// the photograph. Its notes on free delivery and cash on delivery, the piece's craft and place, its
-// option and the pause notice wait for their slices.
+// The old drawerView cases (ADR 0079): the line, the subtotal with its count, the two notes, the
+// announcement and the photograph. Its notes come from how Medusa delivers the bag (ADR 0084), not
+// from the business record. The piece's craft and place, its option, a made-to-order piece and the
+// pause notice wait for their slices.
 describe("drawerView", () => {
   const diary: PieceDetail = {
     handle: "sky-blue-floral-diary",
@@ -251,14 +253,28 @@ describe("drawerView", () => {
     total: price * quantity,
   })
   const horse = line("cali_01", "variant_02", 1, 5200)
+  /** A bag of the diary alone, as many as asked, at this price each. */
+  const diaries = (quantity: number, price = 750) =>
+    toBag({
+      id: "cart_01",
+      item_total: price * quantity,
+      items: [line("cali_02", "variant_01", quantity, price)],
+    })
+  /** Medusa's one way to deliver, as set-up-delivery makes it: ₹99, and nothing from ₹1,500. */
+  const standard = (subtotal: number): Delivery => ({
+    id: "so_1",
+    name: "Standard delivery",
+    fee: toPaise(subtotal >= 1500 ? 0 : 99),
+    freeFrom: toPaise(1500),
+  })
 
-  it("writes the line just added as the bag holds it, the bag's subtotal with its count, and the announcement", () => {
+  it("writes the line just added as the bag holds it, the bag's subtotal with its count, the two notes and the announcement", () => {
     const bag = toBag({
       id: "cart_01",
       item_total: 6700,
       items: [horse, line("cali_02", "variant_01", 2, 750)],
     })
-    expect(drawerView(diary, bag)).toEqual({
+    expect(drawerView(diary, bag, standard(6700))).toEqual({
       line: {
         title: "Sky Blue Floral Diary",
         quantity: "Quantity 2",
@@ -267,24 +283,58 @@ describe("drawerView", () => {
       },
       subtotalLabel: "Bag subtotal, 3 pieces",
       subtotal: "₹6,700",
+      notes: {
+        free: { text: "Your bag now gets free delivery.", met: true },
+        // ₹6,700 is past the ₹5,000 that cash on delivery reaches.
+        cash: "Cash on delivery isn't offered for this bag.",
+        line: "Free delivery. Cash on delivery isn't offered for this bag.",
+      },
       announcement: "Added. Subtotal ₹6,700.",
     })
   })
 
-  it("counts one piece as one, and shows no photograph for a piece without one", () => {
-    const bag = toBag({
-      id: "cart_01",
-      item_total: 750,
-      items: [line("cali_02", "variant_01", 1, 750)],
+  it("says cash on delivery is available for a bag within the limit, and what is left to free delivery", () => {
+    expect(drawerView(diary, diaries(1, 1250), standard(1250)).notes).toEqual({
+      free: { text: "Add ₹250 more for free delivery.", met: false },
+      cash: "Cash on delivery is available for this bag.",
+      line: "Add ₹250 more for free delivery. Cash on delivery is available for this bag.",
     })
-    const view = drawerView({ ...diary, photo: null, photos: [] }, bag)
+  })
+
+  it("asks the cash limit about what the order comes to, delivery included", () => {
+    // ₹4,950 of pieces comes to ₹4,950 with free delivery: within ₹5,000.
+    expect(drawerView(diary, diaries(1, 4950), standard(4950)).notes?.cash).toBe(
+      "Cash on delivery is available for this bag."
+    )
+    expect(drawerView(diary, diaries(1, 5001), standard(5001)).notes?.cash).toBe(
+      "Cash on delivery isn't offered for this bag."
+    )
+    // ₹4,950 of pieces with a ₹99 fee comes to ₹5,049: past it.
+    const charged = { ...standard(4950), fee: toPaise(99) }
+    expect(drawerView(diary, diaries(1, 4950), charged).notes?.cash).toBe(
+      "Cash on delivery isn't offered for this bag."
+    )
+  })
+
+  it("says only cash on delivery when Medusa never makes delivery free, and neither note when it offers no way to deliver", () => {
+    const neverFree = { ...standard(750), freeFrom: null }
+    expect(drawerView(diary, diaries(1), neverFree).notes).toEqual({
+      free: null,
+      cash: "Cash on delivery is available for this bag.",
+      line: "Cash on delivery is available for this bag.",
+    })
+    expect(drawerView(diary, diaries(1), null).notes).toBeNull()
+  })
+
+  it("counts one piece as one, and shows no photograph for a piece without one", () => {
+    const view = drawerView({ ...diary, photo: null, photos: [] }, diaries(1), standard(750))
     expect(view.line.photo).toBeNull()
     expect(view.subtotalLabel).toBe("Bag subtotal, 1 piece")
   })
 
   it("refuses a bag without the piece just added", () => {
     const bag = toBag({ id: "cart_01", item_total: 5200, items: [horse] })
-    expect(() => drawerView(diary, bag)).toThrow("no line for the piece just added")
+    expect(() => drawerView(diary, bag, standard(5200))).toThrow("no line for the piece just added")
   })
 })
 

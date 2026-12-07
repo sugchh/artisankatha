@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { StoreCart, toBag } from "@/lib/bag"
 import { readBag } from "@/lib/data/bag"
 import { readDelivery } from "@/lib/data/delivery"
-import { readPiece, readStock } from "@/lib/data/pieces"
+import { readNewest, readPiece, readStock } from "@/lib/data/pieces"
 import type { Delivery } from "@/lib/delivery"
 import type { PieceDetail } from "@/lib/piece"
 import { reportFailure } from "@/lib/report"
@@ -21,7 +21,7 @@ import BagPage from "./page"
 // Medusa's delivery (ADR 0081); and its lines (ADR 0083). The old case of a line's words waits for
 // the craft and place, slice 27, so a case of the store's own stands in; its stepper, its stops,
 // a sold piece and a gone one come whole. Its case of the read after the request is left out: the
-// cookie's read already waits for the request.
+// cookie's read already waits for the request. Its two empty bag cases come in lesson 80.
 
 vi.mock("lucide-react", () => {
   const icon = (props: ComponentProps<"svg">) => <svg {...props} />
@@ -40,9 +40,14 @@ vi.mock("next/image", () => ({
   getImageProps: (asked: Record<string, unknown>) => ({ props: asked }),
 }))
 // A plain link stands in for Next's, which a test has no router for: its address, classes, words.
+// An address may be an object, as the navigation's are: its path stands in for it.
 vi.mock("next/link", () => ({
-  default: ({ href, className, children }: ComponentProps<"a">) => (
-    <a href={href} className={className}>
+  default: ({
+    href,
+    className,
+    children,
+  }: Omit<ComponentProps<"a">, "href"> & { href: string | { pathname?: string } }) => (
+    <a href={typeof href === "string" ? href : href.pathname} className={className}>
       {children}
     </a>
   ),
@@ -52,13 +57,18 @@ vi.mock("next/link", () => ({
 vi.mock("@/lib/actions/bag", () => ({ changeBagLine: "/change" }))
 vi.mock("@/lib/data/bag", () => ({ readBag: vi.fn() }))
 vi.mock("@/lib/data/delivery", () => ({ readDelivery: vi.fn() }))
-vi.mock("@/lib/data/pieces", () => ({ readPiece: vi.fn(), readStock: vi.fn() }))
+vi.mock("@/lib/data/pieces", () => ({
+  readNewest: vi.fn(),
+  readPiece: vi.fn(),
+  readStock: vi.fn(),
+}))
 vi.mock("@/lib/report", () => ({ reportFailure: vi.fn() }))
 
 const bag = vi.mocked(readBag)
 const delivery = vi.mocked(readDelivery)
 const piece = vi.mocked(readPiece)
 const stock = vi.mocked(readStock)
+const newest = vi.mocked(readNewest)
 
 type Item = { variant_id: string; handle: string; title: string; quantity: number; total: number }
 
@@ -147,6 +157,7 @@ beforeEach(() => {
       ["variant_1", 1],
     ])
   )
+  newest.mockResolvedValue([])
   // Medusa prices the delivery from the bag the cookie names.
   delivery.mockImplementation(async () => {
     const held = await bag()
@@ -482,6 +493,65 @@ describe("the bag page", () => {
     expect(markup).not.toContain("text-price")
     expect(markup).toMatch(/<dt class="text-small text-dust">Subtotal<\/dt>/)
     expect(markup).not.toContain("free delivery")
+  })
+
+  // The old empty bag's two cases. The h1's tabindex waits for the toast that gives it the focus,
+  // lesson 81. The old "Browse the crafts of India" waits for that page, slice 41 (ADR 0041), and
+  // DESIGN.md gives an empty state one action. Just in counts every piece at every width (ADR
+  // 0073), and a card states no stock until slice 27, so the old count of its stock lines waits.
+  it("shows the empty bag with its one heading and Just in from one read of the newest, and reads no piece", async () => {
+    newest.mockResolvedValue(
+      ["One", "Two", "Three", "Four"].map((name) => ({
+        handle: `piece-${name.toLowerCase()}`,
+        title: `${name} piece`,
+        price: paise(95000),
+        photo: `http://localhost:9000/static/piece-${name.toLowerCase()}-1.webp`,
+      }))
+    )
+    for (const none of [null, bagOf()]) {
+      bag.mockResolvedValue(none)
+      const markup = await render()
+      // The chalk aside over the page's one heading, in the panel's jute edge.
+      expect(markup.match(/<h1/g)).toHaveLength(1)
+      expect(markup).toMatch(
+        /<section class="[^"]*\brounded-lg border border-jute\b[^"]*"><div><p lang="hi-Latn" class="[^"]*\bfont-hand\b[^"]*">Thaila khaali hai<\/p><h1 class="[^"]*\btext-h1\b[^"]*">Your bag is empty<\/h1>/
+      )
+      expect(markup).not.toContain(">Your bag<")
+      // One sentence, as DESIGN.md's empty state has: the old second, on holds, is for a bag with
+      // pieces.
+      expect(markup).toContain(
+        '<p class="max-w-measure text-body text-kajal">Anything you add waits here while you look around.</p>'
+      )
+      expect(markup).toMatch(
+        /<a href="\/shop" class="[^"]*\bbg-haldi\b[^"]*\bmin-h-13\b[^"]*\bmax-md:px-\[clamp\(32px,[^"]*">See the newest pieces<svg/
+      )
+      // No "Good to know": the announcement bar says the promises.
+      expect(markup).not.toContain("Good to know")
+      expect(markup).not.toContain("Cash on delivery")
+      // Just in: the four newest pieces, with no link of their own.
+      expect(markup).toMatch(/<h2 id="just-in-heading" class="[^"]*">Just in at the stall<\/h2>/)
+      for (const name of ["One", "Two", "Three", "Four"]) expect(markup).toContain(`${name} piece`)
+      // The row sits in the first screen under the one panel, at every width, so the photographs
+      // a phone shows are fetched first.
+      expect(
+        markup.match(/<img[^>]*>/g)?.map((img) => img.includes('fetchPriority="high"'))
+      ).toEqual([true, true, false, false])
+      expect(markup).not.toContain("See everything new")
+      expect(markup).not.toContain("Order summary")
+      expect(markup).not.toContain("data-buy-bar")
+    }
+    expect(newest).toHaveBeenCalledTimes(2)
+    expect(newest).toHaveBeenCalledWith(4)
+    expect(piece).not.toHaveBeenCalled()
+    expect(stock).not.toHaveBeenCalled()
+  })
+
+  // The read reports a failure and answers no piece (readNewest), as for a stall with none.
+  it("leaves Just in out when no newest piece comes back, and keeps the empty bag", async () => {
+    bag.mockResolvedValue(null)
+    const markup = await render()
+    expect(markup).toContain("Your bag is empty")
+    expect(markup).not.toContain("Just in at the stall")
   })
 
   it("asks Medusa what delivery costs only for a bag with pieces", async () => {
