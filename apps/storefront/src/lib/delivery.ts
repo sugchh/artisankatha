@@ -101,15 +101,24 @@ export type OrderSums = Readonly<{
 export function orderSums(subtotal: Paise, delivery: Delivery | null): OrderSums {
   const pieces = { label: "Subtotal", amount: formatINR(subtotal) }
   if (!delivery) return { rows: [pieces], total: null, note: null }
+  const free = freeDelivery(subtotal, delivery)
   return {
     rows: [pieces, { label: "Delivery", amount: formatFee(delivery.fee) }],
     total: { label: "Total", amount: formatINR(orderTotal(subtotal, delivery.fee)) },
-    note: freeDeliveryNote(subtotal, delivery),
+    note: free && !free.met ? free.text : null,
   }
 }
 
-/** What the pieces still need for free delivery, or null once it is free or if it never is. */
-function freeDeliveryNote(subtotal: Paise, { fee, freeFrom }: Delivery): string | null {
-  const short = fee === 0 || freeFrom === null ? 0 : freeFrom - subtotal
-  return short > 0 ? `Add ${formatINR(paise(short))} more for free delivery.` : null
+/** Where the pieces stand against free delivery: whether they have it, in a sentence. */
+export type FreeDelivery = Readonly<{ met: boolean; text: string }>
+
+/**
+ * Whether delivery is free for these pieces, or what they still need for it. Null when Medusa
+ * never makes it free, or still charges past the sum it names, so nothing is promised.
+ */
+export function freeDelivery(subtotal: Paise, { fee, freeFrom }: Delivery): FreeDelivery | null {
+  if (fee === 0) return { met: true, text: "Your bag now gets free delivery." }
+  const short = freeFrom === null ? 0 : freeFrom - subtotal
+  if (short <= 0) return null
+  return { met: false, text: `Add ${formatINR(paise(short))} more for free delivery.` }
 }

@@ -16,6 +16,7 @@ import {
   type DrawerView,
 } from "@/lib/bag"
 import { CART_FIELDS, readBag } from "@/lib/data/bag"
+import { deliveryOf } from "@/lib/data/delivery"
 import { readPiece, regionId } from "@/lib/data/pieces"
 import { writeCartId } from "@/lib/medusa/cookies"
 import { refusalCode } from "@/lib/medusa/request"
@@ -68,11 +69,20 @@ export async function addToBag(
     const answer = open
       ? await cart.createLineItem(open.id, line, query)
       : await cart.create({ region_id: await regionId(), items: [line] }, query)
-    // An answer the cart routes don't promise, or one without the piece, sets no cookie: the
-    // drawer's words are written from the line the answer holds.
+    // An answer the cart routes don't promise, or one without the piece, sets no cookie.
     const bag = toBag(StoreCart.parse(answer.cart))
-    const drawer = drawerView(piece, bag)
+    if (quantityIn(bag, piece.variantId) === 0) {
+      throw new Error("The cart's answer holds no line for the piece just added.")
+    }
+    // The cookie names the bag before the next read, so a slow read can't lose a new bag.
     await writeCartId(bag.id)
+    // The drawer's notes come from how Medusa delivers the bag now. The piece is in the bag by then,
+    // so a failed read costs the notes alone, never the add (ADR 0084).
+    const delivery = await deliveryOf(bag.id).catch((error: unknown) => {
+      reportFailure("drawer_delivery_unavailable", error)
+      return null
+    })
+    const drawer = drawerView(piece, bag, delivery)
     // Draw the page again, so the header's count and the buy row show the bag as it is now.
     refresh()
     return { ok: true, drawer }
