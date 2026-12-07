@@ -1,7 +1,8 @@
-import { ArrowRightIcon, CheckIcon, XIcon } from "lucide-react"
+import { CheckIcon, XIcon } from "lucide-react"
 import Link from "next/link"
 import { useEffect, useRef, useState, type MouseEvent, type RefObject } from "react"
 
+import { CheckoutLink } from "@/components/commerce/checkout-link"
 import { Photograph } from "@/components/piece/photograph"
 import { buttonVariants, rowButton } from "@/components/ui/button-variants"
 import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet"
@@ -112,7 +113,7 @@ function DrawerParts({ view, heading }: Parts) {
       <Subtotal view={view} />
 
       <div className="flex flex-col gap-3">
-        <Checkout className={rowButton()} />
+        <CheckoutLink className={rowButton()} />
         <Link href="/bag" className={rowButton("outline")}>
           View bag
         </Link>
@@ -161,7 +162,7 @@ function SheetParts({ view, heading }: Parts) {
         >
           View bag
         </Link>
-        <Checkout className={`${buttonVariants({ size: "lg" })} grow-3`} />
+        <CheckoutLink className={`${buttonVariants({ size: "lg" })} grow-3`} />
       </div>
       <SheetClose className={KEEP_BROWSING}>Keep browsing</SheetClose>
     </>
@@ -206,15 +207,5 @@ function Subtotal({ view }: { view: DrawerView }) {
       <dt className="text-body">{view.subtotalLabel}</dt>
       <dd className="text-lead font-bold tabular-nums">{view.subtotal}</dd>
     </dl>
-  )
-}
-
-/** Checkout with its arrow. The checkout sends a shopper who isn't signed in to Sign in. */
-function Checkout({ className }: { className: string }) {
-  return (
-    <Link href="/checkout" prefetch={false} className={className}>
-      Checkout
-      <ArrowRightIcon size={20} aria-hidden="true" focusable="false" />
-    </Link>
   )
 }

@@ -1,17 +1,39 @@
 import { formatINR } from "@artisankatha/shared"
+import { ArrowLeftIcon } from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
 
-import { rowButton, stepButton, stepperFrame } from "@/components/ui/button-variants"
+import { BuyBar } from "@/components/commerce/buy-bar"
+import { CheckoutLink } from "@/components/commerce/checkout-link"
+import { OrderSummary } from "@/components/commerce/order-summary"
+import {
+  buttonVariants,
+  rowButton,
+  stepButton,
+  stepperFrame,
+} from "@/components/ui/button-variants"
 import { changeBagLine } from "@/lib/actions/bag"
 import { MAX_QUANTITY, type BagLine } from "@/lib/bag"
 import { pieces } from "@/lib/copy"
 import { readBag } from "@/lib/data/bag"
+import { readDelivery } from "@/lib/data/delivery"
+import { orderSums } from "@/lib/delivery"
 import { pageContainer } from "@/lib/layout"
 
 // A bag belongs to one shopper, so a search engine is asked to leave this page out.
 export const metadata: Metadata = { title: "Your bag", robots: { index: false, follow: false } }
 
+// From 1,024 px the lines take columns 1 to 7 of twelve, 24 px apart, and the summary columns 9 to
+// 12; below, the summary follows the lines 40 px under them. A wrapping flex row draws the columns.
+// With 24 px gaps a column is (100% - 16.5rem) / 12, so the lines' basis, seven columns and six
+// gaps, is 7/12 of the row less 0.625rem; the gap between them, the eighth column and its two gaps,
+// is 1/12 of the row and 1.625rem; and the summary takes the rest. When the summary would be
+// narrower than 16rem, as with the text enlarged, the lines' basis grows to the whole row (the
+// shortfall times 999, held to the row by its max-width), so the summary goes under them.
+const COLUMNS = "mt-8 lg:flex lg:flex-wrap lg:gap-x-[calc(100%/12+1.625rem)] lg:gap-y-10"
+const LINES =
+  "max-w-measure border-t-1 border-jute lg:max-w-full lg:min-w-0 lg:flex-[0_1_max(700%/12-0.625rem,(17rem-100%/3)*999)]"
+const SUMMARY = "mt-10 max-w-measure lg:mt-0 lg:max-w-none lg:min-w-0 lg:flex-1"
 // A line's name looks like a card's name: kajal, and underlined under the pointer.
 const NAME = "text-kajal no-underline hover:underline"
 // Remove: a quiet button that looks like a link, 44 px tall.
@@ -110,33 +132,63 @@ function Line({ line }: { line: BagLine }) {
   )
 }
 
+/** The way back to the shop, in a link's look with its arrow. */
+function KeepBrowsing({ className }: { className: string }) {
+  return (
+    <Link href="/shop" className={`${buttonVariants({ variant: "link" })} ${className}`}>
+      <ArrowLeftIcon size={20} aria-hidden="true" focusable="false" />
+      Keep browsing
+    </Link>
+  )
+}
+
 // Nothing of this page shows before its reads answer, so it may block (ADR 0048).
 export const instant = false
 
-/** The bag page: each line with its form and its sum, the subtotal, and the way to check out. */
+/**
+ * The bag page: the count and the way back to the shop, each line with its form and its sum, and
+ * beside them from 1,024 px the order summary with Checkout. Below 768 px the summary's Checkout
+ * gives way to the phone's buy bar, which holds the total over its own (ADR 0081).
+ */
 export default async function BagPage() {
   const bag = await readBag()
   if (!bag || bag.count === 0) return <EmptyBag />
+  // Only a bag with pieces asks Medusa what delivering it costs.
+  const { rows, total, note } = orderSums(bag.subtotal, await readDelivery())
+  // The bar shows what the order comes to: the total, or the subtotal while there is none.
+  const due = total ?? rows[0]
   return (
     <div className={`${pageContainer} py-12`}>
-      <h1 className="text-h1">Your bag</h1>
-      <p role="status" className="mt-3 font-bold">
-        {pieces(bag.count)}
-      </p>
-      <ul role="list" className="mt-8 max-w-measure border-t-1 border-jute">
-        {bag.lines.map((line) => (
-          <Line key={line.id} line={line} />
-        ))}
-      </ul>
-      <p className="mt-6 flex max-w-measure items-baseline justify-between font-bold">
-        <span>Subtotal</span>
-        <span className="text-price tabular-nums">{formatINR(bag.subtotal)}</span>
-      </p>
-      <p className="mt-8 max-w-measure">
-        <Link href="/checkout" prefetch={false} className={rowButton()}>
-          Check out
-        </Link>
-      </p>
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
+        <h1 className="text-h1">Your bag</h1>
+        {/* Said again after each change, until slice 49's status region takes it over. */}
+        <p className="text-lead text-dust" role="status">
+          {pieces(bag.count)}
+        </p>
+        <KeepBrowsing className="-mr-2 ml-auto max-md:hidden" />
+      </div>
+      <div className={COLUMNS}>
+        <ul role="list" className={LINES}>
+          {bag.lines.map((line) => (
+            <Line key={line.id} line={line} />
+          ))}
+        </ul>
+        <div className={SUMMARY}>
+          <OrderSummary rows={rows} total={total}>
+            {note ? <p className="mt-3 text-small">{note}</p> : null}
+            <CheckoutLink className={`mt-4 ${rowButton()} max-md:hidden`} />
+          </OrderSummary>
+          {/* On a phone the way back follows the summary. */}
+          <KeepBrowsing className="mt-6 -ml-2 md:hidden" />
+        </div>
+      </div>
+      <BuyBar kind="total">
+        <dl className="mb-1 flex min-h-7 flex-wrap items-baseline gap-x-4">
+          <dt className="text-small text-dust">{due.label}</dt>
+          <dd className="ml-auto text-lead font-bold tabular-nums">{due.amount}</dd>
+        </dl>
+        <CheckoutLink className={rowButton()} />
+      </BuyBar>
     </div>
   )
 }
