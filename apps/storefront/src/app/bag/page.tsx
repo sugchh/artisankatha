@@ -39,7 +39,11 @@ const COLUMNS = "mt-8 lg:flex lg:flex-wrap lg:gap-x-[calc(100%/12+1.625rem)] lg:
 // is a container, so a line can give way to the room the list has (LINE).
 const LINES =
   "@container max-w-measure divide-y-1 divide-jute border-y-1 border-jute lg:max-w-full lg:min-w-0 lg:flex-[0_1_max(700%/12-0.625rem,(17rem-100%/3)*999)]"
-const SUMMARY = "mt-10 max-w-measure lg:mt-0 lg:max-w-none lg:min-w-0 lg:flex-1"
+// From 1,024 px the summary stays in view while a long bag's lines scroll, 24 px under the top of
+// the screen, on a screen tall enough to hold it (40rem). Slice 23, which pins the header's row,
+// moves the 24 px under the row.
+const SUMMARY =
+  "mt-10 max-w-measure lg:mt-0 lg:max-w-none lg:min-w-0 lg:flex-1 lg:self-start lg:top-6 lg:[@media(min-height:40rem)]:sticky"
 // A line (DESIGN.md, Bag line): the photograph in a column of its own, 64 px wide, 144 px from
 // 1,024 px, and the words beside it. Below 768 px the form takes the line's whole width under
 // both; from 768 px it sits under the words, the photograph spanning both rows, and the words'
@@ -236,9 +240,9 @@ export const instant = false
 
 /**
  * The bag page: the count and the way back to the shop, each line with its photograph, its stock
- * and its form (ADR 0083), and beside them from 1,024 px the order summary with Checkout. Below
- * 768 px the summary's Checkout gives way to the phone's buy bar, which holds the total over its
- * own (ADR 0081).
+ * and its form (ADR 0083), and beside them from 1,024 px the order summary with Checkout, in view
+ * while the lines scroll. Below 768 px the summary's Checkout gives way to the phone's buy bar,
+ * which holds the total over its own (ADR 0081).
  */
 export default async function BagPage() {
   const bag = await readBag()
