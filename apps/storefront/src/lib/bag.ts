@@ -1,7 +1,8 @@
-import { toPaise, type Paise } from "@artisankatha/shared"
+import { formatINR, toPaise, type Paise } from "@artisankatha/shared"
 import { z } from "zod"
 
-import { statesCount, type Available } from "@/lib/piece"
+import { pieces } from "@/lib/copy"
+import { statesCount, type Available, type PieceDetail } from "@/lib/piece"
 
 /** One line of the bag: a piece, how many of it, and what Medusa charges for them. */
 export type BagLine = Readonly<{
@@ -149,6 +150,40 @@ export function quantityChoice(
   const limit = `${stop}. ${holds}`
   if (!statesCount(available)) return { max, note: holds, limit }
   return { max, note: `${max} more available. ${holds}`, limit }
+}
+
+/** What the bag drawer shows after an add, every word written on the server. */
+export type DrawerView = Readonly<{
+  /** The line just added, as the bag now holds it: "Quantity 2", and its total. */
+  line: Readonly<{ title: string; quantity: string; price: string; photo: string | null }>
+  /** "Bag subtotal, 3 pieces", beside the subtotal. */
+  subtotalLabel: string
+  subtotal: string
+  /** The whole phrase the drawer's status region says once it has opened. */
+  announcement: string
+}>
+
+/**
+ * What the bag drawer says after an add, as in the old store (ADR 0079): the line of the piece just
+ * added, with all the bag holds of it, and the bag's subtotal with its count. Only what confirms
+ * the add, so nothing in it changes the bag. The old notes on free delivery and cash on delivery,
+ * the piece's craft and place, its option and the pause notice wait for their slices.
+ */
+export function drawerView(piece: PieceDetail, bag: Bag): DrawerView {
+  const line = bag.lines.find((candidate) => candidate.variantId === piece.variantId)
+  if (!line) throw new Error("The bag holds no line for the piece just added.")
+  const subtotal = formatINR(bag.subtotal)
+  return {
+    line: {
+      title: piece.title,
+      quantity: `Quantity ${line.quantity}`,
+      price: formatINR(line.total),
+      photo: piece.photo,
+    },
+    subtotalLabel: `Bag subtotal, ${pieces(bag.count)}`,
+    subtotal,
+    announcement: `Added. Subtotal ${subtotal}.`,
+  }
 }
 
 /** The line of this bag that a form names. The form's text only picks one of the bag's own lines. */
