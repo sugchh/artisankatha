@@ -24,8 +24,8 @@ import { reportFailure } from "@/lib/report"
 // by every shopper (ADR 0050). POST /api/revalidate drops an entry sooner by its tag. A read takes
 // no cookie and no token, so no shopper's data can reach an entry.
 //
-// readAvailable is the one exception. It is never cached, since it asks for the stock at each
-// request. It takes no cookie either: the stock is the same for every visitor.
+// readAvailable and readStock are the exceptions. They are never cached, since they ask for the
+// stock at each request. They take no cookie either: the stock is the same for every visitor.
 
 /** What the Store API's region list answers, as far as the store reads it. */
 const RegionList = z.object({ regions: z.array(z.object({ id: z.string() })) })
@@ -37,6 +37,9 @@ const ProductList = z.object({ products: z.array(StoreProduct) })
 const StockList = z.object({
   products: z.array(z.object({ variants: z.array(StoreStock).nullish() })),
 })
+
+/** What the Store API's variant list answers for a bag's stock, as far as the store reads it. */
+const VariantList = z.object({ variants: z.array(StoreStock) })
 
 /** What the Store API's product list answers for the stall: each piece with when it was saved. */
 const StallList = z.object({
@@ -181,6 +184,31 @@ export async function readAvailable(handle: string): Promise<ReadonlyMap<string,
       limit: 1,
     })
     const variants = products[0]?.variants ?? []
+    return new Map(variants.map((variant) => [variant.id, availableOf(variant)]))
+  } catch (error) {
+    reportFailure("stock_read_failed", error)
+    return new Map()
+  }
+}
+
+/**
+ * What the stall can sell now of each of a bag's variants, by the variant's id, in one read for
+ * every line (ADR 0083). Like readAvailable it reads Medusa at each request and is never cached.
+ * The ids come from the shopper's cart, which Medusa answered, and go into the query, never the
+ * path. A variant the answer leaves out has no count, nor has any variant when the read fails,
+ * which is reported: the bag still opens, and the stall decides at the next press.
+ */
+export async function readStock(
+  variantIds: readonly string[]
+): Promise<ReadonlyMap<string, Available>> {
+  if (variantIds.length === 0) return new Map()
+  await connection()
+  try {
+    const { variants } = await readStore(VariantList, storePath`/store/product-variants`, {
+      id: variantIds,
+      fields: "id,manage_inventory,allow_backorder,+inventory_quantity",
+      limit: variantIds.length,
+    })
     return new Map(variants.map((variant) => [variant.id, availableOf(variant)]))
   } catch (error) {
     reportFailure("stock_read_failed", error)
