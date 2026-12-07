@@ -41,7 +41,8 @@ const ROWS = [
   { path: "/crafts/kantha", script: 155, transfer: 800, slice: 41 },
   { path: "/products/sky-blue-floral-diary", script: 160, transfer: 800, photo: true },
   { path: "/search?q=kantha", script: 155, transfer: 800, slice: 42 },
-  { path: "/bag", script: 170, transfer: 500 },
+  // The empty bag's largest paint is the first of the newest pieces' photographs (ADR 0084).
+  { path: "/bag", script: 170, transfer: 500, photo: true },
   // The old checkout drew a signed-in shopper's empty bag. Ours sends that shopper to /bag.
   {
     path: "/checkout",

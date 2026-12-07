@@ -29,9 +29,10 @@ import { BACKEND as BACKEND_URL } from "./stack/addresses"
 
 // Brought whole from the old repo in lesson 74 (ADR 0011), with checkout/fakes.ts, which one of
 // its checkout cases imports. The case of a plain form post runs, and since lesson 76 the second
-// copy refused and the two shoppers who hold the last piece, which open the drawer. The rest wait
-// for their slice: the phone's sheet and the quantity's case, which read the drawer's note on free
-// delivery, for slice 49 (ADR 0079, ADR 0080), the bag page, its toast and its bar
+// copy refused and the two shoppers who hold the last piece, which open the drawer. Since lesson 80
+// the phone's sheet and the quantity's case, which read the drawer's two notes (ADR 0084), and the
+// empty bag at 360 px, which counts four of the newest pieces where the old store showed two (ADR
+// 0073). The rest wait for their slice: the bag page's toast and its bar and the changed bag
 // for slice 49, the delivery check's PIN for slice 40, the checkout for slice 57, and a case that
 // reads a piece's craft and place or a made-to-order piece for slice 27. Every case opens its piece
 // by the stock line, which the store's own catalogue brings in the old store; this store states it
@@ -568,7 +569,7 @@ test.skip("slice 40: a page left open across a deploy shows the notice on both f
   await expectAccessible(page)
 })
 
-test.skip("slice 49: a batch piece takes a quantity on its product page, stopped at what can still be added", async ({
+test("a batch piece takes a quantity on its product page, stopped at what can still be added", async ({
   page,
 }) => {
   await openBatch(page)
@@ -1151,7 +1152,7 @@ test.skip("slice 57: on the desktop, no focused control is entirely behind the p
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true })
 
-  test.skip("slice 49: Add to bag opens a bottom sheet with its grabber at 360 px, and Keep browsing closes it", async ({
+  test("Add to bag opens a bottom sheet with its grabber at 360 px, and Keep browsing closes it", async ({
     page,
   }) => {
     await openBasket(page)
@@ -1303,7 +1304,7 @@ test.describe("on a phone", () => {
     )
   })
 
-  test.skip("slice 49: the empty bag shows its chalk aside over its one heading and two of the newest pieces at 360 px", async ({
+  test("the empty bag shows its chalk aside over its one heading and the four newest pieces at 360 px", async ({
     page,
   }) => {
     await page.goto("/bag")
@@ -1311,9 +1312,9 @@ test.describe("on a phone", () => {
     await expect(main.getByRole("heading", { level: 1 })).toHaveText("Your bag is empty")
     await expect(main.getByText("Thaila khaali hai")).toBeVisible()
     await expect(main.getByRole("region", { name: "Good to know" })).toHaveCount(0)
-    // Four newest pieces in the page, two shown on a phone (05 §8.8).
+    // The four newest pieces, every one shown on a phone, two across (ADR 0073).
     const justIn = main.getByRole("region", { name: "Just in at the stall" })
-    await expect(justIn.getByRole("heading", { level: 3 })).toHaveCount(2)
+    await expect(justIn.getByRole("heading", { level: 3 })).toHaveCount(4)
     await expectCardsPerRow(justIn.getByRole("article"), 2)
     await expect(page.locator("[data-buy-bar]")).toHaveCount(0)
     await expectAccessible(page)

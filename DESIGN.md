@@ -554,8 +554,8 @@ Eleven colours from a village market at nine in the morning, plus sutli for the 
 
 ### Washes
 
-- **Turmeric water** (`haldi-soft`, #FCE7B8): what a person chose, and a heads-up. The selected filter pill and sort row, the shopper's term in a search's heading, the free-delivery band, the hold bar, warning notices and the pause notice, a delivery answer without cash on delivery, text selection, and the focus halo. The toast's Undo is the one place it is text, on kajal.
-- **Neem leaves in water** (`neem-soft`, #E3ECDF): it worked. A passed delivery check, an order placed, success notices, the "One of a kind" badge and fact tag.
+- **Turmeric water** (`haldi-soft`, #FCE7B8): what a person chose, and a heads-up. The selected filter pill and sort row, the shopper's term in a search's heading, the free-delivery band while it names what is left, the hold bar, warning notices and the pause notice, a delivery answer without cash on delivery, text selection, and the focus halo. The toast's Undo is the one place it is text, on kajal.
+- **Neem leaves in water** (`neem-soft`, #E3ECDF): it worked. A passed delivery check, the free-delivery band once delivery is free, an order placed, success notices, the "One of a kind" badge and fact tag.
 - **A pink garland's shadow** (`rani-soft`, #FBE3EA): fix this. The ground of an invalid field, of an error notice and of a delivery answer that cannot reach the PIN.
 
 ### Named Rules

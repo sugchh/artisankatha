@@ -1,10 +1,21 @@
-import { ArrowLeftIcon, InfoIcon, MinusIcon, PlusIcon, TrashIcon } from "lucide-react"
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  InfoIcon,
+  MinusIcon,
+  PlusIcon,
+  TrashIcon,
+} from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
 
 import { BuyBar } from "@/components/commerce/buy-bar"
 import { CheckoutLink } from "@/components/commerce/checkout-link"
 import { OrderSummary } from "@/components/commerce/order-summary"
+import { ChalkAside } from "@/components/editorial/chalk-aside"
+import { JUST_IN_ROW, JustInRow } from "@/components/editorial/just-in"
+import { EmptyState } from "@/components/feedback/empty-state"
+import { NEW_IN } from "@/components/layout/navigation"
 import { Photograph, type PhotoFetch } from "@/components/piece/photograph"
 import { StockMarkIcon } from "@/components/piece/stock-line"
 import {
@@ -21,8 +32,10 @@ import { pieces } from "@/lib/copy"
 import { readBag } from "@/lib/data/bag"
 import { readLines } from "@/lib/data/bag-lines"
 import { readDelivery } from "@/lib/data/delivery"
+import { readNewest } from "@/lib/data/pieces"
 import { orderSums } from "@/lib/delivery"
-import { pageContainer } from "@/lib/layout"
+import { pageContainer, phoneInset8 } from "@/lib/layout"
+import type { Piece } from "@/lib/piece"
 
 // A bag belongs to one shopper, so a search engine is asked to leave this page out.
 export const metadata: Metadata = { title: "Your bag", robots: { index: false, follow: false } }
@@ -67,17 +80,32 @@ const NAME = "-my-1 inline-block py-1 text-kajal no-underline hover:underline"
 // priority; the rest wait until they near the screen.
 const lineFetch = (index: number) => (index === 0 ? "high" : index < 3 ? "eager" : "lazy")
 
-/** What a shopper with nothing in the bag sees: one sentence, and the way to the shop. */
-function EmptyBag() {
+// The empty bag's row of the newest pieces sits on a phone's first screen, under the panel, so its
+// first two photographs, the ones a phone shows there, are fetched first. The other two wait.
+const newestFetch = (index: number) => (index < 2 ? "high" : "lazy")
+
+/**
+ * What a shopper with nothing in the bag sees (DESIGN.md, "Skeletons and empty states"): the empty
+ * state, with the chalk aside over the page's one h1, one sentence and the way to the newest
+ * pieces, then those pieces. A failed read of them leaves the row out, and the empty bag stays.
+ * With the text enlarged on a phone, the button's side padding keeps its share of the screen.
+ */
+function EmptyBag({ newest }: { newest: readonly Piece[] }) {
   return (
     <div className={`${pageContainer} py-12`}>
-      <h1 className="text-h1">Your bag is empty</h1>
-      <p className="mt-4 max-w-measure text-lead">
-        Anything you add waits here while you look around.
-      </p>
-      <p className="mt-8">
-        <Link href="/shop">See all pieces</Link>
-      </p>
+      <EmptyState
+        as="h1"
+        aside={<ChalkAside state="emptyBag" />}
+        heading="Your bag is empty"
+        sentence="Anything you add waits here while you look around."
+        action={
+          <Link href={NEW_IN.href} className={`${buttonVariants({ size: "lg" })} ${phoneInset8}`}>
+            See the newest pieces
+            <ArrowRightIcon size={20} aria-hidden="true" focusable="false" />
+          </Link>
+        }
+      />
+      <JustInRow pieces={newest} photoFetch={newestFetch} className="mt-12 lg:mt-16 xl:mt-24" />
     </div>
   )
 }
@@ -246,7 +274,7 @@ export const instant = false
  */
 export default async function BagPage() {
   const bag = await readBag()
-  if (!bag || bag.count === 0) return <EmptyBag />
+  if (!bag || bag.count === 0) return <EmptyBag newest={await readNewest(JUST_IN_ROW)} />
   // Only a bag with pieces asks Medusa what delivering it costs, and for the pieces and their stock.
   const [delivery, lines] = await Promise.all([readDelivery(), readLines(bag)])
   const { rows, total, note } = orderSums(bag.subtotal, delivery)

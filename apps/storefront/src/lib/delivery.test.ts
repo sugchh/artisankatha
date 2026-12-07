@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest"
 import {
   StoreOption,
   formatFee,
+  freeDelivery,
   orderSums,
   orderTotal,
   toDelivery,
@@ -126,5 +127,34 @@ describe("orderSums", () => {
       total: null,
       note: null,
     })
+  })
+})
+
+// The old freeDeliveryLine's case, from Medusa's option rather than the business record (ADR 0084):
+// the bag page's summary and the bag drawer both say it.
+describe("freeDelivery", () => {
+  const standard: Delivery = {
+    id: "so_1",
+    name: "Standard delivery",
+    fee: paise(9900),
+    freeFrom: paise(150000),
+  }
+
+  it("names what is left to the sum, then says delivery is free", () => {
+    expect(freeDelivery(paise(29100), standard)).toEqual({
+      text: "Add ₹1,209 more for free delivery.",
+      met: false,
+    })
+    for (const subtotal of [150000, 519000]) {
+      expect(freeDelivery(paise(subtotal), { ...standard, fee: paise(0) })).toEqual({
+        text: "Your bag now gets free delivery.",
+        met: true,
+      })
+    }
+  })
+
+  it("promises nothing when Medusa never makes it free, or still charges past the sum", () => {
+    expect(freeDelivery(paise(125000), { ...standard, freeFrom: null })).toBeNull()
+    expect(freeDelivery(paise(150000), standard)).toBeNull()
   })
 })

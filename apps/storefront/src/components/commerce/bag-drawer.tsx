@@ -1,4 +1,4 @@
-import { CheckIcon, XIcon } from "lucide-react"
+import { CheckIcon, TruckIcon, XIcon } from "lucide-react"
 import Link from "next/link"
 import { useEffect, useRef, useState, type MouseEvent, type RefObject } from "react"
 
@@ -13,10 +13,13 @@ import { useMediaQuery } from "@/lib/media-query"
 // nothing in it changes the bag. From 768 px it is a drawer from the right, and below it a sheet
 // from the foot with its grabber, both over the scrim. The width is read as it mounts and followed
 // while it is open, so a phone turned on its side gets the drawer. Both say "Added to your bag"
-// beside a neem check, show the line just added and the bag's subtotal with its count, then
-// Checkout, View bag and Keep browsing, which closes it. The drawer sets the line in a khadi panel
-// and the actions one under another, with "Change quantities on the bag page." at its foot. The
-// sheet sets the line as a row, and View bag beside Checkout. The drawer or the sheet is the one
+// beside a neem check, show the line just added, the bag's subtotal with its count and its two
+// notes, on free delivery and on cash on delivery, then Checkout, View bag and Keep browsing,
+// which closes it. The drawer sets the line in a khadi panel, the free-delivery note in a band,
+// haldi-soft while it says what is left and neem-soft once delivery is free, and the actions one
+// under another, with "Change quantities on the bag page." at its foot. The sheet sets the line as
+// a row, one dust line of both notes under the subtotal, and View bag beside Checkout. The drawer
+// or the sheet is the one
 // scroll container, so on a short screen or with enlarged text Keep browsing stays in reach. The
 // heading takes the focus as it opens, and the buy row's control takes it back as it closes. Once
 // it has opened, one polite status region says the whole phrase, after the dialog's own name. The
@@ -86,7 +89,10 @@ export function BagDrawer({
   )
 }
 
-/** From 768 px: the khadi panel, the subtotal, the actions one under another and the footnote. */
+/**
+ * From 768 px: the khadi panel, the subtotal and its notes, the actions one under another and the
+ * footnote.
+ */
 function DrawerParts({ view, heading }: Parts) {
   const { line } = view
   return (
@@ -110,7 +116,28 @@ function DrawerParts({ view, heading }: Parts) {
         </div>
       </div>
 
-      <Subtotal view={view} />
+      <div className="flex flex-col gap-3">
+        <Subtotal view={view} />
+        {view.notes?.free ? (
+          // A note's 16 px truck on its first line, at a notice's corner, with an edge forced
+          // colours paint. Good news is neem, and what is left a heads-up in haldi.
+          <p
+            className={`flex items-start gap-2 rounded-sm border border-transparent px-4 py-3 text-small font-medium ${
+              view.notes.free.met ? "bg-neem-soft text-neem" : "bg-haldi-soft text-kajal"
+            }`}
+          >
+            <TruckIcon
+              size={16}
+              strokeWidth={2.25}
+              className="mt-0.5 shrink-0"
+              aria-hidden="true"
+              focusable="false"
+            />
+            {view.notes.free.text}
+          </p>
+        ) : null}
+        {view.notes ? <p className="text-small text-dust">{view.notes.cash}</p> : null}
+      </div>
 
       <div className="flex flex-col gap-3">
         <CheckoutLink className={rowButton()} />
@@ -125,7 +152,10 @@ function DrawerParts({ view, heading }: Parts) {
   )
 }
 
-/** Below 768 px: the line as a row, the subtotal under a jute rule, and View bag beside Checkout. */
+/**
+ * Below 768 px: the line as a row, the subtotal over its notes under a jute rule, and View bag
+ * beside Checkout.
+ */
 function SheetParts({ view, heading }: Parts) {
   const { line } = view
   return (
@@ -149,8 +179,9 @@ function SheetParts({ view, heading }: Parts) {
         <p className="shrink-0 text-body font-bold text-kajal tabular-nums">{line.price}</p>
       </div>
 
-      <div className="border-t-1 border-jute pt-4">
+      <div className="flex flex-col gap-2 border-t-1 border-jute pt-4">
         <Subtotal view={view} />
+        {view.notes ? <p className="text-small text-dust">{view.notes.line}</p> : null}
       </div>
 
       {/* Each takes the width of its words and shares what is left two to three. Where both don't
@@ -201,11 +232,12 @@ function Thumbnail({ src }: { src: string | null }) {
   )
 }
 
+/** The subtotal at the right of its label, or under it at the right when both don't fit. */
 function Subtotal({ view }: { view: DrawerView }) {
   return (
-    <dl className="flex items-baseline justify-between gap-4 text-kajal">
+    <dl className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-kajal">
       <dt className="text-body">{view.subtotalLabel}</dt>
-      <dd className="text-lead font-bold tabular-nums">{view.subtotal}</dd>
+      <dd className="ml-auto text-lead font-bold tabular-nums">{view.subtotal}</dd>
     </dl>
   )
 }

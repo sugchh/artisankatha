@@ -2,6 +2,8 @@ import { formatINR, toPaise, type Paise } from "@artisankatha/shared"
 import { z } from "zod"
 
 import { pieces } from "@/lib/copy"
+import { cashNote } from "@/lib/cash"
+import { freeDelivery, orderTotal, type Delivery, type FreeDelivery } from "@/lib/delivery"
 import {
   statesCount,
   stockLine,
@@ -170,17 +172,36 @@ export type DrawerView = Readonly<{
   /** "Bag subtotal, 3 pieces", beside the subtotal. */
   subtotalLabel: string
   subtotal: string
+  /** Its notes on free delivery and cash on delivery, or none while Medusa offers no delivery. */
+  notes: DrawerNotes | null
   /** The whole phrase the drawer's status region says once it has opened. */
   announcement: string
 }>
 
 /**
- * What the bag drawer says after an add, as in the old store (ADR 0079): the line of the piece just
- * added, with all the bag holds of it, and the bag's subtotal with its count. Only what confirms
- * the add, so nothing in it changes the bag. The old notes on free delivery and cash on delivery,
- * the piece's craft and place, its option and the pause notice wait for their slices.
+ * The drawer's two notes: what the bag needs for free delivery, or that it has it, or nothing
+ * when it is never free; whether cash on delivery is offered; and the sheet's one line of both,
+ * "Free delivery. Cash on delivery is available for this bag."
  */
-export function drawerView(piece: PieceDetail, bag: Bag): DrawerView {
+export type DrawerNotes = Readonly<{ free: FreeDelivery | null; cash: string; line: string }>
+
+/** The drawer's notes, from how Medusa delivers the bag (ADR 0084). */
+function drawerNotes(subtotal: Paise, delivery: Delivery): DrawerNotes {
+  const free = freeDelivery(subtotal, delivery)
+  const cash = cashNote(orderTotal(subtotal, delivery.fee))
+  // The sheet's line says free delivery in two words once the bag has it.
+  const short = free && (free.met ? "Free delivery." : free.text)
+  return { free, cash, line: short ? `${short} ${cash}` : cash }
+}
+
+/**
+ * What the bag drawer says after an add, as in the old store (ADR 0079): the line of the piece just
+ * added, with all the bag holds of it, the bag's subtotal with its count, and its two notes, from
+ * how Medusa delivers the bag (ADR 0084). Only what confirms the add, so nothing in it changes the
+ * bag. While Medusa offers no way to deliver, what the order comes to isn't known, so it says no
+ * note. The piece's craft and place, its option and the pause notice wait for their slices.
+ */
+export function drawerView(piece: PieceDetail, bag: Bag, delivery: Delivery | null): DrawerView {
   const line = bag.lines.find((candidate) => candidate.variantId === piece.variantId)
   if (!line) throw new Error("The bag holds no line for the piece just added.")
   const subtotal = formatINR(bag.subtotal)
@@ -193,6 +214,7 @@ export function drawerView(piece: PieceDetail, bag: Bag): DrawerView {
     },
     subtotalLabel: `Bag subtotal, ${pieces(bag.count)}`,
     subtotal,
+    notes: delivery && drawerNotes(bag.subtotal, delivery),
     announcement: `Added. Subtotal ${subtotal}.`,
   }
 }

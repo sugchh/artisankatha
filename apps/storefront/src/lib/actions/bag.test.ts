@@ -3,6 +3,7 @@ import { refresh } from "next/cache"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { readBag } from "@/lib/data/bag"
+import { deliveryOf } from "@/lib/data/delivery"
 import { readPiece } from "@/lib/data/pieces"
 import { writeCartId } from "@/lib/medusa/cookies"
 import type { PieceDetail } from "@/lib/piece"
@@ -11,10 +12,11 @@ import { customerMessage, toPaise } from "@artisankatha/shared"
 import { addToBag, changeBagLine } from "./bag"
 
 // The store's own cases for Add to bag's answers, from the old actions/bag.test.ts. Each add
-// answers the bag drawer's words, as there (ADR 0079). The old file comes whole with the bag page
-// (slice 49): most of it is that page's changes, and its add cases read the drawer's notes on cash
-// on delivery and on a pause, which wait for slices 27 and 47. The reads, the SDK and the cookie
-// are stubbed: each case says what is written to Medusa and what the buy row is told.
+// answers the bag drawer's words, as there (ADR 0079), its two notes from how Medusa delivers the
+// bag (ADR 0084). The old file comes whole with the bag page's presses (lesson 81): most of it is
+// that page's changes, and its add cases read a made-to-order piece and a pause, which wait for
+// slices 27 and 47. The reads, the SDK and the cookie are stubbed: each case says what is written
+// to Medusa and what the buy row is told.
 
 const cart = { create: vi.fn(), createLineItem: vi.fn(), updateLineItem: vi.fn() }
 
@@ -29,11 +31,13 @@ vi.mock("@/lib/data/bag", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/data/bag")>()),
   readBag: vi.fn(),
 }))
+vi.mock("@/lib/data/delivery", () => ({ deliveryOf: vi.fn() }))
 vi.mock("@/lib/medusa/cookies", () => ({ writeCartId: vi.fn() }))
 vi.mock("@/lib/medusa/sdk", () => ({ medusa: () => ({ store: { cart } }) }))
 
 const piece = vi.mocked(readPiece)
 const bag = vi.mocked(readBag)
+const delivery = vi.mocked(deliveryOf)
 
 const DIARY: PieceDetail = {
   handle: "sky-blue-floral-diary",
@@ -90,6 +94,13 @@ beforeEach(() => {
   bag.mockResolvedValue(null)
   cart.create.mockResolvedValue(answer("cart_new"))
   cart.createLineItem.mockResolvedValue(answer("cart_open", 2))
+  // Medusa's one way to deliver, as set-up-delivery makes it: ₹99, and nothing from ₹1,500.
+  delivery.mockResolvedValue({
+    id: "so_1",
+    name: "Standard delivery",
+    fee: toPaise(99),
+    freeFrom: toPaise(1500),
+  })
 })
 
 describe("addToBag", () => {
@@ -105,6 +116,11 @@ describe("addToBag", () => {
         },
         subtotalLabel: "Bag subtotal, 1 piece",
         subtotal: "₹450",
+        notes: {
+          free: { text: "Add ₹1,050 more for free delivery.", met: false },
+          cash: "Cash on delivery is available for this bag.",
+          line: "Add ₹1,050 more for free delivery. Cash on delivery is available for this bag.",
+        },
         announcement: "Added. Subtotal ₹450.",
       },
     })
@@ -118,6 +134,28 @@ describe("addToBag", () => {
     expect(cart.createLineItem).not.toHaveBeenCalled()
     expect(writeCartId).toHaveBeenCalledWith("cart_new")
     expect(refresh).toHaveBeenCalled()
+  })
+
+  it("asks Medusa how it delivers the bag just written to, by the id in its answer, for the drawer's notes", async () => {
+    await addToBag(null, diary)
+    expect(delivery).toHaveBeenCalledWith("cart_new")
+
+    bag.mockResolvedValue({ id: "cart_open", lines: [], count: 0, subtotal: toPaise(0) })
+    await addToBag(null, diary)
+    expect(delivery).toHaveBeenLastCalledWith("cart_open")
+  })
+
+  it("still answers the add when that read fails, with no notes in the drawer, and logs the read", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    delivery.mockRejectedValue(new TypeError("fetch failed"))
+
+    expect(await addToBag(null, diary)).toMatchObject({
+      ok: true,
+      drawer: { subtotal: "₹450", notes: null },
+    })
+    expect(writeCartId).toHaveBeenCalledWith("cart_new")
+    expect(logged).toHaveBeenCalledWith("drawer_delivery_unavailable", expect.any(Object))
+    logged.mockRestore()
   })
 
   it("adds to the open bag the cookie names, without starting another", async () => {

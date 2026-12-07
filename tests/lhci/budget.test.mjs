@@ -11,6 +11,7 @@ const require = createRequire(import.meta.url)
 const HOME = `${STOREFRONT_URL}/`
 const SHOP = `${STOREFRONT_URL}/shop`
 const PIECE = `${STOREFRONT_URL}/products/sky-blue-floral-diary`
+const BAG = `${STOREFRONT_URL}/bag`
 
 // The rows' 4x was set on a laptop that scores about 3,000 on Lighthouse's benchmark (ADR 0045).
 test("a runner faster than the laptop gets the laptop's 4x, not more", () => {
@@ -38,11 +39,13 @@ test("every page loads on Lighthouse's estimate", () => {
   assert.deepEqual(configFor("simulate").collect.url, PAGES.map(urlOf))
 })
 
-test("the home, the shop and the piece's page load again, with Chrome itself slowed (ADR 0044)", () => {
+// The empty bag's largest paint is a photograph since lesson 80 (ADR 0084).
+test("the home, the shop, the piece's page and the empty bag load again, with Chrome itself slowed (ADR 0044)", () => {
   assert.deepEqual(configFor("devtools").collect.url, [
     `${HOME}#slowed`,
     `${SHOP}#slowed`,
     `${PIECE}#slowed`,
+    `${BAG}#slowed`,
   ])
 })
 
