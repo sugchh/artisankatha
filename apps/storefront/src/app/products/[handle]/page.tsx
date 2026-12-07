@@ -58,6 +58,7 @@ export default async function PiecePage({ params }: Props) {
   if (!piece) notFound()
   const available = stock.get(piece.variantId) ?? null
   const line = stockLine(available)
+  const price = formatINR(piece.price)
   const category = await readFirstCategory(piece.categories)
   // The trail ends at the piece's kind, since the h1 names the piece.
   const trail = [CRUMBS.home, CRUMBS.shop, ...(category ? [categoryCrumb(category)] : [])]
@@ -72,12 +73,13 @@ export default async function PiecePage({ params }: Props) {
         </div>
         <div className={BUY_COLUMN}>
           <h1 className="text-h1">{piece.title}</h1>
-          <p className="mt-6 text-price tabular-nums">{formatINR(piece.price)}</p>
+          <p className="mt-6 text-price tabular-nums">{price}</p>
           {line ? <StockLineView line={line} /> : null}
           {available === 0 ? null : (
             <AddToBag
               handle={piece.handle}
               variantId={piece.variantId}
+              price={price}
               holdsAll={holdsAllAvailable(bag, piece.variantId, available)}
               choice={quantityChoice(bag, piece.variantId, available)}
             />

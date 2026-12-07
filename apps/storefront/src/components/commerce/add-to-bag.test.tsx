@@ -9,8 +9,9 @@ import type { QuantityChoice } from "@/lib/bag"
 import { AddToBag } from "./add-to-bag"
 
 // The buy row's island, rendered as the server renders it for each state its action can answer,
-// with the action's state stubbed. The old add-to-bag.test.tsx, whole since lesson 76 but for its
-// buy bar, which comes with lesson 77, and its quantity cases as lesson 75 changed them (ADR 0078).
+// with the action's state stubbed. The old add-to-bag.test.tsx, whole since lesson 76, with its
+// quantity cases as lesson 75 changed them (ADR 0078). Its form had an id for the phone's bar,
+// which sat outside it; here the bar is inside the form (ADR 0080), and two cases say so.
 // The drawer an add opens, a second press, the bag's count, the focus and a step without a round
 // trip are the browser's.
 
@@ -57,6 +58,7 @@ const render = (
     <AddToBag
       handle="sky-blue-floral-diary"
       variantId="variant_1"
+      price="₹750"
       holdsAll={holdsAll}
       choice={choice}
     />
@@ -80,10 +82,28 @@ describe("AddToBag", () => {
     expect(markup).toMatch(/<div role="status" aria-atomic="true"[^>]*><\/div>/)
   })
 
-  it("says Adding, busy, while the action runs", () => {
+  it("draws the phone's buy bar inside the row's form, its one button naming the price", () => {
+    const markup = render(null)
+    // Inside the form, the bar's button posts the same piece and quantity as the row's.
+    expect(markup).toMatch(
+      /<form action="\/add".*<div class="[^"]*\bmd:hidden\b[^"]*"><div data-buy-bar="piece" class="[^"]*\bsticky\b[^"]*"><div class="max-w-measure"><button type="submit"[^>]*class="[^"]*\bw-full\b[^"]*\btabular-nums\b[^"]*"><svg[^>]*><\/svg><span[^>]*>Add to bag, ₹750<\/span><\/button><\/div><\/div><\/div><\/form>/
+    )
+  })
+
+  it("gives the bar an outline View bag link once the bag holds what is available", () => {
+    const markup = render(null, { holdsAll: true })
+    expect(markup).toMatch(
+      /<div data-buy-bar="piece"[^>]*><div class="max-w-measure"><a href="\/bag" class="[^"]*\bborder-kajal\b[^"]*">View bag<\/a><\/div><\/div>/
+    )
+  })
+
+  it("says Adding, busy, while the action runs, on the bar's button too", () => {
     const markup = render(null, { pending: true })
     expect(markup).toMatch(
       /<button type="submit" aria-busy="true"[^>]*><svg data-slot="spinner"[^>]*aria-hidden="true"[^>]*>.*?<\/svg>Adding<\/button>/
+    )
+    expect(markup).toMatch(
+      /<div data-buy-bar="piece".*<button type="submit" aria-busy="true"[^>]*><svg data-slot="spinner"[^>]*>.*?<\/svg><span[^>]*>Adding<\/span><\/button>/
     )
   })
 

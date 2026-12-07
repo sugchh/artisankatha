@@ -68,7 +68,7 @@ test("a shopper registers, fills the bag and pays in cash", async ({ page }, tes
   // the bird basket's stock, so the two never meet (ADR 0077).
   await page.goto("/products/pink-pattern-keepsake-basket")
   await expectPage(page, "Pink Pattern Keepsake Basket")
-  await page.getByRole("button", { name: "Add to bag" }).click()
+  await page.getByRole("button", { name: "Add to bag", exact: true }).click()
   // The drawer confirms the add, and its View bag opens the bag.
   const drawer = page.getByRole("dialog", { name: "Added to your bag" })
   await drawer.getByRole("link", { name: "View bag" }).click()
