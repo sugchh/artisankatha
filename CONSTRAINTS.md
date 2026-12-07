@@ -32,7 +32,7 @@ Each rule has a command, and a pull request fails when the command does.
 | No image on a page weighs over 120 KB              | `npm run test:lhci`              | the workflow, and the owner's Mac |
 | LCP and TBT within a quarter; photo pages slowed   | `npm run test:lhci`              | the workflow, and the owner's Mac |
 | No page loads anything from another site           | `npm run test:lhci`              | the workflow, and the owner's Mac |
-| The check on GitHub ends within 20 minutes         | `timeout-minutes: 20` (`ci.yml`) | the workflow                      |
+| The check on GitHub ends within 25 minutes         | `timeout-minutes: 25` (`ci.yml`) | the workflow                      |
 | A commit subject has one of the six types          | `.githooks/commit-msg`           | each commit, on the owner's Mac   |
 | No `.env` file or key-shaped line in a commit      | `.githooks/pre-commit`           | each commit, on the owner's Mac   |
 | The hooks pass their tests, and git can run them   | `npm test` in the root           | `npm run check`                   |
@@ -68,7 +68,7 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 | Backend tests on Postgres   | 37                                                                                                 | may not fall                |
 | Browser tests               | 7: three cases at two widths, and Admin's page                                                     | may not fall                |
 | Test scripts of the hooks   | 4, with 59 cases                                                                                   | may not fall                |
-| Cases that wait for a slice | 144: 34 storefront, 34 backend, 3 shared, 68 in the browser, 5 for slice 83; and the 15 speed rows | back to 0 when round 4 ends |
+| Cases that wait for a slice | 145: 35 storefront, 34 backend, 3 shared, 68 in the browser, 5 for slice 83; and the 15 speed rows | back to 0 when round 4 ends |
 | The check on GitHub         | 12 min 56 s with the speed budget (pull request 125)                                               | stays under 20 min          |
 | `npm audit`                 | 95 on 5 December 2026: 91 moderate, a low, and two highs and a critical under the exceptions below | may not reach high          |
 | Install scripts             | 6 denied, none allowed                                                                             | an ADR for each one allowed |

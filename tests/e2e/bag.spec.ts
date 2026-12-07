@@ -1137,6 +1137,34 @@ test.describe("on a phone", () => {
     await expect(bagLink(page)).toHaveText("1", { useInnerText: true })
   })
 
+  // The store's own case for the bag's bar until slice 49's toast lets the old one run (ADR 0081):
+  // the total over Checkout at the foot, its room kept, and the summary's Checkout giving way.
+  test("the bag's buy bar pins the total over Checkout to the foot, and the summary's own gives way", async ({
+    page,
+  }) => {
+    await openBasket(page)
+    const drawer = await addToBag(page)
+    await drawer.getByRole("link", { name: "View bag" }).click()
+    await expectPageHeading(page, "Your bag")
+
+    // ₹1,250 and Medusa's ₹99 for delivery, short of the ₹1,500 it is free from.
+    const summary = page.getByRole("region", { name: "Order summary" })
+    await expect(summary).toContainText("Add ₹250 more for free delivery.")
+    const bar = page.locator('[data-buy-bar="total"]')
+    await expect(bar.locator("dl")).toHaveText("Total₹1,349")
+    const box = (await bar.boundingBox())!
+    expect(box.y + box.height).toBeCloseTo(740, 0)
+    await expectBarReserved(page, bar, 108)
+    await expect(summary.getByRole("link", { name: "Checkout" })).toBeHidden()
+    await expect(page.getByRole("main").getByRole("link", { name: "Keep browsing" })).toHaveCount(1)
+    await expectAccessible(page)
+    await expectNoOverflow(page)
+
+    await bar.getByRole("link", { name: "Checkout" }).click()
+    await expect(page).toHaveURL(/\/checkout$/)
+    await expect(page.getByRole("heading", { level: 1, name: "Check out" })).toBeVisible()
+  })
+
   test.skip("slice 49: the buy bar pins the total and Checkout to the foot and reaches checkout, with and without the page's scripts", async ({
     page,
     context,
