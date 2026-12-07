@@ -9,10 +9,10 @@ import type { QuantityChoice } from "@/lib/bag"
 import { AddToBag } from "./add-to-bag"
 
 // The buy row's island, rendered as the server renders it for each state its action can answer,
-// with the action's state stubbed. The store's own cases, from the old add-to-bag.test.tsx, and its
-// quantity cases (lesson 75). Its buy bar cases come with lesson 77, and the old file whole with
-// the bag drawer (lesson 76). A second press, the bag's count, the focus and a step without a
-// round trip are the browser's.
+// with the action's state stubbed. The old add-to-bag.test.tsx, whole since lesson 76 but for its
+// buy bar, which comes with lesson 77, and its quantity cases as lesson 75 changed them (ADR 0078).
+// The drawer an add opens, a second press, the bag's count, the focus and a step without a round
+// trip are the browser's.
 
 vi.mock("lucide-react", () => {
   const icon = (props: ComponentProps<"svg">) => <svg {...props} />
@@ -48,17 +48,15 @@ const render = (
   state: AddToBagState,
   {
     pending = false,
-    inBag = 0,
     holdsAll = false,
     choice = null,
-  }: { pending?: boolean; inBag?: number; holdsAll?: boolean; choice?: QuantityChoice | null } = {}
+  }: { pending?: boolean; holdsAll?: boolean; choice?: QuantityChoice | null } = {}
 ) => {
   actionState.mockReturnValue([state, dispatch, pending])
   return renderToStaticMarkup(
     <AddToBag
       handle="sky-blue-floral-diary"
       variantId="variant_1"
-      inBag={inBag}
       holdsAll={holdsAll}
       choice={choice}
     />
@@ -90,7 +88,7 @@ describe("AddToBag", () => {
   })
 
   it("becomes an outline View bag link once the bag holds what is available", () => {
-    const markup = render(null, { inBag: 3, holdsAll: true })
+    const markup = render(null, { holdsAll: true })
     expect(markup).toMatch(
       /<a href="\/bag" class="[^"]*\bborder-kajal\b[^"]*\bw-full\b[^"]*">View bag<\/a>/
     )
@@ -105,7 +103,7 @@ describe("AddToBag", () => {
         code: "insufficient_inventory",
         message: "We don't have that many of this piece. Try a smaller number.",
       },
-      { inBag: 3, holdsAll: true }
+      { holdsAll: true }
     )
     expect(markup).toContain(">View bag</a>")
     expect(markup).toMatch(
@@ -113,9 +111,24 @@ describe("AddToBag", () => {
     )
   })
 
-  it("says how many of the piece the bag holds, under the button", () => {
-    expect(render(null, { inBag: 2 })).toMatch(/<p role="status"[^>]*>2 in your bag<\/p>/)
-    expect(render(null)).not.toContain("in your bag")
+  it("shows nothing in the answer's region after an add, and no line under the button: the drawer confirms it", () => {
+    const markup = render({
+      ok: true,
+      drawer: {
+        line: {
+          title: "Sky Blue Floral Diary",
+          quantity: "Quantity 1",
+          price: "₹750",
+          photo: null,
+        },
+        subtotalLabel: "Bag subtotal, 1 piece",
+        subtotal: "₹750",
+        announcement: "Added. Subtotal ₹750.",
+      },
+    })
+    expect(markup).toMatch(/<div role="status" aria-atomic="true"[^>]*><\/div>/)
+    // The header counts the bag, and the drawer says what it holds (ADR 0079).
+    expect(markup).not.toContain('<p role="status"')
   })
 
   it("shows a refusal in the action's own words, in an error notice in the answer's region", () => {
@@ -225,7 +238,7 @@ describe("AddToBag", () => {
     })
 
     it("goes with the form once the bag holds what is available", () => {
-      const markup = render(null, { inBag: 3, holdsAll: true })
+      const markup = render(null, { holdsAll: true })
       expect(markup).not.toContain("Quantity")
     })
   })
