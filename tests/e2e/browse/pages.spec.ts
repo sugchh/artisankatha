@@ -77,7 +77,7 @@ test("a shopper registers, fills the bag and pays in cash", async ({ page }, tes
   // and a drawer left open there would hold the focus and hide the next pages from a screen reader.
   // Base UI marks an open dialog with data-open.
   await expect(page.locator('[role="dialog"][data-open]')).toHaveCount(0)
-  await page.getByRole("link", { name: "Check out" }).click()
+  await page.getByRole("link", { name: "Checkout" }).click()
   await expectPage(page, "Check out")
 
   await field(page, "Mobile number").fill("98765 43210")
