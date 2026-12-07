@@ -6,13 +6,8 @@ import { isAnothersCart, savedAddress, type SavedAddress } from "@/lib/checkout"
 import { readCustomer, type Customer } from "@/lib/data/account"
 import { readCart } from "@/lib/data/bag"
 import { regionId } from "@/lib/data/pieces"
-import { StoreOption, toDelivery, type Delivery } from "@/lib/delivery"
-import { readCartId } from "@/lib/medusa/cookies"
-import { isNotFound, readStore, storePath } from "@/lib/medusa/request"
+import { readStore, storePath } from "@/lib/medusa/request"
 import { toPayments, type Payment } from "@/lib/payment"
-
-/** What the Store API answers for a cart's ways to deliver, as far as the store reads it. */
-const ShippingOptions = z.object({ shipping_options: z.array(StoreOption) })
 
 /** What the Store API answers for the region's ways to pay, as far as the store reads it. */
 const PaymentProviders = z.object({ payment_providers: z.array(z.object({ id: z.string() })) })
@@ -50,22 +45,6 @@ export async function readCheckout(): Promise<Checkout | null> {
     // A cart's address is shown only to the customer whose cart it is.
     address: cart ? savedAddress(cart, customer.id) : null,
     isAnothers: cart ? isAnothersCart(cart, customer.id) : false,
-  }
-}
-
-/** How Medusa delivers the cart that the cookie names, or null when it offers no way. */
-export async function readDelivery(): Promise<Delivery | null> {
-  const cart_id = await readCartId()
-  if (!cart_id) return null
-  try {
-    const query = { cart_id, fields: "id,name" }
-    const path = storePath`/store/shipping-options`
-    const { shipping_options } = await readStore(ShippingOptions, path, query)
-    return toDelivery(shipping_options)
-  } catch (error) {
-    // Medusa no longer has this cart.
-    if (isNotFound(error)) return null
-    throw error
   }
 }
 
