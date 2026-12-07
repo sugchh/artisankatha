@@ -66,12 +66,22 @@ export function rowButton(variant: "primary" | "outline" = "primary"): string {
   return `${buttonVariants({ variant, size: "lg" })} w-full`
 }
 
+/**
+ * A bag line's Remove, the quiet link (DESIGN.md, Link): Small 500 in dust, underlined, with its
+ * 16 px trash, 44 px tall; kajal with a 2 px underline under the pointer and while pressed.
+ */
+export const quietLink =
+  "inline-flex min-h-11 items-center gap-2 px-2 text-small font-medium text-dust underline decoration-1 underline-offset-4 transition-[color,text-decoration-color] hover:text-kajal hover:decoration-2 active:text-kajal active:decoration-2 [&_svg]:size-4 [&_svg]:shrink-0"
+
 /** The quantity stepper: a 48 px cotton pill in a sutli edge that holds minus and plus. */
 export const stepperFrame = "flex min-h-12 items-center rounded-pill border border-sutli bg-cotton"
 
-/** Minus or plus, 44 px each way. At its stop it stays in place, and its sign turns dust. */
+/**
+ * Minus or plus, 44 px each way, its icon 20 px as in every button (DESIGN.md, Icon). At its stop it
+ * stays in place, and its sign turns dust.
+ */
 export const stepButton =
-  "flex size-11 items-center justify-center rounded-pill text-h3 not-aria-disabled:hover:bg-khadi aria-disabled:text-dust"
+  "flex size-11 items-center justify-center rounded-pill text-h3 not-aria-disabled:hover:bg-khadi aria-disabled:text-dust [&_svg]:size-5"
 
 // The lightbox's controls, on its kajal backdrop at 92 percent (DESIGN.md, Colors). Their words
 // and icons are cotton there, and so is the focus line.

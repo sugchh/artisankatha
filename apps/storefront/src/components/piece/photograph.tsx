@@ -10,10 +10,10 @@ import type { CSSProperties, SyntheticEvent } from "react"
 export type PhotoFetch = "high" | "eager" | "lazy" | "hidden" | "low"
 
 /**
- * Where a photograph is drawn: on a card, in a slide, as a thumbnail, or in the lightbox, where a
- * photograph taller than wide is drawn by its height.
+ * Where a photograph is drawn: on a card, in a slide, as a thumbnail, on a bag line, or in the
+ * lightbox, where a photograph taller than wide is drawn by its height.
  */
-export type PhotoLook = "card" | "slide" | "thumbnail" | "lightbox" | "lightboxTall"
+export type PhotoLook = "card" | "slide" | "thumbnail" | "line" | "lightbox" | "lightboxTall"
 
 // The 4:5 khadi well a piece's photograph sits in. A piece without one shows the well alone.
 const WELL = "aspect-piece rounded-md bg-khadi"
@@ -24,6 +24,8 @@ const LOOKS: Record<PhotoLook, string> = {
   slide: "size-full rounded-md bg-khadi object-cover",
   // A thumbnail is cropped to 64 by 80 px, at the 12 px corner that sits inside its ring.
   thumbnail: "block h-20 w-16 rounded-thumb bg-khadi object-cover",
+  // A bag line's is a thumbnail below 1,024 px, and 144 by 180 px at the 16 px corner from there.
+  line: "block h-20 w-16 rounded-thumb bg-khadi object-cover lg:h-45 lg:w-36 lg:rounded-md",
   // The lightbox's photograph keeps its own shape on the lightbox's dark ground, as wide as its
   // slide's square, or as tall for one taller than wide (ADR 0071).
   lightbox: "h-auto w-full max-h-full rounded-tile object-contain",
@@ -78,7 +80,8 @@ export function Photograph({
   /** Called once the file has loaded: the lightbox reads the photograph's shape there. */
   onLoad?: (event: SyntheticEvent<HTMLImageElement>) => void
 }) {
-  if (!src) return <div className={WELL} />
+  // A piece without a photograph shows the well alone, in the shape and corner of its look.
+  if (!src) return <div className={look === "card" ? WELL : LOOKS[look]} />
   const { props } = getImageProps({
     src,
     alt,
