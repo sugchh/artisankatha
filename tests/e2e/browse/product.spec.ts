@@ -12,16 +12,19 @@ import {
   expectNoOverflow,
   expectPageEndClearOfBar,
   expectPageHeading,
+  expectTextInsideBoxes,
   expectPhotographCard,
   headerRow,
   waitForStreamedSections,
 } from "./checks"
 
-// Brought whole from the old repo in lesson 63 (ADR 0011). The not-found case and the store's own
-// cases at the end run. The rest wait for their slice: the buy column under the pinned row for
-// slice 23, the buy bar for slice 48, the delivery check for slice 40, and every case that reads a
-// piece's facts (its craft and place, its stock, an assorted design, a made-to-order piece, a sold
-// one) for slice 27 (ADR 0067). The gallery's two band cases name each thumbnail by its shot ("Up
+// Brought whole from the old repo in lesson 63 (ADR 0011). The not-found case, the buy bar's case
+// of a client link and the store's own cases at the end run. The rest wait for their slice: the
+// buy column under the pinned row for slice 23, the delivery check for slice 40, and every case
+// that reads a piece's facts (its craft and place, its stock, an assorted design, a made-to-order
+// piece, a sold one) for slice 27 (ADR 0067). The buy bar's other two cases read the line over its
+// button, the saree's chosen option or the bedspread's terms, so they wait for slice 27 too, and
+// the store's own bar cases stand in on a piece of one variant and on a batch (ADR 0080). The gallery's two band cases name each thumbnail by its shot ("Up
 // close."), so they wait for slice 27 too, and the store's own case for the band stands in until
 // then (ADR 0068); the one at 639 px expects a square well, where the old store's was 4:5
 // (ADR 0070). The lightbox's case waits for slice 27 too, since it reads a small batch's caption:
@@ -749,7 +752,7 @@ test.skip("slice 27: View larger, and the photograph itself, open the lightbox, 
   await expect(photo).toBeFocused()
 })
 
-test.skip("slice 48: on a phone the buy bar pins the price and Add to bag to the first screen and adds the piece; from 768px there is none", async ({
+test.skip("slice 27: on a phone the buy bar pins the price and Add to bag to the first screen and adds the piece; from 768px there is none", async ({
   page,
   isMobile,
 }) => {
@@ -838,7 +841,7 @@ test.skip("slice 27: on a phone the bar names a made-to-order piece's terms or t
 // bar grows with its words, its line kept to one line, and the room it
 // takes is its own, so the page's end scrolls clear of it at any size and
 // a keyboard walk leaves no control entirely behind it.
-test.skip("slice 48: on a phone with the text enlarged, the bar's line stays one line, no focused control is entirely behind the bar, and the page's end scrolls clear of it", async ({
+test.skip("slice 27: on a phone with the text enlarged, the bar's line stays one line, no focused control is entirely behind the bar, and the page's end scrolls clear of it", async ({
   page,
   isMobile,
 }) => {
@@ -878,7 +881,7 @@ test.skip("slice 48: on a phone with the text enlarged, the bar's line stays one
   }
 })
 
-test.skip("slice 48: on a phone a page reached from a piece's page by a client link keeps no room for the piece's bar, and the piece's page keeps it again on the way back", async ({
+test("on a phone a page reached from a piece's page by a client link keeps no room for the piece's bar, and the piece's page keeps it again on the way back", async ({
   page,
   isMobile,
 }) => {
@@ -1502,11 +1505,12 @@ async function waitForHydration(element: Locator) {
 
 test("Add to bag says Adding while the stall answers, takes two presses as one piece, and says why a piece can't go in", async ({
   page,
+  isMobile,
 }) => {
   await page.goto(DIARY)
   const main = page.getByRole("main")
   const banner = page.getByRole("banner")
-  const add = main.getByRole("button", { name: "Add to bag" })
+  const add = main.getByRole("button", { name: "Add to bag", exact: true })
   await waitForHydration(add)
 
   // The press's request waits here until the test has read the waiting state.
@@ -1521,10 +1525,12 @@ test("Add to bag says Adding while the stall answers, takes two presses as one p
     await route.fallback()
   })
   await add.click()
+  // On a phone the buy bar's button says it too (ADR 0080).
   const adding = main.getByRole("button", { name: "Adding" })
-  await expect(adding).toHaveAttribute("aria-busy", "true")
+  await expect(adding).toHaveCount(isMobile ? 2 : 1)
+  for (const button of await adding.all()) await expect(button).toHaveAttribute("aria-busy", "true")
   // A second press while the first is on its way sends nothing.
-  await adding.click()
+  await adding.first().click()
   answer()
   await keepBrowsing(page)
   await expect(banner.getByRole("link", { name: "Bag, 1 piece" })).toBeVisible()
@@ -1544,10 +1550,13 @@ test("Add to bag says Adding while the stall answers, takes two presses as one p
   await expectAccessible(page)
 })
 
-/** A tab's buy row: Add to bag while the stall has more, and View bag once the bag holds it all. */
+/**
+ * A tab's buy row: Add to bag while the stall has more, and View bag once the bag holds it all. On
+ * a phone the buy bar holds "Add to bag, ₹…" and a View bag of its own, after the row's.
+ */
 const buyRow = (page: Page) => ({
-  add: page.getByRole("main").getByRole("button", { name: "Add to bag" }),
-  viewBag: page.getByRole("main").getByRole("link", { name: "View bag" }),
+  add: page.getByRole("main").getByRole("button", { name: "Add to bag", exact: true }),
+  viewBag: page.getByRole("main").getByRole("link", { name: "View bag" }).first(),
 })
 
 /** The drawer each add opens: from the right from 768 px, and from the foot on a phone. */
@@ -1748,4 +1757,81 @@ test("with the page's scripts off, the row shows no quantity, and Add to bag add
   const line = page.getByRole("main").getByRole("listitem").filter({ hasText: "Sky Blue Floral" })
   await expect(line).toContainText("Quantity 1")
   await context.close()
+})
+
+/** A piece's buy bar on a phone: Add to bag with the price, or View bag (ADR 0080). */
+const pieceBar = (page: Page) => page.locator('[data-buy-bar="piece"]')
+
+// The old first bar case on a piece of one variant, which has no line over its button (ADR 0080).
+test("on a phone the buy bar pins Add to bag and the price to the first screen, adds the piece and takes the focus back as the drawer closes; from 768px there is none", async ({
+  page,
+  isMobile,
+}) => {
+  const bar = pieceBar(page)
+  if (!isMobile) {
+    await page.goto(IVORY_SAREE)
+    await expect(buyRow(page).add).toBeVisible()
+    await expect(bar).toBeHidden()
+    await expectNoBarRoom(page)
+    return
+  }
+  for (const viewport of [
+    { width: 360, height: 800 },
+    { width: 390, height: 844 },
+    { width: 360, height: 740 },
+  ]) {
+    await page.setViewportSize(viewport)
+    await page.goto(IVORY_SAREE)
+    await expect(bar.getByRole("button", { name: "Add to bag, ₹4,800" })).toBeVisible()
+    const box = (await bar.boundingBox())!
+    expect(box.y).toBeGreaterThanOrEqual(0)
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 0.5)
+    await expectBarReserved(page, bar, 76)
+  }
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+
+  // The bar's button is in the buy row's form: the piece goes in, the drawer confirms it, and the
+  // bar is hidden while the drawer is open. As it closes, the focus goes back to the bar.
+  await bar.getByRole("button", { name: "Add to bag, ₹4,800" }).click()
+  const drawer = addedDrawer(page)
+  await expect(drawer).toContainText("Ivory Bird & Lotus Garden Saree")
+  await expect(bar).toBeHidden()
+  await drawer.getByRole("button", { name: "Close bag" }).click()
+  await expect(drawer).toBeHidden()
+  await expect(bar).toBeVisible()
+  await expect(bar.locator("a[href], button")).toBeFocused()
+  await expect(page.getByRole("banner").getByRole("link", { name: /^Bag/ })).toHaveAccessibleName(
+    /1 piece/
+  )
+})
+
+// The old enlarged-text bar case on a piece of one variant and on a batch, whose quantity is one
+// more control to walk past (ADR 0080). At 200 % the header runs 32 px wider than a phone (Issue
+// 137, item 4), and the phone's browser widens its layout to fit, so the bar's foot meets the
+// layout's foot, not the screen's. Until that fix the page's end is read at 150 %, and the case
+// reads the bar's own box, not the page's overflow.
+test("on a phone with the text enlarged, no focused control is entirely behind the buy bar, and the page's end scrolls clear of it", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "the bar is a phone's (ADR 0080)")
+  for (const path of [IVORY_SAREE, DIARY]) {
+    for (const percent of [150, 200]) {
+      await test.step(`${path} at ${percent} %`, async () => {
+        await page.goto(path)
+        await waitForStreamedSections(page)
+        await enlargeText(page, percent)
+        const bar = pieceBar(page)
+        await expect(bar.getByRole("button", { name: /^Add to bag, ₹/ })).toBeVisible()
+        const box = (await bar.boundingBox())!
+        expect(box.x).toBe(0)
+        expect(box.width).toBe(page.viewportSize()!.width)
+        // The button's words wrap inside its pill.
+        await expectTextInsideBoxes(page, bar)
+        await expectFocusNeverBehindBar(page, bar)
+        if (percent === 150) await expectPageEndClearOfBar(page, bar)
+      })
+    }
+  }
 })

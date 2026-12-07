@@ -30,8 +30,8 @@ import { BACKEND as BACKEND_URL } from "./stack/addresses"
 // Brought whole from the old repo in lesson 74 (ADR 0011), with checkout/fakes.ts, which one of
 // its checkout cases imports. The case of a plain form post runs, and since lesson 76 the second
 // copy refused and the two shoppers who hold the last piece, which open the drawer. The rest wait
-// for their slice: the phone's sheet for slice 48, the quantity's case, which reads the drawer's
-// note on free delivery, for slice 49 (ADR 0079), the bag page, its toast and its bar
+// for their slice: the phone's sheet and the quantity's case, which read the drawer's note on free
+// delivery, for slice 49 (ADR 0079, ADR 0080), the bag page, its toast and its bar
 // for slice 49, the delivery check's PIN for slice 40, the checkout for slice 57, and a case that
 // reads a piece's craft and place or a made-to-order piece for slice 27. Every case opens its piece
 // by the stock line, which the store's own catalogue brings in the old store; this store states it
@@ -1097,7 +1097,7 @@ test.skip("slice 57: on the desktop, no focused control is entirely behind the p
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true })
 
-  test.skip("slice 48: Add to bag opens a bottom sheet with its grabber at 360 px, and Keep browsing closes it", async ({
+  test.skip("slice 49: Add to bag opens a bottom sheet with its grabber at 360 px, and Keep browsing closes it", async ({
     page,
   }) => {
     await openBasket(page)
