@@ -74,10 +74,10 @@ export async function readCatalog(query: CatalogQuery = {}): Promise<CatalogResu
 }
 
 /**
- * The stall's newest pieces, for a row under a page that isn't about them: the not-found page's.
- * They come from the cached stall, the shop's first page. A read that fails is reported and leaves
- * the row out, so the not-found page still answers when Medusa doesn't. The wait for the request
- * comes before the catch: a build's prerender stops there, and that is no failure.
+ * The stall's newest pieces, for a row under a page that isn't about them: the not-found page's
+ * and the empty bag's. They come from the cached stall, the shop's first page. A read that fails is
+ * reported and leaves the row out, so the page still answers when Medusa doesn't. The wait for the
+ * request comes before the catch: a build's prerender stops there, and that is no failure.
  */
 export async function readNewest(count: number): Promise<Piece[]> {
   await connection()

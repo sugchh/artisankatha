@@ -2,6 +2,7 @@ import { ArrowRightIcon } from "lucide-react"
 import Link from "next/link"
 
 import { NEW_IN } from "@/components/layout/navigation"
+import type { PhotoFetch } from "@/components/piece/photograph"
 import { PieceGrid } from "@/components/piece/piece-card"
 import { buttonVariants, rowButton } from "@/components/ui/button-variants"
 import { readCatalog } from "@/lib/data/pieces"
@@ -75,15 +76,24 @@ export const JUST_IN_ROW = 4
 
 /**
  * Just in's four newest with no link of its own, under a page that already leads to the newest
- * pieces: the not-found page's, under its New in link. Nothing while the stall has no piece. Every
- * piece shows at every width: two across on a phone, three from 640 px, four from 768 px, so
- * from 640 to 767 px the fourth stands on a second line (ADR 0073). The row
- * reaches into the first screen, so the first two cards load their photographs at once, but at
- * low priority: every page's answer carries the not-found page, and React preloads a photograph
- * there that loads at once at any higher priority, on every page. The other two wait: on a phone
- * they are below the first screen. The place is the caller's.
+ * pieces: the not-found page's, under its New in link, and the empty bag's, under its See the
+ * newest pieces. Nothing while the stall has no piece. Every piece shows at every width: two
+ * across on a phone, three from 640 px, four from 768 px, so from 640 to 767 px the fourth stands
+ * on a second line (ADR 0073). By default the first two cards load their photographs at once, at
+ * low priority, which React never preloads, so the row is safe in the not-found page that every
+ * page's answer carries; the other two wait until they near the screen. A page may ask for more.
+ * The place is the caller's.
  */
-export function JustInRow({ pieces, className }: { pieces: readonly Piece[]; className?: string }) {
+export function JustInRow({
+  pieces,
+  photoFetch = (index) => (index < 2 ? "low" : "lazy"),
+  className,
+}: {
+  pieces: readonly Piece[]
+  /** When each card's photograph is fetched, by its place in the row. */
+  photoFetch?: (index: number) => PhotoFetch
+  className?: string
+}) {
   if (pieces.length === 0) return null
   return (
     <section aria-labelledby="just-in-heading" className={className}>
@@ -93,7 +103,7 @@ export function JustInRow({ pieces, className }: { pieces: readonly Piece[]; cla
         as="h3"
         className="mt-6 lg:mt-8"
         layout="four"
-        photoFetch={(index) => (index < 2 ? "low" : "lazy")}
+        photoFetch={photoFetch}
       />
     </section>
   )
