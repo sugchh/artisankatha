@@ -8,6 +8,8 @@ import {
   type RegisterBodyOutput,
 } from "@artisankatha/shared"
 
+import { enforceAccountRateLimits } from "./rate-limit"
+
 /** Who may register on Medusa's own route: a shopper and an Admin user, each with a password. */
 const OPEN_REGISTRATION = new Map([
   ["customer", "emailpass"],
@@ -36,7 +38,8 @@ export function requireOpenRegistration(
 
 /**
  * The store's check on Medusa's own register route, after the shared RegisterBody has parsed the
- * body (ADR 0089). Nothing here deletes or joins a sign-in.
+ * body (ADR 0089). The try counts first, so a refused one counts too (ADR 0091). Nothing here
+ * deletes or joins a sign-in.
  */
 export async function requireRegistration(
   req: MedusaRequest<RegisterBodyOutput>,
@@ -44,6 +47,7 @@ export async function requireRegistration(
   next: MedusaNextFunction
 ) {
   const { email, password } = req.validatedBody
+  await enforceAccountRateLimits(req, "account_request", email)
   const problem = passwordProblem(password, email)
   if (problem) throw new MedusaError(MedusaError.Types.INVALID_DATA, PASSWORD_PROBLEMS[problem])
   if (await namesAnAccount(req.scope, email)) {

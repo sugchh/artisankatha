@@ -1,0 +1,160 @@
+import { createHash } from "node:crypto"
+import { isIPv6 } from "node:net"
+
+import type { MedusaNextFunction, MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import { MedusaError } from "@medusajs/framework/utils"
+import type Redis from "ioredis"
+
+import { clientIp } from "./client-ip"
+import { Refusal } from "./errors"
+import { redisClient } from "./redis"
+
+// The limits on tries, as Redis fixed windows (ADR 0091). Each row counts one subject: the
+// shopper's address, a cart, a payment attempt or an email. A hit adds one to the subject's
+// counter, the first hit starts the window, and every hit past the limit is refused until the
+// window ends. The ceilings are generous on purpose, since many Indian shoppers share one address
+// through their carrier. Register counts the two account rows now; each other row joins with its
+// route: sign-in next, then the delivery check and the payment attempts.
+export const RATE_LIMITS = {
+  "payment_attempt_start:cart": { limit: 10, windowMs: 10 * 60_000 },
+  "payment_attempt_start:ip": { limit: 30, windowMs: 10 * 60_000 },
+  "payment_attempt_confirm:attempt": { limit: 20, windowMs: 10 * 60_000 },
+  "payment_attempt_confirm:ip": { limit: 60, windowMs: 10 * 60_000 },
+  "pincode_lookup:ip": { limit: 120, windowMs: 60_000 },
+  "sign_in:ip": { limit: 5, windowMs: 15 * 60_000 },
+  "sign_in:email": { limit: 5, windowMs: 15 * 60_000 },
+  "account_request:ip": { limit: 10, windowMs: 60 * 60_000 },
+  "account_request:email": { limit: 10, windowMs: 60 * 60_000 },
+} as const satisfies Record<string, { limit: number; windowMs: number }>
+
+export type RateLimitScope = keyof typeof RATE_LIMITS
+type IpScope = Extract<RateLimitScope, `${string}:ip`>
+
+/**
+ * What the limiter needs from its store: count one hit on a key inside a window, and say how many
+ * milliseconds the window has left. Redis is the store below; a test passes one of its own.
+ */
+export interface RateLimitCounter {
+  hit(key: string, windowMs: number): Promise<{ count: number; ttlMs: number }>
+}
+
+export type RateLimitVerdict = { allowed: true } | { allowed: false; retryAfterSeconds: number }
+
+/** A row's key for a subject. The subject is hashed, so Redis never holds an address or an email. */
+export function rateLimitKey(scope: RateLimitScope, subject: string): string {
+  return `rl:${scope}:${createHash("sha256").update(subject).digest("hex")}`
+}
+
+/** Counts one hit for a subject, and says whether the row still allows it. */
+export async function checkRateLimit(
+  counter: RateLimitCounter,
+  scope: RateLimitScope,
+  subject: string
+): Promise<RateLimitVerdict> {
+  const { limit, windowMs } = RATE_LIMITS[scope]
+  const { count, ttlMs } = await counter.hit(rateLimitKey(scope, subject), windowMs)
+  if (count <= limit) return { allowed: true }
+  return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil(ttlMs / 1000)) }
+}
+
+/** Counts one hit, and throws `rate_limited` with the seconds left once the limit is spent. */
+export async function enforceRateLimit(
+  counter: RateLimitCounter,
+  scope: RateLimitScope,
+  subject: string
+): Promise<void> {
+  const verdict = await checkRateLimit(counter, scope, subject)
+  if (!verdict.allowed) {
+    throw new Refusal("rate_limited", { retry_after: verdict.retryAfterSeconds })
+  }
+}
+
+/**
+ * The Redis store, in one round trip that Redis runs as a whole. INCR starts or advances the
+ * window. PEXPIRE with NX gives the key its expiry on the first hit only, so a counter never
+ * lives without one. PTTL says what is left of the window.
+ */
+export function redisCounter(redis: Redis): RateLimitCounter {
+  return {
+    async hit(key, windowMs) {
+      const replies = await redis.multi().incr(key).pexpire(key, windowMs, "NX").pttl(key).exec()
+      if (!replies) {
+        throw new MedusaError(
+          MedusaError.Types.UNEXPECTED_STATE,
+          "Redis discarded the rate-limit transaction"
+        )
+      }
+      const [count, , ttlMs] = replies.map(([error, reply]) => {
+        if (error) throw error
+        return Number(reply)
+      })
+      return { count, ttlMs }
+    },
+  }
+}
+
+/**
+ * The subject an address row counts: an IPv4 address as it is, an IPv4 address written as IPv6
+ * as the IPv4 address, and any other IPv6 address as its /56 network, however it is spelled. A
+ * client can't open a new bucket by moving through the addresses of its own network.
+ */
+function ipSubject(ip: string): string {
+  if (!isIPv6(ip)) return ip
+  const groups = ipv6Groups(ip)
+  if (groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff) {
+    return [groups[6] >> 8, groups[6] & 0xff, groups[7] >> 8, groups[7] & 0xff].join(".")
+  }
+  const prefix = [groups[0], groups[1], groups[2], groups[3] & 0xff00]
+  return `${prefix.map((group) => group.toString(16)).join(":")}::/56`
+}
+
+/** The eight 16-bit groups of a valid IPv6 address: a dotted IPv4 tail read as two groups, `::` filled with zeros. */
+function ipv6Groups(ip: string): number[] {
+  const hex = ip
+    .split("%")[0]
+    .replace(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/, (_, a, b, c, d) =>
+      [Number(a) * 256 + Number(b), Number(c) * 256 + Number(d)]
+        .map((group) => group.toString(16))
+        .join(":")
+    )
+  const [head, tail] = hex.split("::")
+  const parse = (part?: string) => (part ? part.split(":").map((group) => parseInt(group, 16)) : [])
+  const left = parse(head)
+  const right = parse(tail)
+  return [...left, ...Array<number>(8 - left.length - right.length).fill(0), ...right]
+}
+
+type AccountRow = "sign_in" | "account_request"
+
+/**
+ * Counts an account request against its row's two buckets, the address and the email, and throws
+ * `rate_limited` once either is spent. Every request counts before it is answered, so a burst
+ * sent at once can't slip past the count.
+ */
+export async function enforceAccountRateLimits(
+  req: Pick<MedusaRequest, "headers">,
+  row: AccountRow,
+  email: string,
+  counter: RateLimitCounter = redisCounter(redisClient())
+): Promise<void> {
+  await enforceRateLimit(counter, `${row}:ip`, ipSubject(clientIp(req)))
+  await enforceRateLimit(counter, `${row}:email`, email)
+}
+
+/**
+ * A middleware for a row that counts the address, which hands `rate_limited` to the error handler
+ * once the address's limit is spent. An IPv6 client counts by its /56 network. The counter is the
+ * shared Redis client unless a test passes one.
+ */
+export function rateLimitByIp(scope: IpScope, counter?: RateLimitCounter) {
+  return async (req: MedusaRequest, _res: MedusaResponse, next: MedusaNextFunction) => {
+    try {
+      const subject = ipSubject(clientIp(req))
+      await enforceRateLimit(counter ?? redisCounter(redisClient()), scope, subject)
+    } catch (error) {
+      next(error)
+      return
+    }
+    next()
+  }
+}
