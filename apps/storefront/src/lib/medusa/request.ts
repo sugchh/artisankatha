@@ -1,7 +1,15 @@
 import "server-only"
 
-import { errorCodeOf, type ErrorCode } from "@artisankatha/shared"
+import { isIP } from "node:net"
+
+import {
+  CLIENT_IP_HEADER,
+  UNKNOWN_CLIENT_IP,
+  errorCodeOf,
+  type ErrorCode,
+} from "@artisankatha/shared"
 import { FetchError } from "@medusajs/js-sdk"
+import { headers } from "next/headers"
 import type { ZodType } from "zod"
 
 import { medusa } from "@/lib/medusa/sdk"
@@ -57,6 +65,11 @@ export function isNotFound(error: unknown): boolean {
   return error instanceof FetchError && error.status === 404
 }
 
+/** Whether a call was refused by one of the backend's limits on tries (ADR 0091). */
+export function isRateLimited(error: unknown): boolean {
+  return error instanceof FetchError && error.status === 429
+}
+
 /** Whether a read failed because Medusa no longer accepts the shopper's token. */
 export function isUnauthorized(error: unknown): boolean {
   return error instanceof FetchError && error.status === 401
@@ -71,4 +84,17 @@ export function refusalCode(error: unknown): ErrorCode | undefined {
   return error instanceof FetchError && error.status !== undefined
     ? errorCodeOf(error.status, error.message)
     : undefined
+}
+
+/** The header the edge sets with the shopper's address. It drops every other address header. */
+export const EDGE_IP_HEADER = "x-ak-edge-ip"
+
+/**
+ * The shopper's address, for a call whose limit counts each shopper apart (ADR 0091): the edge's
+ * header forwarded under x-ak-client-ip, or `unknown` without an edge, as on your Mac, or for a
+ * value that is no address. Request time only.
+ */
+export async function clientIpHeaders(): Promise<Record<string, string>> {
+  const value = (await headers()).get(EDGE_IP_HEADER)?.trim() ?? ""
+  return { [CLIENT_IP_HEADER]: isIP(value) ? value : UNKNOWN_CLIENT_IP }
 }
