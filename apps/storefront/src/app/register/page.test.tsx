@@ -229,6 +229,17 @@ describe("Register's refusals by field", () => {
     const elsewhere = await render(RegisterForm, { next: "//evil.example/" })
     expect(elsewhere).toContain('<input type="hidden" name="next" value="/account"/>')
   })
+
+  // The store's own case (ADR 0091): Register's limit on tries is said in the failure's place.
+  it("says to wait up to an hour above the form when the limit refuses, with no field marked wrong", async () => {
+    const wait = await render(RegisterForm, { error: "wait" })
+
+    expect(wait).toMatch(
+      /role="alert"[^>]*id="register-failed">.*That&#x27;s a lot of tries\. Wait up to an hour, then try again\./
+    )
+    expect(wait).not.toContain('aria-invalid="true"')
+    expect(focused(wait)).toEqual(["register-password"])
+  })
 })
 
 describe("ConfirmEmail", () => {
