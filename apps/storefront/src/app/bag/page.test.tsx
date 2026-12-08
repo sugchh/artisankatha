@@ -3,6 +3,8 @@ import type { ComponentProps } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { STALE_ACTION_MESSAGE, useGuardedActionState } from "@/lib/action-state"
+import type { BagLineState } from "@/lib/actions/bag"
 import { StoreCart, toBag } from "@/lib/bag"
 import { readBag } from "@/lib/data/bag"
 import { readDelivery } from "@/lib/data/delivery"
@@ -14,9 +16,11 @@ import { reportFailure } from "@/lib/report"
 import BagPage from "./page"
 
 // The bag page as the server draws it, with the bag's, the delivery's, the pieces' and the stock's
-// reads stubbed. The old bag-page.test.tsx comes case by case with slice 49's lessons. Here: its
-// head, with the count still a status region and the h1's tabindex left for the toast that gives
-// the h1 the focus; its phone bar, with the classes of this store's bar (ADR 0080); its summary,
+// reads stubbed, and the line forms' action state too. The old bag-page.test.tsx comes case by
+// case with slice 49's lessons. Here: its head, whose h1 takes the focus after a removal; a press's
+// answer said in the status region, the amounts muted while a press runs, and a failure under its
+// line (ADR 0085), while the old cases that also read the toast wait for it (lesson 82); its phone
+// bar, with the classes of this store's bar (ADR 0080); its summary,
 // which waits for the hold's note (slice 58), so a case of the store's own sums the summary from
 // Medusa's delivery (ADR 0081); and its lines (ADR 0083). The old case of a line's words waits for
 // the craft and place, slice 27, so a case of the store's own stands in; its stepper, its stops,
@@ -28,6 +32,7 @@ vi.mock("lucide-react", () => {
   return {
     ArrowLeftIcon: icon,
     ArrowRightIcon: icon,
+    CircleAlertIcon: icon,
     InfoIcon: icon,
     MinusIcon: icon,
     PlusIcon: icon,
@@ -52,9 +57,11 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }))
-// The static renderer writes a form's action as given: a path stands in for the Server Function,
-// so the markup shows each line's form posts.
-vi.mock("@/lib/actions/bag", () => ({ changeBagLine: "/change" }))
+vi.mock("@/lib/actions/bag", () => ({ changeBagLine: vi.fn() }))
+vi.mock("@/lib/action-state", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/action-state")>()),
+  useGuardedActionState: vi.fn(),
+}))
 vi.mock("@/lib/data/bag", () => ({ readBag: vi.fn() }))
 vi.mock("@/lib/data/delivery", () => ({ readDelivery: vi.fn() }))
 vi.mock("@/lib/data/pieces", () => ({
@@ -69,6 +76,11 @@ const delivery = vi.mocked(readDelivery)
 const piece = vi.mocked(readPiece)
 const stock = vi.mocked(readStock)
 const newest = vi.mocked(readNewest)
+const actionState = vi.mocked(useGuardedActionState)
+
+// The static renderer writes a form's action as given: a path stands in for the dispatcher the
+// hook returns, so the markup shows each line's form posts.
+const dispatch = "/change" as unknown as (payload: unknown) => void
 
 type Item = { variant_id: string; handle: string; title: string; quantity: number; total: number }
 
@@ -132,7 +144,14 @@ const stole = pieceOf("kantha-stole", "Kantha stole in indigo", "variant_1", 519
 const PLATE =
   /<img [^>]*class="[^"]*\bh-20 w-16 rounded-thumb\b[^"]*\blg:h-45 lg:w-36 lg:rounded-md\b/
 
-const render = async () => renderToStaticMarkup(await BagPage())
+/** The page as the server draws it, with the answer the line forms share. */
+const render = async (state: BagLineState = null) => {
+  actionState.mockReturnValue([state, dispatch, false])
+  return renderToStaticMarkup(await BagPage())
+}
+
+/** The status region a press's answer is said in. */
+const STATUS = /<p role="status" aria-atomic="true" class="sr-only">([^<]*)<\/p>/
 
 /** One line's markup, from its list item to the next. */
 const lineOf = (markup: string, title: string) =>
@@ -169,8 +188,9 @@ describe("the bag page", () => {
   it('heads a bag with lines with "Your bag", its count and the way back to the shop', async () => {
     const markup = await render()
     expect(markup.match(/<h1/g)).toHaveLength(1)
+    // The h1 takes the focus when a removal takes away the button that held it.
     expect(markup).toMatch(
-      /<h1 class="[^"]*\btext-h1\b[^"]*">Your bag<\/h1><p class="[^"]*" role="status">3 pieces<\/p><a href="\/shop"[^>]*>.*Keep browsing<\/a>/
+      /<h1 tabindex="-1" class="[^"]*\btext-h1\b[^"]*">Your bag<\/h1><p class="[^"]*">3 pieces<\/p><a href="\/shop"[^>]*>.*Keep browsing<\/a>/
     )
   })
 
@@ -495,8 +515,8 @@ describe("the bag page", () => {
     expect(markup).not.toContain("free delivery")
   })
 
-  // The old empty bag's two cases. The h1's tabindex waits for the toast that gives it the focus,
-  // lesson 81. The old "Browse the crafts of India" waits for that page, slice 41 (ADR 0041), and
+  // The old empty bag's two cases, whose h1 takes the focus after the removal that empties the bag.
+  // The old "Browse the crafts of India" waits for that page, slice 41 (ADR 0041), and
   // DESIGN.md gives an empty state one action. Just in counts every piece at every width (ADR
   // 0073), and a card states no stock until slice 27, so the old count of its stock lines waits.
   it("shows the empty bag with its one heading and Just in from one read of the newest, and reads no piece", async () => {
@@ -514,7 +534,7 @@ describe("the bag page", () => {
       // The chalk aside over the page's one heading, in the panel's jute edge.
       expect(markup.match(/<h1/g)).toHaveLength(1)
       expect(markup).toMatch(
-        /<section class="[^"]*\brounded-lg border border-jute\b[^"]*"><div><p lang="hi-Latn" class="[^"]*\bfont-hand\b[^"]*">Thaila khaali hai<\/p><h1 class="[^"]*\btext-h1\b[^"]*">Your bag is empty<\/h1>/
+        /<section class="[^"]*\brounded-lg border border-jute\b[^"]*"><div><p lang="hi-Latn" class="[^"]*\bfont-hand\b[^"]*">Thaila khaali hai<\/p><h1 tabindex="-1" class="[^"]*\btext-h1\b[^"]*">Your bag is empty<\/h1>/
       )
       expect(markup).not.toContain(">Your bag<")
       // One sentence, as DESIGN.md's empty state has: the old second, on holds, is for a bag with
@@ -571,5 +591,141 @@ describe("the bag page", () => {
       /<dl class="[^"]*"><dt class="text-small text-dust">Total<\/dt><dd class="ml-auto text-lead font-bold tabular-nums">₹7,690<\/dd><\/dl>/
     )
     expect(bar).toMatch(/<a href="\/checkout" class="[^"]*\bmin-h-13\b[^"]*">Checkout<svg/)
+  })
+
+  it("mutes the amounts a change is about to move while the pressed line's form is busy", async () => {
+    const markup = await render()
+    expect(lineOf(markup, "Sabai basket with lid")).toMatch(
+      /class="[^"]*group-has-\[form\[aria-busy=true\]\]\/line:text-dust[^"]*"><p[^>]*>₹2,500/
+    )
+    expect(markup).toMatch(
+      /<dd class="[^"]*\bgroup-has-\[form\[aria-busy=true\]\]\/bag:text-dust[^"]*">₹7,690<\/dd>/
+    )
+    expect(markup).toMatch(/<div class="group\/bag /)
+  })
+
+  it.skip("slice 49: announces a quantity change as one phrase in a status region that is there before any change", async () => {
+    expect(await render()).toMatch(/<p role="status" aria-atomic="true" class="sr-only"><\/p>/)
+    expect(
+      await render({ ok: true, removed: null, announcement: "Quantity 3. Subtotal ₹3,750." })
+    ).toContain(
+      '<p role="status" aria-atomic="true" class="sr-only">Quantity 3. Subtotal ₹3,750.</p>'
+    )
+    // The toast's frame is there too, hidden, its polite region empty (lesson 82).
+    expect(await render()).toContain(
+      '<div class="sr-only"><div class="flex min-w-0 grow basis-32 items-center gap-3"><p role="status" class="min-w-0 flex-1"></p></div></div>'
+    )
+  })
+
+  // The store's own case until the toast lets the old one above run (lesson 82): until then the
+  // status region says a removal, and a failure, too.
+  it("says each answer as one phrase in a status region that is there before any press, and as the bag empties", async () => {
+    expect((await render()).match(STATUS)?.[1]).toBe("")
+    const quantity = await render({
+      ok: true,
+      removed: null,
+      announcement: "Quantity 3. Subtotal ₹3,750.",
+    })
+    expect(quantity.match(STATUS)?.[1]).toBe("Quantity 3. Subtotal ₹3,750.")
+    // One status region on the page: the count beside the h1 is no longer one.
+    expect(quantity.match(/role="status"/g)).toHaveLength(1)
+
+    bag.mockResolvedValue(null)
+    const removed = await render({
+      ok: true,
+      removed: {
+        message: "Removed Kantha stole in indigo.",
+        undo: { handle: "kantha-stole", variant: "variant_1", quantity: 1 },
+        refused: "We don't have enough of Kantha stole in indigo left to put it back.",
+      },
+    })
+    expect(removed).toContain("Your bag is empty")
+    expect(removed.match(STATUS)?.[1]).toBe("Removed Kantha stole in indigo.")
+  })
+
+  it.skip("slice 49: shows a refusal as a toast and, in the shared copy, under the line it was pressed on", async () => {
+    const markup = await render({
+      ok: false,
+      line: "line_1",
+      code: "insufficient_inventory",
+      message: "We don't have that many of this piece. Try a smaller number.",
+    })
+    const refused =
+      /<div data-slot="notice" class="[^"]*\bbg-rani-soft\b[^"]*"><svg[^>]*><\/svg><span>We don(&#x27;|')t have that many of this piece\. Try a smaller number\.<\/span><\/div>/
+    expect(lineOf(markup, "Sabai basket with lid")).toMatch(refused)
+    expect(lineOf(markup, "Kantha stole in indigo")).not.toMatch(refused)
+    // The toast's alert icon in rani-soft, its words, and Close alone (lesson 82).
+    expect(markup).toContain('aria-label="Close message"')
+  })
+
+  it.skip("slice 49: shows a press that got no answer as the connection notice under its line, focusable, and as a toast with its title over its Small line", async () => {
+    const markup = await render({
+      ok: false,
+      line: "line_1",
+      code: "connection_failed",
+      message: "Check your connection, then try again.",
+    })
+    expect(lineOf(markup, "Sabai basket with lid")).toMatch(
+      /<div data-slot="notice" class="[^"]*\bbg-rani-soft\b[^"]*" tabindex="-1"><svg[^>]*><\/svg><p><span class="block font-bold">We didn(&#x27;|')t hear back from the stall<\/span> <span class="block text-small">Check your connection, then try again\.<\/span><\/p><\/div>/
+    )
+    // The toast holds the notice's words too, with Close alone (lesson 82).
+    expect(markup).toContain('aria-label="Close message"')
+  })
+
+  it.skip("slice 49: shows the stale-action notice at the line, and a failure of a line that has gone as a toast alone", async () => {
+    const gone = await render({
+      ok: false,
+      line: "line_9",
+      code: "bag_changed",
+      message: "Your bag has changed. Check it and try again.",
+    })
+    // The toast says it, once (lesson 82).
+    expect(gone).toContain('aria-label="Close message"')
+    expect(gone.match(/Your bag has changed/g)).toHaveLength(1)
+  })
+
+  // The store's own case until the toast lets the three old ones above run (lesson 82).
+  it("shows a failure under the line it was pressed on: a refusal, the stale-action notice, and a press that got no answer, focusable", async () => {
+    const refused = await render({
+      ok: false,
+      line: "line_1",
+      code: "insufficient_inventory",
+      message: "We don't have that many of this piece. Try a smaller number.",
+    })
+    const notice =
+      /<div data-slot="notice" class="[^"]*\bbg-rani-soft\b[^"]*"><svg[^>]*><\/svg><span>We don(&#x27;|')t have that many of this piece\. Try a smaller number\.<\/span><\/div>/
+    expect(lineOf(refused, "Sabai basket with lid")).toMatch(notice)
+    expect(lineOf(refused, "Kantha stole in indigo")).not.toMatch(notice)
+
+    const stale = await render({
+      ok: false,
+      line: "line_2",
+      code: "stale_action",
+      message: STALE_ACTION_MESSAGE,
+    })
+    expect(lineOf(stale, "Kantha stole in indigo")).toMatch(
+      /<div data-slot="notice" class="[^"]*\bbg-khadi\b[^"]*"><svg[^>]*><\/svg><span>This page is out of date\. Refresh it to carry on\.<\/span><\/div>/
+    )
+
+    const unanswered = await render({
+      ok: false,
+      line: "line_1",
+      code: "connection_failed",
+      message: "Check your connection, then try again.",
+    })
+    expect(lineOf(unanswered, "Sabai basket with lid")).toMatch(
+      /<div data-slot="notice" class="[^"]*\bbg-rani-soft\b[^"]*" tabindex="-1"><svg[^>]*><\/svg><p><span class="block font-bold">We didn(&#x27;|')t hear back from the stall<\/span> <span class="block text-small">Check your connection, then try again\.<\/span><\/p><\/div>/
+    )
+    expect(lineOf(unanswered, "Kantha stole in indigo")).not.toContain("hear back")
+
+    // A failure of a line that has gone is said in the status region alone.
+    const gone = await render({
+      ok: false,
+      line: "line_9",
+      code: "bag_changed",
+      message: "Your bag has changed. Check it and try again.",
+    })
+    expect(gone.match(/Your bag has changed/g)).toHaveLength(1)
+    expect(gone.match(STATUS)?.[1]).toBe("Your bag has changed. Check it and try again.")
   })
 })

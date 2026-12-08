@@ -33,7 +33,13 @@ export function EmptyState({
     >
       <div>
         {aside}
-        <Heading className={cn(HEADING[Heading], "text-kajal", aside && "mt-1")}>{heading}</Heading>
+        {/* A page's one h1 can take the focus, as after a removal empties the bag (ADR 0085). */}
+        <Heading
+          tabIndex={Heading === "h1" ? -1 : undefined}
+          className={cn(HEADING[Heading], "text-kajal", aside && "mt-1")}
+        >
+          {heading}
+        </Heading>
       </div>
       <p className="max-w-measure text-body text-kajal">{sentence}</p>
       {action}

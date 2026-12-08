@@ -323,3 +323,34 @@ export function askedQuantity(value: FormDataEntryValue | null): number | null {
   const quantity = Number(value)
   return quantity <= MAX_QUANTITY ? quantity : null
 }
+
+/** What Undo posts to put a removed line back: its piece, its variant and how many it held. */
+export type UndoPayload = Readonly<{ handle: string; variant: string; quantity: number }>
+
+/**
+ * A removed line, in words the server writes: "Removed …." for the status region, what Undo adds
+ * back, and what Undo says when the stall can't take the piece back.
+ */
+export type RemovedView = Readonly<{ message: string; undo: UndoPayload | null; refused: string }>
+
+/**
+ * A removed line's words, under the cart's own title. A line whose piece Medusa no longer names
+ * has no Undo, since the add couldn't read the piece back. Medusa's stock refusal doesn't say
+ * whether the piece sold or has fewer left than the line held, so `refused` says what is true of
+ * both.
+ */
+export function removedView(line: BagLine): RemovedView {
+  return {
+    message: `Removed ${line.title}.`,
+    undo:
+      line.handle && line.variantId
+        ? { handle: line.handle, variant: line.variantId, quantity: line.quantity }
+        : null,
+    refused: `We don't have enough of ${line.title} left to put it back.`,
+  }
+}
+
+/** The phrase the status region says after a quantity changes: the quantity, then the bag's sum. */
+export function quantityAnnouncement(bag: Bag, quantity: number): string {
+  return `Quantity ${quantity}. Subtotal ${formatINR(bag.subtotal)}.`
+}

@@ -955,6 +955,107 @@ test("a piece that sells while it is in a bag says so, and stays in the list wit
   }
 })
 
+// The store's own cases for what a press on a bag line answers (ADR 0085), until the toast lets the
+// old failure case above run (lesson 82). The status region is the page's one, in main.
+const bagStatus = (page: Page) => page.getByRole("main").getByRole("status")
+
+/** Opens the bag with the batch piece in it, once. */
+async function openBagWithBatch(page: Page) {
+  await openBatch(page)
+  const drawer = await addToBag(page)
+  await drawer.getByRole("link", { name: "View bag" }).click()
+  await expectPageHeading(page, "Your bag")
+}
+
+test("a press on a bag line runs in place, a second press sends nothing, and the status region says the new quantity", async ({
+  page,
+}) => {
+  await openBagWithBatch(page)
+  const { line, plus, remove, quantity } = bagLine(page, BATCH.title)
+  await expect(bagStatus(page)).toHaveText("")
+
+  // The stall's answer is held until the running press has been seen.
+  let posts = 0
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  await page.route("**/bag", async (route) => {
+    if (route.request().method() === "POST") {
+      posts += 1
+      await held
+    }
+    await route.fallback()
+  })
+
+  await plus.click()
+  await expect(line.locator("form")).toHaveAttribute("aria-busy", "true")
+  // The quantity asked for, in dust, and every button of the line turned off.
+  await expect(quantity).toContainText("Quantity 2")
+  await expect(plus).toHaveAttribute("aria-disabled", "true")
+  await expect(remove).toHaveAttribute("aria-disabled", "true")
+  // Pressed again while it runs: nothing is sent.
+  await plus.click({ force: true })
+  answer()
+
+  await expect(bagStatus(page)).toHaveText("Quantity 2. Subtotal ₹1,900.")
+  await expect(line.locator("form")).not.toHaveAttribute("aria-busy")
+  await expect(line).toContainText("₹950 each")
+  await expect(plus).toBeFocused()
+  expect(posts).toBe(1)
+  await page.unroute("**/bag")
+  await expectAccessible(page)
+})
+
+test("a failure stays under the line it was pressed on, and a removal gives the focus to the heading", async ({
+  page,
+}) => {
+  await openBagWithBatch(page)
+  const { line, plus, remove } = bagLine(page, BATCH.title)
+
+  // A page left open across a deploy: the new build has no such action.
+  await answerAsAfterADeploy(page)
+  await plus.click()
+  await expect(line.getByText(STALE)).toBeVisible()
+  await expect(bagStatus(page)).toHaveText(STALE)
+  // The pressed button keeps the focus: its line is still there.
+  await expect(plus).toBeFocused()
+  await expectAccessible(page)
+  await page.unroute("**/*")
+
+  // The removed line takes its Remove away, so the heading takes the focus, and the status
+  // region, still in the page as the bag empties, says what went.
+  await remove.click()
+  const empty = page.getByRole("heading", { level: 1, name: "Your bag is empty" })
+  await expect(empty).toBeFocused()
+  await expect(bagStatus(page)).toHaveText(`Removed ${BATCH.title}.`)
+})
+
+test("with the page's scripts blocked, a bag line's plus and Remove post the form and the bag comes back", async ({
+  page,
+}) => {
+  await page.route("**/_next/static/**/*.js*", (route) => route.abort())
+  /** A press's plain post: the answer is a redirect to the bag, loaded afresh (ADR 0085). */
+  const posted = async (press: () => Promise<void>) => {
+    const [answer] = await Promise.all([
+      page.waitForResponse((response) => response.request().method() === "POST"),
+      page.waitForEvent("load"),
+      press(),
+    ])
+    expect(answer.status()).toBe(303)
+    await expect(page).toHaveURL(/\/bag$/)
+  }
+
+  await openBatch(page)
+  await Promise.all([page.waitForEvent("load"), buyRow(page).add.click()])
+  await page.goto("/bag")
+  const { line, plus, remove, quantity } = bagLine(page, BATCH.title)
+  await expect(quantity).toContainText("Quantity 1")
+  await posted(() => plus.click())
+  await expect(quantity).toContainText("Quantity 2")
+  await posted(() => remove.click())
+  await expect(line).toHaveCount(0)
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your bag is empty")
+})
+
 test.skip("slice 49: a changed bag says so once, and Update my bag fixes every line, after which Checkout is on", async ({
   page,
 }) => {
