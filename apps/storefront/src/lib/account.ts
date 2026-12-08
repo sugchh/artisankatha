@@ -1,4 +1,3 @@
-import { EMAIL_MAX, PASSWORD_LENGTH, normalizeEmail } from "@artisankatha/shared"
 import { z } from "zod"
 
 /** The most letters a name holds, as on an address. */
@@ -13,22 +12,6 @@ export function field(form: FormData, name: string): string {
 /** Whether a text can be a name: something, and no more letters than a name holds. */
 export function isName(text: string | undefined): boolean {
   return text !== undefined && text !== "" && text.length <= NAME_MAX
-}
-
-/** What a shopper gives to sign in. */
-export type AskedSignIn = Readonly<{ email: string; password: string }>
-
-/** The sign-in that a form asks for, or null when a field is missing or too long. */
-export function askedSignIn(form: FormData): AskedSignIn | null {
-  const email = normalizeEmail(field(form, "email"))
-  const password = form.get("password")
-  if (typeof password !== "string") return null
-
-  // Register's minimum isn't asked here: the rule for a new password can change later.
-  const length = [...password].length
-  if (email === "" || email.length > EMAIL_MAX) return null
-  if (length === 0 || length > PASSWORD_LENGTH.max) return null
-  return { email, password }
 }
 
 /** The session cookie for a site's address: its name, and the flags a browser keeps it under. */
@@ -53,18 +36,6 @@ const TOKEN = /^[\w-]+\.[\w-]+\.[\w-]+$/
 /** Whether a text from a cookie can be a token. */
 export function isToken(text: string): boolean {
   return TOKEN.test(text)
-}
-
-// What Sign in says when it refuses. The address carries a key, the page a sentence. Register
-// keeps its own keys (register-form.ts).
-const REFUSALS: Readonly<Record<string, string>> = {
-  // One sentence for a wrong password and for an email with no account: a stranger learns nothing.
-  signin: "That email and password don't match. Check both, then try again.",
-}
-
-/** The sentence for a refusal's key from the address, or null for a key that no page knows. */
-export function refusalMessage(key: unknown): string | null {
-  return typeof key === "string" && Object.hasOwn(REFUSALS, key) ? REFUSALS[key]! : null
 }
 
 // What the store reads in a token, unchecked: whose it is and when it ends. Its signature is the

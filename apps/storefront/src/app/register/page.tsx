@@ -9,7 +9,7 @@ import { inputStyles, labelStyles } from "@/components/ui/input-styles"
 import { Notice } from "@/components/ui/notice"
 import { NAME_MAX, isName } from "@/lib/account"
 import { register } from "@/lib/actions/register"
-import { safeReturnPath } from "@/lib/auth-return-path"
+import { safeReturnPath, signInPath } from "@/lib/auth-return-path"
 import { pageContainer } from "@/lib/layout"
 import { readRegistration } from "@/lib/medusa/cookies"
 import { REGISTER_REFUSALS, firstValue, refusalOf, type RegisterField } from "@/lib/register-form"
@@ -64,12 +64,14 @@ export default async function RegisterPage({ searchParams }: Props) {
 
   return (
     <div className={`${pageContainer} py-12`}>
-      <div className="mx-auto flex max-w-110 flex-col gap-6">
+      <div className="mx-auto flex max-w-drawer flex-col gap-6">
         <div>
           <h1 id="register-heading" className="text-h1">
             Create an account
           </h1>
-          <p className="mt-2 text-dust">Keep your orders, invoices and addresses in one place.</p>
+          <p className="mt-2 text-lead text-dust">
+            Keep your orders, invoices and addresses in one place.
+          </p>
         </div>
         {failed ? (
           <Notice kind="danger" id="register-failed">
@@ -171,8 +173,8 @@ export default async function RegisterPage({ searchParams }: Props) {
             Create account
           </button>
         </form>
-        <p className="text-center">
-          Already have an account? <Link href="/login">Sign in</Link>
+        <p>
+          Already have an account? <Link href={signInPath(returnTo)}>Sign in</Link>
         </p>
       </div>
     </div>
