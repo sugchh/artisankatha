@@ -125,6 +125,24 @@
   --ease-in: cubic-bezier(0.42, 0, 1, 1);
   --default-transition-duration: 120ms;
   --default-transition-timing-function: var(--ease-out);
+  /* The bag's toast rises 8 px and fades in over 200 ms (DESIGN.md, Toast). */
+  --animate-toast-in: toast-in 200ms var(--ease-out);
+}
+
+/* A keyframe animation, not a transition: the toast's frame is in the page before it shows, so
+   there is no first style for @starting-style. Under reduced motion it fades in where it stands. */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    translate: 0 0.5rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+    }
+  }
 }
 
 /* The names shadcn's parts are written with, each pointing at the Haat colour for its job. Only a
@@ -161,6 +179,14 @@
   initial-value: 0px;
 }
 
+/* The room the bag's toast takes while it shows: its slip's height and the gap under it, which the
+   toast measures and writes on the root (bag-toast.tsx), and 0 without a toast. */
+@property --toast-height {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 :root {
   color-scheme: light;
   /* The focus ring's two parts: a 2 px kajal line, and a haldi-soft halo outside it. */
@@ -176,12 +202,14 @@
     caret-color: var(--color-kajal);
     scrollbar-color: var(--color-sutli) var(--color-cotton);
     /* The room the browser keeps free when it scrolls a focused control into view: 16 px at the
-       top, and at the foot the phone's buy bar and 16 px more. */
-    scroll-padding-block: 1em calc(var(--buy-bar-height) + 1em);
+       top, and at the foot the phone's buy bar, the toast's room and 16 px more. */
+    scroll-padding-block: 1em calc(var(--buy-bar-height) + var(--toast-height) + 1em);
   }
+  /* A toast never covers the end of the page: the body keeps its room while it shows. */
   body {
     font-size: var(--text-body);
     line-height: var(--text-body--line-height);
+    padding-bottom: var(--toast-height);
   }
   /* Below 768 px the body holds the buy bar's track (buy-bar.tsx). While a page shows the bar, the
      scroll padding counts its height, 76 px or the bag's 108 px at the default size, which grows

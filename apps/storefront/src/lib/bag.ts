@@ -225,6 +225,8 @@ type LineStepper = Readonly<{ down: number | null; up: number | null; note: stri
 /** What the bag page shows for one line, every word written on the server. */
 export type LineView = Readonly<{
   id: string
+  /** The piece's variant, or null once it has gone: Undo's line is found by it, under a new id. */
+  variant: string | null
   title: string
   /** The way back to the piece, or null for a piece the stall no longer shows. */
   href: string | null
@@ -288,7 +290,12 @@ export function lineView(
   piece: PieceDetail | null | typeof UNREAD,
   available: Available
 ): LineView {
-  const base = { id: line.id, price: formatINR(line.total), quantity: line.quantity }
+  const base = {
+    id: line.id,
+    variant: line.variantId,
+    price: formatINR(line.total),
+    quantity: line.quantity,
+  }
   if (piece === null || (piece !== UNREAD && piece.variantId !== line.variantId)) {
     return {
       ...base,
@@ -328,8 +335,8 @@ export function askedQuantity(value: FormDataEntryValue | null): number | null {
 export type UndoPayload = Readonly<{ handle: string; variant: string; quantity: number }>
 
 /**
- * A removed line, in words the server writes: "Removed …." for the status region, what Undo adds
- * back, and what Undo says when the stall can't take the piece back.
+ * A removed line, in words the server writes: "Removed …." for the toast, what Undo adds back, and
+ * what the toast says when the stall can't take the piece back.
  */
 export type RemovedView = Readonly<{ message: string; undo: UndoPayload | null; refused: string }>
 
