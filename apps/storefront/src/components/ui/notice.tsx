@@ -8,9 +8,10 @@ import type { ComponentProps } from "react"
 // an error an alert, an information notice none. The old file builds its classes with cva; here
 // they are a table of finished strings, as `button-variants.ts` keeps the buttons' (ADR 0036), so
 // the store adds no package for four strings. It takes no className: a notice looks one way, so an
-// island renders it without the merge engine.
+// island renders it without the merge engine. The icon's rules reach only the notice's own icon, its
+// child, so a button's spinner inside the notice keeps the button's place (ADR 0087).
 const BASE =
-  "flex max-w-measure gap-3 rounded-sm border border-transparent bg-clip-padding p-4 text-body [&_svg]:mt-0.5 [&_svg]:size-5 [&_svg]:shrink-0"
+  "flex max-w-measure gap-3 rounded-sm border border-transparent bg-clip-padding p-4 text-body [&>svg]:mt-0.5 [&>svg]:size-5 [&>svg]:shrink-0"
 
 const KINDS = {
   success: { classes: "bg-neem-soft text-neem", role: "status" },

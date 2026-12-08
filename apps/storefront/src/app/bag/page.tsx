@@ -1,8 +1,13 @@
-import { ArrowLeftIcon, ArrowRightIcon, InfoIcon } from "lucide-react"
+import { ArrowLeftIcon, ArrowRightIcon, InfoIcon, TriangleAlertIcon } from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
 
-import { BagForms, BagLineForm } from "@/components/commerce/bag-line-forms"
+import {
+  BagForms,
+  BagLineForm,
+  BagUpdate,
+  BagUpdateFailure,
+} from "@/components/commerce/bag-line-forms"
 import { BuyBar } from "@/components/commerce/buy-bar"
 import { CheckoutLink } from "@/components/commerce/checkout-link"
 import { OrderSummary } from "@/components/commerce/order-summary"
@@ -14,7 +19,7 @@ import { Photograph, type PhotoFetch } from "@/components/piece/photograph"
 import { StockMarkIcon } from "@/components/piece/stock-line"
 import { buttonVariants, rowButton } from "@/components/ui/button-variants"
 import { Notice } from "@/components/ui/notice"
-import type { Bag, LineView } from "@/lib/bag"
+import { bagChange, type Bag, type BagChange, type LineView } from "@/lib/bag"
 import { pieces } from "@/lib/copy"
 import { readBag } from "@/lib/data/bag"
 import { readLines } from "@/lib/data/bag-lines"
@@ -35,10 +40,12 @@ export const metadata: Metadata = { title: "Your bag", robots: { index: false, f
 // narrower than 16rem, as with the text enlarged, the lines' basis grows to the whole row (the
 // shortfall times 999, held to the row by its max-width), so the summary goes under them.
 const COLUMNS = "mt-8 lg:flex lg:flex-wrap lg:gap-x-[calc(100%/12+1.625rem)] lg:gap-y-10"
+// The lines' column, with the changed bag's notice over the lines while it shows.
+const LINES_COLUMN =
+  "max-w-measure lg:max-w-full lg:min-w-0 lg:flex-[0_1_max(700%/12-0.625rem,(17rem-100%/3)*999)]"
 // Lines are rows of comparable data, so 1 px jute rules part them and nothing boxes them. The list
 // is a container, so a line can give way to the room the list has (LINE).
-const LINES =
-  "@container max-w-measure divide-y-1 divide-jute border-y-1 border-jute lg:max-w-full lg:min-w-0 lg:flex-[0_1_max(700%/12-0.625rem,(17rem-100%/3)*999)]"
+const LINES = "@container divide-y-1 divide-jute border-y-1 border-jute"
 // From 1,024 px the summary stays in view while a long bag's lines scroll, 24 px under the top of
 // the screen, on a screen tall enough to hold it (40rem). Slice 23, which pins the header's row,
 // moves the 24 px under the row.
@@ -57,6 +64,12 @@ const WORDS = "min-w-0 @max-[12rem]:mt-3"
 // 120 ms (DESIGN.md): the line's amount, and the bag's sums and sentence (ADR 0085).
 const MUTED_WHILE_LINE_BUSY = "transition-colors group-has-[form[aria-busy=true]]/line:text-dust"
 const MUTED_WHILE_BAG_BUSY = "transition-colors group-has-[form[aria-busy=true]]/bag:text-dust"
+// A line's amount, at the right on the name's baseline. A changed line's turns dust while Update
+// my bag runs too, since its answer moves it (ADR 0087).
+const AMOUNT = `ml-auto text-right tabular-nums ${MUTED_WHILE_LINE_BUSY}`
+const CHANGED_AMOUNT = `${AMOUNT} group-has-[form[data-bag-update][aria-busy=true]]/bag:text-dust`
+/** The id of the changed bag's words, which Checkout names as its reason while it waits. */
+const CHANGED_ID = "bag-changed"
 /** The id of a line's notice of what changed, which a stopped plus names as its reason. */
 const noticeId = (lineId: string) => `notice-${lineId}`
 const LINE_FORM = "col-span-2 mt-4 md:col-span-1 md:col-start-2 @max-[12rem]:col-span-1"
@@ -133,7 +146,7 @@ function Line({ line, fetch }: { line: LineView; fetch: PhotoFetch }) {
               )}
             </h2>
           </div>
-          <div className={`ml-auto text-right tabular-nums ${MUTED_WHILE_LINE_BUSY}`}>
+          <div className={line.fix === null ? AMOUNT : CHANGED_AMOUNT}>
             <p className="font-bold">{line.price}</p>
             {line.each || line.stepper ? (
               // Its room is kept while a press can change the quantity, so "₹950 each" arriving
@@ -177,6 +190,29 @@ function Line({ line, fetch }: { line: LineView; fetch: PhotoFetch }) {
   )
 }
 
+/**
+ * The changed bag's notice (DESIGN.md, A changed bag): a warning over the lines that says once how
+ * many pieces changed and what to do, with Update my bag, and its failure under it. Its words,
+ * without the button, are Checkout's reason while it waits.
+ */
+function ChangedBag({ change }: { change: BagChange }) {
+  return (
+    <div className="mb-6 lg:mb-8">
+      <Notice kind="warning">
+        <TriangleAlertIcon aria-hidden="true" focusable="false" />
+        <div className="min-w-0 flex-1">
+          <p id={CHANGED_ID}>
+            <span className="block font-bold">{change.lead}</span>{" "}
+            <span className="block text-small">{change.rest}</span>
+          </p>
+          <BagUpdate fixes={change.fixes} />
+        </div>
+      </Notice>
+      <BagUpdateFailure />
+    </div>
+  )
+}
+
 /** The way back to the shop, in a link's look with its arrow. */
 function KeepBrowsing({ className }: { className: string }) {
   return (
@@ -196,43 +232,50 @@ export const instant = false
  * while the lines scroll. Below 768 px the summary's Checkout gives way to the phone's buy bar,
  * which holds the total over its own (ADR 0081). A press on a line answers in place: the line
  * shows the press running and any failure, and the status region says what changed (ADR 0085). A
- * removal or a failure shows in the toast, whose Undo puts a removed piece back (ADR 0086).
+ * removal or a failure shows in the toast, whose Undo puts a removed piece back (ADR 0086). While a
+ * line can't be bought as it stands, the changed bag's notice says so over the lines, and both
+ * Checkouts wait for its Update my bag (ADR 0087).
  */
 export default async function BagPage() {
-  const bag = await readBag()
-  const content =
-    bag && bag.count > 0 ? (
-      await withLines(bag)
-    ) : (
-      <EmptyBag newest={await readNewest(JUST_IN_ROW)} />
-    )
   // The line forms' state, the status region and the toast hold the page whichever the bag shows,
   // so they stay in place as the last line goes, and a removal that empties the bag is said. The
-  // toast takes the focus when the line pressed for it is no longer among these.
-  return <BagForms lineIds={bag ? bag.lines.map((line) => line.id) : []}>{content}</BagForms>
-}
-
-/** Only a bag with pieces asks Medusa what delivering it costs, and for the pieces and their stock. */
-async function withLines(bag: Bag) {
+  // toast takes the focus when the line pressed for it is no longer among the lines drawn.
+  const bag = await readBag()
+  if (!bag || bag.count === 0) {
+    return (
+      <BagForms lineIds={[]}>
+        <EmptyBag newest={await readNewest(JUST_IN_ROW)} />
+      </BagForms>
+    )
+  }
+  // Only a bag with pieces asks Medusa what delivering it costs, and for the pieces and their stock.
   const [delivery, lines] = await Promise.all([readDelivery(), readLines(bag)])
-  return <BagWithLines bag={bag} lines={lines} delivery={delivery} />
+  return (
+    <BagForms lineIds={bag.lines.map((line) => line.id)}>
+      <BagWithLines bag={bag} lines={lines} change={bagChange(lines)} delivery={delivery} />
+    </BagForms>
+  )
 }
 
 /**
- * A bag with pieces: the count and the way back to the shop, each line, and the summary. The h1
- * takes the focus when an answer takes away the button that held it, or when the toast closes
- * while holding it.
+ * A bag with pieces: the count and the way back to the shop, the changed bag's notice while it
+ * shows, each line, and the summary. The h1 takes the focus when an answer takes away the button
+ * that held it, or when the toast closes while holding it.
  */
 function BagWithLines({
   bag,
   lines,
+  change,
   delivery,
 }: {
   bag: Bag
   lines: readonly LineView[]
+  change: BagChange | null
   delivery: Delivery | null
 }) {
   const { rows, total, note } = orderSums(bag.subtotal, delivery)
+  // Checkout waits while the bag has changed, tied to the notice's words.
+  const reasons = change ? [CHANGED_ID] : []
   // The bar shows what the order comes to: the total, or the subtotal while there is none.
   const due = total ?? rows[0]
   return (
@@ -245,15 +288,18 @@ function BagWithLines({
         <KeepBrowsing className="-mr-2 ml-auto max-md:hidden" />
       </div>
       <div className={COLUMNS}>
-        <ul role="list" className={LINES}>
-          {lines.map((line, index) => (
-            <Line key={line.id} line={line} fetch={lineFetch(index)} />
-          ))}
-        </ul>
+        <div className={LINES_COLUMN}>
+          {change ? <ChangedBag change={change} /> : null}
+          <ul role="list" className={LINES}>
+            {lines.map((line, index) => (
+              <Line key={line.id} line={line} fetch={lineFetch(index)} />
+            ))}
+          </ul>
+        </div>
         <div className={SUMMARY}>
           <OrderSummary rows={rows} total={total}>
             {note ? <p className={`mt-3 text-small ${MUTED_WHILE_BAG_BUSY}`}>{note}</p> : null}
-            <CheckoutLink className={`mt-4 ${rowButton()} max-md:hidden`} />
+            <CheckoutLink className={`mt-4 ${rowButton()} max-md:hidden`} reasons={reasons} />
           </OrderSummary>
           {/* On a phone the way back follows the summary. */}
           <KeepBrowsing className="mt-6 -ml-2 md:hidden" />
@@ -266,7 +312,7 @@ function BagWithLines({
           <dt className="text-small text-dust">{due.label}</dt>
           <dd className="ml-auto text-lead font-bold tabular-nums">{due.amount}</dd>
         </dl>
-        <CheckoutLink className={rowButton()} />
+        <CheckoutLink className={rowButton()} reasons={reasons} />
       </BuyBar>
     </div>
   )
