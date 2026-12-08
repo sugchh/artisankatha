@@ -1,11 +1,18 @@
+import { PASSWORD_HINT, PASSWORD_LENGTH } from "@artisankatha/shared"
+import { CircleAlertIcon } from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
 
 import { rowButton } from "@/components/ui/button-variants"
+import { FieldError } from "@/components/ui/field-error"
 import { inputStyles, labelStyles } from "@/components/ui/input-styles"
-import { NAME_MAX, PASSWORD_LENGTH, refusalMessage } from "@/lib/account"
-import { register } from "@/lib/actions/account"
+import { Notice } from "@/components/ui/notice"
+import { EMAIL_MAX, NAME_MAX, isName } from "@/lib/account"
+import { register } from "@/lib/actions/register"
+import { safeReturnPath } from "@/lib/auth-return-path"
 import { pageContainer } from "@/lib/layout"
+import { readRegistration } from "@/lib/medusa/cookies"
+import { REGISTER_REFUSALS, firstValue, refusalOf, type RegisterField } from "@/lib/register-form"
 
 // Register is for a person, so a search engine is asked to leave this page out.
 export const metadata: Metadata = {
@@ -21,9 +28,40 @@ const FIELD = `${inputStyles} mt-2`
 // Nothing of this page shows before its reads answer, so it may block (ADR 0048).
 export const instant = false
 
-/** Register: a form for a shopper's names, email and new password. It posts to `register`. */
+/** The ids a field's aria-describedby names, in order, or none. */
+function idList(...ids: (string | false | undefined)[]): string | undefined {
+  return ids.filter(Boolean).join(" ") || undefined
+}
+
+/**
+ * Register: a form for a shopper's names, email and new password, posting to `register`. A refusal
+ * comes back by its key in the address and sits under the part of the form it is about, or above
+ * the form, and that part takes the focus. The names and the email come back from the
+ * registration cookie, the password never (ADR 0088).
+ */
 export default async function RegisterPage({ searchParams }: Props) {
-  const refusal = refusalMessage((await searchParams).error)
+  const [query, registration] = await Promise.all([searchParams, readRegistration()])
+  const returnTo = safeReturnPath(firstValue(query.next))
+  const refusal = refusalOf(REGISTER_REFUSALS, query.error)
+  const answer = refusal ? REGISTER_REFUSALS[refusal] : null
+  const errorOf = (part: RegisterField | null) =>
+    answer?.field === part ? answer.message : undefined
+  const namesError = errorOf("names")
+  const emailError = errorOf("email")
+  const passwordError = errorOf("password")
+  const failed = errorOf(null)
+  // The fields a refusal is about, from the top. The first of them takes the focus. After a
+  // failure no field is wrong, but the password comes back empty, so the focus goes there.
+  const invalid = {
+    first_name: namesError !== undefined && !isName(registration?.first_name),
+    last_name: namesError !== undefined && !isName(registration?.last_name),
+    email: emailError !== undefined,
+    password: passwordError !== undefined,
+  }
+  const focus =
+    (["first_name", "last_name", "email", "password"] as const).find((name) => invalid[name]) ??
+    (failed ? "password" : undefined)
+
   return (
     <div className={`${pageContainer} py-12`}>
       <div className="mx-auto flex max-w-110 flex-col gap-6">
@@ -33,43 +71,53 @@ export default async function RegisterPage({ searchParams }: Props) {
           </h1>
           <p className="mt-2 text-dust">Keep your orders, invoices and addresses in one place.</p>
         </div>
-        {refusal ? (
-          <p
-            id="register-refusal"
-            role="alert"
-            className="rounded-sm bg-rani-soft px-4 py-3 font-bold"
-          >
-            {refusal}
-          </p>
+        {failed ? (
+          <Notice kind="danger" id="register-failed">
+            <CircleAlertIcon aria-hidden="true" focusable="false" />
+            <p>{failed}</p>
+          </Notice>
         ) : null}
         <form action={register} aria-labelledby="register-heading" className="flex flex-col gap-5">
-          <div className="grid grid-cols-2 gap-3">
-            <div className="min-w-0">
-              <label htmlFor="register-first-name" className={labelStyles}>
-                First name
-              </label>
-              <input
-                id="register-first-name"
-                name="first_name"
-                autoComplete="given-name"
-                required
-                maxLength={NAME_MAX}
-                className={FIELD}
-              />
+          <input type="hidden" name="next" value={returnTo} />
+          <div>
+            {/* Side by side while each name has 9rem, so with the text enlarged they take a row each. */}
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3">
+              <div className="min-w-0">
+                <label htmlFor="register-first-name" className={labelStyles}>
+                  First name
+                </label>
+                <input
+                  id="register-first-name"
+                  autoFocus={focus === "first_name"}
+                  name="first_name"
+                  autoComplete="given-name"
+                  required
+                  maxLength={NAME_MAX}
+                  defaultValue={registration?.first_name}
+                  aria-invalid={invalid.first_name || undefined}
+                  aria-describedby={idList(invalid.first_name && "register-names-error")}
+                  className={FIELD}
+                />
+              </div>
+              <div className="min-w-0">
+                <label htmlFor="register-last-name" className={labelStyles}>
+                  Last name
+                </label>
+                <input
+                  id="register-last-name"
+                  autoFocus={focus === "last_name"}
+                  name="last_name"
+                  autoComplete="family-name"
+                  required
+                  maxLength={NAME_MAX}
+                  defaultValue={registration?.last_name}
+                  aria-invalid={invalid.last_name || undefined}
+                  aria-describedby={idList(invalid.last_name && "register-names-error")}
+                  className={FIELD}
+                />
+              </div>
             </div>
-            <div className="min-w-0">
-              <label htmlFor="register-last-name" className={labelStyles}>
-                Last name
-              </label>
-              <input
-                id="register-last-name"
-                name="last_name"
-                autoComplete="family-name"
-                required
-                maxLength={NAME_MAX}
-                className={FIELD}
-              />
-            </div>
+            {namesError ? <FieldError id="register-names-error">{namesError}</FieldError> : null}
           </div>
           <div>
             <label htmlFor="register-email" className={labelStyles}>
@@ -82,10 +130,14 @@ export default async function RegisterPage({ searchParams }: Props) {
               autoComplete="username"
               spellCheck={false}
               required
-              autoFocus={refusal !== null}
-              aria-describedby={refusal ? "register-refusal" : undefined}
+              maxLength={EMAIL_MAX}
+              defaultValue={registration?.email}
+              autoFocus={focus === "email"}
+              aria-invalid={invalid.email || undefined}
+              aria-describedby={idList(emailError && "register-email-error")}
               className={FIELD}
             />
+            {emailError ? <FieldError id="register-email-error">{emailError}</FieldError> : null}
           </div>
           <div>
             <label htmlFor="register-password" className={labelStyles}>
@@ -99,12 +151,21 @@ export default async function RegisterPage({ searchParams }: Props) {
               required
               minLength={PASSWORD_LENGTH.min}
               maxLength={PASSWORD_LENGTH.max}
-              aria-describedby="register-password-hint"
+              autoFocus={focus === "password"}
+              aria-invalid={invalid.password || undefined}
+              aria-describedby={idList(
+                failed && "register-failed",
+                "register-password-hint",
+                passwordError && "register-password-error"
+              )}
               className={FIELD}
             />
             <p id="register-password-hint" className="mt-2 text-small text-dust">
-              {PASSWORD_LENGTH.min} to {PASSWORD_LENGTH.max} characters.
+              {PASSWORD_HINT}
             </p>
+            {passwordError ? (
+              <FieldError id="register-password-error">{passwordError}</FieldError>
+            ) : null}
           </div>
           <button type="submit" className={rowButton()}>
             Create account
