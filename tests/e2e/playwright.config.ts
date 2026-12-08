@@ -59,6 +59,16 @@ export default defineConfig({
         viewport: { width: 1280, height: 800 },
       },
     },
+    // Register makes accounts of its own and reads no piece, so it runs beside the journeys.
+    {
+      name: "account",
+      testMatch: "account/**/*.spec.ts",
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: STOREFRONT,
+        viewport: { width: 1280, height: 800 },
+      },
+    },
     {
       name: "admin",
       testMatch: "admin/**/*.spec.ts",
