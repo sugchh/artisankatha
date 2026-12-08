@@ -13,8 +13,8 @@ import { redisClient } from "./redis"
 // shopper's address, a cart, a payment attempt or an email. A hit adds one to the subject's
 // counter, the first hit starts the window, and every hit past the limit is refused until the
 // window ends. The ceilings are generous on purpose, since many Indian shoppers share one address
-// through their carrier. Register counts the two account rows now; each other row joins with its
-// route: sign-in next, then the delivery check and the payment attempts.
+// through their carrier. Register and Sign in count the two account rows; each other row joins
+// with its route: the delivery check and the payment attempts.
 export const RATE_LIMITS = {
   "payment_attempt_start:cart": { limit: 10, windowMs: 10 * 60_000 },
   "payment_attempt_start:ip": { limit: 30, windowMs: 10 * 60_000 },
@@ -32,10 +32,13 @@ type IpScope = Extract<RateLimitScope, `${string}:ip`>
 
 /**
  * What the limiter needs from its store: count one hit on a key inside a window, and say how many
- * milliseconds the window has left. Redis is the store below; a test passes one of its own.
+ * milliseconds the window has left; and, for a sign-in that worked, take one hit back or drop a
+ * key. Redis is the store below; a test passes one of its own.
  */
 export interface RateLimitCounter {
   hit(key: string, windowMs: number): Promise<{ count: number; ttlMs: number }>
+  unhit(key: string, windowMs: number): Promise<void>
+  clear(key: string): Promise<void>
 }
 
 export type RateLimitVerdict = { allowed: true } | { allowed: false; retryAfterSeconds: number }
@@ -90,6 +93,14 @@ export function redisCounter(redis: Redis): RateLimitCounter {
       })
       return { count, ttlMs }
     },
+    // A window that ended between the hit and its take-back leaves a count of -1. It gets an
+    // expiry too, so no key outlives a window.
+    async unhit(key, windowMs) {
+      await redis.multi().decr(key).pexpire(key, windowMs, "NX").exec()
+    },
+    async clear(key) {
+      await redis.del(key)
+    },
   }
 }
 
@@ -129,7 +140,8 @@ type AccountRow = "sign_in" | "account_request"
 /**
  * Counts an account request against its row's two buckets, the address and the email, and throws
  * `rate_limited` once either is spent. Every request counts before it is answered, so a burst
- * sent at once can't slip past the count.
+ * sent at once can't slip past the count. A sign-in that works is then forgotten (forgetSignIn),
+ * so Sign in's row counts failures only.
  */
 export async function enforceAccountRateLimits(
   req: Pick<MedusaRequest, "headers">,
@@ -139,6 +151,25 @@ export async function enforceAccountRateLimits(
 ): Promise<void> {
   await enforceRateLimit(counter, `${row}:ip`, ipSubject(clientIp(req)))
   await enforceRateLimit(counter, `${row}:email`, email)
+}
+
+/**
+ * A sign-in that worked (ADR 0093): the email's failures are cleared, and the address takes back
+ * this one try without losing its failures. A shopper's own sign-ins never reopen an address's
+ * guesses at other accounts.
+ */
+export async function forgetSignIn(
+  req: Pick<MedusaRequest, "headers">,
+  email: string,
+  counter: RateLimitCounter = redisCounter(redisClient())
+): Promise<void> {
+  await Promise.all([
+    counter.clear(rateLimitKey("sign_in:email", email)),
+    counter.unhit(
+      rateLimitKey("sign_in:ip", ipSubject(clientIp(req))),
+      RATE_LIMITS["sign_in:ip"].windowMs
+    ),
+  ])
 }
 
 /**
