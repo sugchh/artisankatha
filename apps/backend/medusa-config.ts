@@ -12,6 +12,10 @@ const razorpay =
     ? [{ resolve: "./src/modules/razorpay", id: "razorpay", options: { ...config.razorpay } }]
     : []
 
+// Each new password's scrypt hash: an OWASP line with the memory of Medusa's default, 32 MiB, and
+// three times its work (ADR 0089). A hash keeps its own settings, so an older one still checks.
+const PASSWORD_HASH = { logN: 15, r: 8, p: 3 }
+
 module.exports = defineConfig({
   projectConfig:
     config.phase === "run"
@@ -27,5 +31,19 @@ module.exports = defineConfig({
           },
         }
       : undefined,
-  modules: [{ resolve: "@medusajs/medusa/payment", options: { providers: razorpay } }],
+  modules: [
+    { resolve: "@medusajs/medusa/payment", options: { providers: razorpay } },
+    {
+      resolve: "@medusajs/medusa/auth",
+      options: {
+        providers: [
+          {
+            resolve: "@medusajs/medusa/auth-emailpass",
+            id: "emailpass",
+            options: { hashConfig: PASSWORD_HASH },
+          },
+        ],
+      },
+    },
+  ],
 })

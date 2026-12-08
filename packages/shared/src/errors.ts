@@ -9,6 +9,12 @@ export const ERROR_CODES = {
     status: 400,
     message: "We don't have that many of this piece. Try a smaller number.",
   },
+  // Register's answer for an email whose sign-in already names an account. A shopper's account and
+  // an Admin user's get the same words, so the answer doesn't say which (ADR 0089).
+  account_exists: {
+    status: 409,
+    message: "There's already an account with this email. Sign in, or set a new password.",
+  },
   // The request wrapper's old test reads this one back too. The rate limits come in round 4.
   rate_limited: {
     status: 429,

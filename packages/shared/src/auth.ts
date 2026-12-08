@@ -1,13 +1,27 @@
 import { COMMON_PASSWORDS } from "./common-passwords"
 
 // The account's rules that the storefront and the backend share: the one way an email is written
-// before any call to Medusa, and the rule for a new password. Register checks the rule before it
-// calls Medusa and states it as the field's hint. The backend checks it again, for a caller that
-// skips the storefront.
+// before any call to Medusa, the one check of an email, and the rule for a new password. Register
+// checks them before it calls Medusa and states the rule as the field's hint. The backend checks
+// them again, for a caller that skips the storefront (ADR 0089).
 
-/** An email as every call to Medusa has it: trimmed and in lower case. Medusa keeps it as given. */
+/**
+ * An email as every call to Medusa has it: trimmed, in lower case, and in Unicode's composed form,
+ * so two ways of typing one accented letter are one address. Medusa keeps it as given.
+ */
 export function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase()
+  return email.trim().toLowerCase().normalize("NFC")
+}
+
+/** The longest address that email allows. */
+export const EMAIL_MAX = 254
+// Something, an @, something, a dot and something more, with no space anywhere, and no control or
+// invisible character, such as a zero-width space, that would make a look-alike of another address.
+const EMAIL = /^[^\s@\p{Cc}\p{Cf}]+@[^\s@\p{Cc}\p{Cf}]+\.[^\s@\p{Cc}\p{Cf}]+$/u
+
+/** Whether a text can be an email: one plain address, no longer than email allows. */
+export function isEmail(text: string): boolean {
+  return text.length <= EMAIL_MAX && EMAIL.test(text)
 }
 
 /** A password's length, in characters as typed. The old store's rule, and the owner's choice. */
