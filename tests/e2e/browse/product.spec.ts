@@ -1697,7 +1697,11 @@ test("Add to bag opens the drawer, from the right from 768 px and from the foot 
   await expect(drawer).toContainText("Sky Blue Floral Diary")
   await expect(drawer).toContainText("Quantity 2")
   await expect(drawer.locator("dl")).toHaveText("Bag subtotal, 2 pieces₹1,500")
-  await expect(drawer.getByRole("link", { name: "Checkout" })).toHaveAttribute("href", "/checkout")
+  // Not signed in, Checkout goes to Sign in, which returns to the checkout (ADR 0092).
+  await expect(drawer.getByRole("link", { name: "Checkout" })).toHaveAttribute(
+    "href",
+    "/login?next=%2Fcheckout"
+  )
   await expect(drawer.getByRole("link", { name: "View bag" })).toHaveAttribute("href", "/bag")
   await expect(drawer.getByRole("button", { name: /Remove|Decrease|Increase/ })).toHaveCount(0)
   // The whole phrase, said once the drawer has opened.
