@@ -11,6 +11,8 @@ export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5434/artisankatha_e2e
 export REDIS_URL=redis://127.0.0.1:6381/1
 docker compose exec -T postgres psql -U postgres -q \
   -c "DROP DATABASE IF EXISTS artisankatha_e2e WITH (FORCE)" -c "CREATE DATABASE artisankatha_e2e"
+# Register's limit on tries counts in Redis (ADR 0091), so database 1 starts empty at each run too.
+docker compose exec -T redis redis-cli -n 1 FLUSHDB > /dev/null
 # --no-install: run the lockfile's Medusa, and stop if it is missing rather than fetch one.
 npx --no-install medusa db:migrate
 mkdir -p "$(dirname "$KEY_FILE")"
