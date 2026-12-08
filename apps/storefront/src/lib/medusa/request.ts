@@ -86,6 +86,15 @@ export function refusalCode(error: unknown): ErrorCode | undefined {
     : undefined
 }
 
+/**
+ * Whether a refusal is the backend's code, or Medusa's own words on a 401 for the same thing, which
+ * Medusa's routes answer before the store's own route or check takes over (ADR 0089, ADR 0092).
+ */
+export function refusedAs(error: unknown, code: ErrorCode, medusaWords: string): boolean {
+  if (refusalCode(error) === code) return true
+  return isUnauthorized(error) && error instanceof FetchError && error.message === medusaWords
+}
+
 /** The header the edge sets with the shopper's address. It drops every other address header. */
 export const EDGE_IP_HEADER = "x-ak-edge-ip"
 

@@ -1,8 +1,9 @@
+import type { SignInRefusal } from "@/lib/password-form"
 import type { RegisterRefusal } from "@/lib/register-form"
 
-// Where Register returns to once the account is made: only a path on this site survives, so a
-// crafted link can't send a new shopper to another site. Anything else, and Sign in's and
-// Register's own paths, which would start again, return to the account.
+// Where Sign in and Register return to (ADR 0092): only a path on this site survives, so a crafted
+// link can't send a shopper to another site once they are signed in. Anything else, and Sign in's
+// and Register's own paths, which would start again, return to the account.
 
 const ACCOUNT = "/account"
 // A made-up origin to read a path against: a path that leaves it leaves this site too.
@@ -26,7 +27,9 @@ export function safeReturnPath(value: string | null | undefined): string {
   }
 }
 
-/** A path with the return path in its query. The account, where Register returns by default, needs none. */
+/**
+ * A path with the return path in its query. The account, where both return by default, needs none.
+ */
 function withReturnTo(path: string, returnTo: string, query: Record<string, string>): string {
   const params = new URLSearchParams(query)
   if (returnTo !== ACCOUNT) params.set("next", returnTo)
@@ -36,4 +39,27 @@ function withReturnTo(path: string, returnTo: string, query: Record<string, stri
 /** Register with a refusal's key, keeping the path to return to. */
 export function registerRefusedPath(refusal: RegisterRefusal, returnTo: string): string {
   return withReturnTo("/register", returnTo, { error: refusal })
+}
+
+/**
+ * Sign in with a refusal's key, keeping the path to return to. Its arguments come in the old
+ * store's order, the other way round from Register's, as the old test calls it.
+ */
+export function signInRefusedPath(returnTo: string, refusal: SignInRefusal): string {
+  return withReturnTo("/login", returnTo, { error: refusal })
+}
+
+/** Register, keeping the path to return to once the account is made. */
+export function registerPath(returnTo: string): string {
+  return withReturnTo("/register", returnTo, {})
+}
+
+/** Sign in, returning to a page that needs the session once the shopper is signed in. */
+export function signInPath(returnTo: string): string {
+  return withReturnTo("/login", returnTo, {})
+}
+
+/** Where Checkout goes: the checkout signed in, else Sign in, which returns there. */
+export function checkoutPath(signedIn: boolean): string {
+  return signedIn ? "/checkout" : signInPath("/checkout")
 }

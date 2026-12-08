@@ -4,6 +4,7 @@ import { z } from "zod"
 import { isToken, sessionCookie } from "@/lib/account"
 import { cartCookie, isCartId } from "@/lib/bag"
 import { env } from "@/lib/env"
+import { typedEmailCookie } from "@/lib/password-form"
 import { registrationCookie } from "@/lib/register-form"
 
 /** The open cart's id from the shopper's cookie, or null when the cookie holds no cart id. */
@@ -45,8 +46,8 @@ export async function clearCartId(): Promise<void> {
 }
 
 /**
- * Sign out: drops the session cookie, the cart cookie and what Register kept, so the next person
- * on a shared phone finds none of them. Only a Server Function can.
+ * Sign out: drops the session cookie, the cart cookie and what Register and Sign in kept, so the
+ * next person on a shared phone finds none of them. Only a Server Function can.
  */
 export async function clearSession(): Promise<void> {
   const site = env().public.siteUrl
@@ -55,6 +56,7 @@ export async function clearSession(): Promise<void> {
     sessionCookie(site),
     cartCookie(site),
     registrationCookie(site),
+    typedEmailCookie(site),
   ]) {
     // Empty, for 0 seconds, under the same name and flags. The browser then drops its own.
     jar.set(name, "", { ...options, maxAge: 0 })
@@ -94,6 +96,26 @@ export async function readRegistration(): Promise<Registration | null> {
 /** Drops what Register kept, once the account is made. Only a Server Function can. */
 export async function clearRegistration(): Promise<void> {
   const { name, options } = registrationCookie(env().public.siteUrl)
+  const jar = await cookies()
+  jar.set(name, "", { ...options, maxAge: 0 })
+}
+
+/** Keeps the email Sign in's form typed, for an hour, so a refused form comes back with it. */
+export async function writeTypedEmail(email: string): Promise<void> {
+  const { name, options } = typedEmailCookie(env().public.siteUrl)
+  const jar = await cookies()
+  jar.set(name, email, options)
+}
+
+/** The email Sign in's form typed in this browser in the last hour, or undefined. */
+export async function readTypedEmail(): Promise<string | undefined> {
+  const jar = await cookies()
+  return jar.get(typedEmailCookie(env().public.siteUrl).name)?.value || undefined
+}
+
+/** Drops the typed email, once the shopper is signed in. Only a Server Function can. */
+export async function clearTypedEmail(): Promise<void> {
+  const { name, options } = typedEmailCookie(env().public.siteUrl)
   const jar = await cookies()
   jar.set(name, "", { ...options, maxAge: 0 })
 }

@@ -1,4 +1,5 @@
 import { EMAIL_MAX, PASSWORD_LENGTH, normalizeEmail } from "@artisankatha/shared"
+import { z } from "zod"
 
 /** The most letters a name holds, as on an address. */
 export const NAME_MAX = 60
@@ -64,4 +65,21 @@ const REFUSALS: Readonly<Record<string, string>> = {
 /** The sentence for a refusal's key from the address, or null for a key that no page knows. */
 export function refusalMessage(key: unknown): string | null {
   return typeof key === "string" && Object.hasOwn(REFUSALS, key) ? REFUSALS[key]! : null
+}
+
+// What the store reads in a token, unchecked: whose it is and when it ends. Its signature is the
+// backend's to check on every call it carries.
+const Claims = z.object({ actor_type: z.string(), actor_id: z.string(), exp: z.number() })
+
+export type TokenClaims = z.infer<typeof Claims>
+
+/** A token's claims, read and not checked. Throws for a text that isn't one of Medusa's tokens. */
+export function claimsOf(token: string): TokenClaims {
+  const payload = Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8")
+  return Claims.parse(JSON.parse(payload))
+}
+
+/** The customer a token's claims name, or null when they name none, as before an account exists. */
+export function customerIdOf(claims: TokenClaims): string | null {
+  return claims.actor_type === "customer" && claims.actor_id ? claims.actor_id : null
 }

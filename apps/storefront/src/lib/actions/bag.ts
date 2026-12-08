@@ -5,6 +5,7 @@ import { refresh } from "next/cache"
 import { headers } from "next/headers"
 import { redirect, unstable_rethrow } from "next/navigation"
 import type { GuardCode } from "@/lib/action-state"
+import { checkoutPath } from "@/lib/auth-return-path"
 import {
   MAX_QUANTITY,
   MOST_IN_A_BAG,
@@ -26,6 +27,7 @@ import {
 import { CART_FIELDS, readBag } from "@/lib/data/bag"
 import { deliveryOf } from "@/lib/data/delivery"
 import { readPiece, regionId } from "@/lib/data/pieces"
+import { readSession } from "@/lib/data/session"
 import { writeCartId } from "@/lib/medusa/cookies"
 import { refusalCode } from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
@@ -36,7 +38,7 @@ import { reportFailure } from "@/lib/report"
  * confirms it, or why not, in words the row shows.
  */
 export type AddToBagState =
-  | Readonly<{ ok: true; drawer: DrawerView }>
+  | Readonly<{ ok: true; drawer: DrawerView; checkoutHref: string }>
   | Readonly<{
       ok: false
       code: ErrorCode | "unavailable" | "most_in_bag" | "add_failed" | GuardCode
@@ -91,9 +93,11 @@ export async function addToBag(
       return null
     })
     const drawer = drawerView(piece, bag, delivery)
+    // The drawer's Checkout: the checkout, or Sign in returning to it (ADR 0092).
+    const checkoutHref = checkoutPath((await readSession()) !== null)
     // Draw the page again, so the header's count and the buy row show the bag as it is now.
     refresh()
-    return { ok: true, drawer }
+    return { ok: true, drawer, checkoutHref }
   } catch (error) {
     // Next's own signals, such as a redirect, pass through. Nothing above sends one today.
     unstable_rethrow(error)
