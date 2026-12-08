@@ -1,37 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { askedSignIn, isToken, refusalMessage, sessionCookie } from "./account"
-
-/** A form as a browser posts it: every field is text. */
-function form(fields: Record<string, string>): FormData {
-  const data = new FormData()
-  for (const [name, value] of Object.entries(fields)) data.set(name, value)
-  return data
-}
-
-const asha = { email: "asha@example.com", password: "correct horse" }
-
-describe("askedSignIn", () => {
-  it("writes the email in lower case, and keeps the password as typed", () => {
-    const typed = form({ email: " Asha@Example.COM ", password: " correct horse " })
-
-    expect(askedSignIn(typed)).toEqual({ email: asha.email, password: " correct horse " })
-  })
-
-  it("asks no minimum of a password that exists", () => {
-    expect(askedSignIn(form({ email: asha.email, password: "short" }))).not.toBeNull()
-  })
-
-  it.each([
-    ["no email", { email: " " }],
-    ["no password", { password: "" }],
-    ["a password of 129 characters", { password: "x".repeat(129) }],
-  ])("refuses %s", (_, change) => {
-    const { email, password } = { ...asha, ...change }
-
-    expect(askedSignIn(form({ email, password }))).toBeNull()
-  })
-})
+import { isToken, sessionCookie } from "./account"
 
 describe("sessionCookie", () => {
   it("is hidden from scripts, stays on this site and lasts one day, as Medusa's token does", () => {
@@ -57,18 +26,4 @@ describe("isToken", () => {
   it.each(["", "abc", "a.b", "a.b.c.d", "a.b.c d", "a.b.c\r\nx: 1"])("refuses %j", (text) => {
     expect(isToken(text)).toBe(false)
   })
-})
-
-describe("refusalMessage", () => {
-  it("has Sign in's one sentence", () => {
-    expect(refusalMessage("signin")).toMatch(/don't match/)
-  })
-
-  // Register's keys are its own (register-form.ts), so Sign in shows none of their sentences.
-  it.each([undefined, "", "constructor", "taken", "account_exists", ["signin", "taken"]])(
-    "has none for %j",
-    (key) => {
-      expect(refusalMessage(key)).toBeNull()
-    }
-  )
 })

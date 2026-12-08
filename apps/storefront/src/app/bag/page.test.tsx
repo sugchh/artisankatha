@@ -15,6 +15,7 @@ import { StoreCart, toBag } from "@/lib/bag"
 import { readBag } from "@/lib/data/bag"
 import { readDelivery } from "@/lib/data/delivery"
 import { readNewest, readPiece, readStock } from "@/lib/data/pieces"
+import { readSession } from "@/lib/data/session"
 import type { Delivery } from "@/lib/delivery"
 import type { PieceDetail } from "@/lib/piece"
 import { reportFailure } from "@/lib/report"
@@ -32,9 +33,9 @@ import BagPage from "./page"
 // 0087). The old case of a line's words waits for the craft and place, slice 27, so a case of the
 // store's own stands in; its stepper, its stops, a sold piece and a gone one come whole. Its case
 // of the read after the request is left out: the cookie's read already waits for the request. Its
-// two empty bag cases come in lesson 80. Its other cases wait for their slices: Checkout for a
-// shopper who isn't signed in (slice 52), the pause (slice 47), and the holder's own payment and
-// the cash card (slice 58). Its case of a streamed h1 over a skeleton is left out while the page
+// two empty bag cases come in lesson 80, and Checkout for a shopper who isn't signed in comes in
+// lesson 87 (ADR 0092). Its other cases wait for their slices: the pause (slice 47), and the
+// holder's own payment and the cash card (slice 58). Its case of a streamed h1 over a skeleton is left out while the page
 // blocks until its reads answer (ADR 0048).
 
 vi.mock("lucide-react", () => {
@@ -80,6 +81,9 @@ vi.mock("@/lib/action-state", async (importOriginal) => ({
 }))
 vi.mock("@/lib/data/bag", () => ({ readBag: vi.fn() }))
 vi.mock("@/lib/data/delivery", () => ({ readDelivery: vi.fn() }))
+vi.mock("@/lib/data/session", () => ({
+  readSession: vi.fn(async () => ({ token: "jwt", customerId: "cus_1" })),
+}))
 vi.mock("@/lib/data/pieces", () => ({
   readNewest: vi.fn(),
   readPiece: vi.fn(),
@@ -635,8 +639,7 @@ describe("the bag page", () => {
     expect(bar).toMatch(/<a href="\/checkout" class="[^"]*\bmin-h-13\b[^"]*">Checkout<svg/)
   })
 
-  it.skip("slice 52: points both Checkouts at Sign in for a shopper who is not signed in, which returns to the checkout", async () => {
-    // @ts-expect-error slice 52: the bag page reads no session yet
+  it("points both Checkouts at Sign in for a shopper who is not signed in, which returns to the checkout", async () => {
     vi.mocked(readSession).mockResolvedValueOnce(null)
     const markup = await render()
     expect(

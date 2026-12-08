@@ -1,21 +1,19 @@
 import { describe, expect, it } from "vitest"
 
-import { registerRefusedPath, safeReturnPath } from "./auth-return-path"
-// @ts-expect-error slice 52: Sign in has no way back yet
-import { checkoutPath } from "./auth-return-path"
+import {
+  checkoutPath,
+  registerPath,
+  registerRefusedPath,
+  safeReturnPath,
+  signInPath,
+  signInRefusedPath,
+} from "./auth-return-path"
 // @ts-expect-error slice 54: there is no Google sign-in yet
 import { googleStartPath } from "./auth-return-path"
-// @ts-expect-error slice 54: there is no Google sign-in yet
-import { registerPath } from "./auth-return-path"
-// @ts-expect-error slice 52: Sign in has no way back yet
-import { signInPath } from "./auth-return-path"
-// @ts-expect-error slice 54: there is no Google sign-in yet
-import { signInRefusedPath } from "./auth-return-path"
 
-// Where Register returns to, and the paths that carry it (ADR 0088). The old
-// auth-return-path.test.ts comes whole: safeReturnPath and Register's refused path run, Sign in's
-// way back and the checkout's link wait for Sign in made right (slice 52), and Google's paths
-// wait for Google (slice 54).
+// Where Sign in and Register return to, and the paths that carry it (ADR 0088, ADR 0092). The old
+// auth-return-path.test.ts comes whole: safeReturnPath, Register's refused path, Sign in's way
+// back and the checkout's link run, and Google's paths wait for Google (slice 54).
 
 describe("safeReturnPath", () => {
   it("keeps a path on this site, with its query and fragment", () => {
@@ -48,7 +46,9 @@ describe("safeReturnPath", () => {
 
 describe("signInRefusedPath", () => {
   it.skip("slice 54: goes back to Sign in with the neutral line, keeping a return path other than the account", () => {
+    // @ts-expect-error slice 54: a refusal's key has no default until Google signs in
     expect(signInRefusedPath("/account")).toBe("/login?error=google")
+    // @ts-expect-error slice 54: a refusal's key has no default until Google signs in
     expect(signInRefusedPath("/checkout")).toBe("/login?error=google&next=%2Fcheckout")
   })
 })
@@ -74,13 +74,13 @@ describe("googleStartPath", () => {
 })
 
 describe("signInPath", () => {
-  it.skip("slice 52: sends a signed-out visitor to Sign in, returning to the page they asked for", () => {
+  it("sends a signed-out visitor to Sign in, returning to the page they asked for", () => {
     expect(signInPath("/account?page=2")).toBe("/login?next=%2Faccount%3Fpage%3D2")
   })
 })
 
 describe("checkoutPath", () => {
-  it.skip("slice 52: opens the checkout signed in, and Sign in, returning to the checkout, signed out", () => {
+  it("opens the checkout signed in, and Sign in, returning to the checkout, signed out", () => {
     expect(checkoutPath(true)).toBe("/checkout")
     expect(checkoutPath(false)).toBe("/login?next=%2Fcheckout")
   })

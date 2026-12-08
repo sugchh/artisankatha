@@ -150,6 +150,7 @@ describe("AddToBag", () => {
         },
         announcement: "Added. Subtotal ₹750.",
       },
+      checkoutHref: "/checkout",
     })
     expect(markup).toMatch(/<div role="status" aria-atomic="true"[^>]*><\/div>/)
     // The header counts the bag, and the drawer says what it holds (ADR 0079).
