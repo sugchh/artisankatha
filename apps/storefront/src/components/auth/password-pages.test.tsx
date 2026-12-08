@@ -21,6 +21,7 @@ import { SignInChoice } from "./sign-in-page"
 // Forgot your password, and the line inside Instagram's browser, wait for Google (slice 54).
 // Forgot's and Reset's cases wait for slice 53, which brings their pages: the imports are left
 // out, since a missing module stops the file, and the cases name each page under the slice.
+// The limit's words say how long, 15 minutes, in place of the old "a moment" (ADR 0093).
 
 vi.mock("lucide-react", () => {
   const icon = (props: ComponentProps<"svg">) => <svg {...props} />
@@ -149,7 +150,7 @@ describe("SignInChoice", () => {
 
   it("says to wait above the form once the limit is spent, and says nothing for a key it does not know", async () => {
     expect(await render(SignInChoice, { error: "rate_limited" })).toContain(
-      "That&#x27;s a lot of tries. Wait a moment, then try again."
+      "That&#x27;s a lot of tries. Wait up to 15 minutes, then try again."
     )
     expect(await render(SignInChoice, { error: "<script>" })).not.toContain('role="alert"')
   })
@@ -185,6 +186,20 @@ describe("SignInChoice", () => {
     expect(markup).toContain("Google sign-in doesn&#x27;t work inside Instagram.")
     expect(markup).not.toContain("Continue with Google")
     expect(markup).toContain('autoComplete="current-password"')
+  })
+})
+
+describe("SignInChoice, the store's own", () => {
+  it("answers the Admin's email under the email, kept and focused, and nothing under the password", async () => {
+    vi.mocked(readTypedEmail).mockResolvedValue("owner@example.com")
+
+    const markup = await render(SignInChoice, { error: "admin_email" })
+
+    expect(markup).toContain('value="owner@example.com"')
+    expect(markup).toMatch(/aria-invalid="true"[^>]*aria-describedby="sign-in-email-error"/)
+    expect(markup).toContain("This email signs in to Admin. Use another email to shop.")
+    expect(markup).not.toContain("sign-in-password-error")
+    expect(focused(markup)).toEqual(["sign-in-email"])
   })
 })
 

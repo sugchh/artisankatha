@@ -8,7 +8,6 @@ import {
   checkRateLimit,
   enforceAccountRateLimits,
   enforceRateLimit,
-  // @ts-expect-error slice 52: a sign-in that succeeds is forgotten once Sign in counts its tries
   forgetSignIn,
   rateLimitByIp,
   rateLimitKey,
@@ -21,9 +20,8 @@ import {
 // in-memory counter has a clock the tests move; the Redis one is proved by
 // integration-tests/http/rate-limit.spec.ts.
 //
-// The old file comes whole (ADR 0091). Its one case that forgets a sign-in
-// that succeeded waits for Sign in's limit (slice 52), which brings
-// forgetSignIn and the counter's unhit and clear.
+// The old file comes whole (ADR 0091). Its case that forgets a sign-in that
+// succeeded runs since Sign in counts its tries (ADR 0093).
 class MemoryCounter implements RateLimitCounter {
   now = 0
   private readonly entries = new Map<string, { count: number; expiresAt: number }>()
@@ -258,7 +256,7 @@ describe("the account rows", () => {
     ).resolves.toBeUndefined()
   })
 
-  it.skip("slice 52: counts only a sign-in's failures: a success clears the email's and takes its own hit back from the address", async () => {
+  it("counts only a sign-in's failures: a success clears the email's and takes its own hit back from the address", async () => {
     const counter = new MemoryCounter()
     const signIn = (email: string) =>
       enforceAccountRateLimits(req("203.0.113.7"), "sign_in", email, counter)
