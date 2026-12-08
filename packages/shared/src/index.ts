@@ -26,6 +26,14 @@ export {
   toRupees,
   type Paise,
 } from "./money"
+export {
+  PASSWORD_HINT,
+  PASSWORD_LENGTH,
+  PASSWORD_PROBLEMS,
+  normalizeEmail,
+  passwordProblem,
+  type PasswordProblem,
+} from "./auth"
 export { SLUG_PATTERN, slugify } from "./slug"
 export { PRICE_BANDS, priceBandOf, type PriceBand } from "./vocab/index"
 export { CACHE_TAGS, type CacheTag } from "./cache-tags"

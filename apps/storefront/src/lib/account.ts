@@ -1,19 +1,10 @@
-/** What a shopper gives to make an account. The names are Medusa's names for a customer's fields. */
-export type AskedAccount = Readonly<{
-  first_name: string
-  last_name: string
-  email: string
-  password: string
-}>
-
-/** A password's length, in characters as typed. The old store's rule, and the owner's choice. */
-export const PASSWORD_LENGTH = { min: 8, max: 128 } as const
+import { PASSWORD_LENGTH, normalizeEmail } from "@artisankatha/shared"
 
 /** The most letters a name holds, as on an address. */
 export const NAME_MAX = 60
 
-// The longest address that email allows.
-const EMAIL_MAX = 254
+/** The longest address that email allows. */
+export const EMAIL_MAX = 254
 // Something, an @, something, a dot and something more, with no space anywhere.
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -23,29 +14,22 @@ export function field(form: FormData, name: string): string {
   return typeof value === "string" ? value.trim() : ""
 }
 
-/** The account that a form asks for, or null when a field is missing or out of bounds. */
-export function askedAccount(form: FormData): AskedAccount | null {
-  const first_name = field(form, "first_name")
-  const last_name = field(form, "last_name")
-  // Medusa compares emails letter for letter, so an email is lower case before it leaves here.
-  const email = field(form, "email").toLowerCase()
-  // A password is read as typed. Its spaces are part of it.
-  const password = form.get("password")
-  if (typeof password !== "string") return null
+/** Whether a text can be a name: something, and no more letters than a name holds. */
+export function isName(text: string | undefined): boolean {
+  return text !== undefined && text !== "" && text.length <= NAME_MAX
+}
 
-  const named = [first_name, last_name].every((name) => name !== "" && name.length <= NAME_MAX)
-  const length = [...password].length
-  if (!named || email.length > EMAIL_MAX || !EMAIL.test(email)) return null
-  if (length < PASSWORD_LENGTH.min || length > PASSWORD_LENGTH.max) return null
-  return { first_name, last_name, email, password }
+/** Whether a text can be an email: one plain address, no longer than email allows. */
+export function isEmail(text: string): boolean {
+  return text.length <= EMAIL_MAX && EMAIL.test(text)
 }
 
 /** What a shopper gives to sign in. */
-export type AskedSignIn = Pick<AskedAccount, "email" | "password">
+export type AskedSignIn = Readonly<{ email: string; password: string }>
 
 /** The sign-in that a form asks for, or null when a field is missing or too long. */
 export function askedSignIn(form: FormData): AskedSignIn | null {
-  const email = field(form, "email").toLowerCase()
+  const email = normalizeEmail(field(form, "email"))
   const password = form.get("password")
   if (typeof password !== "string") return null
 
@@ -80,10 +64,9 @@ export function isToken(text: string): boolean {
   return TOKEN.test(text)
 }
 
-// What Register and Sign in say when they refuse. The address carries a key, the page a sentence.
+// What Sign in says when it refuses. The address carries a key, the page a sentence. Register
+// keeps its own keys (register-form.ts).
 const REFUSALS: Readonly<Record<string, string>> = {
-  details: "Check your name, your email and your password, then try again.",
-  taken: "That email already has an account.",
   // One sentence for a wrong password and for an email with no account: a stranger learns nothing.
   signin: "That email and password don't match. Check both, then try again.",
 }
