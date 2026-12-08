@@ -13,13 +13,11 @@ type Api = Readonly<{
   post: (path: string, body: unknown) => Promise<{ data: { token?: unknown } }>
 }>
 
-/** The headers of a signed-in operator, for the Admin routes. */
-export async function signInOperator(
+/** An operator: an Admin user with an emailpass sign-in, made through Medusa's own workflow. */
+export async function createOperator(
   container: MedusaContainer,
-  api: Api
-): Promise<Record<string, string>> {
-  const email = `operator-${randomUUID()}@artisankatha.test`
-  const password = randomUUID()
+  { email, password }: Readonly<{ email: string; password: string }>
+): Promise<void> {
   const { authIdentity, error } = await container
     .resolve(Modules.AUTH)
     .register("emailpass", { body: { email, password } })
@@ -27,6 +25,16 @@ export async function signInOperator(
   await createUserAccountWorkflow(container).run({
     input: { authIdentityId: authIdentity.id, userData: { email } },
   })
+}
+
+/** The headers of a signed-in operator, for the Admin routes. */
+export async function signInOperator(
+  container: MedusaContainer,
+  api: Api
+): Promise<Record<string, string>> {
+  const email = `operator-${randomUUID()}@artisankatha.test`
+  const password = randomUUID()
+  await createOperator(container, { email, password })
   const { data } = await api.post("/auth/user/emailpass", { email, password })
   if (typeof data.token !== "string") throw new Error("the operator's sign-in returned no token")
   return { authorization: `Bearer ${data.token}` }
