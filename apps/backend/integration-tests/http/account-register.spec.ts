@@ -4,7 +4,6 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import {
-  // @ts-expect-error slice 51: the shared package has no shopper's address header yet
   CLIENT_IP_HEADER,
   // @ts-expect-error slice 51: the shared package has no emailed code yet
   EMAIL_CODE,
@@ -37,7 +36,11 @@ jest.setTimeout(300_000)
 
 type Api = Readonly<{
   get: (path: string, config?: object) => Promise<{ status: number; data: any }>
-  post: (path: string, body?: unknown, config?: object) => Promise<{ status: number; data: any }>
+  post: (
+    path: string,
+    body?: unknown,
+    config?: object
+  ) => Promise<{ status: number; data: any; headers: Record<string, unknown> }>
 }>
 
 const claimsOf = (token: string) =>
@@ -436,17 +439,21 @@ medusaIntegrationTestRunner({
       })
     })
 
-    // The store's own cases (ADR 0089): the check before Medusa registers, from the shared rules,
-    // while the emailed code, Google and the security check wait for their slices.
+    // The store's own cases (ADR 0089, ADR 0091): the check before Medusa registers, from the
+    // shared rules, and its limit on tries, while the emailed code, Google and the security check
+    // wait for their slices.
     describe("the store's check before Medusa registers", () => {
       let container: MedusaContainer
       let headers: Record<string, string>
 
       const quietly = { validateStatus: () => true }
 
+      /** The headers of a request from one address, as the storefront forwards it. */
+      const from = (ip = freshIp()) => ({ headers: { [CLIENT_IP_HEADER]: ip }, ...quietly })
+
       /** Medusa's own register, as a caller that skips the storefront sends it. */
-      const register = (email: string, password = PASSWORD) =>
-        api.post("/auth/customer/emailpass/register", { email, password }, quietly)
+      const register = (email: string, password = PASSWORD, ip = freshIp()) =>
+        api.post("/auth/customer/emailpass/register", { email, password }, from(ip))
 
       /** The emailpass sign-in an email has, if any. */
       const loginOf = async (email: string) => {
@@ -487,14 +494,14 @@ medusaIntegrationTestRunner({
           "/auth/user/emailpass/register",
           "/auth/%63ustomer/emailpas%73/register",
         ]) {
-          const { status, data } = await api.post(path, { email, password: "password1" }, quietly)
+          const { status, data } = await api.post(path, { email, password: "password1" }, from())
           expect(status).toBe(400)
           expect(data.message).toBe(PASSWORD_PROBLEMS.common)
         }
         const seller = await api.post(
           "/auth/seller/emailpass/register",
           { email, password: PASSWORD },
-          quietly
+          from()
         )
         expect(seller.status).toBe(400)
         expect(await loginOf(email)).toBeUndefined()
@@ -534,6 +541,46 @@ medusaIntegrationTestRunner({
         const other = await register(email, "another-quiet-lantern")
         expect(other.status).toBe(401)
         expect(other.data.message).toBe("Identity with email already exists")
+      })
+
+      /** The answer to a try that the limit refuses: 429, the shared code and words, and when to try again. */
+      const expectRateLimited = (answer: {
+        status: number
+        data: unknown
+        headers: Record<string, unknown>
+      }) => {
+        expect(answer.status).toBe(429)
+        expect(answer.data).toEqual({
+          type: "not_allowed",
+          code: "rate_limited",
+          message: customerMessage("rate_limited"),
+        })
+        const seconds = Number(answer.headers["retry-after"])
+        expect(seconds).toBeGreaterThan(0)
+        expect(seconds).toBeLessThanOrEqual(3600)
+      }
+
+      it("counts every try from one address, refused ones too, and refuses its eleventh in the hour while other addresses register", async () => {
+        const shared = freshIp()
+        for (let attempt = 1; attempt <= 10; attempt += 1) {
+          expect((await register(fresh("crowd"), "password1", shared)).status).toBe(400)
+        }
+
+        const email = fresh("eleventh")
+        expectRateLimited(await register(email, PASSWORD, shared))
+        expect(await loginOf(email)).toBeUndefined()
+        expect((await register(email)).status).toBe(200)
+      })
+
+      it("counts every try for one email from any address, and refuses its eleventh in the hour while other emails register", async () => {
+        const email = fresh("target")
+        for (let attempt = 1; attempt <= 10; attempt += 1) {
+          expect((await register(email, "password1")).status).toBe(400)
+        }
+
+        expectRateLimited(await register(email.toUpperCase()))
+        expect(await loginOf(email)).toBeUndefined()
+        expect((await register(fresh("neighbour"))).status).toBe(200)
       })
 
       it("hashes a new password with scrypt at logN 15, r 8 and p 3", async () => {

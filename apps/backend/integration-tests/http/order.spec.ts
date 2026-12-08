@@ -1,4 +1,6 @@
-import { CASH_ON_DELIVERY } from "@artisankatha/shared"
+import { randomInt } from "node:crypto"
+
+import { CASH_ON_DELIVERY, CLIENT_IP_HEADER } from "@artisankatha/shared"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { checkoutSteps } from "../helpers/cart"
@@ -85,7 +87,11 @@ medusaIntegrationTestRunner({
       const as = (token: string) => ({
         headers: { ...key.headers, authorization: `Bearer ${token}` },
       })
-      const opened = await api.post("/auth/customer/emailpass/register", login)
+      // From an address of its own, so Register's limit on tries counts no run against another.
+      const address = `10.${randomInt(0, 256)}.${randomInt(0, 256)}.${randomInt(1, 255)}`
+      const opened = await api.post("/auth/customer/emailpass/register", login, {
+        headers: { [CLIENT_IP_HEADER]: address },
+      })
       await api.post("/store/customers", { email }, as(opened.data.token))
       const { data } = await api.post("/auth/customer/emailpass", login)
       return as(data.token)
