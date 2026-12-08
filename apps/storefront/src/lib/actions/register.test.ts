@@ -31,6 +31,8 @@ import { resendCode } from "./register"
 // module comes with the code; the waiting cases name moveBagToCustomer under the slice. The store's
 // own cases make the account at once, answer a taken email and report a failure.
 
+// The action reads Medusa's refusals through the request wrapper, which is server-only.
+vi.mock("server-only", () => ({}))
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((path: string) => {
     throw new Error(`REDIRECT ${path}`)
@@ -136,7 +138,7 @@ describe("register", () => {
 
   it.skip("slice 54: answers an email that has an account plainly, by how that account signs in", async () => {
     vi.mocked(startRegistration).mockRejectedValueOnce(
-      // @ts-expect-error slice 54: the shared package has no account_exists code yet
+      // @ts-expect-error slice 54: customerMessage takes no details until Google signs in
       refusal(409, customerMessage("account_exists", { sign_in: "password" }))
     )
     expect(await redirectOf(register(filled()))).toBe(
@@ -144,7 +146,7 @@ describe("register", () => {
     )
 
     vi.mocked(startRegistration).mockRejectedValueOnce(
-      // @ts-expect-error slice 54: the shared package has no account_exists code yet
+      // @ts-expect-error slice 54: customerMessage takes no details until Google signs in
       refusal(409, customerMessage("account_exists", { sign_in: "google" }))
     )
     expect(await redirectOf(register(filled({ next: "" })))).toBe(
@@ -200,10 +202,13 @@ describe("register at once", () => {
     expect(path).toBe("/checkout")
   })
 
-  it("answers an email that has an account under the email, keeping what was typed", async () => {
-    vi.mocked(startRegistration).mockRejectedValueOnce(
-      refusal(401, "Identity with email already exists")
-    )
+  // The backend answers account_exists; Medusa's own 401 still answers a registration left
+  // half-made, when another password comes (ADR 0089).
+  it.each([
+    [409, customerMessage("account_exists")],
+    [401, "Identity with email already exists"],
+  ])("answers %i under the email, keeping what was typed", async (status, message) => {
+    vi.mocked(startRegistration).mockRejectedValueOnce(refusal(status, message))
 
     expect(await redirectOf(register(filled()))).toBe(
       "/register?error=account_exists&next=%2Fcheckout"
@@ -211,6 +216,14 @@ describe("register at once", () => {
     expect(writeRegistration).toHaveBeenCalledWith(KEPT)
     expect(finishRegistration).not.toHaveBeenCalled()
     expect(reportFailure).not.toHaveBeenCalled()
+  })
+
+  it("reports any other 401 as a failure, not as an email that has an account", async () => {
+    const failure = refusal(401, "Authentication failed")
+    vi.mocked(startRegistration).mockRejectedValueOnce(failure)
+
+    expect(await redirectOf(register(filled()))).toBe("/register?error=failed&next=%2Fcheckout")
+    expect(reportFailure).toHaveBeenCalledWith("register_failed", failure)
   })
 
   it("reports a failure nobody refused, keeps the shopper signed out, and says so above the form", async () => {

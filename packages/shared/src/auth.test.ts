@@ -1,10 +1,31 @@
 import { describe, expect, it } from "vitest"
 
-import { PASSWORD_PROBLEMS, normalizeEmail, passwordProblem } from "./auth"
+import { PASSWORD_PROBLEMS, isEmail, normalizeEmail, passwordProblem } from "./auth"
 
 describe("normalizeEmail", () => {
   it("trims and lowercases, so one address is one account", () => {
     expect(normalizeEmail("  Asha.Sen@Example.COM ")).toBe("asha.sen@example.com")
+  })
+})
+
+// The store's own cases: the one email check (ADR 0089).
+describe("isEmail", () => {
+  it("takes one plain address", () => {
+    expect(isEmail("asha@example.com")).toBe(true)
+  })
+
+  it.each([
+    ["an email with no @", "asha.example.com"],
+    ["an email with a space in it", "asha rao@example.com"],
+    ["an email longer than 254 characters", `${"a".repeat(243)}@example.com`],
+    ["an email with a zero-width space in it", "asha\u200b@example.com"],
+    ["an email with a control character in it", "asha\u0000@example.com"],
+  ])("refuses %s", (_, text) => {
+    expect(isEmail(text)).toBe(false)
+  })
+
+  it("is one address however an accented letter was typed, once normalized", () => {
+    expect(normalizeEmail("A\u0301sha@example.com")).toBe(normalizeEmail("\u00c1sha@example.com"))
   })
 })
 
