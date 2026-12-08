@@ -6,6 +6,7 @@ import {
   buttonVariants,
   lightboxClose,
   lightboxStep,
+  onKajalLink,
   pillLink,
   stepButton,
   stepperFrame,
@@ -180,5 +181,18 @@ describe("05 §7.1: a link drawn as a button carries no underline but the link v
       expect(buttonVariants({ variant })).toMatch(/(^| )no-underline( |$)/)
     }
     expect(buttonVariants({ variant: "link" })).toMatch(/(^| )underline( |$)/)
+  })
+})
+
+// The store's own case for the toast's two buttons (ADR 0086): on the kajal slip the focus line is
+// cotton, as on the lightbox's dark ground.
+describe("DESIGN.md's Toast: the buttons on the kajal slip", () => {
+  it("draws Close as a cotton icon and Undo as haldi-soft words, each with a cotton focus line", () => {
+    const close = buttonVariants({ variant: "onKajal", size: "icon" })
+    expect(close).toContain("text-cotton")
+    expect(onKajalLink).toContain("text-haldi-soft")
+    for (const classes of [close, onKajalLink]) {
+      expect(classes).toContain("focus-visible:outline-cotton")
+    }
   })
 })
