@@ -374,6 +374,8 @@ describe("lineView", () => {
   it("writes a line from its piece: name, way back, photograph, stock line, amount and stepper", () => {
     expect(lineView(two, basket, 3)).toEqual({
       id: "cali_01",
+      // Its variant, by which the page finds the line Undo puts back.
+      variant: "variant_b",
       // The piece's own name, not the words the cart kept when the line was made.
       title: "Sabai basket with lid",
       href: "/products/sabai-basket",
@@ -451,6 +453,7 @@ describe("lineView", () => {
   it("keeps a line whose piece couldn't be read under the cart's own words, and still steps it", () => {
     expect(lineView(two, UNREAD, 3)).toEqual({
       id: "cali_01",
+      variant: "variant_b",
       title: "Sabai basket",
       href: "/products/sabai-basket",
       photo: null,

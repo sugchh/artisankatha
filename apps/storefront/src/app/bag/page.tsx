@@ -2,7 +2,7 @@ import { ArrowLeftIcon, ArrowRightIcon, InfoIcon } from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
 
-import { BagForms, BagLineForm, BagStatus } from "@/components/commerce/bag-line-forms"
+import { BagForms, BagLineForm } from "@/components/commerce/bag-line-forms"
 import { BuyBar } from "@/components/commerce/buy-bar"
 import { CheckoutLink } from "@/components/commerce/checkout-link"
 import { OrderSummary } from "@/components/commerce/order-summary"
@@ -165,6 +165,7 @@ function Line({ line, fetch }: { line: LineView; fetch: PhotoFetch }) {
       <BagLineForm
         line={{
           id: line.id,
+          variant: line.variant,
           title: line.title,
           quantity: line.quantity,
           stepper: line.stepper,
@@ -194,7 +195,8 @@ export const instant = false
  * and its form (ADR 0083), and beside them from 1,024 px the order summary with Checkout, in view
  * while the lines scroll. Below 768 px the summary's Checkout gives way to the phone's buy bar,
  * which holds the total over its own (ADR 0081). A press on a line answers in place: the line
- * shows the press running and any failure, and the status region says what changed (ADR 0085).
+ * shows the press running and any failure, and the status region says what changed (ADR 0085). A
+ * removal or a failure shows in the toast, whose Undo puts a removed piece back (ADR 0086).
  */
 export default async function BagPage() {
   const bag = await readBag()
@@ -204,14 +206,10 @@ export default async function BagPage() {
     ) : (
       <EmptyBag newest={await readNewest(JUST_IN_ROW)} />
     )
-  // The line forms' state and the status region are the page's first element whichever the bag
-  // shows, so they stay in place as the last line goes, and a removal that empties the bag is said.
-  return (
-    <BagForms>
-      <BagStatus />
-      {content}
-    </BagForms>
-  )
+  // The line forms' state, the status region and the toast hold the page whichever the bag shows,
+  // so they stay in place as the last line goes, and a removal that empties the bag is said. The
+  // toast takes the focus when the line pressed for it is no longer among these.
+  return <BagForms lineIds={bag ? bag.lines.map((line) => line.id) : []}>{content}</BagForms>
 }
 
 /** Only a bag with pieces asks Medusa what delivering it costs, and for the pieces and their stock. */
@@ -222,7 +220,8 @@ async function withLines(bag: Bag) {
 
 /**
  * A bag with pieces: the count and the way back to the shop, each line, and the summary. The h1
- * takes the focus when a removal takes away the button that held it.
+ * takes the focus when an answer takes away the button that held it, or when the toast closes
+ * while holding it.
  */
 function BagWithLines({
   bag,

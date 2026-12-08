@@ -32,8 +32,10 @@ import { BACKEND as BACKEND_URL } from "./stack/addresses"
 // copy refused and the two shoppers who hold the last piece, which open the drawer. Since lesson 80
 // the phone's sheet and the quantity's case, which read the drawer's two notes (ADR 0084), and the
 // empty bag at 360 px, which counts four of the newest pieces where the old store showed two (ADR
-// 0073). The rest wait for their slice: the bag page's toast and its bar and the changed bag
-// for slice 49, the delivery check's PIN for slice 40, the checkout for slice 57, and a case that
+// 0073). Since lesson 82 the bag page's toast with its Undo and its six seconds, its words with
+// the text enlarged, and offline at 360 px (ADR 0086). The rest wait for their slice: the toast
+// cases that read the footer's Legal links for slice 70, the changed bag for slice 49, the
+// delivery check's PIN for slice 40, the checkout for slice 57, and a case that
 // reads a piece's craft and place or a made-to-order piece for slice 27. Every case opens its piece
 // by the stock line, which the store's own catalogue brings in the old store; this store states it
 // from Medusa's count until slice 27 (ADR 0077). This stack signs in a new shopper for each case
@@ -142,6 +144,19 @@ async function expectPageEndClearOf(page: Page, toast: Locator, { whole = true }
     expect(box.y + box.height).toBeLessThanOrEqual(toastTop)
   }
   if (!whole) await expect(last).toBeInViewport()
+}
+
+/**
+ * The store's own form of expectPageEndClearOf until the footer's Legal links (slice 70): the
+ * footer's last line is its legal line, so scrolled to the page's end, that line is in view and
+ * ends above the toast. With the text enlarged on a phone it is read in view in part.
+ */
+async function expectLegalLineClearOf(page: Page, toast: Locator, { whole = true } = {}) {
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  const line = page.getByRole("contentinfo").getByText(/^© \d{4} .+\. Prices in rupees\.$/)
+  await expect(line).toBeInViewport(whole ? { ratio: 1 } : {})
+  const box = (await line.boundingBox())!
+  expect(box.y + box.height).toBeLessThanOrEqual((await toast.boundingBox())!.y)
 }
 
 /** Waits for the toast to come to rest: it rises 8 px as it fades in. */
@@ -791,13 +806,13 @@ test.skip("slice 27: the bag page lists the line, changes its quantity with plai
   await expect(page.getByRole("dialog")).toHaveCount(0)
 })
 
-test.skip("slice 49: Undo says why a piece that sold while it was out of the bag cannot come back", async ({
+test("Undo says why a piece that sold while it was out of the bag cannot come back", async ({
   page,
 }) => {
   await openBasket(page)
   await addToBag(page)
   await page.goto("/bag")
-  const { line, remove } = bagLine(page, "Bird Motif Lidded Basket")
+  const { remove } = bagLine(page, "Bird Motif Lidded Basket")
   await remove.click()
   const toast = toastOf(page)
   await expect(toast).toContainText("Removed Bird Motif Lidded Basket.")
@@ -811,14 +826,16 @@ test.skip("slice 49: Undo says why a piece that sold while it was out of the bag
     )
     await expect(toast.getByRole("button", { name: "Undo" })).toHaveCount(0)
     await expect(toast.getByRole("button", { name: "Close" })).toBeFocused()
-    await expect(line).toHaveCount(0)
+    // The bag stays empty. The old case counted the basket's list items, but the empty bag's Just
+    // in shows four of the newest pieces here, the basket among them (ADR 0073, ADR 0086).
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your bag is empty")
     await expectAccessible(page)
   } finally {
     await stock.set(1)
   }
 })
 
-test.skip("slice 49: a failure shows as a toast that fades after six seconds, and stays under the line it was pressed on", async ({
+test("a failure shows as a toast that fades after six seconds, and stays under the line it was pressed on", async ({
   page,
 }) => {
   await openBatch(page)
@@ -955,9 +972,12 @@ test("a piece that sells while it is in a bag says so, and stays in the list wit
   }
 })
 
-// The store's own cases for what a press on a bag line answers (ADR 0085), until the toast lets the
-// old failure case above run (lesson 82). The status region is the page's one, in main.
-const bagStatus = (page: Page) => page.getByRole("main").getByRole("status")
+// The store's own cases for what a press on a bag line answers (ADR 0085), and for the toast after
+// a removal (ADR 0086), whose old journey above waits for slice 27. The status region is the
+// page's own, itself visually hidden; the toast's holds the toast's words. A role finds only the
+// page shown, since a page Next keeps hidden in main holds a status region of its own.
+const bagStatus = (page: Page) =>
+  page.getByRole("main").getByRole("status").and(page.locator("p.sr-only"))
 
 /** Opens the bag with the batch piece in it, once. */
 async function openBagWithBatch(page: Page) {
@@ -1005,28 +1025,59 @@ test("a press on a bag line runs in place, a second press sends nothing, and the
   await expectAccessible(page)
 })
 
-test("a failure stays under the line it was pressed on, and a removal gives the focus to the heading", async ({
+test("a removal says which piece went in a toast whose Undo takes the focus, waits, and puts the line back", async ({
   page,
 }) => {
   await openBagWithBatch(page)
   const { line, plus, remove } = bagLine(page, BATCH.title)
 
-  // A page left open across a deploy: the new build has no such action.
+  // Remove: the line goes, and the toast says which piece went. Its Undo takes the focus the
+  // vanished Remove held, and it waits for the shopper: still there after the six seconds a toast
+  // without an action lasts. The page keeps its room, so the page's end scrolls clear of it.
+  await remove.click()
+  await expect(line).toHaveCount(0)
+  const toast = toastOf(page)
+  await expect(toast).toContainText(`Removed ${BATCH.title}.`)
+  const undo = toast.getByRole("button", { name: "Undo" })
+  await expect(undo).toBeFocused()
+  // The words are the toast's polite region's, said once after the focused Undo.
+  await expect(toast.getByRole("status")).toHaveText(`Removed ${BATCH.title}.`)
+  await expect(bagStatus(page)).toHaveText("")
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your bag is empty")
+  await expectAccessible(page)
+  await expectLegalLineClearOf(page, toast)
+  await page.waitForTimeout(6_500)
+  await expect(toast).toContainText(`Removed ${BATCH.title}.`)
+
+  // Undo: the piece goes back with its quantity, through the add action; the line's Remove takes
+  // the focus and the bag's new subtotal is announced.
+  await undo.click()
+  await expect(line).toHaveCount(1)
+  await expect(toast).toHaveCount(0)
+  await expect(remove).toBeFocused()
+  await expect(bagStatus(page)).toHaveText("Added. Subtotal ₹950.")
+
+  // A failure after Undo still fades in its six seconds: Undo's hold went with its own toast.
   await answerAsAfterADeploy(page)
   await plus.click()
-  await expect(line.getByText(STALE)).toBeVisible()
-  await expect(bagStatus(page)).toHaveText(STALE)
-  // The pressed button keeps the focus: its line is still there.
-  await expect(plus).toBeFocused()
-  await expectAccessible(page)
+  await expect(toast).toContainText(STALE)
+  await page.mouse.move(0, 0)
+  await expect(toast).toHaveCount(0, { timeout: 9_000 })
   await page.unroute("**/*")
 
-  // The removed line takes its Remove away, so the heading takes the focus, and the status
-  // region, still in the page as the bag empties, says what went.
+  // Removed again and the toast closed: the focus goes to the page's heading.
   await remove.click()
-  const empty = page.getByRole("heading", { level: 1, name: "Your bag is empty" })
-  await expect(empty).toBeFocused()
-  await expect(bagStatus(page)).toHaveText(`Removed ${BATCH.title}.`)
+  await expect(toast).toContainText(`Removed ${BATCH.title}.`)
+  await toast.getByRole("button", { name: "Close" }).click()
+  await expect(toast).toHaveCount(0)
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused()
+
+  // The toast is for this visit: back at the piece and forward again, the bag says nothing.
+  await page.goBack()
+  await expect(buyRow(page).add).toBeVisible()
+  await page.goForward()
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your bag is empty")
+  await expect(toastOf(page)).toHaveCount(0)
 })
 
 test("with the page's scripts blocked, a bag line's plus and Remove post the form and the bag comes back", async ({
@@ -1321,7 +1372,7 @@ test.describe("on a phone", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Check out" })).toBeVisible()
   })
 
-  test.skip("slice 49: the buy bar pins the total and Checkout to the foot and reaches checkout, with and without the page's scripts", async ({
+  test.skip("slice 70: the buy bar pins the total and Checkout to the foot and reaches checkout, with and without the page's scripts", async ({
     page,
     context,
   }) => {
@@ -1395,6 +1446,67 @@ test.describe("on a phone", () => {
       plain.locator('[data-buy-bar="total"]').getByRole("link", { name: "Checkout" }).click(),
     ])
     await expect(plain).toHaveURL(/\/checkout$/)
+  })
+
+  // The store's own case for the toast over the bar and its room (ADR 0086), until the two old
+  // cases above and below, which read the footer's Legal links, run with slice 70.
+  test("a removal's toast stands 16 px over the bar, keeps its room while it fades, and with the text enlarged leaves no focused control behind it", async ({
+    page,
+  }) => {
+    const basket = "Bird Motif Lidded Basket"
+    await openBasket(page)
+    await addToBag(page)
+    await openBatch(page)
+    const drawer = await addToBag(page)
+    await drawer.getByRole("link", { name: "View bag" }).click()
+    await expectPageHeading(page, "Your bag")
+    const bar = page.locator('[data-buy-bar="total"]')
+    const toast = toastOf(page)
+
+    // A removal's toast stands 16 px above the bar, inside the screen, and the page's end
+    // scrolls clear of it; the bar still meets the screen's foot there.
+    await bagLine(page, basket).remove.click()
+    await toastAtRest(toast)
+    await expect(toast).toBeInViewport()
+    const raised = (await toast.boundingBox())!
+    expect((await bar.boundingBox())!.y - (raised.y + raised.height)).toBeCloseTo(16, 0)
+    await expectNoOverflow(page)
+    await expectLegalLineClearOf(page, toast)
+    const ended = (await bar.boundingBox())!
+    expect(ended.y + ended.height).toBeCloseTo(740, 0)
+
+    // Closed, it fades out over the room it keeps, so nothing moves while it fades; once it has
+    // gone, the body gives the room back. The room is the slip's height and its 16 px gap.
+    const fade = await toast.evaluate(async (node) => {
+      const room = () => getComputedStyle(document.body).paddingBottom
+      const showing = room()
+      node.querySelector<HTMLButtonElement>("button[aria-label='Close message']")!.click()
+      await new Promise(requestAnimationFrame)
+      return { leaving: node.hasAttribute("data-leaving"), showing, fading: room() }
+    })
+    expect(fade.leaving).toBe(true)
+    expect(fade.fading).toBe(fade.showing)
+    await expect(toast).toHaveCount(0)
+    expect(parseFloat(fade.showing)).toBeCloseTo(raised.height + 16, 1)
+    await expectBarReserved(page, bar, 108)
+
+    // At 200 % the slip wraps, and its room grows with it: with the basket back in the bag, a
+    // keyboard walk leaves no control entirely behind the toast over the bar, and the page's end
+    // still scrolls clear of it.
+    await openBasket(page)
+    await addToBag(page)
+    await page.goto("/bag")
+    await waitForStreamedSections(page)
+    await enlargeText(page, 200)
+    await bagLine(page, basket).remove.click()
+    await expect(toast).toContainText(`Removed ${basket}.`)
+    await toastAtRest(toast)
+    const slip = (await toast.boundingBox())!
+    expect((await bar.boundingBox())!.y).toBeGreaterThanOrEqual(slip.y + slip.height)
+    await expectFocusNeverBehindBar(page, toast)
+    await expectLegalLineClearOf(page, toast, { whole: false })
+    await toast.getByRole("button", { name: "Undo" }).click()
+    await expect(bagLine(page, basket).remove).toBeFocused()
   })
 
   test.skip("slice 49: a changed bag says so once at 360 px, and Update my bag turns the buy bar's Checkout on", async ({
@@ -1507,7 +1619,7 @@ test.describe("on a phone", () => {
   // its slip and keeps the slip's height and its gap as the room. With a
   // removal's toast showing, a keyboard walk through the bag leaves no
   // control entirely behind it, and the page's end scrolls clear of it.
-  test.skip("slice 49: with the text enlarged, no focused control is entirely behind the toast, and the page's end scrolls clear of it", async ({
+  test.skip("slice 70: with the text enlarged, no focused control is entirely behind the toast, and the page's end scrolls clear of it", async ({
     page,
   }) => {
     const basket = "Bird Motif Lidded Basket"
@@ -1549,7 +1661,7 @@ test.describe("on a phone", () => {
   // buttons inside the slip and the screen on a phone and at 768 px, and at
   // the default size the slip is one row, as 05 §7.8 draws it. The longest
   // name in the bag is the one removed; Undo puts it back for the next size.
-  test.skip("slice 49: with the text enlarged, the toast keeps its words and its buttons inside its slip", async ({
+  test("with the text enlarged, the toast keeps its words and its buttons inside its slip", async ({
     page,
   }) => {
     const basket = "Bird Motif Lidded Basket"
@@ -1651,7 +1763,7 @@ test.describe("on a phone", () => {
     await expect(main.getByText(/^Reaches 700029 by \p{L}+ \d{1,2}\s\p{L}+\./u)).toBeVisible()
   })
 
-  test.skip("slice 49: offline, a bag line's press keeps the line with its notice focused, a removal's Undo stays offered, and both work once back online", async ({
+  test("offline, a bag line's press keeps the line with its notice focused, a removal's Undo stays offered, and both work once back online", async ({
     page,
     context,
   }) => {

@@ -2,8 +2,11 @@
 // drawn as one. Two tables and a function, so a server page, a client island and a link take the
 // same string, and no class library comes to the browser (ADR 0036).
 
-/** What a button is for: the one action, a second action, a quiet one, an icon alone, or words. */
-export type ButtonVariant = "primary" | "neem" | "outline" | "ringed" | "plain" | "link"
+/**
+ * What a button is for: the one action, a second action, a quiet one, an icon alone, words, or the
+ * toast's Close on its kajal slip.
+ */
+export type ButtonVariant = "primary" | "neem" | "outline" | "ringed" | "plain" | "onKajal" | "link"
 /** 44 px tall, 52 px for the large size, or a 44 px circle round an icon. */
 export type ButtonSize = "default" | "lg" | "icon"
 
@@ -27,6 +30,10 @@ const VARIANTS: Record<ButtonVariant, string> = {
   ringed: "border-sutli text-kajal no-underline hover:bg-khadi active:bg-khadi",
   // No fill and no edge: the Close of a phone's bottom sheet (DESIGN.md, Sheets and drawers).
   plain: "border-transparent text-kajal no-underline hover:bg-khadi active:bg-khadi",
+  // A cotton icon with a cotton focus line on the kajal toast: its Close (DESIGN.md, Icon). Under
+  // the pointer and pressed it turns khadi with a kajal icon, as the lightbox's buttons on kajal.
+  onKajal:
+    "border-transparent text-cotton no-underline hover:bg-khadi hover:text-kajal active:bg-khadi active:text-kajal focus-visible:outline-cotton",
   link: "border-transparent text-neem underline decoration-1 underline-offset-4 hover:text-kajal hover:decoration-2 active:text-kajal active:decoration-2 disabled:text-dust disabled:no-underline aria-disabled:text-dust aria-disabled:no-underline",
 }
 
@@ -73,6 +80,14 @@ export function rowButton(variant: "primary" | "outline" = "primary"): string {
  */
 export const quietLink =
   "inline-flex min-h-11 items-center gap-2 px-2 text-small font-medium text-dust underline decoration-1 underline-offset-4 transition-[color,text-decoration-color] not-aria-disabled:hover:text-kajal not-aria-disabled:hover:decoration-2 not-aria-disabled:active:text-kajal not-aria-disabled:active:decoration-2 aria-disabled:no-underline [&_svg]:size-4 [&_svg]:shrink-0"
+
+/**
+ * The toast's Undo (DESIGN.md, Toast): a link's look on the kajal slip, Body 700 in haldi-soft,
+ * underlined, 44 px tall, with a 2 px underline under the pointer and while pressed, and a cotton
+ * focus line round a pill. While it runs it loses its underline and shows the spinner.
+ */
+export const onKajalLink =
+  "inline-flex min-h-11 items-center gap-2 rounded-pill px-2 font-bold text-haldi-soft underline decoration-1 underline-offset-4 not-aria-disabled:hover:decoration-2 not-aria-disabled:active:decoration-2 aria-disabled:no-underline focus-visible:outline-cotton [&_svg]:size-5 [&_svg]:shrink-0"
 
 /** The quantity stepper: a 48 px cotton pill in a sutli edge that holds minus and plus. */
 export const stepperFrame = "flex min-h-12 items-center rounded-pill border border-sutli bg-cotton"
