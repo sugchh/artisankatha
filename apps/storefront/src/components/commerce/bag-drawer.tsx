@@ -32,16 +32,23 @@ const WIDE = "(width >= 48rem)"
 // as every action in the drawer.
 const KEEP_BROWSING = `${buttonVariants({ variant: "link", size: "lg" })} self-center`
 
-type Parts = Readonly<{ view: DrawerView; heading: RefObject<HTMLHeadingElement | null> }>
+type Parts = Readonly<{
+  view: DrawerView
+  heading: RefObject<HTMLHeadingElement | null>
+  checkoutHref: string
+}>
 
 export function BagDrawer({
   view,
+  checkoutHref,
   open,
   onOpenChange,
   returnFocus,
 }: {
   /** The words of the last add, or null before the first. */
   view: DrawerView | null
+  /** The add's Checkout: the checkout, or Sign in returning to it (ADR 0092). */
+  checkoutHref: string
   open: boolean
   onOpenChange: (open: boolean) => void
   /** The control that takes the focus back as the drawer closes, as the add redrew it. */
@@ -79,8 +86,12 @@ export function BagDrawer({
             : "gap-4 overflow-y-auto overscroll-contain px-5 pb-[max(2rem,env(safe-area-inset-bottom))]"
         }
       >
-        {view && wide ? <DrawerParts view={view} heading={heading} /> : null}
-        {view && !wide ? <SheetParts view={view} heading={heading} /> : null}
+        {view && wide ? (
+          <DrawerParts view={view} heading={heading} checkoutHref={checkoutHref} />
+        ) : null}
+        {view && !wide ? (
+          <SheetParts view={view} heading={heading} checkoutHref={checkoutHref} />
+        ) : null}
         <p role="status" aria-atomic="true" className="sr-only">
           {opened && view ? view.announcement : null}
         </p>
@@ -93,7 +104,7 @@ export function BagDrawer({
  * From 768 px: the khadi panel, the subtotal and its notes, the actions one under another and the
  * footnote.
  */
-function DrawerParts({ view, heading }: Parts) {
+function DrawerParts({ view, heading, checkoutHref }: Parts) {
   const { line } = view
   return (
     <>
@@ -140,7 +151,7 @@ function DrawerParts({ view, heading }: Parts) {
       </div>
 
       <div className="flex flex-col gap-3">
-        <CheckoutLink className={rowButton()} />
+        <CheckoutLink href={checkoutHref} className={rowButton()} />
         <Link href="/bag" className={rowButton("outline")}>
           View bag
         </Link>
@@ -156,7 +167,7 @@ function DrawerParts({ view, heading }: Parts) {
  * Below 768 px: the line as a row, the subtotal over its notes under a jute rule, and View bag
  * beside Checkout.
  */
-function SheetParts({ view, heading }: Parts) {
+function SheetParts({ view, heading, checkoutHref }: Parts) {
   const { line } = view
   return (
     <>
@@ -193,7 +204,7 @@ function SheetParts({ view, heading }: Parts) {
         >
           View bag
         </Link>
-        <CheckoutLink className={`${buttonVariants({ size: "lg" })} grow-3`} />
+        <CheckoutLink href={checkoutHref} className={`${buttonVariants({ size: "lg" })} grow-3`} />
       </div>
       <SheetClose className={KEEP_BROWSING}>Keep browsing</SheetClose>
     </>

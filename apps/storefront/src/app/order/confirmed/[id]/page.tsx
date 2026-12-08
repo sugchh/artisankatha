@@ -3,6 +3,7 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound, redirect } from "next/navigation"
 
+import { signInPath } from "@/lib/auth-return-path"
 import { pieces } from "@/lib/copy"
 import { readCustomer } from "@/lib/data/account"
 import { readOrder } from "@/lib/data/order"
@@ -94,7 +95,7 @@ export default async function OrderPage({ params }: Props) {
   const { id } = await params
   // Two reads that don't wait for each other.
   const [customer, order] = await Promise.all([readCustomer(), readOrder(id)])
-  if (!customer) redirect("/login")
+  if (!customer) redirect(signInPath(`/order/confirmed/${encodeURIComponent(id)}`))
   // Another shopper's order and an order that doesn't exist get the same answer.
   if (!order) notFound()
   return (
