@@ -1,12 +1,7 @@
-import { PASSWORD_LENGTH, normalizeEmail } from "@artisankatha/shared"
+import { EMAIL_MAX, PASSWORD_LENGTH, normalizeEmail } from "@artisankatha/shared"
 
 /** The most letters a name holds, as on an address. */
 export const NAME_MAX = 60
-
-/** The longest address that email allows. */
-export const EMAIL_MAX = 254
-// Something, an @, something, a dot and something more, with no space anywhere.
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 /** One field of a form as text, trimmed. A missing field and a file are the empty text. */
 export function field(form: FormData, name: string): string {
@@ -17,11 +12,6 @@ export function field(form: FormData, name: string): string {
 /** Whether a text can be a name: something, and no more letters than a name holds. */
 export function isName(text: string | undefined): boolean {
   return text !== undefined && text !== "" && text.length <= NAME_MAX
-}
-
-/** Whether a text can be an email: one plain address, no longer than email allows. */
-export function isEmail(text: string): boolean {
-  return text.length <= EMAIL_MAX && EMAIL.test(text)
 }
 
 /** What a shopper gives to sign in. */

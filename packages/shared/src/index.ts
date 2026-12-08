@@ -27,13 +27,16 @@ export {
   type Paise,
 } from "./money"
 export {
+  EMAIL_MAX,
   PASSWORD_HINT,
   PASSWORD_LENGTH,
   PASSWORD_PROBLEMS,
+  isEmail,
   normalizeEmail,
   passwordProblem,
   type PasswordProblem,
 } from "./auth"
+export { RegisterBody, type RegisterBodyOutput } from "./contracts/registration"
 export { SLUG_PATTERN, slugify } from "./slug"
 export { PRICE_BANDS, priceBandOf, type PriceBand } from "./vocab/index"
 export { CACHE_TAGS, type CacheTag } from "./cache-tags"

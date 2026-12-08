@@ -1,9 +1,11 @@
 import { defineMiddlewares } from "@medusajs/framework/http"
 
 import { handleError } from "../lib/errors"
+import { authMiddlewares } from "./auth/middlewares"
 
-// Medusa reads the backend's middlewares from this file. Its error handler answers a refusal with
-// a shared code in the shared words (ADR 0075). The routes' own middlewares join it later.
+// Medusa reads the backend's middlewares from this file: each domain's routes, and an error
+// handler that answers a refusal with a shared code in the shared words (ADR 0075).
 export default defineMiddlewares({
+  routes: authMiddlewares,
   errorHandler: handleError,
 })

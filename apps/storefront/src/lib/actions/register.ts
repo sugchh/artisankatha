@@ -1,10 +1,10 @@
 "use server"
 
-import { normalizeEmail, passwordProblem } from "@artisankatha/shared"
+import { isEmail, normalizeEmail, passwordProblem } from "@artisankatha/shared"
 import { FetchError } from "@medusajs/js-sdk"
 import { redirect } from "next/navigation"
 
-import { field, isEmail, isName } from "@/lib/account"
+import { field, isName } from "@/lib/account"
 import { registerRefusedPath, safeReturnPath } from "@/lib/auth-return-path"
 import {
   clearRegistration,
@@ -12,6 +12,7 @@ import {
   writeSessionToken,
   type Registration,
 } from "@/lib/medusa/cookies"
+import { refusalCode } from "@/lib/medusa/request"
 import { finishRegistration, startRegistration } from "@/lib/register"
 import type { RegisterRefusal } from "@/lib/register-form"
 import { reportFailure } from "@/lib/report"
@@ -38,6 +39,16 @@ function formRefusal(registration: Registration, password: string): RegisterRefu
   return problem ? `password_${problem}` : null
 }
 
+// Medusa's own words when it already holds an email: a registration left half-made, and another
+// password (ADR 0089). Its other 401s are failures, reported as such.
+const MEDUSA_EMAIL_TAKEN = "Identity with email already exists"
+
+/** Whether Medusa's answer says the email is taken: the backend's code, or Medusa's own words. */
+function emailTaken(error: unknown): boolean {
+  if (refusalCode(error) === "account_exists") return true
+  return error instanceof FetchError && error.status === 401 && error.message === MEDUSA_EMAIL_TAKEN
+}
+
 /** Where a posted form goes: the page to return to, signed in, or back to Register. */
 async function pathAfterRegister(registration: Registration, password: string): Promise<string> {
   const refusal = formRefusal(registration, password)
@@ -48,10 +59,7 @@ async function pathAfterRegister(registration: Registration, password: string): 
   try {
     token = await startRegistration({ email, password })
   } catch (error) {
-    // Medusa answers 401 for an email that has an account already.
-    if (error instanceof FetchError && error.status === 401) {
-      return registerRefusedPath("account_exists", next)
-    }
+    if (emailTaken(error)) return registerRefusedPath("account_exists", next)
     reportFailure("register_failed", error)
     return registerRefusedPath("failed", next)
   }

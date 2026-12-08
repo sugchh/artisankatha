@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { askedSignIn, isEmail, isToken, refusalMessage, sessionCookie } from "./account"
+import { askedSignIn, isToken, refusalMessage, sessionCookie } from "./account"
 
 /** A form as a browser posts it: every field is text. */
 function form(fields: Record<string, string>): FormData {
@@ -10,20 +10,6 @@ function form(fields: Record<string, string>): FormData {
 }
 
 const asha = { email: "asha@example.com", password: "correct horse" }
-
-describe("isEmail", () => {
-  it("takes one plain address", () => {
-    expect(isEmail("asha@example.com")).toBe(true)
-  })
-
-  it.each([
-    ["an email with no @", "asha.example.com"],
-    ["an email with a space in it", "asha rao@example.com"],
-    ["an email longer than 254 characters", `${"a".repeat(243)}@example.com`],
-  ])("refuses %s", (_, text) => {
-    expect(isEmail(text)).toBe(false)
-  })
-})
 
 describe("askedSignIn", () => {
   it("writes the email in lower case, and keeps the password as typed", () => {

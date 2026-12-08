@@ -14,7 +14,8 @@ const BACKEND_URL = "http://localhost:9000"
 const KEY_FILE = path.join(__dirname, "..", "e2e", "test-results", "publishable-key")
 const SHOPPER = {
   email: "lhci-shopper@artisankatha.test",
-  password: "lhci-shopper-password-not-for-production",
+  // The backend refuses a password that holds the email's name (ADR 0089).
+  password: "lighthouse-runs-password-not-for-production",
 }
 const ROWS = new Map(PAGES.map((page) => [page.path, page]))
 const SESSION_COOKIE = "ak_jwt"

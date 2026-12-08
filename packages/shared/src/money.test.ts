@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest"
 
 import {
-  // @ts-expect-error slice 60: Razorpay's answers in paise bring zod to this package
+  // @ts-expect-error slice 60: Razorpay's answers in paise have no schema yet
   PaiseAmount,
   formatINR,
   formatINRTakenOff,
-  // @ts-expect-error slice 60: Razorpay's answers in paise bring zod to this package
+  // @ts-expect-error slice 60: Razorpay's answers in paise have no schema yet
   isPaiseAmount,
   isWholeRupees,
   paise,
