@@ -1,4 +1,4 @@
-import { PASSWORD_PROBLEMS, type PasswordProblem } from "@artisankatha/shared"
+import { PASSWORD_PROBLEMS, customerMessage, type PasswordProblem } from "@artisankatha/shared"
 
 // What Register says back, and what it keeps of a refused form (ADR 0088). The form is drawn on
 // the server and posts to a Server Function with no island around it, so a refusal goes back to
@@ -24,10 +24,7 @@ export const REGISTER_REFUSALS = {
   password_too_long: passwordRefusal("too_long"),
   password_common: passwordRefusal("common"),
   password_contains_email: passwordRefusal("contains_email"),
-  account_exists: {
-    field: "email",
-    message: "There's already an account with this email. Sign in, or set a new password.",
-  },
+  account_exists: { field: "email", message: customerMessage("account_exists") },
   failed: {
     field: null,
     message: "We couldn't create your account just now. Please try again in a moment.",
