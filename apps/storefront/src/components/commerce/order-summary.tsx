@@ -3,9 +3,11 @@ import type { ReactNode } from "react"
 import type { SummaryRow } from "@/lib/delivery"
 
 // A row's name at the left and its amount at the right, on one baseline. A long amount goes under
-// the name, still at the right, as with the text enlarged.
+// the name, still at the right, as with the text enlarged. On the bag page (its group/bag) the
+// amounts turn dust over 120 ms while a line's press runs, since its answer changes them.
 const ROW = "flex flex-wrap items-baseline gap-x-4 py-3"
-const AMOUNT = "ml-auto font-bold tabular-nums"
+const AMOUNT =
+  "ml-auto font-bold tabular-nums transition-colors group-has-[form[aria-busy=true]]/bag:text-dust"
 
 /**
  * The order summary (DESIGN.md, Order summary): a khadi panel with a transparent edge that forced

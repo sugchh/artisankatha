@@ -1,14 +1,8 @@
-import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  InfoIcon,
-  MinusIcon,
-  PlusIcon,
-  TrashIcon,
-} from "lucide-react"
+import { ArrowLeftIcon, ArrowRightIcon, InfoIcon } from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
 
+import { BagForms, BagLineForm, BagStatus } from "@/components/commerce/bag-line-forms"
 import { BuyBar } from "@/components/commerce/buy-bar"
 import { CheckoutLink } from "@/components/commerce/checkout-link"
 import { OrderSummary } from "@/components/commerce/order-summary"
@@ -18,22 +12,15 @@ import { EmptyState } from "@/components/feedback/empty-state"
 import { NEW_IN } from "@/components/layout/navigation"
 import { Photograph, type PhotoFetch } from "@/components/piece/photograph"
 import { StockMarkIcon } from "@/components/piece/stock-line"
-import {
-  buttonVariants,
-  quietLink,
-  rowButton,
-  stepButton,
-  stepperFrame,
-} from "@/components/ui/button-variants"
+import { buttonVariants, rowButton } from "@/components/ui/button-variants"
 import { Notice } from "@/components/ui/notice"
-import { changeBagLine } from "@/lib/actions/bag"
-import type { LineView } from "@/lib/bag"
+import type { Bag, LineView } from "@/lib/bag"
 import { pieces } from "@/lib/copy"
 import { readBag } from "@/lib/data/bag"
 import { readLines } from "@/lib/data/bag-lines"
 import { readDelivery } from "@/lib/data/delivery"
 import { readNewest } from "@/lib/data/pieces"
-import { orderSums } from "@/lib/delivery"
+import { orderSums, type Delivery } from "@/lib/delivery"
 import { pageContainer, phoneInset8 } from "@/lib/layout"
 import type { Piece } from "@/lib/piece"
 
@@ -66,6 +53,12 @@ const SUMMARY =
 const LINE =
   "group/line grid grid-cols-[4rem_1fr] gap-x-4 py-6 md:grid-rows-[auto_1fr] lg:grid-cols-[9rem_1fr] lg:gap-x-6 lg:py-8 @max-[12rem]:grid-cols-1"
 const WORDS = "min-w-0 @max-[12rem]:mt-3"
+// While a line's press runs its form is busy, and the words its answer will change turn dust over
+// 120 ms (DESIGN.md): the line's amount, and the bag's sums and sentence (ADR 0085).
+const MUTED_WHILE_LINE_BUSY = "transition-colors group-has-[form[aria-busy=true]]/line:text-dust"
+const MUTED_WHILE_BAG_BUSY = "transition-colors group-has-[form[aria-busy=true]]/bag:text-dust"
+/** The id of a line's notice of what changed, which a stopped plus names as its reason. */
+const noticeId = (lineId: string) => `notice-${lineId}`
 const LINE_FORM = "col-span-2 mt-4 md:col-span-1 md:col-start-2 @max-[12rem]:col-span-1"
 // The name's row: the amount at the right on the name's baseline, the name wrapping in the rest.
 // When 8rem of name and the amount don't fit, as with the text enlarged, the amount goes under
@@ -110,85 +103,6 @@ function EmptyBag({ newest }: { newest: readonly Piece[] }) {
   )
 }
 
-/** The id of the words that say why plus stops: the stop's own, or the notice of what changed. */
-function stopReason(line: LineView): string | undefined {
-  if (line.stepper?.note) return `note-${line.id}`
-  return line.notice ? `notice-${line.id}` : undefined
-}
-
-/**
- * A line's form: minus and plus in the stepper, then Remove, each a submit button that names the
- * quantity a press asks for. A stopped button stays in place and focusable, and is tied to the
- * words that say why. Where there is nothing to step, the quantity stands in words.
- */
-function LineForm({ line }: { line: LineView }) {
-  const { id, title, quantity, stepper } = line
-  return (
-    <form action={changeBagLine} className={LINE_FORM}>
-      <input type="hidden" name="line" value={id} />
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        {stepper ? (
-          // The stepper and its words stay together, 12 px apart, as the buy row's.
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <div role="group" aria-label={`Quantity of ${title}`} className={stepperFrame}>
-              <button
-                type="submit"
-                name="quantity"
-                value={stepper.down ?? quantity}
-                aria-label={`Decrease quantity of ${title}`}
-                aria-disabled={stepper.down === null || undefined}
-                aria-describedby={stepper.down === null ? `quantity-${id}` : undefined}
-                className={stepButton}
-              >
-                <MinusIcon aria-hidden="true" focusable="false" />
-              </button>
-              <span id={`quantity-${id}`} className="w-8 text-center font-bold tabular-nums">
-                <span className="sr-only">Quantity </span>
-                {quantity}
-              </span>
-              <button
-                type="submit"
-                name="quantity"
-                value={stepper.up ?? quantity}
-                aria-label={`Increase quantity of ${title}`}
-                aria-disabled={stepper.up === null || undefined}
-                aria-describedby={stepper.up === null ? stopReason(line) : undefined}
-                className={stepButton}
-              >
-                <PlusIcon aria-hidden="true" focusable="false" />
-              </button>
-            </div>
-            {stepper.note ? (
-              // At the stop the words say why, at 500 in kajal, as the buy row's do.
-              <p
-                id={`note-${id}`}
-                className={
-                  stepper.up === null ? "text-small font-medium text-kajal" : "text-small text-dust"
-                }
-              >
-                {stepper.note}
-              </p>
-            ) : null}
-          </div>
-        ) : (
-          <p className="text-small text-dust">Quantity {quantity}</p>
-        )}
-        <button
-          type="submit"
-          name="quantity"
-          value={0}
-          aria-label={`Remove ${title}`}
-          // Its words start on the line's edge when it goes under the stepper.
-          className={`${quietLink} -ml-2`}
-        >
-          <TrashIcon aria-hidden="true" focusable="false" />
-          Remove
-        </button>
-      </div>
-    </form>
-  )
-}
-
 /**
  * One line: its photograph, its name as the way back to the piece with Medusa's sum at the right,
  * the stock line's small form or what changed, and its form.
@@ -219,7 +133,7 @@ function Line({ line, fetch }: { line: LineView; fetch: PhotoFetch }) {
               )}
             </h2>
           </div>
-          <div className="ml-auto text-right tabular-nums">
+          <div className={`ml-auto text-right tabular-nums ${MUTED_WHILE_LINE_BUSY}`}>
             <p className="font-bold">{line.price}</p>
             {line.each || line.stepper ? (
               // Its room is kept while a press can change the quantity, so "₹950 each" arriving
@@ -238,7 +152,7 @@ function Line({ line, fetch }: { line: LineView; fetch: PhotoFetch }) {
         ) : null}
         {line.notice ? (
           // A stopped plus names these words as its reason.
-          <div id={`notice-${line.id}`} className="mt-3">
+          <div id={noticeId(line.id)} className="mt-3">
             <Notice kind="info">
               <InfoIcon aria-hidden="true" focusable="false" />
               <p>
@@ -248,7 +162,16 @@ function Line({ line, fetch }: { line: LineView; fetch: PhotoFetch }) {
           </div>
         ) : null}
       </div>
-      <LineForm line={line} />
+      <BagLineForm
+        line={{
+          id: line.id,
+          title: line.title,
+          quantity: line.quantity,
+          stepper: line.stepper,
+          noticeId: line.notice ? noticeId(line.id) : null,
+        }}
+        className={LINE_FORM}
+      />
     </li>
   )
 }
@@ -270,24 +193,56 @@ export const instant = false
  * The bag page: the count and the way back to the shop, each line with its photograph, its stock
  * and its form (ADR 0083), and beside them from 1,024 px the order summary with Checkout, in view
  * while the lines scroll. Below 768 px the summary's Checkout gives way to the phone's buy bar,
- * which holds the total over its own (ADR 0081).
+ * which holds the total over its own (ADR 0081). A press on a line answers in place: the line
+ * shows the press running and any failure, and the status region says what changed (ADR 0085).
  */
 export default async function BagPage() {
   const bag = await readBag()
-  if (!bag || bag.count === 0) return <EmptyBag newest={await readNewest(JUST_IN_ROW)} />
-  // Only a bag with pieces asks Medusa what delivering it costs, and for the pieces and their stock.
+  const content =
+    bag && bag.count > 0 ? (
+      await withLines(bag)
+    ) : (
+      <EmptyBag newest={await readNewest(JUST_IN_ROW)} />
+    )
+  // The line forms' state and the status region are the page's first element whichever the bag
+  // shows, so they stay in place as the last line goes, and a removal that empties the bag is said.
+  return (
+    <BagForms>
+      <BagStatus />
+      {content}
+    </BagForms>
+  )
+}
+
+/** Only a bag with pieces asks Medusa what delivering it costs, and for the pieces and their stock. */
+async function withLines(bag: Bag) {
   const [delivery, lines] = await Promise.all([readDelivery(), readLines(bag)])
+  return <BagWithLines bag={bag} lines={lines} delivery={delivery} />
+}
+
+/**
+ * A bag with pieces: the count and the way back to the shop, each line, and the summary. The h1
+ * takes the focus when a removal takes away the button that held it.
+ */
+function BagWithLines({
+  bag,
+  lines,
+  delivery,
+}: {
+  bag: Bag
+  lines: readonly LineView[]
+  delivery: Delivery | null
+}) {
   const { rows, total, note } = orderSums(bag.subtotal, delivery)
   // The bar shows what the order comes to: the total, or the subtotal while there is none.
   const due = total ?? rows[0]
   return (
-    <div className={`${pageContainer} py-12`}>
+    <div className={`group/bag ${pageContainer} py-12`}>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
-        <h1 className="text-h1">Your bag</h1>
-        {/* Said again after each change, until slice 49's status region takes it over. */}
-        <p className="text-lead text-dust" role="status">
-          {pieces(bag.count)}
-        </p>
+        <h1 tabIndex={-1} className="text-h1">
+          Your bag
+        </h1>
+        <p className="text-lead text-dust">{pieces(bag.count)}</p>
         <KeepBrowsing className="-mr-2 ml-auto max-md:hidden" />
       </div>
       <div className={COLUMNS}>
@@ -298,7 +253,7 @@ export default async function BagPage() {
         </ul>
         <div className={SUMMARY}>
           <OrderSummary rows={rows} total={total}>
-            {note ? <p className="mt-3 text-small">{note}</p> : null}
+            {note ? <p className={`mt-3 text-small ${MUTED_WHILE_BAG_BUSY}`}>{note}</p> : null}
             <CheckoutLink className={`mt-4 ${rowButton()} max-md:hidden`} />
           </OrderSummary>
           {/* On a phone the way back follows the summary. */}
@@ -306,7 +261,9 @@ export default async function BagPage() {
         </div>
       </div>
       <BuyBar kind="total">
-        <dl className="mb-1 flex min-h-7 flex-wrap items-baseline gap-x-4">
+        <dl
+          className={`mb-1 flex min-h-7 flex-wrap items-baseline gap-x-4 ${MUTED_WHILE_BAG_BUSY}`}
+        >
           <dt className="text-small text-dust">{due.label}</dt>
           <dd className="ml-auto text-lead font-bold tabular-nums">{due.amount}</dd>
         </dl>
