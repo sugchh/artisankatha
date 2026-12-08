@@ -8,12 +8,13 @@ import {
   expectPageHeading,
   expectTextInsideBoxes,
 } from "../browse/checks"
+import { BACKEND, CLIENT_IP_HEADER, freshAddress } from "../stack/addresses"
 
-// Register's refusals by field (ADR 0088), the store's own case: the old register.spec.ts reads
-// the emailed code, the security check and Google, and comes with the code in round 3. A password
-// the rule refuses comes back under the password, then an email that has an account under the
-// email, each with the names and the email filled in again, the password empty and the focus on
-// the refused field. Each run registers an email of its own.
+// Register's refusals by field (ADR 0088) and its limit on tries (ADR 0091), the store's own
+// cases: the old register.spec.ts reads the emailed code, the security check and Google, and comes
+// with the code in round 3. A password the rule refuses comes back under the password, then an
+// email that has an account under the email, each with the names and the email filled in again,
+// the password empty and the focus on the refused field. Each run registers an email of its own.
 
 const PASSWORD = "quiet-lantern-river"
 
@@ -83,4 +84,29 @@ test("a refused Register answers under the field, with the form filled in again"
   expect(form.x).toBeGreaterThanOrEqual(0)
   expect(form.x + form.width).toBeLessThanOrEqual(360)
   await expectTextInsideBoxes(page)
+})
+
+test("Register says to wait up to an hour once an email has had its ten tries", async ({
+  page,
+  request,
+}) => {
+  const email = `wait-${randomUUID().slice(0, 8)}@example.com`
+  // Ten tries straight at the backend, each from an address of its own and each refused for its
+  // password: the email's bucket counts every one.
+  for (let attempt = 1; attempt <= 10; attempt += 1) {
+    const tried = await request.post(`${BACKEND}/auth/customer/emailpass/register`, {
+      headers: { [CLIENT_IP_HEADER]: freshAddress() },
+      data: { email, password: "password1" },
+    })
+    expect(tried.status()).toBe(400)
+  }
+
+  await page.goto("/register")
+  await fill(page, email, PASSWORD)
+  await expect(page).toHaveURL("/register?error=wait")
+  const notice = page.getByRole("main").getByRole("alert")
+  await expect(notice).toHaveText("That's a lot of tries. Wait up to an hour, then try again.")
+  await expect(page.getByRole("main").getByLabel("Password", { exact: true })).toBeFocused()
+  await expect(page.getByRole("main").getByLabel("Email")).toHaveValue(email)
+  await expectAccessible(page)
 })

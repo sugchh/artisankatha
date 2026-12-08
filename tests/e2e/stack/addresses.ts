@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto"
 import path from "node:path"
 
 // Where the browser tests' stack answers: the addresses in both apps' .env.example. The config
@@ -7,3 +8,10 @@ export const BACKEND = "http://localhost:9000"
 
 /** The backend's start writes the publishable key into this file, and the storefront's reads it. */
 export const KEY_FILE = path.join(__dirname, "..", "test-results", "publishable-key")
+
+/** The header the backend reads a shopper's address from (ADR 0091). The storefront sets it. */
+export const CLIENT_IP_HEADER = "x-ak-client-ip"
+
+/** An address no other test uses, so Register's limit on tries counts no test against another. */
+export const freshAddress = () =>
+  `10.${randomInt(0, 256)}.${randomInt(0, 256)}.${randomInt(1, 255)}`

@@ -4,7 +4,31 @@ import {
   type MedusaRequest,
 } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
-import { ERROR_CODES, customerMessage, isErrorCode, type ErrorBody } from "@artisankatha/shared"
+import {
+  ERROR_CODES,
+  customerMessage,
+  isErrorCode,
+  type ErrorBody,
+  type ErrorCode,
+} from "@artisankatha/shared"
+
+/** What a refusal may carry beside its code: the seconds until a limit lets the caller try again. */
+export type RefusalDetails = Readonly<{ retry_after?: number }>
+
+/**
+ * A refusal with a shared code, and the details it may carry. Its status comes from the code, as
+ * Medusa's own stock error does.
+ */
+export class Refusal extends MedusaError {
+  declare code: ErrorCode
+
+  constructor(
+    code: ErrorCode,
+    readonly details?: RefusalDetails
+  ) {
+    super(MedusaError.Types.NOT_ALLOWED, customerMessage(code), code)
+  }
+}
 
 // The backend's end of the refusal codes (ADR 0075). An error that carries one of the shared
 // codes, such as Medusa's own stock check, gets the shared status, the code and the shared words.
@@ -19,6 +43,9 @@ export const handleError: MedusaErrorHandlerFunction = (error, req, res, next) =
   const code = error.code
   const { status } = ERROR_CODES[code]
   const body: ErrorBody = { type: error.type, code, message: customerMessage(code) }
+  // HTTP's own way to say when to try again (RFC 9110, section 10.2.3).
+  const retryAfter = error instanceof Refusal ? error.details?.retry_after : undefined
+  if (retryAfter !== undefined) res.set("Retry-After", String(retryAfter))
   // Fixed labels only: the code, the status, the method and the route's pattern. Never the path,
   // which carries a cart's id.
   req.scope

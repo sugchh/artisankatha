@@ -12,7 +12,7 @@ import {
   writeSessionToken,
   type Registration,
 } from "@/lib/medusa/cookies"
-import { refusalCode } from "@/lib/medusa/request"
+import { isRateLimited, refusalCode } from "@/lib/medusa/request"
 import { finishRegistration, startRegistration } from "@/lib/register"
 import type { RegisterRefusal } from "@/lib/register-form"
 import { reportFailure } from "@/lib/report"
@@ -60,6 +60,7 @@ async function pathAfterRegister(registration: Registration, password: string): 
     token = await startRegistration({ email, password })
   } catch (error) {
     if (emailTaken(error)) return registerRefusedPath("account_exists", next)
+    if (isRateLimited(error)) return registerRefusedPath("wait", next)
     reportFailure("register_failed", error)
     return registerRefusedPath("failed", next)
   }

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 
 import { expect, type BrowserContext } from "@playwright/test"
 
-import { BACKEND, KEY_FILE, STOREFRONT } from "./stack/addresses"
+import { BACKEND, CLIENT_IP_HEADER, KEY_FILE, STOREFRONT, freshAddress } from "./stack/addresses"
 
 // The shopper the journeys sign in as. The old store's CI stack makes one test customer when it
 // starts. This stack's database is made empty at each run (stack/backend.sh), so each call
@@ -15,7 +15,9 @@ import { BACKEND, KEY_FILE, STOREFRONT } from "./stack/addresses"
 export async function signInCiShopper(context: BrowserContext): Promise<void> {
   const email = `ci-shopper-${randomUUID()}@artisankatha.test`
   const credentials = { email, password: randomUUID() }
+  // From an address of its own, as Register's limit on tries counts ten an hour from one.
   const registered = await context.request.post(`${BACKEND}/auth/customer/emailpass/register`, {
+    headers: { [CLIENT_IP_HEADER]: freshAddress() },
     data: credentials,
   })
   expect(registered.ok(), await registered.text()).toBe(true)

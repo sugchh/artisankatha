@@ -218,6 +218,17 @@ describe("register at once", () => {
     expect(reportFailure).not.toHaveBeenCalled()
   })
 
+  it("says to wait above the form when Register's limit refuses, keeping what was typed, and reports nothing", async () => {
+    vi.mocked(startRegistration).mockRejectedValueOnce(
+      refusal(429, customerMessage("rate_limited"))
+    )
+
+    expect(await redirectOf(register(filled()))).toBe("/register?error=wait&next=%2Fcheckout")
+    expect(writeRegistration).toHaveBeenCalledWith(KEPT)
+    expect(finishRegistration).not.toHaveBeenCalled()
+    expect(reportFailure).not.toHaveBeenCalled()
+  })
+
   it("reports any other 401 as a failure, not as an email that has an account", async () => {
     const failure = refusal(401, "Authentication failed")
     vi.mocked(startRegistration).mockRejectedValueOnce(failure)

@@ -25,6 +25,8 @@ export const REGISTER_REFUSALS = {
   password_common: passwordRefusal("common"),
   password_contains_email: passwordRefusal("contains_email"),
   account_exists: { field: "email", message: customerMessage("account_exists") },
+  // Register's limit counts an hour from the first try (ADR 0091).
+  wait: { field: null, message: "That's a lot of tries. Wait up to an hour, then try again." },
   failed: {
     field: null,
     message: "We couldn't create your account just now. Please try again in a moment.",
