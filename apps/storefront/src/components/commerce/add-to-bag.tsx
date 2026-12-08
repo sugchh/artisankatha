@@ -9,6 +9,7 @@ import { ActionFailure } from "@/components/feedback/action-failure"
 import { rowButton, stepButton, stepperFrame } from "@/components/ui/button-variants"
 import { Spinner } from "@/components/ui/spinner"
 import { failedPress, useAnswerOfThisVisit, useGuardedActionState } from "@/lib/action-state"
+import { checkoutPath } from "@/lib/auth-return-path"
 import { addToBag, type AddToBagState } from "@/lib/actions/bag"
 import type { QuantityChoice } from "@/lib/bag"
 
@@ -219,6 +220,7 @@ export function AddToBag({
       {drawer ? (
         <drawer.BagDrawer
           view={added?.drawer ?? null}
+          checkoutHref={added?.checkoutHref ?? checkoutPath(false)}
           open={added !== null && added !== closed}
           onOpenChange={(open) => {
             if (!open) setClosed(added)

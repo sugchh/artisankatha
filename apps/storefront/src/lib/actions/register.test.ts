@@ -16,6 +16,7 @@ import { confirmEmailCode } from "@/lib/register"
 // @ts-expect-error slice 51: Register has no emailed code yet
 import { sendEmailCode } from "@/lib/register"
 import { reportFailure } from "@/lib/report"
+import { moveBagToCustomer } from "@/lib/sign-in"
 
 import { register } from "./register"
 // @ts-expect-error slice 51: Register has no emailed code yet
@@ -27,9 +28,8 @@ import { resendCode } from "./register"
 // actions/register.test.ts comes whole. Its two cases of a form refused before any call run. Its
 // cases of the emailed code wait for the code (slice 51 in round 3), the answer by how an account
 // signs in for Google (slice 54), and the refused security check for Turnstile (slice 55). Its
-// import and stub of lib/sign-in, which moves the bag after the code, are left out, since that
-// module comes with the code; the waiting cases name moveBagToCustomer under the slice. The store's
-// own cases make the account at once, answer a taken email and report a failure.
+// stub of lib/sign-in, which moves the bag after the code, came back with Sign in's lesson 87. The
+// store's own cases make the account at once, answer a taken email and report a failure.
 
 // The action reads Medusa's refusals through the request wrapper, which is server-only.
 vi.mock("server-only", () => ({}))
@@ -51,6 +51,7 @@ vi.mock("@/lib/register", () => ({
   finishRegistration: vi.fn(),
 }))
 vi.mock("@/lib/report", () => ({ reportFailure: vi.fn() }))
+vi.mock("@/lib/sign-in", () => ({ moveBagToCustomer: vi.fn() }))
 
 const NOW = new Date("2026-10-17T10:00:00Z")
 
@@ -259,7 +260,6 @@ describe("confirmCode", () => {
     })
     expect(writeSessionToken).toHaveBeenCalledWith("customer-token")
     expect(clearRegistration).toHaveBeenCalled()
-    // @ts-expect-error slice 51: the bag moves to the customer once the code is confirmed
     expect(moveBagToCustomer).toHaveBeenCalledWith("customer-token")
     expect(path).toBe("/checkout")
   })
@@ -286,7 +286,6 @@ describe("confirmCode", () => {
 
   it.skip("slice 51: keeps the shopper signed in when the bag cannot move, and reports it", async () => {
     const failure = new Error("cart gone")
-    // @ts-expect-error slice 51: the bag moves to the customer once the code is confirmed
     vi.mocked(moveBagToCustomer).mockRejectedValueOnce(failure)
 
     expect(await redirectOf(confirmCode(form({ code: "482913" })))).toBe("/checkout")

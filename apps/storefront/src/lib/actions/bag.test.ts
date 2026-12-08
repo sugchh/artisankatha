@@ -7,6 +7,7 @@ import { StoreCart, toBag } from "@/lib/bag"
 import { CART_FIELDS, readBag } from "@/lib/data/bag"
 import { deliveryOf } from "@/lib/data/delivery"
 import { readPiece } from "@/lib/data/pieces"
+import { readSession } from "@/lib/data/session"
 import { writeCartId } from "@/lib/medusa/cookies"
 import type { PieceDetail } from "@/lib/piece"
 import { customerMessage, toPaise } from "@artisankatha/shared"
@@ -15,11 +16,11 @@ import { addToBag, changeBagLine, updateBag } from "./bag"
 
 // The old actions/bag.test.ts, whole since lesson 83 brought Update my bag's cases (ADR 0087). Each
 // add answers the bag drawer's words, as there (ADR 0079), its two notes from how Medusa delivers
-// the bag (ADR 0084). Four old add cases wait: the drawer's Checkout for a shopper who isn't signed
-// in (slice 52), the pause (slice 47), and cash on delivery read from each piece's facts (slice
-// 27); the one that steps the quantity by a post is left out (ADR 0078). Each press on a bag line
-// answers what it did, at the line (ADR 0085). One Update my bag case waits for the code of a held
-// piece (slice 58). The reads, the SDK, the request's headers and the cookie are stubbed: each case
+// the bag (ADR 0084), and its Checkout from the session (ADR 0092). Three old add cases wait: the
+// pause (slice 47), and cash on delivery read from each piece's facts (slice 27); the one that
+// steps the quantity by a post is left out (ADR 0078). Each press on a bag line answers what it
+// did, at the line (ADR 0085). One Update my bag case waits for the code of a held piece (slice
+// 58). The reads, the SDK, the request's headers, the session and the cookie are stubbed: each case
 // says what is written to Medusa and what the form is told.
 
 const cart = {
@@ -50,6 +51,7 @@ vi.mock("@/lib/data/bag", async (importOriginal) => ({
   readBag: vi.fn(),
 }))
 vi.mock("@/lib/data/delivery", () => ({ deliveryOf: vi.fn() }))
+vi.mock("@/lib/data/session", () => ({ readSession: vi.fn(async () => null) }))
 vi.mock("@/lib/medusa/cookies", () => ({ writeCartId: vi.fn() }))
 vi.mock("@/lib/medusa/sdk", () => ({ medusa: () => ({ store: { cart } }) }))
 
@@ -145,6 +147,8 @@ describe("addToBag", () => {
         },
         announcement: "Added. Subtotal ₹450.",
       },
+      // Not signed in: the session's stub answers none.
+      checkoutHref: "/login?next=%2Fcheckout",
     })
 
     expect(piece).toHaveBeenCalledWith(DIARY.handle)
@@ -158,13 +162,13 @@ describe("addToBag", () => {
     expect(refresh).toHaveBeenCalled()
   })
 
-  it.skip("slice 52: points the drawer's Checkout at Sign in for a shopper who is not signed in, and at the checkout otherwise", async () => {
-    // Slice 52 reads the session: the drawer's Checkout goes to Sign in, which returns to the
-    // checkout, and a signed-in shopper's straight to the checkout.
+  it("points the drawer's Checkout at Sign in for a shopper who is not signed in, and at the checkout otherwise", async () => {
     expect(await addToBag(null, diary)).toMatchObject({
       ok: true,
       checkoutHref: "/login?next=%2Fcheckout",
     })
+    vi.mocked(readSession).mockResolvedValueOnce({ token: "jwt", customerId: "cus_1" })
+    expect(await addToBag(null, diary)).toMatchObject({ ok: true, checkoutHref: "/checkout" })
   })
 
   it.skip("slice 47: still adds while ordering is paused, and the drawer's words carry the pause notice", async () => {

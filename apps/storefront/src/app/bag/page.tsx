@@ -19,12 +19,14 @@ import { Photograph, type PhotoFetch } from "@/components/piece/photograph"
 import { StockMarkIcon } from "@/components/piece/stock-line"
 import { buttonVariants, rowButton } from "@/components/ui/button-variants"
 import { Notice } from "@/components/ui/notice"
+import { checkoutPath } from "@/lib/auth-return-path"
 import { bagChange, type Bag, type BagChange, type LineView } from "@/lib/bag"
 import { pieces } from "@/lib/copy"
 import { readBag } from "@/lib/data/bag"
 import { readLines } from "@/lib/data/bag-lines"
 import { readDelivery } from "@/lib/data/delivery"
 import { readNewest } from "@/lib/data/pieces"
+import { readSession } from "@/lib/data/session"
 import { orderSums, type Delivery } from "@/lib/delivery"
 import { pageContainer, phoneInset8 } from "@/lib/layout"
 import type { Piece } from "@/lib/piece"
@@ -249,10 +251,20 @@ export default async function BagPage() {
     )
   }
   // Only a bag with pieces asks Medusa what delivering it costs, and for the pieces and their stock.
-  const [delivery, lines] = await Promise.all([readDelivery(), readLines(bag)])
+  const [delivery, lines, session] = await Promise.all([
+    readDelivery(),
+    readLines(bag),
+    readSession(),
+  ])
   return (
     <BagForms lineIds={bag.lines.map((line) => line.id)}>
-      <BagWithLines bag={bag} lines={lines} change={bagChange(lines)} delivery={delivery} />
+      <BagWithLines
+        bag={bag}
+        lines={lines}
+        change={bagChange(lines)}
+        delivery={delivery}
+        checkoutHref={checkoutPath(session !== null)}
+      />
     </BagForms>
   )
 }
@@ -267,11 +279,14 @@ function BagWithLines({
   lines,
   change,
   delivery,
+  checkoutHref,
 }: {
   bag: Bag
   lines: readonly LineView[]
   change: BagChange | null
   delivery: Delivery | null
+  /** The checkout, or Sign in returning to it for a shopper who isn't signed in. */
+  checkoutHref: string
 }) {
   const { rows, total, note } = orderSums(bag.subtotal, delivery)
   // Checkout waits while the bag has changed, tied to the notice's words.
@@ -299,7 +314,11 @@ function BagWithLines({
         <div className={SUMMARY}>
           <OrderSummary rows={rows} total={total}>
             {note ? <p className={`mt-3 text-small ${MUTED_WHILE_BAG_BUSY}`}>{note}</p> : null}
-            <CheckoutLink className={`mt-4 ${rowButton()} max-md:hidden`} reasons={reasons} />
+            <CheckoutLink
+              href={checkoutHref}
+              className={`mt-4 ${rowButton()} max-md:hidden`}
+              reasons={reasons}
+            />
           </OrderSummary>
           {/* On a phone the way back follows the summary. */}
           <KeepBrowsing className="mt-6 -ml-2 md:hidden" />
@@ -312,7 +331,7 @@ function BagWithLines({
           <dt className="text-small text-dust">{due.label}</dt>
           <dd className="ml-auto text-lead font-bold tabular-nums">{due.amount}</dd>
         </dl>
-        <CheckoutLink className={rowButton()} reasons={reasons} />
+        <CheckoutLink href={checkoutHref} className={rowButton()} reasons={reasons} />
       </BuyBar>
     </div>
   )

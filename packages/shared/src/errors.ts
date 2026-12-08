@@ -15,6 +15,12 @@ export const ERROR_CODES = {
     status: 409,
     message: "There's already an account with this email. Sign in, or set a new password.",
   },
+  // Sign in's one answer for a wrong password and for an email with no account, so the words don't
+  // say which of the two was wrong.
+  invalid_credentials: {
+    status: 401,
+    message: "That email and password don't match. Try again, or set a new password.",
+  },
   // The request wrapper's old test reads this one back too. The rate limits come in round 4.
   rate_limited: {
     status: 429,

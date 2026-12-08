@@ -27,8 +27,8 @@ test("an address that leads nowhere shows the not-found page", async ({ page }) 
 // says what the shopper sees) and the browser itself goes to Sign in (ADR 0048).
 test("a shopper who isn't signed in and opens the checkout lands on Sign in", async ({ page }) => {
   await page.goto("/checkout")
-  await expect(page).toHaveURL(/\/login$/)
-  await expectPage(page, "Sign in")
+  await expect(page).toHaveURL("/login?next=%2Fcheckout")
+  await expectPage(page, "Sign in to check out")
 })
 
 test("a shopper finds a piece from the home page", async ({ page }) => {

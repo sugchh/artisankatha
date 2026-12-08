@@ -5,23 +5,24 @@ import { FetchError } from "@medusajs/js-sdk"
 import { redirect } from "next/navigation"
 
 import { askedAddress } from "@/lib/address"
+import { signInPath } from "@/lib/auth-return-path"
 import { readCheckout } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
 import { clearCartId, readSessionToken } from "@/lib/medusa/cookies"
+import { isUnauthorized } from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
 import { paymentSession, SESSION_FIELDS } from "@/lib/payment"
 import { readCart } from "@/lib/data/bag"
 import { askedClaim, toHandoff, type Handoff } from "@/lib/razorpay"
+import { transferBag } from "@/lib/sign-in"
 
 /** Ties a cart to the token's customer. Answers false when Medusa no longer accepts the token. */
 async function claimCart(cartId: string, token: string): Promise<boolean> {
   try {
-    // Medusa's cart transfer. A cart that is this customer's already stays as it is.
-    const bearer = { authorization: `Bearer ${token}` }
-    await medusa().store.cart.transferCart(cartId, { fields: "id" }, bearer)
+    await transferBag(cartId, token)
     return true
   } catch (error) {
-    if (error instanceof FetchError && error.status === 401) return false
+    if (isUnauthorized(error)) return false
     throw error
   }
 }
@@ -30,13 +31,13 @@ async function claimCart(cartId: string, token: string): Promise<boolean> {
 async function saveAddress(formData: FormData) {
   // The page asks for a sign-in, and a post can come without the page. So the function asks too.
   const token = await readSessionToken()
-  if (!token) redirect("/login")
+  if (!token) redirect(signInPath("/checkout"))
 
   const address = askedAddress(formData)
   if (!address) redirect("/checkout?error=address")
 
   const checkout = await readCheckout()
-  if (!checkout) redirect("/login")
+  if (!checkout) redirect(signInPath("/checkout"))
   // Another customer's cart keeps its owner and its address. This browser forgets it.
   if (checkout.isAnothers) {
     await clearCartId()
@@ -44,7 +45,7 @@ async function saveAddress(formData: FormData) {
   }
   const { bag, customer } = checkout
   if (!bag || bag.count === 0) redirect("/bag")
-  if (!(await claimCart(bag.id, token))) redirect("/login")
+  if (!(await claimCart(bag.id, token))) redirect(signInPath("/checkout"))
 
   // Written whole, and twice: Medusa replaces an address, and the bill goes where the parcel goes.
   const both = { shipping_address: address, billing_address: address }
