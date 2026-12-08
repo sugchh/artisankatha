@@ -1,7 +1,10 @@
 import { cookies } from "next/headers"
+import { z } from "zod"
+
 import { isToken, sessionCookie } from "@/lib/account"
 import { cartCookie, isCartId } from "@/lib/bag"
 import { env } from "@/lib/env"
+import { registrationCookie } from "@/lib/register-form"
 
 /** The open cart's id from the shopper's cookie, or null when the cookie holds no cart id. */
 export async function readCartId(): Promise<string | null> {
@@ -41,12 +44,56 @@ export async function clearCartId(): Promise<void> {
   jar.set(name, "", { ...options, maxAge: 0 })
 }
 
-/** Sign out: drops the session cookie and the cart cookie. Only a Server Function can. */
+/**
+ * Sign out: drops the session cookie, the cart cookie and what Register kept, so the next person
+ * on a shared phone finds none of them. Only a Server Function can.
+ */
 export async function clearSession(): Promise<void> {
   const site = env().public.siteUrl
   const jar = await cookies()
-  for (const { name, options } of [sessionCookie(site), cartCookie(site)]) {
+  for (const { name, options } of [
+    sessionCookie(site),
+    cartCookie(site),
+    registrationCookie(site),
+  ]) {
     // Empty, for 0 seconds, under the same name and flags. The browser then drops its own.
     jar.set(name, "", { ...options, maxAge: 0 })
   }
+}
+
+/** What Register keeps of a posted form: the names and email as typed, and the page to return to. */
+const Registration = z.object({
+  first_name: z.string(),
+  last_name: z.string(),
+  email: z.string(),
+  next: z.string(),
+})
+
+export type Registration = z.infer<typeof Registration>
+
+/** Keeps what Register's form typed, for an hour, never the password. Only a Server Function can. */
+export async function writeRegistration(registration: Registration): Promise<void> {
+  const { name, options } = registrationCookie(env().public.siteUrl)
+  const jar = await cookies()
+  jar.set(name, JSON.stringify(registration), options)
+}
+
+/** What Register's form typed in this browser in the last hour, or null for no cookie it can read. */
+export async function readRegistration(): Promise<Registration | null> {
+  const jar = await cookies()
+  const value = jar.get(registrationCookie(env().public.siteUrl).name)?.value
+  if (!value) return null
+  try {
+    return Registration.parse(JSON.parse(value))
+  } catch {
+    // A cookie this store didn't write, or one written before its shape changed: nothing to fill.
+    return null
+  }
+}
+
+/** Drops what Register kept, once the account is made. Only a Server Function can. */
+export async function clearRegistration(): Promise<void> {
+  const { name, options } = registrationCookie(env().public.siteUrl)
+  const jar = await cookies()
+  jar.set(name, "", { ...options, maxAge: 0 })
 }

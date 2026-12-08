@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { askedAccount, askedSignIn, isToken, refusalMessage, sessionCookie } from "./account"
+import { askedSignIn, isEmail, isToken, refusalMessage, sessionCookie } from "./account"
 
 /** A form as a browser posts it: every field is text. */
 function form(fields: Record<string, string>): FormData {
@@ -9,42 +9,19 @@ function form(fields: Record<string, string>): FormData {
   return data
 }
 
-const asha = {
-  first_name: "Asha",
-  last_name: "Rao",
-  email: "asha@example.com",
-  password: "correct horse",
-}
+const asha = { email: "asha@example.com", password: "correct horse" }
 
-describe("askedAccount", () => {
-  it("trims the names and the email, and writes the email in lower case", () => {
-    const typed = form({ ...asha, first_name: " Asha ", email: " Asha@Example.COM " })
-
-    expect(askedAccount(typed)).toEqual(asha)
-  })
-
-  it("keeps a password as typed, with its spaces", () => {
-    const spaced = " correct horse "
-
-    expect(askedAccount(form({ ...asha, password: spaced }))?.password).toBe(spaced)
+describe("isEmail", () => {
+  it("takes one plain address", () => {
+    expect(isEmail("asha@example.com")).toBe(true)
   })
 
   it.each([
-    ["no first name", { first_name: " " }],
-    ["a last name of 61 letters", { last_name: "x".repeat(61) }],
-    ["an email with no @", { email: "asha.example.com" }],
-    ["an email with a space in it", { email: "asha rao@example.com" }],
-    ["a password of 7 characters", { password: "1234567" }],
-    ["a password of 129 characters", { password: "x".repeat(129) }],
-  ])("refuses %s", (_, change) => {
-    expect(askedAccount(form({ ...asha, ...change }))).toBeNull()
-  })
-
-  it("refuses a form with no password field", () => {
-    const posted = form(asha)
-    posted.delete("password")
-
-    expect(askedAccount(posted)).toBeNull()
+    ["an email with no @", "asha.example.com"],
+    ["an email with a space in it", "asha rao@example.com"],
+    ["an email longer than 254 characters", `${"a".repeat(243)}@example.com`],
+  ])("refuses %s", (_, text) => {
+    expect(isEmail(text)).toBe(false)
   })
 })
 
@@ -97,13 +74,12 @@ describe("isToken", () => {
 })
 
 describe("refusalMessage", () => {
-  it("has a sentence for each of Register's two refusals, and one for Sign in's", () => {
-    expect(refusalMessage("details")).toMatch(/^Check /)
-    expect(refusalMessage("taken")).toMatch(/already has an account/)
+  it("has Sign in's one sentence", () => {
     expect(refusalMessage("signin")).toMatch(/don't match/)
   })
 
-  it.each([undefined, "", "constructor", "<b>taken</b>", ["taken", "details"]])(
+  // Register's keys are its own (register-form.ts), so Sign in shows none of their sentences.
+  it.each([undefined, "", "constructor", "taken", "account_exists", ["signin", "taken"]])(
     "has none for %j",
     (key) => {
       expect(refusalMessage(key)).toBeNull()
