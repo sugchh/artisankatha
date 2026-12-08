@@ -6,6 +6,7 @@ import type { PieceDetail } from "@/lib/piece"
 
 import {
   askedQuantity,
+  bagChange,
   cartCookie,
   drawerView,
   holdsAllAvailable,
@@ -338,9 +339,9 @@ describe("drawerView", () => {
   })
 })
 
-// The old store's bagView cases for a line, in this store's fields (ADR 0083). Its fields for the
-// craft and place, the facts and the returns come with slice 27, a reserved piece with slice 58,
-// and what Update my bag sets a line to with the changed bag, lesson 82.
+// The old store's bagView cases for a line, in this store's fields (ADR 0083), with what Update my
+// bag sets the line to since lesson 83 (ADR 0087). Its fields for the craft and place, the facts and
+// the returns come with slice 27, and a reserved piece with slice 58.
 describe("lineView", () => {
   const basket: PieceDetail = {
     handle: "sabai-basket",
@@ -389,6 +390,8 @@ describe("lineView", () => {
       // How many more the bag can take, beside the stepper.
       stepper: { down: 1, up: 3, note: "1 more available" },
       notice: null,
+      // It can be bought as it stands, so Update my bag leaves it.
+      fix: null,
     })
     expect(lineView(holding(1), basket, 3).each).toBeNull()
   })
@@ -411,7 +414,7 @@ describe("lineView", () => {
     })
   })
 
-  it("says a piece sold while it waited in the bag instead of dropping the line", () => {
+  it("says a piece sold while it waited in the bag instead of dropping the line, and comes out on Update my bag", () => {
     expect(lineView(two, basket, 0)).toMatchObject({
       title: "Sabai basket with lid",
       quantity: 2,
@@ -419,17 +422,23 @@ describe("lineView", () => {
       stock: null,
       stepper: null,
       notice: "Sold while it waited in your bag.",
+      fix: 0,
     })
   })
 
-  it("says how many are left when the bag holds more, and minus asks for that in one press", () => {
+  it("says how many are left when the bag holds more, and lowers the line to that, by minus or Update my bag", () => {
     expect(lineView(holding(3), basket, 2)).toMatchObject({
       stock: null,
       stepper: { down: 2, up: null, note: null },
       notice: "Only 2 left now.",
+      fix: 2,
     })
     // Medusa refuses any quantity above the stock: three in the bag, one left.
-    expect(lineView(holding(3), basket, 1).stepper).toEqual({ down: 1, up: null, note: null })
+    expect(lineView(holding(3), basket, 1)).toMatchObject({
+      stepper: { down: 1, up: null, note: null },
+      notice: "Only 1 left now.",
+      fix: 1,
+    })
   })
 
   it("keeps a line the stall no longer shows, under the cart's own words, with only Remove", () => {
@@ -440,6 +449,8 @@ describe("lineView", () => {
       stock: null,
       stepper: null,
       notice: "No longer available.",
+      // Update my bag takes it out.
+      fix: 0,
     }
     expect(lineView(two, null, 3)).toMatchObject({
       ...gone,
@@ -464,6 +475,7 @@ describe("lineView", () => {
       stepper: { down: 1, up: 3, note: "1 more available" },
       // A read that failed is no sign the piece has gone.
       notice: null,
+      fix: null,
     })
   })
 
@@ -472,6 +484,82 @@ describe("lineView", () => {
       stock: null,
       stepper: { down: 1, up: 3, note: null },
       notice: null,
+      fix: null,
     })
+  })
+})
+
+// The old bagView cases of the changed bag's notice, read from the lines this store draws (ADR
+// 0087). A piece another shopper is paying for comes with slice 58, and a made-to-order line with
+// slice 27.
+describe("bagChange", () => {
+  const stole: PieceDetail = {
+    handle: "kantha-stole",
+    title: "Kantha stole in indigo",
+    price: toPaise(5190),
+    photo: null,
+    photos: [],
+    categories: [],
+    description: null,
+    variantId: "variant_1",
+  }
+  const basket: PieceDetail = { ...stole, handle: "sabai-basket", variantId: "variant_b" }
+  const bag = (baskets: number) =>
+    toBag({
+      id: "cart_01",
+      item_total: 1250 * baskets + 5190,
+      items: [
+        {
+          id: "line_1",
+          variant_id: "variant_b",
+          product_handle: "sabai-basket",
+          product_title: "Sabai basket with lid",
+          title: "Default variant",
+          quantity: baskets,
+          unit_price: 1250,
+          total: 1250 * baskets,
+        },
+        {
+          id: "line_2",
+          variant_id: "variant_1",
+          product_handle: "kantha-stole",
+          product_title: "Kantha stole in indigo",
+          title: "Default variant",
+          quantity: 1,
+          unit_price: 5190,
+          total: 5190,
+        },
+      ],
+    })
+  /** The bag's lines, each piece read, with what the stall has left of the basket and the stole. */
+  const changeOf = (baskets: number, left: readonly [number, number]) => {
+    const [basketLine, stoleLine] = bag(baskets).lines
+    if (!basketLine || !stoleLine) throw new Error("The fixture's bag holds two lines.")
+    return bagChange([lineView(basketLine, basket, left[0]), lineView(stoleLine, stole, left[1])])
+  }
+
+  it("states once that pieces have changed, with every line's fix for Update my bag, and nothing while every line can be bought", () => {
+    expect(changeOf(1, [3, 1])).toBeNull()
+    // Fewer left than the line holds lowers it to what is left; a sold piece comes out.
+    expect(changeOf(3, [1, 0])).toEqual({
+      lead: "Two pieces have changed.",
+      rest: "Update your bag to carry on to checkout.",
+      fixes: [
+        { line: "line_1", quantity: 1 },
+        { line: "line_2", quantity: 0 },
+      ],
+    })
+    expect(changeOf(1, [3, 0])).toEqual({
+      lead: "One piece has changed.",
+      rest: "Update your bag to carry on to checkout.",
+      fixes: [{ line: "line_2", quantity: 0 }],
+    })
+  })
+
+  it("comes out of a line whose piece the stall no longer shows", () => {
+    const [basketLine, stoleLine] = bag(2).lines
+    if (!basketLine || !stoleLine) throw new Error("The fixture's bag holds two lines.")
+    const change = bagChange([lineView(basketLine, basket, 3), lineView(stoleLine, null, 1)])
+    expect(change?.fixes).toEqual([{ line: "line_2", quantity: 0 }])
   })
 })
