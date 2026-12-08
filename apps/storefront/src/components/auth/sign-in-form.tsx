@@ -11,8 +11,8 @@ import { useAnswerOfThisVisit, useGuardedActionState, type GuardFailure } from "
 import { signIn, type SignInFormState } from "@/lib/actions/password"
 
 // Sign in's email and password form (ADR 0092). It posts without a script, and every refusal still
-// comes back in the address: the page reads it and hands in the email from its cookie and the one
-// line under the password, or the id of the notice above the form. A press that gets no answer
+// comes back in the address: the page reads it and hands in the email from its cookie and the line
+// under the field it is about, or the id of the notice above the form. A press that gets no answer
 // stays on the page instead of reaching its error boundary: the notice over the fields, which
 // takes the focus, and the email as typed. The password never comes back.
 
@@ -28,6 +28,7 @@ const failedSignIn = (formData: FormData, failure: GuardFailure): SignInFormStat
 export function SignInForm({
   next,
   email,
+  emailError,
   passwordError,
   refusalId,
   focusPassword,
@@ -36,6 +37,8 @@ export function SignInForm({
   next: string
   /** The email kept in its cookie after a refusal, or empty. */
   email: string
+  /** The line under the email after a refusal, or undefined. */
+  emailError: string | undefined
   /** The one line under the password after a refusal, or undefined. */
   passwordError: string | undefined
   /** The notice above the form that the password is described by, after a refusal, or undefined. */
@@ -46,6 +49,7 @@ export function SignInForm({
   const [state, signInAction, pending] = useGuardedActionState(signIn, null, failedSignIn)
   const answer = useAnswerOfThisVisit(state)
   // A press with no answer never reached the server, so the last refusal no longer stands.
+  const emailLine = answer ? undefined : emailError
   const fieldError = answer ? undefined : passwordError
   const describedBy = [answer ? undefined : refusalId, fieldError && "sign-in-password-error"]
   return (
@@ -74,8 +78,14 @@ export function SignInForm({
           required
           maxLength={EMAIL_MAX}
           defaultValue={answer?.email ?? email}
+          autoFocus={emailError !== undefined}
+          aria-invalid={emailLine !== undefined || undefined}
+          aria-describedby={emailLine !== undefined ? "sign-in-email-error" : undefined}
           className={FIELD}
         />
+        {emailLine !== undefined ? (
+          <FieldError id="sign-in-email-error">{emailLine}</FieldError>
+        ) : null}
       </div>
       <div>
         <label htmlFor="sign-in-password" className={labelStyles}>

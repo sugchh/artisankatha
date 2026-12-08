@@ -4,9 +4,9 @@ import { claimsOf, customerIdOf } from "@/lib/account"
 import { clientIpHeaders } from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
 
-// Sign in with a password, through Medusa's emailpass route, from the shopper's address, which the
-// backend's limit counts from lesson 88 (ADR 0091). The SDK's own login takes no headers, so this
-// calls its fetch, as Register does. Slice 53 brings Forgot and Reset here.
+// Sign in with a password, through the store's route at Medusa's emailpass path, from the shopper's
+// address, which the backend's limit counts (ADR 0093). The SDK's own login takes no headers, so
+// this calls its fetch, as Register does. Slice 53 brings Forgot and Reset here.
 
 const TokenAnswer = z.object({ token: z.string() })
 

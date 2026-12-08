@@ -6,11 +6,17 @@ import { customerMessage } from "@artisankatha/shared"
 // words don't say which of the two was wrong. Each key names the field its sentence sits
 // under, or none for a sentence above the form. Forgot and Reset join this module with slice 53.
 
-type Said = Readonly<{ field: "password" | null; message: string }>
+type Said = Readonly<{ field: "email" | "password" | null; message: string }>
 
 export const SIGN_IN_REFUSALS = {
   invalid_credentials: { field: "password", message: customerMessage("invalid_credentials") },
-  rate_limited: { field: null, message: customerMessage("rate_limited") },
+  // Sign in's limit counts failures in windows of 15 minutes (ADR 0093).
+  rate_limited: {
+    field: null,
+    message: "That's a lot of tries. Wait up to 15 minutes, then try again.",
+  },
+  // The Admin's email and password, typed into the shop: the email is what to change (ADR 0093).
+  admin_email: { field: "email", message: customerMessage("admin_email") },
   // A sign-in that names no account yet: a Register that stopped halfway (ADR 0089).
   not_confirmed: {
     field: null,

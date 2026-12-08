@@ -7,9 +7,10 @@ import { field } from "@/lib/account"
 import type { GuardCode } from "@/lib/action-state"
 import { safeReturnPath, signInRefusedPath } from "@/lib/auth-return-path"
 import { clearTypedEmail, writeSessionToken, writeTypedEmail } from "@/lib/medusa/cookies"
-import { isRateLimited, refusedAs } from "@/lib/medusa/request"
+import { isRateLimited, refusalCode } from "@/lib/medusa/request"
 import { signInWithPassword } from "@/lib/password"
-import type { SignInRefusal } from "@/lib/password-form"
+import { SIGN_IN_REFUSALS, type SignInRefusal } from "@/lib/password-form"
+import { refusalOf } from "@/lib/register-form"
 import { reportFailure } from "@/lib/report"
 import { moveBagToCustomer } from "@/lib/sign-in"
 
@@ -38,14 +39,10 @@ function isAskable({ email, password }: SignInForm): boolean {
   return email !== "" && email.length <= EMAIL_MAX && length > 0 && length <= PASSWORD_LENGTH.max
 }
 
-// Medusa's own words for a wrong password and for an email with no account, until the store's
-// route answers its code (lesson 88).
-const MEDUSA_INVALID = "Invalid email or password"
-
-/** Sign in's key for a refused sign-in, or `failed` for anything nobody refused on purpose. */
+/** Sign in's key for a refused sign-in: its code when Sign in has words for it, else `failed`. */
 function signInRefusal(error: unknown): SignInRefusal {
-  if (refusedAs(error, "invalid_credentials", MEDUSA_INVALID)) return "invalid_credentials"
-  return isRateLimited(error) ? "rate_limited" : "failed"
+  const key = refusalOf(SIGN_IN_REFUSALS, refusalCode(error))
+  return key ?? (isRateLimited(error) ? "rate_limited" : "failed")
 }
 
 /** Keeps the session, moves an open bag to the customer, and lets go of the typed email. */
