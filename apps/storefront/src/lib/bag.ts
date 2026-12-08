@@ -1,7 +1,7 @@
 import { formatINR, toPaise, type Paise } from "@artisankatha/shared"
 import { z } from "zod"
 
-import { pieces } from "@/lib/copy"
+import { countInWords, pieceNoun, pieces } from "@/lib/copy"
 import { cashNote } from "@/lib/cash"
 import { freeDelivery, orderTotal, type Delivery, type FreeDelivery } from "@/lib/delivery"
 import {
@@ -241,38 +241,47 @@ export type LineView = Readonly<{
   stepper: LineStepper | null
   /** What changed, while the line can't be bought as it stands. */
   notice: string | null
+  /**
+   * The quantity Update my bag sets the line to while it can't be bought as it stands: what is
+   * left, or nought, which removes it.
+   */
+  fix: number | null
 }>
 
 /**
- * A line's stock line, stepper and notice for what the stall can sell now, as in the old store: a
- * piece that sold, and a quantity above what is left, each say what changed in place of the stock
- * line, and stay in the list. Minus then asks for what is left in one press, since Medusa refuses
- * any quantity above the stock. Otherwise the stepper stops at one, at the stock, and at the ten a
- * line takes (ADR 0078), with how many more beside it while the stock line states the count.
+ * A line's stock line, stepper, notice and fix for what the stall can sell now, as in the old
+ * store: a piece that sold, and a quantity above what is left, each say what changed in place of
+ * the stock line, and stay in the list with the quantity Update my bag sets them to (ADR 0087).
+ * Minus then asks for what is left in one press, since Medusa refuses any quantity above the
+ * stock. Otherwise the stepper stops at one, at the stock, and at the ten a line takes (ADR 0078),
+ * with how many more beside it while the stock line states the count.
  */
 function lineState(
   quantity: number,
   available: Available
-): Pick<LineView, "stock" | "stepper" | "notice"> {
+): Pick<LineView, "stock" | "stepper" | "notice" | "fix"> {
   if (available === 0) {
-    return { stock: null, stepper: null, notice: "Sold while it waited in your bag." }
+    return { stock: null, stepper: null, notice: "Sold while it waited in your bag.", fix: 0 }
   }
   if (available !== null && quantity > available) {
     return {
       stock: null,
       stepper: { down: available, up: null, note: null },
       notice: `Only ${available} left now.`,
+      fix: available,
     }
   }
   const stock = stockLine(available)
   const most = Math.min(available ?? MAX_QUANTITY, MAX_QUANTITY)
-  if (most <= 1) return { stock, stepper: null, notice: null }
+  if (most <= 1) return { stock, stepper: null, notice: null, fix: null }
   const down = quantity > 1 ? quantity - 1 : null
   const up = quantity < most ? quantity + 1 : null
-  if (up === null) return { stock, stepper: { down, up, note: stopWords(available) }, notice: null }
+  if (up === null) {
+    return { stock, stepper: { down, up, note: stopWords(available) }, notice: null, fix: null }
+  }
   const note =
     available !== null && statesCount(available) ? `${available - quantity} more available` : null
-  return { stock, stepper: { down, up, note }, notice: null }
+  return { stock, stepper: { down, up, note }, notice: null, fix: null }
 }
 
 /** A piece's read that failed: the line keeps the cart's own words, with no photograph. */
@@ -282,8 +291,9 @@ export const UNREAD = "unread" as const
  * One line as the bag page shows it (ADR 0083): its name, way back and photograph from the piece's
  * cached read, and its stock line, stepper and notice from what the stall can sell now. A piece
  * the stall no longer shows, or whose variant is no longer the line's, keeps the line under the
- * cart's own words, with only Remove. A piece has one variant until slice 27 brings options. A
- * piece whose read failed keeps the cart's own words too, but nothing says it has gone.
+ * cart's own words, with only Remove, and Update my bag takes it out. A piece has one variant
+ * until slice 27 brings options. A piece whose read failed keeps the cart's own words too, but
+ * nothing says it has gone.
  */
 export function lineView(
   line: BagLine,
@@ -306,6 +316,7 @@ export function lineView(
       stock: null,
       stepper: null,
       notice: "No longer available.",
+      fix: 0,
     }
   }
   const shown = piece === UNREAD ? { title: line.title, handle: line.handle, photo: null } : piece
@@ -316,6 +327,32 @@ export function lineView(
     photo: shown.photo,
     each: line.quantity > 1 ? `${formatINR(line.unitPrice)} each` : null,
     ...lineState(line.quantity, available),
+  }
+}
+
+/** One line's fix, as Update my bag posts it: the line, and the quantity it is set to. */
+export type LineFix = Readonly<{ line: string; quantity: number }>
+
+/** The changed bag's notice above the lines: what changed, said once, and every line's fix. */
+export type BagChange = Readonly<{ lead: string; rest: string; fixes: readonly LineFix[] }>
+
+/**
+ * The changed bag's notice (ADR 0087), or null while every line can be bought as it stands: how
+ * many pieces changed, in words, as a sentence starts; what to do; and each changed line's fix.
+ * Nothing changes the bag here: the shopper's press of Update my bag posts the fixes.
+ */
+export function bagChange(lines: readonly LineView[]): BagChange | null {
+  const fixes = lines.flatMap((line) =>
+    line.fix === null ? [] : [{ line: line.id, quantity: line.fix }]
+  )
+  if (fixes.length === 0) return null
+  const count = fixes.length
+  const word = countInWords(count)
+  const has = count === 1 ? "has" : "have"
+  return {
+    lead: `${word.charAt(0).toUpperCase()}${word.slice(1)} ${pieceNoun(count)} ${has} changed.`,
+    rest: "Update your bag to carry on to checkout.",
+    fixes,
   }
 }
 
@@ -355,6 +392,13 @@ export function removedView(line: BagLine): RemovedView {
         : null,
     refused: `We don't have enough of ${line.title} left to put it back.`,
   }
+}
+
+/** The phrase the status region says after Update my bag: the bag's new sum, or that it's empty. */
+export function updatedAnnouncement(bag: Bag): string {
+  return bag.count === 0
+    ? "Your bag is updated. It's empty now."
+    : `Your bag is updated. Subtotal ${formatINR(bag.subtotal)}.`
 }
 
 /** The phrase the status region says after a quantity changes: the quantity, then the bag's sum. */

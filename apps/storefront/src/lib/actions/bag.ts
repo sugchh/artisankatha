@@ -16,8 +16,11 @@ import {
   quantityIn,
   removedView,
   toBag,
+  updatedAnnouncement,
   type Bag,
+  type BagLine,
   type DrawerView,
+  type LineFix,
   type RemovedView,
 } from "@/lib/bag"
 import { CART_FIELDS, readBag } from "@/lib/data/bag"
@@ -221,4 +224,99 @@ async function writeLine(cartId: string, lineId: string, quantity: number): Prom
       ? (await cart.deleteLineItem(cartId, lineId, query)).parent
       : (await cart.updateLineItem(cartId, lineId, { quantity }, query)).cart
   return toBag(StoreCart.parse(answer))
+}
+
+/** What Update my bag answers: the bag updated, with the phrase the status region says, or why not. */
+export type BagUpdateState =
+  | Readonly<{ ok: true; announcement: string }>
+  | Readonly<{
+      ok: false
+      code: ErrorCode | "bag_changed" | "update_failed" | GuardCode
+      message: string
+    }>
+  | null
+
+const UPDATE_FAILED = "We couldn't update your bag just now. Try again in a moment."
+
+type UpdateFailureCode = Extract<NonNullable<BagUpdateState>, { ok: false }>["code"]
+
+const updateRefused = (code: UpdateFailureCode, message: string): BagUpdateState => ({
+  ok: false,
+  code,
+  message,
+})
+
+/**
+ * Update my bag (ADR 0087): the changed bag's notice posts each changed line with the quantity its
+ * fix sets, as the page worked them out from the stock, and each fix is written to the bag the
+ * cookie names. A press before the page's scripts arrive is answered with the bag page loaded
+ * again, as a line's press is (ADR 0085).
+ */
+export async function updateBag(
+  _previous: BagUpdateState,
+  formData: FormData
+): Promise<BagUpdateState> {
+  const answer = await applyFixes(formData)
+  if (await isPlainFormPost()) redirect("/bag")
+  return answer
+}
+
+/** The fixes a form posts: each line named once, with a quantity. Any other form is null. */
+function fixesOf(formData: FormData): LineFix[] | null {
+  const lines = formData.getAll("line").map(lineIdOf)
+  const quantities = formData.getAll("quantity").map(askedQuantity)
+  if (lines.length === 0 || quantities.length !== lines.length) return null
+  if (lines.includes("") || new Set(lines).size !== lines.length) return null
+  const fixes = lines.map((line, index) => ({ line, quantity: quantities[index] ?? null }))
+  return fixes.every((fix): fix is LineFix => fix.quantity !== null) ? fixes : null
+}
+
+/** A fix found among the bag's own lines: the line it lowers, and the quantity it sets. */
+type HeldFix = Readonly<{ line: BagLine; quantity: number }>
+
+/**
+ * Writes the fixes one at a time, in the order the lines stand, since each changes the one cart.
+ * Each fix must lower a line the bag still holds, so a form names no more fixes than the bag has
+ * lines; a bag that no longer matches the page is drawn as it is, and nothing is written. Medusa's
+ * address gets the bag's own line ids. Medusa's own check is the stock rule, as for a line's
+ * press: a lowering it refuses means fewer are left than the page knew, so the bag has changed
+ * again.
+ */
+async function applyFixes(formData: FormData): Promise<BagUpdateState> {
+  const fixes = fixesOf(formData)
+  if (!fixes) return updateRefused("update_failed", UPDATE_FAILED)
+
+  let bag: Bag | null
+  try {
+    bag = await readBag()
+  } catch (error) {
+    unstable_rethrow(error)
+    // Nothing was written, so the page stays, as for a line's press.
+    reportFailure("bag_update_failed", error)
+    return updateRefused("update_failed", UPDATE_FAILED)
+  }
+  const held = fixes.map((fix) => ({ line: lineOf(bag, fix.line), quantity: fix.quantity }))
+  const lowers = (fix: (typeof held)[number]): fix is HeldFix =>
+    fix.line !== undefined && fix.quantity < fix.line.quantity
+  if (!bag || !held.every(lowers)) {
+    // Another tab changed the bag, or it was checked out: draw it as it is.
+    refresh()
+    return updateRefused("bag_changed", BAG_CHANGED)
+  }
+
+  try {
+    let updated = bag
+    for (const fix of held) updated = await writeLine(bag.id, fix.line.id, fix.quantity)
+    return { ok: true, announcement: updatedAnnouncement(updated) }
+  } catch (error) {
+    unstable_rethrow(error)
+    const code = refusalCode(error)
+    if (code === "insufficient_inventory") return updateRefused("bag_changed", BAG_CHANGED)
+    if (code) return updateRefused(code, customerMessage(code))
+    reportFailure("bag_update_failed", error)
+    return updateRefused("update_failed", UPDATE_FAILED)
+  } finally {
+    // Some fixes may have gone through before one failed: draw the bag, and what is left to fix.
+    refresh()
+  }
 }
