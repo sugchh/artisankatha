@@ -4,7 +4,13 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { STALE_ACTION_MESSAGE, useGuardedActionState } from "@/lib/action-state"
-import { addToBag, type AddToBagState, type BagLineState } from "@/lib/actions/bag"
+import {
+  addToBag,
+  updateBag,
+  type AddToBagState,
+  type BagLineState,
+  type BagUpdateState,
+} from "@/lib/actions/bag"
 import { StoreCart, toBag } from "@/lib/bag"
 import { readBag } from "@/lib/data/bag"
 import { readDelivery } from "@/lib/data/delivery"
@@ -20,12 +26,16 @@ import BagPage from "./page"
 // case by case with slice 49's lessons. Here: its head, whose h1 takes the focus when a toast that
 // held it closes; the amounts muted while a press runs (ADR 0085); the toast after a removal with
 // its Undo, a failure in the toast and under its line, and the status region (ADR 0086); its phone
-// bar, with the classes of this store's bar (ADR 0080); its summary,
-// which waits for the hold's note (slice 58), so a case of the store's own sums the summary from
-// Medusa's delivery (ADR 0081); and its lines (ADR 0083). The old case of a line's words waits for
-// the craft and place, slice 27, so a case of the store's own stands in; its stepper, its stops,
-// a sold piece and a gone one come whole. Its case of the read after the request is left out: the
-// cookie's read already waits for the request. Its two empty bag cases come in lesson 80.
+// bar, with the classes of this store's bar (ADR 0080); its summary, which waits for the hold's
+// note (slice 58), so a case of the store's own sums the summary from Medusa's delivery (ADR 0081);
+// its lines (ADR 0083); and the changed bag with Update my bag and both Checkouts waiting (ADR
+// 0087). The old case of a line's words waits for the craft and place, slice 27, so a case of the
+// store's own stands in; its stepper, its stops, a sold piece and a gone one come whole. Its case
+// of the read after the request is left out: the cookie's read already waits for the request. Its
+// two empty bag cases come in lesson 80. Its other cases wait for their slices: Checkout for a
+// shopper who isn't signed in (slice 52), the pause (slice 47), and the holder's own payment and
+// the cash card (slice 58). Its case of a streamed h1 over a skeleton is left out while the page
+// blocks until its reads answer (ADR 0048).
 
 vi.mock("lucide-react", () => {
   const icon = (props: ComponentProps<"svg">) => <svg {...props} />
@@ -37,6 +47,7 @@ vi.mock("lucide-react", () => {
     MinusIcon: icon,
     PlusIcon: icon,
     TrashIcon: icon,
+    TriangleAlertIcon: icon,
     XIcon: icon,
   }
 })
@@ -58,7 +69,11 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }))
-vi.mock("@/lib/actions/bag", () => ({ addToBag: vi.fn(), changeBagLine: vi.fn() }))
+vi.mock("@/lib/actions/bag", () => ({
+  addToBag: vi.fn(),
+  changeBagLine: vi.fn(),
+  updateBag: vi.fn(),
+}))
 vi.mock("@/lib/action-state", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/action-state")>()),
   useGuardedActionState: vi.fn(),
@@ -83,6 +98,7 @@ const actionState = vi.mocked(useGuardedActionState)
 // hook returns, so the markup shows each form posts.
 const dispatch = "/change" as unknown as (payload: unknown) => void
 const undoDispatch = "/undo" as unknown as (payload: unknown) => void
+const updateDispatch = "/update" as unknown as (payload: unknown) => void
 
 type Item = { variant_id: string; handle: string; title: string; quantity: number; total: number }
 
@@ -146,11 +162,19 @@ const stole = pieceOf("kantha-stole", "Kantha stole in indigo", "variant_1", 519
 const PLATE =
   /<img [^>]*class="[^"]*\bh-20 w-16 rounded-thumb\b[^"]*\blg:h-45 lg:w-36 lg:rounded-md\b/
 
-/** The page as the server draws it, with the answer the line forms share, and Undo's. */
-const render = async (state: BagLineState = null, undo: AddToBagState = null) => {
-  // Undo's add answers a state of its own; every line form shares the other.
+/** The page as the server draws it, with the answer the line forms share, Undo's, and Update's. */
+const render = async (
+  state: BagLineState = null,
+  undo: AddToBagState = null,
+  update: Readonly<{ state?: BagUpdateState; pending?: boolean }> = {}
+) => {
+  // Undo's add and Update my bag answer states of their own; every line form shares the other.
   actionState.mockImplementation((action) =>
-    action === addToBag ? [undo, undoDispatch, false] : [state, dispatch, false]
+    action === addToBag
+      ? [undo, undoDispatch, false]
+      : action === updateBag
+        ? [update.state ?? null, updateDispatch, update.pending ?? false]
+        : [state, dispatch, false]
   )
   return renderToStaticMarkup(await BagPage())
 }
@@ -485,6 +509,16 @@ describe("the bag page", () => {
     expect(free).not.toContain("more for free delivery")
   })
 
+  it.skip("slice 58: says cash on delivery isn't offered for this bag in a card while the rule refuses it, and no tick promises it", async () => {
+    // ₹2,500 and ₹5,190 come to ₹7,690, past the ₹5,000 ceiling.
+    const markup = await render()
+    expect(markup).toContain(
+      "Cash on delivery is for orders up to ₹5,000, so please pay online for this one."
+    )
+    expect(markup).not.toContain("Cash on delivery on bags up to ₹5,000")
+    expect(markup).toContain("Free pickup if you return within 7 days")
+  })
+
   // The store's own case until slice 58's hold note lets the old one above run.
   it("sums the bag in the summary from Medusa's delivery, says what is left to free delivery, and offers Checkout", async () => {
     bag.mockResolvedValue(bagOf(baskets(1)))
@@ -599,6 +633,165 @@ describe("the bag page", () => {
       /<dl class="[^"]*"><dt class="text-small text-dust">Total<\/dt><dd class="ml-auto text-lead font-bold tabular-nums">₹7,690<\/dd><\/dl>/
     )
     expect(bar).toMatch(/<a href="\/checkout" class="[^"]*\bmin-h-13\b[^"]*">Checkout<svg/)
+  })
+
+  it.skip("slice 52: points both Checkouts at Sign in for a shopper who is not signed in, which returns to the checkout", async () => {
+    // @ts-expect-error slice 52: the bag page reads no session yet
+    vi.mocked(readSession).mockResolvedValueOnce(null)
+    const markup = await render()
+    expect(
+      markup.match(/<a href="\/login\?next=%2Fcheckout" class="[^"]*">Checkout<svg/g)
+    ).toHaveLength(2)
+    expect(markup).not.toContain('href="/checkout"')
+  })
+
+  it("states the change once above the lines, with Update my bag posting every line's fix", async () => {
+    // Three baskets with two left, and the stole sold.
+    bag.mockResolvedValue(bagOf(baskets(3), oneStole))
+    stock.mockResolvedValue(
+      new Map([
+        ["variant_b", 2],
+        ["variant_1", 0],
+      ])
+    )
+    const markup = await render()
+    // A warning notice (05 §7.7): what changed in bold, then what to do.
+    expect(markup).toMatch(
+      /<div data-slot="notice" role="status" class="[^"]*\bbg-haldi-soft\b[^"]*"><svg[^>]*><\/svg><div class="[^"]*"><p id="bag-changed"><span class="block font-bold">Two pieces have changed\.<\/span> <span class="block text-small">Update your bag to carry on to checkout\.<\/span><\/p><form/
+    )
+    // One form for every fix: the baskets lowered to the two left, the stole out.
+    const form = markup.match(/<form [^>]*action="\/update">[\s\S]*?<\/form>/)?.[0] ?? ""
+    expect(form).toContain(
+      '<input type="hidden" name="line" value="line_1"/><input type="hidden" name="quantity" value="2"/><input type="hidden" name="line" value="line_2"/><input type="hidden" name="quantity" value="0"/>'
+    )
+    expect(form).toMatch(
+      /<button type="submit" class="[^"]*\bbg-haldi\b[^"]*\bmin-h-13\b[^"]*">Update my bag<\/button>/
+    )
+    // Above the lines, which each still say what changed.
+    expect(markup.indexOf('id="bag-changed"')).toBeLessThan(markup.indexOf("<ul"))
+    expect(lineOf(markup, "Sabai basket with lid")).toContain("Only 2 left now.")
+  })
+
+  it("disables both Checkouts with the changed bag's notice as their reason, and keeps the cart's own sums", async () => {
+    stock.mockResolvedValue(
+      new Map([
+        ["variant_b", 0],
+        ["variant_1", 1],
+      ])
+    )
+    const markup = await render()
+    expect(markup).toContain(">One piece has changed.</span>")
+    expect(
+      markup.match(
+        /<button type="button" aria-disabled="true" aria-describedby="bag-changed" class="[^"]*">Checkout<svg/g
+      )
+    ).toHaveLength(2)
+    expect(markup).not.toContain('href="/checkout"')
+    // The sold baskets stay in the sums until the shopper takes them out.
+    expect(markup).toMatch(/<dd class="[^"]*">₹7,690<\/dd>/)
+  })
+
+  it.skip("slice 58: reads the lines as the holder of the bag's own payment sees them, so nothing of theirs is to fix", async () => {
+    const held = { ...bagOf(baskets(2), oneStole), attempt_id: "pa_1" }
+    bag.mockResolvedValue(held)
+    // The live read counts the shopper's own hold against them: the stole looks reserved.
+    stock.mockResolvedValue(
+      new Map([
+        ["variant_b", 2],
+        ["variant_1", 0],
+      ])
+    )
+    // @ts-expect-error slice 58: the store reads no payment attempt yet
+    vi.mocked(readAttempt).mockResolvedValue({ status: "active" } as never)
+    const markup = await render()
+    // @ts-expect-error slice 58: the store reads no payment attempt yet
+    expect(readAttempt).toHaveBeenCalledWith("pa_1", "cart_1")
+    expect(markup).not.toContain("bag-changed")
+    expect(markup).toContain('href="/checkout"')
+    // Once that payment has ended, another shopper's hold is a change like any other.
+    // @ts-expect-error slice 58: the store reads no payment attempt yet
+    vi.mocked(readAttempt).mockResolvedValue({ status: "expired" } as never)
+    expect(await render()).toContain(">One piece has changed.</span>")
+  })
+
+  it("shows no changed bag's notice while every line can be bought", async () => {
+    const markup = await render()
+    expect(markup).not.toContain("bag-changed")
+    expect(markup).not.toContain("Update my bag")
+  })
+
+  it("shows Update my bag busy while it runs, muting the amounts it will change", async () => {
+    bag.mockResolvedValue(bagOf(baskets(3), oneStole))
+    stock.mockResolvedValue(
+      new Map([
+        ["variant_b", 2],
+        ["variant_1", 1],
+      ])
+    )
+    const markup = await render(null, null, { pending: true })
+    expect(markup).toMatch(
+      /<form aria-busy="true" data-bag-update="" class="[^"]*" action="\/update">/
+    )
+    expect(markup).toMatch(
+      /<button type="submit" aria-busy="true" class="[^"]*"><svg data-slot="spinner"[\s\S]*?<\/svg>Updating<\/button>/
+    )
+    // The changed line's amount mutes; a line Update my bag leaves alone keeps its own.
+    const mutes = /group-has-\[form\[data-bag-update\]\[aria-busy=true\]\]\/bag:text-dust/
+    expect(lineOf(markup, "Sabai basket with lid")).toMatch(mutes)
+    expect(lineOf(markup, "Kantha stole in indigo")).not.toMatch(mutes)
+  })
+
+  it("shows no answer of Update my bag that no press on this page asked for", async () => {
+    stock.mockResolvedValue(
+      new Map([
+        ["variant_b", 0],
+        ["variant_1", 1],
+      ])
+    )
+    const message = "Your bag has changed. Check it and try again."
+    const markup = await render(null, null, {
+      state: { ok: false, code: "bag_changed", message },
+    })
+    // An answer is shown for the press that asked for it (bag-line-forms.tsx), never on a render alone.
+    expect(markup).not.toContain(message)
+  })
+
+  it.skip("slice 47: disables Checkout while ordering is paused, with the pause notice above it as its reason", async () => {
+    // @ts-expect-error slice 47: the bag page reads no pause yet
+    pause.mockResolvedValue("Checkout is paused until Monday 12 October.")
+    const markup = await render()
+    expect(markup).toMatch(
+      /<div[^>]*role="status"[^>]*id="pause-notice"[^>]*><svg[^>]*><\/svg><p class="font-bold">Checkout is paused until Monday 12 October\.<\/p><\/div>/
+    )
+    expect(
+      markup.match(
+        /<button type="button" aria-disabled="true" aria-describedby="pause-notice" class="[^"]*">Checkout<svg/g
+      )
+    ).toHaveLength(2)
+    expect(markup.indexOf("Checkout is paused")).toBeLessThan(markup.indexOf(">Checkout<svg"))
+    expect(markup).not.toContain('href="/checkout"')
+    // The lines still change: their forms stay.
+    expect(button(markup, 3)).toBeDefined()
+  })
+
+  it.skip("slice 47: ties both reasons to Checkout while a line cannot be bought and ordering is paused", async () => {
+    // @ts-expect-error slice 47: the bag page reads no pause yet
+    pause.mockResolvedValue("Checkout is paused for now.")
+    stock.mockResolvedValue(
+      new Map([
+        ["variant_b", 0],
+        ["variant_1", 1],
+      ])
+    )
+    const markup = await render()
+    expect(markup).toMatch(
+      /<button type="button" aria-disabled="true" aria-describedby="pause-notice bag-changed" class="[^"]*">Checkout<svg/
+    )
+    expect(markup).toContain("Checkout is paused for now.")
+  })
+
+  it.skip("slice 47: shows no pause notice while ordering is open", async () => {
+    expect(await render()).not.toContain("pause-notice")
   })
 
   it("mutes the amounts a change is about to move while the pressed line's form is busy", async () => {

@@ -68,7 +68,7 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 | Backend tests on Postgres   | 37                                                                                                 | may not fall                |
 | Browser tests               | 7: three cases at two widths, and Admin's page                                                     | may not fall                |
 | Test scripts of the hooks   | 4, with 59 cases                                                                                   | may not fall                |
-| Cases that wait for a slice | 144: 42 storefront, 34 backend, 3 shared, 60 in the browser, 5 for slice 83; and the 15 speed rows | back to 0 when round 4 ends |
+| Cases that wait for a slice | 148: 49 storefront, 34 backend, 3 shared, 57 in the browser, 5 for slice 83; and the 15 speed rows | back to 0 when round 4 ends |
 | The check on GitHub         | 12 min 56 s with the speed budget (pull request 125)                                               | stays under 20 min          |
 | `npm audit`                 | 95 on 5 December 2026: 91 moderate, a low, and two highs and a critical under the exceptions below | may not reach high          |
 | Install scripts             | 6 denied, none allowed                                                                             | an ADR for each one allowed |

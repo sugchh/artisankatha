@@ -33,12 +33,13 @@ import { BACKEND as BACKEND_URL } from "./stack/addresses"
 // the phone's sheet and the quantity's case, which read the drawer's two notes (ADR 0084), and the
 // empty bag at 360 px, which counts four of the newest pieces where the old store showed two (ADR
 // 0073). Since lesson 82 the bag page's toast with its Undo and its six seconds, its words with
-// the text enlarged, and offline at 360 px (ADR 0086). The rest wait for their slice: the toast
-// cases that read the footer's Legal links for slice 70, the changed bag for slice 49, the
-// delivery check's PIN for slice 40, the checkout for slice 57, and a case that
-// reads a piece's craft and place or a made-to-order piece for slice 27. Every case opens its piece
-// by the stock line, which the store's own catalogue brings in the old store; this store states it
-// from Medusa's count until slice 27 (ADR 0077). This stack signs in a new shopper for each case
+// the text enlarged, and offline at 360 px (ADR 0086). Since lesson 83 the changed bag: a sold
+// piece that stops Checkout, and Update my bag at both widths (ADR 0087). The rest wait for their
+// slice: the toast cases that read the footer's Legal links for slice 70, the delivery check's PIN
+// for slice 40, the checkout for slice 57, and a case that reads a piece's craft and place or a
+// made-to-order piece for slice 27. Every case opens its piece by the stock line, which the
+// store's own catalogue brings in the old store; this store states it from Medusa's count until
+// slice 27 (ADR 0077). This stack signs in a new shopper for each case
 // (ci-shopper.ts), so the old reset of the CI customer before the run has nothing to reset and is
 // left out. The journey changes a basket's stock through Admin, which drops every page's cached
 // catalogue, so it is a project of its own, after the phone's and the laptop's and before the
@@ -886,7 +887,7 @@ test.skip("slice 27: a made-to-order line keeps its quantity, and the bag says c
   await expectNoOverflow(page)
 })
 
-test.skip("slice 49: a piece that sells while it is in a bag says so, stays in the list, and stops Checkout until it is removed", async ({
+test("a piece that sells while it is in a bag says so, stays in the list, and stops Checkout until it is removed", async ({
   page,
 }) => {
   await openBasket(page)
@@ -918,8 +919,8 @@ test.skip("slice 49: a piece that sells while it is in a bag says so, stays in t
   }
 })
 
-// The store's own cases for the bag's lines (ADR 0083), until slice 27 brings the craft and place
-// the old case above reads, and the changed bag brings the Checkout the old sold case stops.
+// The store's own case for the bag's lines (ADR 0083), until slice 27 brings the craft and place
+// the old case above reads.
 test("a bag line shows its photograph and stock line, and stops plus at what the stall has", async ({
   page,
 }) => {
@@ -946,30 +947,6 @@ test("a bag line shows its photograph and stock line, and stops plus at what the
   await expect(plus).toHaveAttribute("aria-disabled", "true")
   await expect(plus).toHaveAccessibleDescription("No more available")
   await expectAccessible(page)
-})
-
-test("a piece that sells while it is in a bag says so, and stays in the list with Remove", async ({
-  page,
-}) => {
-  await openBasket(page)
-  await addToBag(page)
-  // The last one sells to someone else.
-  await stock.set(0)
-  try {
-    await page.goto("/bag")
-    const { line, plus, remove } = bagLine(page, "Bird Motif Lidded Basket")
-    await expect(line).toHaveCount(1)
-    await expect(line).toContainText("Sold while it waited in your bag.")
-    await expect(line.getByText("Quantity 1", { exact: true })).toBeVisible()
-    await expect(line).not.toContainText("left in this batch")
-    await expect(plus).toHaveCount(0)
-    await expectAccessible(page)
-
-    await remove.click()
-    await expect(page.getByRole("heading", { level: 1, name: "Your bag is empty" })).toBeVisible()
-  } finally {
-    await stock.set(1)
-  }
 })
 
 // The store's own cases for what a press on a bag line answers (ADR 0085), and for the toast after
@@ -1107,7 +1084,7 @@ test("with the page's scripts blocked, a bag line's plus and Remove post the for
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your bag is empty")
 })
 
-test.skip("slice 49: a changed bag says so once, and Update my bag fixes every line, after which Checkout is on", async ({
+test("a changed bag says so once, and Update my bag fixes every line, after which Checkout is on", async ({
   page,
 }) => {
   await fixAChangedBag(page, (state) =>
@@ -1344,7 +1321,7 @@ test.describe("on a phone", () => {
     await expect(bagLink(page)).toHaveText("1", { useInnerText: true })
   })
 
-  // The store's own case for the bag's bar until slice 49's toast lets the old one run (ADR 0081):
+  // The store's own case for the bag's bar until slice 70's Legal links let the old one run (ADR 0081):
   // the total over Checkout at the foot, its room kept, and the summary's Checkout giving way.
   test("the bag's buy bar pins the total over Checkout to the foot, and the summary's own gives way", async ({
     page,
@@ -1509,7 +1486,7 @@ test.describe("on a phone", () => {
     await expect(bagLine(page, basket).remove).toBeFocused()
   })
 
-  test.skip("slice 49: a changed bag says so once at 360 px, and Update my bag turns the buy bar's Checkout on", async ({
+  test("a changed bag says so once at 360 px, and Update my bag turns the buy bar's Checkout on", async ({
     page,
   }) => {
     await fixAChangedBag(page, (state) =>

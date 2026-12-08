@@ -11,16 +11,16 @@ import { writeCartId } from "@/lib/medusa/cookies"
 import type { PieceDetail } from "@/lib/piece"
 import { customerMessage, toPaise } from "@artisankatha/shared"
 
-import { addToBag, changeBagLine } from "./bag"
+import { addToBag, changeBagLine, updateBag } from "./bag"
 
-// The old actions/bag.test.ts, whole since lesson 81 but for Update my bag's cases, which come
-// with the changed bag (lesson 83). Each add answers the bag drawer's words, as there (ADR 0079),
-// its two notes from how Medusa delivers the bag (ADR 0084). Four old add cases wait: the drawer's
-// Checkout for a shopper who isn't signed in (slice 52), the pause (slice 47), and cash on delivery
-// read from each piece's facts (slice 27); the one that steps the quantity by a post is left out
-// (ADR 0078). Each press on a bag line answers what it did, at the line (ADR 0085). The reads, the
-// SDK, the request's headers and the cookie are stubbed: each case says what is written to Medusa
-// and what the form is told.
+// The old actions/bag.test.ts, whole since lesson 83 brought Update my bag's cases (ADR 0087). Each
+// add answers the bag drawer's words, as there (ADR 0079), its two notes from how Medusa delivers
+// the bag (ADR 0084). Four old add cases wait: the drawer's Checkout for a shopper who isn't signed
+// in (slice 52), the pause (slice 47), and cash on delivery read from each piece's facts (slice
+// 27); the one that steps the quantity by a post is left out (ADR 0078). Each press on a bag line
+// answers what it did, at the line (ADR 0085). One Update my bag case waits for the code of a held
+// piece (slice 58). The reads, the SDK, the request's headers and the cookie are stubbed: each case
+// says what is written to Medusa and what the form is told.
 
 const cart = {
   create: vi.fn(),
@@ -547,5 +547,215 @@ describe("changeBagLine", () => {
     logged.mockRestore()
 
     expect(redirect).toHaveBeenCalledTimes(5)
+  })
+})
+
+describe("updateBag", () => {
+  type Held = Readonly<{
+    id: string
+    variant: string
+    handle: string
+    title: string
+    price: number
+  }>
+  const STOLE: Held = {
+    id: "line_1",
+    variant: "variant_1",
+    handle: "kantha-stole",
+    title: "Kantha stole in indigo",
+    price: 5190,
+  }
+  const BASKET: Held = {
+    id: "line_2",
+    variant: "variant_b",
+    handle: "sabai-basket",
+    title: "Sabai basket with lid",
+    price: 1250,
+  }
+  /** The cart routes' answer holding each piece at its quantity. */
+  const cartOf = (...lines: (readonly [Held, number])[]) => {
+    const sum = lines.reduce((total, [held, quantity]) => total + held.price * quantity, 0)
+    return {
+      cart: {
+        id: "cart_open",
+        completed_at: null,
+        original_item_total: sum,
+        item_total: sum,
+        shipping_total: 0,
+        total: sum,
+        items: lines.map(([held, quantity]) => ({
+          id: held.id,
+          title: "Standard",
+          variant_id: held.variant,
+          product_handle: held.handle,
+          product_title: held.title,
+          quantity,
+          unit_price: held.price,
+          total: held.price * quantity,
+        })),
+      },
+    }
+  }
+  /** The form "Update my bag" posts: each changed line and the quantity its fix sets. */
+  const fixes = (...pairs: (readonly [string, string])[]) => {
+    const data = new FormData()
+    for (const [line, quantity] of pairs) {
+      data.append("line", line)
+      data.append("quantity", quantity)
+    }
+    return data
+  }
+  const BAG_CHANGED = {
+    ok: false,
+    code: "bag_changed",
+    message: "Your bag has changed. Check it and try again.",
+  }
+  const UPDATE_FAILED = {
+    ok: false,
+    code: "update_failed",
+    message: "We couldn't update your bag just now. Try again in a moment.",
+  }
+
+  beforeEach(() => {
+    // Three stoles and a basket, as the page read them: one stole left, the basket sold.
+    bag.mockResolvedValue(toBag(StoreCart.parse(cartOf([STOLE, 3], [BASKET, 1]).cart)))
+    cart.updateLineItem.mockResolvedValue(cartOf([STOLE, 1], [BASKET, 1]))
+    cart.deleteLineItem.mockResolvedValue({
+      id: "line_2",
+      object: "line-item",
+      deleted: true,
+      parent: cartOf([STOLE, 1]).cart,
+    })
+  })
+
+  it("applies every fix the page showed in one press, in order, then refreshes the page and announces the bag", async () => {
+    expect(await updateBag(null, fixes(["line_1", "1"], ["line_2", "0"]))).toEqual({
+      ok: true,
+      announcement: "Your bag is updated. Subtotal ₹5,190.",
+    })
+    expect(cart.updateLineItem).toHaveBeenCalledWith(
+      "cart_open",
+      "line_1",
+      { quantity: 1 },
+      { fields: CART_FIELDS }
+    )
+    expect(cart.deleteLineItem).toHaveBeenCalledWith("cart_open", "line_2", {
+      fields: CART_FIELDS,
+    })
+    // One write at a time, in the order the lines stand.
+    expect(cart.updateLineItem.mock.invocationCallOrder[0]).toBeLessThan(
+      cart.deleteLineItem.mock.invocationCallOrder[0]!
+    )
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("says so when the fixes leave the bag empty", async () => {
+    bag.mockResolvedValue(toBag(StoreCart.parse(cartOf([BASKET, 1]).cart)))
+    cart.deleteLineItem.mockResolvedValue({
+      id: "line_2",
+      object: "line-item",
+      deleted: true,
+      parent: cartOf().cart,
+    })
+    expect(await updateBag(null, fixes(["line_2", "0"]))).toEqual({
+      ok: true,
+      announcement: "Your bag is updated. It's empty now.",
+    })
+  })
+
+  it("writes nothing when the bag no longer matches the page: a line it does not hold, a fix that lowers nothing, or no bag", async () => {
+    expect(await updateBag(null, fixes(["line_1", "1"], ["line_9", "0"]))).toEqual(BAG_CHANGED)
+    // Another tab has already lowered the stoles to three or fewer.
+    expect(await updateBag(null, fixes(["line_1", "3"]))).toEqual(BAG_CHANGED)
+    bag.mockResolvedValue(null)
+    expect(await updateBag(null, fixes(["line_1", "1"]))).toEqual(BAG_CHANGED)
+    // Each refreshes the page, which then shows the bag as it is.
+    expect(refresh).toHaveBeenCalledTimes(3)
+    expect(cart.updateLineItem).not.toHaveBeenCalled()
+    expect(cart.deleteLineItem).not.toHaveBeenCalled()
+  })
+
+  it("writes nothing for a form that carries no fix, or one that is not a line and a count", async () => {
+    for (const data of [
+      fixes(),
+      fixes(["line_1", "two"]),
+      fixes(["line_1", "-1"]),
+      fixes(["", "0"]),
+    ]) {
+      expect(await updateBag(null, data)).toEqual(UPDATE_FAILED)
+    }
+    const unpaired = fixes(["line_1", "1"])
+    unpaired.append("line", "line_2")
+    expect(await updateBag(null, unpaired)).toEqual(UPDATE_FAILED)
+    // The page names each line once.
+    expect(await updateBag(null, fixes(["line_2", "0"], ["line_2", "0"]))).toEqual(UPDATE_FAILED)
+    expect(cart.updateLineItem).not.toHaveBeenCalled()
+    expect(cart.deleteLineItem).not.toHaveBeenCalled()
+  })
+
+  it("answers the backend's stock refusal part way through as a changed bag, and refreshes the page to show it", async () => {
+    // Fewer stoles are left now than when the page was read.
+    cart.updateLineItem.mockRejectedValue(
+      new FetchError(customerMessage("insufficient_inventory"), "Bad Request", 400)
+    )
+    expect(await updateBag(null, fixes(["line_1", "1"], ["line_2", "0"]))).toEqual(BAG_CHANGED)
+    expect(cart.deleteLineItem).not.toHaveBeenCalled()
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it.skip("slice 58: answers any other refusal the backend codes in the shared copy, unreported, and refreshes the page", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    cart.deleteLineItem.mockRejectedValue(
+      // @ts-expect-error slice 58: the shared package has no code for a held piece yet
+      new FetchError(customerMessage("temporarily_reserved"), "Bad Request", 400)
+    )
+    expect(await updateBag(null, fixes(["line_2", "0"]))).toEqual({
+      ok: false,
+      code: "temporarily_reserved",
+      // @ts-expect-error slice 58: the shared package has no code for a held piece yet
+      message: customerMessage("temporarily_reserved"),
+    })
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(logged).not.toHaveBeenCalled()
+    logged.mockRestore()
+  })
+
+  it("answers any other failure in plain words, names no service, and refreshes the page, since a write may have gone through", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    cart.deleteLineItem.mockRejectedValueOnce(new TypeError("fetch failed"))
+    expect(await updateBag(null, fixes(["line_1", "1"], ["line_2", "0"]))).toEqual(UPDATE_FAILED)
+    // An answer the contract did not promise is a failure too.
+    cart.deleteLineItem.mockResolvedValueOnce({ id: "line_2", deleted: true })
+    expect(await updateBag(null, fixes(["line_2", "0"]))).toEqual(UPDATE_FAILED)
+    expect(refresh).toHaveBeenCalledTimes(2)
+    expect(logged).toHaveBeenCalledWith("bag_update_failed", expect.any(Object))
+    logged.mockRestore()
+  })
+
+  it("writes nothing when the bag cannot be read, keeps the page and says the update failed", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    bag.mockRejectedValue(new TypeError("fetch failed"))
+
+    expect(await updateBag(null, fixes(["line_1", "1"], ["line_2", "0"]))).toEqual(UPDATE_FAILED)
+    expect(logged).toHaveBeenCalledWith("bag_update_failed", expect.any(Object))
+    expect(cart.updateLineItem).not.toHaveBeenCalled()
+    expect(cart.deleteLineItem).not.toHaveBeenCalled()
+    expect(refresh).not.toHaveBeenCalled()
+
+    // A press before the page hydrated: the bag page loaded afresh, as for a failed write.
+    requestHeaders.delete("next-action")
+    await expect(updateBag(null, fixes(["line_1", "1"]))).rejects.toThrow("NEXT_REDIRECT;/bag")
+    expect(redirect).toHaveBeenCalledTimes(1)
+    logged.mockRestore()
+  })
+
+  it("answers a plain form post, made before the page hydrated, with a redirect back to the bag, whatever the outcome", async () => {
+    requestHeaders.delete("next-action")
+    await expect(updateBag(null, fixes(["line_1", "1"], ["line_2", "0"]))).rejects.toThrow(
+      "NEXT_REDIRECT;/bag"
+    )
+    expect(cart.deleteLineItem).toHaveBeenCalledTimes(1)
+    await expect(updateBag(null, fixes(["line_9", "0"]))).rejects.toThrow("NEXT_REDIRECT;/bag")
+    expect(redirect).toHaveBeenCalledTimes(2)
   })
 })

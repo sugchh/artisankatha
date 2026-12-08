@@ -3,6 +3,25 @@
 
 import type { CatalogSort } from "@artisankatha/shared"
 
+const COUNT_WORDS = [
+  "",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+]
+
+/** A count as running text writes it: in words up to ten ("two"), in figures past it ("11"). */
+export function countInWords(count: number): string {
+  return COUNT_WORDS[count] || String(count)
+}
+
 /** The word a count of pieces takes: "piece" for one, "pieces" for any other number. */
 export function pieceNoun(count: number): string {
   return count === 1 ? "piece" : "pieces"

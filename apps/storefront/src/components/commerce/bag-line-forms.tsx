@@ -3,6 +3,7 @@
 import { MinusIcon, PlusIcon, TrashIcon } from "lucide-react"
 import {
   createContext,
+  Fragment,
   use,
   useCallback,
   useEffect,
@@ -14,7 +15,12 @@ import {
 
 import { BagToast, FADE_MS, type ShownToast, type Toast } from "@/components/commerce/bag-toast"
 import { ActionFailure } from "@/components/feedback/action-failure"
-import { quietLink, stepButton, stepperFrame } from "@/components/ui/button-variants"
+import {
+  buttonVariants,
+  quietLink,
+  stepButton,
+  stepperFrame,
+} from "@/components/ui/button-variants"
 import { Spinner } from "@/components/ui/spinner"
 import {
   failedPress,
@@ -23,8 +29,16 @@ import {
   useGuardedActionState,
   type GuardFailure,
 } from "@/lib/action-state"
-import { addToBag, changeBagLine, type AddToBagState, type BagLineState } from "@/lib/actions/bag"
-import type { LineView } from "@/lib/bag"
+import {
+  addToBag,
+  changeBagLine,
+  updateBag,
+  type AddToBagState,
+  type BagLineState,
+  type BagUpdateState,
+} from "@/lib/actions/bag"
+import type { LineFix, LineView } from "@/lib/bag"
+import { phoneInset8 } from "@/lib/layout"
 
 /** The press an action runs for: its line, and the quantity it asks for, nought for Remove. */
 type Pressed = Readonly<{ line: string; quantity: number }>
@@ -34,11 +48,16 @@ type BagFormsValue = Readonly<{
   state: BagLineState
   formAction: (payload: FormData) => void
   running: Pressed | null
-  /** Whether a line's press or Undo runs: every other press waits. */
+  /** Whether a line's press, Undo or Update my bag runs: every other press waits. */
   busy: boolean
   onSubmit: (event: SubmitEvent<HTMLFormElement>) => void
   /** The variant the last Undo put back, whose line takes the focus, or null. */
   restored: string | null
+  updateAction: (payload: FormData) => void
+  updating: boolean
+  onUpdate: (event: SubmitEvent<HTMLFormElement>) => void
+  /** Why the last press of Update my bag failed, while it is the latest press. */
+  updateFailure: Extract<BagUpdateState, { ok: false }> | null
 }>
 
 const BagFormsContext = createContext<BagFormsValue | null>(null)
@@ -87,17 +106,18 @@ function announcementOf(state: BagLineState, undone: AddToBagState): string | nu
 /**
  * The one action state every line form on the page shares, held around the page because a removed
  * line's form is gone when its answer arrives (ADR 0085), with the status region, the toast and
- * Undo's add (ADR 0086). It draws the status region and the toast first, whichever the bag shows,
- * so both are in the page before anything is said in them, and stay as the last line goes. While
- * a press runs, every line's buttons are turned off and a second press is dropped, and so is a
- * press on a stopped button, which stays focusable. Any press ends the toast on show.
+ * Undo's add (ADR 0086), and Update my bag's (ADR 0087). It draws the status region and the toast
+ * first, whichever the bag shows, so both are in the page before anything is said in them, and stay
+ * as the last line goes. While a press runs, every button is turned off and a second press is
+ * dropped, and so is a press on a stopped button, which stays focusable. Any press ends the toast
+ * on show, and a press of Update my bag clears the failure under a line.
  *
  * The focus: the line Undo puts back takes it on Remove. Otherwise, after an answer, the toast
  * takes it when the button pressed for it has gone, and the page's heading when the focus fell to
- * the page's body, or when the toast closes while holding it. The heading is looked for inside
- * these forms' own part of the page, since a page Next keeps hidden holds an h1 of its own. A
- * press made with the pointer leaves the page where it was; one made with the keyboard scrolls to
- * the heading, where the focus is.
+ * the page's body, as when Update my bag's notice goes with its button, or when the toast closes
+ * while holding it. The heading is looked for inside these forms' own part of the page, since a
+ * page Next keeps hidden holds an h1 of its own. A press made with the pointer leaves the page
+ * where it was; one made with the keyboard scrolls to the heading, where the focus is.
  */
 export function BagForms({
   lineIds,
@@ -111,8 +131,12 @@ export function BagForms({
   const state = useAnswerOfThisVisit(answer)
   const [undoAnswer, undoAction, undoing] = useGuardedActionState(addToBag, null, failedPress)
   const undone = useAnswerOfThisVisit(undoAnswer)
+  const [updateAnswer, updateAction, updating] = useGuardedActionState(updateBag, null, failedPress)
+  const update = useAnswerOfThisVisit(updateAnswer)
   const [pressed, setPressed] = useState<Pressed | null>(null)
   const [undoPress, setUndoPress] = useState<UndoPress | null>(null)
+  // Update my bag's answer before its latest press, while that press is the latest of any.
+  const [updatePress, setUpdatePress] = useState<Readonly<{ before: BagUpdateState }> | null>(null)
   // The answer whose toast the shopper closed or ended with another press, and the one fading out.
   const [closed, setClosed] = useState<object | null>(null)
   const [leaving, setLeaving] = useState<object | null>(null)
@@ -129,7 +153,9 @@ export function BagForms({
   const takesFocus =
     toast !== null &&
     (toast.kind === "removed" || toast.line === null || !lineIds.includes(toast.line))
-  const busy = pending || undoing
+  // Update my bag's own answer, once it differs from the one before its press.
+  const updated = updatePress && update !== updatePress.before ? update : null
+  const busy = pending || undoing || updating
 
   const focusHeading = useCallback(
     (scroll: boolean) => scope.current?.querySelector("h1")?.focus({ preventScroll: !scroll }),
@@ -146,6 +172,11 @@ export function BagForms({
       focusHeading(byKeyboard.current)
     }
   }, [key, takesFocus, focusHeading])
+
+  // Its notice gone with the button that held the focus, the heading takes it.
+  useEffect(() => {
+    if (updated && document.activeElement === document.body) focusHeading(byKeyboard.current)
+  }, [updated, focusHeading])
 
   // A closed toast fades out, then ends.
   useEffect(() => {
@@ -165,43 +196,61 @@ export function BagForms({
     [focusHeading]
   )
 
-  const onSubmit = (event: SubmitEvent<HTMLFormElement>) => {
+  /** Drops a press while another runs, or on a stopped button; otherwise notes how it was made. */
+  const pressStarts = (event: SubmitEvent<HTMLFormElement>) => {
     const { submitter } = event
     if (busy || submitter?.getAttribute("aria-disabled") === "true") {
       event.preventDefault()
-      return
+      return false
     }
     byKeyboard.current = submitter?.matches(":focus-visible") ?? false
-    const data = new FormData(event.currentTarget, submitter)
+    return true
+  }
+  const onSubmit = (event: SubmitEvent<HTMLFormElement>) => {
+    if (!pressStarts(event)) return
+    const data = new FormData(event.currentTarget, event.submitter)
     setPressed({ line: String(data.get("line")), quantity: Number(data.get("quantity")) })
+    setUpdatePress(null)
     if (shown) closeToast(shown.key)
   }
   const onUndo = (event: SubmitEvent<HTMLFormElement>) => {
-    if (busy) {
-      event.preventDefault()
-      return
-    }
-    byKeyboard.current = event.submitter?.matches(":focus-visible") ?? false
+    if (!pressStarts(event)) return
+    setUpdatePress(null)
     // Pressed again after an Undo that got no answer, its toast stays until the new answer.
     setUndoPress({ state, before: undoAnswered ? null : undone })
   }
+  const onUpdate = (event: SubmitEvent<HTMLFormElement>) => {
+    if (!pressStarts(event)) return
+    setUpdatePress({ before: update })
+    if (shown) closeToast(shown.key)
+  }
+  // Emptied while a press runs, so an answer the same as the last is said again. The waiting isn't
+  // said: the pressed button shows it. After a press of Update my bag, its answer: the bag updated,
+  // or why not, which shows under the notice too.
+  const announcement = busy
+    ? null
+    : updatePress
+      ? updated && (updated.ok ? updated.announcement : updated.message)
+      : announcementOf(state, undoAnswered)
   return (
     <BagFormsContext
       value={{
-        state,
+        state: updatePress ? null : state,
         formAction,
         running: pending ? pressed : null,
         busy,
         onSubmit,
         restored: undoAnswered?.ok && state?.ok ? (state.removed?.undo?.variant ?? null) : null,
+        updateAction,
+        updating,
+        onUpdate,
+        updateFailure: updated && !updated.ok ? updated : null,
       }}
     >
       {/* A box of its own for the focus's searches: it draws nothing. */}
       <div ref={scope} className="contents">
-        {/* Emptied while a press runs, so an answer the same as the last is said again. The
-            waiting isn't said: the pressed line shows it. */}
         <p role="status" aria-atomic="true" className="sr-only">
-          {busy ? null : announcementOf(state, undoAnswered)}
+          {announcement}
         </p>
         <BagToast
           shown={shown}
@@ -333,4 +382,60 @@ export function BagLineForm({ line, className }: { line: LineForm; className: st
       ) : null}
     </form>
   )
+}
+
+// Update my bag (DESIGN.md, A changed bag): primary and large, the notice's width on a phone, its
+// label's from 768 px with a 192 px floor, so "Updating" with its spinner keeps the button's width.
+// Below 768 px its form reaches under the notice's icon, back by the icon's 20 px and the 12 px gap,
+// which grow with the text, and its side padding keeps near its share of the screen, so with the
+// text enlarged the label keeps its room; the spinner goes over "Updating" when both don't fit.
+const UPDATE_FORM = "mt-4 max-md:-ml-8"
+const UPDATE_BUTTON = `${buttonVariants({ size: "lg" })} w-full flex-wrap ${phoneInset8} md:w-auto md:min-w-48`
+
+/**
+ * The changed bag's Update my bag (ADR 0087): every line's fix as hidden fields, as the server wrote
+ * them, and the one button that posts them, so it works before the page's scripts arrive too.
+ * Pressed, it reads "Updating" with the spinner, and its form is busy, which mutes the sums and the
+ * changed lines' amounts (the page's classes). It is turned off while another press runs.
+ */
+export function BagUpdate({ fixes }: { fixes: readonly LineFix[] }) {
+  const { busy, updateAction, updating, onUpdate } = useBagForms()
+  return (
+    <form
+      action={updateAction}
+      onSubmit={onUpdate}
+      aria-busy={updating || undefined}
+      data-bag-update=""
+      className={UPDATE_FORM}
+    >
+      {fixes.map((fix) => (
+        <Fragment key={fix.line}>
+          <input type="hidden" name="line" value={fix.line} />
+          <input type="hidden" name="quantity" value={fix.quantity} />
+        </Fragment>
+      ))}
+      <button
+        type="submit"
+        aria-busy={updating || undefined}
+        aria-disabled={(busy && !updating) || undefined}
+        className={UPDATE_BUTTON}
+      >
+        {updating ? <Spinner /> : null}
+        {updating ? "Updating" : "Update my bag"}
+      </button>
+    </form>
+  )
+}
+
+/**
+ * Why Update my bag failed, under the changed bag's notice and not inside it, so its own box keeps
+ * the notice's width at any text size. The page's status region says it.
+ */
+export function BagUpdateFailure() {
+  const { updateFailure } = useBagForms()
+  return updateFailure ? (
+    <div className="mt-3">
+      <ActionFailure failure={updateFailure} />
+    </div>
+  ) : null
 }
