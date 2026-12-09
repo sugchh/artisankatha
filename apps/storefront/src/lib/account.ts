@@ -1,8 +1,5 @@
-import { CUSTOMER_SESSION_DAYS } from "@artisankatha/shared"
+import { CUSTOMER_SESSION_DAYS, NAME_MAX } from "@artisankatha/shared"
 import { z } from "zod"
-
-/** The most letters a name holds, as on an address. */
-export const NAME_MAX = 60
 
 /** One field of a form as text, trimmed. A missing field and a file are the empty text. */
 export function field(form: FormData, name: string): string {

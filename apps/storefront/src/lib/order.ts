@@ -1,7 +1,7 @@
-import { INDIAN_STATES, RAZORPAY, toPaise, type Paise } from "@artisankatha/shared"
+import { RAZORPAY, addressLines, toPaise, type Paise } from "@artisankatha/shared"
 import { z } from "zod"
 
-import { StoreAddress } from "@/lib/checkout"
+import { StoreAddress, landmarkOf } from "@/lib/checkout"
 import { toPayments, type Payment } from "@/lib/payment"
 
 /** One line of an order: a piece, how many of it, and what they cost together. */
@@ -77,18 +77,20 @@ function moneyOf(order: StoreOrder, payment: Payment | undefined): Order["money"
   return PAID.includes(order.payment_status) ? "paid" : "due"
 }
 
-/** An address as a parcel's label shows it, with the state's name and the phone in groups. */
-function addressLines(address: StoreAddress): string[] {
-  const state = INDIAN_STATES.find(({ code }) => code === address.province)?.name
-  const phone = address.phone?.replace(/^\+91(\d{5})(\d{5})$/, "+91 $1 $2")
-  const lines = [
-    `${address.first_name ?? ""} ${address.last_name ?? ""}`,
-    address.address_1,
-    address.address_2,
-    `${address.city ?? ""}, ${state ?? address.province ?? ""} ${address.postal_code ?? ""}`,
-    phone,
-  ]
-  return lines.filter((line): line is string => Boolean(line?.trim()))
+/** An order's address as its parcel's label shows it, with the state's name and the phone in groups. */
+function labelOf(address: StoreAddress): string[] {
+  const lines = addressLines({
+    first_name: address.first_name ?? "",
+    last_name: address.last_name ?? "",
+    address_1: address.address_1 ?? "",
+    address_2: address.address_2 ?? "",
+    landmark: landmarkOf(address),
+    city: address.city ?? "",
+    province: address.province ?? "",
+    postal_code: address.postal_code ?? "",
+    phone: address.phone ?? "",
+  })
+  return lines.filter((line) => line.trim() !== "")
 }
 
 /** Turns an order from the Store API into the order that its page shows. */
@@ -112,7 +114,7 @@ export function toOrder(order: StoreOrder): Order {
     subtotal: toPaise(order.item_total),
     delivery: { name: method.name, fee: toPaise(order.shipping_total) },
     total: toPaise(order.total),
-    address: addressLines(asked(order.shipping_address, "shipping_address")),
+    address: labelOf(asked(order.shipping_address, "shipping_address")),
     payment: payment?.record ?? null,
   }
 }

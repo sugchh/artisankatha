@@ -1,13 +1,54 @@
 "use client"
 
 import { RAZORPAY } from "@artisankatha/shared"
-import { useEffect, useRef, useState, useTransition, type ReactNode, type SubmitEvent } from "react"
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  useTransition,
+  type ReactNode,
+  type SubmitEvent,
+} from "react"
 
+import { AddressFields } from "@/components/commerce/address-fields"
 import { loadRazorpay, openRazorpay } from "@/components/commerce/razorpay-window"
 import { SubmitButton } from "@/components/commerce/submit-button"
+import { ActionFailure } from "@/components/feedback/action-failure"
+import { ErrorSummary } from "@/components/feedback/error-summary"
 import { rowButton } from "@/components/ui/button-variants"
-import { finishPayment, placeOrder, startPayment } from "@/lib/actions/checkout"
-import type { Claim } from "@/lib/razorpay"
+import { TextField, type FieldSpec } from "@/components/ui/form-fields"
+import {
+  useAnswerOfThisVisit,
+  useFocusOnAnswer,
+  useGuardedActionState,
+  type GuardFailure,
+} from "@/lib/action-state"
+import {
+  ADDRESS_FIELD_NAMES,
+  addressValuesOf,
+  type AddressFieldName,
+  type AddressValues,
+} from "@/lib/addresses"
+import { finishPayment, startPayment, type PaymentState } from "@/lib/actions/checkout"
+import type { CheckoutAccount } from "@/lib/checkout"
+import type { Claim, Handoff } from "@/lib/razorpay"
+
+// Every field's id starts with the form's.
+const FORM = "checkout"
+
+/** The mobile number: "+91" in a khadi cell of its own, then the ten digits. */
+const CONTACT_PHONE: FieldSpec<"phone"> = {
+  name: "phone",
+  label: "Mobile number",
+  autoComplete: "tel-national",
+  type: "tel",
+  inputMode: "numeric",
+  prefix: "+91",
+  digits: true,
+  help: "10 digits. For the courier, if they need to reach you.",
+}
+const NONE: ReadonlySet<AddressFieldName> = new Set()
 
 // What the page says under the button, by where an online payment stands.
 const WORDS = {
@@ -25,20 +66,61 @@ const WORDS = {
 } as const
 type Step = keyof typeof WORDS
 
-// The button takes no press while the server works. It takes one while the window is open, since
-// a window that fails can close and call nothing. A second press opens the same payment.
-const BUSY: readonly Step[] = ["opening", "confirming"]
 // Each of these brings the shopper back from the window, so the focus goes to the button.
 const BACK: readonly Step[] = ["closed", "blocked", "unconfirmed", "changed"]
 
-type Props = Readonly<{ children: ReactNode; label: ReactNode }>
+/** A press that got no answer, or a page left open across a deploy: every field kept. */
+const failedPay = (formData: FormData, failure: GuardFailure): PaymentState => ({
+  ok: false,
+  ...failure,
+  fields: addressValuesOf(formData),
+})
 
-/** The checkout's form. Cash is the form's own action. Paying online opens Razorpay's window. */
-export function CheckoutForm({ children, label }: Props) {
+export type CheckoutFormProps = Readonly<{
+  /** What the fields hold as the page opens: the address the cart keeps. */
+  defaults: AddressValues
+  states: readonly Readonly<{ code: string; name: string }>[]
+  /** Who is signed in: checking out needs an account. */
+  account: CheckoutAccount
+  /** The button's words for each way to pay, or null when the bag can't be ordered. */
+  labels: Readonly<{ pay: string; place: string }> | null
+  /** The ways to pay. */
+  children?: ReactNode
+}>
+
+/** The checkout's form. One action takes cash and online, and a refusal comes back field by field. */
+export function CheckoutForm({ defaults, states, account, labels, children }: CheckoutFormProps) {
+  const [payment, payAction, paying] = useGuardedActionState(startPayment, null, failedPay)
+  const answer = useAnswerOfThisVisit(payment)
   const [step, setStep] = useState<Step>("ready")
   // A transition sends an error of the server's to the checkout's error page.
   const [, startTransition] = useTransition()
   const button = useRef<HTMLButtonElement>(null)
+  const summary = useRef<HTMLDivElement>(null)
+  // The fields changed since the last answer: their sentences go, and the list goes with the first.
+  const [editedSince, setEditedSince] = useState<{
+    answer: PaymentState
+    names: ReadonlySet<AddressFieldName>
+  }>({ answer: null, names: NONE })
+  const edited = editedSince.answer === answer ? editedSince.names : NONE
+  const markEdited = (name: AddressFieldName) =>
+    setEditedSince((previous) => {
+      const names = previous.answer === answer ? previous.names : NONE
+      return names.has(name) ? previous : { answer, names: new Set([...names, name]) }
+    })
+
+  const refused = answer && !answer.ok ? answer : null
+  const fields = refused?.fields ?? defaults
+  const problems = ADDRESS_FIELD_NAMES.flatMap((name) => {
+    const message = refused?.errors?.[name]
+    return message && !edited.has(name) ? [[name, message] as const] : []
+  })
+  const errors: Partial<Record<AddressFieldName, string>> = Object.fromEntries(problems)
+  const listed = refused && problems.length > 0 && edited.size === 0 ? refused : null
+  // A refusal with no field to mark says so under the button.
+  const failure = refused && !refused.errors ? refused : null
+  const started = answer?.ok ? answer : null
+  useFocusOnAnswer(summary, listed)
 
   useEffect(() => {
     if (BACK.includes(step)) button.current?.focus()
@@ -53,43 +135,111 @@ export function CheckoutForm({ children, label }: Props) {
     })
   }
 
-  /** The press of the button. */
-  function submit(event: SubmitEvent<HTMLFormElement>) {
-    const form = new FormData(event.currentTarget)
-    // Cash needs no window. The form's action takes it, with or without this code.
-    if (form.get("payment") !== RAZORPAY) return
-    event.preventDefault()
-    setStep("opening")
-    startTransition(async () => {
-      // The script and the payment's start don't wait for each other.
-      const [loaded, handoff] = await Promise.all([loadRazorpay(), startPayment(form)])
-      if (!loaded || !handoff) return setStep("blocked")
-      setStep("paying")
-      // A window that closes after a payment leaves the payment's own words.
-      const closed = () => setStep((now) => (now === "paying" ? "closed" : now))
-      openRazorpay(handoff, finish, closed)
+  /** Opens Razorpay's window over the page. One that closes after a payment keeps its words. */
+  const openWindow = useEffectEvent((handoff: Handoff) => {
+    setStep("paying")
+    openRazorpay(handoff, finish, () => setStep((now) => (now === "paying" ? "closed" : now)))
+  })
+
+  // Paying online: the answer says what the window needs, once Razorpay's script is here.
+  useEffect(() => {
+    if (!started) return
+    let current = true
+    void loadRazorpay().then((loaded) => {
+      if (!current) return
+      if (loaded) openWindow(started.handoff)
+      else setStep("blocked")
     })
+    return () => {
+      current = false
+    }
+  }, [started])
+
+  /** The press of the button. Paying online fetches Razorpay's script while the server works. */
+  function submit(event: SubmitEvent<HTMLFormElement>) {
+    const online = new FormData(event.currentTarget).get("payment") === RAZORPAY
+    if (online) void loadRazorpay()
+    setStep(online ? "opening" : "ready")
   }
 
-  const words = WORDS[step]
+  const words = paying || started ? WORDS[step] : null
   return (
     <form
-      action={placeOrder}
+      action={payAction}
       onSubmit={submit}
+      // The server says what is wrong with each field, in the store's words.
+      noValidate
       aria-labelledby="checkout-heading"
       className="group/checkout flex flex-col gap-10"
     >
+      {listed ? (
+        <ErrorSummary id={FORM} heading={listed.message} problems={problems} summaryRef={summary} />
+      ) : null}
+      <section aria-labelledby="contact-heading">
+        <div className="flex items-baseline justify-between gap-4">
+          <h2 id="contact-heading" className="text-h3">
+            Contact
+          </h2>
+          <p className="text-small text-dust">Signed in</p>
+        </div>
+        <p className="mt-4 mb-5">
+          <span className="font-bold wrap-anywhere">{account.name}</span>
+          <br />
+          <EmailAddress email={account.email} />
+        </p>
+        <TextField
+          spec={CONTACT_PHONE}
+          id={`${FORM}-phone`}
+          value={fields.phone}
+          error={errors.phone}
+          onChange={() => markEdited("phone")}
+        />
+      </section>
+      <section aria-labelledby="address-heading" className="flex flex-col gap-5">
+        <h2 id="address-heading" className="text-h3">
+          Delivery address
+        </h2>
+        <AddressFields
+          id={FORM}
+          values={fields}
+          errors={errors}
+          states={states}
+          onEdit={markEdited}
+        />
+      </section>
       {children}
-      {label ? (
+      {labels ? (
         <div>
-          <SubmitButton ref={button} disabled={BUSY.includes(step)} className={rowButton()}>
-            {label}
+          <SubmitButton ref={button} disabled={step === "confirming"} className={rowButton()}>
+            {/* The chosen way to pay decides which of the two the button says. */}
+            <span className="hidden group-has-[[data-online]:checked]/checkout:inline">
+              {labels.pay}
+            </span>
+            <span className="group-has-[[data-online]:checked]/checkout:hidden">
+              {labels.place}
+            </span>
           </SubmitButton>
-          <div role="status">
-            {words ? <p className="mt-4 rounded-sm bg-khadi p-4">{words}</p> : null}
+          <div role="status" aria-atomic="true" className="mt-4 empty:mt-0">
+            {failure ? (
+              <ActionFailure failure={failure} />
+            ) : words ? (
+              <p className="rounded-sm bg-khadi p-4">{words}</p>
+            ) : null}
           </div>
         </div>
       ) : null}
     </form>
+  )
+}
+
+/** An email address that breaks before its "@" first, when it must break. */
+function EmailAddress({ email }: Readonly<{ email: string }>) {
+  const at = email.lastIndexOf("@")
+  return (
+    <span className="wrap-anywhere">
+      {email.slice(0, at)}
+      <wbr />
+      {email.slice(at)}
+    </span>
   )
 }
