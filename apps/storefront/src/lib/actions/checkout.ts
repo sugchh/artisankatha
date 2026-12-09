@@ -1,6 +1,6 @@
 "use server"
 
-import { AddressInput, CASH_ON_DELIVERY, RAZORPAY } from "@artisankatha/shared"
+import { CASH_ON_DELIVERY, RAZORPAY } from "@artisankatha/shared"
 import { FetchError } from "@medusajs/js-sdk"
 import { refresh } from "next/cache"
 import { headers } from "next/headers"
@@ -16,7 +16,13 @@ import {
   type DeliveryAddress,
 } from "@/lib/addresses"
 import { signInPath } from "@/lib/auth-return-path"
-import { checkoutChoice, chooseAddress, problemsHeading, type AddressChoice } from "@/lib/checkout"
+import {
+  TypedAddress,
+  checkoutChoice,
+  chooseAddress,
+  problemsHeading,
+  type AddressChoice,
+} from "@/lib/checkout"
 import { readCheckout } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
 import { clearCartId, readSessionToken } from "@/lib/medusa/cookies"
@@ -63,7 +69,12 @@ type Refusal = (typeof REFUSALS)[keyof typeof REFUSALS]
 
 /** What a press of Pay or Place order answers, when it doesn't open another page. */
 export type PaymentState =
-  | Readonly<{ ok: true; handoff: Handoff }>
+  | Readonly<{
+      ok: true
+      handoff: Handoff
+      /** Every field as it was sent, so the form keeps it under the window. */
+      fields: AddressValues
+    }>
   | Readonly<{
       ok: false
       code: Refusal["code"] | "invalid_address" | GuardCode
@@ -74,9 +85,6 @@ export type PaymentState =
       fields: AddressValues
     }>
   | null
-
-// The account's email is the account's, so the form neither shows it nor checks it.
-const TypedAddress = AddressInput.omit({ email: true })
 
 /** Ties a cart to the token's customer. Answers false when Medusa no longer accepts the token. */
 async function claimCart(cartId: string, token: string): Promise<boolean> {
@@ -207,6 +215,8 @@ export async function startPayment(
     medusa().store.cart.update(bag.id, both, query),
     keepInAccount(token, parsed.data, choice, checkout.saved.length === 0),
   ])
+  // The bag holds the details now, so the page reads them again: a phone's cards say them.
+  refresh()
   // An online payment that stands can be paid already. Then this press places the order.
   const standing = paymentSession(cart, RAZORPAY)
   if (standing) await complete(cart.id)
@@ -220,7 +230,7 @@ export async function startPayment(
   const session = standing ?? (await openSession(cart.id, delivery.id, RAZORPAY))
   const prefill = { name: customer.name, email: customer.email, contact: parsed.data.phone }
   const handoff = session && toHandoff(session.data, prefill)
-  return handoff ? { ok: true, handoff } : refuse(REFUSALS.payment)
+  return handoff ? { ok: true, handoff, fields } : refuse(REFUSALS.payment)
 }
 
 /** After the window: hands Medusa the claim and asks for the order. Comes back when there is none. */

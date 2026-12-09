@@ -13,19 +13,11 @@ import { toPayments, type Payment } from "@/lib/payment"
 /** What the Store API answers for the region's ways to pay, as far as the store reads it. */
 const PaymentProviders = z.object({ payment_providers: z.array(z.object({ id: z.string() })) })
 
-/** What the checkout reads from a cart beside the bag: whose cart it is, and where it goes. */
-const OWNER_AND_ADDRESS = [
-  "customer.id",
-  "shipping_address.first_name",
-  "shipping_address.last_name",
-  "shipping_address.phone",
-  "shipping_address.address_1",
-  "shipping_address.address_2",
-  "shipping_address.city",
-  "shipping_address.province",
-  "shipping_address.postal_code",
-  "shipping_address.metadata",
-]
+/**
+ * What the checkout reads from a cart beside the bag: whose cart it is, and where it goes. The address
+ * comes whole: Medusa leaves out its metadata, which holds the landmark, when it is named alone.
+ */
+const OWNER_AND_ADDRESS = ["customer.id", "*shipping_address"]
 
 /** What the checkout page shows: who is signed in, their bag, where it goes, and their addresses. */
 export type Checkout = Readonly<{

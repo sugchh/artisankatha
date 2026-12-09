@@ -1,4 +1,4 @@
-import { addressLines } from "@artisankatha/shared"
+import { AddressInput, addressLines } from "@artisankatha/shared"
 import { z } from "zod"
 
 import {
@@ -23,6 +23,15 @@ export type CheckoutAccount = Readonly<{
   /** The saved address chosen as the page opens, or null for a new address. */
   chosen: string | null
 }>
+
+/** What each section a phone folds says: the email and the number, and the address in one line. */
+export type FinishedSections = Readonly<{
+  contact: readonly string[] | null
+  address: string | null
+}>
+
+/** The rule a press of Pay reads an address by. The account's email is the account's, so it isn't checked. */
+export const TypedAddress = AddressInput.omit({ email: true })
 
 /** The heading of the list of what to fix: "Fix 2 things to continue". */
 export function problemsHeading(count: number): string {
@@ -103,6 +112,18 @@ export function checkoutChoice(
     },
     defaults,
   }
+}
+
+/**
+ * What the bag holds of the shopper's details, for a phone's folded cards (DESIGN.md, Finished
+ * section). Only a press of Pay writes the cart's address, after the rule accepts it, so the cards
+ * read it back through the same rule. Nothing is finished while the bag holds no address that passes.
+ */
+export function finishedSections(held: AddressValues | null, email: string): FinishedSections {
+  const kept = held && TypedAddress.safeParse(held)
+  if (!kept?.success) return { contact: null, address: null }
+  const lines = addressLines(kept.data)
+  return { contact: [email, lines.at(-1) ?? ""], address: lines.slice(0, -1).join(", ") }
 }
 
 /** Where a press of Pay sends the parcel, and what it keeps in the account. */
