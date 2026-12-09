@@ -1,13 +1,17 @@
-import { AddressBody, CASH_ON_DELIVERY, cashAllowed, toPaise } from "@artisankatha/shared"
+import { AddressBody, CASH_ON_DELIVERY } from "@artisankatha/shared"
 import type { BigNumberInput } from "@medusajs/framework/types"
 import { MathBN, MedusaError } from "@medusajs/framework/utils"
 import { completeCartWorkflow } from "@medusajs/medusa/core-flows"
+
+import { refuseCash } from "../../lib/cash"
+import { Refusal } from "../../lib/errors"
 
 /** What this hook reads of a cart. */
 type Cart = {
   total: BigNumberInput
   items: { requires_shipping: boolean }[]
   shipping_address?: Record<string, unknown> | null
+  customer?: { has_account: boolean } | null
   payment_collection?: { payment_sessions?: { amount: BigNumberInput; provider_id: string }[] }
 }
 
@@ -52,8 +56,10 @@ completeCartWorkflow.hooks.validate(({ cart }: { cart: Cart }) => {
     throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "This payment is for another total.")
   }
   const isCash = sessions.some(({ provider_id }) => provider_id === CASH_ON_DELIVERY)
-  // Medusa keeps the total in rupees, and the rule counts paise, as the checkout page does.
-  if (isCash && !cashAllowed(toPaise(MathBN.convert(cart.total).toFixed()))) {
-    throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "This order is too large for cash.")
-  }
+  if (!isCash) return
+  // Medusa's own routes still take a cash session and a completion, so the store's route isn't the
+  // only way in. A bag with no account behind it is refused here too, then the cash rule runs again
+  // (ADR 0100).
+  if (!cart.customer?.has_account) throw new Refusal("sign_in_required")
+  refuseCash(cart)
 })

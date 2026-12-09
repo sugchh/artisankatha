@@ -29,6 +29,7 @@ export const RATE_LIMITS = {
 
 export type RateLimitScope = keyof typeof RATE_LIMITS
 type IpScope = Extract<RateLimitScope, `${string}:ip`>
+type PathIdScope = Extract<RateLimitScope, `${string}:cart`>
 
 /**
  * What the limiter needs from its store: count one hit on a key inside a window, and say how many
@@ -173,19 +174,32 @@ export async function forgetSignIn(
 }
 
 /**
- * A middleware for a row that counts the address, which hands `rate_limited` to the error handler
- * once the address's limit is spent. An IPv6 client counts by its /56 network. The counter is the
- * shared Redis client unless a test passes one.
+ * A middleware that counts one hit on a row for the request's subject, and hands `rate_limited` to
+ * the error handler once the subject's limit is spent. The counter is the shared Redis client
+ * unless a test passes one.
  */
-export function rateLimitByIp(scope: IpScope, counter?: RateLimitCounter) {
+function rateLimitBy(
+  scope: RateLimitScope,
+  subjectOf: (req: MedusaRequest) => string,
+  counter?: RateLimitCounter
+) {
   return async (req: MedusaRequest, _res: MedusaResponse, next: MedusaNextFunction) => {
     try {
-      const subject = ipSubject(clientIp(req))
-      await enforceRateLimit(counter ?? redisCounter(redisClient()), scope, subject)
+      await enforceRateLimit(counter ?? redisCounter(redisClient()), scope, subjectOf(req))
     } catch (error) {
       next(error)
       return
     }
     next()
   }
+}
+
+/** A middleware for a row that counts the address. An IPv6 client counts by its /56 network. */
+export function rateLimitByIp(scope: IpScope, counter?: RateLimitCounter) {
+  return rateLimitBy(scope, (req) => ipSubject(clientIp(req)), counter)
+}
+
+/** A middleware for a row that counts the cart in the route's path. */
+export function rateLimitByPathId(scope: PathIdScope, counter?: RateLimitCounter) {
+  return rateLimitBy(scope, (req) => req.params.id, counter)
 }

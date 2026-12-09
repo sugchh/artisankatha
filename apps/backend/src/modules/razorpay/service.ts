@@ -1,8 +1,6 @@
-import { toPaise } from "@artisankatha/shared"
 import type {
   AuthorizePaymentInput,
   AuthorizePaymentOutput,
-  BigNumberInput,
   CapturePaymentInput,
   CapturePaymentOutput,
   CancelPaymentInput,
@@ -23,12 +21,12 @@ import type {
 } from "@medusajs/framework/types"
 import {
   AbstractPaymentProvider,
-  MathBN,
   MedusaError,
   PaymentActions,
   PaymentSessionStatus,
 } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
+import { paiseOf } from "../../lib/money"
 import { isSigned } from "./signature"
 import {
   razorpayClient,
@@ -59,11 +57,6 @@ function pays(payment: RazorpayPayment, order: RazorpayOrder): boolean {
     payment.currency === order.currency &&
     (payment.status === "captured" || payment.status === "authorized")
   )
-}
-
-/** An amount of Medusa's, in rupees, as whole paise, by the shared rule that the pages use too. */
-function paiseOf(rupees: BigNumberInput): number {
-  return toPaise(MathBN.convert(rupees).toFixed())
 }
 
 /** Reads what a session keeps. Data of another shape stops here. */
