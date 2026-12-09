@@ -70,12 +70,6 @@ export function savedAddress(cart: StoreCheckout, customerId: string): AddressVa
   return valuesOfKept(kept)
 }
 
-/** True when the cart is another customer's. A cart that doesn't say whose it is counts as that. */
-export function isAnothersCart(cart: StoreCheckout, customerId: string): boolean {
-  // Medusa answers null for nobody's. Undefined means that nobody asked it.
-  return cart.customer_id !== null && cart.customer_id !== customerId
-}
-
 /**
  * What the checkout opens with: the address the bag holds, chosen among the saved ones when the
  * account keeps it, or else in a new address's fields; with none, the default. A new address starts

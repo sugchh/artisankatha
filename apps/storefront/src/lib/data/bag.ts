@@ -3,6 +3,7 @@ import { z } from "zod"
 
 import { StoreCart, toBag, type Bag } from "@/lib/bag"
 import { StoreCheckout } from "@/lib/checkout"
+import { sessionHeaders, type Bearer } from "@/lib/data/session"
 import { readCartId } from "@/lib/medusa/cookies"
 import { isNotFound, readStore, storePath } from "@/lib/medusa/request"
 import { StorePaymentCart } from "@/lib/payment"
@@ -36,16 +37,20 @@ const CartAnswer = z.object({
   }),
 })
 
-/** The open cart that the cookie names, with the bag's fields and any more asked for, or null. */
-export async function readCart(more: readonly string[] = []) {
+/**
+ * The open cart that the cookie names, with the bag's fields and any more asked for, or null. The
+ * read carries the session's token, or the one given, since a cart with a customer answers no other.
+ */
+export async function readCart(more: readonly string[] = [], as?: Bearer) {
   const id = await readCartId()
   if (!id) return null
   try {
     const fields = [CART_FIELDS, ...more].join(",")
-    const { cart } = await readStore(CartAnswer, storePath`/store/carts/${id}`, { fields })
+    const path = storePath`/store/carts/${id}`
+    const { cart } = await readStore(CartAnswer, path, { fields }, as ?? (await sessionHeaders()))
     return cart.completed_at ? null : cart
   } catch (error) {
-    // Medusa no longer has this cart, so the shopper has no bag.
+    // Medusa no longer has this cart, or it is another customer's: the shopper has no bag.
     if (isNotFound(error)) return null
     throw error
   }

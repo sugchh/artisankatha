@@ -3,7 +3,7 @@ import { z } from "zod"
 
 import type { AddressValues, SavedAddress } from "@/lib/addresses"
 import { toBag, type Bag } from "@/lib/bag"
-import { isAnothersCart, savedAddress } from "@/lib/checkout"
+import { savedAddress } from "@/lib/checkout"
 import { readCustomer, readSavedAddresses, type Customer } from "@/lib/data/account"
 import { readCart } from "@/lib/data/bag"
 import { regionId } from "@/lib/data/pieces"
@@ -27,8 +27,6 @@ export type Checkout = Readonly<{
   address: AddressValues | null
   /** The addresses the account keeps, the default first. */
   saved: readonly SavedAddress[]
-  /** True when the cart is tied to another customer. */
-  isAnothers: boolean
 }>
 
 /** The checkout of the shopper who is signed in, or null when nobody is. */
@@ -43,7 +41,6 @@ export async function readCheckout(): Promise<Checkout | null> {
     saved,
     // A cart's address is shown only to the customer whose cart it is.
     address: cart ? savedAddress(cart, customer.id) : null,
-    isAnothers: cart ? isAnothersCart(cart, customer.id) : false,
   }
 }
 
