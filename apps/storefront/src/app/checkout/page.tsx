@@ -2,13 +2,10 @@ import { CASH_LIMIT, INDIAN_STATES, RAZORPAY, formatINR } from "@artisankatha/sh
 import type { Metadata } from "next"
 import Link from "next/link"
 import { redirect } from "next/navigation"
-import type { ComponentProps } from "react"
 
 import { CheckoutForm } from "@/components/commerce/checkout-form"
-import { inputStyles, labelStyles, selectStyles } from "@/components/ui/input-styles"
-import { NAME_MAX } from "@/lib/account"
+import { EMPTY_ADDRESS_VALUES } from "@/lib/addresses"
 import { recheckSessionPath } from "@/lib/auth-return-path"
-import { CITY_MAX, LINE_MAX } from "@/lib/address"
 import { waysToPay } from "@/lib/cash"
 import { pieces } from "@/lib/copy"
 import { readCheckout, readPayments } from "@/lib/data/checkout"
@@ -19,55 +16,17 @@ import { pageContainer } from "@/lib/layout"
 // A checkout belongs to one shopper, so a search engine is asked to leave this page out.
 export const metadata: Metadata = { title: "Check out", robots: { index: false, follow: false } }
 
-type Props = Readonly<{ searchParams: Promise<Record<string, string | string[] | undefined>> }>
-
-// The store's one field, 8 px under its label.
-const FIELD = `${inputStyles} mt-2`
-// The line under a field that says what to type.
-const HINT = "mt-2 text-small text-dust"
-// A notice above the form: one bold sentence on a soft ground.
-const NOTICE = "rounded-sm px-4 py-3 font-bold"
 // A row of the order's sums: its name at the left, and its amount at the right.
 const SUM = "flex flex-wrap items-baseline justify-between gap-x-4 py-3"
 // A way to pay: the whole card is its radio's label. The chosen card's edge is a 2 px kajal line.
 const CHOICE =
   "flex cursor-pointer gap-4 rounded-md border border-jute p-5 has-checked:border-kajal has-checked:outline-2 has-checked:-outline-offset-2 has-checked:outline-kajal"
 
-// What the checkout says when it refuses. The address carries a key, and the page a sentence.
-const REFUSALS: Readonly<Record<string, string>> = {
-  address: "Check each field of the address, then try again.",
-  delivery: "We can't deliver this bag just now. Try again in a little while.",
-  order: "We couldn't place your order, and you owe nothing. Try again in a little while.",
-  window:
-    "The payment window didn't open, so nothing is ordered. Try again, or choose cash on delivery.",
-}
-
-type FieldProps = ComponentProps<"input"> & Readonly<{ label: string; name: string; hint?: string }>
-
-/** One field of the form: its label above it, and under it a hint when it has one. */
-function Field({ label, name, hint, ...input }: FieldProps) {
-  const id = `checkout-${name}`
-  const hintId = hint ? `${id}-hint` : undefined
-  return (
-    <div className="min-w-0">
-      <label htmlFor={id} className={labelStyles}>
-        {label}
-      </label>
-      <input id={id} name={name} required aria-describedby={hintId} className={FIELD} {...input} />
-      {hint ? (
-        <p id={hintId} className={HINT}>
-          {hint}
-        </p>
-      ) : null}
-    </div>
-  )
-}
-
 // Nothing of this page shows before its reads answer, so it may block (ADR 0048).
 export const instant = false
 
 /** The checkout: who is signed in, what the bag holds, a form for the address, and how to pay. */
-export default async function CheckoutPage({ searchParams }: Props) {
+export default async function CheckoutPage() {
   // Three reads that don't wait for each other.
   const reads = [readCheckout(), readDelivery(), readPayments()] as const
   const [checkout, delivery, payments] = await Promise.all(reads)
@@ -76,9 +35,6 @@ export default async function CheckoutPage({ searchParams }: Props) {
   const { customer, bag, address } = checkout
   if (!bag || bag.count === 0) redirect("/bag")
 
-  const { error } = await searchParams
-  const refusal =
-    typeof error === "string" && Object.hasOwn(REFUSALS, error) ? REFUSALS[error] : null
   // What the order comes to, or null when Medusa offers no way to deliver it.
   const due = delivery ? orderTotal(bag.subtotal, delivery.fee) : null
   const total = due === null ? null : formatINR(due)
@@ -89,17 +45,9 @@ export default async function CheckoutPage({ searchParams }: Props) {
   return (
     <div className={`${pageContainer} py-12`}>
       <div className="mx-auto flex max-w-110 flex-col gap-8">
-        <div>
-          <h1 id="checkout-heading" className="text-h1">
-            Check out
-          </h1>
-          <p className="mt-2 text-dust">Every field is needed.</p>
-        </div>
-        {refusal ? (
-          <p id="checkout-refusal" role="alert" className={`${NOTICE} bg-rani-soft`}>
-            {refusal}
-          </p>
-        ) : null}
+        <h1 id="checkout-heading" className="text-h1">
+          Check out
+        </h1>
         <section aria-labelledby="order-heading" className="rounded-md bg-khadi p-5">
           <div className="flex items-baseline justify-between gap-4">
             <h2 id="order-heading" className="text-h3">
@@ -129,123 +77,11 @@ export default async function CheckoutPage({ searchParams }: Props) {
           </dl>
         </section>
         <CheckoutForm
-          label={
-            canPay ? (
-              <>
-                {/* The chosen radio decides which of the two words the button says. */}
-                <span className="hidden group-has-[[data-online]:checked]/checkout:inline">
-                  Pay {total}
-                </span>
-                <span className="group-has-[[data-online]:checked]/checkout:hidden">
-                  Place order
-                </span>
-              </>
-            ) : null
-          }
+          defaults={address ?? EMPTY_ADDRESS_VALUES}
+          states={INDIAN_STATES}
+          account={{ name: customer.name, email: customer.email }}
+          labels={canPay ? { pay: `Pay ${total}`, place: "Place order" } : null}
         >
-          <section aria-labelledby="contact-heading">
-            <div className="flex items-baseline justify-between gap-4">
-              <h2 id="contact-heading" className="text-h3">
-                Contact
-              </h2>
-              <p className="text-small text-dust">Signed in</p>
-            </div>
-            <p className="mt-4 mb-5">
-              <span className="font-bold">{customer.name}</span>
-              <br />
-              <span className="wrap-anywhere">{customer.email}</span>
-            </p>
-            <Field
-              label="Mobile number"
-              name="phone"
-              type="tel"
-              inputMode="numeric"
-              autoComplete="tel-national"
-              // Ten digits that start with 6 to 9, with +91, 91 or 0 in front if the shopper likes.
-              pattern="(\+91|91|0)?[ \-]?[6-9]([ \-]?[0-9]){9}"
-              title="10 digits, such as 98765 43210"
-              maxLength={20}
-              hint="10 digits. For the courier, if they need to reach you."
-              defaultValue={address?.phone}
-              autoFocus={error === "address"}
-            />
-          </section>
-          <section aria-labelledby="address-heading" className="flex flex-col gap-5">
-            <h2 id="address-heading" className="text-h3">
-              Delivery address
-            </h2>
-            <div className="grid grid-cols-2 gap-3">
-              <Field
-                label="First name"
-                name="first_name"
-                autoComplete="given-name"
-                maxLength={NAME_MAX}
-                defaultValue={address?.first_name}
-              />
-              <Field
-                label="Last name"
-                name="last_name"
-                autoComplete="family-name"
-                maxLength={NAME_MAX}
-                defaultValue={address?.last_name}
-              />
-            </div>
-            <div className="max-w-40">
-              <Field
-                label="PIN code"
-                name="postal_code"
-                inputMode="numeric"
-                autoComplete="postal-code"
-                pattern="[1-9][0-9]{5}"
-                title="6 digits, such as 700019"
-                maxLength={6}
-                hint="6 digits."
-                defaultValue={address?.postal_code}
-              />
-            </div>
-            <Field
-              label="City or district"
-              name="city"
-              autoComplete="address-level2"
-              maxLength={CITY_MAX}
-              defaultValue={address?.city}
-            />
-            <div>
-              <label htmlFor="checkout-province" className={labelStyles}>
-                State
-              </label>
-              {/* A row of its own, so that a long name fits. A menu's words start 4 px in. */}
-              <select
-                id="checkout-province"
-                name="province"
-                autoComplete="address-level1"
-                required
-                defaultValue={address?.province ?? ""}
-                className={`${selectStyles} mt-2 pl-3`}
-              >
-                <option value="">Choose state</option>
-                {INDIAN_STATES.map((state) => (
-                  <option key={state.code} value={state.code}>
-                    {state.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <Field
-              label="House, flat or building"
-              name="address_1"
-              autoComplete="address-line1"
-              maxLength={LINE_MAX}
-              defaultValue={address?.address_1}
-            />
-            <Field
-              label="Street, area or locality"
-              name="address_2"
-              autoComplete="address-line2"
-              maxLength={LINE_MAX}
-              defaultValue={address?.address_2}
-            />
-          </section>
           {canPay ? (
             <fieldset
               className="min-w-0"

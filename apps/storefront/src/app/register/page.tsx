@@ -1,13 +1,14 @@
-import { EMAIL_MAX, PASSWORD_HINT, PASSWORD_LENGTH } from "@artisankatha/shared"
+import { EMAIL_MAX, NAME_MAX, PASSWORD_HINT, PASSWORD_LENGTH } from "@artisankatha/shared"
 import { CircleAlertIcon } from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
 
 import { rowButton } from "@/components/ui/button-variants"
 import { FieldError } from "@/components/ui/field-error"
+import { idList } from "@/components/ui/form-fields"
 import { inputStyles, labelStyles } from "@/components/ui/input-styles"
 import { Notice } from "@/components/ui/notice"
-import { NAME_MAX, isName } from "@/lib/account"
+import { isName } from "@/lib/account"
 import { register } from "@/lib/actions/register"
 import { safeReturnPath, signInPath } from "@/lib/auth-return-path"
 import { pageContainer } from "@/lib/layout"
@@ -27,11 +28,6 @@ const FIELD = `${inputStyles} mt-2`
 
 // Nothing of this page shows before its reads answer, so it may block (ADR 0048).
 export const instant = false
-
-/** The ids a field's aria-describedby names, in order, or none. */
-function idList(...ids: (string | false | undefined)[]): string | undefined {
-  return ids.filter(Boolean).join(" ") || undefined
-}
 
 /**
  * Register: a form for a shopper's names, email and new password, posting to `register`. A refusal

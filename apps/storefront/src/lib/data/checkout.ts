@@ -1,8 +1,9 @@
 import { connection } from "next/server"
 import { z } from "zod"
 
+import type { AddressValues } from "@/lib/addresses"
 import { toBag, type Bag } from "@/lib/bag"
-import { isAnothersCart, savedAddress, type SavedAddress } from "@/lib/checkout"
+import { isAnothersCart, savedAddress } from "@/lib/checkout"
 import { readCustomer, type Customer } from "@/lib/data/account"
 import { readCart } from "@/lib/data/bag"
 import { regionId } from "@/lib/data/pieces"
@@ -23,13 +24,14 @@ const OWNER_AND_ADDRESS = [
   "shipping_address.city",
   "shipping_address.province",
   "shipping_address.postal_code",
+  "shipping_address.metadata",
 ]
 
 /** What the checkout page shows: who is signed in, their bag, and the address they saved. */
 export type Checkout = Readonly<{
   customer: Customer
   bag: Bag | null
-  address: SavedAddress | null
+  address: AddressValues | null
   /** True when the cart is tied to another customer. */
   isAnothers: boolean
 }>
