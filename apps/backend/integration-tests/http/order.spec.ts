@@ -109,8 +109,9 @@ medusaIntegrationTestRunner({
         const asha = await signedIn("asha@example.com", key)
         const bela = await signedIn("bela@example.com", key)
         await api.post(`/store/carts/${cart}/customer`, {}, asha)
-        await payInCash(cart, key)
-        const { id } = (await complete(cart, key)).data.order
+        // Asha's cart now, so only her token pays for it and orders it (ADR 0098).
+        await payInCash(cart, asha)
+        const { id } = (await complete(cart, asha)).data.order
 
         expect(await idsRead(id, asha)).toEqual([id])
         expect(await idsRead(id, bela)).toEqual([])

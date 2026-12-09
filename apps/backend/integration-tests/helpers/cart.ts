@@ -1,3 +1,4 @@
+import { CASH_ON_DELIVERY } from "@artisankatha/shared"
 import { Modules, ProductStatus } from "@medusajs/framework/utils"
 import { createProductsWorkflow } from "@medusajs/medusa/core-flows"
 import type { medusaIntegrationTestRunner } from "@medusajs/test-utils"
@@ -78,4 +79,11 @@ export function checkoutSteps({ api, getContainer }: Pick<Suite, "api" | "getCon
   }
 
   return { cartToPayFor, cartOf, complete }
+}
+
+/** Opens the cart's payment collection, and asks for a session with the cash provider. */
+export async function payInCash(api: Suite["api"], cart: string, config: object) {
+  const { data } = await api.post("/store/payment-collections", { cart_id: cart }, config)
+  const sessions = `/store/payment-collections/${data.payment_collection.id}/payment-sessions`
+  await api.post(sessions, { provider_id: CASH_ON_DELIVERY }, config)
 }

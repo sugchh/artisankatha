@@ -27,7 +27,7 @@ import {
 import { CART_FIELDS, readBag } from "@/lib/data/bag"
 import { deliveryOf } from "@/lib/data/delivery"
 import { readPiece, regionId } from "@/lib/data/pieces"
-import { readSession } from "@/lib/data/session"
+import { readSession, sessionHeaders } from "@/lib/data/session"
 import { writeCartId } from "@/lib/medusa/cookies"
 import { refusalCode } from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
@@ -76,9 +76,11 @@ export async function addToBag(
     const { cart } = medusa().store
     const line = { variant_id: piece.variantId, quantity }
     const query = { fields: CART_FIELDS }
+    // A signed-in shopper's new bag is theirs from its first piece.
+    const as = await sessionHeaders()
     const answer = open
-      ? await cart.createLineItem(open.id, line, query)
-      : await cart.create({ region_id: await regionId(), items: [line] }, query)
+      ? await cart.createLineItem(open.id, line, query, as)
+      : await cart.create({ region_id: await regionId(), items: [line] }, query, as)
     // An answer the cart routes don't promise, or one without the piece, sets no cookie.
     const bag = toBag(StoreCart.parse(answer.cart))
     if (quantityIn(bag, piece.variantId) === 0) {
@@ -223,10 +225,11 @@ async function changeLine(formData: FormData): Promise<BagLineState> {
 async function writeLine(cartId: string, lineId: string, quantity: number): Promise<Bag> {
   const { cart } = medusa().store
   const query = { fields: CART_FIELDS }
+  const as = await sessionHeaders()
   const answer =
     quantity === 0
-      ? (await cart.deleteLineItem(cartId, lineId, query)).parent
-      : (await cart.updateLineItem(cartId, lineId, { quantity }, query)).cart
+      ? (await cart.deleteLineItem(cartId, lineId, query, as)).parent
+      : (await cart.updateLineItem(cartId, lineId, { quantity }, query, as)).cart
   return toBag(StoreCart.parse(answer))
 }
 

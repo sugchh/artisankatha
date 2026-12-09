@@ -30,7 +30,7 @@ import { isUnauthorized } from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
 import { paymentSession, SESSION_FIELDS } from "@/lib/payment"
 import { readCart } from "@/lib/data/bag"
-import { bearer } from "@/lib/data/session"
+import { bearer, type Bearer } from "@/lib/data/session"
 import { askedClaim, toHandoff, type Handoff } from "@/lib/razorpay"
 import { reportFailure } from "@/lib/report"
 import { transferBag } from "@/lib/sign-in"
@@ -123,14 +123,14 @@ async function keepInAccount(
 }
 
 /** Says how the cart is delivered and paid. Answers Medusa's payment session, or null without one. */
-async function openSession(cartId: string, option_id: string, provider_id: string) {
+async function openSession(cartId: string, option_id: string, provider_id: string, as: Bearer) {
   const { cart, payment } = medusa().store
   // Medusa works the way to deliver's price out. The form sends neither.
   const fields = "id,payment_collection.id"
-  const withMethod = await cart.addShippingMethod(cartId, { option_id }, { fields })
+  const withMethod = await cart.addShippingMethod(cartId, { option_id }, { fields }, as)
   try {
     // A payment session says how the shopper pays. Its amount is the cart's total, from Medusa.
-    const opened = await payment.initiatePaymentSession(withMethod.cart, { provider_id })
+    const opened = await payment.initiatePaymentSession(withMethod.cart, { provider_id }, {}, as)
     const sessions = opened.payment_collection.payment_sessions
     return sessions?.find((session) => session.provider_id === provider_id) ?? null
   } catch (error) {
@@ -141,10 +141,10 @@ async function openSession(cartId: string, option_id: string, provider_id: strin
 }
 
 /** Asks Medusa for the order, and opens its page. Comes back when Medusa makes none. */
-async function complete(cartId: string): Promise<void> {
+async function complete(cartId: string, as: Bearer): Promise<void> {
   try {
     // Medusa turns a cart into an order once. A second press gets the same order.
-    const placed = await medusa().store.cart.complete(cartId, { fields: "id" })
+    const placed = await medusa().store.cart.complete(cartId, { fields: "id" }, as)
     if (placed.type !== "order") return
     // The bag is an order now, so this browser forgets the cart.
     await clearCartId()
@@ -194,17 +194,14 @@ export async function startPayment(
     return { ok: false, code: "invalid_address", message, errors, fields }
   }
 
-  // Another customer's cart keeps its owner and its address. This browser forgets it.
-  if (checkout.isAnothers) {
-    await clearCartId()
-    redirect("/bag")
-  }
   const { bag, customer } = checkout
   if (!bag || bag.count === 0) redirect("/bag")
   // Medusa names the way to deliver, and the store takes the one it offers.
   const delivery = await readDelivery()
   if (!delivery) return refuse(REFUSALS.delivery)
   if (!(await claimCart(bag.id, token))) redirect(signInPath("/checkout"))
+  // The cart is the shopper's now, so every call about it carries their token (ADR 0098).
+  const as = bearer({ token })
 
   // Written whole, and twice: Medusa replaces an address, and the bill goes where the parcel goes.
   const written = addressBody(parsed.data)
@@ -212,22 +209,22 @@ export async function startPayment(
   const query = { fields: ["id", ...SESSION_FIELDS].join(",") }
   // The account keeps what it keeps before the order, since cash places it in this same request.
   const [{ cart }] = await Promise.all([
-    medusa().store.cart.update(bag.id, both, query),
+    medusa().store.cart.update(bag.id, both, query, as),
     keepInAccount(token, parsed.data, choice, checkout.saved.length === 0),
   ])
   // The bag holds the details now, so the page reads them again: a phone's cards say them.
   refresh()
   // An online payment that stands can be paid already. Then this press places the order.
   const standing = paymentSession(cart, RAZORPAY)
-  if (standing) await complete(cart.id)
+  if (standing) await complete(cart.id, as)
 
   if (formData.get("payment") === CASH_ON_DELIVERY) {
-    if (await openSession(cart.id, delivery.id, CASH_ON_DELIVERY)) await complete(cart.id)
+    if (await openSession(cart.id, delivery.id, CASH_ON_DELIVERY, as)) await complete(cart.id, as)
     return refuse(REFUSALS.order)
   }
   // A form posted before the page's script ran has no window to open.
   if (!(await headers()).has("next-action")) return refuse(REFUSALS.window)
-  const session = standing ?? (await openSession(cart.id, delivery.id, RAZORPAY))
+  const session = standing ?? (await openSession(cart.id, delivery.id, RAZORPAY, as))
   const prefill = { name: customer.name, email: customer.email, contact: parsed.data.phone }
   const handoff = session && toHandoff(session.data, prefill)
   return handoff ? { ok: true, handoff, fields } : refuse(REFUSALS.payment)
@@ -237,14 +234,19 @@ export async function startPayment(
 export async function finishPayment(sent: unknown): Promise<"changed" | "unconfirmed"> {
   const claim = askedClaim(sent)
   if (!claim) return "unconfirmed"
-  const cart = await readCart(SESSION_FIELDS)
+  const token = await readSessionToken()
+  // Without the token Medusa answers the shopper's cart to nobody, as a bag that changed.
+  if (!token) return "changed"
+  const as = bearer({ token })
+  const cart = await readCart(SESSION_FIELDS, as)
   const session = cart && paymentSession(cart, RAZORPAY)
   // Medusa drops the session when the bag changes, so this payment is for another total.
   if (!session) return "changed"
 
   // Razorpay signed the claim. Medusa's provider checks that, and asks Razorpay for the payment.
   const { payment } = medusa().store
-  await payment.updatePaymentSession(session.collectionId, session.id, { client_data: claim })
-  await complete(cart.id)
+  const body = { client_data: claim }
+  await payment.updatePaymentSession(session.collectionId, session.id, body, {}, as)
+  await complete(cart.id, as)
   return "unconfirmed"
 }

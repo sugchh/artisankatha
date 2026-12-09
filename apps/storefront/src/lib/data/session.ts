@@ -39,3 +39,15 @@ export const readSession = cache(async (): Promise<Session | null> => {
 
 /** The header a backend call made for the signed-in shopper carries. */
 export const bearer = ({ token }: Pick<Session, "token">) => ({ authorization: `Bearer ${token}` })
+
+/** That header. */
+export type Bearer = ReturnType<typeof bearer>
+
+/**
+ * The header a cart call carries: the signed-in shopper's token, or none. Medusa answers a cart
+ * that has a customer to that customer's token alone (ADR 0098).
+ */
+export async function sessionHeaders(): Promise<Bearer | undefined> {
+  const session = await readSession()
+  return session ? bearer(session) : undefined
+}
