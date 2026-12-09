@@ -1,6 +1,6 @@
 "use server"
 
-import { CASH_ON_DELIVERY, RAZORPAY } from "@artisankatha/shared"
+import { CASH_ON_DELIVERY, RAZORPAY, type AccountAddressBody } from "@artisankatha/shared"
 import { FetchError } from "@medusajs/js-sdk"
 import { refresh } from "next/cache"
 import { headers } from "next/headers"
@@ -113,7 +113,7 @@ async function keepInAccount(
   const auth = bearer({ token })
   const writes: Promise<unknown>[] = []
   if (saveAddress) {
-    const body = { ...addressBody(address), is_default_shipping: isFirst }
+    const body: AccountAddressBody = { ...addressBody(address), is_default_shipping: isFirst }
     writes.push(store.createAddress(body, query, auth))
   }
   if (savePhone) writes.push(store.update({ phone: address.phone }, query, auth))

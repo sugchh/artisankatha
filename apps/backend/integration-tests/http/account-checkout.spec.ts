@@ -4,6 +4,7 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { setupStore } from "../../src/scripts/setup-store"
+import { checkoutAddress } from "../helpers/address"
 import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
 import { DELIVERIES, orderPlacer, type OrderPlacer } from "../helpers/orders"
 import { accountHolder, clientIp, shopper } from "../helpers/shopper"
@@ -107,16 +108,11 @@ medusaIntegrationTestRunner({
           { variant_id: piece.variant_id, quantity: 1 },
           { headers }
         )
-        const delivery = {
-          first_name: "Asha",
-          last_name: "Sen",
-          address_1: "12 Lake Road",
-          city: DELIVERIES[KOLKATA].city,
-          province: DELIVERIES[KOLKATA].province,
+        const delivery = checkoutAddress({
+          ...DELIVERIES[KOLKATA],
           postal_code: KOLKATA,
-          country_code: "in",
           phone: who.phone,
-        }
+        })
         await api.post(
           `/store/carts/${cartId}`,
           { shipping_address: delivery, billing_address: delivery },

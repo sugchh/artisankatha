@@ -11,10 +11,14 @@ export {
 } from "./env"
 
 export {
+  ADDRESS_BODY_ERRORS,
   ADDRESS_FIELD_ERRORS,
   ADDRESS_LENGTH_ERRORS,
+  AccountAddressBody,
+  AddressBody,
   AddressInput,
   CITY_MAX,
+  HIDDEN_CHARACTER_ERROR,
   LINE_MAX,
   NAME_MAX,
   addressLines,

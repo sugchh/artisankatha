@@ -7,6 +7,9 @@ type Api = Readonly<{
   post: (path: string, body?: unknown, config?: object) => Promise<{ status: number; data: any }>
 }>
 
+/** A request's config: its headers, and every answer handed back rather than thrown. */
+export type Caller = { headers: Record<string, string>; validateStatus: () => boolean }
+
 /** An address the storefront forwards as the shopper's, new each call, so no limit carries over. */
 export const clientIp = () => `10.${randomInt(0, 256)}.${randomInt(0, 256)}.${randomInt(1, 255)}`
 

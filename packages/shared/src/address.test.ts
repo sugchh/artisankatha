@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  ADDRESS_BODY_ERRORS,
   ADDRESS_FIELD_ERRORS,
   ADDRESS_LENGTH_ERRORS,
+  AccountAddressBody,
+  AddressBody,
   AddressInput,
+  HIDDEN_CHARACTER_ERROR,
   addressLines,
   indianMobileDigits,
 } from "./address"
@@ -90,14 +94,113 @@ describe("AddressInput", () => {
     }
   )
 
+  it.each(["first_name", "last_name", "address_1", "address_2", "landmark", "city"])(
+    "refuses a hidden character inside %s, such as a tab or a NUL, with a sentence of its own",
+    (field) => {
+      for (const value of ["Lake\tRoad", "Lake\u0000Road", "Lake\uD800Road"]) {
+        const refused = AddressInput.safeParse({ ...asha, [field]: value })
+        const issue = refused.error?.issues.find((candidate) => candidate.path[0] === field)
+        expect(issue?.message).toBe(HIDDEN_CHARACTER_ERROR)
+      }
+    }
+  )
+
   it("names every field's error in the interface's voice, with no apology", () => {
     for (const message of [
       ...Object.values(ADDRESS_FIELD_ERRORS),
       ...Object.values(ADDRESS_LENGTH_ERRORS),
+      ...Object.values(ADDRESS_BODY_ERRORS),
+      HIDDEN_CHARACTER_ERROR,
     ]) {
       expect(message).toMatch(/^[A-Z].*\.$/)
       expect(message).not.toMatch(/sorry|invalid|error/i)
     }
+  })
+})
+
+// An address as the checkout writes it to Medusa.
+const body = {
+  first_name: "Asha",
+  last_name: "Sen",
+  phone: "+919876543210",
+  address_1: "12 Lake Road",
+  address_2: "Southern Avenue",
+  city: "Kolkata",
+  province: "in-wb",
+  postal_code: "700029",
+  country_code: "in",
+  metadata: { v: 1, landmark: null },
+}
+
+describe("AddressBody", () => {
+  it("takes an address as the checkout writes it, with a landmark or without one", () => {
+    expect(AddressBody.safeParse(body).success).toBe(true)
+    const withLandmark = { ...body, metadata: { v: 1, landmark: "Opposite the lake" } }
+    expect(AddressBody.safeParse(withLandmark).success).toBe(true)
+  })
+
+  it.each([
+    [
+      "a first name of 5,000 letters",
+      { first_name: "x".repeat(5000) },
+      "first_name",
+      ADDRESS_LENGTH_ERRORS.first_name,
+    ],
+    ["a number that isn't one", { phone: "call me" }, "phone", ADDRESS_FIELD_ERRORS.phone],
+    [
+      "a state's name, not its code",
+      { province: "West Bengal" },
+      "province",
+      ADDRESS_FIELD_ERRORS.province,
+    ],
+    [
+      "a PIN code of letters",
+      { postal_code: "ABCDEF" },
+      "postal_code",
+      ADDRESS_FIELD_ERRORS.postal_code,
+    ],
+    ["no street", { address_2: undefined }, "address_2", ADDRESS_FIELD_ERRORS.address_2],
+    ["a tab inside a city", { city: "Kol\tkata" }, "city", HIDDEN_CHARACTER_ERROR],
+  ])(
+    "refuses %s with the sentence the checkout shows under that field",
+    (_, change, field, sentence) => {
+      const refused = AddressBody.safeParse({ ...body, ...change })
+      expect(refused.error?.issues[0]?.path).toEqual([field])
+      expect(refused.error?.issues[0]?.message).toBe(sentence)
+    }
+  )
+
+  it("refuses a value the rule would still change: a space around a name, a tab at a city's end, a number as typed", () => {
+    const answers = [
+      { ...body, first_name: " Asha" },
+      { ...body, city: "Kolkata\t" },
+      { ...body, phone: "98765 43210" },
+      { ...body, metadata: { v: 1, landmark: "" } },
+    ].map((odd) => AddressBody.safeParse(odd).error?.issues[0]?.message)
+    expect(answers).toEqual(Array(4).fill(ADDRESS_BODY_ERRORS.shape))
+  })
+
+  it("refuses a field the checkout never writes, an address by its id, and a country outside India", () => {
+    const answers = [
+      { ...body, company: "Lake Traders" },
+      { ...body, id: "caaddr_01KD000000000000000000000Z" },
+      { ...body, metadata: { v: 1, landmark: null, note: "Leave it at the gate" } },
+      { ...body, metadata: { v: 2, landmark: null } },
+      { ...body, metadata: { v: 1 } },
+      "caaddr_01KD000000000000000000000Z",
+      { ...body, country_code: "us" },
+    ].map((odd) => AddressBody.safeParse(odd).error?.issues[0]?.message)
+    const { shape, country } = ADDRESS_BODY_ERRORS
+    expect(answers).toEqual([shape, shape, shape, shape, shape, shape, country])
+  })
+})
+
+describe("AccountAddressBody", () => {
+  it("takes the checkout's address, and whether it is the one to deliver to first, and nothing more", () => {
+    const first = { ...body, is_default_shipping: true }
+    expect(AccountAddressBody.safeParse(first).success).toBe(true)
+    const billing = AccountAddressBody.safeParse({ ...body, is_default_billing: true })
+    expect(billing.error?.issues[0]?.message).toBe(ADDRESS_BODY_ERRORS.shape)
   })
 })
 
