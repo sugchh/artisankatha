@@ -7,7 +7,7 @@ import { StoreCart, toBag } from "@/lib/bag"
 import { CART_FIELDS, readBag } from "@/lib/data/bag"
 import { deliveryOf } from "@/lib/data/delivery"
 import { readPiece } from "@/lib/data/pieces"
-import { readSession } from "@/lib/data/session"
+import { readSession, sessionHeaders } from "@/lib/data/session"
 import { writeCartId } from "@/lib/medusa/cookies"
 import type { PieceDetail } from "@/lib/piece"
 import { customerMessage, toPaise } from "@artisankatha/shared"
@@ -51,7 +51,10 @@ vi.mock("@/lib/data/bag", async (importOriginal) => ({
   readBag: vi.fn(),
 }))
 vi.mock("@/lib/data/delivery", () => ({ deliveryOf: vi.fn() }))
-vi.mock("@/lib/data/session", () => ({ readSession: vi.fn(async () => null) }))
+vi.mock("@/lib/data/session", () => ({
+  readSession: vi.fn(async () => null),
+  sessionHeaders: vi.fn(async () => undefined),
+}))
 vi.mock("@/lib/medusa/cookies", () => ({ writeCartId: vi.fn() }))
 vi.mock("@/lib/medusa/sdk", () => ({ medusa: () => ({ store: { cart } }) }))
 
@@ -155,7 +158,8 @@ describe("addToBag", () => {
     // The cart is made with its piece, so a refused first piece leaves no cart behind.
     expect(cart.create).toHaveBeenCalledWith(
       { region_id: "reg_india", items: [{ variant_id: "variant_1", quantity: 1 }] },
-      { fields: expect.stringContaining("items.quantity") }
+      { fields: expect.stringContaining("items.quantity") },
+      undefined
     )
     expect(cart.createLineItem).not.toHaveBeenCalled()
     expect(writeCartId).toHaveBeenCalledWith("cart_new")
@@ -203,6 +207,23 @@ describe("addToBag", () => {
     expect(writeCartId).not.toHaveBeenCalled()
   })
 
+  it("starts and fills a signed-in shopper's bag with their token, so the bag is theirs from its first piece", async () => {
+    const token = { authorization: "Bearer jwt" }
+    vi.mocked(sessionHeaders).mockResolvedValueOnce(token)
+    await addToBag(null, diary)
+    bag.mockResolvedValue({ id: "cart_open", lines: [], count: 0, subtotal: toPaise(0) })
+    vi.mocked(sessionHeaders).mockResolvedValueOnce(token)
+    await addToBag(null, diary)
+
+    expect(cart.create).toHaveBeenCalledWith(expect.anything(), expect.anything(), token)
+    expect(cart.createLineItem).toHaveBeenCalledWith(
+      "cart_open",
+      expect.anything(),
+      expect.anything(),
+      token
+    )
+  })
+
   it("asks Medusa how it delivers the bag just written to, by the id in its answer, for the drawer's notes", async () => {
     await addToBag(null, diary)
     expect(delivery).toHaveBeenCalledWith("cart_new")
@@ -236,7 +257,8 @@ describe("addToBag", () => {
     expect(cart.createLineItem).toHaveBeenCalledWith(
       "cart_open",
       { variant_id: "variant_1", quantity: 1 },
-      { fields: expect.stringContaining("items.quantity") }
+      { fields: expect.stringContaining("items.quantity") },
+      undefined
     )
     expect(cart.create).not.toHaveBeenCalled()
     expect(writeCartId).toHaveBeenCalledWith("cart_open")
@@ -252,7 +274,8 @@ describe("addToBag", () => {
     })
     expect(cart.create).toHaveBeenCalledWith(
       { region_id: "reg_india", items: [{ variant_id: "variant_1", quantity: 3 }] },
-      { fields: expect.stringContaining("items.quantity") }
+      { fields: expect.stringContaining("items.quantity") },
+      undefined
     )
 
     bag.mockResolvedValue({ id: "cart_open", lines: [], count: 0, subtotal: toPaise(0) })
@@ -260,7 +283,8 @@ describe("addToBag", () => {
     expect(cart.createLineItem).toHaveBeenCalledWith(
       "cart_open",
       { variant_id: "variant_1", quantity: 3 },
-      { fields: expect.stringContaining("items.quantity") }
+      { fields: expect.stringContaining("items.quantity") },
+      undefined
     )
   })
 
@@ -270,7 +294,8 @@ describe("addToBag", () => {
       await addToBag(null, form({ handle: DIARY.handle, variant: "variant_1", quantity }))
       expect(cart.create).toHaveBeenCalledWith(
         { region_id: "reg_india", items: [{ variant_id: "variant_1", quantity: 1 }] },
-        { fields: expect.stringContaining("items.quantity") }
+        { fields: expect.stringContaining("items.quantity") },
+        undefined
       )
     }
   })
@@ -406,10 +431,26 @@ describe("changeBagLine", () => {
       "cart_open",
       "line_1",
       { quantity: 3 },
-      { fields: CART_FIELDS }
+      { fields: CART_FIELDS },
+      undefined
     )
     expect(cart.deleteLineItem).not.toHaveBeenCalled()
     expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("changes a signed-in shopper's line with their token", async () => {
+    const token = { authorization: "Bearer jwt" }
+    vi.mocked(sessionHeaders).mockResolvedValueOnce(token)
+
+    await change("3")
+
+    expect(cart.updateLineItem).toHaveBeenCalledWith(
+      "cart_open",
+      "line_1",
+      { quantity: 3 },
+      expect.anything(),
+      token
+    )
   })
 
   it("removes a line at quantity nought, and answers the toast's words with what Undo adds back", async () => {
@@ -424,9 +465,12 @@ describe("changeBagLine", () => {
         refused: "We don't have enough of Sky Blue Floral Diary left to put it back.",
       },
     })
-    expect(cart.deleteLineItem).toHaveBeenCalledWith("cart_open", "line_1", {
-      fields: CART_FIELDS,
-    })
+    expect(cart.deleteLineItem).toHaveBeenCalledWith(
+      "cart_open",
+      "line_1",
+      { fields: CART_FIELDS },
+      undefined
+    )
     expect(cart.updateLineItem).not.toHaveBeenCalled()
     expect(refresh).toHaveBeenCalledTimes(1)
   })
@@ -641,11 +685,15 @@ describe("updateBag", () => {
       "cart_open",
       "line_1",
       { quantity: 1 },
-      { fields: CART_FIELDS }
+      { fields: CART_FIELDS },
+      undefined
     )
-    expect(cart.deleteLineItem).toHaveBeenCalledWith("cart_open", "line_2", {
-      fields: CART_FIELDS,
-    })
+    expect(cart.deleteLineItem).toHaveBeenCalledWith(
+      "cart_open",
+      "line_2",
+      { fields: CART_FIELDS },
+      undefined
+    )
     // One write at a time, in the order the lines stand.
     expect(cart.updateLineItem.mock.invocationCallOrder[0]).toBeLessThan(
       cart.deleteLineItem.mock.invocationCallOrder[0]!

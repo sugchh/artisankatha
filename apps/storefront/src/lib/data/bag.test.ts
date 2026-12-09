@@ -1,6 +1,7 @@
 import { FetchError } from "@medusajs/js-sdk"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { sessionHeaders } from "@/lib/data/session"
 import { readCartId } from "@/lib/medusa/cookies"
 import { readStore } from "@/lib/medusa/request"
 
@@ -12,6 +13,7 @@ import { CART_FIELDS, readBag, readBagOrNone } from "./bag"
 // The server-only guard is empty here, as in the wrapper's own test.
 vi.mock("server-only", () => ({}))
 vi.mock("@/lib/medusa/cookies", () => ({ readCartId: vi.fn() }))
+vi.mock("@/lib/data/session", () => ({ sessionHeaders: vi.fn(async () => undefined) }))
 // A read that calls the SDK itself has no deadline, so the SDK here fails any case that tries.
 vi.mock("@/lib/medusa/sdk", () => ({
   medusa: () => {
@@ -65,9 +67,19 @@ describe("readBag", () => {
 
   it("reads the cart the cookie names, with the bag's fields", async () => {
     expect(await readBag()).toMatchObject({ id: CART_ID, count: 1, subtotal: 125000 })
-    expect(store).toHaveBeenCalledWith(expect.anything(), `/store/carts/${CART_ID}`, {
-      fields: CART_FIELDS,
-    })
+    // Nobody is signed in, so the read carries no token.
+    const path = `/store/carts/${CART_ID}`
+    expect(store).toHaveBeenCalledWith(expect.anything(), path, { fields: CART_FIELDS }, undefined)
+  })
+
+  it("carries the signed-in shopper's token, since a cart with a customer answers no other", async () => {
+    const token = { authorization: "Bearer jwt" }
+    vi.mocked(sessionHeaders).mockResolvedValueOnce(token)
+
+    await readBag()
+
+    const path = `/store/carts/${CART_ID}`
+    expect(store).toHaveBeenCalledWith(expect.anything(), path, { fields: CART_FIELDS }, token)
   })
 
   it("treats a completed cart, and one the backend no longer has, as no bag", async () => {
