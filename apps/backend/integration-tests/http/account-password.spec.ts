@@ -591,6 +591,57 @@ medusaIntegrationTestRunner({
         expect((await refresh({ cookie })).status).toBe(404)
       })
 
+      it("renews no token that names an account, however its header is written", async () => {
+        const email = fresh("written")
+        await shopper(email)
+        const { data: shop } = await signIn(email, PASSWORD)
+        // Medusa reads the scheme in any case and the token after any whitespace, and ignores
+        // what follows the token.
+        const written = [
+          `bearer ${shop.token}`,
+          `BEARER ${shop.token}`,
+          `Bearer  ${shop.token}`,
+          `Bearer\t${shop.token}`,
+          `Bearer ${shop.token} more`,
+        ]
+
+        const statuses = []
+        for (const authorization of written) {
+          const answer = await api.post(
+            "/auth/token/refresh",
+            {},
+            { headers: { authorization }, ...quietly }
+          )
+          statuses.push(answer.status)
+        }
+
+        expect(statuses).toEqual([404, 404, 404, 404, 404])
+      })
+
+      it("makes a session for Admin's token alone, never a shopper's, signed in or registering", async () => {
+        const email = fresh("sessions")
+        await shopper(email)
+        const { data: registering } = await api.post(
+          "/auth/customer/emailpass/register",
+          { email: fresh("registering"), password: PASSWORD },
+          from()
+        )
+        const operator = { email: fresh("operator"), password: "operator-quiet-lantern" }
+        await createOperator(container, operator)
+        const { data: shop } = await signIn(email, PASSWORD)
+        const { data: admin } = await api.post("/auth/user/emailpass", operator, quietly)
+        // Medusa's session outlives the token it was made from: each request moves its end on.
+        const session = (token: string) =>
+          api.post("/auth/session", {}, { headers: bearer(token), ...quietly })
+
+        for (const token of [shop.token, registering.token]) {
+          const answer = await session(token)
+          expect(answer.status).toBe(404)
+          expect(answer.headers["set-cookie"]).toBeUndefined()
+        }
+        expect((await session(admin.token)).status).toBe(200)
+      })
+
       it("signs in a registration left half-made with a token that names no customer", async () => {
         const email = fresh("halfway")
         await api.post("/auth/customer/emailpass/register", { email, password: PASSWORD }, from())
