@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import path from "node:path"
 import { parseEnv as parseDotenv } from "node:util"
 
-// @ts-expect-error slice 26: the shared package has no business record yet
+// @ts-expect-error slice 26: the business record has no launch marker yet
 import { BUSINESS, BUSINESS_PLACEHOLDER_MARKER, type Business } from "@artisankatha/shared"
 import { MedusaError } from "@medusajs/framework/utils"
 
@@ -27,10 +27,14 @@ import {
 const marked = (field: string) => `${BUSINESS_PLACEHOLDER_MARKER}: ${field}`
 const markedRecord = (): Business => ({
   ...BUSINESS,
+  // @ts-expect-error slice 26: the record holds its cash part alone until the store is set up from it
   legal_name: marked("legal name"),
   gstin: marked("GSTIN"),
+  // @ts-expect-error slice 26: as above
   registered_address: { ...BUSINESS.registered_address, line1: marked("registered address line") },
+  // @ts-expect-error slice 26: as above
   grievance_officer: { ...BUSINESS.grievance_officer, email: marked("grievance officer email") },
+  // @ts-expect-error slice 26: as above
   support: { ...BUSINESS.support, email: marked("support email") },
   shiprocket_pickup_location: marked("Shiprocket pickup location name"),
 })

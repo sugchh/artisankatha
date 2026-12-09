@@ -1,3 +1,6 @@
+import { BUSINESS } from "./business"
+import { formatINR } from "./money"
+
 // The refusals the backend answers with a code, and the sentence a shopper reads for each (ADR
 // 0075). The backend's error handler answers a coded refusal with this table's status and words.
 // The Medusa JS SDK's error keeps only an answer's status and message, so the storefront reads the
@@ -32,6 +35,34 @@ export const ERROR_CODES = {
   rate_limited: {
     status: 429,
     message: "That's a lot of tries. Wait a moment, then try again.",
+  },
+  // Why cash on delivery is refused (ADR 0100): the reasons of the shared rule, codBagOffer, each a
+  // code of its own, so its sentence reaches the page. Every reason leaves paying online open.
+  cod_disabled: {
+    status: 422,
+    message: "Cash on delivery isn't offered at the moment. Please pay online.",
+  },
+  piece_not_eligible: {
+    status: 422,
+    message:
+      "One piece in your bag can't be paid for on delivery, so this order needs paying online.",
+  },
+  order_over_limit: {
+    status: 422,
+    message: `Cash on delivery is for orders up to ${formatINR(BUSINESS.cod.max_order_paise)}, so please pay online for this one.`,
+  },
+  // An order asked for a bag that no signed-in account holds: the store's checkout needs an account
+  // (ADR 0100). The checkout asks for a sign-in first, so a shopper meets this only when the
+  // session ended between the page and the press.
+  sign_in_required: {
+    status: 403,
+    message: "Please sign in again to order. Your bag is still here.",
+  },
+  // The order would come to another total than the checkout page showed, such as after a change to
+  // the delivery fee, so nothing is ordered (ADR 0100).
+  total_changed: {
+    status: 409,
+    message: "Your total has changed. Check it, then place your order again.",
   },
 } as const satisfies Record<string, Readonly<{ status: number; message: string }>>
 

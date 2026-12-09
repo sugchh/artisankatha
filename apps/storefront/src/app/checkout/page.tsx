@@ -1,4 +1,4 @@
-import { CASH_LIMIT, INDIAN_STATES, RAZORPAY, formatINR } from "@artisankatha/shared"
+import { INDIAN_STATES, RAZORPAY, customerMessage, formatINR } from "@artisankatha/shared"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { redirect } from "next/navigation"
@@ -92,8 +92,7 @@ export default async function CheckoutPage() {
               </legend>
               {isOverLimit ? (
                 <p id="payment-limit" className="mt-2 text-dust">
-                  Cash on delivery is for orders up to {formatINR(CASH_LIMIT)}, so please pay online
-                  for this one.
+                  {customerMessage("order_over_limit")}
                 </p>
               ) : null}
               <div className="mt-4 flex flex-col gap-3">

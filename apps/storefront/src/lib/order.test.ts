@@ -30,7 +30,7 @@ const answered = {
     postal_code: "700019",
   },
   shipping_methods: [{ name: "Standard delivery" }],
-  payment_collections: [{ payments: [{ provider_id: "pp_system_default" }] }],
+  payment_collections: [{ payments: [{ provider_id: "pp_cod_cod" }] }],
 }
 
 describe("toOrder", () => {

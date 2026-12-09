@@ -44,8 +44,8 @@ describe("a route's error page", () => {
   })
 
   it.skip("slice 26: gives the hours someone answers from the business record, and Help", async () => {
-    // @ts-expect-error slice 26: the business record names the hours someone answers
     const { BUSINESS } = await import("@artisankatha/shared")
+    // @ts-expect-error slice 26: the business record names the hours someone answers
     expect(text(routeError)).toContain(`We answer from ${BUSINESS.support.hours}. Help and contact`)
     expect(routeError).toMatch(/<a [^>]*href="\/help"[^>]*>Help and contact<\/a>/)
   })
