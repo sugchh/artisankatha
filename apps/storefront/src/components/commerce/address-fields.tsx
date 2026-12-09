@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef } from "react"
+
 import { FieldError } from "@/components/ui/field-error"
 import { TextField, type FieldSpec } from "@/components/ui/form-fields"
 import { labelStyles, selectStyles } from "@/components/ui/input-styles"
@@ -39,9 +41,26 @@ export type AddressFieldsProps = Readonly<{
   states: readonly Readonly<{ code: string; name: string }>[]
   /** Says which fields the shopper changed, so the island can take their sentences away. */
   onEdit: (name: AddressFieldName) => void
+  /** The fields keep what they hold, while checkout's Pay waits for its answer. */
+  readOnly?: boolean
 }>
 
-export function AddressFields({ id, values, errors, states, onEdit }: AddressFieldsProps) {
+export function AddressFields({
+  id,
+  values,
+  errors,
+  states,
+  onEdit,
+  readOnly = false,
+}: AddressFieldsProps) {
+  // A select has no read-only of its own, so a choice made while the fields are read-only goes
+  // back to the state they turned read-only with.
+  const select = useRef<HTMLSelectElement>(null)
+  const stateAsSent = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    stateAsSent.current = readOnly ? (select.current?.value ?? "") : null
+  }, [readOnly])
+
   const field = (spec: FieldSpec<AddressFieldName>) => (
     <TextField
       key={spec.name}
@@ -49,6 +68,7 @@ export function AddressFields({ id, values, errors, states, onEdit }: AddressFie
       id={`${id}-${spec.name}`}
       value={values[spec.name]}
       error={errors[spec.name]}
+      readOnly={readOnly}
       onChange={() => onEdit(spec.name)}
     />
   )
@@ -68,16 +88,21 @@ export function AddressFields({ id, values, errors, states, onEdit }: AddressFie
             default, and a select whose default has changed would lose what was sent. */}
         <select
           key={`province-${values.province}`}
+          ref={select}
           id={`${id}-province`}
           name="province"
           autoComplete="address-level1"
           required
           defaultValue={values.province}
           aria-invalid={errors.province ? true : undefined}
+          aria-readonly={readOnly || undefined}
           aria-describedby={errors.province ? `${id}-province-error` : undefined}
           // A row of its own, so that a long name fits. A menu's words start 4 px in.
           className={`${selectStyles} mt-2 pl-3`}
-          onChange={() => onEdit("province")}
+          onChange={(event) => {
+            if (stateAsSent.current !== null) event.currentTarget.value = stateAsSent.current
+            else onEdit("province")
+          }}
         >
           <option value="">Choose state</option>
           {states.map((state) => (

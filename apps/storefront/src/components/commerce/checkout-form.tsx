@@ -12,10 +12,12 @@ import {
 } from "react"
 
 import { AddressFields } from "@/components/commerce/address-fields"
+import { FoldingSection } from "@/components/commerce/folding-section"
 import { loadRazorpay, openRazorpay } from "@/components/commerce/razorpay-window"
 import { SubmitButton } from "@/components/commerce/submit-button"
 import { ActionFailure } from "@/components/feedback/action-failure"
 import { ErrorSummary } from "@/components/feedback/error-summary"
+import { breakBeforeAt } from "@/components/ui/break-before-at"
 import { rowButton } from "@/components/ui/button-variants"
 import { Checkbox, ChoiceCard } from "@/components/ui/choice"
 import { TextField, type FieldSpec } from "@/components/ui/form-fields"
@@ -32,7 +34,7 @@ import {
   type AddressValues,
 } from "@/lib/addresses"
 import { finishPayment, startPayment, type PaymentState } from "@/lib/actions/checkout"
-import type { CheckoutAccount, SavedChoice } from "@/lib/checkout"
+import type { CheckoutAccount, FinishedSections, SavedChoice } from "@/lib/checkout"
 import type { Claim, Handoff } from "@/lib/razorpay"
 
 // Every field's id starts with the form's.
@@ -50,6 +52,38 @@ const CONTACT_PHONE: FieldSpec<"phone"> = {
   help: "10 digits. For the courier, if they need to reach you.",
 }
 const NONE: ReadonlySet<AddressFieldName> = new Set()
+
+const SECTION_NAMES = ["contact", "address"] as const
+type Section = (typeof SECTION_NAMES)[number]
+type Refused = Extract<PaymentState, { ok: false }>
+
+/**
+ * The two sections a phone folds once the bag holds them. Each opens on an error in its fields, or on
+ * a refusal of Pay that names none of them: a saved address gone, or one that needs a change.
+ */
+const SECTIONS: Readonly<
+  Record<
+    Section,
+    Readonly<{ fields: readonly AddressFieldName[]; refusals: readonly Refused["code"][] }>
+  >
+> = {
+  contact: { fields: ["phone"], refusals: [] },
+  address: {
+    fields: ADDRESS_FIELD_NAMES.filter((name) => name !== "phone"),
+    refusals: ["address_gone", "saved_address_refused"],
+  },
+}
+const NO_SECTIONS: ReadonlySet<Section> = new Set()
+
+/** The sections held open on a phone, and the answer of Pay they followed. */
+type Held = Readonly<{ answer: PaymentState; sections: ReadonlySet<Section> }>
+
+/**
+ * What was held stays open until the next answer, and through a refused one. An accepted answer, or a
+ * return visit's none, holds nothing.
+ */
+const heldFor = (held: Held, answer: PaymentState): ReadonlySet<Section> =>
+  held.answer === answer || answer?.ok === false ? held.sections : NO_SECTIONS
 
 // What the page says under the button, by where an online payment stands.
 const WORDS = {
@@ -80,6 +114,8 @@ const failedPay = (formData: FormData, failure: GuardFailure): PaymentState => (
 export type CheckoutFormProps = Readonly<{
   /** What the fields hold as the page opens: the address the cart keeps, or a new one's start. */
   defaults: AddressValues
+  /** What the bag holds of each section, as a phone's folded cards say it. */
+  finished: FinishedSections
   states: readonly Readonly<{ code: string; name: string }>[]
   /** Who is signed in, and their saved addresses: checking out needs an account. */
   account: CheckoutAccount
@@ -90,7 +126,14 @@ export type CheckoutFormProps = Readonly<{
 }>
 
 /** The checkout's form. One action takes cash and online, and a refusal comes back field by field. */
-export function CheckoutForm({ defaults, states, account, labels, children }: CheckoutFormProps) {
+export function CheckoutForm({
+  defaults,
+  finished,
+  states,
+  account,
+  labels,
+  children,
+}: CheckoutFormProps) {
   const [payment, payAction, paying] = useGuardedActionState(startPayment, null, failedPay)
   const answer = useAnswerOfThisVisit(payment)
   const [step, setStep] = useState<Step>("ready")
@@ -98,6 +141,7 @@ export function CheckoutForm({ defaults, states, account, labels, children }: Ch
   const [, startTransition] = useTransition()
   const button = useRef<HTMLButtonElement>(null)
   const summary = useRef<HTMLDivElement>(null)
+  const [held, setHeld] = useState<Held>({ answer: null, sections: NO_SECTIONS })
   // The chosen saved address, or null for a new one. Both are the island's, so a refusal keeps them.
   const [picked, setPicked] = useState(account.chosen)
   const [saveAddress, setSaveAddress] = useState(true)
@@ -117,7 +161,9 @@ export function CheckoutForm({ defaults, states, account, labels, children }: Ch
     })
 
   const refused = answer && !answer.ok ? answer : null
-  const fields = refused?.fields ?? defaults
+  // From a press to its answer, and while the store confirms a payment, the form keeps what was sent.
+  const waiting = paying || step === "confirming"
+  const fields = answer?.fields ?? defaults
   const problems = ADDRESS_FIELD_NAMES.flatMap((name) => {
     const message = refused?.errors?.[name]
     return message && !edited.has(name) ? [[name, message] as const] : []
@@ -131,6 +177,28 @@ export function CheckoutForm({ defaults, states, account, labels, children }: Ch
   const failure = refused && !refused.errors ? refused : null
   const started = answer?.ok ? answer : null
   useFocusOnAnswer(summary, listed)
+
+  // A phone folds a section the bag holds as the page opens and when a press of Pay is accepted.
+  // Something to fix opens it, and so do Change and a press that found it open, until the next
+  // accepted press (ADR 0097).
+  const heldNow = heldFor(held, answer)
+  const hold = (...opened: readonly Section[]) =>
+    setHeld((previous) => ({
+      answer,
+      sections: new Set([...heldFor(previous, answer), ...opened]),
+    }))
+  // An accepted press folds nothing until its payment window is open, so the page moves under it.
+  const windowOpening = started !== null && !paying && step === "opening"
+  const opens = (section: Section) =>
+    windowOpening ||
+    heldNow.has(section) ||
+    SECTIONS[section].fields.some((name) => refused?.errors?.[name]) ||
+    (refused !== null && SECTIONS[section].refusals.includes(refused.code))
+  // What each folded section's card says, or null for a section that shows open.
+  const cards: Readonly<Record<Section, readonly string[] | null>> = {
+    contact: opens("contact") ? null : finished.contact,
+    address: opens("address") || finished.address === null ? null : [finished.address],
+  }
 
   useEffect(() => {
     if (BACK.includes(step)) button.current?.focus()
@@ -167,6 +235,8 @@ export function CheckoutForm({ defaults, states, account, labels, children }: Ch
 
   /** The press of the button. Paying online fetches Razorpay's script while the server works. */
   function submit(event: SubmitEvent<HTMLFormElement>) {
+    // What the press finds open stays open, unless its answer accepts it.
+    hold(...SECTION_NAMES.filter((section) => cards[section] === null))
     const online = new FormData(event.currentTarget).get("payment") === RAZORPAY
     if (online) void loadRazorpay()
     setStep(online ? "opening" : "ready")
@@ -185,7 +255,13 @@ export function CheckoutForm({ defaults, states, account, labels, children }: Ch
       {listed ? (
         <ErrorSummary id={FORM} heading={listed.message} problems={problems} summaryRef={summary} />
       ) : null}
-      <section aria-labelledby="contact-heading">
+      <FoldingSection
+        labelledBy="contact-heading"
+        label="Contact"
+        heardAs="contact"
+        lines={cards.contact}
+        onOpen={() => hold("contact")}
+      >
         <div className="flex items-baseline justify-between gap-4">
           <h2 id="contact-heading" className="text-h3">
             Contact
@@ -195,48 +271,71 @@ export function CheckoutForm({ defaults, states, account, labels, children }: Ch
         <p className="mt-4 mb-5">
           <span className="font-bold wrap-anywhere">{account.name}</span>
           <br />
-          <EmailAddress email={account.email} />
+          <span className="wrap-anywhere">{breakBeforeAt(account.email)}</span>
         </p>
         <TextField
           spec={CONTACT_PHONE}
           id={`${FORM}-phone`}
           value={fields.phone}
           error={errors.phone}
+          readOnly={waiting}
           onChange={() => markEdited("phone")}
         />
-      </section>
-      <section aria-labelledby="address-heading" className="flex flex-col gap-4">
-        <h2 id="address-heading" className="text-h3">
-          Delivery address
-        </h2>
-        {account.saved.length > 0 ? (
-          <SavedAddressChoice saved={account.saved} chosen={chosen} onChoose={setPicked} />
-        ) : null}
-        {/* While a saved address is chosen, a new one's fields stay in the form, hidden and disabled:
-            they post nothing, and keep what was typed for a return to them. */}
-        <fieldset hidden={chosen !== null} disabled={chosen !== null} className="min-w-0">
-          <legend className="sr-only">A new address</legend>
-          <div className="flex flex-col gap-5">
-            <AddressFields
-              id={FORM}
-              values={fields}
-              errors={errors}
-              states={states}
-              onEdit={markEdited}
+      </FoldingSection>
+      <FoldingSection
+        labelledBy="address-heading"
+        label="Deliver to"
+        heardAs="delivery address"
+        lines={cards.address}
+        onOpen={() => hold("address")}
+        // Two folded cards stand 12 px apart, as one list.
+        className={cards.contact && cards.address ? "max-md:-mt-7" : undefined}
+      >
+        <div className="flex flex-col gap-4">
+          <h2 id="address-heading" className="text-h3">
+            Delivery address
+          </h2>
+          {account.saved.length > 0 ? (
+            <SavedAddressChoice
+              saved={account.saved}
+              chosen={chosen}
+              readOnly={waiting}
+              // A choice made while Pay waits goes back to the one sent.
+              onChoose={(id) => {
+                if (!waiting) setPicked(id)
+              }}
             />
-          </div>
-        </fieldset>
-        {chosen === null ? (
-          <label className="flex min-h-11 cursor-pointer items-center gap-3 has-checked:font-bold">
-            <Checkbox
-              name="save_address"
-              checked={saveAddress}
-              onChange={(event) => setSaveAddress(event.currentTarget.checked)}
-            />
-            Save to my addresses
-          </label>
-        ) : null}
-      </section>
+          ) : null}
+          {/* While a saved address is chosen, a new one's fields stay in the form, hidden and
+              disabled: they post nothing, and keep what was typed for a return to them. */}
+          <fieldset hidden={chosen !== null} disabled={chosen !== null} className="min-w-0">
+            <legend className="sr-only">A new address</legend>
+            <div className="flex flex-col gap-5">
+              <AddressFields
+                id={FORM}
+                values={fields}
+                errors={errors}
+                states={states}
+                readOnly={waiting}
+                onEdit={markEdited}
+              />
+            </div>
+          </fieldset>
+          {chosen === null ? (
+            <label className="flex min-h-11 cursor-pointer items-center gap-3 has-checked:font-bold">
+              <Checkbox
+                name="save_address"
+                checked={saveAddress}
+                aria-readonly={waiting || undefined}
+                onChange={(event) => {
+                  if (!waiting) setSaveAddress(event.currentTarget.checked)
+                }}
+              />
+              Save to my addresses
+            </label>
+          ) : null}
+        </div>
+      </FoldingSection>
       {children}
       {labels ? (
         <div>
@@ -266,14 +365,21 @@ export function CheckoutForm({ defaults, states, account, labels, children }: Ch
 function SavedAddressChoice({
   saved,
   chosen,
+  readOnly,
   onChoose,
 }: Readonly<{
   saved: readonly SavedChoice[]
   chosen: string | null
+  /** The choice keeps the one sent, and says so. */
+  readOnly: boolean
   onChoose: (id: string | null) => void
 }>) {
   return (
-    <fieldset className="flex min-w-0 flex-col gap-3">
+    <fieldset
+      role="radiogroup"
+      aria-readonly={readOnly || undefined}
+      className="flex min-w-0 flex-col gap-3"
+    >
       <legend className="sr-only">Where should we deliver?</legend>
       {saved.map(({ id, name, line }) => (
         <ChoiceCard
@@ -299,17 +405,5 @@ function SavedAddressChoice({
         <span className="font-bold">A new address</span>
       </ChoiceCard>
     </fieldset>
-  )
-}
-
-/** An email address that breaks before its "@" first, when it must break. */
-function EmailAddress({ email }: Readonly<{ email: string }>) {
-  const at = email.lastIndexOf("@")
-  return (
-    <span className="wrap-anywhere">
-      {email.slice(0, at)}
-      <wbr />
-      {email.slice(at)}
-    </span>
   )
 }
