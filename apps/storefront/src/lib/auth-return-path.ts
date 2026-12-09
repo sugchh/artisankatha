@@ -59,6 +59,25 @@ export function signInPath(returnTo: string): string {
   return withReturnTo("/login", returnTo, {})
 }
 
+/** /login/ended, which looks at the session again, keeping the path to return to (ADR 0094). */
+export function recheckSessionPath(returnTo: string): string {
+  return withReturnTo("/login/ended", returnTo, {})
+}
+
+// The query that tells Sign in /login/ended dropped the session.
+const SESSION_ENDED = { session: "ended" } as const
+
+/** Sign in after /login/ended dropped the session, saying so, keeping the path to return to. */
+export function signInAgainPath(returnTo: string): string {
+  return withReturnTo("/login", returnTo, SESSION_ENDED)
+}
+
+/** Whether Sign in's address says /login/ended dropped the session. */
+export function sessionEndedIn(query: Record<string, string | string[] | undefined>): boolean {
+  const value = query.session
+  return (Array.isArray(value) ? value[0] : value) === SESSION_ENDED.session
+}
+
 /** Where Checkout goes: the checkout signed in, else Sign in, which returns there. */
 export function checkoutPath(signedIn: boolean): string {
   return signedIn ? "/checkout" : signInPath("/checkout")

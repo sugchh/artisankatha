@@ -1,3 +1,4 @@
+import { CUSTOMER_SESSION_DAYS } from "@artisankatha/shared"
 import { z } from "zod"
 
 /** The most letters a name holds, as on an address. */
@@ -24,8 +25,8 @@ export function sessionCookie(siteUrl: string) {
       sameSite: "lax",
       secure: https,
       path: "/",
-      // Medusa's token ends after one day, so the cookie that holds it does too.
-      maxAge: 24 * 60 * 60,
+      // The cookie ends when the token it holds does (ADR 0094).
+      maxAge: CUSTOMER_SESSION_DAYS * 24 * 60 * 60,
     },
   } as const
 }
