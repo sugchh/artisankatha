@@ -1,12 +1,40 @@
+import { indianMobileDigits } from "@artisankatha/shared"
 import { cache } from "react"
-import { z } from "zod"
+import { z, type ZodType } from "zod"
 
+import { savedAddresses, type SavedAddress } from "@/lib/addresses"
+import { StoreAddress } from "@/lib/checkout"
+import { bearer } from "@/lib/data/session"
 import { readSessionToken } from "@/lib/medusa/cookies"
-import { isUnauthorized, readStore, storePath } from "@/lib/medusa/request"
+import { isUnauthorized, readStore, storePath, type StorePath } from "@/lib/medusa/request"
 import { reportFailure } from "@/lib/report"
 
-/** The signed-in shopper: Medusa's id for them, how a page names them, and their first name. */
-export type Customer = Readonly<{ id: string; email: string; name: string; firstName: string }>
+/** The signed-in shopper: Medusa's id for them, how a page names them, their names and their number. */
+export type Customer = Readonly<{
+  id: string
+  email: string
+  name: string
+  firstName: string
+  lastName: string
+  /** The ten digits, or the empty text for an account without a number. */
+  phone: string
+}>
+
+/**
+ * Reads a Store API route about the signed-in shopper, with the session's token in this call's own
+ * headers: Medusa answers for the token's customer only. Null when the cookie holds no token that
+ * Medusa accepts, so nobody is signed in.
+ */
+async function readMine<T>(schema: ZodType<T>, path: StorePath, fields: string): Promise<T | null> {
+  const token = await readSessionToken()
+  if (!token) return null
+  try {
+    return await readStore(schema, path, { fields }, bearer({ token }))
+  } catch (error) {
+    if (isUnauthorized(error)) return null
+    throw error
+  }
+}
 
 /** What the Store API answers for the signed-in customer, as far as the store reads it. */
 const CustomerAnswer = z.object({
@@ -15,30 +43,38 @@ const CustomerAnswer = z.object({
     email: z.string(),
     first_name: z.string().nullish(),
     last_name: z.string().nullish(),
+    phone: z.string().nullish(),
   }),
 })
 
 /**
- * The signed-in shopper, or null when the cookie holds no token that Medusa accepts. React's cache
- * keeps the answer for the rest of one server render, so the header and the page read once.
+ * The signed-in shopper, or null when nobody is signed in. React's cache keeps the answer for the
+ * rest of one server render, so the header and the page read once.
  */
 export const readCustomer = cache(async (): Promise<Customer | null> => {
-  const token = await readSessionToken()
-  if (!token) return null
-  try {
-    // The token travels in this call's own headers, and Medusa answers for its customer only.
-    const query = { fields: "id,email,first_name,last_name" }
-    const bearer = { authorization: `Bearer ${token}` }
-    const path = storePath`/store/customers/me`
-    const { customer } = await readStore(CustomerAnswer, path, query, bearer)
-    const name = [customer.first_name, customer.last_name].filter(Boolean).join(" ")
-    const firstName = customer.first_name?.trim() ?? ""
-    return { id: customer.id, email: customer.email, name, firstName }
-  } catch (error) {
-    // Medusa no longer accepts this token, so nobody is signed in.
-    if (isUnauthorized(error)) return null
-    throw error
-  }
+  const path = storePath`/store/customers/me`
+  const answer = await readMine(CustomerAnswer, path, "id,email,first_name,last_name,phone")
+  if (!answer) return null
+  const { customer } = answer
+  const name = [customer.first_name, customer.last_name].filter(Boolean).join(" ")
+  const firstName = customer.first_name?.trim() ?? ""
+  const lastName = customer.last_name?.trim() ?? ""
+  const phone = indianMobileDigits(customer.phone ?? "")
+  return { id: customer.id, email: customer.email, name, firstName, lastName, phone }
+})
+
+/** An address of the account, as Medusa's customer routes answer it. */
+const CustomerAddress = StoreAddress.extend({ id: z.string(), is_default_shipping: z.boolean() })
+
+/** What the Store API answers for the signed-in customer's addresses. */
+const AddressesAnswer = z.object({ addresses: z.array(CustomerAddress) })
+
+/** The addresses the signed-in shopper's account keeps, the default first. Read once in a render. */
+export const readSavedAddresses = cache(async (): Promise<SavedAddress[]> => {
+  const path = storePath`/store/customers/me/addresses`
+  const fields = Object.keys(CustomerAddress.shape).join(",")
+  const answer = await readMine(AddressesAnswer, path, fields)
+  return answer ? savedAddresses(answer.addresses) : []
 })
 
 /** What the header's account link shows: the initial of the shopper's first name, and the name. */

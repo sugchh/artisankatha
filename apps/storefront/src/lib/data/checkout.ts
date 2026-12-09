@@ -1,10 +1,10 @@
 import { connection } from "next/server"
 import { z } from "zod"
 
-import type { AddressValues } from "@/lib/addresses"
+import type { AddressValues, SavedAddress } from "@/lib/addresses"
 import { toBag, type Bag } from "@/lib/bag"
 import { isAnothersCart, savedAddress } from "@/lib/checkout"
-import { readCustomer, type Customer } from "@/lib/data/account"
+import { readCustomer, readSavedAddresses, type Customer } from "@/lib/data/account"
 import { readCart } from "@/lib/data/bag"
 import { regionId } from "@/lib/data/pieces"
 import { readStore, storePath } from "@/lib/medusa/request"
@@ -27,23 +27,28 @@ const OWNER_AND_ADDRESS = [
   "shipping_address.metadata",
 ]
 
-/** What the checkout page shows: who is signed in, their bag, and the address they saved. */
+/** What the checkout page shows: who is signed in, their bag, where it goes, and their addresses. */
 export type Checkout = Readonly<{
   customer: Customer
   bag: Bag | null
+  /** The address the bag holds. */
   address: AddressValues | null
+  /** The addresses the account keeps, the default first. */
+  saved: readonly SavedAddress[]
   /** True when the cart is tied to another customer. */
   isAnothers: boolean
 }>
 
 /** The checkout of the shopper who is signed in, or null when nobody is. */
 export async function readCheckout(): Promise<Checkout | null> {
-  // Two reads that don't wait for each other.
-  const [customer, cart] = await Promise.all([readCustomer(), readCart(OWNER_AND_ADDRESS)])
+  // Three reads that don't wait for each other.
+  const reads = [readCustomer(), readCart(OWNER_AND_ADDRESS), readSavedAddresses()] as const
+  const [customer, cart, saved] = await Promise.all(reads)
   if (!customer) return null
   return {
     customer,
     bag: cart ? toBag(cart) : null,
+    saved,
     // A cart's address is shown only to the customer whose cart it is.
     address: cart ? savedAddress(cart, customer.id) : null,
     isAnothers: cart ? isAnothersCart(cart, customer.id) : false,
