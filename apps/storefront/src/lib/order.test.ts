@@ -57,6 +57,19 @@ describe("toOrder", () => {
     ])
   })
 
+  it("puts the landmark that the address keeps after its second line", () => {
+    const landmark = { metadata: { landmark: "Opposite the lake" } }
+    const shipping_address = { ...answered.shipping_address, ...landmark }
+    expect(toOrder({ ...answered, shipping_address }).address).toEqual([
+      "Asha Rao",
+      "Flat 4B, Rosewood Apartments",
+      "12 Lake Road",
+      "Opposite the lake",
+      "Kolkata, West Bengal 700019",
+      "+91 98765 43210",
+    ])
+  })
+
   it.each(["captured", "refunded"])("is paid when Medusa says %s", (payment_status) => {
     expect(toOrder({ ...answered, payment_status }).money).toBe("paid")
   })

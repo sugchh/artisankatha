@@ -17,7 +17,14 @@ describe("savedAddress", () => {
   it("shows a cart's address to the customer whose cart it is, the phone as ten digits", () => {
     const cart = { customer_id: "cus_asha", shipping_address: kept }
 
-    expect(savedAddress(cart, "cus_asha")).toEqual({ ...kept, phone: "9876543210" })
+    expect(savedAddress(cart, "cus_asha")).toEqual({ ...kept, phone: "9876543210", landmark: "" })
+  })
+
+  it("shows the landmark that the address keeps", () => {
+    const landmark = { metadata: { landmark: "Opposite the lake" } }
+    const cart = { customer_id: "cus_asha", shipping_address: { ...kept, ...landmark } }
+
+    expect(savedAddress(cart, "cus_asha")?.landmark).toBe("Opposite the lake")
   })
 
   it("shows nothing of a cart that is another customer's", () => {
