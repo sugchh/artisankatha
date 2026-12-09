@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest"
 
-import { checkoutChoice, chooseAddress, isAnothersCart, savedAddress } from "./checkout"
+import {
+  checkoutChoice,
+  chooseAddress,
+  finishedSections,
+  isAnothersCart,
+  savedAddress,
+} from "./checkout"
 
 const kept = {
   first_name: "Asha",
@@ -218,5 +224,57 @@ describe("chooseAddress", () => {
       saveAddress: false,
       savePhone: true,
     })
+  })
+})
+
+// The old finishedSections cases, for this store's shapes: the bag's address as the form's fields
+// hold it, and the account's email, which the form shows as text (ADR 0095, ADR 0097).
+describe("finishedSections", () => {
+  const saved = {
+    first_name: "Asha",
+    last_name: "Sen",
+    address_1: "12 Lake Road",
+    address_2: "Southern Avenue",
+    landmark: "",
+    city: "Kolkata",
+    province: "in-wb",
+    postal_code: "700029",
+    phone: "9876543210",
+  }
+
+  it("has nothing finished before the bag holds the shopper's details", () => {
+    expect(finishedSections(null, "asha@example.com")).toEqual({ contact: null, address: null })
+  })
+
+  it("has nothing finished while the cart's address is the stub Medusa keeps before anything is saved", () => {
+    const stub = {
+      first_name: "",
+      last_name: "",
+      address_1: "",
+      address_2: "",
+      landmark: "",
+      city: "",
+      province: "",
+      postal_code: "",
+      phone: "",
+    }
+    expect(finishedSections(stub, "asha@example.com")).toEqual({ contact: null, address: null })
+    expect(finishedSections({ ...stub, postal_code: "700029" }, "asha@example.com")).toEqual({
+      contact: null,
+      address: null,
+    })
+  })
+
+  it("reads the saved contact and address back as the phone's collapsed cards say them", () => {
+    expect(finishedSections(saved, "asha@example.com")).toEqual({
+      contact: ["asha@example.com", "+91 98765 43210"],
+      address: "Asha Sen, 12 Lake Road, Southern Avenue, Kolkata, West Bengal 700029",
+    })
+  })
+
+  it("names the landmark where the parcel label does", () => {
+    expect(
+      finishedSections({ ...saved, landmark: "Near the lake" }, "asha@example.com").address
+    ).toBe("Asha Sen, 12 Lake Road, Southern Avenue, Near the lake, Kolkata, West Bengal 700029")
   })
 })

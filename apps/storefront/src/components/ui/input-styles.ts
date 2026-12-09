@@ -11,14 +11,14 @@ const STATES =
 
 const FIELD = `${BOX} ${STATES}`
 
-/** A field to type into. One that can't be changed sits on khadi. */
-export const inputStyles = `${FIELD} read-only:bg-khadi`
+/** A field to type into. One that can't be changed sits on khadi, and its edge stays sutli. */
+export const inputStyles = `${FIELD} read-only:bg-khadi read-only:hover:border-sutli`
 
 /**
  * A menu of choices in the field's look. Nothing is typed into a select, so it always matches
  * :read-only: it takes the read-only look from aria-readonly instead.
  */
-export const selectStyles = `${FIELD} aria-readonly:bg-khadi`
+export const selectStyles = `${FIELD} aria-readonly:bg-khadi aria-readonly:hover:border-sutli`
 
 /** A field's label, above it: small, bold and kajal. */
 export const labelStyles = "block text-small font-bold text-kajal"

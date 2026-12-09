@@ -7,7 +7,7 @@ import { CheckoutForm } from "@/components/commerce/checkout-form"
 import { ChoiceCard } from "@/components/ui/choice"
 import { recheckSessionPath } from "@/lib/auth-return-path"
 import { waysToPay } from "@/lib/cash"
-import { checkoutChoice } from "@/lib/checkout"
+import { checkoutChoice, finishedSections } from "@/lib/checkout"
 import { pieces } from "@/lib/copy"
 import { readCheckout, readPayments } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
@@ -77,6 +77,7 @@ export default async function CheckoutPage() {
         </section>
         <CheckoutForm
           defaults={defaults}
+          finished={finishedSections(address, customer.email)}
           states={INDIAN_STATES}
           account={account}
           labels={canPay ? { pay: `Pay ${total}`, place: "Place order" } : null}

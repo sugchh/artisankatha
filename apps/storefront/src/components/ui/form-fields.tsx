@@ -30,11 +30,13 @@ type Props = Readonly<{
   id: string
   value: string
   error: string | undefined
+  /** It keeps what it holds, still sent and focusable, while its form waits for an answer. */
+  readOnly?: boolean
   onChange?: () => void
 }>
 
 /** A field: its label above it, then the input, then its help and its error, which describe it. */
-export function TextField({ spec, id, value, error, onChange }: Props) {
+export function TextField({ spec, id, value, error, readOnly, onChange }: Props) {
   const describedBy = idList(spec.help && `${id}-help`, error && `${id}-error`)
   const classes = [
     spec.prefix ? `peer ${inputStyles} pl-20` : `${inputStyles} mt-2`,
@@ -51,6 +53,7 @@ export function TextField({ spec, id, value, error, onChange }: Props) {
       maxLength={spec.maxLength}
       required={!spec.optional}
       defaultValue={value}
+      readOnly={readOnly}
       aria-invalid={error ? true : undefined}
       aria-describedby={describedBy}
       className={classes.filter(Boolean).join(" ")}
