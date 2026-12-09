@@ -1,6 +1,6 @@
-import { randomInt } from "node:crypto"
+import { randomInt, randomUUID } from "node:crypto"
 
-import { CASH_ON_DELIVERY, CLIENT_IP_HEADER } from "@artisankatha/shared"
+import { CASH_ON_DELIVERY, CLIENT_IP_HEADER, customerMessage } from "@artisankatha/shared"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { checkoutSteps } from "../helpers/cart"
@@ -16,6 +16,14 @@ medusaIntegrationTestRunner({
       const { data } = await api.post("/store/payment-collections", { cart_id: cart }, key)
       const sessions = `/store/payment-collections/${data.payment_collection.id}/payment-sessions`
       await api.post(sessions, { provider_id: CASH_ON_DELIVERY }, key)
+    }
+
+    /** A cart to pay for, moved to a new account as Pay moves it, and the headers of that account. */
+    async function ownedCart(price?: number) {
+      const { cart, key } = await cartToPayFor(price)
+      const owner = await signedIn(`shopper-${randomUUID()}@example.com`, key)
+      await api.post(`/store/carts/${cart}/customer`, {}, owner)
+      return { cart, key, owner }
     }
 
     describe("a cash-on-delivery order", () => {
@@ -38,11 +46,11 @@ medusaIntegrationTestRunner({
       })
 
       it("is placed once, for the pieces and their delivery", async () => {
-        const { cart, key } = await cartToPayFor()
-        await payInCash(cart, key)
+        const { cart, owner } = await ownedCart()
+        await payInCash(cart, owner)
 
-        const first = await complete(cart, key)
-        const second = await complete(cart, key)
+        const first = await complete(cart, owner)
+        const second = await complete(cart, owner)
 
         expect(first.data).toMatchObject({
           type: "order",
@@ -52,32 +60,42 @@ medusaIntegrationTestRunner({
       })
 
       it("is placed for ₹5,000, the most that may be paid in cash", async () => {
-        const { cart, key } = await cartToPayFor(5000)
-        await payInCash(cart, key)
+        const { cart, owner } = await ownedCart(5000)
+        await payInCash(cart, owner)
 
-        const { data } = await complete(cart, key)
+        const { data } = await complete(cart, owner)
 
         expect(data).toMatchObject({ type: "order", order: { total: 5000 } })
       })
 
       it("is refused above ₹5,000, also for a request that skips the checkout page", async () => {
-        const { cart, key } = await cartToPayFor(5001)
+        const { cart, owner } = await ownedCart(5001)
+        await payInCash(cart, owner)
+
+        const { status, data } = await complete(cart, owner)
+
+        expect(status).toBe(422)
+        expect(data.message).toBe(customerMessage("order_over_limit"))
+      })
+
+      it("is authorized and not captured, because the cash comes with the parcel", async () => {
+        const { cart, owner } = await ownedCart()
+        await payInCash(cart, owner)
+        const { data } = await complete(cart, owner)
+
+        const read = await api.get(`/store/orders/${data.order.id}?fields=payment_status`, owner)
+
+        expect(read.data.order.payment_status).toBe("authorized")
+      })
+
+      it("is refused for a bag that no account holds, also through Medusa's own routes", async () => {
+        const { cart, key } = await cartToPayFor()
         await payInCash(cart, key)
 
         const { status, data } = await complete(cart, key)
 
-        expect(status).toBe(400)
-        expect(data.message).toBe("This order is too large for cash.")
-      })
-
-      it("is authorized and not captured, because the cash comes with the parcel", async () => {
-        const { cart, key } = await cartToPayFor()
-        await payInCash(cart, key)
-        const { data } = await complete(cart, key)
-
-        const read = await api.get(`/store/orders/${data.order.id}?fields=payment_status`, key)
-
-        expect(read.data.order.payment_status).toBe("authorized")
+        expect(status).toBe(403)
+        expect(data.message).toBe(customerMessage("sign_in_required"))
       })
     })
 

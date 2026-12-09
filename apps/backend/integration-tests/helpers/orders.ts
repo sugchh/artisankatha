@@ -1,13 +1,13 @@
-import { checkoutAddress } from "./address"
-import { payInCash } from "./cart"
-import type { CreatedPiece } from "./catalog"
-import { shopper } from "./shopper"
+import { CLIENT_IP_HEADER, toPaise } from "@artisankatha/shared"
 
-// Orders as a shopper places them through Medusa's own routes, the way this store's checkout does:
-// a bag moved to the account that signs in, its pieces, its address and its delivery, then a cash
-// session and the order. Every call carries the account's token, since Medusa answers a cart that
-// has a customer to that customer alone (ADR 0098). The old store's helper places cash in one
-// request through its payment attempt, which comes with slice 59.
+import { checkoutAddress } from "./address"
+import type { CreatedPiece } from "./catalog"
+import { clientIp, shopper } from "./shopper"
+
+// Orders as a shopper places them, the way this store's checkout does: a bag moved to the account
+// that signs in, its pieces, its address and its delivery through Medusa's own routes, then the
+// order in one request to the store's own route (ADR 0100). Every call carries the account's
+// token, since Medusa answers a cart that has a customer to that customer alone (ADR 0098).
 
 /** Where a suite delivers. */
 export const DELIVERIES = {
@@ -59,10 +59,15 @@ export function orderPlacer({ api, headers, regionId }: OrderPlacerDeps) {
       await api.post(`/store/carts/${cartId}`, addresses, as)
       const { data: listing } = await api.get(`/store/shipping-options?cart_id=${cartId}`, as)
       const method = { option_id: listing.shipping_options[0].id }
-      await api.post(`/store/carts/${cartId}/shipping-methods`, method, as)
-      await payInCash(api, cartId, as)
-      const { data: placed } = await api.post(`/store/carts/${cartId}/complete`, {}, as)
-      expect(placed.type).toBe("order")
+      const { data: delivered } = await api.post(
+        `/store/carts/${cartId}/shipping-methods`,
+        method,
+        as
+      )
+      // The total the checkout page shows, as Place order sends it, from an address of its own.
+      const body = { provider: "cod", total_paise: toPaise(delivered.cart.total) }
+      const from = { headers: { ...as.headers, [CLIENT_IP_HEADER]: clientIp() } }
+      const { data: placed } = await api.post(`/store/carts/${cartId}/payment-attempts`, body, from)
       return placed.order.id
     },
   }

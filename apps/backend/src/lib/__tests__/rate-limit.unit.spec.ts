@@ -10,6 +10,7 @@ import {
   enforceRateLimit,
   forgetSignIn,
   rateLimitByIp,
+  rateLimitByPathId,
   rateLimitKey,
   type RateLimitCounter,
   type RateLimitScope,
@@ -231,6 +232,32 @@ describe("rateLimitByIp", () => {
     await call(middleware, "not an ip")
 
     expect(counter.keys()).toEqual([rateLimitKey("pincode_lookup:ip", "unknown")])
+  })
+})
+
+// The store's own case: the cash route counts each cart's presses apart (ADR 0100).
+describe("rateLimitByPathId", () => {
+  it("counts each id in the path in its own bucket and refuses through next(error)", async () => {
+    const counter = new MemoryCounter()
+    const middleware = rateLimitByPathId("payment_attempt_start:cart", counter)
+    const call = (id: string) => {
+      const req = { headers: {}, params: { id } } as unknown as MedusaRequest
+      const next = jest.fn()
+      return middleware(req, {} as MedusaResponse, next as unknown as MedusaNextFunction).then(
+        () => next.mock.calls[0] ?? []
+      )
+    }
+    const { limit } = RATE_LIMITS["payment_attempt_start:cart"]
+
+    for (let hit = 0; hit < limit; hit += 1) expect(await call("cart_01")).toEqual([])
+    const [refused] = await call("cart_01")
+    expect(refused).toMatchObject({ code: "rate_limited", details: { retry_after: 600 } })
+
+    expect(await call("cart_02")).toEqual([])
+    expect(counter.keys()).toEqual([
+      rateLimitKey("payment_attempt_start:cart", "cart_01"),
+      rateLimitKey("payment_attempt_start:cart", "cart_02"),
+    ])
   })
 })
 
