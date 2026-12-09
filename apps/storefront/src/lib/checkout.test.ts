@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest"
 
-import { checkoutChoice, chooseAddress, finishedSections, savedAddress } from "./checkout"
+import { paise } from "@artisankatha/shared"
+
+import {
+  checkoutChoice,
+  chooseAddress,
+  finishedSections,
+  savedAddress,
+  shownTotal,
+  totalChanged,
+} from "./checkout"
 
 const kept = {
   first_name: "Asha",
@@ -252,5 +261,34 @@ describe("finishedSections", () => {
     expect(
       finishedSections({ ...saved, landmark: "Near the lake" }, "asha@example.com").address
     ).toBe("Asha Sen, 12 Lake Road, Southern Avenue, Near the lake, Kolkata, West Bengal 700029")
+  })
+})
+
+// The store's own cases: Place order sends the total the page showed (ADR 0100).
+describe("shownTotal", () => {
+  const posted = (total?: string) => {
+    const form = new FormData()
+    if (total !== undefined) form.set("total", total)
+    return form
+  }
+
+  it("reads the total the page showed, in whole paise", () => {
+    expect(shownTotal(posted("84900"))).toBe(84_900)
+    expect(shownTotal(posted("0"))).toBe(0)
+  })
+
+  it("reads nothing from a form that sent no total, or one that isn't whole paise", () => {
+    for (const form of [posted(), posted(""), posted("849.00"), posted("-1"), posted("1e5")]) {
+      expect(shownTotal(form)).toBeNull()
+    }
+  })
+})
+
+describe("totalChanged", () => {
+  it("says the total the bag comes to now, and what to do", () => {
+    expect(totalChanged(paise(94_900))).toEqual({
+      code: "total_changed",
+      message: "Your total is now ₹949. Check it, then press Place order again.",
+    })
   })
 })
