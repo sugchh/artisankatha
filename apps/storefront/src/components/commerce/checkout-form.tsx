@@ -17,6 +17,7 @@ import { SubmitButton } from "@/components/commerce/submit-button"
 import { ActionFailure } from "@/components/feedback/action-failure"
 import { ErrorSummary } from "@/components/feedback/error-summary"
 import { rowButton } from "@/components/ui/button-variants"
+import { Checkbox, ChoiceCard } from "@/components/ui/choice"
 import { TextField, type FieldSpec } from "@/components/ui/form-fields"
 import {
   useAnswerOfThisVisit,
@@ -31,7 +32,7 @@ import {
   type AddressValues,
 } from "@/lib/addresses"
 import { finishPayment, startPayment, type PaymentState } from "@/lib/actions/checkout"
-import type { CheckoutAccount } from "@/lib/checkout"
+import type { CheckoutAccount, SavedChoice } from "@/lib/checkout"
 import type { Claim, Handoff } from "@/lib/razorpay"
 
 // Every field's id starts with the form's.
@@ -77,10 +78,10 @@ const failedPay = (formData: FormData, failure: GuardFailure): PaymentState => (
 })
 
 export type CheckoutFormProps = Readonly<{
-  /** What the fields hold as the page opens: the address the cart keeps. */
+  /** What the fields hold as the page opens: the address the cart keeps, or a new one's start. */
   defaults: AddressValues
   states: readonly Readonly<{ code: string; name: string }>[]
-  /** Who is signed in: checking out needs an account. */
+  /** Who is signed in, and their saved addresses: checking out needs an account. */
   account: CheckoutAccount
   /** The button's words for each way to pay, or null when the bag can't be ordered. */
   labels: Readonly<{ pay: string; place: string }> | null
@@ -97,6 +98,12 @@ export function CheckoutForm({ defaults, states, account, labels, children }: Ch
   const [, startTransition] = useTransition()
   const button = useRef<HTMLButtonElement>(null)
   const summary = useRef<HTMLDivElement>(null)
+  // The chosen saved address, or null for a new one. Both are the island's, so a refusal keeps them.
+  const [picked, setPicked] = useState(account.chosen)
+  const [saveAddress, setSaveAddress] = useState(true)
+  // A chosen address deleted since the page opened is gone from the page's next read, so the
+  // choice goes to a new address.
+  const chosen = account.saved.some(({ id }) => id === picked) ? picked : null
   // The fields changed since the last answer: their sentences go, and the list goes with the first.
   const [editedSince, setEditedSince] = useState<{
     answer: PaymentState
@@ -116,7 +123,10 @@ export function CheckoutForm({ defaults, states, account, labels, children }: Ch
     return message && !edited.has(name) ? [[name, message] as const] : []
   })
   const errors: Partial<Record<AddressFieldName, string>> = Object.fromEntries(problems)
-  const listed = refused && problems.length > 0 && edited.size === 0 ? refused : null
+  // A new address's fields are hidden while a saved one is chosen, and the list links to none.
+  const linksHidden = chosen !== null && problems.some(([name]) => name !== "phone")
+  const listed =
+    refused && problems.length > 0 && edited.size === 0 && !linksHidden ? refused : null
   // A refusal with no field to mark says so under the button.
   const failure = refused && !refused.errors ? refused : null
   const started = answer?.ok ? answer : null
@@ -195,17 +205,37 @@ export function CheckoutForm({ defaults, states, account, labels, children }: Ch
           onChange={() => markEdited("phone")}
         />
       </section>
-      <section aria-labelledby="address-heading" className="flex flex-col gap-5">
+      <section aria-labelledby="address-heading" className="flex flex-col gap-4">
         <h2 id="address-heading" className="text-h3">
           Delivery address
         </h2>
-        <AddressFields
-          id={FORM}
-          values={fields}
-          errors={errors}
-          states={states}
-          onEdit={markEdited}
-        />
+        {account.saved.length > 0 ? (
+          <SavedAddressChoice saved={account.saved} chosen={chosen} onChoose={setPicked} />
+        ) : null}
+        {/* While a saved address is chosen, a new one's fields stay in the form, hidden and disabled:
+            they post nothing, and keep what was typed for a return to them. */}
+        <fieldset hidden={chosen !== null} disabled={chosen !== null} className="min-w-0">
+          <legend className="sr-only">A new address</legend>
+          <div className="flex flex-col gap-5">
+            <AddressFields
+              id={FORM}
+              values={fields}
+              errors={errors}
+              states={states}
+              onEdit={markEdited}
+            />
+          </div>
+        </fieldset>
+        {chosen === null ? (
+          <label className="flex min-h-11 cursor-pointer items-center gap-3 has-checked:font-bold">
+            <Checkbox
+              name="save_address"
+              checked={saveAddress}
+              onChange={(event) => setSaveAddress(event.currentTarget.checked)}
+            />
+            Save to my addresses
+          </label>
+        ) : null}
       </section>
       {children}
       {labels ? (
@@ -229,6 +259,46 @@ export function CheckoutForm({ defaults, states, account, labels, children }: Ch
         </div>
       ) : null}
     </form>
+  )
+}
+
+/** The saved addresses as cards, each posting its id alone, then "A new address", which posts none. */
+function SavedAddressChoice({
+  saved,
+  chosen,
+  onChoose,
+}: Readonly<{
+  saved: readonly SavedChoice[]
+  chosen: string | null
+  onChoose: (id: string | null) => void
+}>) {
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-3">
+      <legend className="sr-only">Where should we deliver?</legend>
+      {saved.map(({ id, name, line }) => (
+        <ChoiceCard
+          key={id}
+          name="address_id"
+          value={id}
+          checked={chosen === id}
+          onChange={() => onChoose(id)}
+        >
+          <span className="min-w-0 wrap-anywhere">
+            {/* An address made in Admin may have no name. */}
+            {name ? <span className="block font-bold">{name}</span> : null}
+            <span className="mt-1 block text-pretty first:mt-0">{line}</span>
+          </span>
+        </ChoiceCard>
+      ))}
+      <ChoiceCard
+        name="address_id"
+        value=""
+        checked={chosen === null}
+        onChange={() => onChoose(null)}
+      >
+        <span className="font-bold">A new address</span>
+      </ChoiceCard>
+    </fieldset>
   )
 }
 
