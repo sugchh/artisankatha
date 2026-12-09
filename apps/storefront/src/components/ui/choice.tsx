@@ -1,5 +1,5 @@
 import { CheckIcon } from "lucide-react"
-import type { ComponentProps } from "react"
+import type { ComponentProps, ReactNode } from "react"
 
 // The store's checkbox and radio (DESIGN.md, Checkbox and radio), as native inputs: a choice
 // submits with its form, so it needs no script, and a screen reader hears a real checkbox or radio.
@@ -57,4 +57,20 @@ function Radio(props: ChoiceProps) {
   )
 }
 
-export { Checkbox, Radio, radioMark }
+/**
+ * A card that is the label of its radio, so the whole card chooses it: a way to pay, or an address
+ * at the checkout. The chosen card's edge is a 2 px kajal line.
+ */
+function ChoiceCard({ children, ...radio }: ChoiceProps & Readonly<{ children: ReactNode }>) {
+  return (
+    <label className="flex cursor-pointer gap-4 rounded-md border border-jute p-5 has-checked:border-kajal has-checked:outline-2 has-checked:-outline-offset-2 has-checked:outline-kajal">
+      {/* The 22 px radio sits on the first line of the words beside it. */}
+      <span className="pt-px">
+        <Radio {...radio} />
+      </span>
+      {children}
+    </label>
+  )
+}
+
+export { Checkbox, ChoiceCard, Radio, radioMark }

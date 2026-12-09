@@ -4,9 +4,10 @@ import Link from "next/link"
 import { redirect } from "next/navigation"
 
 import { CheckoutForm } from "@/components/commerce/checkout-form"
-import { EMPTY_ADDRESS_VALUES } from "@/lib/addresses"
+import { ChoiceCard } from "@/components/ui/choice"
 import { recheckSessionPath } from "@/lib/auth-return-path"
 import { waysToPay } from "@/lib/cash"
+import { checkoutChoice } from "@/lib/checkout"
 import { pieces } from "@/lib/copy"
 import { readCheckout, readPayments } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
@@ -18,9 +19,6 @@ export const metadata: Metadata = { title: "Check out", robots: { index: false, 
 
 // A row of the order's sums: its name at the left, and its amount at the right.
 const SUM = "flex flex-wrap items-baseline justify-between gap-x-4 py-3"
-// A way to pay: the whole card is its radio's label. The chosen card's edge is a 2 px kajal line.
-const CHOICE =
-  "flex cursor-pointer gap-4 rounded-md border border-jute p-5 has-checked:border-kajal has-checked:outline-2 has-checked:-outline-offset-2 has-checked:outline-kajal"
 
 // Nothing of this page shows before its reads answer, so it may block (ADR 0048).
 export const instant = false
@@ -32,8 +30,9 @@ export default async function CheckoutPage() {
   const [checkout, delivery, payments] = await Promise.all(reads)
   // Checking out needs an account, and something to buy.
   if (!checkout) redirect(recheckSessionPath("/checkout"))
-  const { customer, bag, address } = checkout
+  const { customer, bag, address, saved } = checkout
   if (!bag || bag.count === 0) redirect("/bag")
+  const { account, defaults } = checkoutChoice(address, customer, saved)
 
   // What the order comes to, or null when Medusa offers no way to deliver it.
   const due = delivery ? orderTotal(bag.subtotal, delivery.fee) : null
@@ -77,9 +76,9 @@ export default async function CheckoutPage() {
           </dl>
         </section>
         <CheckoutForm
-          defaults={address ?? EMPTY_ADDRESS_VALUES}
+          defaults={defaults}
           states={INDIAN_STATES}
-          account={{ name: customer.name, email: customer.email }}
+          account={account}
           labels={canPay ? { pay: `Pay ${total}`, place: "Place order" } : null}
         >
           {canPay ? (
@@ -98,15 +97,13 @@ export default async function CheckoutPage() {
               ) : null}
               <div className="mt-4 flex flex-col gap-3">
                 {ways.map(({ id, choice }, index) => (
-                  <label key={id} className={CHOICE}>
-                    <input
-                      type="radio"
-                      name="payment"
-                      value={id}
-                      defaultChecked={index === 0}
-                      data-online={id === RAZORPAY ? "" : undefined}
-                      className="mt-0.5 size-5 shrink-0 accent-kajal"
-                    />
+                  <ChoiceCard
+                    key={id}
+                    name="payment"
+                    value={id}
+                    defaultChecked={index === 0}
+                    data-online={id === RAZORPAY ? "" : undefined}
+                  >
                     <span>
                       <span className="block font-bold">{choice}</span>
                       <span className="mt-1 block text-small text-dust">
@@ -115,7 +112,7 @@ export default async function CheckoutPage() {
                           : `Pay ${total} in cash when the parcel comes.`}
                       </span>
                     </span>
-                  </label>
+                  </ChoiceCard>
                 ))}
               </div>
             </fieldset>

@@ -1,17 +1,35 @@
-import { indianMobileDigits } from "@artisankatha/shared"
+import { addressLines } from "@artisankatha/shared"
 import { z } from "zod"
 
-import type { AddressValues } from "@/lib/addresses"
+import {
+  EMPTY_ADDRESS_VALUES,
+  addressValuesOf,
+  sameAddress,
+  valuesOfKept,
+  type AddressValues,
+  type SavedAddress,
+} from "@/lib/addresses"
+import type { Customer } from "@/lib/data/account"
 
-/** Who checks out: the account's name and email, which the form shows as text. */
-export type CheckoutAccount = Readonly<{ name: string; email: string }>
+/** A saved address as its choice at the checkout names it: the name, the rest in one line, and its PIN code. */
+export type SavedChoice = Readonly<{ id: string; name: string; line: string; pincode: string }>
+
+/** Who checks out, which the form shows as text, and the addresses their account keeps. */
+export type CheckoutAccount = Readonly<{
+  name: string
+  email: string
+  /** The saved addresses, the default first. */
+  saved: readonly SavedChoice[]
+  /** The saved address chosen as the page opens, or null for a new address. */
+  chosen: string | null
+}>
 
 /** The heading of the list of what to fix: "Fix 2 things to continue". */
 export function problemsHeading(count: number): string {
   return `Fix ${count} ${count === 1 ? "thing" : "things"} to continue`
 }
 
-/** A Store API address, with the fields that the store writes. Medusa answers null for an empty one. */
+/** A Store API address: a cart's, an order's or an account's. Medusa answers null for an empty field. */
 export const StoreAddress = z.object({
   first_name: z.string().nullish(),
   last_name: z.string().nullish(),
@@ -22,15 +40,10 @@ export const StoreAddress = z.object({
   province: z.string().nullish(),
   postal_code: z.string().nullish(),
   // Medusa's address has no field for a landmark, so the store keeps it here.
-  metadata: z.object({ landmark: z.string().nullish() }).nullish(),
+  metadata: z.unknown().optional(),
 })
 
 export type StoreAddress = z.infer<typeof StoreAddress>
-
-/** The landmark that an address keeps, or null. */
-export function landmarkOf(address: StoreAddress): string | null {
-  return address.metadata?.landmark || null
-}
 
 /** The part of a Store API cart that says whose it is and where it goes. */
 export const StoreCheckout = z.object({
@@ -45,22 +58,90 @@ export function savedAddress(cart: StoreCheckout, customerId: string): AddressVa
   const kept = cart.shipping_address
   // A new cart's address names the country and nothing else, so a first line means a saved one.
   if (cart.customer_id !== customerId || !kept?.address_1) return null
-  return {
-    first_name: kept.first_name ?? "",
-    last_name: kept.last_name ?? "",
-    // The field shows the ten digits, as a shopper types them.
-    phone: indianMobileDigits(kept.phone ?? ""),
-    address_1: kept.address_1,
-    address_2: kept.address_2 ?? "",
-    landmark: landmarkOf(kept) ?? "",
-    city: kept.city ?? "",
-    province: kept.province ?? "",
-    postal_code: kept.postal_code ?? "",
-  }
+  return valuesOfKept(kept)
 }
 
 /** True when the cart is another customer's. A cart that doesn't say whose it is counts as that. */
 export function isAnothersCart(cart: StoreCheckout, customerId: string): boolean {
   // Medusa answers null for nobody's. Undefined means that nobody asked it.
   return cart.customer_id !== null && cart.customer_id !== customerId
+}
+
+/**
+ * What the checkout opens with: the address the bag holds, chosen among the saved ones when the
+ * account keeps it, or else in a new address's fields; with none, the default. A new address starts
+ * with the account's name, shown above it. The number is the bag's, or else the account's, or else
+ * the chosen address's, so an account without one isn't asked for it at every order.
+ */
+export function checkoutChoice(
+  held: AddressValues | null,
+  customer: Pick<Customer, "name" | "email" | "firstName" | "lastName" | "phone">,
+  saved: readonly SavedAddress[]
+): Readonly<{ account: CheckoutAccount; defaults: AddressValues }> {
+  const chosen = held
+    ? saved.find(({ fields }) => sameAddress(fields, held))
+    : (saved.find(({ isDefault }) => isDefault) ?? saved[0])
+  const start = held && !chosen ? held : EMPTY_ADDRESS_VALUES
+  const defaults = {
+    ...start,
+    first_name: start.first_name || customer.firstName,
+    last_name: start.last_name || customer.lastName,
+    phone: held?.phone || customer.phone || chosen?.fields.phone || "",
+  }
+  const choices = saved.map(({ id, fields }) => {
+    const [name = "", ...lines] = addressLines({ ...fields, landmark: fields.landmark || null })
+    // The phone, the label's last line, is the contact's.
+    const line = lines.slice(0, -1).filter(Boolean).join(", ")
+    return { id, name, line, pincode: fields.postal_code }
+  })
+  return {
+    account: {
+      name: customer.name,
+      email: customer.email,
+      saved: choices,
+      chosen: chosen?.id ?? null,
+    },
+    defaults,
+  }
+}
+
+/** Where a press of Pay sends the parcel, and what it keeps in the account. */
+export type AddressChoice = Readonly<{
+  /** The fields the shared rule reads: a saved address's with the number typed, or those typed. */
+  fields: AddressValues
+  /** True for a saved address, of which only the number is a field on the page. */
+  isSaved: boolean
+  /** A new address that Save to my addresses keeps, and the account doesn't keep yet. */
+  saveAddress: boolean
+  /** The number typed, for an account without one, while Save to my addresses is ticked. */
+  savePhone: boolean
+}>
+
+/**
+ * What a press of Pay chose: a saved address comes by its id alone, and is read from the account.
+ * Answers "gone" for an id the account no longer keeps.
+ */
+export function chooseAddress(
+  form: FormData,
+  {
+    customer,
+    saved,
+  }: Readonly<{ customer: Pick<Customer, "phone">; saved: readonly SavedAddress[] }>
+): AddressChoice | "gone" {
+  const typed = addressValuesOf(form)
+  const id = form.get("address_id")
+  if (id) {
+    const chosen = saved.find((address) => address.id === id)
+    if (!chosen) return "gone"
+    const fields = { ...chosen.fields, phone: typed.phone }
+    return { fields, isSaved: true, saveAddress: false, savePhone: false }
+  }
+  const ticked = form.get("save_address") === "on"
+  const known = saved.some(({ fields }) => sameAddress(fields, typed))
+  return {
+    fields: typed,
+    isSaved: false,
+    saveAddress: ticked && !known,
+    savePhone: ticked && !customer.phone,
+  }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { isAnothersCart, savedAddress } from "./checkout"
+import { checkoutChoice, chooseAddress, isAnothersCart, savedAddress } from "./checkout"
 
 const kept = {
   first_name: "Asha",
@@ -59,5 +59,164 @@ describe("isAnothersCart", () => {
 
   it("holds a cart that doesn't say whose it is", () => {
     expect(isAnothersCart({}, "cus_bela")).toBe(true)
+  })
+})
+
+// The old checkoutAccount cases, for this store's shapes: the bag's address arrives as the
+// form's fields, and the account's phone as its ten digits.
+describe("checkoutChoice", () => {
+  const home = {
+    first_name: "Priya",
+    last_name: "Sen",
+    phone: "9830012345",
+    address_1: "Flat 4B, Rosewood Apartments",
+    address_2: "12 Lake Road, Ballygunge",
+    landmark: "",
+    city: "Kolkata",
+    province: "in-wb",
+    postal_code: "700029",
+  }
+  const station = {
+    ...home,
+    first_name: "Ananya",
+    address_1: "House 22, Station Road",
+    address_2: "Bhubandanga",
+    landmark: "Near Bolpur station",
+    city: "Bolpur",
+    postal_code: "731204",
+  }
+  const customer = {
+    email: "priya@example.com",
+    firstName: "Priya",
+    lastName: "Sen",
+    name: "Priya Sen",
+    phone: "9830012345",
+  }
+  const saved = [
+    { id: "caddr_1", isDefault: true, fields: home },
+    { id: "caddr_2", isDefault: false, fields: station },
+  ]
+
+  it("shows the account's name and email, each saved address as its card names it, and chooses the default", () => {
+    const { account, defaults } = checkoutChoice(null, customer, saved)
+    expect(account).toEqual({
+      name: "Priya Sen",
+      email: "priya@example.com",
+      saved: [
+        {
+          id: "caddr_1",
+          name: "Priya Sen",
+          line: "Flat 4B, Rosewood Apartments, 12 Lake Road, Ballygunge, Kolkata, West Bengal 700029",
+          pincode: "700029",
+        },
+        {
+          id: "caddr_2",
+          name: "Ananya Sen",
+          line: "House 22, Station Road, Bhubandanga, Near Bolpur station, Bolpur, West Bengal 731204",
+          pincode: "731204",
+        },
+      ],
+      chosen: "caddr_1",
+    })
+    expect(defaults).toMatchObject({ phone: "9830012345" })
+  })
+
+  it("chooses the saved address the bag already holds, and a new address for one it does not", () => {
+    const holding = (fields: typeof home) => ({ ...fields, phone: "9876543210" })
+    expect(checkoutChoice(holding(station), customer, saved).account.chosen).toBe("caddr_2")
+    const typed = checkoutChoice(holding({ ...station, address_1: "House 23" }), customer, saved)
+    expect(typed.account.chosen).toBeNull()
+    expect(typed.defaults).toMatchObject({
+      first_name: "Ananya",
+      address_1: "House 23",
+      phone: "9876543210",
+    })
+  })
+
+  it("starts a new address with the account's name, which the shopper sees above it, when nothing holds another", () => {
+    const { defaults } = checkoutChoice(null, customer, [])
+    expect(defaults).toMatchObject({ first_name: "Priya", last_name: "Sen", address_1: "" })
+  })
+
+  it("leaves a new address's fields empty while the bag holds a saved one", () => {
+    const { defaults } = checkoutChoice({ ...station, phone: "9876543210" }, customer, saved)
+    expect(defaults).toMatchObject({ address_1: "", postal_code: "", phone: "9876543210" })
+  })
+
+  it("takes the chosen saved address's mobile number for an account that has none", () => {
+    const { defaults } = checkoutChoice(null, { ...customer, phone: "" }, [
+      { id: "caddr_1", isDefault: true, fields: { ...home, phone: "9434055678" } },
+    ])
+    expect(defaults.phone).toBe("9434055678")
+  })
+
+  it("chooses a new address for an account with none saved, its phone empty when the account has none", () => {
+    const { account, defaults } = checkoutChoice(null, { ...customer, phone: "" }, [])
+    expect(account.chosen).toBeNull()
+    expect(account.saved).toEqual([])
+    expect(defaults.phone).toBe("")
+  })
+})
+
+// What a press of Pay chose, the store's own cases (ADR 0096).
+describe("chooseAddress", () => {
+  const home = {
+    first_name: "Priya",
+    last_name: "Sen",
+    phone: "9830012345",
+    address_1: "Flat 4B, Rosewood Apartments",
+    address_2: "12 Lake Road, Ballygunge",
+    landmark: "",
+    city: "Kolkata",
+    province: "in-wb",
+    postal_code: "700029",
+  }
+  const saved = [{ id: "caddr_1", isDefault: true, fields: home }]
+  const form = (entries: Record<string, string>) => {
+    const data = new FormData()
+    for (const [name, value] of Object.entries(entries)) data.set(name, value)
+    return data
+  }
+
+  it("reads a saved address by its id, with the number typed, and keeps nothing", () => {
+    const posted = form({ address_id: "caddr_1", phone: "9876543210", save_address: "on" })
+    expect(chooseAddress(posted, { customer: { phone: "" }, saved })).toEqual({
+      fields: { ...home, phone: "9876543210" },
+      isSaved: true,
+      saveAddress: false,
+      savePhone: false,
+    })
+  })
+
+  it("answers gone for an id the account doesn't keep, such as another customer's", () => {
+    const posted = form({ address_id: "caddr_other", phone: "9876543210" })
+    expect(chooseAddress(posted, { customer: { phone: "" }, saved })).toBe("gone")
+  })
+
+  it("keeps a new address while the box is ticked, and the number for an account without one", () => {
+    const posted = form({ ...home, address_1: "House 23", save_address: "on" })
+    const choice = chooseAddress(posted, { customer: { phone: "" }, saved })
+    expect(choice).toMatchObject({ isSaved: false, saveAddress: true, savePhone: true })
+    const numbered = chooseAddress(posted, { customer: { phone: "9830012345" }, saved })
+    expect(numbered).toMatchObject({ saveAddress: true, savePhone: false })
+  })
+
+  it("keeps nothing while the box is unticked, nor an address the account already keeps", () => {
+    const unticked = form({ ...home, address_1: "House 23" })
+    expect(chooseAddress(unticked, { customer: { phone: "" }, saved })).toMatchObject({
+      saveAddress: false,
+      savePhone: false,
+    })
+    // The same place, typed with spaces around a line, and another number.
+    const again = form({
+      ...home,
+      address_1: " Flat 4B, Rosewood Apartments ",
+      phone: "9876543210",
+      save_address: "on",
+    })
+    expect(chooseAddress(again, { customer: { phone: "" }, saved })).toMatchObject({
+      saveAddress: false,
+      savePhone: true,
+    })
   })
 })

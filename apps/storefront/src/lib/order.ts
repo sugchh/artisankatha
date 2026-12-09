@@ -1,7 +1,8 @@
 import { RAZORPAY, addressLines, toPaise, type Paise } from "@artisankatha/shared"
 import { z } from "zod"
 
-import { StoreAddress, landmarkOf } from "@/lib/checkout"
+import { landmarkOf } from "@/lib/addresses"
+import { StoreAddress } from "@/lib/checkout"
 import { toPayments, type Payment } from "@/lib/payment"
 
 /** One line of an order: a piece, how many of it, and what they cost together. */

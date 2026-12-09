@@ -2,14 +2,21 @@
 
 import { AddressInput, CASH_ON_DELIVERY, RAZORPAY } from "@artisankatha/shared"
 import { FetchError } from "@medusajs/js-sdk"
+import { refresh } from "next/cache"
 import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { z } from "zod"
 
 import type { GuardCode } from "@/lib/action-state"
-import { addressValuesOf, type AddressFieldName, type AddressValues } from "@/lib/addresses"
+import {
+  addressBody,
+  addressValuesOf,
+  type AddressFieldName,
+  type AddressValues,
+  type DeliveryAddress,
+} from "@/lib/addresses"
 import { signInPath } from "@/lib/auth-return-path"
-import { problemsHeading } from "@/lib/checkout"
+import { checkoutChoice, chooseAddress, problemsHeading, type AddressChoice } from "@/lib/checkout"
 import { readCheckout } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
 import { clearCartId, readSessionToken } from "@/lib/medusa/cookies"
@@ -17,11 +24,22 @@ import { isUnauthorized } from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
 import { paymentSession, SESSION_FIELDS } from "@/lib/payment"
 import { readCart } from "@/lib/data/bag"
+import { bearer } from "@/lib/data/session"
 import { askedClaim, toHandoff, type Handoff } from "@/lib/razorpay"
+import { reportFailure } from "@/lib/report"
 import { transferBag } from "@/lib/sign-in"
 
 // What a press says when it can't go on, under the button.
 const REFUSALS = {
+  gone: {
+    code: "address_gone",
+    message: "That address is no longer in your account. Choose another, or add a new address.",
+  },
+  saved: {
+    code: "saved_address_refused",
+    message:
+      "That saved address needs a change before we can deliver to it. Add it as a new address.",
+  },
   delivery: {
     code: "no_delivery",
     message: "We can't deliver this bag just now. Try again in a little while.",
@@ -71,6 +89,31 @@ async function claimCart(cartId: string, token: string): Promise<boolean> {
   }
 }
 
+/**
+ * What the checkout keeps in the account while Save to my addresses is ticked: a new address, as the
+ * default when it is the first, and the number for an account without one. The shopper pays on
+ * when a write fails, and the failure is reported.
+ */
+async function keepInAccount(
+  token: string,
+  address: DeliveryAddress,
+  { saveAddress, savePhone }: AddressChoice,
+  isFirst: boolean
+): Promise<void> {
+  const store = medusa().store.customer
+  const query = { fields: "id" }
+  const auth = bearer({ token })
+  const writes: Promise<unknown>[] = []
+  if (saveAddress) {
+    const body = { ...addressBody(address), is_default_shipping: isFirst }
+    writes.push(store.createAddress(body, query, auth))
+  }
+  if (savePhone) writes.push(store.update({ phone: address.phone }, query, auth))
+  for (const result of await Promise.allSettled(writes)) {
+    if (result.status === "rejected") reportFailure("checkout_account_keep_failed", result.reason)
+  }
+}
+
 /** Says how the cart is delivered and paid. Answers Medusa's payment session, or null without one. */
 async function openSession(cartId: string, option_id: string, provider_id: string) {
   const { cart, payment } = medusa().store
@@ -106,9 +149,10 @@ async function complete(cartId: string): Promise<void> {
 }
 
 /**
- * Pay and Place order: the form on /checkout posts the mobile number and the delivery address.
- * Cash places the order, and paying online answers what Razorpay's window needs. A refused field
- * comes back with its sentence, and every refusal with every field as it was typed.
+ * Pay and Place order: the form on /checkout posts the mobile number, and a saved address's id or a
+ * new address's fields. Cash places the order, and paying online answers what Razorpay's window
+ * needs. A refused field comes back with its sentence, and every refusal with every field as it was
+ * typed.
  */
 export async function startPayment(
   _previous: PaymentState,
@@ -120,12 +164,23 @@ export async function startPayment(
   const checkout = await readCheckout()
   if (!checkout) redirect(signInPath("/checkout"))
 
-  const fields = addressValuesOf(formData)
+  const typed = addressValuesOf(formData)
+  // A saved address's press posts no new address, so a refusal gives the page's own back.
+  const opened = checkoutChoice(checkout.address, checkout.customer, checkout.saved).defaults
+  const fields = formData.get("address_id") ? { ...opened, phone: typed.phone } : typed
   const refuse = (refusal: Refusal) => ({ ok: false, ...refusal, fields }) as const
-  const parsed = TypedAddress.safeParse(fields)
+  const choice = chooseAddress(formData, checkout)
+  if (choice === "gone") {
+    // Deleted since the page opened: the page reads the account again, without it.
+    refresh()
+    return refuse(REFUSALS.gone)
+  }
+  const parsed = TypedAddress.safeParse(choice.fields)
   if (!parsed.success) {
     // Each field's first refusal, the sentence shown under it.
     const refused = Object.entries(z.flattenError(parsed.error).fieldErrors)
+    // Of a saved address only the number is a field on the page.
+    if (choice.isSaved && refused.some(([name]) => name !== "phone")) return refuse(REFUSALS.saved)
     const errors = Object.fromEntries(refused.map(([name, all]) => [name, all?.[0]]))
     const message = problemsHeading(refused.length)
     return { ok: false, code: "invalid_address", message, errors, fields }
@@ -144,11 +199,14 @@ export async function startPayment(
   if (!(await claimCart(bag.id, token))) redirect(signInPath("/checkout"))
 
   // Written whole, and twice: Medusa replaces an address, and the bill goes where the parcel goes.
-  const { landmark, ...address } = parsed.data
-  const written = { ...address, country_code: "in", metadata: { landmark } }
+  const written = addressBody(parsed.data)
   const both = { shipping_address: written, billing_address: written }
   const query = { fields: ["id", ...SESSION_FIELDS].join(",") }
-  const { cart } = await medusa().store.cart.update(bag.id, both, query)
+  // The account keeps what it keeps before the order, since cash places it in this same request.
+  const [{ cart }] = await Promise.all([
+    medusa().store.cart.update(bag.id, both, query),
+    keepInAccount(token, parsed.data, choice, checkout.saved.length === 0),
+  ])
   // An online payment that stands can be paid already. Then this press places the order.
   const standing = paymentSession(cart, RAZORPAY)
   if (standing) await complete(cart.id)
@@ -160,7 +218,7 @@ export async function startPayment(
   // A form posted before the page's script ran has no window to open.
   if (!(await headers()).has("next-action")) return refuse(REFUSALS.window)
   const session = standing ?? (await openSession(cart.id, delivery.id, RAZORPAY))
-  const prefill = { name: customer.name, email: customer.email, contact: address.phone }
+  const prefill = { name: customer.name, email: customer.email, contact: parsed.data.phone }
   const handoff = session && toHandoff(session.data, prefill)
   return handoff ? { ok: true, handoff } : refuse(REFUSALS.payment)
 }
