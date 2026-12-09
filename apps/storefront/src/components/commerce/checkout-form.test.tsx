@@ -130,7 +130,6 @@ const props: CheckoutFormProps = {
   redirectMode: false,
   codBeforePin: "Enter your PIN code to see if cash on delivery is available.",
   pauseNotice: null,
-  // @ts-expect-error slice 57: the checkout offers no saved address yet
   account: { name: "Asha Sen", email: "asha@example.com", saved: [], chosen: null },
 }
 
@@ -621,7 +620,6 @@ describe("CheckoutForm signed in", () => {
   const account: CheckoutAccount = {
     name: "Priya Sen",
     email: "priya@example.com",
-    // @ts-expect-error slice 57: the checkout offers no saved address yet
     saved: [
       {
         id: "caddr_1",
@@ -661,7 +659,7 @@ describe("CheckoutForm signed in", () => {
     )
   })
 
-  it.skip("slice 57: offers the saved addresses first, the chosen one checked, sending its id and no address fields", () => {
+  it("offers the saved addresses first, the chosen one checked, sending its id and no address fields", () => {
     const markup = signedIn()
     const radios = [...markup.matchAll(/<input type="radio"[^>]*name="address_id"[^>]*\/>/g)].map(
       ([radio]) => radio
@@ -684,14 +682,12 @@ describe("CheckoutForm signed in", () => {
     expect(markup).not.toContain('name="save_address"')
   })
 
-  it.skip("slice 57: offers a new address with its fields and a ticked Save to my addresses box", () => {
-    // @ts-expect-error slice 57: the checkout offers no saved address yet
+  it("offers a new address with its fields and a ticked Save to my addresses box", () => {
     for (const markup of [signedIn({ chosen: null }), signedIn({ saved: [], chosen: null })]) {
       expect(markup).toMatch(/<fieldset class="min-w-0">[\s\S]*name="postal_code"/)
       expect(markup).toMatch(/<input type="checkbox"[^>]*name="save_address"[^>]*checked=""/)
       expect(markup).toContain("Save to my addresses")
     }
-    // @ts-expect-error slice 57: the checkout offers no saved address yet
     expect(signedIn({ saved: [], chosen: null })).not.toContain('name="address_id"')
   })
 
