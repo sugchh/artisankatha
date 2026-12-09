@@ -88,7 +88,7 @@ export function refusalCode(error: unknown): ErrorCode | undefined {
 
 /**
  * Whether a refusal is the backend's code, or Medusa's own words on a 401 for the same thing, which
- * Medusa's routes answer before the store's own route or check takes over (ADR 0089, ADR 0092).
+ * Medusa's register route answers before the store's check takes over (ADR 0089).
  */
 export function refusedAs(error: unknown, code: ErrorCode, medusaWords: string): boolean {
   if (refusalCode(error) === code) return true

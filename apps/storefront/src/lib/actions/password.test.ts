@@ -303,15 +303,20 @@ describe("saveResetPassword", () => {
 describe("signIn, the store's own", () => {
   const asha = (email = "asha@example.com") => form({ email, password: "quiet lantern" })
 
-  it("reads Medusa's own words for a wrong password as the one refusal, and reports any other 401", async () => {
-    vi.mocked(signInWithPassword).mockRejectedValueOnce(refusal(401, "Invalid email or password"))
-    expect(await redirectOf(signIn(null, asha()))).toBe("/login?error=invalid_credentials")
+  it("sends the Admin's email back with its own key, and reports a 401 in Medusa's words", async () => {
+    vi.mocked(signInWithPassword).mockRejectedValueOnce(
+      refusal(403, customerMessage("admin_email"))
+    )
+    expect(await redirectOf(signIn(null, asha("owner@example.com")))).toBe(
+      "/login?error=admin_email"
+    )
     expect(reportFailure).not.toHaveBeenCalled()
 
-    const other = refusal(401, "Unauthorized")
-    vi.mocked(signInWithPassword).mockRejectedValueOnce(other)
+    // The store's route answers its own code, so Medusa's words mean something else answered.
+    const medusa = refusal(401, "Invalid email or password")
+    vi.mocked(signInWithPassword).mockRejectedValueOnce(medusa)
     expect(await redirectOf(signIn(null, asha()))).toBe("/login?error=failed")
-    expect(reportFailure).toHaveBeenCalledWith("sign_in_failed", other)
+    expect(reportFailure).toHaveBeenCalledWith("sign_in_failed", medusa)
   })
 
   it("keeps no email longer than any account's, and drops the one kept before", async () => {

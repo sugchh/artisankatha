@@ -21,7 +21,14 @@ export const ERROR_CODES = {
     status: 401,
     message: "That email and password don't match. Try again, or set a new password.",
   },
-  // The request wrapper's old test reads this one back too. The rate limits come in round 4.
+  // Sign in's answer for the Admin's email and password: the shop and Admin share one sign-in per
+  // email, and a shopper's account is never made on the Admin's (ADR 0093). It comes only after
+  // the password matched, so a wrong guess still gets invalid_credentials.
+  admin_email: {
+    status: 403,
+    message: "This email signs in to Admin. Use another email to shop.",
+  },
+  // A limit on tries refused it (ADR 0091). Register and Sign in show their own words for how long.
   rate_limited: {
     status: 429,
     message: "That's a lot of tries. Wait a moment, then try again.",

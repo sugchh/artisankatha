@@ -37,6 +37,7 @@ export {
   type PasswordProblem,
 } from "./auth"
 export { RegisterBody, type RegisterBodyOutput } from "./contracts/registration"
+export { SignInBody, type SignInBodyOutput } from "./contracts/password"
 export { SLUG_PATTERN, slugify } from "./slug"
 export { PRICE_BANDS, priceBandOf, type PriceBand } from "./vocab/index"
 export { CACHE_TAGS, type CacheTag } from "./cache-tags"

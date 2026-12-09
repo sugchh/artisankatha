@@ -28,6 +28,10 @@ module.exports = defineConfig({
             authCors: config.authCors,
             jwtSecret: config.jwtSecret,
             cookieSecret: config.cookieSecret,
+            // Medusa's own sign-in route signs in only an account the sign-in already names, so
+            // Admin's route refuses a shopper's password, right or wrong. The shop's sign-in is the
+            // store's own route, which answers the Admin's email itself (ADR 0093).
+            requireActorAssociation: { emailpass: true },
           },
         }
       : undefined,

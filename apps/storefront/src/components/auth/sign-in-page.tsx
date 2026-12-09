@@ -14,7 +14,7 @@ import { firstValue, refusalOf } from "@/lib/register-form"
 // which needs an account, the page heads "Sign in to check out" with "Your bag is still here.",
 // signing in returns to the checkout, and Create an account is an outline button under Sign in
 // (the old store's Issue 406), since a new shopper arrives there mid-purchase. A refusal comes
-// back in the address by its key: the one line under the password, the others above the form,
+// back in the address by its key: a line under the field it is about, or a notice above the form,
 // with the email filled in again and the password never.
 
 /**
@@ -55,6 +55,7 @@ export async function SignInChoice({ searchParams }: { searchParams: SearchParam
         next={returnTo}
         // The typed email comes back only with a refusal, not on every visit to Sign in.
         email={refusal ? (typedEmail ?? "") : ""}
+        emailError={answer?.field === "email" ? answer.message : undefined}
         passwordError={answer?.field === "password" ? answer.message : undefined}
         refusalId={refusalId}
         focusPassword={refusal === "failed"}
