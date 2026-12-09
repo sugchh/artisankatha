@@ -11,6 +11,17 @@ export {
 } from "./env"
 
 export {
+  ADDRESS_FIELD_ERRORS,
+  ADDRESS_LENGTH_ERRORS,
+  AddressInput,
+  CITY_MAX,
+  LINE_MAX,
+  NAME_MAX,
+  addressLines,
+  indianMobileDigits,
+  type AddressLike,
+} from "./address"
+export {
   INDIAN_STATES,
   isIndianPin,
   isIndianStateCode,
