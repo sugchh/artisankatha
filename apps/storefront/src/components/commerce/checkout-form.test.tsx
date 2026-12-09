@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { act, type ComponentProps } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { renderToStaticMarkup } from "react-dom/server"
@@ -342,7 +343,6 @@ describe("CheckoutForm", () => {
   })
 
   it.skip("slice 40: keeps the address open while its PIN has no answer, since its PIN field would be hidden", () => {
-    // @ts-expect-error slice 57: the checkout offers no saved address yet
     const markup = render({}, { defaults: saved, finished })
     expect(markup).toContain(">Contact</h2>")
     expect(markup).not.toContain(">Deliver to</h2>")
@@ -518,7 +518,7 @@ describe("CheckoutForm", () => {
     expect(markup).not.toContain('data-slot="notice"')
   })
 
-  it.skip("slice 57: collapses the sections the bag already holds into cards with Change on a phone, keeping their fields in the form", () => {
+  it("collapses the sections the bag already holds into cards with Change on a phone, keeping their fields in the form", () => {
     // @ts-expect-error slice 40: the checkout looks up no PIN yet
     const markup = render({ lookup: served }, { defaults: saved, finished, initialLookup: served })
     expect(markup).toMatch(
@@ -533,7 +533,7 @@ describe("CheckoutForm", () => {
     expect(markup).toContain('name="address_1" value="12 Lake Road"')
   })
 
-  it.skip("slice 57: opens a finished section that has an error, and leaves one the bag does not hold open", () => {
+  it.skip("slice 40: opens a finished section that has an error, and leaves one the bag does not hold open", () => {
     const failed = render(
       {
         payment: {
@@ -544,7 +544,6 @@ describe("CheckoutForm", () => {
           fields: { ...saved, address_1: "" },
         },
       },
-      // @ts-expect-error slice 57: the checkout offers no saved address yet
       { defaults: saved, finished }
     )
     expect(failed).toContain(">Contact</h2>")
@@ -553,12 +552,34 @@ describe("CheckoutForm", () => {
 
     // An unserved saved PIN opens the address too, with its refusal under the field.
     expect(
-      // @ts-expect-error slice 40: the checkout looks up no PIN yet
       render({ lookup: unserved }, { defaults: { ...saved, postal_code: "794001" }, finished })
     ).not.toContain(">Deliver to</h2>")
 
-    // @ts-expect-error slice 57: a phone folds no finished section yet
     expect(render({}, { finished: { contact: null, address: null } })).not.toContain("Change")
+  })
+
+  // The store's own (ADR 0097): the case above without its unserved PIN, which slice 40 brings.
+  it("opens a finished section with an error in its fields, and folds none the bag doesn't hold", () => {
+    const failed = render(
+      {
+        payment: {
+          ok: false,
+          code: "invalid_address",
+          message: "Fix 1 thing to continue",
+          errors: { address_1: "Enter the house, flat or building." },
+          fields: { ...saved, address_1: "" },
+        },
+      },
+      { defaults: saved, finished }
+    )
+    // Contact stays folded, and the address opens on its error.
+    expect(failed).toContain('Change<span class="sr-only"> contact</span>')
+    expect(failed).not.toContain('Change<span class="sr-only"> delivery address</span>')
+    expect(failed).toContain("Enter the house, flat or building.")
+    // A bag that holds nothing folds nothing.
+    expect(
+      render({}, { defaults: saved, finished: { contact: null, address: null } })
+    ).not.toContain("Change")
   })
 
   it.skip("slice 58: states the hold's deadline for a screen reader once Pay is answered, with the live regions in place and the button still there", () => {
@@ -691,7 +712,7 @@ describe("CheckoutForm signed in", () => {
     expect(signedIn({ saved: [], chosen: null })).not.toContain('name="address_id"')
   })
 
-  it.skip("slice 57: folds what the bag holds on a phone, the chosen saved address among it", () => {
+  it("folds what the bag holds on a phone, the chosen saved address among it", () => {
     const markup = render(
       { lookup: served },
       {
@@ -769,7 +790,7 @@ describe("CheckoutForm while Pay waits for its answer", () => {
     },
   }
 
-  it.skip("slice 57: holds every contact and address field read-only, still in the form and focusable, and gives them back with the answer", async () => {
+  it("holds every contact and address field read-only, still in the form and focusable, and gives them back with the answer", async () => {
     const over = {
       defaults: {
         ...props.defaults,
@@ -1186,7 +1207,7 @@ describe("CheckoutForm once Pay's answer lands", () => {
   const radio = (name: string, value: string) =>
     form().querySelector<HTMLInputElement>(`input[name="${name}"][value="${value}"]`)!
 
-  it.skip("slice 57: keeps the address, the Save box and cash on delivery as chosen after a Place order that got no answer", async () => {
+  it.skip("slice 40: keeps the address, the Save box and cash on delivery as chosen after a Place order that got no answer", async () => {
     vi.mocked(startPayment).mockRejectedValue(new TypeError("Failed to fetch"))
     const over = {
       defaults: { ...saved },
