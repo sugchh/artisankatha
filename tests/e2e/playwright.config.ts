@@ -59,6 +59,17 @@ export default defineConfig({
         viewport: { width: 1280, height: 800 },
       },
     },
+    // The checkout's own case signs a shopper of its own in and orders nothing, so it runs beside
+    // the journeys. The old checkout.spec.ts orders pieces, and brings its place in line in round 4.
+    {
+      name: "checkout",
+      testMatch: "checkout/**/*.spec.ts",
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: STOREFRONT,
+        viewport: { width: 1280, height: 800 },
+      },
+    },
     // Register makes accounts of its own and reads no piece, so it runs beside the journeys.
     {
       name: "account",

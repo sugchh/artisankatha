@@ -88,10 +88,13 @@ test("a shopper registers, fills the bag and pays in cash", async ({ page }, tes
   await field(page, "State").selectOption("West Bengal")
   await field(page, "House, flat or building").fill("Flat 4B")
   await field(page, "Street, area or locality").fill("12 Lake Road")
+  await field(page, "Landmark").fill("Opposite the lake")
   // Your .env's Razorpay test keys add "Pay online" on your Mac, and GitHub has cash only.
   await page.getByRole("radio", { name: /^Cash on delivery/ }).check()
   await page.getByRole("button", { name: "Place order" }).click()
   await expectPage(page, /^Order \d+$/)
+  // The address keeps the landmark, and the order's page shows it under the street.
+  await expect(page.getByRole("main").getByText("Opposite the lake")).toBeVisible()
   // The order took the bag's pieces, so the header counts none.
   await expect(
     page.getByRole("banner").getByRole("link", { name: "Bag", exact: true })
