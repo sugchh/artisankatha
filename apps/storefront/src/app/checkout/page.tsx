@@ -90,6 +90,9 @@ export default async function CheckoutPage() {
               <legend>
                 <h2 className="text-h3">Payment</h2>
               </legend>
+              {/* The total this page shows. Place order sends it, and the store refuses the order
+                  when the bag comes to another (ADR 0100). */}
+              {due === null ? null : <input type="hidden" name="total" value={due} />}
               {isOverLimit ? (
                 <p id="payment-limit" className="mt-2 text-dust">
                   {customerMessage("order_over_limit")}
