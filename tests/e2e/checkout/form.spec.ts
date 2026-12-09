@@ -3,12 +3,14 @@ import { expect, test } from "@playwright/test"
 import { expectAccessible, expectPageHeading } from "../browse/checks"
 import { signInCiShopper } from "../ci-shopper"
 
-// The checkout's refusals by field (ADR 0095), the store's own case. The old checkout.spec.ts
-// reads the hold, Razorpay's fake and the email, and comes with them in round 4. Its case "a failed
-// submit lists what to fix and moves focus to the list, keeping every field" is this one, with the
-// landmark kept as well. Each run signs a shopper of its own in, and orders nothing.
+// The checkout's refusals by field (ADR 0095) and its saved addresses (ADR 0096), the store's own
+// cases. The old checkout.spec.ts reads the hold, Razorpay's fake and the email, and comes with them
+// in round 4. Its case "a failed submit lists what to fix and moves focus to the list, keeping every
+// field" is the first here, with the landmark kept as well. Each case signs a shopper of its own in.
+// The second orders a diary twice, which no other case reads, in cash.
 
 const PIECE = "/products/sky-blue-floral-diary"
+const ORDERED = "/products/black-terracotta-pattern-diary"
 
 test("a failed submit lists what to fix and moves focus to the list, keeping every field", async ({
   page,
@@ -27,10 +29,10 @@ test("a failed submit lists what to fix and moves focus to the list, keeping eve
   await landmark.fill("Opposite the lake")
   await main.getByRole("button", { name: /^(Pay|Place order)/ }).click()
 
-  // The phone and the seven empty fields, in the form's order.
+  // The phone and the five empty fields, in the form's order. The names start as the account's.
   const summary = main.locator('[aria-labelledby$="-problems"]')
   await expect(summary).toBeFocused()
-  await expect(summary).toContainText(/^Fix 8 things to continue/)
+  await expect(summary).toContainText(/^Fix 6 things to continue/)
   const fix = summary.getByRole("link", { name: "Enter a 10-digit mobile number." })
   await expect(fix).toBeVisible()
   await expect(phone).toHaveValue("12345")
@@ -49,4 +51,51 @@ test("a failed submit lists what to fix and moves focus to the list, keeping eve
   await phone.fill("9876543210")
   await expect(phone).not.toHaveAttribute("aria-invalid", "true")
   await expect(summary).toHaveCount(0)
+})
+
+test("an address saved at one order is chosen at the next, which asks for nothing again", async ({
+  page,
+}) => {
+  await signInCiShopper(page.context())
+  const main = page.getByRole("main")
+  const checkOut = async () => {
+    await page.goto(ORDERED)
+    await main.getByRole("button", { name: "Add to bag", exact: true }).click()
+    await expect(page.getByRole("dialog", { name: "Added to your bag" })).toBeVisible()
+    await page.goto("/checkout")
+    await expectPageHeading(page, "Check out")
+  }
+  const placeOrder = async () => {
+    // Your .env's Razorpay test keys add "Pay online" on your Mac, and GitHub has cash only.
+    await main.getByRole("radio", { name: /^Cash on delivery/ }).check()
+    await main.getByRole("button", { name: "Place order" }).click()
+    await expectPageHeading(page, /^Order \d+$/)
+  }
+
+  // The first order: no address is saved, so a new one's fields show, with the box ticked.
+  await checkOut()
+  await expect(main.getByRole("radio", { name: "A new address" })).toHaveCount(0)
+  await expect(main.getByLabel("First name")).toHaveValue("Test")
+  await expect(main.getByRole("checkbox", { name: "Save to my addresses" })).toBeChecked()
+  await main.getByLabel("Mobile number").fill("98765 43210")
+  await main.getByLabel("PIN code").fill("700019")
+  await main.getByLabel("City or district").fill("Kolkata")
+  await main.getByLabel("State").selectOption("West Bengal")
+  await main.getByLabel("House, flat or building").fill("Flat 4B")
+  await main.getByLabel("Street, area or locality").fill("12 Lake Road")
+  await main.getByLabel("Landmark").fill("Opposite the lake")
+  await placeOrder()
+
+  // The next: the saved address is chosen, its fields are put away, and the number is the account's.
+  await checkOut()
+  const saved = main.getByRole("radio", { name: /^Test Shopper Flat 4B, 12 Lake Road/ })
+  await expect(saved).toBeChecked()
+  await expect(main.getByRole("radio", { name: "A new address" })).not.toBeChecked()
+  await expect(main.getByLabel("House, flat or building")).toBeHidden()
+  await expect(main.getByRole("checkbox", { name: "Save to my addresses" })).toHaveCount(0)
+  await expect(main.getByLabel("Mobile number")).toHaveValue("9876543210")
+  await expectAccessible(page)
+  await placeOrder()
+  // The order went to the saved address. Next.js keeps the checkout in the document, hidden.
+  await expect(main.getByText("Opposite the lake").filter({ visible: true })).toBeVisible()
 })
