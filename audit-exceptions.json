@@ -1,29 +1,5 @@
 [
   {
-    "advisory": "GHSA-ghv9-86vm-4v8m",
-    "package": "cross-spawn 7.0.6",
-    "path": "eslint and jest-changed-files' execa, dev tools only",
-    "reason": "Command injection when spawning batch files on Windows. The store runs on macOS and Linux. The fix, 7.1.0, came out on 28 November 2026, younger than .npmrc's 7 days; Dependabot's Monday run proposes it.",
-    "owner": "sugchh",
-    "ends": "2026-12-08"
-  },
-  {
-    "advisory": "GHSA-m6qr-m48x-3xhh",
-    "package": "cross-spawn 7.0.6",
-    "path": "eslint and jest-changed-files' execa, dev tools only",
-    "reason": "Argument injection on Windows through backslashes before a double quote. The store runs on macOS and Linux. The fix is 7.1.0, the same release that fixes GHSA-ghv9-86vm-4v8m. It came out on 28 November 2026 and is younger than .npmrc's 7 days until 5 December; Dependabot's Monday run proposes it.",
-    "owner": "sugchh",
-    "ends": "2026-12-08"
-  },
-  {
-    "advisory": "GHSA-w3gc-668g-rf8f",
-    "package": "cross-spawn 7.0.6",
-    "path": "eslint and jest-changed-files' execa, dev tools only",
-    "reason": "Command injection on Windows when the command is not a plain program name or path. The store runs on macOS and Linux. The fix is 7.1.1, which came out on 28 November 2026 and is younger than .npmrc's 7 days until 6 December; Dependabot's Monday run proposes 7.1.2, which fixes all three cross-spawn advisories.",
-    "owner": "sugchh",
-    "ends": "2026-12-08"
-  },
-  {
     "advisory": "GHSA-2rq8-3rm6-2w8f",
     "package": "react-router 7.18.2",
     "path": "react-router-dom 7.18.2, pinned by @medusajs/dashboard 2.22.7 (Admin)",
