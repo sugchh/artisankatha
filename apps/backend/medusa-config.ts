@@ -7,6 +7,9 @@ import { config } from "./src/config/env"
 // medusa build loads this file too, in the build phase, where no setting exists: it only
 // compiles, opens no database, and gets Medusa's defaults.
 
+// Cash on delivery, the store's own provider, which needs no setting (ADR 0100).
+const cod = { resolve: "./src/modules/cod", id: "cod" }
+
 // Razorpay as a way to pay. A backend without its keys has none, and takes cash only.
 const razorpay =
   config.phase === "run" && config.razorpay
@@ -41,7 +44,7 @@ module.exports = defineConfig({
         }
       : undefined,
   modules: [
-    { resolve: "@medusajs/medusa/payment", options: { providers: razorpay } },
+    { resolve: "@medusajs/medusa/payment", options: { providers: [cod, ...razorpay] } },
     {
       resolve: "@medusajs/medusa/auth",
       options: {
