@@ -5,6 +5,7 @@ import { Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import {
   CLIENT_IP_HEADER,
+  CUSTOMER_SESSION_DAYS,
   // @ts-expect-error slice 51: the shared package has no emailed code yet
   EMAIL_CODE,
   // @ts-expect-error slice 53: the shared package has no password link yet
@@ -56,6 +57,7 @@ const claimsOf = (token: string) =>
   JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString("utf8")) as {
     actor_id: string
     iat: number
+    exp: number
   }
 
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` })
@@ -541,6 +543,52 @@ medusaIntegrationTestRunner({
         const right = await signIn(` ${email.toUpperCase()}`, PASSWORD)
         expect(right.status).toBe(200)
         expect(claimsOf(right.data.token).actor_id).toBe(customerId)
+      })
+
+      it("gives a shopper's token 30 days, from Sign in and from Register's last call alike", async () => {
+        const days = (token: string) => {
+          const { iat, exp } = claimsOf(token)
+          return (exp - iat) / (24 * 60 * 60)
+        }
+        const email = fresh("month")
+        const { data: registration } = await api.post(
+          "/auth/customer/emailpass/register",
+          { email, password: PASSWORD },
+          from()
+        )
+        await api.post(
+          "/store/customers",
+          { email, first_name: "Asha", last_name: "Sen" },
+          { headers: { ...headers, ...bearer(registration.token) } }
+        )
+        // Register's last call, as the storefront makes it: the token swapped for one that names
+        // the account it just made.
+        const registered = await api.post(
+          "/auth/token/refresh",
+          {},
+          { headers: bearer(registration.token) }
+        )
+        const signedIn = await signIn(email, PASSWORD)
+
+        expect(days(registered.data.token)).toBe(CUSTOMER_SESSION_DAYS)
+        expect(days(signedIn.data.token)).toBe(CUSTOMER_SESSION_DAYS)
+      })
+
+      it("renews no token that names an account, a shopper's, Admin's or Admin's session", async () => {
+        const email = fresh("renewal")
+        await shopper(email)
+        const operator = { email: fresh("operator"), password: "operator-quiet-lantern" }
+        await createOperator(container, operator)
+        const { data: shop } = await signIn(email, PASSWORD)
+        const { data: admin } = await api.post("/auth/user/emailpass", operator, quietly)
+        const session = await api.post("/auth/session", {}, { headers: bearer(admin.token) })
+        const cookie = String(session.headers["set-cookie"]).split(";")[0]!
+        const refresh = (headers: Record<string, string>) =>
+          api.post("/auth/token/refresh", {}, { headers, ...quietly })
+
+        expect((await refresh(bearer(shop.token))).status).toBe(404)
+        expect((await refresh(bearer(admin.token))).status).toBe(404)
+        expect((await refresh({ cookie })).status).toBe(404)
       })
 
       it("signs in a registration left half-made with a token that names no customer", async () => {

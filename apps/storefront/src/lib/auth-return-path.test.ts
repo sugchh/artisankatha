@@ -4,7 +4,10 @@ import {
   checkoutPath,
   registerPath,
   registerRefusedPath,
+  recheckSessionPath,
   safeReturnPath,
+  sessionEndedIn,
+  signInAgainPath,
   signInPath,
   signInRefusedPath,
 } from "./auth-return-path"
@@ -13,7 +16,8 @@ import { googleStartPath } from "./auth-return-path"
 
 // Where Sign in and Register return to, and the paths that carry it (ADR 0088, ADR 0092). The old
 // auth-return-path.test.ts comes whole: safeReturnPath, Register's refused path, Sign in's way
-// back and the checkout's link run, and Google's paths wait for Google (slice 54).
+// back and the checkout's link run, and Google's paths wait for Google (slice 54). The way through
+// /login/ended is the store's own (ADR 0094).
 
 describe("safeReturnPath", () => {
   it("keeps a path on this site, with its query and fragment", () => {
@@ -98,5 +102,21 @@ describe("safeReturnPath, the store's own", () => {
       expect(safeReturnPath(value)).toBe("/account")
     }
     expect(safeReturnPath("/shop/../bag")).toBe("/bag")
+  })
+})
+
+describe("the way through /login/ended, the store's own", () => {
+  it("goes to /login/ended, then to Sign in, which says the session ended, each keeping the way back", () => {
+    expect(recheckSessionPath("/account")).toBe("/login/ended")
+    expect(recheckSessionPath("/checkout")).toBe("/login/ended?next=%2Fcheckout")
+    expect(signInAgainPath("/account")).toBe("/login?session=ended")
+    expect(signInAgainPath("/checkout")).toBe("/login?session=ended&next=%2Fcheckout")
+  })
+
+  it("reads the session's end from Sign in's address, and nothing else", () => {
+    expect(sessionEndedIn({ session: "ended" })).toBe(true)
+    expect(sessionEndedIn({ session: ["ended", "x"] })).toBe(true)
+    expect(sessionEndedIn({ session: "over" })).toBe(false)
+    expect(sessionEndedIn({})).toBe(false)
   })
 })
