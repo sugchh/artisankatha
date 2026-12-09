@@ -1,3 +1,4 @@
+import { checkoutAddress } from "./address"
 import { payInCash } from "./cart"
 import type { CreatedPiece } from "./catalog"
 import { shopper } from "./shopper"
@@ -49,16 +50,11 @@ export function orderPlacer({ api, headers, regionId }: OrderPlacerDeps) {
         const line = { variant_id: piece.variant_id, quantity: quantity ?? 1 }
         await api.post(`/store/carts/${cartId}/line-items`, line, as)
       }
-      const delivery = {
-        first_name: "Asha",
-        last_name: "Sen",
-        address_1: "12 Lake Road",
-        city: DELIVERIES[pin].city,
-        province: DELIVERIES[pin].province,
+      const delivery = checkoutAddress({
+        ...DELIVERIES[pin],
         postal_code: pin,
-        country_code: "in",
         phone: shopper().phone,
-      }
+      })
       const addresses = { shipping_address: delivery, billing_address: delivery }
       await api.post(`/store/carts/${cartId}`, addresses, as)
       const { data: listing } = await api.get(`/store/shipping-options?cart_id=${cartId}`, as)

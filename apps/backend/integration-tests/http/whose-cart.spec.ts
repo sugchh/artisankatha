@@ -1,24 +1,13 @@
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
+import { checkoutAddress } from "../helpers/address"
 import { checkoutSteps, payInCash } from "../helpers/cart"
-import { accountHolder } from "../helpers/shopper"
+import { accountHolder, type Caller } from "../helpers/shopper"
 
 jest.setTimeout(120 * 1000)
 
-/** A request's config: its headers, and every answer handed back rather than thrown. */
-type Caller = { headers: Record<string, string>; validateStatus: () => boolean }
-
-const ADDRESS = {
-  first_name: "Bela",
-  last_name: "Das",
-  phone: "+919812345678",
-  address_1: "7 Park Street",
-  city: "Kolkata",
-  province: "in-wb",
-  postal_code: "700016",
-  country_code: "in",
-}
+const ADDRESS = checkoutAddress({ first_name: "Bela", last_name: "Das", phone: "+919812345678" })
 
 medusaIntegrationTestRunner({
   moduleName: "whose-cart",

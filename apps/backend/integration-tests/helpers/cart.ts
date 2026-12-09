@@ -4,21 +4,10 @@ import { createProductsWorkflow } from "@medusajs/medusa/core-flows"
 import type { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { setupStore } from "../../src/scripts/setup-store"
+import { checkoutAddress } from "./address"
 
 /** What the test runner gives a suite: `api` sends requests, and the container holds the modules. */
 type Suite = Parameters<Parameters<typeof medusaIntegrationTestRunner>[0]["testSuite"]>[0]
-
-const ADDRESS = {
-  first_name: "Asha",
-  last_name: "Rao",
-  phone: "+919876543210",
-  address_1: "Flat 4B",
-  address_2: "12 Lake Road",
-  city: "Kolkata",
-  province: "in-wb",
-  postal_code: "700019",
-  country_code: "in",
-}
 
 /** The steps of a checkout, for the tests of every way to pay. */
 export function checkoutSteps({ api, getContainer }: Pick<Suite, "api" | "getContainer">) {
@@ -60,7 +49,7 @@ export function checkoutSteps({ api, getContainer }: Pick<Suite, "api" | "getCon
     const items = [{ variant_id: variant, quantity }]
     const opened = await api.post("/store/carts", { region_id: region, items }, key)
     const cart: string = opened.data.cart.id
-    await api.post(`/store/carts/${cart}`, { shipping_address: ADDRESS }, key)
+    await api.post(`/store/carts/${cart}`, { shipping_address: checkoutAddress() }, key)
     const { shipping_options } = (await api.get(`/store/shipping-options?cart_id=${cart}`, key))
       .data
     const method = { option_id: shipping_options[0].id }
