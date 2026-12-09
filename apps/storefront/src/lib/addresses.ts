@@ -1,4 +1,4 @@
-import { indianMobileDigits, type AddressInput } from "@artisankatha/shared"
+import { indianMobileDigits, type AddressInput, type AddressBody } from "@artisankatha/shared"
 
 /** An address's fields, in the order the checkout's form shows them and lists what to fix. */
 export const ADDRESS_FIELD_NAMES = [
@@ -90,9 +90,10 @@ export type DeliveryAddress = Omit<AddressInput, "email">
 /**
  * What every address write sends: the cart's delivery and billing address, and an address the
  * account keeps. The fields the shared rule parsed, in India, and the landmark in metadata, which
- * names its version, since Medusa's address has no field for a landmark.
+ * names its version, since Medusa's address has no field for a landmark. The backend refuses any
+ * other shape (ADR 0099).
  */
-export function addressBody(address: DeliveryAddress) {
+export function addressBody(address: DeliveryAddress): AddressBody {
   return {
     first_name: address.first_name,
     last_name: address.last_name,
