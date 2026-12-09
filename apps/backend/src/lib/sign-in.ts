@@ -20,3 +20,28 @@ export function refuseOtherSignIns(
   }
   next()
 }
+
+/**
+ * Keeps Medusa's token refresh to a token that names no account yet: Register's, swapped once for
+ * one that names the account it made (ADR 0094). Every token lasts 30 days, so a refresh of one
+ * that names an account, or of Admin's session, would turn a stolen token into a fresh 30 days, as
+ * often as asked. Medusa checks the token's signature after this.
+ */
+export function refuseRenewals(req: MedusaRequest, _res: MedusaResponse, next: MedusaNextFunction) {
+  if (req.session?.auth_context || namesAnAccount(req.headers.authorization)) {
+    throw new MedusaError(MedusaError.Types.NOT_FOUND, "A signed-in token isn't renewed.")
+  }
+  next()
+}
+
+/** Whether a bearer token's claims, read unchecked, name an account. */
+function namesAnAccount(authorization: string | undefined): boolean {
+  const payload = authorization?.match(/^Bearer [\w-]+\.([\w-]+)\.[\w-]+$/)?.[1]
+  if (!payload) return false
+  try {
+    return Boolean(JSON.parse(Buffer.from(payload, "base64url").toString("utf8")).actor_id)
+  } catch {
+    // Not a token Medusa made: its own check refuses it.
+    return false
+  }
+}

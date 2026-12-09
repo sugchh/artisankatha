@@ -27,6 +27,7 @@ export {
   type Paise,
 } from "./money"
 export {
+  CUSTOMER_SESSION_DAYS,
   EMAIL_MAX,
   PASSWORD_HINT,
   PASSWORD_LENGTH,
