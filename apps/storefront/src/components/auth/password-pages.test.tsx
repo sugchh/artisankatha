@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { useGuardedActionState } from "@/lib/action-state"
-import { readTypedEmail } from "@/lib/medusa/cookies"
+import { readSessionToken, readTypedEmail } from "@/lib/medusa/cookies"
 // @ts-expect-error slice 53: there is no password link yet
 import { readResetToken } from "@/lib/medusa/cookies"
 
@@ -21,7 +21,8 @@ import { SignInChoice } from "./sign-in-page"
 // Forgot your password, and the line inside Instagram's browser, wait for Google (slice 54).
 // Forgot's and Reset's cases wait for slice 53, which brings their pages: the imports are left
 // out, since a missing module stops the file, and the cases name each page under the slice.
-// The limit's words say how long, 15 minutes, in place of the old "a moment" (ADR 0093).
+// The limit's words say how long, 15 minutes, in place of the old "a moment" (ADR 0093). Sign in
+// reads the session too, for the line after /login/ended, so the cookie stub answers it (ADR 0094).
 
 vi.mock("lucide-react", () => {
   const icon = (props: ComponentProps<"svg">) => <svg {...props} />
@@ -57,7 +58,11 @@ vi.mock("next/headers", () => ({
 vi.mock("@/lib/env", () => ({
   env: () => ({ public: { turnstileSiteKey: "1x00000000000000000000AA" } }),
 }))
-vi.mock("@/lib/medusa/cookies", () => ({ readTypedEmail: vi.fn(), readResetToken: vi.fn() }))
+vi.mock("@/lib/medusa/cookies", () => ({
+  readTypedEmail: vi.fn(),
+  readResetToken: vi.fn(),
+  readSessionToken: vi.fn(),
+}))
 vi.mock("@/lib/actions/password", () => ({
   signIn: vi.fn(),
   requestReset: vi.fn(),
@@ -200,6 +205,24 @@ describe("SignInChoice, the store's own", () => {
     expect(markup).toContain("This email signs in to Admin. Use another email to shop.")
     expect(markup).not.toContain("sign-in-password-error")
     expect(focused(markup)).toEqual(["sign-in-email"])
+  })
+
+  it("says the session ended above the form once /login/ended dropped it, and not to a shopper still signed in", async () => {
+    const markup = await render(SignInChoice, { session: "ended" })
+    expect(markup).toContain("You&#x27;ve been signed out.")
+    expect(markup).toContain("Sign in again to carry on.")
+    expect(markup).not.toContain('role="alert"')
+    expect(await render(SignInChoice)).not.toContain("Sign in again to carry on.")
+    expect(await render(SignInChoice, { session: "ended", error: "rate_limited" })).not.toContain(
+      "Sign in again to carry on."
+    )
+
+    const claims = { actor_type: "customer", actor_id: "cus_01", exp: NOW.getTime() / 1000 + 60 }
+    const live = `e30.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.signature`
+    vi.mocked(readSessionToken).mockResolvedValueOnce(live)
+    expect(await render(SignInChoice, { session: "ended" })).not.toContain(
+      "Sign in again to carry on."
+    )
   })
 })
 

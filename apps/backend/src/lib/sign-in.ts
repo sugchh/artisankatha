@@ -1,4 +1,9 @@
-import type { MedusaNextFunction, MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import type {
+  AuthContext,
+  MedusaNextFunction,
+  MedusaRequest,
+  MedusaResponse,
+} from "@medusajs/framework/http"
 import { MedusaError } from "@medusajs/framework/utils"
 
 /**
@@ -17,6 +22,42 @@ export function refuseOtherSignIns(
   const { actor_type, auth_provider } = req.params
   if (auth_provider === "emailpass" && actor_type !== "user") {
     throw new MedusaError(MedusaError.Types.NOT_FOUND, "Sign in at /auth/customer/emailpass.")
+  }
+  next()
+}
+
+/** A request on a route where Medusa's own check has run first, with the token it verified. */
+type Verified = MedusaRequest & { auth_context?: AuthContext }
+
+/**
+ * Keeps Medusa's token refresh to a token that names no account yet: Register's, swapped once for
+ * one that names the account it made (ADR 0094). Every token lasts 30 days, so a refresh of one
+ * that names an account, or of Admin's session, would turn a stolen token into a fresh 30 days, as
+ * often as asked. Medusa's own check runs first on this route and leaves the token it verified on
+ * the request, so the header is read once, as Medusa reads it, whatever its case or spacing. A
+ * request that reaches here without that token is refused too.
+ */
+export function refuseRenewals(req: Verified, _res: MedusaResponse, next: MedusaNextFunction) {
+  if (req.session?.auth_context || req.auth_context?.actor_id !== "") {
+    throw new MedusaError(MedusaError.Types.NOT_FOUND, "A signed-in token isn't renewed.")
+  }
+  next()
+}
+
+/**
+ * Keeps Medusa's session to Admin, whose dashboard trades its sign-in token for one (ADR 0094).
+ * The shop's session is the token itself (ADR 0005). A session made from a shopper's token would
+ * outlive it, since each request moves the session's end on and nothing reads the token's again,
+ * so a stolen token could stay signed in past its 30 days. Medusa's own check runs first on this
+ * route; a request that reaches here without the token it verified is refused too.
+ */
+export function refuseShopperSessions(
+  req: Verified,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  if (req.auth_context?.actor_type !== "user") {
+    throw new MedusaError(MedusaError.Types.NOT_FOUND, "Only Admin's sign-in makes a session.")
   }
   next()
 }

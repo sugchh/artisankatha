@@ -7,7 +7,7 @@ import type { ComponentProps } from "react"
 import { CheckoutForm } from "@/components/commerce/checkout-form"
 import { inputStyles, labelStyles, selectStyles } from "@/components/ui/input-styles"
 import { NAME_MAX } from "@/lib/account"
-import { signInPath } from "@/lib/auth-return-path"
+import { recheckSessionPath } from "@/lib/auth-return-path"
 import { CITY_MAX, LINE_MAX } from "@/lib/address"
 import { waysToPay } from "@/lib/cash"
 import { pieces } from "@/lib/copy"
@@ -72,7 +72,7 @@ export default async function CheckoutPage({ searchParams }: Props) {
   const reads = [readCheckout(), readDelivery(), readPayments()] as const
   const [checkout, delivery, payments] = await Promise.all(reads)
   // Checking out needs an account, and something to buy.
-  if (!checkout) redirect(signInPath("/checkout"))
+  if (!checkout) redirect(recheckSessionPath("/checkout"))
   const { customer, bag, address } = checkout
   if (!bag || bag.count === 0) redirect("/bag")
 

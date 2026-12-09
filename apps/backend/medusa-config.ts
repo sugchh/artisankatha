@@ -1,3 +1,4 @@
+import { CUSTOMER_SESSION_DAYS } from "@artisankatha/shared"
 import { defineConfig } from "@medusajs/framework/utils"
 
 import { config } from "./src/config/env"
@@ -28,6 +29,10 @@ module.exports = defineConfig({
             authCors: config.authCors,
             jwtSecret: config.jwtSecret,
             cookieSecret: config.cookieSecret,
+            // A shopper's token lasts as long as the session cookie that holds it, and nothing
+            // renews it (ADR 0094). The setting is every account's, so an Admin sign-in's token
+            // lasts as long too: the dashboard trades it at once for its own 10-hour session.
+            jwtExpiresIn: `${CUSTOMER_SESSION_DAYS}d`,
             // Medusa's own sign-in route signs in only an account the sign-in already names, so
             // Admin's route refuses a shopper's password, right or wrong. The shop's sign-in is the
             // store's own route, which answers the Admin's email itself (ADR 0093).

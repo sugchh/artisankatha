@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest"
 import { isToken, sessionCookie } from "./account"
 
 describe("sessionCookie", () => {
-  it("is hidden from scripts, stays on this site and lasts one day, as Medusa's token does", () => {
+  it("is hidden from scripts, stays on this site and lasts 30 days, as Medusa's token does", () => {
     expect(sessionCookie("http://localhost:3000")).toEqual({
       name: "ak_jwt",
-      options: { httpOnly: true, sameSite: "lax", secure: false, path: "/", maxAge: 86_400 },
+      options: { httpOnly: true, sameSite: "lax", secure: false, path: "/", maxAge: 2_592_000 },
     })
   })
 

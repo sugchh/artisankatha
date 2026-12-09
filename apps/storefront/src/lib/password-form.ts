@@ -30,6 +30,12 @@ export const SIGN_IN_REFUSALS = {
 
 export type SignInRefusal = keyof typeof SIGN_IN_REFUSALS
 
+/** What Sign in says once /login/ended has dropped a session Medusa refused (ADR 0094). */
+export const SESSION_ENDED_NOTICE = {
+  title: "You've been signed out.",
+  line: "Sign in again to carry on.",
+} as const
+
 /** The typed email's cookie: its name, and the flags a browser keeps it under for an hour. */
 export function typedEmailCookie(siteUrl: string) {
   const https = new URL(siteUrl).protocol === "https:"

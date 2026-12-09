@@ -38,11 +38,26 @@ export async function writeSessionToken(token: string): Promise<void> {
   jar.set(name, token, options)
 }
 
+/** A cookie as this module names it: its name, and the flags a browser keeps it under. */
+type CookieOf = Readonly<{ name: string; options: Readonly<Record<string, unknown>> }>
+
+/**
+ * Drops cookies: each one empty, for 0 seconds, under its own name and flags, so the browser drops
+ * its own. Only a Server Function or a route handler can.
+ */
+async function drop(...dropped: CookieOf[]): Promise<void> {
+  const jar = await cookies()
+  for (const { name, options } of dropped) jar.set(name, "", { ...options, maxAge: 0 })
+}
+
+/** Forgets a session Medusa refused: drops the session cookie alone, so the bag stays. */
+export async function clearSessionToken(): Promise<void> {
+  await drop(sessionCookie(env().public.siteUrl))
+}
+
 /** Forgets the cart: drops the cart cookie. The cart itself stays at Medusa. */
 export async function clearCartId(): Promise<void> {
-  const { name, options } = cartCookie(env().public.siteUrl)
-  const jar = await cookies()
-  jar.set(name, "", { ...options, maxAge: 0 })
+  await drop(cartCookie(env().public.siteUrl))
 }
 
 /**
@@ -51,16 +66,12 @@ export async function clearCartId(): Promise<void> {
  */
 export async function clearSession(): Promise<void> {
   const site = env().public.siteUrl
-  const jar = await cookies()
-  for (const { name, options } of [
+  await drop(
     sessionCookie(site),
     cartCookie(site),
     registrationCookie(site),
-    typedEmailCookie(site),
-  ]) {
-    // Empty, for 0 seconds, under the same name and flags. The browser then drops its own.
-    jar.set(name, "", { ...options, maxAge: 0 })
-  }
+    typedEmailCookie(site)
+  )
 }
 
 /** What Register keeps of a posted form: the names and email as typed, and the page to return to. */
@@ -95,9 +106,7 @@ export async function readRegistration(): Promise<Registration | null> {
 
 /** Drops what Register kept, once the account is made. Only a Server Function can. */
 export async function clearRegistration(): Promise<void> {
-  const { name, options } = registrationCookie(env().public.siteUrl)
-  const jar = await cookies()
-  jar.set(name, "", { ...options, maxAge: 0 })
+  await drop(registrationCookie(env().public.siteUrl))
 }
 
 /** Keeps the email Sign in's form typed, for an hour, so a refused form comes back with it. */
@@ -115,7 +124,5 @@ export async function readTypedEmail(): Promise<string | undefined> {
 
 /** Drops the typed email, once the shopper is signed in. Only a Server Function can. */
 export async function clearTypedEmail(): Promise<void> {
-  const { name, options } = typedEmailCookie(env().public.siteUrl)
-  const jar = await cookies()
-  jar.set(name, "", { ...options, maxAge: 0 })
+  await drop(typedEmailCookie(env().public.siteUrl))
 }

@@ -4,7 +4,7 @@ import { redirect } from "next/navigation"
 
 import { buttonVariants } from "@/components/ui/button-variants"
 import { signOut } from "@/lib/actions/account"
-import { signInPath } from "@/lib/auth-return-path"
+import { recheckSessionPath } from "@/lib/auth-return-path"
 import { readCustomer } from "@/lib/data/account"
 import { pageContainer } from "@/lib/layout"
 
@@ -17,7 +17,7 @@ export const instant = false
 /** The account page: who is signed in, and Sign out. Anyone else goes to Sign in. */
 export default async function AccountPage() {
   const customer = await readCustomer()
-  if (!customer) redirect(signInPath("/account"))
+  if (!customer) redirect(recheckSessionPath("/account"))
   return (
     <div className={`${pageContainer} py-12`}>
       <h1 className="text-h1">Your account</h1>

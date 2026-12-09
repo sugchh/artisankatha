@@ -1,3 +1,4 @@
+import { connection } from "next/server"
 import { cache } from "react"
 
 import { claimsOf, customerIdOf } from "@/lib/account"
@@ -29,9 +30,12 @@ export function sessionOf(token: string | null | undefined, nowSeconds: number):
 /**
  * The signed-in shopper's session from the cookie, or null. React's cache shares it in one render.
  */
-export const readSession = cache(async (): Promise<Session | null> =>
-  sessionOf(await readSessionToken(), Date.now() / 1000)
-)
+export const readSession = cache(async (): Promise<Session | null> => {
+  // The request first: a render ahead of one, such as a link's prefetch with the cookies, stops
+  // here, since Next.js refuses to read the clock while it prerenders.
+  await connection()
+  return sessionOf(await readSessionToken(), Date.now() / 1000)
+})
 
 /** The header a backend call made for the signed-in shopper carries. */
 export const bearer = ({ token }: Pick<Session, "token">) => ({ authorization: `Bearer ${token}` })

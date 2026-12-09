@@ -6,6 +6,12 @@ import { COMMON_PASSWORDS } from "./common-passwords"
 // them again, for a caller that skips the storefront (ADR 0089).
 
 /**
+ * How many days a shopper stays signed in, from signing in. It is both the life of Medusa's token
+ * and the session cookie's, so the two end together, and nothing renews it (ADR 0094).
+ */
+export const CUSTOMER_SESSION_DAYS = 30
+
+/**
  * An email as every call to Medusa has it: trimmed, in lower case, and in Unicode's composed form,
  * so two ways of typing one accented letter are one address. Medusa keeps it as given.
  */

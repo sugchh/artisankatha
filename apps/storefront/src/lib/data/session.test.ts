@@ -2,8 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import { sessionOf } from "./session"
 
-// The session a token makes (ADR 0092). The old session.test.ts comes whole. Medusa's token lasts
-// one day here, and its 30 days come with lesson 89, so its first case's name runs ahead of it.
+// The session a token makes (ADR 0092). The old session.test.ts comes whole.
 
 const tokenWith = (claims: object) =>
   ["e30", Buffer.from(JSON.stringify(claims)).toString("base64url"), "signature"].join(".")

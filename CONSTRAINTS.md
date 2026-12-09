@@ -70,7 +70,7 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 | Test scripts of the hooks   | 4, with 59 cases                                                                                   | may not fall                |
 | Cases that wait for a slice | 213: 92 storefront, 54 backend, 5 shared, 57 in the browser, 5 for slice 83; and the 15 speed rows | back to 0 when round 4 ends |
 | The check on GitHub         | 12 min 56 s with the speed budget (pull request 125)                                               | stays under 20 min          |
-| `npm audit`                 | 95 on 5 December 2026: 91 moderate, a low, and two highs and a critical under the exceptions below | may not reach high          |
+| `npm audit`                 | 93 on 9 December 2026: 91 moderate and two highs under the exceptions below                        | may not reach high          |
 | Install scripts             | 6 denied, none allowed                                                                             | an ADR for each one allowed |
 | Simulated LCP of the pages  | 0.76 s for text pages, 2.37 to 2.43 s for the shop and a piece (Issue 18)                          | falls to the old rows       |
 
@@ -80,9 +80,6 @@ An exception names its rule, its path, its reason, its owner and the day it ends
 
 | Rule                        | Advisory                                                                | Ends             |
 | --------------------------- | ----------------------------------------------------------------------- | ---------------- |
-| No high advisory stays open | cross-spawn, GHSA-ghv9-86vm-4v8m (Windows only)                         | 8 December 2026  |
-| No high advisory stays open | cross-spawn, GHSA-m6qr-m48x-3xhh (Windows only)                         | 8 December 2026  |
-| No high advisory stays open | cross-spawn, GHSA-w3gc-668g-rf8f (Windows only)                         | 8 December 2026  |
 | No high advisory stays open | react-router, GHSA-2rq8-3rm6-2w8f and GHSA-qhgm-jj2j-75wj (server only) | 15 December 2026 |
 | No high advisory stays open | react-router, GHSA-x8j4-g9rr-8j87 (Admin's browser tab only)            | 15 December 2026 |
 | No high advisory stays open | dompurify, GHSA-hrxw-jjj6-2g2j (Admin's browser tab only)               | 15 December 2026 |
