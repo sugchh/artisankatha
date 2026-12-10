@@ -54,8 +54,9 @@ const ROWS = [
     session: true,
     slice: 57,
   },
-  // The old page told a visitor how to find the order. Ours sends a visitor to Sign in.
-  { path: "/order/confirmed/1", ...ORDER_PAGES, slice: 61 },
+  // The old page told a visitor without its cookie how to find the order. Ours sends a visitor
+  // to Sign in, and tells a signed-in shopper whose account has no such order (ADR 0101).
+  { path: "/order/confirmed/1", ...ORDER_PAGES, session: true },
   { path: "/order/view", ...ORDER_PAGES, slice: 68 },
   { path: "/login", ...ORDER_PAGES },
   { path: "/register", ...ORDER_PAGES },
