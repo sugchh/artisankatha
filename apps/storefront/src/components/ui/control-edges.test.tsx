@@ -149,8 +149,7 @@ describe("ADR-186: controls are edged in sutli and never jute", () => {
     expect(page).not.toMatch(/\bjute\b/)
   })
 
-  it.skip("slice 56: rings a timeline step still to come in sutli, and keeps its dashed connector jute", async () => {
-    // @ts-expect-error slice 56: an order's timeline comes with the account's orders
+  it("rings a timeline step still to come in sutli, and keeps its dashed connector jute", async () => {
     const { OrderTimeline } = await import("@/components/order/order-timeline")
     const markup = renderToStaticMarkup(
       <OrderTimeline
