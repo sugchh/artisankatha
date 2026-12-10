@@ -1,0 +1,335 @@
+import {
+  PAYMENT_PROVIDERS,
+  PAYMENT_PROVIDER_IDS,
+  istDate,
+  orderTotals,
+  paise,
+  toPaise,
+  type AddressLike,
+  type OrderStage,
+  type OrderViewDTO,
+  type OrderViewStepDTO,
+  type Paise,
+  type PaymentProvider,
+} from "@artisankatha/shared"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
+
+// The order view (ADR 0101): one read of the order through Query, shaped into the shared view that
+// the order's page renders. It belongs to no module: it reads the order, its lines and address,
+// its payments with their refunds, and its fulfilments, which Medusa's own Store API routes don't
+// answer in one call. The lines' facts as a piece's listing holds them (what is included, the
+// photograph's words, made to order) come with the piece's facts (slice 27), the delivery promise
+// with the delivery check (slice 40), the operator's record of the phone call and the parcel with
+// Create shipment (slice 65), and the invoice with slice 64. Until then the view says none.
+
+const ORDER_FIELDS = [
+  "id",
+  "display_id",
+  "email",
+  "created_at",
+  "status",
+  "original_item_total",
+  "shipping_total",
+  "total",
+  "items.title",
+  "items.product_title",
+  "items.product_handle",
+  "items.quantity",
+  "items.unit_price",
+  "items.total",
+  "items.thumbnail",
+  "shipping_address.first_name",
+  "shipping_address.last_name",
+  "shipping_address.address_1",
+  "shipping_address.address_2",
+  "shipping_address.city",
+  "shipping_address.province",
+  "shipping_address.postal_code",
+  "shipping_address.phone",
+  "shipping_address.metadata",
+  "payment_collections.payments.provider_id",
+  "payment_collections.payments.amount",
+  "payment_collections.payments.refunds.amount",
+  "payment_collections.payments.refunds.created_at",
+  "fulfillments.created_at",
+  "fulfillments.shipped_at",
+  "fulfillments.delivered_at",
+  "fulfillments.canceled_at",
+] as const
+
+const iso = (value: string | Date) => new Date(value).toISOString()
+const isoOrNull = (value: string | Date | null | undefined) => (value ? iso(value) : null)
+
+/**
+ * The order these filters name, as its view, or null when there is none. The account's route
+ * names the order and its customer together, so another customer's order reads as none.
+ */
+export async function readOrderView(
+  scope: MedusaContainer,
+  filters: Readonly<{ id: string; customer_id: string }>
+): Promise<OrderViewDTO | null> {
+  const query = scope.resolve(ContainerRegistrationKeys.QUERY)
+  // Medusa's own order routes leave out a draft the operator makes in Admin, and so does the view.
+  const { data } = await query.graph({
+    entity: "order",
+    fields: [...ORDER_FIELDS],
+    filters: { ...filters, is_draft_order: false },
+  })
+  const order = data[0] as OrderRow | undefined
+  if (!order) return null
+  const { email, shipping_address: address } = order
+  // The store's checkout gives every order both, so an order without one is a fault to see.
+  if (!email || !address) {
+    throw new MedusaError(
+      MedusaError.Types.UNEXPECTED_STATE,
+      `Order ${order.id} has no email or no delivery address`
+    )
+  }
+  const { charged, refunds } = paymentsOf(order)
+  const payment_method = paymentMethodOf(order)
+  const fulfilment = liveFulfilment(order.fulfillments ?? [])
+  const facts: StepFacts = {
+    placed_at: iso(order.created_at),
+    stage: orderStage(order, fulfilment),
+    payment_method,
+    cod_confirmed_at: null,
+    promise: null,
+  }
+  return {
+    display_id: Number(order.display_id),
+    email,
+    ...facts,
+    items: (order.items ?? [])
+      .flatMap((item) => (item ? [item] : []))
+      .map((item) => {
+        const title = item.product_title ?? item.title
+        return {
+          title,
+          option: null,
+          handle: item.product_handle ?? null,
+          // Query hands an order line's quantity and amounts as Medusa's BigNumber.
+          quantity: Number(item.quantity),
+          unit_paise: toPaise(Number(item.unit_price)),
+          total_paise: toPaise(Number(item.total)),
+          // The title beside the photograph names the piece, so a screen reader passes it by until
+          // the piece's facts give it words of its own (slice 27).
+          image: item.thumbnail ? { url: item.thumbnail, alt: "" } : null,
+          included: [],
+          made_to_order: false,
+          returnable: true,
+        }
+      }),
+    address: orderAddress(address),
+    totals: orderTotals(
+      toPaise(Number(order.original_item_total)),
+      toPaise(Number(order.shipping_total)),
+      charged
+    ),
+    steps: orderSteps(facts, {
+      packed_at: isoOrNull(fulfilment?.created_at),
+      shipped_at: isoOrNull(fulfilment?.shipped_at),
+      delivered_at: isoOrNull(fulfilment?.delivered_at),
+    }),
+    parcel: null,
+    invoice: null,
+    refunds,
+  }
+}
+
+/** An order line as ORDER_FIELDS reads it. */
+type LineRow = Readonly<{
+  title: string
+  product_title?: string | null
+  product_handle?: string | null
+  quantity: unknown
+  unit_price: unknown
+  total: unknown
+  thumbnail?: string | null
+}>
+
+/** The order as ORDER_FIELDS reads it: Query answers it untyped, so the view names what it reads. */
+type OrderRow = PaymentRows &
+  Readonly<{
+    id: string
+    display_id: unknown
+    email?: string | null
+    created_at: string | Date
+    status: string
+    original_item_total: unknown
+    shipping_total: unknown
+    items?: readonly (LineRow | null)[] | null
+    shipping_address?: AddressRow | null
+    fulfillments?: readonly (FulfilmentDates | null)[] | null
+  }>
+
+/** A payment as ORDER_FIELDS reads it: its provider, what it took, and each refund of it. */
+type PaymentRow = Readonly<{
+  provider_id?: string | null
+  amount: unknown
+  refunds?: readonly ({ amount: unknown; created_at: string | Date } | null)[] | null
+}>
+
+type PaymentRows = Readonly<{
+  /** Medusa's order total, which a refund lowers: read only for an order with no payment. */
+  total: unknown
+  payment_collections?:
+    readonly ({ payments?: readonly (PaymentRow | null)[] | null } | null)[] | null
+}>
+
+/** The order's payments, from every collection, the gaps Query leaves dropped. */
+function paymentRows(order: PaymentRows): PaymentRow[] {
+  return (order.payment_collections ?? []).flatMap((collection) =>
+    (collection?.payments ?? []).flatMap((payment) => (payment ? [payment] : []))
+  )
+}
+
+/**
+ * What the buyer was charged, and each refund since. The charge is the payments' own amount, never
+ * Medusa's order total, which every refund lowers. A refund is what Medusa recorded on a payment,
+ * through Razorpay or the operator's UPI transfer, with the IST day it was started, the oldest
+ * first. An order with no payment has no refund either, so its own total is what it charged.
+ */
+export function paymentsOf(order: PaymentRows): Pick<OrderViewDTO, "refunds"> & { charged: Paise } {
+  const payments = paymentRows(order)
+  const refunds = payments
+    .flatMap((payment) => (payment.refunds ?? []).flatMap((refund) => (refund ? [refund] : [])))
+    .map((refund) => ({ amount: toPaise(Number(refund.amount)), at: new Date(refund.created_at) }))
+    .sort((a, b) => a.at.getTime() - b.at.getTime())
+  return {
+    charged:
+      payments.length === 0
+        ? toPaise(Number(order.total))
+        : paise(payments.reduce((sum, payment) => sum + toPaise(Number(payment.amount)), 0)),
+    refunds: refunds.map(({ amount, at }) => ({ amount_paise: amount, started_on: istDate(at) })),
+  }
+}
+
+/** What the timeline's steps are read from: the order's own facts in the view. */
+type StepFacts = Pick<
+  OrderViewDTO,
+  "placed_at" | "stage" | "payment_method" | "cod_confirmed_at" | "promise"
+>
+
+/** The parcel's three instants, from its fulfilment, each null until it happens. */
+type ParcelDates = Readonly<{
+  /** When the operator made the fulfilment in Admin: the parcel is packed. */
+  packed_at: string | null
+  shipped_at: string | null
+  delivered_at: string | null
+}>
+
+/** A fulfilment's instants as Query reads them. */
+type FulfilmentDates = Readonly<{
+  created_at: string | Date
+  shipped_at?: string | Date | null
+  delivered_at?: string | Date | null
+  canceled_at?: string | Date | null
+}>
+
+/** The parcel the buyer follows: the newest fulfilment the operator hasn't cancelled, or none. */
+function liveFulfilment(fulfilments: readonly (FulfilmentDates | null)[]): FulfilmentDates | null {
+  const live = fulfilments.flatMap((one) => (one && !one.canceled_at ? [one] : []))
+  return live.reduce<FulfilmentDates | null>(
+    (newest, one) =>
+      !newest || new Date(one.created_at) > new Date(newest.created_at) ? one : newest,
+    null
+  )
+}
+
+/**
+ * Where the order stands: cancelled once the operator cancels it; placed until a fulfilment
+ * exists; packed while Medusa holds one; on its way once it is marked shipped; delivered once it
+ * is marked delivered.
+ */
+export function orderStage(
+  order: Readonly<{ status: string }>,
+  fulfilment: FulfilmentDates | null
+): OrderStage {
+  if (order.status === "canceled") return "cancelled"
+  if (!fulfilment) return "placed"
+  if (fulfilment.delivered_at) return "delivered"
+  if (fulfilment.shipped_at) return "shipped"
+  return "packed"
+}
+
+/**
+ * The timeline's steps: placed, on the IST day the order was placed; for cash on delivery, the
+ * phone confirmation, done on the IST day the operator recorded it; then packed, on its way and at
+ * your door, each done on the IST day of its fulfilment instant and until then expected by the
+ * promise's dispatch day and window. The last step with a day is done and so is every step before
+ * it, so a parcel marked delivered without a shipment reads as delivered; the step after is the
+ * current one, and a cancelled order has none.
+ */
+export function orderSteps(facts: StepFacts, dates: ParcelDates): OrderViewStepDTO[] {
+  const { promise } = facts
+  const dispatch = promise ? { from: promise.dispatch_by, to: promise.dispatch_by } : null
+  const dayOf = (instant: string | null) => (instant ? istDate(new Date(instant)) : null)
+  const steps: Omit<OrderViewStepDTO, "state">[] = [
+    { step: "placed", done_on: dayOf(facts.placed_at), expected: null },
+    ...(facts.payment_method === "cod"
+      ? [{ step: "confirmed" as const, done_on: dayOf(facts.cod_confirmed_at), expected: null }]
+      : []),
+    { step: "packed", done_on: dayOf(dates.packed_at), expected: dispatch },
+    { step: "shipped", done_on: dayOf(dates.shipped_at), expected: dispatch },
+    {
+      step: "delivered",
+      done_on: dayOf(dates.delivered_at),
+      expected: promise ? { from: promise.window_start, to: promise.window_end } : null,
+    },
+  ]
+  const lastDone = steps.reduce((last, step, index) => (step.done_on ? index : last), -1)
+  const current = facts.stage === "cancelled" ? -1 : lastDone + 1
+  return steps.map((step, index) =>
+    index <= lastDone
+      ? { ...step, state: "done", expected: null }
+      : { ...step, state: index === current ? "current" : "upcoming" }
+  )
+}
+
+// Until lesson 95 a cash order was paid through Medusa's own system provider (ADR 0008), and an
+// order placed then keeps it.
+const SYSTEM_PROVIDER = "pp_system_default"
+
+/** How the order was paid, from its payment's provider. */
+export function paymentMethodOf(order: PaymentRows & Readonly<{ id: string }>): PaymentProvider {
+  const providerIds = paymentRows(order).map((payment) => payment.provider_id)
+  const method = providerIds.includes(SYSTEM_PROVIDER)
+    ? "cod"
+    : PAYMENT_PROVIDERS.find((provider) => providerIds.includes(PAYMENT_PROVIDER_IDS[provider]))
+  if (!method) {
+    throw new MedusaError(
+      MedusaError.Types.UNEXPECTED_STATE,
+      `Order ${order.id} was paid through no provider of the store's`
+    )
+  }
+  return method
+}
+
+type AddressRow = Readonly<{
+  first_name?: string | null
+  last_name?: string | null
+  address_1?: string | null
+  address_2?: string | null
+  city?: string | null
+  province?: string | null
+  postal_code?: string | null
+  phone?: string | null
+  metadata?: Record<string, unknown> | null
+}>
+
+/** An order's address in the shared shape, the landmark from its metadata (ADR 0099). */
+function orderAddress(address: AddressRow): AddressLike {
+  const landmark = address.metadata?.["landmark"]
+  return {
+    first_name: address.first_name ?? "",
+    last_name: address.last_name ?? "",
+    address_1: address.address_1 ?? "",
+    address_2: address.address_2 ?? "",
+    landmark: typeof landmark === "string" && landmark !== "" ? landmark : null,
+    city: address.city ?? "",
+    province: address.province ?? "",
+    postal_code: address.postal_code ?? "",
+    phone: address.phone ?? "",
+  }
+}

@@ -3,6 +3,7 @@ import { validateAndTransformBody, type MiddlewareRoute } from "@medusajs/framew
 
 import { refuseOddAccountAddresses, refuseOddCartAddresses } from "../../lib/addresses"
 import { refuseGuestCarts, refuseOthersCarts } from "../../lib/carts"
+import { refuseOthersOrders } from "../../lib/orders"
 import { rateLimitByIp, rateLimitByPathId } from "../../lib/rate-limit"
 
 // The store's rules on Medusa's own Store API routes. A matcher without a method covers every route
@@ -11,9 +12,11 @@ import { rateLimitByIp, rateLimitByPathId } from "../../lib/rate-limit"
 // its cart in the body (ADR 0098), and each write that holds an address is read by the checkout's
 // rule after the cart's owner is checked (ADR 0099). The store's own cash route takes a signed-in
 // account's cart alone, counts each press by the shopper's address and by the cart, then reads its
-// body (ADR 0100).
+// body (ADR 0100). An order answers its own customer alone, on its read and its transfer routes,
+// which the store's pages never call (ADR 0101).
 export const storeMiddlewares: MiddlewareRoute[] = [
   { matcher: "/store/carts/:id", middlewares: [refuseOthersCarts] },
+  { matcher: "/store/orders/:id", middlewares: [refuseOthersOrders] },
   {
     matcher: "/store/carts/:id/payment-attempts",
     method: ["POST"],
