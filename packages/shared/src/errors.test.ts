@@ -32,4 +32,32 @@ describe("error codes", () => {
     // The copy under another status is not that code's answer.
     expect(errorCodeOf(409, customerMessage("insufficient_inventory"))).toBeUndefined()
   })
+
+  // The store's own case (ADR 0100). The old store answers every reason as cod_not_available, with
+  // the reason in details that the SDK drops (the old store's Issue 368). Here each reason is a
+  // code, so its sentence reaches the page.
+  it("names each reason a cash order is refused, in the shopper's words", () => {
+    const codes = [
+      "cod_disabled",
+      "piece_not_eligible",
+      "order_over_limit",
+      "sign_in_required",
+      "total_changed",
+    ] as const
+    expect(codes.map((code) => [code, ERROR_CODES[code].status, customerMessage(code)])).toEqual([
+      ["cod_disabled", 422, "Cash on delivery isn't offered at the moment. Please pay online."],
+      [
+        "piece_not_eligible",
+        422,
+        "One piece in your bag can't be paid for on delivery, so this order needs paying online.",
+      ],
+      [
+        "order_over_limit",
+        422,
+        "Cash on delivery is for orders up to ₹5,000, so please pay online for this one.",
+      ],
+      ["sign_in_required", 403, "Please sign in again to order. Your bag is still here."],
+      ["total_changed", 409, "Your total has changed. Check it, then place your order again."],
+    ])
+  })
 })

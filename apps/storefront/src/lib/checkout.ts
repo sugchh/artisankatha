@@ -1,4 +1,4 @@
-import { AddressInput, addressLines } from "@artisankatha/shared"
+import { AddressInput, addressLines, formatINR, paise, type Paise } from "@artisankatha/shared"
 import { z } from "zod"
 
 import {
@@ -32,6 +32,21 @@ export type FinishedSections = Readonly<{
 
 /** The rule a press of Pay reads an address by. The account's email is the account's, so it isn't checked. */
 export const TypedAddress = AddressInput.omit({ email: true })
+
+/**
+ * The total the page showed, which Place order sends in whole paise (ADR 0100). Null for a form
+ * that sent none, such as one from a page left open since before the checkout sent it.
+ */
+export function shownTotal(formData: FormData): Paise | null {
+  const total = formData.get("total")
+  return typeof total === "string" && /^\d+$/.test(total) ? paise(Number(total)) : null
+}
+
+/** Place order's answer when the bag comes to another total than the page showed. */
+export function totalChanged(now: Paise) {
+  const message = `Your total is now ${formatINR(now)}. Check it, then press Place order again.`
+  return { code: "total_changed", message } as const
+}
 
 /** The heading of the list of what to fix: "Fix 2 things to continue". */
 export function problemsHeading(count: number): string {

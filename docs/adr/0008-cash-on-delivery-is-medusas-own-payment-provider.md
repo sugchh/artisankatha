@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR 0100
 ---
 
 # Cash on delivery is Medusa's own payment provider

@@ -40,7 +40,11 @@ async function ensureDelivery(container: MedusaContainer, salesChannelId: string
 /** A region as this script reads it: its id, and the payment providers that it takes. */
 type RegionWithProviders = { id: string; payment_providers?: ({ id: string } | null)[] | null }
 
-/** Lets the region take every way to pay that this backend has. One that it takes already stays. */
+/**
+ * Lets the region take the ways to pay that this backend has, and no other. Medusa's own system
+ * provider, which took cash before the store's own (ADR 0100), comes off: a session opened with it
+ * would skip the store's rules for cash.
+ */
 async function ensurePayment(container: MedusaContainer): Promise<void> {
   const payment = container.resolve(Modules.PAYMENT)
   const ways = { id: [CASH_ON_DELIVERY, RAZORPAY], is_enabled: true }
@@ -55,13 +59,10 @@ async function ensurePayment(container: MedusaContainer): Promise<void> {
   const [region] = data as RegionWithProviders[]
   if (!region) throw new Error("No region exists. This script makes one before it asks.")
   const taken = (region.payment_providers ?? []).flatMap((provider) => provider?.id ?? [])
-  const missing = offered.filter((id) => !taken.includes(id))
-  if (missing.length === 0) return
+  const same = taken.length === offered.length && offered.every((id) => taken.includes(id))
+  if (same) return
   await updateRegionsWorkflow(container).run({
-    input: {
-      selector: { id: region.id },
-      update: { payment_providers: [...taken, ...missing] },
-    },
+    input: { selector: { id: region.id }, update: { payment_providers: offered } },
   })
 }
 

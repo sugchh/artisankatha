@@ -5,6 +5,8 @@ import type {
 } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
 
+import { Refusal } from "./errors"
+
 /** A store request after Medusa's own check of the customer's token, which may find none. */
 type CartRequest = MedusaStoreRequest<{ cart_id?: unknown }>
 
@@ -35,5 +37,22 @@ export async function refuseOthersCarts(
   if (!data[0] || (owner && owner !== req.auth_context?.actor_id)) {
     throw new MedusaError(MedusaError.Types.NOT_FOUND, `Cart with id '${id}' not found`)
   }
+  next()
+}
+
+/**
+ * Refuses an order of a cart that no signed-in account holds, with sign_in_required: the store's
+ * checkout needs an account (ADR 0100). It runs after refuseOthersCarts, so a cart that has a
+ * customer and reaches it is the caller's own, and a cart without one is a bag before Sign in.
+ */
+export async function refuseGuestCarts(
+  req: CartRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
+  const filters = { id: req.params.id }
+  const { data } = await query.graph({ entity: "cart", fields: ["customer_id"], filters })
+  if (!data[0]?.customer_id) throw new Refusal("sign_in_required")
   next()
 }

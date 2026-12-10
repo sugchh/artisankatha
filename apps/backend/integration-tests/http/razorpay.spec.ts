@@ -35,7 +35,7 @@ medusaIntegrationTestRunner({
         const { data } = await api.get(`/store/payment-providers?region_id=${region}`, key)
 
         const ids = data.payment_providers.map((provider: { id: string }) => provider.id)
-        expect(ids.sort()).toEqual([RAZORPAY, CASH_ON_DELIVERY])
+        expect(ids.sort()).toEqual([CASH_ON_DELIVERY, RAZORPAY].sort())
       })
 
       it("asks Razorpay for one order of the cart's total, in paise", async () => {

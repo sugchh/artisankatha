@@ -95,7 +95,7 @@ medusaIntegrationTestRunner({
         expect(guestOrders).toEqual([])
       })
 
-      it.skip("slice 59: refuses a payment attempt, prepaid or cash on delivery, for a bag whose customer has no account", async () => {
+      it.skip("slice 58: refuses a payment attempt, prepaid or cash on delivery, for a bag whose customer has no account", async () => {
         const who = shopper()
         const { data: created } = await api.post(
           "/store/carts",
@@ -127,7 +127,7 @@ medusaIntegrationTestRunner({
           { headers }
         )
 
-        // @ts-expect-error slice 59: the shared package has no payment provider yet
+        // @ts-expect-error slice 58: the shared package has no payment provider yet
         const start = (provider: PaymentProvider) =>
           api.post(
             `/store/carts/${cartId}/payment-attempts`,
@@ -135,10 +135,10 @@ medusaIntegrationTestRunner({
             {
               headers: {
                 ...headers,
-                // @ts-expect-error slice 59: the shared package has no cart header yet
+                // @ts-expect-error slice 58: the shared package has no cart header yet
                 [CART_ID_HEADER]: cartId,
                 [CLIENT_IP_HEADER]: clientIp(),
-                // @ts-expect-error slice 59: no security check yet
+                // @ts-expect-error slice 58: no security check yet
                 [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN,
               },
               validateStatus: () => true,
@@ -152,7 +152,7 @@ medusaIntegrationTestRunner({
             "sign_in_required",
           ])
         }
-        // @ts-expect-error slice 59: no checkout module yet
+        // @ts-expect-error slice 58: no checkout module yet
         const checkout = container.resolve<CheckoutModuleService>(CHECKOUT_MODULE)
         expect(await checkout.listPaymentAttempts({ cart_id: cartId })).toEqual([])
       })

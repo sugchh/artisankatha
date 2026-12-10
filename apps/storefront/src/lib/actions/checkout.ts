@@ -1,6 +1,16 @@
 "use server"
 
-import { CASH_ON_DELIVERY, RAZORPAY, type AccountAddressBody } from "@artisankatha/shared"
+import {
+  CASH_ON_DELIVERY,
+  RAZORPAY,
+  customerMessage,
+  toPaise,
+  type AccountAddressBody,
+  type ErrorCode,
+  type Paise,
+  type PaymentAttemptAnswer,
+  type PaymentAttemptBody,
+} from "@artisankatha/shared"
 import { FetchError } from "@medusajs/js-sdk"
 import { refresh } from "next/cache"
 import { headers } from "next/headers"
@@ -21,12 +31,20 @@ import {
   checkoutChoice,
   chooseAddress,
   problemsHeading,
+  shownTotal,
+  totalChanged,
   type AddressChoice,
 } from "@/lib/checkout"
 import { readCheckout } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
 import { clearCartId, readSessionToken } from "@/lib/medusa/cookies"
-import { isUnauthorized } from "@/lib/medusa/request"
+import {
+  clientIpHeaders,
+  isRateLimited,
+  isUnauthorized,
+  refusalCode,
+  storePath,
+} from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
 import { paymentSession, SESSION_FIELDS } from "@/lib/payment"
 import { readCart } from "@/lib/data/bag"
@@ -63,9 +81,20 @@ const REFUSALS = {
     message:
       "The payment window didn't open, so nothing is ordered. Try again, or choose cash on delivery.",
   },
+  presses: {
+    code: "rate_limited",
+    message: "That's a lot of tries. Wait up to 10 minutes, then try again.",
+  },
 } as const
 
-type Refusal = (typeof REFUSALS)[keyof typeof REFUSALS]
+/**
+ * What a press says when it can't go on: one of the press's own refusals, a total that moved, or a
+ * refusal of the backend's in the shared words, such as a reason to refuse cash (ADR 0100).
+ */
+type PressRefusal =
+  | (typeof REFUSALS)[keyof typeof REFUSALS]
+  | ReturnType<typeof totalChanged>
+  | Readonly<{ code: ErrorCode; message: string }>
 
 /** What a press of Pay or Place order answers, when it doesn't open another page. */
 export type PaymentState =
@@ -77,7 +106,7 @@ export type PaymentState =
     }>
   | Readonly<{
       ok: false
-      code: Refusal["code"] | "invalid_address" | GuardCode
+      code: PressRefusal["code"] | "invalid_address" | GuardCode
       message: string
       /** Each refused field's sentence. */
       errors?: Readonly<Partial<Record<AddressFieldName, string>>>
@@ -122,15 +151,22 @@ async function keepInAccount(
   }
 }
 
+/**
+ * Says how the cart is delivered, and answers the cart with its total. Medusa works the way to
+ * deliver's price out: the form sends neither.
+ */
+async function deliver(cartId: string, option_id: string, as: Bearer) {
+  const fields = "id,total,payment_collection.id"
+  return (await medusa().store.cart.addShippingMethod(cartId, { option_id }, { fields }, as)).cart
+}
+
 /** Says how the cart is delivered and paid. Answers Medusa's payment session, or null without one. */
 async function openSession(cartId: string, option_id: string, provider_id: string, as: Bearer) {
-  const { cart, payment } = medusa().store
-  // Medusa works the way to deliver's price out. The form sends neither.
-  const fields = "id,payment_collection.id"
-  const withMethod = await cart.addShippingMethod(cartId, { option_id }, { fields }, as)
+  const { payment } = medusa().store
+  const cart = await deliver(cartId, option_id, as)
   try {
     // A payment session says how the shopper pays. Its amount is the cart's total, from Medusa.
-    const opened = await payment.initiatePaymentSession(withMethod.cart, { provider_id }, {}, as)
+    const opened = await payment.initiatePaymentSession(cart, { provider_id }, {}, as)
     const sessions = opened.payment_collection.payment_sessions
     return sessions?.find((session) => session.provider_id === provider_id) ?? null
   } catch (error) {
@@ -157,6 +193,42 @@ async function complete(cartId: string, as: Bearer): Promise<void> {
 }
 
 /**
+ * Places a cash order in one request to the backend, and opens its page (ADR 0100). The backend
+ * refuses it when the bag comes to another total than `shown`, the one the page showed: `due` is
+ * the total the bag comes to now. Comes back with what the shopper reads for a refusal.
+ */
+async function placeCashOrder(
+  cartId: string,
+  shown: Paise,
+  due: Paise,
+  as: Bearer
+): Promise<PressRefusal> {
+  const body: PaymentAttemptBody = { provider: "cod", total_paise: shown }
+  let placed: PaymentAttemptAnswer
+  try {
+    placed = await medusa().client.fetch<PaymentAttemptAnswer>(
+      storePath`/store/carts/${cartId}/payment-attempts`,
+      // The backend counts presses by the shopper's address, so each one carries it.
+      { method: "POST", body, headers: { ...as, ...(await clientIpHeaders()) } }
+    )
+  } catch (error) {
+    if (isRateLimited(error)) return REFUSALS.presses
+    const code = refusalCode(error)
+    // The session ended between the page and the press. The bag waits for the sign-in.
+    if (code === "sign_in_required") redirect(signInPath("/checkout"))
+    if (code === "total_changed") return totalChanged(due)
+    // Any other refusal with a shared code, such as a reason to refuse cash, in its own words.
+    if (code) return { code, message: customerMessage(code) }
+    // Medusa refused the order in its own words, such as an order hook's: nothing is ordered.
+    if (error instanceof FetchError && error.status === 400) return REFUSALS.order
+    throw error
+  }
+  // The bag is an order now, so this browser forgets the cart.
+  await clearCartId()
+  redirect(`/order/confirmed/${placed.order.id}`)
+}
+
+/**
  * Pay and Place order: the form on /checkout posts the mobile number, and a saved address's id or a
  * new address's fields. Cash places the order, and paying online answers what Razorpay's window
  * needs. A refused field comes back with its sentence, and every refusal with every field as it was
@@ -176,7 +248,7 @@ export async function startPayment(
   // A saved address's press posts no new address, so a refusal gives the page's own back.
   const opened = checkoutChoice(checkout.address, checkout.customer, checkout.saved).defaults
   const fields = formData.get("address_id") ? { ...opened, phone: typed.phone } : typed
-  const refuse = (refusal: Refusal) => ({ ok: false, ...refusal, fields }) as const
+  const refuse = (refusal: PressRefusal) => ({ ok: false, ...refusal, fields }) as const
   const choice = chooseAddress(formData, checkout)
   if (choice === "gone") {
     // Deleted since the page opened: the page reads the account again, without it.
@@ -219,8 +291,11 @@ export async function startPayment(
   if (standing) await complete(cart.id, as)
 
   if (formData.get("payment") === CASH_ON_DELIVERY) {
-    if (await openSession(cart.id, delivery.id, CASH_ON_DELIVERY, as)) await complete(cart.id, as)
-    return refuse(REFUSALS.order)
+    const due = toPaise((await deliver(cart.id, delivery.id, as)).total)
+    const shown = shownTotal(formData)
+    // A page left open since before the checkout sent its total: the page reads it again.
+    if (shown === null) return refuse(totalChanged(due))
+    return refuse(await placeCashOrder(cart.id, shown, due, as))
   }
   // A form posted before the page's script ran has no window to open.
   if (!(await headers()).has("next-action")) return refuse(REFUSALS.window)
