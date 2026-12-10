@@ -28,31 +28,27 @@ import { readDelivery } from "@/lib/data/delivery"
 import { readNewest } from "@/lib/data/pieces"
 import { readSession } from "@/lib/data/session"
 import { orderSums, type Delivery } from "@/lib/delivery"
-import { pageContainer, phoneInset8 } from "@/lib/layout"
+import {
+  pageContainer,
+  phoneInset8,
+  summaryColumns,
+  summaryMainColumn,
+  summarySideColumn,
+} from "@/lib/layout"
 import type { Piece } from "@/lib/piece"
 
 // A bag belongs to one shopper, so a search engine is asked to leave this page out.
 export const metadata: Metadata = { title: "Your bag", robots: { index: false, follow: false } }
 
-// From 1,024 px the lines take columns 1 to 7 of twelve, 24 px apart, and the summary columns 9 to
-// 12; below, the summary follows the lines 40 px under them. A wrapping flex row draws the columns.
-// With 24 px gaps a column is (100% - 16.5rem) / 12, so the lines' basis, seven columns and six
-// gaps, is 7/12 of the row less 0.625rem; the gap between them, the eighth column and its two gaps,
-// is 1/12 of the row and 1.625rem; and the summary takes the rest. When the summary would be
-// narrower than 16rem, as with the text enlarged, the lines' basis grows to the whole row (the
-// shortfall times 999, held to the row by its max-width), so the summary goes under them.
-const COLUMNS = "mt-8 lg:flex lg:flex-wrap lg:gap-x-[calc(100%/12+1.625rem)] lg:gap-y-10"
-// The lines' column, with the changed bag's notice over the lines while it shows.
-const LINES_COLUMN =
-  "max-w-measure lg:max-w-full lg:min-w-0 lg:flex-[0_1_max(700%/12-0.625rem,(17rem-100%/3)*999)]"
-// Lines are rows of comparable data, so 1 px jute rules part them and nothing boxes them. The list
-// is a container, so a line can give way to the room the list has (LINE).
+// The lines, with the changed bag's notice over them while it shows, take the summary's main column
+// (summaryColumns in lib/layout.ts). Lines are rows of comparable data, so 1 px jute rules part
+// them and nothing boxes them. The list is a container, so a line can give way to the room the
+// list has (LINE).
 const LINES = "@container divide-y-1 divide-jute border-y-1 border-jute"
 // From 1,024 px the summary stays in view while a long bag's lines scroll, 24 px under the top of
 // the screen, on a screen tall enough to hold it (40rem). Slice 23, which pins the header's row,
 // moves the 24 px under the row.
-const SUMMARY =
-  "mt-10 max-w-measure lg:mt-0 lg:max-w-none lg:min-w-0 lg:flex-1 lg:self-start lg:top-6 lg:[@media(min-height:40rem)]:sticky"
+const SUMMARY = `${summarySideColumn} lg:self-start lg:top-6 lg:[@media(min-height:40rem)]:sticky`
 // A line (DESIGN.md, Bag line): the photograph in a column of its own, 64 px wide, 144 px from
 // 1,024 px, and the words beside it. Below 768 px the form takes the line's whole width under
 // both; from 768 px it sits under the words, the photograph spanning both rows, and the words'
@@ -302,8 +298,8 @@ function BagWithLines({
         <p className="text-lead text-dust">{pieces(bag.count)}</p>
         <KeepBrowsing className="-mr-2 ml-auto max-md:hidden" />
       </div>
-      <div className={COLUMNS}>
-        <div className={LINES_COLUMN}>
+      <div className={`${summaryColumns} mt-8`}>
+        <div className={summaryMainColumn}>
           {change ? <ChangedBag change={change} /> : null}
           <ul role="list" className={LINES}>
             {lines.map((line, index) => (

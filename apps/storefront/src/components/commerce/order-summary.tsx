@@ -12,16 +12,19 @@ const AMOUNT =
 /**
  * The order summary (DESIGN.md, Order summary): a khadi panel with a transparent edge that forced
  * colours paint, 1 px jute rules between its rows, every amount at the right in Bricolage 700 with
- * tabular figures, and the total, when there is one, last in the Price role. What follows the sums
- * comes as children.
+ * tabular figures, and the total, when there is one, in the Price role. An order's refunds follow
+ * the total, a row each, so a refund never lowers it (ADR 0101). What follows the sums comes as
+ * children.
  */
 export function OrderSummary({
   rows,
   total,
+  refunds = [],
   children,
 }: {
   rows: readonly SummaryRow[]
   total: SummaryRow | null
+  refunds?: readonly SummaryRow[]
   children?: ReactNode
 }) {
   return (
@@ -45,6 +48,13 @@ export function OrderSummary({
             <dd className={`${AMOUNT} text-price`}>{total.amount}</dd>
           </div>
         ) : null}
+        {/* Two refunds may start on one day, so their rows are told apart by their place. */}
+        {refunds.map((row, index) => (
+          <div key={index} className={ROW}>
+            <dt>{row.label}</dt>
+            <dd className={AMOUNT}>{row.amount}</dd>
+          </div>
+        ))}
       </dl>
       {children}
     </section>
