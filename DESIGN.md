@@ -598,7 +598,7 @@ Each growing size ramps through its phone, 1,024px and 1,440px sizes: one line t
 
 **The One Capitals Rule.** Sentence case everywhere. The Label role (12px capitals tracked 0.08em) is the only exception, and its copy is still typed in sentence case and capitalised by the style, so a screen reader reads words, not letters. It never sits above a heading as a kicker or eyebrow.
 
-**The Rupee Rule.** Every amount is the one price element: Bricolage 700 with tabular figures, the rupee sign, Indian grouping, no paise and no space after the sign (₹750, ₹13,100, ₹1,25,000). A zero is written "Free" and no amount is ever negative.
+**The Rupee Rule.** Every amount is the one price element: Bricolage 700 with tabular figures, the rupee sign, Indian grouping, no paise unless the amount has them (₹4,912.63), and no space after the sign (₹750, ₹13,100, ₹1,25,000). A zero is written "Free". The one amount below zero is an amount taken off, a discount or a refund, written with the minus sign U+2212 before the rupee sign (−₹100).
 
 **The Chalk Is Warmth Rule.** At most one Kalam aside in a page's body, plus the footer's "Phir milenge!", each from a closed list and marked `lang="hi-Latn"`. The page reads the same without it. Chalk is never a button, a price, a fact, an error, legal text or an email, and it never carries a name or a count.
 
