@@ -5,6 +5,7 @@ MetadataStorage.clear()
 // Made-up Razorpay keys. A developer's .env may hold real test keys, and no test may meet those.
 process.env.RAZORPAY_KEY_ID = "rzp_test_notARealKey"
 process.env.RAZORPAY_KEY_SECRET = "not-a-real-secret"
+process.env.RAZORPAY_WEBHOOK_SECRET = "not-a-real-webhook-secret"
 
 // A storefront address that fetch refuses to open: port 9 is one of the Fetch standard's bad
 // ports. A change a test makes then never reaches a storefront that runs on this machine, such as

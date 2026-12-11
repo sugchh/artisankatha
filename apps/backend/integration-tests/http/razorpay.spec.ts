@@ -4,7 +4,7 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import RazorpayProvider from "../../src/modules/razorpay/service"
 import { checkoutSteps } from "../helpers/cart"
-import { standInRazorpay } from "../helpers/razorpay"
+import { standInRazorpay, type Delivery } from "../helpers/razorpay"
 
 jest.setTimeout(60 * 1000)
 
@@ -14,6 +14,10 @@ beforeEach(() => razorpay.reset())
 
 // Made with openssl: printf 'order_Test1|pay_Test1' | openssl dgst -sha256 -hmac 'not-a-real-secret'
 const SIGNATURE = "74f9b9a673d10e8c49d1667be8e68af36a04d251654238ce8f3cd9d4e8ba660b"
+const WEBHOOK = "/hooks/payment/razorpay_razorpay"
+// Medusa's route answers a delivery at once, and its subscriber reads it 5 seconds later.
+const WEBHOOK_DELAY_MS = 5_000
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 medusaIntegrationTestRunner({
   testSuite: ({ api, getContainer }) => {
@@ -43,7 +47,8 @@ medusaIntegrationTestRunner({
 
         const { session } = await startToPay(cart, key)
 
-        const body = { amount: 84900, currency: "INR", receipt: session.id }
+        const notes = { medusa_session_id: session.id }
+        const body = { amount: 84900, currency: "INR", receipt: session.id, notes }
         expect(razorpay.asked).toEqual([{ call: "POST /orders", body }])
       })
 
@@ -74,19 +79,23 @@ medusaIntegrationTestRunner({
 
     describe("a Razorpay payment", () => {
       it.each([
-        ["nobody paid", []],
-        ["less was paid", [{ amount: 100 }]],
-        ["the payment failed", [{ status: "failed" as const }]],
-        ["the money is in another currency", [{ currency: "USD" }]],
-        ["the payment is for another order", [{ order_id: "order_2" }]],
-      ])("makes no order when %s", async (_, payments) => {
+        ["nobody paid", [], /has not been paid/],
+        ["less was paid", [{ amount: 100 }], /amount does not match/],
+        ["the payment failed", [{ status: "failed" as const }], /has not been paid/],
+        ["the money is in another currency", [{ currency: "USD" }], /currency does not match/],
+        ["the payment is for another order", [{ order_id: "order_2" }], /does not belong/],
+      ])("makes no order when %s", async (_, payments, why) => {
         const { cart, key } = await cartToPayFor()
         await startToPay(cart, key)
         payments.forEach((payment) => razorpay.pay(payment))
 
         const { data } = await complete(cart, key)
 
-        expect(data.type).toBe("cart")
+        // Medusa answers the cart and the reason when nothing is paid yet, and refuses when a
+        // payment pays for something else (the old provider's INVALID_DATA, ADR 0103).
+        const answer = data as { message?: string; error?: { message: string } }
+        expect(data).not.toHaveProperty("order")
+        expect(answer.message ?? answer.error?.message).toMatch(why)
       })
 
       it("makes an order that is paid, when Razorpay holds the whole amount", async () => {
@@ -255,9 +264,118 @@ medusaIntegrationTestRunner({
 
         await payments.refundPayment({ payment_id: payment.id, amount: 100 })
 
-        const refunds = razorpay.asked.filter(({ call }) => call.endsWith("/refund"))
-        const body = { amount: 10000, receipt: expect.stringMatching(/^ref_/) }
-        expect(refunds).toEqual([{ call: "POST /payments/pay_Test1/refund", body }])
+        const refunds = razorpay.asked.filter(({ call }) => call.includes("/refund"))
+        const receipt = expect.stringMatching(/^ref_/)
+        const body = { amount: 10000, receipt, speed: "optimum", notes: {} }
+        expect(refunds).toEqual([
+          { call: "GET /payments/pay_Test1/refunds", body: {} },
+          { call: "POST /payments/pay_Test1/refund", body },
+        ])
+      })
+    })
+
+    describe("a delivery from Razorpay's webhook", () => {
+      /** Sends a delivery as Razorpay does: its bytes as they were signed, and its headers. */
+      async function send({ body, headers }: Delivery, path = WEBHOOK) {
+        const { status } = await api.post(path, body, { headers, validateStatus: () => true })
+        return status
+      }
+
+      /** The orders that a cart became: none, or one. */
+      async function ordersOf(cart: string) {
+        const query = getContainer().resolve(ContainerRegistrationKeys.QUERY)
+        const fields = ["order_id"]
+        const { data } = await query.graph({
+          entity: "order_cart",
+          fields,
+          filters: { cart_id: cart },
+        })
+        return data.map(({ order_id }) => String(order_id))
+      }
+
+      /** Waits for the cart's order, which Medusa makes a few seconds after the delivery. */
+      async function orderOf(cart: string) {
+        for (let tries = 0; tries < 40; tries += 1) {
+          const [order] = await ordersOf(cart)
+          if (order) return order
+          await sleep(500)
+        }
+        throw new Error("No order came from the delivery.")
+      }
+
+      it("makes the order of a paid cart whose browser never comes back", async () => {
+        const { cart, key } = await cartToPayFor()
+        await startToPay(cart, key)
+        razorpay.pay()
+
+        expect(await send(razorpay.deliver("order.paid"))).toBe(200)
+
+        const order = await orderOf(cart)
+        const payments = await getContainer().resolve(Modules.PAYMENT).listPayments({})
+        expect(payments).toEqual([
+          expect.objectContaining({ provider_id: RAZORPAY, captured_at: expect.anything() }),
+        ])
+        // The browser comes back after the delivery: its press gets the order Medusa made.
+        const { data } = await complete(cart, key)
+        expect(data).toMatchObject({ type: "order", order: { id: order } })
+      })
+
+      it("makes one order however often, and in whatever order, the deliveries and the press come", async () => {
+        const { cart, key } = await cartToPayFor()
+        await startToPay(cart, key)
+        razorpay.pay({ id: "pay_Failed", status: "failed" })
+        razorpay.pay()
+
+        for (const event of ["order.paid", "payment.captured", "payment.failed", "order.paid"]) {
+          expect(await send(razorpay.deliver(event))).toBe(200)
+        }
+        const { data } = await complete(cart, key)
+        await sleep(WEBHOOK_DELAY_MS + 3_000)
+
+        expect(await ordersOf(cart)).toEqual([data.order.id])
+        expect(await getContainer().resolve(Modules.PAYMENT).listPayments({})).toHaveLength(1)
+        expect(razorpay.asked.filter(({ call }) => call.includes("/refund"))).toEqual([])
+      })
+
+      it("makes no order, of this cart or another, from a delivery whose session the bag dropped", async () => {
+        // Another shopper's paid cart, which Medusa's own workflow would complete in its place.
+        const { cart: another, key, region, variant } = await cartToPayFor()
+        await startToPay(another, key)
+        razorpay.pay({ id: "pay_Another" })
+        const cart = await cartOf(variant, 1, region, key)
+        await startToPay(cart, key)
+        razorpay.pay({ id: "pay_Dropped" })
+        // The bag changes while Razorpay's window is open, so Medusa drops the session.
+        const more = { variant_id: variant, quantity: 1 }
+        await api.post(`/store/carts/${cart}/line-items`, more, key)
+
+        expect(await send(razorpay.deliver("order.paid"))).toBe(200)
+        await sleep(WEBHOOK_DELAY_MS + 3_000)
+
+        expect(await ordersOf(another)).toEqual([])
+        expect(await ordersOf(cart)).toEqual([])
+      })
+
+      it("refuses a delivery that Razorpay didn't sign before Medusa keeps it, and makes nothing", async () => {
+        const { cart, key } = await cartToPayFor()
+        await startToPay(cart, key)
+        razorpay.pay()
+        const paid = razorpay.deliver("order.paid")
+        const { "x-razorpay-signature": _signature, ...unsigned } = paid.headers
+
+        for (const forged of [
+          { ...paid, headers: unsigned },
+          { ...paid, headers: { ...unsigned, "x-razorpay-signature": "0".repeat(64) } },
+          razorpay.deliver("order.paid", "another-secret"),
+          // The same event written another way: the signature is over the bytes as they came.
+          { ...paid, body: JSON.stringify(JSON.parse(paid.body), null, 2) },
+        ]) {
+          expect(await send(forged)).toBe(400)
+        }
+        expect(await send(paid, "/hooks/payment/cod_cod")).toBe(404)
+        await sleep(WEBHOOK_DELAY_MS + 3_000)
+
+        expect(await ordersOf(cart)).toEqual([])
       })
     })
   },

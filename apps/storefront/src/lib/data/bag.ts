@@ -38,22 +38,29 @@ const CartAnswer = z.object({
 })
 
 /**
- * The open cart that the cookie names, with the bag's fields and any more asked for, or null. The
- * read carries the session's token, or the one given, since a cart with a customer answers no other.
+ * The cart that the cookie names, open or already an order, with the bag's fields and any more
+ * asked for, or null. The read carries the session's token, or the one given, since a cart with a
+ * customer answers no other.
  */
-export async function readCart(more: readonly string[] = [], as?: Bearer) {
+export async function readStoredCart(more: readonly string[] = [], as?: Bearer) {
   const id = await readCartId()
   if (!id) return null
   try {
     const fields = [CART_FIELDS, ...more].join(",")
     const path = storePath`/store/carts/${id}`
     const { cart } = await readStore(CartAnswer, path, { fields }, as ?? (await sessionHeaders()))
-    return cart.completed_at ? null : cart
+    return cart
   } catch (error) {
     // Medusa no longer has this cart, or it is another customer's: the shopper has no bag.
     if (isNotFound(error)) return null
     throw error
   }
+}
+
+/** The open cart that the cookie names, or null: a cart that is an order is no bag. */
+export async function readCart(more: readonly string[] = [], as?: Bearer) {
+  const cart = await readStoredCart(more, as)
+  return cart?.completed_at ? null : cart
 }
 
 /**

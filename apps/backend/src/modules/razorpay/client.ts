@@ -1,69 +1,203 @@
-import { MedusaError } from "@medusajs/framework/utils"
+import type { Logger } from "@medusajs/framework/types"
 import { z } from "@medusajs/framework/zod"
 
-/** The store's Razorpay account. The key's id is public, and its secret never leaves the backend. */
-export type RazorpayKeys = Readonly<{ keyId: string; keySecret: string }>
-
-const API = "https://api.razorpay.com/v1"
+/** Razorpay's API. The tests give the client another address. */
+export const RAZORPAY_API = "https://api.razorpay.com/v1"
 const TIMEOUT_MS = 10_000
+
+type RazorpayErrorKind = "unavailable" | "refused"
+
+/** Razorpay couldn't be used: it was down, slow or busy (`unavailable`), or it said no (`refused`). */
+export class RazorpayError extends Error {
+  constructor(
+    readonly kind: RazorpayErrorKind,
+    message: string
+  ) {
+    super(message)
+    this.name = "RazorpayError"
+  }
+}
 
 // What the store reads of Razorpay's answers. Everything else is dropped here, so the payer's
 // email, phone and UPI id reach neither Medusa's database nor a log. Amounts are in paise.
+const Paise = z.number().int().nonnegative()
+// Razorpay sends notes as an object, or as an empty list when there are none.
+const Notes = z
+  .unknown()
+  .transform((notes): Record<string, string> =>
+    typeof notes === "object" && notes !== null && !Array.isArray(notes)
+      ? Object.fromEntries(Object.entries(notes).filter(([, note]) => typeof note === "string"))
+      : {}
+  )
 const Order = z.object({
   id: z.string(),
-  amount: z.number().int(),
+  amount: Paise,
   currency: z.string(),
   receipt: z.string().nullable(),
+  status: z.string(),
 })
 const Payment = z.object({
   id: z.string(),
   order_id: z.string().nullable(),
-  amount: z.number().int(),
+  amount: Paise,
   currency: z.string(),
   status: z.enum(["created", "authorized", "captured", "refunded", "failed"]),
+  method: z.string().nullable(),
+  created_at: z.number(),
+  notes: Notes,
 })
-const Payments = z.object({ items: z.array(Payment) })
-const Refund = z.object({ id: z.string(), status: z.string() })
+const Refund = z
+  .object({
+    id: z.string(),
+    payment_id: z.string(),
+    amount: Paise,
+    receipt: z.string().nullable(),
+    status: z.enum(["pending", "processed", "failed"]),
+    acquirer_data: z.record(z.string(), z.unknown()).nullish(),
+  })
+  .transform(({ acquirer_data, ...refund }) => {
+    // The bank's reference for the refund, once it has one: what a shopper quotes to their bank.
+    const { utr, arn, rrn } = acquirer_data ?? {}
+    const reference = [utr, arn, rrn].find((one) => typeof one === "string" && one !== "")
+    return { ...refund, utr_or_arn: typeof reference === "string" ? reference : null }
+  })
+const listOf = <T extends z.ZodType>(item: T) => z.object({ items: z.array(item) })
+// Razorpay's refusal: a code and a description, when it sends them.
+const Refusal = z
+  .object({ error: z.object({ code: z.string(), description: z.string() }).partial() })
+  .partial()
+  .catch({})
+
+/**
+ * What the store reads of a webhook delivery: its event, and the order or the payment it is about,
+ * each with its notes. `order.paid` carries both, and a payment's own events carry the payment.
+ */
+export const WebhookDelivery = z.object({
+  event: z.string(),
+  payload: z.object({
+    order: z
+      .object({ entity: z.object({ id: z.string(), amount_paid: Paise, notes: Notes }) })
+      .optional(),
+    payment: z
+      .object({
+        entity: z.object({ order_id: z.string().nullable(), amount: Paise, notes: Notes }),
+      })
+      .optional(),
+  }),
+})
 
 export type RazorpayOrder = z.infer<typeof Order>
 export type RazorpayPayment = z.infer<typeof Payment>
+export type RazorpayRefund = z.infer<typeof Refund>
+
+type Notes = Readonly<Record<string, string>>
+type NewOrder = Readonly<{ amount: number; currency: "INR"; receipt: string; notes: Notes }>
+type NewRefund = Readonly<{ amount: number; receipt: string; speed: "optimum"; notes: Notes }>
 
 /** The calls that the store makes to Razorpay. */
-export function razorpayClient({ keyId, keySecret }: RazorpayKeys) {
-  const key = Buffer.from(`${keyId}:${keySecret}`).toString("base64")
+export type RazorpayApi = ReturnType<typeof createRazorpayClient>
 
-  /** Asks once. A failure names the call and the status, and never the key or Razorpay's words. */
-  async function ask<T>(call: string, answer: z.ZodType<T>, path: string, body?: object) {
-    const response = await fetch(`${API}${path}`, {
-      method: body ? "POST" : "GET",
-      headers: { authorization: `Basic ${key}`, "content-type": "application/json" },
-      body: body && JSON.stringify(body),
+type ClientDeps = Readonly<{
+  baseUrl: string
+  keyId: string
+  keySecret: string
+  logger: Pick<Logger, "warn">
+  fetch?: typeof fetch
+}>
+
+type Call = Readonly<{ name: string; path: string; body?: object }>
+
+/** Razorpay's API on the store's key. The key's id is public, and its secret never leaves here. */
+export function createRazorpayClient({
+  baseUrl,
+  keyId,
+  keySecret,
+  logger,
+  fetch = globalThis.fetch,
+}: ClientDeps) {
+  const authorization = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`
+  // A log line names the call and the status, never the key, the address or an id.
+  const warn = (call: Call, what: string) => logger.warn(`razorpay ${call.name} ${what}`)
+
+  /** One request. Nothing comes back when the network fails or Razorpay takes too long. */
+  async function once(call: Call): Promise<Response | null> {
+    const headers = { authorization, ...(call.body && { "content-type": "application/json" }) }
+    return fetch(`${baseUrl}${call.path}`, {
+      method: call.body ? "POST" : "GET",
+      headers,
+      body: call.body && JSON.stringify(call.body),
       signal: AbortSignal.timeout(TIMEOUT_MS),
-    }).catch(() => null)
-    const read = response?.ok ? answer.safeParse(await response.json().catch(() => null)) : null
-    if (!read?.success) {
-      const why = response ? `answered ${response.status}` : "didn't answer"
-      throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, `Razorpay ${why} to ${call}.`)
+    }).catch(() => {
+      warn(call, "network failure")
+      return null
+    })
+  }
+
+  const busy = (response: Response | null) =>
+    !response || response.status === 429 || response.status >= 500
+  const statusOf = (response: Response | null) => response?.status ?? "failure"
+
+  /** Asks Razorpay, and reads its answer in the shape the store expects, or throws. */
+  async function ask<T extends z.ZodType>(call: Call, answer: T): Promise<z.output<T>> {
+    let response = await once(call)
+    // A read can be asked again. A write can't: a second order, capture or refund isn't the same
+    // request.
+    if (!call.body && busy(response)) {
+      warn(call, `retry after ${statusOf(response)}`)
+      response = await once(call)
+    }
+    if (!response || busy(response)) {
+      warn(call, `unavailable ${statusOf(response)}`)
+      throw new RazorpayError("unavailable", `Razorpay is unavailable (${call.name})`)
+    }
+    const json: unknown = await response.json().catch(() => null)
+    if (!response.ok) {
+      const { code, description } = Refusal.parse(json).error ?? {}
+      warn(call, `refused ${response.status}${code ? ` ${code}` : ""}`)
+      const why = description ?? response.status
+      throw new RazorpayError("refused", `Razorpay refused the request (${call.name}): ${why}`)
+    }
+    const read = answer.safeParse(json)
+    if (!read.success) {
+      warn(call, "unreadable answer")
+      throw new RazorpayError("unavailable", `Razorpay answered ${call.name} in an unknown shape`)
     }
     return read.data
   }
 
+  const at = (id: string) => encodeURIComponent(id)
+
   return {
-    createOrder: (order: Readonly<{ amount: number; currency: "INR"; receipt?: string }>) =>
-      ask("create an order", Order, "/orders", order),
+    createOrder: (order: NewOrder) =>
+      ask({ name: "createOrder", path: "/orders", body: order }, Order),
 
-    order: (orderId: string) => ask("read an order", Order, `/orders/${orderId}`),
+    order: (orderId: string) => ask({ name: "order", path: `/orders/${at(orderId)}` }, Order),
 
-    /** Every payment that was tried on the order, the failed ones too. */
-    orderPayments: async (orderId: string) =>
-      (await ask("list an order's payments", Payments, `/orders/${orderId}/payments`)).items,
-
-    capture: (payment: RazorpayPayment) => {
-      const { id, amount, currency } = payment
-      return ask("capture a payment", Payment, `/payments/${id}/capture`, { amount, currency })
+    /** Every payment tried on the order, the failed ones too, in the order they were made. */
+    async orderPayments(orderId: string): Promise<RazorpayPayment[]> {
+      const call = { name: "orderPayments", path: `/orders/${at(orderId)}/payments` }
+      const { items } = await ask(call, listOf(Payment))
+      return items.sort((a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id))
     },
 
-    refund: (paymentId: string, refund: Readonly<{ amount: number; receipt?: string }>) =>
-      ask("refund a payment", Refund, `/payments/${paymentId}/refund`, refund),
+    payment: (paymentId: string) =>
+      ask({ name: "payment", path: `/payments/${at(paymentId)}` }, Payment),
+
+    capture(paymentId: string, amount: number, currency: string) {
+      const call = { name: "capture", path: `/payments/${at(paymentId)}/capture` }
+      return ask({ ...call, body: { amount, currency } }, Payment)
+    },
+
+    refund(paymentId: string, refund: NewRefund) {
+      return ask(
+        { name: "refund", path: `/payments/${at(paymentId)}/refund`, body: refund },
+        Refund
+      )
+    },
+
+    async paymentRefunds(paymentId: string): Promise<RazorpayRefund[]> {
+      const call = { name: "paymentRefunds", path: `/payments/${at(paymentId)}/refunds` }
+      return (await ask(call, listOf(Refund))).items
+    },
   }
 }

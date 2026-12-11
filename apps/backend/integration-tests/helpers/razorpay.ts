@@ -1,8 +1,30 @@
+import { createHmac } from "node:crypto"
+
 import type { RazorpayPayment } from "../../src/modules/razorpay/client"
 
 const API = "https://api.razorpay.com/v1"
 
-type Order = { id: string; amount: number; currency: string; receipt: string }
+type Order = {
+  id: string
+  amount: number
+  currency: string
+  receipt: string
+  status: string
+  notes: Record<string, string>
+}
+type Payment = RazorpayPayment & { email: string }
+// A refund as Razorpay sends it: the bank's reference sits in its acquirer's data.
+type Refund = {
+  id: string
+  payment_id: string
+  amount: number
+  receipt: string
+  status: "processed"
+  acquirer_data: { arn: string | null }
+}
+
+/** What a webhook delivery is: its bytes as Razorpay signed them, and its headers. */
+export type Delivery = Readonly<{ body: string; headers: Record<string, string> }>
 
 /**
  * A Razorpay for the tests. It answers the store's requests in place of the network, and it
@@ -10,25 +32,37 @@ type Order = { id: string; amount: number; currency: string; receipt: string }
  */
 export function standInRazorpay() {
   const orders: Order[] = []
-  let payments: (RazorpayPayment & { email: string })[] = []
+  let payments: Payment[] = []
+  let refunds: Refund[] = []
   let meanwhile: (() => Promise<void>) | null = null
   const asked: { call: string; body: Record<string, unknown> }[] = []
 
-  function newOrder(body: Record<string, unknown>): Order {
-    const { amount, receipt } = body
+  function newOrder({ amount, receipt, notes }: Record<string, unknown>): Order {
     const id = `order_Test${orders.length + 1}`
-    orders.push({ id, amount: Number(amount), currency: "INR", receipt: String(receipt) })
+    const order = { id, amount: Number(amount), currency: "INR", receipt: String(receipt) }
+    orders.push({ ...order, status: "created", notes: notes as Record<string, string> })
     return orders[orders.length - 1]
+  }
+
+  function newRefund(payment_id: string, { amount, receipt }: Record<string, unknown>): Refund {
+    const id = `rfnd_Test${refunds.length + 1}`
+    const refund = { id, payment_id, amount: Number(amount), receipt: String(receipt) }
+    refunds.push({ ...refund, status: "processed", acquirer_data: { arn: null } })
+    return refunds[refunds.length - 1]
   }
 
   function answer(call: string, body: Record<string, unknown>): object | null {
     if (call === "POST /orders") return newOrder(body)
-    const [, what, id, detail] = call.split("/")
+    const [method, what, id, detail] = call.split(/ \/|\//)
     if (what === "orders" && detail === "payments") return { items: payments }
     if (what === "orders") return orders.find((order) => order.id === id) ?? null
-    if (detail === "refund") return { id: "rfnd_Test1", status: "processed" }
     const payment = payments.find((made) => made.id === id)
-    return payment ? Object.assign(payment, { status: "captured" }) : null
+    if (!payment) return null
+    if (detail === "refunds") return { items: refunds.filter((made) => made.payment_id === id) }
+    if (detail === "refund") return newRefund(payment.id, body)
+    if (method === "POST" && detail === "capture")
+      return Object.assign(payment, { status: "captured" })
+    return payment
   }
 
   globalThis.fetch = async (input, init) => {
@@ -51,19 +85,49 @@ export function standInRazorpay() {
   return {
     asked,
     /** The shopper pays in Razorpay's window: the order's whole amount, unless a test says less. */
-    pay(details: Partial<RazorpayPayment> = {}) {
+    pay(details: Partial<Payment> = {}) {
       const order = orders[orders.length - 1]
-      const payment: RazorpayPayment & { email: string } = {
+      const payment: Payment = {
         id: "pay_Test1",
         order_id: order.id,
         amount: order.amount,
         currency: order.currency,
         status: "captured",
+        method: "upi",
+        created_at: 1_790_000_000 + payments.length,
+        notes: {},
         email: "asha@example.com",
         ...details,
       }
       payments.push(payment)
       return payment
+    },
+    /**
+     * The delivery Razorpay sends about the last order: an event, its payload, and the signature of
+     * those bytes with the webhook's secret. `order.paid` carries the order and its payment, and a
+     * payment's own events carry the payment alone.
+     */
+    deliver(event: string, secret = String(process.env.RAZORPAY_WEBHOOK_SECRET)): Delivery {
+      const order = orders[orders.length - 1]
+      const payment = payments.filter(({ order_id }) => order_id === order.id).at(-1)
+      const paid = { ...order, entity: "order", status: "paid", amount_paid: order.amount }
+      const payload = {
+        payment: { entity: { ...payment, entity: "payment" } },
+        ...(event === "order.paid" && { order: { entity: paid } }),
+      }
+      const contains = Object.keys(payload)
+      const body = JSON.stringify({
+        entity: "event",
+        account_id: "acc_Test1",
+        event,
+        contains,
+        payload,
+      })
+      const signature = createHmac("sha256", secret).update(body).digest("hex")
+      return {
+        body,
+        headers: { "content-type": "application/json", "x-razorpay-signature": signature },
+      }
     },
     /** Does this while Razorpay makes its next order, before it answers. */
     meanwhile(act: () => Promise<void>) {
@@ -73,6 +137,7 @@ export function standInRazorpay() {
     reset() {
       orders.length = 0
       payments = []
+      refunds = []
       meanwhile = null
       asked.length = 0
     },
