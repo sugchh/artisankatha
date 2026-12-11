@@ -14,7 +14,10 @@ import { readBag } from "@/lib/data/bag"
 import { readFirstCategory } from "@/lib/data/category"
 import { readAvailable, readPiece, readSimilar } from "@/lib/data/pieces"
 import { pageContainer } from "@/lib/layout"
+import { env } from "@/lib/env"
 import { stockLine } from "@/lib/piece"
+import { productMetadata } from "@/lib/seo/canonical"
+import { JsonLd, productJsonLd } from "@/lib/seo/json-ld"
 
 type Props = Readonly<{ params: Promise<{ handle: string }> }>
 
@@ -34,11 +37,15 @@ const BUY_COLUMN =
 // Nothing of this page shows before its reads answer, so it may block (ADR 0048).
 export const instant = false
 
-/** The tab's title: the piece's name, or "Page not found" for a handle the stall doesn't have. */
+/**
+ * What a search engine and a link's preview read: the piece's name, its description's first
+ * sentence, its own address and its first photograph as the card. A handle the stall doesn't have
+ * is "Page not found".
+ */
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { handle } = await params
   const piece = await readPiece(handle)
-  return { title: piece ? piece.title : "Page not found" }
+  return piece ? productMetadata(piece) : { title: "Page not found" }
 }
 
 /**
@@ -64,6 +71,7 @@ export default async function PiecePage({ params }: Props) {
   const trail = [CRUMBS.home, CRUMBS.shop, ...(category ? [categoryCrumb(category)] : [])]
   return (
     <div className={`${pageContainer} py-12`}>
+      <JsonLd data={productJsonLd(piece, available, env().public.siteUrl)} />
       <div className="lg:grid lg:grid-cols-12 lg:gap-x-6">
         <div className={GALLERY_CELL}>
           <PageBreadcrumb trail={trail} />

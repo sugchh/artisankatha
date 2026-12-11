@@ -1,5 +1,17 @@
+import type { Metadata } from "next"
+
 import { JustInSection } from "@/components/editorial/just-in"
 import { Plate } from "@/components/editorial/plate"
+import { env } from "@/lib/env"
+import { JsonLd, organizationJsonLd, websiteJsonLd } from "@/lib/seo/json-ld"
+
+// The home's words for a search result are the owner's, from the old store. Its social card is
+// the brand card, so it sets no openGraph (ADR 0104).
+export const metadata: Metadata = {
+  description:
+    "Handmade craft pieces from India, each listed with its craft, its place and what you'll receive.",
+  alternates: { canonical: "/" },
+}
 
 // Nothing of this page shows before its reads answer, so it may block (ADR 0048).
 export const instant = false
@@ -10,8 +22,11 @@ export const instant = false
 // load before the scripts do (ADR 0047). The space under the last section is the home's section
 // step: 48 px on a phone, 64 px from 1,024 px and 96 px from 1,440 px.
 export default function Home() {
+  const origin = env().public.siteUrl
   return (
     <div className="pb-12 lg:pb-16 xl:pb-24">
+      <JsonLd data={organizationJsonLd(origin)} />
+      <JsonLd data={websiteJsonLd(origin)} />
       <Plate />
       <JustInSection />
     </div>

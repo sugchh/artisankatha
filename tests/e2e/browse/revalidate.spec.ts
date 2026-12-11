@@ -140,7 +140,9 @@ test("a stock change in Admin shows on the stock line at the next request, and S
   await expect(add).toBeVisible()
 })
 
-test.skip("slice 44: a stock change through the inventory routes shows on the page at the next request after the webhook", async ({
+// It reads a craft's page, which comes with slice 41; the search engines' lesson left it waiting
+// (ADR 0104).
+test.skip("slice 41: a stock change through the inventory routes shows on the page at the next request after the webhook", async ({
   request,
 }) => {
   const stock = await stockOf(api, HANDLE)

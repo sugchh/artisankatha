@@ -21,6 +21,8 @@ vi.mock("next/link", () => ({
   ),
 }))
 
+vi.mock("@/lib/env", () => ({ env: () => ({ public: { siteUrl: "https://artisankatha.test" } }) }))
+
 const TEXTILES = { name: "Textiles", path: "/shop/textiles" }
 
 describe("a page's trail", () => {
@@ -72,5 +74,33 @@ describe("a page's trail", () => {
 
     expect(back).toMatch(/href="\/shop"/)
     expect(back).toMatch(/<span class="sr-only">Back to <\/span>All pieces/)
+  })
+
+  // The trail a shopper reads is the one a search engine reads (ADR 0104).
+  it("states the same steps as a BreadcrumbList after the landmark, the page shown included", () => {
+    const markup = renderToStaticMarkup(
+      <PageBreadcrumb trail={[CRUMBS.home, CRUMBS.shop]} page={TEXTILES} />
+    )
+    const data = markup.match(/<\/nav><script type="application\/ld\+json">(.*)<\/script>$/)?.[1]
+
+    expect(JSON.parse(data ?? "null")).toEqual({
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: "Home", item: "https://artisankatha.test/" },
+        {
+          "@type": "ListItem",
+          position: 2,
+          name: "All pieces",
+          item: "https://artisankatha.test/shop",
+        },
+        {
+          "@type": "ListItem",
+          position: 3,
+          name: "Textiles",
+          item: "https://artisankatha.test/shop/textiles",
+        },
+      ],
+    })
   })
 })

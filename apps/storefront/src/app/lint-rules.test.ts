@@ -26,7 +26,7 @@ import { beforeAll, describe, expect, it } from "vitest"
 // The old repo's test, brought in lesson 40. Its owner decisions, 04 and 05
 // sections and ADR numbers are the old repo's; here eslint.config.mjs names
 // DESIGN.md's sections instead (ADR 0037). The link and route rules wait for
-// slice 29 and the social card rule for slice 44, with what they guard. Four
+// slice 29, with what they guard; the social card rule came with lesson 98. Four
 // classes the theme doesn't make yet wait for the slices that bring them.
 
 const APP = new URL("./", import.meta.url)
@@ -355,7 +355,7 @@ describe("the raw HTML rule", () => {
   })
 })
 
-describe.skip("slice 44: the social card rule", () => {
+describe("the social card rule", () => {
   const code = 'export const metadata = { title: "Help", openGraph: { title: "Help" } }\n'
 
   it("rejects openGraph outside the social card's builder", async () => {

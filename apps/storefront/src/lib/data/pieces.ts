@@ -89,6 +89,12 @@ export async function readNewest(count: number): Promise<Piece[]> {
   }
 }
 
+/** The handle of every piece in the stall, newest first, for the sitemap: no read of its own. */
+export async function readStallHandles(): Promise<string[]> {
+  await connection()
+  return (await stall()).map((piece) => piece.handle)
+}
+
 /**
  * The pieces a piece's page offers as similar. They are worked out from the cached stall and the
  * cached categories, so they cost no read of their own, and the page asks for them beside the
