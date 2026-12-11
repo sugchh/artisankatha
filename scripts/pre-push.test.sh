@@ -1,12 +1,14 @@
 #!/bin/sh
 # npm run test:scripts: proves the pre-push hook refuses a push that updates
 # or deletes main, master or develop before it checks anything, however the
-# push was written, and runs check:clean for every other branch head pushed
-# (ADR 0013). Each case feeds the hook the lines git writes to its stdin,
-# from a directory standing for the repository's root; a stub npm on PATH
-# records the hook's calls, so no check runs. The old cases for a v* tag come
-# in whole and wait for slice 83, the release, which gives the hook its
-# release-tag check (Issue 64): search for "slice 83:".
+# push was written, runs check:clean for every other branch head pushed
+# (ADR 0013), and runs the release-tag check for every v* tag, never
+# check:clean, stopping the push when the check refuses the tag (ADR 0106).
+# Each case feeds the hook the lines git writes to its stdin, from a
+# directory standing for the repository's root; a stub npm on PATH and a stub
+# tag check in that directory's scripts/ record the hook's calls, so no check
+# runs. The old cases that run the real tag check with the release preflight
+# wait for slice 83, the release workflow: search for "slice 83:".
 set -eu
 # The fixture's own git commands must not follow an inherited GIT_DIR.
 # shellcheck disable=SC2046
@@ -74,9 +76,8 @@ run_hook "refs/heads/a $sha refs/heads/a $zero" "refs/heads/b $other refs/heads/
 [ "$(calls)" = "$(printf 'run check:clean -- %s\nrun check:clean -- %s' "$sha" "$other")" ] ||
   fail "the hook ran '$(calls)'; it must check both heads, and no deletion"
 
-if false; then # slice 83: the release-tag check of a v* tag, three cases
 # A release tag runs the release-tag check on the object git pushes, and
-# never check:clean (ADR-314).
+# never check:clean (ADR 0106).
 run_hook "refs/tags/v1.0.0 $tag refs/tags/v1.0.0 $zero" ||
   fail "the hook refused a release tag the check takes"
 [ "$(calls)" = "check-release-tag v1.0.0 $tag" ] ||
@@ -95,7 +96,6 @@ run_hook "refs/heads/feature/x $sha refs/heads/feature/x $zero" "refs/tags/v1.0.
   fail "the hook refused a branch head pushed with a release tag"
 [ "$(calls)" = "$(printf 'check-release-tag v1.0.0 %s\nrun check:clean -- %s' "$tag" "$sha")" ] ||
   fail "the hook ran '$(calls)'; it must check the tag, then run check:clean on the head"
-fi
 
 # Deleting a tag, and pushing a tag outside v*, which starts no release: no
 # check.
@@ -150,5 +150,5 @@ push_release || fail "the hook refused a tag whose commit passed the release pre
 [ -z "$(calls)" ] || fail "the hook ran '$(calls)' for a release tag"
 fi
 
-[ "$status" -eq 0 ] && echo "pre-push.test: main, master and develop are refused before any check, and other branch heads are checked; 5 cases for a v* tag wait for slice 83"
+[ "$status" -eq 0 ] && echo "pre-push.test: main, master and develop are refused before any check, other branch heads are checked, and v* tags pass the release-tag check; 2 cases wait for slice 83"
 exit "$status"
