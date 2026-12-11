@@ -54,6 +54,7 @@ const Shape = z.object({
     .regex(/^rzp_(test|live)_[A-Za-z0-9]+$/, "a Razorpay key id (rzp_test_… or rzp_live_…)")
     .optional(),
   RAZORPAY_KEY_SECRET: z.string().optional(),
+  RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
 })
 type Values = z.infer<typeof Shape>
 
@@ -72,7 +73,7 @@ type RuntimeConfig = Readonly<{
   /** What the storefront's POST /api/revalidate asks for: the same value in both apps. */
   revalidateSecret: string
   /** Absent: the store takes cash only (ADR 0010). */
-  razorpay: Readonly<{ keyId: string; keySecret: string }> | undefined
+  razorpay: Readonly<{ keyId: string; keySecret: string; webhookSecret: string }> | undefined
 }>
 
 export type BackendConfig = Readonly<{ phase: "build"; appEnv: AppEnv }> | RuntimeConfig
@@ -81,7 +82,7 @@ export type BackendConfig = Readonly<{ phase: "build"; appEnv: AppEnv }> | Runti
 // storefront asks for the third (ADR 0050).
 const OWN_SECRETS = ["JWT_SECRET", "COOKIE_SECRET", "REVALIDATE_SECRET"] as const
 // Any secret, the store's own or Razorpay's, is refused when it is a placeholder.
-const SECRETS = [...OWN_SECRETS, "RAZORPAY_KEY_SECRET"] as const
+const SECRETS = [...OWN_SECRETS, "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"] as const
 const PLACEHOLDER = /supersecret|changeme|your_|replace_|generate_/i
 // The web addresses whose pages may call the backend from a browser.
 const ORIGIN_LISTS = ["STORE_CORS", "ADMIN_CORS", "AUTH_CORS"] as const
@@ -166,21 +167,24 @@ function markedFaults(values: Values): string[] {
   return faults
 }
 
-// Both of Razorpay's keys, or neither: a store without them takes cash only. A test key
-// belongs outside production, and a live key in it.
+// Razorpay's key, its secret and the webhook's secret, all three or none: a store without them
+// takes cash only. A test key belongs outside production, and a live key in it.
 function razorpayKeys(values: Values, appEnv: AppEnv, violations: string[]) {
   const { RAZORPAY_KEY_ID: keyId, RAZORPAY_KEY_SECRET: keySecret } = values
+  const { RAZORPAY_WEBHOOK_SECRET: webhookSecret } = values
   const expected = appEnv === "production" ? "rzp_live_" : "rzp_test_"
   if (keyId !== undefined && !keyId.startsWith(expected)) {
     const where = appEnv === "production" ? "in" : "outside"
     violations.push(`RAZORPAY_KEY_ID: a ${expected} key ${where} production`)
   }
-  if (keyId === undefined && keySecret === undefined) return undefined
-  if (keyId === undefined || keySecret === undefined) {
-    violations.push("RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET: both or neither")
+  const given = [keyId, keySecret, webhookSecret].filter((value) => value !== undefined).length
+  if (given === 0) return undefined
+  if (keyId === undefined || keySecret === undefined || webhookSecret === undefined) {
+    const names = "RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET"
+    violations.push(`${names}: all three or none`)
     return undefined
   }
-  return Object.freeze({ keyId, keySecret })
+  return Object.freeze({ keyId, keySecret, webhookSecret })
 }
 
 // A blank value is an unset value: `NAME=` in an env file loads as "".
