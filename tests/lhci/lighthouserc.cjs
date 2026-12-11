@@ -13,9 +13,10 @@ const { chromium } = require("@playwright/test")
 // full speed and works out what that phone would paint, in about 10 s a run. That estimate counts
 // every script that ran before the largest paint, so it read the shop at 2.4 s where Chrome
 // slowed paints it at 1.5 s. So the second pass loads each page whose largest paint is a
-// photograph again, at its #slowed address, with the throttling applied as the old repo applied
-// it (its ADR-112): Chrome itself is slowed while the page loads, in about 22 s a run. That
-// page's LCP comes from the second pass, and every other number from the first (ADR 0044).
+// photograph, or streams in behind a skeleton, again at its #slowed address, with the throttling
+// applied as the old repo applied it (its ADR-112): Chrome itself is slowed while the page loads,
+// in about 22 s a run. That page's LCP comes from the second pass, and every other number from the
+// first (ADR 0044, ADR 0101).
 //
 // The browser is the Chromium that the browser tests pin through Playwright, launched without
 // its sandbox as Playwright launches it: it loads this stack's pages and nothing else. Lighthouse
@@ -23,7 +24,14 @@ const { chromium } = require("@playwright/test")
 // through Puppeteer, so session.cjs can sign a row in before each load. Two lines that no
 // assertion here can read come from the reports after the runs: lcp-image.mjs weighs the images,
 // and own-script.mjs each row's JavaScript.
-const { KB, PAGES, slowedUrlOf, thirdPartyLine, urlOf } = require("./budgets.cjs")
+const {
+  KB,
+  PAGES,
+  lcpFromSlowedLoad,
+  slowedUrlOf,
+  thirdPartyLine,
+  urlOf,
+} = require("./budgets.cjs")
 
 // The CPU slowdown that makes this host the phone the rows mean, measured by calibrate.mjs just
 // before the runs (the old ADR-128): 4x on the laptop the rows were set on, less on a slower
@@ -36,14 +44,15 @@ if (!(cpuSlowdownMultiplier >= 1)) {
 }
 
 // The pass: simulated unless LHCI_THROTTLING says devtools, and nothing else. The simulated pass
-// loads every row, and the devtools pass each row with `photo` at its #slowed address.
+// loads every row, and the devtools pass each row with `photo` or `streams` at its #slowed
+// address.
 const throttlingMethod = process.env.LHCI_THROTTLING ?? "simulate"
 if (!["simulate", "devtools"].includes(throttlingMethod)) {
   throw new Error(`LHCI_THROTTLING is ${throttlingMethod}: leave it unset, or set it to devtools`)
 }
 const urls =
   throttlingMethod === "devtools"
-    ? PAGES.filter((page) => page.photo).map(slowedUrlOf)
+    ? PAGES.filter(lcpFromSlowedLoad).map(slowedUrlOf)
     : PAGES.map(urlOf)
 
 const exactly = (url) => `^${url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`
@@ -68,9 +77,10 @@ const best = (maxNumericValue, level = "error") => [
 const TIMING_SLACK = 1.25
 const past = (budget) => Math.round(budget * TIMING_SLACK)
 
-// The load whose LCP a row is held to: a photograph's page at its slowed load, every other page
-// on the estimate. The TBT and the bytes of every row come from the estimate.
-const lcpUrlOf = (page) => (page.photo ? slowedUrlOf(page) : urlOf(page))
+// The load whose LCP a row is held to: a photograph's page and a page that streams at its slowed
+// load, every other page on the estimate. The TBT and the bytes of every row come from the
+// estimate.
+const lcpUrlOf = (page) => (lcpFromSlowedLoad(page) ? slowedUrlOf(page) : urlOf(page))
 
 module.exports = {
   ci: {

@@ -29,7 +29,10 @@ const slowdownFor = (benchmarkIndex) =>
 // A row with `photo` is a page whose largest paint is a photograph. Lighthouse's estimate counts
 // every script that ran before the photograph painted in its fast load, so such a page loads a
 // second time with Chrome itself slowed, at its address with `#slowed`, and its LCP comes from
-// that load (ADR 0044).
+// that load (ADR 0044). A row with `streams` is a page whose largest paint streams in behind a
+// skeleton. React shows what streams in no sooner than 300 ms after the page's first paint, so in
+// the fast load the scripts have run first, and the estimate counts them too: its LCP comes from
+// the slowed load as well (ADR 0101).
 //
 // A row with `slice` waits for that slice: its page doesn't exist yet, or it doesn't yet do what
 // the old page did when the row was set (ADR 0026). The other rows load on every run.
@@ -56,7 +59,7 @@ const ROWS = [
   },
   // The old page told a visitor without its cookie how to find the order. Ours sends a visitor
   // to Sign in, and tells a signed-in shopper whose account has no such order (ADR 0101).
-  { path: "/order/confirmed/1", ...ORDER_PAGES, session: true },
+  { path: "/order/confirmed/1", ...ORDER_PAGES, session: true, streams: true },
   { path: "/order/view", ...ORDER_PAGES, slice: 68 },
   { path: "/login", ...ORDER_PAGES },
   { path: "/register", ...ORDER_PAGES },
@@ -95,7 +98,13 @@ const thirdPartyLine = (page) => (BEACON_LOADS && page.beacon !== false ? BEACON
 
 const urlOf = (page) => `${STOREFRONT_URL}${page.path}`
 
-/** The address of a photograph's page for its load with Chrome slowed. */
+/**
+ * Whether a row's LCP comes from its load with Chrome slowed: a photograph's page, or a page that
+ * streams.
+ */
+const lcpFromSlowedLoad = (page) => Boolean(page.photo || page.streams)
+
+/** The address of a page for its load with Chrome slowed. */
 const slowedUrlOf = (page) => `${urlOf(page)}#slowed`
 
 module.exports = {
@@ -107,5 +116,6 @@ module.exports = {
   slowdownFor,
   thirdPartyLine,
   urlOf,
+  lcpFromSlowedLoad,
   slowedUrlOf,
 }

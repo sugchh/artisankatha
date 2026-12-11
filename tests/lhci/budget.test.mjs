@@ -12,6 +12,7 @@ const HOME = `${STOREFRONT_URL}/`
 const SHOP = `${STOREFRONT_URL}/shop`
 const PIECE = `${STOREFRONT_URL}/products/sky-blue-floral-diary`
 const BAG = `${STOREFRONT_URL}/bag`
+const ORDER = `${STOREFRONT_URL}/order/confirmed/1`
 
 // The rows' 4x was set on a laptop that scores about 3,000 on Lighthouse's benchmark (ADR 0045).
 test("a runner faster than the laptop gets the laptop's 4x, not more", () => {
@@ -39,13 +40,15 @@ test("every page loads on Lighthouse's estimate", () => {
   assert.deepEqual(configFor("simulate").collect.url, PAGES.map(urlOf))
 })
 
-// The empty bag's largest paint is a photograph since lesson 80 (ADR 0084).
-test("the home, the shop, the piece's page and the empty bag load again, with Chrome itself slowed (ADR 0044)", () => {
+// The empty bag's largest paint is a photograph since lesson 80 (ADR 0084). The order's page
+// streams its sentence in behind a skeleton since lesson 96 (ADR 0101).
+test("the home, the shop, the piece's page, the empty bag and the order's page load again, with Chrome itself slowed (ADR 0044)", () => {
   assert.deepEqual(configFor("devtools").collect.url, [
     `${HOME}#slowed`,
     `${SHOP}#slowed`,
     `${PIECE}#slowed`,
     `${BAG}#slowed`,
+    `${ORDER}#slowed`,
   ])
 })
 
@@ -60,6 +63,20 @@ test("a photograph's page takes its LCP from the slowed load, and its TBT from t
   assert.equal(lines("largest-contentful-paint", `${SHOP}#slowed`), 2)
   assert.equal(lines("total-blocking-time", SHOP), 2)
   assert.equal(lines("total-blocking-time", `${SHOP}#slowed`), 0)
+})
+
+// Pull request 228's check read the order's page at 2,543, 2,561 and 2,595 ms on the estimate:
+// React shows what streams in 300 ms after the first paint, and by then the scripts had run.
+test("a page that streams takes its LCP from the slowed load, and its TBT from the estimate", () => {
+  const { assertMatrix } = configFor("simulate").assert
+  const lines = (audit, url) =>
+    assertMatrix.filter(
+      (entry) => audit in entry.assertions && new RegExp(entry.matchingUrlPattern).test(url)
+    ).length
+  assert.equal(lines("largest-contentful-paint", ORDER), 0)
+  assert.equal(lines("largest-contentful-paint", `${ORDER}#slowed`), 2)
+  assert.equal(lines("total-blocking-time", ORDER), 2)
+  assert.equal(lines("total-blocking-time", `${ORDER}#slowed`), 0)
 })
 
 // Chrome shares the runner's two CPUs with the stack, which only ever adds blocking time to a

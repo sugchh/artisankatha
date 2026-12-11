@@ -24,6 +24,7 @@ Until lesson 96, the order's page read the shopper's own order list from Medusa'
 - `confirmation-page.test.tsx` changes where it pinned the old page's way of reading. The old page read the order of an order cookie, and its last case asked for a number that wasn't the cookie's. It now asks for an account with no such order, and for no session, which goes to Sign in. A photograph is a plain img (ADR 0060), so `getImageProps` stands in for next/image and an img carries its width and height. Its email case waits for slice 63, and its "What happens next" case for slice 68.
 - The old `order-view-page.test.tsx` comes with slices 56 and 68: each of its cases renders the order link's page or the account's.
 - The speed budget's `/order/confirmed/1` row loads with a session: the old page told a visitor without its cookie how to find the order, and ours tells a signed-in shopper whose account has no such order.
+- That row takes its LCP from the load with Chrome slowed, as a photograph's page does (ADR 0044), and its other numbers from the estimate. Its largest paint is the sentence under "Your order", which streams in behind the skeleton, and React 19.3 shows what streams in no sooner than 300 ms after the page's first paint. In Lighthouse's fast load the scripts have run by then, so the estimate counts them all: pull request 228's check read 2,543, 2,561 and 2,595 ms there, over the 2.5 s line, where the fast loads that painted the sentence in the first paint read about 0.9 s.
 
 ## Considered options
 
@@ -34,6 +35,7 @@ Until lesson 96, the order's page read the shopper's own order list from Medusa'
 
 ## Consequences
 
+- The check's slowed pass loads one row more, three loads of about 22 s.
 - Issue 52's last open read is closed. Medusa's `POST /store/returns` still takes any order's id with no token (Issue).
 - "We've emailed the details" waits for the order emails (slice 63), and "What happens next" with its two ways to write and the order's link for the order link (slice 68). The business record's support contact comes with the information pages (slice 46).
 - The cash call's panel says the store calls before it packs a cash order. The operator records the call in Create shipment (slice 65); until then the panel shows while the order is placed.
