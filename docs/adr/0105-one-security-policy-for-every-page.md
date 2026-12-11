@@ -1,0 +1,29 @@
+---
+status: accepted
+---
+
+# One security policy for every page, and an upgrade to https only on an https site
+
+Until lesson 99 the storefront sent no security headers: any site could frame a page, a browser could guess a file's type, and a page could load a script from any host. Lesson 99 brings slice 45 from the old store, `lib/security-headers.ts`, sent through `next.config.ts`, and fixes Issue 13.
+
+- Every answer that can be a document takes five headers: the Content Security Policy, Strict-Transport-Security, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` and a Permissions-Policy that turns off the camera, the microphone, the location and Topics. The build's own files under `/_next/static` take only HSTS and nosniff, since a browser applies the other three to a document alone. `next build` works the headers out and writes them into the build, as the old store's did.
+- The policy is one string for every page. On 11 December 2026 the owner chose it over a new nonce for each request. Next.js's guide says a nonce needs every page rendered on each request, and that Partial Prerendering can't work with one, so the static shells of ADR 0048 would go. So `script-src` allows `'unsafe-inline'` for Next.js's own inline scripts, as Next.js's "Without Nonces" policy and the old store's ADR-38 do. The other rules still hold: `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`, a form posts only to the store and Razorpay, and a script, a photograph or a request reaches only the hosts the policy names. The one raw HTML the storefront writes is the structured data, escaped (ADR 0104).
+- `style-src` allows `'unsafe-inline'` too, which answers Issue 13's question of 23 November. Next.js writes style attributes into the server's HTML, and a hash for each attribute (`'unsafe-hashes'`) would break on the next one a page gains.
+- Razorpay's hosts are the old store's, which it checked with real payments: its script and its risk check (`checkout.razorpay.com`, `cdn.razorpay.com`), its window as a frame (`api.razorpay.com`, `checkout.razorpay.com`), its redirect mode's form (`api.razorpay.com`), its log and its pictures (`*.razorpay.com`). `lumberjack.razorpay.com` stays beside the wildcard, as in the old string. In lesson 99's rehearsal the real script with a made-up key opened its window and broke no rule. The store opens the window without the redirect mode, so the form's host stays only until a real test payment shows that nothing posts from the page (lesson 99's Issue).
+- Cloudflare's hosts wait for their slices: the bot check's `challenges.cloudflare.com` (slice 55) and the visitor count's `static.cloudflareinsights.com` and `cloudflareinsights.com` (slice 79). A policy that names a host the store doesn't use lets an injected script use it.
+- `upgrade-insecure-requests` is sent only when the site's own address is https. The old store sent it always. On the browser tests' http stack Chrome then sent the router's redirect from `/login/ended` to `https://localhost:3091`, which has no https, so the request failed, the page loaded `/login/ended` again without its cookie, and Sign in lost its "You've been signed out" line. An http site has no https to upgrade to, so the directive can only break it. The store on its own https address sends the old policy.
+- The development server alone adds `'unsafe-eval'`, which React needs there to rebuild a server error's stack (Next.js's guide). `next.config.ts` reads it from the phase Next.js passes to the config, `PHASE_DEVELOPMENT_SERVER`, and not from `NODE_ENV`: a shell can set `NODE_ENV=development` by hand, and a build made in it would send eval to every shopper.
+- HSTS asks for two years, every subdomain and the preload list, as the old store's does. A browser ignores it over http, so development and the check need no exception. Round 4 sends it from the store's own address for the first time. Once a domain is on the preload list, every subdomain must answer over https for months, so round 4 decides the first `max-age` and the preload there, before the store goes live (lesson 99's Issue).
+
+## Tests
+
+- `lib/security-headers.test.ts`: the old file, changed in two places. Each call names the site's address, since the policy reads its scheme, and a case of the store's own asks for no upgrade on an http site. The three cases that compare the whole policy compare it with the old one less Cloudflare's hosts (`TODAYS_CSP`): slices 55 and 79 each take their line out, and then it is the old policy. The case for a development machine with uploads on R2 waits for slice 33.
+- `tests/e2e/browse/security-headers.spec.ts`, the store's own: the five headers on a page, the same policy on a redirect, a missing address and a route handler, and only HSTS and nosniff on a file of the build; pages that break no rule of the policy, signed out and signed in with a piece in the bag, and a move by a link; and Razorpay's script, frame and log let in while a script from another host is refused. Razorpay's hosts answer from Playwright.
+- `account/sign-in.spec.ts` guards the redirect: its "session ended" case failed while the http stack sent `upgrade-insecure-requests`.
+
+## Considered options
+
+- A new nonce for each request, from `proxy.ts`. Rejected by the owner: every page would render on each request, and the static shells, the cache and the speed budgets that rest on them would go.
+- Next.js's experimental Subresource Integrity. Rejected: it hashes the build's script files, and Next.js's inline scripts, which carry each page's data, still need `'unsafe-inline'`.
+- Cloudflare's hosts now, so the test keeps the old string whole. Rejected: the store loads nothing from them until slices 55 and 79.
+- No `upgrade-insecure-requests` at all. Rejected: on the store's https address it turns any http request a page makes into https, and the old store sends it there.

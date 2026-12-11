@@ -1,7 +1,9 @@
 import { runningAppEnv } from "@artisankatha/shared"
 import type { NextConfig } from "next"
+import { PHASE_DEVELOPMENT_SERVER } from "next/constants"
 
 import { parseStorefrontEnv } from "./src/lib/env"
+import { assetHeaders, securityHeaders } from "./src/lib/security-headers"
 
 // Next.js has read .env.local by now. A process that runs as development fills what that file
 // doesn't hold from .env.example. One that runs as none reads nothing more (ADR 0023).
@@ -29,4 +31,24 @@ const nextConfig: NextConfig = {
   },
 }
 
-export default nextConfig
+// Next.js calls this with the phase it runs in. The security headers (ADR 0105) are worked out when
+// the build runs, with the build's site and media addresses in the policy. Only next dev runs in
+// the development server's phase, whatever NODE_ENV a shell has set.
+export default function config(phase: string): NextConfig {
+  const options = {
+    siteUrl: site.siteUrl,
+    mediaUrl: site.mediaUrl,
+    development: phase === PHASE_DEVELOPMENT_SERVER,
+  }
+  return {
+    ...nextConfig,
+    async headers() {
+      return [
+        // Every answer that can be a document: a page, a route handler, a missing address.
+        { source: "/((?!_next/static/).*)", headers: securityHeaders(options) },
+        // The build's own files: a script, the stylesheet, a font.
+        { source: "/_next/static/:path*", headers: assetHeaders() },
+      ]
+    },
+  }
+}
