@@ -504,7 +504,7 @@ describe("parseBackendEnv in the run phase, production", () => {
     expect(config.phase === "run" && config.storefrontInternalUrl).toBe("http://storefront:3000")
   })
 
-  it.skip("slice 60: rejects a Razorpay test key and accepts a live group", () => {
+  it("rejects a Razorpay test key and accepts a live group", () => {
     const testKeys = {
       RAZORPAY_KEY_ID: "rzp_test_A1b2C3d4E5f6G7",
       RAZORPAY_KEY_SECRET: "razorpay-key-secret",
@@ -614,18 +614,27 @@ describe("the backend's settings today", () => {
     )
   })
 
-  it("takes both of Razorpay's keys or neither", () => {
-    const keys = { RAZORPAY_KEY_ID: "rzp_test_A1b2C3d4E5f6G7", RAZORPAY_KEY_SECRET: "a-key-secret" }
+  it("takes Razorpay's key, its secret and the webhook's secret, all three or none", () => {
+    const keys = {
+      RAZORPAY_KEY_ID: "rzp_test_A1b2C3d4E5f6G7",
+      RAZORPAY_KEY_SECRET: "a-key-secret",
+      RAZORPAY_WEBHOOK_SECRET: "a-webhook-secret",
+    }
     const config = parseBackendEnv(developmentValues(keys), "run")
 
     expect(config.phase === "run" && config.razorpay).toEqual({
       keyId: keys.RAZORPAY_KEY_ID,
       keySecret: keys.RAZORPAY_KEY_SECRET,
+      webhookSecret: keys.RAZORPAY_WEBHOOK_SECRET,
     })
     expect(Object.isFrozen(config)).toBe(true)
-    expect(refusal(developmentValues({ RAZORPAY_KEY_SECRET: "a-key-secret" }))).toContain(
-      "both or neither"
-    )
+    const { RAZORPAY_WEBHOOK_SECRET: _webhook, ...keysAlone } = keys
+    for (const part of [{ RAZORPAY_KEY_SECRET: "a-key-secret" }, keysAlone]) {
+      expect(refusal(developmentValues(part))).toContain("all three or none")
+    }
+    expect(
+      refusal(developmentValues({ ...keys, RAZORPAY_WEBHOOK_SECRET: "your_secret" }))
+    ).toContain("RAZORPAY_WEBHOOK_SECRET: a placeholder")
   })
 
   it("refuses .env.example's values in production, and starts on production's own", () => {
