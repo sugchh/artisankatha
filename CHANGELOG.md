@@ -4,6 +4,8 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
 ### Added
 
 - Each piece's page tells search engines its name, the first sentence of its description and its own address, gives its first photograph as the picture a shared link shows, and states its price and stock. Every other page shares the store's brand card, and the store answers `/robots.txt` and `/sitemap.xml`, which lists the home, the shop, every kind of piece and every piece.
