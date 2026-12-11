@@ -1,99 +1,550 @@
+import { BUSINESS, type OrderViewDTO } from "@artisankatha/shared"
 import { describe, expect, it } from "vitest"
 
-import { isOrderId, toOrder } from "./order"
+import {
+  codOrderView,
+  deliveredOrderView,
+  orderView,
+  packedOrderView,
+  shippedOrderView,
+} from "./order.fixtures"
+import {
+  codCallout,
+  everySteps,
+  lineWords,
+  orderLead,
+  orderSums,
+  timelineSteps,
+  totalWords,
+} from "./order"
 
-// An order as Medusa's list answers it, with the fields that readOrder asks for.
-const answered = {
-  display_id: 7,
-  status: "pending",
-  payment_status: "authorized",
-  item_total: 1500,
-  shipping_total: 99,
-  total: 1599,
-  items: [
-    {
-      id: "ordli_1",
-      title: "Default",
-      product_title: "Sky Blue Floral Diary",
-      quantity: 2,
-      total: 1500,
-    },
-  ],
-  shipping_address: {
-    first_name: "Asha",
-    last_name: "Rao",
-    phone: "+919876543210",
-    address_1: "Flat 4B, Rosewood Apartments",
-    address_2: "12 Lake Road",
-    city: "Kolkata",
-    province: "in-wb",
-    postal_code: "700019",
-  },
-  shipping_methods: [{ name: "Standard delivery" }],
-  payment_collections: [{ payments: [{ provider_id: "pp_cod_cod" }] }],
-}
+// The confirmation's and the order link's words for an order (05 §7.28,
+// §8.11, §8.12; ADR-140, ADR-152, ADR-174, ADR-176): the timeline's steps,
+// each with its date or the date it is expected, the tracking link and the
+// AWB on the way, the cash-on-delivery call's step and its panel before and
+// after the operator records it, the line under the order number on the
+// confirmation, the order stage's word and icon, the Invoice card's words,
+// how to ask for a cancellation or a return as the order stands, a line's
+// words on the confirmation and on an order's page, and the total's name.
+// The order pages' head, the placed line and the next step, and their
+// record are read on the pages themselves (order-view-page.test.tsx). The
+// sums, with the total at what the buyer was charged and each refund on its
+// own line under it (ADR-331). A date and its month are joined by a
+// non-breaking space (05 §3.6).
+//
+// The old store's order.test.ts whole. The words of the order link's page and the account's wait
+// for their slices, as their cases say (ADR 0011): the help section, a line's words there, the
+// placed line and WhatsApp with the order link (68), the stage's word with the account's orders
+// (56), the parcel's way with Create shipment (65), the invoice (64) and the reviews (73).
 
-describe("toOrder", () => {
-  it("shows the number, the pieces, Medusa's sums in paise, and how the shopper pays", () => {
-    expect(toOrder(answered)).toMatchObject({
-      number: 7,
-      money: "due",
-      lines: [{ id: "ordli_1", title: "Sky Blue Floral Diary", quantity: 2, total: 150000 }],
-      count: 2,
-      subtotal: 150000,
-      delivery: { name: "Standard delivery", fee: 9900 },
-      total: 159900,
-      payment: "Cash on delivery",
-    })
+const NBSP = " "
+const prepaid = orderView()
+
+const words = (order: OrderViewDTO) =>
+  timelineSteps(order).map(({ name, detail, state }) => [name, detail, state])
+
+/** The order with its delivered step expected between two other days. */
+const deliveredBetween = (from: string, to: string) =>
+  orderView({
+    steps: prepaid.steps.map((step) =>
+      step.step === "delivered" ? { ...step, expected: { from, to } } : step
+    ),
   })
 
-  it("writes the address as a label does, with the state's name and the phone in groups", () => {
-    expect(toOrder(answered).address).toEqual([
-      "Asha Rao",
-      "Flat 4B, Rosewood Apartments",
-      "12 Lake Road",
-      "Kolkata, West Bengal 700019",
-      "+91 98765 43210",
+/** The order as it reads when the courier gave no promise. */
+const withoutPromise = (order: OrderViewDTO): OrderViewDTO => ({
+  ...order,
+  promise: null,
+  steps: order.steps.map((step) => ({ ...step, expected: null })),
+})
+
+describe("timelineSteps", () => {
+  it("names an online order's four steps with the day it was placed and the days the rest are expected", () => {
+    expect(words(prepaid)).toEqual([
+      ["Placed", `Saturday 3${NBSP}October`, "done"],
+      ["Packed", `By Monday 5${NBSP}October`, "current"],
+      ["On its way", `Leaves by Monday 5${NBSP}October`, "upcoming"],
+      ["At your door", `Expected 7 to 11${NBSP}October`, "upcoming"],
     ])
   })
 
-  it("puts the landmark that the address keeps after its second line", () => {
-    const landmark = { metadata: { landmark: "Opposite the lake" } }
-    const shipping_address = { ...answered.shipping_address, ...landmark }
-    expect(toOrder({ ...answered, shipping_address }).address).toEqual([
-      "Asha Rao",
-      "Flat 4B, Rosewood Apartments",
-      "12 Lake Road",
-      "Opposite the lake",
-      "Kolkata, West Bengal 700019",
-      "+91 98765 43210",
+  it("puts the call before packing for cash on delivery, and asks for the cash at the door", () => {
+    expect(words(codOrderView(null))).toEqual([
+      ["Placed", `Saturday 3${NBSP}October`, "done"],
+      ["Confirmed with you", "By phone or WhatsApp, before we pack", "current"],
+      ["Packed", `By Monday 5${NBSP}October`, "upcoming"],
+      ["On its way", `Leaves by Monday 5${NBSP}October`, "upcoming"],
+      [
+        "At your door",
+        `Expected 7 to 11${NBSP}October. Pay ₹4,912.63 in cash at the door.`,
+        "upcoming",
+      ],
     ])
   })
 
-  it.each(["captured", "refunded"])("is paid when Medusa says %s", (payment_status) => {
-    expect(toOrder({ ...answered, payment_status }).money).toBe("paid")
+  it("says the cash was paid at the door once a cash-on-delivery order is delivered", () => {
+    const delivered = deliveredOrderView({ payment_method: "cod" })
+    expect(words(delivered).at(-1)).toEqual([
+      "At your door",
+      `Sunday 11${NBSP}October. Paid ₹4,912.63 in cash.`,
+      "done",
+    ])
+    expect(words(shippedOrderView({ payment_method: "cod" })).at(-1)).toEqual([
+      "At your door",
+      `Expected 7 to 11${NBSP}October. Pay ₹4,912.63 in cash at the door.`,
+      "current",
+    ])
   })
 
-  it("is paid online when Razorpay holds the money, captured or not", () => {
-    const payment_collections = [{ payments: [{ provider_id: "pp_razorpay_razorpay" }] }]
-    const order = toOrder({ ...answered, payment_collections })
-    expect(order).toMatchObject({ money: "online", payment: "Paid online" })
+  it("dates the call once the operator has recorded it, with packing current", () => {
+    expect(words(codOrderView("2026-10-04T06:30:00.000Z")).slice(1, 3)).toEqual([
+      ["Confirmed with you", `Sunday 4${NBSP}October`, "done"],
+      ["Packed", `By Monday 5${NBSP}October`, "current"],
+    ])
   })
 
-  it("owes nothing once it is cancelled", () => {
-    expect(toOrder({ ...answered, status: "canceled" }).money).toBe("cancelled")
+  it("names the making in the packed step when a piece is made to order", () => {
+    const items = [{ ...prepaid.items[0]!, made_to_order: true }]
+    expect(timelineSteps(orderView({ items }))[1]).toMatchObject({ name: "Made and packed" })
   })
 
-  it("stops when the read left a part out", () => {
-    expect(() => toOrder({ ...answered, items: undefined })).toThrow("must ask for items")
+  it("writes a window across two months, a window of one day, and no date when the courier gave no promise", () => {
+    expect(timelineSteps(deliveredBetween("2026-10-30", "2026-11-02"))[3]!.detail).toBe(
+      `Expected 30${NBSP}October to 2${NBSP}November`
+    )
+    expect(timelineSteps(deliveredBetween("2026-10-10", "2026-10-10"))[3]!.detail).toBe(
+      `Expected 10${NBSP}October`
+    )
+    expect(timelineSteps(withoutPromise(prepaid)).map((step) => step.detail)).toEqual([
+      `Saturday 3${NBSP}October`,
+      null,
+      null,
+      null,
+    ])
+    expect(timelineSteps(withoutPromise(codOrderView(null))).at(-1)!.detail).toBe(
+      "Pay ₹4,912.63 in cash at the door."
+    )
   })
 })
 
-describe("isOrderId", () => {
-  it("takes an order's id, and no other text", () => {
-    expect(isOrderId("order_01M893B4REXNBPYY93K2HTHQB5")).toBe(true)
-    for (const text of ["", "7", "cart_01M893B4REXNBPYY93K2HTHQB5", "order_01M8\u0000", "order_"]) {
-      expect(isOrderId(text)).toBe(false)
-    }
+describe("timelineSteps on the way", () => {
+  it.skip("slice 65: dates packed and on its way from the fulfilment, and carries the tracking page, the AWB and the courier's last scan on the way", () => {
+    const steps = timelineSteps(shippedOrderView())
+    expect(steps.map(({ name, detail, state }) => [name, detail, state])).toEqual([
+      ["Placed", `Saturday 3${NBSP}October`, "done"],
+      ["Packed", `Monday 5${NBSP}October`, "done"],
+      ["On its way", `Monday 5${NBSP}October`, "done"],
+      ["At your door", `Expected 7 to 11${NBSP}October`, "current"],
+    ])
+    // @ts-expect-error slice 65 brings the parcel's way on a step
+    expect(steps.map((step) => step.tracking)).toEqual([
+      null,
+      null,
+      {
+        url: "https://shiprocket.co/tracking/123456789012",
+        awb: "AWB 123456789012",
+        courierStatus: `In transit, Tuesday 6${NBSP}October`,
+      },
+      null,
+    ])
+  })
+
+  it.skip("slice 65: carries the tracking page from the moment the parcel is booked, before any scan, and none before that", () => {
+    // @ts-expect-error slice 65 brings the parcel's way on a step
+    expect(timelineSteps(packedOrderView())[2]!.tracking).toEqual({
+      url: "https://shiprocket.co/tracking/123456789012",
+      awb: "AWB 123456789012",
+      courierStatus: null,
+    })
+    // @ts-expect-error slice 65 brings the parcel's way on a step
+    expect(timelineSteps(prepaid).every((step) => step.tracking === null)).toBe(true)
+  })
+
+  it.skip("slice 65: reads a parcel delivered without a courier scan as on its way all the same, undated", () => {
+    const steps = timelineSteps(
+      deliveredOrderView({
+        steps: deliveredOrderView().steps.map((step) =>
+          step.step === "shipped" ? { ...step, done_on: null } : step
+        ),
+      })
+    )
+    expect(steps[2]).toMatchObject({ name: "On its way", detail: null, state: "done" })
+    expect(steps[3]).toMatchObject({ name: "At your door", detail: `Sunday 11${NBSP}October` })
+  })
+})
+
+describe("everySteps", () => {
+  it("folds the timeline's steps under the next step, and has none once the order is cancelled", () => {
+    expect(everySteps(prepaid)?.map(({ name }) => name)).toEqual([
+      "Placed",
+      "Packed",
+      "On its way",
+      "At your door",
+    ])
+    expect(everySteps(orderView({ stage: "cancelled" }))).toBeNull()
+    expect(everySteps({ ...codOrderView(null), stage: "cancelled" })).toBeNull()
+  })
+})
+
+describe("canWriteReview", () => {
+  it.skip("slice 73: lets the buyer write a review of a piece with none yet, or with one declined, and not while one waits or is up", () => {
+    const sent = { rating: 4, words: "Holds more than it looks." } as const
+    // @ts-expect-error slice 73 brings canWriteReview
+    expect(canWriteReview({ state: "can_write" })).toBe(true)
+    // A declined review frees the piece (ADR-296).
+    // @ts-expect-error slice 73 brings canWriteReview
+    expect(canWriteReview({ state: "declined", reason: null })).toBe(true)
+    // @ts-expect-error slice 73 brings canWriteReview
+    expect(canWriteReview({ state: "waiting", ...sent })).toBe(false)
+    // @ts-expect-error slice 73 brings canWriteReview
+    expect(canWriteReview({ state: "published", handle: "lidded-basket", ...sent })).toBe(false)
+    // A line not delivered, or read through the order link, has no review state.
+    // @ts-expect-error slice 73 brings canWriteReview
+    expect(canWriteReview(null)).toBe(false)
+    // @ts-expect-error slice 73 brings canWriteReview
+    expect(canWriteReview(undefined)).toBe(false)
+  })
+})
+
+describe("stageView", () => {
+  it.skip("slice 56: names where the order stands with its icon", () => {
+    // @ts-expect-error slice 56 brings stageView
+    expect(stageView(prepaid)).toEqual({ words: "Placed", icon: "clock" })
+    // @ts-expect-error slice 56 brings stageView
+    expect(stageView(packedOrderView())).toEqual({ words: "Packed", icon: "check" })
+    // @ts-expect-error slice 56 brings stageView
+    expect(stageView(shippedOrderView())).toEqual({ words: "On its way", icon: "truck" })
+    // @ts-expect-error slice 56 brings stageView
+    expect(stageView(deliveredOrderView())).toEqual({ words: "Delivered", icon: "circle-check" })
+    // @ts-expect-error slice 56 brings stageView
+    expect(stageView(orderView({ stage: "cancelled" }))).toEqual({
+      words: "Cancelled",
+      icon: "ban",
+    })
+  })
+})
+
+describe("invoiceWords", () => {
+  it.skip("slice 64: gives the invoice's number and the day it was issued, says when it is cancelled, and that it is not issued yet before", () => {
+    // @ts-expect-error slice 64 brings invoiceWords
+    expect(invoiceWords(packedOrderView())).toEqual({
+      line: `AK/26-27/000123, issued on 5${NBSP}October.`,
+      issued: true,
+    })
+    expect(
+      // @ts-expect-error slice 64 brings invoiceWords
+      invoiceWords(
+        packedOrderView({ invoice: { ...packedOrderView().invoice!, status: "cancelled" } })
+      )
+    ).toEqual({
+      line: `AK/26-27/000123, issued on 5${NBSP}October, cancelled.`,
+      issued: true,
+    })
+    // @ts-expect-error slice 64 brings invoiceWords
+    expect(invoiceWords(prepaid)).toEqual({ line: "Not issued yet.", issued: false })
+  })
+})
+
+describe("helpWords", () => {
+  const today = "2026-10-06"
+
+  it.skip("slice 68: says the order can be cancelled until it is packed, and how pieces come back after delivery", () => {
+    // @ts-expect-error slice 68 brings helpWords
+    expect(helpWords(prepaid, today)).toEqual({
+      rules: [
+        "You can cancel until your order is packed.",
+        "After delivery, you can return a piece within 7 days and we'll pick it up free.",
+      ],
+      // @ts-expect-error slice 46 brings the support contact
+      write: `Message us with order number 1042. We're here ${BUSINESS.support.hours}.`,
+    })
+  })
+
+  it.skip("slice 68: says a packed order can no longer be cancelled, and names the pieces that cannot come back", () => {
+    const items = [
+      prepaid.items[0]!,
+      { ...prepaid.items[1]!, title: "Kantha bedspread", made_to_order: true, returnable: false },
+    ]
+    // @ts-expect-error slice 68 brings helpWords
+    expect(helpWords(packedOrderView({ items }), today).rules).toEqual([
+      "It's packed, so you can't cancel it now.",
+      "After delivery, you can return a piece within 7 days and we'll pick it up free. Kantha bedspread was made to order for you, so it can't come back for a change of mind.",
+    ])
+    const listed = [
+      prepaid.items[0]!,
+      { ...prepaid.items[1]!, title: "Brass lamp", returnable: false },
+      { ...prepaid.items[1]!, title: "Dokra horse", returnable: false },
+    ]
+    // @ts-expect-error slice 68 brings helpWords
+    expect(helpWords(packedOrderView({ items: listed }), today).rules[1]).toBe(
+      "After delivery, you can return a piece within 7 days and we'll pick it up free. Brass lamp and Dokra horse can't come back for a change of mind, as their pages said."
+    )
+    // @ts-expect-error slice 68 brings helpWords
+    expect(helpWords(packedOrderView({ items: [listed[0]!, listed[1]!] }), today).rules[1]).toBe(
+      "After delivery, you can return a piece within 7 days and we'll pick it up free. Brass lamp can't come back for a change of mind, as its page said."
+    )
+    // @ts-expect-error slice 68 brings helpWords
+    expect(helpWords(shippedOrderView(), today).rules[0]).toBe(
+      "It's packed and on its way, so you can't cancel it now."
+    )
+  })
+
+  it.skip("slice 68: opens the return window on delivery and closes it 7 days after, keeping the door open for a piece that arrived wrong, while the next step asks for reviews", () => {
+    // @ts-expect-error slice 68 brings helpWords
+    expect(helpWords(deliveredOrderView(), "2026-10-12", 2).rules).toEqual([
+      `You can ask to return a piece until Sunday 18${NBSP}October and we'll pick it up free.`,
+    ])
+    // @ts-expect-error slice 68 brings helpWords
+    expect(helpWords(deliveredOrderView(), "2026-10-19", 1).rules).toEqual([
+      `The 7 days for a change-of-mind return have passed. If a piece arrived damaged or isn't what you ordered, write to us all the same.`,
+    ])
+  })
+
+  it.skip("slice 68: leaves a delivered order's return rule to the next step while it asks for no review, so the page says it once", () => {
+    // @ts-expect-error slice 68 brings helpWords
+    expect(helpWords(deliveredOrderView(), "2026-10-12")).toEqual({
+      rules: [],
+      // @ts-expect-error slice 46 brings the support contact
+      write: `Message us with order number 1042. We're here ${BUSINESS.support.hours}.`,
+    })
+  })
+
+  it.skip("slice 68: leaves a cancelled order's rules to the line under its number, which says it is cancelled", () => {
+    // @ts-expect-error slice 68 brings helpWords
+    expect(helpWords(orderView({ stage: "cancelled" }), today)).toEqual({
+      rules: [],
+      // @ts-expect-error slice 46 brings the support contact
+      write: `Message us with order number 1042 if anything is unclear. We're here ${BUSINESS.support.hours}.`,
+    })
+  })
+})
+
+describe("orderLead", () => {
+  it("says what was ordered, how it was paid and when it arrives", () => {
+    expect(orderLead(prepaid)).toBe(
+      `3 pieces, ₹4,912.63, paid online, reaching you 7 to 11${NBSP}October.`
+    )
+    expect(orderLead(codOrderView(null))).toBe(
+      `3 pieces, ₹4,912.63, cash on delivery, reaching you 7 to 11${NBSP}October.`
+    )
+  })
+
+  it("leaves the arrival out without a promise, and says a cancelled order is cancelled", () => {
+    expect(orderLead(withoutPromise(orderView({ items: [prepaid.items[0]!] })))).toBe(
+      "1 piece, ₹4,912.63, paid online."
+    )
+    expect(orderLead(orderView({ stage: "cancelled" }))).toBe("This order is cancelled.")
+  })
+})
+
+describe("codCallout", () => {
+  it("has nothing to say about an order paid online", () => {
+    expect(codCallout(prepaid)).toBeNull()
+  })
+
+  it("asks for one quick call first, on the number the shopper gave, before the operator records it", () => {
+    expect(codCallout(codOrderView(null))).toEqual({
+      confirmed: false,
+      title: "One quick call first",
+      body: "We'll call or WhatsApp +91 98765 43210 to confirm this order. Your parcel leaves once you've said yes.",
+    })
+  })
+
+  it("thanks the shopper with the day of the call once it is recorded, and names the cash to keep ready", () => {
+    expect(codCallout(codOrderView("2026-10-04T06:30:00.000Z"))).toEqual({
+      confirmed: true,
+      title: `Thanks for confirming on 4${NBSP}October.`,
+      body: "Keep ₹4,912.63 ready for the courier.",
+    })
+  })
+
+  it("says nothing once the order is cancelled", () => {
+    expect(codCallout({ ...codOrderView(null), stage: "cancelled" })).toBeNull()
+  })
+})
+
+describe("lineWords", () => {
+  it("says a line's option, how many pieces, whether it is made to order and what is included", () => {
+    const [stole, basket] = prepaid.items
+    expect(lineWords(stole!)).toBe("1 piece. One stole. Blouse piece not included.")
+    expect(lineWords(basket!)).toBe("Size: Large. 2 pieces.")
+    expect(lineWords({ ...stole!, made_to_order: true, included: ["One bedspread."] })).toBe(
+      "1 piece, made to order. One bedspread."
+    )
+  })
+})
+
+describe("orderLineWords", () => {
+  it.skip("slice 68: says a line's option, count and making as the confirmation does, without the listing's not-included notes", () => {
+    const [stole, basket] = prepaid.items
+    // @ts-expect-error slice 68 brings orderLineWords
+    expect(orderLineWords(stole!)).toBe("1 piece. One stole.")
+    // @ts-expect-error slice 68 brings orderLineWords
+    expect(orderLineWords(basket!)).toBe("Size: Large. 2 pieces.")
+    expect(
+      // @ts-expect-error slice 68 brings orderLineWords
+      orderLineWords({
+        ...stole!,
+        option: "Blouse piece: Not included",
+        made_to_order: true,
+        included: [
+          "One spectacle case. Spectacles, vases and dried flowers not included.",
+          "Stand not included.",
+          "One fan, design chosen by us; the photographs show the range.",
+        ],
+      })
+    ).toBe(
+      "Blouse piece: Not included. 1 piece, made to order. One spectacle case. One fan, design chosen by us; the photographs show the range."
+    )
+  })
+})
+
+describe("totalWords", () => {
+  it("names an online order's total as paid, placed or delivered", () => {
+    expect(totalWords(prepaid)).toEqual({ label: "Total paid", owed: null })
+    expect(totalWords(deliveredOrderView())).toEqual({ label: "Total paid", owed: null })
+  })
+
+  it("names a cash-on-delivery order's total as what the courier collects until it is delivered", () => {
+    expect(totalWords(codOrderView(null))).toEqual({ label: "Pay on delivery", owed: null })
+    expect(totalWords(shippedOrderView({ payment_method: "cod" }))).toEqual({
+      label: "Pay on delivery",
+      owed: null,
+    })
+  })
+
+  it("names a delivered cash-on-delivery order's total as paid in cash", () => {
+    expect(totalWords(deliveredOrderView({ payment_method: "cod" }))).toEqual({
+      label: "Paid in cash",
+      owed: null,
+    })
+  })
+
+  it("names a cancelled cash-on-delivery order's total as cancelled, with nothing to pay", () => {
+    expect(totalWords({ ...codOrderView(null), stage: "cancelled" })).toEqual({
+      label: "Total, cancelled",
+      owed: "Nothing to pay.",
+    })
+  })
+
+  it("names a cancelled online order's total as cancelled, with the refund of all of it", () => {
+    expect(totalWords(orderView({ stage: "cancelled" }))).toEqual({
+      label: "Total, cancelled",
+      owed: "We've started a refund of everything you paid, ₹4,912.63, back to the account you paid from. It should reach you within 5 to 7 working days of the cancellation.",
+    })
+  })
+})
+
+describe("orderSums", () => {
+  /** Two pieces of ₹550 with ₹99 of delivery: ₹1,199 charged. */
+  const twoPieces = (over: Partial<OrderViewDTO> = {}): OrderViewDTO =>
+    orderView({
+      items: [
+        { ...prepaid.items[0]!, unit_paise: 55_000 as never, total_paise: 55_000 as never },
+        {
+          ...prepaid.items[0]!,
+          title: "Kantha diary",
+          unit_paise: 55_000 as never,
+          total_paise: 55_000 as never,
+        },
+      ],
+      totals: {
+        subtotal_paise: 110_000 as never,
+        discount_paise: 0 as never,
+        delivery_paise: 9_900 as never,
+        total_paise: 119_900 as never,
+      },
+      ...over,
+    })
+
+  /** One piece of ₹600 with ₹99 of delivery, delivered: ₹699 charged. */
+  const onePiece = (over: Partial<OrderViewDTO> = {}): OrderViewDTO =>
+    deliveredOrderView({
+      items: [{ ...prepaid.items[0]!, unit_paise: 60_000 as never, total_paise: 60_000 as never }],
+      totals: {
+        subtotal_paise: 60_000 as never,
+        discount_paise: 0 as never,
+        delivery_paise: 9_900 as never,
+        total_paise: 69_900 as never,
+      },
+      ...over,
+    })
+
+  const refund = (paise: number, startedOn: string) => ({
+    amount_paise: paise as never,
+    started_on: startedOn,
+  })
+
+  it.skip("slice 68: keeps a cancelled online order's total at what was charged, with the refund of all of it on its own line and in the sentence", () => {
+    const cancelled = twoPieces({ stage: "cancelled", refunds: [refund(119_900, "2026-10-31")] })
+    expect(orderSums(cancelled)).toEqual({
+      rows: [
+        { label: "Subtotal", amount: "₹1,100" },
+        { label: "Delivery", amount: "₹99" },
+      ],
+      total: { label: "Total, cancelled", amount: "₹1,199" },
+      refunds: [{ label: `Refund started 31${NBSP}October`, amount: "−₹1,199" }],
+      owed: "We've started a refund of everything you paid, ₹1,199, back to the account you paid from. It should reach you within 5 to 7 working days of the cancellation.",
+    })
+    // @ts-expect-error slice 68 brings orderPlacedLine
+    expect(orderPlacedLine(cancelled)).toBe(
+      `Placed Saturday 3${NBSP}October, paid online. 2 pieces, ₹1,199.`
+    )
+  })
+
+  it.skip("slice 68: names each refund of a delivered online order on its own line under the total paid, the oldest first", () => {
+    const refunded = onePiece({
+      refunds: [refund(10_000, "2026-10-31"), refund(5_000, "2026-11-02")],
+    })
+    expect(orderSums(refunded)).toEqual({
+      rows: [
+        { label: "Subtotal", amount: "₹600" },
+        { label: "Delivery", amount: "₹99" },
+      ],
+      total: { label: "Total paid", amount: "₹699" },
+      refunds: [
+        { label: `Refund started 31${NBSP}October`, amount: "−₹100" },
+        { label: `Refund started 2${NBSP}November`, amount: "−₹50" },
+      ],
+      owed: null,
+    })
+    // @ts-expect-error slice 68 brings orderPlacedLine
+    expect(orderPlacedLine(refunded)).toBe(
+      `Placed Saturday 3${NBSP}October, paid online. 1 piece, ₹699.`
+    )
+  })
+
+  it("names the UPI refund the operator records for a delivered cash-on-delivery order under the cash paid", () => {
+    const refunded = onePiece({ payment_method: "cod", refunds: [refund(50_000, "2026-10-31")] })
+    expect(orderSums(refunded)).toMatchObject({
+      total: { label: "Paid in cash", amount: "₹699" },
+      refunds: [{ label: `Refund started 31${NBSP}October`, amount: "−₹500" }],
+      owed: null,
+    })
+  })
+
+  it("adds nothing under the total of an order never refunded, its promotion still a discount", () => {
+    expect(orderSums(prepaid)).toEqual({
+      rows: [
+        { label: "Subtotal", amount: "₹5,100" },
+        { label: "Discount", amount: "−₹187.37" },
+        { label: "Delivery", amount: "Free" },
+      ],
+      total: { label: "Total paid", amount: "₹4,912.63" },
+      refunds: [],
+      owed: null,
+    })
+    expect(orderSums({ ...codOrderView(null), stage: "cancelled" })).toMatchObject({
+      total: { label: "Total, cancelled", amount: "₹4,912.63" },
+      refunds: [],
+      owed: "Nothing to pay.",
+    })
+  })
+})
+
+describe("orderWhatsAppHref", () => {
+  it.skip("slice 68: opens the stall's WhatsApp with the order's number written in", () => {
+    // @ts-expect-error slice 68 brings orderWhatsAppHref
+    expect(orderWhatsAppHref(1042)).toBe("https://wa.me/917477793196?text=Order%201042%3A%20")
   })
 })

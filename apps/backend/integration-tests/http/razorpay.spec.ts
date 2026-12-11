@@ -1,5 +1,5 @@
 import { CASH_ON_DELIVERY, RAZORPAY } from "@artisankatha/shared"
-import { Modules } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import RazorpayProvider from "../../src/modules/razorpay/service"
@@ -97,8 +97,24 @@ medusaIntegrationTestRunner({
 
         const { data } = await complete(cart, key)
 
-        const read = await api.get(`/store/orders/${data.order.id}?fields=payment_status`, key)
-        expect(read.data.order.payment_status).toBe("captured")
+        // Medusa's order route answers an order's own customer alone (ADR 0101), and this cart has
+        // none, so the order is read through Query.
+        const query = getContainer().resolve(ContainerRegistrationKeys.QUERY)
+        const fields = [
+          "payment_collections.payments.captured_at",
+          "payment_collections.payments.data",
+        ]
+        const { data: orders } = await query.graph({
+          entity: "order",
+          fields,
+          filters: { id: data.order.id },
+        })
+        expect(orders[0]?.payment_collections?.[0]?.payments).toEqual([
+          expect.objectContaining({
+            captured_at: expect.anything(),
+            data: expect.objectContaining({ razorpay_payment_id: "pay_2" }),
+          }),
+        ])
       })
 
       it("makes an order above the limit for cash", async () => {

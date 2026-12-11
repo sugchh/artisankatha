@@ -10,6 +10,21 @@ export const headerIcon = `${headerIconPlace} items-center justify-center rounde
 // A panel's side padding on a phone, and a large button's inside one: the step at the default text
 // size, and with the text enlarged no more than the step's share of a 360 px screen, so a phone's
 // narrow column keeps for the words the room the padding would double into. From 768 px the step
-// stands. The empty state's 24 px, and the empty bag's large button's 32 px.
+// stands. The cash-on-delivery panel's 20 px, the empty state's 24 px, and the empty bag's large
+// button's 32 px.
+export const phoneInset5 = "max-md:px-[clamp(20px,calc(100vw*20/360),--spacing(5))]"
 export const phoneInset6 = "max-md:px-[clamp(24px,calc(100vw*24/360),--spacing(6))]"
 export const phoneInset8 = "max-md:px-[clamp(32px,calc(100vw*32/360),--spacing(8))]"
+
+// The summary's columns, on the bag and an order's page. From 1,024 px the main column takes
+// columns 1 to 7 of twelve, 24 px apart, and the summary columns 9 to 12; below, the summary
+// follows 40 px under. A wrapping flex row draws the columns. With 24 px gaps a column is
+// (100% - 16.5rem) / 12, so the main column's basis, seven columns and six gaps, is 7/12 of the row
+// less 0.625rem; the gap between them, the eighth column and its two gaps, is 1/12 of the row and
+// 1.625rem; and the summary takes the rest. When the summary would be narrower than 16rem, as with
+// the text enlarged, the main column's basis grows to the whole row (the shortfall times 999, held
+// to the row by its max-width), so the summary goes under it.
+export const summaryColumns = "lg:flex lg:flex-wrap lg:gap-x-[calc(100%/12+1.625rem)] lg:gap-y-10"
+export const summaryMainColumn =
+  "max-w-measure lg:max-w-full lg:min-w-0 lg:flex-[0_1_max(700%/12-0.625rem,(17rem-100%/3)*999)]"
+export const summarySideColumn = "mt-10 max-w-measure lg:mt-0 lg:max-w-none lg:min-w-0 lg:flex-1"

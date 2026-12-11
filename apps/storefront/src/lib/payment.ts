@@ -1,14 +1,20 @@
-import { CASH_ON_DELIVERY, RAZORPAY } from "@artisankatha/shared"
+import { CASH_ON_DELIVERY, RAZORPAY, type PaymentProvider } from "@artisankatha/shared"
 import { z } from "zod"
 
-/** A way to pay: Medusa's id for its provider, its name as a choice, and its name on an order. */
-export type Payment = Readonly<{ id: string; choice: string; record: string }>
+/** A way to pay: Medusa's id for its provider, and its name as a choice. */
+export type Payment = Readonly<{ id: string; choice: string }>
 
 // The store names a provider before a shopper can choose it, in the order that a shopper reads.
 const WAYS: readonly Payment[] = [
-  { id: RAZORPAY, choice: "Pay online", record: "Paid online" },
-  { id: CASH_ON_DELIVERY, choice: "Cash on delivery", record: "Cash on delivery" },
+  { id: RAZORPAY, choice: "Pay online" },
+  { id: CASH_ON_DELIVERY, choice: "Cash on delivery" },
 ]
+
+/** How an order's page names the way it was paid. */
+export const PAYMENT_NAMES: Readonly<Record<PaymentProvider, string>> = {
+  razorpay: "Online payment",
+  cod: "Cash on delivery",
+}
 
 /** The ways to pay that Medusa offers and the store has a name for, in the store's order. */
 export function toPayments(providers: readonly Readonly<{ id: string }>[]): Payment[] {

@@ -10,10 +10,12 @@ import type { CSSProperties, SyntheticEvent } from "react"
 export type PhotoFetch = "high" | "eager" | "lazy" | "hidden" | "low"
 
 /**
- * Where a photograph is drawn: on a card, in a slide, as a thumbnail, on a bag line, or in the
- * lightbox, where a photograph taller than wide is drawn by its height.
+ * Where a photograph is drawn: on a card, in a slide, as a thumbnail, on a bag line, in the
+ * lightbox, where a photograph taller than wide is drawn by its height, or filling a box that its
+ * parent draws.
  */
-export type PhotoLook = "card" | "slide" | "thumbnail" | "line" | "lightbox" | "lightboxTall"
+export type PhotoLook =
+  "card" | "slide" | "thumbnail" | "line" | "lightbox" | "lightboxTall" | "fill"
 
 // The 4:5 khadi well a piece's photograph sits in. A piece without one shows the well alone.
 const WELL = "aspect-piece rounded-md bg-khadi"
@@ -30,6 +32,8 @@ const LOOKS: Record<PhotoLook, string> = {
   // slide's square, or as tall for one taller than wide (ADR 0071).
   lightbox: "h-auto w-full max-h-full rounded-tile object-contain",
   lightboxTall: "h-full w-auto max-w-full rounded-tile object-contain",
+  // The order's head leans its photographs in tiles of its own, which crop each one.
+  fill: "size-full object-cover",
 }
 
 /**

@@ -15,8 +15,8 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    # The owner's limit (ADR 0090): pull request 203's check took 23 min 5 s of the 25 before.
-    timeout-minutes: 30
+    # The owner's limit (ADR 0102): pull request 228's check took 27 min 56 s of the 30 before.
+    timeout-minutes: 40
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

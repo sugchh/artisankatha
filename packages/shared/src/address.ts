@@ -173,7 +173,7 @@ export function indianMobileDigits(phone: string): string {
 }
 
 /** "+91 98765 43210": a number kept as +91 and ten digits, as it is read aloud. */
-function formatIndianMobile(phone: string): string {
+export function formatIndianMobile(phone: string): string {
   const match = /^\+91(\d{5})(\d{5})$/.exec(phone)
   return match ? `+91 ${match[1]} ${match[2]}` : phone
 }
