@@ -148,8 +148,8 @@ const stylingSelectors = (patterns) =>
     { selector: `TemplateElement[value.raw=/${pattern}/]`, message },
   ])
 
-// No file writes raw HTML today. The JSON-LD builder of slice 44 will be the one that does,
-// and it escapes what it writes, so its path is the one exception.
+// The JSON-LD builder is the one file that writes raw HTML, and it escapes what it writes, so its
+// path is the one exception.
 const JSON_LD_WRITER = "src/lib/seo/json-ld.tsx"
 const rawHtml = {
   selector: 'JSXAttribute[name.name="dangerouslySetInnerHTML"]',
@@ -157,9 +157,23 @@ const rawHtml = {
     "dangerouslySetInnerHTML is written only by the JSON-LD builder in src/lib/seo/json-ld.tsx, which escapes what it writes.",
 }
 
-// Every restricted selector for storefront source. The old repo's link, route and social card
-// rules come with their slices: 29 for the first two, 44 for the third.
-const restrictedSyntax = stylingSelectors(bannedStyling)
+// A page with no photograph of its own takes the brand card, app/opengraph-image.jpg, which
+// Next.js gives it only while the page sets no openGraph: a page's own openGraph replaces the
+// inherited one whole, the card with it. So openGraph is written, as an object's key or by an
+// assignment, only by the social card's builder, which writes it only with a photograph, and by
+// the builder's test (ADR 0104).
+const SOCIAL_CARD_WRITERS = ["src/lib/seo/canonical.ts", "src/lib/seo/canonical.test.ts"]
+const ownOpenGraph = {
+  selector:
+    'ObjectExpression > Property:matches([key.name="openGraph"], [key.value="openGraph"]), AssignmentExpression[left.property.name="openGraph"]',
+  message:
+    "A page's social card is set only through openGraphImage in src/lib/seo/canonical.ts: a page's own openGraph replaces the brand card whole, so one without an image leaves the page with no card (ADR 0104).",
+}
+
+// Every restricted selector for storefront source. The old repo's link and route rules come with
+// slice 29.
+const stylingSyntax = stylingSelectors(bannedStyling)
+const restrictedSyntax = [...stylingSyntax, ownOpenGraph]
 const aliasBan = stylingSelectors([shadcnAliasOutsideUi])
 
 const eslintConfig = defineConfig([
@@ -168,8 +182,8 @@ const eslintConfig = defineConfig([
   {
     // Source only: this file's own pattern strings would match themselves. Rule options do not
     // merge, so each block below carries the whole list its files take: the base list with the
-    // raw HTML ban everywhere, the alias ban outside components/ui, and no raw HTML ban in the
-    // JSON-LD builder alone.
+    // raw HTML ban everywhere, the alias ban outside components/ui, no raw HTML ban in the
+    // JSON-LD builder alone, and no openGraph ban in the social card's builder and its test.
     files: ["src/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-syntax": ["error", ...restrictedSyntax, rawHtml],
@@ -186,6 +200,12 @@ const eslintConfig = defineConfig([
     files: [JSON_LD_WRITER],
     rules: {
       "no-restricted-syntax": ["error", ...restrictedSyntax, ...aliasBan],
+    },
+  },
+  {
+    files: SOCIAL_CARD_WRITERS,
+    rules: {
+      "no-restricted-syntax": ["error", ...stylingSyntax, rawHtml, ...aliasBan],
     },
   },
   // Override default ignores of eslint-config-next.
