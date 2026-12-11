@@ -36,6 +36,8 @@ vi.mock("next/navigation", () => ({
   // The facet panel's island asks for the router as it draws (ADR 0066).
   useRouter: () => ({ push: () => undefined }),
 }))
+// The trail's structured data names the site's address (ADR 0104).
+vi.mock("@/lib/env", () => ({ env: () => ({ public: { siteUrl: "https://artisankatha.test" } }) }))
 vi.mock("@/lib/data/pieces", () => ({ readCatalog: vi.fn() }))
 vi.mock("@/lib/data/category", () => ({ readCategory: vi.fn() }))
 
