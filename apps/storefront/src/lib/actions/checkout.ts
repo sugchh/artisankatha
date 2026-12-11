@@ -47,7 +47,7 @@ import {
 } from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
 import { paymentSession, SESSION_FIELDS } from "@/lib/payment"
-import { readCart } from "@/lib/data/bag"
+import { readStoredCart } from "@/lib/data/bag"
 import { bearer, type Bearer } from "@/lib/data/session"
 import { askedClaim, toHandoff, type Handoff } from "@/lib/razorpay"
 import { reportFailure } from "@/lib/report"
@@ -313,15 +313,27 @@ export async function finishPayment(sent: unknown): Promise<"changed" | "unconfi
   // Without the token Medusa answers the shopper's cart to nobody, as a bag that changed.
   if (!token) return "changed"
   const as = bearer({ token })
-  const cart = await readCart(SESSION_FIELDS, as)
+  const cart = await readStoredCart(SESSION_FIELDS, as)
+  // Razorpay's webhook made the order before this press came back (ADR 0103): Medusa answers that
+  // order to the press.
+  if (cart?.completed_at) {
+    await complete(cart.id, as)
+    return "unconfirmed"
+  }
   const session = cart && paymentSession(cart, RAZORPAY)
   // Medusa drops the session when the bag changes, so this payment is for another total.
   if (!session) return "changed"
 
   // Razorpay signed the claim. Medusa's provider checks that, and asks Razorpay for the payment.
+  // A session that the webhook is already turning into an order takes no more data, so Medusa
+  // refuses the claim, and the press asks for the order all the same.
   const { payment } = medusa().store
   const body = { client_data: claim }
-  await payment.updatePaymentSession(session.collectionId, session.id, body, {}, as)
+  await payment
+    .updatePaymentSession(session.collectionId, session.id, body, {}, as)
+    .catch((error: unknown) => {
+      if (!(error instanceof FetchError && error.status === 400)) throw error
+    })
   await complete(cart.id, as)
   return "unconfirmed"
 }
