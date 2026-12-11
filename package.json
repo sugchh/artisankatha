@@ -20,7 +20,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "node --test compose.test.mjs scripts/*.test.mjs && npm run test:scripts",
-    "test:scripts": "sh scripts/commit-msg.test.sh && sh scripts/check-staged-secrets.test.sh && sh scripts/pre-push.test.sh && sh scripts/check-clean.test.sh",
+    "test:scripts": "sh scripts/commit-msg.test.sh && sh scripts/check-staged-secrets.test.sh && sh scripts/pre-push.test.sh && sh scripts/check-clean.test.sh && sh scripts/check-release-tag.test.sh",
     "test:integration": "turbo run test:integration",
     "check:clean": "sh scripts/check-clean.sh",
     "lint": "turbo run lint",

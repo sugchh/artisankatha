@@ -12,6 +12,7 @@
     },
     "//#test": {
       "inputs": [
+        "CHANGELOG.md",
         "compose.yaml",
         "compose.test.mjs",
         "scripts/**",
