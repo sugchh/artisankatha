@@ -1,3 +1,5 @@
 package-lock.json
 # Written by the storefront's `npm run cn:tables`, and held to theme.css by cn-tables.test.ts.
 apps/storefront/src/lib/cn-tables.ts
+# Written by medusa db:generate, and kept as Medusa writes it: a later run rewrites the snapshot whole.
+apps/backend/src/modules/*/migrations/
