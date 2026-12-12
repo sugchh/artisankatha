@@ -1,5 +1,5 @@
 import { Modules, ProductStatus } from "@medusajs/framework/utils"
-import { createProductsWorkflow } from "@medusajs/medusa/core-flows"
+import { createProductsWorkflow, createStockLocationsWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { setupStore } from "../../src/scripts/setup-store"
@@ -66,8 +66,10 @@ medusaIntegrationTestRunner({
 
       it("is set up whole or not at all", async () => {
         const container = getContainer()
-        const [channel] = await container.resolve(Modules.SALES_CHANNEL).listSalesChannels({})
-        const input = { sales_channel_id: channel.id, shipping_profile_id: "sp_none" }
+        const { result } = await createStockLocationsWorkflow(container).run({
+          input: { locations: [{ name: "Studio" }] },
+        })
+        const input = { stock_location_id: result[0].id, shipping_profile_id: "sp_none" }
         const before = await snapshot(container)
 
         const run = setUpDeliveryWorkflow(container).run({ input })
