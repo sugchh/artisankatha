@@ -70,7 +70,7 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 | Test scripts of the hooks   | 4, with 59 cases                                                                                    | may not fall                |
 | Cases that wait for a slice | 284 on 11 December 2026: 278 JavaScript cases, six shell cases for slice 83, plus the 15 speed rows | back to 0 when round 4 ends |
 | The check on GitHub         | 12 min 56 s with the speed budget (pull request 125)                                                | stays under 20 min          |
-| `npm audit`                 | 93 on 9 December 2026: 91 moderate and two highs under the exceptions below                         | may not reach high          |
+| `npm audit`                 | 87 on 12 December 2026: 86 moderate and one high under the exception below                          | may not reach high          |
 | Install scripts             | 6 denied, none allowed                                                                              | an ADR for each one allowed |
 | Simulated LCP of the pages  | 0.76 s for text pages, 2.37 to 2.43 s for the shop and a piece (Issue 18)                           | falls to the old rows       |
 
@@ -78,10 +78,8 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 
 An exception names its rule, its path, its reason, its owner and the day it ends.
 
-| Rule                        | Advisory                                                                | Ends             |
-| --------------------------- | ----------------------------------------------------------------------- | ---------------- |
-| No high advisory stays open | react-router, GHSA-2rq8-3rm6-2w8f and GHSA-qhgm-jj2j-75wj (server only) | 15 December 2026 |
-| No high advisory stays open | react-router, GHSA-x8j4-g9rr-8j87 (Admin's browser tab only)            | 15 December 2026 |
-| No high advisory stays open | dompurify, GHSA-hrxw-jjj6-2g2j (Admin's browser tab only)               | 15 December 2026 |
+| Rule                        | Advisory                                                  | Ends            |
+| --------------------------- | --------------------------------------------------------- | --------------- |
+| No high advisory stays open | dompurify, GHSA-hrxw-jjj6-2g2j (Admin's browser tab only) | 15 January 2027 |
 
 An exception to the audit is an entry in `audit-exceptions.json`: the advisory's id, the package and its path, the reason, the owner and the day it ends, as `YYYY-MM-DD`. From the day after it ends, the check stops again (ADR 0014).

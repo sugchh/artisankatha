@@ -1,34 +1,10 @@
 [
   {
-    "advisory": "GHSA-2rq8-3rm6-2w8f",
-    "package": "react-router 7.18.2",
-    "path": "react-router-dom 7.18.2, pinned by @medusajs/dashboard 2.22.7 (Admin)",
-    "reason": "Denial of service in React Router's server rendering. Admin uses React Router in the browser only, and no server of the store runs it. Medusa 2.23 pins the fix, 7.18.5: Dependabot's pull request 115.",
-    "owner": "sugchh",
-    "ends": "2026-12-15"
-  },
-  {
-    "advisory": "GHSA-qhgm-jj2j-75wj",
-    "package": "react-router 7.18.2",
-    "path": "react-router-dom 7.18.2, pinned by @medusajs/dashboard 2.22.7 (Admin)",
-    "reason": "Prototype pollution in the turbo-stream decoder of React Router's server data. Admin reads Medusa's JSON API, and its code holds no turbo-stream decoder. Medusa 2.23 pins the fix, 7.18.5: Dependabot's pull request 115.",
-    "owner": "sugchh",
-    "ends": "2026-12-15"
-  },
-  {
-    "advisory": "GHSA-x8j4-g9rr-8j87",
-    "package": "react-router 7.18.2",
-    "path": "react-router-dom 7.18.2, pinned by @medusajs/dashboard 2.22.7 (Admin)",
-    "reason": "A crafted address makes React Router's route matching slow. Admin matches routes in the operator's browser only, so such a link could hang the operator's own tab, and no server of the store runs React Router. The fix is 7.18.3, and Medusa 2.23 pins 7.18.5: Dependabot's pull request 115.",
-    "owner": "sugchh",
-    "ends": "2026-12-15"
-  },
-  {
     "advisory": "GHSA-hrxw-jjj6-2g2j",
     "package": "dompurify 3.4.17",
-    "path": "pinned by @medusajs/cloud 2.22.7, which cleans Admin's announcements",
-    "reason": "A bypass of SAFE_FOR_TEMPLATES when the cleaned HTML is parsed again. Admin's announcements call DOMPurify with the html profile only, never SAFE_FOR_TEMPLATES, in the operator's browser, and no storefront page loads it. The fix is 3.5.0, but @medusajs/cloud pins 3.4.17 up to 2.23.2.",
+    "path": "pinned by @medusajs/cloud 2.23.1, which cleans Admin's announcements",
+    "reason": "A bypass of SAFE_FOR_TEMPLATES when the cleaned HTML is parsed again. Admin's announcements call DOMPurify with the html profile only, never SAFE_FOR_TEMPLATES, in the operator's browser, and no storefront page loads it. The fix is 3.5.0, but @medusajs/cloud pins 3.4.17 in 2.23.1 and in 2.23.2.",
     "owner": "sugchh",
-    "ends": "2026-12-15"
+    "ends": "2027-01-15"
   }
 ]
