@@ -37,7 +37,8 @@ export class Refusal extends MedusaError {
 // The old store's handler also reports a 5xx to Sentry, which comes in its own lesson.
 export const handleError: MedusaErrorHandlerFunction = (error, req, res, next) => {
   if (!MedusaError.isMedusaError(error) || !isErrorCode(error.code)) {
-    return errorHandler()(error, req, res, next)
+    errorHandler()(error, req, res, next)
+    return
   }
 
   const code = error.code

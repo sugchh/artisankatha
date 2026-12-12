@@ -30,6 +30,8 @@ npx medusa exec ./src/scripts/setup-store.ts
 npm run dev
 ```
 
+`setup-store` makes the store from the business record and prints the storefront's publishable key. Run it again at any time: it writes only what is missing. `npx medusa exec ./src/scripts/setup-store.ts -- --check` writes nothing, names what a run would make, and exits 1 while anything is missing.
+
 Admin is at http://localhost:9000/app. `npm run test:integration` runs the backend's tests on Postgres.
 
 ## Run the storefront
