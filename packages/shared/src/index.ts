@@ -57,7 +57,18 @@ export { RegisterBody, type RegisterBodyOutput } from "./contracts/registration"
 export { SignInBody, type SignInBodyOutput } from "./contracts/password"
 export { PaymentAttemptBody, type PaymentAttemptAnswer } from "./contracts/payment-attempt"
 export { SLUG_PATTERN, slugify } from "./slug"
-export { PRICE_BANDS, priceBandOf, type PriceBand } from "./vocab/index"
+export {
+  PRICE_BANDS,
+  STOCK_NATURES,
+  priceBandOf,
+  type PriceBand,
+  type StockNature,
+} from "./vocab/index"
+export {
+  ProductDetailsV1,
+  type ProductDetails,
+  type ProductDetailsInput,
+} from "./catalogue/details"
 export { CACHE_TAGS, type CacheTag } from "./cache-tags"
 export { BUSINESS, type Business } from "./business"
 export { cashAllowed, codBagOffer } from "./cod"

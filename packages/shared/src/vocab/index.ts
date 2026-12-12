@@ -45,3 +45,10 @@ export function priceBandOf(paise: Paise): PriceBand {
   // Every price of zero or more falls in a band. A price below zero goes in the lowest.
   return band ?? (PRICE_BANDS[0] as PriceBand)
 }
+
+/**
+ * How a piece comes to be in stock: the only one there is, one of a small batch, or made once a
+ * shopper orders it.
+ */
+export const STOCK_NATURES = ["one_of_a_kind", "small_batch", "made_to_order"] as const
+export type StockNature = (typeof STOCK_NATURES)[number]
