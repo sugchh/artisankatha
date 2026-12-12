@@ -64,7 +64,7 @@ describe("GET /api/listing-count", () => {
     expect(await response.json()).toEqual({ total: 32 })
   })
 
-  it.skip("slice 27: keeps a craft page's own scope, its sold pieces counted, whatever craft the form names", async () => {
+  it.skip("slice 41: keeps a craft page's own scope, its sold pieces counted, whatever craft the form names", async () => {
     read.mockResolvedValue(answer(35))
     const response = await get("scope=craft&handle=kantha&craft=dokra&price=under-1000")
     expect(read).toHaveBeenCalledWith({ craft: ["kantha"], price: ["under-1000"], sold: "last" })

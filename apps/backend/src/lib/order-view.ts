@@ -19,7 +19,7 @@ import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/util
 // the order's page renders. It belongs to no module: it reads the order, its lines and address,
 // its payments with their refunds, and its fulfilments, which Medusa's own Store API routes don't
 // answer in one call. The lines' facts as a piece's listing holds them (what is included, the
-// photograph's words, made to order) come with the piece's facts (slice 27), the delivery promise
+// photograph's words, made to order) come with the piece's facts (slices 28 to 32), the delivery promise
 // with the delivery check (slice 40), the operator's record of the phone call and the parcel with
 // Create shipment (slice 65), and the invoice with slice 64. Until then the view says none.
 
@@ -113,7 +113,7 @@ export async function readOrderView(
           unit_paise: toPaise(Number(item.unit_price)),
           total_paise: toPaise(Number(item.total)),
           // The title beside the photograph names the piece, so a screen reader passes it by until
-          // the piece's facts give it words of its own (slice 27).
+          // the piece's facts give it words of its own (slice 32).
           image: item.thumbnail ? { url: item.thumbnail, alt: "" } : null,
           included: [],
           made_to_order: false,

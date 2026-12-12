@@ -169,7 +169,7 @@ export const SIMILAR_MAX = 4
  * it, in the stall's order, so the newest first, four at most. Only a category in `shown` counts,
  * so one the operator keeps internal makes no piece similar. A piece the stall doesn't hold has
  * none. The old store fills the row from the piece's craft once its categories run out, and
- * leaves sold pieces out: the craft comes with slice 27, and the stock with round 3.
+ * leaves sold pieces out: the craft comes with slice 28, and the stock with round 3.
  */
 export function similarTo(
   handle: string,

@@ -26,7 +26,7 @@ const OrderViewItem = z.object({
   unit_paise: PaiseAmount,
   total_paise: PaiseAmount,
   image: z.object({ url: z.string(), alt: z.string() }).nullable(),
-  /** What is included, a sentence each: none until the piece's facts come in slice 27. */
+  /** What is included, a sentence each: none until the order view reads the piece's facts (slices 28 to 32). */
   included: z.array(z.string()),
   /** Made after the order, so its packing is its making too. */
   made_to_order: z.boolean(),

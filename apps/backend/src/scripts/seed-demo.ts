@@ -16,8 +16,8 @@ import { setupStore } from "./setup-store"
 // The old store's demo catalogue: 73 pieces in seed/catalogue.json, with the owner's own
 // photographs of each in seed/photos (both copied whole from the old repo). The seed takes a
 // piece's name, words, price, photographs, category, item type and stock. The rest of a record,
-// such as its craft and district, is a piece's facts, which wait for the store's own catalogue
-// module, slice 27 in round 3. The browser tests browse and buy these pieces.
+// such as its craft and district, is a piece's facts, which the seed writes once the catalog
+// module's table holds them (slice 34). The browser tests browse and buy these pieces.
 const SEED = path.join(process.cwd(), "seed")
 
 /** The store's four categories, one level deep, as the old store names them. */
