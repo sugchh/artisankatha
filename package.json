@@ -29,7 +29,7 @@
     "test:lhci": "APP_ENV=development turbo run build --filter=@artisankatha/storefront && npm run test:lhci --workspace @artisankatha/lhci"
   },
   "devDependencies": {
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "turbo": "2.11.13"
   },
   "allowScripts": {
