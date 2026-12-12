@@ -96,6 +96,20 @@ medusaIntegrationTestRunner({
         })
         expect(orders[0]?.customer_id).toBe((await seenBy(cart, asha)).data.cart.customer.id)
       })
+
+      it("keeps its lines when another cart's address names one of them (Issue 42)", async () => {
+        const { cart, variant, asha, stranger } = await ashasCart()
+        const [line] = (await seenBy(cart, asha)).data.cart.items
+        const { regions } = (await api.get("/store/regions", stranger)).data
+        const items = [{ variant_id: variant, quantity: 1 }]
+        const body = { region_id: regions[0].id, items }
+        const other: string = (await api.post("/store/carts", body, stranger)).data.cart.id
+
+        const deleted = await api.delete(`/store/carts/${other}/line-items/${line.id}`, stranger)
+
+        expect(deleted.status).toBe(404)
+        expect((await seenBy(cart, asha)).data.cart.items).toHaveLength(1)
+      })
     })
   },
 })
