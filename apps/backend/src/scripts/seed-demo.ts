@@ -2,6 +2,7 @@ import { readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
 import {
+  CACHE_TAGS,
   ProductDetailsV1,
   readTypeMeta,
   skuPrefix,
@@ -22,6 +23,7 @@ import {
 } from "@medusajs/medusa/core-flows"
 
 import { findWarehouseId } from "../lib/warehouse"
+import { refreshCatalogue } from "../modules/catalog/load"
 import { suggestVariantSkus } from "../modules/catalog/sku"
 import { upsertProductDetailsWorkflow } from "../workflows/catalog/upsert-product-details"
 import { ITEM_TYPES } from "./item-types"
@@ -159,10 +161,20 @@ function variantsOf(record: Record) {
   }
 }
 
+/** A variant as stock() reads it: its name, and its inventory item's levels. */
+type StockedVariant = Readonly<{
+  title: string | null
+  inventory_items: readonly Readonly<{
+    inventory_item_id: string
+    inventory: Readonly<{ location_levels: readonly Readonly<{ location_id: string }>[] }> | null
+  }>[]
+}>
+
 /**
- * Puts each variant's stock at the studio, as the record gives it. Medusa made an inventory item
- * for each variant it keeps stock of. The browser tests' database is empty at each run, so a
- * piece they buy is back in stock the next time.
+ * Puts each variant's stock at the studio, as the record gives it, where the studio has none yet.
+ * Medusa made an inventory item for each variant it keeps stock of. The browser tests' database
+ * is empty at each run, so a piece they buy is back in stock the next time. A variant the record
+ * doesn't name, such as one the operator added in Admin, is left to Admin.
  */
 async function stock(
   container: MedusaContainer,
@@ -171,20 +183,31 @@ async function stock(
   studioId: string
 ): Promise<void> {
   const stockOf = new Map(optionOf(record).variants.map(({ value, quantity }) => [value, quantity]))
-  const { data: variants } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+  const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
     entity: "product_variant",
-    fields: ["title", "inventory_items.inventory_item_id"],
+    fields: [
+      "title",
+      "inventory_items.inventory_item_id",
+      "inventory_items.inventory.location_levels.location_id",
+    ],
     filters: { product_id: productId },
   })
-  await createInventoryLevelsWorkflow(container).run({
-    input: {
-      inventory_levels: variants.map((variant) => ({
-        inventory_item_id: variant.inventory_items![0]!.inventory_item_id,
-        location_id: studioId,
-        stocked_quantity: stockOf.get(variant.title!)!,
-      })),
-    },
+  const levels = (data as unknown as StockedVariant[]).flatMap((variant) => {
+    const item = variant.inventory_items[0]
+    const quantity = stockOf.get(variant.title ?? "")
+    const stocked = item?.inventory?.location_levels.some((level) => level.location_id === studioId)
+    return item && quantity !== undefined && !stocked
+      ? [
+          {
+            inventory_item_id: item.inventory_item_id,
+            location_id: studioId,
+            stocked_quantity: quantity,
+          },
+        ]
+      : []
   })
+  if (levels.length === 0) return
+  await createInventoryLevelsWorkflow(container).run({ input: { inventory_levels: levels } })
 }
 
 /** Saves a piece's photographs with Medusa's file provider, which serves them under /static/. */
@@ -243,17 +266,24 @@ type SavedPiece = Readonly<{
     sku: string | null
     weight: number | null
     variant_rank: number | null
+    manage_inventory: boolean
   }>[]
   product_details: Readonly<{ id: string }> | null
 }>
 
 /**
  * Fills in what the publish gate needs and a piece lacks, from its record: its HS code, each
- * variant's parcel, and, for a piece with no facts, its facts with a SKU for each variant that
- * needs one, through the facts workflow, the path Admin's form takes. A piece the operator gave
- * facts keeps them, and Admin's facts form says what it still needs.
+ * variant's parcel, its stock, managed and kept at the studio (a piece seeded before 6 December has
+ * neither), and, for a piece with no facts, its facts with a SKU for each variant that needs one,
+ * through the facts workflow, the path Admin's form takes. A piece the operator gave facts keeps
+ * them, and Admin's facts form says what it still needs.
  */
-async function fillPiece(container: MedusaContainer, record: Record, type: ItemType) {
+async function fillPiece(
+  container: MedusaContainer,
+  record: Record,
+  type: ItemType,
+  studioId: string
+) {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const { data } = await query.graph({
     entity: "product",
@@ -266,6 +296,7 @@ async function fillPiece(container: MedusaContainer, record: Record, type: ItemT
       "variants.sku",
       "variants.weight",
       "variants.variant_rank",
+      "variants.manage_inventory",
       "product_details.id",
     ],
     filters: { handle: record.handle },
@@ -282,6 +313,17 @@ async function fillPiece(container: MedusaContainer, record: Record, type: ItemT
       input: { selector: { id: unweighed.map(({ id }) => id) }, update: record.parcel },
     })
   }
+  // Medusa gives each variant an inventory item once it manages stock.
+  const unmanaged = piece.variants.filter((variant) => !variant.manage_inventory)
+  if (unmanaged.length > 0) {
+    await updateProductVariantsWorkflow(container).run({
+      input: {
+        selector: { id: unmanaged.map(({ id }) => id) },
+        update: { manage_inventory: true },
+      },
+    })
+  }
+  await stock(container, record, piece.id, studioId)
   if (piece.product_details) return
   const images = [...piece.images].sort((a, b) => a.rank - b.rank).map(({ id }) => id)
   const prefix = skuPrefix(record.craft_key, type.sku_code)
@@ -359,8 +401,11 @@ async function addPieces(container: MedusaContainer): Promise<void> {
     await stock(container, record, result[0].id, warehouseId)
   }
   for (const record of records) {
-    await fillPiece(container, record, typeOf(record))
+    await fillPiece(container, record, typeOf(record), warehouseId)
   }
+  // A facts save forgets the shop's copy and tells the storefront, but a change of stock emits no
+  // event the catalogue hears: one more forget, at the end, shows a piece whose stock the run kept.
+  await refreshCatalogue(container, [CACHE_TAGS.catalog])
 }
 
 /**
