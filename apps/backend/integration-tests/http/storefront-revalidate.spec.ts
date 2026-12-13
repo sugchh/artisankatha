@@ -9,7 +9,6 @@ import { setupStore } from "../../src/scripts/setup-store"
 import { signInOperator } from "../helpers/admin"
 import {
   catalogFixture,
-  // @ts-expect-error slice 30: a piece has no facts yet
   completeDetails,
   createPiece,
   type CatalogFixture,
