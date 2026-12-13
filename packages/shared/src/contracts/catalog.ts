@@ -1,14 +1,22 @@
 import { z } from "zod"
 
 import { AVAILABILITY_STATES } from "../catalogue/availability"
+import { WhatsIncludedV1, SpecV1 } from "../catalogue/details"
 import { CATALOG_FACET_VALUES_MAX, CATALOG_SORTS, CATALOG_VALUE_MAX } from "../catalogue/listing"
 import { isProductHandle } from "../slug"
-import { STOCK_NATURES } from "../vocab/index"
+import {
+  LOOM_TYPES,
+  MAKING_METHODS,
+  MATERIAL_KEYS,
+  SHOT_TYPES,
+  STOCK_NATURES,
+} from "../vocab/index"
 import { PaiseAmount } from "./paise"
 import { repeatable } from "./query"
 
-// The catalogue contract: what the storefront asks GET /store/catalog, and what it gets back in
-// one answer (ADR 0110). The backend types its answer with these schemas, and the storefront
+// The catalogue contract: what the storefront asks GET /store/catalog, what it gets back in one
+// answer (ADR 0110), and what a piece's own page gets from GET /store/catalog/products/:handle
+// (ADR 0114). The backend types its answer with these schemas, and the storefront
 // parses the answer with the same ones, so the two apps can't drift apart. The old store's
 // contract is larger: its search, crafts, arrival batches, a craft page's sold pieces and a post's
 // pieces join this one with the lessons that build them, as the facts table grows by lesson
@@ -113,3 +121,94 @@ export const CatalogResult = z.object({
   }),
 })
 export type CatalogResultDTO = z.infer<typeof CatalogResult>
+
+/** A piece's photograph on its own page, with its note: what it shows and whose it is. */
+const CatalogProductImage = z.object({
+  id: z.string(),
+  url: z.string(),
+  alt: z.string(),
+  shot_type: z.enum(SHOT_TYPES),
+  is_actual_piece: z.boolean(),
+  licence: z.string().nullable(),
+  credit: z.string().nullable(),
+  /** Whether the credit shows as the photograph's caption: the note's own flag, never a guess from the licence. */
+  requires_attribution: z.boolean(),
+})
+
+/**
+ * A piece's own page: the piece with its photographs in Admin's order, each variant with its price
+ * and its stock when the backend read it, the facts a shopper reads, the craft, and the similar
+ * pieces. Only a piece the publish gate shows has one: a handle that is unpublished, hidden by the
+ * gate or unknown answers 404 alike, so nothing tells a hidden piece from a missing one. The
+ * place a piece comes from joins the facts with slice 41, the GST rate class with slice 35, and
+ * the arrival batch with slice 34.
+ */
+export const CatalogProductResponse = z.object({
+  product: z.object({
+    handle: z.string(),
+    title: z.string(),
+    subtitle: z.string().nullable(),
+    description: z.string().nullable(),
+    type: z.object({ slug: z.string(), value: z.string() }),
+    /** The piece's first public category, in Admin's order, for the trail back to the shop. */
+    category: z.object({ handle: z.string(), name: z.string() }).nullable(),
+    /** In the gallery's order: by what each shows, the hero first, then by Admin's rank. */
+    images: z.array(CatalogProductImage),
+  }),
+  variants: z.array(
+    z.object({
+      id: z.string(),
+      title: z.string(),
+      sku: z.string().nullable(),
+      price_paise: PaiseAmount,
+      options: z.array(z.object({ title: z.string(), value: z.string() })),
+      availability: z.enum(AVAILABILITY_STATES),
+      /** As a card's: null when Medusa doesn't count the variant's stock (ADR 0077). */
+      available_quantity: z.int().nonnegative().nullable(),
+    })
+  ),
+  facts: z.object({
+    craft_key: z.string(),
+    whats_included: WhatsIncludedV1,
+    is_assorted: z.boolean(),
+    assorted_note: z.string().nullable(),
+    stock_nature: z.enum(STOCK_NATURES),
+    dispatch_days_min: z.int().nullable(),
+    dispatch_days_max: z.int().nullable(),
+    cod_eligible: z.boolean(),
+    returnable: z.boolean(),
+    making_method: z.enum(MAKING_METHODS).nullable(),
+    loom_type: z.enum(LOOM_TYPES).nullable(),
+    materials: z.array(z.enum(MATERIAL_KEYS)),
+    specs: z.array(SpecV1),
+    care_text: z.string().nullable(),
+  }),
+  craft: z.object({ handle: z.string(), name: z.string() }),
+  similar: z.array(CatalogCard),
+})
+export type CatalogProductDTO = z.infer<typeof CatalogProductResponse>
+
+/**
+ * A shown piece as the backend's copy of the catalogue keeps it (ADR 0110, ADR 0114): its card,
+ * what a listing scopes, filters and sorts it by, and its own page's parts. The backend checks the
+ * copy against this schema when it reads it back from Redis, so a copy an older backend wrote is
+ * loaded afresh.
+ */
+export const CatalogShownPiece = z.object({
+  card: CatalogCard,
+  /** When Medusa saved the piece, ISO 8601 to the millisecond, so it sorts as text. */
+  created_at: z.string(),
+  /** The piece's item type: its name made into a key, and its name. */
+  type: z.object({ key: z.string(), label: z.string() }).nullable(),
+  /** The handles of the piece's public categories, in Admin's order. */
+  categories: z.array(z.string()).readonly(),
+  craft: CatalogProductResponse.shape.craft,
+  product: CatalogProductResponse.shape.product,
+  variants: CatalogProductResponse.shape.variants,
+  facts: CatalogProductResponse.shape.facts,
+})
+export type CatalogShownPieceDTO = z.infer<typeof CatalogShownPiece>
+
+/** The backend's copy of the catalogue: the shown pieces, and when it saved them, in milliseconds. */
+export const CatalogCopy = z.object({ saved_at: z.number(), pieces: z.array(CatalogShownPiece) })
+export type CatalogCopyDTO = z.infer<typeof CatalogCopy>

@@ -65,10 +65,10 @@ export const ERROR_CODES = {
     message: "Your total has changed. Check it, then place your order again.",
   },
   // Admin's facts form: the SKU the operator typed belongs to another variant, so nothing is saved
-  // (ADR 0111). The operator reads these words, not a shopper.
+  // (ADR 0111). The operator reads these words, not a shopper, beside the suggested SKU (ADR 0114).
   sku_taken: {
     status: 409,
-    message: "That SKU is already in use. Type another.",
+    message: "That SKU is already in use. Take the suggested SKU or type another.",
   },
 } as const satisfies Record<string, Readonly<{ status: number; message: string }>>
 

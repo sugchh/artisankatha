@@ -1,8 +1,8 @@
 import { formatINR, toPaise, type Paise } from "../money"
 
 // The store's fixed lists of values, each one reviewed in a pull request and never typed in Admin.
-// The old store's file holds a dozen of them. The price bands come first, with the filters, and
-// the rest come with the facts a piece's page shows in round 3.
+// Every value a piece's fact may hold is a key of one of these lists, so adding a value is a code
+// change. The crafts have a file of their own beside this one (./crafts).
 
 export type PriceBand = Readonly<{
   /** The value of the `price` filter in an address: `?price=1000-2999`. */
@@ -52,3 +52,92 @@ export function priceBandOf(paise: Paise): PriceBand {
  */
 export const STOCK_NATURES = ["one_of_a_kind", "small_batch", "made_to_order"] as const
 export type StockNature = (typeof STOCK_NATURES)[number]
+
+/**
+ * What a piece may be made of. A key names one material, never a blend. "terracotta" is not one:
+ * the old store's words use it as a colour.
+ */
+export const MATERIAL_KEYS = [
+  "metal",
+  "plant_fibre",
+  "textile",
+  "wood",
+  "clay",
+  "paper",
+  "ceramic",
+  "beads",
+  "paint",
+  "brass",
+  "bell_metal",
+  "copper",
+  "sabai_grass",
+  "bamboo",
+  "cane",
+  "jute",
+  "cotton",
+  "tussar_silk",
+  "mulberry_silk",
+  "wool",
+  "papier_mache",
+] as const
+export type MaterialKey = (typeof MATERIAL_KEYS)[number]
+
+/** What a piece's spec may state: its sizes, and a few things about a cloth or a finish. */
+export const SPEC_KEYS = [
+  "length",
+  "width",
+  "height",
+  "diameter",
+  "weight",
+  "saree_length",
+  "blouse_piece",
+  "closure",
+  "finish",
+  "pattern",
+  "fibre_count",
+  "dye",
+] as const
+export type SpecKey = (typeof SPEC_KEYS)[number]
+
+/** The specs that state a size. A shown piece has at least one, with its unit. */
+export const SIZE_SPEC_KEYS: readonly SpecKey[] = [
+  "length",
+  "width",
+  "height",
+  "diameter",
+  "saree_length",
+]
+
+/** How a piece was made. None stated is no method at all, so the list has no "unknown". */
+export const MAKING_METHODS = [
+  "hand_block_printed",
+  "handwoven",
+  "hand_embroidered",
+  "hand_painted",
+  "lost_wax_cast",
+  "hand_plaited",
+  "hand_carved",
+  "wheel_thrown",
+  "other",
+] as const
+export type MakingMethod = (typeof MAKING_METHODS)[number]
+
+/** The loom a handwoven piece was woven on. */
+export const LOOM_TYPES = ["pit", "frame", "jacquard_handloom", "unknown"] as const
+export type LoomType = (typeof LOOM_TYPES)[number]
+
+/** What one photograph of a piece shows. */
+export const SHOT_TYPES = [
+  "hero",
+  "full",
+  "detail",
+  "scale",
+  "reverse",
+  "label",
+  "context",
+] as const
+export type ShotType = (typeof SHOT_TYPES)[number]
+
+/** Who took a photograph: the operator, the maker or seller, or someone else under a licence. */
+export const IMAGE_SOURCES = ["operator_photo", "supplier_photo", "third_party"] as const
+export type ImageSource = (typeof IMAGE_SOURCES)[number]
