@@ -97,8 +97,8 @@ export function metaDescription(piece: Pick<PieceDetail, "title" | "description"
 
 /**
  * A piece's metadata: its name, its description's first sentence, its own path as the canonical,
- * and its first photograph for the social card, described by the piece's name as the gallery's
- * photographs are.
+ * and its first photograph for the social card, described by its own alt text as the gallery
+ * describes it (ADR 0114).
  */
 export function productMetadata(piece: PieceDetail): Metadata {
   const rule = urlRule(`/products/${piece.handle}`, {})
@@ -107,6 +107,6 @@ export function productMetadata(piece: PieceDetail): Metadata {
     description: metaDescription(piece),
     alternates: { canonical: rule.canonical },
     robots: { index: rule.index, follow: true },
-    ...openGraphImage(piece.photo ? { url: piece.photo, alt: piece.title } : null),
+    ...openGraphImage(piece.photo),
   }
 }

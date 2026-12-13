@@ -12,9 +12,11 @@ import {
 } from "react"
 
 import { DotPager } from "@/components/piece/dot-pager"
+import { CaptionCell } from "@/components/piece/gallery-caption"
 import { Photograph } from "@/components/piece/photograph"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { lightboxClose, lightboxStep, lightboxZoom } from "@/components/ui/button-variants"
+import type { GalleryPhoto } from "@/lib/product"
 import { photoName } from "@/lib/slide-track"
 import { useSlideTrack } from "@/lib/use-slide-track"
 import { anchoredScroll, clampZoom, doubleTapZoom, stepZoom } from "@/lib/zoom"
@@ -37,14 +39,15 @@ const spread = (a: Touch, b: Touch) => Math.hypot(a.clientX - b.clientX, a.clien
 /**
  * The gallery's lightbox: a piece's photographs over kajal at 92 percent, one at a time, whole and
  * in their own shape, at the screen's middle (ADR 0071). Above them the piece's name, the
- * photograph's place and Close, which takes the focus. Below 768 px the dots sit under the square, and from 768 px Previous and Next stand beside
- * it. A swipe, the arrow keys, a dot or an arrow moves to another photograph. A piece with one
- * photograph has no place, no dots and no arrows (ADR 0070). A pinch, a double tap, or Zoom in and
- * Zoom out from 768 px, zooms the photograph shown up to four times, and its square scrolls to pan
- * it (ADR 0072). Escape or Close closes
- * it, and the focus goes back to the control that opened it. The gallery's island fetches this
- * module, Base UI with it, when a shopper first reaches for "View larger" or a photograph
- * (ADR 0069), so it runs in the browser without a directive of its own.
+ * photograph's place and Close, which takes the focus. Below 768 px the dots sit under the square,
+ * and from 768 px Previous and Next stand beside it. Under them, the photograph's caption, as the
+ * gallery writes it, and each photograph's own alt text (ADR 0114). A swipe, the arrow keys, a dot
+ * or an arrow moves to another photograph. A piece with one photograph has no place, no dots and no
+ * arrows (ADR 0070). A pinch, a double tap, or Zoom in and Zoom out from 768 px, zooms the
+ * photograph shown up to four times, and its square scrolls to pan it (ADR 0072). Escape or Close
+ * closes it, and the focus goes back to the control that opened it. The gallery's island fetches
+ * this module, Base UI with it, when a shopper first reaches for "View larger" or a photograph (ADR
+ * 0069), so it runs in the browser without a directive of its own.
  */
 export function GalleryViewer({
   photos,
@@ -54,7 +57,8 @@ export function GalleryViewer({
   onOpenChange,
   opener,
 }: {
-  photos: readonly string[]
+  /** Each photograph's address, alt text and caption. */
+  photos: readonly GalleryPhoto[]
   title: string
   /** The photograph the gallery showed when the lightbox opened. */
   start: number
@@ -85,7 +89,7 @@ function Lightbox({
   start,
   close,
 }: {
-  photos: readonly string[]
+  photos: readonly GalleryPhoto[]
   title: string
   start: number
   close: RefObject<HTMLButtonElement | null>
@@ -237,9 +241,10 @@ function Lightbox({
         </div>
       </div>
 
-      {/* On a phone 24 px stays clear under the dots, so they never sit on the screen's edge. From
-          768 px the top row's 88 px stays clear under the square too, so it sits at the middle. */}
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-3 pb-6 [container-type:size] md:px-26 md:pb-22">
+      {/* Under the square, its dots on a phone, then the caption's block. From 768 px the caption's
+          block and 28 px more keep the top row's 88 px clear under the square, so it sits at the
+          middle. */}
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-3 [container-type:size] md:px-26 md:pb-7">
         {/* On a phone the square leaves the dots their 12 px margin and their 24 px buttons. */}
         <div className="relative size-[min(38.75rem,100cqw,calc(100cqh_-_2.25rem))] md:size-[min(38.75rem,100cqw,100cqh)]">
           {steps ? (
@@ -258,7 +263,7 @@ function Lightbox({
             // Zoomed, the row holds still, so a swipe pans the photograph.
             className={`flex size-full touch-manipulation snap-x snap-mandatory overflow-y-hidden overscroll-x-contain [scrollbar-width:none] motion-safe:scroll-smooth ${level > 1 ? "overflow-x-hidden" : "overflow-x-auto"}`}
           >
-            {photos.map((src, index) => {
+            {photos.map(({ url: src, alt }, index) => {
               const shown = index === track.shown
               const zoomed = shown && level > 1
               return (
@@ -279,7 +284,7 @@ function Lightbox({
                 >
                   <Photograph
                     src={src}
-                    alt={title}
+                    alt={alt}
                     width={620}
                     sizes={zoomed ? zoomedSizes(level) : SIZES}
                     // The photograph shown and its two neighbours load at once, the rest on the way.
@@ -314,6 +319,10 @@ function Lightbox({
           />
         ) : null}
       </div>
+      {/* The photograph's caption, centred under it in Small jute, as the gallery's names it. */}
+      <p className="mx-auto max-w-measure px-5 pt-4 pb-6 text-center text-small text-jute">
+        <CaptionCell photos={photos} shown={track.shown} />
+      </p>
     </div>
   )
 }

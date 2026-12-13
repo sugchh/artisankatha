@@ -2,28 +2,26 @@ import {
   CACHE_TAGS,
   CATALOG_FACET_VALUES_MAX,
   CATALOG_VALUE_MAX,
+  CatalogProductResponse,
   CatalogResult,
   type AvailabilityState,
+  type CatalogProductDTO,
   type CatalogResultDTO,
 } from "@artisankatha/shared"
 import { cacheLife, cacheTag } from "next/cache"
 import { connection } from "next/server"
 import { z } from "zod"
 
-import { similarTo, toListing, type Listing, type ListingQuery } from "@/lib/catalogue"
-import { readShownCategories } from "@/lib/data/category"
-import { readStore, storePath } from "@/lib/medusa/request"
+import { toListing, type Listing, type ListingQuery } from "@/lib/catalogue"
+import { isNotFound, productPath, readStore, storePath } from "@/lib/medusa/request"
 import {
   availableOf,
   isHandle,
-  StoreProduct,
   StoreStock,
   toPieceDetail,
-  toStallPiece,
-  type Available,
+  type LiveStock,
   type Piece,
   type PieceDetail,
-  type StallPiece,
 } from "@/lib/piece"
 import { reportFailure } from "@/lib/report"
 
@@ -37,9 +35,6 @@ import { reportFailure } from "@/lib/report"
 /** What the Store API's region list answers, as far as the store reads it. */
 const RegionList = z.object({ regions: z.array(z.object({ id: z.string() })) })
 
-/** What the Store API's product list answers for one piece, as far as the store reads it. */
-const ProductList = z.object({ products: z.array(StoreProduct) })
-
 /** What the Store API's product list answers for one piece's stock, as far as the store reads it. */
 const StockList = z.object({
   products: z.array(z.object({ variants: z.array(StoreStock).nullish() })),
@@ -47,15 +42,6 @@ const StockList = z.object({
 
 /** What the Store API's variant list answers for a bag's stock, as far as the store reads it. */
 const VariantList = z.object({ variants: z.array(StoreStock) })
-
-/** What the Store API's product list answers for the stall: each piece with when it was saved. */
-const StallList = z.object({
-  products: z.array(StoreProduct.extend({ created_at: z.string() })),
-  count: z.number(),
-})
-
-/** The most pieces one read of the stall takes. */
-const STALL_MAX = 500
 
 /** The id of the store's one region. It sets the currency of every price. */
 export async function regionId(): Promise<string> {
@@ -148,77 +134,35 @@ export async function readListedPieces(): Promise<ListedPiece[]> {
 }
 
 /**
- * The pieces a piece's page offers as similar. They are worked out from the cached stall and the
- * cached categories, so they cost no read of their own, and the page asks for them beside the
- * piece itself. A handle of the wrong shape costs nothing. A read that fails is reported and
- * leaves the row out, so "Similar pieces" never takes a piece's page down with it.
+ * A piece's own page as the catalogue's product route answers it, or null when the store doesn't
+ * show the piece: unknown, unpublished or hidden by the publish gate, which the route answers 404
+ * alike (ADR 0114). A handle of the wrong shape costs no read. The page asks twice, for its title
+ * and for itself, and the bag asks for each of its lines' pieces: each takes the one entry, so a
+ * cold page reads the backend once.
  */
-export async function readSimilar(handle: string): Promise<Piece[]> {
-  if (!isHandle(handle)) return []
+export async function readProduct(handle: string): Promise<CatalogProductDTO | null> {
+  if (!isHandle(handle)) return null
   await connection()
+  return productByHandle(handle)
+}
+
+/** The product route's answer for one handle, kept for an hour under the catalogue's tag. */
+async function productByHandle(handle: string): Promise<CatalogProductDTO | null> {
+  "use cache"
+  cacheLife("hours")
+  cacheTag(CACHE_TAGS.catalog)
   try {
-    const [pieces, shown] = await Promise.all([stall(), readShownCategories()])
-    return similarTo(handle, pieces, shown)
+    return await readStore(CatalogProductResponse, productPath(handle))
   } catch (error) {
-    reportFailure("similar_pieces_unavailable", error)
-    return []
+    if (isNotFound(error)) return null
+    throw error
   }
 }
 
-/**
- * Every piece in the stall, newest first: by the moment Medusa saved it, then by its handle, so
- * pieces saved in the same moment keep one order. Each piece comes with the handles of its
- * categories, so "Similar pieces" needs no read of its own. Only "Similar pieces" reads the stall
- * since lesson 103: it moves to the catalogue's product route with slice 32, and this read goes
- * then. Medusa's own order matters only past STALL_MAX pieces, where it picks the newest; the read
- * then logs a line.
- */
-async function stall(): Promise<StallPiece[]> {
-  "use cache"
-  cacheLife("hours")
-  cacheTag(CACHE_TAGS.catalog)
-  const { products, count } = await readStore(StallList, storePath`/store/products`, {
-    region_id: await regionId(),
-    // Medusa 2.22.7 answers a piece's categories only when asked for the whole relation: it
-    // drops "categories.handle" from the answer and says nothing.
-    fields: "handle,title,created_at,images.url,images.rank,*categories,*variants.calculated_price",
-    order: "-created_at",
-    limit: STALL_MAX,
-  })
-  if (count > products.length) console.error("stall_larger_than_one_read", { count })
-  return products
-    .toSorted(
-      (a, b) => b.created_at.localeCompare(a.created_at) || a.handle.localeCompare(b.handle)
-    )
-    .map(toStallPiece)
-    .filter((piece) => piece !== null)
-}
-
-/**
- * One piece by its handle, or null when the stall has no such piece. A handle of the wrong shape
- * costs no read. A piece's page asks twice, for its title and for itself, and both take the one
- * entry: a cold page reads Medusa once.
- */
+/** A piece as the bag and a page's metadata read it, from its product route, or null. */
 export async function readPiece(handle: string): Promise<PieceDetail | null> {
-  if (!isHandle(handle)) return null
-  await connection()
-  return pieceByHandle(handle)
-}
-
-async function pieceByHandle(handle: string): Promise<PieceDetail | null> {
-  "use cache"
-  cacheLife("hours")
-  cacheTag(CACHE_TAGS.catalog)
-  const { products } = await readStore(ProductList, storePath`/store/products`, {
-    handle,
-    region_id: await regionId(),
-    // The whole relation again, for the handles of the piece's categories (see stall above).
-    fields:
-      "handle,title,description,images.url,images.rank,*categories,*variants.calculated_price",
-    limit: 1,
-  })
-  const product = products[0]
-  return product ? toPieceDetail(product) : null
+  const answer = await readProduct(handle)
+  return answer && toPieceDetail(answer)
 }
 
 /**
@@ -226,11 +170,11 @@ async function pieceByHandle(handle: string): Promise<PieceDetail | null> {
  * line and the buy row (ADR 0076, ADR 0077). It reads Medusa at each request and is never cached,
  * so an Admin change or an order shows at the next request. Every visitor costs a read, since the
  * stock line is for everyone; a handle of the wrong shape costs none. A read that fails is
- * reported and gives no count, so the page shows no stock line, the buy row keeps Add to bag, and
- * the stall still decides at the press. The wait for the request comes before the catch, as in
- * readNewest.
+ * reported and gives no count: the page's stock line falls back to the product route's cached
+ * answer (ADR 0114), the buy row keeps Add to bag, and the stall still decides at the press. The
+ * wait for the request comes before the catch, as in readNewest.
  */
-export async function readAvailable(handle: string): Promise<ReadonlyMap<string, Available>> {
+export async function readAvailable(handle: string): Promise<LiveStock> {
   if (!isHandle(handle)) return new Map()
   await connection()
   try {
@@ -256,9 +200,7 @@ export async function readAvailable(handle: string): Promise<ReadonlyMap<string,
  * path. A variant the answer leaves out has no count, nor has any variant when the read fails,
  * which is reported: the bag still opens, and the stall decides at the next press.
  */
-export async function readStock(
-  variantIds: readonly string[]
-): Promise<ReadonlyMap<string, Available>> {
+export async function readStock(variantIds: readonly string[]): Promise<LiveStock> {
   if (variantIds.length === 0) return new Map()
   await connection()
   try {

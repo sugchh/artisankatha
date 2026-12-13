@@ -19,14 +19,15 @@ const FRAME =
   "pointer-events-auto sticky bottom-0 border-t-1 border-jute bg-cotton px-5 pt-2.75 pb-[calc(0.75rem+env(safe-area-inset-bottom))] transition-[opacity,visibility] duration-200 ease-out overlay-open:invisible overlay-open:opacity-0 overlay-open:ease-in"
 
 /**
- * The phone's buy bar: a piece's holds one large button or link, and the bag's its total over
- * Checkout. theme.css reads the kind for the room the bar keeps at the page's foot.
+ * The phone's buy bar: a piece's holds one large button or link, with a line over it while there
+ * is a choice or a term to name ("piece-line", ADR 0114), and the bag's its total over Checkout.
+ * theme.css reads the kind for the room the bar keeps at the page's foot.
  */
 export function BuyBar({
   kind = "piece",
   children,
 }: {
-  kind?: "piece" | "total"
+  kind?: "piece" | "piece-line" | "total"
   children: ReactNode
 }) {
   return (

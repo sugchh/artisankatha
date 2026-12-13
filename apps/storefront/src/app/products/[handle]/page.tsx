@@ -6,20 +6,37 @@ import { AddToBag } from "@/components/commerce/add-to-bag"
 import { categoryCrumb, CRUMBS } from "@/components/layout/navigation"
 import { PageBreadcrumb } from "@/components/layout/page-breadcrumb"
 import { AboutPiece } from "@/components/piece/about-piece"
+import { DispatchLineView } from "@/components/piece/dispatch-line"
+import { OptionPicker } from "@/components/piece/option-picker"
 import { PieceGallery } from "@/components/piece/piece-gallery"
 import { SimilarPieces } from "@/components/piece/similar-pieces"
 import { StockLineView } from "@/components/piece/stock-line"
-import { holdsAllAvailable, quantityChoice } from "@/lib/bag"
+import { buyRow } from "@/lib/bag"
+import { cardPiece } from "@/lib/catalogue"
+import { fullStop } from "@/lib/copy"
 import { readBag } from "@/lib/data/bag"
-import { readFirstCategory } from "@/lib/data/category"
-import { readAvailable, readPiece, readSimilar } from "@/lib/data/pieces"
-import { pageContainer } from "@/lib/layout"
+import { readAvailable, readPiece, readProduct } from "@/lib/data/pieces"
 import { env } from "@/lib/env"
+import { pageContainer } from "@/lib/layout"
 import { stockLine } from "@/lib/piece"
+import {
+  aboutRows,
+  buyBarLine,
+  dispatchLine,
+  galleryPhotos,
+  liveVariants,
+  optionLine,
+  optionGroups,
+  selectVariant,
+  serviceLine,
+} from "@/lib/product"
 import { productMetadata } from "@/lib/seo/canonical"
 import { JsonLd, productJsonLd } from "@/lib/seo/json-ld"
 
-type Props = Readonly<{ params: Promise<{ handle: string }> }>
+type Props = Readonly<{
+  params: Promise<{ handle: string }>
+  searchParams: Promise<Readonly<Record<string, string | string[] | undefined>>>
+}>
 
 // From 1,024 px the page's first part is a grid of 12 columns. The gallery, with the trail at its
 // head, takes 6, and "About this piece" sits under it. The buy column takes the other 6, its first
@@ -39,7 +56,7 @@ export const instant = false
 
 /**
  * What a search engine and a link's preview read: the piece's name, its description's first
- * sentence, its own address and its first photograph as the card. A handle the stall doesn't have
+ * sentence, its own address and its first photograph as the card. A handle the store doesn't show
  * is "Page not found".
  */
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -49,55 +66,82 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 /**
- * A piece's own page: its trail and photographs, its name, price, stock line and buy row, then its
- * story, then "Similar pieces". The page asks for the piece, the bag, the stock and the similar
- * pieces side by side: the bag and the stock at each request, the others from the cache. A piece
- * the stall has none of shows no buy row, as in the old store (ADR 0077).
+ * A piece's own page, from the catalogue's product route (ADR 0114): its trail and photographs,
+ * its name, the price of the variant `?variant=` names, an assorted design's note, the option
+ * picker, the stock and dispatch lines, the buy row and its terms, then its story and facts, then
+ * "Similar pieces". The page asks for the piece, the bag and the stock side by side: the bag and
+ * the stock at each request, the piece from the cache. It reads each variant's stock once, as it
+ * stands now (liveVariants), and chooses, picks and states from that. A variant the stall has none
+ * of shows no buy row, as in the old store (ADR 0077).
  */
-export default async function PiecePage({ params }: Props) {
-  const { handle } = await params
-  const [piece, bag, stock, similar] = await Promise.all([
-    readPiece(handle),
+export default async function PiecePage({ params, searchParams }: Props) {
+  const [{ handle }, search] = await Promise.all([params, searchParams])
+  const [piece, bag, stock] = await Promise.all([
+    readProduct(handle),
     readBag(),
     readAvailable(handle),
-    readSimilar(handle),
   ])
   if (!piece) notFound()
-  const available = stock.get(piece.variantId) ?? null
-  const line = stockLine(available)
-  const price = formatINR(piece.price)
-  const category = await readFirstCategory(piece.categories)
+  const { product, facts } = piece
+  const variants = liveVariants(piece, stock)
+  const selected = selectVariant(variants, search.variant)
+  const line = stockLine(selected.available_quantity, facts.stock_nature)
+  const dispatch = dispatchLine(facts, selected.availability)
+  const groups = optionGroups(variants, selected, facts, stock)
+  const row = buyRow(bag, selected.id, facts.stock_nature, stock)
+  const price = formatINR(selected.price_paise)
+  const option = optionLine(piece, selected)
   // The trail ends at the piece's kind, since the h1 names the piece.
-  const trail = [CRUMBS.home, CRUMBS.shop, ...(category ? [categoryCrumb(category)] : [])]
+  const trail = [
+    CRUMBS.home,
+    CRUMBS.shop,
+    ...(product.category ? [categoryCrumb(product.category)] : []),
+  ]
   return (
     <div className={`${pageContainer} py-12`}>
-      <JsonLd data={productJsonLd(piece, available, env().public.siteUrl)} />
+      <JsonLd data={productJsonLd(piece, stock, env().public.siteUrl)} />
       <div className="lg:grid lg:grid-cols-12 lg:gap-x-6">
         <div className={GALLERY_CELL}>
           <PageBreadcrumb trail={trail} />
           <div className="mt-4">
-            <PieceGallery photos={piece.photos} title={piece.title} />
+            <PieceGallery
+              photos={galleryPhotos(product.images, facts, product.title)}
+              title={product.title}
+            />
           </div>
         </div>
         <div className={BUY_COLUMN}>
-          <h1 className="text-h1">{piece.title}</h1>
+          <h1 className="text-h1">{product.title}</h1>
+          {product.subtitle ? <p className="mt-2 text-body text-dust">{product.subtitle}</p> : null}
           <p className="mt-6 text-price tabular-nums">{price}</p>
+          {option ? (
+            // A choice keeps the page's place and changes the price: said once it has, as a status.
+            <p role="status" className="sr-only">{`${price}. ${fullStop(option)}`}</p>
+          ) : null}
+          {facts.is_assorted && facts.assorted_note ? (
+            <p className="mt-3 text-body text-kajal">{fullStop(facts.assorted_note)}</p>
+          ) : null}
+          {groups.length > 0 ? (
+            <OptionPicker groups={groups} handle={product.handle} className="mt-6" />
+          ) : null}
           {line ? <StockLineView line={line} /> : null}
-          {available === 0 ? null : (
+          {dispatch ? <DispatchLineView line={dispatch} /> : null}
+          {row ? (
             <AddToBag
-              handle={piece.handle}
-              variantId={piece.variantId}
+              {...row}
+              handle={product.handle}
+              variantId={selected.id}
               price={price}
-              holdsAll={holdsAllAvailable(bag, piece.variantId, available)}
-              choice={quantityChoice(bag, piece.variantId, available)}
+              barLine={buyBarLine(piece, selected)}
+              terms={serviceLine(facts)}
             />
-          )}
+          ) : null}
         </div>
         <div className={RECORD_CELL}>
-          <AboutPiece description={piece.description} />
+          <AboutPiece description={product.description} rows={aboutRows(facts)} />
         </div>
       </div>
-      <SimilarPieces pieces={similar} />
+      <SimilarPieces pieces={piece.similar.map(cardPiece)} />
     </div>
   )
 }
