@@ -80,9 +80,12 @@ export default defineConfig({
         viewport: { width: 1280, height: 800 },
       },
     },
+    // The facts form's journey makes draft pieces and saves their facts, and each change drops the
+    // catalogue for every page. So Admin's cases run after both browse projects, as the bag's do.
     {
       name: "admin",
       testMatch: "admin/**/*.spec.ts",
+      dependencies: ["phone", "laptop"],
       use: {
         ...devices["Desktop Chrome"],
         baseURL: BACKEND,
