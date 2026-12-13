@@ -4,12 +4,17 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- The backend saves a piece's facts and its variants' SKUs at `POST /admin/products/:id/details`, the route Admin's facts form will call. A SKU that another piece holds is refused with "That SKU is already in use. Type another.", and nothing of that save is kept.
+
 ### Changed
 
 - The backend runs Medusa 2.23.1, so Admin draws with React 19 and no longer carries React Router's three advisories.
 - `setup-store` makes the store from the business record: it names the sales channel and the publishable key "ArtisanKatha Storefront", writes only what is missing, and ends by printing `MEDUSA_PUBLISHABLE_KEY=…`. With `-- --check` it writes nothing, names what a run would make, and exits 1 while anything is missing. In production it refuses to invent a warehouse and says what to enter in Admin.
 - The shop, each kind of piece, Just in, the not-found page's and the empty bag's newest pieces, and the sitemap leave out a piece that has sold out. Its own page still opens and says it has sold.
 - A piece whose handle is longer than 100 characters, or holds anything but lower-case letters, digits and hyphens, no longer shows in the shop, since its page couldn't open.
+- Cash on delivery is refused for a bag that holds a piece whose saved facts take no cash, at the checkout and through Medusa's own routes.
 
 ### Security
 
