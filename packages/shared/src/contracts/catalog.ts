@@ -2,7 +2,7 @@ import { z } from "zod"
 
 import { AVAILABILITY_STATES } from "../catalogue/availability"
 import { CATALOG_FACET_VALUES_MAX, CATALOG_SORTS, CATALOG_VALUE_MAX } from "../catalogue/listing"
-import { SLUG_PATTERN } from "../slug"
+import { isProductHandle } from "../slug"
 import { STOCK_NATURES } from "../vocab/index"
 import { PaiseAmount } from "./paise"
 import { repeatable } from "./query"
@@ -47,8 +47,10 @@ export const CatalogQuery = z.object({
 /** What a listing asks for, every default filled in: what the backend's resolver reads. */
 export type CatalogQueryInput = z.output<typeof CatalogQuery>
 
-/** A piece's handle as an address spells it: lower case, words joined by hyphens. */
-export const ProductHandle = z.string().regex(SLUG_PATTERN, "a lower-case hyphenated handle")
+/** A piece's handle as an address spells it: `isProductHandle`'s rule, as a schema. */
+export const ProductHandle = z
+  .string()
+  .refine(isProductHandle, "a lower-case hyphenated handle of 100 characters at most")
 
 /**
  * A facet's value with its count under the other facets' filters. A value the listing holds that

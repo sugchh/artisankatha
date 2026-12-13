@@ -5,6 +5,21 @@
 /** Lower-case letters and digits in words joined by single hyphens: "chhau-mask-making". */
 export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
+/**
+ * The longest handle a piece may have. Each handle an address asks for can become a cache entry,
+ * so a cap keeps a flood of long made-up handles from pushing real entries out (ADR 0110).
+ */
+export const HANDLE_MAX = 100
+
+/**
+ * Whether a text can be a piece's handle, the one rule both apps hold a handle to: the slug's
+ * pattern, 100 characters at most. Medusa takes a handle in any script and of any length; the
+ * store keeps the old store's rule.
+ */
+export function isProductHandle(text: string): boolean {
+  return text.length <= HANDLE_MAX && SLUG_PATTERN.test(text)
+}
+
 /** A URL value from a display value: "Cushion cover" becomes "cushion-cover". */
 export function slugify(value: string): string {
   return value

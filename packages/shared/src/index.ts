@@ -56,7 +56,7 @@ export {
 export { RegisterBody, type RegisterBodyOutput } from "./contracts/registration"
 export { SignInBody, type SignInBodyOutput } from "./contracts/password"
 export { PaymentAttemptBody, type PaymentAttemptAnswer } from "./contracts/payment-attempt"
-export { SLUG_PATTERN, slugify } from "./slug"
+export { HANDLE_MAX, SLUG_PATTERN, isProductHandle, slugify } from "./slug"
 export {
   PRICE_BANDS,
   STOCK_NATURES,

@@ -2,6 +2,7 @@ import { logger } from "@medusajs/framework/logger"
 import {
   ProductDetailsV1,
   availabilityStateOf,
+  isProductHandle,
   sellableCount,
   slugify,
   toPaise,
@@ -131,9 +132,13 @@ function availableOf(variants: readonly Variant[], context: CatalogContext): num
 
 /**
  * The piece a product row shows, or null when the storefront may not show it: the product is
- * outside the storefront's sales channel, or no variant has a price in the store's region.
+ * outside the storefront's sales channel, no variant has a price in the store's region, or its
+ * handle is one the store's addresses refuse, so its page could never open. Medusa takes a handle
+ * in any script and of any length; the store takes the old store's rule, 100 characters at most
+ * (ADR 0110).
  */
 export function toShownPiece(row: ProductRow, context: CatalogContext): ShownPiece | null {
+  if (!isProductHandle(row.handle)) return null
   const inChannel = (row.sales_channels ?? []).some(
     (channel) => channel?.id === context.storefront_sales_channel_id
   )

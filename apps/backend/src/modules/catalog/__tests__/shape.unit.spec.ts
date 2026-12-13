@@ -425,6 +425,14 @@ describe("toShownPiece before the publish gate", () => {
     expect(toShownPiece(unpriced, stocked(BOTH))).toBeNull()
   })
 
+  it("shows no piece whose handle the store's addresses refuse, so no card links to a page that can't open", () => {
+    expect(toShownPiece(basket({ handle: "a".repeat(100) }), stocked(BOTH))).not.toBeNull()
+    const refused = ["a".repeat(101), "सबाई-टोकरी", "Sabai-Basket", "sabai basket"]
+    expect(refused.map((handle) => toShownPiece(basket({ handle }), stocked(BOTH)))).toEqual(
+      refused.map(() => null)
+    )
+  })
+
   it("is sold out when the stall can sell none, and made to order when its facts say so", () => {
     expect(
       toShownPiece(basket(), stocked({ variant_large: 0, variant_small: 0 }))?.card

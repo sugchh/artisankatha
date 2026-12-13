@@ -255,6 +255,11 @@ describe("the catalogue contract before the crafts", () => {
     expect(CatalogQuery.safeParse({ type: "b".repeat(101) }).success).toBe(false)
   })
 
+  it("refuses a handle longer than 100 characters", () => {
+    expect(ProductHandle.safeParse("a".repeat(100)).success).toBe(true)
+    expect(ProductHandle.safeParse("a".repeat(101)).success).toBe(false)
+  })
+
   it("accepts a card and a page of results, and a card whose stock Medusa doesn't count", () => {
     expect(CatalogCard.parse(card)).toEqual(today)
     expect(CatalogCard.parse({ ...today, available_quantity: null }).available_quantity).toBeNull()

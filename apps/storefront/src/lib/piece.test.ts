@@ -70,6 +70,11 @@ describe("isHandle", () => {
     expect(isHandle("saree-2")).toBe(true)
   })
 
+  it("accepts a handle of 100 characters and refuses a longer one, which no piece can have", () => {
+    expect(isHandle("a".repeat(100))).toBe(true)
+    expect(isHandle("a".repeat(101))).toBe(false)
+  })
+
   it.each(["", "Dhokra-Horse", "dhokra horse", "dhokra--horse", "-horse", "../admin", "a?b=1"])(
     "refuses %j",
     (text) => {

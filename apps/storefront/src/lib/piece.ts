@@ -1,4 +1,4 @@
-import { SLUG_PATTERN, sellableCount, toPaise, type Paise } from "@artisankatha/shared"
+import { isProductHandle, sellableCount, toPaise, type Paise } from "@artisankatha/shared"
 import { z } from "zod"
 
 /** What a page shows for one piece. `photo` is the address of its first photograph, or null. */
@@ -95,9 +95,12 @@ export function stockLine(available: Available): StockLine | null {
     : { mark: "dot", lead: "In stock" }
 }
 
-/** Whether a text from an address can be a piece's handle: "dhokra-horse". */
+/**
+ * Whether a text from an address can be a piece's handle: "dhokra-horse", 100 characters at most,
+ * the shared rule. A text that can't be one costs no read and makes no cache entry.
+ */
 export function isHandle(text: string): boolean {
-  return SLUG_PATTERN.test(text)
+  return isProductHandle(text)
 }
 
 /** Turns a product from the Store API into a piece, or null when it has no price. */
