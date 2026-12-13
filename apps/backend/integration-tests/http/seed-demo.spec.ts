@@ -3,9 +3,11 @@ import path from "node:path"
 
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { updateProductVariantsWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
-import { loadPieces, loadShownPieces } from "../../src/modules/catalog/load"
+import { findWarehouseId } from "../../src/lib/warehouse"
+import { loadPieces, loadShownPieces, shownPieces } from "../../src/modules/catalog/load"
 import seedDemo from "../../src/scripts/seed-demo"
 import { snapshot } from "../helpers/snapshot"
 
@@ -13,7 +15,7 @@ jest.setTimeout(300_000)
 
 // The store's own cases for the demo seed (ADR 0114): every one of the old store's 73 pieces passes
 // the publish gate, with its facts, its SKUs, its parcel and its HS code, and a second run changes
-// nothing. The old seed.spec.ts comes with the seed made right (slice 34). The seed uploads each
+// nothing but what a piece seeded before 6 December lacks: its stock, managed and kept at the studio. The old seed.spec.ts comes with the seed made right (slice 34). The seed uploads each
 // photograph into the backend's static folder, so the file takes them away again at its end.
 
 /** What the seed writes of the catalogue, with the links between the records. */
@@ -32,6 +34,20 @@ type SeededRow = Readonly<{
   hs_code: string | null
   variants: readonly Readonly<{ sku: string | null; weight: number | null }>[]
   product_details: Readonly<Record<string, unknown>> | null
+}>
+
+/** What the last case reads of a piece's stock. */
+type SavedStock = Readonly<{
+  id: string
+  variants: readonly Readonly<{
+    title: string
+    manage_inventory: boolean
+    inventory_items: readonly Readonly<{
+      inventory: Readonly<{
+        location_levels: readonly Readonly<{ location_id: string; stocked_quantity: number }>[]
+      }>
+    }>[]
+  }>[]
 }>
 
 medusaIntegrationTestRunner({
@@ -113,6 +129,58 @@ medusaIntegrationTestRunner({
         const before = await snapshot(container, CATALOGUE)
         await seed()
         expect(await snapshot(container, CATALOGUE)).toEqual(before)
+      })
+
+      it("gives a piece seeded before 6 December its stock, managed and at the studio, and shows it", async () => {
+        const query = container.resolve(ContainerRegistrationKeys.QUERY)
+        const warehouseId = await findWarehouseId(query)
+        const read = async (): Promise<SavedStock> => {
+          const { data } = await query.graph({
+            entity: "product",
+            fields: [
+              "id",
+              "variants.title",
+              "variants.manage_inventory",
+              "variants.inventory_items.inventory.location_levels.location_id",
+              "variants.inventory_items.inventory.location_levels.stocked_quantity",
+            ],
+            filters: { handle: "yellow-floral-stripe-saree" },
+          })
+          return data[0] as unknown as SavedStock
+        }
+        // Each variant's stock management and its stock at the studio, by the variant's name.
+        const stockOf = (piece: SavedStock) =>
+          piece.variants
+            .map((variant) => ({
+              title: variant.title,
+              managed: variant.manage_inventory,
+              at_studio: variant.inventory_items.flatMap(({ inventory }) =>
+                inventory.location_levels
+                  .filter((level) => level.location_id === warehouseId)
+                  .map((level) => level.stocked_quantity)
+              ),
+            }))
+            .sort((a, b) => a.title.localeCompare(b.title))
+        const seeded = await read()
+        // The seed before 6 December made each variant without stock management, and kept no stock.
+        await updateProductVariantsWorkflow(container).run({
+          input: { selector: { product_id: seeded.id }, update: { manage_inventory: false } },
+        })
+        const [hidden] = await loadPieces(query, [seeded.id])
+        expect(hidden?.readiness.blockers.map((blocker) => blocker.code)).toContain(
+          "manage_inventory_off"
+        )
+        const shows = async () =>
+          (await shownPieces(container)).some((piece) => piece.card.id === seeded.id)
+        // The shop's copy now holds the store without the saree, so the run must forget it.
+        expect(await shows()).toBe(false)
+
+        await seed()
+
+        const [piece] = await loadPieces(query, [seeded.id])
+        expect(piece?.readiness.verdict).toBe("shown")
+        expect(stockOf(await read())).toEqual(stockOf(seeded))
+        expect(await shows()).toBe(true)
       })
     })
   },
