@@ -1,34 +1,25 @@
 import {
-  // @ts-expect-error slice 32 brings the product page's stock route
+  // @ts-expect-error slice 58 brings the availability route, with the payment holds
   AvailabilityResponse,
-  // @ts-expect-error slice 32 brings the product page's route
   CatalogProductResponse,
   CatalogResult,
-  // @ts-expect-error slice 32 brings the product page's route
   type CatalogProductDTO,
   type CatalogResultDTO,
   type ProductDetailsInput,
 } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys, ProductStatus } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import {
   createProductCategoriesWorkflow,
   createProductTypesWorkflow,
-  updateProductsWorkflow,
 } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { forgetShownPieces } from "../../src/modules/catalog/load"
-import { runSetupStore, setupStore } from "../../src/scripts/setup-store"
-import storefrontRevalidate from "../../src/subscribers/storefront-revalidate"
+import { readProductDetails } from "../../src/modules/catalog/readiness"
+import { runSetupStore } from "../../src/scripts/setup-store"
 import { upsertProductDetailsWorkflow } from "../../src/workflows/catalog/upsert-product-details"
-// The publish gate's readiness (slice 32) is a module this file can't import yet: an import of a
-// missing file stops the whole file. Its cases below wait.
 import {
-  // @ts-expect-error slice 32 brings the facts the publish gate reads
-  OWNER_SOURCE,
-  // @ts-expect-error slice 32 brings the facts the publish gate reads
-  PHOTO_SOURCE,
   catalogFixture,
   completeDetails,
   createPiece,
@@ -42,10 +33,18 @@ jest.setTimeout(180_000)
 // backend, the store setup-store creates, and pieces written through Medusa's
 // own workflows and the catalog module's upsert. One complete piece and one
 // Dokra piece are shown; four others are published or created in the ways
-// the gate must refuse: a material supported only by a photograph, a product
+// the gate must refuse: a piece with no material, a product
 // a script published with no details, a product outside the storefront sales
 // channel, and a complete draft. No catalogue route serves any of the four,
 // and the readiness read names each blocker.
+//
+// The old store's file. A saved fact is the owner's word (ADR 0112), so its piece whose material
+// had only a photograph behind it is now a piece with no material, hidden by a value, and the case
+// of that photograph and the lines of sources are gone. The backend keeps a copy of the shown
+// pieces (ADR 0110), so each case forgets it first: the suite puts the database back between
+// cases, which no subscriber hears of. A case that also reads the crafts' facet, a piece's place,
+// the search, the arrival batches, the payment holds or a post's pieces waits for its slice. The
+// store's own cases for the listing and a piece's page are in catalog-route.spec.ts.
 
 medusaIntegrationTestRunner({
   moduleName: "catalog",
@@ -56,7 +55,7 @@ medusaIntegrationTestRunner({
       let fixture: CatalogFixture
       let shown: CreatedPiece
       let dokra: CreatedPiece
-      let photoSourced: CreatedPiece
+      let noMaterial: CreatedPiece
       let scripted: CreatedPiece
       let offChannel: CreatedPiece
       let draft: CreatedPiece
@@ -72,20 +71,13 @@ medusaIntegrationTestRunner({
         CatalogResult.parse(await ok(`/store/catalog${query}`))
       const handlesOf = (result: CatalogResultDTO) => result.cards.map((card) => card.handle)
       const dokraDetails: Partial<ProductDetailsInput> = {
-        // @ts-expect-error slice 41 brings a piece's craft and place
         craft_key: "dokra",
+        // @ts-expect-error slice 41 brings a piece's place, and slice 35 its GST rate class
         district: "Bankura",
         whats_included: { items: [{ quantity: 1, item: "owl figurine" }], excludes: [] },
         materials: ["brass"],
         specs: [{ key: "height", value: "12", unit: "cm" }],
         gst_rate_class: "flat_18",
-        sources: {
-          state_code: OWNER_SOURCE,
-          district: OWNER_SOURCE,
-          origin_confidence: OWNER_SOURCE,
-          "materials.brass": OWNER_SOURCE,
-          "specs.height": OWNER_SOURCE,
-        },
       }
 
       beforeAll(async () => {
@@ -100,15 +92,12 @@ medusaIntegrationTestRunner({
           sku: "KANTHA-SAR-001",
           price: 3200,
         })
-        photoSourced = await createPiece(container, fixture, {
-          handle: "photo-sourced-saree",
-          title: "Photo-sourced Kantha saree",
+        noMaterial = await createPiece(container, fixture, {
+          handle: "no-material-saree",
+          title: "Kantha saree with no material",
           sku: "KANTHA-SAR-002",
           price: 2800,
-          details: {
-            // @ts-expect-error slice 32 brings the old helper's facts
-            sources: { ...completeDetails("unused").sources, "materials.cotton": PHOTO_SOURCE },
-          },
+          details: { materials: [] },
         })
         scripted = await createPiece(container, fixture, {
           handle: "scripted-saree",
@@ -122,7 +111,6 @@ medusaIntegrationTestRunner({
           title: "Wholesale Kantha saree",
           sku: "KANTHA-SAR-004",
           price: 2400,
-          // @ts-expect-error slice 32 brings the old helper's facts and options
           channel_ids: [fixture.other_channel_id],
         })
         draft = await createPiece(container, fixture, {
@@ -140,6 +128,8 @@ medusaIntegrationTestRunner({
           details: dokraDetails,
         })
       })
+
+      beforeEach(() => forgetShownPieces(container))
 
       it.skip("slice 41: serves only the published pieces that pass the gate, newest first, with facets and batches", async () => {
         const result = await catalog()
@@ -229,16 +219,8 @@ medusaIntegrationTestRunner({
           price: 650,
           type_id: types[0]!.id,
           details: {
-            // @ts-expect-error slice 32 brings the old helper's facts
             whats_included: { items: [{ quantity: 1, item: "diary" }], excludes: [] },
             specs: [{ key: "length", value: "21", unit: "cm" }],
-            sources: {
-              state_code: OWNER_SOURCE,
-              district: OWNER_SOURCE,
-              origin_confidence: OWNER_SOURCE,
-              "materials.cotton": OWNER_SOURCE,
-              "specs.length": OWNER_SOURCE,
-            },
           },
         })
 
@@ -437,18 +419,18 @@ medusaIntegrationTestRunner({
           gst_rate_class: "apparel_threshold",
         })
         expect(dto.craft.handle).toBe("kantha")
+        // @ts-expect-error slice 34 brings the arrival batches
         expect(dto.batch).toEqual({
           handle: "september-2026",
           title: "September 2026",
           arrived_on: "2026-09-25",
           note: "From Nanoor and Bolpur.",
         })
-        // @ts-expect-error slice 41 brings the product page's similar pieces
         expect(dto.similar.map((card) => card.handle)).toEqual(["dokra-owl"])
         expect(JSON.stringify(data)).not.toContain("sources")
       })
 
-      it.skip("slice 41: ranks the saree's similar pieces by category, then craft: its category's pieces before any other Kantha piece", async () => {
+      it("ranks the saree's similar pieces by category, then craft: its category's pieces before any other Kantha piece", async () => {
         // The suite's database is restored before each case, so the category,
         // the item type and the two pieces exist for this case alone.
         const { result: categories } = await createProductCategoriesWorkflow(container).run({
@@ -477,16 +459,8 @@ medusaIntegrationTestRunner({
           type_id: types[0]!.id,
           category_id: categories[0]!.id,
           details: {
-            // @ts-expect-error slice 32 brings the old helper's facts
             whats_included: { items: [{ quantity: 1, item: "diary" }], excludes: [] },
             specs: [{ key: "length", value: "21", unit: "cm" }],
-            sources: {
-              state_code: OWNER_SOURCE,
-              district: OWNER_SOURCE,
-              origin_confidence: OWNER_SOURCE,
-              "materials.cotton": OWNER_SOURCE,
-              "specs.length": OWNER_SOURCE,
-            },
           },
         })
 
@@ -495,7 +469,6 @@ medusaIntegrationTestRunner({
         )
         // Textiles newest first (the fixture's Dokra piece is a Textiles
         // saree too), then the Kantha diary.
-        // @ts-expect-error slice 41 brings the product page's similar pieces
         expect(dto.similar.map((card) => card.handle)).toEqual([
           "ivory-kantha-saree",
           "dokra-owl",
@@ -503,8 +476,8 @@ medusaIntegrationTestRunner({
         ])
       })
 
-      it.skip("slice 32: answers availability for the shown variants only", async () => {
-        const ids = [shown, dokra, photoSourced, scripted, offChannel, draft].map(
+      it.skip("slice 58: answers availability for the shown variants only", async () => {
+        const ids = [shown, dokra, noMaterial, scripted, offChannel, draft].map(
           (piece) => piece.variant_id
         )
         const data = await ok(
@@ -519,34 +492,7 @@ medusaIntegrationTestRunner({
         })
       })
 
-      it.skip("slice 32: serves a published piece with a photo-sourced material on no catalogue route, and its readiness says why", async () => {
-        expect(handlesOf(await catalog())).not.toContain("photo-sourced-saree")
-        expect((await get("/store/catalog/products/photo-sourced-saree")).status).toBe(404)
-        expect(handlesOf(await catalog("?handle=photo-sourced-saree"))).toEqual([])
-
-        // prettier-ignore
-        const readiness = (
-          // @ts-expect-error slice 32 brings the publish gate's readiness
-          await readProductDetails(
-            container.resolve(ContainerRegistrationKeys.QUERY),
-            photoSourced.product_id
-          )
-        )?.readiness
-        expect(readiness).toMatchObject({
-          verdict: "published_but_hidden",
-          heading: "Published but hidden from the store",
-          publishable: false,
-        })
-        expect(readiness?.blockers).toEqual([
-          {
-            code: "source_photo_only",
-            message: "The material cotton is supported only by a photograph",
-            subject: "materials.cotton",
-          },
-        ])
-      })
-
-      it.skip("slice 32: never serves a product a script published without details, nor one outside the storefront channel", async () => {
+      it("never serves a product a script published without details, nor one outside the storefront channel", async () => {
         const handles = handlesOf(await catalog())
         expect(handles).not.toContain("scripted-saree")
         expect(handles).not.toContain("wholesale-saree")
@@ -556,17 +502,14 @@ medusaIntegrationTestRunner({
         }
 
         const query = container.resolve(ContainerRegistrationKeys.QUERY)
-        // @ts-expect-error slice 32 brings the publish gate's readiness
         expect((await readProductDetails(query, scripted.product_id))?.readiness).toMatchObject({
           verdict: "published_but_hidden",
           blockers: [{ code: "details_missing" }],
         })
-        // @ts-expect-error slice 32 brings the publish gate's readiness
         expect((await readProductDetails(query, offChannel.product_id))?.readiness).toMatchObject({
           verdict: "published_but_hidden",
           blockers: [{ code: "not_in_storefront_channel" }],
         })
-        // @ts-expect-error slice 32 brings the publish gate's readiness
         expect((await readProductDetails(query, draft.product_id))?.readiness).toMatchObject({
           verdict: "ready_to_publish",
           heading: "Ready to publish",
@@ -594,6 +537,7 @@ medusaIntegrationTestRunner({
         // it yet: read loosely, the line type-checks with and without those types.
         expect((rows[0] as { district?: unknown } | undefined)?.district).toBe("Bolpur, Birbhum")
         const { data } = await get("/store/catalog/products/indigo-kantha-saree")
+        // @ts-expect-error slice 41 brings a piece's place
         expect(CatalogProductResponse.parse(data).facts.district).toBe("Bolpur, Birbhum")
 
         // The save is the piece's latest change, so its card carries the
@@ -602,13 +546,12 @@ medusaIntegrationTestRunner({
         expect(card?.updated_at).toBe(new Date(rows[0]!.updated_at).toISOString())
       })
 
-      it.skip("slice 41: refuses details outside the shared schema before writing anything", async () => {
+      it("refuses details outside the shared schema before writing anything", async () => {
         // The workflow engine hands the step's error back as a plain object,
         // so the assertion reads its message rather than its class.
         const run = upsertProductDetailsWorkflow(container).run({
           input: {
             product_id: shown.product_id,
-            // @ts-expect-error slice 41 brings a piece's craft
             details: { ...completeDetails(shown.image_id), craft_key: "ajrakh" as "kantha" },
           },
         })
@@ -620,140 +563,10 @@ medusaIntegrationTestRunner({
         expect(CatalogProductResponse.parse(data).facts.craft_key).toBe("kantha")
       })
 
-      it.skip("slice 32: refuses a malformed query with 400", async () => {
+      it.skip("slice 58: refuses a malformed query with 400", async () => {
         expect((await get("/store/catalog?sort=popular")).status).toBe(400)
         expect((await get("/store/catalog?page=0")).status).toBe(400)
         expect((await get("/store/availability")).status).toBe(400)
-      })
-    })
-
-    // The store's own cases, for the route as lesson 103 brings it (ADR 0110): the old cases above
-    // run once the crafts, the search, the arrival batches, the publish gate and the facts' save
-    // come. Each case starts from setup-store's store and pieces made through Medusa's own
-    // workflows, the paths Admin takes.
-    describe("GET /store/catalog before the crafts", () => {
-      let container: MedusaContainer
-      let key: { headers: Record<string, string> }
-      let saree: CreatedPiece
-      let owl: CreatedPiece
-
-      const get = (path: string) => api.get(path, { ...key, validateStatus: () => true })
-      // A refused read fails with its body, so a broken load names its cause.
-      const read = async (query = ""): Promise<CatalogResultDTO> => {
-        const { status, data } = await get(`/store/catalog${query}`)
-        if (status !== 200) throw new Error(`${query} answered ${status}: ${JSON.stringify(data)}`)
-        return CatalogResult.parse(data)
-      }
-      const handlesOf = (result: CatalogResultDTO) => result.cards.map((card) => card.handle)
-      const update = (id: string, change: Record<string, unknown>) =>
-        updateProductsWorkflow(container).run({ input: { selector: { id }, update: change } })
-      // Medusa hands each change's event to the subscriber after the workflow answers. A case that
-      // counts on the copy waits for those to finish, as the revalidate spec does.
-      const settled = () => new Promise((resolve) => setTimeout(resolve, 1_500))
-
-      beforeEach(async () => {
-        container = getContainer()
-        // The suite puts the database back between cases, which no subscriber hears of.
-        await forgetShownPieces(container)
-        const { publishableKey } = await setupStore(container)
-        key = { headers: { "x-publishable-api-key": publishableKey } }
-        const fixture = await catalogFixture(container)
-        const piece = (handle: string, title: string, price: number, stocked: number) =>
-          createPiece(container, fixture, { handle, title, sku: handle, price, stocked })
-
-        saree = await piece("kantha-saree", "Kantha saree", 3200, 3)
-        owl = await piece("dokra-owl", "Dokra owl", 1800, 2)
-        await piece("dokra-horse", "Dokra horse", 2200, 0)
-        const draft = await piece("draft-stole", "Draft stole", 2600, 1)
-        const wholesale = await piece("wholesale-stole", "Wholesale stole", 2400, 1)
-
-        const { result: types } = await createProductTypesWorkflow(container).run({
-          input: { product_types: [{ value: "Saree" }, { value: "Figurine" }] },
-        })
-        const { result: categories } = await createProductCategoriesWorkflow(container).run({
-          input: { product_categories: [{ name: "Art", handle: "art", is_active: true }] },
-        })
-        await update(saree.product_id, { type_id: types[0]!.id })
-        await update(owl.product_id, { type_id: types[1]!.id, category_ids: [categories[0]!.id] })
-        await update(draft.product_id, { status: ProductStatus.DRAFT })
-        await update(wholesale.product_id, { sales_channels: [] })
-      })
-
-      it("answers the published pieces of the storefront's channel, newest first, with their cards and facets", async () => {
-        const result = await read()
-
-        // The sold horse, the draft and the stole outside the storefront's channel are left out.
-        expect(handlesOf(result)).toEqual(["dokra-owl", "kantha-saree"])
-        expect(result).toMatchObject({ total: 2, page: 1, page_size: 24, page_count: 1 })
-        expect(result.cards[1]).toEqual({
-          id: saree.product_id,
-          handle: "kantha-saree",
-          title: "Kantha saree",
-          image: { url: "https://media.example/kantha-saree-1.webp", alt: "Kantha saree" },
-          price_paise: 320000,
-          stock_nature: "small_batch",
-          availability: "in_stock",
-          available_quantity: 3,
-          updated_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
-        })
-        expect(result.facets.type).toEqual([
-          { key: "figurine", label: "Figurine", count: 1 },
-          { key: "saree", label: "Saree", count: 1 },
-        ])
-        expect(result.facets.price.map(({ key, count }) => [key, count])).toEqual([
-          ["under-1000", 0],
-          ["1000-2999", 1],
-          ["3000-9999", 1],
-          ["10000-and-over", 0],
-        ])
-        expect(result.applied).toEqual({ category: null, type: [], price: [], sort: "newest" })
-      })
-
-      it("applies a category, item types, price bands, a sort and a page", async () => {
-        expect(handlesOf(await read("?category=art"))).toEqual(["dokra-owl"])
-        expect(handlesOf(await read("?category=textiles"))).toEqual(["kantha-saree"])
-        expect(handlesOf(await read("?type=saree"))).toEqual(["kantha-saree"])
-        expect(handlesOf(await read("?type=saree&type=figurine"))).toEqual([
-          "dokra-owl",
-          "kantha-saree",
-        ])
-        expect(handlesOf(await read("?type[]=figurine"))).toEqual(["dokra-owl"])
-        expect(handlesOf(await read("?price=1000-2999"))).toEqual(["dokra-owl"])
-        expect(handlesOf(await read("?sort=price_desc"))).toEqual(["kantha-saree", "dokra-owl"])
-        expect(await read("?page=2")).toMatchObject({ cards: [], total: 2, page: 2 })
-        expect((await read("?category=art&type=figurine&sort=price_asc")).applied).toEqual({
-          category: "art",
-          type: ["figurine"],
-          price: [],
-          sort: "price_asc",
-        })
-        expect(await read("?category=jewellery")).toMatchObject({ cards: [], total: 0 })
-      })
-
-      it("refuses a malformed query with 400", async () => {
-        for (const query of ["sort=popular", "page=0", "page=x", "type=", "category="]) {
-          const { status } = await get(`/store/catalog?${query}`)
-          expect([query, status]).toEqual([query, 400])
-        }
-      })
-
-      it("answers from its copy of the pieces until a change, and shows the change on the next read", async () => {
-        await settled()
-        expect((await read()).cards[1]?.title).toBe("Kantha saree")
-
-        // A change Medusa never hears of, straight into Postgres: the copy still answers.
-        await container
-          .resolve(ContainerRegistrationKeys.PG_CONNECTION)
-          .raw("update product set title = 'Indigo Kantha saree' where id = ?", [saree.product_id])
-        expect((await read()).cards[1]?.title).toBe("Kantha saree")
-
-        // Admin's save emits product.updated, and the subscriber forgets the copy before it tells
-        // the storefront.
-        await storefrontRevalidate({
-          event: { name: "product.updated", data: { id: saree.product_id } },
-          container,
-        } as never)
-        expect((await read()).cards[1]?.title).toBe("Indigo Kantha saree")
       })
     })
   },
