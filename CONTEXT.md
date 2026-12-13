@@ -48,6 +48,22 @@ _Avoid_: Product list, PLP, search results when no search was made
 The typed, checked statements about one piece that its page may show, such as its stock nature (one of a kind, a small batch, or made to order) and the days it takes to leave the studio. In code they are the catalog module's `product_details`, one row for each piece. The operator saves them in Admin, and a saved fact is the owner's word: nothing records where it came from (ADR 0112).
 _Avoid_: Metadata, attributes, specs when the whole set is meant
 
+**Publish gate**:
+The rule that decides whether the shop shows a published piece: every fact its page needs is filled in, no word in its title, subtitle, description or alt text claims what its facts don't support, and its SKUs, price, parcel, HS code, category and stock are in order. In code it is `assertPublishable`, run on every catalogue load and for Admin's panel (ADR 0114).
+_Avoid_: Validation, approval, moderation
+
+**Readiness**:
+What the publish gate says of one piece: its verdict (Live on the store, Ready to publish, Not ready to publish, or Published but hidden from the store), the blockers that hide it, and the warnings that don't.
+_Avoid_: Status, health, score
+
+**Claim word**:
+A word in a piece's own words that states a fact, such as "handmade", "silk" or "GI", allowed only when the piece's facts support it, and some never. In code the rules are `lintClaims` in `catalogue/claims.ts`.
+_Avoid_: Banned word, keyword
+
+**SKU**:
+The code of one variant, `<CRAFT>-<TYPE>-<NNN>`: its craft's code, its item type's code and a number, as in PATT-FAN-007. The next free SKU is one past the highest that has the piece's prefix.
+_Avoid_: Product code, item number
+
 **Listing details**:
 The section of Admin's product page where the operator reads a piece's product facts and edits them, with its variants' SKUs, in a drawer. In code it is the widget `src/admin/widgets/listing-details.tsx` (ADR 0113).
 _Avoid_: Facts widget, product form

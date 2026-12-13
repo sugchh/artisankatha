@@ -6,8 +6,12 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ### Added
 
-- The backend saves a piece's facts and its variants' SKUs at `POST /admin/products/:id/details`, the route Admin's facts form calls. A SKU that another piece holds is refused with "That SKU is already in use. Type another.", and nothing of that save is kept.
+- The backend saves a piece's facts and its variants' SKUs at `POST /admin/products/:id/details`, the route Admin's facts form calls. A SKU that another piece holds is refused with "That SKU is already in use. Take the suggested SKU or type another.", and nothing of that save is kept.
 - Admin's product page has a Listing details section. It lists the piece's stock nature, dispatch days, cash on delivery and returns, with "-" for a fact not saved yet, and its Edit drawer saves them with each variant's SKU. A piece made to order shows cash on delivery and returns off, and neither can change. Days at least above days at most are refused under the field before anything is sent, a save pressed with no connection sends nothing, and closing the drawer with changes in it asks first.
+- The publish gate: the shop shows a piece only when the facts its page needs are filled in, its words claim nothing its facts don't support, and its SKUs, price, parcel, HS code, category and stock are in order. Admin's Listing details section says why a piece is hidden ("Published but hidden from the store", with each blocker), and suggests the next free SKU for each variant, as in PATT-FAN-007.
+- Admin's facts form takes the craft, what's included, an assorted design's note, the making method and loom, the materials, the sizes, the care and a note for each photograph.
+- A piece's page lists its facts, What's included and Care, states a made-to-order piece's lead time and terms, captions each photograph, and offers its options as pills that keep the chosen one at `?variant=`, with the phone's bar naming it. View larger has a Maximize icon before its words.
+- The bag line and its drawer name the chosen option. A made-to-order piece goes in once, and the bag says when cash on delivery isn't offered for it, and why.
 
 ### Changed
 
