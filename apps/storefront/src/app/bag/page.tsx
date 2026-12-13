@@ -9,6 +9,7 @@ import {
   BagUpdateFailure,
 } from "@/components/commerce/bag-line-forms"
 import { BuyBar } from "@/components/commerce/buy-bar"
+import { CashCard } from "@/components/commerce/cash-card"
 import { CheckoutLink } from "@/components/commerce/checkout-link"
 import { OrderSummary } from "@/components/commerce/order-summary"
 import { ChalkAside } from "@/components/editorial/chalk-aside"
@@ -18,16 +19,17 @@ import { NEW_IN } from "@/components/layout/navigation"
 import { Photograph, type PhotoFetch } from "@/components/piece/photograph"
 import { StockMarkIcon } from "@/components/piece/stock-line"
 import { buttonVariants, rowButton } from "@/components/ui/button-variants"
+import { FactTag } from "@/components/ui/fact-tag"
 import { Notice } from "@/components/ui/notice"
 import { checkoutPath } from "@/lib/auth-return-path"
-import { bagChange, type Bag, type BagChange, type LineView } from "@/lib/bag"
+import { bagChange, cashRefusal, type Bag, type BagChange, type LineView } from "@/lib/bag"
 import { pieces } from "@/lib/copy"
 import { readBag } from "@/lib/data/bag"
 import { readLines } from "@/lib/data/bag-lines"
 import { readDelivery } from "@/lib/data/delivery"
 import { readNewest } from "@/lib/data/pieces"
 import { readSession } from "@/lib/data/session"
-import { orderSums, type Delivery } from "@/lib/delivery"
+import { orderSums, orderTotal, type Delivery } from "@/lib/delivery"
 import {
   pageContainer,
   phoneInset8,
@@ -143,6 +145,7 @@ function Line({ line, fetch }: { line: LineView; fetch: PhotoFetch }) {
                 line.title
               )}
             </h2>
+            {line.option ? <p className="mt-1 text-small text-dust">{line.option}</p> : null}
           </div>
           <div className={line.fix === null ? AMOUNT : CHANGED_AMOUNT}>
             <p className="font-bold">{line.price}</p>
@@ -153,12 +156,22 @@ function Line({ line, fetch }: { line: LineView; fetch: PhotoFetch }) {
             ) : null}
           </div>
         </div>
-        {line.stock ? (
+        {line.tags.length > 0 ? (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {line.tags.map((tag) => (
+              <FactTag key={tag}>{tag}</FactTag>
+            ))}
+          </div>
+        ) : null}
+        {line.stock || line.returns ? (
           <div className="mt-3 text-small">
-            <p className="flex items-center gap-2 font-bold text-kajal">
-              <StockMarkIcon mark={line.stock.mark} />
-              {line.stock.lead}
-            </p>
+            {line.stock ? (
+              <p className="flex items-center gap-2 font-bold text-kajal">
+                <StockMarkIcon mark={line.stock.mark} />
+                {line.stock.lead}
+              </p>
+            ) : null}
+            {line.returns ? <p className="text-dust">{line.returns}</p> : null}
           </div>
         ) : null}
         {line.notice ? (
@@ -285,6 +298,11 @@ function BagWithLines({
   checkoutHref: string
 }) {
   const { rows, total, note } = orderSums(bag.subtotal, delivery)
+  // What the order comes to: the pieces and Medusa's delivery, or the pieces alone without it.
+  const noCash = cashRefusal(
+    lines,
+    delivery ? orderTotal(bag.subtotal, delivery.fee) : bag.subtotal
+  )
   // Checkout waits while the bag has changed, tied to the notice's words.
   const reasons = change ? [CHANGED_ID] : []
   // The bar shows what the order comes to: the total, or the subtotal while there is none.
@@ -316,6 +334,7 @@ function BagWithLines({
               reasons={reasons}
             />
           </OrderSummary>
+          {noCash ? <CashCard reason={noCash} /> : null}
           {/* On a phone the way back follows the summary. */}
           <KeepBrowsing className="mt-6 -ml-2 md:hidden" />
         </div>

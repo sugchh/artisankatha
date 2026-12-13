@@ -21,6 +21,11 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,
+  // Next.js 16.5's next dev writes AGENTS.md, notes for coding agents, and its upgrade reminders
+  // stop an agent's next dev or next build. The repo has its own guidance and takes upgrades from
+  // Dependabot, so both stay off, and next dev removes the file it wrote before.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   images: {
     // AVIF for a browser that reads it, and WebP for the others.
     formats: ["image/avif", "image/webp"],

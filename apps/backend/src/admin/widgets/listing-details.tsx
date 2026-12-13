@@ -7,13 +7,15 @@ import { useCallback, useRef, useState } from "react"
 
 import { DetailsForm } from "../components/listing-details/details-form"
 import { FactsSummary } from "../components/listing-details/facts-summary"
+import { ReadinessPanel, ReadinessPlaceholder } from "../components/listing-details/readiness-panel"
 import { bodyOf, formOf, summaryOf } from "../lib/listing-form"
 import { useAdminMutation } from "../lib/mutation"
 import { sdk } from "../lib/sdk"
 
-// The Listing details widget on Admin's product page (ADR 0113): the saved facts, and an Edit
-// button that opens the facts form in a drawer. It reads and saves through the one route,
-// GET and POST /admin/products/:id/details, built from Medusa's own UI components as they are.
+// The Listing details widget on Admin's product page (ADR 0113): the piece's readiness, the saved
+// facts, and an Edit button that opens the facts form in a drawer. It reads and saves through the
+// one route, GET and POST /admin/products/:id/details, whose every answer carries the readiness
+// (ADR 0114), built from Medusa's own UI components as they are.
 
 const ListingDetailsWidget = ({ data: product }: DetailWidgetProps<HttpTypes.AdminProduct>) => {
   const [editing, setEditing] = useState(false)
@@ -91,14 +93,26 @@ const ListingDetailsWidget = ({ data: product }: DetailWidgetProps<HttpTypes.Adm
           </Text>
         </div>
       ) : (
-        <FactsSummary rows={summaryOf(data?.details ?? null)} loading={isLoading} />
+        <>
+          {data ? (
+            <ReadinessPanel readiness={data.readiness} variants={data.variants} />
+          ) : (
+            <ReadinessPlaceholder />
+          )}
+          <FactsSummary
+            rows={summaryOf(data?.details ?? null, data?.images ?? [])}
+            loading={isLoading}
+          />
+        </>
       )}
       {data ? (
         <Drawer open={editing} onOpenChange={(open) => (open ? setEditing(true) : void close())}>
           <Drawer.Content>
             <DetailsForm
               initial={formOf(data)}
+              images={data.images}
               variants={data.variants}
+              suggestions={data.readiness.sku_suggestions}
               saving={save.isPending}
               onSave={(form) => save.mutate(bodyOf(form, data.variants))}
               onChanged={onChanged}

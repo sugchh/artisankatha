@@ -122,6 +122,7 @@ function DrawerParts({ view, heading, checkoutHref }: Parts) {
         <Thumbnail src={line.photo} />
         <div className="flex min-w-0 flex-col gap-1">
           <p className="text-body font-medium text-kajal">{line.title}</p>
+          {line.option ? <p className="text-small text-dust">{line.option}</p> : null}
           <p className="text-small text-dust">{line.quantity}</p>
           <p className="pt-1 text-body font-bold text-kajal tabular-nums">{line.price}</p>
         </div>
@@ -185,6 +186,7 @@ function SheetParts({ view, heading, checkoutHref }: Parts) {
         <Thumbnail src={line.photo} />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <p className="text-body font-medium text-kajal">{line.title}</p>
+          {line.option ? <p className="text-small text-dust">{line.option}</p> : null}
           <p className="text-small text-dust">{line.quantity}</p>
         </div>
         <p className="shrink-0 text-body font-bold text-kajal tabular-nums">{line.price}</p>

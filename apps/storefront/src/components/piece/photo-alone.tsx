@@ -2,32 +2,35 @@
 
 import type { ReactNode } from "react"
 
+import { GalleryCaption } from "@/components/piece/gallery-caption"
 import { useLightbox } from "@/components/piece/use-lightbox"
-import { flushLink } from "@/components/ui/button-variants"
+import type { GalleryPhoto } from "@/lib/product"
 
 /**
- * The island over a piece's one photograph: the photograph, drawn by the server, and "View larger"
- * under it both open the lightbox, which has nothing to step to. No row, dots, thumbnails or
- * status, since there is no other photograph (ADR 0070).
+ * The island over a piece's one photograph, a figure as a gallery of more is: the photograph,
+ * drawn by the server, then its caption and View larger on one row, both of which open the
+ * lightbox, which has nothing to step to. No row, dots, thumbnails or status, since there is no
+ * other photograph (ADR 0070).
  */
 export function PhotoAlone({
   photo,
   title,
   children,
 }: {
-  /** The photograph's address, for the lightbox to draw. */
-  photo: string
+  /** The photograph's words: its address and alt text for the lightbox, and its caption. */
+  photo: GalleryPhoto
   title: string
   /** The photograph as the server draws it in its square. */
   children: ReactNode
 }) {
-  const { opens, photo: photoButton, lightbox } = useLightbox([photo], title)
+  const { viewLarger, photo: photoButton, lightbox } = useLightbox([photo], title)
   return (
     <>
-      <button {...photoButton(0)}>{children}</button>
-      <button {...opens(0)} className={`${flushLink} mt-2 noscript:hidden`}>
-        View larger
-      </button>
+      <figure className="flex flex-wrap items-start justify-between gap-x-4">
+        <button {...photoButton(0)}>{children}</button>
+        {viewLarger(0)}
+        <GalleryCaption photos={[photo]} shown={0} />
+      </figure>
       {lightbox}
     </>
   )

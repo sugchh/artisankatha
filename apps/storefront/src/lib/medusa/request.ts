@@ -6,6 +6,7 @@ import {
   CLIENT_IP_HEADER,
   UNKNOWN_CLIENT_IP,
   errorCodeOf,
+  isProductHandle,
   type ErrorCode,
 } from "@artisankatha/shared"
 import { FetchError } from "@medusajs/js-sdk"
@@ -38,6 +39,16 @@ const MEDUSA_ID = /^[a-z]+_[0-9A-Z]{26}$/
 export function storePath(parts: TemplateStringsArray, ...ids: readonly string[]): StorePath {
   if (!ids.every((id) => MEDUSA_ID.test(id))) throw new Error("storePath takes Medusa ids only")
   return String.raw(parts, ...ids) as StorePath
+}
+
+/**
+ * The catalogue's product route for a piece's handle (ADR 0114). The handle must keep the shared
+ * rule, lower-case letters, digits and hyphens, so it can't bring a "/", a "?" or a ".." into the
+ * path either.
+ */
+export function productPath(handle: string): StorePath {
+  if (!isProductHandle(handle)) throw new Error("productPath takes a piece's handle only")
+  return `/store/catalog/products/${handle}` as StorePath
 }
 
 /**

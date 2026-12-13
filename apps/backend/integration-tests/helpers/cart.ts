@@ -4,6 +4,7 @@ import { createProductsWorkflow } from "@medusajs/medusa/core-flows"
 import type { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { setupStore } from "../../src/scripts/setup-store"
+import { upsertProductDetailsWorkflow } from "../../src/workflows/catalog/upsert-product-details"
 import { checkoutAddress } from "./address"
 
 /** What the test runner gives a suite: `api` sends requests, and the container holds the modules. */
@@ -35,6 +36,12 @@ export function checkoutSteps({ api, getContainer }: Pick<Suite, "api" | "getCon
           },
         ],
       },
+    })
+
+    // The piece's facts, every one its default: cash allowed. A piece with no facts takes no cash
+    // (ADR 0114).
+    await upsertProductDetailsWorkflow(container).run({
+      input: { product_id: pieces[0].id, details: {} },
     })
 
     const key = { headers: { "x-publishable-api-key": publishableKey } }

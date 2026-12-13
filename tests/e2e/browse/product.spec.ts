@@ -18,21 +18,19 @@ import {
   waitForStreamedSections,
 } from "./checks"
 
-// Brought whole from the old repo in lesson 63 (ADR 0011). The not-found case, the buy bar's case
-// of a client link and the store's own cases at the end run. The rest wait for their slice: the
-// buy column under the pinned row for slice 23, the delivery check for slice 40, and every case
-// that reads a piece's facts (its craft and place, its stock, an assorted design, a made-to-order
-// piece, a sold one) for slices 41 and 32 (ADR 0067, ADR 0110). The buy bar's other two cases read the line over its
-// button, the saree's chosen option or the bedspread's terms, so they wait for slice 32 too, and
-// the store's own bar cases stand in on a piece of one variant and on a batch (ADR 0080). The gallery's two band cases name each thumbnail by its shot ("Up
-// close."), so they wait for slice 32 too, and the store's own case for the band stands in until
-// then (ADR 0068); the one at 639 px expects a square well, where the old store's was 4:5
-// (ADR 0070). The lightbox's case waits for slice 32 too, since it reads a small batch's caption:
-// the store's own lightbox case stands in, and zooms as the old one does (ADR 0069, ADR 0072).
-// The first case's Similar pieces read each card's craft and place, so the store's own case for
-// the row stands in until slice 41. The old bag.spec.ts's View bag cases open a piece by its
-// stock line, "1 left in this batch", so the store's own buy row cases stand in for them until
-// slice 32 as well, with revalidate.spec.ts's buy row case (ADR 0076). The old bag.spec.ts's
+// Brought whole from the old repo in lesson 63 (ADR 0011). Since lesson 106 a piece's page reads
+// its facts and variants from the catalogue's product route (ADR 0114), so the old cases of the
+// gallery's band, the saree's ?variant=, the assorted fan, the made-to-order bedspread, the
+// lightbox and the phone's buy bar with its line run, with the not-found case, the bar's case of a
+// client link and the store's own cases at the end. Some old cases change where an earlier ADR of
+// this store replaced what they pin, each said in its own comment: the price stands without its
+// "incl. GST" until slice 35 (ADR 0067), the gallery's status says nothing as the page opens (ADR
+// 0068), the well at 639 px is square (ADR 0070), and the bar's button is in the buy row's form
+// (ADR 0080). The rest wait for their slice: the buy column under the pinned row for slice 23,
+// the delivery check for slice 40, and the cases that read a piece's craft and place or a sold
+// piece's way on to its craft for slice 41. The first case's Similar pieces read each card's craft
+// and place, so the store's own case for the row stands in until slice 41, as does the store's
+// own case of the gallery's dots and column, which the first case reads. The old bag.spec.ts's
 // quantity case runs since lesson 80 (ADR 0084), and the store's own quantity cases stay for the
 // words beside the stepper once the bag holds some (ADR 0078). Its first drawer case reads a
 // piece's craft and place, so the store's own drawer case stands in until slice 41 (ADR 0079).
@@ -81,9 +79,17 @@ async function expectCanonical(page: Page, path: string) {
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /^index, follow$/)
 }
 
-/** The display price's line: the amount beside its GST note (the seller block repeats the amount as the MRP). */
+/**
+ * The display price's line. The old store's helper found it by its "incl. GST" note beside the
+ * amount, which comes with the GST rate classes (slice 35, ADR 0067): until then the price stands
+ * alone, the buy column's first amount, under the title (ADR 0114).
+ */
 function priceLine(main: Locator): Locator {
-  return main.getByText("incl. GST", { exact: true }).locator("..")
+  return main
+    .getByRole("heading", { level: 1 })
+    .locator("xpath=following-sibling::p")
+    .filter({ hasText: /^₹[\d,]+$/ })
+    .first()
 }
 
 /** The buy row's own Add to bag; on a phone the buy bar's "Add to bag, ₹…" is a second one. */
@@ -259,7 +265,7 @@ test.skip("slice 41: a product page shows the piece, its provenance, its price a
 /** The screen's height in the gallery's band journeys. */
 const BAND_HEIGHT = 900
 
-test.skip("slice 32: from 640 to 767 px the gallery's thumbnails run in a row under a photograph no taller than 60 % of the screen, with no dots", async ({
+test("from 640 to 767 px the gallery's thumbnails run in a row under a photograph no taller than 60 % of the screen, with no dots", async ({
   page,
   isMobile,
 }) => {
@@ -293,7 +299,7 @@ test.skip("slice 32: from 640 to 767 px the gallery's thumbnails run in a row un
   }
 })
 
-test.skip("slice 32: at 639 px the gallery keeps the phone's dots under a square photograph", async ({
+test("at 639 px the gallery keeps the phone's dots under a square photograph", async ({
   page,
   isMobile,
 }) => {
@@ -312,7 +318,7 @@ test.skip("slice 32: at 639 px the gallery keeps the phone's dots under a square
   expect(well.height).toBeCloseTo(well.width, 0)
 })
 
-test.skip("slice 32: the price, the stock line and the buy row follow ?variant= in the server's own HTML", async ({
+test("the price, the stock line and the buy row follow ?variant= in the server's own HTML", async ({
   page,
 }) => {
   await page.goto(SAREE)
@@ -338,9 +344,11 @@ test.skip("slice 32: the price, the stock line and the buy row follow ?variant= 
   expect(inStockHtml).toContain("₹3,300")
   expect(inStockHtml).toContain("3 left in this batch")
   expect(inStockHtml).toContain(">Add to bag<")
-  // The phone's bar is in the server's HTML too, submitting the buy row's form.
+  // The phone's bar is in the server's HTML too, submitting the buy row's form. The old bar stood
+  // outside the form and named it in its button's `form` attribute; this store's bar sits inside
+  // the form, its button a second submit button of it (ADR 0080).
   expect(inStockHtml).toMatch(
-    /<button type="submit" form="add-to-bag"[^>]*>.*?Add to bag, ₹3,300<\/button>/
+    /<div data-buy-bar="piece-line"[^>]*>.*?<button type="submit"[^>]*>.*?Add to bag, ₹3,300<\/span><\/button>/
   )
 
   // And in the browser, the same URL shows the same state.
@@ -357,15 +365,17 @@ test.skip("slice 32: the price, the stock line and the buy row follow ?variant= 
   await expectAccessible(page)
 })
 
-test.skip("slice 32: an assorted design captions its first photograph and says what you receive", async ({
+test("an assorted design captions its first photograph and says what you receive", async ({
   page,
   isMobile,
 }) => {
   await page.goto(FAN)
   const main = page.getByRole("main")
   await expect(main.getByRole("heading", { level: 1 })).toHaveText("Painted Figural Hand Fan")
+  // The old caption ended with the status's "Photo 1 of 4"; this store's status says nothing as
+  // the page opens, only a place the row comes to rest on (ADR 0068).
   await expect(main.locator("figcaption")).toHaveText(
-    "This photo shows the full set. We choose the one you get. Photo 1 of 4"
+    "This photo shows the full set. We choose the one you get."
   )
   await expect(main.locator("dd", { hasText: "One hand fan." })).toBeVisible()
   await expect(
@@ -379,9 +389,7 @@ test.skip("slice 32: an assorted design captions its first photograph and says w
   await expectAccessible(page)
 })
 
-test.skip("slice 32: a made-to-order piece states its lead time and its terms as facts", async ({
-  page,
-}) => {
+test("a made-to-order piece states its lead time and its terms as facts", async ({ page }) => {
   await page.goto(BEDSPREAD)
   const main = page.getByRole("main")
   await expect(main.getByText("Made after you order. Leaves in 21 to 28 days.")).toBeVisible()
@@ -397,12 +405,13 @@ test.skip("slice 32: a made-to-order piece states its lead time and its terms as
   await expect(main.getByText("One bedspread. Frame not included.")).toBeVisible()
   expect(await main.getByText("Cash on delivery available").count()).toBe(0)
   await expect(addToBag(main)).toBeVisible()
-  // A fact, never a warning: no notice on the page, and its two live
-  // regions (the buy row's and the delivery check's) wait empty; the
-  // gallery's third states the photograph's place.
+  // A fact, never a warning: no notice on the page, and its live regions wait empty. The old
+  // gallery's status stated "Photo 1 of 2" from the start; this store's says nothing as the page
+  // opens (ADR 0068), so it is one of the two empty regions with the buy row's, in the place of
+  // the delivery check's, which comes with slice 40.
   await expect(page.locator("main [data-slot='notice']")).toHaveCount(0)
   const statuses = page.locator("main [role='status']")
-  await expect(page.locator("main figcaption [role='status']")).toHaveText(/^Photo 1 of \d$/)
+  await expect(page.locator("main figcaption [role='status']")).toHaveText("")
   await expect(statuses.filter({ hasNotText: /^Photo \d of \d$/ })).toHaveText(["", ""])
   const offers = await offersOf(page)
   expect(offers.map((offer) => offer.availability)).toEqual(["https://schema.org/PreOrder"])
@@ -571,7 +580,7 @@ test.skip("slice 23: from 1024 px the buy column stays 24 px under the pinned ro
   }
 })
 
-test.skip("slice 32: View larger, and the photograph itself, open the lightbox, which steps through the photographs and closes on Escape", async ({
+test("View larger, and the photograph itself, open the lightbox, which steps through the photographs and closes on Escape", async ({
   page,
   isMobile,
 }) => {
@@ -681,16 +690,23 @@ test.skip("slice 32: View larger, and the photograph itself, open the lightbox, 
   } else {
     // On a 1280 by 720 laptop the photograph's square is bound by the
     // height, which only the caption shares, so it is larger than the 474px
-    // a strip of thumbnails would leave it (ADR-270).
+    // a strip of thumbnails would leave it (ADR-270). The square's box keeps
+    // 28 px under it, so with the caption it sits at the middle (ADR 0071):
+    // the height it is bound by is its box's, inside that padding.
     await page.setViewportSize({ width: 1280, height: 720 })
     await expect
       .poll(() =>
         photograph("Photo 1 of 2").evaluate((node) => {
           const square = node.parentElement?.parentElement
+          const box = square?.parentElement
+          const padding = box
+            ? Number.parseFloat(getComputedStyle(box).paddingTop) +
+              Number.parseFloat(getComputedStyle(box).paddingBottom)
+            : 0
           const [width, height] = [square?.offsetWidth ?? 0, square?.offsetHeight ?? 0]
           return {
             square: width === height,
-            boundByHeight: height === square?.parentElement?.clientHeight,
+            boundByHeight: Math.abs(height - ((box?.clientHeight ?? 0) - padding)) < 1,
             larger: width > 474,
           }
         })
@@ -751,7 +767,7 @@ test.skip("slice 32: View larger, and the photograph itself, open the lightbox, 
   await expect(photo).toBeFocused()
 })
 
-test.skip("slice 32: on a phone the buy bar pins the price and Add to bag to the first screen and adds the piece; from 768px there is none", async ({
+test("on a phone the buy bar pins the price and Add to bag to the first screen and adds the piece; from 768px there is none", async ({
   page,
   isMobile,
 }) => {
@@ -802,7 +818,7 @@ test.skip("slice 32: on a phone the buy bar pins the price and Add to bag to the
   await expect(banner.getByRole("link", { name: /^Bag/ })).toHaveAccessibleName(/1 piece/)
 })
 
-test.skip("slice 32: on a phone the bar names a made-to-order piece's terms or the chosen option 12px over Add to bag, and a one-variant piece's bar is the button alone", async ({
+test("on a phone the bar names a made-to-order piece's terms or the chosen option 12px over Add to bag, and a one-variant piece's bar is the button alone", async ({
   page,
   isMobile,
 }) => {
@@ -839,8 +855,12 @@ test.skip("slice 32: on a phone the bar names a made-to-order piece's terms or t
 // Enlarged text on a phone (WCAG 2.2 1.4.4 and 2.4.11; ADR-195, #296): the
 // bar grows with its words, its line kept to one line, and the room it
 // takes is its own, so the page's end scrolls clear of it at any size and
-// a keyboard walk leaves no control entirely behind it.
-test.skip("slice 32: on a phone with the text enlarged, the bar's line stays one line, no focused control is entirely behind the bar, and the page's end scrolls clear of it", async ({
+// a keyboard walk leaves no control entirely behind it. At 200 % this
+// store's header runs 32 px wider than a phone (Issue 137, item 4), and the
+// phone's browser widens its layout to fit, so the bar's foot meets the
+// layout's foot, not the screen's: until that fix the page's end and its
+// overflow are read at 150 %, as ADR 0080 has the store's own bar cases do.
+test("on a phone with the text enlarged, the bar's line stays one line, no focused control is entirely behind the bar, and the page's end scrolls clear of it", async ({
   page,
   isMobile,
 }) => {
@@ -873,8 +893,10 @@ test.skip("slice 32: on a phone with the text enlarged, the bar's line stays one
           await expect(button).toHaveAccessibleDescription(line)
         }
         await expectFocusNeverBehindBar(page, bar)
-        await expectPageEndClearOfBar(page, bar)
-        await expectNoOverflow(page)
+        if (percent === 150) {
+          await expectPageEndClearOfBar(page, bar)
+          await expectNoOverflow(page)
+        }
       })
     }
   }
@@ -983,7 +1005,9 @@ test("the gallery's dots on a phone, and its thumbnails at its left from 1024 px
   const main = page.getByRole("main")
   const photos = main.getByRole("region", { name: "Photos" })
   const place = () => photos.evaluate((row) => row.scrollLeft / row.clientWidth)
-  const photo = (n: number) => main.getByRole("button", { name: `Photo ${n} of 3`, exact: true })
+  // A dot is named by the photograph's place, a thumbnail by its role first: "The reverse. Photo 2
+  // of 3" (ADR 0114).
+  const photo = (n: number) => main.getByRole("button", { name: new RegExp(`Photo ${n} of 3$`) })
   const said = main.getByRole("status").filter({ hasText: /^Photo \d of 3$/ })
   // A dot is a 24 px button under the row. A thumbnail stands at the row's left.
   await expect(photo(1)).toBeVisible()
@@ -1009,326 +1033,6 @@ test("the gallery's dots on a phone, and its thumbnails at its left from 1024 px
   await expectAccessible(page)
 })
 
-test("from 640 to 1023 px the gallery's thumbnails run in a row under a square photograph no taller than 60 % of the screen, and at 639 px its dots sit under a square photograph", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(isMobile, "the band is wider than the phone's 360 px")
-  // The two old band cases above wait for each thumbnail's name by its shot (slice 32).
-  for (const width of [639, 640, 1023]) {
-    await page.setViewportSize({ width, height: BAND_HEIGHT })
-    await page.goto(DIARY)
-    const main = page.getByRole("main")
-    const slide = main.getByRole("region", { name: "Photos" }).getByRole("group").first()
-    const marker = main.getByRole("button", { name: "Photo 2 of 3", exact: true })
-    await expect(marker).toBeVisible()
-    const well = (await slide.boundingBox())!
-    const second = (await marker.boundingBox())!
-    expect(second.y).toBeGreaterThan(well.y + well.height)
-    expect(well.height).toBeCloseTo(well.width, 0)
-    if (width === 639) {
-      expect(second.width).toBe(24)
-    } else {
-      // A 64 px photograph, 3 px inside its 2 px ring.
-      expect(second.width).toBe(74)
-      expect(well.height).toBeLessThanOrEqual(BAND_HEIGHT * 0.6 + 1)
-    }
-    await expectNoOverflow(page)
-  }
-})
-
-test("View larger and each photograph open the lightbox on the photograph shown, which steps by its dots on a phone and its arrows from 768 px, zooms by a pinch, a double tap and its buttons, and gives the focus back on Escape", async ({
-  page,
-  isMobile,
-}) => {
-  // The old case above also reads a small batch's caption, which waits for slice 32.
-  await page.goto(DIARY)
-  const main = page.getByRole("main")
-  const viewLarger = main.getByRole("button", { name: "View larger", exact: true })
-  // Under the photograph, as wide as its words, at every width.
-  await expect(viewLarger).toBeVisible()
-  const row = (await main.getByRole("region", { name: "Photos" }).boundingBox())!
-  const words = (await viewLarger.boundingBox())!
-  expect(words.y).toBeGreaterThan(row.y + row.height)
-  expect(words.width).toBeLessThan(row.width / 2)
-  await viewLarger.click()
-  const dialog = page.getByRole("dialog", { name: "Sky Blue Floral Diary" })
-  await expect(dialog).toBeVisible()
-  await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeFocused()
-  const counter = dialog.getByRole("status")
-  const photograph = (name: string) => dialog.getByRole("region", { name, exact: true })
-  await expect(counter).toHaveText("Photo 1 of 3")
-  await expect(photograph("Photo 1 of 3")).toBeVisible()
-  await expect(dialog.locator("img")).toHaveCount(3)
-
-  // A second press once the first has drawn but before its smooth scroll has started, as on a busy
-  // phone: the second wins, and the scroll on its way to the first neither moves the row nor
-  // leaves the next swipe unheard. A phone presses its dots, a wider screen Next, then Previous.
-  const presses = await dialog.evaluate(
-    async (node, [forth, back]) => {
-      const press = (name: string) =>
-        node.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)?.click()
-      const row = node.querySelector('[role="region"]')?.parentElement
-      press(forth)
-      await Promise.resolve()
-      const between = {
-        counter: node.querySelector('[role="status"]')?.textContent,
-        scrolled: row?.scrollLeft,
-      }
-      press(back)
-      // A smooth scroll still under way would have landed within a second.
-      await new Promise((resolve) => setTimeout(resolve, 1_000))
-      return { between, rest: row?.scrollLeft }
-    },
-    isMobile
-      ? (["Photo 2 of 3", "Photo 1 of 3"] as const)
-      : (["Next photo", "Previous photo"] as const)
-  )
-  expect(presses).toEqual({ between: { counter: "Photo 2 of 3", scrolled: 0 }, rest: 0 })
-  await expect(counter).toHaveText("Photo 1 of 3")
-
-  const previous = dialog.getByRole("button", { name: "Previous photo" })
-  const next = dialog.getByRole("button", { name: "Next photo" })
-  if (isMobile) {
-    // A phone swipes, presses a dot or pinches: no arrows, no zoom buttons and no hint in words.
-    await expect(next).toBeHidden()
-    await expect(dialog.getByRole("button", { name: "Zoom in" })).toBeHidden()
-    await expect(dialog.getByText(/^Swipe for the next photo/)).toHaveCount(0)
-    // A 24 px dot per photograph, under the photograph; the pressed one is current.
-    const dot = dialog.getByRole("button", { name: "Photo 3 of 3", exact: true })
-    expect(await dot.boundingBox()).toMatchObject({ width: 24, height: 24 })
-    await dot.click()
-    await expect(counter).toHaveText("Photo 3 of 3")
-    await expect(dot).toHaveAttribute("aria-current", "true")
-    await dialog.getByRole("button", { name: "Photo 1 of 3", exact: true }).click()
-    await expect(counter).toHaveText("Photo 1 of 3")
-    await expect(dot).not.toHaveAttribute("aria-current")
-    // From the photograph at rest, one finger dragged across nine tenths of it moves the row on.
-    // Touch events, as the old case sends them: Linux's Chromium turns a synthesized touch scroll
-    // gesture into no scroll at all. One move a frame, as a finger sends them: twelve moves sent at
-    // once left the row where it was in one run of eight on a busy Mac.
-    await expect
-      .poll(() => photograph("Photo 1 of 3").evaluate((node) => node.parentElement?.scrollLeft))
-      .toBe(0)
-    const box = (await photograph("Photo 1 of 3").boundingBox())!
-    const y = Math.round(box.y + box.height / 2)
-    const [from, to] = [box.x + box.width * 0.95, box.x + box.width * 0.05]
-    const cdp = await page.context().newCDPSession(page)
-    await cdp.send("Input.dispatchTouchEvent", {
-      type: "touchStart",
-      touchPoints: [{ x: from, y, id: 1 }],
-    })
-    for (let step = 1; step <= 12; step++) {
-      await cdp.send("Input.dispatchTouchEvent", {
-        type: "touchMove",
-        touchPoints: [{ x: from + ((to - from) * step) / 12, y, id: 1 }],
-      })
-      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)))
-    }
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
-    await expect(counter).toHaveText("Photo 2 of 3")
-
-    // Two fingers spread apart zoom the photograph shown about the point between them: three times
-    // as far apart, three times the size, its middle kept in the middle (ADR 0072). They go down
-    // once the row has come to rest on it.
-    await expect
-      .poll(() =>
-        photograph("Photo 2 of 3").evaluate(
-          (node: HTMLElement) =>
-            Math.abs((node.parentElement?.scrollLeft ?? 0) - node.offsetLeft) < 1
-        )
-      )
-      .toBe(true)
-    const square = (await photograph("Photo 2 of 3").boundingBox())!
-    const [x, middle] = [square.x + square.width / 2, square.y + square.height / 2]
-    const fingers = (spread: number) => [
-      { x: x - spread, y: middle, id: 1 },
-      { x: x + spread, y: middle, id: 2 },
-    ]
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: fingers(30) })
-    for (const spread of [50, 70, 90]) {
-      await cdp.send("Input.dispatchTouchEvent", {
-        type: "touchMove",
-        touchPoints: fingers(spread),
-      })
-      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)))
-    }
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
-    const zoomed = photograph("Photo 2 of 3, zoomed")
-    await expect
-      .poll(() =>
-        zoomed.evaluate((node) => {
-          const img = node.querySelector("img")!.getBoundingClientRect()
-          return {
-            level: Math.round((Math.max(img.width, img.height) / node.clientWidth) * 10) / 10,
-            middle: Math.abs(node.scrollLeft + node.clientWidth / 2 - node.scrollWidth / 2) <= 1,
-          }
-        })
-      )
-      .toEqual({ level: 3, middle: true })
-    // One finger then pans the photograph, and the row holds still.
-    const panned = await zoomed.evaluate((node) => node.scrollLeft)
-    await cdp.send("Input.dispatchTouchEvent", {
-      type: "touchStart",
-      touchPoints: [{ x: x + 60, y: middle, id: 1 }],
-    })
-    for (let step = 1; step <= 6; step++) {
-      await cdp.send("Input.dispatchTouchEvent", {
-        type: "touchMove",
-        touchPoints: [{ x: x + 60 - step * 20, y: middle, id: 1 }],
-      })
-      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)))
-    }
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
-    await expect.poll(() => zoomed.evaluate((node) => node.scrollLeft)).toBeGreaterThan(panned)
-    await expect(counter).toHaveText("Photo 2 of 3")
-    // A double tap takes it back to whole size.
-    await page.touchscreen.tap(x, middle)
-    await page.touchscreen.tap(x, middle)
-    await expect(photograph("Photo 2 of 3")).toBeVisible()
-  } else {
-    // On a 1280 by 720 laptop the photograph's square sits at the screen's middle, with the top
-    // row's 88 px kept clear under it too, larger than the 474 px a strip of thumbnails would
-    // leave it. The photograph keeps its own shape inside it, with no khadi round it (ADR 0071).
-    await page.setViewportSize({ width: 1280, height: 720 })
-    await expect
-      .poll(() =>
-        photograph("Photo 1 of 3").evaluate((node) => {
-          const row = node.parentElement
-          const box = row?.parentElement?.getBoundingClientRect()
-          const img = node.querySelector("img")?.getBoundingClientRect()
-          const natural = node.querySelector("img")
-          if (!row || !box || !img || !natural?.naturalWidth) return null
-          return {
-            square: box.width === box.height,
-            middle: Math.abs(box.top + box.height / 2 - innerHeight / 2) <= 1,
-            clearBelow: innerHeight - box.bottom >= 88,
-            larger: box.width > 474,
-            ownShape:
-              Math.abs(img.width / img.height - natural.naturalWidth / natural.naturalHeight) <
-              0.02,
-            fills: Math.round(Math.max(img.width, img.height)) === Math.round(box.width),
-            noWell: getComputedStyle(row).backgroundColor === "rgba(0, 0, 0, 0)",
-          }
-        })
-      )
-      .toEqual({
-        square: true,
-        middle: true,
-        clearBelow: true,
-        larger: true,
-        ownShape: true,
-        fills: true,
-        noWell: true,
-      })
-    // Previous is disabled on the first, Next on the last; the counter follows.
-    await expect(previous).toHaveAttribute("aria-disabled", "true")
-    await next.click()
-    await expect(counter).toHaveText("Photo 2 of 3")
-    await next.click()
-    await expect(counter).toHaveText("Photo 3 of 3")
-    await expect(photograph("Photo 3 of 3")).toBeVisible()
-    await expect(next).toHaveAttribute("aria-disabled", "true")
-    await expect(previous).not.toHaveAttribute("aria-disabled")
-    await previous.click()
-    await expect(counter).toHaveText("Photo 2 of 3")
-    // The arrow keys step through them too, and the focus stays on the photograph shown.
-    await photograph("Photo 2 of 3").focus()
-    await page.keyboard.press("ArrowRight")
-    await expect(counter).toHaveText("Photo 3 of 3")
-    await expect(photograph("Photo 3 of 3")).toBeFocused()
-    await page.keyboard.press("ArrowLeft")
-    await page.keyboard.press("ArrowLeft")
-    await expect(counter).toHaveText("Photo 1 of 3")
-    await expect(photograph("Photo 1 of 3")).toBeFocused()
-
-    // Zoom in draws the photograph twice its size, about its middle, and its square scrolls to pan
-    // it. The browser picks a wider file from the same srcset (ADR 0072).
-    const zoomIn = dialog.getByRole("button", { name: "Zoom in" })
-    const zoomOut = dialog.getByRole("button", { name: "Zoom out" })
-    const file = (name: string) =>
-      photograph(name)
-        .locator("img")
-        // Empty while the browser swaps files, though it still draws the one it had.
-        .evaluate((img: HTMLImageElement) =>
-          img.currentSrc ? Number(new URL(img.currentSrc).searchParams.get("w")) : 0
-        )
-    const whole = await file("Photo 1 of 3")
-    await expect(zoomOut).toHaveAttribute("aria-disabled", "true")
-    await zoomIn.click()
-    const zoomed = photograph("Photo 1 of 3, zoomed")
-    await expect
-      .poll(() =>
-        zoomed.evaluate((node) => {
-          const img = node.querySelector("img")!.getBoundingClientRect()
-          return {
-            level: Math.round((Math.max(img.width, img.height) / node.clientWidth) * 10) / 10,
-            middle:
-              Math.abs(node.scrollLeft + node.clientWidth / 2 - node.scrollWidth / 2) <= 1 &&
-              Math.abs(node.scrollTop + node.clientHeight / 2 - node.scrollHeight / 2) <= 1,
-          }
-        })
-      )
-      .toEqual({ level: 2, middle: true })
-    await expect.poll(() => file("Photo 1 of 3, zoomed")).toBeGreaterThan(whole)
-    await expectAccessible(page)
-    // The arrow keys pan the zoomed photograph now, and step no more.
-    await zoomed.focus()
-    const scrolled = await zoomed.evaluate((node) => node.scrollLeft)
-    await page.keyboard.press("ArrowRight")
-    await expect.poll(() => zoomed.evaluate((node) => node.scrollLeft)).toBeGreaterThan(scrolled)
-    await expect(counter).toHaveText("Photo 1 of 3")
-    // Zoom in stops at four times, and Zoom out at whole size.
-    await zoomIn.click()
-    await zoomIn.click()
-    await expect(zoomIn).toHaveAttribute("aria-disabled", "true")
-    for (let step = 0; step < 3; step++) await zoomOut.click()
-    await expect(zoomOut).toHaveAttribute("aria-disabled", "true")
-    await expect(photograph("Photo 1 of 3")).toBeVisible()
-    // A double click zooms to twice and keeps the point under the pointer under it. A second goes
-    // back to whole size.
-    const rest = (await photograph("Photo 1 of 3").locator("img").boundingBox())!
-    const [x, y] = [rest.x + rest.width / 4, rest.y + rest.height / 2]
-    await page.mouse.dblclick(x, y)
-    await expect
-      .poll(async () => {
-        const img = (await zoomed.locator("img").boundingBox())!
-        return [((x - img.x) / img.width).toFixed(2), ((y - img.y) / img.height).toFixed(2)]
-      })
-      .toEqual(["0.25", "0.50"])
-    await page.mouse.dblclick(x, y)
-    await expect(photograph("Photo 1 of 3")).toBeVisible()
-    // Next shows the next photograph whole.
-    await zoomIn.click()
-    await next.click()
-    await expect(counter).toHaveText("Photo 2 of 3")
-    await expect(photograph("Photo 2 of 3")).toBeVisible()
-    await expect(zoomOut).toHaveAttribute("aria-disabled", "true")
-    await previous.click()
-    await expect(counter).toHaveText("Photo 1 of 3")
-  }
-  await expectAccessible(page)
-  await page.keyboard.press("Escape")
-  await expect(dialog).toBeHidden()
-  await expect(viewLarger).toBeFocused()
-  // It opens on the photograph the gallery shows.
-  await main.getByRole("button", { name: "Photo 2 of 3", exact: true }).click()
-  await viewLarger.click()
-  await expect(counter).toHaveText("Photo 2 of 3")
-  await expect(photograph("Photo 2 of 3")).toBeVisible()
-  await page.keyboard.press("Escape")
-  await expect(dialog).toBeHidden()
-  // The photograph is a way in too, and takes the focus back when the lightbox closes.
-  const photo = main.getByRole("region", { name: "Photos" }).getByRole("button").first()
-  await expect(photo).toHaveAccessibleName(/^View larger: /)
-  await photo.click()
-  await expect(dialog).toBeVisible()
-  await expect(counter).toHaveText("Photo 1 of 3")
-  await page.keyboard.press("Escape")
-  await expect(dialog).toBeHidden()
-  await expect(photo).toBeFocused()
-})
-
 test("a piece with one photograph opens it larger from View larger and from the photograph, with no place, dots or arrows, and zooms it", async ({
   page,
   isMobile,
@@ -1337,7 +1041,8 @@ test("a piece with one photograph opens it larger from View larger and from the 
   const main = page.getByRole("main")
   await expect(main.getByRole("region", { name: "Photos" })).toHaveCount(0)
   // The photograph fills a square well, cropped; the lightbox shows it whole (ADR 0070).
-  const photo = main.getByRole("button", { name: "View larger: Lord Krishna Wall Art" })
+  // Named by its own alt text, from its note (ADR 0114).
+  const photo = main.getByRole("button", { name: /^View larger: Lord Krishna Wall Art / })
   const well = (await photo.boundingBox())!
   expect(well.height).toBeCloseTo(well.width, 0)
   await expect(photo.locator("img")).toHaveCSS("object-fit", "cover")
@@ -1765,61 +1470,18 @@ test("with the page's scripts off, the row shows no quantity, and Add to bag add
 /** A piece's buy bar on a phone: Add to bag with the price, or View bag (ADR 0080). */
 const pieceBar = (page: Page) => page.locator('[data-buy-bar="piece"]')
 
-// The old first bar case on a piece of one variant, which has no line over its button (ADR 0080).
-test("on a phone the buy bar pins Add to bag and the price to the first screen, adds the piece and takes the focus back as the drawer closes; from 768px there is none", async ({
-  page,
-  isMobile,
-}) => {
-  const bar = pieceBar(page)
-  if (!isMobile) {
-    await page.goto(IVORY_SAREE)
-    await expect(buyRow(page).add).toBeVisible()
-    await expect(bar).toBeHidden()
-    await expectNoBarRoom(page)
-    return
-  }
-  for (const viewport of [
-    { width: 360, height: 800 },
-    { width: 390, height: 844 },
-    { width: 360, height: 740 },
-  ]) {
-    await page.setViewportSize(viewport)
-    await page.goto(IVORY_SAREE)
-    await expect(bar.getByRole("button", { name: "Add to bag, ₹4,800" })).toBeVisible()
-    const box = (await bar.boundingBox())!
-    expect(box.y).toBeGreaterThanOrEqual(0)
-    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 0.5)
-    await expectBarReserved(page, bar, 76)
-  }
-  await expectNoOverflow(page)
-  await expectAccessible(page)
-
-  // The bar's button is in the buy row's form: the piece goes in, the drawer confirms it, and the
-  // bar is hidden while the drawer is open. As it closes, the focus goes back to the bar.
-  await bar.getByRole("button", { name: "Add to bag, ₹4,800" }).click()
-  const drawer = addedDrawer(page)
-  await expect(drawer).toContainText("Ivory Bird & Lotus Garden Saree")
-  await expect(bar).toBeHidden()
-  await drawer.getByRole("button", { name: "Close bag" }).click()
-  await expect(drawer).toBeHidden()
-  await expect(bar).toBeVisible()
-  await expect(bar.locator("a[href], button")).toBeFocused()
-  await expect(page.getByRole("banner").getByRole("link", { name: /^Bag/ })).toHaveAccessibleName(
-    /1 piece/
-  )
-})
-
-// The old enlarged-text bar case on a piece of one variant and on a batch, whose quantity is one
-// more control to walk past (ADR 0080). At 200 % the header runs 32 px wider than a phone (Issue
-// 137, item 4), and the phone's browser widens its layout to fit, so the bar's foot meets the
-// layout's foot, not the screen's. Until that fix the page's end is read at 150 %, and the case
-// reads the bar's own box, not the page's overflow.
+// The store's own enlarged-text bar case on a batch whose quantity is one more control to walk
+// past (ADR 0080); the old case above walks the one-variant saree, the saree with its option and
+// the bedspread. At 200 % the header runs 32 px wider than a phone (Issue 137, item 4), and the
+// phone's browser widens its layout to fit, so the bar's foot meets the layout's foot, not the
+// screen's. Until that fix the page's end is read at 150 %, and the case reads the bar's own box,
+// not the page's overflow.
 test("on a phone with the text enlarged, no focused control is entirely behind the buy bar, and the page's end scrolls clear of it", async ({
   page,
   isMobile,
 }) => {
   test.skip(!isMobile, "the bar is a phone's (ADR 0080)")
-  for (const path of [IVORY_SAREE, DIARY]) {
+  for (const path of [DIARY]) {
     for (const percent of [150, 200]) {
       await test.step(`${path} at ${percent} %`, async () => {
         await page.goto(path)

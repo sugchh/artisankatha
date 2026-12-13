@@ -1,162 +1,59 @@
 import {
+  CRAFTS,
+  FACT_CAPS,
+  LOOM_TYPES,
+  MAKING_METHODS,
+  MATERIAL_KEYS,
   STOCK_NATURES,
+  asksForLoom,
   takesNoCashOrReturns,
+  type ImageNote,
   type ProductDetails,
+  type ProductDetailsImageDTO,
   type ProductDetailsVariantDTO,
-  type StockNature,
+  type SkuSuggestion,
 } from "@artisankatha/shared"
-import { Button, Drawer, Heading, Input, Label, Select, Switch, Text } from "@medusajs/ui"
-import { useEffect, useState, type FormEvent, type ReactNode } from "react"
+import { Button, Drawer, Heading, Label, RadioGroup, Text, Textarea } from "@medusajs/ui"
+import { useEffect, useState, type FormEvent } from "react"
 
 import {
   PROBLEM_FIELDS,
+  blankNote,
   labelOf,
   problemsOf,
   type ListingForm,
   type Problems,
 } from "../../lib/listing-form"
 import { Field } from "../field"
+import { Check, Choice, DaysField, LOCKED_NOTE, Section, Toggle, idOf } from "./fields"
+import { PhotoNote } from "./photo-note"
+import { SkuField } from "./sku-field"
+import { SpecsSection } from "./specs-section"
+import { WhatsIncludedSection } from "./whats-included-section"
 
-// The facts form inside the Listing details widget's drawer (ADR 0113): the facts the table holds,
-// then each variant's SKU. What the form holds is the owner's word (ADR 0112), so a fact has no
-// source to pick and nothing to confirm. Before a save the form reads the shared schema and says
-// beside a field what to fix; everything else the route answers. It tells the widget whether it
-// holds changes, so closing it can ask first, as Admin's own drawers do.
-
-/** The id of a fact's control, which the form also focuses when the fact has a problem. */
-const idOf = (fact: keyof ProductDetails) => `ld-${fact}`
-
-/** A number field's text as whole days: blank is not entered, and a part day rounds down. */
-const wholeDays = (value: string): number | null =>
-  value.trim() === "" ? null : Math.max(0, Math.floor(Number(value) || 0))
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <fieldset className="flex flex-col gap-y-4">
-      <legend className="mb-4">
-        <Text size="small" leading="compact" weight="plus">
-          {title}
-        </Text>
-      </legend>
-      {children}
-    </fieldset>
-  )
-}
-
-const LOCKED_NOTE = "ld-made-to-order"
-
-/**
- * A switch with its label beside it. A locked switch shows off and can't change, and the note
- * under the switches says why.
- */
-function Toggle({
-  fact,
-  label,
-  checked,
-  locked,
-  onChange,
-}: {
-  fact: "cod_eligible" | "returnable"
-  label: string
-  checked: boolean
-  locked: boolean
-  onChange: (checked: boolean) => void
-}) {
-  return (
-    <div className="flex items-center gap-x-2">
-      <Switch
-        id={idOf(fact)}
-        name={fact}
-        checked={!locked && checked}
-        disabled={locked}
-        onCheckedChange={onChange}
-        aria-describedby={locked ? LOCKED_NOTE : undefined}
-      />
-      <Label
-        htmlFor={idOf(fact)}
-        size="small"
-        className={locked ? "text-ui-fg-disabled" : undefined}
-      >
-        {label}
-      </Label>
-    </div>
-  )
-}
-
-/** A number of days, whole and never below 0, with what to fix under it. */
-function DaysField({
-  fact,
-  label,
-  value,
-  error,
-  onChange,
-}: {
-  fact: "dispatch_days_min" | "dispatch_days_max"
-  label: string
-  value: number | null
-  error: string | undefined
-  onChange: (days: number | null) => void
-}) {
-  return (
-    <Field id={idOf(fact)} label={label} error={error}>
-      {(aria) => (
-        <Input
-          id={idOf(fact)}
-          name={fact}
-          type="number"
-          inputMode="numeric"
-          min={0}
-          step={1}
-          value={value ?? ""}
-          onChange={(event) => onChange(wholeDays(event.target.value))}
-          {...aria}
-        />
-      )}
-    </Field>
-  )
-}
-
-/** The SKU field of one variant, named by the variant when the piece has more than one. */
-function SkuField({
-  variant,
-  named,
-  value,
-  onChange,
-}: {
-  variant: Pick<ProductDetailsVariantDTO, "id" | "title">
-  named: boolean
-  value: string
-  onChange: (sku: string) => void
-}) {
-  const id = `ld-sku-${variant.id}`
-  return (
-    <Field id={id} label={named ? `SKU of ${variant.title}` : "SKU"}>
-      {(aria) => (
-        <Input
-          id={id}
-          name={`sku-${variant.id}`}
-          maxLength={64}
-          autoComplete="off"
-          autoCapitalize="characters"
-          spellCheck={false}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          {...aria}
-        />
-      )}
-    </Field>
-  )
-}
+// The facts form inside the Listing details widget's drawer (ADR 0113): every fact a piece's page
+// reads, in the order the operator takes them from a piece in hand, then each variant's SKU. What
+// the form holds is the owner's word (ADR 0112), so a fact has no source to pick and nothing to
+// confirm. Before a save the form reads the shared schema and says beside a field what to fix;
+// the readiness the save answers says what the store still needs (ADR 0114). Each text field
+// stops at the shared schema's cap (FACT_CAPS), so a save is never refused for a length. The form
+// tells the widget whether it holds changes, so closing it can ask first, as Admin's own drawers
+// do. This file holds the form's state, its save and the order of its sections; the parts are in
+// the files beside it.
 
 export function DetailsForm({
   initial,
+  images,
   variants,
+  suggestions,
   saving,
   onSave,
   onChanged,
 }: {
   initial: ListingForm
-  variants: readonly Pick<ProductDetailsVariantDTO, "id" | "title">[]
+  images: readonly ProductDetailsImageDTO[]
+  variants: readonly Pick<ProductDetailsVariantDTO, "id" | "title" | "sku">[]
+  suggestions: readonly SkuSuggestion[]
   saving: boolean
   onSave: (form: ListingForm) => void
   /** Told whether the form holds anything that differs from what it opened with. */
@@ -176,7 +73,17 @@ export function DetailsForm({
     setForm((current) => ({ ...current, details: { ...current.details, ...change } }))
     setProblems({})
   }
-
+  // A photograph's note joins the facts the first time the operator changes it.
+  const setNote = (image: ProductDetailsImageDTO, position: number, change: Partial<ImageNote>) =>
+    setForm((current) => {
+      const notes = current.details.image_notes
+      const saved = notes.find((note) => note.image_id === image.id)
+      const next = { ...(saved ?? blankNote(image.id, position)), ...change }
+      const image_notes = saved
+        ? notes.map((note) => (note.image_id === image.id ? next : note))
+        : [...notes, next]
+      return { ...current, details: { ...current.details, image_notes } }
+    })
   const setSku = (variantId: string, sku: string) =>
     setForm((current) => ({ ...current, skus: { ...current.skus, [variantId]: sku } }))
 
@@ -192,6 +99,17 @@ export function DetailsForm({
     onSave(form)
   }
 
+  const skuField = (variant: (typeof variants)[number], named: boolean) => (
+    <SkuField
+      key={variant.id}
+      variant={variant}
+      named={named}
+      value={form.skus[variant.id] ?? ""}
+      suggestion={suggestions.find((candidate) => candidate.variant_id === variant.id)}
+      onChange={(sku) => setSku(variant.id, sku)}
+    />
+  )
+
   return (
     <form noValidate onSubmit={save} className="flex flex-1 flex-col overflow-hidden">
       <Drawer.Header>
@@ -200,25 +118,69 @@ export function DetailsForm({
         </Drawer.Title>
       </Drawer.Header>
       <Drawer.Body className="flex flex-col gap-y-8 overflow-y-auto">
+        <Section title="Craft">
+          <RadioGroup
+            name="craft_key"
+            value={details.craft_key ?? ""}
+            onValueChange={(value) =>
+              setDetails({ craft_key: value as ProductDetails["craft_key"] })
+            }
+            className="grid grid-cols-1 gap-2 md:grid-cols-2"
+          >
+            {CRAFTS.map((craft) => (
+              <div key={craft.handle} className="flex items-center gap-x-2">
+                <RadioGroup.Item id={`ld-craft-${craft.handle}`} value={craft.handle} />
+                <Label htmlFor={`ld-craft-${craft.handle}`} size="small">
+                  {craft.name}
+                </Label>
+              </div>
+            ))}
+          </RadioGroup>
+        </Section>
+
+        <WhatsIncludedSection
+          included={details.whats_included}
+          onChange={(whats_included) => setDetails({ whats_included })}
+        />
+
+        <Section title="Assorted design">
+          <Toggle
+            id={idOf("is_assorted")}
+            label="Assorted design"
+            checked={details.is_assorted}
+            onChange={(is_assorted) => setDetails({ is_assorted })}
+          />
+          {details.is_assorted ? (
+            <Field
+              id={idOf("assorted_note")}
+              label="Assorted note"
+              hint="What the shopper receives, since it differs from the photographs."
+            >
+              {(aria) => (
+                <Textarea
+                  id={idOf("assorted_note")}
+                  name="assorted_note"
+                  maxLength={FACT_CAPS.assorted_note}
+                  value={details.assorted_note ?? ""}
+                  onChange={(event) => setDetails({ assorted_note: event.target.value })}
+                  {...aria}
+                />
+              )}
+            </Field>
+          ) : null}
+        </Section>
+
         <Section title="Stock and dispatch">
           <Field id={idOf("stock_nature")} label="Stock nature">
             {(aria) => (
-              <Select
+              <Choice
+                id={idOf("stock_nature")}
                 name="stock_nature"
-                value={details.stock_nature ?? ""}
-                onValueChange={(value) => setDetails({ stock_nature: value as StockNature })}
-              >
-                <Select.Trigger id={idOf("stock_nature")} {...aria}>
-                  <Select.Value placeholder="Choose" />
-                </Select.Trigger>
-                <Select.Content>
-                  {STOCK_NATURES.map((nature) => (
-                    <Select.Item key={nature} value={nature}>
-                      {labelOf(nature)}
-                    </Select.Item>
-                  ))}
-                </Select.Content>
-              </Select>
+                value={details.stock_nature}
+                options={STOCK_NATURES}
+                onChange={(stock_nature) => setDetails({ stock_nature })}
+                {...aria}
+              />
             )}
           </Field>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -241,14 +203,14 @@ export function DetailsForm({
 
         <Section title="Cash on delivery and returns">
           <Toggle
-            fact="cod_eligible"
+            id={idOf("cod_eligible")}
             label="Cash on delivery"
             checked={details.cod_eligible}
             locked={locked}
             onChange={(cod_eligible) => setDetails({ cod_eligible })}
           />
           <Toggle
-            fact="returnable"
+            id={idOf("returnable")}
             label="Returnable"
             checked={details.returnable}
             locked={locked}
@@ -261,25 +223,94 @@ export function DetailsForm({
           ) : null}
         </Section>
 
-        {only && others.length === 0 ? (
-          <SkuField
-            variant={only}
-            named={false}
-            value={form.skus[only.id] ?? ""}
-            onChange={(sku) => setSku(only.id, sku)}
-          />
-        ) : (
-          <Section title="SKU">
-            {variants.map((variant) => (
-              <SkuField
-                key={variant.id}
-                variant={variant}
-                named
-                value={form.skus[variant.id] ?? ""}
-                onChange={(sku) => setSku(variant.id, sku)}
+        <Section title="Making">
+          <Field id={idOf("making_method")} label="Making method">
+            {(aria) => (
+              <Choice
+                id={idOf("making_method")}
+                name="making_method"
+                value={details.making_method}
+                options={MAKING_METHODS}
+                onChange={(making_method) => setDetails({ making_method })}
+                {...aria}
+              />
+            )}
+          </Field>
+          {asksForLoom(details) ? (
+            <Field id={idOf("loom_type")} label="Loom type">
+              {(aria) => (
+                <Choice
+                  id={idOf("loom_type")}
+                  name="loom_type"
+                  value={details.loom_type}
+                  options={LOOM_TYPES}
+                  onChange={(loom_type) => setDetails({ loom_type })}
+                  {...aria}
+                />
+              )}
+            </Field>
+          ) : null}
+        </Section>
+
+        <Section title="Materials">
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+            {MATERIAL_KEYS.map((material) => (
+              <Check
+                key={material}
+                id={`ld-material-${material}`}
+                label={labelOf(material)}
+                checked={details.materials.includes(material)}
+                onChange={(checked) =>
+                  setDetails({
+                    materials: checked
+                      ? [...details.materials, material]
+                      : details.materials.filter((key) => key !== material),
+                  })
+                }
               />
             ))}
-          </Section>
+          </div>
+        </Section>
+
+        <SpecsSection specs={details.specs} onChange={(specs) => setDetails({ specs })} />
+
+        <Field id={idOf("care_text")} label="Care">
+          {(aria) => (
+            <Textarea
+              id={idOf("care_text")}
+              name="care_text"
+              maxLength={FACT_CAPS.care_text}
+              value={details.care_text ?? ""}
+              onChange={(event) => setDetails({ care_text: event.target.value })}
+              {...aria}
+            />
+          )}
+        </Field>
+
+        <Section title="Photographs">
+          {images.length === 0 ? (
+            <Text size="small" leading="compact" className="text-ui-fg-subtle">
+              Add the photographs in the product's Media section first.
+            </Text>
+          ) : null}
+          {images.map((image, position) => (
+            <PhotoNote
+              key={image.id}
+              image={image}
+              position={position}
+              note={
+                details.image_notes.find((note) => note.image_id === image.id) ??
+                blankNote(image.id, position)
+              }
+              onChange={(change) => setNote(image, position, change)}
+            />
+          ))}
+        </Section>
+
+        {only && others.length === 0 ? (
+          skuField(only, false)
+        ) : (
+          <Section title="SKU">{variants.map((variant) => skuField(variant, true))}</Section>
         )}
       </Drawer.Body>
       <Drawer.Footer>

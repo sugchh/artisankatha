@@ -27,23 +27,25 @@ import {
 import { installCheckoutFakes } from "./checkout/fakes"
 import { BACKEND as BACKEND_URL } from "./stack/addresses"
 
-// Brought whole from the old repo in lesson 74 (ADR 0011), with checkout/fakes.ts, which one of
-// its checkout cases imports. The case of a plain form post runs, and since lesson 76 the second
-// copy refused and the two shoppers who hold the last piece, which open the drawer. Since lesson 80
-// the phone's sheet and the quantity's case, which read the drawer's two notes (ADR 0084), and the
+// Brought whole from the old repo in lesson 74 (ADR 0011), with checkout/fakes.ts, which one of its
+// checkout cases imports. The case of a plain form post runs, and since lesson 76 the second copy
+// refused and the two shoppers who hold the last piece, which open the drawer. Since lesson 80 the
+// phone's sheet and the quantity's case, which read the drawer's two notes (ADR 0084), and the
 // empty bag at 360 px, which counts four of the newest pieces where the old store showed two (ADR
-// 0073). Since lesson 82 the bag page's toast with its Undo and its six seconds, its words with
-// the text enlarged, and offline at 360 px (ADR 0086). Since lesson 83 the changed bag: a sold
-// piece that stops Checkout, and Update my bag at both widths (ADR 0087). The rest wait for their
-// slice: the toast cases that read the footer's Legal links for slice 70, the delivery check's PIN
-// for slice 40, the checkout for slice 57, and a case that reads a piece's craft and place or a
-// made-to-order piece for slices 41 and 32. Every case opens its piece by the stock line, which the
-// store's own catalogue brings in the old store; this store states it from Medusa's count until
-// slice 32 (ADR 0077). This stack signs in a new shopper for each case
-// (ci-shopper.ts), so the old reset of the CI customer before the run has nothing to reset and is
-// left out. The journey changes a basket's stock through Admin, which drops every page's cached
-// catalogue, so it is a project of its own, after the phone's and the laptop's and before the
-// revalidation journey, as in the old store.
+// 0073). Since lesson 82 the bag page's toast with its Undo and its six seconds, its words with the
+// text enlarged, and offline at 360 px (ADR 0086). Since lesson 83 the changed bag: a sold piece
+// that stops Checkout, and Update my bag at both widths (ADR 0087). The rest wait for their slice:
+// the toast cases that read the footer's Legal links for slice 70, the delivery check's PIN for
+// slice 40, the checkout for slice 57, and a case that reads a piece's craft and place for slice
+// 41, with the first add, which also opens over the header's pinned row (slice 23); and the bag
+// page's journey and the made-to-order line for slice 58, since they read the summary's ticks.
+// Since lesson 106 a piece's page reads its facts from the catalogue's product route (ADR 0114), so
+// the store's own made-to-order case stands in for the old one. Every case opens its piece by the
+// stock line, which states Medusa's count read at each request (ADR 0077). This stack signs in a
+// new shopper for each case (ci-shopper.ts), so the old reset of the CI customer before the run has
+// nothing to reset and is left out. The journey changes a basket's stock through Admin, which drops
+// every page's cached catalogue, so it is a project of its own, after the phone's and the laptop's
+// and before the revalidation journey, as in the old store.
 //
 // The bag journey (04 T5.2, T5.3, E.4.6, E.1; 03 §5.1): a shopper presses
 // "Add to bag" on a product page, through Caddy, and the piece goes into a
@@ -407,7 +409,9 @@ async function fixAChangedBag(page: Page, checkout: (state: "button" | "link") =
   }
 }
 
-test.skip("slice 32: Add to bag puts the piece in a cookie cart, opens the drawer and turns the button to View bag", async ({
+// It opens the drawer over the header's pinned row (slice 23) and reads the line's craft and place,
+// "Sabai, Jhargram" (slice 41), so it waits; product.spec.ts's own drawer case stands in (ADR 0079).
+test.skip("slice 41: Add to bag puts the piece in a cookie cart, opens the drawer and turns the button to View bag", async ({
   page,
   context,
 }) => {
@@ -633,7 +637,11 @@ test("a batch piece takes a quantity on its product page, stopped at what can st
   await expect(main.getByText("3 left in this batch")).toBeVisible()
 })
 
-test.skip("slice 32: the bag page lists the line, changes its quantity with plain buttons, removes it and keeps the header's count", async ({
+// It reads the line's craft and place (slice 41), the returns window from the business record
+// (slice 46), and the summary's hold note and ticks (slice 58), so it waits for the last of them; the
+// store's own bag line case below stands in. Its photograph's alt is empty, as on a card, since the
+// name beside it says what it shows (ADR 0083): that line changes with slice 58.
+test.skip("slice 58: the bag page lists the line, changes its quantity with plain buttons, removes it and keeps the header's count", async ({
   page,
   browser,
   baseURL,
@@ -858,7 +866,9 @@ test("a failure shows as a toast that fades after six seconds, and stays under t
   await expect(line.getByText(STALE)).toBeVisible()
 })
 
-test.skip("slice 32: a made-to-order line keeps its quantity, and the bag says cash on delivery isn't offered for it", async ({
+// It reads the summary's ticks too (slice 58), so it waits; the store's own case after it runs the
+// rest.
+test.skip("slice 58: a made-to-order line keeps its quantity, and the bag says cash on delivery isn't offered for it", async ({
   page,
 }) => {
   await page.goto(BEDSPREAD.path)
@@ -883,6 +893,34 @@ test.skip("slice 32: a made-to-order line keeps its quantity, and the bag says c
   // No tick under it promises what the card refuses.
   await expect(main.getByText("Cash on delivery on bags up to ₹5,000")).toHaveCount(0)
   await expect(main.getByText("Free pickup if you return within 7 days")).toBeVisible()
+  await expectAccessible(page)
+  await expectNoOverflow(page)
+})
+
+// The store's own case for the old one above, without the summary's ticks, which come with
+// slice 58 (ADR 0114).
+test("a made-to-order line keeps its quantity and its terms, and the bag's card says why cash on delivery isn't offered", async ({
+  page,
+}) => {
+  await page.goto(BEDSPREAD.path)
+  const drawer = await addToBag(page)
+  await expect(drawer.getByText("Cash on delivery isn't offered for this bag.")).toBeVisible()
+  await drawer.getByRole("link", { name: "View bag" }).click()
+
+  const { line, minus, plus, quantity } = bagLine(page, BEDSPREAD.title)
+  await expect(line).toHaveCount(1)
+  await expect(line).toContainText("Made to order, 21 to 28 days")
+  await expect(line).toContainText("You can't return this piece (made to order).")
+  await expect(line.getByText("Quantity 1", { exact: true })).toBeVisible()
+  for (const stepper of [minus, plus, quantity]) await expect(stepper).toHaveCount(0)
+  // The card in the summary column, with the shared rule's reason (05 §8.7, ADR-169).
+  const main = page.getByRole("main")
+  await expect(
+    main.getByText("Cash on delivery isn't offered for this bag", { exact: true })
+  ).toBeVisible()
+  await expect(main).toContainText(
+    "Bird & Vine Medallion Bedspread is made to order and can't be paid for on delivery, so this order needs paying online."
+  )
   await expectAccessible(page)
   await expectNoOverflow(page)
 })
@@ -950,7 +988,7 @@ test("a bag line shows its photograph and stock line, and stops plus at what the
 })
 
 // The store's own cases for what a press on a bag line answers (ADR 0085), and for the toast after
-// a removal (ADR 0086), whose old journey above waits for slice 32. The status region is the
+// a removal (ADR 0086), which the old journey above doesn't read. The status region is the
 // page's own, itself visually hidden; the toast's holds the toast's words. A role finds only the
 // page shown, since a page Next keeps hidden in main holds a status region of its own.
 const bagStatus = (page: Page) =>

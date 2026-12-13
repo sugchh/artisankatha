@@ -56,26 +56,83 @@ export {
 export { RegisterBody, type RegisterBodyOutput } from "./contracts/registration"
 export { SignInBody, type SignInBodyOutput } from "./contracts/password"
 export { PaymentAttemptBody, type PaymentAttemptAnswer } from "./contracts/payment-attempt"
-export { HANDLE_MAX, SLUG_PATTERN, isProductHandle, slugify } from "./slug"
+export { HANDLE_MAX, SLUG_PATTERN, foldAccents, isProductHandle, slugify } from "./slug"
 export {
+  IMAGE_SOURCES,
+  LOOM_TYPES,
+  MAKING_METHODS,
+  MATERIAL_KEYS,
   PRICE_BANDS,
+  SHOT_TYPES,
+  SIZE_SPEC_KEYS,
+  SPEC_KEYS,
   STOCK_NATURES,
   priceBandOf,
+  type ImageSource,
+  type LoomType,
+  type MakingMethod,
+  type MaterialKey,
   type PriceBand,
+  type ShotType,
+  type SpecKey,
   type StockNature,
 } from "./vocab/index"
 export {
+  CRAFTS,
+  CRAFT_HANDLES,
+  CRAFT_SKU_CODE,
+  craftByHandle,
+  type Craft,
+  type CraftHandle,
+} from "./vocab/crafts"
+export { TYPE_SKU_CODE, TypeMetaV1, readTypeMeta, type TypeMeta } from "./metadata"
+export {
+  FACT_CAPS,
+  ImageNoteV1,
   ProductDetailsV1,
+  SpecV1,
+  WhatsIncludedV1,
+  asksForLoom,
   takesNoCashOrReturns,
+  type ImageNote,
   type ProductDetails,
   type ProductDetailsInput,
+  type Spec,
+  type WhatsIncluded,
 } from "./catalogue/details"
+export { lintClaims, type ClaimFinding } from "./catalogue/claims"
+export {
+  READINESS_HEADINGS,
+  assertPublishable,
+  savedFacts,
+  skuPrefixOf,
+  type BlockerCode,
+  type GateContext,
+  type MalformedDetails,
+  type ProductStatus,
+  type PublishableInput,
+  type PublishableProduct,
+  type PublishableVariant,
+  type Readiness,
+  type ReadinessProblem,
+  type ReadinessVerdict,
+  type WarningCode,
+} from "./catalogue/publishable"
+export {
+  skuPrefix,
+  skuProblem,
+  suggestSkus,
+  type SkuProblem,
+  type SkuSuggestion,
+} from "./catalogue/sku"
 export {
   ProductDetailsBody,
   type ProductDetailsBodyInput,
   type ProductDetailsBodyOutput,
   type ProductDetailsDTO,
+  type ProductDetailsImageDTO,
   type ProductDetailsVariantDTO,
+  type ProductReadiness,
 } from "./contracts/product-details"
 export { CACHE_TAGS, type CacheTag } from "./cache-tags"
 export { BUSINESS, type Business } from "./business"
@@ -125,10 +182,16 @@ export {
 } from "./catalogue/listing"
 export {
   CatalogCard,
+  CatalogCopy,
+  CatalogProductResponse,
   CatalogQuery,
   CatalogResult,
+  CatalogShownPiece,
   ProductHandle,
   type CatalogCardDTO,
+  type CatalogCopyDTO,
+  type CatalogProductDTO,
+  type CatalogShownPieceDTO,
   type CatalogFacetValueDTO,
   type CatalogQueryInput,
   type CatalogResultDTO,

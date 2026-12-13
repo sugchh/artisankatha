@@ -1,0 +1,560 @@
+import { paise, type CatalogProductDTO } from "@artisankatha/shared"
+import { describe, expect, it } from "vitest"
+
+import { product, productImage, variant } from "@/lib/catalogue.fixtures"
+import { stockLine, type LiveStock } from "@/lib/piece"
+
+import {
+  ASSORTED_CAPTION,
+  BATCH_CAPTION,
+  FACTS_MAX_ROWS,
+  aboutRows,
+  buyBarLine,
+  closedReason,
+  dispatchLine,
+  factRows,
+  galleryPhotos,
+  liveStateOf,
+  liveVariants,
+  madeToOrderTag,
+  optionGroups,
+  policySentences,
+  selectVariant,
+  serviceLine,
+} from "./product"
+
+// The old store's lib/product.test.ts: a piece's page's rules, one fixture for each rule. The
+// option picker over the two-variant saree with one value sold out, the stock and dispatch lines
+// for each state, the made-to-order lines, "This piece has found a home", the assorted caption,
+// the facts list and the policy sentences (ADR 0114). The store reads a variant's stock from
+// Medusa's Store API at each request (ADR 0076), so a live answer is a count, not the old
+// availability route's state: its cases say so. Its old availabilityLines is two rules here, the
+// stock line (lib/piece.ts, which the bag reads too) and the dispatch line. Cases wait for their
+// slices: a reserved piece (slice 58), the returns window from the business record (slice 46),
+// and the place and the craft's other pieces (slice 41).
+
+const live = (entries: [string, number | null][]): LiveStock => new Map(entries)
+
+// The seed's two-variant saree: "Not included" in stock, "Included" sold out.
+const notIncluded = variant({
+  id: "variant_ni",
+  title: "Not included",
+  sku: "KANTHA-SAR-017",
+  price_paise: paise(330000),
+  options: [{ title: "Blouse piece", value: "Not included" }],
+  available_quantity: 3,
+})
+const included = variant({
+  id: "variant_in",
+  title: "Included",
+  sku: "KANTHA-SAR-018",
+  price_paise: paise(380000),
+  options: [{ title: "Blouse piece", value: "Included" }],
+  availability: "sold_out",
+  available_quantity: 0,
+})
+const saree = product({
+  variants: [notIncluded, included],
+  facts: {
+    stock_nature: "small_batch",
+    whats_included: { items: [{ quantity: 1, item: "saree" }], excludes: [] },
+  },
+})
+
+const facts = (over: Partial<CatalogProductDTO["facts"]> = {}) => product({ facts: over }).facts
+
+describe("selectVariant", () => {
+  it("is the variant ?variant= names, when the piece has it", () => {
+    expect(selectVariant(saree.variants, "variant_in")).toBe(included)
+    expect(selectVariant(saree.variants, ["variant_in", "variant_ni"])).toBe(included)
+  })
+
+  it("is the first variant not sold out when the URL names none, or one the piece lacks", () => {
+    expect(selectVariant([included, notIncluded], undefined)).toBe(notIncluded)
+    expect(selectVariant(saree.variants, "variant_of_another_piece")).toBe(notIncluded)
+  })
+
+  it("is the first variant when every variant is sold out: the page still opens", () => {
+    const sold = variant({ availability: "sold_out", available_quantity: 0 })
+    expect(selectVariant([sold], undefined)).toBe(sold)
+  })
+
+  it("throws for a piece with no variant, which the publish gate never shows", () => {
+    expect(() => selectVariant([], undefined)).toThrow()
+  })
+})
+
+describe("liveStateOf", () => {
+  it("prefers the count read at this request to the cached answer's, by the shared rule", () => {
+    const batch = facts({ stock_nature: "small_batch" })
+    expect(liveStateOf(notIncluded, batch, live([["variant_ni", 0]]))).toEqual({
+      state: "sold_out",
+      available: 0,
+    })
+    expect(liveStateOf(notIncluded, batch, live([]))).toEqual({ state: "in_stock", available: 3 })
+    // A variant nothing caps can always be bought, with no count.
+    expect(liveStateOf(notIncluded, batch, live([["variant_ni", null]]))).toEqual({
+      state: "in_stock",
+      available: null,
+    })
+    expect(
+      liveStateOf(notIncluded, facts({ stock_nature: "made_to_order" }), live([["variant_ni", 2]]))
+    ).toEqual({ state: "made_to_order", available: 2 })
+  })
+})
+
+describe("liveVariants", () => {
+  it("states each variant as it stands now, so the page chooses one that can still be bought", () => {
+    // The cache had "Not included" in stock; the stall has none of it now, and three of "Included".
+    const now = liveVariants(
+      saree,
+      live([
+        ["variant_ni", 0],
+        ["variant_in", 3],
+      ])
+    )
+    expect(now.map((variant) => [variant.availability, variant.available_quantity])).toEqual([
+      ["sold_out", 0],
+      ["in_stock", 3],
+    ])
+    expect(selectVariant(now, undefined).id).toBe("variant_in")
+    // A read that failed reads as the cached answer.
+    expect(liveVariants(saree, live([]))).toEqual(saree.variants)
+  })
+})
+
+describe("optionGroups", () => {
+  const batch = facts({ stock_nature: "small_batch" })
+
+  it("offers no picker for a piece of one variant", () => {
+    const only = product()
+    expect(optionGroups(only.variants, only.variants[0]!, batch, live([]))).toEqual([])
+  })
+
+  it("lists each option's values, the selected one marked and a sold-out one disabled with its reason", () => {
+    expect(optionGroups(saree.variants, notIncluded, batch, live([]))).toEqual([
+      {
+        title: "Blouse piece",
+        choices: [
+          { value: "Not included", variant_id: "variant_ni", selected: true, reason: null },
+          { value: "Included", variant_id: "variant_in", selected: false, reason: "Sold out" },
+        ],
+      },
+    ])
+  })
+
+  it.skip("slice 58: reads the live state, so a value the cache had in stock is disabled once it is reserved", () => {
+    const groups = optionGroups(
+      saree.variants,
+      included,
+      batch,
+      // @ts-expect-error slice 58 brings the payment holds a live state reads
+      live([["variant_ni", { state: "temporarily_reserved", available_quantity: 0 }]])
+    )
+    expect(groups[0]?.choices).toEqual([
+      {
+        value: "Not included",
+        variant_id: "variant_ni",
+        selected: false,
+        reason: "Temporarily reserved",
+      },
+      { value: "Included", variant_id: "variant_in", selected: true, reason: "Sold out" },
+    ])
+  })
+
+  it("reads the live count, so a value the cache had in stock is disabled once it has sold", () => {
+    const groups = optionGroups(saree.variants, included, batch, live([["variant_ni", 0]]))
+    expect(groups[0]?.choices.map((choice) => choice.reason)).toEqual(["Sold out", "Sold out"])
+  })
+
+  it("disables a combination the piece does not come in", () => {
+    const small = variant({
+      id: "v_s_red",
+      options: [
+        { title: "Size", value: "Small" },
+        { title: "Colour", value: "Red" },
+      ],
+    })
+    const largeBlue = variant({
+      id: "v_l_blue",
+      options: [
+        { title: "Size", value: "Large" },
+        { title: "Colour", value: "Blue" },
+      ],
+    })
+    const [size, colour] = optionGroups([small, largeBlue], small, batch, live([]))
+    expect(size?.choices).toEqual([
+      { value: "Small", variant_id: "v_s_red", selected: true, reason: null },
+      { value: "Large", variant_id: null, selected: false, reason: "Not available" },
+    ])
+    expect(colour?.choices.map((choice) => choice.reason)).toEqual([null, "Not available"])
+  })
+})
+
+describe("closedReason", () => {
+  it("is null for a value that is a link, the chosen one with its reason included, and the reason otherwise", () => {
+    const choice = { value: "Included", variant_id: "variant_in", selected: false, reason: null }
+    expect(closedReason(choice)).toBeNull()
+    expect(closedReason({ ...choice, reason: "Sold out" })).toBe("Sold out")
+    expect(closedReason({ ...choice, reason: "Sold out", selected: true })).toBeNull()
+    expect(closedReason({ ...choice, variant_id: null, reason: "Not available" })).toBe(
+      "Not available"
+    )
+  })
+})
+
+describe("the stock and dispatch lines", () => {
+  const ready = { icon: "truck", lead: "Ready to ship.", rest: "Leaves within 2 days." }
+
+  it("writes a one-of-a-kind piece as the one in the photographs, beside a neem dot", () => {
+    expect(stockLine(1, "one_of_a_kind")).toEqual({
+      mark: "dot",
+      lead: "One of a kind.",
+      rest: "The piece in the photos is the one you get.",
+    })
+    expect(dispatchLine(facts({ stock_nature: "one_of_a_kind" }), "in_stock")).toEqual(ready)
+  })
+
+  it("counts a small batch in digits beside the last-few dot while five or fewer are left, and says in stock past the ceiling", () => {
+    expect(stockLine(1, "small_batch")).toEqual({
+      mark: "last-few",
+      lead: "1 left in this batch",
+      rest: null,
+    })
+    expect(stockLine(3, "small_batch")).toEqual({
+      mark: "last-few",
+      lead: "3 left in this batch",
+      rest: null,
+    })
+    expect(stockLine(5, "small_batch")?.lead).toBe("5 left in this batch")
+    expect(stockLine(6, "small_batch")).toEqual({ mark: "dot", lead: "In stock", rest: null })
+  })
+
+  it("writes the made-to-order lead time on the dispatch line, with no stock line, as a fact and not a warning", () => {
+    const bedspread = facts({
+      stock_nature: "made_to_order",
+      dispatch_days_min: 21,
+      dispatch_days_max: 28,
+    })
+    expect(stockLine(3, "made_to_order")).toBeNull()
+    expect(dispatchLine(bedspread, "made_to_order")).toEqual({
+      icon: "clock",
+      lead: "Made after you order.",
+      rest: "Leaves in 21 to 28 days.",
+    })
+    expect(
+      dispatchLine(
+        facts({ stock_nature: "made_to_order", dispatch_days_min: 10, dispatch_days_max: 10 }),
+        "made_to_order"
+      )?.rest
+    ).toBe("Leaves in 10 days.")
+  })
+
+  it("says a sold one-of-a-kind piece has found a home, and any other sold piece is sold out, with no dispatch line", () => {
+    expect(stockLine(0, "one_of_a_kind")).toEqual({
+      mark: "home",
+      lead: "This piece has found a home",
+      rest: null,
+    })
+    expect(stockLine(0, "small_batch")).toEqual({ mark: "ring", lead: "Sold out", rest: null })
+    expect(dispatchLine(facts({ stock_nature: "one_of_a_kind" }), "sold_out")).toBeNull()
+  })
+
+  it("writes no made-to-order line while either day count is missing, which the gate keeps hidden", () => {
+    const missing = facts({ stock_nature: "made_to_order", dispatch_days_min: null })
+    expect(dispatchLine(missing, "made_to_order")).toBeNull()
+    expect(madeToOrderTag(missing)).toBe("Made to order")
+  })
+
+  it("writes one dispatch day in the singular, and none while the days aren't recorded", () => {
+    expect(dispatchLine(facts({ dispatch_days_max: 1 }), "in_stock")?.rest).toBe(
+      "Leaves within 1 day."
+    )
+    expect(dispatchLine(facts({ dispatch_days_max: null }), "in_stock")).toBeNull()
+  })
+
+  it("names a made-to-order bag line's days in its tag", () => {
+    expect(madeToOrderTag(facts({ dispatch_days_min: 21, dispatch_days_max: 28 }))).toBe(
+      "Made to order, 21 to 28 days"
+    )
+  })
+})
+
+describe("serviceLine", () => {
+  it.skip("slice 46: states cash on delivery and the returns window from the piece's flags and the business record", () => {
+    expect(serviceLine(facts({ stock_nature: "small_batch" }))).toEqual({
+      text: "Cash on delivery available. Return it within 7 days of delivery and we'll pick it up free.",
+      tone: "muted",
+    })
+    expect(serviceLine(facts({ cod_eligible: false, returnable: false })).text).toBe(
+      "No cash on delivery. You can't return this piece."
+    )
+  })
+
+  it("states cash on delivery, and a piece that can't be returned, from the piece's flags", () => {
+    expect(serviceLine(facts({ stock_nature: "small_batch" }))).toEqual({
+      text: "Cash on delivery available.",
+      tone: "muted",
+    })
+    expect(serviceLine(facts({ cod_eligible: false, returnable: false })).text).toBe(
+      "No cash on delivery. You can't return this piece."
+    )
+  })
+
+  it("writes made to order in ink, as one fact", () => {
+    expect(
+      serviceLine(facts({ stock_nature: "made_to_order", cod_eligible: false, returnable: false }))
+    ).toEqual({
+      text: "Made to order: no returns, no cash on delivery.",
+      tone: "ink",
+    })
+  })
+})
+
+describe("buyBarLine", () => {
+  const madeToOrder = {
+    stock_nature: "made_to_order",
+    cod_eligible: false,
+    returnable: false,
+  } as const
+
+  it("names a made-to-order piece's terms in ink, the service line's words", () => {
+    const bedspread = product({
+      variants: [variant({ availability: "made_to_order" })],
+      facts: madeToOrder,
+    })
+    expect(buyBarLine(bedspread, bedspread.variants[0]!)).toEqual({
+      text: "Made to order: no returns, no cash on delivery.",
+      tone: "ink",
+    })
+  })
+
+  it("names the chosen option of a piece with more than one variant in dust, as the bag does", () => {
+    expect(buyBarLine(saree, notIncluded)).toEqual({
+      text: "Blouse piece: Not included",
+      tone: "muted",
+    })
+    expect(buyBarLine(saree, included)?.text).toBe("Blouse piece: Included")
+  })
+
+  it("names the terms when a made-to-order piece has options too", () => {
+    const both = product({ variants: [notIncluded, included], facts: madeToOrder })
+    expect(buyBarLine(both, notIncluded)?.text).toBe(
+      "Made to order: no returns, no cash on delivery."
+    )
+  })
+
+  it("names nothing for a piece of one variant that is not made to order", () => {
+    const batch = product({ facts: { stock_nature: "small_batch" } })
+    expect(buyBarLine(batch, batch.variants[0]!)).toBeNull()
+    const one = product()
+    expect(buyBarLine(one, one.variants[0]!)).toBeNull()
+  })
+})
+
+describe("policySentences", () => {
+  it.skip("slice 46: writes the returns window and cash on delivery from the piece's flags and the business record", () => {
+    expect(policySentences(facts({ stock_nature: "small_batch" }))).toEqual({
+      returns: "Return it within 7 days of delivery and we'll pick it up free.",
+      cod: "Cash on delivery available.",
+    })
+    expect(policySentences(facts({ cod_eligible: false, returnable: false }))).toEqual({
+      returns: "You can't return this piece.",
+      cod: "No cash on delivery.",
+    })
+  })
+
+  it("writes cash on delivery from the piece's flag, and returns only for a piece that can't be returned", () => {
+    expect(policySentences(facts({ stock_nature: "small_batch" }))).toEqual({
+      returns: null,
+      cod: "Cash on delivery available.",
+    })
+    expect(policySentences(facts({ cod_eligible: false, returnable: false }))).toEqual({
+      returns: "You can't return this piece.",
+      cod: "No cash on delivery.",
+    })
+  })
+
+  it("gives a made-to-order piece's refusals their reason", () => {
+    expect(
+      policySentences(
+        facts({ stock_nature: "made_to_order", cod_eligible: false, returnable: false })
+      )
+    ).toEqual({
+      returns: "You can't return this piece (made to order).",
+      cod: "No cash on delivery (made to order).",
+    })
+  })
+})
+
+describe("factRows", () => {
+  it("writes the material plainly, then the recorded specs with their units", () => {
+    expect(factRows(facts({ materials: ["plant_fibre", "paint"] }))).toEqual([
+      { term: "Material", detail: "Plant fibre and paint" },
+      { term: "Length", detail: "200 cm" },
+      { term: "Width", detail: "70 cm" },
+    ])
+  })
+
+  it("adds the making method only when one is stated, and the loom of a handwoven piece", () => {
+    expect(factRows(facts({ making_method: "hand_embroidered" }))[1]).toEqual({
+      term: "Making method",
+      detail: "Hand embroidered",
+    })
+    expect(factRows(facts({ making_method: "handwoven", loom_type: "pit" })).slice(1, 3)).toEqual([
+      { term: "Making method", detail: "Handwoven" },
+      { term: "Loom", detail: "Pit loom" },
+    ])
+    expect(factRows(facts({ making_method: "other" })).map((row) => row.term)).not.toContain(
+      "Making method"
+    )
+    expect(factRows(facts({ making_method: null })).map((row) => row.term)).not.toContain(
+      "Making method"
+    )
+  })
+
+  it("holds at most six rows", () => {
+    const rows = factRows(
+      facts({
+        making_method: "handwoven",
+        loom_type: "frame",
+        specs: [
+          { key: "saree_length", value: "5.5", unit: "m" },
+          { key: "width", value: "110", unit: "cm" },
+          { key: "weight", value: "480", unit: "g" },
+          { key: "dye", value: "Natural indigo" },
+          { key: "pattern", value: "Running stitch" },
+        ],
+      })
+    )
+    expect(rows).toHaveLength(FACTS_MAX_ROWS)
+    expect(rows.map((row) => row.term)).toEqual([
+      "Material",
+      "Making method",
+      "Loom",
+      "Saree length",
+      "Width",
+      "Weight",
+    ])
+    expect(rows[3]).toEqual({ term: "Saree length", detail: "5.5 m" })
+  })
+})
+
+describe("aboutRows", () => {
+  it("follows the facts with what's included and the care, each a wide row of its own", () => {
+    expect(
+      aboutRows(
+        facts({
+          materials: ["textile"],
+          specs: [],
+          whats_included: {
+            items: [
+              { quantity: 1, item: "saree" },
+              { quantity: 2, item: "tassels", note: "spare" },
+            ],
+            excludes: ["blouse piece"],
+          },
+          care_text: "Dry clean.",
+        })
+      )
+    ).toEqual([
+      { term: "Material", detail: "Textile" },
+      {
+        term: "What's included",
+        detail: "One saree and two tassels (spare). Blouse piece not included.",
+        wide: true,
+      },
+      { term: "Care", detail: "Dry clean.", wide: true },
+    ])
+  })
+
+  it("leaves the assorted note to the price's side, and a care nobody wrote out", () => {
+    const rows = aboutRows(
+      facts({
+        is_assorted: true,
+        assorted_note: "One fan, design chosen by us; the photographs show the range",
+        whats_included: { items: [{ quantity: 1, item: "hand fan" }], excludes: [] },
+        care_text: null,
+      })
+    )
+    expect(rows.find((row) => row.term === "What's included")?.detail).toBe("One hand fan.")
+    expect(rows.map((row) => row.term)).not.toContain("Care")
+    expect(
+      aboutRows(facts({ whats_included: { items: [], excludes: [] } })).map((row) => row.term)
+    ).not.toContain("What's included")
+  })
+})
+
+describe("galleryPhotos", () => {
+  const images = [
+    productImage(),
+    productImage({
+      id: "img_2",
+      url: "https://media.localhost/kantha-stole-2.webp",
+      shot_type: "detail",
+    }),
+  ]
+
+  it("names each photograph by its shot role, and captions a one-of-a-kind piece's photographs the same way", () => {
+    const photos = galleryPhotos(
+      images,
+      facts({ stock_nature: "one_of_a_kind" }),
+      "Kantha stole in indigo"
+    )
+    expect(photos.map((photo) => photo.label)).toEqual(["The whole piece.", "Up close."])
+    expect(photos.map((photo) => photo.caption)).toEqual(["The whole piece.", "Up close."])
+    expect(photos.map((photo) => photo.batch)).toEqual([false, false])
+  })
+
+  it("captions a small batch's photographs as the batch's, each still named by its shot role", () => {
+    const photos = galleryPhotos(
+      images,
+      facts({ stock_nature: "small_batch" }),
+      "Kantha stole in indigo"
+    )
+    expect(photos.map((photo) => photo.caption)).toEqual([BATCH_CAPTION, BATCH_CAPTION])
+    expect(photos.map((photo) => photo.label)).toEqual(["The whole piece.", "Up close."])
+    expect(photos.map((photo) => photo.batch)).toEqual([true, true])
+    expect(BATCH_CAPTION).toBe(
+      "These photos show the batch. Yours is one of its near-identical pieces."
+    )
+  })
+
+  it("captions the first photograph of an assorted design with the disclosure, never as a batch", () => {
+    const photos = galleryPhotos(
+      images,
+      facts({ stock_nature: "small_batch", is_assorted: true }),
+      "Kantha stole in indigo"
+    )
+    expect(photos.map((photo) => photo.caption)).toEqual([ASSORTED_CAPTION, "Up close."])
+    expect(photos.map((photo) => photo.batch)).toEqual([false, false])
+    expect(ASSORTED_CAPTION).toBe("This photo shows the full set. We choose the one you get.")
+  })
+
+  it("describes a photograph by its own alt text, and by the piece's name where it has none", () => {
+    expect(galleryPhotos(images, facts(), "Kantha stole in indigo")[0]?.alt).toBe(
+      "The stole laid flat, rows of red running stitch across undyed tussar"
+    )
+    expect(
+      galleryPhotos([productImage({ alt: "" })], facts(), "Kantha stole in indigo")[0]?.alt
+    ).toBe("Kantha stole in indigo")
+  })
+
+  it("adds the credit only when its licence requires attribution", () => {
+    const credited = productImage({
+      licence: "CC BY-SA 4.0",
+      credit: "Photo: Amit Sen, Wikimedia Commons",
+      requires_attribution: true,
+    })
+    expect(galleryPhotos([credited], facts(), "Kantha stole in indigo")[0]?.caption).toBe(
+      "The whole piece. Photo: Amit Sen, Wikimedia Commons."
+    )
+    expect(
+      galleryPhotos(
+        [{ ...credited, requires_attribution: false }],
+        facts(),
+        "Kantha stole in indigo"
+      )[0]?.caption
+    ).toBe("The whole piece.")
+  })
+})

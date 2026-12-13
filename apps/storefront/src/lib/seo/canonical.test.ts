@@ -207,17 +207,8 @@ describe("reviewsMetadata", () => {
 
 describe("productMetadata", () => {
   it("names the piece, takes the description's first sentence, points at the product path and carries the first photograph", () => {
-    // The card's alt text is the piece's name, as the gallery's photographs have (ADR 0104).
-    expect(
-      productMetadata(
-        pieceDetail({
-          photos: [
-            "https://media.localhost/kantha-stole-1.webp",
-            "https://media.localhost/two.webp",
-          ],
-        })
-      )
-    ).toEqual({
+    // The card's alt text is the first photograph's own, as the gallery describes it (ADR 0114).
+    expect(productMetadata(pieceDetail())).toEqual({
       title: "Kantha stole in indigo",
       description: "An indigo stole quilted with rows of running stitch.",
       alternates: { canonical: "/products/kantha-stole" },
@@ -226,7 +217,7 @@ describe("productMetadata", () => {
         images: [
           {
             url: "https://artisankatha.test/_next/image?url=https%3A%2F%2Fmedia.localhost%2Fkantha-stole-1.webp&w=1200&q=75",
-            alt: "Kantha stole in indigo",
+            alt: "The stole laid flat, rows of red running stitch across undyed tussar",
           },
         ],
       },
@@ -235,7 +226,7 @@ describe("productMetadata", () => {
 
   // The store's own case: the old fixtures always hold a photograph.
   it("sets no social card for a piece without a photograph, so the brand card stands", () => {
-    expect(productMetadata(pieceDetail({ photos: [] }))).not.toHaveProperty("openGraph")
+    expect(productMetadata(pieceDetail({ photo: null }))).not.toHaveProperty("openGraph")
   })
 })
 

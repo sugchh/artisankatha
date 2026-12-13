@@ -1,16 +1,20 @@
 import { formatINR, toPaise, type Paise } from "@artisankatha/shared"
 import { z } from "zod"
 
-import { countInWords, pieceNoun, pieces } from "@/lib/copy"
-import { cashNote } from "@/lib/cash"
+import { capitalise, countInWords, listInWords, pieceNoun, pieces } from "@/lib/copy"
+import { bagCashOffer, cashNote } from "@/lib/cash"
 import { freeDelivery, orderTotal, type Delivery, type FreeDelivery } from "@/lib/delivery"
 import {
+  isMadeToOrder,
   statesCount,
   stockLine,
   type Available,
+  type LiveStock,
   type PieceDetail,
+  type PieceFacts,
   type StockLine,
 } from "@/lib/piece"
+import { madeToOrderTag, optionLine, policySentences } from "@/lib/product"
 
 /** One line of the bag: a piece, how many of it, and what Medusa charges for them. */
 export type BagLine = Readonly<{
@@ -110,9 +114,8 @@ export function quantityIn(bag: Bag | null, variantId: string): number {
 
 /**
  * Whether the bag holds every piece of a variant that the stall can sell now, which turns Add to
- * bag into View bag. A piece the stall doesn't count has no such number. A piece it has none of
- * keeps Add to bag, whose press shows the stall's refusal, until the stock line says Sold out
- * (slice 32).
+ * bag into View bag. A piece the stall doesn't count has no such number, and a piece it has none
+ * of shows no buy row, since its stock line says Sold out.
  */
 export function holdsAllAvailable(
   bag: Bag | null,
@@ -165,10 +168,52 @@ export function quantityChoice(
   return { max, note: `${max} more available. ${holds}`, limit }
 }
 
+/** What a piece's buy row offers for one variant: View bag or Add to bag, and how many go in. */
+export type BuyRow = Readonly<{
+  /** The bag holds every piece of the variant the stall can sell now: the row says View bag. */
+  holdsAll: boolean
+  /** The quantity before Add to bag, or null where one press adds one. */
+  choice: QuantityChoice | null
+  /** A made-to-order piece goes in one at a time: the row states "Quantity 1". */
+  oneAtATime: boolean
+}>
+
+/**
+ * A variant's buy row, from the count the stall gave at this request: none at nought, as the old
+ * store's page has none for a sold variant (ADR 0077). A read that failed counts nothing and hides
+ * nothing, so the row keeps Add to bag, one press at a time, and the stall decides at the press. A
+ * made-to-order piece goes in one at a time, its days being for one: once the bag holds it, the row
+ * says View bag.
+ */
+export function buyRow(
+  bag: Bag | null,
+  variantId: string,
+  nature: PieceFacts["stock_nature"],
+  stock: LiveStock
+): BuyRow | null {
+  const available = stock.get(variantId) ?? null
+  if (available === 0) return null
+  const oneAtATime = isMadeToOrder(nature)
+  return {
+    holdsAll: oneAtATime
+      ? quantityIn(bag, variantId) >= 1
+      : holdsAllAvailable(bag, variantId, available),
+    choice: oneAtATime ? null : quantityChoice(bag, variantId, available),
+    oneAtATime,
+  }
+}
+
 /** What the bag drawer shows after an add, every word written on the server. */
 export type DrawerView = Readonly<{
-  /** The line just added, as the bag now holds it: "Quantity 2", and its total. */
-  line: Readonly<{ title: string; quantity: string; price: string; photo: string | null }>
+  /** The line just added, as the bag now holds it: its option, "Quantity 2", and its total. */
+  line: Readonly<{
+    title: string
+    /** The chosen option of a piece with more than one variant: "Blouse piece: Not included". */
+    option: string | null
+    quantity: string
+    price: string
+    photo: string | null
+  }>
   /** "Bag subtotal, 3 pieces", beside the subtotal. */
   subtotalLabel: string
   subtotal: string
@@ -185,10 +230,17 @@ export type DrawerView = Readonly<{
  */
 export type DrawerNotes = Readonly<{ free: FreeDelivery | null; cash: string; line: string }>
 
-/** The drawer's notes, from how Medusa delivers the bag (ADR 0084). */
-function drawerNotes(subtotal: Paise, delivery: Delivery): DrawerNotes {
+/**
+ * The drawer's notes, from how Medusa delivers the bag (ADR 0084) and from the facts of every
+ * piece in it, since one that takes no cash takes it off the whole bag (ADR 0114).
+ */
+function drawerNotes(
+  subtotal: Paise,
+  delivery: Delivery,
+  facts: readonly PieceFacts[]
+): DrawerNotes {
   const free = freeDelivery(subtotal, delivery)
-  const cash = cashNote(orderTotal(subtotal, delivery.fee))
+  const cash = cashNote(orderTotal(subtotal, delivery.fee), facts)
   // The sheet's line says free delivery in two words once the bag has it.
   const short = free && (free.met ? "Free delivery." : free.text)
   return { free, cash, line: short ? `${short} ${cash}` : cash }
@@ -197,24 +249,35 @@ function drawerNotes(subtotal: Paise, delivery: Delivery): DrawerNotes {
 /**
  * What the bag drawer says after an add, as in the old store (ADR 0079): the line of the piece just
  * added, with all the bag holds of it, the bag's subtotal with its count, and its two notes, from
- * how Medusa delivers the bag (ADR 0084). Only what confirms the add, so nothing in it changes the
- * bag. While Medusa offers no way to deliver, what the order comes to isn't known, so it says no
- * note. The piece's craft and place, its option and the pause notice wait for their slices.
+ * how Medusa delivers the bag (ADR 0084), and the cash note over `bagFacts`, the facts of every
+ * piece in the bag, the one just added among them (ADR 0114). The line names the chosen option of
+ * a piece with more than one variant, as the old store's does. Only what confirms the add, so
+ * nothing in it changes the bag. While Medusa offers no way to deliver, what the order comes to
+ * isn't known, so it says no note. The piece's craft and place and the pause notice wait for their
+ * slices.
  */
-export function drawerView(piece: PieceDetail, bag: Bag, delivery: Delivery | null): DrawerView {
-  const line = bag.lines.find((candidate) => candidate.variantId === piece.variantId)
-  if (!line) throw new Error("The bag holds no line for the piece just added.")
+export function drawerView(
+  piece: PieceDetail,
+  variantId: string,
+  bag: Bag,
+  delivery: Delivery | null,
+  bagFacts: readonly PieceFacts[]
+): DrawerView {
+  const line = bag.lines.find((candidate) => candidate.variantId === variantId)
+  const variant = piece.variants.find((candidate) => candidate.id === variantId)
+  if (!line || !variant) throw new Error("The bag holds no line for the piece just added.")
   const subtotal = formatINR(bag.subtotal)
   return {
     line: {
       title: piece.title,
+      option: optionLine(piece, variant),
       quantity: `Quantity ${line.quantity}`,
       price: formatINR(line.total),
-      photo: piece.photo,
+      photo: piece.photo?.url ?? null,
     },
     subtotalLabel: `Bag subtotal, ${pieces(bag.count)}`,
     subtotal,
-    notes: delivery && drawerNotes(bag.subtotal, delivery),
+    notes: delivery && drawerNotes(bag.subtotal, delivery, bagFacts),
     announcement: `Added. Subtotal ${subtotal}.`,
   }
 }
@@ -228,7 +291,9 @@ export type LineView = Readonly<{
   /** The piece's variant, or null once it has gone: Undo's line is found by it, under a new id. */
   variant: string | null
   title: string
-  /** The way back to the piece, or null for a piece the stall no longer shows. */
+  /** The chosen option of a piece with more than one variant: "Blouse piece: Not included". */
+  option: string | null
+  /** The way back to the piece and its chosen option, or null for a piece the store no longer shows. */
   href: string | null
   photo: string | null
   /** Medusa's sum for the line, and "₹950 each" beside more than one piece. */
@@ -237,6 +302,12 @@ export type LineView = Readonly<{
   quantity: number
   /** The stock line's mark and words, while the line can be bought as it stands. */
   stock: StockLine | null
+  /** Its fact tags: a made-to-order piece's days. */
+  tags: readonly string[]
+  /** That it can't be returned, with why, or null. */
+  returns: string | null
+  /** Its piece's facts, or null for a line whose piece has gone or couldn't be read. */
+  facts: PieceFacts | null
   /** Null where there is nothing to step: the line then shows "Quantity 2" in words. */
   stepper: LineStepper | null
   /** What changed, while the line can't be bought as it stands. */
@@ -258,7 +329,8 @@ export type LineView = Readonly<{
  */
 function lineState(
   quantity: number,
-  available: Available
+  available: Available,
+  nature: PieceFacts["stock_nature"]
 ): Pick<LineView, "stock" | "stepper" | "notice" | "fix"> {
   if (available === 0) {
     return { stock: null, stepper: null, notice: "Sold while it waited in your bag.", fix: 0 }
@@ -271,7 +343,11 @@ function lineState(
       fix: available,
     }
   }
-  const stock = stockLine(available)
+  const stock = stockLine(available, nature)
+  // A made-to-order piece keeps the quantity it went in at: its days are for that many.
+  if (isMadeToOrder(nature)) {
+    return { stock, stepper: null, notice: null, fix: null }
+  }
   const most = Math.min(available ?? MAX_QUANTITY, MAX_QUANTITY)
   if (most <= 1) return { stock, stepper: null, notice: null, fix: null }
   const down = quantity > 1 ? quantity - 1 : null
@@ -288,12 +364,12 @@ function lineState(
 export const UNREAD = "unread" as const
 
 /**
- * One line as the bag page shows it (ADR 0083): its name, way back and photograph from the piece's
- * cached read, and its stock line, stepper and notice from what the stall can sell now. A piece
- * the stall no longer shows, or whose variant is no longer the line's, keeps the line under the
- * cart's own words, with only Remove, and Update my bag takes it out. A piece has one variant
- * until slice 32 brings options. A piece whose read failed keeps the cart's own words too, but
- * nothing says it has gone.
+ * One line as the bag page shows it (ADR 0083): its name, chosen option, way back and photograph
+ * from the piece's cached read, its facts' tag and returns (ADR 0114), and its stock line, stepper
+ * and notice from what the stall can sell now. A piece the store no longer shows, or one that no longer has the
+ * line's variant, keeps the line under the cart's own words, with only Remove, and Update my bag
+ * takes it out. A piece whose read failed keeps the cart's own words too, but nothing says it has
+ * gone.
  */
 export function lineView(
   line: BagLine,
@@ -306,27 +382,55 @@ export function lineView(
     price: formatINR(line.total),
     quantity: line.quantity,
   }
-  if (piece === null || (piece !== UNREAD && piece.variantId !== line.variantId)) {
+  const each = line.quantity > 1 ? `${formatINR(line.unitPrice)} each` : null
+  if (piece === UNREAD) {
+    // A piece whose read failed reads as a small batch, the stock line every piece had before its
+    // facts: a count, In stock or Sold out.
     return {
       ...base,
       title: line.title,
+      option: null,
+      href: line.handle && `/products/${line.handle}`,
+      photo: null,
+      each,
+      tags: [],
+      returns: null,
+      facts: null,
+      ...lineState(line.quantity, available, "small_batch"),
+    }
+  }
+  const variant = piece?.variants.find((candidate) => candidate.id === line.variantId)
+  if (!piece || !variant) {
+    return {
+      ...base,
+      title: line.title,
+      option: null,
       href: null,
       photo: null,
       each: null,
       stock: null,
+      tags: [],
+      returns: null,
+      facts: null,
       stepper: null,
       notice: "No longer available.",
       fix: 0,
     }
   }
-  const shown = piece === UNREAD ? { title: line.title, handle: line.handle, photo: null } : piece
+  const { facts } = piece
+  // A piece with more than one variant: its way back opens the page on the line's own variant.
+  const several = piece.variants.length > 1
   return {
     ...base,
-    title: shown.title,
-    href: shown.handle && `/products/${shown.handle}`,
-    photo: shown.photo,
-    each: line.quantity > 1 ? `${formatINR(line.unitPrice)} each` : null,
-    ...lineState(line.quantity, available),
+    title: piece.title,
+    option: optionLine(piece, variant),
+    href: `/products/${piece.handle}${several ? `?variant=${variant.id}` : ""}`,
+    photo: piece.photo?.url ?? null,
+    each,
+    tags: isMadeToOrder(facts.stock_nature) ? [madeToOrderTag(facts)] : [],
+    returns: policySentences(facts).returns,
+    facts,
+    ...lineState(line.quantity, available, facts.stock_nature),
   }
 }
 
@@ -350,7 +454,7 @@ export function bagChange(lines: readonly LineView[]): BagChange | null {
   const word = countInWords(count)
   const has = count === 1 ? "has" : "have"
   return {
-    lead: `${word.charAt(0).toUpperCase()}${word.slice(1)} ${pieceNoun(count)} ${has} changed.`,
+    lead: `${capitalise(word)} ${pieceNoun(count)} ${has} changed.`,
     rest: "Update your bag to carry on to checkout.",
     fixes,
   }
@@ -404,4 +508,27 @@ export function updatedAnnouncement(bag: Bag): string {
 /** The phrase the status region says after a quantity changes: the quantity, then the bag's sum. */
 export function quantityAnnouncement(bag: Bag, quantity: number): string {
   return `Quantity ${quantity}. Subtotal ${formatINR(bag.subtotal)}.`
+}
+
+/**
+ * Why cash on delivery isn't offered for the bag, when a piece in it takes no cash: the summary's
+ * card, naming those pieces, made to order or not (ADR 0114). It asks the shared rule, as the
+ * drawer does, over what the order comes to and every line's facts; the switch and the limit have
+ * cards of their own (slice 58), so this says nothing for them. Null while cash is offered.
+ */
+export function cashRefusal(lines: readonly LineView[], total: Paise): string | null {
+  const read = lines.flatMap((line) =>
+    line.facts ? [{ title: line.title, facts: line.facts }] : []
+  )
+  const offer = bagCashOffer(
+    total,
+    read.map(({ facts }) => facts)
+  )
+  if (offer.eligible || offer.reason !== "piece_not_eligible") return null
+  const refused = read.filter(({ facts }) => !facts.cod_eligible)
+  const names = listInWords(refused.map(({ title }) => title))
+  const made = refused.every(({ facts }) => isMadeToOrder(facts.stock_nature))
+  const verb = refused.length === 1 ? "is" : "are"
+  const what = made ? `${verb} made to order and can't` : "can't"
+  return `${names} ${what} be paid for on delivery, so this order needs paying online.`
 }

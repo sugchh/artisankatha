@@ -27,3 +27,11 @@ export function slugify(value: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/(^-|-$)/g, "")
 }
+
+/**
+ * A text with its accents taken off: "papier-mâché" becomes "papier-mache". The publish gate
+ * offers the result as a handle when that alone makes one.
+ */
+export function foldAccents(text: string): string {
+  return text.normalize("NFD").replace(/\p{M}/gu, "")
+}

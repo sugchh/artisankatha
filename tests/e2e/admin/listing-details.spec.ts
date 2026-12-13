@@ -5,11 +5,12 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from "@
 import { adminApi, signInToAdmin, stockOf, type AdminApi, type Json } from "../admin-api"
 
 // The old store's journeys through the Listing details widget at 390 px, Admin's width, and the
-// store's own journey for the facts form as lesson 105 builds it. A saved fact is the owner's word
-// (ADR 0112), so the old journeys' owner answers and the care confirmation are deleted, and a
-// making method left blank stands where the old store's said "unconfirmed". The old journeys wait
-// for the slices they read: the readiness and the suggested SKU (32), the crafts and the place
-// (41), uploads to the store's own limit (33) and Admin's roles (76).
+// store's own journey for the facts form and its readiness panel (ADR 0113, ADR 0114). A saved
+// fact is the owner's word (ADR 0112), so the old journeys' owner answers and the care
+// confirmation are deleted, and a making method left blank stands where the old store's said
+// "unconfirmed". The old journeys wait for the slices they read: the place a piece comes from, the
+// GST rate class and a craft found by its other spellings (41), uploads to the store's own limit
+// (33) and Admin's roles (76).
 //
 // Each journey makes its pieces as drafts through the same Admin API the dashboard calls, on the
 // item type and category the operator keeps, and deletes them again.
@@ -110,7 +111,7 @@ async function createDraftFan(
     { name: "Home decor", handle: "home-decor", is_active: true }
   )
   // An upload goes to the backend's static folder, which your own backend serves too and which no
-  // run empties, so the facts form's journey, which reads no photograph, leaves it out.
+  // run empties, so a piece that needs no photograph leaves it out.
   const images = photographed
     ? ((await api.upload(`${handle}.png`, PIXEL_PNG)) as { files: Json[] }).files.map((file) => ({
         url: file.url,
@@ -169,6 +170,18 @@ async function servedHandles(request: APIRequestContext, api: AdminApi, handle: 
   expect(response.ok(), await response.text()).toBe(true)
   const { cards } = (await response.json()) as { cards: { handle: string }[] }
   return cards.map((card) => card.handle)
+}
+
+/** The status GET /store/catalog/products/:handle answers: 200 for a piece the store shows. */
+async function pageStatus(request: APIRequestContext, api: AdminApi, handle: string) {
+  const { api_keys } = (await api.get("/admin/api-keys?type=publishable")) as {
+    api_keys: Json[]
+  }
+  const key = api_keys.find((row) => !row.revoked_at)
+  const response = await request.get(`/store/catalog/products/${handle}`, {
+    headers: { "x-publishable-api-key": String(key!.token) },
+  })
+  return response.status()
 }
 
 const widgetOf = (page: Page) => page.getByRole("region", { name: "Listing details" })
@@ -419,19 +432,36 @@ const savedFact = (widget: Locator, name: string) =>
     .filter({ has: widget.page().getByText(name, { exact: true }) })
     .locator("dd")
 
-// The store's own journey for the facts form (ADR 0113): the five facts the table holds and a SKU,
-// saved, read back after a reload, a piece made to order, a refusal before the save, and a SKU that
-// another piece holds.
-test("the operator saves a piece's facts in the Listing details widget", async ({
+// The facts the widget lists, in its order.
+const SUMMARY_ROWS = [
+  "Craft",
+  "What's included",
+  "Assorted design",
+  "Stock nature",
+  "Dispatch days",
+  "Cash on delivery",
+  "Returnable",
+  "Making method",
+  "Materials",
+  "Specs",
+  "Care",
+  "Photographs with alt text",
+]
+
+// The store's own journey for the facts form and its readiness panel (ADR 0113, ADR 0114): a draft
+// with no facts, not ready; every fact the gate reads saved, and the suggested SKU taken, ready to
+// publish; read back after a reload; published, live and served; a piece made to order; a refusal
+// before the save; and a SKU that another piece holds.
+test("the operator saves a piece's facts in the Listing details widget, until it is live", async ({
   page,
   request,
 }) => {
   const api = await adminApi(request)
   const run = Date.now()
-  const sku = `E2E-FAN-${run}`
+  const handle = `listing-details-${run}`
   const ids: string[] = []
   try {
-    const fanId = await createDraftFan(api, `listing-details-${run}`, { photographed: false })
+    const fanId = await createDraftFan(api, handle)
     ids.push(fanId)
     const secondId = await createDraftFan(api, `listing-details-second-${run}`, {
       photographed: false,
@@ -441,27 +471,63 @@ test("the operator saves a piece's facts in the Listing details widget", async (
     await signInToAdmin(page)
     const widget = widgetOf(page)
     const drawer = page.getByRole("dialog", { name: "Edit listing details" })
+    const blockers = widget.getByRole("list", { name: "Blockers" })
+    let sku = ""
 
-    await test.step("finds the widget on a draft with no facts saved", async () => {
+    await test.step("finds the widget on a draft with no facts saved, not ready", async () => {
       await page.goto(`/app/products/${fanId}`)
-      for (const name of ["Stock nature", "Dispatch days", "Cash on delivery", "Returnable"]) {
-        await expect(savedFact(widget, name)).toHaveText("-")
-      }
+      for (const name of SUMMARY_ROWS) await expect(savedFact(widget, name)).toHaveText("-")
+      await expect(widget.getByText("Not ready to publish")).toBeVisible()
+      await expect(blockers).toContainText("The listing details have not been entered")
     })
 
-    await test.step("enters the facts and a SKU, and saves them", async () => {
+    await test.step("enters every fact the store needs, and saves them", async () => {
       await widget.getByRole("button", { name: "Edit" }).click()
+      await drawer.getByRole("radio", { name: "Pattachitra" }).check()
+      await drawer.getByRole("button", { name: "Add an item" }).click()
+      await drawer.getByLabel("Item 1", { exact: true }).fill("hand fan")
       await choose(page, drawer, "Stock nature", "Small batch")
       await drawer.getByLabel("Dispatch days, at least", { exact: true }).fill("1")
       await drawer.getByLabel("Dispatch days, at most", { exact: true }).fill("3")
       await drawer.getByRole("switch", { name: "Cash on delivery" }).click()
-      await drawer.getByRole("textbox", { name: "SKU", exact: true }).fill(sku)
+      // The description says "handmade", which only a hand making method stands behind.
+      await choose(page, drawer, "Making method", "Hand painted")
+      await drawer.getByRole("checkbox", { name: "Paint", exact: true }).check()
+      await drawer.getByRole("button", { name: "Add a spec" }).click()
+      await drawer.getByLabel("Spec 1 value", { exact: true }).fill("35")
+      await drawer.getByLabel("Spec 1 unit", { exact: true }).fill("cm")
+      await drawer
+        .getByLabel("Photo 1 alt text", { exact: true })
+        .fill("The painted fan, held up against a plain wall")
       await save(drawer)
       await expect(page.getByText("Listing details saved")).toBeVisible()
+      await expect(savedFact(widget, "Craft")).toHaveText("Pattachitra")
+      await expect(savedFact(widget, "What's included")).toHaveText("1 hand fan")
       await expect(savedFact(widget, "Stock nature")).toHaveText("Small batch")
       await expect(savedFact(widget, "Dispatch days")).toHaveText("1 to 3")
       await expect(savedFact(widget, "Cash on delivery")).toHaveText("No")
       await expect(savedFact(widget, "Returnable")).toHaveText("Yes")
+      await expect(savedFact(widget, "Making method")).toHaveText("Hand painted")
+      await expect(savedFact(widget, "Materials")).toHaveText("Paint")
+      await expect(savedFact(widget, "Specs")).toHaveText("Length 35 cm")
+      await expect(savedFact(widget, "Photographs with alt text")).toHaveText("1 of 1")
+      // With the craft saved, the store can number the piece's SKU, the one thing still missing.
+      const suggested = widget.getByText(/Suggested SKU: PATT-FAN-\d{3}/)
+      await expect(suggested).toBeVisible()
+      sku = (await suggested.innerText()).match(/PATT-FAN-\d{3}/)![0]
+      await expect(blockers.getByRole("listitem")).toHaveCount(1)
+      await expect(blockers).toContainText("has no SKU")
+    })
+
+    await test.step("takes the suggested SKU, after which the piece is ready to publish", async () => {
+      await widget.getByRole("button", { name: "Edit" }).click()
+      const field = drawer.getByRole("textbox", { name: "SKU", exact: true })
+      await expect(field).toHaveValue(sku)
+      await expect(field).toHaveAccessibleDescription(`Suggested: ${sku}. Saving writes it.`)
+      await save(drawer)
+      await expect(widget.getByText("Ready to publish")).toBeVisible()
+      await expect(blockers).toBeHidden()
+      await expect(widget.getByText(/Suggested SKU/)).toBeHidden()
       // Medusa's own Variants section reads its list again and shows the SKU.
       await expect(page.getByRole("main").getByText(sku, { exact: true })).toBeVisible()
     })
@@ -469,6 +535,7 @@ test("the operator saves a piece's facts in the Listing details widget", async (
     await test.step("reads the same facts and SKU after a reload", async () => {
       await page.reload()
       await expect(savedFact(widget, "Dispatch days")).toHaveText("1 to 3")
+      await expect(widget.getByText("Ready to publish")).toBeVisible()
       const { product } = (await api.get(`/admin/products/${fanId}?fields=variants.sku`)) as {
         product: { variants: { sku: string | null }[] }
       }
@@ -476,6 +543,16 @@ test("the operator saves a piece's facts in the Listing details widget", async (
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         390
       )
+    })
+
+    await test.step("published, the piece is live, and the store serves its page", async () => {
+      expect(await pageStatus(request, api, handle)).toBe(404)
+      await api.post(`/admin/products/${fanId}`, { status: "published" })
+      await page.reload()
+      await expect(widget.getByText("Live on the store")).toBeVisible()
+      // Medusa tells the store's subscriber after the save answers, and the subscriber forgets the
+      // catalogue's copy, so the page answers once it has.
+      await expect.poll(() => pageStatus(request, api, handle)).toBe(200)
     })
 
     await test.step("a piece made to order takes no cash and no returns", async () => {
@@ -489,6 +566,8 @@ test("the operator saves a piece's facts in the Listing details widget", async (
       await save(drawer)
       await expect(savedFact(widget, "Cash on delivery")).toHaveText("No")
       await expect(savedFact(widget, "Returnable")).toHaveText("No")
+      // Its dispatch days are saved, so it stays live.
+      await expect(widget.getByText("Live on the store")).toBeVisible()
     })
 
     await test.step("says under the field what to fix, and sends nothing", async () => {
@@ -522,10 +601,14 @@ test("the operator saves a piece's facts in the Listing details widget", async (
       await widget.getByRole("button", { name: "Edit" }).click()
       await drawer.getByRole("textbox", { name: "SKU", exact: true }).fill(sku)
       await drawer.getByRole("button", { name: "Save" }).click()
-      await expect(page.getByText("That SKU is already in use. Type another.")).toBeVisible()
+      await expect(
+        page.getByText("That SKU is already in use. Take the suggested SKU or type another.")
+      ).toBeVisible()
       await expect(drawer).toBeVisible()
     })
   } finally {
+    // Deleted, the published piece leaves the store, so the speed run later measures the seed's.
     for (const id of ids) await api.delete(`/admin/products/${id}`)
   }
+  expect(await pageStatus(request, api, handle)).toBe(404)
 })

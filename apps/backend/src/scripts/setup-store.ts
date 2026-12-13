@@ -22,6 +22,7 @@ import {
 } from "@medusajs/medusa/core-flows"
 
 import { config } from "../config/env"
+import { WAREHOUSE_FIRST } from "../lib/warehouse"
 import { setUpDeliveryWorkflow } from "../workflows/set-up-delivery"
 
 // Medusa's boot already makes a store, a sales channel and a publishable key under its own names.
@@ -314,7 +315,7 @@ async function findWarehouse(run: Run): Promise<Warehouse | undefined> {
   const { data } = await run.container.resolve(ContainerRegistrationKeys.QUERY).graph({
     entity: "stock_location",
     fields: ["id", "name", "address.*", "sales_channels.id"],
-    pagination: { order: { created_at: "ASC" }, take: 1 },
+    pagination: WAREHOUSE_FIRST,
   })
   return (data as Warehouse[])[0]
 }

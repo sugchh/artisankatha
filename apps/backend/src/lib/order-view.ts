@@ -114,7 +114,7 @@ export async function readOrderView(
           unit_paise: toPaise(Number(item.unit_price)),
           total_paise: toPaise(Number(item.total)),
           // The title beside the photograph names the piece, so a screen reader passes it by until
-          // the piece's facts give it words of its own (slice 32).
+          // an order's lines read the piece's facts, with the account's orders (slice 56).
           image: item.thumbnail ? { url: item.thumbnail, alt: "" } : null,
           included: [],
           made_to_order: false,

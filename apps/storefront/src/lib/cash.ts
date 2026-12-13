@@ -1,6 +1,7 @@
-import { CASH_ON_DELIVERY, cashAllowed, type Paise } from "@artisankatha/shared"
+import { CASH_ON_DELIVERY, cashAllowed, codBagOffer, type Paise } from "@artisankatha/shared"
 
 import type { Payment } from "@/lib/payment"
+import type { PieceFacts } from "@/lib/piece"
 
 /** The ways to pay for an order of this total. Cash is left out above its limit. */
 export function waysToPay(payments: readonly Payment[], total: Paise): Payment[] {
@@ -8,12 +9,20 @@ export function waysToPay(payments: readonly Payment[], total: Paise): Payment[]
 }
 
 /**
- * Whether cash on delivery is offered for an order of this total, in a sentence: the bag drawer's
- * note, on the same rule as the checkout's ways to pay. Whether every piece allows it comes with
- * the pieces' facts, slice 32: no piece is made to order before then.
+ * Whether a bag may be paid in cash on delivery, by the shared rule the backend refuses a cash
+ * order by (ADR 0114): cash on delivery switched on, every piece in the bag taking cash, and what
+ * the order comes to within the limit. The drawer's note and the bag page's card both read it.
  */
-export function cashNote(total: Paise): string {
-  return cashAllowed(total)
+export function bagCashOffer(
+  total: Paise,
+  facts: readonly Pick<PieceFacts, "cod_eligible">[]
+): ReturnType<typeof codBagOffer> {
+  return codBagOffer({ pieces: facts, amount_paise: total })
+}
+
+/** The bag drawer's cash note, for a bag that comes to this total and holds pieces of these facts. */
+export function cashNote(total: Paise, facts: readonly Pick<PieceFacts, "cod_eligible">[]): string {
+  return bagCashOffer(total, facts).eligible
     ? "Cash on delivery is available for this bag."
     : "Cash on delivery isn't offered for this bag."
 }

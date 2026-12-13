@@ -63,6 +63,43 @@ function shown(handle: string): ShownPiece {
     created_at: "2026-12-01T10:00:00.000Z",
     type: { key: "figurine", label: "Figurine" },
     categories: ["art"],
+    craft: { handle: "dokra", name: "Dokra" },
+    product: {
+      handle,
+      title: handle,
+      subtitle: null,
+      description: null,
+      type: { slug: "figurine", value: "Figurine" },
+      category: { handle: "art", name: "Art" },
+      images: [],
+    },
+    variants: [
+      {
+        id: `variant_${handle}`,
+        title: "One size",
+        sku: "DOKRA-FIG-001",
+        price_paise: paise(95000),
+        options: [{ title: "Size", value: "One size" }],
+        availability: "in_stock",
+        available_quantity: 2,
+      },
+    ],
+    facts: {
+      craft_key: "dokra",
+      whats_included: { items: [{ quantity: 1, item: "figurine" }], excludes: [] },
+      is_assorted: false,
+      assorted_note: null,
+      stock_nature: "small_batch",
+      dispatch_days_min: 1,
+      dispatch_days_max: 2,
+      cod_eligible: true,
+      returnable: true,
+      making_method: "lost_wax_cast",
+      loom_type: null,
+      materials: ["brass"],
+      specs: [{ key: "height", value: "12", unit: "cm" }],
+      care_text: null,
+    },
   }
 }
 const owl = shown("dokra-owl")
@@ -125,10 +162,14 @@ describe("shownPieces", () => {
   })
 
   it("takes the place of a copy that isn't JSON or isn't the shape this code writes", async () => {
+    const { card, created_at, type, categories } = horse
+    const cardsOnly = { card, created_at, type, categories }
     for (const [database, text] of [
       ["not-json", "{"],
       ["old-shape", JSON.stringify([{ handle: "dokra-owl", price_paise: 95000 }])],
       ["odd-piece", JSON.stringify({ saved_at: Date.now(), pieces: [{ card: { id: 1 } }] })],
+      // A copy a backend before the piece's page wrote: cards with no page parts (ADR 0114).
+      ["cards-only", JSON.stringify({ saved_at: Date.now(), pieces: [cardsOnly] })],
     ] as const) {
       const redis = fakeRedis()
       const scope = backendOf(database)

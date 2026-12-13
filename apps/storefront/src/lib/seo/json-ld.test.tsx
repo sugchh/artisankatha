@@ -1,7 +1,8 @@
+import { paise } from "@artisankatha/shared"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 
-import { pieceDetail } from "@/lib/piece.fixtures"
+import { product, variant } from "@/lib/catalogue.fixtures"
 
 import {
   JsonLd,
@@ -18,12 +19,15 @@ import {
 // post's page the post as an article (ADR-271); the breadcrumb trail; and
 // the escaped script that carries them.
 //
-// The old repo's test, brought in lesson 98 (ADR 0104). A piece is the store's own
-// (lib/piece.fixtures.ts) and its stock is what the stall can sell now (ADR 0076); the old
-// catalogue answer gave each variant a SKU and an availability. Cases wait for what comes later:
-// a piece's variants and made to order (slice 32), the Blog (70) and a piece's reviews (75).
+// The old repo's test, brought in lesson 98 (ADR 0104). A piece is the catalogue's product
+// answer since lesson 106, with a SKU for each variant (ADR 0114), and its stock is what the stall
+// can sell now (ADR 0076), else the answer's own. Cases wait for what comes later: the Blog (70)
+// and a piece's reviews (75).
 
 const ORIGIN = "https://artisankatha.test"
+
+/** No count read at this request: each variant reads as the cached answer has it. */
+const UNREAD = new Map<string, number | null>()
 
 describe("articleJsonLd", () => {
   it.skip("slice 70: writes a BlogPosting with its title, summary, cover, published date and address, signed by the stall", () => {
@@ -55,19 +59,20 @@ describe("articleJsonLd", () => {
 
 describe("productJsonLd", () => {
   it("writes a Product with its one Offer, the brand, the origin and the condition", () => {
-    // No SKU: the store reads none until the catalogue's product route (slice 32).
-    expect(productJsonLd(pieceDetail(), 3, ORIGIN)).toEqual({
+    expect(productJsonLd(product(), UNREAD, ORIGIN)).toEqual({
       "@context": "https://schema.org",
       "@type": "Product",
       name: "Kantha stole in indigo",
       description:
         "An indigo stole quilted with rows of running stitch. The border carries a line of birds.",
       image: ["https://media.localhost/kantha-stole-1.webp"],
+      sku: "KANTHA-STL-001",
       brand: { "@type": "Brand", name: "ArtisanKatha" },
       countryOfOrigin: "IN",
       itemCondition: "https://schema.org/NewCondition",
       offers: {
         "@type": "Offer",
+        sku: "KANTHA-STL-001",
         url: `${ORIGIN}/products/kantha-stole`,
         price: "5190",
         priceCurrency: "INR",
@@ -77,10 +82,13 @@ describe("productJsonLd", () => {
     })
   })
 
-  // The store's own case: the stock line's three states as an Offer's availability.
+  // The store's own case: the stock line's states as an Offer's availability, from the count read
+  // at this request.
   it("is out of stock at none left, and in stock while some are left or nothing caps the count", () => {
-    const availability = (available: number | null) =>
-      productJsonLd(pieceDetail(), available, ORIGIN).offers.availability
+    const availability = (available: number | null) => {
+      const offers = productJsonLd(product(), new Map([["variant_1", available]]), ORIGIN).offers
+      return "availability" in offers ? offers.availability : null
+    }
     expect(availability(0)).toBe("https://schema.org/OutOfStock")
     expect(availability(1)).toBe("https://schema.org/InStock")
     expect(availability(null)).toBe("https://schema.org/InStock")
@@ -88,15 +96,26 @@ describe("productJsonLd", () => {
 
   // The store's own case: a piece's description and photographs may be missing.
   it("leaves out a description and photographs the piece doesn't have", () => {
-    const data = productJsonLd(pieceDetail({ description: null, photos: [] }), 3, ORIGIN)
+    const bare = product({ product: { description: null, images: [] } })
+    const data = productJsonLd(bare, UNREAD, ORIGIN)
     expect(data).not.toHaveProperty("description")
     expect(data).toMatchObject({ image: [] })
   })
 
-  it.skip("slice 32: wraps differing prices in an AggregateOffer, each offer at its variant's URL", () => {
-    // @ts-expect-error slice 32 brings a piece's variants
-    const dto = pieceDetail({ variants: [{ id: "v1" }, { id: "v2" }] })
-    expect(productJsonLd(dto, 3, ORIGIN)).toMatchObject({
+  it("wraps differing prices in an AggregateOffer, each offer at its variant's URL", () => {
+    const dto = product({
+      variants: [
+        variant({ id: "v1", sku: "KANTHA-SAR-017", price_paise: paise(330000) }),
+        variant({
+          id: "v2",
+          sku: "KANTHA-SAR-018",
+          price_paise: paise(380000),
+          availability: "sold_out",
+          available_quantity: 0,
+        }),
+      ],
+    })
+    expect(productJsonLd(dto, UNREAD, ORIGIN)).toMatchObject({
       offers: {
         "@type": "AggregateOffer",
         lowPrice: "3300",
@@ -117,10 +136,11 @@ describe("productJsonLd", () => {
     })
   })
 
-  it.skip("slice 32: maps made to order to PreOrder", () => {
-    // @ts-expect-error slice 32 says which pieces are made to order
-    const dto = pieceDetail({ madeToOrder: true })
-    expect(productJsonLd(dto, 3, ORIGIN)).toMatchObject({
+  it("maps made to order to PreOrder", () => {
+    const dto = product({
+      variants: [variant({ availability: "made_to_order", available_quantity: 3 })],
+    })
+    expect(productJsonLd(dto, UNREAD, ORIGIN)).toMatchObject({
       offers: { availability: "https://schema.org/PreOrder" },
     })
   })
@@ -141,7 +161,7 @@ describe("productJsonLd with reviews", () => {
 
   it.skip("slice 75: carries the piece's own reviews its page shows, and no aggregate rating below 10 of them", () => {
     // @ts-expect-error slice 75 brings a piece's reviews
-    const data = productJsonLd(pieceDetail(), 3, ORIGIN, reviewSection())
+    const data = productJsonLd(product(), UNREAD, ORIGIN, reviewSection())
 
     expect(data).toMatchObject({ "@type": "Product", name: "Kantha stole in indigo" })
     expect((data as { review?: unknown }).review).toEqual([
@@ -175,8 +195,8 @@ describe("productJsonLd with reviews", () => {
       reviewCard({ id: "c" }),
     ]
     const data = productJsonLd(
-      pieceDetail(),
-      3,
+      product(),
+      UNREAD,
       ORIGIN,
       // @ts-expect-error slice 75 brings a piece's reviews
       reviewSection({
@@ -209,12 +229,12 @@ describe("productJsonLd with reviews", () => {
     })
 
     // @ts-expect-error slice 75 brings a piece's reviews
-    expect(productJsonLd(pieceDetail(), 3, ORIGIN, fill)).not.toHaveProperty("review")
+    expect(productJsonLd(product(), UNREAD, ORIGIN, fill)).not.toHaveProperty("review")
     // @ts-expect-error slice 75 brings a piece's reviews
-    expect(productJsonLd(pieceDetail(), 3, ORIGIN, null)).toEqual(
-      productJsonLd(pieceDetail(), 3, ORIGIN)
+    expect(productJsonLd(product(), UNREAD, ORIGIN, null)).toEqual(
+      productJsonLd(product(), UNREAD, ORIGIN)
     )
-    expect(productJsonLd(pieceDetail(), 3, ORIGIN)).not.toHaveProperty("review")
+    expect(productJsonLd(product(), UNREAD, ORIGIN)).not.toHaveProperty("review")
   })
 })
 

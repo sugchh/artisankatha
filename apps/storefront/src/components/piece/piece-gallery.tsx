@@ -1,6 +1,7 @@
 import { GalleryTrack } from "@/components/piece/gallery-track"
 import { PhotoAlone } from "@/components/piece/photo-alone"
 import { Photograph } from "@/components/piece/photograph"
+import type { GalleryPhoto } from "@/lib/product"
 
 // How wide a slide is drawn: 6 of the 12 columns from 1,024 px less the thumbnails' column and its
 // gap (86 px), so 558 px once the page's container is full at 1,440 px. From 640 to 1,023 px it is
@@ -20,12 +21,20 @@ const SLIDE = "aspect-square"
 
 /**
  * A piece's photographs, in the operator's order, each cropped to a square, the first fetched
- * before anything else on the page. One photograph stands alone. More sit in a row that scrolls
- * sideways and stops on each, moved by a swipe or the arrow keys with no script, and by the
- * gallery's dots and thumbnails once its island runs. A screen reader hears the row as a carousel
- * of slides, "2 of 3". The island also opens the lightbox, which shows the photographs whole.
+ * before anything else on the page, each described by its own alt text and captioned under the
+ * row (ADR 0114). One photograph stands alone. More sit in a row that scrolls sideways and stops on
+ * each, moved by a swipe or the arrow keys with no script, and by the gallery's dots and
+ * thumbnails once its island runs. A screen reader hears the row as a carousel of slides, "2 of
+ * 3", and each thumbnail by its role and place. The island also opens the lightbox, which shows
+ * the photographs whole.
  */
-export function PieceGallery({ photos, title }: { photos: readonly string[]; title: string }) {
+export function PieceGallery({
+  photos,
+  title,
+}: {
+  photos: readonly GalleryPhoto[]
+  title: string
+}) {
   return (
     <div className={GALLERY}>
       <Photos photos={photos} title={title} />
@@ -33,7 +42,7 @@ export function PieceGallery({ photos, title }: { photos: readonly string[]; tit
   )
 }
 
-function Photos({ photos, title }: { photos: readonly string[]; title: string }) {
+function Photos({ photos, title }: { photos: readonly GalleryPhoto[]; title: string }) {
   const [first, ...rest] = photos
   if (!first) return <div className={`${SLIDE} rounded-md bg-khadi`} />
   // One photograph opens the lightbox too, from itself and from "View larger".
@@ -42,8 +51,8 @@ function Photos({ photos, title }: { photos: readonly string[]; title: string })
       <PhotoAlone photo={first} title={title}>
         <span className={`block ${SLIDE}`}>
           <Photograph
-            src={first}
-            alt={title}
+            src={first.url}
+            alt={first.alt}
             width={960}
             sizes={SIZES_ALONE}
             fetch="high"
@@ -58,11 +67,11 @@ function Photos({ photos, title }: { photos: readonly string[]; title: string })
       photos={photos}
       title={title}
       // Each slide sits in a button that opens the lightbox, so its box is a span.
-      slides={photos.map((src, index) => (
-        <span key={src} className={`block ${SLIDE}`}>
+      slides={photos.map(({ url, alt }, index) => (
+        <span key={url} className={`block ${SLIDE}`}>
           <Photograph
-            src={src}
-            alt={title}
+            src={url}
+            alt={alt}
             width={960}
             sizes={SIZES}
             // The first is the page's largest paint. The others wait out of sight until moved to.
@@ -72,8 +81,8 @@ function Photos({ photos, title }: { photos: readonly string[]; title: string })
         </span>
       ))}
       // A thumbnail's button carries its name, so its photograph says nothing.
-      thumbnails={photos.map((src) => (
-        <Photograph key={src} src={src} width={64} fetch="lazy" look="thumbnail" />
+      thumbnails={photos.map(({ url }) => (
+        <Photograph key={url} src={url} width={64} fetch="lazy" look="thumbnail" />
       ))}
     />
   )

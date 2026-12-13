@@ -2,16 +2,14 @@
 import { CatalogQuery, findCraft, toPaise, type Craft } from "@artisankatha/shared"
 
 import {
-  // @ts-expect-error slice 32 brings the product page's stock
+  // @ts-expect-error slice 58 brings the availability route, with the payment holds
   availabilityDto,
   // @ts-expect-error slice 34 brings the arrival batches
   batchesOf,
-  // @ts-expect-error slice 32 brings the product page's answer
   productDto,
   resolveCatalog,
   // @ts-expect-error slice 72 brings the Blog's piece picker
   searchPieces,
-  // @ts-expect-error slice 41 brings similar pieces by craft
   similarTo,
 } from "../resolver"
 // @ts-expect-error slice 42 brings the search text
@@ -47,7 +45,8 @@ const photo = (handle: string) => ({ url: `https://media.localhost/${handle}.web
 
 // The store's builder makes a fixture without the craft registry (slice 41) and the search text
 // (slice 42): a craft is its key and its key's name, and the search text is empty (ADR 0110). The
-// cases that read either wait for their slice.
+// cases that read either wait for their slice. The old case of specific pieces by handle is gone:
+// nothing in the old store asks the catalogue for pieces by handle (ADR 0114).
 function piece(options: PieceOptions): ShownPiece {
   const name = options.craft.charAt(0).toUpperCase() + options.craft.slice(1)
   const craft = (findCraft?.(options.craft) ?? { handle: options.craft, name }) as Craft
@@ -103,7 +102,7 @@ function piece(options: PieceOptions): ShownPiece {
       subtitle: null,
       description: null,
       type: { slug, value: options.type },
-      category: categories[0] ?? null,
+      category: { handle: categories[0]!, name: categories[0]! },
       images: [],
     },
     variants: [
@@ -119,6 +118,7 @@ function piece(options: PieceOptions): ShownPiece {
     ],
     facts: {
       craft_key: craft.handle,
+      // @ts-expect-error slice 41 brings a piece's place, and slice 35 its GST rate class
       state_code: "in-wb",
       state_name: "West Bengal",
       district,
@@ -132,7 +132,7 @@ function piece(options: PieceOptions): ShownPiece {
       dispatch_days_max: 2,
       cod_eligible: true,
       returnable: true,
-      making_method: "unconfirmed",
+      making_method: null,
       loom_type: null,
       materials: ["textile"],
       specs: [{ key: "length", value: "30", unit: "cm" }],
@@ -562,12 +562,6 @@ describe("resolveCatalog", () => {
     expect(resolveCatalog(pieces, query({ q: "kantha" })).did_you_mean).toBeNull()
   })
 
-  it.skip("slice 32: returns specific pieces by handle, sold ones included, in the requested sort", () => {
-    const result = resolveCatalog(pieces, query({ handle: ["sold-necklace", "indigo-saree"] }))
-    expect(handles(result)).toEqual(["indigo-saree", "sold-necklace"])
-    expect(result.cards[1]?.availability).toBe("sold_out")
-  })
-
   it("paginates 24 to a page and answers an empty page past the end", () => {
     const many = Array.from({ length: 30 }, (_, index) =>
       piece({
@@ -790,23 +784,21 @@ describe("batchesOf", () => {
 })
 
 describe("similarTo and productDto", () => {
-  it.skip("slice 41: offers the same category first, then the same craft, never itself or a sold piece", () => {
+  it("offers the same category first, then the same craft, never itself or a sold piece", () => {
     const saree = pieces[0]!
-    // @ts-expect-error slice 41 brings similar pieces by craft
-    expect(similarTo(saree, pieces).map((similar) => similar.handle)).toEqual([
+    expect(similarTo(saree, pieces).map((similar) => similar.card.handle)).toEqual([
       "made-to-order-stole",
       "red-cushion",
     ])
     const cushion = pieces[1]!
-    // @ts-expect-error slice 41 brings similar pieces by craft
-    expect(similarTo(cushion, pieces).map((similar) => similar.handle)).toEqual([
+    expect(similarTo(cushion, pieces).map((similar) => similar.card.handle)).toEqual([
       "sabai-basket",
       "indigo-saree",
       "made-to-order-stole",
     ])
   })
 
-  it.skip("slice 41: fills the row from the craft only when the category runs out, newest first, four at most", () => {
+  it("fills the row from the craft only when the category runs out, newest first, four at most", () => {
     const ivory = pieceAt("ivory-saree", "2026-09-29T10:00:00Z")
     const row = [
       ivory,
@@ -826,8 +818,7 @@ describe("similarTo and productDto", () => {
       pieceAt("peach-saree", "2026-09-20T10:00:00Z"),
       pieceAt("sabai-mat", "2026-09-19T10:00:00Z", { craft: "sabai", type: "Mat" }),
     ]
-    // @ts-expect-error slice 41 brings similar pieces by craft
-    expect(similarTo(ivory, row).map((similar) => similar.handle)).toEqual([
+    expect(similarTo(ivory, row).map((similar) => similar.card.handle)).toEqual([
       "green-saree",
       "black-saree",
       "peach-saree",
@@ -836,15 +827,14 @@ describe("similarTo and productDto", () => {
     const fewer = row.filter(
       (candidate) => !["peach-saree", "sabai-mat"].includes(candidate.card.handle)
     )
-    // @ts-expect-error slice 41 brings similar pieces by craft
-    expect(similarTo(ivory, fewer).map((similar) => similar.handle)).toEqual([
+    expect(similarTo(ivory, fewer).map((similar) => similar.card.handle)).toEqual([
       "green-saree",
       "black-saree",
       "kantha-diary",
     ])
   })
 
-  it.skip("slice 41: ranks each group newest first by the arrival day, as the listings do", () => {
+  it.skip("slice 34: ranks each group newest first by the arrival day, as the listings do", () => {
     const saree = pieceAt("ivory-saree", "2026-09-30T10:00:00.000Z", { batch: SEPTEMBER })
     const row = [
       saree,
@@ -853,8 +843,7 @@ describe("similarTo and productDto", () => {
       pieceAt("green-saree", "2026-09-27T10:00:00.000Z", { batch: SEPTEMBER }),
       pieceAt("black-saree", "2026-09-20T10:00:00.000Z", { batch: SEPTEMBER }),
     ]
-    // @ts-expect-error slice 41 brings similar pieces by craft
-    expect(similarTo(saree, row).map((similar) => similar.handle)).toEqual([
+    expect(similarTo(saree, row).map((similar) => similar.card.handle)).toEqual([
       "green-saree",
       "black-saree",
       "older-batch-saree",
@@ -862,19 +851,19 @@ describe("similarTo and productDto", () => {
     ])
   })
 
-  it.skip("slice 32: assembles the product page from the piece and its similar cards, without sources", () => {
+  it.skip("slice 34: assembles the product page from the piece and its similar cards, without sources", () => {
     const dto = productDto(pieces[2]!, pieces)
     expect(dto.product.handle).toBe("bell-metal-owl")
     expect(dto.craft.handle).toBe("dokra")
+    // @ts-expect-error slice 34 brings the arrival batches
     expect(dto.batch).toEqual({ ...SEPTEMBER, note: null })
-    // @ts-expect-error slice 32 brings the product page's answer
     expect(dto.similar.map((card) => card.handle)).toEqual([])
     expect(JSON.stringify(dto)).not.toContain("sources")
   })
 })
 
 describe("availabilityDto", () => {
-  it.skip("slice 32: answers the variants asked about in order and leaves out those of no shown piece", () => {
+  it.skip("slice 58: answers the variants asked about in order and leaves out those of no shown piece", () => {
     expect(
       availabilityDto(["variant_sabai-basket", "variant_unknown", "variant_indigo-saree"], pieces)
     ).toEqual({
@@ -941,6 +930,34 @@ function own(handle: string, newest: number, options: OwnOptions = {}): ShownPie
     },
     type: options.type ?? null,
     categories: options.categories ?? [],
+    // A piece's page parts, which no listing reads.
+    craft: { handle: "kantha", name: "Kantha" },
+    product: {
+      handle,
+      title: options.title ?? handle,
+      subtitle: null,
+      description: null,
+      type: { slug: options.type?.key ?? "", value: options.type?.label ?? "" },
+      category: null,
+      images: [],
+    },
+    variants: [],
+    facts: {
+      craft_key: "kantha",
+      whats_included: { items: [], excludes: [] },
+      is_assorted: false,
+      assorted_note: null,
+      stock_nature: availability === "made_to_order" ? "made_to_order" : "small_batch",
+      dispatch_days_min: null,
+      dispatch_days_max: null,
+      cod_eligible: true,
+      returnable: true,
+      making_method: null,
+      loom_type: null,
+      materials: [],
+      specs: [],
+      care_text: null,
+    },
   }
 }
 const newestFirst = (list: readonly (readonly [string, OwnOptions])[]) =>

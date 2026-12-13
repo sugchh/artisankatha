@@ -1,7 +1,8 @@
-import { CatalogResult } from "@artisankatha/shared"
+import { CatalogProductResponse, CatalogResult } from "@artisankatha/shared"
 import { FetchError } from "@medusajs/js-sdk"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { product } from "@/lib/catalogue.fixtures"
 import { readCartId } from "@/lib/medusa/cookies"
 import { readStore } from "@/lib/medusa/request"
 import { reportFailure } from "@/lib/report"
@@ -12,7 +13,7 @@ import {
   readListedPieces,
   readNewest,
   readPiece,
-  readSimilar,
+  readProduct,
   readStock,
   regionId,
 } from "./pieces"
@@ -74,7 +75,11 @@ let answers: Record<string, unknown> = {}
 
 beforeEach(() => {
   vi.clearAllMocks()
-  answers = { "/store/regions": { regions: [{ id: REGION }] }, "/store/catalog": answer([]) }
+  answers = {
+    "/store/regions": { regions: [{ id: REGION }] },
+    "/store/catalog": answer([]),
+    "/store/catalog/products/sabai-basket": product({ product: { handle: "sabai-basket" } }),
+  }
   store.mockImplementation(
     async (_schema, path) => (answers[path] ?? { products: [], count: 0 }) as never
   )
@@ -93,7 +98,7 @@ describe("the catalogue's reads", () => {
     expect(store).not.toHaveBeenCalled()
 
     await readPiece("sabai-basket")
-    expect(cacheTag.mock.calls).toEqual([["catalog"], ["settings"]])
+    expect(cacheTag.mock.calls).toEqual([["catalog"]])
   })
 
   it("wait for the request before a cached read, so no build asks Medusa", async () => {
@@ -199,53 +204,45 @@ describe("readListedPieces", () => {
   })
 })
 
-describe("readSimilar", () => {
-  const product = (handle: string, ...categories: string[]) => ({
-    handle,
-    title: handle,
-    created_at: "2026-12-01T09:00:00.000Z",
-    categories: categories.map((category) => ({ handle: category })),
-    variants: [{ calculated_price: { calculated_amount: 750 } }],
+describe("readProduct", () => {
+  it("asks the catalogue's product route for the piece, and checks the answer with the shared schema", async () => {
+    answers["/store/catalog/products/kantha-stole"] = product()
+
+    expect(await readProduct("kantha-stole")).toEqual(product())
+    expect(store).toHaveBeenCalledExactlyOnceWith(
+      CatalogProductResponse,
+      "/store/catalog/products/kantha-stole"
+    )
+    expect(cacheLife.mock.calls).toEqual([["hours"]])
   })
 
-  it("works a piece's similar pieces out of the cached stall and categories, asking for no piece", async () => {
-    Object.assign(answers, {
-      "/store/product-categories": {
-        product_categories: [{ name: "Art", handle: "art", description: null }],
-      },
-      "/store/products": {
-        products: [
-          product("a-owl", "art"),
-          product("b-stole", "textiles", "featured"),
-          product("c-mask", "art", "featured"),
-          product("d-tray", "art"),
-        ],
-        count: 4,
-      },
-    })
-
-    const similar = await readSimilar("c-mask")
-
-    expect(similar.map((piece) => piece.handle)).toEqual(["a-owl", "d-tray"])
-    expect(store.mock.calls.map(([, path]) => path).sort()).toEqual([
-      "/store/product-categories",
-      "/store/products",
-      "/store/regions",
-    ])
-    for (const call of store.mock.calls) expect(call[2]).not.toHaveProperty("handle")
-    expect(new Set(cacheTag.mock.calls.flat())).toEqual(new Set(["catalog", "settings"]))
+  it("answers null for a piece the store doesn't show, which the route answers 404", async () => {
+    store.mockRejectedValueOnce(new FetchError("Not Found", "Not Found", 404))
+    expect(await readProduct("hidden-piece")).toBeNull()
   })
 
-  it("leaves the row out when a read fails, reported by its label alone", async () => {
-    const down = new FetchError("Service Unavailable", "Service Unavailable", 503)
-    store.mockRejectedValue(down)
-    expect(await readSimilar("c-mask")).toEqual([])
-    expect(reportFailure).toHaveBeenCalledExactlyOnceWith("similar_pieces_unavailable", down)
+  it("lets any other failure reach the page's error boundary", async () => {
+    store.mockRejectedValueOnce(new FetchError("Bad Gateway", "Bad Gateway", 502))
+    await expect(readProduct("kantha-stole")).rejects.toThrow("Bad Gateway")
   })
 
   it("reads nothing for a handle of the wrong shape", async () => {
-    expect(await readSimilar("no such/piece")).toEqual([])
+    expect(await readProduct("no such/piece")).toBeNull()
     expect(store).not.toHaveBeenCalled()
+  })
+})
+
+describe("readPiece", () => {
+  it("gives the product route's piece as the bag reads it, or null when the store doesn't show it", async () => {
+    answers["/store/catalog/products/kantha-stole"] = product()
+
+    expect(await readPiece("kantha-stole")).toMatchObject({
+      handle: "kantha-stole",
+      variants: [{ id: "variant_1", options: [{ title: "Variant", value: "Standard" }] }],
+      facts: { stock_nature: "one_of_a_kind", cod_eligible: true },
+    })
+    store.mockRejectedValueOnce(new FetchError("Not Found", "Not Found", 404))
+    expect(await readPiece("hidden-piece")).toBeNull()
   })
 })
 

@@ -9,13 +9,13 @@ import { bodyOf, formOf, labelOf, problemsOf, summaryOf } from "../listing-form"
 
 // The old store's test of the facts form's state. A saved fact is the owner's word (ADR 0112), so
 // its cases about a fact's source, an owner answer and a reference are deleted, not skipped. A case
-// about facts the table doesn't hold yet waits for the slice that adds them. The last cases are the
-// store's own: what the form says before a save, and what the widget lists.
+// about facts the table doesn't hold yet waits for the slice that adds them: the place a piece
+// comes from (slice 41). The other cases are the store's own: a cleared field and a loom for the
+// facts the table holds now, what the form says before a save, and what the widget lists.
 
 const dto = (overrides: Partial<ProductDetailsDTO> = {}): ProductDetailsDTO => ({
   product_id: "prod_fan",
   variants: [],
-  // @ts-expect-error slice 32: the answer carries the piece's photographs
   images: [],
   details: null,
   readiness: {
@@ -44,13 +44,11 @@ describe("the Listing details form", () => {
     expect(form.skus).toEqual({ variant_a: "", variant_b: "PATT-FAN-004" })
   })
 
-  it.skip("slice 32: offers the suggested SKU in the field of each variant that needs one", () => {
+  it("offers the suggested SKU in the field of each variant that needs one", () => {
     const form = formOf(
       dto({
         variants: [{ id: "variant_a", title: "Assorted", sku: "KANTHA-FAN-001" }],
-        // @ts-expect-error slice 32: the answer carries the readiness and its SKU suggestions
         readiness: {
-          // @ts-expect-error slice 32: the answer carries the readiness and its SKU suggestions
           ...dto().readiness,
           sku_suggestions: [{ variant_id: "variant_a", sku: "PATT-FAN-008" }],
         },
@@ -131,7 +129,79 @@ describe("the Listing details form", () => {
     })
   })
 
-  it.skip("slice 32: carries a photograph's requires-attribution flag into the save body", () => {
+  it("reads a cleared field as not entered and leaves out a row left blank, in the facts the table holds", () => {
+    const details = ProductDetailsV1.parse({})
+    const form = {
+      details: {
+        ...details,
+        assorted_note: "",
+        care_text: " ",
+        whats_included: {
+          items: [
+            { quantity: 1, item: "hand fan", note: " " },
+            { quantity: 2, item: " tassel ", note: " silk " },
+            { quantity: 1, item: " " },
+          ],
+          excludes: ["stand", ""],
+        },
+        specs: [
+          { key: "height" as const, value: "30", unit: " " },
+          { key: "length" as const, value: " 35 ", unit: " cm " },
+          { key: "width" as const, value: "" },
+        ],
+        image_notes: [
+          {
+            image_id: "img_1",
+            alt: "",
+            shot_type: "hero" as const,
+            is_actual_piece: false,
+            source: "operator_photo" as const,
+            licence: "",
+            credit: " ",
+            requires_attribution: false,
+          },
+        ],
+      },
+      skus: {},
+    }
+
+    const body = ProductDetailsBody.parse(bodyOf(form, []))
+
+    expect(body.details).toMatchObject({
+      assorted_note: null,
+      care_text: null,
+      whats_included: {
+        items: [
+          { quantity: 1, item: "hand fan" },
+          { quantity: 2, item: "tassel", note: "silk" },
+        ],
+        excludes: ["stand"],
+      },
+      specs: [
+        { key: "height", value: "30" },
+        { key: "length", value: "35", unit: "cm" },
+      ],
+      image_notes: [{ image_id: "img_1", alt: "", licence: null, credit: null }],
+    })
+  })
+
+  it("posts a loom only for a handwoven piece", () => {
+    const facts = (making_method: ProductDetails["making_method"]) =>
+      ProductDetailsBody.parse(
+        bodyOf(
+          {
+            details: { ...ProductDetailsV1.parse({}), making_method, loom_type: "pit" },
+            skus: {},
+          },
+          []
+        )
+      ).details
+    expect(facts("handwoven").loom_type).toBe("pit")
+    expect(facts("hand_painted").loom_type).toBeNull()
+    expect(facts(null).loom_type).toBeNull()
+  })
+
+  it("carries a photograph's requires-attribution flag into the save body", () => {
     const details = ProductDetailsV1.parse({})
     const note = {
       image_id: "img_1",
@@ -145,11 +215,9 @@ describe("the Listing details form", () => {
     }
 
     const body = ProductDetailsBody.parse(
-      // @ts-expect-error slice 32: the facts hold a note for each photograph
       bodyOf({ details: { ...details, image_notes: [note] }, skus: {} }, [])
     )
 
-    // @ts-expect-error slice 32: the facts hold a note for each photograph
     expect(body.details.image_notes).toEqual([note])
   })
 
@@ -189,15 +257,37 @@ describe("what the widget lists", () => {
     ...ProductDetailsV1.parse({}),
     ...change,
   })
+  const photos = [
+    { id: "img_1", url: "/static/fan-1.webp" },
+    { id: "img_2", url: "/static/fan-2.webp" },
+  ]
+  const note = (image_id: string, alt: string) => ({
+    image_id,
+    alt,
+    shot_type: "hero" as const,
+    is_actual_piece: true,
+    source: "operator_photo" as const,
+    licence: null,
+    credit: null,
+    requires_attribution: false,
+  })
   const valueOf = (details: ProductDetails | null, label: string) =>
-    summaryOf(details).find((row) => row.label === label)?.value
+    summaryOf(details, photos).find((row) => row.label === label)?.value
 
   it("lists every fact before the first save, each not saved", () => {
-    expect(summaryOf(null)).toEqual([
+    expect(summaryOf(null, photos)).toEqual([
+      { label: "Craft", value: "-" },
+      { label: "What's included", value: "-" },
+      { label: "Assorted design", value: "-" },
       { label: "Stock nature", value: "-" },
       { label: "Dispatch days", value: "-" },
       { label: "Cash on delivery", value: "-" },
       { label: "Returnable", value: "-" },
+      { label: "Making method", value: "-" },
+      { label: "Materials", value: "-" },
+      { label: "Specs", value: "-" },
+      { label: "Care", value: "-" },
+      { label: "Photographs with alt text", value: "-" },
     ])
   })
 
@@ -205,17 +295,42 @@ describe("what the widget lists", () => {
     expect(
       summaryOf(
         facts({
+          craft_key: "pattachitra",
+          whats_included: {
+            items: [
+              { quantity: 1, item: "hand fan" },
+              { quantity: 2, item: "tassel" },
+            ],
+            excludes: ["stand"],
+          },
           stock_nature: "small_batch",
           dispatch_days_min: 1,
           dispatch_days_max: 3,
           cod_eligible: false,
-        })
+          making_method: "hand_painted",
+          materials: ["plant_fibre", "paint"],
+          specs: [
+            { key: "length", value: "35", unit: "cm" },
+            { key: "finish", value: "matte" },
+          ],
+          care_text: "Wipe with a dry cloth.",
+          image_notes: [note("img_1", "The painted fan"), note("img_gone", "A removed photograph")],
+        }),
+        photos
       )
     ).toEqual([
+      { label: "Craft", value: "Pattachitra" },
+      { label: "What's included", value: "1 hand fan, 2 tassel; not included: stand" },
+      { label: "Assorted design", value: "No" },
       { label: "Stock nature", value: "Small batch" },
       { label: "Dispatch days", value: "1 to 3" },
       { label: "Cash on delivery", value: "No" },
       { label: "Returnable", value: "Yes" },
+      { label: "Making method", value: "Hand painted" },
+      { label: "Materials", value: "Plant fibre, Paint" },
+      { label: "Specs", value: "Length 35 cm, Finish matte" },
+      { label: "Care", value: "Wipe with a dry cloth." },
+      { label: "Photographs with alt text", value: "1 of 2" },
     ])
   })
 
@@ -226,5 +341,28 @@ describe("what the widget lists", () => {
     expect(days(2, null)).toBe("At least 2")
     expect(days(null, 7)).toBe("Up to 7")
     expect(days(null, null)).toBe("-")
+  })
+
+  it("names an assorted design by its note, and lists a loom only for a handwoven piece", () => {
+    expect(
+      valueOf(
+        facts({ is_assorted: true, assorted_note: "One fan, painted at random" }),
+        "Assorted design"
+      )
+    ).toBe("One fan, painted at random")
+    expect(valueOf(facts({ is_assorted: true }), "Assorted design")).toBe("Yes, with no note")
+    expect(valueOf(facts({ making_method: "handwoven", loom_type: "pit" }), "Loom type")).toBe(
+      "Pit"
+    )
+    expect(valueOf(facts({ making_method: "handwoven" }), "Loom type")).toBe("-")
+    expect(valueOf(facts({ making_method: "hand_painted", loom_type: "pit" }), "Loom type")).toBe(
+      undefined
+    )
+  })
+
+  it("says when a piece has no photograph yet", () => {
+    expect(
+      summaryOf(facts({}), []).find((row) => row.label === "Photographs with alt text")?.value
+    ).toBe("No photographs")
   })
 })

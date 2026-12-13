@@ -1,0 +1,442 @@
+import { paise } from "@artisankatha/shared"
+import type { ComponentProps } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+import type { AddToBag } from "@/components/commerce/add-to-bag"
+import type { Bag } from "@/lib/bag"
+import { card, product, productImage, variant } from "@/lib/catalogue.fixtures"
+import { readBag } from "@/lib/data/bag"
+import { readAvailable, readProduct } from "@/lib/data/pieces"
+
+import PiecePage from "./page"
+
+// The old product-page.test.tsx, case by case (ADR 0114): a piece's page as the server draws it,
+// with its reads stubbed. The old store's page streamed its buy block apart, and its gallery was a
+// figure (ADR 0068); this store's page blocks until its reads answer (ADR 0048), so its cases read
+// one render, and the gallery's own markup is piece-gallery.test.tsx's. Add to bag is a stub: its
+// states are add-to-bag.test.tsx's. The old cases read a variant's state from the cached answer;
+// here the buy row reads the stall's count at this request (ADR 0076), so a case with no row gives
+// that count, and a read that failed keeps the row (ADR 0114). The old cases that read the place a piece comes from, the
+// craft passage, a sold piece's note on the craft's other pieces and the similar cards' craft line
+// wait for slice 41; the delivery check for slice 40; the "Delivery and returns" and "Seller
+// details" rows and the care question, which read the business record, for slice 46; the pause
+// for slice 47; a reserved piece for slice 58; and "What buyers said" for slice 75. Its case of
+// the phone bar's place while the buy block streams is left out while the page blocks.
+
+// Each icon is a plain, empty svg, so a case reads what stands around it.
+vi.mock("lucide-react", async (importOriginal) => {
+  const icon = (props: ComponentProps<"svg">) => <svg {...props} />
+  const icons = await importOriginal<Record<string, unknown>>()
+  return Object.fromEntries(Object.keys(icons).map((name) => [name, icon]))
+})
+vi.mock("next/navigation", () => ({
+  notFound: () => {
+    throw new Error("NEXT_HTTP_ERROR_FALLBACK;404")
+  },
+}))
+// getImageProps reads the build's image settings, which a test doesn't have: a stand-in hands back
+// what it was asked for, as photograph.test.tsx's does.
+vi.mock("next/image", () => ({
+  getImageProps: (asked: Record<string, unknown>) => ({ props: asked }),
+}))
+vi.mock("next/link", () => ({
+  // No press is on its way in a render: the option's pending leaf draws nothing.
+  useLinkStatus: () => ({ pending: false }),
+  default: ({
+    href,
+    children,
+    scroll,
+    ...rest
+  }: Omit<ComponentProps<"a">, "href"> & {
+    href: string | { pathname?: string; query?: Record<string, string> }
+    scroll?: boolean
+  }) => {
+    const target =
+      typeof href === "string"
+        ? href
+        : `${href.pathname ?? ""}${href.query ? `?${new URLSearchParams(href.query)}` : ""}`
+    // Next's own prop, shown as a data attribute so a case can read that the page keeps its place.
+    return (
+      <a href={target} data-scroll={scroll === false ? "kept" : undefined} {...rest}>
+        {children}
+      </a>
+    )
+  },
+}))
+vi.mock("@/lib/env", () => ({
+  env: () => ({ public: { siteUrl: "https://artisankatha.test" } }),
+}))
+vi.mock("@/lib/data/bag", () => ({ readBag: vi.fn() }))
+vi.mock("@/lib/data/pieces", () => ({
+  readAvailable: vi.fn(),
+  readPiece: vi.fn(),
+  readProduct: vi.fn(),
+}))
+// The gallery's island and the lightbox are client parts the static renderer draws whole: they
+// stay real, as in piece-gallery.test.tsx. Add to bag is a stub that shows what the page gave it.
+vi.mock("@/components/commerce/add-to-bag", () => ({
+  AddToBag: ({
+    handle,
+    variantId,
+    holdsAll,
+    choice,
+    oneAtATime,
+    barLine,
+    terms,
+  }: ComponentProps<typeof AddToBag>) => (
+    <div
+      data-add-to-bag={`${handle}/${variantId}`}
+      data-in-bag={String(holdsAll)}
+      data-quantity={choice ? `${choice.max}: ${choice.note} / ${choice.limit}` : "none"}
+      data-one-at-a-time={String(oneAtATime)}
+      data-bar-line={barLine ? `${barLine.tone}: ${barLine.text}` : "none"}
+      data-terms={`${terms.tone}: ${terms.text}`}
+    />
+  ),
+}))
+
+const read = vi.mocked(readProduct)
+const stock = vi.mocked(readAvailable)
+const bag = vi.mocked(readBag)
+
+const render = async (handle = "kantha-stole", search: Record<string, string> = {}) =>
+  renderToStaticMarkup(
+    await PiecePage({ params: Promise.resolve({ handle }), searchParams: Promise.resolve(search) })
+  )
+
+// The seed's two-variant saree: "Not included" in stock, "Included" sold out.
+const notIncluded = variant({
+  id: "variant_ni",
+  title: "Not included",
+  sku: "KANTHA-SAR-017",
+  price_paise: paise(330000),
+  options: [{ title: "Blouse piece", value: "Not included" }],
+  available_quantity: 3,
+})
+const included = variant({
+  id: "variant_in",
+  title: "Included",
+  sku: "KANTHA-SAR-018",
+  price_paise: paise(380000),
+  options: [{ title: "Blouse piece", value: "Included" }],
+  availability: "sold_out",
+  available_quantity: 0,
+})
+const saree = product({
+  product: { handle: "yellow-floral-stripe-saree", title: "Yellow Floral Stripe Saree" },
+  variants: [notIncluded, included],
+  facts: {
+    stock_nature: "small_batch",
+    whats_included: { items: [{ quantity: 1, item: "saree" }], excludes: [] },
+  },
+})
+
+const sold = product({
+  variants: [variant({ availability: "sold_out", available_quantity: 0 })],
+  similar: [card({ handle: "a" }), card({ handle: "b" }), card({ handle: "c" })],
+})
+
+const twoPhotographs = [
+  productImage(),
+  productImage({ id: "img_2", url: "https://media.localhost/two.webp", shot_type: "detail" }),
+]
+
+beforeEach(() => {
+  read.mockReset()
+  stock.mockReset()
+  stock.mockResolvedValue(new Map())
+  bag.mockReset()
+  bag.mockResolvedValue(null)
+})
+
+describe("a piece's page", () => {
+  // The store's own case for the old first one, whose aside and provenance line wait for slice 41.
+  it("renders the trail, the title, the price and the structured data", async () => {
+    read.mockResolvedValue(product())
+    const markup = await render()
+    expect(markup).toContain('href="/shop"')
+    expect(markup).toContain('href="/shop/textiles"')
+    expect(markup).toMatch(/<h1 class="text-h1">Kantha stole in indigo<\/h1>/)
+    expect(markup).toContain(">₹5,190<")
+    expect(markup).toContain('<script type="application/ld+json">')
+    expect(markup).toContain('"sku":"KANTHA-STL-001"')
+  })
+
+  it("captions a one-of-a-kind piece's gallery by shot role, the first photograph of an assorted design with the disclosure, and fetches only the first eagerly", async () => {
+    read.mockResolvedValue(
+      product({
+        product: { images: twoPhotographs },
+        facts: {
+          is_assorted: true,
+          assorted_note: "One fan, design chosen by us; the photographs show the range",
+          whats_included: { items: [{ quantity: 1, item: "hand fan" }], excludes: [] },
+        },
+      })
+    )
+    const markup = await render()
+    expect(markup).toContain('aria-label="Photos"')
+    expect(markup).toContain(
+      '<span class="[grid-area:1/1]">This photo shows the full set. We choose the one you get. <span'
+    )
+    expect(markup).toContain('aria-label="Up close. Photo 2 of 2"')
+    // Each photograph described by its note's alt text.
+    expect(markup).toContain(
+      'alt="The stole laid flat, rows of red running stitch across undyed tussar"'
+    )
+    // One photograph at high priority, every other image lazy: the second photograph and both
+    // thumbnail sets.
+    const images = markup.match(/<img[^>]*>/g) ?? []
+    expect(images.filter((image) => /fetchPriority="high"/.test(image))).toHaveLength(1)
+    // The assorted note stands beside the price; what's included is a fact.
+    expect(markup).toMatch(
+      />₹5,190<\/p><p[^>]*>One fan, design chosen by us; the photographs show the range\.<\/p>/
+    )
+    expect(markup).toMatch(/<dt[^>]*>What&#x27;s included<\/dt><dd[^>]*>One hand fan\.<\/dd>/)
+  })
+
+  it("captions a small batch's gallery as the batch's, under the camera, each thumbnail still named by its shot", async () => {
+    read.mockResolvedValue(
+      product({ product: { images: twoPhotographs }, facts: { stock_nature: "small_batch" } })
+    )
+    const markup = await render()
+    expect(markup).toMatch(
+      /<figcaption[^>]*><svg[^>]*><\/svg><span class="grid"><span class="\[grid-area:1\/1\]">These photos show the batch\. Yours is one of its near-identical pieces\. <span role="status"/
+    )
+    expect(markup).toContain('aria-label="Up close. Photo 2 of 2"')
+  })
+
+  it("writes the exclusion line through the describer", async () => {
+    read.mockResolvedValue(
+      product({
+        facts: {
+          whats_included: { items: [{ quantity: 1, item: "saree" }], excludes: ["blouse piece"] },
+        },
+      })
+    )
+    expect(await render()).toMatch(
+      /<dt[^>]*>What&#x27;s included<\/dt><dd[^>]*>One saree\. Blouse piece not included\.<\/dd>/
+    )
+  })
+
+  // The store's own case for the old one, whose delivery check waits for slice 40.
+  it("follows ?variant= for the price and the buy row", async () => {
+    read.mockResolvedValue(saree)
+    // The stall's count at this request: the buy row reads it, never the cached answer alone.
+    stock.mockResolvedValue(
+      new Map([
+        ["variant_ni", 3],
+        ["variant_in", 0],
+      ])
+    )
+    const chosen = await render("yellow-floral-stripe-saree", { variant: "variant_in" })
+    expect(chosen).toContain(">₹3,800<")
+    // The sold-out variant shows no buy row.
+    expect(chosen).not.toContain("data-add-to-bag")
+    const unchosen = await render("yellow-floral-stripe-saree")
+    expect(unchosen).toContain(">₹3,300<")
+    expect(unchosen).toContain('data-add-to-bag="yellow-floral-stripe-saree/variant_ni"')
+  })
+
+  // The store's own case for the old one, whose two rows read the business record (slice 46).
+  it("tells About this piece in the description, the colour note and the facts", async () => {
+    read.mockResolvedValue(
+      product({
+        facts: {
+          materials: ["cotton"],
+          making_method: "hand_embroidered",
+          care_text: "Dry clean only.",
+        },
+      })
+    )
+    const markup = await render()
+    expect(markup).toMatch(/<h2 id="about-heading" class="text-h3">About this piece<\/h2>/)
+    expect(markup).toContain("An indigo stole quilted with rows of running stitch.")
+    expect(markup).toContain("Photographed in daylight against a grey card.")
+    expect(markup).toMatch(/<dt[^>]*>Material<\/dt><dd[^>]*>Cotton<\/dd>/)
+    expect(markup).toMatch(/<dt[^>]*>Making method<\/dt><dd[^>]*>Hand embroidered<\/dd>/)
+    expect(markup).toMatch(/<dt[^>]*>Length<\/dt><dd[^>]*>200 cm<\/dd>/)
+    // What's included and the care are prose: under their term, in Small 400 (ADR 0114).
+    expect(markup).toMatch(
+      /<dt[^>]*>Care<\/dt><dd class="[^"]*\bbasis-full font-normal\b[^"]*">Dry clean only\.<\/dd>/
+    )
+  })
+
+  // The store's own case for the old one, whose cards' craft line waits for slice 41.
+  it("shows similar pieces from three, after the record, and never on fewer", async () => {
+    read.mockResolvedValue(product({ similar: [card({ handle: "a" }), card({ handle: "b" })] }))
+    expect(await render()).not.toContain("Similar pieces")
+    read.mockResolvedValue(sold)
+    const markup = await render()
+    expect(markup).toMatch(/<h2 id="similar-heading"[^>]*>Similar pieces<\/h2>/)
+    expect(markup.indexOf("About this piece")).toBeLessThan(markup.indexOf("Similar pieces"))
+  })
+
+  it("says a sold batch is sold out", async () => {
+    read.mockResolvedValue(product({ ...sold, facts: { stock_nature: "small_batch" } }))
+    expect(await render()).toMatch(
+      /<p id="stock-line" class="[^"]*\btext-kajal\b[^"]*"><span aria-hidden="true" class="[^"]*\bborder-kajal\b[^"]*"><\/span><span class="font-bold">Sold out<\/span><\/p>/
+    )
+  })
+
+  it("answers not found for a handle the backend does not serve", async () => {
+    read.mockResolvedValue(null)
+    await expect(render("no-such-piece")).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404")
+  })
+})
+
+// The old BuyBlock cases: the store's buy column is part of the page, so they read its render.
+describe("the buy column", () => {
+  it("reads every variant's live state, marks the sold-out option disabled with its reason, and follows the selected one", async () => {
+    read.mockResolvedValue(saree)
+    stock.mockResolvedValue(
+      new Map([
+        ["variant_ni", 3],
+        ["variant_in", 0],
+      ])
+    )
+    const markup = await render("yellow-floral-stripe-saree")
+    expect(stock).toHaveBeenCalledWith("yellow-floral-stripe-saree")
+    expect(markup).toMatch(
+      /<a href="\/products\/yellow-floral-stripe-saree\?variant=variant_ni" data-scroll="kept" aria-current="true"[^>]*><svg[^>]*><\/svg>Not included<span aria-hidden="true" class="hidden"><\/span><\/a>/
+    )
+    expect(markup).toMatch(
+      /<button type="button" aria-disabled="true"[^>]*>Included \(sold out\)<\/button>/
+    )
+    // The stock line: the rani last-few dot, then the count in digits in 700.
+    expect(markup).toMatch(
+      /<p id="stock-line"[^>]*><span aria-hidden="true" class="[^"]*\bbg-rani\b[^"]*"><\/span><span class="font-bold">3 left in this batch<\/span><\/p>/
+    )
+    expect(markup).toMatch(/<svg[^>]*><\/svg><span>Ready to ship. Leaves within 2 days.<\/span>/)
+    expect(markup).toContain(
+      '<div data-add-to-bag="yellow-floral-stripe-saree/variant_ni" data-in-bag="false" data-quantity="3: null / No more available"'
+    )
+    expect(markup).toContain('data-terms="muted: Cash on delivery available."')
+  })
+
+  // The store's own case: a choice keeps the page's place and says the new price and option.
+  it("keeps the page's place on a choice, and says the price and the option chosen in a status", async () => {
+    read.mockResolvedValue(saree)
+    stock.mockResolvedValue(
+      new Map([
+        ["variant_ni", 3],
+        ["variant_in", 2],
+      ])
+    )
+    const markup = await render("yellow-floral-stripe-saree", { variant: "variant_ni" })
+    expect(markup).toMatch(/<a href="[^"]*variant=variant_in" data-scroll="kept"/)
+    expect(markup).toContain(
+      '<p role="status" class="sr-only">₹3,300. Blouse piece: Not included.</p>'
+    )
+    read.mockResolvedValue(product())
+    expect(await render()).not.toContain('role="status" class="sr-only">₹')
+  })
+
+  it("names the chosen option over the phone bar's Add to bag", async () => {
+    read.mockResolvedValue(saree)
+    expect(await render("yellow-floral-stripe-saree")).toContain(
+      'data-bar-line="muted: Blouse piece: Not included"'
+    )
+  })
+
+  it("gives a one-variant piece's bar its button alone", async () => {
+    read.mockResolvedValue(product({ facts: { stock_nature: "small_batch" } }))
+    expect(await render()).toContain('data-bar-line="none"')
+  })
+
+  it("shows the sold-out variant's own state when it is the one selected, with no buy row and no bar", async () => {
+    read.mockResolvedValue(saree)
+    stock.mockResolvedValue(new Map([["variant_in", 0]]))
+    const markup = await render("yellow-floral-stripe-saree", { variant: "variant_in" })
+    expect(markup).toMatch(
+      /aria-current="true"[^>]*><svg[^>]*><\/svg>Included \(sold out\)<span aria-hidden="true" class="hidden"><\/span><\/a>/
+    )
+    expect(markup).toMatch(
+      /<span aria-hidden="true" class="[^"]*\bborder-kajal\b[^"]*"><\/span><span class="font-bold">Sold out<\/span>/
+    )
+    expect(markup).not.toContain("data-add-to-bag")
+  })
+
+  it("writes a one-of-a-kind piece and a made-to-order piece as the facts they are", async () => {
+    read.mockResolvedValue(product())
+    expect(await render()).toMatch(
+      /<span class="font-bold">One of a kind\.<\/span><span class="text-small text-dust">The piece in the photos is the one you get\.<\/span>/
+    )
+    read.mockResolvedValue(
+      product({
+        variants: [variant({ availability: "made_to_order", available_quantity: 3 })],
+        facts: {
+          stock_nature: "made_to_order",
+          dispatch_days_min: 21,
+          dispatch_days_max: 28,
+          cod_eligible: false,
+          returnable: false,
+        },
+      })
+    )
+    const markup = await render()
+    expect(markup).not.toContain('id="stock-line"')
+    expect(markup).toContain("<span>Made after you order. Leaves in 21 to 28 days.</span>")
+    // One at a time: the quantity stated, with no choice.
+    expect(markup).toContain('data-quantity="none" data-one-at-a-time="true"')
+    expect(markup).toContain('data-terms="ink: Made to order: no returns, no cash on delivery."')
+    // The bar names the terms over its button, in ink as the service line does.
+    expect(markup).toContain('data-bar-line="ink: Made to order: no returns, no cash on delivery."')
+  })
+
+  it("says a sold one-of-a-kind piece has found a home under the house, with no buy row", async () => {
+    read.mockResolvedValue(sold)
+    stock.mockResolvedValue(new Map([["variant_1", 0]]))
+    const markup = await render()
+    expect(markup).toMatch(
+      /<p id="stock-line"[^>]*><svg[^>]*><\/svg><span class="font-bold">This piece has found a home<\/span><\/p>/
+    )
+    expect(markup).not.toContain("data-add-to-bag")
+  })
+
+  it("turns the buy row to View bag once the shopper's bag holds every piece that can be bought now", async () => {
+    read.mockResolvedValue(product())
+    stock.mockResolvedValue(new Map([["variant_1", 1]]))
+    const holding: Bag = {
+      id: "cart_1",
+      lines: [
+        {
+          id: "line_1",
+          variantId: "variant_1",
+          handle: "kantha-stole",
+          title: "Kantha stole in indigo",
+          quantity: 1,
+          unitPrice: paise(519000),
+          total: paise(519000),
+        },
+      ],
+      count: 1,
+      subtotal: paise(519000),
+    }
+    bag.mockResolvedValue(holding)
+    expect(await render()).toContain('data-in-bag="true"')
+  })
+
+  it("offers a quantity only while more than one piece can be added, capped at what is available less what the bag holds", async () => {
+    read.mockResolvedValue(product({ facts: { stock_nature: "small_batch" } }))
+    stock.mockResolvedValue(new Map([["variant_1", 4]]))
+    expect(await render()).toContain('data-quantity="4: null / No more available"')
+    stock.mockResolvedValue(new Map([["variant_1", 1]]))
+    expect(await render()).toContain('data-quantity="none"')
+  })
+
+  it("keeps the buy row when the stall's count couldn't be read, though the cache had the piece sold", async () => {
+    read.mockResolvedValue(sold)
+    const markup = await render()
+    expect(markup).toContain("This piece has found a home")
+    expect(markup).toContain('data-add-to-bag="kantha-stole/variant_1"')
+  })
+
+  it("keeps the buy row at Add to bag, with every piece on sale to choose from, when the bag reads as none", async () => {
+    read.mockResolvedValue(product({ facts: { stock_nature: "small_batch" } }))
+    stock.mockResolvedValue(new Map([["variant_1", 3]]))
+    expect(await render()).toContain(
+      'data-in-bag="false" data-quantity="3: null / No more available"'
+    )
+  })
+})

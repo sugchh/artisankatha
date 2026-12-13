@@ -3,13 +3,13 @@ import { describe, expect, it } from "vitest"
 import { ProductDetailsV1 } from "./details"
 
 // The old store's catalogue/details.test.ts. The seam is the schema a save checks a piece's facts
-// against. The schema has five of the old store's facts so far (ADR 0109). The cases that read
-// the others wait for slice 32, whose publish gate reads every fact. A saved fact is the owner's
-// word (ADR 0112), so the old case of a fact's source is gone, and so are the lines of a
-// confirmation, a confidence and the "unconfirmed" making method.
+// against. The schema has every old fact but the place a piece comes from (slice 41) and its GST
+// rate class (slice 35), so the two old cases that read them wait, and the store's own cases
+// stand in. A saved fact is the owner's word (ADR 0112), so the old case of a fact's source is
+// gone, and so are the lines of a confirmation, a confidence and the "unconfirmed" making method.
 
 describe("ProductDetailsV1", () => {
-  it.skip("slice 32: fills every default, so a first partial save from the widget is a valid row", () => {
+  it.skip("slice 41: fills every default, so a first partial save from the widget is a valid row", () => {
     expect(ProductDetailsV1.parse({})).toEqual({
       craft_key: null,
       state_code: null,
@@ -33,7 +33,55 @@ describe("ProductDetailsV1", () => {
     })
   })
 
-  it.skip("slice 32: accepts only registry crafts, table states and vocabulary keys", () => {
+  it("fills every default but the place's and the GST rate class's, which come later", () => {
+    expect(ProductDetailsV1.parse({})).toEqual({
+      craft_key: null,
+      whats_included: { items: [], excludes: [] },
+      is_assorted: false,
+      assorted_note: null,
+      stock_nature: null,
+      dispatch_days_min: null,
+      dispatch_days_max: null,
+      cod_eligible: true,
+      returnable: true,
+      making_method: null,
+      loom_type: null,
+      materials: [],
+      specs: [],
+      care_text: null,
+      image_notes: [],
+    })
+  })
+
+  it("accepts only the store's crafts and its lists' keys", () => {
+    expect(ProductDetailsV1.safeParse({ craft_key: "kantha" }).success).toBe(true)
+    expect(ProductDetailsV1.safeParse({ craft_key: "Kantha" }).success).toBe(false)
+    expect(ProductDetailsV1.safeParse({ craft_key: "ajrakh" }).success).toBe(false)
+    expect(ProductDetailsV1.safeParse({ materials: ["cotton", "textile"] }).success).toBe(true)
+    expect(ProductDetailsV1.safeParse({ materials: ["brass alloy"] }).success).toBe(false)
+    expect(ProductDetailsV1.safeParse({ specs: [{ key: "colour", value: "red" }] }).success).toBe(
+      false
+    )
+    expect(ProductDetailsV1.safeParse({ making_method: "machine_made" }).success).toBe(false)
+    expect(ProductDetailsV1.safeParse({ making_method: "unconfirmed" }).success).toBe(false)
+  })
+
+  it("caps what the operator types, since the facts route takes it from Admin", () => {
+    const item = { quantity: 1, item: "saree" }
+    expect(
+      ProductDetailsV1.safeParse({ whats_included: { items: [item], excludes: [] } }).success
+    ).toBe(true)
+    expect(
+      ProductDetailsV1.safeParse({
+        whats_included: { items: Array.from({ length: 21 }, () => item), excludes: [] },
+      }).success
+    ).toBe(false)
+    expect(ProductDetailsV1.safeParse({ care_text: "x".repeat(1000) }).success).toBe(true)
+    expect(ProductDetailsV1.safeParse({ care_text: "x".repeat(1001) }).success).toBe(false)
+    expect(ProductDetailsV1.safeParse({ assorted_note: "  " }).success).toBe(false)
+  })
+
+  it.skip("slice 41: accepts only registry crafts, table states and vocabulary keys", () => {
     expect(ProductDetailsV1.safeParse({ craft_key: "kantha" }).success).toBe(true)
     expect(ProductDetailsV1.safeParse({ craft_key: "Kantha" }).success).toBe(false)
     expect(ProductDetailsV1.safeParse({ craft_key: "ajrakh" }).success).toBe(false)
@@ -62,6 +110,15 @@ describe("ProductDetailsV1", () => {
     expect(ProductDetailsV1.parse({ stock_nature: "small_batch" }).cod_eligible).toBe(true)
   })
 
+  it("keeps a loom only for a handwoven piece", () => {
+    expect(ProductDetailsV1.parse({ making_method: "handwoven", loom_type: "pit" }).loom_type).toBe(
+      "pit"
+    )
+    expect(
+      ProductDetailsV1.parse({ making_method: "hand_embroidered", loom_type: "pit" }).loom_type
+    ).toBeNull()
+  })
+
   it("keeps the dispatch days in order", () => {
     expect(ProductDetailsV1.safeParse({ dispatch_days_min: 5, dispatch_days_max: 2 }).success).toBe(
       false
@@ -71,7 +128,7 @@ describe("ProductDetailsV1", () => {
     )
   })
 
-  it.skip("slice 32: keeps an image note's alt text as it is, empty included, for the gate to judge", () => {
+  it("keeps an image note's alt text as it is, empty included, for the gate to judge", () => {
     const row = ProductDetailsV1.parse({
       image_notes: [
         {
@@ -85,11 +142,10 @@ describe("ProductDetailsV1", () => {
         },
       ],
     })
-    // @ts-expect-error slice 32: the schema has no photograph notes yet
     expect(row.image_notes[0]?.alt).toBe("")
   })
 
-  it.skip("slice 32: records whether a photograph's licence requires attribution, and assumes it does not", () => {
+  it("records whether a photograph's licence requires attribution, and assumes it does not", () => {
     // The caption rule (K.6, owner decision 8): a credit renders on the image
     // only when the licence requires attribution, so the note says whether it
     // does. The owner's own photograph never does; a CC BY-SA photograph does.
@@ -102,7 +158,6 @@ describe("ProductDetailsV1", () => {
       licence: "Owner's own photograph",
       credit: null,
     }
-    // @ts-expect-error slice 32: the schema has no photograph notes yet
     expect(ProductDetailsV1.parse({ image_notes: [note] }).image_notes[0]).toMatchObject({
       requires_attribution: false,
     })
@@ -117,7 +172,6 @@ describe("ProductDetailsV1", () => {
         },
       ],
     })
-    // @ts-expect-error slice 32: the schema has no photograph notes yet
     expect(credited.image_notes[0]?.requires_attribution).toBe(true)
     expect(
       ProductDetailsV1.safeParse({ image_notes: [{ ...note, requires_attribution: "yes" }] })

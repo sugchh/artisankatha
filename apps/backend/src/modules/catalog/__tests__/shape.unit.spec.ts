@@ -1,9 +1,13 @@
 import { CatalogQuery } from "@artisankatha/shared"
 
-// @ts-expect-error slice 32 brings the product page's answer
 import { productDto, resolveCatalog } from "../resolver"
-// @ts-expect-error slice 32 brings the publish gate, which runs between the row and the piece
-import { toPiece, toShownPiece, type CatalogContext, type ShownPiece } from "../shape"
+import {
+  toPiece,
+  toShownPiece,
+  type CatalogContext,
+  type ProductRow,
+  type ShownPiece,
+} from "../shape"
 
 // The shaper over product rows as Query returns them, with `created_at` a
 // Date: the shown piece keeps it as ISO 8601 to the millisecond, so `newest`
@@ -11,19 +15,19 @@ import { toPiece, toShownPiece, type CatalogContext, type ShownPiece } from "../
 // similar pieces (ADR-88). The seed creates several pieces within one second,
 // and the rows below are the seeded sarees of the CI stack on 2026-09-29.
 
-// The store's shaper takes the row and its stock in one step (ADR 0110): this type, the context and
-// shown() below say so. The old shaper ran the publish gate between two steps (slice 32).
-type ProductRow = Parameters<typeof toShownPiece>[0]
+// The old store's file. The store counts a piece's stock with Medusa's getVariantAvailability
+// (ADR 0110), so the context carries that count, and shown() below reads it from the row's levels.
+// A saved fact is the owner's word (ADR 0112), so the rows' sources are gone. The place and the GST
+// rate class stay in the rows: the shared schema drops them until their slices (41, 35).
 
 const CHANNEL = "sc_storefront"
 const WAREHOUSE = "sloc_warehouse"
-const OWNER = {
-  kind: "user",
-  ref: "Owner answer, 2026-09-27",
-  confirmed_at: "2026-09-27T10:00:00Z",
-} as const
 
-const context: CatalogContext = { storefront_sales_channel_id: CHANNEL, stock: {} }
+const context: CatalogContext = {
+  storefront_sales_channel_id: CHANNEL,
+  warehouse_id: WAREHOUSE,
+  stock: {},
+}
 
 /** The stock Medusa's getVariantAvailability would count for a row: its levels at the studio. */
 function stockOf(candidate: ProductRow): CatalogContext["stock"] {
@@ -82,7 +86,6 @@ function row(handle: string, createdAt: Date, number: number): ProductRow {
       craft_key: "kantha",
       state_code: "in-wb",
       district: "Birbhum",
-      origin_confidence: "craft_association",
       whats_included: { items: [{ quantity: 1, item: "saree" }], excludes: [] },
       stock_nature: "small_batch",
       dispatch_days_min: 1,
@@ -101,13 +104,6 @@ function row(handle: string, createdAt: Date, number: number): ProductRow {
           credit: null,
         },
       ],
-      sources: {
-        state_code: OWNER,
-        district: OWNER,
-        origin_confidence: OWNER,
-        "materials.cotton": OWNER,
-        "specs.saree_length": OWNER,
-      },
     },
     variants: [
       {
@@ -140,8 +136,13 @@ function row(handle: string, createdAt: Date, number: number): ProductRow {
 
 // A row that fails the gate names its blockers, so a broken fixture says why.
 function shown(candidate: ProductRow): ShownPiece {
-  const result = toShownPiece(candidate, { ...context, stock: stockOf(candidate) })
-  if (!result) throw new Error(`${candidate.handle} is not shown`)
+  const stocked = { ...context, stock: stockOf(candidate) }
+  const piece = toPiece(candidate, stocked)
+  const result = toShownPiece(piece, stocked)
+  if (!result) {
+    const codes = piece.readiness.blockers.map((blocker) => blocker.code)
+    throw new Error(`${candidate.handle} is not shown: ${codes.join(", ")}`)
+  }
   return result
 }
 
@@ -200,8 +201,7 @@ type SareeVariant = Readonly<{ sku: string; title: string; variant_rank: number;
 
 function twoVariantSaree(variants: readonly SareeVariant[]): ProductRow {
   const saree = row("yellow-floral-stripe-saree", new Date("2026-09-29T14:58:57.400Z"), 17)
-  // @ts-expect-error slice 32 brings a piece's variants
-  const [template] = saree.variants
+  const [template] = saree.variants ?? []
   return {
     ...saree,
     variants: variants.map((variant) => ({
@@ -219,17 +219,14 @@ const included = { sku: "KANTHA-SAR-018", title: "Included" }
 function orderOf(candidate: ProductRow) {
   const piece = toPiece(candidate, context)
   return {
-    // @ts-expect-error slice 32 brings a piece's variants
     input: piece.input.product.variants.map((variant) => variant.sku),
-    // @ts-expect-error slice 32 brings a piece's variants
-    row: piece.row.variants.map((variant) => variant.sku),
-    // @ts-expect-error slice 32 brings a piece's variants
+    row: (piece.row.variants ?? []).map((variant) => variant?.sku),
     shown: toShownPiece(piece, context)?.variants.map((variant) => variant.title),
   }
 }
 
 describe("a piece's variants", () => {
-  it.skip("slice 32: read in the order Admin ranks them, whatever order Query returns them in", () => {
+  it("read in the order Admin ranks them, whatever order Query returns them in", () => {
     const saree = twoVariantSaree([
       { ...included, variant_rank: 1, created_at: new Date("2026-09-29T14:58:57.412Z") },
       { ...notIncluded, variant_rank: 0, created_at: new Date("2026-09-29T14:58:57.413Z") },
@@ -241,7 +238,7 @@ describe("a piece's variants", () => {
     })
   })
 
-  it.skip("slice 32: read in creation order when their ranks tie, as the dev database held the saree's on 2026-09-29", () => {
+  it("read in creation order when their ranks tie, as the dev database held the saree's on 2026-09-29", () => {
     const saree = twoVariantSaree([
       { ...included, variant_rank: 0, created_at: new Date("2026-09-29T14:58:57.413Z") },
       { ...notIncluded, variant_rank: 0, created_at: new Date("2026-09-29T14:58:57.412Z") },
@@ -253,7 +250,7 @@ describe("a piece's variants", () => {
     })
   })
 
-  it.skip("slice 32: read by id when their ranks tie and they were created in the same millisecond", () => {
+  it("read by id when their ranks tie and they were created in the same millisecond", () => {
     const createdAt = new Date("2026-09-29T14:58:57.412Z")
     const saree = twoVariantSaree([
       { ...included, variant_rank: 0, created_at: createdAt },
@@ -269,9 +266,8 @@ describe("newest first over shaped pieces", () => {
     expect(result.cards.map((card) => card.handle)).toEqual(newestFirst)
   })
 
-  it.skip("slice 32: offers the similar pieces in creation order, not by handle", () => {
+  it("offers the similar pieces in creation order, not by handle", () => {
     const yellow = seeded[0]!
-    // @ts-expect-error slice 32 brings the product page's answer
     expect(productDto(yellow, seeded).similar.map((card) => card.handle)).toEqual(
       newestFirst.slice(0, 4)
     )
@@ -290,6 +286,7 @@ describe("newest first over shaped pieces", () => {
 describe("availability with other shoppers' holds", () => {
   const stole = row("kantha-stole-indigo", new Date("2026-09-29T15:00:00.000Z"), 7)
   const held = (holds: Record<string, number>) => {
+    // @ts-expect-error slice 58 brings the payment holds
     const piece = toPiece(stole, { ...context, holds })
     // @ts-expect-error slice 58 brings the payment holds
     const result = toShownPiece(piece, { ...context, holds })
@@ -298,18 +295,15 @@ describe("availability with other shoppers' holds", () => {
   }
 
   it.skip("slice 58: reads stock alone when no holds are passed, as the cached catalogue does", () => {
-    // @ts-expect-error slice 58 brings a piece's variants with their holds
     const [variant] = shown(stole).variants
     expect(variant).toMatchObject({ availability: "in_stock", available_quantity: 3 })
   })
 
   it.skip("slice 58: subtracts the units other shoppers hold and is temporarily reserved when they take the last one", () => {
-    // @ts-expect-error slice 58 brings a piece's variants with their holds
     const [partly] = held({ "iitem_kantha-stole-indigo": 2 }).variants
     expect(partly).toMatchObject({ availability: "in_stock", available_quantity: 1 })
 
     const piece = held({ "iitem_kantha-stole-indigo": 3 })
-    // @ts-expect-error slice 58 brings a piece's variants with their holds
     expect(piece.variants[0]).toMatchObject({
       availability: "temporarily_reserved",
       available_quantity: 0,
@@ -325,8 +319,7 @@ describe("availability with other shoppers' holds", () => {
       ...stole,
       variants: [
         {
-          // @ts-expect-error slice 58 brings a piece's variants with their holds
-          ...stole.variants[0],
+          ...stole.variants?.[0],
           inventory_items: [
             {
               required_quantity: 1,
@@ -342,63 +335,137 @@ describe("availability with other shoppers' holds", () => {
       ],
     } as unknown as ProductRow
     const piece = toShownPiece(
+      // @ts-expect-error slice 58 brings the payment holds
       toPiece(sold, { ...context, holds: { "iitem_kantha-stole-indigo": 1 } }),
       // @ts-expect-error slice 58 brings the payment holds
       { ...context, holds: { "iitem_kantha-stole-indigo": 1 } }
     )
-    // @ts-expect-error slice 58 brings a piece's variants with their holds
     expect(piece?.variants[0]).toMatchObject({ availability: "sold_out", available_quantity: 0 })
 
-    // @ts-expect-error slice 58 brings a piece's variants with their holds
     const [other] = held({ iitem_other: 5 }).variants
     expect(other).toMatchObject({ availability: "in_stock", available_quantity: 3 })
   })
 })
 
-// The store's own cases for the shaper as lesson 103 brings it: the card a listing draws, read
-// from the product, its facts and the stock Medusa counts in the storefront's channel.
-describe("toShownPiece before the publish gate", () => {
+// The store's own cases for the shaper with the publish gate (ADR 0110, ADR 0114): the card a
+// listing draws and the parts of a piece's page, read from the product, its facts and the stock
+// Medusa counts in the storefront's channel, for a piece the gate lets through, and nothing for one
+// it holds back.
+describe("toShownPiece with the publish gate", () => {
   type Variant = NonNullable<NonNullable<ProductRow["variants"]>[number]>
   const variant = (id: string, rupees: number | null, extra: Partial<Variant> = {}): Variant => ({
     id,
+    title: id === "variant_large" ? "Large" : "Small",
+    sku: id === "variant_large" ? "SABAI-BSK-001" : "SABAI-BSK-002",
     manage_inventory: true,
     allow_backorder: false,
+    weight: 600,
+    length: 30,
+    height: 20,
+    width: 30,
+    options: [{ value: id === "variant_large" ? "Large" : "Small", option: { title: "Size" } }],
     calculated_price: { calculated_amount: rupees },
+    inventory_items: [
+      {
+        required_quantity: 1,
+        inventory: { location_levels: [{ location_id: WAREHOUSE, stocked_quantity: 2 }] },
+      },
+    ],
     ...extra,
   })
+  const facts = {
+    updated_at: "2026-12-01T10:00:00.000Z",
+    craft_key: "sabai",
+    whats_included: { items: [{ quantity: 1, item: "basket" }], excludes: [] },
+    stock_nature: "small_batch",
+    materials: ["sabai_grass"],
+    specs: [{ key: "diameter", value: "20", unit: "cm" }],
+    image_notes: [
+      {
+        image_id: "img_basket_1",
+        alt: "The basket from the front",
+        shot_type: "hero",
+        is_actual_piece: true,
+        source: "operator_photo",
+        licence: null,
+        credit: null,
+      },
+      {
+        image_id: "img_basket_2",
+        alt: "The weave up close",
+        shot_type: "detail",
+        is_actual_piece: true,
+        source: "operator_photo",
+        licence: null,
+        credit: null,
+      },
+    ],
+  }
   const basket = (extra: Partial<ProductRow> = {}): ProductRow => ({
     id: "prod_basket",
     handle: "sabai-basket",
     title: "Sabai basket",
+    status: "published",
+    hs_code: "4602",
     created_at: new Date("2026-12-01T10:00:00.000Z"),
     updated_at: new Date("2026-12-01T10:00:00.000Z"),
-    type: { value: "Storage basket" },
+    type: { value: "Storage basket", metadata: { v: 1, sku_code: "BSK" } },
     categories: [
-      { handle: "home-and-living", rank: 1, is_active: true, is_internal: false },
-      { handle: "staff-picks", rank: 0, is_active: true, is_internal: true },
-      { handle: "old-stock", rank: 2, is_active: false, is_internal: false },
-      { handle: "gifts", rank: 0, is_active: true, is_internal: false },
+      {
+        id: "pcat_home",
+        name: "Home and living",
+        handle: "home-and-living",
+        rank: 1,
+        is_active: true,
+        is_internal: false,
+      },
+      {
+        id: "pcat_staff",
+        name: "Staff picks",
+        handle: "staff-picks",
+        rank: 0,
+        is_active: true,
+        is_internal: true,
+      },
+      {
+        id: "pcat_old",
+        name: "Old stock",
+        handle: "old-stock",
+        rank: 2,
+        is_active: false,
+        is_internal: false,
+      },
+      {
+        id: "pcat_gifts",
+        name: "Gifts",
+        handle: "gifts",
+        rank: 0,
+        is_active: true,
+        is_internal: false,
+      },
     ],
+    // Admin ranks the close-up first; the hero comes first by what it shows.
     images: [
-      { url: "https://media.example/basket-2.webp", rank: 1 },
-      { url: "https://media.example/basket-1.webp", rank: 0 },
+      { id: "img_basket_2", url: "https://media.example/basket-2.webp", rank: 0 },
+      { id: "img_basket_1", url: "https://media.example/basket-1.webp", rank: 1 },
     ],
     sales_channels: [{ id: CHANNEL }],
-    product_details: null,
+    shipping_profile: { id: "sp_default" },
+    product_details: facts,
     variants: [variant("variant_large", 1450), variant("variant_small", 950)],
     ...extra,
   })
   const stocked = (stock: CatalogContext["stock"]) => ({ ...context, stock })
   const BOTH = { variant_large: 2, variant_small: 1 }
+  const shape = (row: ProductRow, stock: CatalogContext["stock"] = BOTH) =>
+    toShownPiece(toPiece(row, stocked(stock)), stocked(stock))
 
-  it("draws the card from the lowest price, the first photograph and the title", () => {
-    const piece = toShownPiece(basket(), stocked(BOTH))
-
-    expect(piece?.card).toEqual({
+  it("draws the card from the lowest price, the hero photograph with its note's words, and the title", () => {
+    expect(shape(basket())?.card).toEqual({
       id: "prod_basket",
       handle: "sabai-basket",
       title: "Sabai basket",
-      image: { url: "https://media.example/basket-1.webp", alt: "Sabai basket" },
+      image: { url: "https://media.example/basket-1.webp", alt: "The basket from the front" },
       price_paise: 95000,
       stock_nature: "small_batch",
       availability: "in_stock",
@@ -407,47 +474,69 @@ describe("toShownPiece before the publish gate", () => {
     })
   })
 
+  it("gives the piece's page its photographs by what they show, its variants, its facts and its craft", () => {
+    const piece = shape(basket())
+
+    expect(piece?.product.images.map((image) => [image.id, image.alt])).toEqual([
+      ["img_basket_1", "The basket from the front"],
+      ["img_basket_2", "The weave up close"],
+    ])
+    expect(piece?.product.category).toEqual({ handle: "gifts", name: "Gifts" })
+    expect(
+      piece?.variants.map((one) => [one.sku, one.price_paise, one.available_quantity])
+    ).toEqual([
+      ["SABAI-BSK-001", 145000, 2],
+      ["SABAI-BSK-002", 95000, 1],
+    ])
+    expect(piece?.variants[0]?.options).toEqual([{ title: "Size", value: "Large" }])
+    expect(piece?.facts).toMatchObject({ craft_key: "sabai", materials: ["sabai_grass"] })
+    expect(piece?.craft).toEqual({ handle: "sabai", name: "Sabai" })
+  })
+
   it("keeps the public categories in Admin's order, and keys the item type by its name", () => {
-    const piece = toShownPiece(basket(), stocked(BOTH))
+    const piece = shape(basket())
 
     expect(piece?.categories).toEqual(["gifts", "home-and-living"])
     expect(piece?.type).toEqual({ key: "storage-basket", label: "Storage basket" })
-    expect(toShownPiece(basket({ type: null }), stocked(BOTH))?.type).toBeNull()
-    expect(toShownPiece(basket({ type: { value: "—" } }), stocked(BOTH))?.type).toBeNull()
+    const unnamed = basket({ type: { value: "—", metadata: { v: 1, sku_code: "BSK" } } })
+    expect(shape(unnamed)?.type).toBeNull()
   })
 
-  it("shows no piece outside the storefront's channel, and none without a price in the region", () => {
-    expect(
-      toShownPiece(basket({ sales_channels: [{ id: "sc_wholesale" }] }), stocked(BOTH))
-    ).toBeNull()
-    expect(toShownPiece(basket({ sales_channels: null }), stocked(BOTH))).toBeNull()
-    const unpriced = basket({ variants: [variant("variant_large", null)] })
-    expect(toShownPiece(unpriced, stocked(BOTH))).toBeNull()
-  })
-
-  it("shows no piece whose handle the store's addresses refuse, so no card links to a page that can't open", () => {
-    expect(toShownPiece(basket({ handle: "a".repeat(100) }), stocked(BOTH))).not.toBeNull()
-    const refused = ["a".repeat(101), "सबाई-टोकरी", "Sabai-Basket", "sabai basket"]
-    expect(refused.map((handle) => toShownPiece(basket({ handle }), stocked(BOTH)))).toEqual(
-      refused.map(() => null)
-    )
+  it("shows no piece the gate holds back: outside the storefront's channel, without a price, a type, a handle its page can open, or published", () => {
+    const held = [
+      basket({ sales_channels: [{ id: "sc_wholesale" }] }),
+      basket({ sales_channels: null }),
+      basket({ variants: [variant("variant_large", null)] }),
+      basket({ type: null }),
+      basket({ handle: "a".repeat(101) }),
+      basket({ handle: "सबाई-टोकरी" }),
+      basket({ handle: "Sabai-Basket" }),
+      basket({ status: "draft" }),
+    ]
+    expect(held.map((row) => shape(row))).toEqual(held.map(() => null))
+    expect(shape(basket({ handle: "a".repeat(100) }))).not.toBeNull()
   })
 
   it("is sold out when the stall can sell none, and made to order when its facts say so", () => {
-    expect(
-      toShownPiece(basket(), stocked({ variant_large: 0, variant_small: 0 }))?.card
-    ).toMatchObject({
+    expect(shape(basket(), { variant_large: 0, variant_small: 0 })?.card).toMatchObject({
       availability: "sold_out",
       available_quantity: 0,
     })
-    expect(
-      toShownPiece(basket(), stocked({ variant_large: -1, variant_small: 0 }))?.card
-    ).toMatchObject({ availability: "sold_out", available_quantity: 0 })
+    expect(shape(basket(), { variant_large: -1, variant_small: 0 })?.card).toMatchObject({
+      availability: "sold_out",
+      available_quantity: 0,
+    })
 
     const madeToOrder = basket({
-      product_details: { stock_nature: "made_to_order", updated_at: "2026-12-02T08:00:00.000Z" },
+      product_details: {
+        ...facts,
+        stock_nature: "made_to_order",
+        dispatch_days_min: 21,
+        dispatch_days_max: 28,
+        updated_at: "2026-12-02T08:00:00.000Z",
+      },
     })
-    expect(toShownPiece(madeToOrder, stocked(BOTH))?.card).toMatchObject({
+    expect(shape(madeToOrder)?.card).toMatchObject({
       stock_nature: "made_to_order",
       availability: "made_to_order",
       available_quantity: 3,
@@ -455,35 +544,32 @@ describe("toShownPiece before the publish gate", () => {
     })
   })
 
-  it("states no count for a variant whose stock isn't managed or that takes orders past it", () => {
+  it("hides a piece whose stock isn't managed or that takes orders past it, and states no count when Medusa's count is lost", () => {
     const unmanaged = basket({
       variants: [
         variant("variant_large", 1450, { manage_inventory: false }),
         variant("variant_small", 950),
       ],
     })
-    expect(
-      toShownPiece(unmanaged, stocked({ variant_large: 0, variant_small: 0 }))?.card
-    ).toMatchObject({ availability: "in_stock", available_quantity: null })
-
+    expect(shape(unmanaged)).toBeNull()
     const backordered = basket({
       variants: [variant("variant_small", 950, { allow_backorder: true })],
     })
-    expect(toShownPiece(backordered, stocked({ variant_small: 0 }))?.card).toMatchObject({
+    expect(shape(backordered)).toBeNull()
+
+    // Medusa answers null for a variant whose count it lost: the piece can be sold, with no count.
+    expect(shape(basket(), { variant_large: null, variant_small: 1 })?.card).toMatchObject({
       availability: "in_stock",
       available_quantity: null,
     })
-
-    // Medusa answers null for a variant with no inventory item: it can be sold too.
-    expect(
-      toShownPiece(basket(), stocked({ variant_large: null, variant_small: 1 }))?.card
-    ).toMatchObject({ availability: "in_stock", available_quantity: null })
   })
 
-  it("reads a facts row the shared schema refuses as the defaults, so the listing still answers", () => {
-    const odd = basket({
-      product_details: { stock_nature: "rented", updated_at: "2026-12-02T08:00:00.000Z" },
-    })
-    expect(toShownPiece(odd, stocked(BOTH))?.card.stock_nature).toBe("small_batch")
+  it("hides a piece whose facts row the shared schema refuses, and its readiness names the problem", () => {
+    const odd = basket({ product_details: { ...facts, stock_nature: "rented" } })
+    const piece = toPiece(odd, stocked(BOTH))
+
+    expect(toShownPiece(piece, stocked(BOTH))).toBeNull()
+    expect(piece.readiness.blockers.map((blocker) => blocker.code)).toContain("details_malformed")
+    expect(piece.readiness.blockers[0]?.message).toContain("stock_nature")
   })
 })

@@ -28,10 +28,9 @@ jest.setTimeout(180_000)
 // here is signed in with the bearer token the dashboard's own sign-in
 // returns; a caller without one is refused by Medusa's Admin authentication.
 //
-// The old store's file, with the store's own cases at its end (ADR 0111). The answer has no
-// readiness and no photographs until the publish gate (slice 32), and the facts have no craft
-// until the craft pages (slice 41), so the old cases that read them wait. A saved fact is the
-// owner's word (ADR 0112), so the lines that gave the craft a source are gone.
+// The old store's file, with the store's own cases at its end (ADR 0111). A saved fact is the
+// owner's word (ADR 0112), so the lines that gave the craft a source are gone, and a claim word
+// needs its fact filled in, not confirmed (ADR 0114).
 
 medusaIntegrationTestRunner({
   moduleName: "product-details",
@@ -50,7 +49,6 @@ medusaIntegrationTestRunner({
       const save = (piece: CreatedPiece | string, body: object, config: object = operator) =>
         api.post(path(piece), body, { ...config, validateStatus: () => true })
       const blockerCodes = (dto: ProductDetailsDTO) =>
-        // @ts-expect-error slice 32 brings the readiness
         dto.readiness.blockers.map((b: { code: string }) => b.code)
 
       // A Pattachitra hand fan entered by hand as K.5 step 1 asks: created
@@ -92,7 +90,7 @@ medusaIntegrationTestRunner({
         expect((await save(fan, { details: fanDetails(fan) }, {})).status).toBe(401)
       })
 
-      it.skip("slice 32: reads a piece entered by hand, before any details, as not ready with what is missing", async () => {
+      it("reads a piece entered by hand, before any details, as not ready with what is missing", async () => {
         const { status, data } = await read(fan)
 
         expect(status).toBe(200)
@@ -101,24 +99,20 @@ medusaIntegrationTestRunner({
         // The widget's variants and photographs come from this answer, not
         // from the dashboard's product query, which leaves variants out.
         expect(dto.variants).toEqual([{ id: fan.variant_id, title: "One size", sku: null }])
-        // @ts-expect-error slice 32 brings the photographs
         expect(dto.images).toEqual([
           { id: fan.image_id, url: "https://media.example/patt-fan-1.webp" },
         ])
         expect(dto.details).toBeNull()
-        // @ts-expect-error slice 32 brings the readiness
         expect(dto.readiness.verdict).toBe("not_ready")
-        // @ts-expect-error slice 32 brings the readiness
         expect(dto.readiness.heading).toBe("Not ready to publish")
         expect(blockerCodes(dto)).toEqual(
           expect.arrayContaining(["details_missing", "sku_missing"])
         )
         // No craft yet, so no prefix to suggest a SKU with.
-        // @ts-expect-error slice 32 brings the readiness
         expect(dto.readiness.sku_suggestions).toEqual([])
       })
 
-      it.skip("slice 41: saves the facts, answers them with the readiness, and suggests the first PATT-FAN SKU", async () => {
+      it("saves the facts, answers them with the readiness, and suggests the first PATT-FAN SKU", async () => {
         const { status, data } = await save(fan, { details: fanDetails(fan) })
 
         expect(status).toBe(200)
@@ -129,7 +123,6 @@ medusaIntegrationTestRunner({
           whats_included: { items: [{ quantity: 1, item: "hand fan" }], excludes: ["stand"] },
         })
         expect(blockerCodes(dto)).toEqual(["sku_missing"])
-        // @ts-expect-error slice 32 brings the readiness
         expect(dto.readiness.sku_suggestions).toEqual([
           { variant_id: fan.variant_id, sku: "PATT-FAN-001" },
         ])
@@ -137,7 +130,7 @@ medusaIntegrationTestRunner({
         expect(((await read(fan)).data as ProductDetailsDTO).details).toEqual(dto.details)
       })
 
-      it.skip("slice 41: writes the SKU the operator confirmed, after which the draft is ready to publish", async () => {
+      it("writes the SKU the operator confirmed, after which the draft is ready to publish", async () => {
         const { status, data } = await save(fan, {
           details: fanDetails(fan),
           variants: [{ id: fan.variant_id, sku: "PATT-FAN-001" }],
@@ -145,15 +138,12 @@ medusaIntegrationTestRunner({
 
         expect(status).toBe(200)
         const dto = data as ProductDetailsDTO
-        // @ts-expect-error slice 32 brings the readiness
         expect(dto.readiness.blockers).toEqual([])
-        // @ts-expect-error slice 32 brings the readiness
         expect(dto.readiness.verdict).toBe("ready_to_publish")
-        // @ts-expect-error slice 32 brings the readiness
         expect(dto.readiness.sku_suggestions).toEqual([])
       })
 
-      it.skip("slice 41: reads a published piece with an unsourced handmade claim as published but hidden, naming the word", async () => {
+      it("reads a published piece with a handmade claim and no hand making method as published but hidden, naming the word", async () => {
         const published = await createFan("handmade-fan", "published")
         await updateProductsWorkflow(container).run({
           input: {
@@ -168,11 +158,8 @@ medusaIntegrationTestRunner({
         })
 
         const dto = data as ProductDetailsDTO
-        // @ts-expect-error slice 32 brings the readiness
         expect(dto.readiness.verdict).toBe("published_but_hidden")
-        // @ts-expect-error slice 32 brings the readiness
         expect(dto.readiness.heading).toBe("Published but hidden from the store")
-        // @ts-expect-error slice 32 brings the readiness
         expect(dto.readiness.blockers).toEqual([
           expect.objectContaining({
             code: "claim_unsupported",
@@ -200,7 +187,7 @@ medusaIntegrationTestRunner({
         expect(((await read(other)).data as ProductDetailsDTO).details).toBeNull()
       })
 
-      it.skip("slice 41: refuses details the shared schema does not accept", async () => {
+      it("refuses details the shared schema does not accept", async () => {
         const { status, data } = await save(fan, {
           details: { ...fanDetails(fan), craft_key: "not-a-craft" },
         })
@@ -217,8 +204,8 @@ medusaIntegrationTestRunner({
         expect(await catalog.listProductDetails({ product_id: "prod_missing" })).toEqual([])
       })
 
-      // The store's own cases, for the route as lesson 104 brings it (ADR 0111): the five facts the
-      // schema has so far, a piece's variants and their SKUs, and the steps a refused save undoes.
+      // The store's own cases, for the route as lesson 104 brings it (ADR 0111): the facts, a piece's
+      // variants and their SKUs, and the steps a refused save undoes.
       const facts = async (piece: CreatedPiece) =>
         ((await read(piece)).data as ProductDetailsDTO).details
       const madeToOrder = {
@@ -251,17 +238,6 @@ medusaIntegrationTestRunner({
           filters: { product_id: fan.product_id },
         })
         expect(links).toEqual([])
-      })
-
-      it("reads a piece entered by hand before any facts: its variant with a blank SKU, and no facts", async () => {
-        const { status, data } = await read(fan)
-
-        expect(status).toBe(200)
-        expect(data).toEqual({
-          product_id: fan.product_id,
-          variants: [{ id: fan.variant_id, title: "One size", sku: null }],
-          details: null,
-        })
       })
 
       it("saves the facts through the schema, keeps one row across saves, and reads them back", async () => {

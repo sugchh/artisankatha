@@ -3,17 +3,18 @@ import {
   PRICE_BANDS,
   priceBandOf,
   type CatalogFacetValueDTO,
+  type CatalogProductDTO,
   type CatalogQueryInput,
   type CatalogResultDTO,
 } from "@artisankatha/shared"
 
 import type { ShownPiece } from "./shape"
 
-// The catalogue's answer, worked out over the pieces of one load: pure functions, so the route
-// reads the pieces once and these filter, count, sort and cut a page (ADR 0110). A listing holds
-// the pieces that can be bought, in stock or made to order. A sold piece stays at its own address
-// and leaves every listing. The craft facet joins these with the crafts (slice 41), and a search
-// with slice 42.
+// The catalogue's answers, worked out over the pieces of one load: pure functions, so a route
+// reads the pieces once and these filter, count, sort and cut a page (ADR 0110), or pick one
+// piece's page and its similar pieces (ADR 0114). A listing holds the pieces that can be bought,
+// in stock or made to order. A sold piece stays at its own address and leaves every listing. The
+// craft facet joins these with the craft pages (slice 41), and a search with slice 42.
 
 type Facet = "type" | "price"
 type FacetValue = Readonly<{ key: string; label: string }>
@@ -132,5 +133,37 @@ export function resolveCatalog(
       price: query.price,
       sort: query.sort,
     },
+  }
+}
+
+/** How many similar pieces a piece's page offers. */
+const SIMILAR_MAX = 4
+
+/**
+ * The pieces a piece's page offers after it: those of its categories first, then those of its
+ * craft, each group newest first, never the piece itself or a sold one, four at most.
+ */
+export function similarTo(piece: ShownPiece, pieces: readonly ShownPiece[]): ShownPiece[] {
+  const others = pieces.filter(
+    (candidate) => candidate.card.handle !== piece.card.handle && !isSold(candidate)
+  )
+  const inCategory = (candidate: ShownPiece) =>
+    candidate.categories.some((category) => piece.categories.includes(category))
+  const sameCategory = others.filter(inCategory)
+  const sameCraft = others.filter(
+    (candidate) => !inCategory(candidate) && candidate.craft.handle === piece.craft.handle
+  )
+  const newest = compare("newest")
+  return [...sameCategory.sort(newest), ...sameCraft.sort(newest)].slice(0, SIMILAR_MAX)
+}
+
+/** A piece's own page: its parts from the load, and the cards of its similar pieces. */
+export function productDto(piece: ShownPiece, pieces: readonly ShownPiece[]): CatalogProductDTO {
+  return {
+    product: piece.product,
+    variants: piece.variants,
+    facts: piece.facts,
+    craft: piece.craft,
+    similar: similarTo(piece, pieces).map((similar) => similar.card),
   }
 }

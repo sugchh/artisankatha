@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest"
 
-import { countInWords, pieces, sortPhrase } from "./copy"
+import {
+  capitalise,
+  countInWords,
+  fullStop,
+  listInWords,
+  lowerFirst,
+  pieces,
+  sortPhrase,
+} from "./copy"
 
 // The old repo's cases for countInWords and pieces, from packages/shared/src/copy.test.ts.
 describe("countInWords", () => {
@@ -26,5 +34,24 @@ describe("sortPhrase", () => {
     expect(sortPhrase("newest")).toBe("newest first")
     expect(sortPhrase("price_asc")).toBe("sorted by price, low to high")
     expect(sortPhrase("price_desc")).toBe("sorted by price, high to low")
+  })
+})
+
+// The store's own cases for the helpers a piece's page and the bag share.
+describe("the sentence helpers", () => {
+  it("capitalise and lower a text's first letter alone", () => {
+    expect(capitalise("plant fibre")).toBe("Plant fibre")
+    expect(lowerFirst("Sold out")).toBe("sold out")
+    expect(capitalise("")).toBe("")
+  })
+
+  it("end a clause with one full stop", () => {
+    expect(fullStop("Dry clean")).toBe("Dry clean.")
+    expect(fullStop("Dry clean.")).toBe("Dry clean.")
+  })
+
+  it("join items with commas and a last and", () => {
+    expect(listInWords(["cotton"])).toBe("cotton")
+    expect(listInWords(["cotton", "jute", "wool"])).toBe("cotton, jute and wool")
   })
 })

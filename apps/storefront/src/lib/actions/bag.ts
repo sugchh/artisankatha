@@ -31,6 +31,7 @@ import { readSession, sessionHeaders } from "@/lib/data/session"
 import { writeCartId } from "@/lib/medusa/cookies"
 import { refusalCode } from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
+import { isMadeToOrder, type PieceDetail, type PieceFacts } from "@/lib/piece"
 import { reportFailure } from "@/lib/report"
 
 /**
@@ -41,13 +42,14 @@ export type AddToBagState =
   | Readonly<{ ok: true; drawer: DrawerView; checkoutHref: string }>
   | Readonly<{
       ok: false
-      code: ErrorCode | "unavailable" | "most_in_bag" | "add_failed" | GuardCode
+      code: ErrorCode | "unavailable" | "most_in_bag" | "one_at_a_time" | "add_failed" | GuardCode
       message: string
     }>
   | null
 
 const UNAVAILABLE = "This piece is no longer available."
 const MOST_IN_BAG = `${MOST_IN_A_BAG}.`
+const ONE_AT_A_TIME = "This piece is made to order, so your bag takes one of it."
 const ADD_FAILED = "We couldn't add this piece to your bag just now. Try again in a moment."
 
 /**
@@ -62,19 +64,29 @@ export async function addToBag(
   const quantity = Math.max(askedQuantity(formData.get("quantity")) ?? 1, 1)
   try {
     const handle = formData.get("handle")
+    const variantId = formData.get("variant")
     const piece = typeof handle === "string" ? await readPiece(handle) : null
     // A page left open can show a variant the piece no longer has: nothing goes in.
-    if (!piece || formData.get("variant") !== piece.variantId) {
+    const variant = piece?.variants.find((candidate) => candidate.id === variantId)
+    if (!piece || typeof variantId !== "string" || !variant) {
       return { ok: false, code: "unavailable", message: UNAVAILABLE }
     }
     const open = await readBag()
-    // A line holds ten of a piece at most: a quantity that takes it past ten writes nothing.
-    if (quantityIn(open, piece.variantId) + quantity > MAX_QUANTITY) {
+    // A line holds ten of a piece at most: a quantity that takes it past ten writes nothing. A
+    // made-to-order piece's days are for one, so its line holds one, and a second writes nothing.
+    const held = quantityIn(open, variantId) + quantity
+    if (isMadeToOrder(piece.facts.stock_nature) && held > 1) {
+      return { ok: false, code: "one_at_a_time", message: ONE_AT_A_TIME }
+    }
+    if (held > MAX_QUANTITY) {
       return { ok: false, code: "most_in_bag", message: MOST_IN_BAG }
     }
+    // The drawer says whether the whole bag takes cash, so the bag's other pieces are read before
+    // the write: a read that fails fails the add, and nothing is written (ADR 0114).
+    const facts = await bagFacts(open, piece)
 
     const { cart } = medusa().store
-    const line = { variant_id: piece.variantId, quantity }
+    const line = { variant_id: variantId, quantity }
     const query = { fields: CART_FIELDS }
     // A signed-in shopper's new bag is theirs from its first piece.
     const as = await sessionHeaders()
@@ -83,7 +95,7 @@ export async function addToBag(
       : await cart.create({ region_id: await regionId(), items: [line] }, query, as)
     // An answer the cart routes don't promise, or one without the piece, sets no cookie.
     const bag = toBag(StoreCart.parse(answer.cart))
-    if (quantityIn(bag, piece.variantId) === 0) {
+    if (quantityIn(bag, variantId) === 0) {
       throw new Error("The cart's answer holds no line for the piece just added.")
     }
     // The cookie names the bag before the next read, so a slow read can't lose a new bag.
@@ -94,7 +106,7 @@ export async function addToBag(
       reportFailure("drawer_delivery_unavailable", error)
       return null
     })
-    const drawer = drawerView(piece, bag, delivery)
+    const drawer = drawerView(piece, variantId, bag, delivery, facts)
     // The drawer's Checkout: the checkout, or Sign in returning to it (ADR 0092).
     const checkoutHref = checkoutPath((await readSession()) !== null)
     // Draw the page again, so the header's count and the buy row show the bag as it is now.
@@ -113,6 +125,22 @@ export async function addToBag(
     reportFailure("bag_add_failed", error)
     return { ok: false, code: "add_failed", message: ADD_FAILED }
   }
+}
+
+/**
+ * The facts of every piece in the bag once this piece is in it: this piece's, and each other's,
+ * read as the bag page reads it, from the cache. A piece the store no longer shows has none to
+ * read: its line takes no part in the bag's cash. A read that fails throws, so the add writes
+ * nothing.
+ */
+async function bagFacts(bag: Bag | null, piece: PieceDetail): Promise<PieceFacts[]> {
+  const handles = new Set(
+    (bag?.lines ?? []).flatMap((line) =>
+      line.handle && line.handle !== piece.handle ? [line.handle] : []
+    )
+  )
+  const others = await Promise.all([...handles].map((other) => readPiece(other)))
+  return [piece.facts, ...others.flatMap((other) => (other ? [other.facts] : []))]
 }
 
 /**

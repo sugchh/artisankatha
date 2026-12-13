@@ -212,10 +212,11 @@
     padding-bottom: var(--toast-height);
   }
   /* Below 768 px the body holds the buy bar's track (buy-bar.tsx). While a page shows the bar, the
-     scroll padding counts its height, 76 px or the bag's 108 px at the default size, which grows
-     with the root's text; the track takes the bar's real room itself. Next keeps a page the
-     shopper left in the document, hidden by an inline `display: none !important` (ADR 0048), so a
-     bar on or inside such an element counts for nothing. */
+     scroll padding counts its height, 76 px, or 108 px for the bag's and a piece's with a line, at
+     the default size, which grows with the root's text; the track takes the bar's real room itself.
+     Next keeps a page the shopper left in the document, hidden by an inline
+     `display: none !important` (ADR 0048), so a bar on or inside such an element counts for
+     nothing. */
   @media (width < 48rem) {
     body {
       position: relative;
@@ -223,8 +224,11 @@
     html:has([data-buy-bar="piece"]:not([style*="display: none"], [style*="display: none"] *)) {
       --buy-bar-height: calc(4.75em + env(safe-area-inset-bottom));
     }
-    /* The bag's bar holds its total over Checkout. */
-    html:has([data-buy-bar="total"]:not([style*="display: none"], [style*="display: none"] *)) {
+    /* The bag's bar holds its total over Checkout, and a piece's its line over Add to bag. */
+    html:has(
+      [data-buy-bar="total"]:not([style*="display: none"], [style*="display: none"] *),
+      [data-buy-bar="piece-line"]:not([style*="display: none"], [style*="display: none"] *)
+    ) {
       --buy-bar-height: calc(6.75em + env(safe-area-inset-bottom));
     }
   }

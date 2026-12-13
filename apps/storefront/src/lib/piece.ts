@@ -1,48 +1,72 @@
-import { isProductHandle, sellableCount, toPaise, type Paise } from "@artisankatha/shared"
+import {
+  isProductHandle,
+  sellableCount,
+  type CatalogProductDTO,
+  type Paise,
+  type StockNature,
+} from "@artisankatha/shared"
 import { z } from "zod"
 
 /** What a page shows for one piece. `photo` is the address of its first photograph, or null. */
 export type Piece = Readonly<{ handle: string; title: string; price: Paise; photo: string | null }>
 
-/** A piece as the stall holds it: what a card shows, and its categories' handles. */
-export type StallPiece = Piece & Readonly<{ categories: readonly string[] }>
+/** What the bag reads of a piece's facts: how it is stocked, its days, and its cash and returns. */
+export type PieceFacts = Pick<
+  CatalogProductDTO["facts"],
+  "stock_nature" | "dispatch_days_min" | "dispatch_days_max" | "cod_eligible" | "returnable"
+>
 
 /**
- * A piece on its own page: what a card shows, every photograph in the operator's order, the
- * handles of its categories, its description or null, and the variant a bag holds.
+ * Whether a piece is made once a shopper orders it: it takes no cash and no returns, goes in one at
+ * a time, and its dispatch line gives its days in place of a stock line. The one place the store
+ * reads this off a stock nature.
  */
-export type PieceDetail = Piece &
-  Readonly<{
-    photos: readonly string[]
-    categories: readonly string[]
-    description: string | null
-    variantId: string
-  }>
+export function isMadeToOrder(nature: StockNature): boolean {
+  return nature === "made_to_order"
+}
 
-/** The part of a Store API product that a piece is made from. A read drops every other field. */
-export const StoreProduct = z.object({
-  handle: z.string(),
-  title: z.string(),
-  description: z.string().nullish(),
-  images: z.array(z.object({ url: z.string(), rank: z.number().nullish() })).nullish(),
-  categories: z.array(z.object({ handle: z.string() })).nullish(),
-  variants: z
-    .array(
-      z.object({
-        id: z.string().optional(),
-        calculated_price: z.object({ calculated_amount: z.number().nullish() }).nullish(),
-      })
-    )
-    .nullish(),
-})
+/** One of a piece's variants as the bag reads it: its id, and the option values that name it. */
+export type PieceVariant = Pick<CatalogProductDTO["variants"][number], "id" | "options">
 
-type StoreProduct = z.infer<typeof StoreProduct>
+/**
+ * A piece as the bag, its drawer and a page's metadata read it, from the catalogue's product route
+ * (ADR 0114): its name, its first photograph with its own alt text, its description or null, its
+ * variants with their options, and the facts the bag reads.
+ */
+export type PieceDetail = Readonly<{
+  handle: string
+  title: string
+  photo: Readonly<{ url: string; alt: string }> | null
+  description: string | null
+  /** Its variants, in Admin's order. A bag line of a variant the piece no longer has has gone. */
+  variants: readonly PieceVariant[]
+  facts: PieceFacts
+}>
+
+/** Turns the product route's answer into a piece. */
+export function toPieceDetail({ product, variants, facts }: CatalogProductDTO): PieceDetail {
+  const [first] = product.images
+  return {
+    handle: product.handle,
+    title: product.title,
+    photo: first ? { url: first.url, alt: first.alt } : null,
+    description: product.description || null,
+    variants: variants.map(({ id, options }) => ({ id, options })),
+    facts,
+  }
+}
 
 /**
  * How many of a variant the stall can sell now, or null when nothing caps it: Medusa keeps no
  * count of the variant, or sells it past its stock (ADR 0076).
  */
 export type Available = number | null
+
+/**
+ * What the stall can sell of each variant now, by its id, read at each request (readAvailable,
+ * readStock): a count, or null when nothing caps it. A variant missing from it has no count read.
+ */
+export type LiveStock = ReadonlyMap<string, Available>
 
 /** The part of a Store API variant that says what the stall can sell of it now. */
 export const StoreStock = z.object({
@@ -75,24 +99,40 @@ export function statesCount(available: number): boolean {
   return available <= COUNT_STATED_MAX
 }
 
-/** What stands before the stock line's words: a neem dot, the rani dot of the last few, a ring. */
-export type StockMark = "dot" | "last-few" | "ring"
+/**
+ * What stands before the stock line's words: a neem dot, the rani dot of the last few, a ring, or
+ * the house of a one-of-a-kind piece that has sold.
+ */
+export type StockMark = "dot" | "last-few" | "ring" | "home"
 
-/** The stock line under a piece's price: its mark and its words. */
-export type StockLine = Readonly<{ mark: StockMark; lead: string }>
+/** The stock line under a piece's price: its mark, its words in 700, and what follows them. */
+export type StockLine = Readonly<{ mark: StockMark; lead: string; rest: string | null }>
 
 /**
- * The stock line for what the stall can sell of a variant, as the old store writes a small
- * batch's (ADR 0077): the count in digits while five or fewer are left, "In stock" above that,
- * and "Sold out" at none. A variant that nothing caps has no line. Every piece reads as a small
- * batch until the catalogue's product route says which are one of a kind or made to order (32).
+ * The stock line for what the stall can sell of a variant, by the piece's stock nature: a
+ * one-of-a-kind piece is the one in the photographs, or has found a home once sold; a small batch
+ * states its count in digits while five or fewer are left, "In stock" above that, and "Sold out"
+ * at none (ADR 0077); a made-to-order piece has none, since its dispatch line says it all. A
+ * variant that nothing caps has no line.
  */
-export function stockLine(available: Available): StockLine | null {
+export function stockLine(available: Available, stockNature: StockNature): StockLine | null {
   if (available === null) return null
-  if (available === 0) return { mark: "ring", lead: "Sold out" }
+  if (available === 0) {
+    return stockNature === "one_of_a_kind"
+      ? { mark: "home", lead: "This piece has found a home", rest: null }
+      : { mark: "ring", lead: "Sold out", rest: null }
+  }
+  if (isMadeToOrder(stockNature)) return null
+  if (stockNature === "one_of_a_kind") {
+    return {
+      mark: "dot",
+      lead: "One of a kind.",
+      rest: "The piece in the photos is the one you get.",
+    }
+  }
   return statesCount(available)
-    ? { mark: "last-few", lead: `${available} left in this batch` }
-    : { mark: "dot", lead: "In stock" }
+    ? { mark: "last-few", lead: `${available} left in this batch`, rest: null }
+    : { mark: "dot", lead: "In stock", rest: null }
 }
 
 /**
@@ -101,49 +141,4 @@ export function stockLine(available: Available): StockLine | null {
  */
 export function isHandle(text: string): boolean {
   return isProductHandle(text)
-}
-
-/** Turns a product from the Store API into a piece, or null when it has no price. */
-export function toPiece(product: StoreProduct): Piece | null {
-  const rupees = product.variants?.[0]?.calculated_price?.calculated_amount
-  if (rupees == null) return null
-  return {
-    handle: product.handle,
-    title: product.title,
-    price: toPaise(rupees),
-    photo: photosOf(product.images)[0] ?? null,
-  }
-}
-
-/** Turns a product into a piece of the stall, or null when it has no price. */
-export function toStallPiece(product: StoreProduct): StallPiece | null {
-  const piece = toPiece(product)
-  if (!piece) return null
-  return {
-    ...piece,
-    categories: (product.categories ?? []).map((category) => category.handle),
-  }
-}
-
-/**
- * The addresses of a piece's photographs in the order the operator gave them in Admin: by rank,
- * the lowest first. Medusa 2.22.7 answers in that order, but its API reference doesn't promise
- * it, so the store sorts anyway.
- */
-function photosOf(images: StoreProduct["images"]): string[] {
-  return (images ?? []).toSorted((a, b) => (a.rank ?? 0) - (b.rank ?? 0)).map(({ url }) => url)
-}
-
-/** Turns a product into a piece for its own page, or null when it has no price or no variant. */
-export function toPieceDetail(product: StoreProduct): PieceDetail | null {
-  const piece = toPiece(product)
-  const variantId = product.variants?.[0]?.id
-  if (!piece || !variantId) return null
-  return {
-    ...piece,
-    photos: photosOf(product.images),
-    categories: (product.categories ?? []).map((category) => category.handle),
-    description: product.description || null,
-    variantId,
-  }
 }

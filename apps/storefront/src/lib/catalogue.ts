@@ -5,7 +5,7 @@ import type {
   ListingState,
 } from "@artisankatha/shared"
 
-import type { Piece, StallPiece } from "@/lib/piece"
+import type { Piece } from "@/lib/piece"
 
 // A listing as the storefront's pages read it. Since lesson 103 the backend works a listing out:
 // GET /store/catalog sorts, filters, counts and pages the stall, and answers in the shared
@@ -45,8 +45,8 @@ export type Listing = Readonly<{
   facets: CatalogFacets
 }>
 
-/** What a card shows of a piece in a listing: its handle, title, price and one photograph. */
-const cardPiece = ({ handle, title, price_paise, image }: CatalogCardDTO): Piece => ({
+/** What a card shows of a piece: its handle, title, price and one photograph. */
+export const cardPiece = ({ handle, title, price_paise, image }: CatalogCardDTO): Piece => ({
   handle,
   title,
   price: price_paise,
@@ -60,43 +60,4 @@ const cardPiece = ({ handle, title, price_paise, image }: CatalogCardDTO): Piece
 export function toListing(answer: CatalogResultDTO): Listing {
   const { cards, total, page, page_size, page_count, facets } = answer
   return { cards: cards.map(cardPiece), total, page, page_size, page_count, facets }
-}
-
-/** The most pieces "Similar pieces" offers: the grid's one row from 1,024 px. */
-export const SIMILAR_MAX = 4
-
-/**
- * What a card shows of a stall piece, and no more. The stall's read also holds each piece's
- * categories, among them any the operator keeps internal, and its item type, and those stay behind
- * here.
- */
-const toCard = ({ handle, title, price, photo }: StallPiece): Piece => ({
-  handle,
-  title,
-  price,
-  photo,
-})
-
-/**
- * The pieces a piece's page offers as similar: the stall's other pieces that share a category with
- * it, in the stall's order, so the newest first, four at most. Only a category in `shown` counts,
- * so one the operator keeps internal makes no piece similar. A piece the stall doesn't hold has
- * none. The old store's product route answers them, from the piece's category and then its craft,
- * with sold pieces left out. That route comes with slice 32, and the craft with slice 41.
- */
-export function similarTo(
-  handle: string,
-  stall: readonly StallPiece[],
-  shown: ReadonlySet<string>
-): Piece[] {
-  const piece = stall.find((candidate) => candidate.handle === handle)
-  if (!piece) return []
-  const kinds = piece.categories.filter((category) => shown.has(category))
-  return stall
-    .filter(
-      (other) =>
-        other.handle !== handle && other.categories.some((category) => kinds.includes(category))
-    )
-    .slice(0, SIMILAR_MAX)
-    .map(toCard)
 }

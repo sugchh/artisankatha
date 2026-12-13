@@ -12,11 +12,15 @@ import { failedPress, useAnswerOfThisVisit, useGuardedActionState } from "@/lib/
 import { checkoutPath } from "@/lib/auth-return-path"
 import { addToBag, type AddToBagState } from "@/lib/actions/bag"
 import type { QuantityChoice } from "@/lib/bag"
+import type { TonedLine } from "@/lib/product"
 
 const ADD_BUTTON = rowButton()
 const VIEW_BAG = rowButton("outline")
 
 const loadDrawer = () => import("@/components/commerce/bag-drawer")
+
+/** A toned line's words: in ink, or muted. */
+const TONE = { ink: "text-kajal", muted: "text-dust" } as const
 
 /**
  * Gives the focus to the View bag link as it takes the place of the button just pressed. The focus
@@ -58,6 +62,9 @@ export function AddToBag({
   price,
   holdsAll,
   choice,
+  barLine,
+  terms,
+  oneAtATime,
 }: {
   handle: string
   variantId: string
@@ -67,6 +74,19 @@ export function AddToBag({
   holdsAll: boolean
   /** The quantity a piece that can go in more than once offers, or null. */
   choice: QuantityChoice | null
+  /**
+   * The line 12 px over the bar's Add to bag: a made-to-order piece's terms in ink, or the chosen
+   * option, muted, so what goes in is named a screen or two below the picker (ADR 0114).
+   */
+  barLine: TonedLine | null
+  /**
+   * The service line under the row's button: a made-to-order piece's terms in ink, or its cash and
+   * returns, muted. It comes before the bar in the page, so a page's first copy of the terms is
+   * the one shown at every width.
+   */
+  terms: TonedLine
+  /** A made-to-order piece goes in one at a time: the row states "Quantity 1" and offers no choice. */
+  oneAtATime: boolean
 }) {
   const [answer, formAction, pending] = useGuardedActionState(addToBag, null, failedPress)
   // A return to the page by Back starts without the drawer it opened or the refusal it showed.
@@ -106,6 +126,8 @@ export function AddToBag({
     return row.current?.querySelector<HTMLElement>("a, button[type=submit]") ?? null
   }
 
+  const termsLine = <p className={`mt-3 text-small ${TONE[terms.tone]}`}>{terms.text}</p>
+
   return (
     <div ref={row} className="mt-6 max-w-measure">
       {holdsAll ? (
@@ -115,6 +137,7 @@ export function AddToBag({
           <Link href="/bag" ref={focusTo === "row" ? takeFocus : undefined} className={VIEW_BAG}>
             View bag
           </Link>
+          {termsLine}
           <BuyBar>
             <Link href="/bag" ref={focusTo === "bar" ? takeFocus : undefined} className={VIEW_BAG}>
               View bag
@@ -136,6 +159,7 @@ export function AddToBag({
         >
           <input type="hidden" name="handle" value={handle} />
           <input type="hidden" name="variant" value={variantId} />
+          {oneAtATime ? <p className="mb-3 text-small text-dust">Quantity 1</p> : null}
           {choice ? (
             <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 [@media(scripting:none)]:hidden">
               <div role="group" aria-label="Quantity" className={stepperFrame}>
@@ -194,10 +218,18 @@ export function AddToBag({
             )}
             {pending ? "Adding" : "Add to bag"}
           </button>
-          <BuyBar>
+          {termsLine}
+          <BuyBar kind={barLine ? "piece-line" : "piece"}>
+            {barLine ? (
+              // One line: its words in full reach a screen reader through the button's description.
+              <p id={`${id}-bar-line`} className={`mb-3 truncate text-small ${TONE[barLine.tone]}`}>
+                {barLine.text}
+              </p>
+            ) : null}
             <button
               type="submit"
               aria-busy={pending || undefined}
+              aria-describedby={barLine ? `${id}-bar-line` : undefined}
               {...reachFor}
               className={`${ADD_BUTTON} tabular-nums`}
             >
