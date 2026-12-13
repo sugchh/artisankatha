@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { STOCK_NATURES } from "../vocab/index"
+import { STOCK_NATURES, type StockNature } from "../vocab/index"
 
 // The facts of one piece that Medusa's product has no place for, as the catalog module's
 // product_details table keeps them (ADR 0109). The table and this schema grow together: a lesson
@@ -8,6 +8,13 @@ import { STOCK_NATURES } from "../vocab/index"
 // yet is null, or the default every piece starts with.
 
 const dispatchDays = z.number().int().min(0).max(365).nullable().default(null)
+
+/**
+ * Whether a piece is never paid in cash on delivery and never returned: one made to order. The
+ * schema saves such a piece with both off, and Admin's facts form shows them off.
+ */
+export const takesNoCashOrReturns = (details: { stock_nature: StockNature | null }): boolean =>
+  details.stock_nature === "made_to_order"
 
 export const ProductDetailsV1 = z
   .object({
@@ -24,12 +31,9 @@ export const ProductDetailsV1 = z
       details.dispatch_days_min <= details.dispatch_days_max,
     { message: "dispatch_days_min is at most dispatch_days_max", path: ["dispatch_days_min"] }
   )
-  // A piece made to order is never paid in cash on delivery and never returned, whatever a save
-  // sends.
+  // A piece made to order takes no cash and no returns, whatever a save sends.
   .transform((details) =>
-    details.stock_nature === "made_to_order"
-      ? { ...details, cod_eligible: false, returnable: false }
-      : details
+    takesNoCashOrReturns(details) ? { ...details, cod_eligible: false, returnable: false } : details
   )
 
 /** What a save may send: every field optional. */
