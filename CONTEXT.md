@@ -40,6 +40,10 @@ _Avoid_: Product or SKU in copy, item
 Every published piece that a shopper can browse.
 _Avoid_: Inventory, product list
 
+**Listing**:
+One page of pieces that a shopper browses: the shop or one kind of piece, narrowed by its filters, in one order. In code the backend's `GET /store/catalog` answers it, and the storefront's `readCatalog` reads it.
+_Avoid_: Product list, PLP, search results when no search was made
+
 **Product facts**:
 The typed, checked statements about one piece that its page may show, such as its stock nature (one of a kind, a small batch, or made to order) and the days it takes to leave the studio. In code they are the catalog module's `product_details`, one row for each piece.
 _Avoid_: Metadata, attributes, specs when the whole set is meant
