@@ -1,10 +1,11 @@
-import { expect, type APIRequestContext } from "@playwright/test"
+import { expect, type APIRequestContext, type Page } from "@playwright/test"
 
 // The backend's Admin API as the browser tests call it: signed in as the operator that
 // stack/backend.sh makes with `medusa user`, with the token Admin's own sign-in page gets. The
 // revalidate journey changes a piece through it. The address and the password belong to the
 // tests' own database, artisankatha_e2e, which each run makes empty. The buy row's journeys
-// change a piece's stock through it, and put it back.
+// change a piece's stock through it, and put it back. The facts form's journey makes its draft
+// pieces through it, and signs in to Admin's own page with the same address and password.
 
 /** An Admin user's sign-in: their address and password. */
 type AdminLogin = Readonly<{ email: string; password: string }>
@@ -16,9 +17,21 @@ export const OPERATOR: AdminLogin = {
 
 export type Json = Record<string, unknown>
 
-/** Signs the operator in to the Admin API, and answers each call's JSON. Any other status fails. */
-export async function adminApi(request: APIRequestContext) {
-  const signIn = await request.post("/auth/user/emailpass", { data: OPERATOR })
+/** Signs an Admin user in on Admin's own page, the operator unless another is named. */
+export async function signInToAdmin(page: Page, who: AdminLogin = OPERATOR) {
+  await page.goto("/app/login")
+  await page.getByRole("textbox", { name: "Email" }).fill(who.email)
+  await page.getByPlaceholder("Password").fill(who.password)
+  await page.getByRole("button", { name: "Continue with Email" }).click()
+  await expect(page).not.toHaveURL(/\/login/)
+}
+
+/**
+ * Signs an Admin user, the operator unless another is named, in to the Admin API, and answers each
+ * call's JSON. Any other status fails.
+ */
+export async function adminApi(request: APIRequestContext, who: AdminLogin = OPERATOR) {
+  const signIn = await request.post("/auth/user/emailpass", { data: who })
   expect(signIn.ok(), await signIn.text()).toBe(true)
   const { token } = (await signIn.json()) as { token: string }
   const headers = { authorization: `Bearer ${token}` }
@@ -30,6 +43,13 @@ export async function adminApi(request: APIRequestContext) {
     get: async (path: string) => answer(await request.get(path, { headers })),
     post: async (path: string, data: Json) => answer(await request.post(path, { headers, data })),
     delete: async (path: string) => answer(await request.delete(path, { headers })),
+    upload: async (name: string, buffer: Buffer) =>
+      answer(
+        await request.post("/admin/uploads", {
+          headers,
+          multipart: { files: { name, mimeType: "image/png", buffer } },
+        })
+      ),
   }
 }
 

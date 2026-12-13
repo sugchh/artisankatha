@@ -1,0 +1,21 @@
+{
+  // Admin's widgets are built by Medusa's Vite bundler for the browser, so they have a type check
+  // of their own: the backend's tsconfig.json leaves src/admin out (ADR 0113). The library is
+  // ES2022's because the shared package uses it, as the backend's check says.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "include": ["."]
+}

@@ -66,6 +66,7 @@ export {
 } from "./vocab/index"
 export {
   ProductDetailsV1,
+  takesNoCashOrReturns,
   type ProductDetails,
   type ProductDetailsInput,
 } from "./catalogue/details"

@@ -6,7 +6,8 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ### Added
 
-- The backend saves a piece's facts and its variants' SKUs at `POST /admin/products/:id/details`, the route Admin's facts form will call. A SKU that another piece holds is refused with "That SKU is already in use. Type another.", and nothing of that save is kept.
+- The backend saves a piece's facts and its variants' SKUs at `POST /admin/products/:id/details`, the route Admin's facts form calls. A SKU that another piece holds is refused with "That SKU is already in use. Type another.", and nothing of that save is kept.
+- Admin's product page has a Listing details section. It lists the piece's stock nature, dispatch days, cash on delivery and returns, with "-" for a fact not saved yet, and its Edit drawer saves them with each variant's SKU. A piece made to order shows cash on delivery and returns off, and neither can change. Days at least above days at most are refused under the field before anything is sent, a save pressed with no connection sends nothing, and closing the drawer with changes in it asks first.
 
 ### Changed
 
