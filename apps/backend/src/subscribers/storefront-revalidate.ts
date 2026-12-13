@@ -13,8 +13,7 @@ import {
   RegionWorkflowEvents,
 } from "@medusajs/framework/utils"
 
-import { revalidateStorefront } from "../lib/storefront-revalidate"
-import { forgetShownPieces } from "../modules/catalog/load"
+import { refreshCatalogue } from "../modules/catalog/load"
 
 // The storefront's cache follows Medusa's own events (ADR 0051). A change to anything the
 // catalogue's reads show drops `catalog`. A change to the store or its region drops `settings`,
@@ -49,8 +48,7 @@ const CATALOG_EVENTS = [
 
 export default async function storefrontRevalidate({ event, container }: SubscriberArgs) {
   const tag = SETTINGS_EVENTS.includes(event.name) ? CACHE_TAGS.settings : CACHE_TAGS.catalog
-  await forgetShownPieces(container)
-  await revalidateStorefront([tag])
+  await refreshCatalogue(container, [tag])
 }
 
 export const config: SubscriberConfig = { event: [...CATALOG_EVENTS, ...SETTINGS_EVENTS] }

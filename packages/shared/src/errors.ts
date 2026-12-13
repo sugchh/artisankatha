@@ -64,6 +64,12 @@ export const ERROR_CODES = {
     status: 409,
     message: "Your total has changed. Check it, then place your order again.",
   },
+  // Admin's facts form: the SKU the operator typed belongs to another variant, so nothing is saved
+  // (ADR 0111). The operator reads these words, not a shopper.
+  sku_taken: {
+    status: 409,
+    message: "That SKU is already in use. Type another.",
+  },
 } as const satisfies Record<string, Readonly<{ status: number; message: string }>>
 
 export type ErrorCode = keyof typeof ERROR_CODES

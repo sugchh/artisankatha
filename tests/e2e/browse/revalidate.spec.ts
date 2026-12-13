@@ -211,7 +211,7 @@ test.skip("slice 34: a restocked one-of-a-kind piece's card shows its badge and 
   }
 })
 
-test.skip("slice 30: a product_details save shows on the page at its next request, revalidated before the save answers", async ({
+test.skip("slice 32: a product_details save shows on the page at its next request, revalidated before the save answers", async ({
   request,
 }) => {
   const { details } = (await api.get(`/admin/products/${productId}/details`)) as {

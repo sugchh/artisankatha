@@ -3,6 +3,7 @@ import { randomInt, randomUUID } from "node:crypto"
 import { CASH_ON_DELIVERY, CLIENT_IP_HEADER, customerMessage } from "@artisankatha/shared"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
+import { upsertProductDetailsWorkflow } from "../../src/workflows/catalog/upsert-product-details"
 import { checkoutSteps } from "../helpers/cart"
 
 jest.setTimeout(60 * 1000)
@@ -20,10 +21,10 @@ medusaIntegrationTestRunner({
 
     /** A cart to pay for, moved to a new account as Pay moves it, and the headers of that account. */
     async function ownedCart(price?: number) {
-      const { cart, key } = await cartToPayFor(price)
+      const { cart, key, product } = await cartToPayFor(price)
       const owner = await signedIn(`shopper-${randomUUID()}@example.com`, key)
       await api.post(`/store/carts/${cart}/customer`, {}, owner)
-      return { cart, key, owner }
+      return { cart, key, owner, product }
     }
 
     describe("a cash-on-delivery order", () => {
@@ -76,6 +77,19 @@ medusaIntegrationTestRunner({
 
         expect(status).toBe(422)
         expect(data.message).toBe(customerMessage("order_over_limit"))
+      })
+
+      it("is refused for a piece whose facts take no cash, also through Medusa's own routes", async () => {
+        const { cart, owner, product } = await ownedCart()
+        await upsertProductDetailsWorkflow(getContainer()).run({
+          input: { product_id: product, details: { cod_eligible: false } },
+        })
+        await payInCash(cart, owner)
+
+        const { status, data } = await complete(cart, owner)
+
+        expect(status).toBe(422)
+        expect(data.message).toBe(customerMessage("piece_not_eligible"))
       })
 
       it("is authorized and not captured, because the cash comes with the parcel", async () => {

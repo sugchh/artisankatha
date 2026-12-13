@@ -1,4 +1,5 @@
 import { CASH_ON_DELIVERY } from "@artisankatha/shared"
+import type { BigNumberInput } from "@medusajs/framework/types"
 import {
   StepResponse,
   WorkflowResponse,
@@ -16,7 +17,7 @@ import {
   useQueryGraphStep,
 } from "@medusajs/medusa/core-flows"
 
-import { refuseCash, type CashCart } from "../../lib/cash"
+import { refuseCash } from "../../lib/cash"
 import { Refusal } from "../../lib/errors"
 import { paiseOf } from "../../lib/money"
 
@@ -31,7 +32,7 @@ export type PlaceCodOrderInput = Readonly<{
 }>
 
 /** What the workflow reads of the cart. */
-type Cart = CashCart & { payment_collection?: { id: string } | null }
+type Cart = { total: BigNumberInput; payment_collection?: { id: string } | null }
 
 /**
  * Refuses the order before anything is written: a total that moved since the page showed it, then
@@ -39,9 +40,12 @@ type Cart = CashCart & { payment_collection?: { id: string } | null }
  */
 const refuseMovedTotalOrCashStep = createStep(
   "refuse-moved-total-or-cash",
-  ({ cart, total_paise }: { cart: Cart; total_paise: number }) => {
+  async (
+    { cart, cart_id, total_paise }: { cart: Cart; cart_id: string; total_paise: number },
+    { container }
+  ) => {
     if (paiseOf(cart.total) !== total_paise) throw new Refusal("total_changed")
-    refuseCash(cart)
+    await refuseCash(container, cart_id)
     return new StepResponse(undefined)
   }
 )
@@ -60,7 +64,7 @@ export const placeCodOrderWorkflow = createWorkflow(
     }).config({ name: "placed-order" })
     const { data: cart } = useQueryGraphStep({
       entity: "cart",
-      fields: ["total", "items.id", "payment_collection.id"],
+      fields: ["total", "payment_collection.id"],
       filters: { id: input.cart_id },
       options: { isList: false, throwIfKeyNotFound: true },
     }).config({ name: "cart-to-order" })
@@ -68,7 +72,11 @@ export const placeCodOrderWorkflow = createWorkflow(
     // A press that comes second, at once or later, finds the order the first one placed.
     const unplaced = transform({ placed }, ({ placed }) => placed.length === 0)
     when("checks", { unplaced }, ({ unplaced }) => unplaced).then(() => {
-      refuseMovedTotalOrCashStep({ cart: cart as Cart, total_paise: input.total_paise })
+      refuseMovedTotalOrCashStep({
+        cart: cart as Cart,
+        cart_id: input.cart_id,
+        total_paise: input.total_paise,
+      })
     })
     // A cart that started an online payment has a collection already, and keeps it.
     const opened = when(

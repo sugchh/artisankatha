@@ -30,13 +30,16 @@ medusaIntegrationTestRunner({
         sku: "AK-TX-0001",
         price: 2400,
         stocked: 1,
+        details: null,
       })
       productId = piece.product_id
     })
 
     const catalog = () => container.resolve<CatalogModuleService>("catalog")
 
-    /** Checks the piece's facts, saves them and joins them to the piece, as the save workflow will. */
+    /**
+     * Checks the piece's facts, saves them and joins them to the piece, as the facts workflow does.
+     */
     async function saveFacts(facts: ProductDetailsInput) {
       const checked = ProductDetailsV1.parse(facts)
       const details = await catalog().createProductDetails({ product_id: productId, ...checked })

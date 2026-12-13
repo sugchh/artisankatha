@@ -2,6 +2,7 @@ import { CASH_ON_DELIVERY, CLIENT_IP_HEADER, customerMessage } from "@artisankat
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
+import { upsertProductDetailsWorkflow } from "../../src/workflows/catalog/upsert-product-details"
 import { signInOperator } from "../helpers/admin"
 import { checkoutSteps } from "../helpers/cart"
 import { accountHolder, clientIp } from "../helpers/shopper"
@@ -22,10 +23,10 @@ medusaIntegrationTestRunner({
 
     /** A cart with a piece, an address and a way to deliver, moved to Asha's account as Pay moves it. */
     async function ashasCart(price?: number) {
-      const { cart, key, region } = await cartToPayFor(price)
+      const { cart, key, region, product } = await cartToPayFor(price)
       const asha = { headers: { ...key.headers, ...(await accountHolder(api, key.headers)) } }
       await api.post(`/store/carts/${cart}/customer`, {}, asha)
-      return { cart, key, asha, region }
+      return { cart, key, asha, region, product }
     }
 
     /** Place order's press: the total the page showed, from an address of its own. */
@@ -114,6 +115,22 @@ medusaIntegrationTestRunner({
         expect(refused.data).toMatchObject({
           code: "order_over_limit",
           message: customerMessage("order_over_limit"),
+        })
+        expect(await ordersOf(cart)).toEqual([])
+      })
+
+      it("is refused with piece_not_eligible when a piece's facts take no cash, ordering nothing", async () => {
+        const { cart, asha, product } = await ashasCart()
+        await upsertProductDetailsWorkflow(getContainer()).run({
+          input: { product_id: product, details: { cod_eligible: false } },
+        })
+
+        const refused = await press(cart, asha)
+
+        expect(refused.status).toBe(422)
+        expect(refused.data).toMatchObject({
+          code: "piece_not_eligible",
+          message: customerMessage("piece_not_eligible"),
         })
         expect(await ordersOf(cart)).toEqual([])
       })

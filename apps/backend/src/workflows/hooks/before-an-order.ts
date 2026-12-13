@@ -8,6 +8,7 @@ import { Refusal } from "../../lib/errors"
 
 /** What this hook reads of a cart. */
 type Cart = {
+  id: string
   total: BigNumberInput
   items: { requires_shipping: boolean }[]
   shipping_address?: Record<string, unknown> | null
@@ -48,7 +49,7 @@ function refuseUnaddressed({ shipping_address }: Cart): void {
 // Medusa runs this before it makes an order, and takes one handler for it, so the rules run in
 // turn. When a start of a payment fails, Medusa makes the session before it again, with the old
 // amount. It doesn't compare that with the cart's total.
-completeCartWorkflow.hooks.validate(({ cart }: { cart: Cart }) => {
+completeCartWorkflow.hooks.validate(async ({ cart }: { cart: Cart }, { container }) => {
   refuseUndeliverable(cart)
   refuseUnaddressed(cart)
   const sessions = cart.payment_collection?.payment_sessions ?? []
@@ -59,7 +60,7 @@ completeCartWorkflow.hooks.validate(({ cart }: { cart: Cart }) => {
   if (!isCash) return
   // Medusa's own routes still take a cash session and a completion, so the store's route isn't the
   // only way in. A bag with no account behind it is refused here too, then the cash rule runs again
-  // (ADR 0100).
+  // on the pieces' saved facts (ADRs 0100 and 0111).
   if (!cart.customer?.has_account) throw new Refusal("sign_in_required")
-  refuseCash(cart)
+  await refuseCash(container, cart.id)
 })

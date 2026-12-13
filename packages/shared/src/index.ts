@@ -69,6 +69,13 @@ export {
   type ProductDetails,
   type ProductDetailsInput,
 } from "./catalogue/details"
+export {
+  ProductDetailsBody,
+  type ProductDetailsBodyInput,
+  type ProductDetailsBodyOutput,
+  type ProductDetailsDTO,
+  type ProductDetailsVariantDTO,
+} from "./contracts/product-details"
 export { CACHE_TAGS, type CacheTag } from "./cache-tags"
 export { BUSINESS, type Business } from "./business"
 export { cashAllowed, codBagOffer } from "./cod"

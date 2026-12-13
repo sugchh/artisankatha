@@ -21,15 +21,15 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { forgetShownPieces } from "../../src/modules/catalog/load"
 import { runSetupStore, setupStore } from "../../src/scripts/setup-store"
 import storefrontRevalidate from "../../src/subscribers/storefront-revalidate"
-// The publish gate's readiness (slice 32) and the facts' save (slice 30) are modules this file
-// can't import yet: an import of a missing file stops the whole file. Their cases below wait.
+import { upsertProductDetailsWorkflow } from "../../src/workflows/catalog/upsert-product-details"
+// The publish gate's readiness (slice 32) is a module this file can't import yet: an import of a
+// missing file stops the whole file. Its cases below wait.
 import {
   // @ts-expect-error slice 32 brings the facts the publish gate reads
   OWNER_SOURCE,
   // @ts-expect-error slice 32 brings the facts the publish gate reads
   PHOTO_SOURCE,
   catalogFixture,
-  // @ts-expect-error slice 30 brings a piece's facts
   completeDetails,
   createPiece,
   type CatalogFixture,
@@ -94,7 +94,6 @@ medusaIntegrationTestRunner({
         headers = { headers: { "x-publishable-api-key": String(publishableKey) } }
         fixture = await catalogFixture(container)
 
-        // @ts-expect-error slice 32 brings the old helper's facts and options
         shown = await createPiece(container, fixture, {
           handle: "indigo-kantha-saree",
           title: "Indigo Kantha saree",
@@ -106,8 +105,8 @@ medusaIntegrationTestRunner({
           title: "Photo-sourced Kantha saree",
           sku: "KANTHA-SAR-002",
           price: 2800,
-          // @ts-expect-error slice 32 brings the old helper's facts and options
           details: {
+            // @ts-expect-error slice 32 brings the old helper's facts
             sources: { ...completeDetails("unused").sources, "materials.cotton": PHOTO_SOURCE },
           },
         })
@@ -116,7 +115,6 @@ medusaIntegrationTestRunner({
           title: "Saree a script published",
           sku: "KANTHA-SAR-003",
           price: 2600,
-          // @ts-expect-error slice 32 brings the old helper's facts and options
           details: null,
         })
         offChannel = await createPiece(container, fixture, {
@@ -132,7 +130,6 @@ medusaIntegrationTestRunner({
           title: "Draft Kantha saree",
           sku: "KANTHA-SAR-005",
           price: 2200,
-          // @ts-expect-error slice 32 brings the old helper's facts and options
           status: "draft",
         })
         dokra = await createPiece(container, fixture, {
@@ -140,7 +137,6 @@ medusaIntegrationTestRunner({
           title: "Dokra owl",
           sku: "DOKRA-SAR-001",
           price: 1800,
-          // @ts-expect-error slice 32 brings the old helper's facts and options
           details: dokraDetails,
         })
       })
@@ -231,9 +227,9 @@ medusaIntegrationTestRunner({
           title: "Kantha diary",
           sku: "KANTHA-DIA-001",
           price: 650,
-          // @ts-expect-error slice 32 brings the old helper's facts and options
           type_id: types[0]!.id,
           details: {
+            // @ts-expect-error slice 32 brings the old helper's facts
             whats_included: { items: [{ quantity: 1, item: "diary" }], excludes: [] },
             specs: [{ key: "length", value: "21", unit: "cm" }],
             sources: {
@@ -304,7 +300,6 @@ medusaIntegrationTestRunner({
           sku: "DOKRA-SAR-002",
           price: 2200,
           stocked: 0,
-          // @ts-expect-error slice 32 brings the old helper's facts and options
           details: dokraDetails,
         })
         await createPiece(container, fixture, {
@@ -313,7 +308,6 @@ medusaIntegrationTestRunner({
           sku: "DOKRA-SAR-003",
           price: 900,
           stocked: 0,
-          // @ts-expect-error slice 32 brings the old helper's facts and options
           details: dokraDetails,
         })
         await createPiece(container, fixture, {
@@ -378,7 +372,6 @@ medusaIntegrationTestRunner({
           sku: "DOKRA-SAR-002",
           price: 2200,
           stocked: 0,
-          // @ts-expect-error slice 32 brings the old helper's facts and options
           details: dokraDetails,
         })
         const named = [shown, sold, draft, scripted, offChannel, dokra].map(
@@ -468,7 +461,6 @@ medusaIntegrationTestRunner({
         const { result: types } = await createProductTypesWorkflow(container).run({
           input: { product_types: [{ value: "Diary", metadata: { v: 1, sku_code: "DIA" } }] },
         })
-        // @ts-expect-error slice 32 brings the old helper's facts and options
         await createPiece(container, fixture, {
           handle: "ivory-kantha-saree",
           title: "Ivory Kantha saree",
@@ -482,10 +474,10 @@ medusaIntegrationTestRunner({
           title: "Kantha diary",
           sku: "KANTHA-DIA-001",
           price: 650,
-          // @ts-expect-error slice 32 brings the old helper's facts and options
           type_id: types[0]!.id,
           category_id: categories[0]!.id,
           details: {
+            // @ts-expect-error slice 32 brings the old helper's facts
             whats_included: { items: [{ quantity: 1, item: "diary" }], excludes: [] },
             specs: [{ key: "length", value: "21", unit: "cm" }],
             sources: {
@@ -582,11 +574,11 @@ medusaIntegrationTestRunner({
         })
       })
 
-      it.skip("slice 30: keeps one details row per product across saves, and the next read shows the change", async () => {
-        // @ts-expect-error slice 30 brings the facts' save
+      it.skip("slice 41: keeps one details row per product across saves, and the next read shows the change", async () => {
         await upsertProductDetailsWorkflow(container).run({
           input: {
             product_id: shown.product_id,
+            // @ts-expect-error slice 41 brings a piece's place
             details: { ...completeDetails(shown.image_id), district: "Bolpur, Birbhum" },
           },
         })
@@ -610,13 +602,13 @@ medusaIntegrationTestRunner({
         expect(card?.updated_at).toBe(new Date(rows[0]!.updated_at).toISOString())
       })
 
-      it.skip("slice 30: refuses details outside the shared schema before writing anything", async () => {
+      it.skip("slice 41: refuses details outside the shared schema before writing anything", async () => {
         // The workflow engine hands the step's error back as a plain object,
         // so the assertion reads its message rather than its class.
-        // @ts-expect-error slice 30 brings the facts' save
         const run = upsertProductDetailsWorkflow(container).run({
           input: {
             product_id: shown.product_id,
+            // @ts-expect-error slice 41 brings a piece's craft
             details: { ...completeDetails(shown.image_id), craft_key: "ajrakh" as "kantha" },
           },
         })

@@ -65,7 +65,6 @@ medusaIntegrationTestRunner({
           sku: "KANTHA-SAR-001",
           price: 3200,
           stocked: 1,
-          // @ts-expect-error slice 30: a piece has no facts yet
           details: { stock_nature: "one_of_a_kind" },
         })
       })
@@ -134,7 +133,6 @@ medusaIntegrationTestRunner({
           sku: "SABAI-BSK-001",
           price: 1250,
           stocked: 3,
-          // @ts-expect-error slice 30: a piece has no facts yet
           details: { stock_nature: "small_batch" },
         })
         const fields = "id,item_total,items.id,items.variant_id,items.quantity,items.total"
