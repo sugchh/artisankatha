@@ -41,7 +41,8 @@ export function checkoutSteps({ api, getContainer }: Pick<Suite, "api" | "getCon
     const { regions } = (await api.get("/store/regions", key)).data
     const region: string = regions[0].id
     const variant: string = pieces[0].variants[0].id
-    return { cart: await cartOf(variant, 1, region, key), key, region, variant }
+    const product: string = pieces[0].id
+    return { cart: await cartOf(variant, 1, region, key), key, region, variant, product }
   }
 
   /** A cart of this many pieces, with an address and a way to deliver. */
