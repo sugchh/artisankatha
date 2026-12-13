@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { SLUG_PATTERN, isProductHandle, slugify } from "./slug"
+import { foldAccents, isProductHandle, SLUG_PATTERN, slugify } from "./slug"
 
 // One rule for every URL value the store derives from a display value: the
 // state slugs, the item type facet and the craft handles alike.
@@ -38,5 +38,12 @@ describe("isProductHandle", () => {
     expect(isProductHandle("a".repeat(101))).toBe(false)
     expect(isProductHandle("सबाई-टोकरी")).toBe(false)
     expect(isProductHandle("Dokra-Owl")).toBe(false)
+  })
+})
+
+describe("foldAccents", () => {
+  it("takes the accents off and leaves every other letter", () => {
+    expect(foldAccents("papier-mâché-chhau-mask")).toBe("papier-mache-chhau-mask")
+    expect(foldAccents("kantha")).toBe("kantha")
   })
 })

@@ -64,6 +64,8 @@ describe("error codes", () => {
   // The store's own case (ADR 0111): the facts form's refusal of a SKU that another variant holds.
   it("refuses a SKU that another variant holds with 409, and says what to do", () => {
     expect(ERROR_CODES.sku_taken.status).toBe(409)
-    expect(customerMessage("sku_taken")).toBe("That SKU is already in use. Type another.")
+    expect(customerMessage("sku_taken")).toBe(
+      "That SKU is already in use. Take the suggested SKU or type another."
+    )
   })
 })
