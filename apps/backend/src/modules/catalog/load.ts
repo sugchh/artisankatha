@@ -1,4 +1,4 @@
-import { CatalogCard } from "@artisankatha/shared"
+import { CatalogCard, type CacheTag } from "@artisankatha/shared"
 import { logger } from "@medusajs/framework/logger"
 import type { MedusaContainer, RemoteQueryFunction } from "@medusajs/framework/types"
 import {
@@ -9,17 +9,18 @@ import {
 import type Redis from "ioredis"
 
 import { redisClient } from "../../lib/redis"
+import { revalidateStorefront } from "../../lib/storefront-revalidate"
 import { PIECE_FIELDS, toShownPiece, type ProductRow, type ShownPiece } from "./shape"
 
 // The pieces the storefront may show, read once and kept (ADR 0110). Every shop address the
 // storefront hasn't cached asks GET /store/catalog, so a script that makes up addresses would make
-// the backend read every piece from Postgres each time. So the backend keeps one copy of the
-// shaped pieces in Redis, and each backend process keeps the copy it read in memory: an address
-// costs one small Redis read, for the copy's generation, and a filter in memory. The change
-// subscriber (src/subscribers/storefront-revalidate.ts) forgets the copy before it tells the
-// storefront, so the storefront's next read finds the change. The copy also ends an hour after it
-// was saved, as the storefront's own entries do, since an order's stock change emits no event the
-// subscriber hears.
+// the backend read every piece from Postgres each time. So the backend keeps one copy of the shaped
+// pieces in Redis, and each backend process keeps the copy it read in memory: an address costs one
+// small Redis read, for the copy's generation, and a filter in memory. The change subscriber
+// (src/subscribers/storefront-revalidate.ts) and a save of a piece's facts forget the copy before
+// they tell the storefront (refreshCatalogue), so the storefront's next read finds the change. The
+// copy also ends an hour after it was saved, as the storefront's own entries do, since an order's
+// stock change emits no event the subscriber hears.
 
 type Query = Omit<RemoteQueryFunction, symbol>
 
@@ -224,4 +225,16 @@ export async function forgetShownPieces(
   } catch (error) {
     failed("forget", error)
   }
+}
+
+/**
+ * Forgets the copy, then asks the storefront to drop these tags. The order matters: the
+ * storefront's next read never finds the copy it was told is old.
+ */
+export async function refreshCatalogue(
+  scope: MedusaContainer,
+  tags: readonly CacheTag[]
+): Promise<void> {
+  await forgetShownPieces(scope)
+  await revalidateStorefront(tags)
 }
