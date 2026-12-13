@@ -18,7 +18,7 @@ Each rule has a command, and a pull request fails when the command does.
 | -------------------------------------------------- | -------------------------------- | --------------------------------- |
 | Prettier 3.10.1 finds nothing to change            | `npm run format:check`           | `npm run check`                   |
 | No skip without a slice, and no `only`             | `node scripts/check-skips.mjs`   | `npm run check`                   |
-| No type error in the backend, shared or e2e        | `turbo run typecheck`            | `npm run check`                   |
+| No type error in the backend, Admin, shared or e2e | `turbo run typecheck`            | `npm run check`                   |
 | ESLint finds no error or warning in the storefront | `turbo run lint`                 | `npm run check`                   |
 | No class the theme lacks, and no colour literal    | `turbo run lint`                 | `npm run check`                   |
 | Each class the lint's messages name compiles       | `turbo run test`                 | `npm run check`                   |
@@ -28,6 +28,8 @@ Each rule has a command, and a pull request fails when the command does.
 | axe finds nothing on a page at 360 or 1,280 px     | `npm run test:e2e`               | the workflow, and the owner's Mac |
 | Each page a shopper meets draws, within the screen | `npm run test:e2e`               | the workflow, and the owner's Mac |
 | Admin's sign-in page draws its form                | `npm run test:e2e`               | the workflow, and the owner's Mac |
+| Admin's facts form saves a piece's facts at 390 px | `npm run test:e2e`               | the workflow, and the owner's Mac |
+| Admin's widgets share the dashboard's packages     | `npm test` in the root           | `npm run check`                   |
 | Each page keeps to its row's bytes, script, fonts  | `npm run test:lhci`              | the workflow, and the owner's Mac |
 | No image on a page weighs over 120 KB              | `npm run test:lhci`              | the workflow, and the owner's Mac |
 | LCP and TBT within a quarter; photo pages slowed   | `npm run test:lhci`              | the workflow, and the owner's Mac |
@@ -68,7 +70,7 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 | Backend tests on Postgres   | 37                                                                                                  | may not fall                |
 | Browser tests               | 7: three cases at two widths, and Admin's page                                                      | may not fall                |
 | Test scripts of the hooks   | 4, with 59 cases                                                                                    | may not fall                |
-| Cases that wait for a slice | 363 on 13 December 2026: 357 JavaScript cases, six shell cases for slice 83, plus the 15 speed rows | back to 0 when round 4 ends |
+| Cases that wait for a slice | 369 on 13 December 2026: 363 JavaScript cases, six shell cases for slice 83, plus the 15 speed rows | back to 0 when round 4 ends |
 | The check on GitHub         | 12 min 56 s with the speed budget (pull request 125)                                                | stays under 20 min          |
 | `npm audit`                 | 87 on 12 December 2026: 86 moderate and one high under the exception below                          | may not reach high          |
 | Install scripts             | 6 denied, none allowed                                                                              | an ADR for each one allowed |
