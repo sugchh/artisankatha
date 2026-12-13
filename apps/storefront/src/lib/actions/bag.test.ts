@@ -14,11 +14,16 @@ import { customerMessage, toPaise } from "@artisankatha/shared"
 
 import { addToBag, changeBagLine, updateBag } from "./bag"
 
+/** A one-variant piece's one option value, as Medusa names it. */
+const STANDARD = [{ title: "Variant", value: "Standard" }]
+
 // The old actions/bag.test.ts, whole since lesson 83 brought Update my bag's cases (ADR 0087). Each
 // add answers the bag drawer's words, as there (ADR 0079), its two notes from how Medusa delivers
-// the bag (ADR 0084), and its Checkout from the session (ADR 0092). Three old add cases wait: the
-// pause (slice 47), and cash on delivery read from each piece's facts (slice 32); the one that
-// steps the quantity by a post is left out (ADR 0078). Each press on a bag line answers what it
+// the bag (ADR 0084), its cash note from every piece's facts (ADR 0114), and its Checkout from the
+// session (ADR 0092). One old add case waits for the pause (slice 47); the one that steps the
+// quantity by a post is left out (ADR 0078). The old store's two cash cases read the bag's other
+// pieces from its catalogue; here each is the product route's piece, so the cases put a
+// made-to-order basket in the bag first. Each press on a bag line answers what it
 // did, at the line (ADR 0085). One Update my bag case waits for the code of a held piece (slice
 // 58). The reads, the SDK, the request's headers, the session and the cookie are stubbed: each case
 // says what is written to Medusa and what the form is told.
@@ -65,13 +70,47 @@ const delivery = vi.mocked(deliveryOf)
 const DIARY: PieceDetail = {
   handle: "sky-blue-floral-diary",
   title: "Sky Blue Floral Diary",
-  price: toPaise(450),
   photo: null,
-  photos: [],
-  categories: [],
   description: null,
-  variantId: "variant_1",
+  variants: [{ id: "variant_1", options: STANDARD }],
+  facts: {
+    stock_nature: "small_batch",
+    dispatch_days_min: 1,
+    dispatch_days_max: 2,
+    cod_eligible: true,
+    returnable: true,
+  },
 }
+
+/** A made-to-order basket that takes no cash, already in the bag in two cases. */
+const BASKET: PieceDetail = {
+  ...DIARY,
+  handle: "sabai-basket",
+  title: "Sabai basket",
+  variants: [{ id: "variant_b", options: STANDARD }],
+  facts: { ...DIARY.facts, stock_nature: "made_to_order", cod_eligible: false, returnable: false },
+}
+
+/** An open bag holding the basket, as the cookie's cart reads. */
+const withBasket = () =>
+  toBag(
+    StoreCart.parse({
+      id: "cart_open",
+      item_total: 1250,
+      items: [
+        {
+          id: "line_b",
+          title: "Default",
+          variant_id: "variant_b",
+          product_handle: BASKET.handle,
+          product_title: BASKET.title,
+          quantity: 1,
+          unit_price: 1250,
+          total: 1250,
+        },
+      ],
+    })
+  )
 
 const form = (fields: Record<string, string>) => {
   const data = new FormData()
@@ -137,6 +176,7 @@ describe("addToBag", () => {
       drawer: {
         line: {
           title: "Sky Blue Floral Diary",
+          option: null,
           quantity: "Quantity 1",
           price: "₹450",
           photo: null,
@@ -187,20 +227,27 @@ describe("addToBag", () => {
     })
   })
 
-  it.skip("slice 32: reads the bag's other pieces before the write, so the drawer answers cash on delivery for the whole bag", async () => {
-    // Slice 27's catalogue makes the basket made to order and not for cash on delivery, read for
-    // every piece in the bag before the write.
-    bag.mockResolvedValue(toBag(StoreCart.parse(answer("cart_open").cart)))
+  it("reads the bag's other pieces before the write, so the drawer answers cash on delivery for the whole bag", async () => {
+    // A made-to-order basket in the bag takes no cash, read for every other piece before the write.
+    bag.mockResolvedValue(withBasket())
+    piece.mockImplementation(async (handle) => (handle === BASKET.handle ? BASKET : DIARY))
 
     expect(await addToBag(null, diary)).toMatchObject({
       ok: true,
-      drawer: { cod: "Cash on delivery isn't offered for this bag." },
+      drawer: { notes: { cash: "Cash on delivery isn't offered for this bag." } },
     })
+    expect(piece).toHaveBeenCalledWith(BASKET.handle)
+    expect(piece.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      cart.createLineItem.mock.invocationCallOrder[0] ?? 0
+    )
   })
 
-  it.skip("slice 32: writes nothing when the bag's pieces cannot be read, and says the add failed", async () => {
-    // Slice 27 reads the bag's pieces before the write; here that read fails.
-    bag.mockResolvedValue(toBag(StoreCart.parse(answer("cart_open").cart)))
+  it("writes nothing when the bag's pieces cannot be read, and says the add failed", async () => {
+    bag.mockResolvedValue(withBasket())
+    piece.mockImplementation(async (handle) => {
+      if (handle === BASKET.handle) throw new Error("product route down")
+      return DIARY
+    })
 
     expect(await addToBag(null, diary)).toMatchObject({ ok: false, code: "add_failed" })
     expect(cart.createLineItem).not.toHaveBeenCalled()
@@ -338,6 +385,24 @@ describe("addToBag", () => {
     bag.mockResolvedValue(holding(8))
     const three = form({ handle: DIARY.handle, variant: "variant_1", quantity: "3" })
     expect(await addToBag(null, three)).toEqual(MOST)
+    expect(cart.createLineItem).not.toHaveBeenCalled()
+  })
+
+  // The store's own case: a made-to-order piece's days are for one (ADR 0114).
+  it("writes nothing for a second made-to-order piece, or for one asked for twice, and says why", async () => {
+    const MADE = { ...DIARY, facts: { ...DIARY.facts, stock_nature: "made_to_order" as const } }
+    const ONE = {
+      ok: false,
+      code: "one_at_a_time",
+      message: "This piece is made to order, so your bag takes one of it.",
+    }
+    piece.mockResolvedValue(MADE)
+    bag.mockResolvedValue(toBag(StoreCart.parse(answer("cart_open", 1).cart)))
+    expect(await addToBag(null, diary)).toEqual(ONE)
+    bag.mockResolvedValue(null)
+    const two = form({ handle: DIARY.handle, variant: "variant_1", quantity: "2" })
+    expect(await addToBag(null, two)).toEqual(ONE)
+    expect(cart.create).not.toHaveBeenCalled()
     expect(cart.createLineItem).not.toHaveBeenCalled()
   })
 

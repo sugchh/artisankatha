@@ -8,7 +8,7 @@ import type { Piece } from "@/lib/piece"
 import { SimilarPieces } from "./similar-pieces"
 
 // "Similar pieces" under a piece's page, as the server draws it. The old store's case for it is in
-// product-page.test.tsx, which comes with slice 32 (ADR 0110). As in sections.test.tsx, a plain
+// product-page.test.tsx, and reads each card's craft line, so it waits for slice 41 there. As in sections.test.tsx, a plain
 // link stands in for next/link, and getImageProps hands back what it was asked for.
 vi.mock("next/link", () => ({
   default: ({ href, className, children }: ComponentProps<"a">) => (

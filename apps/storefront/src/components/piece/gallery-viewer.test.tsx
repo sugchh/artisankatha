@@ -2,10 +2,12 @@ import type { ComponentProps, ReactNode } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
 
+import type { GalleryPhoto } from "@/lib/product"
+
 import { GalleryViewer } from "./gallery-viewer"
 
-// The lightbox drawn open, with Base UI's Dialog parts replaced by plain elements: a portal draws
-// nothing on the server. Its swipes, its zoom, its focus and its layout need a browser:
+// The old gallery-viewer.test.tsx's cases, and the store's own: the lightbox drawn open, with Base
+// UI's Dialog parts replaced by plain elements, since a portal draws nothing on the server. Its swipes, its zoom, its focus and its layout need a browser:
 // product.spec.ts's case "View larger …" checks them. getImageProps hands back what it was asked for, as in
 // piece-gallery.test.tsx.
 vi.mock("next/image", () => ({
@@ -19,9 +21,18 @@ vi.mock("@/components/ui/dialog", () => ({
 }))
 
 const TITLE = "Sky Blue Floral Diary"
-const PHOTOS = ["diary-front.webp", "diary-open.webp", "diary-back.webp"]
+const URLS = ["diary-front.webp", "diary-open.webp", "diary-back.webp"]
+const SHOTS = ["standing closed", "open flat", "from the back"]
+/** Each photograph with its own alt text and caption, as galleryPhotos gives them. */
+const PHOTOS: GalleryPhoto[] = URLS.map((url, index) => ({
+  url,
+  alt: `${TITLE}, ${SHOTS[index]}`,
+  label: "The whole piece.",
+  caption: `Caption ${index + 1}.`,
+  batch: false,
+}))
 
-const draw = (start = 0, photos: readonly string[] = PHOTOS) =>
+const draw = (start = 0, photos: readonly GalleryPhoto[] = PHOTOS) =>
   renderToStaticMarkup(
     <GalleryViewer
       photos={photos}
@@ -40,12 +51,12 @@ const values = (markup: string, tag: string, name: string) =>
   )
 
 describe("the gallery's lightbox", () => {
-  it("names itself by the piece and draws each photograph once, with no thumbnails and no hint", () => {
+  it("names itself by the piece and draws each photograph once, by its own alt text, with no thumbnails and no hint", () => {
     const markup = draw()
 
     expect(markup).toContain(`<h2>${TITLE}</h2>`)
-    expect(values(markup, "img", "src")).toEqual(PHOTOS)
-    expect(values(markup, "img", "alt")).toEqual([TITLE, TITLE, TITLE])
+    expect(values(markup, "img", "src")).toEqual(URLS)
+    expect(values(markup, "img", "alt")).toEqual(PHOTOS.map(({ alt }) => alt))
     expect(values(markup, "button", "aria-label")).not.toContain("View larger")
     // No hint under the photograph: the dots and a swipe need no words (ADR 0069).
     expect(markup).not.toContain("Swipe")
@@ -60,6 +71,13 @@ describe("the gallery's lightbox", () => {
     expect(values(markup, "div", "role")).toEqual(["dialog", "region"])
     expect(markup).toMatch(/<div role="region" aria-label="Photo 3 of 3" tabindex="0"/)
     expect(values(markup, "div", "aria-hidden")).toEqual(["true", "true"])
+  })
+
+  it("captions the photograph shown under it, as the gallery does, in a cell the longest caption holds open", () => {
+    expect(draw(0)).toContain('<span class="[grid-area:1/1]">Caption 1. </span>')
+    expect(draw(2)).toContain('<span class="[grid-area:1/1]">Caption 3. </span>')
+    // The others hold the cell open from CSS alone, hidden from a screen reader.
+    expect(draw(0)).toContain('aria-hidden="true" data-caption="Caption 3."')
   })
 
   it("loads the photograph shown and its neighbours at once, and the rest on the way", () => {
@@ -119,7 +137,7 @@ describe("the gallery's lightbox", () => {
   it("gives a piece with one photograph no place, no dots and no arrows: Close and the zoom", () => {
     const markup = draw(0, PHOTOS.slice(0, 1))
 
-    expect(values(markup, "img", "src")).toEqual(PHOTOS.slice(0, 1))
+    expect(values(markup, "img", "src")).toEqual(URLS.slice(0, 1))
     expect(markup).toMatch(/<div role="region" aria-label="Photo 1 of 1" tabindex="0"/)
     expect(markup).not.toContain('role="status"')
     expect(values(markup, "button", "aria-label")).toEqual(["Zoom out", "Zoom in", "Close"])

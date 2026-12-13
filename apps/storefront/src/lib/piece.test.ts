@@ -1,68 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { availableOf, isHandle, stockLine, toPiece, toPieceDetail, toStallPiece } from "./piece"
 
-describe("toPiece", () => {
-  it("keeps the handle and the title, and turns Medusa's rupees into paise", () => {
-    const product = {
-      handle: "dhokra-horse",
-      title: "Dhokra horse",
-      variants: [{ calculated_price: { calculated_amount: 1499 } }],
-    }
+import { product, productImage, variant } from "@/lib/catalogue.fixtures"
 
-    expect(toPiece(product)).toEqual({
-      handle: "dhokra-horse",
-      title: "Dhokra horse",
-      price: 149900,
-      photo: null,
-    })
-  })
-
-  it("gives the address of the first photograph", () => {
-    const product = {
-      handle: "dokra-sarathi-figurine",
-      title: "Dokra Sarathi Figurine",
-      images: [{ url: "http://localhost:9000/static/sarathi-1.webp" }, { url: "sarathi-2.webp" }],
-      variants: [{ calculated_price: { calculated_amount: 5200 } }],
-    }
-
-    expect(toPiece(product)?.photo).toBe("http://localhost:9000/static/sarathi-1.webp")
-  })
-
-  it("gives the photograph the operator put first in Admin, whatever order the answer has", () => {
-    const product = {
-      handle: "dokra-sarathi-figurine",
-      title: "Dokra Sarathi Figurine",
-      images: [
-        { url: "sarathi-back.webp", rank: 2 },
-        { url: "sarathi-front.webp", rank: 0 },
-        { url: "sarathi-side.webp", rank: 1 },
-      ],
-      variants: [{ calculated_price: { calculated_amount: 5200 } }],
-    }
-
-    expect(toPiece(product)?.photo).toBe("sarathi-front.webp")
-  })
-
-  it("gives null for a product that has no price in the region", () => {
-    const product = { handle: "unpriced-bowl", title: "Unpriced bowl", variants: [{}] }
-
-    expect(toPiece(product)).toBeNull()
-  })
-})
-
-describe("toStallPiece", () => {
-  const product = {
-    handle: "blue-chevron-diary",
-    title: "Blue & Coral Chevron Diary",
-    variants: [{ calculated_price: { calculated_amount: 450 } }],
-  }
-
-  it("keeps the handles of a piece's categories, and none for a piece without any", () => {
-    const filed = { ...product, categories: [{ handle: "stationery" }, { handle: "gifts" }] }
-    expect(toStallPiece(filed)?.categories).toEqual(["stationery", "gifts"])
-    expect(toStallPiece(product)?.categories).toEqual([])
-  })
-})
+import { availableOf, isHandle, isMadeToOrder, stockLine, toPieceDetail } from "./piece"
 
 describe("isHandle", () => {
   it("accepts lower-case words and digits joined by single hyphens", () => {
@@ -84,58 +24,59 @@ describe("isHandle", () => {
 })
 
 describe("toPieceDetail", () => {
-  it("adds the description, and gives null for an empty one", () => {
-    const product = {
-      handle: "dhokra-horse",
-      title: "Dhokra horse",
-      description: "A brass horse, cast by hand.",
-      variants: [{ id: "variant_01", calculated_price: { calculated_amount: 1499 } }],
-    }
-
-    expect(toPieceDetail(product)?.description).toBe("A brass horse, cast by hand.")
-    expect(toPieceDetail({ ...product, description: "" })?.description).toBeNull()
-  })
-
-  it("carries the id of the variant that goes into a bag", () => {
-    const product = {
-      handle: "dhokra-horse",
-      title: "Dhokra horse",
-      variants: [{ id: "variant_01", calculated_price: { calculated_amount: 1499 } }],
-    }
-
-    expect(toPieceDetail(product)?.variantId).toBe("variant_01")
-  })
-
-  it("gives every photograph, in the order the operator gave them in Admin", () => {
-    const product = {
-      handle: "dokra-sarathi-figurine",
-      title: "Dokra Sarathi Figurine",
+  const two = product({
+    product: {
       images: [
-        { url: "sarathi-back.webp", rank: 2 },
-        { url: "sarathi-front.webp", rank: 0 },
-        { url: "sarathi-side.webp", rank: 1 },
+        productImage(),
+        productImage({ id: "img_2", url: "https://media.localhost/kantha-stole-2.webp" }),
       ],
-      variants: [{ id: "variant_01", calculated_price: { calculated_amount: 5200 } }],
-    }
-
-    expect(toPieceDetail(product)?.photos).toEqual([
-      "sarathi-front.webp",
-      "sarathi-side.webp",
-      "sarathi-back.webp",
-    ])
-    expect(toPieceDetail({ ...product, images: null })?.photos).toEqual([])
+    },
+    variants: [
+      variant({ id: "variant_1", options: [{ title: "Blouse piece", value: "Included" }] }),
+      variant({ id: "variant_2", options: [{ title: "Blouse piece", value: "Not included" }] }),
+    ],
+    facts: { stock_nature: "made_to_order", cod_eligible: false, returnable: false },
   })
 
-  it("carries the handles of the piece's categories, for its trail", () => {
-    const product = {
-      handle: "dokra-sarathi-figurine",
-      title: "Dokra Sarathi Figurine",
-      categories: [{ handle: "art" }, { handle: "staff-picks" }],
-      variants: [{ id: "variant_01", calculated_price: { calculated_amount: 5200 } }],
-    }
+  it("names the piece, with its first photograph and that photograph's own alt text", () => {
+    expect(toPieceDetail(two)).toMatchObject({
+      handle: "kantha-stole",
+      title: "Kantha stole in indigo",
+      photo: {
+        url: "https://media.localhost/kantha-stole-1.webp",
+        alt: "The stole laid flat, rows of red running stitch across undyed tussar",
+      },
+    })
+  })
 
-    expect(toPieceDetail(product)?.categories).toEqual(["art", "staff-picks"])
-    expect(toPieceDetail({ ...product, categories: null })?.categories).toEqual([])
+  it("carries the variants a bag may hold with the options that name them, and the facts the bag reads", () => {
+    expect(toPieceDetail(two).variants).toEqual([
+      { id: "variant_1", options: [{ title: "Blouse piece", value: "Included" }] },
+      { id: "variant_2", options: [{ title: "Blouse piece", value: "Not included" }] },
+    ])
+    expect(toPieceDetail(two).facts).toMatchObject({
+      stock_nature: "made_to_order",
+      dispatch_days_min: 1,
+      dispatch_days_max: 2,
+      cod_eligible: false,
+      returnable: false,
+    })
+  })
+
+  it("adds the description, gives null for an empty one, and no photograph for a piece without", () => {
+    expect(toPieceDetail(product()).description).toBe(
+      "An indigo stole quilted with rows of running stitch. The border carries a line of birds."
+    )
+    const bare = product({ product: { description: "", images: [] } })
+    expect(toPieceDetail(bare)).toMatchObject({ description: null, photo: null })
+  })
+})
+
+describe("isMadeToOrder", () => {
+  it("is true of a made-to-order piece alone", () => {
+    expect(isMadeToOrder("made_to_order")).toBe(true)
+    expect(isMadeToOrder("small_batch")).toBe(false)
+    expect(isMadeToOrder("one_of_a_kind")).toBe(false)
   })
 })
 
@@ -165,20 +106,30 @@ describe("availableOf", () => {
 })
 
 // The old store's availabilityLines cases for a small batch, in its words, with what the stall can
-// sell for the live state: every piece reads as a small batch until slice 32 (ADR 0077).
+// sell for the live state (ADR 0077). A piece's own stock nature comes with the product route
+// (ADR 0114): lib/product.test.ts has the other natures' cases.
 describe("stockLine", () => {
   it("counts a small batch in digits beside the last-few dot while five or fewer are left, and says in stock past the ceiling", () => {
-    expect(stockLine(1)).toEqual({ mark: "last-few", lead: "1 left in this batch" })
-    expect(stockLine(3)).toEqual({ mark: "last-few", lead: "3 left in this batch" })
-    expect(stockLine(5)?.lead).toBe("5 left in this batch")
-    expect(stockLine(6)).toEqual({ mark: "dot", lead: "In stock" })
+    expect(stockLine(1, "small_batch")).toEqual({
+      mark: "last-few",
+      lead: "1 left in this batch",
+      rest: null,
+    })
+    expect(stockLine(3, "small_batch")).toEqual({
+      mark: "last-few",
+      lead: "3 left in this batch",
+      rest: null,
+    })
+    expect(stockLine(5, "small_batch")?.lead).toBe("5 left in this batch")
+    expect(stockLine(6, "small_batch")).toEqual({ mark: "dot", lead: "In stock", rest: null })
   })
 
   it("says sold out beside a ring when the stall has none", () => {
-    expect(stockLine(0)).toEqual({ mark: "ring", lead: "Sold out" })
+    expect(stockLine(0, "small_batch")).toEqual({ mark: "ring", lead: "Sold out", rest: null })
   })
 
   it("writes no line where nothing caps the variant, or its count couldn't be read", () => {
-    expect(stockLine(null)).toBeNull()
+    expect(stockLine(null, "small_batch")).toBeNull()
+    expect(stockLine(null, "one_of_a_kind")).toBeNull()
   })
 })

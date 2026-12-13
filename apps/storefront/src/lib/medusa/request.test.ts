@@ -114,6 +114,20 @@ describe("storePath", () => {
   })
 })
 
+describe("productPath", () => {
+  it("puts a piece's handle into the catalogue's product route", () => {
+    const { productPath } = wrapper
+    expect(productPath("kantha-stole")).toBe("/store/catalog/products/kantha-stole")
+  })
+
+  it("refuses any text that isn't a handle, which could change the route that the read asks", () => {
+    const { productPath } = wrapper
+    for (const text of ["..", "../admin", "kantha?fields=*", "kantha/../..", "", "Kantha"]) {
+      expect(() => productPath(text)).toThrow("a piece's handle only")
+    }
+  })
+})
+
 describe("refusalCode", () => {
   it("reads a coded refusal back from the SDK error's status and message, and nothing from any other failure", async () => {
     const { refusalCode } = wrapper

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { STALE_ACTION_MESSAGE, useGuardedActionState } from "@/lib/action-state"
 import type { AddToBagState } from "@/lib/actions/bag"
 import type { QuantityChoice } from "@/lib/bag"
+import type { TonedLine } from "@/lib/product"
 
 import { AddToBag } from "./add-to-bag"
 
@@ -51,7 +52,17 @@ const render = (
     pending = false,
     holdsAll = false,
     choice = null,
-  }: { pending?: boolean; holdsAll?: boolean; choice?: QuantityChoice | null } = {}
+    barLine = null,
+    terms = { text: "You can't return this piece.", tone: "muted" },
+    oneAtATime = false,
+  }: {
+    pending?: boolean
+    holdsAll?: boolean
+    choice?: QuantityChoice | null
+    barLine?: TonedLine | null
+    terms?: TonedLine
+    oneAtATime?: boolean
+  } = {}
 ) => {
   actionState.mockReturnValue([state, dispatch, pending])
   return renderToStaticMarkup(
@@ -61,6 +72,9 @@ const render = (
       price="₹750"
       holdsAll={holdsAll}
       choice={choice}
+      barLine={barLine}
+      terms={terms}
+      oneAtATime={oneAtATime}
     />
   )
 }
@@ -87,6 +101,35 @@ describe("AddToBag", () => {
     // Inside the form, the bar's button posts the same piece and quantity as the row's.
     expect(markup).toMatch(
       /<form action="\/add".*<div class="[^"]*\bmd:hidden\b[^"]*"><div data-buy-bar="piece" class="[^"]*\bsticky\b[^"]*"><div class="max-w-measure"><button type="submit"[^>]*class="[^"]*\bw-full\b[^"]*\btabular-nums\b[^"]*"><svg[^>]*><\/svg><span[^>]*>Add to bag, ₹750<\/span><\/button><\/div><\/div><\/div><\/form>/
+    )
+  })
+
+  it("names the chosen option or the terms 12 px over the bar's button, which it describes, in a bar of its own kind", () => {
+    const muted = render(null, { barLine: { text: "Blouse piece: Not included", tone: "muted" } })
+    expect(muted).toMatch(
+      /<div data-buy-bar="piece-line"[^>]*><div class="max-w-measure"><p id="([^"]+)-bar-line" class="mb-3 truncate text-small text-dust">Blouse piece: Not included<\/p><button type="submit" aria-describedby="\1-bar-line"/
+    )
+    const ink = render(null, {
+      barLine: { text: "Made to order: no returns, no cash on delivery.", tone: "ink" },
+    })
+    expect(ink).toMatch(/<p id="[^"]+" class="mb-3 truncate text-small text-kajal">Made to order/)
+    expect(render(null)).not.toContain('data-buy-bar="piece-line"')
+  })
+
+  it("writes the terms under the row's button and before the bar, so the page's first copy is the one shown", () => {
+    const terms = { text: "Made to order: no returns, no cash on delivery.", tone: "ink" } as const
+    const markup = render(null, { terms, barLine: terms })
+    expect(markup).toMatch(
+      /Add to bag<\/button><p class="mt-3 text-small text-kajal">Made to order: no returns, no cash on delivery\.<\/p><div class="[^"]*\bmd:hidden\b/
+    )
+    expect(render(null, { terms, holdsAll: true })).toMatch(
+      /View bag<\/a><p class="mt-3 text-small text-kajal">Made to order/
+    )
+  })
+
+  it("states Quantity 1 over the button of a piece that goes in one at a time", () => {
+    expect(render(null, { oneAtATime: true })).toMatch(
+      /<p class="mb-3 text-small text-dust">Quantity 1<\/p><button type="submit"/
     )
   })
 
@@ -137,6 +180,7 @@ describe("AddToBag", () => {
       drawer: {
         line: {
           title: "Sky Blue Floral Diary",
+          option: null,
           quantity: "Quantity 1",
           price: "₹750",
           photo: null,

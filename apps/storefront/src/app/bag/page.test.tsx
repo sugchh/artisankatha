@@ -22,6 +22,9 @@ import { reportFailure } from "@/lib/report"
 
 import BagPage from "./page"
 
+/** A one-variant piece's one option value, as Medusa names it. */
+const STANDARD = [{ title: "Variant", value: "Standard" }]
+
 // The bag page as the server draws it, with the bag's, the delivery's, the pieces' and the stock's
 // reads stubbed, and the line forms' action state and Undo's too. The old bag-page.test.tsx comes
 // case by case with slice 49's lessons. Here: its head, whose h1 takes the focus when a toast that
@@ -148,19 +151,23 @@ const standard = (subtotal: Paise): Delivery => ({
   freeFrom: paise(150000),
 })
 
-/** A piece as the cached read gives it, with its one variant. */
-const pieceOf = (handle: string, title: string, variantId: string, price: number): PieceDetail => ({
+/** A piece as the cached read gives it, a small batch with its one variant. */
+const pieceOf = (handle: string, title: string, variantId: string): PieceDetail => ({
   handle,
   title,
-  price: paise(price),
-  photo: `http://localhost:9000/static/${handle}-1.webp`,
-  photos: [`http://localhost:9000/static/${handle}-1.webp`],
-  categories: [],
+  photo: { url: `http://localhost:9000/static/${handle}-1.webp`, alt: "The piece, seen whole" },
   description: null,
-  variantId,
+  variants: [{ id: variantId, options: STANDARD }],
+  facts: {
+    stock_nature: "small_batch",
+    dispatch_days_min: 1,
+    dispatch_days_max: 2,
+    cod_eligible: true,
+    returnable: true,
+  },
 })
-const basket = pieceOf("sabai-basket", "Sabai basket with lid", "variant_b", 125000)
-const stole = pieceOf("kantha-stole", "Kantha stole in indigo", "variant_1", 519000)
+const basket = pieceOf("sabai-basket", "Sabai basket with lid", "variant_b")
+const stole = pieceOf("kantha-stole", "Kantha stole in indigo", "variant_1")
 
 /** The photograph's plate: 64 by 80 at 12px, and 144 by 180 at 16px from 1024px (05 §7.18). */
 const PLATE =
@@ -364,9 +371,17 @@ describe("the bag page", () => {
     expect(button(line, 0)).toContain('aria-label="Remove Kantha stole in indigo"')
   })
 
-  it.skip("slice 32: keeps a made-to-order line at a fixed quantity, with its tag, and says cash on delivery isn't offered, with why", async () => {
-    // Slice 27's catalogue makes the stole a made-to-order piece, 21 to 28 days, not returnable
-    // and not for cash on delivery; Medusa doesn't count it.
+  it("keeps a made-to-order line at a fixed quantity, with its tag, and says cash on delivery isn't offered, with why", async () => {
+    // The product route makes the stole a made-to-order piece, 21 to 28 days, not returnable and
+    // not for cash on delivery; Medusa doesn't count it.
+    const madeToOrder = {
+      stock_nature: "made_to_order",
+      dispatch_days_min: 21,
+      dispatch_days_max: 28,
+      cod_eligible: false,
+      returnable: false,
+    } as const
+    piece.mockResolvedValue({ ...stole, facts: madeToOrder })
     bag.mockResolvedValue(bagOf(oneStole))
     stock.mockResolvedValue(new Map([["variant_1", null]]))
     const markup = await render()
@@ -381,9 +396,10 @@ describe("the bag page", () => {
     expect(line).toContain(">Quantity 1</p>")
     expect(line).not.toContain("Increase quantity")
     expect(button(line, 0)).toBeDefined()
-    // The card in the summary column: its title, then the shared rule's reason.
+    // The card in the summary column: DESIGN.md's information notice, its title, then the shared
+    // rule's reason. The old card was its own box; this store draws it as its notice (ADR 0114).
     expect(markup).toMatch(
-      /<div class="[^"]*\brounded-md border border-jute\b[^"]*"><svg[^>]*><\/svg><div><p class="font-bold text-kajal">Cash on delivery isn(&#x27;|')t offered for this bag<\/p><p class="mt-1 text-dust">Kantha stole in indigo is made to order and can(&#x27;|')t be paid for on delivery, so this order needs paying online\.<\/p><\/div><\/div>/
+      /<div data-slot="notice" class="[^"]*\bbg-khadi text-kajal\b[^"]*"><svg[^>]*><\/svg><div><p class="font-bold">Cash on delivery isn(&#x27;|')t offered for this bag<\/p><p class="mt-1 text-small">Kantha stole in indigo is made to order and can(&#x27;|')t be paid for on delivery, so this order needs paying online\.<\/p><\/div><\/div>/
     )
   })
 
