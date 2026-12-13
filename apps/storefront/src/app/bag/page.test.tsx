@@ -30,7 +30,7 @@ import BagPage from "./page"
 // bar, with the classes of this store's bar (ADR 0080); its summary, which waits for the hold's
 // note (slice 58), so a case of the store's own sums the summary from Medusa's delivery (ADR 0081);
 // its lines (ADR 0083); and the changed bag with Update my bag and both Checkouts waiting (ADR
-// 0087). The old case of a line's words waits for the craft and place, slice 27, so a case of the
+// 0087). The old case of a line's words waits for the craft and place, slice 28, so a case of the
 // store's own stands in; its stepper, its stops, a sold piece and a gone one come whole. Its case
 // of the read after the request is left out: the cookie's read already waits for the request. Its
 // two empty bag cases come in lesson 80, and Checkout for a shopper who isn't signed in comes in
@@ -230,7 +230,7 @@ describe("the bag page", () => {
     )
   })
 
-  it.skip("slice 27: lists each line with its piece's words, read from the catalogue and the live stock", async () => {
+  it.skip("slice 28: lists each line with its piece's words, read from the catalogue and the live stock", async () => {
     const markup = await render()
 
     expect(markup.match(/<li class="group\/line/g)).toHaveLength(2)
@@ -265,7 +265,7 @@ describe("the bag page", () => {
     )
   })
 
-  // The store's own case until slice 27's craft and place let the old one above run.
+  // The store's own case until slice 28's craft and place let the old one above run.
   it("lists each line with its photograph, its stock line and its amount, from the piece and one stock read", async () => {
     const markup = await render()
 
@@ -364,7 +364,7 @@ describe("the bag page", () => {
     expect(button(line, 0)).toContain('aria-label="Remove Kantha stole in indigo"')
   })
 
-  it.skip("slice 27: keeps a made-to-order line at a fixed quantity, with its tag, and says cash on delivery isn't offered, with why", async () => {
+  it.skip("slice 28: keeps a made-to-order line at a fixed quantity, with its tag, and says cash on delivery isn't offered, with why", async () => {
     // Slice 27's catalogue makes the stole a made-to-order piece, 21 to 28 days, not returnable
     // and not for cash on delivery; Medusa doesn't count it.
     bag.mockResolvedValue(bagOf(oneStole))
@@ -564,7 +564,7 @@ describe("the bag page", () => {
   // The old empty bag's two cases, whose h1 takes the focus after the removal that empties the bag.
   // The old "Browse the crafts of India" waits for that page, slice 41 (ADR 0041), and
   // DESIGN.md gives an empty state one action. Just in counts every piece at every width (ADR
-  // 0073), and a card states no stock until slice 27, so the old count of its stock lines waits.
+  // 0073), and a card states no stock until slice 28, so the old count of its stock lines waits.
   it("shows the empty bag with its one heading and Just in from one read of the newest, and reads no piece", async () => {
     newest.mockResolvedValue(
       ["One", "Two", "Three", "Four"].map((name) => ({

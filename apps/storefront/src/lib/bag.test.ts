@@ -130,7 +130,7 @@ const bagOf = (...items: Readonly<{ variant_id: string; quantity: number }>[]) =
 
 describe("holdsAllAvailable", () => {
   // The old bag.test.ts's cases. The old store reads a variant's state from an availability route
-  // of its own (slice 27), and this one reads Medusa's count: a case gives the count alone, and the
+  // of its own (slice 28), and this one reads Medusa's count: a case gives the count alone, and the
   // old made-to-order piece is one the stall doesn't count (ADR 0076).
   it("is true once the bag holds every piece that can be bought now", () => {
     const bag = bagOf({ variant_id: "variant_1", quantity: 1 })
@@ -341,7 +341,7 @@ describe("drawerView", () => {
 
 // The old store's bagView cases for a line, in this store's fields (ADR 0083), with what Update my
 // bag sets the line to since lesson 83 (ADR 0087). Its fields for the craft and place, the facts and
-// the returns come with slice 27, and a reserved piece with slice 58.
+// the returns come with slice 28, and a reserved piece with slice 58.
 describe("lineView", () => {
   const basket: PieceDetail = {
     handle: "sabai-basket",
@@ -491,7 +491,7 @@ describe("lineView", () => {
 
 // The old bagView cases of the changed bag's notice, read from the lines this store draws (ADR
 // 0087). A piece another shopper is paying for comes with slice 58, and a made-to-order line with
-// slice 27.
+// slice 28.
 describe("bagChange", () => {
   const stole: PieceDetail = {
     handle: "kantha-stole",

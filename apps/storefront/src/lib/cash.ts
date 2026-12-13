@@ -10,7 +10,7 @@ export function waysToPay(payments: readonly Payment[], total: Paise): Payment[]
 /**
  * Whether cash on delivery is offered for an order of this total, in a sentence: the bag drawer's
  * note, on the same rule as the checkout's ways to pay. Whether every piece allows it comes with
- * the pieces' facts, slice 27: no piece is made to order before then.
+ * the pieces' facts, slice 28: no piece is made to order before then.
  */
 export function cashNote(total: Paise): string {
   return cashAllowed(total)

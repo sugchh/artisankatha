@@ -112,7 +112,7 @@ export function quantityIn(bag: Bag | null, variantId: string): number {
  * Whether the bag holds every piece of a variant that the stall can sell now, which turns Add to
  * bag into View bag. A piece the stall doesn't count has no such number. A piece it has none of
  * keeps Add to bag, whose press shows the stall's refusal, until the stock line says Sold out
- * (slice 27).
+ * (slice 28).
  */
 export function holdsAllAvailable(
   bag: Bag | null,
@@ -292,7 +292,7 @@ export const UNREAD = "unread" as const
  * cached read, and its stock line, stepper and notice from what the stall can sell now. A piece
  * the stall no longer shows, or whose variant is no longer the line's, keeps the line under the
  * cart's own words, with only Remove, and Update my bag takes it out. A piece has one variant
- * until slice 27 brings options. A piece whose read failed keeps the cart's own words too, but
+ * until slice 28 brings options. A piece whose read failed keeps the cart's own words too, but
  * nothing says it has gone.
  */
 export function lineView(

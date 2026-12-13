@@ -93,7 +93,7 @@ export type StockLine = Readonly<{ mark: StockMark; lead: string }>
  * The stock line for what the stall can sell of a variant, as the old store writes a small
  * batch's (ADR 0077): the count in digits while five or fewer are left, "In stock" above that,
  * and "Sold out" at none. A variant that nothing caps has no line. Every piece reads as a small
- * batch until the store's own catalogue says which are one of a kind or made to order, slice 27.
+ * batch until the store's own catalogue says which are one of a kind or made to order, slice 28.
  */
 export function stockLine(available: Available): StockLine | null {
   if (available === null) return null
