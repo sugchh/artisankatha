@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest"
 import { ProductDetailsV1 } from "./details"
 
 // The old store's catalogue/details.test.ts. The seam is the schema a save checks a piece's facts
-// against. The schema has five of the old store's 22 facts so far (ADR 0109). The cases that read
-// the others wait for slice 32, whose publish gate reads every fact.
+// against. The schema has five of the old store's facts so far (ADR 0109). The cases that read
+// the others wait for slice 32, whose publish gate reads every fact. A saved fact is the owner's
+// word (ADR 0112), so the old case of a fact's source is gone, and so are the lines of a
+// confirmation, a confidence and the "unconfirmed" making method.
 
 describe("ProductDetailsV1", () => {
   it.skip("slice 32: fills every default, so a first partial save from the widget is a valid row", () => {
@@ -13,7 +15,6 @@ describe("ProductDetailsV1", () => {
       state_code: null,
       district: null,
       cluster: null,
-      origin_confidence: null,
       whats_included: { items: [], excludes: [] },
       is_assorted: false,
       assorted_note: null,
@@ -22,15 +23,13 @@ describe("ProductDetailsV1", () => {
       dispatch_days_max: null,
       cod_eligible: true,
       returnable: true,
-      making_method: "unconfirmed",
+      making_method: null,
       loom_type: null,
       materials: [],
       specs: [],
       care_text: null,
-      care_confirmed: false,
       gst_rate_class: null,
       image_notes: [],
-      sources: {},
     })
   })
 
@@ -48,26 +47,6 @@ describe("ProductDetailsV1", () => {
     expect(ProductDetailsV1.safeParse({ gst_rate_class: "flat_3" }).success).toBe(true)
     expect(ProductDetailsV1.safeParse({ gst_rate_class: "flat_12" }).success).toBe(false)
     expect(ProductDetailsV1.safeParse({ making_method: "machine_made" }).success).toBe(false)
-  })
-
-  it.skip("slice 32: accepts a source only for a fact that exists", () => {
-    const source = {
-      kind: "user",
-      ref: "Owner answer, 2026-09-27",
-      confirmed_at: "2026-09-27T10:00:00Z",
-    }
-    expect(
-      ProductDetailsV1.safeParse({
-        sources: { district: source, "materials.cotton": source, "specs.length": source },
-      }).success
-    ).toBe(true)
-    expect(ProductDetailsV1.safeParse({ sources: { title: source } }).success).toBe(false)
-    expect(ProductDetailsV1.safeParse({ sources: { "materials.velvet": source } }).success).toBe(
-      false
-    )
-    expect(
-      ProductDetailsV1.safeParse({ sources: { district: { ...source, kind: "guess" } } }).success
-    ).toBe(false)
   })
 
   it("forces cash on delivery and returns off for a made-to-order piece", () => {

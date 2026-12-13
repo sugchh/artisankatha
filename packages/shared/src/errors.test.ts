@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { ERROR_CODES, customerMessage, errorCodeOf, isErrorCode, type ErrorCode } from "./errors"
 
 // The cases of the old errors.test.ts that the stock refusal's codes meet, at the old file's path,
-// and one case of the store's own. The rest of that file comes with each code's lesson: Register,
+// and cases of the store's own. The rest of that file comes with each code's lesson: Register,
 // Sign in, the payment hold, the reasons cash on delivery is refused, the Blog and the reviews.
 describe("error codes", () => {
   it("recognises the table's own codes, and not a name every object has", () => {
@@ -59,5 +59,11 @@ describe("error codes", () => {
       ["sign_in_required", 403, "Please sign in again to order. Your bag is still here."],
       ["total_changed", 409, "Your total has changed. Check it, then place your order again."],
     ])
+  })
+
+  // The store's own case (ADR 0111): the facts form's refusal of a SKU that another variant holds.
+  it("refuses a SKU that another variant holds with 409, and says what to do", () => {
+    expect(ERROR_CODES.sku_taken.status).toBe(409)
+    expect(customerMessage("sku_taken")).toBe("That SKU is already in use. Type another.")
   })
 })
