@@ -1,9 +1,16 @@
-import { CACHE_TAGS } from "@artisankatha/shared"
+import {
+  CACHE_TAGS,
+  CATALOG_FACET_VALUES_MAX,
+  CATALOG_VALUE_MAX,
+  CatalogResult,
+  type AvailabilityState,
+  type CatalogResultDTO,
+} from "@artisankatha/shared"
 import { cacheLife, cacheTag } from "next/cache"
 import { connection } from "next/server"
 import { z } from "zod"
 
-import { resolveCatalog, similarTo, type CatalogQuery, type CatalogResult } from "@/lib/catalogue"
+import { similarTo, toListing, type Listing, type ListingQuery } from "@/lib/catalogue"
 import { readShownCategories } from "@/lib/data/category"
 import { readStore, storePath } from "@/lib/medusa/request"
 import {
@@ -47,7 +54,7 @@ const StallList = z.object({
   count: z.number(),
 })
 
-/** The most pieces one read of the stall takes (ADR 0053). */
+/** The most pieces one read of the stall takes. */
 const STALL_MAX = 500
 
 /** The id of the store's one region. It sets the currency of every price. */
@@ -64,20 +71,49 @@ export async function regionId(): Promise<string> {
 }
 
 /**
- * One page of a listing. It waits for a request first, so `next build` never asks Medusa, then
- * works the page out over the cached stall: every listing, every category and every page share
- * one entry, so an address the cache hasn't seen costs Medusa nothing (ADR 0053).
+ * A listing's query as the catalogue route reads it, with its defaults left out: no empty filter,
+ * no `sort=newest`, no `page=1`. The query is the cache entry's key, so the shop's first page has
+ * one entry however a page asks for it. A facet keeps its first 20 values and drops a value longer
+ * than 100 characters, which no listing offers, so the route's limits never refuse a mangled
+ * address (ADR 0110). Values keep the order they come in: the listing's address puts them in its
+ * boxes' order.
  */
-export async function readCatalog(query: CatalogQuery = {}): Promise<CatalogResult> {
-  await connection()
-  return resolveCatalog(await stall(), query)
+function routeQuery({ category, type = [], price = [], sort, page }: ListingQuery): ListingQuery {
+  const kept = (values: readonly string[]) =>
+    values.filter((value) => value.length <= CATALOG_VALUE_MAX).slice(0, CATALOG_FACET_VALUES_MAX)
+  return {
+    ...(category === undefined ? {} : { category }),
+    ...(kept(type).length === 0 ? {} : { type: kept(type) }),
+    ...(kept(price).length === 0 ? {} : { price: kept(price) }),
+    ...(sort === undefined || sort === "newest" ? {} : { sort }),
+    ...(page === undefined || page === 1 ? {} : { page }),
+  }
 }
 
 /**
- * The stall's newest pieces, for a row under a page that isn't about them: the not-found page's
- * and the empty bag's. They come from the cached stall, the shop's first page. A read that fails is
- * reported and leaves the row out, so the page still answers when Medusa doesn't. The wait for the
- * request comes before the catch: a build's prerender stops there, and that is no failure.
+ * One page of a listing, from GET /store/catalog. It waits for a request first, so `next build`
+ * never asks Medusa. The backend sorts, filters, counts and pages the stall (ADR 0110); a listing
+ * the cache hasn't seen costs it a filter over the pieces it keeps, not a read of Postgres.
+ */
+export async function readCatalog(query: ListingQuery = {}): Promise<Listing> {
+  await connection()
+  return toListing(await catalogPage(routeQuery(query)))
+}
+
+/** The catalogue route's answer for one query, kept for an hour under the catalogue's tag. */
+async function catalogPage(query: ListingQuery): Promise<CatalogResultDTO> {
+  "use cache"
+  cacheLife("hours")
+  cacheTag(CACHE_TAGS.catalog)
+  return readStore(CatalogResult, storePath`/store/catalog`, query)
+}
+
+/**
+ * The shop's newest pieces, for a row under a page that isn't about them: the not-found page's
+ * and the empty bag's. They come from the shop's first page, its own cache entry. A read that
+ * fails is reported and leaves the row out, so the page still answers when Medusa doesn't. The
+ * wait for the request comes before the catch: a build's prerender stops there, and that is no
+ * failure.
  */
 export async function readNewest(count: number): Promise<Piece[]> {
   await connection()
@@ -89,10 +125,26 @@ export async function readNewest(count: number): Promise<Piece[]> {
   }
 }
 
-/** The handle of every piece in the stall, newest first, for the sitemap: no read of its own. */
-export async function readStallHandles(): Promise<string[]> {
+/** A piece the shop lists, as the sitemap reads it: its handle and its stock's state. */
+export type ListedPiece = Readonly<{ handle: string; availability: AvailabilityState }>
+
+/**
+ * Every piece the shop lists, newest first, for the sitemap. It walks the shop's pages, the first
+ * and then the rest together, asked as the shop asks them, so each page is the cache entry the
+ * shop fills. A listing never holds a sold piece, so the sitemap leaves one out. Tens of pieces are
+ * a few pages.
+ */
+export async function readListedPieces(): Promise<ListedPiece[]> {
   await connection()
-  return (await stall()).map((piece) => piece.handle)
+  const first = await catalogPage({})
+  const rest = await Promise.all(
+    Array.from({ length: Math.max(0, first.page_count - 1) }, (_, index) =>
+      catalogPage({ page: index + 2 })
+    )
+  )
+  return [first, ...rest].flatMap(({ cards }) =>
+    cards.map(({ handle, availability }) => ({ handle, availability }))
+  )
 }
 
 /**
@@ -116,9 +168,10 @@ export async function readSimilar(handle: string): Promise<Piece[]> {
 /**
  * Every piece in the stall, newest first: by the moment Medusa saved it, then by its handle, so
  * pieces saved in the same moment keep one order. Each piece comes with the handles of its
- * categories and with its product type, so a category's listing and the item type filter need no
- * read of their own. Medusa's own order matters only past STALL_MAX pieces, where it picks the
- * newest; the read then logs a line.
+ * categories, so "Similar pieces" needs no read of its own. Only "Similar pieces" reads the stall
+ * since lesson 103: it moves to the catalogue's product route with slice 32, and this read goes
+ * then. Medusa's own order matters only past STALL_MAX pieces, where it picks the newest; the read
+ * then logs a line.
  */
 async function stall(): Promise<StallPiece[]> {
   "use cache"
@@ -127,9 +180,8 @@ async function stall(): Promise<StallPiece[]> {
   const { products, count } = await readStore(StallList, storePath`/store/products`, {
     region_id: await regionId(),
     // Medusa 2.22.7 answers a piece's categories only when asked for the whole relation: it
-    // drops "categories.handle" from the answer and says nothing. The type is asked for whole too.
-    fields:
-      "handle,title,created_at,images.url,images.rank,*categories,*type,*variants.calculated_price",
+    // drops "categories.handle" from the answer and says nothing.
+    fields: "handle,title,created_at,images.url,images.rank,*categories,*variants.calculated_price",
     order: "-created_at",
     limit: STALL_MAX,
   })

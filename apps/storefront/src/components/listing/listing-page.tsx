@@ -12,7 +12,7 @@ import { ListingPagination } from "@/components/listing/listing-pagination"
 import { Sort } from "@/components/listing/sort"
 import { PieceGrid } from "@/components/piece/piece-card"
 import { buttonVariants } from "@/components/ui/button-variants"
-import type { CatalogResult } from "@/lib/catalogue"
+import type { Listing } from "@/lib/catalogue"
 import { pieces, sortPhrase } from "@/lib/copy"
 import { pageContainer } from "@/lib/layout"
 import {
@@ -53,7 +53,7 @@ export function ListingPage({
   filters: Pick<ListingState, "type" | "price">
   /** The sort order the cards are in: Sort shows it, and each page's link keeps it. */
   sort: CatalogSort
-  catalogue: CatalogResult
+  catalogue: Listing
   /**
    * The listing before any filter: its category, null for the whole stall, and how many pieces it
    * holds. The filter sheet counts within it, and its line names it.
