@@ -183,7 +183,7 @@ test.skip("slice 41: a stock change through the inventory routes shows on the pa
 const TURTLE = "dokra-openwork-turtle"
 const ART = "/shop/art"
 
-test.skip("slice 27: a restocked one-of-a-kind piece's card shows its badge and no count", async ({
+test.skip("slice 34: a restocked one-of-a-kind piece's card shows its badge and no count", async ({
   page,
   request,
 }) => {

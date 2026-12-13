@@ -37,9 +37,9 @@ import { BACKEND as BACKEND_URL } from "./stack/addresses"
 // piece that stops Checkout, and Update my bag at both widths (ADR 0087). The rest wait for their
 // slice: the toast cases that read the footer's Legal links for slice 70, the delivery check's PIN
 // for slice 40, the checkout for slice 57, and a case that reads a piece's craft and place or a
-// made-to-order piece for slice 27. Every case opens its piece by the stock line, which the
+// made-to-order piece for slices 41 and 32. Every case opens its piece by the stock line, which the
 // store's own catalogue brings in the old store; this store states it from Medusa's count until
-// slice 27 (ADR 0077). This stack signs in a new shopper for each case
+// slice 32 (ADR 0077). This stack signs in a new shopper for each case
 // (ci-shopper.ts), so the old reset of the CI customer before the run has nothing to reset and is
 // left out. The journey changes a basket's stock through Admin, which drops every page's cached
 // catalogue, so it is a project of its own, after the phone's and the laptop's and before the
@@ -407,7 +407,7 @@ async function fixAChangedBag(page: Page, checkout: (state: "button" | "link") =
   }
 }
 
-test.skip("slice 27: Add to bag puts the piece in a cookie cart, opens the drawer and turns the button to View bag", async ({
+test.skip("slice 32: Add to bag puts the piece in a cookie cart, opens the drawer and turns the button to View bag", async ({
   page,
   context,
 }) => {
@@ -633,7 +633,7 @@ test("a batch piece takes a quantity on its product page, stopped at what can st
   await expect(main.getByText("3 left in this batch")).toBeVisible()
 })
 
-test.skip("slice 27: the bag page lists the line, changes its quantity with plain buttons, removes it and keeps the header's count", async ({
+test.skip("slice 32: the bag page lists the line, changes its quantity with plain buttons, removes it and keeps the header's count", async ({
   page,
   browser,
   baseURL,
@@ -858,7 +858,7 @@ test("a failure shows as a toast that fades after six seconds, and stays under t
   await expect(line.getByText(STALE)).toBeVisible()
 })
 
-test.skip("slice 27: a made-to-order line keeps its quantity, and the bag says cash on delivery isn't offered for it", async ({
+test.skip("slice 32: a made-to-order line keeps its quantity, and the bag says cash on delivery isn't offered for it", async ({
   page,
 }) => {
   await page.goto(BEDSPREAD.path)
@@ -919,7 +919,7 @@ test("a piece that sells while it is in a bag says so, stays in the list, and st
   }
 })
 
-// The store's own case for the bag's lines (ADR 0083), until slice 27 brings the craft and place
+// The store's own case for the bag's lines (ADR 0083), until slice 41 brings the craft and place
 // the old case above reads.
 test("a bag line shows its photograph and stock line, and stops plus at what the stall has", async ({
   page,
@@ -950,7 +950,7 @@ test("a bag line shows its photograph and stock line, and stops plus at what the
 })
 
 // The store's own cases for what a press on a bag line answers (ADR 0085), and for the toast after
-// a removal (ADR 0086), whose old journey above waits for slice 27. The status region is the
+// a removal (ADR 0086), whose old journey above waits for slice 32. The status region is the
 // page's own, itself visually hidden; the toast's holds the toast's words. A role finds only the
 // page shown, since a page Next keeps hidden in main holds a status region of its own.
 const bagStatus = (page: Page) =>

@@ -165,7 +165,7 @@ describe("availableOf", () => {
 })
 
 // The old store's availabilityLines cases for a small batch, in its words, with what the stall can
-// sell for the live state: every piece reads as a small batch until slice 28 (ADR 0077).
+// sell for the live state: every piece reads as a small batch until slice 32 (ADR 0077).
 describe("stockLine", () => {
   it("counts a small batch in digits beside the last-few dot while five or fewer are left, and says in stock past the ceiling", () => {
     expect(stockLine(1)).toEqual({ mark: "last-few", lead: "1 left in this batch" })

@@ -200,7 +200,7 @@ for (const [width, beside] of [
   [640, true],
   [767, true],
 ] as const) {
-  test.skip(`slice 28: the plate's words ${beside ? "stand beside" : "come before"} its photographs at ${width} px`, async ({
+  test.skip(`slice 34: the plate's words ${beside ? "stand beside" : "come before"} its photographs at ${width} px`, async ({
     page,
     isMobile,
   }) => {
@@ -230,7 +230,7 @@ for (const [width, beside] of [
 // From 768 to 1023 px the batch's three photographs stand in one row, each
 // 3:4 and each photograph whole in its well, uncropped (ADR-262).
 for (const width of [768, 1023]) {
-  test.skip(`slice 28: the plate's three photographs stand whole in one row at ${width} px`, async ({
+  test.skip(`slice 34: the plate's three photographs stand whole in one row at ${width} px`, async ({
     page,
     isMobile,
   }) => {
@@ -263,7 +263,7 @@ for (const width of [768, 1023]) {
   })
 }
 
-test.skip("slice 28: See the new batch lists the batch, named on a pill that removes it", async ({
+test.skip("slice 34: See the new batch lists the batch, named on a pill that removes it", async ({
   page,
 }) => {
   await page.goto("/")
