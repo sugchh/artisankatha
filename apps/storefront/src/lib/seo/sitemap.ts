@@ -1,3 +1,4 @@
+import type { AvailabilityState } from "@artisankatha/shared"
 import type { MetadataRoute } from "next"
 
 import { isHandle } from "@/lib/piece"
@@ -5,25 +6,28 @@ import { absoluteUrl } from "@/lib/seo/canonical"
 
 // The one sitemap and the robots file, as plain functions over what the cached reads return, so
 // the rules are tested without a backend. The sitemap lists the home, the shop, every category a
-// shopper may see and every piece in the stall, each by a handle a page answers for: Medusa takes
-// any text as a handle, and one with an "&" would break the file's XML. It names no dates: the stall keeps no date of a
-// piece's last change, and a made-up date is worse than none. The store's own catalogue brings
-// each piece's date, and leaves a sold piece out, in slice 28 (ADR 0104).
+// shopper may see and every piece the shop lists, each by a handle a page answers for: Medusa
+// takes any text as a handle, and one with an "&" would break the file's XML. A sold piece stays
+// out, as the old store leaves it out: the shop doesn't list one, and this rule holds whatever
+// read feeds it. A reserved or made-to-order piece can still be bought, so it stays. The file
+// names no dates: the old first case dates every entry, and it waits for the information pages
+// (slice 46, ADR 0104).
 
 export type SitemapInput = Readonly<{
-  pieces: readonly Readonly<{ handle: string }>[]
+  pieces: readonly Readonly<{ handle: string; availability?: AvailabilityState }>[]
   categories: readonly Readonly<{ handle: string }>[]
 }>
 
 export function sitemapFor(origin: string, input: SitemapInput): MetadataRoute.Sitemap {
   const entry = (path: string) => ({ url: absoluteUrl(origin, path) })
-  const handles = (rows: SitemapInput["pieces"]) =>
+  const handles = (rows: readonly Readonly<{ handle: string }>[]) =>
     rows.map(({ handle }) => handle).filter(isHandle)
+  const listed = input.pieces.filter(({ availability }) => availability !== "sold_out")
   return [
     entry("/"),
     entry("/shop"),
     ...handles(input.categories).map((handle) => entry(`/shop/${handle}`)),
-    ...handles(input.pieces).map((handle) => entry(`/products/${handle}`)),
+    ...handles(listed).map((handle) => entry(`/products/${handle}`)),
   ]
 }
 

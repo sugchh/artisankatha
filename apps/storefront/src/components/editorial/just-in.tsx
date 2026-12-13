@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils"
 // (ADR 0073). So the fifth and sixth cards are hidden outside 640 to 767 px, and their photographs,
 // which wait until a card nears the screen, are never fetched.
 // The old store lets every photograph here wait, since the plate's photographs fill the first
-// screen. This plate has none until slice 28, so Just in's first row sits in a phone's first
+// screen. This plate has none until slice 34, so Just in's first row sits in a phone's first
 // screen, and its photographs are fetched as the shop's are: the first of them is the home's LCP.
 const JUST_IN_PIECES = 6
 const SEE_ALL = "See everything new"

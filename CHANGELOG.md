@@ -8,10 +8,13 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 - The backend runs Medusa 2.23.1, so Admin draws with React 19 and no longer carries React Router's three advisories.
 - `setup-store` makes the store from the business record: it names the sales channel and the publishable key "ArtisanKatha Storefront", writes only what is missing, and ends by printing `MEDUSA_PUBLISHABLE_KEY=…`. With `-- --check` it writes nothing, names what a run would make, and exits 1 while anything is missing. In production it refuses to invent a warehouse and says what to enter in Admin.
+- The shop, each kind of piece, Just in, the not-found page's and the empty bag's newest pieces, and the sitemap leave out a piece that has sold out. Its own page still opens and says it has sold.
+- A piece whose handle is longer than 100 characters, or holds anything but lower-case letters, digits and hyphens, no longer shows in the shop, since its page couldn't open.
 
 ### Security
 
 - A cart's line can no longer be deleted through another cart's address (Medusa 2.23.1).
+- A made-up shop address no longer makes the backend read every piece from Postgres: the backend works each listing out from one copy of the pieces that it keeps in Redis.
 
 ## [0.2.0] - 2026-12-12
 

@@ -17,7 +17,7 @@ import { addToBag, changeBagLine, updateBag } from "./bag"
 // The old actions/bag.test.ts, whole since lesson 83 brought Update my bag's cases (ADR 0087). Each
 // add answers the bag drawer's words, as there (ADR 0079), its two notes from how Medusa delivers
 // the bag (ADR 0084), and its Checkout from the session (ADR 0092). Three old add cases wait: the
-// pause (slice 47), and cash on delivery read from each piece's facts (slice 28); the one that
+// pause (slice 47), and cash on delivery read from each piece's facts (slice 32); the one that
 // steps the quantity by a post is left out (ADR 0078). Each press on a bag line answers what it
 // did, at the line (ADR 0085). One Update my bag case waits for the code of a held piece (slice
 // 58). The reads, the SDK, the request's headers, the session and the cookie are stubbed: each case
@@ -187,7 +187,7 @@ describe("addToBag", () => {
     })
   })
 
-  it.skip("slice 28: reads the bag's other pieces before the write, so the drawer answers cash on delivery for the whole bag", async () => {
+  it.skip("slice 32: reads the bag's other pieces before the write, so the drawer answers cash on delivery for the whole bag", async () => {
     // Slice 27's catalogue makes the basket made to order and not for cash on delivery, read for
     // every piece in the bag before the write.
     bag.mockResolvedValue(toBag(StoreCart.parse(answer("cart_open").cart)))
@@ -198,7 +198,7 @@ describe("addToBag", () => {
     })
   })
 
-  it.skip("slice 28: writes nothing when the bag's pieces cannot be read, and says the add failed", async () => {
+  it.skip("slice 32: writes nothing when the bag's pieces cannot be read, and says the add failed", async () => {
     // Slice 27 reads the bag's pieces before the write; here that read fails.
     bag.mockResolvedValue(toBag(StoreCart.parse(answer("cart_open").cart)))
 

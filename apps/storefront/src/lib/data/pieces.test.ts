@@ -1,3 +1,4 @@
+import { CatalogResult } from "@artisankatha/shared"
 import { FetchError } from "@medusajs/js-sdk"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -8,6 +9,7 @@ import { reportFailure } from "@/lib/report"
 import {
   readAvailable,
   readCatalog,
+  readListedPieces,
   readNewest,
   readPiece,
   readSimilar,
@@ -41,22 +43,49 @@ const store = vi.mocked(readStore)
 const cartId = vi.mocked(readCartId)
 const REGION = "reg_01KB2Z6X4Q8MJ3T5V7W9Y0A1C2"
 
+/** A card as GET /store/catalog answers it. */
+const card = (handle: string, over: Record<string, unknown> = {}) => ({
+  id: `prod_${handle}`,
+  handle,
+  title: `Piece ${handle}`,
+  image: { url: `https://media.test/${handle}.webp`, alt: `Piece ${handle}` },
+  price_paise: 75_000,
+  stock_nature: "small_batch",
+  availability: "in_stock",
+  available_quantity: 3,
+  updated_at: "2026-12-01T09:00:00.000Z",
+  ...over,
+})
+
+/** A page of a listing as GET /store/catalog answers it, with these cards. */
+const answer = (cards: readonly unknown[], over: Record<string, unknown> = {}) => ({
+  cards,
+  total: cards.length,
+  page: 1,
+  page_size: 24,
+  page_count: cards.length === 0 ? 0 : 1,
+  facets: { type: [], price: [] },
+  applied: { category: null, type: [], price: [], sort: "newest" },
+  ...over,
+})
+
+/** What each Store API path answers in a case: the region, an empty listing, and no product. */
+let answers: Record<string, unknown> = {}
+
 beforeEach(() => {
   vi.clearAllMocks()
+  answers = { "/store/regions": { regions: [{ id: REGION }] }, "/store/catalog": answer([]) }
   store.mockImplementation(
-    async (_schema, path) =>
-      (path === "/store/regions"
-        ? { regions: [{ id: REGION }] }
-        : { products: [], count: 0 }) as never
+    async (_schema, path) => (answers[path] ?? { products: [], count: 0 }) as never
   )
 })
 
 describe("the catalogue's reads", () => {
-  it("keep the stall for an hour under the catalogue's tag, and the region under the settings'", async () => {
+  it("keep a listing for an hour under the catalogue's tag", async () => {
     await readCatalog()
 
-    expect(cacheTag.mock.calls).toEqual([["catalog"], ["settings"]])
-    expect(cacheLife.mock.calls).toEqual([["hours"], ["hours"]])
+    expect(cacheTag.mock.calls).toEqual([["catalog"]])
+    expect(cacheLife.mock.calls).toEqual([["hours"]])
   })
 
   it("keep a piece under the catalogue's tag, and read nothing for a handle of the wrong shape", async () => {
@@ -81,105 +110,92 @@ describe("the catalogue's reads", () => {
     expect(store).toHaveBeenCalled()
     for (const call of store.mock.calls) expect(call[3]).toBeUndefined()
   })
+})
 
-  it("list the stall newest first, and pieces saved in the same moment by their handle", async () => {
-    const product = (handle: string, created_at: string) => ({
-      handle,
-      title: handle,
-      created_at,
-      variants: [{ calculated_price: { calculated_amount: 750 } }],
+describe("readCatalog", () => {
+  it("asks the catalogue route for the listing, and checks the answer with the shared schema", async () => {
+    await readCatalog({ category: "textiles", type: ["saree", "stole"], price: ["under-1000"] })
+
+    expect(store).toHaveBeenCalledExactlyOnceWith(CatalogResult, "/store/catalog", {
+      category: "textiles",
+      type: ["saree", "stole"],
+      price: ["under-1000"],
     })
-    store.mockImplementation(
-      async (_schema, path) =>
-        (path === "/store/regions"
-          ? { regions: [{ id: REGION }] }
-          : {
-              products: [
-                product("c-earlier", "2026-12-01T09:00:00.000Z"),
-                product("b-later", "2026-12-01T10:00:00.000Z"),
-                product("a-earlier", "2026-12-01T09:00:00.000Z"),
-              ],
-              count: 3,
-            }) as never
-    )
-
-    const { cards, total } = await readCatalog()
-
-    expect(cards.map((piece) => piece.handle)).toEqual(["b-later", "a-earlier", "c-earlier"])
-    expect(total).toBe(3)
   })
 
-  it("ask Medusa for each piece's categories, and list one category from the same read", async () => {
-    const product = (handle: string, ...categories: string[]) => ({
-      handle,
-      title: handle,
-      created_at: "2026-12-01T09:00:00.000Z",
-      categories: categories.map((category) => ({ handle: category })),
-      variants: [{ calculated_price: { calculated_amount: 750 } }],
-    })
-    store.mockImplementation(
-      async (_schema, path) =>
-        (path === "/store/regions"
-          ? { regions: [{ id: REGION }] }
-          : {
-              products: [
-                product("a-stole", "textiles"),
-                product("b-owl", "art"),
-                product("c-bare"),
-              ],
-              count: 3,
-            }) as never
-    )
+  it("leaves a default out of the query, so one listing has one cache entry", async () => {
+    await readCatalog({ type: [], price: [], sort: "newest", page: 1 })
+    await readCatalog({ sort: "price_asc", page: 2 })
 
-    const { cards, total } = await readCatalog({ category: "textiles" })
-
-    expect(cards.map((piece) => piece.handle)).toEqual(["a-stole"])
-    expect(total).toBe(1)
-    const stallRead = store.mock.calls.find(([, path]) => path === "/store/products")
-    // The whole relation: Medusa drops a field under it, such as "categories.handle", in silence.
-    expect(stallRead?.[2]?.fields).toContain(",*categories,")
-    // No category in the query: the filter is the storefront's, over the one cached read.
-    expect(stallRead?.[2]).not.toHaveProperty("category_id")
+    expect(store.mock.calls.map(([, , query]) => query)).toEqual([
+      {},
+      { sort: "price_asc", page: 2 },
+    ])
   })
 
-  it("ask Medusa for a piece's categories with the piece, as the whole relation", async () => {
-    await readPiece("sabai-basket")
+  it("keeps a facet's first 20 values and drops one over 100 characters, so the route never refuses an address", async () => {
+    const many = Array.from({ length: 25 }, (_, index) => `type-${index}`)
+    await readCatalog({ type: many, price: ["x".repeat(101)] })
 
-    const pieceRead = store.mock.calls.find(([, path]) => path === "/store/products")
-    expect(pieceRead?.[2]).toMatchObject({ handle: "sabai-basket", limit: 1 })
-    expect(pieceRead?.[2]?.fields).toContain(",*categories,")
+    expect(store.mock.calls.map(([, , query]) => query)).toEqual([{ type: many.slice(0, 20) }])
   })
 
-  it("ask Medusa for each piece's product type, and filter by it from the same read", async () => {
-    const product = (handle: string, type: string | null) => ({
-      handle,
-      title: handle,
-      created_at: "2026-12-01T09:00:00.000Z",
-      type: type === null ? null : { value: type },
-      variants: [{ calculated_price: { calculated_amount: 450 } }],
-    })
-    store.mockImplementation(
-      async (_schema, path) =>
-        (path === "/store/regions"
-          ? { regions: [{ id: REGION }] }
-          : {
-              products: [
-                product("a-diary", "Diary"),
-                product("b-tray", "Tray"),
-                product("c-bare", null),
-              ],
-              count: 3,
-            }) as never
+  it("hands each card to the page as a piece: its handle, title, price and first photograph", async () => {
+    const facets = {
+      type: [{ key: "saree", label: "Saree", count: 1 }],
+      price: [{ key: "under-1000", label: "Under ₹1,000", count: 1 }],
+    }
+    answers["/store/catalog"] = answer(
+      [card("kantha-stole"), card("dokra-owl", { image: null, price_paise: 120_000 })],
+      { total: 26, page: 2, page_count: 2, facets }
     )
 
-    const { cards, facets } = await readCatalog({ type: ["diary"] })
+    expect(await readCatalog({ page: 2 })).toEqual({
+      cards: [
+        {
+          handle: "kantha-stole",
+          title: "Piece kantha-stole",
+          price: 75_000,
+          photo: "https://media.test/kantha-stole.webp",
+        },
+        { handle: "dokra-owl", title: "Piece dokra-owl", price: 120_000, photo: null },
+      ],
+      total: 26,
+      page: 2,
+      page_size: 24,
+      page_count: 2,
+      facets,
+    })
+  })
+})
 
-    expect(cards.map((piece) => piece.handle)).toEqual(["a-diary"])
-    expect(facets.type.map(({ key }) => key)).toEqual(["diary", "tray"])
-    const stallRead = store.mock.calls.find(([, path]) => path === "/store/products")
-    // The whole relation, as with the categories.
-    expect(stallRead?.[2]?.fields).toContain(",*type,")
-    expect(stallRead?.[2]).not.toHaveProperty("type_id")
+describe("readListedPieces", () => {
+  it("walks the shop's pages, asked as the shop asks them, and gives each piece's handle and stock", async () => {
+    const pages: Record<number, unknown> = {
+      1: answer([card("c"), card("b")], { total: 5, page_count: 3 }),
+      2: answer([card("a", { availability: "made_to_order" })], { page: 2, page_count: 3 }),
+      3: answer([card("z")], { page: 3, page_count: 3 }),
+    }
+    store.mockImplementation(
+      async (_schema, _path, query) => pages[Number(query?.page ?? 1)] as never
+    )
+
+    expect(await readListedPieces()).toEqual([
+      { handle: "c", availability: "in_stock" },
+      { handle: "b", availability: "in_stock" },
+      { handle: "a", availability: "made_to_order" },
+      { handle: "z", availability: "in_stock" },
+    ])
+    expect(store.mock.calls.map(([, path, query]) => [path, query])).toEqual([
+      ["/store/catalog", {}],
+      ["/store/catalog", { page: 2 }],
+      ["/store/catalog", { page: 3 }],
+    ])
+  })
+
+  it("asks once for a shop of one page, or of none", async () => {
+    expect(await readListedPieces()).toEqual([])
+    expect(store).toHaveBeenCalledOnce()
   })
 })
 
@@ -193,8 +209,7 @@ describe("readSimilar", () => {
   })
 
   it("works a piece's similar pieces out of the cached stall and categories, asking for no piece", async () => {
-    const answers: Record<string, unknown> = {
-      "/store/regions": { regions: [{ id: REGION }] },
+    Object.assign(answers, {
       "/store/product-categories": {
         product_categories: [{ name: "Art", handle: "art", description: null }],
       },
@@ -207,8 +222,7 @@ describe("readSimilar", () => {
         ],
         count: 4,
       },
-    }
-    store.mockImplementation(async (_schema, path) => answers[path] as never)
+    })
 
     const similar = await readSimilar("c-mask")
 
@@ -236,31 +250,15 @@ describe("readSimilar", () => {
 })
 
 describe("readNewest", () => {
-  const product = (handle: string, created_at: string) => ({
-    handle,
-    title: handle,
-    created_at,
-    variants: [{ calculated_price: { calculated_amount: 750 } }],
-  })
-
-  it("gives the stall's newest pieces, as many as asked, from the cached read", async () => {
-    store.mockImplementation(
-      async (_schema, path) =>
-        (path === "/store/regions"
-          ? { regions: [{ id: REGION }] }
-          : {
-              products: ["a", "b", "c", "d", "e"].map((handle, day) =>
-                product(handle, `2026-12-0${day + 1}T09:00:00.000Z`)
-              ),
-              count: 5,
-            }) as never
-    )
+  it("gives the shop's newest pieces, as many as asked, from the listing's first page", async () => {
+    answers["/store/catalog"] = answer(["e", "d", "c", "b", "a"].map((handle) => card(handle)))
 
     expect((await readNewest(4)).map((piece) => piece.handle)).toEqual(["e", "d", "c", "b"])
-    expect(cacheTag.mock.calls).toEqual([["catalog"], ["settings"]])
+    expect(store).toHaveBeenCalledExactlyOnceWith(CatalogResult, "/store/catalog", {})
+    expect(cacheTag.mock.calls).toEqual([["catalog"]])
   })
 
-  it("leaves the row out when the stall can't be read, reported by its label alone", async () => {
+  it("leaves the row out when the listing can't be read, reported by its label alone", async () => {
     const down = new FetchError("Service Unavailable", "Service Unavailable", 503)
     store.mockRejectedValue(down)
     expect(await readNewest(4)).toEqual([])

@@ -15,6 +15,8 @@ import {
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
 
+import { iso } from "./dates"
+
 // The order view (ADR 0101): one read of the order through Query, shaped into the shared view that
 // the order's page renders. It belongs to no module: it reads the order, its lines and address,
 // its payments with their refunds, and its fulfilments, which Medusa's own Store API routes don't
@@ -58,7 +60,6 @@ const ORDER_FIELDS = [
   "fulfillments.canceled_at",
 ] as const
 
-const iso = (value: string | Date) => new Date(value).toISOString()
 const isoOrNull = (value: string | Date | null | undefined) => (value ? iso(value) : null)
 
 /**

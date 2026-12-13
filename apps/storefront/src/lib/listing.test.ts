@@ -21,7 +21,7 @@ import {
   withoutChip,
 } from "./listing"
 
-// The store's own file until the old lib/listing.test.ts comes whole with slice 28 (ADR 0052): it
+// The store's own file until the old lib/listing.test.ts comes whole with slice 42 (ADR 0110): it
 // imports the old catalogue answer's fixtures. pageWindow's cases are the old file's, word for
 // word. hasPage is the store's own: the old listing page writes the rule inline. The panel's cases
 // are the old file's over the store's two facets, and the one for a value the answer doesn't list

@@ -129,7 +129,7 @@ describe("parseSearchTerm", () => {
   it("cuts a query to the length the catalogue contract takes", () => {
     const term = parseSearchTerm({ q: `${"a".repeat(CATALOG_QUERY_MAX)}bcd` })
     expect(term).toBe("a".repeat(CATALOG_QUERY_MAX))
-    // The old line that the catalogue contract takes the term comes back with slice 28 (ADR 0053).
+    // The old line that the catalogue contract takes the term comes back with slice 42 (ADR 0110).
   })
 })
 

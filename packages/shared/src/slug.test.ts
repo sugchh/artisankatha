@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { SLUG_PATTERN, slugify } from "./slug"
+import { SLUG_PATTERN, isProductHandle, slugify } from "./slug"
 
 // One rule for every URL value the store derives from a display value: the
 // state slugs, the item type facet and the craft handles alike.
@@ -28,5 +28,15 @@ describe("SLUG_PATTERN", () => {
     expect(SLUG_PATTERN.test("hand--fan")).toBe(false)
     expect(SLUG_PATTERN.test("-fan")).toBe(false)
     expect(SLUG_PATTERN.test("hand fan")).toBe(false)
+  })
+})
+
+describe("isProductHandle", () => {
+  it("takes the slug's pattern up to 100 characters, and refuses a longer one or another script", () => {
+    expect(isProductHandle("dokra-owl")).toBe(true)
+    expect(isProductHandle("a".repeat(100))).toBe(true)
+    expect(isProductHandle("a".repeat(101))).toBe(false)
+    expect(isProductHandle("सबाई-टोकरी")).toBe(false)
+    expect(isProductHandle("Dokra-Owl")).toBe(false)
   })
 })

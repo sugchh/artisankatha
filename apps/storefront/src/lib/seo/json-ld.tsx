@@ -50,7 +50,7 @@ const NEW_CONDITION = "https://schema.org/NewCondition"
 /**
  * A piece as a Product with its one Offer. Its availability is the stock line's: out of stock at
  * none left, in stock while some are left or nothing caps the count (ADR 0076). The stall's own
- * catalogue says which pieces are made to order, and has variants with SKUs, from slice 28.
+ * catalogue says which pieces are made to order, and has variants with SKUs, from slice 32.
  */
 export function productJsonLd(piece: PieceDetail, available: Available, origin: string) {
   return {

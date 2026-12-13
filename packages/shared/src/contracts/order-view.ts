@@ -1,9 +1,9 @@
 import { z } from "zod"
 
 import type { AddressLike } from "../address"
-import { paise } from "../money"
 import { ORDER_STAGES, ORDER_STEPS, ORDER_STEP_STATES } from "../order"
 import { PAYMENT_PROVIDERS } from "../payment"
+import { PaiseAmount } from "./paise"
 
 // The order view: GET /store/customers/me/orders/:id answers it to the order's own customer, and
 // the order's page renders it (ADR 0101). The order link (slice 68) will answer the same view
@@ -12,9 +12,6 @@ import { PAYMENT_PROVIDERS } from "../payment"
 // the sums, the delivery promise frozen on the order, the timeline's steps, the parcel and the
 // invoice once they exist, and each refund with the day it started. The backend answers the
 // promise, the confirmation, the parcel and the invoice as nothing until the slices that make them.
-
-/** An amount in paise: a whole number, never below nought. */
-const PaiseAmount = z.int().nonnegative().transform(paise)
 
 const OrderViewItem = z.object({
   title: z.string(),

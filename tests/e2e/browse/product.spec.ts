@@ -22,20 +22,20 @@ import {
 // of a client link and the store's own cases at the end run. The rest wait for their slice: the
 // buy column under the pinned row for slice 23, the delivery check for slice 40, and every case
 // that reads a piece's facts (its craft and place, its stock, an assorted design, a made-to-order
-// piece, a sold one) for slice 27 (ADR 0067). The buy bar's other two cases read the line over its
-// button, the saree's chosen option or the bedspread's terms, so they wait for slice 27 too, and
+// piece, a sold one) for slices 41 and 32 (ADR 0067, ADR 0110). The buy bar's other two cases read the line over its
+// button, the saree's chosen option or the bedspread's terms, so they wait for slice 32 too, and
 // the store's own bar cases stand in on a piece of one variant and on a batch (ADR 0080). The gallery's two band cases name each thumbnail by its shot ("Up
-// close."), so they wait for slice 27 too, and the store's own case for the band stands in until
+// close."), so they wait for slice 32 too, and the store's own case for the band stands in until
 // then (ADR 0068); the one at 639 px expects a square well, where the old store's was 4:5
-// (ADR 0070). The lightbox's case waits for slice 27 too, since it reads a small batch's caption:
+// (ADR 0070). The lightbox's case waits for slice 32 too, since it reads a small batch's caption:
 // the store's own lightbox case stands in, and zooms as the old one does (ADR 0069, ADR 0072).
 // The first case's Similar pieces read each card's craft and place, so the store's own case for
-// the row stands in until slice 27 too. The old bag.spec.ts's View bag cases open a piece by its
+// the row stands in until slice 41. The old bag.spec.ts's View bag cases open a piece by its
 // stock line, "1 left in this batch", so the store's own buy row cases stand in for them until
-// slice 27 as well, with revalidate.spec.ts's buy row case (ADR 0076). The old bag.spec.ts's
+// slice 32 as well, with revalidate.spec.ts's buy row case (ADR 0076). The old bag.spec.ts's
 // quantity case runs since lesson 80 (ADR 0084), and the store's own quantity cases stay for the
 // words beside the stepper once the bag holds some (ADR 0078). Its first drawer case reads a
-// piece's craft and place, so the store's own drawer case stands in until slice 27 (ADR 0079).
+// piece's craft and place, so the store's own drawer case stands in until slice 41 (ADR 0079).
 //
 // The product journey (04 T4.5, E.4.4, E.3, E.7, E.9): the seeded pieces the
 // CI stack publishes, browsed through Caddy, in the four demo states the
@@ -101,7 +101,7 @@ async function offersOf(page: Page): Promise<Offer[]> {
   return offers["@type"] === "AggregateOffer" ? offers.offers : [offers]
 }
 
-test.skip("slice 27: a product page shows the piece, its provenance, its price and its live stock, and the option chosen", async ({
+test.skip("slice 41: a product page shows the piece, its provenance, its price and its live stock, and the option chosen", async ({
   page,
   isMobile,
 }) => {
@@ -259,7 +259,7 @@ test.skip("slice 27: a product page shows the piece, its provenance, its price a
 /** The screen's height in the gallery's band journeys. */
 const BAND_HEIGHT = 900
 
-test.skip("slice 27: from 640 to 767 px the gallery's thumbnails run in a row under a photograph no taller than 60 % of the screen, with no dots", async ({
+test.skip("slice 32: from 640 to 767 px the gallery's thumbnails run in a row under a photograph no taller than 60 % of the screen, with no dots", async ({
   page,
   isMobile,
 }) => {
@@ -293,7 +293,7 @@ test.skip("slice 27: from 640 to 767 px the gallery's thumbnails run in a row un
   }
 })
 
-test.skip("slice 27: at 639 px the gallery keeps the phone's dots under a square photograph", async ({
+test.skip("slice 32: at 639 px the gallery keeps the phone's dots under a square photograph", async ({
   page,
   isMobile,
 }) => {
@@ -312,7 +312,7 @@ test.skip("slice 27: at 639 px the gallery keeps the phone's dots under a square
   expect(well.height).toBeCloseTo(well.width, 0)
 })
 
-test.skip("slice 27: the price, the stock line and the buy row follow ?variant= in the server's own HTML", async ({
+test.skip("slice 32: the price, the stock line and the buy row follow ?variant= in the server's own HTML", async ({
   page,
 }) => {
   await page.goto(SAREE)
@@ -357,7 +357,7 @@ test.skip("slice 27: the price, the stock line and the buy row follow ?variant= 
   await expectAccessible(page)
 })
 
-test.skip("slice 27: an assorted design captions its first photograph and says what you receive", async ({
+test.skip("slice 32: an assorted design captions its first photograph and says what you receive", async ({
   page,
   isMobile,
 }) => {
@@ -379,7 +379,7 @@ test.skip("slice 27: an assorted design captions its first photograph and says w
   await expectAccessible(page)
 })
 
-test.skip("slice 27: a made-to-order piece states its lead time and its terms as facts", async ({
+test.skip("slice 32: a made-to-order piece states its lead time and its terms as facts", async ({
   page,
 }) => {
   await page.goto(BEDSPREAD)
@@ -413,7 +413,7 @@ test.skip("slice 27: a made-to-order piece states its lead time and its terms as
 const topsOf = (locators: readonly Locator[]) =>
   Promise.all(locators.map(async (locator) => (await locator.boundingBox())?.y ?? Number.NaN))
 
-test.skip("slice 27: a sold one-of-a-kind piece leads with having found a home over its muted price, a way on to more of its craft and its record, then similar pieces, with nothing to buy and no craft passage", async ({
+test.skip("slice 41: a sold one-of-a-kind piece leads with having found a home over its muted price, a way on to more of its craft and its record, then similar pieces, with nothing to buy and no craft passage", async ({
   page,
   isMobile,
 }) => {
@@ -571,7 +571,7 @@ test.skip("slice 23: from 1024 px the buy column stays 24 px under the pinned ro
   }
 })
 
-test.skip("slice 27: View larger, and the photograph itself, open the lightbox, which steps through the photographs and closes on Escape", async ({
+test.skip("slice 32: View larger, and the photograph itself, open the lightbox, which steps through the photographs and closes on Escape", async ({
   page,
   isMobile,
 }) => {
@@ -751,7 +751,7 @@ test.skip("slice 27: View larger, and the photograph itself, open the lightbox, 
   await expect(photo).toBeFocused()
 })
 
-test.skip("slice 27: on a phone the buy bar pins the price and Add to bag to the first screen and adds the piece; from 768px there is none", async ({
+test.skip("slice 32: on a phone the buy bar pins the price and Add to bag to the first screen and adds the piece; from 768px there is none", async ({
   page,
   isMobile,
 }) => {
@@ -802,7 +802,7 @@ test.skip("slice 27: on a phone the buy bar pins the price and Add to bag to the
   await expect(banner.getByRole("link", { name: /^Bag/ })).toHaveAccessibleName(/1 piece/)
 })
 
-test.skip("slice 27: on a phone the bar names a made-to-order piece's terms or the chosen option 12px over Add to bag, and a one-variant piece's bar is the button alone", async ({
+test.skip("slice 32: on a phone the bar names a made-to-order piece's terms or the chosen option 12px over Add to bag, and a one-variant piece's bar is the button alone", async ({
   page,
   isMobile,
 }) => {
@@ -840,7 +840,7 @@ test.skip("slice 27: on a phone the bar names a made-to-order piece's terms or t
 // bar grows with its words, its line kept to one line, and the room it
 // takes is its own, so the page's end scrolls clear of it at any size and
 // a keyboard walk leaves no control entirely behind it.
-test.skip("slice 27: on a phone with the text enlarged, the bar's line stays one line, no focused control is entirely behind the bar, and the page's end scrolls clear of it", async ({
+test.skip("slice 32: on a phone with the text enlarged, the bar's line stays one line, no focused control is entirely behind the bar, and the page's end scrolls clear of it", async ({
   page,
   isMobile,
 }) => {
@@ -1014,7 +1014,7 @@ test("from 640 to 1023 px the gallery's thumbnails run in a row under a square p
   isMobile,
 }) => {
   test.skip(isMobile, "the band is wider than the phone's 360 px")
-  // The two old band cases above wait for each thumbnail's name by its shot (slice 27).
+  // The two old band cases above wait for each thumbnail's name by its shot (slice 32).
   for (const width of [639, 640, 1023]) {
     await page.setViewportSize({ width, height: BAND_HEIGHT })
     await page.goto(DIARY)
@@ -1041,7 +1041,7 @@ test("View larger and each photograph open the lightbox on the photograph shown,
   page,
   isMobile,
 }) => {
-  // The old case above also reads a small batch's caption, which waits for slice 27.
+  // The old case above also reads a small batch's caption, which waits for slice 32.
   await page.goto(DIARY)
   const main = page.getByRole("main")
   const viewLarger = main.getByRole("button", { name: "View larger", exact: true })

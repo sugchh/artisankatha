@@ -21,7 +21,7 @@ import {
 // The old repo's test, brought in lesson 98 (ADR 0104). A piece is the store's own
 // (lib/piece.fixtures.ts) and its stock is what the stall can sell now (ADR 0076); the old
 // catalogue answer gave each variant a SKU and an availability. Cases wait for what comes later:
-// a piece's variants and made to order (slice 28), the Blog (70) and a piece's reviews (75).
+// a piece's variants and made to order (slice 32), the Blog (70) and a piece's reviews (75).
 
 const ORIGIN = "https://artisankatha.test"
 
@@ -55,7 +55,7 @@ describe("articleJsonLd", () => {
 
 describe("productJsonLd", () => {
   it("writes a Product with its one Offer, the brand, the origin and the condition", () => {
-    // No SKU: the store reads none until its own catalogue (slice 28).
+    // No SKU: the store reads none until the catalogue's product route (slice 32).
     expect(productJsonLd(pieceDetail(), 3, ORIGIN)).toEqual({
       "@context": "https://schema.org",
       "@type": "Product",
@@ -93,8 +93,8 @@ describe("productJsonLd", () => {
     expect(data).toMatchObject({ image: [] })
   })
 
-  it.skip("slice 28: wraps differing prices in an AggregateOffer, each offer at its variant's URL", () => {
-    // @ts-expect-error slice 28 brings a piece's variants
+  it.skip("slice 32: wraps differing prices in an AggregateOffer, each offer at its variant's URL", () => {
+    // @ts-expect-error slice 32 brings a piece's variants
     const dto = pieceDetail({ variants: [{ id: "v1" }, { id: "v2" }] })
     expect(productJsonLd(dto, 3, ORIGIN)).toMatchObject({
       offers: {
@@ -117,8 +117,8 @@ describe("productJsonLd", () => {
     })
   })
 
-  it.skip("slice 28: maps made to order to PreOrder", () => {
-    // @ts-expect-error slice 28 says which pieces are made to order
+  it.skip("slice 32: maps made to order to PreOrder", () => {
+    // @ts-expect-error slice 32 says which pieces are made to order
     const dto = pieceDetail({ madeToOrder: true })
     expect(productJsonLd(dto, 3, ORIGIN)).toMatchObject({
       offers: { availability: "https://schema.org/PreOrder" },

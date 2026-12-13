@@ -6,7 +6,7 @@ import type { StockLine } from "@/lib/piece"
 import { StockLineView } from "./stock-line"
 
 // The stock line under a piece's price, as the server draws it. The old store's cases for it are in
-// product-page.test.tsx, which comes with slice 28 (ADR 0052), so the store's own stand in, with
+// product-page.test.tsx, which comes with slice 32 (ADR 0110), so the store's own stand in, with
 // the old cases' markup checks (ADR 0077).
 const draw = (line: StockLine) => renderToStaticMarkup(<StockLineView line={line} />)
 

@@ -1,4 +1,4 @@
-import { CATALOG_QUERY_MAX, CATALOG_SORTS, type CatalogSort } from "../contracts/catalog"
+import { CATALOG_QUERY_MAX, CATALOG_SORTS, type CatalogSort } from "./listing"
 
 // A listing's address, read and written in one place. `parseListingParams` turns the search
 // params that Next.js hands a page into the state the listing applies: its facet values, an

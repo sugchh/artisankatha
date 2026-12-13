@@ -56,7 +56,7 @@ export {
 export { RegisterBody, type RegisterBodyOutput } from "./contracts/registration"
 export { SignInBody, type SignInBodyOutput } from "./contracts/password"
 export { PaymentAttemptBody, type PaymentAttemptAnswer } from "./contracts/payment-attempt"
-export { SLUG_PATTERN, slugify } from "./slug"
+export { HANDLE_MAX, SLUG_PATTERN, isProductHandle, slugify } from "./slug"
 export {
   PRICE_BANDS,
   STOCK_NATURES,
@@ -108,11 +108,30 @@ export {
   type OrderViewStepDTO,
 } from "./contracts/order-view"
 export {
+  CATALOG_FACET_VALUES_MAX,
   CATALOG_PAGE_SIZE,
   CATALOG_QUERY_MAX,
   CATALOG_SORTS,
+  CATALOG_VALUE_MAX,
   type CatalogSort,
+} from "./catalogue/listing"
+export {
+  CatalogCard,
+  CatalogQuery,
+  CatalogResult,
+  ProductHandle,
+  type CatalogCardDTO,
+  type CatalogFacetValueDTO,
+  type CatalogQueryInput,
+  type CatalogResultDTO,
 } from "./contracts/catalog"
+export {
+  AVAILABILITY_STATES,
+  availabilityStateOf,
+  sellableCount,
+  type AvailabilityInput,
+  type AvailabilityState,
+} from "./catalogue/availability"
 export {
   FACET_KEYS,
   hasFilters,

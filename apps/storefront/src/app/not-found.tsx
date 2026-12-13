@@ -64,8 +64,8 @@ export default function NotFound() {
 
 /**
  * Just in's row, read at request time, after the part above it, which needs no read. Next.js
- * carries the not-found page in every page's answer, so this read runs with every page: one read
- * of the cached stall, which every shopper shares.
+ * carries the not-found page in every page's answer, so this read runs with every page: the
+ * shop's first page, one cache entry that every shopper shares.
  */
 async function NewestPieces() {
   return (

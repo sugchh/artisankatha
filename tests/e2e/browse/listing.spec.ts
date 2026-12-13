@@ -183,7 +183,7 @@ test.skip("slice 4: a filter and a sort are one GET form, and every state is a U
 // storefront's count route; a choice that matches nothing reads "No pieces
 // match" and applies nothing; once applied, the toolbar counts exactly what
 // the button stated. In the seeded Home and living every diary is under
-// ₹1,000 (board 3.11 draws the same). Until the crafts come (slice 27) the
+// ₹1,000 (board 3.11 draws the same). Until the crafts come (slice 41) the
 // sheet has no Craft group, and until each item type has its plural the
 // button counts pieces, "Show 9 pieces", where the old one names the type,
 // "Show 9 diaries" (ADR 0065).
@@ -347,7 +347,7 @@ test("from 1440px the facet panel applies a ticked box at once", async ({ page, 
   await expectAccessible(page)
 })
 
-test.skip("slice 27: from 1440px the facet panel's craft group disables a craft with no pieces under the filter", async ({
+test.skip("slice 41: from 1440px the facet panel's craft group disables a craft with no pieces under the filter", async ({
   page,
   isMobile,
 }) => {
@@ -530,7 +530,7 @@ function cardFor(page: Page, href: string): Locator {
   return cards(page).filter({ has: page.locator(`a[href="${href}"]`) })
 }
 
-test.skip("slice 27: a small batch's card counts what is left, and a made-to-order card shows only its badge", async ({
+test.skip("slice 34: a small batch's card counts what is left, and a made-to-order card shows only its badge", async ({
   page,
 }) => {
   await page.goto("/shop/textiles")
@@ -661,7 +661,7 @@ test("the server writes the filters into the same GET form, whole", async ({ pag
   )
 })
 
-test.skip("slice 27: the server writes the craft facet's boxes into the same GET form", async ({
+test.skip("slice 41: the server writes the craft facet's boxes into the same GET form", async ({
   page,
 }) => {
   const html = await (await page.request.get("/shop")).text()

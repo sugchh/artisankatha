@@ -1,0 +1,171 @@
+import { paise } from "@artisankatha/shared"
+import type { MedusaContainer } from "@medusajs/framework/types"
+
+import { forgetShownPieces, shownPieces } from "../load"
+import type { ShownPiece } from "../shape"
+
+// The copy of the shown pieces in Redis, and the copy each process holds (ADR 0110), with a Redis
+// of a Map's making that counts its reads. The load from Postgres is a stand-in that counts its
+// calls: the route's own test reads Postgres for real. Each case names a database of its own, since
+// the process keeps its copy by database between cases.
+
+function fakeRedis() {
+  const values = new Map<string, string>()
+  const expiries = new Map<string, number>()
+  const reads: string[] = []
+  return {
+    values,
+    expiries,
+    reads,
+    async get(key: string) {
+      reads.push(key)
+      return values.get(key) ?? null
+    },
+    async set(key: string, value: string, _mode: "EX", seconds: number) {
+      values.set(key, value)
+      expiries.set(key, seconds)
+      return "OK" as const
+    },
+    async incr(key: string) {
+      const next = Number(values.get(key) ?? "0") + 1
+      values.set(key, String(next))
+      return next
+    },
+  }
+}
+
+const closed = async () => {
+  throw new Error("Connection is closed.")
+}
+const broken = { get: closed, set: closed, incr: closed }
+
+/** A container whose config names a database, as Medusa's own does. */
+const backendOf = (database: string) =>
+  ({
+    resolve: () => ({
+      projectConfig: { databaseUrl: `postgres://postgres@127.0.0.1:5434/${database}` },
+    }),
+  }) as unknown as MedusaContainer
+
+function shown(handle: string): ShownPiece {
+  return {
+    card: {
+      id: `prod_${handle}`,
+      handle,
+      title: handle,
+      image: null,
+      price_paise: paise(95000),
+      stock_nature: "small_batch",
+      availability: "in_stock",
+      available_quantity: 2,
+      updated_at: "2026-12-01T10:00:00.000Z",
+    },
+    created_at: "2026-12-01T10:00:00.000Z",
+    type: { key: "figurine", label: "Figurine" },
+    categories: ["art"],
+  }
+}
+const owl = shown("dokra-owl")
+const horse = shown("dokra-horse")
+
+const counted = (pieces: readonly ShownPiece[]) => jest.fn(async () => [...pieces])
+
+describe("shownPieces", () => {
+  it("loads once, keeps the copy for an hour, and answers the next read from it", async () => {
+    const redis = fakeRedis()
+    const load = counted([owl])
+    const scope = backendOf("keeps")
+
+    expect(await shownPieces(scope, redis as never, load)).toEqual([owl])
+    expect(await shownPieces(scope, redis as never, load)).toEqual([owl])
+    expect(load).toHaveBeenCalledTimes(1)
+    expect([...redis.expiries.values()]).toEqual([3600])
+  })
+
+  it("reads the copy once for each generation, and then only the generation", async () => {
+    const redis = fakeRedis()
+    const scope = backendOf("reads")
+    await shownPieces(scope, redis as never, counted([owl]))
+    await shownPieces(scope, redis as never, counted([owl]))
+
+    const copies = redis.reads.filter((key) => key.includes(":shown:"))
+    expect(copies).toEqual(["catalog:127.0.0.1:5434/reads:shown:0"])
+    expect(redis.reads.filter((key) => key.endsWith(":generation"))).toHaveLength(2)
+  })
+
+  it("loads once for requests that arrive together", async () => {
+    const redis = fakeRedis()
+    const load = counted([owl])
+    const scope = backendOf("together")
+
+    const answers = await Promise.all([
+      shownPieces(scope, redis as never, load),
+      shownPieces(scope, redis as never, load),
+    ])
+    expect(answers).toEqual([[owl], [owl]])
+    expect(load).toHaveBeenCalledTimes(1)
+  })
+
+  it("loads again after a forget, and a load begun before the forget writes a copy nobody reads", async () => {
+    const redis = fakeRedis()
+    const scope = backendOf("forgets")
+    await shownPieces(scope, redis as never, counted([owl]))
+    await forgetShownPieces(scope, redis as never)
+
+    // Admin saves a change while this load reads Postgres: its forget lands mid-load.
+    const overtaken = jest.fn(async () => {
+      await forgetShownPieces(scope, redis as never)
+      return [owl]
+    })
+    expect(await shownPieces(scope, redis as never, overtaken)).toEqual([owl])
+
+    const fresh = counted([horse])
+    expect(await shownPieces(scope, redis as never, fresh)).toEqual([horse])
+    expect(fresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("takes the place of a copy that isn't JSON or isn't the shape this code writes", async () => {
+    for (const [database, text] of [
+      ["not-json", "{"],
+      ["old-shape", JSON.stringify([{ handle: "dokra-owl", price_paise: 95000 }])],
+      ["odd-piece", JSON.stringify({ saved_at: Date.now(), pieces: [{ card: { id: 1 } }] })],
+    ] as const) {
+      const redis = fakeRedis()
+      const scope = backendOf(database)
+      redis.values.set(`catalog:127.0.0.1:5434/${database}:shown:0`, text)
+      const load = counted([horse])
+
+      expect(await shownPieces(scope, redis as never, load)).toEqual([horse])
+      expect(load).toHaveBeenCalledTimes(1)
+      const copy = JSON.parse(redis.values.get(`catalog:127.0.0.1:5434/${database}:shown:0`)!)
+      expect(copy.pieces).toEqual([horse])
+    }
+  })
+
+  it("keeps one copy for each database, so two backends on one Redis never share pieces", async () => {
+    const redis = fakeRedis()
+    const store = backendOf("store")
+    const tests = backendOf("store_e2e")
+    await shownPieces(store, redis as never, counted([owl]))
+
+    expect(await shownPieces(tests, redis as never, counted([horse]))).toEqual([horse])
+    await forgetShownPieces(tests, redis as never)
+    expect(await shownPieces(store, redis as never, counted([horse]))).toEqual([owl])
+  })
+
+  it("answers from Postgres when Redis fails, once for requests together, and a forget that fails throws nothing", async () => {
+    const load = counted([owl, horse])
+    const scope = backendOf("broken")
+
+    const answers = await Promise.all([
+      shownPieces(scope, broken as never, load),
+      shownPieces(scope, broken as never, load),
+    ])
+    expect(answers).toEqual([
+      [owl, horse],
+      [owl, horse],
+    ])
+    expect(load).toHaveBeenCalledTimes(1)
+    await expect(forgetShownPieces(scope, broken as never)).resolves.toBeUndefined()
+  })
+})

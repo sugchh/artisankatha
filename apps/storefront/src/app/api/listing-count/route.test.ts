@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { CatalogResult } from "@/lib/catalogue"
+import type { Listing } from "@/lib/catalogue"
 import { readCategory } from "@/lib/data/category"
 import { readCatalog } from "@/lib/data/pieces"
 import { reportFailure } from "@/lib/report"
@@ -11,7 +11,7 @@ import { GET } from "./route"
 // and one category (ADR 0065). The old route also words the button, "Show 9 diaries". This one
 // answers the number alone, and the sheet words it. The old cases for a craft page and a search
 // wait for those pages, with the old addresses (ADR 0011). The case for a category with no page is
-// the store's own: a stall piece carries its Private categories too.
+// the store's own: such a category gets no count, and costs the catalogue no read.
 
 vi.mock("@/lib/data/pieces", () => ({ readCatalog: vi.fn() }))
 vi.mock("@/lib/data/category", () => ({ readCategory: vi.fn() }))
@@ -27,7 +27,7 @@ const get = (search: string) =>
   GET(new Request(`http://localhost:3000/api/listing-count?${search}`))
 
 /** A listing as readCatalog answers it, with `total` pieces that match. */
-const answer = (total: number): CatalogResult => ({
+const answer = (total: number): Listing => ({
   cards: [],
   total,
   page: 1,

@@ -1,0 +1,489 @@
+import { CatalogQuery } from "@artisankatha/shared"
+
+// @ts-expect-error slice 32 brings the product page's answer
+import { productDto, resolveCatalog } from "../resolver"
+// @ts-expect-error slice 32 brings the publish gate, which runs between the row and the piece
+import { toPiece, toShownPiece, type CatalogContext, type ShownPiece } from "../shape"
+
+// The shaper over product rows as Query returns them, with `created_at` a
+// Date: the shown piece keeps it as ISO 8601 to the millisecond, so `newest`
+// is creation order within one arrival day, in the listings and in the
+// similar pieces (ADR-88). The seed creates several pieces within one second,
+// and the rows below are the seeded sarees of the CI stack on 2026-09-29.
+
+// The store's shaper takes the row and its stock in one step (ADR 0110): this type, the context and
+// shown() below say so. The old shaper ran the publish gate between two steps (slice 32).
+type ProductRow = Parameters<typeof toShownPiece>[0]
+
+const CHANNEL = "sc_storefront"
+const WAREHOUSE = "sloc_warehouse"
+const OWNER = {
+  kind: "user",
+  ref: "Owner answer, 2026-09-27",
+  confirmed_at: "2026-09-27T10:00:00Z",
+} as const
+
+const context: CatalogContext = { storefront_sales_channel_id: CHANNEL, stock: {} }
+
+/** The stock Medusa's getVariantAvailability would count for a row: its levels at the studio. */
+function stockOf(candidate: ProductRow): CatalogContext["stock"] {
+  return Object.fromEntries(
+    (candidate.variants ?? []).map((variant) => {
+      const levels = (variant as unknown as StockedVariant).inventory_items.flatMap(
+        (item) => item.inventory.location_levels
+      )
+      const level = levels.find((one) => one.location_id === WAREHOUSE)
+      return [variant!.id, level ? level.stocked_quantity - level.reserved_quantity : 0]
+    })
+  )
+}
+type StockedVariant = Readonly<{
+  inventory_items: readonly Readonly<{
+    inventory: Readonly<{
+      location_levels: readonly Readonly<{
+        location_id: string
+        stocked_quantity: number
+        reserved_quantity: number
+      }>[]
+    }>
+  }>[]
+}>
+
+// A Kantha saree that passes every rule of the gate, created at `createdAt`.
+function row(handle: string, createdAt: Date, number: number): ProductRow {
+  const imageId = `img_${handle}`
+  return {
+    id: `prod_${handle}`,
+    handle,
+    title: handle.replace(/-/g, " "),
+    subtitle: null,
+    description: "A saree with a floral border.",
+    status: "published",
+    hs_code: "5208",
+    created_at: createdAt,
+    updated_at: createdAt,
+    type: { id: "ptyp_saree", value: "Saree", metadata: { v: 1, sku_code: "SAR" } },
+    collection: null,
+    categories: [
+      {
+        id: "pcat_textiles",
+        name: "Textiles",
+        handle: "textiles",
+        is_active: true,
+        is_internal: false,
+        rank: 0,
+      },
+    ],
+    images: [{ id: imageId, url: `https://media.example/${handle}-1.webp`, rank: 0 }],
+    sales_channels: [{ id: CHANNEL }],
+    shipping_profile: { id: "sp_default" },
+    product_details: {
+      updated_at: createdAt,
+      craft_key: "kantha",
+      state_code: "in-wb",
+      district: "Birbhum",
+      origin_confidence: "craft_association",
+      whats_included: { items: [{ quantity: 1, item: "saree" }], excludes: [] },
+      stock_nature: "small_batch",
+      dispatch_days_min: 1,
+      dispatch_days_max: 2,
+      materials: ["cotton"],
+      specs: [{ key: "saree_length", value: "5.5", unit: "m" }],
+      gst_rate_class: "apparel_threshold",
+      image_notes: [
+        {
+          image_id: imageId,
+          alt: "The saree spread out in daylight",
+          shot_type: "hero",
+          is_actual_piece: true,
+          source: "operator_photo",
+          licence: "Owner's own photograph",
+          credit: null,
+        },
+      ],
+      sources: {
+        state_code: OWNER,
+        district: OWNER,
+        origin_confidence: OWNER,
+        "materials.cotton": OWNER,
+        "specs.saree_length": OWNER,
+      },
+    },
+    variants: [
+      {
+        id: `variant_${handle}`,
+        title: "One size",
+        sku: `KANTHA-SAR-${String(number).padStart(3, "0")}`,
+        manage_inventory: true,
+        allow_backorder: false,
+        weight: 400,
+        length: 30,
+        height: 5,
+        width: 20,
+        options: [{ value: "One size", option: { title: "Size" } }],
+        calculated_price: { calculated_amount: 3200 },
+        inventory_items: [
+          {
+            required_quantity: 1,
+            inventory: {
+              id: `iitem_${handle}`,
+              location_levels: [
+                { location_id: WAREHOUSE, stocked_quantity: 3, reserved_quantity: 0 },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  } as unknown as ProductRow
+}
+
+// A row that fails the gate names its blockers, so a broken fixture says why.
+function shown(candidate: ProductRow): ShownPiece {
+  const result = toShownPiece(candidate, { ...context, stock: stockOf(candidate) })
+  if (!result) throw new Error(`${candidate.handle} is not shown`)
+  return result
+}
+
+const seeded = [
+  row("yellow-floral-stripe-saree", new Date("2026-09-29T14:58:57.412Z"), 1),
+  row("cream-multicolour-floral-saree", new Date("2026-09-29T14:58:58.050Z"), 2),
+  row("peach-teal-floral-saree", new Date("2026-09-29T14:58:58.926Z"), 3),
+  row("purple-white-floral-saree", new Date("2026-09-29T14:58:59.015Z"), 4),
+  row("teal-magenta-floral-vine-saree", new Date("2026-09-29T14:58:59.108Z"), 5),
+  row("vermilion-floral-band-saree", new Date("2026-09-29T14:58:59.201Z"), 6),
+].map(shown)
+
+const newestFirst = [
+  "vermilion-floral-band-saree",
+  "teal-magenta-floral-vine-saree",
+  "purple-white-floral-saree",
+  "peach-teal-floral-saree",
+  "cream-multicolour-floral-saree",
+  "yellow-floral-stripe-saree",
+]
+
+describe("toShownPiece", () => {
+  it("keeps the creation time Query returns as a Date as ISO 8601 to the millisecond", () => {
+    expect(seeded.at(-1)?.created_at).toBe("2026-09-29T14:58:59.201Z")
+  })
+
+  // The sitemap's lastModified (04 E.9): a piece's page changes when the
+  // operator edits the product (title, description, photographs) or saves
+  // its listing details (the facts), so the card carries the later of the
+  // two rows' updated_at.
+  function edited(product: string, details: string): ProductRow {
+    const saree = row("vermilion-floral-band-saree", new Date("2026-09-29T14:58:59.201Z"), 6)
+    return {
+      ...saree,
+      updated_at: new Date(product),
+      product_details: { ...saree.product_details!, updated_at: new Date(details) },
+    } as unknown as ProductRow
+  }
+
+  it("dates the card by its details' save when that came after the product's edit", () => {
+    const piece = shown(edited("2026-09-29T14:58:59.201Z", "2026-09-30T08:15:00.120Z"))
+    expect(piece.card.updated_at).toBe("2026-09-30T08:15:00.120Z")
+  })
+
+  it("dates the card by the product's edit when that came after the details' save", () => {
+    const piece = shown(edited("2026-10-01T05:30:00.007Z", "2026-09-30T08:15:00.120Z"))
+    expect(piece.card.updated_at).toBe("2026-10-01T05:30:00.007Z")
+  })
+})
+
+// The two-variant saree of issue #23 with its variants in the order Query
+// returned them, which nothing orders (issue #161): the gate, the checklist,
+// `seed-preview` and the product page read a piece's variants from here.
+
+type SareeVariant = Readonly<{ sku: string; title: string; variant_rank: number; created_at: Date }>
+
+function twoVariantSaree(variants: readonly SareeVariant[]): ProductRow {
+  const saree = row("yellow-floral-stripe-saree", new Date("2026-09-29T14:58:57.400Z"), 17)
+  // @ts-expect-error slice 32 brings a piece's variants
+  const [template] = saree.variants
+  return {
+    ...saree,
+    variants: variants.map((variant) => ({
+      ...template,
+      ...variant,
+      id: `variant_${variant.sku}`,
+      options: [{ value: variant.title, option: { title: "Blouse piece" } }],
+    })),
+  } as unknown as ProductRow
+}
+
+const notIncluded = { sku: "KANTHA-SAR-017", title: "Not included" }
+const included = { sku: "KANTHA-SAR-018", title: "Included" }
+
+function orderOf(candidate: ProductRow) {
+  const piece = toPiece(candidate, context)
+  return {
+    // @ts-expect-error slice 32 brings a piece's variants
+    input: piece.input.product.variants.map((variant) => variant.sku),
+    // @ts-expect-error slice 32 brings a piece's variants
+    row: piece.row.variants.map((variant) => variant.sku),
+    // @ts-expect-error slice 32 brings a piece's variants
+    shown: toShownPiece(piece, context)?.variants.map((variant) => variant.title),
+  }
+}
+
+describe("a piece's variants", () => {
+  it.skip("slice 32: read in the order Admin ranks them, whatever order Query returns them in", () => {
+    const saree = twoVariantSaree([
+      { ...included, variant_rank: 1, created_at: new Date("2026-09-29T14:58:57.412Z") },
+      { ...notIncluded, variant_rank: 0, created_at: new Date("2026-09-29T14:58:57.413Z") },
+    ])
+    expect(orderOf(saree)).toEqual({
+      input: ["KANTHA-SAR-017", "KANTHA-SAR-018"],
+      row: ["KANTHA-SAR-017", "KANTHA-SAR-018"],
+      shown: ["Not included", "Included"],
+    })
+  })
+
+  it.skip("slice 32: read in creation order when their ranks tie, as the dev database held the saree's on 2026-09-29", () => {
+    const saree = twoVariantSaree([
+      { ...included, variant_rank: 0, created_at: new Date("2026-09-29T14:58:57.413Z") },
+      { ...notIncluded, variant_rank: 0, created_at: new Date("2026-09-29T14:58:57.412Z") },
+    ])
+    expect(orderOf(saree)).toEqual({
+      input: ["KANTHA-SAR-017", "KANTHA-SAR-018"],
+      row: ["KANTHA-SAR-017", "KANTHA-SAR-018"],
+      shown: ["Not included", "Included"],
+    })
+  })
+
+  it.skip("slice 32: read by id when their ranks tie and they were created in the same millisecond", () => {
+    const createdAt = new Date("2026-09-29T14:58:57.412Z")
+    const saree = twoVariantSaree([
+      { ...included, variant_rank: 0, created_at: createdAt },
+      { ...notIncluded, variant_rank: 0, created_at: createdAt },
+    ])
+    expect(orderOf(saree).row).toEqual(["KANTHA-SAR-017", "KANTHA-SAR-018"])
+  })
+})
+
+describe("newest first over shaped pieces", () => {
+  it("lists pieces created within one second in creation order, not by handle", () => {
+    const result = resolveCatalog(seeded, CatalogQuery.parse({}))
+    expect(result.cards.map((card) => card.handle)).toEqual(newestFirst)
+  })
+
+  it.skip("slice 32: offers the similar pieces in creation order, not by handle", () => {
+    const yellow = seeded[0]!
+    // @ts-expect-error slice 32 brings the product page's answer
+    expect(productDto(yellow, seeded).similar.map((card) => card.handle)).toEqual(
+      newestFirst.slice(0, 4)
+    )
+  })
+
+  it("lists pieces created on different days by time, not by the name of the weekday", () => {
+    const pieces = [
+      row("wednesday-saree", new Date("2026-09-30T06:00:00.000Z"), 1),
+      row("thursday-saree", new Date("2026-10-01T06:00:00.000Z"), 2),
+    ].map(shown)
+    const result = resolveCatalog(pieces, CatalogQuery.parse({}))
+    expect(result.cards.map((card) => card.handle)).toEqual(["thursday-saree", "wednesday-saree"])
+  })
+})
+
+describe("availability with other shoppers' holds", () => {
+  const stole = row("kantha-stole-indigo", new Date("2026-09-29T15:00:00.000Z"), 7)
+  const held = (holds: Record<string, number>) => {
+    const piece = toPiece(stole, { ...context, holds })
+    // @ts-expect-error slice 58 brings the payment holds
+    const result = toShownPiece(piece, { ...context, holds })
+    if (!result) throw new Error("the stole is not shown")
+    return result
+  }
+
+  it.skip("slice 58: reads stock alone when no holds are passed, as the cached catalogue does", () => {
+    // @ts-expect-error slice 58 brings a piece's variants with their holds
+    const [variant] = shown(stole).variants
+    expect(variant).toMatchObject({ availability: "in_stock", available_quantity: 3 })
+  })
+
+  it.skip("slice 58: subtracts the units other shoppers hold and is temporarily reserved when they take the last one", () => {
+    // @ts-expect-error slice 58 brings a piece's variants with their holds
+    const [partly] = held({ "iitem_kantha-stole-indigo": 2 }).variants
+    expect(partly).toMatchObject({ availability: "in_stock", available_quantity: 1 })
+
+    const piece = held({ "iitem_kantha-stole-indigo": 3 })
+    // @ts-expect-error slice 58 brings a piece's variants with their holds
+    expect(piece.variants[0]).toMatchObject({
+      availability: "temporarily_reserved",
+      available_quantity: 0,
+    })
+    expect(piece.card).toMatchObject({
+      availability: "temporarily_reserved",
+      available_quantity: 0,
+    })
+  })
+
+  it.skip("slice 58: is sold out, not reserved, when stock itself is gone, and ignores holds on other items", () => {
+    const sold = {
+      ...stole,
+      variants: [
+        {
+          // @ts-expect-error slice 58 brings a piece's variants with their holds
+          ...stole.variants[0],
+          inventory_items: [
+            {
+              required_quantity: 1,
+              inventory: {
+                id: "iitem_kantha-stole-indigo",
+                location_levels: [
+                  { location_id: WAREHOUSE, stocked_quantity: 1, reserved_quantity: 1 },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    } as unknown as ProductRow
+    const piece = toShownPiece(
+      toPiece(sold, { ...context, holds: { "iitem_kantha-stole-indigo": 1 } }),
+      // @ts-expect-error slice 58 brings the payment holds
+      { ...context, holds: { "iitem_kantha-stole-indigo": 1 } }
+    )
+    // @ts-expect-error slice 58 brings a piece's variants with their holds
+    expect(piece?.variants[0]).toMatchObject({ availability: "sold_out", available_quantity: 0 })
+
+    // @ts-expect-error slice 58 brings a piece's variants with their holds
+    const [other] = held({ iitem_other: 5 }).variants
+    expect(other).toMatchObject({ availability: "in_stock", available_quantity: 3 })
+  })
+})
+
+// The store's own cases for the shaper as lesson 103 brings it: the card a listing draws, read
+// from the product, its facts and the stock Medusa counts in the storefront's channel.
+describe("toShownPiece before the publish gate", () => {
+  type Variant = NonNullable<NonNullable<ProductRow["variants"]>[number]>
+  const variant = (id: string, rupees: number | null, extra: Partial<Variant> = {}): Variant => ({
+    id,
+    manage_inventory: true,
+    allow_backorder: false,
+    calculated_price: { calculated_amount: rupees },
+    ...extra,
+  })
+  const basket = (extra: Partial<ProductRow> = {}): ProductRow => ({
+    id: "prod_basket",
+    handle: "sabai-basket",
+    title: "Sabai basket",
+    created_at: new Date("2026-12-01T10:00:00.000Z"),
+    updated_at: new Date("2026-12-01T10:00:00.000Z"),
+    type: { value: "Storage basket" },
+    categories: [
+      { handle: "home-and-living", rank: 1, is_active: true, is_internal: false },
+      { handle: "staff-picks", rank: 0, is_active: true, is_internal: true },
+      { handle: "old-stock", rank: 2, is_active: false, is_internal: false },
+      { handle: "gifts", rank: 0, is_active: true, is_internal: false },
+    ],
+    images: [
+      { url: "https://media.example/basket-2.webp", rank: 1 },
+      { url: "https://media.example/basket-1.webp", rank: 0 },
+    ],
+    sales_channels: [{ id: CHANNEL }],
+    product_details: null,
+    variants: [variant("variant_large", 1450), variant("variant_small", 950)],
+    ...extra,
+  })
+  const stocked = (stock: CatalogContext["stock"]) => ({ ...context, stock })
+  const BOTH = { variant_large: 2, variant_small: 1 }
+
+  it("draws the card from the lowest price, the first photograph and the title", () => {
+    const piece = toShownPiece(basket(), stocked(BOTH))
+
+    expect(piece?.card).toEqual({
+      id: "prod_basket",
+      handle: "sabai-basket",
+      title: "Sabai basket",
+      image: { url: "https://media.example/basket-1.webp", alt: "Sabai basket" },
+      price_paise: 95000,
+      stock_nature: "small_batch",
+      availability: "in_stock",
+      available_quantity: 3,
+      updated_at: "2026-12-01T10:00:00.000Z",
+    })
+  })
+
+  it("keeps the public categories in Admin's order, and keys the item type by its name", () => {
+    const piece = toShownPiece(basket(), stocked(BOTH))
+
+    expect(piece?.categories).toEqual(["gifts", "home-and-living"])
+    expect(piece?.type).toEqual({ key: "storage-basket", label: "Storage basket" })
+    expect(toShownPiece(basket({ type: null }), stocked(BOTH))?.type).toBeNull()
+    expect(toShownPiece(basket({ type: { value: "—" } }), stocked(BOTH))?.type).toBeNull()
+  })
+
+  it("shows no piece outside the storefront's channel, and none without a price in the region", () => {
+    expect(
+      toShownPiece(basket({ sales_channels: [{ id: "sc_wholesale" }] }), stocked(BOTH))
+    ).toBeNull()
+    expect(toShownPiece(basket({ sales_channels: null }), stocked(BOTH))).toBeNull()
+    const unpriced = basket({ variants: [variant("variant_large", null)] })
+    expect(toShownPiece(unpriced, stocked(BOTH))).toBeNull()
+  })
+
+  it("shows no piece whose handle the store's addresses refuse, so no card links to a page that can't open", () => {
+    expect(toShownPiece(basket({ handle: "a".repeat(100) }), stocked(BOTH))).not.toBeNull()
+    const refused = ["a".repeat(101), "सबाई-टोकरी", "Sabai-Basket", "sabai basket"]
+    expect(refused.map((handle) => toShownPiece(basket({ handle }), stocked(BOTH)))).toEqual(
+      refused.map(() => null)
+    )
+  })
+
+  it("is sold out when the stall can sell none, and made to order when its facts say so", () => {
+    expect(
+      toShownPiece(basket(), stocked({ variant_large: 0, variant_small: 0 }))?.card
+    ).toMatchObject({
+      availability: "sold_out",
+      available_quantity: 0,
+    })
+    expect(
+      toShownPiece(basket(), stocked({ variant_large: -1, variant_small: 0 }))?.card
+    ).toMatchObject({ availability: "sold_out", available_quantity: 0 })
+
+    const madeToOrder = basket({
+      product_details: { stock_nature: "made_to_order", updated_at: "2026-12-02T08:00:00.000Z" },
+    })
+    expect(toShownPiece(madeToOrder, stocked(BOTH))?.card).toMatchObject({
+      stock_nature: "made_to_order",
+      availability: "made_to_order",
+      available_quantity: 3,
+      updated_at: "2026-12-02T08:00:00.000Z",
+    })
+  })
+
+  it("states no count for a variant whose stock isn't managed or that takes orders past it", () => {
+    const unmanaged = basket({
+      variants: [
+        variant("variant_large", 1450, { manage_inventory: false }),
+        variant("variant_small", 950),
+      ],
+    })
+    expect(
+      toShownPiece(unmanaged, stocked({ variant_large: 0, variant_small: 0 }))?.card
+    ).toMatchObject({ availability: "in_stock", available_quantity: null })
+
+    const backordered = basket({
+      variants: [variant("variant_small", 950, { allow_backorder: true })],
+    })
+    expect(toShownPiece(backordered, stocked({ variant_small: 0 }))?.card).toMatchObject({
+      availability: "in_stock",
+      available_quantity: null,
+    })
+
+    // Medusa answers null for a variant with no inventory item: it can be sold too.
+    expect(
+      toShownPiece(basket(), stocked({ variant_large: null, variant_small: 1 }))?.card
+    ).toMatchObject({ availability: "in_stock", available_quantity: null })
+  })
+
+  it("reads a facts row the shared schema refuses as the defaults, so the listing still answers", () => {
+    const odd = basket({
+      product_details: { stock_nature: "rented", updated_at: "2026-12-02T08:00:00.000Z" },
+    })
+    expect(toShownPiece(odd, stocked(BOTH))?.card.stock_nature).toBe("small_batch")
+  })
+})

@@ -1,0 +1,136 @@
+import {
+  CATALOG_PAGE_SIZE,
+  PRICE_BANDS,
+  priceBandOf,
+  type CatalogFacetValueDTO,
+  type CatalogQueryInput,
+  type CatalogResultDTO,
+} from "@artisankatha/shared"
+
+import type { ShownPiece } from "./shape"
+
+// The catalogue's answer, worked out over the pieces of one load: pure functions, so the route
+// reads the pieces once and these filter, count, sort and cut a page (ADR 0110). A listing holds
+// the pieces that can be bought, in stock or made to order. A sold piece stays at its own address
+// and leaves every listing. The craft facet joins these with the crafts (slice 41), and a search
+// with slice 42.
+
+type Facet = "type" | "price"
+type FacetValue = Readonly<{ key: string; label: string }>
+
+/**
+ * One definition for each facet: the value a piece holds, which the filter and the counts both
+ * read. A piece without an item type holds no value of that facet.
+ */
+const FACETS: Readonly<Record<Facet, (piece: ShownPiece) => FacetValue | null>> = {
+  type: (piece) => piece.type,
+  price: (piece) => priceBandOf(piece.card.price_paise),
+}
+const FACET_NAMES = Object.keys(FACETS) as Facet[]
+
+/**
+ * Whether a piece passes one facet's filter. With nothing ticked every piece does. With values
+ * ticked, a piece passes when it holds one of them: ticks in one facet widen the listing.
+ */
+function passes(piece: ShownPiece, facet: Facet, query: CatalogQueryInput): boolean {
+  const ticked = query[facet]
+  if (ticked.length === 0) return true
+  const value = FACETS[facet](piece)
+  return value !== null && ticked.includes(value.key)
+}
+
+const isSold = (piece: ShownPiece) => piece.card.availability === "sold_out"
+
+/** Whether a piece belongs to the listing before any facet's filter: its category, unsold. */
+function inScope(piece: ShownPiece, query: CatalogQueryInput): boolean {
+  if (isSold(piece)) return false
+  return query.category === undefined || piece.categories.includes(query.category)
+}
+
+/**
+ * A facet's values with their counts. A value counts the pieces it would show under every other
+ * facet's filter but not its own, so a ticked value never hides its neighbours' counts. A value
+ * that any piece in the listing holds stays, at zero when the other filters leave it none. The
+ * value most pieces hold comes first, whatever the filters, then the rest by name, so no value
+ * moves while the shopper narrows the listing.
+ */
+function countFacet(
+  scoped: readonly ShownPiece[],
+  facet: Facet,
+  query: CatalogQueryInput
+): CatalogFacetValueDTO[] {
+  const others = FACET_NAMES.filter((other) => other !== facet)
+  const tallies = new Map<string, { key: string; label: string; count: number; held: number }>()
+  for (const piece of scoped) {
+    const value = FACETS[facet](piece)
+    if (value === null) continue
+    const tally = tallies.get(value.key) ?? {
+      key: value.key,
+      label: value.label,
+      count: 0,
+      held: 0,
+    }
+    tally.held += 1
+    if (others.every((other) => passes(piece, other, query))) tally.count += 1
+    tallies.set(value.key, tally)
+  }
+  return [...tallies.values()]
+    .sort((a, b) => b.held - a.held || a.label.localeCompare(b.label, "en"))
+    .map(({ key, label, count }) => ({ key, label, count }))
+}
+
+/** The price facet: the four bands in price order, each with its count, at zero too. */
+function countPrices(
+  scoped: readonly ShownPiece[],
+  query: CatalogQueryInput
+): CatalogFacetValueDTO[] {
+  const counted = new Map(countFacet(scoped, "price", query).map((value) => [value.key, value]))
+  return PRICE_BANDS.map(({ key, label }) => counted.get(key) ?? { key, label, count: 0 })
+}
+
+/**
+ * The listing's order. The newest first is by the moment Medusa saved each piece, then by handle,
+ * so pieces saved in one moment keep one order. Two pieces at one price go by name.
+ */
+function compare(sort: CatalogQueryInput["sort"]): (a: ShownPiece, b: ShownPiece) => number {
+  const byName = (a: ShownPiece, b: ShownPiece) => a.card.title.localeCompare(b.card.title, "en")
+  switch (sort) {
+    case "newest":
+      return (a, b) =>
+        b.created_at.localeCompare(a.created_at) || a.card.handle.localeCompare(b.card.handle)
+    case "price_asc":
+      return (a, b) => a.card.price_paise - b.card.price_paise || byName(a, b)
+    case "price_desc":
+      return (a, b) => b.card.price_paise - a.card.price_paise || byName(a, b)
+  }
+}
+
+/**
+ * One page of a listing: the pieces in its scope that pass every facet's filter, in the sort order,
+ * cut into pages after the sort, so page 2 goes on where page 1 ended. A page past the last has no
+ * cards. The facets count over the same pieces before their filters.
+ */
+export function resolveCatalog(
+  pieces: readonly ShownPiece[],
+  query: CatalogQueryInput
+): CatalogResultDTO {
+  const scoped = pieces.filter((piece) => inScope(piece, query))
+  const matched = scoped
+    .filter((piece) => FACET_NAMES.every((facet) => passes(piece, facet, query)))
+    .sort(compare(query.sort))
+  const start = (query.page - 1) * CATALOG_PAGE_SIZE
+  return {
+    cards: matched.slice(start, start + CATALOG_PAGE_SIZE).map((piece) => piece.card),
+    total: matched.length,
+    page: query.page,
+    page_size: CATALOG_PAGE_SIZE,
+    page_count: Math.ceil(matched.length / CATALOG_PAGE_SIZE),
+    facets: { type: countFacet(scoped, "type", query), price: countPrices(scoped, query) },
+    applied: {
+      category: query.category ?? null,
+      type: query.type,
+      price: query.price,
+      sort: query.sort,
+    },
+  }
+}

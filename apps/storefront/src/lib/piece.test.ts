@@ -57,17 +57,10 @@ describe("toStallPiece", () => {
     variants: [{ calculated_price: { calculated_amount: 450 } }],
   }
 
-  it("names the item type by Medusa's product type: a key for the address, and its name", () => {
-    expect(toStallPiece({ ...product, type: { value: "Spectacle case" } })?.type).toEqual({
-      key: "spectacle-case",
-      label: "Spectacle case",
-    })
-  })
-
-  it("gives no item type to a piece without one, or with a name no address could ask for", () => {
-    expect(toStallPiece(product)?.type).toBeNull()
-    expect(toStallPiece({ ...product, type: null })?.type).toBeNull()
-    expect(toStallPiece({ ...product, type: { value: "साड़ी" } })?.type).toBeNull()
+  it("keeps the handles of a piece's categories, and none for a piece without any", () => {
+    const filed = { ...product, categories: [{ handle: "stationery" }, { handle: "gifts" }] }
+    expect(toStallPiece(filed)?.categories).toEqual(["stationery", "gifts"])
+    expect(toStallPiece(product)?.categories).toEqual([])
   })
 })
 
@@ -75,6 +68,11 @@ describe("isHandle", () => {
   it("accepts lower-case words and digits joined by single hyphens", () => {
     expect(isHandle("dhokra-horse")).toBe(true)
     expect(isHandle("saree-2")).toBe(true)
+  })
+
+  it("accepts a handle of 100 characters and refuses a longer one, which no piece can have", () => {
+    expect(isHandle("a".repeat(100))).toBe(true)
+    expect(isHandle("a".repeat(101))).toBe(false)
   })
 
   it.each(["", "Dhokra-Horse", "dhokra horse", "dhokra--horse", "-horse", "../admin", "a?b=1"])(
@@ -167,7 +165,7 @@ describe("availableOf", () => {
 })
 
 // The old store's availabilityLines cases for a small batch, in its words, with what the stall can
-// sell for the live state: every piece reads as a small batch until slice 28 (ADR 0077).
+// sell for the live state: every piece reads as a small batch until slice 32 (ADR 0077).
 describe("stockLine", () => {
   it("counts a small batch in digits beside the last-few dot while five or fewer are left, and says in stock past the ceiling", () => {
     expect(stockLine(1)).toEqual({ mark: "last-few", lead: "1 left in this batch" })
