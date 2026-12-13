@@ -108,11 +108,30 @@ export {
   type OrderViewStepDTO,
 } from "./contracts/order-view"
 export {
+  CATALOG_FACET_VALUES_MAX,
   CATALOG_PAGE_SIZE,
   CATALOG_QUERY_MAX,
   CATALOG_SORTS,
+  CATALOG_VALUE_MAX,
   type CatalogSort,
+} from "./catalogue/listing"
+export {
+  CatalogCard,
+  CatalogQuery,
+  CatalogResult,
+  ProductHandle,
+  type CatalogCardDTO,
+  type CatalogFacetValueDTO,
+  type CatalogQueryInput,
+  type CatalogResultDTO,
 } from "./contracts/catalog"
+export {
+  AVAILABILITY_STATES,
+  availabilityStateOf,
+  sellableCount,
+  type AvailabilityInput,
+  type AvailabilityState,
+} from "./catalogue/availability"
 export {
   FACET_KEYS,
   hasFilters,
