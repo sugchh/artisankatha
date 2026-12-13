@@ -57,17 +57,10 @@ describe("toStallPiece", () => {
     variants: [{ calculated_price: { calculated_amount: 450 } }],
   }
 
-  it("names the item type by Medusa's product type: a key for the address, and its name", () => {
-    expect(toStallPiece({ ...product, type: { value: "Spectacle case" } })?.type).toEqual({
-      key: "spectacle-case",
-      label: "Spectacle case",
-    })
-  })
-
-  it("gives no item type to a piece without one, or with a name no address could ask for", () => {
-    expect(toStallPiece(product)?.type).toBeNull()
-    expect(toStallPiece({ ...product, type: null })?.type).toBeNull()
-    expect(toStallPiece({ ...product, type: { value: "साड़ी" } })?.type).toBeNull()
+  it("keeps the handles of a piece's categories, and none for a piece without any", () => {
+    const filed = { ...product, categories: [{ handle: "stationery" }, { handle: "gifts" }] }
+    expect(toStallPiece(filed)?.categories).toEqual(["stationery", "gifts"])
+    expect(toStallPiece(product)?.categories).toEqual([])
   })
 })
 

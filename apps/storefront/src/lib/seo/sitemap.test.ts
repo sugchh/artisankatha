@@ -11,10 +11,10 @@ import { robotsFor, sitemapFor } from "./sitemap"
 // and the search out, and names the sitemap.
 //
 // The old repo's test, brought in lesson 98 (ADR 0104). The store's sitemap lists the pages it
-// has: the home, the shop, every category and every piece in the stall, with no dates, since the
-// stall keeps no date of a piece's last change. The old cases wait for what they need: the
-// store's own catalogue with each piece's date and stock (slice 28), the information pages (46,
-// with the crafts of 41) and the Blog (70).
+// has: the home, the shop, every category and every piece the shop lists, with no dates. A
+// piece's stock comes with the catalogue route (lesson 103, ADR 0110), so the sold-piece case runs.
+// The old first case, with each entry's date, waits for the information pages (46, with the
+// crafts of 41), and the Blog's cases for slice 70.
 
 const ORIGIN = "https://artisankatha.test"
 
@@ -81,7 +81,7 @@ describe("sitemapFor", () => {
     expect(urls.filter((url) => url.includes("/reviews"))).toEqual([])
   })
 
-  it.skip("slice 28: leaves a sold piece out, and keeps a reserved or made-to-order one", () => {
+  it("leaves a sold piece out, and keeps a reserved or made-to-order one", () => {
     const input = {
       pieces: [
         { handle: "sold-owl", availability: "sold_out", available_quantity: 0 },
@@ -91,7 +91,8 @@ describe("sitemapFor", () => {
       categories: [],
       crafts: [],
       posts: [],
-    }
+      // A literal, so TypeScript reads each availability as its state and not as any text.
+    } as const
     const urls = sitemapFor(ORIGIN, input).map((entry) => entry.url)
 
     expect(urls).not.toContain(`${ORIGIN}/products/sold-owl`)
