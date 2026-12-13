@@ -319,7 +319,7 @@ medusaIntegrationTestRunner({
         })
       })
 
-      it.skip("slice 30: expires the catalogue before a product_details save answers", async () => {
+      it("expires the catalogue before a product_details save answers", async () => {
         const { status } = await api.post(
           `/admin/products/${piece.product_id}/details`,
           { details: detailsExcluding(["stand"]) },
@@ -330,7 +330,7 @@ medusaIntegrationTestRunner({
         expect(bodies()).toContainEqual(CATALOG)
       })
 
-      it.skip("slice 30: keeps a product_details save when the storefront cannot be reached", async () => {
+      it.skip("slice 32: keeps a product_details save when the storefront cannot be reached", async () => {
         answer = "down"
 
         const { status, data } = await api.post(
@@ -341,6 +341,22 @@ medusaIntegrationTestRunner({
 
         expect(status).toBe(200)
         expect(data.details.whats_included.excludes).toEqual(["box"])
+        expect(bodies()).toContainEqual(CATALOG)
+      })
+
+      // The store's own case, until the facts hold what a piece comes with (slice 32): the save
+      // stands when the storefront is down, since the workflow's last step never throws (ADR 0111).
+      it("keeps a save of a piece's facts when the storefront cannot be reached", async () => {
+        answer = "down"
+
+        const { status, data } = await api.post(
+          `/admin/products/${piece.product_id}/details`,
+          { details: { stock_nature: "one_of_a_kind" } },
+          operator
+        )
+
+        expect(status).toBe(200)
+        expect(data.details.stock_nature).toBe("one_of_a_kind")
         expect(bodies()).toContainEqual(CATALOG)
       })
     })
