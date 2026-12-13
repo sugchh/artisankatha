@@ -1,0 +1,36 @@
+import { z } from "zod"
+
+import { ProductDetailsV1, type ProductDetails } from "../catalogue/details"
+
+// The facts route (ADR 0111): what Admin's facts form posts to POST /admin/products/:id/details,
+// and what that route and GET /admin/products/:id/details answer. The facts are the shared
+// ProductDetailsV1, the one schema of product_details. The backend checks the body with this
+// schema and types its answer with the DTO. A saved fact is the owner's word, so nothing here
+// says where a fact came from (ADR 0112).
+
+/** A SKU the operator set for one of the piece's own variants, trimmed. */
+const VariantSku = z.object({
+  id: z.string().min(1),
+  sku: z.string().trim().min(1).max(64),
+})
+
+export const ProductDetailsBody = z.object({
+  details: ProductDetailsV1,
+  /** Only the variants whose SKU the operator is setting. Empty leaves every SKU as it is. */
+  variants: z.array(VariantSku).default([]),
+})
+
+/** What the form sends. */
+export type ProductDetailsBodyInput = z.input<typeof ProductDetailsBody>
+/** What the route reads, defaults filled. */
+export type ProductDetailsBodyOutput = z.output<typeof ProductDetailsBody>
+
+/** One of the piece's variants, whose SKU field the form fills. */
+export type ProductDetailsVariantDTO = Readonly<{ id: string; title: string; sku: string | null }>
+
+export type ProductDetailsDTO = Readonly<{
+  product_id: string
+  variants: readonly ProductDetailsVariantDTO[]
+  /** The saved facts. Null before the first save, and for a row the schema no longer accepts. */
+  details: ProductDetails | null
+}>
