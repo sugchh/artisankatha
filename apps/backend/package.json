@@ -11,14 +11,14 @@
   },
   "dependencies": {
     "@artisankatha/shared": "*",
-    "@medusajs/admin-sdk": "2.23.1",
-    "@medusajs/cli": "2.23.1",
-    "@medusajs/framework": "2.23.1",
-    "@medusajs/medusa": "2.23.1",
+    "@medusajs/admin-sdk": "2.23.2",
+    "@medusajs/cli": "2.23.2",
+    "@medusajs/framework": "2.23.2",
+    "@medusajs/medusa": "2.23.2",
     "ioredis": "5.11.1"
   },
   "devDependencies": {
-    "@medusajs/test-utils": "2.23.1",
+    "@medusajs/test-utils": "2.23.2",
     "@swc/core": "1.16.30",
     "@swc/jest": "0.2.39",
     "@types/jest": "29.5.14",
