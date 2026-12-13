@@ -1,159 +1,319 @@
-import { logger } from "@medusajs/framework/logger"
 import {
   ProductDetailsV1,
+  SHOT_TYPES,
+  assertPublishable,
   availabilityStateOf,
-  isProductHandle,
+  craftByHandle,
+  readTypeMeta,
+  savedFacts,
   sellableCount,
   slugify,
   toPaise,
-  type CatalogCardDTO,
-  type StockNature,
+  type CatalogShownPieceDTO,
+  type GateContext,
+  type ImageNote,
+  type MalformedDetails,
+  type Paise,
+  type ProductDetails,
+  type ProductStatus,
+  type PublishableInput,
+  type Readiness,
 } from "@artisankatha/shared"
 
 import { iso } from "../../lib/dates"
 
-// One product row from Query, shaped into the piece a listing shows, or into nothing when the
-// storefront may not show it. The catalogue route reads every product once and filters, sorts and
-// counts over these pieces (resolver.ts), so each rule about what a card says lives here, once.
+// One product row from Query, shaped in two steps. toPiece reads the row into the publish gate's
+// input and runs the gate (ADR 0114). toShownPiece shapes a piece the gate shows into what a
+// listing and the piece's own page read, and gives nothing for any other. The catalogue route
+// reads every product once and filters, sorts and counts over the shown pieces (resolver.ts), so
+// each rule about what a card or a piece's page says lives here, once.
 
-/** Everything the shaper reads of a product, as Query names it. */
+/** Everything the shaper and the gate read of a product, as Query names it. */
 export const PIECE_FIELDS = [
   "id",
   "handle",
   "title",
+  "subtitle",
+  "description",
+  "status",
+  "hs_code",
   "created_at",
   "updated_at",
   "type.value",
+  "type.metadata",
+  "categories.id",
+  "categories.name",
   "categories.handle",
   "categories.rank",
   "categories.is_active",
   "categories.is_internal",
+  "images.id",
   "images.url",
   "images.rank",
   "sales_channels.id",
+  "shipping_profile.id",
   "product_details.*",
   "variants.id",
+  "variants.variant_rank",
+  "variants.created_at",
+  "variants.title",
+  "variants.sku",
   "variants.manage_inventory",
   "variants.allow_backorder",
+  "variants.weight",
+  "variants.length",
+  "variants.height",
+  "variants.width",
+  "variants.options.value",
+  "variants.options.option.title",
   "variants.calculated_price.*",
+  "variants.inventory_items.required_quantity",
+  "variants.inventory_items.inventory.location_levels.location_id",
+  "variants.inventory_items.inventory.location_levels.stocked_quantity",
 ] as const
 
 type Ranked = Readonly<{ rank?: number | null }>
+
+type VariantRow = Readonly<{
+  id: string
+  title?: string | null
+  sku?: string | null
+  variant_rank?: number | null
+  created_at?: Date | string | null
+  manage_inventory?: boolean | null
+  allow_backorder?: boolean | null
+  weight?: number | null
+  length?: number | null
+  height?: number | null
+  width?: number | null
+  options?: readonly (Readonly<{
+    value: string
+    option?: Readonly<{ title: string }> | null
+  }> | null)[]
+  calculated_price?: Readonly<{ calculated_amount?: number | null }> | null
+  inventory_items?: readonly (Readonly<{
+    required_quantity?: number | null
+    inventory?: Readonly<{
+      location_levels?: readonly (Readonly<{
+        location_id: string
+        stocked_quantity: number
+      }> | null)[]
+    }> | null
+  }> | null)[]
+}>
 
 /** A product row as Query answers PIECE_FIELDS. Query's dates may be a Date or a string. */
 export type ProductRow = Readonly<{
   id: string
   handle: string
   title: string
+  subtitle?: string | null
+  description?: string | null
+  status: ProductStatus
+  hs_code?: string | null
   created_at: Date | string
   updated_at: Date | string
-  type?: Readonly<{ value: string }> | null
+  type?: Readonly<{ value: string; metadata?: unknown }> | null
   categories?: readonly (
-    (Ranked & Readonly<{ handle: string; is_active: boolean; is_internal: boolean }>) | null
+    | (Ranked &
+        Readonly<{
+          id: string
+          name: string
+          handle: string
+          is_active: boolean
+          is_internal: boolean
+        }>)
+    | null
   )[]
-  images?: readonly ((Ranked & Readonly<{ url: string }>) | null)[] | null
+  images?: readonly ((Ranked & Readonly<{ id: string; url: string }>) | null)[] | null
   sales_channels?: readonly (Readonly<{ id: string }> | null)[] | null
+  shipping_profile?: Readonly<{ id: string }> | null
   product_details?: (Readonly<Record<string, unknown>> & { updated_at: Date | string }) | null
-  variants?: readonly (Readonly<{
-    id: string
-    manage_inventory?: boolean | null
-    allow_backorder?: boolean | null
-    calculated_price?: Readonly<{ calculated_amount?: number | null }> | null
-  }> | null)[]
+  variants?: readonly (VariantRow | null)[]
 }>
 
-type Variant = NonNullable<NonNullable<ProductRow["variants"]>[number]>
-
-/**
- * What the shaper needs beyond the row: the storefront's sales channel, and how many of each
- * variant the stall holds there, as Medusa's getVariantAvailability counts them (load.ts).
- */
-export type CatalogContext = Readonly<{
-  storefront_sales_channel_id: string
-  stock: Readonly<Record<string, number | null>>
-}>
-
-/** A piece the storefront may show: its card, and what the resolver scopes, filters and sorts by. */
-export type ShownPiece = Readonly<{
-  card: CatalogCardDTO
-  /** When Medusa saved the piece, ISO 8601 to the millisecond, so it sorts as text. */
-  created_at: string
-  /** The piece's item type: its name made into a key, and its name. None without a type. */
-  type: Readonly<{ key: string; label: string }> | null
-  /** The handles of the piece's public categories, in Admin's order. */
-  categories: readonly string[]
+/** One product read: its row, with its variants in Admin's order, the gate's input and verdict. */
+export type Piece = Readonly<{
+  row: Omit<ProductRow, "variants"> & Readonly<{ variants: readonly VariantRow[] }>
+  input: PublishableInput
+  readiness: Readiness
 }>
 
 /**
- * Until the store records each piece's stock nature (the facts form, slice 31), a piece reads as
- * one of a small batch, as the storefront's stock line reads it (ADR 0077).
+ * What the shaper needs beyond the row: the gate's context, and how many of each variant the
+ * stall holds in the storefront's sales channel, as Medusa's getVariantAvailability counts them
+ * (load.ts).
  */
-const UNRECORDED_STOCK_NATURE: StockNature = "small_batch"
+export type CatalogContext = GateContext &
+  Readonly<{ stock: Readonly<Record<string, number | null>> }>
+
+/** A piece the storefront may show: its card, what the resolver reads, and its own page's parts. */
+export type ShownPiece = CatalogShownPieceDTO
+
+const present = <T>(value: T | null | undefined): value is T => value != null
 
 /**
- * The piece's facts: its row, read back through the shared schema, or the defaults every piece
- * starts with when it has no row yet. The publish gate (slice 32) will hide a piece without one.
- * A row the schema refuses reads as the defaults too, with a warning that names the piece, so one
- * odd row never fails every listing.
+ * The piece's facts: its row, read back through the shared schema. A row the schema no longer
+ * accepts reads as malformed, which hides the piece and names each problem in Admin's panel, so
+ * one odd row never fails every listing.
  */
-function factsOf(row: ProductRow) {
-  if (!row.product_details) return ProductDetailsV1.parse({})
+function detailsOf(row: ProductRow): ProductDetails | MalformedDetails | null {
+  if (!row.product_details) return null
   const parsed = ProductDetailsV1.safeParse(row.product_details)
   if (parsed.success) return parsed.data
-  logger.warn(`catalog facts of ${row.handle} refused: ${parsed.error.message}`)
-  return ProductDetailsV1.parse({})
+  return {
+    malformed: true,
+    problems: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`),
+  }
 }
 
-/** The lowest-ranked photograph, the one Admin shows first. */
-function firstImageOf(row: ProductRow) {
-  return (row.images ?? [])
-    .filter((image) => image !== null)
-    .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))[0]
+/** A variant's price in the store's region, the number the cart charges, or null without one. */
+function priceOf(variant: VariantRow): Paise | null {
+  const amount = variant.calculated_price?.calculated_amount
+  return amount == null ? null : toPaise(amount)
 }
 
-/** The handles of the categories a shopper may browse: active and not internal, in Admin's order. */
-function shownCategoriesOf(row: ProductRow): string[] {
-  return (row.categories ?? [])
-    .filter((category) => category !== null)
-    .filter((category) => category.is_active && !category.is_internal)
-    .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
-    .map((category) => category.handle)
+/** The gate's input for one product row. */
+function toPublishableInput(row: ProductRow, context: GateContext): PublishableInput {
+  const variants = (row.variants ?? []).filter(present)
+  return {
+    product: {
+      status: row.status,
+      handle: row.handle,
+      title: row.title,
+      subtitle: row.subtitle ?? null,
+      description: row.description ?? null,
+      hs_code: row.hs_code ?? null,
+      type: row.type
+        ? { value: row.type.value, sku_code: readTypeMeta(row.type.metadata)?.sku_code ?? null }
+        : null,
+      categories: (row.categories ?? [])
+        .filter(present)
+        .map(({ id, is_active }) => ({ id, is_active })),
+      images: (row.images ?? []).filter(present).map(({ id }) => ({ id })),
+      sales_channel_ids: (row.sales_channels ?? []).filter(present).map(({ id }) => id),
+      shipping_profile_id: row.shipping_profile?.id ?? null,
+      variants: variants.map((variant) => ({
+        id: variant.id,
+        sku: variant.sku ?? null,
+        price_paise: priceOf(variant),
+        manage_inventory: variant.manage_inventory ?? false,
+        allow_backorder: variant.allow_backorder ?? false,
+        weight: variant.weight ?? null,
+        length: variant.length ?? null,
+        height: variant.height ?? null,
+        width: variant.width ?? null,
+        inventory_items: (variant.inventory_items ?? []).filter(present).map((item) => ({
+          required_quantity: item.required_quantity ?? 1,
+          levels: (item.inventory?.location_levels ?? [])
+            .filter(present)
+            .map(({ location_id, stocked_quantity }) => ({ location_id, stocked_quantity })),
+        })),
+      })),
+    },
+    details: detailsOf(row),
+    context,
+  }
 }
+
+/**
+ * A piece's variants in Admin's order, which Query doesn't keep, so every reader of the piece
+ * sees one order: the gate, the piece's page and Admin's form. A variant added later takes rank 0,
+ * so creation order settles a tie, and the id settles two made in the same millisecond.
+ */
+function byVariantOrder(a: VariantRow, b: VariantRow): number {
+  const time = (variant: VariantRow) => (variant.created_at ? iso(variant.created_at) : "")
+  return (
+    (a.variant_rank ?? 0) - (b.variant_rank ?? 0) ||
+    time(a).localeCompare(time(b)) ||
+    a.id.localeCompare(b.id)
+  )
+}
+
+/** The gate run over one product row: the row with its variants ordered, its input, its verdict. */
+export function toPiece(row: ProductRow, context: GateContext): Piece {
+  const ordered = { ...row, variants: (row.variants ?? []).filter(present).sort(byVariantOrder) }
+  const input = toPublishableInput(ordered, context)
+  return { row: ordered, input, readiness: assertPublishable(input) }
+}
+
+/** The gallery's order: by what a photograph shows, the hero first, then by Admin's rank. */
+const byShot = (a: Shot, b: Shot) =>
+  SHOT_TYPES.indexOf(a.note.shot_type) - SHOT_TYPES.indexOf(b.note.shot_type) ||
+  (a.image.rank ?? 0) - (b.image.rank ?? 0)
+
+type Shot = Readonly<{
+  image: Readonly<{ id: string; url: string; rank?: number | null }>
+  note: ImageNote
+}>
 
 /**
  * How many of the piece the stall can sell now, the sum over its variants, or null when any of
- * them can always be sold: a piece with such a variant states no count.
+ * them has no count: a piece with such a variant states no count.
  */
-function availableOf(variants: readonly Variant[], context: CatalogContext): number | null {
-  const counts = variants.map((variant) => sellableCount(variant, context.stock[variant.id]))
+function availableOf(counts: readonly (number | null)[]): number | null {
   if (!counts.every((count) => count !== null)) return null
   return counts.reduce((sum, count) => sum + count, 0)
 }
 
 /**
- * The piece a product row shows, or null when the storefront may not show it: the product is
- * outside the storefront's sales channel, no variant has a price in the store's region, or its
- * handle is one the store's addresses refuse, so its page could never open. Medusa takes a handle
- * in any script and of any length; the store takes the old store's rule, 100 characters at most
- * (ADR 0110).
+ * The piece a shopper may see, or null when they may not: the gate's verdict isn't "shown". The
+ * gate has ruled out what the shaper reads: a shown piece has its facts, a craft and a stock
+ * nature, an item type, a note with alt text for every photograph and a price for every variant.
  */
-export function toShownPiece(row: ProductRow, context: CatalogContext): ShownPiece | null {
-  if (!isProductHandle(row.handle)) return null
-  const inChannel = (row.sales_channels ?? []).some(
-    (channel) => channel?.id === context.storefront_sales_channel_id
-  )
-  if (!inChannel) return null
-  const variants = (row.variants ?? []).filter((variant) => variant !== null)
-  const prices = variants.flatMap(({ calculated_price }) =>
-    calculated_price?.calculated_amount == null ? [] : [toPaise(calculated_price.calculated_amount)]
-  )
-  if (prices.length === 0) return null
+export function toShownPiece(piece: Piece, { stock }: CatalogContext): ShownPiece | null {
+  const { row } = piece
+  const details = savedFacts(piece.input.details)
+  if (piece.readiness.verdict !== "shown" || !details?.craft_key || !details.stock_nature) {
+    return null
+  }
+  if (!row.type) return null
+  const craft = craftByHandle(details.craft_key)
+  const stockNature = details.stock_nature
 
-  const facts = factsOf(row)
-  const stockNature = facts.stock_nature ?? UNRECORDED_STOCK_NATURE
-  const available = availableOf(variants, context)
-  const image = firstImageOf(row)
-  const typeKey = row.type ? slugify(row.type.value) : ""
+  const images = (row.images ?? [])
+    .filter(present)
+    .flatMap((image) => {
+      const note = details.image_notes.find((candidate) => candidate.image_id === image.id)
+      return note ? [{ image, note }] : []
+    })
+    .sort(byShot)
+    .map(({ image, note }) => ({
+      id: image.id,
+      url: image.url,
+      alt: note.alt,
+      shot_type: note.shot_type,
+      is_actual_piece: note.is_actual_piece,
+      licence: note.licence,
+      credit: note.credit,
+      requires_attribution: note.requires_attribution,
+    }))
+
+  const variants = row.variants.flatMap((variant) => {
+    const price = priceOf(variant)
+    if (price === null) return []
+    const available = sellableCount(variant, stock[variant.id])
+    return [
+      {
+        id: variant.id,
+        title: variant.title ?? "",
+        sku: variant.sku ?? null,
+        price_paise: price,
+        options: (variant.options ?? [])
+          .filter(present)
+          .flatMap(({ value, option }) => (option ? [{ title: option.title, value }] : [])),
+        availability: availabilityStateOf({ available, stock_nature: stockNature }),
+        available_quantity: available,
+      },
+    ]
+  })
+  const available = availableOf(variants.map((variant) => variant.available_quantity))
+  const categories = (row.categories ?? [])
+    .filter(present)
+    .filter((category) => category.is_active && !category.is_internal)
+    .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
+  const typeKey = slugify(row.type.value)
+  const firstImage = images[0]
   // A piece's page changes when the operator edits the product or saves its facts, so the card
   // carries the later of the two saves: the sitemap's date for the page.
   const updatedAt = [row.updated_at, row.product_details?.updated_at ?? row.updated_at]
@@ -165,9 +325,11 @@ export function toShownPiece(row: ProductRow, context: CatalogContext): ShownPie
       id: row.id,
       handle: row.handle,
       title: row.title,
-      image: image ? { url: image.url, alt: row.title } : null,
+      image: firstImage ? { url: firstImage.url, alt: firstImage.alt } : null,
       // The lowest price of the piece's variants, which the card shows as "from".
-      price_paise: prices.reduce((low, price) => (price < low ? price : low)),
+      price_paise: variants
+        .map((variant) => variant.price_paise)
+        .reduce((low, price) => (price < low ? price : low)),
       stock_nature: stockNature,
       availability: availabilityStateOf({ available, stock_nature: stockNature }),
       available_quantity: available,
@@ -175,7 +337,34 @@ export function toShownPiece(row: ProductRow, context: CatalogContext): ShownPie
     },
     created_at: iso(row.created_at),
     // A type whose name keeps no letter or digit makes no key an address could ask for.
-    type: row.type && typeKey !== "" ? { key: typeKey, label: row.type.value } : null,
-    categories: shownCategoriesOf(row),
+    type: typeKey === "" ? null : { key: typeKey, label: row.type.value },
+    categories: categories.map((category) => category.handle),
+    craft: { handle: craft.handle, name: craft.name },
+    product: {
+      handle: row.handle,
+      title: row.title,
+      subtitle: row.subtitle ?? null,
+      description: row.description ?? null,
+      type: { slug: typeKey, value: row.type.value },
+      category: categories[0] ? { handle: categories[0].handle, name: categories[0].name } : null,
+      images,
+    },
+    variants,
+    facts: {
+      craft_key: craft.handle,
+      whats_included: details.whats_included,
+      is_assorted: details.is_assorted,
+      assorted_note: details.assorted_note,
+      stock_nature: stockNature,
+      dispatch_days_min: details.dispatch_days_min,
+      dispatch_days_max: details.dispatch_days_max,
+      cod_eligible: details.cod_eligible,
+      returnable: details.returnable,
+      making_method: details.making_method,
+      loom_type: details.loom_type,
+      materials: details.materials,
+      specs: details.specs,
+      care_text: details.care_text,
+    },
   }
 }

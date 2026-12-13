@@ -1,4 +1,4 @@
-import { CatalogCard, type CacheTag } from "@artisankatha/shared"
+import { CatalogCopy, type CacheTag, type CatalogCopyDTO } from "@artisankatha/shared"
 import { logger } from "@medusajs/framework/logger"
 import type { MedusaContainer, RemoteQueryFunction } from "@medusajs/framework/types"
 import {
@@ -9,8 +9,16 @@ import {
 import type Redis from "ioredis"
 
 import { redisClient } from "../../lib/redis"
+import { findWarehouseId } from "../../lib/warehouse"
 import { revalidateStorefront } from "../../lib/storefront-revalidate"
-import { PIECE_FIELDS, toShownPiece, type ProductRow, type ShownPiece } from "./shape"
+import {
+  PIECE_FIELDS,
+  toPiece,
+  toShownPiece,
+  type Piece,
+  type ProductRow,
+  type ShownPiece,
+} from "./shape"
 
 // The pieces the storefront may show, read once and kept (ADR 0110). Every shop address the
 // storefront hasn't cached asks GET /store/catalog, so a script that makes up addresses would make
@@ -30,40 +38,72 @@ const CURRENCY = "inr"
 /** How long a copy lives, from its save. */
 const COPY_SECONDS = 60 * 60
 
-/** The store's sales channel for the storefront, and the region whose prices a card shows. */
+/**
+ * The store's sales channel for the storefront, the region whose prices a card shows, and the
+ * warehouse whose stock the gate checks.
+ */
 async function readCatalogContext(query: Query) {
-  const [{ data: stores }, { data: regions }] = await Promise.all([
+  const [{ data: stores }, { data: regions }, warehouseId] = await Promise.all([
     query.graph({ entity: "store", fields: ["default_sales_channel_id"] }),
     query.graph({ entity: "region", fields: ["id"], filters: { currency_code: CURRENCY } }),
+    findWarehouseId(query),
   ])
   return {
     channelId: stores[0]?.default_sales_channel_id ?? null,
     regionId: regions[0]?.id ?? null,
+    warehouseId,
   }
 }
 
 /**
- * Every piece the storefront may show, read from Postgres: the published products, each with its
- * prices in the store's region, its facts and its stock in the storefront's sales channel, counted
- * by Medusa's getVariantAvailability at the stock locations linked to that channel. Without the
- * channel or the region no piece has a card to show.
+ * The products these filters name, each with its prices in the region and its facts, as the
+ * publish gate reads them. Without the region no variant has a price.
  */
-export async function loadShownPieces(query: Query): Promise<ShownPiece[]> {
-  const { channelId, regionId } = await readCatalogContext(query)
-  if (!channelId || !regionId) return []
+async function readRows(
+  query: Query,
+  regionId: string | null,
+  filters: Readonly<Record<string, unknown>>
+): Promise<ProductRow[]> {
   const { data } = await query.graph({
     entity: "product",
     fields: [...PIECE_FIELDS],
-    filters: { status: "published" },
+    filters,
     // The calculated price for the region: the number the cart charges. QueryContext marks the
     // object as context for the price, not as a filter.
-    context: {
-      variants: {
-        calculated_price: QueryContext({ region_id: regionId, currency_code: CURRENCY }),
-      },
-    },
+    ...(regionId
+      ? {
+          context: {
+            variants: {
+              calculated_price: QueryContext({ region_id: regionId, currency_code: CURRENCY }),
+            },
+          },
+        }
+      : {}),
   })
-  const rows = data as ProductRow[]
+  return data as ProductRow[]
+}
+
+/**
+ * The pieces with these ids, whatever their status, each with the gate's verdict: what Admin's
+ * facts form reads. Without the storefront's channel every piece names it as missing.
+ */
+export async function loadPieces(query: Query, ids: readonly string[]): Promise<Piece[]> {
+  const { channelId, regionId, warehouseId } = await readCatalogContext(query)
+  const rows = await readRows(query, regionId, { id: [...ids] })
+  const context = { storefront_sales_channel_id: channelId ?? "", warehouse_id: warehouseId }
+  return rows.map((row) => toPiece(row, context))
+}
+
+/**
+ * Every piece the storefront may show, read from Postgres: the published products the publish
+ * gate lets through, each with its prices in the store's region, its facts and its stock in the
+ * storefront's sales channel, counted by Medusa's getVariantAvailability at the stock locations
+ * linked to that channel. Without the channel or the region no piece has a card to show.
+ */
+export async function loadShownPieces(query: Query): Promise<ShownPiece[]> {
+  const { channelId, regionId, warehouseId } = await readCatalogContext(query)
+  if (!channelId || !regionId) return []
+  const rows = await readRows(query, regionId, { status: "published" })
   const variantIds = rows.flatMap((row) =>
     (row.variants ?? []).flatMap((variant) => (variant ? [variant.id] : []))
   )
@@ -77,9 +117,9 @@ export async function loadShownPieces(query: Query): Promise<ShownPiece[]> {
   const stock = Object.fromEntries(
     Object.entries(counted).map(([id, { availability }]) => [id, availability])
   )
-  const context = { storefront_sales_channel_id: channelId, stock }
+  const gate = { storefront_sales_channel_id: channelId, warehouse_id: warehouseId }
   return rows.flatMap((row) => {
-    const piece = toShownPiece(row, context)
+    const piece = toShownPiece(toPiece(row, gate), { ...gate, stock })
     return piece ? [piece] : []
   })
 }
@@ -102,22 +142,7 @@ function keysOf(scope: MedusaContainer) {
 }
 
 /** The copy as Redis holds it: the pieces, and when they were saved, in milliseconds. */
-type Copy = Readonly<{ saved_at: number; pieces: readonly ShownPiece[] }>
-
-const isText = (value: unknown): value is string => typeof value === "string"
-
-/** One piece read back from the copy, checked, or null when it isn't the shape this code writes. */
-function pieceOf(value: unknown): ShownPiece | null {
-  if (typeof value !== "object" || value === null) return null
-  const { card, created_at, type, categories } = value as Record<string, unknown>
-  const parsed = CatalogCard.safeParse(card)
-  if (!parsed.success || !isText(created_at)) return null
-  if (!Array.isArray(categories) || !categories.every(isText)) return null
-  if (type === null) return { card: parsed.data, created_at, type, categories }
-  const { key, label } = (type ?? {}) as Record<string, unknown>
-  if (!isText(key) || !isText(label)) return null
-  return { card: parsed.data, created_at, type: { key, label }, categories }
-}
+type Copy = CatalogCopyDTO
 
 /**
  * The copy in a text from Redis, or null when the text isn't one: not JSON, or written by a
@@ -125,16 +150,12 @@ function pieceOf(value: unknown): ShownPiece | null {
  * load takes the copy's place.
  */
 function copyOf(text: string): Copy | null {
-  let value: unknown
   try {
-    value = JSON.parse(text)
+    const parsed = CatalogCopy.safeParse(JSON.parse(text))
+    return parsed.success ? parsed.data : null
   } catch {
     return null
   }
-  const { saved_at, pieces } = (value ?? {}) as Record<string, unknown>
-  if (typeof saved_at !== "number" || !Array.isArray(pieces)) return null
-  const checked = pieces.map(pieceOf)
-  return checked.every((piece) => piece !== null) ? { saved_at, pieces: checked } : null
 }
 
 const failed = (what: string, error: unknown) =>
