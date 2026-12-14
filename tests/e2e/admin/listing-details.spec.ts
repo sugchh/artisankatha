@@ -397,7 +397,7 @@ test.skip("slice 76: a Cataloguer enters a piece by hand, from draft to live, an
   expect(await servedHandles(request, operator, handle)).toEqual([])
 })
 
-test.skip("slice 33: the operator adds a phone-sized photograph in the product's Media section", async ({
+test("the operator adds a phone-sized photograph in the product's Media section", async ({
   page,
   request,
 }) => {
