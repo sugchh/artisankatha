@@ -41,7 +41,7 @@ type CardPhoto = Readonly<{ url: string; alt: string }>
 // names the backend's address. At 600 px, Next.js takes its 1,200 px size for twice the density:
 // the width a large card asks for. The address is made absolute here, as the old store's test asks:
 // Next.js joins a relative one onto metadataBase as a file path, which would fold the scheme inside
-// the deployed store's image address (slice 33) from "https://" to "https:/".
+// the deployed store's image address (lib/image-loader.ts) from "https://" to "https:/".
 const CARD_WIDTH = 600
 
 /** A photograph's address as a social card shows it: the store's own image path, absolute. */

@@ -17,17 +17,17 @@ export function demoCountsAsMissing(appEnv: AppEnv): boolean {
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]"])
 
+// A host on this machine: localhost, a loopback address, or a `.localhost` name.
+export function isLocalHost(hostname: string): boolean {
+  return LOCAL_HOSTS.has(hostname) || hostname.endsWith(".localhost")
+}
+
 // Production URLs and CORS origins are explicit HTTPS on a public host: no
-// plain http and no local address (localhost, a loopback address, a
-// `.localhost` name).
+// plain http and no local address.
 export function isPublicHttpsUrl(value: string): boolean {
   try {
     const url = new URL(value)
-    return (
-      url.protocol === "https:" &&
-      !LOCAL_HOSTS.has(url.hostname) &&
-      !url.hostname.endsWith(".localhost")
-    )
+    return url.protocol === "https:" && !isLocalHost(url.hostname)
   } catch {
     return false
   }

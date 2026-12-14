@@ -1,3 +1,5 @@
+import { mediaUrls } from "./media"
+
 // The headers that tell a shopper's browser what the store's pages may do (ADR 0105), which
 // next.config.ts sends. An answer that can be a document takes all five. The build's own files
 // under /_next/static (scripts, the stylesheet, fonts) take the two that hold for any file, since
@@ -10,7 +12,7 @@
 export type SecurityHeaderOptions = Readonly<{
   /** NEXT_PUBLIC_SITE_URL: only a site served over https asks the browser to upgrade to https. */
   siteUrl: string
-  /** NEXT_PUBLIC_MEDIA_URL as the build has it: the policy names its origin alone. */
+  /** NEXT_PUBLIC_MEDIA_URL as the build has it: the policy names each address's origin alone. */
   mediaUrl: string | undefined
   /** The development server (next dev), not a built one. */
   development: boolean
@@ -21,7 +23,7 @@ export function contentSecurityPolicy({
   mediaUrl,
   development,
 }: SecurityHeaderOptions): string {
-  const media = mediaUrl === undefined ? [] : [new URL(mediaUrl).origin]
+  const media = mediaUrls(mediaUrl).map((url) => url.origin)
   const https = new URL(siteUrl).protocol === "https:"
   const directives: readonly (readonly string[])[] = [
     ["default-src", "'self'"],

@@ -3,6 +3,7 @@ import type { NextConfig } from "next"
 import { PHASE_DEVELOPMENT_SERVER } from "next/constants"
 
 import { parseStorefrontEnv } from "./src/lib/env"
+import { imageConfig, mediaUrls } from "./src/lib/media"
 import { assetHeaders, securityHeaders } from "./src/lib/security-headers"
 
 // Next.js has read .env.local by now. A process that runs as development fills what that file
@@ -10,9 +11,6 @@ import { assetHeaders, securityHeaders } from "./src/lib/security-headers"
 if (runningAppEnv(process.env) === "development") process.loadEnvFile(".env.example")
 // The public values, checked as a build checks them: a build stops here when one is missing.
 const site = parseStorefrontEnv(process.env, "build").public
-
-// Where the photographs live: the one folder that Medusa's file provider serves them from.
-const photographs = new URL("/static/**", site.mediaUrl)
 
 const nextConfig: NextConfig = {
   // Cache Components: a part that reads nothing per request, or reads it in "use cache", is drawn
@@ -26,14 +24,8 @@ const nextConfig: NextConfig = {
   // Dependabot, so both stay off, and next dev removes the file it wrote before.
   agentRules: false,
   experimental: { agentUpgrade: false },
-  images: {
-    // AVIF for a browser that reads it, and WebP for the others.
-    formats: ["image/avif", "image/webp"],
-    // The storefront resizes a photograph from this address and from no other.
-    remotePatterns: [photographs],
-    // Next.js refuses to fetch from a private address. Allow that only for localhost.
-    dangerouslyAllowLocalIP: photographs.hostname === "localhost",
-  },
+  // Who resizes the photographs, and from where (lib/media.ts, ADR 0115).
+  images: imageConfig(mediaUrls(site.mediaUrl)),
 }
 
 // Next.js calls this with the phase it runs in. The security headers (ADR 0105) are worked out when
