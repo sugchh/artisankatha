@@ -18,7 +18,7 @@ import {
 // cases of where a fact came from are gone: a material's need for a source other than a
 // photograph, the specs a photograph may stand behind, the kinds of source and the fact keys a
 // source is kept under, and the "unconfirmed" making method and the origin's confidence with them.
-// The GST rate classes come with slice 35.
+// The GST rate classes live with the GST rules (../gst).
 
 describe("MATERIAL_KEYS", () => {
   it("has no terracotta, which the old store's words use as a colour", () => {

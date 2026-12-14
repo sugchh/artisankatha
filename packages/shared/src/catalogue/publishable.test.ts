@@ -15,10 +15,9 @@ import {
 //
 // A saved fact is the owner's word (ADR 0112), so the gate reads values alone. The old cases of
 // sources, of a demo fact and of isSourced are gone, and so are the warnings for care and a making
-// method nobody confirmed. A case that also reads the place a piece comes from (slice 41) or its
-// GST rate class (slice 35) waits for that slice, and a case of the store's own covers the rest of
-// it now. The fixture still names the place and the GST rate class:
-// the schema drops a key it doesn't hold yet, and keeps them once their slices add them.
+// method nobody confirmed. A case that also reads the place a piece comes from waits for slice 41,
+// and a case of the store's own covers the rest of it now. The fixture still names the place: the
+// schema drops a key it doesn't hold yet, and keeps it once slice 41 adds it.
 
 const CHANNEL = "sc_storefront"
 const WAREHOUSE = "sloc_warehouse"
@@ -230,7 +229,7 @@ describe("assertPublishable on the details", () => {
     ])
   })
 
-  it("wants at least one material and a size with its unit", () => {
+  it("wants at least one material, a size with its unit and the GST class", () => {
     expect(
       codes(
         assertPublishable(
@@ -238,11 +237,12 @@ describe("assertPublishable on the details", () => {
             details: details({
               materials: [],
               specs: [{ key: "saree_length", value: "5.5" }],
+              gst_rate_class: null,
             }),
           })
         )
       )
-    ).toEqual(["materials_missing", "size_spec_missing"])
+    ).toEqual(["materials_missing", "size_spec_missing", "gst_rate_class_missing"])
     // A spec that states no size, unit or not, is no size.
     expect(
       codes(
