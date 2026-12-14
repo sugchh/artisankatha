@@ -2,8 +2,9 @@
 // server.mjs and selected by RAZORPAY_API_BASE_URL, which stands for the
 // live root https://api.razorpay.com/v1. It answers the calls the store
 // makes, in the shapes of the live API, with HTTP basic authentication by
-// the key id and secret: create an order, list an order's payments, read,
-// capture and refund a payment, and list or read a payment's refunds.
+// the key id and secret: create and read an order, list an order's
+// payments, read, capture and refund a payment, and list or read a
+// payment's refunds.
 //
 // The orders live in memory, keyed by their id, so a test touches only its
 // own orders and any two can run at once. What happens to an order is the
@@ -83,6 +84,12 @@ export async function razorpay(request, response, url) {
   let match
   if (request.method === "POST" && path === "/orders") {
     return createOrder(response, await readJson(request), secret)
+  }
+  // The store reads the order before it takes a payment, to check it is the session's (ADR 0118).
+  if (request.method === "GET" && (match = path.match(/^\/orders\/([^/]+)$/))) {
+    const entry = orders.get(match[1])
+    if (!entry) return error(response, 400, "BAD_REQUEST_ERROR", "The id provided does not exist")
+    return json(response, 200, entry.order)
   }
   if (request.method === "GET" && (match = path.match(/^\/orders\/([^/]+)\/payments$/))) {
     const order = orders.get(match[1])
