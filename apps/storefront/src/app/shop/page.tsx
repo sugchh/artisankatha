@@ -1,4 +1,4 @@
-import { parseListingParams, type SearchParams } from "@artisankatha/shared"
+import { hasFilters, parseListingParams, type SearchParams } from "@artisankatha/shared"
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 
@@ -23,19 +23,23 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 // Nothing of this page shows before its reads answer, so it may block (ADR 0048).
 export const instant = false
 
-/** The shop: every piece in the stall, in the sort order its address asks for, 24 to a page. */
+/**
+ * The shop: every piece in the stall, or one arrival batch's, in the sort order its address asks
+ * for, 24 to a page.
+ */
 export default async function ShopPage({ searchParams }: Props) {
-  const { type, price, sort, page } = parseListingParams(await searchParams)
-  const catalogue = await readCatalog({ type, price, sort, page })
+  const state = parseListingParams(await searchParams)
+  const { type, price, batch, sort, page } = state
+  const catalogue = await readCatalog({ type, price, batch, sort, page })
   // A page past the last is an address nobody was given.
   if (!hasPage(catalogue)) notFound()
   // The filter sheet's line counts every piece in the stall, whatever the address filters.
-  const stall = type.length > 0 || price.length > 0 ? await readCatalog() : catalogue
+  const stall = hasFilters(state) ? await readCatalog() : catalogue
   return (
     <ListingPage
       trail={[CRUMBS.home]}
       page={CRUMBS.shop}
-      filters={{ type, price }}
+      filters={{ type, price, batch }}
       sort={sort}
       catalogue={catalogue}
       scope={{ category: null, total: stall.total }}

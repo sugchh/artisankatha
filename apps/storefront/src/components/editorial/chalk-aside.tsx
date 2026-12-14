@@ -2,7 +2,11 @@
 // page at most, never on a fact, and the page reads the same without it. Its words come from a
 // closed list, one for each page state that has one, so no page writes its own. Each slice that
 // brings a page state brings its line here.
-const ASIDES = { emptyBag: "Thaila khaali hai", confirmation: "Shukriya ji!" } as const
+const ASIDES = {
+  homeNewestBatch: "Ek dum fresh!",
+  emptyBag: "Thaila khaali hai",
+  confirmation: "Shukriya ji!",
+} as const
 
 /** The aside for a page state, marked as Hinglish written in Latin letters. */
 export function ChalkAside({ state }: { state: keyof typeof ASIDES }) {

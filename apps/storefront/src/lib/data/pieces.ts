@@ -4,7 +4,9 @@ import {
   CATALOG_VALUE_MAX,
   CatalogProductResponse,
   CatalogResult,
+  istDate,
   type AvailabilityState,
+  type IsoDate,
   type CatalogProductDTO,
   type CatalogResultDTO,
 } from "@artisankatha/shared"
@@ -13,6 +15,7 @@ import { connection } from "next/server"
 import { z } from "zod"
 
 import { toListing, type Listing, type ListingQuery } from "@/lib/catalogue"
+import { selectPlate, type HomePlate } from "@/lib/home"
 import { isNotFound, productPath, readStore, storePath } from "@/lib/medusa/request"
 import {
   availableOf,
@@ -64,16 +67,37 @@ export async function regionId(): Promise<string> {
  * address (ADR 0110). Values keep the order they come in: the listing's address puts them in its
  * boxes' order.
  */
-function routeQuery({ category, type = [], price = [], sort, page }: ListingQuery): ListingQuery {
+/** A listing's query as the route takes it: a batch is a handle or left out, never null. */
+type RouteQuery = Omit<ListingQuery, "batch"> & Readonly<{ batch?: string }>
+
+function routeQuery({
+  category,
+  batch,
+  type = [],
+  price = [],
+  sort,
+  page,
+}: ListingQuery): RouteQuery {
   const kept = (values: readonly string[]) =>
     values.filter((value) => value.length <= CATALOG_VALUE_MAX).slice(0, CATALOG_FACET_VALUES_MAX)
   return {
     ...(category === undefined ? {} : { category }),
+    // A handle longer than a value may be is no batch's, and the route would refuse it.
+    ...(batch == null || batch.length > CATALOG_VALUE_MAX ? {} : { batch }),
     ...(kept(type).length === 0 ? {} : { type: kept(type) }),
     ...(kept(price).length === 0 ? {} : { price: kept(price) }),
     ...(sort === undefined || sort === "newest" ? {} : { sort }),
     ...(page === undefined || page === 1 ? {} : { page }),
   }
+}
+
+/**
+ * The day a card's arrival badge is judged on: today in India. A page reads it at each request,
+ * after its catalogue's cached answer, so a badge leaves a card on the day its window ends, whatever the
+ * cache keeps.
+ */
+export function storeToday(): IsoDate {
+  return istDate(new Date())
 }
 
 /**
@@ -83,15 +107,26 @@ function routeQuery({ category, type = [], price = [], sort, page }: ListingQuer
  */
 export async function readCatalog(query: ListingQuery = {}): Promise<Listing> {
   await connection()
-  return toListing(await catalogPage(routeQuery(query)))
+  return toListing(await catalogPage(routeQuery(query)), storeToday())
 }
 
 /** The catalogue route's answer for one query, kept for an hour under the catalogue's tag. */
-async function catalogPage(query: ListingQuery): Promise<CatalogResultDTO> {
+async function catalogPage(query: RouteQuery): Promise<CatalogResultDTO> {
   "use cache"
   cacheLife("hours")
   cacheTag(CACHE_TAGS.catalog)
   return readStore(CatalogResult, storePath`/store/catalog`, query)
+}
+
+/**
+ * The home's plate: the stall's first page, for its newest batch, and that batch's own first page,
+ * two entries the shop shares. A batch is read only when the stall has one.
+ */
+export async function readPlate(): Promise<HomePlate> {
+  await connection()
+  const stall = await catalogPage({})
+  const batch = stall.batches[0]
+  return selectPlate(stall, batch ? await catalogPage({ batch: batch.handle }) : null)
 }
 
 /**

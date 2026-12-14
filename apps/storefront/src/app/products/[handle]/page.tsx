@@ -15,7 +15,7 @@ import { buyRow } from "@/lib/bag"
 import { cardPiece } from "@/lib/catalogue"
 import { fullStop } from "@/lib/copy"
 import { readBag } from "@/lib/data/bag"
-import { readAvailable, readPiece, readProduct } from "@/lib/data/pieces"
+import { readAvailable, readPiece, readProduct, storeToday } from "@/lib/data/pieces"
 import { env } from "@/lib/env"
 import { pageContainer } from "@/lib/layout"
 import { stockLine } from "@/lib/piece"
@@ -91,6 +91,7 @@ export default async function PiecePage({ params, searchParams }: Props) {
   const row = buyRow(bag, selected.id, facts.stock_nature, stock)
   const price = formatINR(selected.price_paise)
   const option = optionLine(piece, selected)
+  const today = storeToday()
   // The trail ends at the piece's kind, since the h1 names the piece.
   const trail = [
     CRUMBS.home,
@@ -141,7 +142,7 @@ export default async function PiecePage({ params, searchParams }: Props) {
           <AboutPiece description={product.description} rows={aboutRows(facts)} />
         </div>
       </div>
-      <SimilarPieces pieces={piece.similar.map(cardPiece)} />
+      <SimilarPieces pieces={piece.similar.map((card) => cardPiece(card, today))} />
     </div>
   )
 }

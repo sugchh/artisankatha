@@ -11,11 +11,11 @@ export type PhotoFetch = "high" | "eager" | "lazy" | "hidden" | "low"
 
 /**
  * Where a photograph is drawn: on a card, in a slide, as a thumbnail, on a bag line, in the
- * lightbox, where a photograph taller than wide is drawn by its height, or filling a box that its
- * parent draws.
+ * lightbox, where a photograph taller than wide is drawn by its height, filling a box that its
+ * parent draws, or in the plate's trio, whole from 768 to 1,023 px.
  */
 export type PhotoLook =
-  "card" | "slide" | "thumbnail" | "line" | "lightbox" | "lightboxTall" | "fill"
+  "card" | "slide" | "thumbnail" | "line" | "lightbox" | "lightboxTall" | "fill" | "trio"
 
 // The 4:5 khadi well a piece's photograph sits in. A piece without one shows the well alone.
 const WELL = "aspect-piece rounded-md bg-khadi"
@@ -34,6 +34,10 @@ const LOOKS: Record<PhotoLook, string> = {
   lightboxTall: "h-full w-auto max-w-full rounded-tile object-contain",
   // The order's head leans its photographs in tiles of its own, which crop each one.
   fill: "size-full object-cover",
+  // The plate's trio fills its boxes, cropped round the middle, except from 768 to 1,023 px, where
+  // its row of three shows each photograph whole in its khadi well. It is laid over its box, so its
+  // own shape never sets the box's height once the file arrives.
+  trio: "absolute inset-0 size-full object-cover md:max-lg:object-contain",
 }
 
 /**

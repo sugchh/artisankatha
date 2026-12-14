@@ -1,7 +1,13 @@
 // The listing's own rules, as pure functions, so a page reads its catalogue and then calls these.
-// The old store's lib/listing.ts holds the rest of them: the craft's, the search's and the batch's.
+// The old store's lib/listing.ts holds the rest of them: the craft's and the search's.
 
-import { listingSearch, type CatalogSort, type ListingState } from "@artisankatha/shared"
+import {
+  arrivalLabel,
+  listingSearch,
+  type CatalogBatchDTO,
+  type CatalogSort,
+  type ListingState,
+} from "@artisankatha/shared"
 
 import type { CatalogFacets } from "@/lib/catalogue"
 import { pieces } from "@/lib/copy"
@@ -121,42 +127,67 @@ export function showsFacetPanel(applied: number, total: number): boolean {
   return applied > 0 || total >= FACET_PANEL_MIN_PIECES
 }
 
-/** The filters the panel applies: the address's values that the answer lists, facet by facet. */
-export type AppliedFilters = Pick<ListingState, keyof CatalogFacets>
+/**
+ * The filters a listing applies: the address's values that the answer lists, facet by facet, and
+ * the arrival batch, when the answer lists it.
+ */
+export type AppliedFilters = Pick<ListingState, keyof CatalogFacets | "batch">
 
 /**
- * The values the panel's boxes tick. A value with no box leaves every link the listing draws, and
+ * The values the panel's boxes tick, and the batch's handle when the answer lists it (`listedBatch`).
+ * A value with no box, or a batch the stall doesn't have, leaves every link the listing draws, and
  * that never changes which pieces show: no piece holds it (ADR 0063).
  */
-export function appliedFilters(groups: readonly PanelFacet[]): AppliedFilters {
+export function appliedFilters(
+  groups: readonly PanelFacet[],
+  batch: string | null
+): AppliedFilters {
   const of = (key: keyof CatalogFacets) => [
     ...(groups.find((group) => group.key === key)?.applied ?? []),
   ]
-  return { type: of("type"), price: of("price") }
+  return { type: of("type"), price: of("price"), batch }
 }
 
-/** An applied value as its chip shows it: the facet, the value's key, and its name. */
-export type Chip = Readonly<{ key: keyof CatalogFacets; value: string; label: string }>
+/** The batch the address asks for, when the answer lists it among the stall's batches. */
+export function listedBatch(
+  batches: readonly CatalogBatchDTO[],
+  handle: string | null
+): CatalogBatchDTO | null {
+  return batches.find((batch) => batch.handle === handle) ?? null
+}
+
+/** An applied value as its chip shows it: the facet or the batch, the value's key, and its name. */
+export type Chip = Readonly<{ key: keyof CatalogFacets | "batch"; value: string; label: string }>
 
 /**
- * The applied values as chips, group by group, each in its box's place. A chip is a ticked box, so
- * a value with no box gets no chip, and a chip's name is the answer's (ADR 0063).
+ * The applied values as chips: the batch first, named by its day as its pieces' badge names it,
+ * then the boxes, group by group, each in its box's place. A chip is a ticked box or a listed
+ * batch, so a value the answer doesn't list gets no chip, and a chip's name is the answer's
+ * (ADR 0063).
  */
-export function filterChips(groups: readonly PanelFacet[]): Chip[] {
-  return groups.flatMap(({ key, values, more, applied }) =>
+export function filterChips(groups: readonly PanelFacet[], batch: CatalogBatchDTO | null): Chip[] {
+  const boxes = groups.flatMap(({ key, values, more, applied }) =>
     [...values, ...more]
       .filter((value) => applied.includes(value.key))
       .map((value) => ({ key, value: value.key, label: value.label }))
   )
+  if (!batch) return boxes
+  return [{ key: "batch", value: batch.handle, label: arrivalLabel(batch.arrived_on) }, ...boxes]
 }
 
 /** The filters without a chip's value: what the chip's link applies. */
 export function withoutChip(filters: AppliedFilters, chip: Chip): AppliedFilters {
+  if (chip.key === "batch") return { ...filters, batch: null }
   return { ...filters, [chip.key]: filters[chip.key].filter((value) => value !== chip.value) }
 }
 
-/** No filter at all: what "Clear all filters" leaves in the filter sheet. */
-export const NO_FILTERS: AppliedFilters = { type: [], price: [] }
+/**
+ * The filters with no box ticked: what "Clear all filters" leaves in the filter sheet. The sheet
+ * draws no batch, so the batch stays, as the chip above the cards still shows it.
+ */
+export function withoutBoxes(filters: AppliedFilters): AppliedFilters {
+  return { ...filters, type: [], price: [] }
+}
 
 /**
  * The filters with one value ticked or unticked, as a box of the filter sheet does. Each facet
@@ -177,11 +208,11 @@ export function toggled(
   return { ...filters, [key]: order.filter((one) => ticked.includes(one)) }
 }
 
-/** Whether two sets of filters tick the same values, whatever their order. */
+/** Whether two sets of filters apply the same values, whatever their order. */
 export function sameFilters(a: AppliedFilters, b: AppliedFilters): boolean {
   const same = (x: readonly string[], y: readonly string[]) =>
     x.length === y.length && x.every((value) => y.includes(value))
-  return same(a.type, b.type) && same(a.price, b.price)
+  return same(a.type, b.type) && same(a.price, b.price) && a.batch === b.batch
 }
 
 /**
@@ -195,15 +226,24 @@ export function filteredAddress(path: string, filters: AppliedFilters, sort: Cat
 
 /**
  * The address a tick in the facet panel asks for, from 1,440 px once the page's scripts run: the
- * form's ticked boxes, facet by facet in the boxes' order, as `filteredAddress` writes them. The
- * boxes come from the form, not from the server's last answer, so a second tick counts the first
- * even before its page arrives. The form's other fields stay out: the server hands over the sort
- * order, and a new filter starts on the first page (ADR 0066).
+ * form's ticked boxes, facet by facet in the boxes' order, and its batch, as `filteredAddress`
+ * writes them. The boxes come from the form, not from the server's last answer, so a second tick
+ * counts the first even before its page arrives. The form's other fields stay out: the server
+ * hands over the sort order, and a new filter starts on the first page (ADR 0066).
  */
 export function panelAddress(path: string, fields: FormData, sort: CatalogSort): string {
   const ticked = (key: keyof CatalogFacets) =>
     fields.getAll(key).filter((value) => typeof value === "string")
-  return filteredAddress(path, { type: ticked("type"), price: ticked("price") }, sort)
+  const batch = fields.get("batch")
+  return filteredAddress(
+    path,
+    {
+      type: ticked("type"),
+      price: ticked("price"),
+      batch: typeof batch === "string" && batch !== "" ? batch : null,
+    },
+    sort
+  )
 }
 
 /**
@@ -232,10 +272,12 @@ export type ListingCount = Readonly<{ total: number }>
 
 /**
  * The count route's address for the sheet's ticks: the listing's category, or none for the whole
- * stall, then the ticks group by group. No sort and no page, since neither changes the count.
+ * stall, its batch, then the ticks group by group. No sort and no page, since neither changes the
+ * count.
  */
 export function countAddress(category: string | null, filters: AppliedFilters): string {
   const query = new URLSearchParams(category === null ? {} : { category })
+  if (filters.batch !== null) query.append("batch", filters.batch)
   for (const { key } of PANEL_GROUPS) {
     for (const value of filters[key]) query.append(key, value)
   }
