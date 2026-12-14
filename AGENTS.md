@@ -38,4 +38,5 @@ Run both from the repo's root, on the Node that `.nvmrc` names.
 - Every call to Medusa runs on the Next.js server (ADR 0003).
 - A shopper's session is Medusa's token in an httpOnly cookie (ADR 0005).
 - Payments stay in Razorpay's Test Mode, and a key id starts with `rzp_test_` (ADR 0010).
+- No test reaches an outside service. A browser test talks to the fakes in `tests/fakes`, which Playwright starts on this machine, and a backend test on Postgres to its stand-in in process (ADR 0118).
 - An old test case for a later slice comes in as `it.skip("slice NN: …")` (ADR 0011).

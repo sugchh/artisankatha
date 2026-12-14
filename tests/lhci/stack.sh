@@ -10,6 +10,9 @@ for port in 3000 9000; do
   fi
 done
 export KEY_FILE="$PWD/test-results/publishable-key"
+# The fakes' address, as the browser tests have it (ADR 0118). The speed run starts no fake: none of
+# its pages asks Razorpay, and a call that did would find nothing there.
+export FAKES=http://127.0.0.1:4010
 mkdir -p test-results
 rm -f "$KEY_FILE"
 PORT=9000 sh stack/backend.sh > test-results/lhci-backend.log 2>&1 &

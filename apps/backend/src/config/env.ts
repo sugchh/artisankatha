@@ -119,6 +119,8 @@ const Shape = z.object({
     .optional(),
   RAZORPAY_KEY_SECRET: z.string().optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+  // The tests' fake Razorpay (tests/fakes, ADR 0118). Unset, the store asks Razorpay itself.
+  RAZORPAY_API_BASE_URL: httpUrl.optional(),
   // Where Admin's photographs are kept: local, the backend's own folder, whatever R2's settings
   // say. Both kinds of test set it, so no test writes to a real bucket (ADR 0115).
   FILE_STORAGE: z.enum(["local"]).optional(),
@@ -148,9 +150,17 @@ type RuntimeConfig = Readonly<{
   /** What the storefront's POST /api/revalidate asks for: the same value in both apps. */
   revalidateSecret: string
   /** Absent: the store takes cash only (ADR 0010). */
-  razorpay: Readonly<{ keyId: string; keySecret: string; webhookSecret: string }> | undefined
+  razorpay: RazorpaySettings | undefined
   /** Absent: photographs are kept in the backend's own folder and served under /static. */
   s3: S3Settings | undefined
+}>
+
+/** Razorpay's key and the webhook's secret, and where its calls go: absent, to Razorpay itself. */
+type RazorpaySettings = Readonly<{
+  keyId: string
+  keySecret: string
+  webhookSecret: string
+  apiBaseUrl: string | undefined
 }>
 
 /** The R2 bucket that keeps Admin's photographs, and the public address that serves them. */
@@ -182,6 +192,8 @@ const ORIGIN_LISTS = ["STORE_CORS", "ADMIN_CORS", "AUTH_CORS"] as const
 // Each development value of .env.example that would be dangerous in production carries this
 // mark, so production, and any process in production mode, refuses it.
 const NOT_FOR_PRODUCTION = /not-for-production/i
+// The settings that send an outside service's calls to the tests' fakes (ADR 0118).
+const FAKE_ADDRESSES = ["RAZORPAY_API_BASE_URL"] as const
 
 /** Checks a source of settings for one phase: a frozen config, or one MedusaError that lists every fault. */
 export function parseBackendEnv(source: EnvSource, phase: Phase): BackendConfig {
@@ -194,7 +206,7 @@ export function parseBackendEnv(source: EnvSource, phase: Phase): BackendConfig 
   if (appEnvIssue) violations.push(appEnvIssue)
   if (appEnv === "production") violations.push(...corsFaults(values))
   if (appEnv === "production" || inProductionMode(values.NODE_ENV)) {
-    violations.push(...markedFaults(values))
+    violations.push(...markedFaults(values), ...fakeFaults(values))
   }
 
   const required = (name: keyof Values): string => {
@@ -248,6 +260,14 @@ function corsFaults(values: Values): string[] {
   return faults
 }
 
+// No fake ever stands in for an outside service in production, nor in production mode whatever
+// APP_ENV says: a fake must never decide that an order is paid.
+function fakeFaults(values: Values): string[] {
+  return FAKE_ADDRESSES.filter((name) => values[name] !== undefined).map(
+    (name) => `${name}: the tests' fake, never in production`
+  )
+}
+
 // No value carries the mark of .env.example's development values, in production mode too,
 // whatever APP_ENV says. A process that runs as development reads the example, and a server
 // must never sign tokens with a secret that is in git.
@@ -265,7 +285,7 @@ function markedFaults(values: Values): string[] {
 // takes cash only. A test key belongs outside production, and a live key in it.
 function razorpayKeys(values: Values, appEnv: AppEnv, violations: string[]) {
   const { RAZORPAY_KEY_ID: keyId, RAZORPAY_KEY_SECRET: keySecret } = values
-  const { RAZORPAY_WEBHOOK_SECRET: webhookSecret } = values
+  const { RAZORPAY_WEBHOOK_SECRET: webhookSecret, RAZORPAY_API_BASE_URL: apiBaseUrl } = values
   const expected = appEnv === "production" ? "rzp_live_" : "rzp_test_"
   if (keyId !== undefined && !keyId.startsWith(expected)) {
     const where = appEnv === "production" ? "in" : "outside"
@@ -278,7 +298,7 @@ function razorpayKeys(values: Values, appEnv: AppEnv, violations: string[]) {
     violations.push(`${names}: all three or none`)
     return undefined
   }
-  return Object.freeze({ keyId, keySecret, webhookSecret })
+  return Object.freeze({ keyId, keySecret, webhookSecret, apiBaseUrl })
 }
 
 const S3_GROUP = [

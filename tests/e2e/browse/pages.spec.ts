@@ -90,7 +90,7 @@ test("a shopper registers, fills the bag and pays in cash", async ({ page }, tes
   await field(page, "House, flat or building").fill("Flat 4B")
   await field(page, "Street, area or locality").fill("12 Lake Road")
   await field(page, "Landmark").fill("Opposite the lake")
-  // Your .env's Razorpay test keys add "Pay online" on your Mac, and GitHub has cash only.
+  // The fake Razorpay adds "Pay online" (ADR 0118), which comes first, so the case chooses cash.
   await page.getByRole("radio", { name: /^Cash on delivery/ }).check()
   await page.getByRole("button", { name: "Place order" }).click()
   await expectPage(page, /^Order \d+$/)

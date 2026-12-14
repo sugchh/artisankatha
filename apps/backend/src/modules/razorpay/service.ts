@@ -41,11 +41,12 @@ import {
 import { choosePayment, paymentMismatch, refundOnce, type ExpectedPayment } from "./payments"
 import { isSigned, signedBody } from "./signature"
 
-/** What medusa-config.ts gives the provider: Razorpay's key, and the webhook's secret. */
+/** What medusa-config.ts gives: Razorpay's key, the webhook's secret, and the tests' fake. */
 const Options = z.object({
   keyId: z.string().startsWith("rzp_test_"),
   keySecret: z.string().min(1),
   webhookSecret: z.string().min(1),
+  apiBaseUrl: z.url({ protocol: /^https?$/ }).default(RAZORPAY_API),
 })
 
 /** The store's Razorpay account: the API on its key, and the two secrets that sign what Razorpay sends. */
@@ -303,9 +304,10 @@ export default class RazorpayProvider extends AbstractPaymentProvider {
   }
 }
 
-/** The account Medusa's options open: the API on the live address, with Medusa's logger. */
-function accountOf({ keyId, keySecret, webhookSecret }: z.infer<typeof Options>): RazorpayAccount {
-  const api = createRazorpayClient({ baseUrl: RAZORPAY_API, keyId, keySecret, logger })
+/** The account Medusa's options open: the API on Razorpay's own address, or on the tests' fake. */
+function accountOf(options: z.infer<typeof Options>): RazorpayAccount {
+  const { keyId, keySecret, webhookSecret, apiBaseUrl } = options
+  const api = createRazorpayClient({ baseUrl: apiBaseUrl, keyId, keySecret, logger })
   return { api, keySecret, webhookSecret }
 }
 

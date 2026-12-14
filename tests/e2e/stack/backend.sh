@@ -2,13 +2,20 @@
 # Starts the backend for the browser tests. Playwright runs this, waits until /health answers,
 # and stops it after the tests (playwright.config.ts). Your own database stays as it is: the
 # tests get artisankatha_e2e on compose.yaml's Postgres, made empty at each run. Every value
-# this script doesn't set comes from your .env, Razorpay's test keys too.
+# this script doesn't set comes from your .env.
 set -eu
 cd "$(dirname "$0")/../../../apps/backend"
 export APP_ENV=development NODE_ENV=development
 # Photographs, the seed's included, go to the backend's own folder, whatever R2's settings in your
 # .env say: no test writes to a real bucket (ADR 0115).
 export FILE_STORAGE=local
+# Razorpay is the fake at FAKES (tests/fakes, ADR 0118), with keys of its own, whatever your .env
+# holds: no test reaches Razorpay. Production refuses all four values.
+: "${FAKES:?backend.sh needs FAKES, the address of the fakes}"
+export RAZORPAY_API_BASE_URL="$FAKES/razorpay"
+export RAZORPAY_KEY_ID=rzp_test_Fake
+export RAZORPAY_KEY_SECRET=fake-key-secret-not-for-production
+export RAZORPAY_WEBHOOK_SECRET=fake-webhook-secret-not-for-production
 export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5434/artisankatha_e2e
 # Redis's database 1, so the sessions of the tests and of your own backend never meet.
 export REDIS_URL=redis://127.0.0.1:6381/1

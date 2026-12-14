@@ -5,6 +5,8 @@ import path from "node:path"
 // starts the stack on them, and a journey that talks to the backend itself reads them here.
 export const STOREFRONT = "http://localhost:3000"
 export const BACKEND = "http://localhost:9000"
+/** The fake services (tests/fakes, ADR 0118). The config passes it to stack/backend.sh. */
+export const FAKES = "http://127.0.0.1:4010"
 
 /** The backend's start writes the publishable key into this file, and the storefront's reads it. */
 export const KEY_FILE = path.join(__dirname, "..", "test-results", "publishable-key")

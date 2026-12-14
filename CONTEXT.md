@@ -30,6 +30,10 @@ _Avoid_: Layout, chrome, template
 The one person with full access to Admin, who runs the store day to day. Today the operator is the owner.
 _Avoid_: Admin user, staff, merchant
 
+**Fake**:
+A small server of the tests' own that answers in place of an outside service: Razorpay, Shiprocket, Google's sign-in or Cloudflare's Turnstile check. Only tests talk to a fake. The store that the owner runs talks to the real service, and production refuses a fake.
+_Avoid_: Mock server, stub, demo mode, sandbox
+
 ### The catalogue
 
 **Piece**:
