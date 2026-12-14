@@ -3,3 +3,9 @@ package-lock.json
 apps/storefront/src/lib/cn-tables.ts
 # Written by medusa db:generate, and kept as Medusa writes it: a later run rewrites the snapshot whole.
 apps/backend/src/modules/*/migrations/
+# Agent skills from their authors, added with `npx skills add` and kept as they write them: an update rewrites each folder whole.
+.claude/skills/building-admin-dashboard-customizations/
+.claude/skills/building-storefronts/
+.claude/skills/building-with-medusa/
+.claude/skills/shadcn/
+.claude/skills/vercel-react-best-practices/
