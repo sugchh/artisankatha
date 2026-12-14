@@ -708,6 +708,24 @@ describe("the backend's settings today", () => {
     ).toContain("RAZORPAY_WEBHOOK_SECRET: a placeholder")
   })
 
+  it("sends Razorpay's calls to the tests' fake outside production, and refuses the fake in production mode", () => {
+    const keys = {
+      RAZORPAY_KEY_ID: "rzp_test_A1b2C3d4E5f6G7",
+      RAZORPAY_KEY_SECRET: "a-key-secret",
+      RAZORPAY_WEBHOOK_SECRET: "a-webhook-secret",
+    }
+    const fake = { RAZORPAY_API_BASE_URL: "http://127.0.0.1:4010/razorpay" }
+
+    const config = parseBackendEnv(developmentValues({ ...keys, ...fake }), "run")
+    expect(config.phase === "run" && config.razorpay?.apiBaseUrl).toBe(fake.RAZORPAY_API_BASE_URL)
+    expect(refusal(productionValues(fake))).toContain(
+      "RAZORPAY_API_BASE_URL: the tests' fake, never in production"
+    )
+    expect(refusal(developmentValues({ ...keys, ...fake, NODE_ENV: "production" }))).toContain(
+      "RAZORPAY_API_BASE_URL: the tests' fake, never in production"
+    )
+  })
+
   it("refuses .env.example's values in production, and starts on production's own", () => {
     const message = refusal(developmentValues({ APP_ENV: "production", NODE_ENV: "production" }))
 
