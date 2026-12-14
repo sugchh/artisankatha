@@ -3,6 +3,7 @@ import path from "node:path"
 
 import {
   CRAFT_HANDLES,
+  GST_RATE_CLASSES,
   MATERIAL_KEYS,
   ProductDetailsV1,
   ProductHandle,
@@ -106,6 +107,7 @@ const SeedProductV1 = z.object({
   materials: z.array(z.enum(MATERIAL_KEYS)).min(1),
   specs: z.array(SpecV1).min(1),
   care_text: z.string().trim().min(1),
+  gst_rate_class: z.enum(GST_RATE_CLASSES),
   hs_code: z.string().regex(/^\d{4,8}$/),
   /** The packed parcel, in grams and centimetres, for every variant. */
   parcel: z.object({ weight: positive, length: positive, width: positive, height: positive }),
@@ -294,6 +296,7 @@ export function seedDetails(product: SeedProduct, imageIds: readonly string[]): 
     materials: product.materials,
     specs: product.specs,
     care_text: product.care_text,
+    gst_rate_class: product.gst_rate_class,
     image_notes: imageIds.map((image_id, index) => ({
       image_id,
       alt: product.images[index]?.alt ?? `${product.title}, photo ${index + 1}`,

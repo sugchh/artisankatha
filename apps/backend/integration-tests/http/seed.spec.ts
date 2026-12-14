@@ -34,12 +34,14 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import sharp from "sharp"
 
 import { findWarehouseId } from "../../src/lib/warehouse"
+import { CATALOG_MODULE } from "../../src/modules/catalog"
 import {
   forgetShownPieces,
   loadPieces,
   loadShownPieces,
   shownPieces,
 } from "../../src/modules/catalog/load"
+import type CatalogModuleService from "../../src/modules/catalog/service"
 import type { Piece } from "../../src/modules/catalog/shape"
 import seed, { runSeed, type SeedRun } from "../../src/scripts/seed"
 import seedPreview, { runSeedPreview, type PreviewRun } from "../../src/scripts/seed-preview"
@@ -76,7 +78,8 @@ jest.setTimeout(900_000)
 // place and its GST rate class. The preview's cases forget the shop's copy first, since the suite
 // puts the database back between cases, which no subscriber hears of. The last case is the
 // store's own: a piece seeded before the batches gets its batch, one the operator put in a
-// collection keeps it, and a piece with no item type or category gets its record's.
+// collection keeps it, a piece with no item type or category gets its record's, and a piece whose
+// facts were saved before the GST class had a column gets its record's class (ADR 0117).
 
 /** The demo posts' handles, newest first, as the Blog lists them. */
 // @ts-expect-error slice 72 brings the demo posts
@@ -1518,6 +1521,27 @@ medusaIntegrationTestRunner({
           expect(piece?.row.categories?.map((category) => category?.handle)).toEqual([
             "home-and-living",
           ])
+          expect(piece?.readiness.verdict).toBe("shown")
+        })
+
+        it("gives a published piece whose facts have no GST class its record's, and keeps every other fact", async () => {
+          const query = container.resolve(ContainerRegistrationKeys.QUERY)
+          const catalog = container.resolve<CatalogModuleService>(CATALOG_MODULE)
+          const saree = products.get("yellow-floral-stripe-saree") as ProductRow
+          // As a piece seeded before lesson 109 holds it: its facts, with no GST class.
+          const [saved] = await catalog.listProductDetails({ product_id: saree.id })
+          await catalog.updateProductDetails({ id: saved!.id, gst_rate_class: null })
+          const [hidden] = await loadPieces(query, [saree.id])
+          expect(hidden?.readiness.blockers.map((blocker) => blocker.code)).toEqual([
+            "gst_rate_class_missing",
+          ])
+
+          const run = await quietSeed()
+
+          expect(run.filled).toEqual([{ handle: saree.handle, filled: ["GST rate class"] }])
+          const [filled] = await catalog.listProductDetails({ product_id: saree.id })
+          expect(filled).toEqual({ ...saved, updated_at: expect.any(Date) })
+          const [piece] = await loadPieces(query, [saree.id])
           expect(piece?.readiness.verdict).toBe("shown")
         })
 

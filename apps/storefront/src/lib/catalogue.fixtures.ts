@@ -2,8 +2,8 @@ import { paise, type CatalogCardDTO, type CatalogProductDTO } from "@artisankath
 
 // The old store's test fixtures for the catalogue's answers, as far as the store reads them now:
 // one product page answer with its photograph and variant, and one card, each complete and
-// overridable, so a test names only what it is about. The place a piece comes from (slice 41) and
-// its GST rate class (slice 35) join them with their slices.
+// overridable, so a test names only what it is about. The place a piece comes from joins them with
+// slice 41.
 
 type ProductDTO = CatalogProductDTO["product"]
 type VariantDTO = CatalogProductDTO["variants"][number]
@@ -72,6 +72,7 @@ export const product = (
       { key: "width", value: "70", unit: "cm" },
     ],
     care_text: null,
+    gst_rate_class: "apparel_threshold",
     ...over.facts,
   },
   craft: over.craft ?? kantha,

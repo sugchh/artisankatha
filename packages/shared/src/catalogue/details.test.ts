@@ -3,9 +3,8 @@ import { describe, expect, it } from "vitest"
 import { ProductDetailsV1 } from "./details"
 
 // The old store's catalogue/details.test.ts. The seam is the schema a save checks a piece's facts
-// against. The schema has every old fact but the place a piece comes from (slice 41) and its GST
-// rate class (slice 35), so the two old cases that read them wait, and the store's own cases
-// stand in. A saved fact is the owner's word (ADR 0112), so the old case of a fact's source is
+// against. The schema has every old fact but the place a piece comes from (slice 41), so the two
+// old cases that read it wait, and the store's own cases stand in. A saved fact is the owner's word (ADR 0112), so the old case of a fact's source is
 // gone, and so are the lines of a confirmation, a confidence and the "unconfirmed" making method.
 
 describe("ProductDetailsV1", () => {
@@ -33,7 +32,7 @@ describe("ProductDetailsV1", () => {
     })
   })
 
-  it("fills every default but the place's and the GST rate class's, which come later", () => {
+  it("fills every default but the place's, which comes with slice 41", () => {
     expect(ProductDetailsV1.parse({})).toEqual({
       craft_key: null,
       whats_included: { items: [], excludes: [] },
@@ -49,6 +48,7 @@ describe("ProductDetailsV1", () => {
       materials: [],
       specs: [],
       care_text: null,
+      gst_rate_class: null,
       image_notes: [],
     })
   })
@@ -62,6 +62,8 @@ describe("ProductDetailsV1", () => {
     expect(ProductDetailsV1.safeParse({ specs: [{ key: "colour", value: "red" }] }).success).toBe(
       false
     )
+    expect(ProductDetailsV1.safeParse({ gst_rate_class: "flat_3" }).success).toBe(true)
+    expect(ProductDetailsV1.safeParse({ gst_rate_class: "flat_12" }).success).toBe(false)
     expect(ProductDetailsV1.safeParse({ making_method: "machine_made" }).success).toBe(false)
     expect(ProductDetailsV1.safeParse({ making_method: "unconfirmed" }).success).toBe(false)
   })

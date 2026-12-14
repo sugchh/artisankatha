@@ -748,7 +748,7 @@ Inline, in the page's flow: a 20px icon, then a title in Body 700 and a line in 
 
 ### Price
 
-One component formats every amount in Bricolage 700 with tabular figures. On a piece's page and for an order's total it takes the Price role, followed 8px later on the baseline by "incl. GST" in Small dust; a subtotal takes Lead 700; a card, a bag line and a summary line take Body 700; a sold piece's price turns dust, and on its page it takes Body 700 with its "incl. GST", so nothing outranks "This piece has found a home". A struck-through earlier price appears only beside a genuine earlier selling price that was recorded, in dust.
+One component formats every amount in Bricolage 700 with tabular figures. On a piece's page it takes the Price role, followed 8px later on the baseline by "incl. GST" in Small dust; an order's total takes the Price role, its sums ending "Prices include taxes." in Small dust; a subtotal takes Lead 700; a card, a bag line and a summary line take Body 700; a sold piece's price turns dust, and on its page it takes Body 700 with its "incl. GST", so nothing outranks "This piece has found a home". A struck-through earlier price appears only beside a genuine earlier selling price that was recorded, in dust.
 
 ### Buy row and buy bar
 

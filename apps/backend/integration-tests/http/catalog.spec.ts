@@ -72,7 +72,7 @@ medusaIntegrationTestRunner({
       const handlesOf = (result: CatalogResultDTO) => result.cards.map((card) => card.handle)
       const dokraDetails: Partial<ProductDetailsInput> = {
         craft_key: "dokra",
-        // @ts-expect-error slice 41 brings a piece's place, and slice 35 its GST rate class
+        // @ts-expect-error slice 41 brings a piece's place
         district: "Bankura",
         whats_included: { items: [{ quantity: 1, item: "owl figurine" }], excludes: [] },
         materials: ["brass"],

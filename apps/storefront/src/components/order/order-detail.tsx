@@ -141,12 +141,16 @@ function DeliveryAndPayment({ order }: { order: OrderViewDTO }) {
   )
 }
 
-/** The sums, the total named as the order stands, each refund under it, and what is owed. */
+/**
+ * The sums, the total named as the order stands, each refund under it, what is owed, and last that
+ * the prices include taxes (ADR 0117).
+ */
 function OrderSums({ order }: { order: OrderViewDTO }) {
   const { rows, total, refunds, owed } = orderSums(order)
   return (
     <OrderSummary rows={rows} total={total} refunds={refunds}>
       {owed ? <p className="mt-3 text-small text-dust">{owed}</p> : null}
+      <p className="mt-3 text-small text-dust">Prices include taxes.</p>
     </OrderSummary>
   )
 }

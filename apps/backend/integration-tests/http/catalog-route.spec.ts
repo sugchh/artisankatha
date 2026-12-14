@@ -334,6 +334,7 @@ medusaIntegrationTestRunner({
           materials: ["cotton"],
           specs: [{ key: "saree_length", value: "5.5", unit: "m" }],
           care_text: "Dry clean only.",
+          gst_rate_class: "apparel_threshold",
         })
         expect(dto.craft).toEqual({ handle: "kantha", name: "Kantha" })
         expect(dto.batch).toEqual({

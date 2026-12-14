@@ -146,6 +146,7 @@ export function completeDetails(imageId: string): ProductDetailsInput {
     returnable: true,
     materials: ["cotton"],
     specs: [{ key: "saree_length", value: "5.5", unit: "m" }],
+    gst_rate_class: "apparel_threshold",
     image_notes: [
       {
         image_id: imageId,

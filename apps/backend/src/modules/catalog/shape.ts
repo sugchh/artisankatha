@@ -281,13 +281,19 @@ function batchOf(row: ProductRow): ShownPiece["batch"] {
 
 /**
  * The piece a shopper may see, or null when they may not: the gate's verdict isn't "shown". The
- * gate has ruled out what the shaper reads: a shown piece has its facts, a craft and a stock
- * nature, an item type, a note with alt text for every photograph and a price for every variant.
+ * gate has ruled out what the shaper reads: a shown piece has its facts, a craft, a stock nature
+ * and a GST class, an item type, a note with alt text for every photograph and a price for every
+ * variant.
  */
 export function toShownPiece(piece: Piece, { stock }: CatalogContext): ShownPiece | null {
   const { row } = piece
   const details = savedFacts(piece.input.details)
-  if (piece.readiness.verdict !== "shown" || !details?.craft_key || !details.stock_nature) {
+  if (
+    piece.readiness.verdict !== "shown" ||
+    !details?.craft_key ||
+    !details.stock_nature ||
+    !details.gst_rate_class
+  ) {
     return null
   }
   if (!row.type) return null
@@ -392,6 +398,7 @@ export function toShownPiece(piece: Piece, { stock }: CatalogContext): ShownPiec
       materials: details.materials,
       specs: details.specs,
       care_text: details.care_text,
+      gst_rate_class: details.gst_rate_class,
     },
   }
 }

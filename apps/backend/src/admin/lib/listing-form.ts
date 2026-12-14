@@ -197,6 +197,9 @@ export function summaryOf(
       )
     ),
     row("Care", (facts) => facts.care_text ?? NOT_SAVED),
+    row("GST rate class", (facts) =>
+      facts.gst_rate_class ? labelOf(facts.gst_rate_class) : NOT_SAVED
+    ),
     row("Photographs with alt text", (facts) => altTextOf(facts, images)),
   ]
 }

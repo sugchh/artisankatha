@@ -287,6 +287,7 @@ describe("what the widget lists", () => {
       { label: "Materials", value: "-" },
       { label: "Specs", value: "-" },
       { label: "Care", value: "-" },
+      { label: "GST rate class", value: "-" },
       { label: "Photographs with alt text", value: "-" },
     ])
   })
@@ -314,6 +315,7 @@ describe("what the widget lists", () => {
             { key: "finish", value: "matte" },
           ],
           care_text: "Wipe with a dry cloth.",
+          gst_rate_class: "flat_5",
           image_notes: [note("img_1", "The painted fan"), note("img_gone", "A removed photograph")],
         }),
         photos
@@ -330,6 +332,7 @@ describe("what the widget lists", () => {
       { label: "Materials", value: "Plant fibre, Paint" },
       { label: "Specs", value: "Length 35 cm, Finish matte" },
       { label: "Care", value: "Wipe with a dry cloth." },
+      { label: "GST rate class", value: "Flat 5" },
       { label: "Photographs with alt text", value: "1 of 2" },
     ])
   })

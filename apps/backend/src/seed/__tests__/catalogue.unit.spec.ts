@@ -28,7 +28,7 @@ import {
 // claim word needs its fact, not a confirmed one, and a product's input carries no SKU, since the
 // facts workflow writes the SKUs, as Admin's facts form does. A case that also read a later
 // slice's part keeps running without it, and that part waits in a case of its own: the place a
-// piece comes from with slice 41, its GST rate class with slice 35.
+// piece comes from, with slice 41.
 
 const FILE = path.join(process.cwd(), "seed", "catalogue.json")
 const raw = () => JSON.parse(readFileSync(FILE, "utf8")) as SeedCatalogue
@@ -268,16 +268,14 @@ describe("the committed catalogue.json", () => {
     })
   })
 
-  it.skip("slice 35: taxes the sarees as fabric at a flat 5%, and keeps the apparel threshold for the made-up bedspread (ADR-237)", () => {
+  it("taxes the sarees as fabric at a flat 5%, and keeps the apparel threshold for the made-up bedspread (ADR-237)", () => {
     // A saree under a fabric heading (5208) is fabric at any price; the
     // threshold is for garments and made-ups, HSN chapters 61 to 63.
     const sarees = committed.products.filter((product) => product.item_type === "Saree")
-    // @ts-expect-error slice 35 brings a piece's GST rate class
     expect(count(sarees.map((saree) => `${saree.hs_code} ${saree.gst_rate_class}`))).toEqual({
       "5208 flat_5": 17,
     })
     const thresholdPieces = committed.products.filter(
-      // @ts-expect-error slice 35 brings a piece's GST rate class
       (product) => product.gst_rate_class === "apparel_threshold"
     )
     expect(thresholdPieces.map((product) => [product.handle, product.hs_code])).toEqual([
@@ -285,8 +283,7 @@ describe("the committed catalogue.json", () => {
     ])
   })
 
-  it.skip("slice 35: taxes the four jewellery sets as imitation jewellery at a flat 3%, and nothing else (ADR-237)", () => {
-    // @ts-expect-error slice 35 brings a piece's GST rate class
+  it("taxes the four jewellery sets as imitation jewellery at a flat 3%, and nothing else (ADR-237)", () => {
     const flat3 = committed.products.filter((product) => product.gst_rate_class === "flat_3")
     expect(flat3.map((product) => [product.handle, product.item_type, product.hs_code])).toEqual([
       ["black-bead-round-pendant-jewellery-set", "Jewellery set", "7117"],
@@ -296,7 +293,6 @@ describe("the committed catalogue.json", () => {
     ])
     expect(
       committed.products.filter(
-        // @ts-expect-error slice 35 brings a piece's GST rate class
         (product) => product.hs_code === "7117" && product.gst_rate_class !== "flat_3"
       )
     ).toEqual([])

@@ -445,6 +445,7 @@ const SUMMARY_ROWS = [
   "Materials",
   "Specs",
   "Care",
+  "GST rate class",
   "Photographs with alt text",
 ]
 
@@ -496,6 +497,7 @@ test("the operator saves a piece's facts in the Listing details widget, until it
       await drawer.getByRole("button", { name: "Add a spec" }).click()
       await drawer.getByLabel("Spec 1 value", { exact: true }).fill("35")
       await drawer.getByLabel("Spec 1 unit", { exact: true }).fill("cm")
+      await choose(page, drawer, "GST rate class", "Flat 5")
       await drawer
         .getByLabel("Photo 1 alt text", { exact: true })
         .fill("The painted fan, held up against a plain wall")
@@ -510,6 +512,7 @@ test("the operator saves a piece's facts in the Listing details widget, until it
       await expect(savedFact(widget, "Making method")).toHaveText("Hand painted")
       await expect(savedFact(widget, "Materials")).toHaveText("Paint")
       await expect(savedFact(widget, "Specs")).toHaveText("Length 35 cm")
+      await expect(savedFact(widget, "GST rate class")).toHaveText("Flat 5")
       await expect(savedFact(widget, "Photographs with alt text")).toHaveText("1 of 1")
       // With the craft saved, the store can number the piece's SKU, the one thing still missing.
       const suggested = widget.getByText(/Suggested SKU: PATT-FAN-\d{3}/)
