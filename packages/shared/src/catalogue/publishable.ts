@@ -12,7 +12,8 @@ import { skuPrefix, skuProblem } from "./sku"
 // shopper until every blocker clears. A saved fact is the owner's word (ADR 0112), so the gate
 // reads values alone. The caller shapes Medusa's data into PublishableInput: this function reads
 // no database and no environment. The facts of later lessons bring their own rules: the GST rate
-// class (slice 35), the arrival batch (slice 34) and the place a piece comes from (slice 41).
+// class (slice 35) and the place a piece comes from (slice 41). A piece's arrival batch is a
+// warning, never a blocker: a piece with no batch is shown, with no "Arrived" badge.
 
 export type ProductStatus = "draft" | "proposed" | "published" | "rejected"
 
@@ -48,6 +49,8 @@ export type PublishableProduct = Readonly<{
   images: readonly Readonly<{ id: string }>[]
   sales_channel_ids: readonly string[]
   shipping_profile_id: string | null
+  /** Its collection, with the day of its ArrivalBatchV1 metadata, null when that is malformed. */
+  collection: Readonly<{ arrived_on: string | null }> | null
   variants: readonly PublishableVariant[]
 }>
 
@@ -110,6 +113,8 @@ export type WarningCode =
   | "few_images"
   | "no_detail_or_scale_shot"
   | "subtitle_missing"
+  | "arrival_batch_missing"
+  | "arrival_batch_malformed"
   | "third_party_image_without_licence"
 
 export type ReadinessProblem<Code extends string = string> = Readonly<{
@@ -440,6 +445,11 @@ export function assertPublishable(input: PublishableInput): Readiness {
   stockRules(input, add)
   if (input.product.images.length < 3) add.warning("few_images", "Fewer than three photographs")
   if (!input.product.subtitle) add.warning("subtitle_missing", "No subtitle")
+  if (input.product.collection === null) {
+    add.warning("arrival_batch_missing", "No arrival batch")
+  } else if (input.product.collection.arrived_on === null) {
+    add.warning("arrival_batch_malformed", "The arrival batch's day is malformed (ArrivalBatchV1)")
+  }
 
   const publishable = blockers.length === 0
   const published = input.product.status === "published"
