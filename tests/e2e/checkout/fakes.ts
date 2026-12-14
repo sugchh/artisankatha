@@ -1,5 +1,7 @@
 import type { BrowserContext, Page } from "@playwright/test"
 
+import { FAKES } from "../stack/addresses"
+
 // The browser-side fakes of the checkout journeys (04 F.1, F.8, F.9; ADR-37):
 // Razorpay's `checkout.js` and Cloudflare's Turnstile `api.js` are served by
 // Playwright in place of the real scripts, so no journey leaves the stack.
@@ -16,7 +18,7 @@ import type { BrowserContext, Page } from "@playwright/test"
 // as a late handler would (ADR-338). The fake Turnstile hands the page the
 // test widget's token, which the backend's test secret vouches for.
 
-export const RAZORPAY_FAKE = "http://127.0.0.1:4010/razorpay"
+export const RAZORPAY_FAKE = `${FAKES}/razorpay`
 export const CHECKOUT_SCRIPT = "https://checkout.razorpay.com/v1/checkout.js"
 export const TURNSTILE_SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js"
 
@@ -112,11 +114,38 @@ export async function installCheckoutFakes(context: BrowserContext, scenario: Ch
   }, scenario)
 }
 
+/** What the fake Checkout records of the options the page opened it with. */
+export type OpenedCheckout = Readonly<{
+  key: string
+  amount: number
+  currency: string
+  order_id: string
+  timeout?: number
+  prefill?: Readonly<Record<string, string>>
+  theme?: Readonly<{ color: string }>
+  callback_url?: string
+  redirect?: boolean
+}>
+
 /** What the page opened Checkout with, in order. */
-export function openedCheckouts(page: Page) {
+export function openedCheckouts(page: Page): Promise<OpenedCheckout[]> {
   return page.evaluate(
-    () => (window as Window & { __razorpayOpened?: unknown[] }).__razorpayOpened ?? []
+    () => (window as Window & { __razorpayOpened?: OpenedCheckout[] }).__razorpayOpened ?? []
   )
+}
+
+/** A Razorpay order as the fake holds it, with its payments and its refunds. */
+export type FakeOrder = Readonly<{
+  order: Readonly<{ id: string; amount: number; status: string }>
+  payments: readonly Readonly<{ id: string; status: string }>[]
+  refunds: readonly unknown[]
+}>
+
+/** Reads an order at the fake. Throws for an order the fake never made. */
+export async function fakeOrder(orderId: string): Promise<FakeOrder> {
+  const response = await fetch(`${RAZORPAY_FAKE}/_fake/orders/${orderId}`)
+  if (!response.ok) throw new Error(`the Razorpay fake answered ${response.status} for ${orderId}`)
+  return (await response.json()) as FakeOrder
 }
 
 /** The shopper pays in the Checkout the `hold` scenario keeps open. */

@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test"
 
 import { OPERATOR } from "./admin-api"
-import { BACKEND, KEY_FILE, STOREFRONT } from "./stack/addresses"
+import { BACKEND, FAKES, KEY_FILE, STOREFRONT } from "./stack/addresses"
 
 // The storefront is the build that npm run check made, and next.config.ts lets it resize
 // photographs from the backend's /static/ folder only.
@@ -59,8 +59,8 @@ export default defineConfig({
         viewport: { width: 1280, height: 800 },
       },
     },
-    // The checkout's own case signs a shopper of its own in and orders nothing, so it runs beside
-    // the journeys. The old checkout.spec.ts orders pieces, and brings its place in line in round 4.
+    // The checkout's own cases sign shoppers of their own in and order diaries that no other case
+    // reads, so they run beside the journeys. The old checkout.spec.ts comes in round 4.
     {
       name: "checkout",
       testMatch: "checkout/**/*.spec.ts",
@@ -94,14 +94,22 @@ export default defineConfig({
     },
   ],
   // Playwright 1.65.1 starts these in this order, each once the one before answers, and stops
-  // both after the tests. A port that answers already stops the run: close npm run dev first.
+  // all three after the tests. A port that answers already stops the run: close npm run dev first.
   webServer: [
+    // The fake services, which the backend's Razorpay calls go to (ADR 0118).
+    {
+      command: "node ../fakes/server.mjs",
+      url: `${FAKES}/health`,
+      env: { PORT: new URL(FAKES).port },
+      reuseExistingServer: false,
+    },
     {
       command: "sh stack/backend.sh",
       url: `${BACKEND}/health`,
       env: {
         KEY_FILE,
         PORT: new URL(BACKEND).port,
+        FAKES,
         OPERATOR_EMAIL: OPERATOR.email,
         OPERATOR_PASSWORD: OPERATOR.password,
       },
