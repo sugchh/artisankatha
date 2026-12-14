@@ -14,6 +14,8 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - Admin's facts form takes the craft, what's included, an assorted design's note, the making method and loom, the materials, the sizes, the care and a note for each photograph.
 - A piece's page lists its facts, What's included and Care, states a made-to-order piece's lead time and terms, captions each photograph, and offers its options as pills that keep the chosen one at `?variant=`, with the phone's bar naming it. View larger has a Maximize icon before its words.
 - The bag line and its drawer name the chosen option. A made-to-order piece goes in once, and the bag says when cash on delivery isn't offered for it, and why.
+- A card carries one badge under its photograph: Sold out, One of a kind, Assorted design, Made to order, or, for 21 days after its batch arrived, "Arrived 11 Dec". A small batch with five or fewer left says "3 left" beside its price.
+- The home opens on the newest arrival batch: three of its photographs, the day it was unpacked and See the new batch, which lists the batch in the shop on a chip that removes it. Just in shows the newest pieces the plate doesn't.
 
 ### Changed
 
@@ -22,6 +24,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - The shop, each kind of piece, Just in, the not-found page's and the empty bag's newest pieces, and the sitemap leave out a piece that has sold out. Its own page still opens and says it has sold.
 - A piece whose handle is longer than 100 characters, or holds anything but lower-case letters, digits and hyphens, no longer shows in the shop, since its page couldn't open.
 - Cash on delivery is refused for a bag that holds a piece whose saved facts take no cash, at the checkout and through Medusa's own routes.
+- Newest first means the day a piece's arrival batch arrived, then the day it was entered: a batch's pieces stay together, and a piece in no batch comes after every batch.
 
 ### Security
 
