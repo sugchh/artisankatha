@@ -114,7 +114,11 @@ export default async function PiecePage({ params, searchParams }: Props) {
         <div className={BUY_COLUMN}>
           <h1 className="text-h1">{product.title}</h1>
           {product.subtitle ? <p className="mt-2 text-body text-dust">{product.subtitle}</p> : null}
-          <p className="mt-6 text-price tabular-nums">{price}</p>
+          {/* Every price the store shows includes GST (ADR 0117). */}
+          <p className="mt-6 flex flex-wrap items-baseline gap-x-2">
+            <span className="text-price tabular-nums">{price}</span>{" "}
+            <span className="text-small text-dust">incl. GST</span>
+          </p>
           {option ? (
             // A choice keeps the page's place and changes the price: said once it has, as a status.
             <p role="status" className="sr-only">{`${price}. ${fullStop(option)}`}</p>
