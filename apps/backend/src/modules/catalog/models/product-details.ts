@@ -1,4 +1,5 @@
 import {
+  GST_RATE_CLASSES,
   LOOM_TYPES,
   MAKING_METHODS,
   ProductDetailsV1,
@@ -39,6 +40,7 @@ const ProductDetails = model
       materials: model.json<ProductDetails["materials"]>().default(DEFAULTS.materials),
       specs: model.json<ProductDetails["specs"]>().default(DEFAULTS.specs),
       care_text: model.text().nullable(),
+      gst_rate_class: model.enum([...GST_RATE_CLASSES]).nullable(),
       image_notes: model.json<ProductDetails["image_notes"]>().default(DEFAULTS.image_notes),
     }
   )

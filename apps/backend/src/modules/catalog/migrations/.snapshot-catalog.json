@@ -281,6 +281,27 @@
           "enumItems": [],
           "mappedType": "text"
         },
+        "gst_rate_class": {
+          "name": "gst_rate_class",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [
+            "flat_3",
+            "flat_5",
+            "apparel_threshold",
+            "flat_18"
+          ],
+          "mappedType": "enum"
+        },
         "image_notes": {
           "name": "image_notes",
           "type": "jsonb",
