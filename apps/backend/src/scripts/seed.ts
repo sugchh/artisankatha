@@ -3,6 +3,7 @@ import path from "node:path"
 import {
   ArrivalBatchV1,
   CACHE_TAGS,
+  ProductDetailsV1,
   addCalendarDays,
   istDate,
   readTypeMeta,
@@ -380,15 +381,18 @@ type SavedPiece = Readonly<{
     variant_rank: number | null
     manage_inventory: boolean
   }>[]
-  product_details: Readonly<{ id: string }> | null
+  /** The saved row, every column of it: ProductDetailsV1 reads the facts out of it. */
+  product_details: Readonly<Record<string, unknown>> | null
 }>
 
 /**
  * Fills in what a kept piece lacks, from its record: its HS code, its item type and its category
- * when it has none, its arrival batch when it is in no collection, each variant's parcel, its stock, managed and kept at the warehouse (a piece
- * whose variants Medusa doesn't count has neither), and, for a piece with no facts, its facts with a SKU for
- * each variant that needs one, through the facts workflow, the path Admin's form takes. A piece the
- * operator gave facts or put in a collection keeps them. Returns what it filled in.
+ * when it has none, its arrival batch when it is in no collection, each variant's parcel, its
+ * stock, managed and kept at the warehouse (a piece whose variants Medusa doesn't count has
+ * neither), and, for a piece with no facts, its facts with a SKU for each variant that needs one,
+ * through the facts workflow, the path Admin's form takes. A piece whose facts have no GST class
+ * gets its record's beside the facts it has. A piece the operator gave facts or put in a
+ * collection keeps them. Returns what it filled in.
  */
 async function fillPiece(
   container: MedusaContainer,
@@ -411,7 +415,7 @@ async function fillPiece(
       "variants.weight",
       "variants.variant_rank",
       "variants.manage_inventory",
-      "product_details.id",
+      "product_details.*",
     ],
     filters: { handle: product.handle },
   })
@@ -456,7 +460,20 @@ async function fillPiece(
   if (await stock(container, product, piece.id, lookups.warehouseId)) {
     filled.push("stock at the warehouse")
   }
-  if (piece.product_details) return filled
+  if (piece.product_details) {
+    // A save replaces the facts, so the class goes in beside every fact the piece has.
+    const facts = ProductDetailsV1.parse(piece.product_details)
+    if (!facts.gst_rate_class) {
+      await upsertProductDetailsWorkflow(container).run({
+        input: {
+          product_id: piece.id,
+          details: { ...facts, gst_rate_class: product.gst_rate_class },
+        },
+      })
+      filled.push("GST rate class")
+    }
+    return filled
+  }
   const images = [...piece.images].sort((a, b) => a.rank - b.rank).map(({ id }) => id)
   const prefix = skuPrefix(
     product.craft_key,

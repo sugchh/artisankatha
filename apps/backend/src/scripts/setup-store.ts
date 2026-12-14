@@ -10,19 +10,24 @@ import type { ExecArgs, MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, MedusaError, Modules } from "@medusajs/framework/utils"
 import {
   createApiKeysWorkflow,
+  createPricePreferencesWorkflow,
   createRegionsWorkflow,
   createShippingProfilesWorkflow,
   createStockLocationsWorkflow,
+  createTaxRegionsWorkflow,
   linkSalesChannelsToApiKeyWorkflow,
   linkSalesChannelsToStockLocationWorkflow,
   updateApiKeysWorkflow,
+  updatePricePreferencesWorkflow,
   updateRegionsWorkflow,
   updateSalesChannelsWorkflow,
   updateStoresWorkflow,
+  updateTaxRegionsWorkflow,
 } from "@medusajs/medusa/core-flows"
 
 import { config, scriptArguments } from "../config/env"
 import { WAREHOUSE_FIRST } from "../lib/warehouse"
+import { GST_PROVIDER_ID } from "../modules/gst"
 import { setUpDeliveryWorkflow } from "../workflows/set-up-delivery"
 
 // Medusa's boot already makes a store, a sales channel and a publishable key under its own names.
@@ -35,6 +40,8 @@ export type SetupKind =
   | "publishable_key"
   | "region"
   | "payment_provider"
+  | "price_preference"
+  | "tax_region"
   | "warehouse"
   | "shipping_profile"
   | "shipping_option"
@@ -53,7 +60,7 @@ export type SetupStoreResult = Readonly<{
 const STORE_NAME = BUSINESS.trade_name
 const CHANNEL_NAME = `${BUSINESS.trade_name} Storefront`
 const CURRENCY = "inr"
-const REGION = { name: "India", currency_code: CURRENCY, countries: ["in"] }
+const REGION = { name: "India", currency_code: CURRENCY, countries: ["in"], is_tax_inclusive: true }
 // The names Medusa's boot gives its defaults. A record still named so is the store's to rename.
 const MEDUSA_NAMES = {
   store: "Medusa Store",
@@ -129,6 +136,8 @@ export async function runSetupStore(
   const key = await ensurePublishableKey(run, channelId)
   const regionId = await ensureRegion(run)
   await ensurePaymentProviders(run, regionId)
+  await ensurePricePreferences(run, regionId)
+  await ensureTaxRegion(run)
   const warehouse = await ensureWarehouse(run, channelId)
   const profileId = await ensureShippingProfile(run)
   await ensureDelivery(run, warehouse, profileId)
@@ -193,7 +202,13 @@ async function ensureStore(run: Run): Promise<Store> {
       updateStoresWorkflow(run.container).run({
         input: {
           selector: { id: store.id },
-          update: { name, supported_currencies: [{ currency_code: CURRENCY, is_default: true }] },
+          // Medusa writes the currency's price preference from is_tax_inclusive (ADR 0117).
+          update: {
+            name,
+            supported_currencies: [
+              { currency_code: CURRENCY, is_default: true, is_tax_inclusive: true },
+            ],
+          },
         },
       })
     )
@@ -308,6 +323,64 @@ async function ensurePaymentProviders(run: Run, regionId: string | undefined): P
   for (const id of removed) {
     report(run, "payment_provider", `payment provider ${id} taken off region ${REGION.name}`)
   }
+}
+
+/**
+ * Prices are entered with GST in them, which the GST provider's sums take for granted (ADR 0117).
+ * Medusa reads a region's preference only for a price with a region rule, and the currency's for
+ * every other rupee price, which is how Admin and the seed enter them, so both are tax-inclusive.
+ * A region made by this run is made so already.
+ */
+async function ensurePricePreferences(run: Run, regionId: string | undefined): Promise<void> {
+  await ensureTaxInclusive(run, "currency_code", CURRENCY, `currency ${CURRENCY.toUpperCase()}`)
+  if (regionId) await ensureTaxInclusive(run, "region_id", regionId, `region ${REGION.name}`)
+}
+
+async function ensureTaxInclusive(
+  run: Run,
+  attribute: "currency_code" | "region_id",
+  value: string,
+  label: string
+): Promise<void> {
+  const { data } = await run.container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "price_preference",
+    fields: ["id", "is_tax_inclusive"],
+    filters: { attribute, value },
+  })
+  const preference = data[0]
+  if (preference?.is_tax_inclusive) return
+  await fill(run, "price_preference", `tax-inclusive prices for ${label}`, () =>
+    preference
+      ? updatePricePreferencesWorkflow(run.container).run({
+          input: { selector: { id: preference.id }, update: { is_tax_inclusive: true } },
+        })
+      : createPricePreferencesWorkflow(run.container).run({
+          input: [{ attribute, value, is_tax_inclusive: true }],
+        })
+  )
+}
+
+/**
+ * The tax region India on the store's GST provider. One made before the provider existed runs on
+ * Medusa's own system provider, which charges nothing, and is moved across.
+ */
+async function ensureTaxRegion(run: Run): Promise<void> {
+  const { data } = await run.container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "tax_region",
+    fields: ["id", "province_code", "provider_id"],
+    filters: { country_code: "in" },
+  })
+  const taxRegion = data.find((candidate) => !candidate.province_code)
+  if (taxRegion?.provider_id === GST_PROVIDER_ID) return
+  await fill(run, "tax_region", `tax region India on the provider ${GST_PROVIDER_ID}`, () =>
+    taxRegion
+      ? updateTaxRegionsWorkflow(run.container).run({
+          input: [{ id: taxRegion.id, provider_id: GST_PROVIDER_ID }],
+        })
+      : createTaxRegionsWorkflow(run.container).run({
+          input: [{ country_code: "in", provider_id: GST_PROVIDER_ID }],
+        })
+  )
 }
 
 /** The store's one stock location: the one the operator entered in Admin, or the first there is. */

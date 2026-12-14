@@ -1,6 +1,7 @@
 import {
   CRAFTS,
   FACT_CAPS,
+  GST_RATE_CLASSES,
   LOOM_TYPES,
   MAKING_METHODS,
   MATERIAL_KEYS,
@@ -286,6 +287,25 @@ export function DetailsForm({
             />
           )}
         </Field>
+
+        <Section title="GST">
+          <Field
+            id={idOf("gst_rate_class")}
+            label="GST rate class"
+            hint="Flat 3, Flat 5 and Flat 18 charge that percent; Flat 3 is for imitation jewellery. Apparel threshold is for clothing and made-up textiles: 5%, or 18% once a piece's price after any discount passes the threshold."
+          >
+            {(aria) => (
+              <Choice
+                id={idOf("gst_rate_class")}
+                name="gst_rate_class"
+                value={details.gst_rate_class}
+                options={GST_RATE_CLASSES}
+                onChange={(gst_rate_class) => setDetails({ gst_rate_class })}
+                {...aria}
+              />
+            )}
+          </Field>
+        </Section>
 
         <Section title="Photographs">
           {images.length === 0 ? (

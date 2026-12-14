@@ -2,6 +2,7 @@ import { z } from "zod"
 
 import { AVAILABILITY_STATES } from "../catalogue/availability"
 import { WhatsIncludedV1, SpecV1 } from "../catalogue/details"
+import { GST_RATE_CLASSES } from "../gst"
 import { CATALOG_FACET_VALUES_MAX, CATALOG_SORTS, CATALOG_VALUE_MAX } from "../catalogue/listing"
 import { isProductHandle } from "../slug"
 import {
@@ -169,8 +170,7 @@ const CatalogProductImage = z.object({
  * and its stock when the backend read it, the facts a shopper reads, the craft, its arrival batch,
  * and the similar pieces. Only a piece the publish gate shows has one: a handle that is
  * unpublished, hidden by the gate or unknown answers 404 alike, so nothing tells a hidden piece
- * from a missing one. The place a piece comes from joins the facts with slice 41, and the GST rate
- * class with slice 35.
+ * from a missing one. The place a piece comes from joins the facts with slice 41.
  */
 export const CatalogProductResponse = z.object({
   product: z.object({
@@ -211,6 +211,7 @@ export const CatalogProductResponse = z.object({
     materials: z.array(z.enum(MATERIAL_KEYS)),
     specs: z.array(SpecV1),
     care_text: z.string().nullable(),
+    gst_rate_class: z.enum(GST_RATE_CLASSES),
   }),
   craft: z.object({ handle: z.string(), name: z.string() }),
   batch: PieceBatch.nullable(),

@@ -11,6 +11,9 @@ import { UPLOAD_LIMITS } from "./src/lib/upload-limits"
 // Cash on delivery, the store's own provider, which needs no setting (ADR 0100).
 const cod = { resolve: "./src/modules/cod", id: "cod" }
 
+// GST, the store's own tax provider, which needs no setting either (ADR 0117).
+const gst = { resolve: "./src/modules/gst", id: "gst" }
+
 // Razorpay as a way to pay. A backend without its keys has none, and takes cash only.
 const razorpay =
   config.phase === "run" && config.razorpay
@@ -93,6 +96,7 @@ module.exports = defineConfig({
     // loads in both phases.
     { resolve: "./src/modules/catalog" },
     { resolve: "@medusajs/medusa/payment", options: { providers: [cod, ...razorpay] } },
+    { resolve: "@medusajs/medusa/tax", options: { providers: [gst] } },
     {
       resolve: "@medusajs/medusa/auth",
       options: {
