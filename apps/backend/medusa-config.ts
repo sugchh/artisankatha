@@ -2,6 +2,7 @@ import { CUSTOMER_SESSION_DAYS } from "@artisankatha/shared"
 import { defineConfig } from "@medusajs/framework/utils"
 
 import { config } from "./src/config/env"
+import { UPLOAD_LIMITS } from "./src/lib/upload-limits"
 
 // Every setting comes from src/config/env.ts, the one place that reads them (ADR 0021).
 // medusa build loads this file too, in the build phase, where no setting exists: it only
@@ -19,6 +20,47 @@ const razorpay =
 // Each new password's scrypt hash: an OWASP line with the memory of Medusa's default, 32 MiB, and
 // three times its work (ADR 0089). A hash keeps its own settings, so an older one still checks.
 const PASSWORD_HASH = { logN: 15, r: 8, p: 3 }
+
+// Where Admin's photographs are kept: R2 when its settings are set, through Medusa's S3 provider
+// (ADR 0115). Without them, or with FILE_STORAGE=local as in the tests, Medusa keeps its default:
+// the backend's own folder served under /static, as on GitHub. Medusa serves /static either way,
+// so a photograph saved there before R2 still shows.
+const s3Files =
+  config.phase === "run" && config.s3
+    ? [
+        {
+          resolve: "@medusajs/medusa/file",
+          options: {
+            providers: [
+              {
+                resolve: "@medusajs/medusa/file-s3",
+                id: "s3",
+                options: {
+                  file_url: config.s3.fileUrl,
+                  access_key_id: config.s3.accessKeyId,
+                  secret_access_key: config.s3.secretAccessKey,
+                  region: config.s3.region,
+                  bucket: config.s3.bucket,
+                  endpoint: config.s3.endpoint,
+                  // Medusa puts the prefix right before the file's name: the slash makes it a folder.
+                  prefix: `${config.s3.prefix}/`,
+                  // A photograph's address never changes: Medusa adds a new id to every file's name.
+                  cache_control: "public, max-age=31536000, immutable",
+                  // R2 keeps no access list on an object and refuses the ACL header, so none is sent.
+                  acl: false,
+                  // The AWS SDK adds a CRC32 checksum to every upload by default, a kind R2 takes for
+                  // a multipart upload only. A checksum goes only where an operation needs one.
+                  additional_client_config: {
+                    requestChecksumCalculation: "WHEN_REQUIRED",
+                    responseChecksumValidation: "WHEN_REQUIRED",
+                  },
+                },
+              },
+            ],
+          },
+        },
+      ]
+    : []
 
 module.exports = defineConfig({
   projectConfig:
@@ -43,6 +85,9 @@ module.exports = defineConfig({
           },
         }
       : undefined,
+  // Admin's upload box refuses a larger file before it sends it. Medusa's default is 1 MB, smaller
+  // than a phone's photograph, so it takes the store's own limit, which the upload middleware holds.
+  admin: { maxUploadFileSize: UPLOAD_LIMITS.bytes_per_file },
   modules: [
     // The store's own catalog module: a piece's facts (ADR 0109). It needs no setting, so it
     // loads in both phases.
@@ -60,5 +105,6 @@ module.exports = defineConfig({
         ],
       },
     },
+    ...s3Files,
   ],
 })
