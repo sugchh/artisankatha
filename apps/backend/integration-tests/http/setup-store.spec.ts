@@ -633,7 +633,7 @@ medusaIntegrationTestRunner({
         expect(await snapshot(container)).toEqual(unchanged)
       })
 
-      it.skip("slice 35: repairs what an earlier setup-store left, INR prices read as tax-exclusive and the tax region on Medusa's system provider, and check mode reports both until then", async () => {
+      it("repairs what an earlier setup-store left, INR prices read as tax-exclusive and the tax region on Medusa's system provider, and check mode reports both until then", async () => {
         await runSetupStore(container, { appEnv: "test", check: false })
         const query = container.resolve(ContainerRegistrationKeys.QUERY)
         const { data: taxRegions } = await query.graph({ entity: "tax_region", fields: ["id"] })
@@ -963,6 +963,8 @@ medusaIntegrationTestRunner({
             "publishable_key",
             "region",
             "payment_provider",
+            "price_preference",
+            "tax_region",
             "warehouse",
             "shipping_profile",
             "shipping_option",

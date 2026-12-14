@@ -380,6 +380,7 @@ describe("toShownPiece with the publish gate", () => {
     stock_nature: "small_batch",
     materials: ["sabai_grass"],
     specs: [{ key: "diameter", value: "20", unit: "cm" }],
+    gst_rate_class: "flat_5",
     image_notes: [
       {
         image_id: "img_basket_1",

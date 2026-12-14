@@ -7,6 +7,7 @@ import {
 } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
+import { upsertProductDetailsWorkflow } from "../../src/workflows/catalog/upsert-product-details"
 import { checkoutSteps, payInCash } from "../helpers/cart"
 
 jest.setTimeout(120 * 1000)
@@ -102,6 +103,10 @@ medusaIntegrationTestRunner({
         const container = getContainer()
         const { key, region, channel, profile } = await store(container)
         const piece = await made(container, pieceInput("Dhokra horse", channel))
+        // Its GST class, so its cart can be taxed and reach the rule (ADR 0117).
+        await upsertProductDetailsWorkflow(container).run({
+          input: { product_id: piece.id, details: { gst_rate_class: "flat_18" } },
+        })
         // Taken off its profile behind Medusa's back, as a piece made before this rule may be.
         await container.resolve(ContainerRegistrationKeys.LINK).dismiss({
           [Modules.PRODUCT]: { product_id: piece.id },

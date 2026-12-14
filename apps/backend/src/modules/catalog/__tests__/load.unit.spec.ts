@@ -102,6 +102,7 @@ function shown(handle: string): ShownPiece {
       materials: ["brass"],
       specs: [{ key: "height", value: "12", unit: "cm" }],
       care_text: null,
+      gst_rate_class: "flat_18",
     },
   }
 }

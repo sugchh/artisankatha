@@ -38,10 +38,10 @@ export function checkoutSteps({ api, getContainer }: Pick<Suite, "api" | "getCon
       },
     })
 
-    // The piece's facts, every one its default: cash allowed. A piece with no facts takes no cash
-    // (ADR 0114).
+    // The piece's facts, every one its default but its GST class: cash allowed. A piece with no
+    // facts takes no cash (ADR 0114), and one with no GST class can't be taxed (ADR 0117).
     await upsertProductDetailsWorkflow(container).run({
-      input: { product_id: pieces[0].id, details: {} },
+      input: { product_id: pieces[0].id, details: { gst_rate_class: "flat_5" } },
     })
 
     const key = { headers: { "x-publishable-api-key": publishableKey } }

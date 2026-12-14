@@ -117,7 +117,7 @@ function piece(options: PieceOptions): ShownPiece {
     ],
     facts: {
       craft_key: craft.handle,
-      // @ts-expect-error slice 41 brings a piece's place, and slice 35 its GST rate class
+      // @ts-expect-error slice 41 brings a piece's place
       state_code: "in-wb",
       state_name: "West Bengal",
       district,
@@ -957,6 +957,7 @@ function own(handle: string, newest: number, options: OwnOptions = {}): ShownPie
       materials: [],
       specs: [],
       care_text: null,
+      gst_rate_class: "flat_5",
     },
   }
 }
