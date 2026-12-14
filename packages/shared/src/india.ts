@@ -51,6 +51,24 @@ export function isIndianStateCode(text: string): boolean {
   return STATE_CODES.has(text)
 }
 
+const keyOf = (text: string) => text.trim().toLowerCase().replace(/\s+/g, " ")
+
+const STATE_BY_KEY: ReadonlyMap<string, IndianState> = new Map(
+  INDIAN_STATES.flatMap((state) => [
+    [state.code, state],
+    [state.code.slice("in-".length), state],
+    [keyOf(state.name), state],
+  ])
+)
+
+/**
+ * A state by its code in any case, with or without "in-" ("in-wb", "IN-WB", "WB"), or by its
+ * name ("West Bengal"); undefined when nothing matches.
+ */
+export function findIndianState(text: string): IndianState | undefined {
+  return STATE_BY_KEY.get(keyOf(text))
+}
+
 /** Whether a text is a PIN code: six digits, and the first is 1 to 9. */
 export function isIndianPin(text: string): boolean {
   return /^[1-9]\d{5}$/.test(text)

@@ -29,11 +29,23 @@ export {
 } from "./address"
 export {
   INDIAN_STATES,
+  findIndianState,
   isIndianPin,
   isIndianStateCode,
   normalizeIndianMobile,
   type IndianState,
 } from "./india"
+export {
+  GST_RATE_CLASSES,
+  gstRateBp,
+  gstTaxLines,
+  percentFromRateBp,
+  shippingGstRateBp,
+  supplyTypeOf,
+  type GstRateClass,
+  type GstTaxLine,
+  type RateBp,
+} from "./gst"
 export {
   formatINR,
   formatINRTakenOff,

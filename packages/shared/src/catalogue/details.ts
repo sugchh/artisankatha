@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { GST_RATE_CLASSES } from "../gst"
 import { CRAFT_HANDLES } from "../vocab/crafts"
 import {
   IMAGE_SOURCES,
@@ -115,6 +116,8 @@ export const ProductDetailsV1 = z
     materials: z.array(z.enum(MATERIAL_KEYS)).max(MATERIAL_KEYS.length).default([]),
     specs: z.array(SpecV1).max(FACT_CAPS.rows).default([]),
     care_text: words(FACT_CAPS.care_text).nullable().default(null),
+    /** Null until the operator picks one: a piece is never taxed by guess, so the gate hides it. */
+    gst_rate_class: z.enum(GST_RATE_CLASSES).nullable().default(null),
     image_notes: z.array(ImageNoteV1).max(FACT_CAPS.photographs).default([]),
   })
   .refine(

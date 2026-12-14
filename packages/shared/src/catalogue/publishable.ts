@@ -11,9 +11,9 @@ import { skuPrefix, skuProblem } from "./sku"
 // "Published but hidden from the store". Nothing refuses Admin's write, and nothing reaches a
 // shopper until every blocker clears. A saved fact is the owner's word (ADR 0112), so the gate
 // reads values alone. The caller shapes Medusa's data into PublishableInput: this function reads
-// no database and no environment. The facts of later lessons bring their own rules: the GST rate
-// class (slice 35) and the place a piece comes from (slice 41). A piece's arrival batch is a
-// warning, never a blocker: a piece with no batch is shown, with no "Arrived" badge.
+// no database and no environment. The place a piece comes from brings its own rules with slice
+// 41. A piece's arrival batch is a warning, never a blocker: a piece with no batch is shown, with
+// no "Arrived" badge.
 
 export type ProductStatus = "draft" | "proposed" | "published" | "rejected"
 
@@ -100,6 +100,7 @@ export type BlockerCode =
   | "price_not_whole_rupees"
   | "parcel_missing"
   | "hs_code_missing"
+  | "gst_rate_class_missing"
   | "loom_type_missing"
   | "claim_unsupported"
   | "not_in_storefront_channel"
@@ -261,6 +262,9 @@ function factRules(details: ProductDetails, product: PublishableProduct, add: Pr
     if (!note || note.alt === "") {
       add.blocker("image_alt_missing", "A photograph has no alt text", image.id)
     }
+  }
+  if (!details.gst_rate_class) {
+    add.blocker("gst_rate_class_missing", "The GST rate class is not set")
   }
   if (asksForLoom(details) && !details.loom_type) {
     add.blocker("loom_type_missing", "A handwoven piece needs its loom type")
