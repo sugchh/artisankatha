@@ -24,6 +24,8 @@ const piece = (n: number): Piece => ({
   title: `Piece ${n}`,
   price: toPaise(1250),
   photo: `http://localhost:9000/static/piece-${n}.webp`,
+  badge: null,
+  left: null,
 })
 
 /** The row as the server draws it for the first `count` of four pieces. */

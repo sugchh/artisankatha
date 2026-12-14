@@ -580,7 +580,8 @@ describe("the bag page", () => {
   // The old empty bag's two cases, whose h1 takes the focus after the removal that empties the bag.
   // The old "Browse the crafts of India" waits for that page, slice 41 (ADR 0041), and
   // DESIGN.md gives an empty state one action. Just in counts every piece at every width (ADR
-  // 0073), and a card states no stock until slice 34, so the old count of its stock lines waits.
+  // 0073). Its pieces are small batches that arrived today, so each card's badge would be the
+  // arrival's, which Just in leaves out, and each states its count.
   it("shows the empty bag with its one heading and Just in from one read of the newest, and reads no piece", async () => {
     newest.mockResolvedValue(
       ["One", "Two", "Three", "Four"].map((name) => ({
@@ -588,6 +589,8 @@ describe("the bag page", () => {
         title: `${name} piece`,
         price: paise(95000),
         photo: `http://localhost:9000/static/piece-${name.toLowerCase()}-1.webp`,
+        badge: { kind: "arrived" as const, label: "Arrived 14\u00a0Dec" },
+        left: 3,
       }))
     )
     for (const none of [null, bagOf()]) {
@@ -613,6 +616,8 @@ describe("the bag page", () => {
       // Just in: the four newest pieces, with no link of their own.
       expect(markup).toMatch(/<h2 id="just-in-heading" class="[^"]*">Just in at the stall<\/h2>/)
       for (const name of ["One", "Two", "Three", "Four"]) expect(markup).toContain(`${name} piece`)
+      expect(markup).not.toContain("Arrived")
+      expect(markup.match(/>3 left</g)).toHaveLength(4)
       // The row sits in the first screen under the one panel, at every width, so the photographs
       // a phone shows are fetched first.
       expect(

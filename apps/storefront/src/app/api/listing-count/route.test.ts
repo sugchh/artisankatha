@@ -34,6 +34,7 @@ const answer = (total: number): Listing => ({
   page_size: 24,
   page_count: Math.ceil(total / 24),
   facets: { type: [], price: [] },
+  batches: [],
 })
 
 beforeEach(() => {
@@ -48,6 +49,7 @@ describe("GET /api/listing-count", () => {
     const response = await get("category=home-and-living&type=diary&sort=price_asc")
     expect(read).toHaveBeenCalledExactlyOnceWith({
       category: "home-and-living",
+      batch: null,
       type: ["diary"],
       price: [],
     })
@@ -60,8 +62,23 @@ describe("GET /api/listing-count", () => {
     read.mockResolvedValue(answer(32))
     const response = await get("price=under-1000&price=under-1000")
     expect(category).not.toHaveBeenCalled()
-    expect(read).toHaveBeenCalledExactlyOnceWith({ type: [], price: ["under-1000"] })
+    expect(read).toHaveBeenCalledExactlyOnceWith({
+      batch: null,
+      type: [],
+      price: ["under-1000"],
+    })
     expect(await response.json()).toEqual({ total: 32 })
+  })
+
+  it("counts within the listing's arrival batch, the first one the address names", async () => {
+    read.mockResolvedValue(answer(12))
+    const response = await get("batch=arrived-kantha&batch=arrived-sabai&type=diary")
+    expect(read).toHaveBeenCalledExactlyOnceWith({
+      batch: "arrived-kantha",
+      type: ["diary"],
+      price: [],
+    })
+    expect(await response.json()).toEqual({ total: 12 })
   })
 
   it.skip("slice 41: keeps a craft page's own scope, its sold pieces counted, whatever craft the form names", async () => {

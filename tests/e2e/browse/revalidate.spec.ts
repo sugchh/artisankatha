@@ -20,8 +20,9 @@ import { BACKEND as BACKEND_URL } from "../stack/addresses"
 // requested since, must show the change at its very next request; an
 // invalidation that serves stale content while it refreshes would answer that
 // request with the old page (ADR-108). The old journey watches the Sabai
-// craft page; the craft pages come with slice 41 (ADR 0051), and the basket
-// is on the shop's first page (ADR 0053). The store's own buy row case
+// craft page; the craft pages come with slice 41 (ADR 0051), so this one
+// watches the Sabai batch's listing, where the basket is on the first page:
+// the shop's first page is the Kantha batch's (ADR 0116). The store's own buy row case
 // changes the basket's stock and reads the buy row, which reads the stock at
 // each request, so the next request shows the change (ADR 0076). Its stock line case reads the
 // line the same way: "In stock" above five, the count at five or fewer, and "Sold out" with no
@@ -29,7 +30,7 @@ import { BACKEND as BACKEND_URL } from "../stack/addresses"
 
 const HANDLE = "pink-rim-round-lidded-basket"
 const PRODUCT = `/products/${HANDLE}`
-const CRAFT = "/shop"
+const CRAFT = "/shop?batch=arrived-sabai"
 const IN_STOCK = "https://schema.org/InStock"
 const OUT_OF_STOCK = "https://schema.org/OutOfStock"
 
@@ -183,7 +184,9 @@ test.skip("slice 41: a stock change through the inventory routes shows on the pa
 const TURTLE = "dokra-openwork-turtle"
 const ART = "/shop/art"
 
-test.skip("slice 34: a restocked one-of-a-kind piece's card shows its badge and no count", async ({
+// The old case reads the card's craft and district too, which come with slice 41. The store's own
+// case after it checks the rest.
+test.skip("slice 41: a restocked one-of-a-kind piece's card shows its badge and no count", async ({
   page,
   request,
 }) => {
@@ -203,6 +206,33 @@ test.skip("slice 34: a restocked one-of-a-kind piece's card shows its badge and 
         .filter({ has: page.locator(`a[href="/products/${TURTLE}"]`) })
       await expect(card.locator('[data-slot="badge"]')).toHaveText("One of a kind")
       await expect(card.getByText("Dokra, Bankura")).toBeVisible()
+      await expect(card.getByText(/\d+ left/)).toHaveCount(0)
+    }
+  } finally {
+    await stock.set(stock.stocked)
+    await expect.poll(async () => listed(await html(request, ART)), { timeout: 30_000 }).toBe(false)
+  }
+})
+
+test("a restocked one-of-a-kind piece's card shows its badge and no count", async ({
+  page,
+  request,
+}) => {
+  const stock = await stockOf(api, TURTLE)
+  const listed = (listing: string) => listing.includes(`href="/products/${TURTLE}"`)
+  expect(listed(await html(request, ART))).toBe(false)
+
+  await stock.leaveOne()
+  try {
+    await expect.poll(async () => listed(await html(request, ART)), { timeout: 30_000 }).toBe(true)
+    for (const width of [1280, 360]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto(ART)
+      const card = page
+        .getByRole("main")
+        .getByRole("article")
+        .filter({ has: page.locator(`a[href="/products/${TURTLE}"]`) })
+      await expect(card.locator('[data-slot="badge"]')).toHaveText("One of a kind")
       await expect(card.getByText(/\d+ left/)).toHaveCount(0)
     }
   } finally {

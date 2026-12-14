@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 
 import {
   FACET_PANEL_MIN_PIECES,
-  NO_FILTERS,
   appliedFilterCount,
   appliedFilters,
   countAddress,
@@ -17,7 +16,9 @@ import {
   showPiecesLabel,
   showsFacetPanel,
   sortedAddress,
+  listedBatch,
   toggled,
+  withoutBoxes,
   withoutChip,
 } from "./listing"
 
@@ -37,7 +38,7 @@ const diary = { key: "diary", label: "Diary", count: 9 }
 const hat = { key: "hat", label: "Hat", count: 0 }
 const under = { key: "under-1000", label: "Under ₹1,000", count: 9 }
 const mid = { key: "1000-2999", label: "₹1,000 to ₹2,999", count: 15 }
-const none = { type: [], price: [] }
+const none = { type: [], price: [], batch: null }
 
 describe("pageWindow", () => {
   it("lists every page up to seven", () => {
@@ -192,30 +193,85 @@ describe("the chips", () => {
     // The address names diary first. The panel lists saree first, and so do the chips.
     const groups = panelFacets(facets, { type: ["diary", "saree"], price: ["1000-2999"] })
 
-    expect(filterChips(groups)).toEqual([
+    expect(filterChips(groups, null)).toEqual([
       { key: "type", value: "saree", label: "Saree" },
       { key: "type", value: "diary", label: "Diary" },
       { key: "price", value: "1000-2999", label: "₹1,000 to ₹2,999" },
     ])
-    expect(filterChips(panelFacets(facets, none))).toEqual([])
+    expect(filterChips(panelFacets(facets, none), null)).toEqual([])
   })
 
   it("gives no chip to a value the answer doesn't list, and leaves it out of the filters applied (ADR 0063)", () => {
     const groups = panelFacets(facets, { type: ["basket", "diary"], price: ["call-us-now"] })
 
-    expect(filterChips(groups).map((chip) => chip.label)).toEqual(["Diary"])
-    expect(appliedFilters(groups)).toEqual({ type: ["diary"], price: [] })
+    expect(filterChips(groups, null).map((chip) => chip.label)).toEqual(["Diary"])
+    expect(appliedFilters(groups, null)).toEqual({ type: ["diary"], price: [], batch: null })
   })
 
   it("takes a chip's own value out of the filters, and keeps every other", () => {
     const groups = panelFacets(facets, { type: ["saree", "diary"], price: ["under-1000"] })
-    const applied = appliedFilters(groups)
-    const [first, , band] = filterChips(groups)
+    const applied = appliedFilters(groups, null)
+    const [first, , band] = filterChips(groups, null)
 
-    expect(withoutChip(applied, first!)).toEqual({ type: ["diary"], price: ["under-1000"] })
-    expect(withoutChip(applied, band!)).toEqual({ type: ["saree", "diary"], price: [] })
+    expect(withoutChip(applied, first!)).toEqual({
+      type: ["diary"],
+      price: ["under-1000"],
+      batch: null,
+    })
+    expect(withoutChip(applied, band!)).toEqual({
+      type: ["saree", "diary"],
+      price: [],
+      batch: null,
+    })
     // The filters a chip was built from stay as they were.
-    expect(applied).toEqual({ type: ["saree", "diary"], price: ["under-1000"] })
+    expect(applied).toEqual({ type: ["saree", "diary"], price: ["under-1000"], batch: null })
+  })
+})
+
+describe("an arrival batch's chip", () => {
+  const facets = { type: [saree, diary], price: [under, mid] }
+  const kantha = {
+    handle: "arrived-kantha",
+    title: "Kantha",
+    arrived_on: "2026-12-11",
+    note: null,
+    count: 35,
+  }
+
+  it("finds the batch the address asks for among the stall's, and none it doesn't have", () => {
+    expect(listedBatch([kantha], "arrived-kantha")).toBe(kantha)
+    expect(listedBatch([kantha], "arrived-dokra")).toBeNull()
+    expect(listedBatch([kantha], null)).toBeNull()
+  })
+
+  it("leads the chips, named by its day as its pieces' badge names it", () => {
+    const groups = panelFacets(facets, { type: ["diary"], price: [] })
+    expect(filterChips(groups, kantha)).toEqual([
+      { key: "batch", value: "arrived-kantha", label: "Arrived 11\u00a0Dec" },
+      { key: "type", value: "diary", label: "Diary" },
+    ])
+  })
+
+  it("leaves the filters without the batch, and every box chip keeps it", () => {
+    const groups = panelFacets(facets, { type: ["diary"], price: [] })
+    const applied = appliedFilters(groups, "arrived-kantha")
+    const [batch, diary] = filterChips(groups, kantha)
+    expect(withoutChip(applied, batch!)).toEqual({ type: ["diary"], price: [], batch: null })
+    expect(withoutChip(applied, diary!)).toEqual({ type: [], price: [], batch: "arrived-kantha" })
+  })
+
+  it("stays in the address a sheet, a tick or a count asks for", () => {
+    const batched = { type: ["diary"], price: [], batch: "arrived-kantha" }
+    expect(filteredAddress("/shop", batched, "newest")).toBe(
+      "/shop?type=diary&batch=arrived-kantha"
+    )
+    expect(withoutBoxes(batched)).toEqual({ type: [], price: [], batch: "arrived-kantha" })
+    expect(countAddress(null, batched)).toBe("/api/listing-count?batch=arrived-kantha&type=diary")
+    const fields = new FormData()
+    fields.append("batch", "arrived-kantha")
+    fields.append("type", "diary")
+    expect(panelAddress("/shop", fields, "newest")).toBe("/shop?type=diary&batch=arrived-kantha")
+    expect(sameFilters(batched, { ...batched, batch: null })).toBe(false)
   })
 })
 
@@ -224,38 +280,61 @@ describe("the filter sheet", () => {
   const groups = panelFacets(facets, none)
 
   it("ticks and unticks a value, and keeps each facet in its boxes' order", () => {
-    const diaries = toggled(groups, NO_FILTERS, "type", "diary")
-    expect(diaries).toEqual({ type: ["diary"], price: [] })
+    const diaries = toggled(groups, none, "type", "diary")
+    expect(diaries).toEqual({ type: ["diary"], price: [], batch: null })
     // Saree is ticked after Diary, and stands before it, as its box does.
     const both = toggled(groups, diaries, "type", "saree")
-    expect(both).toEqual({ type: ["saree", "diary"], price: [] })
-    expect(toggled(groups, both, "type", "diary")).toEqual({ type: ["saree"], price: [] })
+    expect(both).toEqual({ type: ["saree", "diary"], price: [], batch: null })
+    expect(toggled(groups, both, "type", "diary")).toEqual({
+      type: ["saree"],
+      price: [],
+      batch: null,
+    })
     // The filters a tick was made from stay as they were.
-    expect(diaries).toEqual({ type: ["diary"], price: [] })
+    expect(diaries).toEqual({ type: ["diary"], price: [], batch: null })
     // A value with no box never reaches the filters, so it never reaches the address.
-    expect(toggled(groups, diaries, "type", "basket")).toEqual({ type: ["diary"], price: [] })
+    expect(toggled(groups, diaries, "type", "basket")).toEqual({
+      type: ["diary"],
+      price: [],
+      batch: null,
+    })
   })
 
   it("tells two sets of filters apart by their values, not their order", () => {
     expect(
-      sameFilters({ type: ["saree", "diary"], price: [] }, { type: ["diary", "saree"], price: [] })
+      sameFilters(
+        { type: ["saree", "diary"], price: [], batch: null },
+        { type: ["diary", "saree"], price: [], batch: null }
+      )
     ).toBe(true)
     expect(
-      sameFilters({ type: ["diary"], price: [] }, { type: ["diary"], price: ["under-1000"] })
+      sameFilters(
+        { type: ["diary"], price: [], batch: null },
+        { type: ["diary"], price: ["under-1000"], batch: null }
+      )
     ).toBe(false)
-    expect(sameFilters({ type: ["diary"], price: [] }, { type: ["saree"], price: [] })).toBe(false)
-    expect(sameFilters(NO_FILTERS, none)).toBe(true)
+    expect(
+      sameFilters(
+        { type: ["diary"], price: [], batch: null },
+        { type: ["saree"], price: [], batch: null }
+      )
+    ).toBe(false)
+    expect(sameFilters(none, none)).toBe(true)
   })
 
   it("writes one address for one state, as the listing's links write it (ADR 0064)", () => {
     // No newest and no page: the form without scripts would write "?sort=newest&type=diary".
-    expect(filteredAddress("/shop", { type: ["diary"], price: [] }, "newest")).toBe(
+    expect(filteredAddress("/shop", { type: ["diary"], price: [], batch: null }, "newest")).toBe(
       "/shop?type=diary"
     )
     expect(
-      filteredAddress("/shop/art", { type: ["saree"], price: ["under-1000"] }, "price_asc")
+      filteredAddress(
+        "/shop/art",
+        { type: ["saree"], price: ["under-1000"], batch: null },
+        "price_asc"
+      )
     ).toBe("/shop/art?type=saree&price=under-1000&sort=price_asc")
-    expect(filteredAddress("/shop", NO_FILTERS, "newest")).toBe("/shop")
+    expect(filteredAddress("/shop", none, "newest")).toBe("/shop")
   })
 })
 
@@ -275,13 +354,13 @@ describe("the filter sheet's count", () => {
   })
 
   it("asks the count route within the listing's category, for the ticks alone (ADR 0065)", () => {
-    expect(countAddress("home-and-living", { type: ["diary"], price: ["under-1000"] })).toBe(
-      "/api/listing-count?category=home-and-living&type=diary&price=under-1000"
-    )
-    expect(countAddress(null, { type: [], price: ["under-1000"] })).toBe(
+    expect(
+      countAddress("home-and-living", { type: ["diary"], price: ["under-1000"], batch: null })
+    ).toBe("/api/listing-count?category=home-and-living&type=diary&price=under-1000")
+    expect(countAddress(null, { type: [], price: ["under-1000"], batch: null })).toBe(
       "/api/listing-count?price=under-1000"
     )
-    expect(countAddress(null, NO_FILTERS)).toBe("/api/listing-count")
+    expect(countAddress(null, none)).toBe("/api/listing-count")
   })
 })
 

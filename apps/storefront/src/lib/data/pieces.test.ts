@@ -13,6 +13,7 @@ import {
   readListedPieces,
   readNewest,
   readPiece,
+  readPlate,
   readProduct,
   readStock,
   regionId,
@@ -52,8 +53,10 @@ const card = (handle: string, over: Record<string, unknown> = {}) => ({
   image: { url: `https://media.test/${handle}.webp`, alt: `Piece ${handle}` },
   price_paise: 75_000,
   stock_nature: "small_batch",
+  is_assorted: false,
   availability: "in_stock",
   available_quantity: 3,
+  arrived_on: null,
   updated_at: "2026-12-01T09:00:00.000Z",
   ...over,
 })
@@ -66,7 +69,8 @@ const answer = (cards: readonly unknown[], over: Record<string, unknown> = {}) =
   page_size: 24,
   page_count: cards.length === 0 ? 0 : 1,
   facets: { type: [], price: [] },
-  applied: { category: null, type: [], price: [], sort: "newest" },
+  batches: [],
+  applied: { category: null, batch: null, type: [], price: [], sort: "newest" },
   ...over,
 })
 
@@ -145,7 +149,7 @@ describe("readCatalog", () => {
     expect(store.mock.calls.map(([, , query]) => query)).toEqual([{ type: many.slice(0, 20) }])
   })
 
-  it("hands each card to the page as a piece: its handle, title, price and first photograph", async () => {
+  it("hands each card to the page as a piece: its handle, title, price, first photograph, badge and count", async () => {
     const facets = {
       type: [{ key: "saree", label: "Saree", count: 1 }],
       price: [{ key: "under-1000", label: "Under ₹1,000", count: 1 }],
@@ -162,15 +166,59 @@ describe("readCatalog", () => {
           title: "Piece kantha-stole",
           price: 75_000,
           photo: "https://media.test/kantha-stole.webp",
+          badge: null,
+          left: 3,
         },
-        { handle: "dokra-owl", title: "Piece dokra-owl", price: 120_000, photo: null },
+        {
+          handle: "dokra-owl",
+          title: "Piece dokra-owl",
+          price: 120_000,
+          photo: null,
+          badge: null,
+          left: 3,
+        },
       ],
       total: 26,
       page: 2,
       page_size: 24,
       page_count: 2,
       facets,
+      batches: [],
     })
+  })
+
+  it("asks for one arrival batch's pieces, and leaves out a handle too long to be one", async () => {
+    await readCatalog({ batch: "arrived-kantha" })
+    await readCatalog({ batch: "a".repeat(101) })
+    expect(store.mock.calls.map(([, , query]) => query)).toEqual([{ batch: "arrived-kantha" }, {}])
+  })
+})
+
+describe("readPlate", () => {
+  const kantha = {
+    handle: "arrived-kantha",
+    title: "Kantha",
+    arrived_on: "2026-12-11",
+    note: null,
+    count: 1,
+  }
+
+  it("reads the stall's first page for its newest batch, then the batch's own page", async () => {
+    store.mockImplementation(
+      async (_schema, _path, query) =>
+        (query && "batch" in query
+          ? answer([card("kantha-stole")], { batches: [kantha] })
+          : answer([card("dokra-owl")], { batches: [kantha] })) as never
+    )
+    const plate = await readPlate()
+
+    expect(store.mock.calls.map(([, , query]) => query)).toEqual([{}, { batch: "arrived-kantha" }])
+    expect(plate).toMatchObject({ kind: "batch", batch: "arrived-kantha", lead: "1 piece." })
+  })
+
+  it("reads no batch while the stall has none, and keeps the store's words", async () => {
+    expect(await readPlate()).toEqual({ kind: "store" })
+    expect(store).toHaveBeenCalledTimes(1)
   })
 })
 
