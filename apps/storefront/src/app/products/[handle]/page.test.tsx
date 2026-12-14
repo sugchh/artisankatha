@@ -153,13 +153,15 @@ beforeEach(() => {
 
 describe("a piece's page", () => {
   // The store's own case for the old first one, whose aside and provenance line wait for slice 41.
-  it("renders the trail, the title, the price and the structured data", async () => {
+  it("renders the trail, the title, the price with its GST note and the structured data", async () => {
     read.mockResolvedValue(product())
     const markup = await render()
     expect(markup).toContain('href="/shop"')
     expect(markup).toContain('href="/shop/textiles"')
     expect(markup).toMatch(/<h1 class="text-h1">Kantha stole in indigo<\/h1>/)
-    expect(markup).toContain(">₹5,190<")
+    expect(markup).toMatch(
+      /<span class="[^"]*\btext-price\b[^"]*">₹5,190<\/span> <span[^>]*>incl\. GST<\/span>/
+    )
     expect(markup).toContain('<script type="application/ld+json">')
     expect(markup).toContain('"sku":"KANTHA-STL-001"')
   })
@@ -191,7 +193,7 @@ describe("a piece's page", () => {
     expect(images.filter((image) => /fetchPriority="high"/.test(image))).toHaveLength(1)
     // The assorted note stands beside the price; what's included is a fact.
     expect(markup).toMatch(
-      />₹5,190<\/p><p[^>]*>One fan, design chosen by us; the photographs show the range\.<\/p>/
+      /incl\. GST<\/span><\/p><p[^>]*>One fan, design chosen by us; the photographs show the range\.<\/p>/
     )
     expect(markup).toMatch(/<dt[^>]*>What&#x27;s included<\/dt><dd[^>]*>One hand fan\.<\/dd>/)
   })

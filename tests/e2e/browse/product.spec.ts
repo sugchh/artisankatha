@@ -23,10 +23,9 @@ import {
 // gallery's band, the saree's ?variant=, the assorted fan, the made-to-order bedspread, the
 // lightbox and the phone's buy bar with its line run, with the not-found case, the bar's case of a
 // client link and the store's own cases at the end. Some old cases change where an earlier ADR of
-// this store replaced what they pin, each said in its own comment: the price stands without its
-// "incl. GST" until slice 35 (ADR 0067), the gallery's status says nothing as the page opens (ADR
-// 0068), the well at 639 px is square (ADR 0070), and the bar's button is in the buy row's form
-// (ADR 0080). The rest wait for their slice: the buy column under the pinned row for slice 23,
+// this store replaced what they pin, each said in its own comment: the gallery's status says
+// nothing as the page opens (ADR 0068), the well at 639 px is square (ADR 0070), and the bar's
+// button is in the buy row's form (ADR 0080). The rest wait for their slice: the buy column under the pinned row for slice 23,
 // the delivery check for slice 40, and the cases that read a piece's craft and place or a sold
 // piece's way on to its craft for slice 41. The first case's Similar pieces read each card's craft
 // and place, so the store's own case for the row stands in until slice 41, as does the store's
@@ -79,17 +78,9 @@ async function expectCanonical(page: Page, path: string) {
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /^index, follow$/)
 }
 
-/**
- * The display price's line. The old store's helper found it by its "incl. GST" note beside the
- * amount, which comes with the GST rate classes (slice 35, ADR 0067): until then the price stands
- * alone, the buy column's first amount, under the title (ADR 0114).
- */
+/** The display price's line: the amount beside its GST note (the seller block repeats the amount as the MRP). */
 function priceLine(main: Locator): Locator {
-  return main
-    .getByRole("heading", { level: 1 })
-    .locator("xpath=following-sibling::p")
-    .filter({ hasText: /^₹[\d,]+$/ })
-    .first()
+  return main.getByText("incl. GST", { exact: true }).locator("..")
 }
 
 /** The buy row's own Add to bag; on a phone the buy bar's "Add to bag, ₹…" is a second one. */

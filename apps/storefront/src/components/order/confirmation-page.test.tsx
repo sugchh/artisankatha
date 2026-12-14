@@ -135,6 +135,8 @@ describe("ConfirmationContent", () => {
     expect(markup).toContain("<dt>Discount</dt><dd")
     expect(markup).toContain("−₹187.37")
     expect(markup).toContain("<dt>Total paid</dt><dd")
+    // The store's own line: GST sits inside every price (ADR 0117).
+    expect(markup).toMatch(/<\/dl><p[^>]*>Prices include taxes\.<\/p><\/section>/)
   })
 
   it.skip("slice 68: says what happens next, with the two ways to write and the order's link, and the way back to the stall", async () => {
@@ -167,6 +169,7 @@ describe("ConfirmationContent", () => {
     expect(markup).toContain("Pay ₹4,912.63 in cash at the door.")
     expect(markup).toMatch(/<h2[^>]*>Payment<\/h2><p[^>]*>Cash on delivery\.<\/p>/)
     expect(markup).toContain("<dt>Pay on delivery</dt><dd")
+    expect(markup).toMatch(/<p[^>]*>Prices include taxes\.<\/p><\/section>/)
   })
 
   it("thanks the shopper for the call once the operator has recorded it, the call done with its day and packing current", async () => {
