@@ -16,6 +16,7 @@
         "compose.yaml",
         "compose.test.mjs",
         "scripts/**",
+        "tests/fakes/**",
         ".githooks/**",
         ".npmrc",
         "package-lock.json",
