@@ -1,6 +1,7 @@
 import type { SearchParams } from "@artisankatha/shared"
 import { describe, expect, it, vi } from "vitest"
 
+import imageLoader from "@/lib/image-loader"
 import { pieceDetail } from "@/lib/piece.fixtures"
 
 import {
@@ -141,8 +142,7 @@ describe("openGraphImage", () => {
     expect(openGraphImage(null)).toEqual({})
   })
 
-  it.skip("slice 33: keeps the deployed store's edge path whole on the site's origin, its source's scheme included", () => {
-    // @ts-expect-error slice 33 brings the deployed store's image loader
+  it("keeps the deployed store's edge path whole on the site's origin, its source's scheme included", () => {
     const path = imageLoader({ src: "https://media.artisankatha.com/a.webp", width: 1280 })
     expect(absoluteUrl("https://artisankatha.com", path)).toBe(
       "https://artisankatha.com/cdn-cgi/image/width=1280,quality=75,format=auto/https://media.artisankatha.com/a.webp"

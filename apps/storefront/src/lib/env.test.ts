@@ -136,7 +136,7 @@ describe("parseStorefrontEnv in the run phase, development", () => {
     expect(Object.isFrozen(env)).toBe(true)
   })
 
-  it.skip("slice 33: accepts two media origins, for a machine whose backend keeps new uploads on R2 (ADR-116)", () => {
+  it("accepts two media origins, for a machine whose backend keeps new uploads on R2 (ADR-116)", () => {
     const media = "http://localhost:9000,https://pub-example.r2.dev"
     expect(
       parseStorefrontEnv(developmentValues({ NEXT_PUBLIC_MEDIA_URL: media }), "run").public.mediaUrl
@@ -244,7 +244,7 @@ describe("parseStorefrontEnv in the run phase, production", () => {
     )
   })
 
-  it.skip("slice 33: rejects a local media origin beside a public one", () => {
+  it("rejects a local media origin beside a public one", () => {
     expect(
       refusal(
         productionValues({
