@@ -15,9 +15,9 @@ import { catalogFixture, createPiece, eventually, type CreatedPiece } from "../h
 
 jest.setTimeout(180_000)
 
-// The store's own cases for the catalogue's routes: the listing as lesson 103 brings it (ADR 0110)
-// and a piece's own page as lesson 106 brings it (ADR 0114), until the old catalog.spec.ts's cases
-// that read the crafts' facet, the search and the arrival batches run. Each case starts from
+// The store's own cases for the catalogue's routes: the listing as lessons 103 and 108 bring it
+// (ADR 0110, ADR 0116) and a piece's own page as lesson 106 brings it (ADR 0114), until the old
+// catalog.spec.ts's cases that read the crafts' facet and the search run. Each case starts from
 // setup-store's store and pieces made through Medusa's own workflows, the paths Admin takes, so
 // this file keeps them apart from the old file, whose pieces the suite keeps for every case.
 
@@ -124,8 +124,11 @@ medusaIntegrationTestRunner({
           },
           price_paise: 320000,
           stock_nature: "small_batch",
+          is_assorted: false,
           availability: "in_stock",
           available_quantity: 3,
+          // The day of the fixture's batch, which every piece of it carries.
+          arrived_on: "2026-09-25",
           updated_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
         })
         expect(result.facets.type).toEqual([
@@ -138,7 +141,33 @@ medusaIntegrationTestRunner({
           ["3000-9999", 1],
           ["10000-and-over", 0],
         ])
-        expect(result.applied).toEqual({ category: null, type: [], price: [], sort: "newest" })
+        expect(result.applied).toEqual({
+          category: null,
+          batch: null,
+          type: [],
+          price: [],
+          sort: "newest",
+        })
+        // A batch counts the sold horse: it is still a piece of its batch.
+        expect(result.batches).toEqual([
+          {
+            handle: "september-2026",
+            title: "September 2026",
+            arrived_on: "2026-09-25",
+            note: "From Nanoor and Bolpur.",
+            count: 3,
+          },
+        ])
+      })
+
+      it("lists one arrival batch's pieces, and none of a batch it doesn't have", async () => {
+        const batch = await read("?batch=september-2026")
+        expect(handlesOf(batch)).toEqual(["dokra-owl", "kantha-saree"])
+        expect(batch.applied.batch).toBe("september-2026")
+        const unknown = await read("?batch=october-2026")
+        expect(unknown).toMatchObject({ cards: [], total: 0 })
+        // The batches are the stall's, whatever the listing's scope.
+        expect(unknown.batches.map((each) => each.handle)).toEqual(["september-2026"])
       })
 
       it("applies a category, item types, price bands, a sort and a page", async () => {
@@ -155,6 +184,7 @@ medusaIntegrationTestRunner({
         expect(await read("?page=2")).toMatchObject({ cards: [], total: 2, page: 2 })
         expect((await read("?category=art&type=figurine&sort=price_asc")).applied).toEqual({
           category: "art",
+          batch: null,
           type: ["figurine"],
           price: [],
           sort: "price_asc",
@@ -163,7 +193,7 @@ medusaIntegrationTestRunner({
       })
 
       it("refuses a malformed query with 400", async () => {
-        for (const query of ["sort=popular", "page=0", "page=x", "type=", "category="]) {
+        for (const query of ["sort=popular", "page=0", "page=x", "type=", "category=", "batch="]) {
           const { status } = await get(`/store/catalog?${query}`)
           expect([query, status]).toEqual([query, 400])
         }
@@ -306,6 +336,12 @@ medusaIntegrationTestRunner({
           care_text: "Dry clean only.",
         })
         expect(dto.craft).toEqual({ handle: "kantha", name: "Kantha" })
+        expect(dto.batch).toEqual({
+          handle: "september-2026",
+          title: "September 2026",
+          arrived_on: "2026-09-25",
+          note: "From Nanoor and Bolpur.",
+        })
         // The piece itself, the hidden piece and the draft are never similar.
         expect(dto.similar.map((card) => card.handle)).toEqual(["green-kantha-saree"])
       })

@@ -25,7 +25,32 @@ const FOUNDATION = [
   // slice 76: the Admin roles, ["rbac_role", ["*", "parents.*"]] and ["rbac_role_policy", ["*"]]
 ] as const satisfies Entities
 
-// slice 34: the old CATALOGUE list, for the seed's catalogue.
+/** The catalogue the seed makes on top of it, with the links between the records. */
+export const CATALOGUE = [
+  [
+    "product",
+    [
+      "*",
+      "images.*",
+      "options.*",
+      "options.values.*",
+      "variants.*",
+      "variants.prices.*",
+      "variants.options.*",
+      "variants.inventory_items.*",
+      "categories.id",
+      "sales_channels.id",
+      "tags.id",
+    ],
+  ],
+  ["product_type", ["*"]],
+  ["product_category", ["*"]],
+  ["product_collection", ["*"]],
+  ["product_details", ["*"]],
+  ["inventory_item", ["*"]],
+  ["inventory_level", ["*"]],
+  // slice 72: the Blog's demo posts and their photographs, ["post", ["*"]] and ["post_photograph", ["*"]]
+] as const satisfies Entities
 
 export type Snapshot = Record<string, unknown[]>
 

@@ -190,7 +190,6 @@ medusaIntegrationTestRunner({
           ["3000-9999", 1],
           ["10000-and-over", 0],
         ])
-        // @ts-expect-error slice 34 brings the arrival batches
         expect(result.batches).toEqual([
           {
             handle: "september-2026",
@@ -419,7 +418,6 @@ medusaIntegrationTestRunner({
           gst_rate_class: "apparel_threshold",
         })
         expect(dto.craft.handle).toBe("kantha")
-        // @ts-expect-error slice 34 brings the arrival batches
         expect(dto.batch).toEqual({
           handle: "september-2026",
           title: "September 2026",
