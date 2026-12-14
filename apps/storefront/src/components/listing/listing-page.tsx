@@ -1,4 +1,9 @@
-import { listingSearch, type CatalogSort, type ListingState } from "@artisankatha/shared"
+import {
+  hasFilters,
+  listingSearch,
+  type CatalogSort,
+  type ListingState,
+} from "@artisankatha/shared"
 import Link from "next/link"
 
 import { EmptyState } from "@/components/feedback/empty-state"
@@ -19,11 +24,13 @@ import {
   appliedFilterCount,
   appliedFilters,
   filterChips,
+  listedBatch,
   panelFacets,
   sheetContext,
   showsFacetPanel,
   withoutChip,
 } from "@/lib/listing"
+import { withoutArrivalBadge } from "@/lib/piece"
 import { cn } from "@/lib/utils"
 
 /**
@@ -49,8 +56,11 @@ export function ListingPage({
   page: Crumb
   /** A sentence under the name. Only a category has one, and only when the operator wrote it. */
   intro?: string | null
-  /** The values the address filters by. The panel ticks them, and each page's link keeps them. */
-  filters: Pick<ListingState, "type" | "price">
+  /**
+   * The values the address filters by, and its batch. The panel ticks the values, the batch has its
+   * chip, and each page's link keeps them.
+   */
+  filters: Pick<ListingState, "type" | "price" | "batch">
   /** The sort order the cards are in: Sort shows it, and each page's link keeps it. */
   sort: CatalogSort
   catalogue: Listing
@@ -65,9 +75,11 @@ export function ListingPage({
   const groups = panelFacets(catalogue.facets, filters)
   const ticked = appliedFilterCount(groups)
   const panel = showsFacetPanel(ticked, catalogue.total)
-  // The links below spell only the values the panel ticks, so no word of the address reaches them.
-  const applied = appliedFilters(groups)
-  const chips = filterChips(groups)
+  const batch = listedBatch(catalogue.batches, filters.batch)
+  // The links below spell only the values the panel ticks and a batch the stall has, so no word of
+  // the address reaches them.
+  const applied = appliedFilters(groups, batch?.handle ?? null)
+  const chips = filterChips(groups, batch)
   // The state the address asks for. The panel is drawn afresh for each one.
   const state = listingSearch({ ...applied, sort, page: catalogue.page })
   const hrefFor = (state: Partial<ListingState>) => ({
@@ -77,7 +89,7 @@ export function ListingPage({
   // "Clear all filters" keeps the sort order, and goes back to the first page.
   const cleared = hrefFor({ sort })
   const empty = catalogue.total === 0
-  const filtered = filters.type.length > 0 || filters.price.length > 0
+  const filtered = hasFilters({ ...filters, craft: [] })
   return (
     <div className={`${pageContainer} pt-4 pb-12 lg:pt-6`}>
       <PageBreadcrumb trail={trail} page={page} />
@@ -122,6 +134,8 @@ export function ListingPage({
             panel && "xl:grid xl:grid-cols-12 xl:grid-rows-[auto_1fr] xl:gap-x-6"
           )}
         >
+          {/* The batch is a field of the form too, so a sort or a tick keeps the batch's pieces. */}
+          {batch ? <input type="hidden" name="batch" value={batch.handle} /> : null}
           <div
             className={cn(
               "flex flex-wrap items-center gap-x-4",
@@ -164,6 +178,7 @@ export function ListingPage({
                     // The shop's line counts its pieces alone. A category's names it first.
                     context: sheetContext(scope.category === null ? null : page.name, scope.total),
                     category: scope.category,
+                    batch: applied.batch,
                   }}
                 />
               ) : null}
@@ -199,7 +214,12 @@ export function ListingPage({
               />
             ) : (
               <>
-                <PieceGrid pieces={catalogue.cards} as="h2" besidePanel={panel} />
+                {/* The batch's chip already says when its pieces arrived, so its cards don't. */}
+                <PieceGrid
+                  pieces={batch ? catalogue.cards.map(withoutArrivalBadge) : catalogue.cards}
+                  as="h2"
+                  besidePanel={panel}
+                />
                 {catalogue.page_count > 1 ? (
                   <ListingPagination
                     page={catalogue.page}

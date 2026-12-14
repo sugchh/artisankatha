@@ -1,4 +1,4 @@
-import { parseListingParams, type SearchParams } from "@artisankatha/shared"
+import { hasFilters, parseListingParams, type SearchParams } from "@artisankatha/shared"
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 
@@ -41,20 +41,18 @@ export default async function CategoryPage({ params, searchParams }: Props) {
   const category = await readCategory(handle)
   // A handle Medusa has no category for is an address nobody was given.
   if (!category) notFound()
-  const { type, price, sort, page } = parseListingParams(search)
-  const catalogue = await readCatalog({ category: category.handle, type, price, sort, page })
+  const state = parseListingParams(search)
+  const { type, price, batch, sort, page } = state
+  const catalogue = await readCatalog({ category: category.handle, type, price, batch, sort, page })
   if (!hasPage(catalogue)) notFound()
   // The filter sheet's line counts every piece in the category, whatever the address filters.
-  const whole =
-    type.length > 0 || price.length > 0
-      ? await readCatalog({ category: category.handle })
-      : catalogue
+  const whole = hasFilters(state) ? await readCatalog({ category: category.handle }) : catalogue
   return (
     <ListingPage
       trail={[CRUMBS.home, CRUMBS.shop]}
       page={categoryCrumb(category)}
       intro={category.description}
-      filters={{ type, price }}
+      filters={{ type, price, batch }}
       sort={sort}
       catalogue={catalogue}
       scope={{ category: category.handle, total: whole.total }}

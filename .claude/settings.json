@@ -12,6 +12,8 @@
       "Bash(gh release *)",
       "Bash(gh repo *)",
       "Bash(gh api *)",
+      "Bash(npx shadcn@latest apply *)",
+      "Bash(npx shadcn@latest init *)",
       "Read(**/.env)",
       "Read(**/.env.local)"
     ]

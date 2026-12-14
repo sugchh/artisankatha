@@ -200,7 +200,7 @@ for (const [width, beside] of [
   [640, true],
   [767, true],
 ] as const) {
-  test.skip(`slice 34: the plate's words ${beside ? "stand beside" : "come before"} its photographs at ${width} px`, async ({
+  test(`the plate's words ${beside ? "stand beside" : "come before"} its photographs at ${width} px`, async ({
     page,
     isMobile,
   }) => {
@@ -230,7 +230,7 @@ for (const [width, beside] of [
 // From 768 to 1023 px the batch's three photographs stand in one row, each
 // 3:4 and each photograph whole in its well, uncropped (ADR-262).
 for (const width of [768, 1023]) {
-  test.skip(`slice 34: the plate's three photographs stand whole in one row at ${width} px`, async ({
+  test(`the plate's three photographs stand whole in one row at ${width} px`, async ({
     page,
     isMobile,
   }) => {
@@ -263,7 +263,9 @@ for (const width of [768, 1023]) {
   })
 }
 
-test.skip("slice 34: See the new batch lists the batch, named on a pill that removes it", async ({
+// The old case reads each card's craft and district, which come with slice 41. The store's own
+// case after it checks the rest.
+test.skip("slice 41: See the new batch lists the batch, named on a pill that removes it", async ({
   page,
 }) => {
   await page.goto("/")
@@ -277,6 +279,21 @@ test.skip("slice 34: See the new batch lists the batch, named on a pill that rem
   for (const card of await pieces.all()) {
     await expect(card.getByText(/^Kantha, /)).toBeVisible()
   }
+})
+
+test("See the new batch lists the batch's pieces, named on a pill that leads back to the shop", async ({
+  page,
+}) => {
+  await page.goto("/")
+  await page.getByRole("link", { name: "See the new batch" }).click()
+  await expect(page).toHaveURL(/\/shop\?batch=arrived-kantha$/)
+  await expectPageHeading(page.getByRole("main"), "All pieces")
+  const pill = page.getByRole("link", { name: /^Remove filter: Arrived \d{1,2}\s\p{L}+$/u })
+  await expect(pill).toHaveAttribute("href", "/shop")
+  await expect(page.getByRole("main").getByRole("article").first()).toBeVisible()
+  await expectAccessible(page)
+  await pill.click()
+  await expect(page).toHaveURL(/\/shop$/)
 })
 
 // The craft tiles two across below 640 px, three across from 640 px in the

@@ -207,13 +207,12 @@ describe("ProductHandle", () => {
   })
 })
 
-// The store's own cases, for the contract as lesson 103 brings it: a listing scoped by category,
-// item type and price band, in one of three orders, a page at a time. The old cases above run once
+// The store's own cases, for the contract as lessons 103 and 108 bring it: a listing scoped by
+// category or arrival batch, item type and price band, in one of three orders, a page at a time. The old cases above run once
 // their slices add the crafts (41) and the pieces a post names (72), each with their keys.
 describe("the catalogue contract before the crafts", () => {
-  // The old card's craft and place wait for slice 41 and its arrival day for 34. Its subtitle and
-  // its assorted mark wait for a card that shows them.
-  const { craft, place, subtitle, is_assorted, arrived_on, ...today } = card
+  // The old card's craft and place wait for slice 41, and its subtitle for a card that shows it.
+  const { craft, place, subtitle, ...today } = card
 
   it("defaults to the first page of the whole stall, newest first, with nothing applied", () => {
     expect(CatalogQuery.parse({})).toEqual({ type: [], price: [], sort: "newest", page: 1 })
@@ -273,8 +272,28 @@ describe("the catalogue contract before the crafts", () => {
         type: [{ key: "saree", label: "Saree", count: 1 }],
         price: [{ key: "3000-9999", label: "₹3,000 to ₹9,999", count: 1 }],
       },
-      applied: { category: null, type: [], price: [], sort: "newest" },
+      batches: [
+        {
+          handle: "arrived-kantha",
+          title: "Kantha",
+          arrived_on: "2026-09-25",
+          note: null,
+          count: 1,
+        },
+      ],
+      applied: { category: null, type: [], price: [], batch: null, sort: "newest" },
     }
     expect(CatalogResult.parse(result)).toEqual(result)
+  })
+
+  it("takes an arrival batch's handle, and refuses an empty one", () => {
+    expect(CatalogQuery.parse({ batch: "arrived-kantha" }).batch).toBe("arrived-kantha")
+    expect(CatalogQuery.safeParse({ batch: " " }).success).toBe(false)
+    expect(CatalogQuery.safeParse({ batch: "a".repeat(101) }).success).toBe(false)
+  })
+
+  it("refuses a card whose arrival day is not a day", () => {
+    expect(CatalogCard.safeParse({ ...today, arrived_on: null }).success).toBe(true)
+    expect(CatalogCard.safeParse({ ...today, arrived_on: "25 September" }).success).toBe(false)
   })
 })

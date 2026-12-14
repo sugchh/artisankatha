@@ -68,6 +68,18 @@ _Avoid_: Product code, item number
 A picture of a piece that the operator uploads in Admin. The backend keeps only a copy written again with nothing hidden in it, in R2 or in its own `static` folder, and the storefront shows it resized for each screen. In code a piece's are Medusa's product images (ADR 0115).
 _Avoid_: Image, media, asset, when a piece's picture is meant
 
+**Arrival batch**:
+The pieces that arrived at the stall together on one day, such as the Kantha unpacked on 11 December. A piece in a batch carries "Arrived 11 Dec" on its card for 21 days, the home's plate shows the newest batch, and the shop lists one batch at `?batch=`. The shop's newest come first by their batch's day. In code it is a Medusa collection whose metadata holds the day (`ArrivalBatchV1`, ADR 0116).
+_Avoid_: Collection in copy, drop, release
+
+**Badge**:
+The one label a card carries under its photograph, chosen in a fixed order: Sold out, Temporarily reserved, One of a kind, Assorted design, Made to order, then Arrived 2 Oct. Every word comes from the store's data. In code it is `badgeFor` in `catalogue/badges.ts`.
+_Avoid_: Tag, sticker, chip (a chip is an applied filter)
+
+**Plate**:
+The head of the home: the newest arrival batch in three of its own photographs, the day it was unpacked and "See the new batch"; with no batch, the store's own headline and "Shop all pieces". In code `lib/home.ts` chooses it and `components/editorial/plate.tsx` draws it.
+_Avoid_: Hero, banner
+
 **Listing details**:
 The section of Admin's product page where the operator reads a piece's product facts and edits them, with its variants' SKUs, in a drawer. In code it is the widget `src/admin/widgets/listing-details.tsx` (ADR 0113).
 _Avoid_: Facts widget, product form

@@ -12,6 +12,12 @@ A Medusa backend (`apps/backend`), a Next.js storefront (`apps/storefront`) and 
 - The header's account and bag read at request time, in `components/layout/session-links.tsx`. A read there fails soft: it logs with `reportFailure` and shows no count, so the page stays up (ADR 0038).
 - `docs/adr/` holds the decisions. Read the record for the part you touch, and keep to it until a new record replaces it.
 
+## Skills
+
+- `.claude/skills/` holds the store's own `artisan-product-intake` and five skills from their authors, added with `npx skills add` and kept as they write them, so Prettier skips them: `building-with-medusa`, `building-admin-dashboard-customizations`, `building-storefronts`, `vercel-react-best-practices` and `shadcn`.
+- Where a skill and an ADR disagree, the ADR wins. `building-storefronts`' React Query patterns don't apply here: every call to Medusa runs on the Next.js server (ADR 0003).
+- `.claude/settings.json` denies shadcn's `apply` and `init`, which overwrite components, fonts and `theme.css`. A component's look comes from `DESIGN.md`.
+
 ## Who does what
 
 - The owner runs every git and GitHub command that changes something: commit, push, merge, rebase, tag, release. You edit files, run the checks, and say what you changed, what you left alone and what worries you.

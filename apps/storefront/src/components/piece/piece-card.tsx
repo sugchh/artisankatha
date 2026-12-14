@@ -1,6 +1,7 @@
 import { formatINR } from "@artisankatha/shared"
 import Link from "next/link"
 import { Photograph, type PhotoFetch } from "@/components/piece/photograph"
+import { Badge } from "@/components/ui/badge"
 import type { Piece } from "@/lib/piece"
 import { cn } from "@/lib/utils"
 
@@ -8,7 +9,7 @@ import { cn } from "@/lib/utils"
  * The fetch of a card's photograph by its place in a grid that opens in the first screen: the
  * first two cards are a phone's first row, and the first four a wide screen's.
  */
-const firstRowFetch = (index: number): PhotoFetch =>
+export const firstRowFetch = (index: number): PhotoFetch =>
   index < 2 ? "high" : index < 4 ? "eager" : "lazy"
 
 /**
@@ -23,11 +24,13 @@ const GRIDS: Record<GridLayout, string> = {
   four: "grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-x-5 sm:gap-y-7 md:grid-cols-4 md:gap-y-8 lg:gap-x-6",
 }
 
-// A card takes three of the grid's rows: its photograph, its name, its price. Each row is as tall
-// as the tallest card's in that row, so the prices of a row stay on one line when one name takes
-// two lines. The cell and the card inside it are both subgrids, so the card's parts reach the
-// grid's rows. Their own row gap is 0: the grid's gap goes between rows of cards, not inside one.
-const SUBGRID = "row-span-3 grid grid-rows-subgrid gap-y-0"
+// A card takes four of the grid's rows: its photograph, its first line, its name, its price. Each
+// row is as tall as the tallest card's in that row, so the names of a row start on one line when
+// one card has a badge and the next has none, and the prices stay on one line when one name takes
+// two lines. A row with no badge keeps its first line 12 px tall, the gap under the photograph.
+// The cell and the card inside it are both subgrids, so the card's parts reach the grid's rows.
+// Their own row gap is 0: the grid's gap goes between rows of cards, not inside one.
+const SUBGRID = "row-span-4 grid grid-rows-subgrid gap-y-0"
 
 // How wide a card is in each layout of the grid. The browser reads this before it lays the
 // page out, and picks a photograph of that width. From 1,440 px a card is 310 px, or 227 px when
@@ -71,7 +74,12 @@ export function PieceGrid({
   )
 }
 
-/** One piece in a grid: its photograph in a 4:5 khadi well, then its name and its price. */
+/**
+ * One piece in a grid: its photograph in a 4:5 khadi well; 12 px below, its first line with its one
+ * badge, and the name 4 px under it; then its price, with "3 left" 12 px after it while a small
+ * batch states its count. A card with no badge has no first line, and its name sits 12 px under
+ * the photograph. The craft and district join the first line with slice 41.
+ */
 function PieceCard({
   piece,
   as: Heading,
@@ -83,10 +91,18 @@ function PieceCard({
   fetch: PhotoFetch
   sizes: string
 }) {
+  const { badge } = piece
   return (
     <article className={`relative ${SUBGRID}`}>
       <Photograph src={piece.photo} width={640} sizes={sizes} fetch={fetch} />
-      <Heading className="mt-3 text-body font-medium">
+      <div className="pt-3">
+        {badge ? (
+          <p className="mb-1 flex min-h-6 items-center">
+            <Badge kind={badge.kind}>{badge.label}</Badge>
+          </p>
+        ) : null}
+      </div>
+      <Heading className="text-body font-medium">
         <Link
           href={`/products/${piece.handle}`}
           className="card-link text-kajal no-underline hover:underline"
@@ -94,7 +110,19 @@ function PieceCard({
           {piece.title}
         </Link>
       </Heading>
-      <p className="mt-1 text-lead font-bold tabular-nums">{formatINR(piece.price)}</p>
+      <p className="mt-1 flex flex-wrap items-baseline gap-x-3">
+        <span className="text-lead leading-6 font-bold tabular-nums">{formatINR(piece.price)}</span>
+        {piece.left === null ? null : (
+          <span className="inline-flex items-center gap-1 text-small font-bold text-kajal">
+            {/* An edge of its own, so forced colours still draw the dot. */}
+            <span
+              aria-hidden="true"
+              className="size-2 shrink-0 rounded-pill border border-transparent bg-rani"
+            />
+            {`${piece.left} left`}
+          </span>
+        )}
+      </p>
     </article>
   )
 }

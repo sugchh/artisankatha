@@ -1,14 +1,35 @@
 import {
+  BUSINESS,
   isProductHandle,
   sellableCount,
+  type Badge,
   type CatalogProductDTO,
   type Paise,
   type StockNature,
 } from "@artisankatha/shared"
 import { z } from "zod"
 
-/** What a page shows for one piece. `photo` is the address of its first photograph, or null. */
-export type Piece = Readonly<{ handle: string; title: string; price: Paise; photo: string | null }>
+/**
+ * What a card shows for one piece: its name, its price, the address of its first photograph or
+ * null, its one badge or none, and how many are left when its card states a count.
+ */
+export type Piece = Readonly<{
+  handle: string
+  title: string
+  price: Paise
+  photo: string | null
+  badge: Badge | null
+  /** A small batch's count while it states one ("3 left"), else null. */
+  left: number | null
+}>
+
+/**
+ * The piece with no arrival badge, for a section that already names its pieces as just in. An
+ * arrival is the badge rule's last choice, so a piece with another badge keeps it.
+ */
+export function withoutArrivalBadge(piece: Piece): Piece {
+  return piece.badge?.kind === "arrived" ? { ...piece, badge: null } : piece
+}
 
 /** What the bag reads of a piece's facts: how it is stocked, its days, and its cash and returns. */
 export type PieceFacts = Pick<
@@ -89,14 +110,21 @@ export function availableOf(variant: Omit<StoreStock, "id">): Available {
 }
 
 /**
- * The most a small batch's count is stated: above it, the stock line says "In stock". The old
- * store keeps it in its business record (ADR-151), which comes in round 3.
+ * Whether the stock line and a card state a count this size, or say nothing of it: a small batch
+ * states its count while no more are left than the business record's number.
  */
-const COUNT_STATED_MAX = 5
-
-/** Whether the stock line states a count this size, or says "In stock" in its place. */
 export function statesCount(available: number): boolean {
-  return available <= COUNT_STATED_MAX
+  return available <= BUSINESS.merchandising.small_batch_show_count_max
+}
+
+/**
+ * The count a card states beside its price: a small batch's, while some are left and the stock
+ * line states its count. A one-of-a-kind piece says so in its badge, and a made-to-order piece has
+ * no count.
+ */
+export function cardCount(stockNature: StockNature, available: number | null): number | null {
+  if (stockNature !== "small_batch" || available === null || available === 0) return null
+  return statesCount(available) ? available : null
 }
 
 /**

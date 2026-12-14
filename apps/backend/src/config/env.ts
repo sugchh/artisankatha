@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs"
+import path from "node:path"
+import { parseEnv } from "node:util"
+
 import {
   APP_ENVS,
   appEnvViolation,
@@ -21,6 +25,66 @@ export type EnvSource = Readonly<Record<string, string | undefined>>
 // as in medusa exec <script> build, still gets every check.
 export function detectPhase(argv: readonly string[]): Phase {
   return argv[2] === "build" ? "build" : "run"
+}
+
+/**
+ * The arguments of the script medusa exec runs: the words after `--`. Medusa's CLI refuses an
+ * option it doesn't know, such as `--check`, before the script runs, and the words after `--`
+ * reach neither the script's `args` nor an error.
+ */
+export function scriptArguments(argv: readonly string[]): readonly string[] {
+  const separator = argv.indexOf("--")
+  return separator === -1 ? [] : argv.slice(separator + 1)
+}
+
+// The scripts that write demo data, by file name without its extension: the seed imports the old
+// store's pieces, its preview publishes them, and the old store's test customer signs in with no
+// emailed code. None runs outside development and test.
+const DEMO_DATA_SCRIPTS = new Set(["seed", "seed-preview", "create-test-customer"])
+
+// The file medusa exec runs, found as Medusa's CLI finds it. Its own options (--verbose, --json,
+// --no-color) are switches, which may come between exec and the file, with a value joined by `=`
+// or after them as true or false, so the search skips them and such a value. The file may also be
+// named as an option, `--file <path>` or `--file=<path>`, which the CLI's yargs reads as the same
+// positional. After `--` the CLI takes no file, and neither does this.
+function execFile(argv: readonly string[]): string | undefined {
+  const exec = argv.indexOf("exec")
+  if (exec === -1) return undefined
+  for (let at = exec + 1; at < argv.length; at += 1) {
+    const token = argv[at] ?? ""
+    if (token === "--") return undefined
+    if (token.startsWith("--file=")) return token.slice("--file=".length)
+    if (token === "--file") return argv[at + 1]
+    if (!token.startsWith("-")) return token
+    const value = argv[at + 1]
+    if (!token.includes("=") && (value === "true" || value === "false")) at += 1
+  }
+  return undefined
+}
+
+/**
+ * Why a script that writes demo data may not run in this environment: any APP_ENV but development
+ * or test, or a production-mode process given none. Nothing when it may.
+ */
+export function demoDataRefusal(source: EnvSource, script: string): string | undefined {
+  const appEnv = runningAppEnv(source)
+  if (appEnv === "development" || appEnv === "test") return undefined
+  const running = appEnv ? `APP_ENV=${appEnv}` : "a production-mode process with no APP_ENV"
+  return `seed_refused_production: ${script} runs only with APP_ENV development or test, and this is ${running}; production's catalogue and customers are never made by a script`
+}
+
+/**
+ * Why this process may not run, when it is medusa exec running a script that writes demo data as
+ * any APP_ENV but development or test; nothing otherwise. The APP_ENV is the one the process runs
+ * as, so a production-mode process that was given none is refused too. This module loads before
+ * medusa exec loads the script, so the refusal comes first, before the settings are checked: a
+ * production environment is refused for being production, never for a missing setting.
+ */
+export function seedRefusal(source: EnvSource, argv: readonly string[]): string | undefined {
+  const file = execFile(argv)
+  if (file === undefined) return undefined
+  const script = path.basename(file).replace(/\.[cm]?[jt]s$/, "")
+  return DEMO_DATA_SCRIPTS.has(script) ? demoDataRefusal(source, script) : undefined
 }
 
 // What each value must look like whenever it is set. Whether it must be set is decided below.
@@ -310,9 +374,18 @@ function refuse(source: EnvSource, phase: Phase, lines: string[]): never {
 // Medusa's CLI has read .env by now. This adds .env.test under Jest, as Medusa's own projects do.
 loadEnv(process.env.NODE_ENV || "development", process.cwd())
 
+// A script that writes demo data stops here in production, before anything else is read.
+const refusedSeed = seedRefusal(process.env, process.argv)
+if (refusedSeed) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, refusedSeed)
+
 // A process that runs as development fills what .env doesn't hold from .env.example, as the
-// storefront does. One that runs as none reads nothing more (ADR 0023).
-if (runningAppEnv(process.env) === "development") process.loadEnvFile(".env.example")
+// storefront does. One that runs as none reads nothing more (ADR 0023). A value already set stays,
+// as process.loadEnvFile keeps it. The module writes the values itself, since loadEnvFile writes
+// to Node's own process.env, which a Jest test that loads this module afresh doesn't see.
+if (runningAppEnv(process.env) === "development") {
+  const example = parseEnv(readFileSync(".env.example", "utf8"))
+  for (const [name, value] of Object.entries(example)) process.env[name] ??= value
+}
 
 /** The backend's settings, read from process.env once, as this module loads. */
 export const config: BackendConfig = parseBackendEnv(process.env, detectPhase(process.argv))

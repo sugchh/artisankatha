@@ -72,6 +72,7 @@ vi.mock("@/lib/data/pieces", () => ({
   readAvailable: vi.fn(),
   readPiece: vi.fn(),
   readProduct: vi.fn(),
+  storeToday: () => "2026-12-14",
 }))
 // The gallery's island and the lightbox are client parts the static renderer draws whole: they
 // stay real, as in piece-gallery.test.tsx. Add to bag is a stub that shows what the page gave it.

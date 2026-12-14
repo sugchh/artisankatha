@@ -15,10 +15,10 @@ import { readProductDetails } from "../../src/modules/catalog/readiness"
 import { upsertProductDetailsWorkflow } from "../../src/workflows/catalog/upsert-product-details"
 
 // The catalogue an integration test needs, made through Medusa's own workflows, the paths Admin
-// takes: a category, an item type and a batch, then pieces that pass the publish gate unless a
-// test breaks one rule on purpose (ADR 0114). Each piece is stocked at the studio that
-// setup-store makes, and its facts are saved through the store's own facts workflow. setup-store
-// must run first.
+// takes: a category, an item type and an arrival batch dated 25 September 2026, then pieces that
+// pass the publish gate unless a test breaks one rule on purpose (ADR 0114). Each piece is stocked
+// at the studio that setup-store makes, and its facts are saved through the store's own facts
+// workflow. setup-store must run first.
 
 export type CatalogFixture = Readonly<{
   storefront_channel_id: string
@@ -110,7 +110,15 @@ export async function catalogFixture(container: MedusaContainer): Promise<Catalo
     input: { product_types: [{ value: "Saree", metadata: { v: 1, sku_code: "SAR" } }] },
   })
   const { result: collections } = await createCollectionsWorkflow(container).run({
-    input: { collections: [{ title: "September 2026", handle: "september-2026" }] },
+    input: {
+      collections: [
+        {
+          title: "September 2026",
+          handle: "september-2026",
+          metadata: { v: 1, arrived_on: "2026-09-25", note: "From Nanoor and Bolpur." },
+        },
+      ],
+    },
   })
   return {
     storefront_channel_id: channelId,

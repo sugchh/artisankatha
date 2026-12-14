@@ -3,19 +3,21 @@ import Link from "next/link"
 
 import { NEW_IN } from "@/components/layout/navigation"
 import type { PhotoFetch } from "@/components/piece/photograph"
-import { PieceGrid } from "@/components/piece/piece-card"
+import { PieceGrid, firstRowFetch } from "@/components/piece/piece-card"
 import { buttonVariants, rowButton } from "@/components/ui/button-variants"
 import { readCatalog } from "@/lib/data/pieces"
+import { plateHandles, type HomePlate } from "@/lib/home"
 import { pageContainer } from "@/lib/layout"
-import type { Piece } from "@/lib/piece"
+import { withoutArrivalBadge, type Piece } from "@/lib/piece"
 import { cn } from "@/lib/utils"
 
 // "Just in at the stall": the newest pieces as cards, one row of four from 768 px, two rows of
 // three from 640 px and two by two below it, as every row of pieces turns four across at 768 px
 // (ADR 0073). So the fifth and sixth cards are hidden outside 640 to 767 px, and their photographs,
-// which wait until a card nears the screen, are never fetched.
-// The old store lets every photograph here wait, since the plate's photographs fill the first
-// screen. This plate has none until slice 34, so Just in's first row sits in a phone's first
+// which wait until a card nears the screen, are never fetched. Its cards leave out the arrival
+// badge: the section already names its pieces as just in.
+// While the plate shows a batch, its photographs fill the first screen, so every photograph here
+// waits until it nears the screen. With no batch, Just in's first row sits in a phone's first
 // screen, and its photographs are fetched as the shop's are: the first of them is the home's LCP.
 const JUST_IN_PIECES = 6
 const SEE_ALL = "See everything new"
@@ -33,13 +35,24 @@ function JustInHeading() {
 }
 
 /**
+ * The newest pieces the plate doesn't show, and only then the plate's, so the section keeps its
+ * six and no photograph shows twice while the stall has more.
+ */
+function justIn(cards: readonly Piece[], shown: ReadonlySet<string>): Piece[] {
+  const unshown = cards.filter((card) => !shown.has(card.handle))
+  return [...unshown, ...cards.filter((card) => shown.has(card.handle))]
+    .slice(0, JUST_IN_PIECES)
+    .map(withoutArrivalBadge)
+}
+
+/**
  * The section, or nothing while the stall has no piece: an empty section reads as a closed shop.
  * "See everything new" leads to the shop twice, and one of the two shows at a time: a link by the
  * heading from 768 px, and on a phone a full-width pill under the cards, where a thumb reaches it.
  * A button's classes show it with `inline-flex`, so cn drops that class where `hidden` comes after.
  */
-export async function JustInSection() {
-  const pieces = (await readCatalog()).cards.slice(0, JUST_IN_PIECES)
+export async function JustInSection({ plate }: { plate: HomePlate }) {
+  const pieces = justIn((await readCatalog()).cards, plateHandles(plate))
   if (pieces.length === 0) return null
   return (
     <section
@@ -62,6 +75,7 @@ export async function JustInSection() {
         className="mt-6 lg:mt-8"
         cellClassName={shownAt}
         layout="four"
+        photoFetch={plate.kind === "batch" ? () => "lazy" : firstRowFetch}
       />
       <Link href={NEW_IN.href} className={cn(rowButton("outline"), "mt-8 md:hidden")}>
         {SEE_ALL}
@@ -99,7 +113,7 @@ export function JustInRow({
     <section aria-labelledby="just-in-heading" className={className}>
       <JustInHeading />
       <PieceGrid
-        pieces={pieces}
+        pieces={pieces.map(withoutArrivalBadge)}
         as="h3"
         className="mt-6 lg:mt-8"
         layout="four"

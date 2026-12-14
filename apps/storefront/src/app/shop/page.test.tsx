@@ -47,6 +47,8 @@ const piece = (n: number): Piece => ({
   title: `Piece ${n}`,
   price: toPaise(1250),
   photo: `http://localhost:9000/static/piece-${n}.webp`,
+  badge: null,
+  left: null,
 })
 
 /** The price facet as the stall answers it: the four bands, each with its count. */
@@ -70,6 +72,7 @@ const answer = (
   page_size: 24,
   page_count: Math.ceil(total / 24),
   facets,
+  batches: [],
 })
 
 /** Twelve cards, the fewest a listing shows its filters for. */
@@ -160,8 +163,8 @@ describe("the shop", () => {
     await shop({ page: "two" })
 
     expect(read.mock.calls).toEqual([
-      [{ type: [], price: [], sort: "newest", page: 2 }],
-      [{ type: [], price: [], sort: "newest", page: 1 }],
+      [{ type: [], price: [], batch: null, sort: "newest", page: 2 }],
+      [{ type: [], price: [], batch: null, sort: "newest", page: 1 }],
     ])
   })
 
@@ -171,8 +174,8 @@ describe("the shop", () => {
     await shop({ sort: "cheapest" })
 
     expect(read.mock.calls).toEqual([
-      [{ type: [], price: [], sort: "price_asc", page: 1 }],
-      [{ type: [], price: [], sort: "newest", page: 1 }],
+      [{ type: [], price: [], batch: null, sort: "price_asc", page: 1 }],
+      [{ type: [], price: [], batch: null, sort: "newest", page: 1 }],
     ])
   })
 
@@ -181,7 +184,7 @@ describe("the shop", () => {
     await shop({ type: ["diary", "tray", "diary"], price: "under-1000" })
 
     expect(read.mock.calls).toEqual([
-      [{ type: ["diary", "tray"], price: ["under-1000"], sort: "newest", page: 1 }],
+      [{ type: ["diary", "tray"], price: ["under-1000"], batch: null, sort: "newest", page: 1 }],
       // While filters apply, the filter sheet's line counts every piece: "73 pieces".
       [],
     ])
@@ -366,5 +369,85 @@ describe("the shop", () => {
     read.mockResolvedValue(answer([], 73, 5))
 
     await expect(shop({ page: "5" })).rejects.toThrow("404")
+  })
+})
+
+describe("an arrival batch in the shop", () => {
+  const kantha = {
+    handle: "arrived-kantha",
+    title: "Kantha",
+    arrived_on: "2026-12-11",
+    note: null,
+    count: 35,
+  }
+
+  it("lists the batch its address names, on a chip that removes it, and keeps it in the form", async () => {
+    read.mockResolvedValue({ ...answer([piece(1), piece(2)], 2), batches: [kantha] })
+    const markup = await shop({ batch: "arrived-kantha" })
+
+    expect(read).toHaveBeenCalledWith({
+      type: [],
+      price: [],
+      batch: "arrived-kantha",
+      sort: "newest",
+      page: 1,
+    })
+    // Named by its day, as its pieces' badge names it; the shop without it is the bare shop.
+    expect(markup).toMatch(/<a href="\/shop" aria-label="Remove filter: Arrived 11\u00a0Dec"/)
+    // A sort or a tick sends the form, and the batch goes with it.
+    expect(markup).toContain('<input type="hidden" name="batch" value="arrived-kantha"/>')
+  })
+
+  it("leaves the arrival badge off its cards, since its chip says when they arrived", async () => {
+    read.mockResolvedValue({
+      ...answer(
+        [{ ...piece(1), badge: { kind: "arrived", label: "Arrived 11\u00a0Dec" }, left: 3 }],
+        1
+      ),
+      batches: [kantha],
+    })
+    const markup = await shop({ batch: "arrived-kantha" })
+    const [card] = markup.match(/<article\b.*?<\/article>/g) ?? []
+
+    expect(card).not.toContain('data-slot="badge"')
+    expect(card).toContain(">3 left</span>")
+  })
+
+  it("gives a batch the stall doesn't list no chip and no field (ADR 0063)", async () => {
+    read.mockResolvedValue({ ...answer([], 0), batches: [kantha] })
+    const markup = await shop({ batch: "arrived-nothing" })
+
+    expect(markup).not.toContain("Remove filter")
+    expect(markup).not.toContain('name="batch"')
+    expect(markup).toContain("No pieces match these filters")
+  })
+
+  it("draws a card's badge in its first line, and a small batch's count beside its price", async () => {
+    read.mockResolvedValue(
+      answer(
+        [
+          { ...piece(1), badge: { kind: "arrived", label: "Arrived 11\u00a0Dec" }, left: 3 },
+          { ...piece(2), badge: { kind: "made_to_order", label: "Made to order" } },
+          piece(3),
+        ],
+        3
+      )
+    )
+    const markup = await shop()
+    const [first, second, third] = markup.match(/<article\b.*?<\/article>/g) ?? []
+
+    // The first line is a row of its own, so the names of a row start on one line.
+    expect(first).toMatch(
+      /<div class="pt-3"><p class="mb-1 flex min-h-6 items-center"><span data-slot="badge" class="[^"]*\bbg-rani\b[^"]*">Arrived 11\u00a0Dec<\/span><\/p><\/div><h2/
+    )
+    expect(first).toMatch(
+      /<span aria-hidden="true" class="[^"]*\bbg-rani\b[^"]*"><\/span>3 left<\/span>/
+    )
+    expect(second).toMatch(
+      /<span data-slot="badge" class="[^"]*\bborder-neem\b[^"]*">Made to order<\/span>/
+    )
+    expect(second).not.toContain(" left<")
+    // With no badge the line holds nothing: 12 px under the photograph, or the row's badge line.
+    expect(third).toMatch(/<div class="pt-3"><\/div><h2/)
   })
 })

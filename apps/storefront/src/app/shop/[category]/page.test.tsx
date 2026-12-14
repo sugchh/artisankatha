@@ -51,6 +51,8 @@ const piece = (n: number): Piece => ({
   title: `Piece ${n}`,
   price: toPaise(1250),
   photo: `http://localhost:9000/static/piece-${n}.webp`,
+  badge: null,
+  left: null,
 })
 
 /** A page of the catalogue as readCatalog answers it: these cards, of `total` pieces. */
@@ -62,6 +64,7 @@ const answer = (cards: Piece[], total: number, page = 1) => ({
   page_count: Math.ceil(total / 24),
 
   facets: { type: [], price: [] },
+  batches: [],
 })
 
 const props = (handle: string, search: Record<string, string> = {}) => ({
@@ -89,7 +92,7 @@ describe("a kind of piece's page", () => {
     )
     expect(markup.match(/<article\b/g)).toHaveLength(2)
     expect(read.mock.calls).toEqual([
-      [{ category: "textiles", type: [], price: [], sort: "newest", page: 1 }],
+      [{ category: "textiles", type: [], price: [], batch: null, sort: "newest", page: 1 }],
     ])
   })
 
@@ -98,7 +101,7 @@ describe("a kind of piece's page", () => {
     await open("textiles", { sort: "price_desc" })
 
     expect(read.mock.calls).toEqual([
-      [{ category: "textiles", type: [], price: [], sort: "price_desc", page: 1 }],
+      [{ category: "textiles", type: [], price: [], batch: null, sort: "price_desc", page: 1 }],
     ])
   })
 
@@ -107,7 +110,16 @@ describe("a kind of piece's page", () => {
     await open("textiles", { type: "saree", sort: "price_asc" })
 
     expect(read.mock.calls).toEqual([
-      [{ category: "textiles", type: ["saree"], price: [], sort: "price_asc", page: 1 }],
+      [
+        {
+          category: "textiles",
+          type: ["saree"],
+          price: [],
+          batch: null,
+          sort: "price_asc",
+          page: 1,
+        },
+      ],
       // The line names every piece the category holds: "Textiles, 18 pieces".
       [{ category: "textiles" }],
     ])
@@ -158,7 +170,7 @@ describe("a kind of piece's page", () => {
     const markup = await open("textiles", { page: "2" })
 
     expect(read.mock.calls).toEqual([
-      [{ category: "textiles", type: [], price: [], sort: "newest", page: 2 }],
+      [{ category: "textiles", type: [], price: [], batch: null, sort: "newest", page: 2 }],
     ])
     expect(markup).toContain("Page 2 of 2")
     expect(markup).toMatch(/<a href="\/shop\/textiles"[^>]*data-slot="pagination-previous"/)

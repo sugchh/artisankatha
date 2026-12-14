@@ -468,10 +468,26 @@ describe("toShownPiece with the publish gate", () => {
       image: { url: "https://media.example/basket-1.webp", alt: "The basket from the front" },
       price_paise: 95000,
       stock_nature: "small_batch",
+      is_assorted: false,
       availability: "in_stock",
       available_quantity: 3,
+      arrived_on: null,
       updated_at: "2026-12-01T10:00:00.000Z",
     })
+  })
+
+  it("reads a piece's arrival batch from its collection, and none from a collection with no day", () => {
+    const batch = { handle: "arrived-sabai", title: "Sabai" }
+    const dated = shape(
+      basket({ collection: { ...batch, metadata: { v: 1, arrived_on: "2026-12-02" } } })
+    )
+    expect(dated?.batch).toEqual({ ...batch, arrived_on: "2026-12-02", note: null })
+    expect(dated?.card.arrived_on).toBe("2026-12-02")
+    const undated = toPiece(basket({ collection: { ...batch, metadata: null } }), context)
+    expect(undated.readiness.warnings.map((warning) => warning.code)).toContain(
+      "arrival_batch_malformed"
+    )
+    expect(shape(basket({ collection: { ...batch, metadata: null } }))?.batch).toBeNull()
   })
 
   it("gives the piece's page its photographs by what they show, its variants, its facts and its craft", () => {

@@ -15,9 +15,9 @@ import {
 //
 // A saved fact is the owner's word (ADR 0112), so the gate reads values alone. The old cases of
 // sources, of a demo fact and of isSourced are gone, and so are the warnings for care and a making
-// method nobody confirmed. A case that also reads the place a piece comes from (slice 41), its GST
-// rate class (slice 35) or its arrival batch (slice 34) waits for that slice, and a case of the
-// store's own covers the rest of it now. The fixture still names the place and the GST rate class:
+// method nobody confirmed. A case that also reads the place a piece comes from (slice 41) or its
+// GST rate class (slice 35) waits for that slice, and a case of the store's own covers the rest of
+// it now. The fixture still names the place and the GST rate class:
 // the schema drops a key it doesn't hold yet, and keeps them once their slices add them.
 
 const CHANNEL = "sc_storefront"
@@ -67,6 +67,7 @@ function product(overrides: Partial<PublishableProduct> = {}): PublishableProduc
     images: [{ id: "img_1" }],
     sales_channel_ids: [CHANNEL],
     shipping_profile_id: "sp_default",
+    collection: null,
     variants: [
       {
         id: "variant_1",
@@ -98,7 +99,7 @@ const codes = (readiness: ReturnType<typeof assertPublishable>) =>
   readiness.blockers.map((blocker) => blocker.code)
 
 describe("assertPublishable on a complete piece", () => {
-  it.skip("slice 34: is shown, with the warnings the panel lists and no blocker", () => {
+  it("is shown, with the warnings the panel lists and no blocker", () => {
     const readiness = assertPublishable(input())
     expect(readiness.blockers).toEqual([])
     expect(readiness.publishable).toBe(true)
@@ -109,19 +110,6 @@ describe("assertPublishable on a complete piece", () => {
       "few_images",
       "subtitle_missing",
       "arrival_batch_missing",
-    ])
-  })
-
-  it("is shown, with the warnings the panel lists and no blocker, before arrival batches", () => {
-    const readiness = assertPublishable(input())
-    expect(readiness.blockers).toEqual([])
-    expect(readiness.publishable).toBe(true)
-    expect(readiness.verdict).toBe("shown")
-    expect(readiness.heading).toBe("Live on the store")
-    expect(readiness.warnings.map((warning) => warning.code)).toEqual([
-      "no_detail_or_scale_shot",
-      "few_images",
-      "subtitle_missing",
     ])
   })
 
@@ -641,10 +629,8 @@ describe("assertPublishable on the native record", () => {
     expect(warnings).not.toContain("third_party_image_without_licence")
   })
 
-  it.skip("slice 34: names a malformed arrival batch apart from a missing one", () => {
-    // @ts-expect-error slice 34 brings the arrival batch
+  it("names a malformed arrival batch apart from a missing one", () => {
     const warningsOf = (collection: PublishableProduct["collection"]) =>
-      // @ts-expect-error slice 34 brings the arrival batch
       assertPublishable(input({ product: product({ collection }) })).warnings.map((w) => w.code)
     expect(warningsOf(null)).toContain("arrival_batch_missing")
     expect(warningsOf({ arrived_on: null })).toContain("arrival_batch_malformed")

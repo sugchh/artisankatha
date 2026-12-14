@@ -1149,12 +1149,15 @@ test("from 1024 px the buy column stands beside the gallery, 24 px under the scr
   }
 })
 
-/** The four newest pieces in Home and living after the diary, in the stall's order. */
+/**
+ * The four newest pieces in Home and living after the diary, in the stall's order: the diaries of
+ * the Kantha batch, the seed's newest, come first (ADR 0116).
+ */
 const DIARY_SIMILAR = [
-  "Bird Motif Lidded Basket",
-  "Black & White Fish Pattern Teapot",
-  "Blue Accent Lidded Basket",
-  "Black Accent Square Lidded Basket",
+  "Black & Terracotta Pattern Diary",
+  "Blue & Coral Chevron Diary",
+  "Colourful Circle Pattern Diary",
+  "Colourful Compass Pattern Diary",
 ]
 
 test("Similar pieces close a piece's page with the newest others of its kind, two by two on a phone and four across from 768 px, every photograph lazy", async ({

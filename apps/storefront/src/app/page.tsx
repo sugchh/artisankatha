@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 
 import { JustInSection } from "@/components/editorial/just-in"
 import { Plate } from "@/components/editorial/plate"
+import { readPlate } from "@/lib/data/pieces"
 import { env } from "@/lib/env"
 import { JsonLd, organizationJsonLd, websiteJsonLd } from "@/lib/seo/json-ld"
 
@@ -16,19 +17,22 @@ export const metadata: Metadata = {
 // Nothing of this page shows before its reads answer, so it may block (ADR 0048).
 export const instant = false
 
-// The home: the plate, then "Just in at the stall". Just in reads the newest pieces before the
-// page is sent, with no Suspense boundary round it. So React puts a preload for each of its first
-// photographs into the page's <head>, and the first of them, the home's largest paint, starts to
-// load before the scripts do (ADR 0047). The space under the last section is the home's section
-// step: 48 px on a phone, 64 px from 1,024 px and 96 px from 1,440 px.
-export default function Home() {
+// The home: the plate, then "Just in at the stall", each photograph once: the plate chooses first,
+// and Just in leaves the plate's pieces until last (DESIGN.md, "The home"). Both read before the
+// page is sent, with no Suspense boundary round them. So React puts a preload for the plate's lead
+// photograph, the home's largest paint, into the page's <head>, and it starts to load before the
+// scripts do (ADR 0047). With no batch, Just in's first row is the first screen's, and its first
+// photograph the largest paint. The space under the last section is the home's section step:
+// 48 px on a phone, 64 px from 1,024 px and 96 px from 1,440 px.
+export default async function Home() {
   const origin = env().public.siteUrl
+  const plate = await readPlate()
   return (
     <div className="pb-12 lg:pb-16 xl:pb-24">
       <JsonLd data={organizationJsonLd(origin)} />
       <JsonLd data={websiteJsonLd(origin)} />
-      <Plate />
-      <JustInSection />
+      <Plate plate={plate} />
+      <JustInSection plate={plate} />
     </div>
   )
 }

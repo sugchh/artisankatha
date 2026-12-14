@@ -32,6 +32,8 @@ export type FilterSheetData = Readonly<{
   context: string
   /** The listing's category, within which the count route counts. Null for the whole stall. */
   category: string | null
+  /** The batch the listing holds, which "Show pieces" and the count keep. Null for none. */
+  batch: string | null
 }>
 
 export function FilterControl({

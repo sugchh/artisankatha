@@ -530,7 +530,9 @@ function cardFor(page: Page, href: string): Locator {
   return cards(page).filter({ has: page.locator(`a[href="${href}"]`) })
 }
 
-test.skip("slice 34: a small batch's card counts what is left, and a made-to-order card shows only its badge", async ({
+// The old case reads a card's craft and district too, which come with slice 41. The store's own
+// case after it checks the rest.
+test.skip("slice 41: a small batch's card counts what is left, and a made-to-order card shows only its badge", async ({
   page,
 }) => {
   await page.goto("/shop/textiles")
@@ -538,6 +540,20 @@ test.skip("slice 34: a small batch's card counts what is left, and a made-to-ord
   await expect(batch.locator('[data-slot="badge"]')).toHaveText(/^Arrived \d{1,2}\s\p{L}{3,4}$/u)
   // A category mixes crafts, so its cards keep the craft and district (ADR-244).
   await expect(batch.getByText("Kantha, Birbhum")).toBeVisible()
+  await expect(batch.getByText("3 left", { exact: true })).toBeVisible()
+
+  const made = cardFor(page, MADE_TO_ORDER)
+  await expect(made.locator('[data-slot="badge"]')).toHaveText("Made to order")
+  await expect(made.getByText(/\d+ left/)).toHaveCount(0)
+  await expectNoOverflow(page)
+})
+
+test("a small batch's card has its arrival's badge and counts what is left, and a made-to-order card only its badge", async ({
+  page,
+}) => {
+  await page.goto("/shop/textiles")
+  const batch = cardFor(page, SMALL_BATCH)
+  await expect(batch.locator('[data-slot="badge"]')).toHaveText(/^Arrived \d{1,2}\s\p{L}{3,4}$/u)
   await expect(batch.getByText("3 left", { exact: true })).toBeVisible()
 
   const made = cardFor(page, MADE_TO_ORDER)

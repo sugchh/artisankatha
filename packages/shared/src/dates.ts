@@ -4,6 +4,8 @@
 // calendar (the delivery promise, the dispatch days, the financial year) comes with the slices that
 // use it.
 
+const DAY_MS = 86_400_000
+
 /** The time zone every day of the store is read in. */
 const IST_TIME_ZONE = "Asia/Kolkata"
 
@@ -54,6 +56,16 @@ function formatDate(midnight: number): IsoDate {
   return new Date(midnight).toISOString().slice(0, 10)
 }
 
+/** The day a number of days after another, or before it when the number is negative. */
+export function addCalendarDays(date: IsoDate, days: number): IsoDate {
+  return formatDate(parseDate(date) + days * DAY_MS)
+}
+
+/** The calendar days from one day to another: positive when `to` is the later day. */
+export function calendarDaysBetween(from: IsoDate, to: IsoDate): number {
+  return Math.round((parseDate(to) - parseDate(from)) / DAY_MS)
+}
+
 /** The IST calendar day of an instant. */
 export function istDate(instant: Date): IsoDate {
   const { year, month, day } = toISTParts(instant)
@@ -72,6 +84,20 @@ const DAY_AND_MONTH = new Intl.DateTimeFormat("en-IN", {
  */
 export function formatDay(date: IsoDate): string {
   return DAY_AND_MONTH.format(new Date(parseDate(date))).replace(" ", " ")
+}
+
+const DAY_AND_SHORT_MONTH = new Intl.DateTimeFormat("en-IN", {
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+})
+
+/**
+ * A day in short form, "2 Oct", joined as `formatDay` joins it: the arrival badge's alone, since
+ * every other day the store writes is written out. en-IN shortens September to "Sept".
+ */
+export function formatShortDay(date: IsoDate): string {
+  return DAY_AND_SHORT_MONTH.format(new Date(parseDate(date))).replace(" ", "\u00a0")
 }
 
 const WEEKDAY = new Intl.DateTimeFormat("en-IN", { weekday: "long", timeZone: "UTC" })

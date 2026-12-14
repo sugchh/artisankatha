@@ -8,13 +8,13 @@ import { buttonVariants } from "@/components/ui/button-variants"
 import { Checkbox } from "@/components/ui/choice"
 import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import {
-  NO_FILTERS,
   appliedFilters,
   countAddress,
   filteredAddress,
   sameFilters,
   showPiecesLabel,
   toggled,
+  withoutBoxes,
   type AppliedFilters,
   type ListingCount,
 } from "@/lib/listing"
@@ -67,6 +67,7 @@ export function FilterSheet({
   total,
   context,
   category,
+  batch,
 }: FilterSheetData & {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -76,7 +77,7 @@ export function FilterSheet({
   const router = useRouter()
   const body = useRef<HTMLDivElement>(null)
   const firstBox = () => body.current?.querySelector<HTMLElement>("input:enabled")
-  const applied = appliedFilters(groups)
+  const applied = appliedFilters(groups, batch)
   // Null until a box is ticked or unticked. Until then the sheet shows what the address applies,
   // and the button counts what the page shows.
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -155,7 +156,7 @@ export function FilterSheet({
               <button
                 type="button"
                 onClick={() => {
-                  void choose(NO_FILTERS)
+                  void choose(withoutBoxes(chosen))
                   // The button leaves with the last tick, so the focus goes to the first box.
                   firstBox()?.focus()
                 }}

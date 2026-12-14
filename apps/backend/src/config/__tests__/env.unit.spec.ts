@@ -9,9 +9,7 @@ import { MedusaError } from "@medusajs/framework/utils"
 import {
   detectPhase,
   parseBackendEnv,
-  // @ts-expect-error slice 34: the seed's arguments come with the seed
   scriptArguments,
-  // @ts-expect-error slice 34: the seed's refusal comes with the seed
   seedRefusal,
   type EnvSource,
   type Phase,
@@ -118,7 +116,7 @@ describe("detectPhase", () => {
 })
 
 describe("scriptArguments", () => {
-  it.skip("slice 34: returns the tokens after the double dash, which medusa exec lets through unparsed", () => {
+  it("returns the tokens after the double dash, which medusa exec lets through unparsed", () => {
     expect(
       scriptArguments([
         "node",
@@ -132,7 +130,7 @@ describe("scriptArguments", () => {
     expect(scriptArguments(["node", "medusa", "exec", "./src/scripts/seed.ts", "--"])).toEqual([])
   })
 
-  it.skip("slice 34: returns nothing when there is no double dash", () => {
+  it("returns nothing when there is no double dash", () => {
     expect(scriptArguments(["node", "medusa", "exec", "./src/scripts/setup-store.ts"])).toEqual([])
     expect(scriptArguments([])).toEqual([])
   })
@@ -148,7 +146,7 @@ describe("seedRefusal", () => {
     [...medusa, "exec", `/app/src/scripts/${script}.js`, "--"],
   ])
 
-  it.skip("slice 34: refuses the seed, its preview and the test customer with seed_refused_production for every APP_ENV but development and test", () => {
+  it("refuses the seed, its preview and the test customer with seed_refused_production for every APP_ENV but development and test", () => {
     for (const argv of seedRuns) {
       for (const appEnv of ["production", "staging", "prod", "Production", "demo"]) {
         expect(seedRefusal({ APP_ENV: appEnv }, argv)).toMatch(/^seed_refused_production: /)
@@ -158,7 +156,7 @@ describe("seedRefusal", () => {
     }
   })
 
-  it.skip("slice 34: finds the script past the CLI's own options between exec and the path, as the Medusa CLI does", () => {
+  it("finds the script past the CLI's own options between exec and the path, as the Medusa CLI does", () => {
     // Medusa 2.21.1's global options are booleans, which yargs accepts
     // between `exec` and the file, with a value joined by `=` or following
     // as `true` or `false`, and binds the file after them.
@@ -181,13 +179,22 @@ describe("seedRefusal", () => {
       ]
       expect(seedRefusal({ APP_ENV: "production" }, both)).toMatch(/^seed_refused_production: /)
     }
+    // The store's own: the CLI's yargs also takes the file from a `--file` option, either form.
+    for (const named of [
+      ["--file=./src/scripts/seed.ts"],
+      ["--file", "/app/src/scripts/seed.js"],
+    ]) {
+      expect(seedRefusal({ APP_ENV: "production" }, [...medusa, "exec", ...named])).toMatch(
+        /^seed_refused_production: seed runs only/
+      )
+    }
     // After `--` the CLI binds no file at all, so nothing runs to refuse.
     expect(
       seedRefusal({ APP_ENV: "production" }, [...medusa, "exec", "--", "./src/scripts/seed.js"])
     ).toBeUndefined()
   })
 
-  it.skip("slice 34: reads an unset APP_ENV as the env module does: development, but refused in a production-mode container", () => {
+  it("reads an unset APP_ENV as the env module does: development, but refused in a production-mode container", () => {
     const [argv] = seedRuns
     expect(seedRefusal({}, argv)).toBeUndefined()
     expect(seedRefusal({ APP_ENV: "" }, argv)).toBeUndefined()
@@ -197,7 +204,7 @@ describe("seedRefusal", () => {
     )
   })
 
-  it.skip("slice 34: leaves every other script and command alone", () => {
+  it("leaves every other script and command alone", () => {
     for (const argv of [
       [...medusa, "exec", "./src/scripts/setup-store.ts", "--", "--check"],
       [...medusa, "exec", "./src/scripts/seedling.ts"],
@@ -211,7 +218,7 @@ describe("seedRefusal", () => {
     }
   })
 
-  it.skip("slice 34: refuses at load, before the environment is validated, so a production refusal cannot be an env error", () => {
+  it("refuses at load, before the environment is validated, so a production refusal cannot be an env error", () => {
     const saved = { argv: process.argv, env: { ...process.env } }
     try {
       // A production environment with nothing else set: validation alone

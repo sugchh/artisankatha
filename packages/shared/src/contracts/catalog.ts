@@ -18,9 +18,9 @@ import { repeatable } from "./query"
 // answer (ADR 0110), and what a piece's own page gets from GET /store/catalog/products/:handle
 // (ADR 0114). The backend types its answer with these schemas, and the storefront
 // parses the answer with the same ones, so the two apps can't drift apart. The old store's
-// contract is larger: its search, crafts, arrival batches, a craft page's sold pieces and a post's
-// pieces join this one with the lessons that build them, as the facts table grows by lesson
-// (ADR 0109). zod drops a key a schema doesn't name, so an answer with more keys still parses.
+// contract is larger: its search, crafts, a craft page's sold pieces and a post's pieces join this
+// one with the lessons that build them, as the facts table grows by lesson (ADR 0109). zod drops a
+// key a schema doesn't name, so an answer with more keys still parses.
 
 // A listing's numbers live in catalogue/listing.ts, which the browser can import without zod. The
 // contract hands them on, as the old contract held them.
@@ -34,16 +34,24 @@ export {
 /** A facet's values: 20 at most, each 100 characters at most. */
 const facetValues = repeatable(CATALOG_FACET_VALUES_MAX, CATALOG_VALUE_MAX)
 
+/** One handle in a query: a category's or an arrival batch's, 100 characters at most. */
+const handle = z.string().trim().min(1).max(CATALOG_VALUE_MAX)
+
+/** A calendar day, `YYYY-MM-DD`, read in IST. */
+const isoDate = z.iso.date()
+
 /**
- * What a listing asks for. A part left out takes its default: no category is the whole stall, no
- * item type or price band filters nothing, the newest come first, on the first page. The
+ * What a listing asks for. A part left out takes its default: no category or batch is the whole
+ * stall, no item type or price band filters nothing, the newest come first, on the first page. The
  * storefront reads a shopper's address leniently and asks with a clean query, so the backend is
  * strict: an unknown order, a page below one, an empty value, a value over 100 characters or more
  * than 20 values in one facet is refused with 400.
  */
 export const CatalogQuery = z.object({
   /** A category's handle: the listing holds only the pieces in it. */
-  category: z.string().trim().min(1).max(CATALOG_VALUE_MAX).optional(),
+  category: handle.optional(),
+  /** An arrival batch's handle: the listing holds only the pieces in it. */
+  batch: handle.optional(),
   /** Item type keys. Ticks in one facet widen the listing. */
   type: facetValues,
   /** Price band keys (`PRICE_BANDS`). */
@@ -90,18 +98,36 @@ export const CatalogCard = z.object({
   /** The lowest price of the piece's variants, with tax. */
   price_paise: PaiseAmount,
   stock_nature: z.enum(STOCK_NATURES),
+  /** Whether the shopper gets one of the designs photographed, chosen by the stall. */
+  is_assorted: z.boolean(),
   availability: z.enum(AVAILABILITY_STATES),
   /**
    * How many the stall can sell now. Null when Medusa doesn't count the piece's stock, as the
    * storefront's stock line reads such a piece (ADR 0077): it can be sold, with no count shown.
    */
   available_quantity: z.int().nonnegative().nullable(),
+  /** The day the piece's arrival batch arrived, or null when it is in none. */
+  arrived_on: isoDate.nullable(),
   /** When the piece last changed: the later of the product's save and its facts' save. */
   updated_at: z.iso.datetime(),
 })
 export type CatalogCardDTO = z.infer<typeof CatalogCard>
 
-/** One page of a listing: its cards, its counts, its facets and what it applied. */
+/** An arrival batch: its handle and title, the day it arrived, the operator's note, its count. */
+const CatalogBatch = z.object({
+  handle: z.string(),
+  title: z.string(),
+  arrived_on: isoDate,
+  note: z.string().nullable(),
+  /** How many shown pieces it holds, a sold one included. */
+  count: z.int().nonnegative(),
+})
+export type CatalogBatchDTO = z.infer<typeof CatalogBatch>
+
+/** A piece's arrival batch, as its page and the copy of the catalogue keep it: no count. */
+const PieceBatch = CatalogBatch.omit({ count: true })
+
+/** One page of a listing: its cards, its counts, its facets, the batches, and what it applied. */
 export const CatalogResult = z.object({
   cards: z.array(CatalogCard),
   /** How many pieces match in all, on every page. */
@@ -113,8 +139,11 @@ export const CatalogResult = z.object({
     type: z.array(CatalogFacetValue),
     price: z.array(CatalogFacetValue),
   }),
+  /** Every arrival batch with a shown piece, the newest first, whatever the listing's scope. */
+  batches: z.array(CatalogBatch),
   applied: z.object({
     category: z.string().nullable(),
+    batch: z.string().nullable(),
     type: z.array(z.string()),
     price: z.array(z.string()),
     sort: z.enum(CATALOG_SORTS),
@@ -137,11 +166,11 @@ const CatalogProductImage = z.object({
 
 /**
  * A piece's own page: the piece with its photographs in Admin's order, each variant with its price
- * and its stock when the backend read it, the facts a shopper reads, the craft, and the similar
- * pieces. Only a piece the publish gate shows has one: a handle that is unpublished, hidden by the
- * gate or unknown answers 404 alike, so nothing tells a hidden piece from a missing one. The
- * place a piece comes from joins the facts with slice 41, the GST rate class with slice 35, and
- * the arrival batch with slice 34.
+ * and its stock when the backend read it, the facts a shopper reads, the craft, its arrival batch,
+ * and the similar pieces. Only a piece the publish gate shows has one: a handle that is
+ * unpublished, hidden by the gate or unknown answers 404 alike, so nothing tells a hidden piece
+ * from a missing one. The place a piece comes from joins the facts with slice 41, and the GST rate
+ * class with slice 35.
  */
 export const CatalogProductResponse = z.object({
   product: z.object({
@@ -184,15 +213,16 @@ export const CatalogProductResponse = z.object({
     care_text: z.string().nullable(),
   }),
   craft: z.object({ handle: z.string(), name: z.string() }),
+  batch: PieceBatch.nullable(),
   similar: z.array(CatalogCard),
 })
 export type CatalogProductDTO = z.infer<typeof CatalogProductResponse>
 
 /**
  * A shown piece as the backend's copy of the catalogue keeps it (ADR 0110, ADR 0114): its card,
- * what a listing scopes, filters and sorts it by, and its own page's parts. The backend checks the
- * copy against this schema when it reads it back from Redis, so a copy an older backend wrote is
- * loaded afresh.
+ * what a listing scopes, filters and sorts it by, its arrival batch, and its own page's parts. The
+ * backend checks the copy against this schema when it reads it back from Redis, so a copy an older
+ * backend wrote is loaded afresh.
  */
 export const CatalogShownPiece = z.object({
   card: CatalogCard,
@@ -203,6 +233,7 @@ export const CatalogShownPiece = z.object({
   /** The handles of the piece's public categories, in Admin's order. */
   categories: z.array(z.string()).readonly(),
   craft: CatalogProductResponse.shape.craft,
+  batch: CatalogProductResponse.shape.batch,
   product: CatalogProductResponse.shape.product,
   variants: CatalogProductResponse.shape.variants,
   facts: CatalogProductResponse.shape.facts,

@@ -4,7 +4,6 @@ import { CatalogQuery, findCraft, toPaise, type Craft } from "@artisankatha/shar
 import {
   // @ts-expect-error slice 58 brings the availability route, with the payment holds
   availabilityDto,
-  // @ts-expect-error slice 34 brings the arrival batches
   batchesOf,
   productDto,
   resolveCatalog,
@@ -269,7 +268,6 @@ describe("resolveCatalog", () => {
       { key: "10000-and-over", label: "₹10,000 and over", count: 1 },
     ])
     // Batches count every shown piece, the sold one included: it is still a piece of its batch.
-    // @ts-expect-error slice 34 brings the arrival batches
     expect(result.batches).toEqual([
       { ...SEPTEMBER, note: null, count: 3 },
       { ...AUGUST, note: null, count: 2 },
@@ -287,7 +285,7 @@ describe("resolveCatalog", () => {
     })
   })
 
-  it.skip("slice 34: scopes by category and by batch", () => {
+  it("scopes by category and by batch", () => {
     expect(handles(resolveCatalog(pieces, query({ category: "home-and-living" })))).toEqual([
       "red-cushion",
       "sabai-basket",
@@ -504,7 +502,7 @@ describe("resolveCatalog", () => {
     ])
   })
 
-  it.skip("slice 34: orders newest by the arrival batch's day, undated pieces last, then creation, then handle", () => {
+  it("orders newest by the arrival batch's day, undated pieces last, then creation, then handle", () => {
     // The seed's shape: the two batches entered interleaved and the undated
     // piece last, so creation alone would mix the batches' "Arrived" tags.
     const arrivals = [
@@ -778,7 +776,7 @@ describe("resolveCatalog in a craft's scope with its sold pieces last (ADR-146)"
 })
 
 describe("batchesOf", () => {
-  it.skip("slice 34: is empty when no piece has an arrival batch", () => {
+  it("is empty when no piece has an arrival batch", () => {
     expect(batchesOf([pieces[5]!])).toEqual([])
   })
 })
@@ -834,7 +832,7 @@ describe("similarTo and productDto", () => {
     ])
   })
 
-  it.skip("slice 34: ranks each group newest first by the arrival day, as the listings do", () => {
+  it("ranks each group newest first by the arrival day, as the listings do", () => {
     const saree = pieceAt("ivory-saree", "2026-09-30T10:00:00.000Z", { batch: SEPTEMBER })
     const row = [
       saree,
@@ -851,11 +849,10 @@ describe("similarTo and productDto", () => {
     ])
   })
 
-  it.skip("slice 34: assembles the product page from the piece and its similar cards, without sources", () => {
+  it("assembles the product page from the piece and its similar cards, without sources", () => {
     const dto = productDto(pieces[2]!, pieces)
     expect(dto.product.handle).toBe("bell-metal-owl")
     expect(dto.craft.handle).toBe("dokra")
-    // @ts-expect-error slice 34 brings the arrival batches
     expect(dto.batch).toEqual({ ...SEPTEMBER, note: null })
     expect(dto.similar.map((card) => card.handle)).toEqual([])
     expect(JSON.stringify(dto)).not.toContain("sources")
@@ -924,12 +921,15 @@ function own(handle: string, newest: number, options: OwnOptions = {}): ShownPie
       image: null,
       price_paise: price,
       stock_nature: availability === "made_to_order" ? "made_to_order" : "small_batch",
+      is_assorted: false,
       availability,
       available_quantity: availability === "sold_out" ? 0 : 2,
+      arrived_on: null,
       updated_at: savedAt,
     },
     type: options.type ?? null,
     categories: options.categories ?? [],
+    batch: null,
     // A piece's page parts, which no listing reads.
     craft: { handle: "kantha", name: "Kantha" },
     product: {
@@ -1160,6 +1160,7 @@ describe("resolveCatalog's filters and facets over the store's own stall", () =>
     expect(result).toMatchObject({ total: 1, page_count: 1 })
     expect(result.applied).toEqual({
       category: null,
+      batch: null,
       type: ["saree"],
       price: ["under-1000"],
       sort: "newest",

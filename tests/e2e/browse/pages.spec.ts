@@ -33,7 +33,8 @@ test("a shopper who isn't signed in and opens the checkout lands on Sign in", as
 
 test("a shopper finds a piece from the home page", async ({ page }) => {
   await page.goto("/")
-  await expectPage(page, "Stitched, cast, woven and painted")
+  // The plate heads the home with the seed's newest batch, dated from the day the seed ran.
+  await expectPage(page, /^Kantha, unpacked on \d{1,2}\s\p{L}+$/u)
   await page.getByRole("link", { name: "See everything new" }).click()
   await expectPage(page, "All pieces")
   // Next.js's image optimizer fetches only from the address that next.config.ts allows (Issue 81).

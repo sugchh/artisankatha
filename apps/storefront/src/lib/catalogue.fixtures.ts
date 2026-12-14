@@ -2,8 +2,8 @@ import { paise, type CatalogCardDTO, type CatalogProductDTO } from "@artisankath
 
 // The old store's test fixtures for the catalogue's answers, as far as the store reads them now:
 // one product page answer with its photograph and variant, and one card, each complete and
-// overridable, so a test names only what it is about. The place a piece comes from (slice 41),
-// its GST rate class (slice 35) and its arrival batch (slice 34) join them with their slices.
+// overridable, so a test names only what it is about. The place a piece comes from (slice 41) and
+// its GST rate class (slice 35) join them with their slices.
 
 type ProductDTO = CatalogProductDTO["product"]
 type VariantDTO = CatalogProductDTO["variants"][number]
@@ -40,7 +40,7 @@ export const product = (
     product?: Partial<ProductDTO>
     variants?: VariantDTO[]
     facts?: Partial<CatalogProductDTO["facts"]>
-  } & Partial<Pick<CatalogProductDTO, "craft" | "similar">> = {}
+  } & Partial<Pick<CatalogProductDTO, "craft" | "batch" | "similar">> = {}
 ): CatalogProductDTO => ({
   product: {
     handle: "kantha-stole",
@@ -75,6 +75,7 @@ export const product = (
     ...over.facts,
   },
   craft: over.craft ?? kantha,
+  batch: over.batch ?? null,
   similar: over.similar ?? [],
 })
 
@@ -85,8 +86,10 @@ export const card = (over: Partial<CatalogCardDTO> = {}): CatalogCardDTO => ({
   image: { url: "https://media.localhost/kantha-stole.webp", alt: "A kantha stole laid flat" },
   price_paise: paise(519000),
   stock_nature: "one_of_a_kind",
+  is_assorted: false,
   availability: "in_stock",
   available_quantity: 1,
+  arrived_on: null,
   updated_at: "2026-09-29T14:58:59.201Z",
   ...over,
 })

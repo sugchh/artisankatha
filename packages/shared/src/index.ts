@@ -86,7 +86,15 @@ export {
   type Craft,
   type CraftHandle,
 } from "./vocab/crafts"
-export { TYPE_SKU_CODE, TypeMetaV1, readTypeMeta, type TypeMeta } from "./metadata"
+export {
+  ArrivalBatchV1,
+  TYPE_SKU_CODE,
+  TypeMetaV1,
+  readArrivalBatch,
+  readTypeMeta,
+  type ArrivalBatch,
+  type TypeMeta,
+} from "./metadata"
 export {
   FACT_CAPS,
   ImageNoteV1,
@@ -154,7 +162,14 @@ export {
   RAZORPAY,
   type PaymentProvider,
 } from "./payment"
-export { formatDay, formatDayRange, formatDayWithWeekday, istDate, type IsoDate } from "./dates"
+export {
+  addCalendarDays,
+  formatDay,
+  formatDayRange,
+  formatDayWithWeekday,
+  istDate,
+  type IsoDate,
+} from "./dates"
 export {
   ORDER_STAGES,
   ORDER_STEPS,
@@ -189,6 +204,7 @@ export {
   CatalogResult,
   CatalogShownPiece,
   ProductHandle,
+  type CatalogBatchDTO,
   type CatalogCardDTO,
   type CatalogCopyDTO,
   type CatalogProductDTO,
@@ -197,6 +213,7 @@ export {
   type CatalogQueryInput,
   type CatalogResultDTO,
 } from "./contracts/catalog"
+export { arrivalLabel, badgeFor, type Badge, type BadgeKind } from "./catalogue/badges"
 export {
   AVAILABILITY_STATES,
   availabilityStateOf,

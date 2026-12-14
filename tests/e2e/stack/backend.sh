@@ -18,8 +18,16 @@ docker compose exec -T postgres psql -U postgres -q \
 docker compose exec -T redis redis-cli -n 1 FLUSHDB > /dev/null
 # --no-install: run the lockfile's Medusa, and stop if it is missing rather than fetch one.
 npx --no-install medusa db:migrate
+# The store, the old store's 73 pieces as drafts in their arrival batches, and the preview that
+# publishes them, as a developer runs them.
+npx --no-install medusa exec ./src/scripts/setup-store.ts
+npx --no-install medusa exec ./src/scripts/seed.ts
+npx --no-install medusa exec ./src/scripts/seed-preview.ts
+# The storefront's publishable key, which setup-store made. It is public: every page sends it.
 mkdir -p "$(dirname "$KEY_FILE")"
-npx --no-install medusa exec ./src/scripts/seed-demo.ts "$KEY_FILE"
+docker compose exec -T postgres psql -U postgres -d artisankatha_e2e -At \
+  -c "select token from api_key where type = 'publishable' and revoked_at is null order by created_at limit 1" \
+  > "$KEY_FILE"
 # The operator that the revalidate journey signs in as: Playwright passes the address and the
 # password (admin-api.ts). The speed budget's stack passes none, and needs no operator.
 if [ -n "${OPERATOR_EMAIL:-}" ]; then

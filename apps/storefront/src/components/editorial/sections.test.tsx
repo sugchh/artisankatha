@@ -4,14 +4,16 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { readCatalog } from "@/lib/data/pieces"
+import type { HomePlate } from "@/lib/home"
 import type { Piece } from "@/lib/piece"
 
 import { JustInRow, JustInSection } from "./just-in"
 import { Plate } from "./plate"
 
-// The home's two sections that this store can draw before round 3: the plate in the store's own
-// words, and "Just in at the stall". The old store's sections.test.tsx is built on round 3's
-// catalogue answer, so it comes then and takes this file's place (ADR 0046).
+// The home's two sections that this store draws before the crafts: the plate, with the newest
+// arrival batch or in the store's own words, and "Just in at the stall". The old store's
+// sections.test.tsx reads the crafts' facet, so it comes with slice 41 and takes this file's place
+// (ADR 0046).
 
 // A test has no Next.js router, so a plain link stands in for next/link, and a URL object becomes
 // its path. getImageProps reads the build's image settings, which a test doesn't have, so a
@@ -22,8 +24,13 @@ vi.mock("next/link", () => ({
     href,
     className,
     children,
-  }: Omit<ComponentProps<"a">, "href"> & { href: string | { pathname?: string } }) => (
-    <a href={typeof href === "string" ? href : href.pathname} className={className}>
+  }: Omit<ComponentProps<"a">, "href"> & {
+    href: string | { pathname?: string; search?: string }
+  }) => (
+    <a
+      href={typeof href === "string" ? href : `${href.pathname}${href.search ?? ""}`}
+      className={className}
+    >
       {children}
     </a>
   ),
@@ -39,6 +46,8 @@ const piece = (n: number): Piece => ({
   title: `Piece ${n}`,
   price: toPaise(1250),
   photo: `http://localhost:9000/static/piece-${n}.webp`,
+  badge: null,
+  left: null,
 })
 const SIX = [1, 2, 3, 4, 5, 6].map(piece)
 
@@ -49,13 +58,28 @@ const firstPage = (cards: Piece[]) => ({
   page: 1,
   page_size: 24,
   page_count: Math.ceil(cards.length / 24),
-
   facets: { type: [], price: [] },
+  batches: [],
 })
 
-/** The section as the server draws it, or null when it draws nothing. */
-async function justIn(): Promise<string | null> {
-  const element = await JustInSection()
+const STORE: HomePlate = { kind: "store" }
+
+/** The plate of a Kantha batch whose three photographs are the second, fourth and ninth pieces'. */
+const BATCH: HomePlate = {
+  kind: "batch",
+  batch: "arrived-kantha",
+  heading: "Kantha, unpacked on 11\u00a0December",
+  lead: "35 pieces.",
+  photos: [2, 4, 9].map((n) => ({
+    url: `http://localhost:9000/static/piece-${n}.webp`,
+    alt: `Piece ${n} from the front`,
+    handle: `piece-${n}`,
+  })),
+}
+
+/** The section as the server draws it under this plate, or null when it draws nothing. */
+async function justIn(plate: HomePlate = STORE): Promise<string | null> {
+  const element = await JustInSection({ plate })
   return element === null ? null : renderToStaticMarkup(element)
 }
 
@@ -69,7 +93,7 @@ beforeEach(() => {
 
 describe("the plate", () => {
   it("heads the home with the store's own words and one way into the shop, while no batch has arrived", () => {
-    const html = renderToStaticMarkup(<Plate />)
+    const html = renderToStaticMarkup(<Plate plate={STORE} />)
 
     expect(html).toMatch(/^<section aria-labelledby="plate-heading"/)
     expect(html).toMatch(/<h1 id="plate-heading"[^>]*>Stitched, cast, woven and painted<\/h1>/)
@@ -78,6 +102,29 @@ describe("the plate", () => {
       expect.stringMatching(/^<a href="\/shop" class="[^"]*\bbg-haldi\b/),
     ])
     expect(html).toContain(">Shop all pieces</a>")
+    expect(html).not.toContain("<img")
+    expect(html).not.toContain("hi-Latn")
+  })
+
+  it("heads it with the newest batch: the aside, the batch's words, See the new batch and its three photographs", () => {
+    const html = renderToStaticMarkup(<Plate plate={BATCH} />)
+
+    expect(html).toMatch(/<p lang="hi-Latn"[^>]*>Ek dum fresh!<\/p>/)
+    expect(html).toMatch(/<h1 id="plate-heading"[^>]*>Kantha, unpacked on 11\u00a0December<\/h1>/)
+    expect(html).toContain(">35 pieces.</p>")
+    // The page's one haldi button, to the shop listing the batch.
+    expect(tags(html, "a")).toEqual([
+      expect.stringMatching(/^<a href="\/shop\?batch=arrived-kantha" class="[^"]*\bbg-haldi\b/),
+    ])
+    expect(html).toContain(">See the new batch</a>")
+    const images = tags(html, "img")
+    expect(images).toHaveLength(3)
+    expect(images[0]).toContain('alt="Piece 2 from the front"')
+    // The lead is the home's largest paint: fetched first. The pair loads at once, as it is seen.
+    expect(images[0]).toMatch(/loading="eager" fetchPriority="high"/)
+    for (const image of images.slice(1)) expect(image).toMatch(/loading="eager"(?!.*fetchPriority)/)
+    // Each photograph whole in its well from 768 to 1,023 px, and cropped to its box elsewhere.
+    for (const image of images) expect(image).toMatch(/object-cover md:max-lg:object-contain/)
   })
 })
 
@@ -108,7 +155,31 @@ describe("Just in at the stall", () => {
     )
   })
 
-  it("fetches the first row's photographs first, since the plate above them has none", async () => {
+  it("leaves the plate's pieces until last, so each photograph shows once, and lets every photograph wait", async () => {
+    const html = (await justIn(BATCH))!
+    const names = [...html.matchAll(/>(Piece \d)<\/a>/g)].map(([, name]) => name)
+
+    expect(names).toEqual(["Piece 1", "Piece 3", "Piece 5", "Piece 6", "Piece 7", "Piece 8"])
+    // The plate's photographs fill the first screen.
+    for (const image of tags(html, "img"))
+      expect(image).toMatch(/loading="lazy"(?!.*fetchPriority)/)
+  })
+
+  it("leaves out a card's arrival badge, since the section names its pieces as just in", async () => {
+    read.mockResolvedValue(
+      firstPage([
+        { ...piece(1), badge: { kind: "arrived", label: "Arrived 11\u00a0Dec" }, left: 3 },
+        { ...piece(2), badge: { kind: "made_to_order", label: "Made to order" } },
+      ])
+    )
+    const html = (await justIn())!
+
+    expect(html).not.toContain("Arrived")
+    expect(html).toContain(">Made to order</span>")
+    expect(html).toContain(">3 left</span>")
+  })
+
+  it("fetches the first row's photographs first while the plate above them has none", async () => {
     const images = tags((await justIn())!, "img")
 
     expect(images).toHaveLength(6)
