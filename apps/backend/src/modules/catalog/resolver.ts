@@ -2,6 +2,7 @@ import {
   CATALOG_PAGE_SIZE,
   PRICE_BANDS,
   priceBandOf,
+  type CatalogBatchDTO,
   type CatalogFacetValueDTO,
   type CatalogProductDTO,
   type CatalogQueryInput,
@@ -14,7 +15,8 @@ import type { ShownPiece } from "./shape"
 // reads the pieces once and these filter, count, sort and cut a page (ADR 0110), or pick one
 // piece's page and its similar pieces (ADR 0114). A listing holds the pieces that can be bought,
 // in stock or made to order. A sold piece stays at its own address and leaves every listing. The
-// craft facet joins these with the craft pages (slice 41), and a search with slice 42.
+// newest come first by the day their arrival batch arrived (ADR 0116). The craft facet joins these
+// with the craft pages (slice 41), and a search with slice 42.
 
 type Facet = "type" | "price"
 type FacetValue = Readonly<{ key: string; label: string }>
@@ -42,9 +44,13 @@ function passes(piece: ShownPiece, facet: Facet, query: CatalogQueryInput): bool
 
 const isSold = (piece: ShownPiece) => piece.card.availability === "sold_out"
 
-/** Whether a piece belongs to the listing before any facet's filter: its category, unsold. */
+/**
+ * Whether a piece belongs to the listing before any facet's filter: its category and its arrival
+ * batch, unsold.
+ */
 function inScope(piece: ShownPiece, query: CatalogQueryInput): boolean {
   if (isSold(piece)) return false
+  if (query.batch !== undefined && piece.batch?.handle !== query.batch) return false
   return query.category === undefined || piece.categories.includes(query.category)
 }
 
@@ -90,15 +96,36 @@ function countPrices(
 }
 
 /**
- * The listing's order. The newest first is by the moment Medusa saved each piece, then by handle,
- * so pieces saved in one moment keep one order. Two pieces at one price go by name.
+ * Every arrival batch with a shown piece, the newest first, each with how many shown pieces it
+ * holds. A sold piece counts: it is still a piece of its batch.
+ */
+export function batchesOf(pieces: readonly ShownPiece[]): CatalogBatchDTO[] {
+  const batches = new Map<string, CatalogBatchDTO>()
+  for (const { batch } of pieces) {
+    if (!batch) continue
+    const entry = batches.get(batch.handle) ?? { ...batch, count: 0 }
+    entry.count += 1
+    batches.set(batch.handle, entry)
+  }
+  return [...batches.values()].sort(
+    (a, b) => b.arrived_on.localeCompare(a.arrived_on) || a.title.localeCompare(b.title, "en")
+  )
+}
+
+/**
+ * The listing's order. The newest first is by the day a piece's batch arrived, not the day the
+ * operator entered it: a piece in no batch comes after every batch, since an empty day sorts below
+ * every day. Then by the moment Medusa saved each piece, then by handle, so pieces saved in one
+ * moment keep one order. Two pieces at one price go by name.
  */
 function compare(sort: CatalogQueryInput["sort"]): (a: ShownPiece, b: ShownPiece) => number {
   const byName = (a: ShownPiece, b: ShownPiece) => a.card.title.localeCompare(b.card.title, "en")
   switch (sort) {
     case "newest":
       return (a, b) =>
-        b.created_at.localeCompare(a.created_at) || a.card.handle.localeCompare(b.card.handle)
+        (b.batch?.arrived_on ?? "").localeCompare(a.batch?.arrived_on ?? "") ||
+        b.created_at.localeCompare(a.created_at) ||
+        a.card.handle.localeCompare(b.card.handle)
     case "price_asc":
       return (a, b) => a.card.price_paise - b.card.price_paise || byName(a, b)
     case "price_desc":
@@ -109,7 +136,8 @@ function compare(sort: CatalogQueryInput["sort"]): (a: ShownPiece, b: ShownPiece
 /**
  * One page of a listing: the pieces in its scope that pass every facet's filter, in the sort order,
  * cut into pages after the sort, so page 2 goes on where page 1 ended. A page past the last has no
- * cards. The facets count over the same pieces before their filters.
+ * cards. The facets count over the same pieces before their filters. The batches are the whole
+ * stall's, whatever the scope, so the home finds the newest from any listing.
  */
 export function resolveCatalog(
   pieces: readonly ShownPiece[],
@@ -127,8 +155,10 @@ export function resolveCatalog(
     page_size: CATALOG_PAGE_SIZE,
     page_count: Math.ceil(matched.length / CATALOG_PAGE_SIZE),
     facets: { type: countFacet(scoped, "type", query), price: countPrices(scoped, query) },
+    batches: batchesOf(pieces),
     applied: {
       category: query.category ?? null,
+      batch: query.batch ?? null,
       type: query.type,
       price: query.price,
       sort: query.sort,
@@ -164,6 +194,7 @@ export function productDto(piece: ShownPiece, pieces: readonly ShownPiece[]): Ca
     variants: piece.variants,
     facts: piece.facts,
     craft: piece.craft,
+    batch: piece.batch,
     similar: similarTo(piece, pieces).map((similar) => similar.card),
   }
 }

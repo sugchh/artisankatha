@@ -25,3 +25,11 @@ export const ITEM_TYPES = [
   { value: "Earrings", sku_code: "EAR" },
   { value: "Painting", sku_code: "PNT" },
 ] as const
+
+export type ItemTypeValue = (typeof ITEM_TYPES)[number]["value"]
+
+/** Every item type's name, as catalogue.json's schema takes them. */
+export const ITEM_TYPE_VALUES = ITEM_TYPES.map((type) => type.value) as [
+  ItemTypeValue,
+  ...ItemTypeValue[],
+]

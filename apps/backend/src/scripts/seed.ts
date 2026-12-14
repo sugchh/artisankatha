@@ -1,107 +1,201 @@
-import { readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
 import {
+  ArrivalBatchV1,
   CACHE_TAGS,
-  ProductDetailsV1,
+  addCalendarDays,
+  istDate,
   readTypeMeta,
   skuPrefix,
-  type ProductDetailsInput,
-  type ShotType,
+  type ReadinessVerdict,
 } from "@artisankatha/shared"
-import type { ExecArgs, MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys, Modules, ProductStatus } from "@medusajs/framework/utils"
+import type { ExecArgs, MedusaContainer, RemoteQueryFunction } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys, MedusaError, Modules } from "@medusajs/framework/utils"
 import {
+  createCollectionsWorkflow,
   createInventoryLevelsWorkflow,
   createProductCategoriesWorkflow,
-  createProductsWorkflow,
   createProductTypesWorkflow,
   updateProductTypesWorkflow,
   updateProductVariantsWorkflow,
   updateProductsWorkflow,
-  uploadFilesWorkflow,
 } from "@medusajs/medusa/core-flows"
 
+import { refuseArguments, refuseOutsideDevelopment, refuseSeed } from "../lib/refusals"
 import { findWarehouseId } from "../lib/warehouse"
-import { refreshCatalogue } from "../modules/catalog/load"
+import { loadPieces, refreshCatalogue } from "../modules/catalog/load"
 import { suggestVariantSkus } from "../modules/catalog/sku"
+import {
+  readSeedCatalogue,
+  seedDetails,
+  seedFolder,
+  seedProductInput,
+  seedVariants,
+  unsupportedClaims,
+  type SeedCatalogue,
+  type SeedProduct,
+} from "../seed/catalogue"
+import { ARRIVAL_BATCHES } from "../seed/data/batches"
+import { CATEGORIES } from "../seed/data/categories"
+import { ITEM_TYPES } from "../seed/data/item-types"
+import { checkSeedPhotos, type VerifiedPhotos } from "../seed/photos"
+import { printReport } from "../seed/report"
 import { upsertProductDetailsWorkflow } from "../workflows/catalog/upsert-product-details"
-import { ITEM_TYPES } from "./item-types"
-import { setupStore } from "./setup-store"
+import { importSeedPieceWorkflow } from "../workflows/seed/import-seed-piece"
 
-// The old store's demo catalogue: 73 pieces in seed/catalogue.json, with the owner's own
-// photographs of each in seed/photos (both copied whole from the old repo). The seed takes a
-// piece's name, words, price, photographs, category, item type, stock, HS code and parcel, and
-// the facts the catalog module's table holds, so each piece passes the publish gate (ADR 0114).
-// The place a piece comes from and its GST rate class join its facts with their slices (41, 35),
-// and the arrival batches with slice 34. The browser tests browse and buy these pieces.
-const SEED = path.join(process.cwd(), "seed")
+// The seed: the old store's 73 pieces from seed/catalogue.json, with the owner's own photographs
+// of each in seed/photos/, made as drafts in their four arrival batches, through the workflows
+// Admin's paths take. seed-preview.ts then publishes them. Each piece gets its photographs, its
+// category, item type, price, stock, HS code and parcel, and the facts the catalog module's table
+// holds, so it passes the publish gate (ADR 0114). The seed takes no arguments, and the clock that
+// dates a new batch is the one thing it reads beyond the folder, so development, the tests and a
+// rehearsal run it alike. A piece whose handle the store already has keeps everything it has: the
+// seed fills in only what it lacks, such as its batch or its stock, so a second run changes
+// nothing. It never runs in production: the env module refuses it before it checks the settings
+// (config/env.ts), and the script checks again as it starts.
+// The developer sets the store up first, then seeds, then previews:
+//
+//   npx medusa exec ./src/scripts/setup-store.ts
+//   npx medusa exec ./src/scripts/seed.ts
+//   npx medusa exec ./src/scripts/seed-preview.ts
 
-/** The store's four categories, one level deep, as the old store names them. */
-const CATEGORIES = [
-  { handle: "textiles", name: "Textiles" },
-  { handle: "home-and-living", name: "Home and living" },
-  { handle: "jewellery", name: "Jewellery" },
-  { handle: "art", name: "Art" },
-]
+type Query = Omit<RemoteQueryFunction, symbol>
 
-/** One choice of a piece, such as a saree with its blouse piece or without, at its own price and stock. */
-type Choice = Readonly<{ value: string; price: number; quantity: number }>
-
-/**
- * The part of a record in catalogue.json that the seed reads. A record has its one price and
- * stock, or an option with a price and a stock for each of its values.
- */
-type Record = Readonly<{
-  handle: string
-  title: string
-  description: string
-  price?: number
-  quantity?: number
-  option?: Readonly<{ title: string; variants: readonly Choice[] }>
-  category: string
-  item_type: string
-  hs_code: string
-  /** Grams and centimetres, for every variant. */
-  parcel: Readonly<{ weight: number; length: number; width: number; height: number }>
-  images: readonly Readonly<{ file: string; alt: string; shot_type: ShotType }>[]
-  craft_key: NonNullable<Facts["craft_key"]>
-  stock_nature: NonNullable<Facts["stock_nature"]>
-  dispatch_days?: Readonly<{ min: number; max: number }>
-  whats_included: NonNullable<Facts["whats_included"]>
-  assorted_note?: string
-  materials: NonNullable<Facts["materials"]>
-  specs: NonNullable<Facts["specs"]>
-  care_text: string
+export type SeedOptions = Readonly<{
+  /** The folder that holds catalogue.json and photos/. */
+  folder: string
+  /** The run's clock: a new arrival batch's day is counted back from it. */
+  now: Date
 }>
 
-type Facts = ProductDetailsInput
+/**
+ * What one run did, by handle in catalogue.json's order: the pieces it made and the ones it kept,
+ * what it filled in on a kept piece, and how many photographs it uploaded.
+ */
+export type SeedRun = Readonly<{
+  created: readonly string[]
+  preserved: readonly string[]
+  filled: readonly Readonly<{ handle: string; filled: readonly string[] }>[]
+  uploaded: number
+}>
 
-async function readCatalogue(): Promise<Record[]> {
-  const text = await readFile(path.join(SEED, "catalogue.json"), "utf8")
-  return (JSON.parse(text) as { products: Record[] }).products
+/**
+ * Imports the old store's 73 pieces as drafts in their arrival batches, once setup-store has made
+ * the store. Run: npx medusa exec ./src/scripts/seed.ts
+ */
+export default async function seed({ container, args }: ExecArgs): Promise<void> {
+  refuseOutsideDevelopment("seed")
+  refuseArguments("The seed", "it imports seed/ and nothing else", args)
+  await runSeed(container, { folder: seedFolder(), now: new Date() })
 }
 
-/** The id of each category by its handle. It makes the ones the store doesn't have yet. */
-async function categoryIds(container: MedusaContainer): Promise<Map<string, string>> {
-  const have = await container
-    .resolve(Modules.PRODUCT)
-    .listProductCategories({ handle: CATEGORIES.map(({ handle }) => handle) })
-  const missing = CATEGORIES.filter(({ handle }) => !have.some((saved) => saved.handle === handle))
-  if (missing.length > 0) {
-    const { result } = await createProductCategoriesWorkflow(container).run({
-      input: { product_categories: missing.map((category) => ({ ...category, is_active: true })) },
-    })
-    have.push(...result)
-  }
-  return new Map(have.map((category) => [category.handle, category.id]))
+/** Runs the whole seed with a folder and a clock, so a test can drive it as the script does. */
+export async function runSeed(container: MedusaContainer, options: SeedOptions): Promise<SeedRun> {
+  // Everything the folder could get wrong refuses before the first write: the catalogue's shape,
+  // the photographs and the claims.
+  const catalogue = await readSeedCatalogue(path.join(options.folder, "catalogue.json"))
+  const photos = await checkSeedPhotos(path.join(options.folder, "photos"), catalogue)
+  const claims = unsupportedClaims(catalogue)
+  if (claims.length > 0) refuseSeed("seed_catalogue_invalid", claims)
+
+  const run = await importCatalogue(container, catalogue, photos, options.now)
+  // A facts save forgets the shop's copy and tells the storefront, but a change of stock or of a
+  // piece's batch on a kept piece may not: one more forget, at the end, shows what the run filled.
+  await refreshCatalogue(container, [CACHE_TAGS.catalog])
+
+  container.resolve(ContainerRegistrationKeys.LOGGER).info(`Uploaded ${run.uploaded} photographs`)
+  await printReport(await report(container, catalogue, run))
+  return run
 }
 
 type ItemType = Readonly<{ id: string; sku_code: string }>
 
+/** What every piece is made with: the ids the seed looks up once. */
+type Lookups = Readonly<{
+  channelId: string
+  warehouseId: string
+  shippingProfileId: string
+  types: ReadonlyMap<string, ItemType>
+  categories: ReadonlyMap<string, string>
+  batches: ReadonlyMap<string, string>
+}>
+
+/** Makes the pieces the store doesn't have yet, then fills in what each kept piece lacks. */
+async function importCatalogue(
+  container: MedusaContainer,
+  catalogue: SeedCatalogue,
+  photos: VerifiedPhotos,
+  now: Date
+): Promise<SeedRun> {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const lookups: Lookups = {
+    ...(await readFoundation(query)),
+    types: await itemTypes(container),
+    categories: await categoryIds(container),
+    batches: await batchIds(container, now),
+  }
+
+  const handles = catalogue.products.map((product) => product.handle)
+  const { data } = await query.graph({
+    entity: "product",
+    fields: ["handle"],
+    filters: { handle: handles },
+  })
+  const present = new Set((data as { handle: string }[]).map((row) => row.handle))
+  const missing = catalogue.products.filter((product) => !present.has(product.handle))
+  const kept = catalogue.products.filter((product) => present.has(product.handle))
+
+  const skus = await newSkus(query, missing, lookups.types)
+  let uploaded = 0
+  // catalogue.json lists the newest piece first, so the seed makes the pieces from the last, one
+  // at a time: each gets a later moment than the one before, and within a batch the shop's
+  // newest-first order is the catalogue's order.
+  for (const product of [...missing].reverse()) {
+    uploaded += await importPiece(container, product, photos, lookups, skus.get(product.handle))
+  }
+  const filled: { handle: string; filled: string[] }[] = []
+  for (const product of kept) {
+    const what = await fillPiece(container, product, lookups)
+    if (what.length > 0) filled.push({ handle: product.handle, filled: what })
+  }
+  return {
+    created: missing.map((product) => product.handle),
+    preserved: kept.map((product) => product.handle),
+    filled,
+    uploaded,
+  }
+}
+
+/**
+ * What setup-store makes and every piece needs: the storefront's sales channel, the warehouse and
+ * the default shipping profile.
+ */
+async function readFoundation(
+  query: Query
+): Promise<Pick<Lookups, "channelId" | "warehouseId" | "shippingProfileId">> {
+  const [{ data: stores }, { data: profiles }, warehouseId] = await Promise.all([
+    query.graph({ entity: "store", fields: ["default_sales_channel_id"] }),
+    query.graph({ entity: "shipping_profile", fields: ["id"], filters: { type: "default" } }),
+    findWarehouseId(query),
+  ])
+  const [store] = stores as { default_sales_channel_id: string | null }[]
+  const [profile] = profiles as { id: string }[]
+  if (!store?.default_sales_channel_id || !warehouseId || !profile) {
+    throw new MedusaError(
+      MedusaError.Types.NOT_FOUND,
+      "The store has no storefront sales channel, warehouse or shipping profile yet: run setup-store first (npx medusa exec ./src/scripts/setup-store.ts)"
+    )
+  }
+  return {
+    channelId: store.default_sales_channel_id,
+    warehouseId,
+    shippingProfileId: profile.id,
+  }
+}
+
 /**
  * Each item type by its name, such as "Diary", with its id and SKU code. It makes the types the
- * store doesn't have yet, and gives a type the seed made before SKU codes its code.
+ * store doesn't have yet, and gives a type made before SKU codes its code.
  */
 async function itemTypes(container: MedusaContainer): Promise<Map<string, ItemType>> {
   // The store has a few types, so the seed reads them all. A type's filter takes one name.
@@ -131,135 +225,153 @@ async function itemTypes(container: MedusaContainer): Promise<Map<string, ItemTy
   return types
 }
 
-/** A piece's option: the record's own, or one value at the record's price and stock. */
-function optionOf(record: Record) {
-  return (
-    record.option ?? {
-      title: "Default",
-      variants: [{ value: "Default", price: record.price!, quantity: record.quantity! }],
+/** The id of each category by its handle. It makes the ones the store doesn't have yet. */
+async function categoryIds(container: MedusaContainer): Promise<Map<string, string>> {
+  const have = await container
+    .resolve(Modules.PRODUCT)
+    .listProductCategories({ handle: CATEGORIES.map(({ handle }) => handle) })
+  const missing = CATEGORIES.filter(({ handle }) => !have.some((saved) => saved.handle === handle))
+  if (missing.length > 0) {
+    const { result } = await createProductCategoriesWorkflow(container).run({
+      input: { product_categories: missing.map((category) => ({ ...category, is_active: true })) },
+    })
+    have.push(...result)
+  }
+  return new Map(have.map((category) => [category.handle, category.id]))
+}
+
+/**
+ * The id of each arrival batch by its handle. It makes the ones the store doesn't have yet, each
+ * dated back from the run's day in IST. A batch made before keeps the day it was given.
+ */
+async function batchIds(container: MedusaContainer, now: Date): Promise<Map<string, string>> {
+  const have = await container
+    .resolve(Modules.PRODUCT)
+    .listProductCollections({ handle: ARRIVAL_BATCHES.map(({ handle }) => handle) })
+  const missing = ARRIVAL_BATCHES.filter(
+    ({ handle }) => !have.some((saved) => saved.handle === handle)
+  )
+  if (missing.length > 0) {
+    const today = istDate(now)
+    const { result } = await createCollectionsWorkflow(container).run({
+      input: {
+        collections: missing.map((batch) => ({
+          title: batch.title,
+          handle: batch.handle,
+          metadata: ArrivalBatchV1.parse({
+            v: 1,
+            arrived_on: addCalendarDays(today, -batch.days_before_run),
+          }),
+        })),
+      },
+    })
+    have.push(...result)
+  }
+  return new Map(have.map((collection) => [collection.handle, collection.id]))
+}
+
+/**
+ * The new pieces' SKUs, each by its variant's title, by handle: for each prefix, numbered in
+ * catalogue.json's order past every live SKU, as Admin's facts form suggests them. The seed makes
+ * the pieces from the last, so it works out their SKUs first, all at once. A piece with no prefix
+ * gets none, and the gate names it.
+ */
+async function newSkus(
+  query: Query,
+  products: readonly SeedProduct[],
+  types: ReadonlyMap<string, ItemType>
+): Promise<Map<string, Record<string, string>>> {
+  const key = (handle: string, index: number) => `${handle}/${index}`
+  const byPrefix = new Map<string, { id: string; sku: null }[]>()
+  for (const product of products) {
+    const prefix = skuPrefix(product.craft_key, types.get(product.item_type)?.sku_code ?? null)
+    if (!prefix) continue
+    const variants = byPrefix.get(prefix) ?? []
+    seedVariants(product).forEach((_, index) => {
+      variants.push({ id: key(product.handle, index), sku: null })
+    })
+    byPrefix.set(prefix, variants)
+  }
+  const suggested = new Map<string, string>()
+  for (const [prefix, variants] of byPrefix) {
+    for (const { variant_id, sku } of await suggestVariantSkus(query, prefix, variants)) {
+      suggested.set(variant_id, sku)
     }
+  }
+  return new Map(
+    products.map((product) => [
+      product.handle,
+      Object.fromEntries(
+        seedVariants(product).flatMap((variant, index) => {
+          const sku = suggested.get(key(product.handle, index))
+          return sku ? [[variant.title, sku]] : []
+        })
+      ),
+    ])
   )
 }
 
 /**
- * A piece's option and its variants, one for each value of its option. Medusa keeps each one's
- * stock, so its cart check refuses more of a piece than the studio has.
+ * Makes one new piece as a draft through the import workflow, with the photographs exactly as the
+ * check read them, and returns how many it uploaded.
  */
-function variantsOf(record: Record) {
-  const option = optionOf(record)
-  return {
-    options: [{ title: option.title, values: option.variants.map(({ value }) => value) }],
-    // Each variant's rank keeps the record's order: Medusa ranks every new variant 0.
-    variants: option.variants.map(({ value, price }, index) => ({
-      title: value,
-      variant_rank: index,
-      options: { [option.title]: value },
-      manage_inventory: true,
-      ...record.parcel,
-      prices: [{ currency_code: "inr", amount: price }],
-    })),
-  }
-}
-
-/** A variant as stock() reads it: its name, and its inventory item's levels. */
-type StockedVariant = Readonly<{
-  title: string | null
-  inventory_items: readonly Readonly<{
-    inventory_item_id: string
-    inventory: Readonly<{ location_levels: readonly Readonly<{ location_id: string }>[] }> | null
-  }>[]
-}>
-
-/**
- * Puts each variant's stock at the studio, as the record gives it, where the studio has none yet.
- * Medusa made an inventory item for each variant it keeps stock of. The browser tests' database
- * is empty at each run, so a piece they buy is back in stock the next time. A variant the record
- * doesn't name, such as one the operator added in Admin, is left to Admin.
- */
-async function stock(
+async function importPiece(
   container: MedusaContainer,
-  record: Record,
-  productId: string,
-  studioId: string
-): Promise<void> {
-  const stockOf = new Map(optionOf(record).variants.map(({ value, quantity }) => [value, quantity]))
-  const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
-    entity: "product_variant",
-    fields: [
-      "title",
-      "inventory_items.inventory_item_id",
-      "inventory_items.inventory.location_levels.location_id",
-    ],
-    filters: { product_id: productId },
+  product: SeedProduct,
+  photos: VerifiedPhotos,
+  lookups: Lookups,
+  skus: Record<string, string> = {}
+): Promise<number> {
+  const type = lookups.types.get(product.item_type)
+  const category = lookups.categories.get(product.category)
+  if (!type || !category) {
+    throw new MedusaError(
+      MedusaError.Types.NOT_FOUND,
+      `The item type ${product.item_type} or the category ${product.category} is missing`
+    )
+  }
+  const files = product.images.map((image) => {
+    const bytes = photos.get(image.file)
+    if (!bytes) refuseSeed("seed_photo_mismatch", [`${image.file}: not verified`])
+    return {
+      filename: image.file,
+      mimeType: "image/webp",
+      content: bytes.toString("base64"),
+      access: "public" as const,
+    }
   })
-  const levels = (data as unknown as StockedVariant[]).flatMap((variant) => {
-    const item = variant.inventory_items[0]
-    const quantity = stockOf.get(variant.title ?? "")
-    const stocked = item?.inventory?.location_levels.some((level) => level.location_id === studioId)
-    return item && quantity !== undefined && !stocked
-      ? [
-          {
-            inventory_item_id: item.inventory_item_id,
-            location_id: studioId,
-            stocked_quantity: quantity,
-          },
-        ]
-      : []
-  })
-  if (levels.length === 0) return
-  await createInventoryLevelsWorkflow(container).run({ input: { inventory_levels: levels } })
-}
-
-/** Saves a piece's photographs with Medusa's file provider, which serves them under /static/. */
-async function upload(container: MedusaContainer, files: readonly string[]): Promise<string[]> {
-  const { result } = await uploadFilesWorkflow(container).run({
+  const variants = seedVariants(product)
+  const { result } = await importSeedPieceWorkflow(container).run({
     input: {
-      files: await Promise.all(
-        files.map(async (file) => ({
-          filename: file,
-          mimeType: "image/webp",
-          content: (await readFile(path.join(SEED, "photos", file))).toString("base64"),
-          access: "public" as const,
-        }))
+      files,
+      product: seedProductInput(product, {
+        status: "draft",
+        type_id: type.id,
+        category_id: category,
+        collection_id: product.batch ? lookups.batches.get(product.batch) : undefined,
+        shipping_profile_id: lookups.shippingProfileId,
+        sales_channel_id: lookups.channelId,
+      }),
+      location_id: lookups.warehouseId,
+      quantities: Object.fromEntries(variants.map((variant) => [variant.title, variant.quantity])),
+      // The image ids are the workflow's to set, once the images exist.
+      details: seedDetails(
+        product,
+        product.images.map((image) => image.file)
       ),
+      skus,
     },
   })
-  return result.map((saved) => saved.url)
+  return result.uploaded
 }
 
-/**
- * A record's facts, as the facts workflow saves them, with a note for each photograph in the order
- * the seed uploads them: the owner's own photographs of the piece itself. A photograph past the
- * record's, which only the operator adds, takes the piece's name for its words.
- */
-function factsOf(record: Record, imageIds: readonly string[]): Facts {
-  return {
-    craft_key: record.craft_key,
-    whats_included: record.whats_included,
-    is_assorted: record.assorted_note !== undefined,
-    assorted_note: record.assorted_note ?? null,
-    stock_nature: record.stock_nature,
-    dispatch_days_min: record.dispatch_days?.min ?? null,
-    dispatch_days_max: record.dispatch_days?.max ?? null,
-    materials: record.materials,
-    specs: record.specs,
-    care_text: record.care_text,
-    image_notes: imageIds.map((image_id, index) => ({
-      image_id,
-      alt: record.images[index]?.alt ?? `${record.title}, photo ${index + 1}`,
-      shot_type: record.images[index]?.shot_type ?? "full",
-      is_actual_piece: true,
-      source: "operator_photo" as const,
-      licence: "Owner's own photograph",
-      credit: null,
-    })),
-  }
-}
-
-/** What the seed reads of a piece it fills in. */
+/** What the seed reads of a piece it keeps. */
 type SavedPiece = Readonly<{
   id: string
   hs_code: string | null
+  type_id: string | null
+  collection_id: string | null
+  categories: readonly Readonly<{ id: string }>[]
   images: readonly Readonly<{ id: string; rank: number }>[]
   variants: readonly Readonly<{
     id: string
@@ -272,24 +384,26 @@ type SavedPiece = Readonly<{
 }>
 
 /**
- * Fills in what the publish gate needs and a piece lacks, from its record: its HS code, each
- * variant's parcel, its stock, managed and kept at the studio (a piece seeded before 6 December has
- * neither), and, for a piece with no facts, its facts with a SKU for each variant that needs one,
- * through the facts workflow, the path Admin's form takes. A piece the operator gave facts keeps
- * them, and Admin's facts form says what it still needs.
+ * Fills in what a kept piece lacks, from its record: its HS code, its item type and its category
+ * when it has none, its arrival batch when it is in no collection, each variant's parcel, its stock, managed and kept at the warehouse (a piece
+ * whose variants Medusa doesn't count has neither), and, for a piece with no facts, its facts with a SKU for
+ * each variant that needs one, through the facts workflow, the path Admin's form takes. A piece the
+ * operator gave facts or put in a collection keeps them. Returns what it filled in.
  */
 async function fillPiece(
   container: MedusaContainer,
-  record: Record,
-  type: ItemType,
-  studioId: string
-) {
+  product: SeedProduct,
+  lookups: Lookups
+): Promise<string[]> {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const { data } = await query.graph({
     entity: "product",
     fields: [
       "id",
       "hs_code",
+      "type_id",
+      "collection_id",
+      "categories.id",
       "images.id",
       "images.rank",
       "variants.id",
@@ -299,19 +413,34 @@ async function fillPiece(
       "variants.manage_inventory",
       "product_details.id",
     ],
-    filters: { handle: record.handle },
+    filters: { handle: product.handle },
   })
   const piece = data[0] as SavedPiece
-  if (!piece.hs_code) {
+  const filled: string[] = []
+  const batchId = product.batch ? lookups.batches.get(product.batch) : undefined
+  const typeId = lookups.types.get(product.item_type)?.id
+  const categoryId = lookups.categories.get(product.category)
+  const update = {
+    ...(piece.hs_code ? {} : { hs_code: product.hs_code }),
+    ...(piece.type_id || !typeId ? {} : { type_id: typeId }),
+    ...(piece.categories.length > 0 || !categoryId ? {} : { category_ids: [categoryId] }),
+    ...(piece.collection_id || !batchId ? {} : { collection_id: batchId }),
+  }
+  if (Object.keys(update).length > 0) {
     await updateProductsWorkflow(container).run({
-      input: { selector: { id: piece.id }, update: { hs_code: record.hs_code } },
+      input: { selector: { id: piece.id }, update },
     })
+    if (update.hs_code) filled.push("HS code")
+    if (update.type_id) filled.push("item type")
+    if (update.category_ids) filled.push("category")
+    if (update.collection_id) filled.push("arrival batch")
   }
   const unweighed = piece.variants.filter((variant) => variant.weight === null)
   if (unweighed.length > 0) {
     await updateProductVariantsWorkflow(container).run({
-      input: { selector: { id: unweighed.map(({ id }) => id) }, update: record.parcel },
+      input: { selector: { id: unweighed.map(({ id }) => id) }, update: product.parcel },
     })
+    filled.push("parcel")
   }
   // Medusa gives each variant an inventory item once it manages stock.
   const unmanaged = piece.variants.filter((variant) => !variant.manage_inventory)
@@ -322,102 +451,110 @@ async function fillPiece(
         update: { manage_inventory: true },
       },
     })
+    filled.push("stock management")
   }
-  await stock(container, record, piece.id, studioId)
-  if (piece.product_details) return
+  if (await stock(container, product, piece.id, lookups.warehouseId)) {
+    filled.push("stock at the warehouse")
+  }
+  if (piece.product_details) return filled
   const images = [...piece.images].sort((a, b) => a.rank - b.rank).map(({ id }) => id)
-  const prefix = skuPrefix(record.craft_key, type.sku_code)
+  const prefix = skuPrefix(
+    product.craft_key,
+    lookups.types.get(product.item_type)?.sku_code ?? null
+  )
   // Numbered in the variants' order, as the piece's page lists them.
   const ranked = [...piece.variants].sort((a, b) => (a.variant_rank ?? 0) - (b.variant_rank ?? 0))
   const skus = prefix ? await suggestVariantSkus(query, prefix, ranked) : []
   await upsertProductDetailsWorkflow(container).run({
     input: {
       product_id: piece.id,
-      details: factsOf(record, images),
+      details: seedDetails(product, images),
       variants: skus.map(({ variant_id, sku }) => ({ id: variant_id, sku })),
     },
   })
+  filled.push("facts and SKUs")
+  return filled
 }
 
+/** A variant as stock() reads it: its name, and its inventory item's levels. */
+type StockedVariant = Readonly<{
+  title: string | null
+  inventory_items: readonly Readonly<{
+    inventory_item_id: string
+    inventory: Readonly<{ location_levels: readonly Readonly<{ location_id: string }>[] }> | null
+  }>[]
+}>
+
 /**
- * Adds each piece that the store doesn't have yet, then fills in what each piece lacks. A second
- * run changes nothing. catalogue.json lists the newest piece first, so the seed adds the pieces
- * from the last, one at a time: each gets a later moment than the one before, and the shop's
- * newest-first order is the catalogue's order. Each SKU is numbered past the ones before it.
+ * Puts each variant's stock at the warehouse, as the record gives it, where the warehouse has none
+ * yet, and says whether it put any. Medusa made an inventory item for each variant it keeps stock
+ * of. A variant the record doesn't name, such as one the operator added in Admin, is left to Admin.
  */
-async function addPieces(container: MedusaContainer): Promise<void> {
-  const records = [...(await readCatalogue())].reverse()
-  // Every record's facts and item type are checked before the first write, so a mistake in one
-  // stops the run before it has made anything.
-  const types = await itemTypes(container)
-  const typeOf = (record: Record): ItemType => {
-    const type = types.get(record.item_type)
-    if (!type)
-      throw new Error(`${record.handle}: the item type ${record.item_type} has no SKU code`)
-    return type
-  }
-  for (const record of records) {
-    typeOf(record)
-    ProductDetailsV1.parse(factsOf(record, []))
-  }
-  const have = await container
-    .resolve(Modules.PRODUCT)
-    .listProducts({ handle: records.map(({ handle }) => handle) })
-  const missing = records.filter(({ handle }) => !have.some((piece) => piece.handle === handle))
-  const categories = await categoryIds(container)
-  const [channel] = await container.resolve(Modules.SALES_CHANNEL).listSalesChannels({})
-  const [profile] = await container
-    .resolve(Modules.FULFILLMENT)
-    .listShippingProfiles({ type: "default" })
-  // The warehouse whose stock the publish gate checks: the studio setup-store makes.
-  const warehouseId = await findWarehouseId(container.resolve(ContainerRegistrationKeys.QUERY))
-  if (!warehouseId) throw new Error("setup-store made no warehouse")
-  for (const record of missing) {
-    const photos = await upload(
-      container,
-      record.images.map((image) => image.file)
+async function stock(
+  container: MedusaContainer,
+  product: SeedProduct,
+  productId: string,
+  warehouseId: string
+): Promise<boolean> {
+  const stockOf = new Map(seedVariants(product).map(({ title, quantity }) => [title, quantity]))
+  const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "product_variant",
+    fields: [
+      "title",
+      "inventory_items.inventory_item_id",
+      "inventory_items.inventory.location_levels.location_id",
+    ],
+    filters: { product_id: productId },
+  })
+  const levels = (data as unknown as StockedVariant[]).flatMap((variant) => {
+    const item = variant.inventory_items[0]
+    const quantity = stockOf.get(variant.title ?? "")
+    const stocked = item?.inventory?.location_levels.some(
+      (level) => level.location_id === warehouseId
     )
-    const { result } = await createProductsWorkflow(container).run({
-      input: {
-        products: [
+    return item && quantity !== undefined && !stocked
+      ? [
           {
-            handle: record.handle,
-            title: record.title,
-            description: record.description,
-            status: ProductStatus.PUBLISHED,
-            hs_code: record.hs_code,
-            thumbnail: photos[0],
-            // The photographs in the catalogue's order, which Medusa keeps as each one's rank.
-            images: photos.map((url) => ({ url })),
-            category_ids: [categories.get(record.category)!],
-            type_id: typeOf(record).id,
-            shipping_profile_id: profile.id,
-            ...variantsOf(record),
-            sales_channels: [{ id: channel.id }],
+            inventory_item_id: item.inventory_item_id,
+            location_id: warehouseId,
+            stocked_quantity: quantity,
           },
-        ],
-      },
-    })
-    await stock(container, record, result[0].id, warehouseId)
-  }
-  for (const record of records) {
-    await fillPiece(container, record, typeOf(record), warehouseId)
-  }
-  // A facts save forgets the shop's copy and tells the storefront, but a change of stock emits no
-  // event the catalogue hears: one more forget, at the end, shows a piece whose stock the run kept.
-  await refreshCatalogue(container, [CACHE_TAGS.catalog])
+        ]
+      : []
+  })
+  if (levels.length === 0) return false
+  await createInventoryLevelsWorkflow(container).run({ input: { inventory_levels: levels } })
+  return true
 }
 
 /**
- * Sets the store up as setup-store.ts does, and adds the old store's 73 demo pieces.
- * Run: npx medusa exec ./src/scripts/seed-demo.ts [a file for the publishable key]
+ * The run's report: what it made, kept and filled in, the photographs it uploaded, and the publish
+ * gate's verdict on every seeded piece, as Admin's facts panel shows it.
  */
-export default async function seedDemo({ container, args }: ExecArgs): Promise<void> {
-  const { publishableKey } = await setupStore(container)
-  await addPieces(container)
-  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
-  if (args?.[0]) {
-    await writeFile(args[0], publishableKey)
-    logger.info(`The storefront's publishable key is in ${args[0]}`)
-  } else logger.info(`The storefront's publishable key: ${publishableKey}`)
+async function report(
+  container: MedusaContainer,
+  catalogue: SeedCatalogue,
+  run: SeedRun
+): Promise<string> {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const { data } = await query.graph({
+    entity: "product",
+    fields: ["id"],
+    filters: { handle: catalogue.products.map((product) => product.handle) },
+  })
+  const pieces = await loadPieces(
+    query,
+    (data as { id: string }[]).map((row) => row.id)
+  )
+  const count = (verdict: ReadinessVerdict) =>
+    pieces.filter((piece) => piece.readiness.verdict === verdict).length
+  return [
+    "Seed (development and test only)",
+    `  Products created in this run: ${run.created.length}; preserved: ${run.preserved.length}`,
+    `  Preserved products filled in: ${run.filled.length}`,
+    ...run.filled.map(({ handle, filled }) => `    ${handle}: ${filled.join(", ")}`),
+    `  Photographs uploaded in this run: ${run.uploaded}`,
+    `  The publish gate on the ${pieces.length} seeded products: ${count("shown")} shown on the store, ${count("ready_to_publish")} ready to publish, ${count("not_ready")} not ready, ${count("published_but_hidden")} published but hidden`,
+    "  seed-preview.ts publishes the drafts.",
+  ].join("\n")
 }

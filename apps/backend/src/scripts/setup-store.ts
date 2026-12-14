@@ -21,7 +21,7 @@ import {
   updateStoresWorkflow,
 } from "@medusajs/medusa/core-flows"
 
-import { config } from "../config/env"
+import { config, scriptArguments } from "../config/env"
 import { WAREHOUSE_FIRST } from "../lib/warehouse"
 import { setUpDeliveryWorkflow } from "../workflows/set-up-delivery"
 
@@ -411,8 +411,7 @@ async function ensureDelivery(
  * writing. Medusa's CLI refuses an option it doesn't know, so `--check` comes after `--`.
  */
 export default async function run({ container }: ExecArgs): Promise<void> {
-  const separator = process.argv.indexOf("--")
-  const words = separator === -1 ? [] : process.argv.slice(separator + 1)
+  const words = scriptArguments(process.argv)
   const unknown = words.filter((word) => word !== "--check")
   if (unknown.length > 0)
     throw new Error(`setup-store takes only --check, not ${unknown.join(" ")}`)

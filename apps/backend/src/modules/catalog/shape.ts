@@ -4,6 +4,7 @@ import {
   assertPublishable,
   availabilityStateOf,
   craftByHandle,
+  readArrivalBatch,
   readTypeMeta,
   savedFacts,
   sellableCount,
@@ -41,6 +42,9 @@ export const PIECE_FIELDS = [
   "updated_at",
   "type.value",
   "type.metadata",
+  "collection.handle",
+  "collection.title",
+  "collection.metadata",
   "categories.id",
   "categories.name",
   "categories.handle",
@@ -114,6 +118,7 @@ export type ProductRow = Readonly<{
   created_at: Date | string
   updated_at: Date | string
   type?: Readonly<{ value: string; metadata?: unknown }> | null
+  collection?: Readonly<{ handle: string; title: string; metadata?: unknown }> | null
   categories?: readonly (
     | (Ranked &
         Readonly<{
@@ -193,6 +198,9 @@ function toPublishableInput(row: ProductRow, context: GateContext): PublishableI
       images: (row.images ?? []).filter(present).map(({ id }) => ({ id })),
       sales_channel_ids: (row.sales_channels ?? []).filter(present).map(({ id }) => id),
       shipping_profile_id: row.shipping_profile?.id ?? null,
+      collection: row.collection
+        ? { arrived_on: readArrivalBatch(row.collection.metadata)?.arrived_on ?? null }
+        : null,
       variants: variants.map((variant) => ({
         id: variant.id,
         sku: variant.sku ?? null,
@@ -257,6 +265,21 @@ function availableOf(counts: readonly (number | null)[]): number | null {
 }
 
 /**
+ * The piece's arrival batch: its collection, when the collection's metadata holds a day. A
+ * collection without one is no batch, and the gate warns of it in Admin's panel.
+ */
+function batchOf(row: ProductRow): ShownPiece["batch"] {
+  const arrival = readArrivalBatch(row.collection?.metadata)
+  if (!row.collection || !arrival) return null
+  return {
+    handle: row.collection.handle,
+    title: row.collection.title,
+    arrived_on: arrival.arrived_on,
+    note: arrival.note ?? null,
+  }
+}
+
+/**
  * The piece a shopper may see, or null when they may not: the gate's verdict isn't "shown". The
  * gate has ruled out what the shaper reads: a shown piece has its facts, a craft and a stock
  * nature, an item type, a note with alt text for every photograph and a price for every variant.
@@ -314,6 +337,7 @@ export function toShownPiece(piece: Piece, { stock }: CatalogContext): ShownPiec
     .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
   const typeKey = slugify(row.type.value)
   const firstImage = images[0]
+  const batch = batchOf(row)
   // A piece's page changes when the operator edits the product or saves its facts, so the card
   // carries the later of the two saves: the sitemap's date for the page.
   const updatedAt = [row.updated_at, row.product_details?.updated_at ?? row.updated_at]
@@ -331,8 +355,10 @@ export function toShownPiece(piece: Piece, { stock }: CatalogContext): ShownPiec
         .map((variant) => variant.price_paise)
         .reduce((low, price) => (price < low ? price : low)),
       stock_nature: stockNature,
+      is_assorted: details.is_assorted,
       availability: availabilityStateOf({ available, stock_nature: stockNature }),
       available_quantity: available,
+      arrived_on: batch?.arrived_on ?? null,
       updated_at: updatedAt,
     },
     created_at: iso(row.created_at),
@@ -340,6 +366,7 @@ export function toShownPiece(piece: Piece, { stock }: CatalogContext): ShownPiec
     type: typeKey === "" ? null : { key: typeKey, label: row.type.value },
     categories: categories.map((category) => category.handle),
     craft: { handle: craft.handle, name: craft.name },
+    batch,
     product: {
       handle: row.handle,
       title: row.title,

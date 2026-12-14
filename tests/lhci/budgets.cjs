@@ -23,7 +23,7 @@ const slowdownFor = (benchmarkIndex) =>
 // One row for each kind of page: the store's own first-load JavaScript and the first view's
 // transfer as served (gzip, headers included), in KB, and lab LCP and TBT in ms where a row
 // departs from the 2.0 s and 200 ms most rows share. The piece is a demo piece of the browser
-// tests' seed (apps/backend/src/scripts/seed-demo.ts). A row loads as a visitor who isn't
+// tests' seed (apps/backend/src/scripts/seed.ts). A row loads as a visitor who isn't
 // signed in, and a row with `session` as the shopper that session.cjs registers.
 //
 // A row with `photo` is a page whose largest paint is a photograph. Lighthouse's estimate counts
