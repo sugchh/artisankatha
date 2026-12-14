@@ -6,6 +6,9 @@
 set -eu
 cd "$(dirname "$0")/../../../apps/backend"
 export APP_ENV=development NODE_ENV=development
+# Photographs, the seed's included, go to the backend's own folder, whatever R2's settings in your
+# .env say: no test writes to a real bucket (ADR 0115).
+export FILE_STORAGE=local
 export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5434/artisankatha_e2e
 # Redis's database 1, so the sessions of the tests and of your own backend never meet.
 export REDIS_URL=redis://127.0.0.1:6381/1

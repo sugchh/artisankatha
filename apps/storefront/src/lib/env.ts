@@ -8,6 +8,8 @@ import {
 import { PHASE_PRODUCTION_BUILD } from "next/constants"
 import { z } from "zod"
 
+import { mediaUrls } from "./media"
+
 // The one place the storefront reads process.env (ADR 0018). It reads once, into a frozen env
 // of one of two shapes. A build (next build) needs only the public values, which Next.js writes
 // into the pages, so a build holds no secret. A run (next dev, next start) needs every value,
@@ -24,6 +26,13 @@ export function detectPhase(source: EnvSource): Phase {
 
 // What each value must look like whenever it is set. Whether it must be set is decided below.
 const httpUrl = z.url({ protocol: /^https?$/ })
+// One address, or several parted by commas: where the photographs are served from (lib/media.ts).
+const urlList = z
+  .string()
+  .refine(
+    (value) => value.split(",").every((url) => httpUrl.safeParse(url.trim()).success),
+    "a comma-separated list of http(s) addresses"
+  )
 
 const Shape = z.object({
   APP_ENV: z.enum(APP_ENVS).default("development"),
@@ -35,7 +44,7 @@ const Shape = z.object({
     .optional(),
   REVALIDATE_SECRET: z.string().min(32, "at least 32 characters").optional(),
   NEXT_PUBLIC_SITE_URL: httpUrl.optional(),
-  NEXT_PUBLIC_MEDIA_URL: httpUrl.optional(),
+  NEXT_PUBLIC_MEDIA_URL: urlList.optional(),
 })
 type Values = z.infer<typeof Shape>
 
@@ -53,10 +62,6 @@ type ServerEnv = Readonly<{
 export type StorefrontEnv =
   | Readonly<{ phase: "build"; appEnv: AppEnv; public: PublicEnv }>
   | Readonly<{ phase: "run"; appEnv: AppEnv; public: PublicEnv; server: ServerEnv }>
-
-// Addresses a shopper's browser opens: https on a public host in production. The backend's
-// address is on the store's own network, and stays plain.
-const PUBLIC_URLS = ["NEXT_PUBLIC_SITE_URL", "NEXT_PUBLIC_MEDIA_URL"] as const
 
 /** Checks a source of settings for one phase: a frozen env, or one Error that lists every fault. */
 export function parseStorefrontEnv(source: EnvSource, phase: Phase): StorefrontEnv {
@@ -92,12 +97,15 @@ export function parseStorefrontEnv(source: EnvSource, phase: Phase): StorefrontE
     revalidateSecret: required("REVALIDATE_SECRET"),
   })
 
+  // The addresses a shopper's browser opens: https on a public host in production. The backend's
+  // address is on the store's own network, and stays plain.
   if (appEnv === "production") {
-    for (const name of PUBLIC_URLS) {
-      const value = values[name]
-      if (value !== undefined && !isPublicHttpsUrl(value)) {
-        violations.push(`${name}: https on a public host in production`)
-      }
+    const site = values.NEXT_PUBLIC_SITE_URL
+    if (site !== undefined && !isPublicHttpsUrl(site)) {
+      violations.push("NEXT_PUBLIC_SITE_URL: https on a public host in production")
+    }
+    if (!mediaUrls(values.NEXT_PUBLIC_MEDIA_URL).every((url) => isPublicHttpsUrl(url.href))) {
+      violations.push("NEXT_PUBLIC_MEDIA_URL: https on a public host in production")
     }
   }
 

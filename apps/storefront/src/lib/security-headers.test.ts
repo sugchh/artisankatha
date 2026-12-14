@@ -48,7 +48,7 @@ describe("contentSecurityPolicy", () => {
     ).toContain("img-src 'self' data: blob: http://media.localhost:9000 https://*.razorpay.com;")
   })
 
-  it.skip("slice 33: names each origin of a development machine that keeps new uploads on R2 (ADR-116)", () => {
+  it("names each origin of a development machine that keeps new uploads on R2 (ADR-116)", () => {
     expect(
       contentSecurityPolicy({
         siteUrl: SITE,

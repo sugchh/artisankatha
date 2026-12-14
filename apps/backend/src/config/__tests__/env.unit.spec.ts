@@ -272,7 +272,6 @@ describe("parseBackendEnv in the run phase, development", () => {
     expect(config.otpHashSecret).toBe(exampleValues.OTP_HASH_SECRET)
     expect(config.storeCors).toBe(exampleValues.STORE_CORS)
     expect(config.storefrontInternalUrl).toBe(exampleValues.STOREFRONT_INTERNAL_URL)
-    // @ts-expect-error slice 33: the config has no R2 media yet
     expect(config.s3).toBeUndefined()
     expect(config.razorpay).toMatchObject({
       keyId: exampleValues.RAZORPAY_KEY_ID,
@@ -366,12 +365,55 @@ describe("parseBackendEnv in the run phase, development", () => {
     ).toContain("AWS_SENDER_EMAIL")
   })
 
-  it.skip("slice 33: treats a blank value as unset", () => {
+  it("treats a blank value as unset", () => {
     const config = parseBackendEnv(
       developmentValues({ S3_ENDPOINT: "", S3_BUCKET: "", SENTRY_DSN: "" }),
       "run"
     )
-    // @ts-expect-error slice 33: the config has no R2 media yet
+    expect(config.phase === "run" && config.s3).toBeUndefined()
+  })
+
+  // The store's own: R2's seven values, all or none, and never in a test run (ADR 0115).
+  it("takes the R2 group whole, and refuses part of it", () => {
+    const r2 = {
+      S3_ENDPOINT: "https://0123456789abcdef.r2.cloudflarestorage.com",
+      S3_BUCKET: "artisankatha-dev-media",
+      S3_ACCESS_KEY_ID: "r2-access-key-id",
+      S3_SECRET_ACCESS_KEY: "r2-secret-access-key",
+      S3_FILE_URL: "https://pub-0123456789abcdef.r2.dev",
+      S3_REGION: "auto",
+      S3_PREFIX: "photos",
+    }
+    const config = parseBackendEnv(developmentValues(r2), "run")
+    expect(config.phase === "run" && config.s3).toEqual({
+      endpoint: r2.S3_ENDPOINT,
+      bucket: r2.S3_BUCKET,
+      accessKeyId: r2.S3_ACCESS_KEY_ID,
+      secretAccessKey: r2.S3_SECRET_ACCESS_KEY,
+      fileUrl: r2.S3_FILE_URL,
+      region: r2.S3_REGION,
+      prefix: r2.S3_PREFIX,
+    })
+    expect(refusal(developmentValues({ ...r2, S3_PREFIX: undefined }))).toContain("S3_PREFIX")
+    expect(refusal(developmentValues({ ...r2, S3_FILE_URL: "pub-example" }))).toContain(
+      "S3_FILE_URL"
+    )
+  })
+
+  it("keeps photographs local with FILE_STORAGE=local, whatever .env holds", () => {
+    const config = parseBackendEnv(
+      developmentValues({
+        FILE_STORAGE: "local",
+        S3_ENDPOINT: "https://0123456789abcdef.r2.cloudflarestorage.com",
+        S3_BUCKET: "artisankatha-dev-media",
+        S3_ACCESS_KEY_ID: "r2-access-key-id",
+        S3_SECRET_ACCESS_KEY: "r2-secret-access-key",
+        S3_FILE_URL: "https://pub-0123456789abcdef.r2.dev",
+        S3_REGION: "auto",
+        S3_PREFIX: "photos",
+      }),
+      "run"
+    )
     expect(config.phase === "run" && config.s3).toBeUndefined()
   })
 
@@ -434,13 +476,35 @@ describe("parseBackendEnv in the run phase, development", () => {
 })
 
 describe("parseBackendEnv in the run phase, production", () => {
+  // The store's own (ADR 0115).
+  it("keeps every photograph in R2 in production, on the store's own domain", () => {
+    expect(refusal(productionValues({ S3_FILE_URL: "https://pub-0123.r2.dev" }))).toContain(
+      "S3_FILE_URL: the store's own domain in production, not r2.dev"
+    )
+    expect(refusal(productionValues({ S3_FILE_URL: "http://media.artisankatha.com" }))).toContain(
+      "S3_FILE_URL: https on a public host in production"
+    )
+    expect(refusal(productionValues({ FILE_STORAGE: "local" }))).toContain("FILE_STORAGE")
+    const none = Object.fromEntries(
+      [
+        "ENDPOINT",
+        "BUCKET",
+        "ACCESS_KEY_ID",
+        "SECRET_ACCESS_KEY",
+        "FILE_URL",
+        "REGION",
+        "PREFIX",
+      ].map((name) => [`S3_${name}`, undefined])
+    )
+    expect(refusal(productionValues(none))).toContain("required in production")
+  })
+
   it.skip("slice 79: accepts a complete production environment", () => {
     const config = parseBackendEnv(productionValues(), "run")
 
     expect(config.phase).toBe("run")
     if (config.phase !== "run") return
     expect(config.appEnv).toBe("production")
-    // @ts-expect-error slice 33: the config has no R2 media yet
     expect(config.s3).toEqual({
       endpoint: "https://0123456789abcdef.r2.cloudflarestorage.com",
       bucket: "artisankatha-media",

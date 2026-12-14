@@ -4,6 +4,7 @@ export {
   demoCountsAsMissing,
   inProductionMode,
   isGitSha,
+  isLocalHost,
   isPublicHttpsUrl,
   isTurnstileTestKey,
   runningAppEnv,

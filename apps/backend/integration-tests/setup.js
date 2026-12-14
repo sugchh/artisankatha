@@ -11,3 +11,8 @@ process.env.RAZORPAY_WEBHOOK_SECRET = "not-a-real-webhook-secret"
 // ports. A change a test makes then never reaches a storefront that runs on this machine, such as
 // your own npm run dev. The revalidate spec answers for the storefront at this address itself.
 process.env.STOREFRONT_INTERNAL_URL = "http://127.0.0.1:9"
+
+// Photographs go to the backend's own folder, whatever R2's settings in your .env say: no test
+// writes to a real bucket (ADR 0115). A blank value wouldn't hold: Medusa's loadEnv fills it from
+// .env.
+process.env.FILE_STORAGE = "local"

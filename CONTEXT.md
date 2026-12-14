@@ -64,6 +64,10 @@ _Avoid_: Banned word, keyword
 The code of one variant, `<CRAFT>-<TYPE>-<NNN>`: its craft's code, its item type's code and a number, as in PATT-FAN-007. The next free SKU is one past the highest that has the piece's prefix.
 _Avoid_: Product code, item number
 
+**Photograph**:
+A picture of a piece that the operator uploads in Admin. The backend keeps only a copy written again with nothing hidden in it, in R2 or in its own `static` folder, and the storefront shows it resized for each screen. In code a piece's are Medusa's product images (ADR 0115).
+_Avoid_: Image, media, asset, when a piece's picture is meant
+
 **Listing details**:
 The section of Admin's product page where the operator reads a piece's product facts and edits them, with its variants' SKUs, in a drawer. In code it is the widget `src/admin/widgets/listing-details.tsx` (ADR 0113).
 _Avoid_: Facts widget, product form

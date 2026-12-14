@@ -55,6 +55,17 @@ const Shape = z.object({
     .optional(),
   RAZORPAY_KEY_SECRET: z.string().optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+  // Where Admin's photographs are kept: local, the backend's own folder, whatever R2's settings
+  // say. Both kinds of test set it, so no test writes to a real bucket (ADR 0115).
+  FILE_STORAGE: z.enum(["local"]).optional(),
+  // Cloudflare R2, through its S3 API: where Admin's photographs are kept (ADR 0115).
+  S3_ENDPOINT: httpUrl.optional(),
+  S3_BUCKET: z.string().optional(),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  S3_FILE_URL: httpUrl.optional(),
+  S3_REGION: z.string().optional(),
+  S3_PREFIX: z.string().optional(),
 })
 type Values = z.infer<typeof Shape>
 
@@ -74,6 +85,19 @@ type RuntimeConfig = Readonly<{
   revalidateSecret: string
   /** Absent: the store takes cash only (ADR 0010). */
   razorpay: Readonly<{ keyId: string; keySecret: string; webhookSecret: string }> | undefined
+  /** Absent: photographs are kept in the backend's own folder and served under /static. */
+  s3: S3Settings | undefined
+}>
+
+/** The R2 bucket that keeps Admin's photographs, and the public address that serves them. */
+type S3Settings = Readonly<{
+  endpoint: string
+  bucket: string
+  accessKeyId: string
+  secretAccessKey: string
+  fileUrl: string
+  region: string
+  prefix: string
 }>
 
 export type BackendConfig = Readonly<{ phase: "build"; appEnv: AppEnv }> | RuntimeConfig
@@ -81,8 +105,13 @@ export type BackendConfig = Readonly<{ phase: "build"; appEnv: AppEnv }> | Runti
 // The store makes these itself: Medusa signs its tokens and cookies with the first two, and the
 // storefront asks for the third (ADR 0050).
 const OWN_SECRETS = ["JWT_SECRET", "COOKIE_SECRET", "REVALIDATE_SECRET"] as const
-// Any secret, the store's own or Razorpay's, is refused when it is a placeholder.
-const SECRETS = [...OWN_SECRETS, "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"] as const
+// Any secret, the store's own, Razorpay's or R2's, is refused when it is a placeholder.
+const SECRETS = [
+  ...OWN_SECRETS,
+  "RAZORPAY_KEY_SECRET",
+  "RAZORPAY_WEBHOOK_SECRET",
+  "S3_SECRET_ACCESS_KEY",
+] as const
 const PLACEHOLDER = /supersecret|changeme|your_|replace_|generate_/i
 // The web addresses whose pages may call the backend from a browser.
 const ORIGIN_LISTS = ["STORE_CORS", "ADMIN_CORS", "AUTH_CORS"] as const
@@ -123,6 +152,7 @@ export function parseBackendEnv(source: EnvSource, phase: Phase): BackendConfig 
     storefrontInternalUrl: required("STOREFRONT_INTERNAL_URL"),
     revalidateSecret: required("REVALIDATE_SECRET"),
     razorpay: razorpayKeys(values, appEnv, violations),
+    s3: s3Settings(values, appEnv, violations),
   }
 
   if (violations.length > 0) refuse(source, phase, violations)
@@ -185,6 +215,62 @@ function razorpayKeys(values: Values, appEnv: AppEnv, violations: string[]) {
     return undefined
   }
   return Object.freeze({ keyId, keySecret, webhookSecret })
+}
+
+const S3_GROUP = [
+  "S3_ENDPOINT",
+  "S3_BUCKET",
+  "S3_ACCESS_KEY_ID",
+  "S3_SECRET_ACCESS_KEY",
+  "S3_FILE_URL",
+  "S3_REGION",
+  "S3_PREFIX",
+] as const
+type S3Name = (typeof S3_GROUP)[number]
+
+/** Whether all seven are set: the values then hold each as a string. */
+function hasEveryS3(values: Values): values is Values & Record<S3Name, string> {
+  return S3_GROUP.every((name) => values[name] !== undefined)
+}
+
+// R2's seven values, all or none: without them Admin's photographs stay in the backend's own
+// folder. FILE_STORAGE=local keeps them there whatever .env holds: a test sets it, since Medusa's
+// loadEnv fills a blank value from .env. Production keeps every photograph in R2, served from the
+// store's own domain: r2.dev is Cloudflare's development address, and limited.
+function s3Settings(values: Values, appEnv: AppEnv, violations: string[]): S3Settings | undefined {
+  const production = appEnv === "production"
+  const missing = S3_GROUP.filter((name) => values[name] === undefined)
+  if (production && values.FILE_STORAGE === "local") {
+    violations.push("FILE_STORAGE: R2 in production, not local")
+  }
+  if (missing.length === S3_GROUP.length) {
+    if (production) violations.push(`${S3_GROUP.join(", ")}: required in production`)
+    return undefined
+  }
+  if (!hasEveryS3(values)) {
+    violations.push(`${S3_GROUP.join(", ")}: all seven or none (missing ${missing.join(", ")})`)
+    return undefined
+  }
+  if (production) {
+    for (const name of ["S3_ENDPOINT", "S3_FILE_URL"] as const) {
+      if (!isPublicHttpsUrl(values[name])) {
+        violations.push(`${name}: https on a public host in production`)
+      }
+    }
+    if (new URL(values.S3_FILE_URL).hostname.endsWith(".r2.dev")) {
+      violations.push("S3_FILE_URL: the store's own domain in production, not r2.dev")
+    }
+  }
+  if (values.FILE_STORAGE === "local") return undefined
+  return Object.freeze({
+    endpoint: values.S3_ENDPOINT,
+    bucket: values.S3_BUCKET,
+    accessKeyId: values.S3_ACCESS_KEY_ID,
+    secretAccessKey: values.S3_SECRET_ACCESS_KEY,
+    fileUrl: values.S3_FILE_URL,
+    region: values.S3_REGION,
+    prefix: values.S3_PREFIX,
+  })
 }
 
 // A blank value is an unset value: `NAME=` in an env file loads as "".
