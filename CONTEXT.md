@@ -113,3 +113,15 @@ _Avoid_: User, login, profile
 **Paise**:
 The unit the store's code counts money in: ₹1 is 100 paise, always a whole number. Medusa counts in rupees, and `toPaise` crosses over.
 _Avoid_: A rupee amount with decimals in code
+
+**GST rate class**:
+Which GST rate a piece is taxed at: Flat 3 (imitation jewellery), Flat 5, Flat 18, or Apparel threshold, 5% up to ₹2,625 a piece after discount and 18% above. Every price includes it. A piece without one isn't shown.
+_Avoid_: Tax category, HSN rate, VAT
+
+**Place of supply**:
+The state a parcel is delivered to, as its address's state code (`in-mh`). Compared with the warehouse's state, it decides the supply type.
+_Avoid_: Shipping state, buyer's state
+
+**Supply type**:
+Intra-state when the place of supply is the warehouse's state, where the GST is CGST and SGST at half the rate each; inter-state otherwise, where it is one IGST line.
+_Avoid_: Local or national tax

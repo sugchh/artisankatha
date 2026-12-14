@@ -16,11 +16,15 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - The bag line and its drawer name the chosen option. A made-to-order piece goes in once, and the bag says when cash on delivery isn't offered for it, and why.
 - A card carries one badge under its photograph: Sold out, One of a kind, Assorted design, Made to order, or, for 21 days after its batch arrived, "Arrived 11 Dec". A small batch with five or fewer left says "3 left" beside its price.
 - The home opens on the newest arrival batch: three of its photographs, the day it was unpacked and See the new batch, which lists the batch in the shop on a chip that removes it. Just in shows the newest pieces the plate doesn't.
+- Every price includes GST, and the checkout names it by each piece's GST rate class: CGST and SGST for a parcel to West Bengal, where the stock is, and IGST elsewhere; delivery at the highest rate among the pieces in the bag. What a shopper pays doesn't change. A piece's page says "incl. GST" beside its price, and an order's sums end "Prices include taxes."
+- Admin's facts form takes a piece's GST rate class, and a piece without one stays hidden from the store. The seed gives each of its pieces the old store's class.
+- Admin refuses a promotion whose discount on the pieces doesn't include taxes, with how to make one that does, and keeps nothing of it. Free delivery is taken as Admin sends it.
 
 ### Changed
 
 - The backend runs Medusa 2.23.1, so Admin draws with React 19 and no longer carries React Router's three advisories.
 - `setup-store` makes the store from the business record: it names the sales channel and the publishable key "ArtisanKatha Storefront", writes only what is missing, and ends by printing `MEDUSA_PUBLISHABLE_KEY=…`. With `-- --check` it writes nothing, names what a run would make, and exits 1 while anything is missing. In production it refuses to invent a warehouse and says what to enter in Admin.
+- `setup-store` makes rupee prices tax-inclusive, for the currency and the region India, and puts India's tax region on the store's GST provider.
 - The shop, each kind of piece, Just in, the not-found page's and the empty bag's newest pieces, and the sitemap leave out a piece that has sold out. Its own page still opens and says it has sold.
 - A piece whose handle is longer than 100 characters, or holds anything but lower-case letters, digits and hyphens, no longer shows in the shop, since its page couldn't open.
 - Cash on delivery is refused for a bag that holds a piece whose saved facts take no cash, at the checkout and through Medusa's own routes.
