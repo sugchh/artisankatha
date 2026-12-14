@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest"
 
-import { TypeMetaV1, readTypeMeta } from "./metadata"
+import { ArrivalBatchV1, TypeMetaV1, readArrivalBatch, readTypeMeta } from "./metadata"
 
-// The old store's metadata.test.ts, its item type part. The seam is the parser: any metadata value
-// in, the typed value or nothing out, never a throw. The file's other parts come with their
-// slices: the store's switches with the pause (slice 47), the arrival batch with the seed (slice
-// 34), and the cart's and the order's with the payment attempt (slice 58).
+// The old store's metadata.test.ts, its item type and arrival batch parts. The seam is the parser:
+// any metadata value in, the typed value or nothing out, never a throw. The file's other parts come
+// with their slices: the store's switches with the pause (slice 47), and the cart's and the
+// order's with the payment attempt (slice 58).
 
 describe("TypeMetaV1 and readTypeMeta", () => {
   it("keeps the item type's three-letter SKU code and treats anything else as absent", () => {
@@ -28,5 +28,23 @@ describe("TypeMetaV1 and readTypeMeta", () => {
     )
     expect(readTypeMeta({ v: 1, sku_code: "DIA", plural: "  " })).toEqual({ v: 1, sku_code: "DIA" })
     expect(readTypeMeta({ v: 1, sku_code: "DIA", plural: 2 })).toEqual({ v: 1, sku_code: "DIA" })
+  })
+})
+
+describe("ArrivalBatchV1 and readArrivalBatch", () => {
+  it("keeps the arrival date and a note of at most 120 characters", () => {
+    expect(readArrivalBatch({ v: 1, arrived_on: "2026-09-25" })).toEqual({
+      v: 1,
+      arrived_on: "2026-09-25",
+    })
+    expect(
+      readArrivalBatch({ v: 1, arrived_on: "2026-09-25", note: "From Nanoor and Bolpur." })
+    ).toEqual({ v: 1, arrived_on: "2026-09-25", note: "From Nanoor and Bolpur." })
+    expect(ArrivalBatchV1.safeParse({ v: 1, arrived_on: "25 September" }).success).toBe(false)
+    expect(
+      ArrivalBatchV1.safeParse({ v: 1, arrived_on: "2026-09-25", note: "x".repeat(121) }).success
+    ).toBe(false)
+    expect(readArrivalBatch({ arrived_on: "2026-09-25" })).toBeUndefined()
+    expect(readArrivalBatch(undefined)).toBeUndefined()
   })
 })
