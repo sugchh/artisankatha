@@ -4,7 +4,7 @@
 
 ## Conventions
 
-- **Value** holds exactly what the operator types or chooses. Controlled values are vocabulary keys (`packages/shared/src/vocab/index.ts`) or `CRAFTS` handles (`packages/shared/src/vocab/crafts.ts`); field names are the keys of `product_details` (`packages/shared/src/catalogue/details.ts`).
+- **Value** holds exactly what the operator types or chooses. Controlled values are vocabulary keys (`packages/shared/src/vocab/index.ts`), `CRAFTS` handles (`packages/shared/src/vocab/crafts.ts`), state codes (`packages/shared/src/india.ts`) or GST rate classes (`packages/shared/src/gst.ts`); field names are the keys of `product_details` (`packages/shared/src/catalogue/details.ts`).
 - **No source.** A value carries no note of where it came from, and the draft has no line of the owner's answers: once typed, a value is the owner's word (ADR 0112). The owner's answers go straight into their values, and what each record supplied goes under "Records read".
 - **Unknown:** `(open)`. **A suggestion awaiting the owner**, or a value from a record that may not describe this piece: the value followed by `(open)`, such as `sabai (open)`. Each has a matching entry under "Open questions".
 - **A field that does not apply** stays blank: `loom_type` for a piece that is not handwoven, `assorted_note` for a piece that is not assorted. A field with a default (`is_assorted` false, `cod_eligible` and `returnable` true, or both false for `made_to_order`) shows its default until the owner answers. A blank `making_method` states no method.
@@ -35,6 +35,7 @@ Records read: <each note or document, one per line, with what it supplied>
 | Handle                     |                                                  |
 | Description                |                                                  |
 | Item type                  | <product type, such as Hand fan>; SKU code <FAN> |
+| New item type's plural     | <such as lamps; blank when the type exists>      |
 | Category                   | <Textiles, Home and living, Jewellery or Art>    |
 | Collection (arrival batch) |                                                  |
 | Sales channel              | ArtisanKatha Storefront                          |
@@ -49,6 +50,9 @@ Records read: <each note or document, one per line, with what it supplied>
 | Field                                    | Value                                                           |
 | ---------------------------------------- | --------------------------------------------------------------- |
 | `craft_key`                              |                                                                 |
+| `state_code`                             | <code, such as in-wb for West Bengal>                           |
+| `district`                               |                                                                 |
+| `cluster`                                | <village or cluster, if known>                                  |
 | `whats_included.items`                   | <quantity> × <item>, one per line                               |
 | `whats_included.excludes`                |                                                                 |
 | `is_assorted`                            | true \| false                                                   |
@@ -62,6 +66,7 @@ Records read: <each note or document, one per line, with what it supplied>
 | `materials`                              | one key per line                                                |
 | `specs`                                  | <key: value unit>, one per line                                 |
 | `care_text`                              |                                                                 |
+| `gst_rate_class`                         | flat_3 \| flat_5 \| apparel_threshold \| flat_18                |
 | SKU                                      | <CRAFT>-<TYPE>- (the form suggests the number), or the live SKU |
 
 ## Photographs
@@ -98,14 +103,18 @@ Records read: supplier.pdf (page 1: sabai grass, hand plaiting, Jhargram in West
 
 ## Listing details
 
-| Field           | Value                                                          |
-| --------------- | -------------------------------------------------------------- |
-| `craft_key`     | sabai (open)                                                   |
-| `making_method` | hand_plaited                                                   |
-| `materials`     | sabai_grass                                                    |
-| `specs`         | length: 30 cm<br>width: (open)<br>height: (open)               |
-| `care_text`     | Wipe with a dry cloth; keep away from moisture and direct sun. |
-| SKU             | SABAI- (open)                                                  |
+| Field            | Value                                                          |
+| ---------------- | -------------------------------------------------------------- |
+| `craft_key`      | sabai (open)                                                   |
+| `state_code`     | in-wb                                                          |
+| `district`       | Jhargram                                                       |
+| `cluster`        | (open)                                                         |
+| `making_method`  | hand_plaited                                                   |
+| `materials`      | sabai_grass                                                    |
+| `specs`          | length: 30 cm<br>width: (open)<br>height: (open)               |
+| `care_text`      | Wipe with a dry cloth; keep away from moisture and direct sun. |
+| `gst_rate_class` | (open)                                                         |
+| SKU              | SABAI- (open)                                                  |
 
 ## Open questions
 
@@ -114,9 +123,11 @@ Records read: supplier.pdf (page 1: sabai grass, hand plaiting, Jhargram in West
 1. `craft_key`: is this Sabai work? The photograph and the supplier's list suggest it.
 2. Item type: an oval tray? Admin's seeded types include Tray, with the SKU code TRY.
 3. Price and stock at the warehouse (supplier code SP001 is the supplier's, not a SKU).
+4. HS code and `gst_rate_class`: which HSN code and which GST rate class does the tray take?
 
 ### Optional
 
 1. `specs`: is the width 20 cm or 28 cm (the list is smudged), and what is the height? The length already gives the required size.
-2. Collection (arrival batch): which batch did this tray arrive with, if any?
+2. `cluster`: which village or cluster in Jhargram did it come from, if you know?
+3. Collection (arrival batch): which batch did this tray arrive with, if any?
 ```

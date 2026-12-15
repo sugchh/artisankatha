@@ -21,9 +21,15 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - Admin refuses a promotion whose discount on the pieces doesn't include taxes, with how to make one that does, and keeps nothing of it. Free delivery is taken as Admin sends it.
 - A piece's page checks delivery to a PIN code: when the parcel should arrive, a PIN no courier serves, and when cash on delivery isn't offered there. The answer asks Shiprocket, and keeps the PIN when it can't.
 - At the checkout the PIN code fills in the city and the state, and the Delivery panel shows the days the parcel should arrive between. Cash on delivery is offered once the PIN is answered for the bag, and names its reason when it isn't.
+- Each craft has a page: its name in English and in Bengali script, its story with the sources it draws on, and its pieces for sale with the shop's filters and order. Crafts of India at `/crafts` lists them all, and the navigation, the menu, the home, the missing page and the empty bag lead there.
+- A card and a bag line name the piece's craft and district, and a piece's page says where it comes from, as in "Kantha, a craft of Birbhum, West Bengal.", with a way on to the craft.
+- The home, the shop and each kind of piece open with Shop by type: the item types that sell most, as many as the screen fits, and All types, which opens every type from A to Z. The shop's filters gain Craft.
+- Admin's facts form takes the state, the district and the village or cluster a piece comes from. An item type's plural in its metadata makes a listing of it count "9 diaries".
 
 ### Changed
 
+- A piece without a state or a district is hidden from the store, and Admin says which is missing. The seed fills both in, with a ready piece's 1 to 2 dispatch days, for the pieces it knows.
+- Item types and crafts stand most sold first everywhere: pieces ordered in the last 90 days, less the cancelled and returned ones. With no sales, the one with most pieces for sale leads.
 - A cash order, and every payment, is refused for a PIN code no courier serves. When Shiprocket can't be reached, paying online goes on without dates and cash on delivery waits.
 - The backend runs Medusa 2.23.1, so Admin draws with React 19 and no longer carries React Router's three advisories.
 - `setup-store` makes the store from the business record: it names the sales channel and the publishable key "ArtisanKatha Storefront", writes only what is missing, and ends by printing `MEDUSA_PUBLISHABLE_KEY=…`. With `-- --check` it writes nothing, names what a run would make, and exits 1 while anything is missing. In production it refuses to invent a warehouse and says what to enter in Admin.
@@ -32,6 +38,10 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - A piece whose handle is longer than 100 characters, or holds anything but lower-case letters, digits and hyphens, no longer shows in the shop, since its page couldn't open.
 - Cash on delivery is refused for a bag that holds a piece whose saved facts take no cash, at the checkout and through Medusa's own routes.
 - Newest first means the day a piece's arrival batch arrived, then the day it was entered: a batch's pieces stay together, and a piece in no batch comes after every batch.
+
+### Fixed
+
+- With text at twice its size, no page is wider than a phone's screen.
 
 ### Security
 

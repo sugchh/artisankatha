@@ -8,23 +8,25 @@ The publish gate checks what code can check, every time the store reads the cata
 | --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | The facts of a piece (`product_details`), and the most each may hold (`FACT_CAPS`)                                          | `packages/shared/src/catalogue/details.ts` (`ProductDetailsV1`, `ImageNoteV1`)                             |
 | The vocabularies: stock natures, materials, specs and the size specs, making methods, loom types, shot types, image sources | `packages/shared/src/vocab/index.ts`                                                                       |
-| The craft registry `CRAFTS`, with each craft's name and SKU code                                                            | `packages/shared/src/vocab/crafts.ts`                                                                      |
+| The craft registry `CRAFTS`: each craft's names, SKU code and home places with their sources                                | `packages/shared/src/vocab/crafts.ts`                                                                      |
+| The states a piece's `state_code` may hold (`INDIAN_STATES`)                                                                | `packages/shared/src/india.ts`                                                                             |
+| The GST rate classes (`GST_RATE_CLASSES`) and their rates                                                                   | `packages/shared/src/gst.ts`                                                                               |
 | The claim words, and their must-pass and must-fail phrases                                                                  | `packages/shared/src/catalogue/claims.ts`, `claims.fixtures.ts`                                            |
 | The publish gate: blockers, warnings and the panel's headings                                                               | `packages/shared/src/catalogue/publishable.ts`                                                             |
 | The SKU rule and the next free SKU                                                                                          | `packages/shared/src/catalogue/sku.ts`                                                                     |
 | The handle rule                                                                                                             | `packages/shared/src/slug.ts` (`SLUG_PATTERN`, `HANDLE_MAX`)                                               |
-| An item type's SKU code and an arrival batch's day (Medusa metadata)                                                        | `packages/shared/src/metadata.ts` (`TypeMetaV1`, `ArrivalBatchV1`)                                         |
+| An item type's SKU code and plural, and an arrival batch's day (Medusa metadata)                                            | `packages/shared/src/metadata.ts` (`TypeMetaV1`, `ArrivalBatchV1`)                                         |
 | The Listing details widget and its facts form                                                                               | `apps/backend/src/admin/widgets/listing-details.tsx`, `apps/backend/src/admin/components/listing-details/` |
 | Photograph uploads: formats, names, limits and what is stripped                                                             | `apps/backend/src/lib/media-validation.ts`, `apps/backend/src/lib/upload-limits.ts`                        |
 
-A saved fact is the owner's word (ADR 0112): the facts hold values alone, with no source, confirmation or confidence, and the gate reads values alone (ADR 0114). Some of the old store's facts join with their slices: the place a piece comes from (its state, district and cluster) and the crafts' other spellings and pages with slice 41, the GST rate class with slice 35, an item type's plural with slice 42, and the returns window and the store's other policy numbers with the business record in slice 46.
+A saved fact is the owner's word (ADR 0112): the facts hold values alone, with no source, confirmation or confidence, and the gate reads values alone (ADR 0114). The place a piece comes from is three of them: its state, its district and, where the owner knows it, its village or cluster. Some of the old store's facts join with their slices: the crafts' other spellings with slice 42, and the returns window and the store's other policy numbers with the business record in slice 46.
 
 ## Principles
 
 1. **A saved fact is the owner's word.** What the operator types in the facts form is what the store says, with nothing behind it to check (ADR 0112). So type only what the owner knows of this very piece. There are no reusable supplier or batch profiles: each piece carries its own facts, even when two pieces come from the same supplier note.
-2. **Photographs show appearance only**: shape, colour, pattern and finish. Exact composition, sizes, the making method, the maker, a certification, the price, the stock and care come from a record or from the owner, never from a photograph alone.
+2. **Photographs show appearance only**: shape, colour, pattern and finish. Exact composition, sizes, the place the piece comes from, the making method, the maker, a certification, the price, the stock and care come from a record or from the owner, never from a photograph alone.
 3. **No unsupported claims.** Nothing is called handmade, handloom, hand-painted, natural-dyed, pure silk or any other specific material unless the matching fact is filled in. Nothing is called sustainable, eco-friendly, organic, antique, vintage or food-safe at all, and nothing is called certified or GI, since no piece can record a certification yet (see Claims).
-4. **General craft history is never this piece's provenance.** "Dokra has been cast in Bankura for four thousand years" belongs on the craft's page, never in a piece's description. A description names no place: the place a piece was made becomes a fact of its own with slice 41.
+4. **General craft history is never this piece's provenance.** "Dokra has been cast in Bankura for four thousand years" belongs on the craft's page, never in a piece's description. A description names no place: the place a piece comes from is a fact of its own, which its page states under its name.
 5. **Craft is separate from item type.** The craft goes in Craft and the item type in Type: for a Kantha cushion cover the craft is Kantha and the type is Cushion cover, never a "Kantha cushion" type or category. The title may still name both. Each tradition has one craft name in `CRAFTS`, and other spellings such as Patachitra or Dhokra name the same craft. A new craft joins `CRAFTS` only with the owner's approval and a code change by the developer.
 6. **Say what the buyer receives.** Every piece lists what's included, and its page shows that list. An assorted design, where the photographs show a range and the buyer receives one piece chosen by us, is always disclosed in its assorted note, and the store captions its first photograph "This photo shows the full set. We choose the one you get."
 7. **Care reaches the store as typed.** A piece's page shows its care text under Care, and no Care row when it has none. Type care only when it applies to this piece.
@@ -40,6 +42,7 @@ A value comes from what the piece's folder holds or from the owner. No value rec
 - **A photograph** gives appearance only (principle 2): a `pattern` or `finish` spec, and at most a generic material. A photograph may suggest a craft, but the owner names it.
 - **Materials.** A generic key (`metal`, `plant_fibre`, `textile`, `wood`, `clay`, `paper`, `ceramic`, `beads`, `paint`) lets no claim word into the copy, so it may rest on a photograph; the store shows it plainly, as "metal", never a guess such as "brass alloy". A specific key (`brass`, `bell_metal`, `copper`, `sabai_grass`, `bamboo`, `cane`, `jute`, `cotton`, `tussar_silk`, `mulberry_silk`, `wool`, `papier_mache`) lets its own word into the copy, so it needs a record or the owner.
 - **The making method** never comes from a photograph or from the craft: Dokra is often cast by the lost-wax process, but only a record or the owner says this piece was.
+- **The place** never comes from a photograph or from the craft either: `CRAFTS` and the craft's page name Bankura as a home of Dokra, but only a record or the owner says this piece comes from there (principle 4).
 - **Supplier figures.** The selling price and the stock at the warehouse are the owner's answers. A price or quantity in a supplier's note or invoice is what the shop pays or can order, never the piece's price or stock. A supplier's product code is never a store SKU either.
 
 ## Entering a piece in Admin
@@ -48,7 +51,7 @@ The aim: a `PATT-FAN-001`-shaped piece entered on a phone in under 10 minutes.
 
 ### Before the product form
 
-- **A new item type.** The form's Type box lists only existing types; the seed makes the store's own, such as Saree (`SAR`), Tray (`TRY`) and Hand fan (`FAN`). Create a new one first under Settings, Product Types, Create, with its name, such as Lamp. On the type's page, add two rows in its Metadata section: key `v` with value `1`, and key `sku_code` with exactly three upper-case letters, such as `LMP`. A lower-case `lmp` or a code with a digit is not accepted, and the piece stays hidden with "The item type Lamp has no three-letter SKU code in its metadata".
+- **A new item type.** The form's Type box lists only existing types; the seed makes the store's own, such as Saree (`SAR`), Tray (`TRY`) and Hand fan (`FAN`). Create a new one first under Settings, Product Types, Create, with its name, such as Lamp. On the type's page, add two rows in its Metadata section: key `v` with value `1`, and key `sku_code` with exactly three upper-case letters, such as `LMP`. A lower-case `lmp` or a code with a digit is not accepted, and the piece stays hidden with "The item type Lamp has no three-letter SKU code in its metadata". A third row is optional: key `plural` with the type's plural, such as `lamps`, at most 60 characters. A listing of that one type then counts "9 lamps"; without the row it counts pieces, and nothing is hidden.
 - **A new arrival batch.** The form's Collection box lists only existing collections. Create one under Products, Collections, Create. Its Metadata holds `v` = `1`, `arrived_on` as a date (`2026-09-25`) and an optional `note` of at most 120 characters. A piece in a batch carries an "Arrived" badge with the batch's day on its card for 21 days, and the home's plate shows the newest batch. A piece with no batch is still shown, with the warning "No arrival batch". Metadata that breaks these rules gets the warning "The arrival batch's day is malformed (ArrivalBatchV1)", and the store treats the piece as having no batch.
 - **The categories.** The seed makes the four categories: Textiles, Home and living, Jewellery and Art. On a database the seed hasn't run on, add any that is missing under Products, Categories, with Status Active and Visibility Public. The gate counts only a category a shopper can browse: active and not internal.
 
@@ -83,6 +86,8 @@ The **Listing details** section of the product page shows the readiness panel at
 
 **Craft** (`craft_key`). Choose one of the five crafts by name: Kantha, Dokra, Sabai, Pattachitra or Chhau mask making. The draft gives the craft's handle (`kantha`, `dokra`, `sabai`, `pattachitra`, `chhau-mask-making`). If no craft fits, leave Craft unset and save the rest; the piece stays hidden until the craft joins `CRAFTS` (principle 5).
 
+**Origin** (`state_code`, `district`, `cluster`). Choose the state by its name. Type the district this piece comes from, never the craft's usual one (principle 4), and the village or cluster in it if the owner knows it, up to 80 characters each. The draft gives the state's code, such as `in-wb` for West Bengal. The piece's page states the place under its name: "Kantha, a craft of Birbhum, West Bengal.", or "Kantha from Nanoor, Birbhum, West Bengal." with a cluster.
+
 **What's included** (`whats_included`). Choose **Add an item** for each thing the buyer receives: its quantity, the item, and a note if the item needs one. Choose **Add something not included** for each thing notably not included. Examples: 1 "saree" and 1 "blouse piece" with the note "unstitched", with "petticoat" not included; 1 "hand fan", with "stand" not included. Several physical pieces sold as one are one listing, with the count stated here. Each list takes 20 rows, an item 120 characters and a note 200.
 
 **Assorted design** (`is_assorted`, `assorted_note`). Turn it on when the photographs show a range and the buyer receives one piece chosen by us, and say so plainly in the note, up to 300 characters: "You receive one fan; the motif varies." An assorted piece needs its note and cannot be one of a kind.
@@ -108,6 +113,13 @@ The **Listing details** section of the product page shows the readiness panel at
 - These are the piece's own measurements; the variant's weight and dimensions are the parcel's.
 
 **Care** (`care_text`). Write care as the supplier or the owner gave it, up to 1,000 characters, and only when it applies to this piece (principle 7).
+
+**GST** (`gst_rate_class`). Choose the class the piece is taxed at; it starts blank. The owner chooses it, like the HSN code. A GST percentage in a record does not settle it, since 5% and 18% each fit two classes.
+
+- `flat_3`: 3%, for imitation jewellery.
+- `flat_5`: 5%.
+- `apparel_threshold`: for clothing and made-up textiles, such as a bedspread: 5% up to ₹2,625 a piece after any discount, and 18% above. A saree under a fabric HSN (5208) is `flat_5` at any price.
+- `flat_18`: 18%.
 
 **Photographs** (`image_notes`, one note per photograph, keyed by `image_id`). The form lists the product's photographs as Photo 1, Photo 2 and so on, in Admin's media order ("Add the photographs in the product's Media section first" when there are none). For each:
 
@@ -191,8 +203,10 @@ The panel's sentences, as `publishable.ts` writes them, in the gate's groups. "�
   - "What's included has no item"; "An assorted design needs its note".
   - "The stock nature is not set"; "A one-of-a-kind piece cannot be an assorted design"; "A one-of-a-kind piece has … variants; it needs exactly one"; "A one-of-a-kind piece has … in stock; it can have at most 1".
   - "A made-to-order piece needs dispatch days"; "A made-to-order piece cannot be cash on delivery"; "A made-to-order piece is not returnable".
+  - "The state is not set"; "The district is not set".
   - "No material is recorded"; "No size is recorded with its unit".
   - "A photograph has no alt text".
+  - "The GST rate class is not set".
   - "A handwoven piece needs its loom type".
 - **The claim words:** "The title says "…", which …", and the same for the subtitle, the description and "The alt text of a photograph". Without facts, every claim word is reported.
 - **Medusa's record:**
@@ -284,18 +298,19 @@ The storefront's own copy follows the same voice, and the store builds these rul
 
 ## Question bank
 
-Ask only for what is missing and affects the listing. Ask the answerable questions together, and use what the records already give to shorten each one: if the length is known, ask for the width and height, not all three again. These are prompts, not claims about any piece's materials, making or use.
+Ask only for what is missing and affects the listing. Ask the answerable questions together, and use what the records already give to shorten each one: if the length is known, ask for the width and height, not all three again. These are prompts, not claims about any piece's place, materials, making or use.
 
-**Every piece.** Ask for each fact below that the records do not give; the field each fills is in brackets. A publish blocker needs every one of them except these, which are optional or only warn when missing: what is not included; the dispatch days, unless the piece is made to order; the making method, unless the copy keeps a hand-process word; care; the arrival batch; which photograph is the main image; and each photograph's source, licence and credit.
+**Every piece.** Ask for each fact below that the records do not give; the field each fills is in brackets. A publish blocker needs every one of them except these, which are optional or only warn when missing: a new item type's plural; the village or cluster; what is not included; the dispatch days, unless the piece is made to order; the making method, unless the copy keeps a hand-process word; care; the arrival batch; which photograph is the main image; and each photograph's source, licence and credit.
 
-- The craft (`craft_key`, named by the owner) and the item type (the product type, with its three-letter SKU code).
+- The craft (`craft_key`, named by the owner) and the item type (the product type, with its three-letter SKU code and, for a new type, its plural).
+- The state and the district this very piece comes from (`state_code`, `district`), not the craft's usual district (principle 4), and its village or cluster if known (`cluster`).
 - What's included (`whats_included`), and anything in the photographs that is not included.
 - Whether the design is assorted (`is_assorted`); an assorted piece needs its note (`assorted_note`) and cannot be one of a kind.
 - The stock nature (`stock_nature`), and the dispatch days (`dispatch_days_min`, `dispatch_days_max`).
 - At least one material (`materials`) and at least one size with its unit (`specs`).
 - The making method (`making_method`), and the loom (`loom_type`) for a handwoven piece.
 - Care (`care_text`).
-- The HSN code.
+- The HSN code and the GST rate class (`gst_rate_class`).
 - The selling price in whole rupees and the stock at the warehouse, from the owner (see "Supplier figures").
 - The parcel's weight in grams, and its length, width and height in centimetres.
 - The category and the arrival batch.
@@ -344,7 +359,7 @@ Ask only for what is missing and affects the listing. Ask the answerable questio
 ### Any new craft or object
 
 - Is the craft already in `CRAFTS`, under its name or another spelling of it? If not, keep drafting, with the craft as an open question for the owner (principle 5).
-- Ask for the item type, the pieces included, the materials, the relevant measurements, the care and the commerce facts, and ask only what the object's use or construction needs beyond them.
+- Ask for the item type, the place, the pieces included, the materials, the relevant measurements, the care and the commerce facts, and ask only what the object's use or construction needs beyond them.
 - Is the use decorative, or is another use known? (description; never food-safe)
 
 When a folder holds different sizes or colours, establish which single piece it represents. The operator adds further variants in Medusa's own form, and never for a one-of-a-kind piece.

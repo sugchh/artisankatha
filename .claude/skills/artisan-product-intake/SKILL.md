@@ -14,7 +14,7 @@ Work from the repository root. Two files hold every rule you apply:
 
 A saved fact is the owner's word (ADR 0112). So the draft holds values alone: no source beside a value, no line of the owner's answers, nothing marked confirmed. An answer the owner gives goes straight into its value.
 
-Every value you draft for a controlled field is a key that exists in the code: `packages/shared/src/catalogue/details.ts` (`ProductDetailsV1`, `ImageNoteV1`, `FACT_CAPS`), `packages/shared/src/vocab/index.ts` (the vocabularies) and `packages/shared/src/vocab/crafts.ts` (`CRAFTS`, the only craft registry). The place a piece comes from and its GST rate class are not facts yet (slices 41 and 35): note them under "Records read" when a record gives them, and draft no field for them.
+Every value you draft for a controlled field is a key that exists in the code: `packages/shared/src/catalogue/details.ts` (`ProductDetailsV1`, `ImageNoteV1`, `FACT_CAPS`), `packages/shared/src/vocab/index.ts` (the vocabularies), `packages/shared/src/vocab/crafts.ts` (`CRAFTS`, the only craft registry), `packages/shared/src/india.ts` (`INDIAN_STATES`, for `state_code`) and `packages/shared/src/gst.ts` (`GST_RATE_CLASSES`).
 
 ## 1. Inspect the folder
 
@@ -30,8 +30,8 @@ Done when every image has been viewed, every file is classified (piece photograp
 
 Fill the draft in the order of `references/draft-format.md`, applying the policy to each fact:
 
-- **What each fact may rest on.** Take a value only from what the policy's "Records, photographs and supplier figures" allows: a photograph gives appearance only, so a `pattern` or `finish` spec and at most a generic material; a supplier's price or quantity is never the selling price or stock. List under "Records read" what each record supplied.
-- **Craft and item type.** Suggest a `CRAFTS` handle by its name or another spelling of it ("Patachitra" is `pattachitra`, "Dhokra" is `dokra`) and a separate item type, each as a suggestion awaiting the owner. The item type's three-letter SKU code is the owner's too: the code an existing type carries in Admin (the seeded types and their codes are in `apps/backend/src/seed/data/item-types.ts`), or three upper-case letters you propose for a new type. When no craft fits, follow the policy's Craft paragraph.
+- **What each fact may rest on.** Take a value only from what the policy's "Records, photographs and supplier figures" allows: a photograph gives appearance only, so a `pattern` or `finish` spec and at most a generic material; a craft's home district in `CRAFTS` is never this piece's `district`; a supplier's price or quantity is never the selling price or stock. List under "Records read" what each record supplied.
+- **Craft and item type.** Suggest a `CRAFTS` handle by its name or another spelling of it ("Patachitra" is `pattachitra`, "Dhokra" is `dokra`) and a separate item type, each as a suggestion awaiting the owner. The item type's three-letter SKU code is the owner's too: the code an existing type carries in Admin (the seeded types and their codes are in `apps/backend/src/seed/data/item-types.ts`), or three upper-case letters you propose for a new type, with its plural. When no craft fits, follow the policy's Craft paragraph.
 - **Questions.** Take them from the policy's question bank: its every-piece list and the piece's craft family, asked as the bank directs. Mark each open question blocking or optional as the draft format says.
 
 Done when every fact that applies to this piece holds a value, or `(open)` with its question; a field that does not apply stays blank.
