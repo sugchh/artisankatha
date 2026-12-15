@@ -69,8 +69,10 @@ export async function countPieces(query: Query): Promise<ReadonlyMap<OwnValueId,
     entity: "product_details",
     fields: ["stock_nature", "making_method", "materials", "specs"],
   })
+  // Medusa's generated types call a JSON column a record of anything.
+  const facts = data as unknown as KeyedFacts[]
   const counts = new Map<OwnValueId, number>()
-  for (const { stock_nature, making_method, materials, specs } of data as KeyedFacts[]) {
+  for (const { stock_nature, making_method, materials, specs } of facts) {
     const keys = [stock_nature, making_method, ...materials, ...specs.map((spec) => spec.key)]
     for (const key of new Set(keys)) {
       if (key !== null && isOwnValue(key)) counts.set(key, (counts.get(key) ?? 0) + 1)

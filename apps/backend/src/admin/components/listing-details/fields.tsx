@@ -127,7 +127,7 @@ export function Check({
         checked={checked}
         onCheckedChange={(next) => onChange(next === true)}
       />
-      <Label htmlFor={id} size="small">
+      <Label htmlFor={id} size="small" className="min-w-0 break-words">
         {label}
       </Label>
     </div>

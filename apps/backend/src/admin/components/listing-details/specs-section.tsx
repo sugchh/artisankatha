@@ -1,22 +1,34 @@
-import { FACT_CAPS, SPEC_KEYS, type Spec } from "@artisankatha/shared"
+import { FACT_CAPS, type ListingValues, type Spec } from "@artisankatha/shared"
 import { Input, Text } from "@medusajs/ui"
 
+import { nameOf, offered, renamedSpec } from "../../lib/listing-form"
 import { removeAt, replaceAt } from "../../lib/lists"
 import { AddRow, Choice, RemoveRow, Section } from "./fields"
 
-// The specs, in the facts form (ADR 0114): each a key from the store's list, its value and its
-// unit, up to the shared cap of rows. A new row takes the first key the piece has no spec for.
+// The specs, in the facts form (ADR 0114): each one of the store's specs, its value and its unit, up
+// to the shared cap of rows. A new row takes the first spec the piece doesn't have. A spec of the
+// store's own brings its unit into a row that has none yet (ADR 0122).
 
 export function SpecsSection({
   specs,
+  values,
+  saved,
   onChange,
 }: {
   specs: readonly Spec[]
+  /** The specs the store has. */
+  values: ListingValues["spec"]
+  /** The piece's specs as the form opened, whose retired ones stay in the list. */
+  saved: readonly Spec[]
   onChange: (specs: Spec[]) => void
 }) {
   const setSpec = (index: number, change: Partial<Spec>) =>
     onChange(replaceAt(specs, index, { ...specs[index], ...change }))
-  const nextKey = SPEC_KEYS.find((key) => !specs.some((spec) => spec.key === key)) ?? "length"
+  const options = offered(
+    values,
+    saved.map((spec) => spec.key)
+  )
+  const nextKey = options.find((key) => !specs.some((spec) => spec.key === key)) ?? "length"
 
   return (
     <Section title="Specs">
@@ -46,8 +58,9 @@ export function SpecsSection({
             name={`spec-key-${index}`}
             aria-label={`Spec ${index + 1}`}
             value={spec.key}
-            options={SPEC_KEYS}
-            onChange={(key) => setSpec(index, { key })}
+            options={options}
+            wordsOf={(key) => nameOf(values, key)}
+            onChange={(key) => onChange(replaceAt(specs, index, renamedSpec(spec, key, values)))}
           />
           <Input
             name={`spec-value-${index}`}
@@ -73,7 +86,9 @@ export function SpecsSection({
       ))}
       <AddRow
         full={specs.length >= FACT_CAPS.rows}
-        onClick={() => onChange([...specs, { key: nextKey, value: "" }])}
+        onClick={() =>
+          onChange([...specs, renamedSpec({ key: nextKey, value: "" }, nextKey, values)])
+        }
       >
         Add a spec
       </AddRow>

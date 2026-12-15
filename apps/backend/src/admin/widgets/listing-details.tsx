@@ -1,13 +1,18 @@
-import type { ProductDetailsBodyInput, ProductDetailsDTO } from "@artisankatha/shared"
+import {
+  listingValues,
+  type ProductDetailsBodyInput,
+  type ProductDetailsDTO,
+} from "@artisankatha/shared"
 import { defineWidgetConfig } from "@medusajs/admin-sdk"
 import type { DetailWidgetProps, HttpTypes } from "@medusajs/framework/types"
-import { Button, Container, Drawer, Heading, Text, toast, usePrompt } from "@medusajs/ui"
+import { Button, Container, Drawer, Heading, Text, toast } from "@medusajs/ui"
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useMemo, useRef, useState } from "react"
 
 import { DetailsForm } from "../components/listing-details/details-form"
 import { FactsSummary } from "../components/listing-details/facts-summary"
 import { ReadinessPanel, ReadinessPlaceholder } from "../components/listing-details/readiness-panel"
+import { useAskToLeave } from "../lib/leave"
 import { bodyOf, formOf, summaryOf } from "../lib/listing-form"
 import { useAdminMutation } from "../lib/mutation"
 import { sdk } from "../lib/sdk"
@@ -23,7 +28,7 @@ const ListingDetailsWidget = ({ data: product }: DetailWidgetProps<HttpTypes.Adm
   const onChanged = useCallback((now: boolean) => {
     changed.current = now
   }, [])
-  const prompt = usePrompt()
+  const askToLeave = useAskToLeave()
   const queryClient = useQueryClient()
   const path = `/admin/products/${product.id}/details`
 
@@ -35,7 +40,11 @@ const ListingDetailsWidget = ({ data: product }: DetailWidgetProps<HttpTypes.Adm
     queryKey,
     queryFn: () => sdk.client.fetch<ProductDetailsDTO>(path),
     placeholderData: keepPreviousData,
+    // The form links to the Listing values page in a tab of its own, so a value added there is in
+    // the form's lists when the operator comes back. The dashboard's own default never asks again.
+    refetchOnWindowFocus: "always",
   })
+  const values = useMemo(() => listingValues(data?.own_values ?? []), [data?.own_values])
 
   const save = useAdminMutation({
     mutationFn: (body: ProductDetailsBodyInput) =>
@@ -53,22 +62,9 @@ const ListingDetailsWidget = ({ data: product }: DetailWidgetProps<HttpTypes.Adm
     onError: (error) => toast.error(error.message),
   })
 
-  // Esc, the close button, Cancel and a press outside the drawer all close it. A form that holds
-  // changes asks first, in the words of Admin's own drawers. The question waits for the next task:
-  // asked inside the Escape key's own handling, the same key press closed it at once.
+  // Esc, the close button, Cancel and a press outside the drawer all close it.
   const close = async () => {
-    if (save.isPending) return
-    if (changed.current) {
-      await new Promise((resolve) => setTimeout(resolve, 0))
-      const leave = await prompt({
-        title: "Are you sure you want to leave this form?",
-        description: "You have unsaved changes that will be lost if you exit this form.",
-        confirmText: "Continue",
-        cancelText: "Cancel",
-      })
-      if (!leave) return
-    }
-    setEditing(false)
+    if (!save.isPending && (await askToLeave(changed.current))) setEditing(false)
   }
 
   return (
@@ -100,7 +96,7 @@ const ListingDetailsWidget = ({ data: product }: DetailWidgetProps<HttpTypes.Adm
             <ReadinessPlaceholder />
           )}
           <FactsSummary
-            rows={summaryOf(data?.details ?? null, data?.images ?? [])}
+            rows={summaryOf(data?.details ?? null, data?.images ?? [], values)}
             loading={isLoading}
           />
         </>
@@ -110,6 +106,7 @@ const ListingDetailsWidget = ({ data: product }: DetailWidgetProps<HttpTypes.Adm
           <Drawer.Content>
             <DetailsForm
               initial={formOf(data)}
+              values={values}
               images={data.images}
               variants={data.variants}
               suggestions={data.readiness.sku_suggestions}

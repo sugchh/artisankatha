@@ -3,12 +3,11 @@ import {
   GST_RATE_CLASSES,
   INDIAN_STATES,
   LOOM_TYPES,
-  MAKING_METHODS,
-  MATERIAL_KEYS,
-  STOCK_NATURES,
   asksForLoom,
+  resolveFacts,
   takesNoCashOrReturns,
   type ImageNote,
+  type ListingValues,
   type ProductDetails,
   type ProductDetailsImageDTO,
   type ProductDetailsVariantDTO,
@@ -20,7 +19,8 @@ import { useEffect, useState, type FormEvent } from "react"
 import {
   PROBLEM_FIELDS,
   blankNote,
-  labelOf,
+  nameOf,
+  offered,
   problemsOf,
   stateNameOf,
   type ListingForm,
@@ -49,12 +49,15 @@ import { WhatsIncludedSection } from "./whats-included-section"
 // stops at the shared schema's cap (FACT_CAPS), so a save is never refused for a length. The form
 // tells the widget whether it holds changes, so closing it can ask first, as Admin's own drawers
 // do. This file holds the form's state, its save and the order of its sections; the parts are in
-// the files beside it, one field for each kind of fact.
+// the files beside it, one field for each kind of fact. The stock nature, the making method, the
+// materials and the specs are chosen from the listing values, built in or the store's own (ADR
+// 0122); a retired one is offered only to the piece that has it.
 
 const STATE_CODES: readonly string[] = INDIAN_STATES.map((state) => state.code)
 
 export function DetailsForm({
   initial,
+  values,
   images,
   variants,
   suggestions,
@@ -63,6 +66,8 @@ export function DetailsForm({
   onChanged,
 }: {
   initial: ListingForm
+  /** The values a fact may hold, the store's own among them. */
+  values: ListingValues
   images: readonly ProductDetailsImageDTO[]
   variants: readonly Pick<ProductDetailsVariantDTO, "id" | "title" | "sku">[]
   suggestions: readonly SkuSuggestion[]
@@ -79,7 +84,8 @@ export function DetailsForm({
   useEffect(() => onChanged(changed), [changed, onChanged])
   // The shared schema saves a piece made to order with no cash and no returns, whatever the form
   // sends, so the form shows both off and lets neither change.
-  const locked = takesNoCashOrReturns(details)
+  const facts = resolveFacts(details, values)
+  const locked = takesNoCashOrReturns(facts)
 
   const setDetails = (change: Partial<ProductDetails>) => {
     setForm((current) => ({ ...current, details: { ...current.details, ...change } }))
@@ -101,7 +107,7 @@ export function DetailsForm({
 
   const save = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const found = problemsOf(details)
+    const found = problemsOf(details, values)
     setProblems(found)
     const first = PROBLEM_FIELDS.find((field) => found[field])
     if (first) {
@@ -130,6 +136,17 @@ export function DetailsForm({
         </Drawer.Title>
       </Drawer.Header>
       <Drawer.Body className="flex flex-col gap-y-8 overflow-y-auto">
+        <Text size="small" leading="compact" className="text-ui-fg-subtle">
+          Need a value a list doesn't have? Add it in{" "}
+          <a
+            href="/app/settings/listing-values"
+            target="_blank"
+            className="text-ui-fg-interactive hover:text-ui-fg-interactive-hover underline"
+          >
+            Listing values<span className="sr-only"> (opens in a new tab)</span>
+          </a>
+          , then come back to this form.
+        </Text>
         <Section title="Craft">
           <RadioGroup
             name="craft_key"
@@ -205,7 +222,8 @@ export function DetailsForm({
             name="stock_nature"
             label="Stock nature"
             value={details.stock_nature}
-            options={STOCK_NATURES}
+            options={offered(values.stock_nature, [initial.details.stock_nature])}
+            wordsOf={(key) => nameOf(values.stock_nature, key)}
             onChange={(stock_nature) => setDetails({ stock_nature })}
           />
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -254,10 +272,11 @@ export function DetailsForm({
             name="making_method"
             label="Making method"
             value={details.making_method}
-            options={MAKING_METHODS}
+            options={offered(values.making_method, [initial.details.making_method])}
+            wordsOf={(key) => nameOf(values.making_method, key)}
             onChange={(making_method) => setDetails({ making_method })}
           />
-          {asksForLoom(details) ? (
+          {asksForLoom(facts) ? (
             <ChoiceField
               id={idOf("loom_type")}
               name="loom_type"
@@ -271,11 +290,11 @@ export function DetailsForm({
 
         <Section title="Materials">
           <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-            {MATERIAL_KEYS.map((material) => (
+            {offered(values.material, initial.details.materials).map((material) => (
               <Check
                 key={material}
                 id={`ld-material-${material}`}
-                label={labelOf(material)}
+                label={nameOf(values.material, material)}
                 checked={details.materials.includes(material)}
                 onChange={(checked) =>
                   setDetails({
@@ -289,7 +308,12 @@ export function DetailsForm({
           </div>
         </Section>
 
-        <SpecsSection specs={details.specs} onChange={(specs) => setDetails({ specs })} />
+        <SpecsSection
+          specs={details.specs}
+          values={values.spec}
+          saved={initial.details.specs}
+          onChange={(specs) => setDetails({ specs })}
+        />
 
         <TextField
           fact="care_text"
