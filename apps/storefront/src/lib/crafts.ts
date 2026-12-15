@@ -9,7 +9,15 @@ import {
 
 import { readCraftContent, type CraftContentDTO } from "@/lib/content"
 import { listInWords, pieceNoun } from "@/lib/copy"
-import { countedType, listingCount, type AppliedFilters, type Counted } from "@/lib/listing"
+import {
+  TO_CRAFTS,
+  countedType,
+  listingCount,
+  outsideFilters,
+  type AppliedFilters,
+  type Counted,
+  type EndPanelCopy,
+} from "@/lib/listing"
 
 // The crafts as the storefront shows them: the registry's entry, the craft's content file and the
 // catalogue's craft facet, put together by plain functions. A page reads its catalogue, then calls
@@ -148,14 +156,6 @@ export function craftCount(
     : craftPieces(craft, answer.total)
 }
 
-/** What the panel after a listing's last piece says, and where its one action leads. */
-export type EndPanelCopy = Readonly<{
-  title: string
-  line: string | null
-  /** To the crafts index, or to this listing with its filters cleared. */
-  action: Readonly<{ to: "crafts" | "clear"; label: string }>
-}>
-
 /**
  * The end panel of a craft's page (DESIGN.md). Once every piece of the craft is listed it names the
  * other crafts with pieces for sale and leads to the crafts index. Under filters it says how many of
@@ -179,17 +179,17 @@ export function craftEndPanel({
   noun: string
 }): EndPanelCopy {
   if (outside > 0) {
-    const waits = outside === 1 ? "waits" : "wait"
-    return {
-      title: `That's every ${noun} that matches`,
-      line: `${outside} more ${craft.name} ${pieceNoun(outside)} ${waits} outside your filters.`,
-      action: { to: "clear", label: `See all ${craftPieces(craft, total)}` },
-    }
+    return outsideFilters({
+      noun,
+      outside,
+      which: `${craft.name} ${pieceNoun(outside)}`,
+      all: craftPieces(craft, total),
+    })
   }
   const more = others.length === 1 ? "1 more craft" : `${others.length} more crafts`
   return {
     title: `That's every ${craft.name} piece in the stall`,
     line: others.length === 0 ? null : `${more}: ${listInWords(others)}.`,
-    action: { to: "crafts", label: "See all crafts" },
+    action: TO_CRAFTS,
   }
 }

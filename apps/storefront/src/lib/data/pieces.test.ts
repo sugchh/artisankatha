@@ -16,6 +16,7 @@ import {
   readMenuCrafts,
   readNewest,
   readPiece,
+  readPieceCount,
   readProduct,
   readStock,
   regionId,
@@ -75,6 +76,7 @@ const answer = (cards: readonly unknown[], over: Record<string, unknown> = {}) =
   facets: { craft: [], type: [], price: [] },
   batches: [],
   applied: {
+    q: null,
     category: null,
     batch: null,
     in_craft: null,
@@ -83,6 +85,7 @@ const answer = (cards: readonly unknown[], over: Record<string, unknown> = {}) =
     price: [],
     sort: "newest",
   },
+  did_you_mean: null,
   ...over,
 })
 
@@ -160,6 +163,14 @@ describe("readCatalog", () => {
     ])
   })
 
+  it("asks with a search's term, beside the filters", async () => {
+    await readCatalog({ q: "kantha", craft: ["dokra"] })
+
+    expect(store.mock.calls.map(([, , query]) => query)).toEqual([
+      { q: "kantha", craft: ["dokra"] },
+    ])
+  })
+
   it("keeps a facet's first 20 values and drops one over 100 characters, so the route never refuses an address", async () => {
     const many = Array.from({ length: 25 }, (_, index) => `type-${index}`)
     await readCatalog({ type: many, price: ["x".repeat(101)] })
@@ -205,6 +216,7 @@ describe("readCatalog", () => {
       page_count: 2,
       facets,
       batches: [],
+      did_you_mean: null,
     })
   })
 
@@ -234,6 +246,16 @@ describe("readCraftCount", () => {
     expect(await readCraftCount("sabai")).toBe(0)
     expect(store.mock.calls.map(([, path, query]) => [path, query])).toEqual([
       ["/store/catalog", {}],
+      ["/store/catalog", {}],
+    ])
+  })
+})
+
+describe("readPieceCount", () => {
+  it("counts the stall's pieces for a search field's hint, from the same first page", async () => {
+    answers["/store/catalog"] = answer([card("kantha-stole")], { total: 73 })
+    expect(await readPieceCount()).toBe(73)
+    expect(store.mock.calls.map(([, path, query]) => [path, query])).toEqual([
       ["/store/catalog", {}],
     ])
   })
@@ -357,6 +379,7 @@ describe("a part read from the stall", () => {
   const PARTS = [
     { label: "newest_pieces_unavailable", without: [], read: () => readNewest(4) },
     { label: "craft_count_unavailable", without: null, read: () => readCraftCount("dokra") },
+    { label: "piece_count_unavailable", without: null, read: () => readPieceCount() },
     { label: "item_types_unavailable", without: [], read: () => readItemTypes() },
     { label: "menu_crafts_unavailable", without: [], read: () => readMenuCrafts() },
   ]

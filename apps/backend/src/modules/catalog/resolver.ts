@@ -1,8 +1,13 @@
 import {
   CATALOG_FACET_PHOTOS,
   CATALOG_PAGE_SIZE,
+  COMMON_SPELLINGS,
+  CRAFTS,
   PRICE_BANDS,
+  normalizeTerm,
   priceBandOf,
+  storeSpellingOf,
+  suggestCraft,
   type CatalogBatchDTO,
   type CatalogFacetValueDTO,
   type CatalogPhotoFacetValueDTO,
@@ -18,8 +23,8 @@ import type { Catalogue, ShownPiece } from "./shape"
 // reads the pieces once and these filter, count, sort and cut a page (ADR 0110), or pick one
 // piece's page and its similar pieces (ADR 0114). A listing holds the pieces that can be bought,
 // in stock or made to order. A sold piece stays at its own address and leaves every listing, its
-// craft's page too. The newest come first by the day their arrival batch arrived (ADR 0116). A
-// search joins these with slice 42.
+// craft's page and a search too. The newest come first by the day their arrival batch arrived
+// (ADR 0116). A search is a listing scoped to its term: the pieces that hold every word of it.
 
 type Facet = "craft" | "type" | "price"
 type FacetValue = Readonly<{ key: string; label: string; plural?: string | null }>
@@ -49,14 +54,72 @@ function passes(piece: ShownPiece, facet: Facet, query: CatalogQueryInput): bool
 const isSold = (piece: ShownPiece) => piece.card.availability === "sold_out"
 
 /**
- * Whether a piece belongs to the listing before any facet's filter: its category, its arrival
- * batch and, on a craft's page, its craft, unsold.
+ * One word of a search, folded, with the spellings that match it: its own, and the store's for a
+ * common spelling of an item type, so "sari" finds a saree and a title spelt "sari" both.
  */
-function inScope(piece: ShownPiece, query: CatalogQueryInput): boolean {
+type Term = Readonly<{ word: string; spellings: readonly string[] }>
+
+const termsOf = (q: string): Term[] =>
+  normalizeTerm(q)
+    .split(" ")
+    .filter((word) => word !== "")
+    .map((word) => ({ word, spellings: [word, storeSpellingOf(word)] }))
+
+/**
+ * Each craft's other spellings and its name in its own script, as folded words: "dhokra", "ডোকরা".
+ * A search finds a craft by a whole one of them. A part of one would find too much: Sabai is also
+ * "natural-fibre basketry", and "basket" would list its trays and its hat.
+ */
+const OTHER_NAMES = new Map<string, ReadonlySet<string>>(
+  CRAFTS.map(({ handle, aliases, native_name }) => [
+    handle,
+    new Set(normalizeTerm([...aliases, native_name].join(" ")).split(" ")),
+  ])
+)
+
+const holds = (piece: ShownPiece, { spellings }: Term) =>
+  spellings.some(
+    (spelling) =>
+      piece.search_text.includes(spelling) ||
+      OTHER_NAMES.get(piece.card.craft.handle)?.has(spelling)
+  )
+
+/** Whether a piece holds every word of a search. A search with no word, "!!!", finds nothing. */
+const found = (piece: ShownPiece, terms: readonly Term[]) =>
+  terms.length > 0 && terms.every((term) => holds(piece, term))
+
+/**
+ * The craft a search with no piece probably meant, of the crafts with a piece for sale, weighed on
+ * the words that no piece holds and that spell no item type. So "kanta saree" offers Kantha, since
+ * a piece holds "saree", and "sari" never offers Sabai, two letters away, on a day with no saree.
+ */
+function suggestionFor(terms: readonly Term[], pieces: readonly ShownPiece[]): string | null {
+  const unknown = terms.filter(
+    (term) => !COMMON_SPELLINGS.has(term.word) && !pieces.some((piece) => holds(piece, term))
+  )
+  const forSale = new Set(
+    pieces.filter((piece) => !isSold(piece)).map((piece) => piece.card.craft.handle)
+  )
+  return suggestCraft(
+    unknown.map((term) => term.word).join(" "),
+    CRAFTS.filter((craft) => forSale.has(craft.handle))
+  )
+}
+
+/**
+ * Whether a piece belongs to the listing before any facet's filter: its category, its arrival
+ * batch, on a craft's page its craft, and in a search every word of it, unsold.
+ */
+function inScope(
+  piece: ShownPiece,
+  query: CatalogQueryInput,
+  terms: readonly Term[] | null
+): boolean {
   if (isSold(piece)) return false
   if (query.batch !== undefined && piece.batch?.handle !== query.batch) return false
   if (query.in_craft !== undefined && piece.card.craft.handle !== query.in_craft) return false
-  return query.category === undefined || piece.categories.includes(query.category)
+  if (query.category !== undefined && !piece.categories.includes(query.category)) return false
+  return terms === null || found(piece, terms)
 }
 
 /** A value of a facet, with the listing's pieces that it counts. */
@@ -185,8 +248,9 @@ function compare(sort: CatalogQueryInput["sort"]): (a: ShownPiece, b: ShownPiece
  */
 export function resolveCatalog(catalogue: Catalogue, query: CatalogQueryInput): CatalogResultDTO {
   const { pieces } = catalogue
+  const terms = query.q === undefined ? null : termsOf(query.q)
   // Newest first before anything reads them, so a facet's first photographs are its newest pieces'.
-  const scoped = pieces.filter((piece) => inScope(piece, query)).sort(compare("newest"))
+  const scoped = pieces.filter((piece) => inScope(piece, query, terms)).sort(compare("newest"))
   const matched = scoped
     .filter((piece) => FACET_NAMES.every((facet) => passes(piece, facet, query)))
     .sort(compare(query.sort))
@@ -206,6 +270,7 @@ export function resolveCatalog(catalogue: Catalogue, query: CatalogQueryInput): 
     },
     batches: batchesOf(pieces),
     applied: {
+      q: query.q ?? null,
       category: query.category ?? null,
       batch: query.batch ?? null,
       in_craft: query.in_craft ?? null,
@@ -214,6 +279,8 @@ export function resolveCatalog(catalogue: Catalogue, query: CatalogQueryInput): 
       price: query.price,
       sort: query.sort,
     },
+    // Only when the search itself found nothing: a filter that empties it says nothing of a word.
+    did_you_mean: terms && scoped.length === 0 ? suggestionFor(terms, pieces) : null,
   }
 }
 

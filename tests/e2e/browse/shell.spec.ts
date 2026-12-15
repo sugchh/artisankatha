@@ -430,9 +430,7 @@ test("the Shop by type rail heads the shop and each kind of piece, with the one 
   }
 })
 
-test.skip("slice 42: the Shop by type rail heads the search page, its start included", async ({
-  page,
-}) => {
+test("the Shop by type rail heads the search page, its start included", async ({ page }) => {
   const rail = page.getByRole("main").getByRole("navigation", { name: "Shop by type" })
   for (const path of ["/search", "/search?q=kantha"]) {
     await page.goto(path)
@@ -1195,7 +1193,7 @@ test("the skip link is the first focusable element and reaches the content", asy
   await expect(page).toHaveURL(/#content$/)
 })
 
-test.skip("slice 42: the header search submits a GET to /search", async ({ page, isMobile }) => {
+test("the header search submits a GET to /search", async ({ page, isMobile }) => {
   test.skip(isMobile, "below 1024 px search is a link to /search")
   await page.goto("/")
   await banner(page).getByRole("searchbox", { name: "Search the stall" }).fill("kantha")

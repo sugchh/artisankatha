@@ -217,10 +217,11 @@ describe("a craft's pieces", () => {
       sort: "price_asc",
       page: 1,
     })
-    // The stall is the only other read: it names the other crafts, and counts this one's every piece
-    // for the figures and the end panel.
+    // The stall names the other crafts. While filters apply, the craft's every piece is read too,
+    // for the figures, the end panel and an empty result's newest pieces.
     expect(read).toHaveBeenCalledWith()
-    expect(read).toHaveBeenCalledTimes(2)
+    expect(read).toHaveBeenCalledWith({ in_craft: "kantha" })
+    expect(read).toHaveBeenCalledTimes(3)
   })
 
   it("are headed by their count as the section's h2, in a form to the craft's path that offers no craft", async () => {

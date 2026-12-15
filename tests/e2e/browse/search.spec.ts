@@ -1,0 +1,386 @@
+import { expect, test, type Locator, type Page } from "@playwright/test"
+
+import {
+  chooseSort,
+  expectAccessible,
+  expectCardsPerRow,
+  expectNoOverflow,
+  expectPageHeading,
+  filterSheet,
+  filtersButton,
+  sortButton,
+} from "./checks"
+
+// The old store's search.spec.ts: /search over the seeded catalogue, at a laptop's width and a
+// phone's. Before a search the page offers its field, focused, and the crafts as pills with their
+// counts; on a phone it covers the screen, with Cancel back to the page the shopper came from, and
+// Back behaves. The header's field from 1,024 px and its icon below it both reach the page. A
+// craft's other spelling finds the craft's pieces. Results show the count and the term, Sort and
+// the end panel. A search with no match has a page of its own. Every state asks not to be indexed,
+// and axe passes at both widths.
+//
+// What differs from the old file (ADR 0123): the old craft rail is Shop by type here, on the start
+// too, and the last cases are the store's own.
+
+function cards(page: Page): Locator {
+  return page.getByRole("main").locator("form").getByRole("article")
+}
+
+// The page's own field, not the header's (which shows from 1024px).
+function pageField(page: Page): Locator {
+  return page.getByRole("main").getByRole("search").getByRole("searchbox")
+}
+
+// The count the h1 shows, which the toolbar's status repeats for a screen
+// reader.
+async function pieceCount(page: Page): Promise<number> {
+  const text = await page.getByRole("main").getByRole("status").textContent()
+  return Number(text?.match(/\d+/)?.[0])
+}
+
+async function cardHrefs(page: Page): Promise<string[]> {
+  const links = cards(page).getByRole("link")
+  await expect(links.first()).toBeVisible()
+  return (await links.evaluateAll((anchors) => anchors.map((a) => a.getAttribute("href")))).filter(
+    (href): href is string => href !== null
+  )
+}
+
+async function expectNoindex(page: Page) {
+  const robots = page.locator('meta[name="robots"]')
+  await expect(robots).toHaveCount(1)
+  await expect(robots).toHaveAttribute("content", /^noindex, follow$/)
+}
+
+function browseByCraft(page: Page): Locator {
+  return page.getByRole("main").getByRole("region", { name: "Browse by craft" })
+}
+
+// A craft pill: its name, then its count, named "Kantha 35 pieces".
+const PILL = /^[A-Z][\w ]* \d+ pieces?$/
+
+// Before a search: the page's heading, its field with the focus as it opens, the crafts as pills
+// with their counts, what a search covers, and Shop by type: under the header from 768 px, and
+// after the crafts on a phone. There the page covers the screen with the shell invisible under it,
+// and Cancel leads back.
+async function expectSearchStart(page: Page, isMobile: boolean) {
+  const main = page.getByRole("main")
+  await expectPageHeading(main, "Search the stall")
+  await expect(pageField(page)).toBeFocused()
+  await expect(pageField(page)).toHaveValue("")
+  const pills = browseByCraft(page).getByRole("link")
+  expect(await pills.count()).toBeGreaterThanOrEqual(2)
+  await expect(pills.first()).toHaveAccessibleName(PILL)
+  await expect(pills.first()).toHaveAttribute("href", /^\/crafts\/[a-z-]+$/)
+  await expect(
+    main.getByText(/^Search looks at piece names, crafts, item types and districts\./)
+  ).toBeVisible()
+  const rail = main.getByRole("navigation", { name: "Shop by type" })
+  await expect(rail).toHaveCount(1)
+  const [railBox, craftsBox] = [await rail.boundingBox(), await browseByCraft(page).boundingBox()]
+  expect(railBox!.y > craftsBox!.y).toBe(isMobile)
+  const cancel = main.getByRole("link", { name: "Cancel" })
+  if (isMobile) {
+    await expect(cancel).toBeVisible()
+    await expect(page.getByRole("banner")).toBeHidden()
+    await expect(page.getByRole("contentinfo")).toBeHidden()
+    expect(await page.locator("[data-search-start]").boundingBox()).toEqual({
+      x: 0,
+      y: 0,
+      ...page.viewportSize(),
+    })
+  } else {
+    await expect(cancel).toBeHidden()
+    await expect(page.getByRole("banner")).toBeVisible()
+  }
+}
+
+test("before a query the page offers its field, focused, and the crafts with their counts", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto("/search")
+  await expectSearchStart(page, isMobile)
+  await expect(page).toHaveTitle(/^Search the stall \| ArtisanKatha$/)
+  await expectNoindex(page)
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+})
+
+test("on a phone the search icon opens the full-screen search, and Cancel and Back return", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "from 1024 px the header's own field searches")
+  await page.goto("/shop")
+  const searchLink = page.getByRole("banner").getByRole("link", { name: "Search", exact: true })
+  await searchLink.click()
+  await expect(page).toHaveURL(/\/search$/)
+  await expectSearchStart(page, true)
+  // There is no dialog: the search is the page.
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+
+  // Cancel goes back to the page the shopper came from.
+  const cancel = page.getByRole("main").getByRole("link", { name: "Cancel" })
+  await expect(cancel).toHaveAttribute("href", "/shop")
+  await cancel.click()
+  await expect(page).toHaveURL(/\/shop$/)
+  await expectPageHeading(page.getByRole("main"), "All pieces")
+  await expect(page.getByRole("banner")).toBeVisible()
+
+  // And Back returns from the search as from any page.
+  await searchLink.click()
+  await expect(page).toHaveURL(/\/search$/)
+  await expect(pageField(page)).toBeFocused()
+  await page.goBack()
+  await expect(page).toHaveURL(/\/shop$/)
+  await expectPageHeading(page.getByRole("main"), "All pieces")
+})
+
+test("the header reaches the search page, and a craft's alias finds the craft's pieces", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto("/")
+  if (isMobile) {
+    // Below 1024px the header's search is a link to the page, and
+    // the field takes focus after the client navigation too.
+    await page.getByRole("banner").getByRole("link", { name: "Search", exact: true }).click()
+    await expect(page).toHaveURL(/\/search$/)
+    await expectSearchStart(page, true)
+    await pageField(page).fill("Dhokra")
+    await pageField(page).press("Enter")
+  } else {
+    // From 1024px the header's own field searches.
+    const field = page.getByRole("banner").getByRole("searchbox", { name: "Search the stall" })
+    await field.fill("Dhokra")
+    await field.press("Enter")
+  }
+
+  await expect(page).toHaveURL(/\/search\?q=Dhokra$/)
+  const main = page.getByRole("main")
+  await expectPageHeading(main, /^\d+ pieces? for Dhokra$/)
+  await expect(page.getByRole("banner")).toBeVisible()
+  await expect(pageField(page)).toHaveValue("Dhokra")
+  await expect(pageField(page)).not.toBeFocused()
+  const found = await cardHrefs(page)
+  expect(found.length).toBeGreaterThan(0)
+  expect(await pieceCount(page)).toBe(found.length)
+  await expectNoindex(page)
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+
+  // "Dhokra" is an alias of Dokra, so the search finds exactly the pieces
+  // the shop lists under the Dokra facet, in the same order.
+  await page.goto("/shop?craft=dokra")
+  expect(await cardHrefs(page)).toEqual(found)
+})
+
+test("results show the count and the term, the crafts found, Sort and the end panel", async ({
+  page,
+  isMobile,
+}) => {
+  // Every Dokra piece fits one page, so its end panel follows the cards.
+  await page.goto("/search?q=Dhokra")
+  const main = page.getByRole("main")
+  const total = await pieceCount(page)
+  expect(total).toBeGreaterThan(0)
+  expect(total).toBeLessThanOrEqual(24)
+  await expectPageHeading(main, `${total} ${total === 1 ? "piece" : "pieces"} for Dhokra`)
+  await expect(main.getByText("All from Dokra.", { exact: true })).toBeVisible()
+  await expect(sortButton(main)).toBeVisible()
+  await expect(cards(page)).toHaveCount(total)
+  // Four across at 1280 px and two on a phone.
+  await expectCardsPerRow(cards(page), Math.min(total, isMobile ? 2 : 4))
+  await expect(main.getByText('That\'s every piece for "Dhokra"', { exact: true })).toBeVisible()
+  await expect(main.getByRole("link", { name: "See all crafts" })).toHaveAttribute(
+    "href",
+    "/crafts"
+  )
+  // Search's results carry no free-delivery note: the announcement bar says it.
+  await expect(main.getByText(/^Free delivery/)).toHaveCount(0)
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+})
+
+test("results keep the term through the listing's sort", async ({ page }) => {
+  await page.goto("/search?q=kantha")
+  const main = page.getByRole("main")
+  const total = await pieceCount(page)
+  expect(total).toBeGreaterThan(0)
+  await expectPageHeading(main, `${total} ${total === 1 ? "piece" : "pieces"} for kantha`)
+  await expect(pageField(page)).toHaveValue("kantha")
+  await expect(cards(page)).toHaveCount(Math.min(total, 24))
+  await expect(page).toHaveTitle(/^Pieces matching kantha \| ArtisanKatha$/)
+
+  // The results are the listing's GET form, scoped to the query.
+  const form = main.locator("form").filter({ has: sortButton(page) })
+  await expect(form).toHaveAttribute("action", "/search")
+  await expect(form.locator('input[type="hidden"][name="q"]')).toHaveValue("kantha")
+  await chooseSort(page, "Price, low to high")
+  await expect(page).toHaveURL(/\/search\?q=kantha&sort=price_asc$/)
+  await expectPageHeading(main, `${total} ${total === 1 ? "piece" : "pieces"} for kantha`)
+  expect(await pieceCount(page)).toBe(total)
+  await expectNoindex(page)
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+})
+
+test("a query with no match shows the aside, what search covers with the stall's own crafts, the help and the crafts to browse", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto("/search?q=ajrak")
+  const main = page.getByRole("main")
+  await expectPageHeading(main, "Nothing in the stall matches ajrak")
+  await expect(main.getByText("Kuch nahi mila", { exact: true })).toHaveAttribute("lang", "hi-Latn")
+  await expect(pageField(page)).toHaveValue("ajrak")
+  // Ajrakh is not a craft the registry holds, so no name or alias is within
+  // reach of "ajrak" and no suggestion is offered ("kanta" below shows one).
+  await expect(main.getByText(/^Did you mean/)).toHaveCount(0)
+
+  // The examples are crafts the stall sells: they are among the crafts to
+  // browse, and never the old line's Ajrakh or Kutch.
+  const line = main.getByText(/^Search looks at piece names, crafts, item types and districts\./)
+  const examples = (await line.textContent())?.match(/Try one word, like (.+) or (.+)\.$/)
+  expect(examples).not.toBeNull()
+  await expect(main).not.toContainText(/Ajrakh|Kutch/)
+  const crafts = browseByCraft(page)
+  await expect(crafts.getByRole("heading", { level: 2 })).toHaveText("Browse by craft")
+  for (const example of examples!.slice(1)) {
+    await expect(crafts.getByRole("link", { name: new RegExp(`^${example}\\b`) })).toBeVisible()
+  }
+  if (isMobile) {
+    // On a phone the crafts are pills with their counts.
+    await expect(crafts.getByRole("link").first()).toHaveAccessibleName(PILL)
+  } else {
+    // From 768px, tiles with English names alone and counts.
+    await expect(crafts.locator('[lang="bn"]')).toHaveCount(0)
+    await expect(crafts.getByText(/\d+ pieces?$/).first()).toBeVisible()
+  }
+  await expect(crafts.getByRole("link").first()).toHaveAttribute("href", /^\/crafts\/[a-z-]+$/)
+
+  await expect(main.getByRole("link", { name: "Tell us on WhatsApp" })).toHaveAttribute(
+    "href",
+    "https://wa.me/917477793196"
+  )
+  // A count of nothing and a sort over nothing are not shown.
+  await expect(main.getByRole("status")).toHaveCount(0)
+  await expect(sortButton(main)).toHaveCount(0)
+  await expect(cards(page)).toHaveCount(0)
+  await expectNoindex(page)
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+})
+
+test("a misspelt craft offers the craft it probably meant", async ({ page }) => {
+  await page.goto("/search?q=kanta")
+  const main = page.getByRole("main")
+  await expectPageHeading(main, "Nothing in the stall matches kanta")
+  const didYouMean = main.getByText(/^Did you mean/)
+  await expect(didYouMean).toHaveText("Did you mean Kantha?")
+  const suggestion = didYouMean.getByRole("link", { name: "Kantha", exact: true })
+  await expect(suggestion).toHaveAttribute("href", "/search?q=Kantha")
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+  await suggestion.click()
+  await expect(page).toHaveURL(/\/search\?q=Kantha$/)
+  await expectPageHeading(main, /^\d+ pieces? for Kantha$/)
+  expect(await pieceCount(page)).toBeGreaterThan(0)
+})
+
+// The store's own cases.
+
+test("the start's field has the focus on every visit, and the shell comes back behind it", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "from 1,024 px the header's own field searches")
+  // Next.js keeps a page the shopper left, hidden. The second visit must draw the field afresh, and
+  // the hidden start must not keep the header invisible.
+  await page.goto("/shop")
+  const searchLink = page.getByRole("banner").getByRole("link", { name: "Search", exact: true })
+  for (let visit = 1; visit <= 2; visit += 1) {
+    await searchLink.click()
+    await expect(page).toHaveURL(/\/search$/)
+    await expect(pageField(page)).toBeFocused()
+    await page.getByRole("main").getByRole("link", { name: "Cancel" }).click()
+    await expect(page).toHaveURL(/\/shop$/)
+    await expect(page.getByRole("banner")).toBeVisible()
+    await expect(page.getByRole("contentinfo")).toBeVisible()
+  }
+})
+
+test("a word typed before the stall's count comes stays in the header's field", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "below 1,024 px the header's search is an icon")
+  // The count streams in after the field. The field the shopper types in must be the one that
+  // stays.
+  await page.goto("/shop", { waitUntil: "commit" })
+  const field = page.getByRole("banner").getByRole("searchbox", { name: "Search the stall" })
+  await field.pressSequentially("kan")
+  const hint = page.getByRole("banner").getByText(/^Search \d+ pieces, crafts or districts$/)
+  await expect(hint).toHaveCount(1)
+  await expect(field).toHaveValue("kan")
+  await expect(field).toBeFocused()
+  expect((await field.boundingBox())!.height).toBe(44)
+  await expect(hint).toBeHidden()
+  await field.fill("")
+  await expect(hint).toBeVisible()
+})
+
+test("a search finds a piece by its kind, its material and its state, and a craft by its own script", async ({
+  page,
+}) => {
+  // The header's navigation names the kinds, so a shopper types them (the owner's choice).
+  for (const [term, craft] of [
+    ["textiles", /^Kantha, /],
+    ["metal", /^Dokra, /],
+    ["bengal", /./],
+    ["কাঁথা", /^Kantha, /],
+  ] as const) {
+    await page.goto(`/search?q=${encodeURIComponent(term)}`)
+    expect(await pieceCount(page), term).toBeGreaterThan(0)
+    await expect(cards(page).first().getByText(craft).first(), term).toBeVisible()
+  }
+})
+
+test("the filters keep the term, and an emptied search shows its newest pieces", async ({
+  page,
+}) => {
+  await page.goto("/search?q=kantha")
+  const main = page.getByRole("main")
+  await filtersButton(main).click()
+  const sheet = filterSheet(page)
+  await expect(sheet.getByText(/^"kantha", \d+ pieces$/)).toBeVisible()
+  await sheet.getByRole("checkbox", { name: /^Diary / }).check()
+  await sheet.getByRole("button", { name: /^Show \d+ diaries$/ }).click()
+  await expect(page).toHaveURL(/\/search\?q=kantha&type=diary$/)
+  await expect(main.getByRole("link", { name: "Remove filter: Diary" })).toHaveAttribute(
+    "href",
+    "/search?q=kantha"
+  )
+  await expect(
+    main.getByText(/^\d+ more pieces for "kantha" wait outside your filters\.$/)
+  ).toBeVisible()
+  await page.goto("/search?q=kantha&type=basket")
+  await expectPageHeading(main, "0 pieces for kantha")
+  await expect(main.getByRole("heading", { name: "Newest pieces" })).toBeVisible()
+  await expect(main.getByRole("article")).toHaveCount(4)
+  await expectNoOverflow(page)
+})
+
+test("a long word wraps inside the page, and a term with markup is only text", async ({ page }) => {
+  const main = page.getByRole("main")
+  for (const term of ["w".repeat(120), '<img src=x onerror="alert(1)">']) {
+    await page.goto(`/search?q=${encodeURIComponent(term)}`)
+    await expectPageHeading(main, `Nothing in the stall matches ${term}`)
+    await expectNoOverflow(page)
+  }
+  // An emoji at the 120th letter is dropped whole, and the page answers (the old store's Issue
+  // 668).
+  await page.goto(`/search?q=${"a".repeat(119)}${encodeURIComponent("😀")}`)
+  await expectPageHeading(main, `Nothing in the stall matches ${"a".repeat(119)}`)
+})

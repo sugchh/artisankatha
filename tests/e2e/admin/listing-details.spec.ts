@@ -6,13 +6,13 @@ import { adminApi, signInToAdmin, stockOf, type Json } from "../admin-api"
 import { choose, createDraftFan, pageStatus, save, savedFact, widgetOf } from "./listing-details"
 
 // The old store's journeys through the Listing details widget at 390 px, Admin's width, and the
-// store's own journey for the facts form and its readiness panel (ADR 0113, ADR 0114). A saved
-// fact is the owner's word (ADR 0112), so the old journeys' owner answers, origin confidence and
-// care confirmation are deleted, and a making method left blank stands where the old store's said
-// "unconfirmed". The craft is picked from the form's list of five: the old form found it by its
-// other spellings, which come with the search (slice 42). Whether the store serves a piece is read
-// from the piece's own page, since nothing asks the catalogue for a piece by its handle (ADR 0114).
-// The Cataloguer's journey waits for Admin's roles (76).
+// store's own journey for the facts form and its readiness panel (ADR 0113, ADR 0114). A saved fact
+// is the owner's word (ADR 0112), so the old journeys' owner answers, origin confidence and care
+// confirmation are deleted, and a making method left blank stands where the old store's said
+// "unconfirmed". The craft is picked from the form's list of five, where its other spellings stand
+// under its name: the old form had a box to search them (ADR 0123). Whether the store serves a
+// piece is read from the piece's own page, since nothing asks the catalogue for a piece by its
+// handle (ADR 0114). The Cataloguer's journey waits for Admin's roles (76).
 //
 // Each journey makes its pieces as drafts through the same Admin API the dashboard calls, on the
 // item type and category the operator keeps, and deletes them again.

@@ -243,7 +243,7 @@ medusaIntegrationTestRunner({
         ])
       })
 
-      it.skip("slice 42: finds an item type by the plural its record names (ADR-336)", async () => {
+      it("finds an item type by the plural its record names (ADR-336)", async () => {
         await createDiary()
         expect(handlesOf(await catalog("?q=diaries"))).toEqual(["kantha-diary"])
       })
@@ -260,7 +260,7 @@ medusaIntegrationTestRunner({
         ])
       })
 
-      it.skip("slice 42: searches with alias expansion and offers a craft for a near miss", async () => {
+      it("searches with alias expansion and offers a craft for a near miss", async () => {
         expect(handlesOf(await catalog("?q=Dhokra"))).toEqual(["dokra-owl"])
         // And a craft by its native name (ADR-336).
         expect(handlesOf(await catalog(`?q=${encodeURIComponent("কাঁথা")}`))).toEqual([
@@ -268,7 +268,6 @@ medusaIntegrationTestRunner({
         ])
         const missed = await catalog("?q=kanta")
         expect(missed.total).toBe(0)
-        // @ts-expect-error slice 42 brings the search
         expect(missed.did_you_mean).toBe("Kantha")
       })
 

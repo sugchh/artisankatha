@@ -65,6 +65,25 @@ export function pieces(count: number): string {
   return `${count} ${pieceNoun(count)}`
 }
 
+/**
+ * The search page's name: its h1 and its title before a search, and the label of every search
+ * field.
+ */
+export const SEARCH_THE_STALL = "Search the stall"
+
+/** A search field's hint: "Search 73 pieces", with no number while none is known or for sale. */
+export function searchHint(count: number | null): string {
+  return `Search ${count ? pieces(count) : "pieces"}`
+}
+
+/**
+ * A search's title: "Pieces matching kantha". Its h1 counts the pieces too, which a title doesn't
+ * read.
+ */
+export function piecesMatching(term: string): string {
+  return `Pieces matching ${term}`
+}
+
 /** A listing's description for a search engine: "Every piece in the stall, the newest first, …". */
 export function listingDescription(opening: string): string {
   return `${opening}, the newest first, each with its photograph and price.`

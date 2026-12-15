@@ -8,9 +8,10 @@ import Link from "next/link"
 import type { ComponentProps, ReactNode } from "react"
 
 import { EmptyState } from "@/components/feedback/empty-state"
-import type { Crumb } from "@/components/layout/navigation"
+import { CRUMBS, type Crumb } from "@/components/layout/navigation"
 import { PageBreadcrumb } from "@/components/layout/page-breadcrumb"
 import { PageHead } from "@/components/layout/page-head"
+import { EndPanel } from "@/components/listing/end-panel"
 import { FacetChips } from "@/components/listing/facet-chips"
 import { FacetPanel } from "@/components/listing/facet-panel"
 import { FacetPanelLive } from "@/components/listing/facet-panel-live"
@@ -26,20 +27,38 @@ import { pageContainer } from "@/lib/layout"
 import {
   appliedFilterCount,
   listingCount,
+  listingEndPanel,
   listingHref,
+  listingNoun,
   listingView,
   sheetContext,
   showPiecesLabel,
   showsFacetPanel,
+  termOf,
   withoutChip,
+  type EndPanelCopy,
   type ListingScope,
   type ListingView,
 } from "@/lib/listing"
 import { withoutArrivalBadge, type Piece } from "@/lib/piece"
 import { cn } from "@/lib/utils"
 
-/** A listing before any filter: what it holds, which the filter sheet counts within, and how many. */
-type CountedScope = ListingScope & Readonly<{ total: number }>
+/**
+ * The same listing with no filter: how many pieces it holds, which tells how many the filters leave
+ * out, and the newest of them, for a page whose filters leave none.
+ */
+export type WholeListing = Pick<Listing, "total" | "cards">
+
+/** Where an end panel's action leads, apart from the listing with its filters cleared. */
+const END_PANEL_HREFS = {
+  crafts: { pathname: CRUMBS.crafts.path },
+  shop: { pathname: CRUMBS.shop.path },
+} as const
+
+/**
+ * The cards' heading, one level under the listing's, and the newest pieces' one level under that.
+ */
+const ONE_BELOW = { h2: "h3", h3: "h4" } as const
 
 /**
  * A listing as a page: the shop, and each kind of piece. The trail, then the listing's name as the
@@ -54,6 +73,8 @@ export function ListingPage({
   filters,
   sort,
   catalogue,
+  whole,
+  stall,
   scope,
   wayOn,
 }: {
@@ -68,11 +89,14 @@ export function ListingPage({
   /** The sort order the cards are in. */
   sort: CatalogSort
   catalogue: Listing
-  scope: CountedScope
+  whole: WholeListing
+  /** The whole stall, which the end panel leads on to. */
+  stall: Pick<Listing, "total" | "facets">
+  scope: ListingScope
   /** Where a listing with no pieces and no filter sends the shopper. */
   wayOn: WayOn
 }) {
-  const view = listingView({ path: page.path, filters, sort, catalogue })
+  const view = listingView({ path: page.path, scope, filters, sort, catalogue })
   const { cards } = catalogue
   return (
     <div className={`${pageContainer} pt-4 pb-12 lg:pt-6`}>
@@ -86,13 +110,21 @@ export function ListingPage({
           <ListingForm
             view={view}
             catalogue={catalogue}
-            scope={scope}
+            whole={whole}
             // The shop's line in the filter sheet counts its pieces alone. A category's names it.
             name={scope.kind === "stall" ? null : page.name}
             count={listingCount(catalogue, view.applied)}
             // The batch's chip says when its pieces arrived, so their cards don't.
             cards={view.batch ? cards.map(withoutArrivalBadge) : cards}
             as="h2"
+            end={listingEndPanel({
+              category: scope.kind === "category" ? page.name : null,
+              outside: whole.total - catalogue.total,
+              total: whole.total,
+              store: stall.total,
+              crafts: stall.facets.craft.map(({ label }) => label),
+              noun: listingNoun(catalogue, view.applied, 1),
+            })}
           />
         )}
       </div>
@@ -102,25 +134,27 @@ export function ListingPage({
 
 /**
  * The listing: one form that holds the toolbar with the count, the chips, Filters and Sort, the
- * facet panel, the cards and the pages. It stands under the shop's and a category's h1, and is a
- * section of a craft's page (craft-pieces.tsx). What differs between them comes in from the page:
- * the count, the cards and what follows them.
+ * facet panel, the cards and the pages, then the end panel after the last of them. It stands under
+ * the h1 of the shop, of a category and of a search (search-page.tsx), and is a section of a
+ * craft's page (craft-pieces.tsx). What differs between them comes in from the page: the count, the
+ * cards and the end panel's words.
  */
 export function ListingForm({
   view,
   catalogue,
-  scope,
+  whole,
   name,
   count,
   countFirst = false,
+  line,
   cards,
   as,
   photoFetch,
-  children,
+  end,
 }: {
   view: ListingView
   catalogue: Listing
-  scope: CountedScope
+  whole: WholeListing
   /** What the filter sheet's line names the listing. Null for the shop, whose line only counts. */
   name: string | null
   /** How many pieces match, in words or as the heading they stand under. */
@@ -130,21 +164,24 @@ export function ListingForm({
    * does. Under a page's h1 it stands below them, by the cards (ADR 0062).
    */
   countFirst?: boolean
+  /** What a search says beside Sort: the crafts its pieces come from. */
+  line?: string | null
   /** The page's cards, without what the page already says of them. */
   cards: readonly Piece[]
   /** The level of the cards' names, one under the heading they stand under. */
   as: "h2" | "h3"
   /** When each card fetches its photograph: by default as a grid that opens in the first screen. */
   photoFetch?: ComponentProps<typeof PieceGrid>["photoFetch"]
-  /** What follows the cards and the pages. */
-  children?: ReactNode
+  /** What the panel after the listing's last piece says. */
+  end: EndPanelCopy
 }) {
-  const { path, sort, groups, batch, applied, chips, cleared } = view
+  const { path, scope, sort, groups, batch, applied, chips, cleared } = view
+  const term = termOf(scope)
   const ticked = appliedFilterCount(groups)
   const panel = showsFacetPanel(ticked, catalogue.total)
   // The state the address asks for. The panel is drawn afresh for each one.
-  const state = listingSearch({ ...applied, sort, page: catalogue.page })
-  const hrefFor = (state: Partial<ListingState>) => listingHref(path, state)
+  const state = listingSearch({ ...applied, sort, page: catalogue.page }, term)
+  const hrefFor = (state: Partial<ListingState>) => listingHref(path, state, term)
   const empty = catalogue.total === 0
   return (
     // The listing is one plain HTML form with no method, so the browser sends it with GET: a
@@ -162,7 +199,9 @@ export function ListingForm({
       action={path}
       className={panel ? "xl:grid xl:grid-cols-12 xl:grid-rows-[auto_1fr] xl:gap-x-6" : undefined}
     >
-      {/* The batch is a field of the form too, so a sort or a tick keeps the batch's pieces. */}
+      {/* A search's term and the batch are fields of the form too, so a sort or a tick keeps the
+          search's or the batch's pieces. */}
+      {term === undefined ? null : <input type="hidden" name="q" value={term} />}
       {batch ? <input type="hidden" name="batch" value={batch.handle} /> : null}
       <div
         className={cn(
@@ -170,15 +209,20 @@ export function ListingForm({
           panel ? "gap-y-5 xl:col-start-4 xl:col-end-13 xl:row-start-1" : "gap-y-3"
         )}
       >
-        {/* The page's one status. It stays the same element when a sort changes the page,
-            so a screen reader reads the new sort order out. The eye reads it on the pill. */}
+        {/* The page's one status. A search's h1 shows the count, so there it is a screen
+            reader's alone. It stays the same element when a sort changes the page, so a screen
+            reader reads the new sort order out. The eye reads it on the pill. */}
         <div
           role="status"
-          className={cn("font-bold", panel && countFirst && "max-xl:order-first max-xl:basis-full")}
+          className={cn(
+            term === undefined ? "font-bold" : "sr-only",
+            panel && countFirst && "max-xl:order-first max-xl:basis-full"
+          )}
         >
           {count}
           <span className="sr-only">{`, ${sortPhrase(sort)}`}</span>
         </div>
+        {line ? <p className="min-w-0 flex-[1_1_8rem] text-dust">{line}</p> : null}
         {/* After the count and before the pills, so a keyboard meets the chips first. */}
         {chips.length > 0 ? (
           <FacetChips
@@ -209,7 +253,7 @@ export function ListingForm({
                   total: catalogue.total,
                   label: showPiecesLabel(catalogue, applied),
                 },
-                context: sheetContext(name, scope.total),
+                context: sheetContext(name, whole.total),
                 scope,
                 batch: applied.batch,
               }}
@@ -232,20 +276,24 @@ export function ListingForm({
       <div className={cn("mt-8", panel && "xl:col-start-4 xl:col-end-13 xl:row-start-2")}>
         {empty ? (
           // The filters matched nothing: the chips above say which, and one action clears them.
-          <EmptyState
-            as={as}
-            heading="No pieces match these filters"
-            sentence={
-              chips.length > 0
-                ? "Remove a filter above, or clear them all."
-                : "Clear the filters to see every piece."
-            }
-            action={
-              <Link href={cleared} className={buttonVariants({ variant: "outline" })}>
-                Clear all filters
-              </Link>
-            }
-          />
+          // Then the listing's newest pieces, so the page never ends on an empty panel.
+          <>
+            <EmptyState
+              as={as}
+              heading="No pieces match these filters"
+              sentence={
+                chips.length > 0
+                  ? "Remove a filter above, or clear them all."
+                  : "Clear the filters to see every piece."
+              }
+              action={
+                <Link href={cleared} className={buttonVariants({ variant: "outline" })}>
+                  Clear all filters
+                </Link>
+              }
+            />
+            <NewestPieces pieces={whole.cards} as={as} besidePanel={panel} />
+          </>
         ) : (
           <>
             <PieceGrid pieces={cards} as={as} besidePanel={panel} photoFetch={photoFetch} />
@@ -256,10 +304,46 @@ export function ListingForm({
                 hrefFor={(to) => hrefFor({ ...applied, sort, page: to })}
               />
             ) : null}
-            {children}
+            {catalogue.page < catalogue.page_count ? null : (
+              <EndPanel
+                copy={end}
+                href={end.action.to === "clear" ? cleared : END_PANEL_HREFS[end.action.to]}
+              />
+            )}
           </>
         )}
       </div>
     </form>
+  )
+}
+
+/** How many of the newest pieces stand under an empty result: one row from 768 px. */
+const NEWEST = 4
+
+/** The newest of these pieces as one row, under an empty result. Nothing when there are none. */
+function NewestPieces({
+  pieces,
+  as: Heading,
+  besidePanel,
+}: {
+  pieces: readonly Piece[]
+  as: "h2" | "h3"
+  besidePanel: boolean
+}) {
+  if (pieces.length === 0) return null
+  return (
+    <section aria-labelledby="newest-heading" className="mt-12">
+      <Heading id="newest-heading" className="text-h3">
+        Newest pieces
+      </Heading>
+      <PieceGrid
+        pieces={pieces.slice(0, NEWEST)}
+        as={ONE_BELOW[Heading]}
+        layout="four"
+        besidePanel={besidePanel}
+        photoFetch={() => "lazy"}
+        className="mt-6"
+      />
+    </section>
   )
 }

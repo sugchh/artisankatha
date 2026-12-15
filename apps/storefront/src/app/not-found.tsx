@@ -5,22 +5,25 @@ import { Suspense } from "react"
 
 import { JUST_IN_ROW, JustInRow } from "@/components/editorial/just-in"
 import { CRAFTS_OF_INDIA, KINDS, NEW_IN } from "@/components/layout/navigation"
+import { CountedSearchField } from "@/components/layout/search-field"
 import { FLUSH, buttonVariants, pillLink } from "@/components/ui/button-variants"
+import { SEARCH_THE_STALL } from "@/lib/copy"
 import { readNewest } from "@/lib/data/pieces"
 import { pageContainer } from "@/lib/layout"
+import { SEARCH_PATH } from "@/lib/search"
 
 export const metadata: Metadata = { title: "Page not found" }
 
-// The ways on, in the old store's order. Help and contact joins with its page, so no link leads to
-// a page this store doesn't build yet (ADR 0041). The search field joins with search, and the
-// lead's "Search the stall" with it.
+// The ways on, in the old store's order, after the search field. Help and contact joins with its
+// page, so no link leads to a page this store doesn't build yet (ADR 0041).
 const WAYS_ON = [NEW_IN, CRAFTS_OF_INDIA]
 
 /**
  * What a shopper sees at an address the store doesn't have, and for a piece it doesn't hold: what
- * happened, then ways on. On a phone, whose header folds the kinds into its menu, the four kinds
- * as pills. "Just in at the stall" ends the page with the four newest pieces. Everything above it
- * is drawn without a read, so it never waits for Medusa, and a failed read leaves the row out.
+ * happened, a search field, then ways on. On a phone, whose header folds the kinds into its menu,
+ * the four kinds as pills. "Just in at the stall" ends the page with the four newest pieces.
+ * Everything above it is drawn without a read, so it never waits for Medusa, and a failed read
+ * leaves the row out.
  */
 export default function NotFound() {
   return (
@@ -28,8 +31,27 @@ export default function NotFound() {
       <div className={`${pageContainer} pt-10 md:pt-16 lg:pt-24`}>
         <h1 className="text-display text-kajal">This page has wandered off</h1>
         <p className="mt-4 max-w-measure text-lead text-kajal lg:mt-6">
-          The link may be old, or the page may have moved. Start from one of these.
+          The link may be old, or the page may have moved. Search the stall, or start from one of
+          these.
         </p>
+        {/* From 1,024 px the header's form is on the page too, so this one has a name of its
+            own. */}
+        <search aria-label={SEARCH_THE_STALL}>
+          <form action={SEARCH_PATH} className="mt-8 flex gap-3">
+            <CountedSearchField
+              id="not-found-search"
+              height="tall"
+              className="min-w-0 flex-1 md:max-w-measure"
+            />
+            {/* On a phone the keyboard's Search sends it. */}
+            <button
+              type="submit"
+              className={`${buttonVariants({ variant: "outline", size: "lg" })} max-md:hidden`}
+            >
+              Search
+            </button>
+          </form>
+        </search>
         <ul role="list" className={`mt-6 flex flex-wrap gap-x-4 ${FLUSH}`}>
           {WAYS_ON.map((way) => (
             <li key={way.label}>

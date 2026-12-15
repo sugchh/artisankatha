@@ -111,11 +111,26 @@ describe("GET /api/listing-count", () => {
     expect(read).not.toHaveBeenCalled()
   })
 
-  it.skip("slice 42: counts a search's choices within its term, and the batch the form carries", async () => {
+  it("counts a search's choices within its term, and the batch the form carries", async () => {
     read.mockResolvedValue(answer(0))
-    const response = await get("scope=search&q=kantha&batch=arrived-kantha&craft=sabai")
-    expect(read).toHaveBeenCalledWith({ q: "kantha", craft: ["sabai"], batch: "arrived-kantha" })
-    expect(await response.json()).toEqual({ total: 0 })
+    const response = await get("q=kantha&batch=arrived-kantha&craft=sabai")
+    expect(read).toHaveBeenCalledWith({
+      q: "kantha",
+      craft: ["sabai"],
+      type: [],
+      price: [],
+      batch: "arrived-kantha",
+    })
+    expect(await response.json()).toEqual({ total: 0, label: "No pieces match" })
+  })
+
+  it("reads a search's term as its page does, and answers 404 for none", async () => {
+    read.mockResolvedValue(answer(3))
+    await get("q=%20kantha%20")
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({ q: "kantha" }))
+    read.mockClear()
+    expect((await get("q=%20")).status).toBe(404)
+    expect(read).not.toHaveBeenCalled()
   })
 
   it("says that nothing matches", async () => {

@@ -13,14 +13,14 @@ import { pageContainer } from "@/lib/layout"
 import { railTiles } from "@/lib/type-rail"
 import { cn } from "@/lib/utils"
 
-// The Shop by type rail (DESIGN.md, Shop by type): under the header of the home, the shop and each
-// kind of piece, the item types with pieces for sale, most sold first, in one row that never
-// scrolls. A row shows as many types as fit, then All types, which opens every type A to Z.
-// lib/type-rail.ts says how many tiles the row must hold for each tile to show, and the classes
-// below ask the row: the navigation is a container, and each tile is hidden until the container is
-// as wide as that many tiles. So the server writes one row for every screen, and no script measures
-// it. A hidden tile's photograph waits, and a photograph that waits in a hidden box is never
-// fetched.
+// The Shop by type rail (DESIGN.md, Shop by type): under the header of the home, the shop, each
+// kind of piece and the search page, the item types with pieces for sale, most sold first, in one
+// row that never scrolls. A row shows as many types as fit, then All types, which opens every type
+// A to Z. lib/type-rail.ts says how many tiles the row must hold for each tile to show, and the
+// classes below ask the row: the navigation is a container, and each tile is hidden until the
+// container is as wide as that many tiles. So the server writes one row for every screen, and no
+// script measures it. A hidden tile's photograph waits, and a photograph that waits in a hidden box
+// is never fetched.
 //
 // An item is wider than its square, so that a name keeps its words whole. The first and the last
 // hang half the difference past the row's ends, so the first square starts on the content's left
@@ -101,17 +101,19 @@ const A_TO_Z = new Intl.Collator("en-IN")
 export function TypeRail({
   types,
   marked,
+  className,
 }: {
   /** The stall's item types with pieces for sale, in the catalogue's order, most sold first. */
   types: readonly TileType[]
   /** The type whose page this is, or null when the page is no one type's. */
   marked: string | null
+  className?: string
 }) {
   const tiles = railTiles(types, marked)
   if (tiles.length === 0) return null
   const row: CSSProperties & Record<"--types", number> = { "--types": types.length }
   return (
-    <nav aria-label="Shop by type" className={`${pageContainer} @container pt-6 pb-2`}>
+    <nav aria-label="Shop by type" className={cn(pageContainer, "@container pt-6 pb-2", className)}>
       <ul style={row} className={ROW}>
         {tiles.map(({ type, from }) => (
           <li key={type.key} className={cn(from > 1 && "hidden", FROM[from]?.show)}>

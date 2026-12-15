@@ -49,15 +49,19 @@ Every published piece that a shopper can browse.
 _Avoid_: Inventory, product list
 
 **Listing**:
-One page of pieces that a shopper browses: the shop, one kind of piece or one craft's pieces, narrowed by its filters, in one order. In code the backend's `GET /store/catalog` answers it, and the storefront's `readCatalog` reads it.
+One page of pieces that a shopper browses: the shop, one kind of piece, one craft's pieces or what a search found, narrowed by its filters, in one order. In code the backend's `GET /store/catalog` answers it, and the storefront's `readCatalog` reads it.
 _Avoid_: Product list, PLP, search results when no search was made
 
+**Search**:
+The listing of the pieces that hold every word of a term a shopper types, at `/search?q=`. It reads a piece's title and subtitle, its craft in any of its accepted spellings, its item type, its kind, its materials, its place and its SKUs. Before a term the page is the **search start**. In code the backend's `resolveCatalog` finds the pieces by their search text (ADR 0123).
+_Avoid_: Query in copy, lookup, filter (a filter narrows a listing)
+
 **End panel**:
-The panel after a listing's last piece, which says how many pieces wait outside its filters, or what else the stall holds, and offers the one way to them. A craft page's listing closes with it. In code it is `components/listing/end-panel.tsx`.
+The panel after a listing's last piece, which says how many pieces wait outside its filters, or what else the stall holds, and offers the one way to them. Every listing closes with it. In code it is `components/listing/end-panel.tsx`.
 _Avoid_: Load more, footer banner, cross-sell
 
 **Craft**:
-A named craft tradition, such as Kantha, Dokra, Sabai or Pattachitra, with its name in its own script and the places it is at home. Every piece belongs to exactly one craft, and each craft has its own page. In code the list is `CRAFTS` in the shared `vocab/crafts.ts`, and a new craft joins it only with the owner's approval.
+A named craft tradition, such as Kantha, Dokra, Sabai or Pattachitra, with its other accepted spellings, its name in its own script and the places it is at home. Every piece belongs to exactly one craft, and each craft has its own page. In code the list is `CRAFTS` in the shared `vocab/crafts.ts`, and a new craft joins it only with the owner's approval.
 _Avoid_: Category, art form, technique
 
 **Crafts of India**:
@@ -121,7 +125,7 @@ What a piece is as an object: a saree, a diary, a hand fan. Every piece has one.
 _Avoid_: Category (a kind of piece, such as Textiles), product kind
 
 **Shop by type**:
-The row under the header of the home, the shop and each kind of piece: the item types with pieces for sale, most sold first, as many as the screen's width fits, then All types, which opens every type from A to Z. In code `lib/type-rail.ts` chooses its tiles and `components/listing/type-rail.tsx` draws them.
+The row under the header of the home, the shop, each kind of piece and the search: the item types with pieces for sale, most sold first, as many as the screen's width fits, then All types, which opens every type from A to Z. In code `lib/type-rail.ts` chooses its tiles and `components/listing/type-rail.tsx` draws them.
 _Avoid_: Craft rail, category carousel, quick links
 
 **Listing details**:

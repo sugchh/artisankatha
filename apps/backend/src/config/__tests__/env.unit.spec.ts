@@ -25,14 +25,13 @@ import {
 const marked = (field: string) => `${BUSINESS_PLACEHOLDER_MARKER}: ${field}`
 const markedRecord = (): Business => ({
   ...BUSINESS,
-  // @ts-expect-error slice 26: the record holds its cash part alone until the store is set up from it
   legal_name: marked("legal name"),
   gstin: marked("GSTIN"),
   // @ts-expect-error slice 26: as above
   registered_address: { ...BUSINESS.registered_address, line1: marked("registered address line") },
   // @ts-expect-error slice 26: as above
   grievance_officer: { ...BUSINESS.grievance_officer, email: marked("grievance officer email") },
-  // @ts-expect-error slice 26: as above
+  // @ts-expect-error slice 46: the record holds none of these until a page shows them
   support: { ...BUSINESS.support, email: marked("support email") },
   shiprocket_pickup_location: marked("Shiprocket pickup location name"),
 })

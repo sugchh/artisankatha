@@ -6,6 +6,7 @@ import { GST_RATE_CLASSES } from "../gst"
 import {
   CATALOG_FACET_PHOTOS,
   CATALOG_FACET_VALUES_MAX,
+  CATALOG_QUERY_MAX,
   CATALOG_SORTS,
   CATALOG_VALUE_MAX,
 } from "../catalogue/listing"
@@ -19,9 +20,9 @@ import { repeatable } from "./query"
 // answer (ADR 0110), and what a piece's own page gets from GET /store/catalog/products/:handle
 // (ADR 0114). The backend types its answer with these schemas, and the storefront
 // parses the answer with the same ones, so the two apps can't drift apart. The old store's
-// contract is larger: its search and a post's pieces join this one with the lessons that build
-// them, as the facts table grows by lesson (ADR 0109). zod drops a key a schema doesn't name, so an
-// answer with more keys still parses. No answer says how many of anything the store sold: the
+// contract is larger: a post's pieces join this one with the lesson that builds them, as the facts
+// table grows by lesson (ADR 0109). zod drops a key a schema doesn't name, so an answer with more
+// keys still parses. No answer says how many of anything the store sold: the
 // backend puts the crafts and item types in order by it, and only the order leaves the backend.
 
 // A listing's numbers live in catalogue/listing.ts, which the browser can import without zod. The
@@ -41,13 +42,15 @@ const facetValues = repeatable(CATALOG_FACET_VALUES_MAX, CATALOG_VALUE_MAX)
 const handle = z.string().trim().min(1).max(CATALOG_VALUE_MAX)
 
 /**
- * What a listing asks for. A part left out takes its default: no category, batch or craft is the
- * whole stall, no tick filters nothing, the newest come first, on the first page. The storefront
- * reads a shopper's address leniently and asks with a clean query, so the backend is strict: an
- * unknown order, a page below one, an empty value, a value over 100 characters or more than 20
- * values in one facet is refused with 400.
+ * What a listing asks for. A part left out takes its default: no term, category, batch or craft is
+ * the whole stall, no tick filters nothing, the newest come first, on the first page. The
+ * storefront reads a shopper's address leniently and asks with a clean query, so the backend is
+ * strict: an unknown order, a page below one, an empty term or value, a term over 120 characters, a
+ * value over 100 or more than 20 values in one facet is refused with 400.
  */
 export const CatalogQuery = z.object({
+  /** A search's term: the listing holds only the pieces that hold every word of it. */
+  q: z.string().trim().min(1).max(CATALOG_QUERY_MAX).optional(),
   /** A category's handle: the listing holds only the pieces in it. */
   category: handle.optional(),
   /** An arrival batch's handle: the listing holds only the pieces in it. */
@@ -179,6 +182,7 @@ export const CatalogResult = z.object({
   /** Every arrival batch with a shown piece, the newest first, whatever the listing's scope. */
   batches: z.array(CatalogBatch),
   applied: z.object({
+    q: z.string().nullable(),
     category: z.string().nullable(),
     batch: z.string().nullable(),
     in_craft: z.string().nullable(),
@@ -187,6 +191,11 @@ export const CatalogResult = z.object({
     price: z.array(z.string()),
     sort: z.enum(CATALOG_SORTS),
   }),
+  /**
+   * The name of the craft a search with no piece probably meant: "Kantha" for "kanta". Null when
+   * the search found a piece or is close to no craft, and for a listing that is no search.
+   */
+  did_you_mean: z.string().nullable(),
 })
 export type CatalogResultDTO = z.infer<typeof CatalogResult>
 
@@ -269,7 +278,8 @@ export type CatalogProductDTO = z.infer<typeof CatalogProductResponse>
 
 /**
  * A shown piece as the backend's copy of the catalogue keeps it (ADR 0110, ADR 0114): its card,
- * what a listing scopes, filters and sorts it by, its arrival batch, and its own page's parts. The
+ * what a listing scopes, searches, filters and sorts it by, its arrival batch, and its own page's
+ * parts. The
  * backend checks the copy against this schema when it reads it back from Redis, so a copy an older
  * backend wrote is loaded afresh.
  */
@@ -282,6 +292,8 @@ export const CatalogShownPiece = z.object({
   /** The handles of the piece's public categories, in Admin's order. */
   categories: z.array(z.string()).readonly(),
   batch: CatalogProductResponse.shape.batch,
+  /** Every word a search finds the piece by, folded, in one text (the backend's `searchTextOf`). */
+  search_text: z.string(),
   product: CatalogProductResponse.shape.product,
   variants: CatalogProductResponse.shape.variants,
   facts: CatalogProductResponse.shape.facts,

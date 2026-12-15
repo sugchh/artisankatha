@@ -589,10 +589,9 @@ test("the address filters a listing by price band and item type, and each page's
   await expectCanonical(page, "/shop/home-and-living", false)
 })
 
-// The lines of the old category journey above that wait, moved here whole (ADR 0055): the
-// listing's filters come with slice 4, and the brand card and the end panel with it. The form's
-// own line went back into the journey with lesson 53 (ADR 0057).
-test.skip("slice 4: a category's listing has its filters from twelve pieces, the brand card and the end panel", async ({
+// The lines of the old category journey above that waited for their parts (ADR 0055): the filters,
+// the brand card and the end panel.
+test("a category's listing has its filters from twelve pieces, the brand card and the end panel", async ({
   page,
 }) => {
   await page.goto("/shop/textiles")
@@ -816,7 +815,9 @@ test("a chip removes its filter, and a filter that matches nothing says so and c
   await expect(main.getByRole("status")).toHaveText(/^0 diaries/)
   await expect(chips.getByRole("link")).toHaveText(["Diary", "₹10,000 and over"])
   await expect(main.getByRole("link", { name: "Clear all filters" })).toHaveCount(1)
-  await expect(cards(page)).toHaveCount(0)
+  // No card matches, so the four newest of the shop stand under the empty state (ADR 0123).
+  await expect(main.getByRole("heading", { name: "Newest pieces" })).toBeVisible()
+  await expect(cards(page)).toHaveCount(4)
   await expectNoOverflow(page)
   await expectAccessible(page)
   if (!isMobile) {

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   CATALOG_FACET_PHOTOS,
   CATALOG_PAGE_SIZE,
+  CATALOG_QUERY_MAX,
   CatalogCard,
   CatalogProductResponse,
   CatalogQuery,
@@ -48,6 +49,15 @@ describe("CatalogQuery", () => {
       "prod_01JCART",
     ])
     expect(CatalogQuery.safeParse({ id: "" }).success).toBe(false)
+  })
+
+  // The store's own: the old contract took an empty term as no search.
+  it("reads a search's term, trimmed, and refuses an empty one and one past 120 characters", () => {
+    expect(CatalogQuery.parse({ q: " kantha saree " }).q).toBe("kantha saree")
+    expect(CatalogQuery.parse({}).q).toBeUndefined()
+    expect(CatalogQuery.safeParse({ q: " " }).success).toBe(false)
+    expect(CatalogQuery.safeParse({ q: "a".repeat(CATALOG_QUERY_MAX) }).success).toBe(true)
+    expect(CatalogQuery.safeParse({ q: "a".repeat(CATALOG_QUERY_MAX + 1) }).success).toBe(false)
   })
 
   it("refuses an unknown sort, a page below one and an empty facet value", () => {
@@ -280,6 +290,7 @@ describe("the store's own catalogue contract", () => {
         },
       ],
       applied: {
+        q: null,
         category: null,
         batch: null,
         in_craft: null,
@@ -288,6 +299,7 @@ describe("the store's own catalogue contract", () => {
         price: [],
         sort: "newest",
       },
+      did_you_mean: null,
     }
     expect(CatalogResult.parse(result)).toEqual(result)
   })

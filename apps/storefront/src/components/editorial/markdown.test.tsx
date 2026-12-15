@@ -1,4 +1,3 @@
-// @ts-expect-error slice 46: the policies and Help link WhatsApp from the business record
 import { BUSINESS, whatsAppHref } from "@artisankatha/shared"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"

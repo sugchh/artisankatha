@@ -99,6 +99,8 @@ describe("a kind of piece's page", () => {
           page: 1,
         },
       ],
+      // The end panel leads on to the rest of the stall, and counts it.
+      [],
     ])
   })
 
@@ -134,6 +136,8 @@ describe("a kind of piece's page", () => {
           page: 1,
         },
       ],
+      // The end panel leads on to the rest of the stall, and counts it.
+      [],
     ])
   })
 
@@ -153,6 +157,7 @@ describe("a kind of piece's page", () => {
           page: 1,
         },
       ],
+      [],
       // The line names every piece the category holds: "Textiles, 18 pieces".
       [{ category: "textiles" }],
     ])
@@ -198,6 +203,31 @@ describe("a kind of piece's page", () => {
     expect(markup).not.toMatch(/\d+ pieces?</)
   })
 
+  // The old listing page's two cases of a category, with their words.
+  it("closes its last page with the rest of the stall, and no end panel before it", async () => {
+    read.mockImplementation(async (query = {}) =>
+      query.category ? answer([piece(1)], 5) : answer([piece(1)], 73)
+    )
+    const markup = await open("textiles")
+    expect(markup).toContain("That&#x27;s every piece in Textiles")
+    expect(markup).toContain("68 more pieces wait in the rest of the stall.")
+    expect(markup).toMatch(/<a href="\/shop"[^>]*>See all 73 pieces<\/a>/)
+
+    read.mockResolvedValue(answer([piece(1)], 30))
+    expect(await open("textiles")).not.toContain("That&#x27;s every")
+  })
+
+  it("names the one item type it filters by in the end panel's title, and counts the category's pieces", async () => {
+    const facets = { craft: [], type: [typeValue("Diary", 9, { plural: "diaries" })], price: [] }
+    read.mockImplementation(async (query = {}) =>
+      query.type ? { ...answer([piece(1)], 9), facets } : answer([piece(1)], 60)
+    )
+    const markup = await open("textiles", { type: "diary" })
+    expect(markup).toContain("That&#x27;s every diary that matches")
+    expect(markup).toContain("51 more pieces in Textiles wait outside your filters.")
+    expect(markup).toMatch(/<a href="\/shop\/textiles"[^>]*>See all 60 pieces in Textiles<\/a>/)
+  })
+
   it("keeps the category in each page's link, and is not found past its last page", async () => {
     read.mockResolvedValue(answer([piece(25)], 36, 2))
     const markup = await open("textiles", { page: "2" })
@@ -214,6 +244,8 @@ describe("a kind of piece's page", () => {
           page: 2,
         },
       ],
+      // The end panel leads on to the rest of the stall, and counts it.
+      [],
     ])
     expect(markup).toContain("Page 2 of 2")
     expect(markup).toMatch(/<a href="\/shop\/textiles"[^>]*data-slot="pagination-previous"/)

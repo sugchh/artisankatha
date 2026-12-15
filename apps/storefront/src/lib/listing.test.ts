@@ -20,6 +20,7 @@ import {
   sortedAddress,
   listedBatch,
   listingCount,
+  listingEndPanel,
   listingNoun,
   listingView,
   scopeQuery,
@@ -29,11 +30,11 @@ import {
   type AppliedFilters,
 } from "./listing"
 
-// The store's own file until the old lib/listing.test.ts comes whole with slice 42 (ADR 0110): it
-// imports the old catalogue answer's fixtures. pageWindow's cases are the old file's, word for
-// word. hasPage is the store's own: the old listing page writes the rule inline. The panel's cases
-// are the old file's, and the one for a value the answer doesn't list says the opposite of the old
-// one, by the owner's choice (ADR 0062). The chips' cases are the store's own: the old ones read a
+// The old store's lib/listing.test.ts, case by case over the store's own functions (ADR 0123 says
+// where each one went). pageWindow's cases and the end panel's are the old file's, word for word.
+// hasPage is the store's own: the old listing page writes the rule inline. The panel's cases are
+// the old file's, and the one for a value the answer doesn't list says the opposite of the old one,
+// by the owner's choice (ADR 0062). The chips' cases are the store's own: the old ones read a
 // chip's name from the address too (ADR 0063). The filter sheet's cases are the store's own: the
 // old sheet sent the panel's form (ADR 0064). What a listing counts is the old file's: "9 diaries"
 // under one item type. The count route's address is the store's own: the old one names a scope of
@@ -332,6 +333,7 @@ describe("listingView", () => {
   const view = (filters: AppliedFilters = asked, over: Parameters<typeof listing>[1] = {}) =>
     listingView({
       path: "/crafts/kantha#pieces",
+      scope: { kind: "craft", handle: "kantha" },
       filters,
       sort: "price_asc",
       catalogue: listing([], { total: 9, facets, batches: [arrived], ...over }),
@@ -608,5 +610,135 @@ describe("a tick in the panel", () => {
 
   it("asks for the bare listing once the last box is unticked", () => {
     expect(panelAddress("/shop", form(["sort", "newest"]), "newest")).toBe("/shop")
+  })
+})
+
+// The old file's cases of a search, over the store's own functions, then the store's own of a tick.
+describe("a search's listing", () => {
+  const search = { kind: "search", term: "kantha stole" } as const
+  const dokra = { ...none, craft: ["dokra"] }
+
+  it("asks the catalogue for the pieces that hold its term, with every facet still on offer", () => {
+    expect(scopeQuery(search)).toEqual({ q: "kantha stole" })
+  })
+
+  it("keeps its term in every address: the sheet's, a tick's, the count's and the cleared listing's", () => {
+    expect(filteredAddress("/search", dokra, "price_asc", search.term)).toBe(
+      "/search?q=kantha%20stole&craft=dokra&sort=price_asc"
+    )
+    expect(countAddress(search, dokra)).toBe("/api/listing-count?q=kantha+stole&craft=dokra")
+    const fields = new FormData()
+    fields.append("q", "kantha stole")
+    fields.append("craft", "dokra")
+    expect(panelAddress("/search", fields, "newest")).toBe("/search?q=kantha%20stole&craft=dokra")
+    expect(sortedAddress("/search", fields, "price_asc")).toBe(
+      "/search?q=kantha+stole&craft=dokra&sort=price_asc"
+    )
+    const view = listingView({
+      path: "/search",
+      scope: search,
+      filters: dokra,
+      sort: "newest",
+      catalogue: listing(),
+    })
+    expect(view.cleared).toEqual({ pathname: "/search", search: "?q=kantha%20stole" })
+  })
+})
+
+describe("listingEndPanel", () => {
+  const crafts = ["Kantha", "Dokra", "Sabai", "Pattachitra", "Chhau mask making"]
+
+  it("closes the shop with the crafts of the stall and the way to them", () => {
+    expect(
+      listingEndPanel({ category: null, outside: 0, total: 73, store: 73, crafts, noun: "piece" })
+    ).toEqual({
+      title: "That's every piece in the stall",
+      line: "5 crafts: Kantha, Dokra, Sabai, Pattachitra and Chhau mask making.",
+      action: { to: "crafts", label: "See all crafts" },
+    })
+    expect(
+      listingEndPanel({
+        category: null,
+        outside: 0,
+        total: 2,
+        store: 2,
+        crafts: ["Kantha"],
+        noun: "piece",
+      }).line
+    ).toBe("1 craft: Kantha.")
+    expect(
+      listingEndPanel({ category: null, outside: 0, total: 2, store: 2, crafts: [], noun: "piece" })
+        .line
+    ).toBe(null)
+  })
+
+  it("closes a category with how many pieces wait in the rest of the stall, and the way to all of them", () => {
+    expect(
+      listingEndPanel({
+        category: "Home and living",
+        outside: 0,
+        total: 36,
+        store: 73,
+        crafts,
+        noun: "piece",
+      })
+    ).toEqual({
+      title: "That's every piece in Home and living",
+      line: "37 more pieces wait in the rest of the stall.",
+      action: { to: "shop", label: "See all 73 pieces" },
+    })
+    expect(
+      listingEndPanel({ category: "Art", outside: 0, total: 72, store: 73, crafts, noun: "piece" })
+        .line
+    ).toBe("1 more piece waits in the rest of the stall.")
+    // A category that is the whole stall has nowhere else to send the shopper but the crafts.
+    expect(
+      listingEndPanel({ category: "Art", outside: 0, total: 73, store: 73, crafts, noun: "piece" })
+    ).toEqual({
+      title: "That's every piece in Art",
+      line: null,
+      action: { to: "crafts", label: "See all crafts" },
+    })
+  })
+
+  it("says how many of the scope's pieces wait outside the filters, and leads to all of them", () => {
+    expect(
+      listingEndPanel({ category: null, outside: 26, total: 73, store: 73, crafts, noun: "piece" })
+    ).toEqual({
+      title: "That's every piece that matches",
+      line: "26 more pieces wait outside your filters.",
+      action: { to: "clear", label: "See all 73 pieces" },
+    })
+    expect(
+      listingEndPanel({
+        category: "Home and living",
+        outside: 1,
+        total: 36,
+        store: 73,
+        crafts,
+        noun: "piece",
+      })
+    ).toEqual({
+      title: "That's every piece that matches",
+      line: "1 more piece in Home and living waits outside your filters.",
+      action: { to: "clear", label: "See all 36 pieces in Home and living" },
+    })
+  })
+
+  it("names the item type the listing counts in the title, and keeps its line and action", () => {
+    expect(
+      listingEndPanel({
+        category: "Home and living",
+        outside: 27,
+        total: 36,
+        store: 73,
+        crafts,
+        noun: "diary",
+      })
+    ).toEqual({
+      title: "That's every diary that matches",
+      line: "27 more pieces in Home and living wait outside your filters.",
+      action: { to: "clear", label: "See all 36 pieces in Home and living" },
+    })
   })
 })

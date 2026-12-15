@@ -19,9 +19,21 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }))
-vi.mock("@/lib/data/pieces", () => ({ readNewest: () => new Promise(() => {}) }))
+vi.mock("@/lib/data/pieces", () => ({
+  readNewest: () => new Promise(() => {}),
+  readPieceCount: () => new Promise(() => {}),
+}))
 
 describe("the not-found page", () => {
+  it("has a search field under its words, whose button a phone leaves to its keyboard", () => {
+    const html = renderToStaticMarkup(<NotFound />)
+
+    expect(html).toContain("Search the stall, or start from one of these.")
+    expect(html).toMatch(
+      /<search aria-label="Search the stall"><form [^>]*action="\/search">.*<input [^>]*id="not-found-search"[^>]*>.*<button type="submit" class="[^"]*max-md:hidden">Search<\/button><\/form><\/search>/
+    )
+  })
+
   it("leads to the newest pieces and to the crafts, then on a phone to each kind of piece", () => {
     const html = renderToStaticMarkup(<NotFound />)
 

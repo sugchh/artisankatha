@@ -19,12 +19,14 @@ import { craftAndDistrict } from "@/lib/place"
 // turns one into the other, so no page reads the contract's wire names.
 
 /**
- * What a listing asks for. A part left out takes the listing's default: no `category` or `batch`
- * (or a null batch) is the whole stall, no `craft`, `type` or `price` filters nothing, no `sort` is
- * the newest first, and no `page` is the first.
+ * What a listing asks for. A part left out takes the listing's default: no `q`, `category` or
+ * `batch` (or a null batch) is the whole stall, no `craft`, `type` or `price` filters nothing, no
+ * `sort` is the newest first, and no `page` is the first.
  */
 export type ListingQuery = Partial<ListingState> &
   Readonly<{
+    /** A search's term: the listing holds only the pieces that hold every word of it. */
+    q?: string
     /** A category's handle: the listing holds only the pieces in it. */
     category?: string
     /** A craft's handle: the listing holds only that craft's pieces, as the craft's page does. */
@@ -53,6 +55,8 @@ export type Listing = Readonly<{
   page_count: number
   facets: CatalogFacets
   batches: readonly CatalogBatchDTO[]
+  /** The craft a search with no piece probably meant, by its name. Null for every other listing. */
+  did_you_mean: string | null
 }>
 
 /**
@@ -73,7 +77,7 @@ export function cardPiece(card: CatalogCardDTO, today: IsoDate): Piece {
 
 /** The catalogue route's answer as a page reads it on `today`. No page reads what it applied. */
 export function toListing(answer: CatalogResultDTO, today: IsoDate): Listing {
-  const { cards, total, page, page_size, page_count, facets, batches } = answer
+  const { cards, total, page, page_size, page_count, facets, batches, did_you_mean } = answer
   return {
     cards: cards.map((card) => cardPiece(card, today)),
     total,
@@ -82,5 +86,6 @@ export function toListing(answer: CatalogResultDTO, today: IsoDate): Listing {
     page_count,
     facets,
     batches,
+    did_you_mean,
   }
 }

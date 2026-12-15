@@ -19,7 +19,11 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/data/account", () => ({ readHeaderAccount: vi.fn() }))
 vi.mock("@/lib/data/bag", () => ({ readBagOrNone: vi.fn() }))
 // The menu's crafts are read at request time too, and the drawer that shows them is closed here.
-vi.mock("@/lib/data/pieces", () => ({ readMenuCrafts: vi.fn(async () => []) }))
+// So is the count in the search field's hint.
+vi.mock("@/lib/data/pieces", () => ({
+  readMenuCrafts: vi.fn(async () => []),
+  readPieceCount: () => new Promise(() => {}),
+}))
 // The footer's last line keeps its year for a day. The test reads which lifetime it asks for.
 const { cacheLife } = vi.hoisted(() => ({ cacheLife: vi.fn() }))
 vi.mock("next/cache", () => ({ cacheLife }))
@@ -29,7 +33,7 @@ afterEach(() => {
 })
 
 describe("the shell", () => {
-  it("has a header with the menu's button, the link home, then the account's place and the bag", () => {
+  it("has a header with the menu's button, the link home, the search, then the account's place and the bag", () => {
     const html = renderToStaticMarkup(<SiteHeader />)
     // The header's first part is its row. The navigation follows it, in a landmark of its own.
     const row = html.slice(0, html.indexOf("<nav"))
@@ -44,8 +48,12 @@ describe("the shell", () => {
     // Before the session is read: the account's empty place, then the bag without a count.
     expect(row.match(/<a\b[^>]*>/g)).toEqual([
       expect.stringMatching(/href="\/".*aria-label="artisankatha, home"/),
+      // The icon below 1,024 px, and the field from there.
+      expect.stringMatching(/aria-label="Search".*\blg:hidden/),
       expect.stringMatching(/aria-label="Bag"/),
     ])
+    expect(row).toMatch(/<div class="hidden lg:block[^"]*"><search><form action="\/search">/)
+    expect(row.indexOf("<search>")).toBeLessThan(row.indexOf('aria-label="Search"'))
     expect(row).toMatch(/<span aria-hidden="true" class="[^"]*\bh-11 [^"]*"><\/span><a\b/)
   })
 

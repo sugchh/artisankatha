@@ -7,6 +7,7 @@ const ASIDES = {
   craftPage: "Aaiye, dekhiye!",
   piecePage: "Achha chunaav!",
   emptyBag: "Thaila khaali hai",
+  searchNoMatch: "Kuch nahi mila",
   confirmation: "Shukriya ji!",
 } as const
 

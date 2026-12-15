@@ -13,6 +13,7 @@ import {
   countAddress,
   filteredAddress,
   sameFilters,
+  termOf,
   toggled,
   withoutBoxes,
   type AppliedFilters,
@@ -21,16 +22,17 @@ import {
 
 // The filter sheet behind the Filters pill below 1,440 px (DESIGN.md, Filters and Sheets and
 // drawers): a bottom sheet titled "Filters", with the listing's line beside it ("Home and living,
-// 34 pieces"), and a Close, "Close filters", plain on a phone and ringed from 768 px. Then the
-// panel's groups in 48 px rows, scrolling: one column on a phone, two from 768 px, three from
-// 1,024 px. Then a footer under a 1 px jute rule: "Clear all filters" while anything is ticked, and
-// the one haldi button, which counts what it will show: "Show 9 diaries". A tick stays in the sheet
-// until the button applies it, and asks the storefront's count route how many pieces it would show
-// (ADR 0065). The button names the answer, and a polite status says it again. At zero it reads "No
-// pieces match" and does nothing. Closing the sheet any other way drops the ticks, and it opens next
-// time on what the address applies. The button closes the sheet, the focus goes back to the pill,
-// and the router asks for the new address (ADR 0064). filter-control.tsx fetches this module on
-// demand, so it runs in the browser without a directive of its own.
+// 34 pieces", or the term of a search in quotes), and a Close, "Close filters", plain on a phone
+// and ringed from 768 px. Then the panel's groups in 48 px rows, scrolling: one column on a phone,
+// two from 768 px, three from 1,024 px. Then a footer under a 1 px jute rule: "Clear all filters"
+// while anything is ticked, and the one haldi button, which counts what it will show: "Show 9
+// diaries". A tick stays in the sheet until the button applies it, and asks the storefront's count
+// route how many pieces it would show (ADR 0065). The button names the answer, and a polite status
+// says it again. At zero it reads "No pieces match" and does nothing. Closing the sheet any other
+// way drops the ticks, and it opens next time on what the address applies. The button closes the
+// sheet, the focus goes back to the pill, and the router asks for the new address (ADR 0064).
+// filter-control.tsx fetches this module on demand, so it runs in the browser without a directive
+// of its own.
 
 /** The sheet's ticks, and what the button counts for them. */
 type Draft = Readonly<{
@@ -113,7 +115,7 @@ export function FilterSheet({
     // The filters the address already applies ask for nothing.
     if (sameFilters(chosen, applied)) return
     // The page keeps its place, so the pill stays where it was, with the focus back on it.
-    router.push(filteredAddress(path, chosen, sort), { scroll: false })
+    router.push(filteredAddress(path, chosen, sort, termOf(scope)), { scroll: false })
   }
   // Once the sheet has closed, by any way, the next opening starts on what the address applies.
   const forget = (opened: boolean) => {
@@ -128,9 +130,10 @@ export function FilterSheet({
       <SheetContent side="bottom" initialFocus={() => firstBox() ?? true} finalFocus={opener}>
         <div className="mx-auto flex min-h-0 w-full max-w-page flex-1 flex-col">
           <div className="flex min-h-13 shrink-0 items-center justify-between gap-3 pr-3 pl-5 md:pt-1.5 md:pr-6 md:pl-8">
-            <div className="flex flex-wrap items-baseline gap-x-3">
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
               <SheetTitle>Filters</SheetTitle>
-              <p className="text-small text-dust">{context}</p>
+              {/* A search's line quotes its term, and one long word of it breaks. */}
+              <p className="min-w-0 text-small wrap-anywhere text-dust">{context}</p>
             </div>
             <SheetClose
               aria-label="Close filters"
