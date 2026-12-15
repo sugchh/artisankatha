@@ -4,8 +4,9 @@ import { renderToStaticMarkup } from "react-dom/server"
 import type { UrlObject } from "node:url"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { listing, typeValue } from "@/lib/catalogue.fixtures"
 import { readCategory } from "@/lib/data/category"
-import { readCatalog } from "@/lib/data/pieces"
+import { readCatalog, readItemTypes } from "@/lib/data/pieces"
 import type { Piece } from "@/lib/piece"
 
 import CategoryPage, { generateMetadata } from "./page"
@@ -38,7 +39,10 @@ vi.mock("next/navigation", () => ({
 }))
 // The trail's structured data names the site's address (ADR 0104).
 vi.mock("@/lib/env", () => ({ env: () => ({ public: { siteUrl: "https://artisankatha.test" } }) }))
-vi.mock("@/lib/data/pieces", () => ({ readCatalog: vi.fn() }))
+vi.mock("@/lib/data/pieces", () => ({
+  readCatalog: vi.fn(),
+  readItemTypes: vi.fn(async () => []),
+}))
 vi.mock("@/lib/data/category", () => ({ readCategory: vi.fn() }))
 
 const read = vi.mocked(readCatalog)
@@ -49,6 +53,7 @@ const TEXTILES = { name: "Textiles", handle: "textiles", description: null }
 const piece = (n: number): Piece => ({
   handle: `piece-${n}`,
   title: `Piece ${n}`,
+  craftLine: "Kantha, Birbhum",
   price: toPaise(1250),
   photo: `http://localhost:9000/static/piece-${n}.webp`,
   badge: null,
@@ -56,16 +61,7 @@ const piece = (n: number): Piece => ({
 })
 
 /** A page of the catalogue as readCatalog answers it: these cards, of `total` pieces. */
-const answer = (cards: Piece[], total: number, page = 1) => ({
-  cards,
-  total,
-  page,
-  page_size: 24,
-  page_count: Math.ceil(total / 24),
-
-  facets: { type: [], price: [] },
-  batches: [],
-})
+const answer = (cards: Piece[], total: number, page = 1) => listing(cards, { total, page })
 
 const props = (handle: string, search: Record<string, string> = {}) => ({
   params: Promise.resolve({ category: handle }),
@@ -88,12 +84,38 @@ describe("a kind of piece's page", () => {
 
     expect(markup).toMatch(/<h1[^>]*>Textiles<\/h1>/)
     expect(markup).toMatch(
-      /<p role="status"[^>]*>2 pieces<span class="sr-only">, newest first<\/span><\/p>/
+      /<div role="status"[^>]*>2 pieces<span class="sr-only">, newest first<\/span><\/div>/
     )
     expect(markup.match(/<article\b/g)).toHaveLength(2)
     expect(read.mock.calls).toEqual([
-      [{ category: "textiles", type: [], price: [], batch: null, sort: "newest", page: 1 }],
+      [
+        {
+          category: "textiles",
+          craft: [],
+          type: [],
+          price: [],
+          batch: null,
+          sort: "newest",
+          page: 1,
+        },
+      ],
     ])
+  })
+
+  it("is headed by the Shop by type rail, of the whole stall's types, with no tile marked", async () => {
+    vi.mocked(readItemTypes).mockResolvedValueOnce(
+      ["Saree", "Basket"].map((label) => typeValue(label, 3))
+    )
+    read.mockResolvedValue(answer([piece(1)], 1))
+    const markup = await open("textiles", { type: "saree" })
+    const rail = markup.match(/<nav aria-label="Shop by type".*?<\/nav>/)?.[0] ?? ""
+
+    // Each tile leads to the whole shop's listing of its type, so no tile is this page.
+    expect([...rail.matchAll(/<a href="([^"]*)"/g)].map(([, href]) => href)).toEqual([
+      "/shop?type=saree",
+      "/shop?type=basket",
+    ])
+    expect(rail).not.toContain("aria-current")
   })
 
   it("reads its sort order from the address, beside the category", async () => {
@@ -101,7 +123,17 @@ describe("a kind of piece's page", () => {
     await open("textiles", { sort: "price_desc" })
 
     expect(read.mock.calls).toEqual([
-      [{ category: "textiles", type: [], price: [], batch: null, sort: "price_desc", page: 1 }],
+      [
+        {
+          category: "textiles",
+          craft: [],
+          type: [],
+          price: [],
+          batch: null,
+          sort: "price_desc",
+          page: 1,
+        },
+      ],
     ])
   })
 
@@ -113,6 +145,7 @@ describe("a kind of piece's page", () => {
       [
         {
           category: "textiles",
+          craft: [],
           type: ["saree"],
           price: [],
           batch: null,
@@ -170,7 +203,17 @@ describe("a kind of piece's page", () => {
     const markup = await open("textiles", { page: "2" })
 
     expect(read.mock.calls).toEqual([
-      [{ category: "textiles", type: [], price: [], batch: null, sort: "newest", page: 2 }],
+      [
+        {
+          category: "textiles",
+          craft: [],
+          type: [],
+          price: [],
+          batch: null,
+          sort: "newest",
+          page: 2,
+        },
+      ],
     ])
     expect(markup).toContain("Page 2 of 2")
     expect(markup).toMatch(/<a href="\/shop\/textiles"[^>]*data-slot="pagination-previous"/)

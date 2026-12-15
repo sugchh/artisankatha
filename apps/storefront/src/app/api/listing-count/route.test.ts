@@ -1,17 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { Listing } from "@/lib/catalogue"
+import { listing, typeValue } from "@/lib/catalogue.fixtures"
 import { readCategory } from "@/lib/data/category"
 import { readCatalog } from "@/lib/data/pieces"
 import { reportFailure } from "@/lib/report"
 
 import { GET } from "./route"
 
-// The old repo's test of its count route, over the store's two kinds of listing: the whole stall
-// and one category (ADR 0065). The old route also words the button, "Show 9 diaries". This one
-// answers the number alone, and the sheet words it. The old cases for a craft page and a search
-// wait for those pages, with the old addresses (ADR 0011). The case for a category with no page is
-// the store's own: such a category gets no count, and costs the catalogue no read.
+// The old repo's test of its count route, over the store's three kinds of listing: the whole stall,
+// one category and one craft (ADR 0065). A craft's page lists no sold piece, so its count leaves
+// them out. The old case for a search waits for its page, with the old address (ADR 0011). The case
+// for a category with no page is the store's own: such a category gets no count, and costs the
+// catalogue no read.
 
 vi.mock("@/lib/data/pieces", () => ({ readCatalog: vi.fn() }))
 vi.mock("@/lib/data/category", () => ({ readCategory: vi.fn() }))
@@ -27,15 +27,11 @@ const get = (search: string) =>
   GET(new Request(`http://localhost:3000/api/listing-count?${search}`))
 
 /** A listing as readCatalog answers it, with `total` pieces that match. */
-const answer = (total: number): Listing => ({
-  cards: [],
-  total,
-  page: 1,
-  page_size: 24,
-  page_count: Math.ceil(total / 24),
-  facets: { type: [], price: [] },
-  batches: [],
-})
+const answer = (total: number) =>
+  listing([], {
+    total,
+    facets: { craft: [], type: [typeValue("Diary", total, { plural: "diaries" })], price: [] },
+  })
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -50,12 +46,13 @@ describe("GET /api/listing-count", () => {
     expect(read).toHaveBeenCalledExactlyOnceWith({
       category: "home-and-living",
       batch: null,
+      craft: [],
       type: ["diary"],
       price: [],
     })
     expect(response.status).toBe(200)
     expect(response.headers.get("cache-control")).toBe("no-store")
-    expect(await response.json()).toEqual({ total: 9 })
+    expect(await response.json()).toEqual({ total: 9, label: "Show 9 diaries" })
   })
 
   it("counts within the whole stall when the address names no category", async () => {
@@ -64,10 +61,11 @@ describe("GET /api/listing-count", () => {
     expect(category).not.toHaveBeenCalled()
     expect(read).toHaveBeenCalledExactlyOnceWith({
       batch: null,
+      craft: [],
       type: [],
       price: ["under-1000"],
     })
-    expect(await response.json()).toEqual({ total: 32 })
+    expect(await response.json()).toEqual({ total: 32, label: "Show 32 pieces" })
   })
 
   it("counts within the listing's arrival batch, the first one the address names", async () => {
@@ -75,17 +73,42 @@ describe("GET /api/listing-count", () => {
     const response = await get("batch=arrived-kantha&batch=arrived-sabai&type=diary")
     expect(read).toHaveBeenCalledExactlyOnceWith({
       batch: "arrived-kantha",
+      craft: [],
       type: ["diary"],
       price: [],
     })
-    expect(await response.json()).toEqual({ total: 12 })
+    expect(await response.json()).toEqual({ total: 12, label: "Show 12 diaries" })
   })
 
-  it.skip("slice 41: keeps a craft page's own scope, its sold pieces counted, whatever craft the form names", async () => {
+  it("counts the crafts ticked with the rest", async () => {
+    read.mockResolvedValue(answer(12))
+    await get("type=diary&craft=kantha&craft=kantha&craft=dokra")
+    expect(read).toHaveBeenCalledExactlyOnceWith({
+      batch: null,
+      craft: ["kantha", "dokra"],
+      type: ["diary"],
+      price: [],
+    })
+  })
+
+  it("keeps a craft page's own scope, whatever craft the form names", async () => {
     read.mockResolvedValue(answer(35))
-    const response = await get("scope=craft&handle=kantha&craft=dokra&price=under-1000")
-    expect(read).toHaveBeenCalledWith({ craft: ["kantha"], price: ["under-1000"], sold: "last" })
-    expect(await response.json()).toEqual({ total: 35 })
+    const response = await get("in_craft=kantha&craft=dokra&price=under-1000")
+    expect(read).toHaveBeenCalledExactlyOnceWith({
+      in_craft: "kantha",
+      batch: null,
+      craft: [],
+      type: [],
+      price: ["under-1000"],
+    })
+    expect(await response.json()).toEqual({ total: 35, label: "Show 35 pieces" })
+  })
+
+  it("answers 404 for a craft the store doesn't have, and reads no piece", async () => {
+    for (const search of ["in_craft=batik", "in_craft=", "in_craft=Kantha"]) {
+      expect((await get(search)).status, search).toBe(404)
+    }
+    expect(read).not.toHaveBeenCalled()
   })
 
   it.skip("slice 42: counts a search's choices within its term, and the batch the form carries", async () => {
@@ -93,6 +116,12 @@ describe("GET /api/listing-count", () => {
     const response = await get("scope=search&q=kantha&batch=arrived-kantha&craft=sabai")
     expect(read).toHaveBeenCalledWith({ q: "kantha", craft: ["sabai"], batch: "arrived-kantha" })
     expect(await response.json()).toEqual({ total: 0 })
+  })
+
+  it("says that nothing matches", async () => {
+    read.mockResolvedValue(answer(0))
+    const response = await get("type=diary&price=10000-and-over")
+    expect(await response.json()).toEqual({ total: 0, label: "No pieces match" })
   })
 
   it("answers 404 for a category with no page, and reads no piece", async () => {

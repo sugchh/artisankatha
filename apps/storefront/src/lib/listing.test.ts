@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 
+import { batch, craftValue, listing, typeValue } from "@/lib/catalogue.fixtures"
+
 import {
   FACET_PANEL_MIN_PIECES,
   appliedFilterCount,
@@ -17,28 +19,36 @@ import {
   showsFacetPanel,
   sortedAddress,
   listedBatch,
+  listingCount,
+  listingNoun,
+  listingView,
+  scopeQuery,
   toggled,
   withoutBoxes,
   withoutChip,
+  type AppliedFilters,
 } from "./listing"
 
 // The store's own file until the old lib/listing.test.ts comes whole with slice 42 (ADR 0110): it
 // imports the old catalogue answer's fixtures. pageWindow's cases are the old file's, word for
 // word. hasPage is the store's own: the old listing page writes the rule inline. The panel's cases
-// are the old file's over the store's two facets, and the one for a value the answer doesn't list
-// says the opposite of the old one, by the owner's choice (ADR 0062). The chips' cases are the
-// store's own: the old ones read a chip's name from the address too (ADR 0063). The filter sheet's
-// cases are the store's own: the old sheet sent the panel's form (ADR 0064). The count's cases
-// are the store's own too: the old label names one item type, which waits for its plural, and the
-// old count route reads a scope the store doesn't have yet (ADR 0065). The panel's tick is the
-// store's own as well: the old panel submitted the form (ADR 0066).
+// are the old file's, and the one for a value the answer doesn't list says the opposite of the old
+// one, by the owner's choice (ADR 0062). The chips' cases are the store's own: the old ones read a
+// chip's name from the address too (ADR 0063). The filter sheet's cases are the store's own: the
+// old sheet sent the panel's form (ADR 0064). What a listing counts is the old file's: "9 diaries"
+// under one item type. The count route's address is the store's own: the old one names a scope of
+// its own (ADR 0065). The panel's tick is the store's own as well: the old panel submitted the form
+// (ADR 0066).
 
-const saree = { key: "saree", label: "Saree", count: 17 }
-const diary = { key: "diary", label: "Diary", count: 9 }
-const hat = { key: "hat", label: "Hat", count: 0 }
+const saree = typeValue("Saree", 17, { plural: "sarees" })
+const diary = typeValue("Diary", 9, { plural: "diaries" })
+const hat = typeValue("Hat", 0)
+const kantha = craftValue("kantha", 18)
+const dokra = craftValue("dokra", 6)
 const under = { key: "under-1000", label: "Under ₹1,000", count: 9 }
 const mid = { key: "1000-2999", label: "₹1,000 to ₹2,999", count: 15 }
-const none = { type: [], price: [], batch: null }
+const none = { craft: [], type: [], price: [], batch: null }
+const stall = { kind: "stall" } as const
 
 describe("pageWindow", () => {
   it("lists every page up to seven", () => {
@@ -104,18 +114,21 @@ describe("showsFacetPanel", () => {
 
 describe("panelFacets", () => {
   it("renders only a facet with two or more values, in the panel's order, with what is applied", () => {
-    const facets = { type: [saree], price: [under, mid] }
-    const groups = panelFacets(facets, { type: [], price: ["under-1000"] })
+    const facets = { craft: [], type: [saree], price: [under, mid] }
+    const groups = panelFacets(facets, { craft: [], type: [], price: ["under-1000"] })
     expect(groups.map((group) => group.key)).toEqual(["price"])
     expect(groups[0]).toMatchObject({ label: "Price", applied: ["under-1000"] })
     // A facet of one value stays while that value is applied, so the shopper can untick it.
-    const ticked = panelFacets(facets, { type: ["saree"], price: [] })
+    const ticked = panelFacets(facets, { craft: [], type: ["saree"], price: [] })
     expect(ticked.map((group) => group.key)).toEqual(["type", "price"])
   })
 
-  it("orders the groups item type, price, and keeps only each value's key, label and count", () => {
-    const groups = panelFacets({ type: [saree, diary], price: [under, mid] }, none)
-    expect(groups.map((group) => group.label)).toEqual(["Item type", "Price"])
+  it("orders the groups item type, craft, price, and keeps only each value's key, label and count", () => {
+    const groups = panelFacets(
+      { craft: [kantha, dokra], type: [saree, diary], price: [under, mid] },
+      none
+    )
+    expect(groups.map((group) => group.label)).toEqual(["Item type", "Craft", "Price"])
     expect(groups[0]?.values).toEqual([
       { key: "saree", label: "Saree", count: 17, disabled: false },
       { key: "diary", label: "Diary", count: 9, disabled: false },
@@ -124,14 +137,22 @@ describe("panelFacets", () => {
 
   it("draws a value with no pieces disabled, never hidden, unless it is applied", () => {
     const groups = panelFacets(
-      { type: [diary, hat], price: [under, { ...mid, count: 0 }] },
-      { type: [], price: ["1000-2999"] }
+      {
+        craft: [kantha, { ...dokra, count: 0 }],
+        type: [diary, hat],
+        price: [under, { ...mid, count: 0 }],
+      },
+      { craft: [], type: [], price: ["1000-2999"] }
     )
     expect(groups.map((group) => group.values.map((value) => [value.key, value.disabled]))).toEqual(
       [
         [
           ["diary", false],
           ["hat", true],
+        ],
+        [
+          ["kantha", false],
+          ["dokra", true],
         ],
         [
           ["under-1000", false],
@@ -143,11 +164,12 @@ describe("panelFacets", () => {
 
   it('shows six values of a group and keeps the rest for "Show N more"', () => {
     const types = Array.from({ length: 9 }, (_, index) => ({
+      ...saree,
       key: `type-${index}`,
       label: `Type ${index}`,
       count: 9 - index,
     }))
-    const [group] = panelFacets({ type: types, price: [] }, none)
+    const [group] = panelFacets({ craft: [], type: types, price: [] }, none)
     expect(group?.values.map((value) => value.key)).toEqual([
       "type-0",
       "type-1",
@@ -157,28 +179,34 @@ describe("panelFacets", () => {
       "type-5",
     ])
     expect(group?.more.map((value) => value.key)).toEqual(["type-6", "type-7", "type-8"])
-    expect(panelFacets({ type: [saree, diary], price: [] }, none)[0]?.more).toEqual([])
+    expect(panelFacets({ craft: [], type: [saree, diary], price: [] }, none)[0]?.more).toEqual([])
   })
 
   it("gives no box to a value the answer doesn't list, so no word on the panel comes from the address (ADR 0062)", () => {
     // A hand-written link can name any value. The answer lists only the values a piece holds.
     const groups = panelFacets(
-      { type: [saree, diary], price: [under, mid] },
-      { type: ["basket", "diary"], price: ["call-us-now"] }
+      { craft: [], type: [saree, diary], price: [under, mid] },
+      { craft: [], type: ["basket", "diary"], price: ["call-us-now"] }
     )
     expect(groups[0]?.values.map((value) => value.key)).toEqual(["saree", "diary"])
     expect(groups[0]?.applied).toEqual(["diary"])
     expect(groups[1]?.applied).toEqual([])
     // A facet of one value with only such a value applied is not drawn.
-    expect(panelFacets({ type: [saree], price: [] }, { type: ["basket"], price: [] })).toEqual([])
+    expect(
+      panelFacets(
+        { craft: [], type: [saree], price: [] },
+        { craft: [], type: ["basket"], price: [] }
+      )
+    ).toEqual([])
   })
 })
 
 describe("appliedFilterCount", () => {
   it("counts the values the panel's boxes apply, which the Filters pill shows", () => {
-    const facets = { type: [saree, diary], price: [under, mid] }
+    const facets = { craft: [], type: [saree, diary], price: [under, mid] }
     expect(appliedFilterCount(panelFacets(facets, none))).toBe(0)
     const groups = panelFacets(facets, {
+      craft: [],
       type: ["diary", "saree", "basket"],
       price: ["under-1000"],
     })
@@ -187,11 +215,15 @@ describe("appliedFilterCount", () => {
 })
 
 describe("the chips", () => {
-  const facets = { type: [saree, diary, hat], price: [under, mid] }
+  const facets = { craft: [], type: [saree, diary, hat], price: [under, mid] }
 
   it("gives each applied value a chip in its box's place, named as the answer names it", () => {
     // The address names diary first. The panel lists saree first, and so do the chips.
-    const groups = panelFacets(facets, { type: ["diary", "saree"], price: ["1000-2999"] })
+    const groups = panelFacets(facets, {
+      craft: [],
+      type: ["diary", "saree"],
+      price: ["1000-2999"],
+    })
 
     expect(filterChips(groups, null)).toEqual([
       { key: "type", value: "saree", label: "Saree" },
@@ -202,34 +234,138 @@ describe("the chips", () => {
   })
 
   it("gives no chip to a value the answer doesn't list, and leaves it out of the filters applied (ADR 0063)", () => {
-    const groups = panelFacets(facets, { type: ["basket", "diary"], price: ["call-us-now"] })
+    const groups = panelFacets(facets, {
+      craft: [],
+      type: ["basket", "diary"],
+      price: ["call-us-now"],
+    })
 
     expect(filterChips(groups, null).map((chip) => chip.label)).toEqual(["Diary"])
-    expect(appliedFilters(groups, null)).toEqual({ type: ["diary"], price: [], batch: null })
+    expect(appliedFilters(groups, null)).toEqual({
+      craft: [],
+      type: ["diary"],
+      price: [],
+      batch: null,
+    })
   })
 
   it("takes a chip's own value out of the filters, and keeps every other", () => {
-    const groups = panelFacets(facets, { type: ["saree", "diary"], price: ["under-1000"] })
+    const groups = panelFacets(facets, {
+      craft: [],
+      type: ["saree", "diary"],
+      price: ["under-1000"],
+    })
     const applied = appliedFilters(groups, null)
     const [first, , band] = filterChips(groups, null)
 
     expect(withoutChip(applied, first!)).toEqual({
+      craft: [],
       type: ["diary"],
       price: ["under-1000"],
       batch: null,
     })
     expect(withoutChip(applied, band!)).toEqual({
+      craft: [],
       type: ["saree", "diary"],
       price: [],
       batch: null,
     })
     // The filters a chip was built from stay as they were.
-    expect(applied).toEqual({ type: ["saree", "diary"], price: ["under-1000"], batch: null })
+    expect(applied).toEqual({
+      craft: [],
+      type: ["saree", "diary"],
+      price: ["under-1000"],
+      batch: null,
+    })
+  })
+})
+
+describe("a craft's filter", () => {
+  const facets = { craft: [kantha, dokra], type: [saree, diary], price: [under, mid] }
+  const ticked = { craft: ["kantha"], type: ["diary"], price: [], batch: null }
+
+  it("has its chip between the item types' and the price bands', as its group stands", () => {
+    const groups = panelFacets(facets, {
+      craft: ["dokra", "kantha"],
+      type: ["diary"],
+      price: ["under-1000"],
+    })
+    expect(filterChips(groups, null).map((chip) => [chip.key, chip.label])).toEqual([
+      ["type", "Diary"],
+      ["craft", "Kantha"],
+      ["craft", "Dokra"],
+      ["price", "Under ₹1,000"],
+    ])
+    expect(appliedFilterCount(groups)).toBe(4)
+  })
+
+  it("is ticked and unticked in the sheet, cleared with the other boxes, and tells two sets apart", () => {
+    const groups = panelFacets(facets, none)
+    expect(toggled(groups, none, "craft", "kantha").craft).toEqual(["kantha"])
+    expect(toggled(groups, ticked, "craft", "kantha").craft).toEqual([])
+    expect(withoutBoxes(ticked)).toEqual(none)
+    expect(sameFilters(ticked, { ...ticked, craft: ["dokra"] })).toBe(false)
+  })
+
+  it("stands first in the address the sheet, a tick and the listing's links write, and is counted with the others", () => {
+    expect(filteredAddress("/shop", ticked, "newest")).toBe("/shop?craft=kantha&type=diary")
+    const fields = new FormData()
+    fields.append("type", "diary")
+    fields.append("craft", "kantha")
+    expect(panelAddress("/shop", fields, "newest")).toBe("/shop?craft=kantha&type=diary")
+    expect(countAddress(stall, ticked)).toBe("/api/listing-count?type=diary&craft=kantha")
+  })
+})
+
+describe("scopeQuery", () => {
+  it("asks the catalogue for the whole stall, one category or one craft", () => {
+    expect(scopeQuery(stall)).toEqual({})
+    expect(scopeQuery({ kind: "category", handle: "textiles" })).toEqual({ category: "textiles" })
+    expect(scopeQuery({ kind: "craft", handle: "kantha" })).toEqual({ in_craft: "kantha" })
+  })
+})
+
+describe("listingView", () => {
+  const arrived = batch({ arrived_on: "2026-12-11" })
+  const facets = { craft: [], type: [saree, diary], price: [under, mid] }
+  const asked = { craft: [], type: ["diary", "lamp"], price: [], batch: "arrived-kantha" }
+  const view = (filters: AppliedFilters = asked, over: Parameters<typeof listing>[1] = {}) =>
+    listingView({
+      path: "/crafts/kantha#pieces",
+      filters,
+      sort: "price_asc",
+      catalogue: listing([], { total: 9, facets, batches: [arrived], ...over }),
+    })
+
+  it("works out what the address applies, as the answer names it, for the panel, the chips and the links", () => {
+    const { groups, batch, applied, chips } = view()
+    // The stall has no lamp, so no box, no chip and no link says it.
+    expect(groups.map(({ key, applied }) => [key, applied])).toEqual([
+      ["type", ["diary"]],
+      ["price", []],
+    ])
+    expect(batch).toBe(arrived)
+    expect(applied).toEqual({ craft: [], type: ["diary"], price: [], batch: "arrived-kantha" })
+    expect(chips.map(({ label }) => label)).toEqual(["Arrived 11\u00a0Dec", "Diary"])
+  })
+
+  it("clears to the listing's own start, in the order it is in", () => {
+    expect(view().cleared).toEqual({
+      pathname: "/crafts/kantha",
+      hash: "pieces",
+      search: "?sort=price_asc",
+    })
+  })
+
+  it("is bare only with no piece and no filter, so a filter that matches nothing can be cleared", () => {
+    expect(view(none, { total: 0 }).bare).toBe(true)
+    expect(view(asked, { total: 0 }).bare).toBe(false)
+    expect(view(none).bare).toBe(false)
   })
 })
 
 describe("an arrival batch's chip", () => {
-  const facets = { type: [saree, diary], price: [under, mid] }
+  const facets = { craft: [], type: [saree, diary], price: [under, mid] }
   const kantha = {
     handle: "arrived-kantha",
     title: "Kantha",
@@ -245,7 +381,7 @@ describe("an arrival batch's chip", () => {
   })
 
   it("leads the chips, named by its day as its pieces' badge names it", () => {
-    const groups = panelFacets(facets, { type: ["diary"], price: [] })
+    const groups = panelFacets(facets, { craft: [], type: ["diary"], price: [] })
     expect(filterChips(groups, kantha)).toEqual([
       { key: "batch", value: "arrived-kantha", label: "Arrived 11\u00a0Dec" },
       { key: "type", value: "diary", label: "Diary" },
@@ -253,20 +389,35 @@ describe("an arrival batch's chip", () => {
   })
 
   it("leaves the filters without the batch, and every box chip keeps it", () => {
-    const groups = panelFacets(facets, { type: ["diary"], price: [] })
+    const groups = panelFacets(facets, { craft: [], type: ["diary"], price: [] })
     const applied = appliedFilters(groups, "arrived-kantha")
     const [batch, diary] = filterChips(groups, kantha)
-    expect(withoutChip(applied, batch!)).toEqual({ type: ["diary"], price: [], batch: null })
-    expect(withoutChip(applied, diary!)).toEqual({ type: [], price: [], batch: "arrived-kantha" })
+    expect(withoutChip(applied, batch!)).toEqual({
+      craft: [],
+      type: ["diary"],
+      price: [],
+      batch: null,
+    })
+    expect(withoutChip(applied, diary!)).toEqual({
+      craft: [],
+      type: [],
+      price: [],
+      batch: "arrived-kantha",
+    })
   })
 
   it("stays in the address a sheet, a tick or a count asks for", () => {
-    const batched = { type: ["diary"], price: [], batch: "arrived-kantha" }
+    const batched = { craft: [], type: ["diary"], price: [], batch: "arrived-kantha" }
     expect(filteredAddress("/shop", batched, "newest")).toBe(
       "/shop?type=diary&batch=arrived-kantha"
     )
-    expect(withoutBoxes(batched)).toEqual({ type: [], price: [], batch: "arrived-kantha" })
-    expect(countAddress(null, batched)).toBe("/api/listing-count?batch=arrived-kantha&type=diary")
+    expect(withoutBoxes(batched)).toEqual({
+      craft: [],
+      type: [],
+      price: [],
+      batch: "arrived-kantha",
+    })
+    expect(countAddress(stall, batched)).toBe("/api/listing-count?batch=arrived-kantha&type=diary")
     const fields = new FormData()
     fields.append("batch", "arrived-kantha")
     fields.append("type", "diary")
@@ -276,24 +427,26 @@ describe("an arrival batch's chip", () => {
 })
 
 describe("the filter sheet", () => {
-  const facets = { type: [saree, diary, hat], price: [under, mid] }
+  const facets = { craft: [], type: [saree, diary, hat], price: [under, mid] }
   const groups = panelFacets(facets, none)
 
   it("ticks and unticks a value, and keeps each facet in its boxes' order", () => {
     const diaries = toggled(groups, none, "type", "diary")
-    expect(diaries).toEqual({ type: ["diary"], price: [], batch: null })
+    expect(diaries).toEqual({ craft: [], type: ["diary"], price: [], batch: null })
     // Saree is ticked after Diary, and stands before it, as its box does.
     const both = toggled(groups, diaries, "type", "saree")
-    expect(both).toEqual({ type: ["saree", "diary"], price: [], batch: null })
+    expect(both).toEqual({ craft: [], type: ["saree", "diary"], price: [], batch: null })
     expect(toggled(groups, both, "type", "diary")).toEqual({
+      craft: [],
       type: ["saree"],
       price: [],
       batch: null,
     })
     // The filters a tick was made from stay as they were.
-    expect(diaries).toEqual({ type: ["diary"], price: [], batch: null })
+    expect(diaries).toEqual({ craft: [], type: ["diary"], price: [], batch: null })
     // A value with no box never reaches the filters, so it never reaches the address.
     expect(toggled(groups, diaries, "type", "basket")).toEqual({
+      craft: [],
       type: ["diary"],
       price: [],
       batch: null,
@@ -303,20 +456,20 @@ describe("the filter sheet", () => {
   it("tells two sets of filters apart by their values, not their order", () => {
     expect(
       sameFilters(
-        { type: ["saree", "diary"], price: [], batch: null },
-        { type: ["diary", "saree"], price: [], batch: null }
+        { craft: [], type: ["saree", "diary"], price: [], batch: null },
+        { craft: [], type: ["diary", "saree"], price: [], batch: null }
       )
     ).toBe(true)
     expect(
       sameFilters(
-        { type: ["diary"], price: [], batch: null },
-        { type: ["diary"], price: ["under-1000"], batch: null }
+        { craft: [], type: ["diary"], price: [], batch: null },
+        { craft: [], type: ["diary"], price: ["under-1000"], batch: null }
       )
     ).toBe(false)
     expect(
       sameFilters(
-        { type: ["diary"], price: [], batch: null },
-        { type: ["saree"], price: [], batch: null }
+        { craft: [], type: ["diary"], price: [], batch: null },
+        { craft: [], type: ["saree"], price: [], batch: null }
       )
     ).toBe(false)
     expect(sameFilters(none, none)).toBe(true)
@@ -324,13 +477,13 @@ describe("the filter sheet", () => {
 
   it("writes one address for one state, as the listing's links write it (ADR 0064)", () => {
     // No newest and no page: the form without scripts would write "?sort=newest&type=diary".
-    expect(filteredAddress("/shop", { type: ["diary"], price: [], batch: null }, "newest")).toBe(
-      "/shop?type=diary"
-    )
+    expect(
+      filteredAddress("/shop", { craft: [], type: ["diary"], price: [], batch: null }, "newest")
+    ).toBe("/shop?type=diary")
     expect(
       filteredAddress(
         "/shop/art",
-        { type: ["saree"], price: ["under-1000"], batch: null },
+        { craft: [], type: ["saree"], price: ["under-1000"], batch: null },
         "price_asc"
       )
     ).toBe("/shop/art?type=saree&price=under-1000&sort=price_asc")
@@ -338,13 +491,49 @@ describe("the filter sheet", () => {
   })
 })
 
+describe("listingNoun", () => {
+  const answer = { facets: { craft: [], type: [diary, saree, hat], price: [] } }
+
+  it("names the one item type applied, singular or plural, when its record has a plural", () => {
+    expect(listingNoun(answer, { type: ["diary"] }, 9)).toBe("diaries")
+    expect(listingNoun(answer, { type: ["diary"] }, 1)).toBe("diary")
+  })
+
+  it("counts pieces with no type, several types, a type with no plural or one the answer does not list", () => {
+    expect(listingNoun(answer, none, 9)).toBe("pieces")
+    expect(listingNoun(answer, { type: ["diary", "saree"] }, 26)).toBe("pieces")
+    expect(listingNoun(answer, { type: ["hat"] }, 1)).toBe("piece")
+    expect(listingNoun(answer, { type: ["basket"] }, 2)).toBe("pieces")
+  })
+})
+
+describe("listingCount", () => {
+  const facets = { craft: [], type: [diary, saree, hat], price: [] }
+
+  it('names the one item type applied, "9 diaries" or "1 diary"', () => {
+    const diaries = { type: ["diary"] }
+    expect(listingCount({ total: 9, facets }, diaries)).toBe("9 diaries")
+    expect(listingCount({ total: 1, facets }, diaries)).toBe("1 diary")
+    // A filter beside it that leaves nothing still counts the type.
+    expect(listingCount({ total: 0, facets }, diaries)).toBe("0 diaries")
+  })
+
+  it("counts pieces with no type or several applied", () => {
+    expect(listingCount({ total: 36, facets }, none)).toBe("36 pieces")
+    expect(listingCount({ total: 1, facets }, none)).toBe("1 piece")
+    const two = { type: ["diary", "saree"] }
+    expect(listingCount({ total: 26, facets }, two)).toBe("26 pieces")
+    expect(listingCount({ total: 1, facets }, two)).toBe("1 piece")
+  })
+})
+
 describe("the filter sheet's count", () => {
-  it("names what Show pieces would show, and says when nothing matches", () => {
-    expect(showPiecesLabel(9)).toBe("Show 9 pieces")
-    expect(showPiecesLabel(1)).toBe("Show 1 piece")
-    expect(showPiecesLabel(0)).toBe("No pieces match")
-    // A count the store couldn't read leaves a button that still applies the ticks.
-    expect(showPiecesLabel(null)).toBe("Show pieces")
+  it("says what the filter sheet's button will show, and that nothing matches at zero", () => {
+    const facets = { craft: [], type: [diary], price: [] }
+    expect(showPiecesLabel({ total: 9, facets }, { type: ["diary"] })).toBe("Show 9 diaries")
+    expect(showPiecesLabel({ total: 36, facets }, none)).toBe("Show 36 pieces")
+    expect(showPiecesLabel({ total: 1, facets }, none)).toBe("Show 1 piece")
+    expect(showPiecesLabel({ total: 0, facets }, none)).toBe("No pieces match")
   })
 
   it("names the listing and every piece it holds under the sheet's title, and the shop its pieces alone", () => {
@@ -353,14 +542,41 @@ describe("the filter sheet's count", () => {
     expect(sheetContext(null, 73)).toBe("73 pieces")
   })
 
-  it("asks the count route within the listing's category, for the ticks alone (ADR 0065)", () => {
+  it("asks the count route within the listing's category or craft, for the ticks alone (ADR 0065)", () => {
     expect(
-      countAddress("home-and-living", { type: ["diary"], price: ["under-1000"], batch: null })
+      countAddress(
+        { kind: "category", handle: "home-and-living" },
+        {
+          craft: [],
+          type: ["diary"],
+          price: ["under-1000"],
+          batch: null,
+        }
+      )
     ).toBe("/api/listing-count?category=home-and-living&type=diary&price=under-1000")
-    expect(countAddress(null, { type: [], price: ["under-1000"], batch: null })).toBe(
+    expect(countAddress(stall, { craft: [], type: [], price: ["under-1000"], batch: null })).toBe(
       "/api/listing-count?price=under-1000"
     )
-    expect(countAddress(null, none)).toBe("/api/listing-count")
+    expect(countAddress(stall, none)).toBe("/api/listing-count")
+    expect(countAddress({ kind: "craft", handle: "kantha" }, { ...none, type: ["diary"] })).toBe(
+      "/api/listing-count?in_craft=kantha&type=diary"
+    )
+  })
+})
+
+describe("a listing that starts further down its page", () => {
+  // A craft's pieces start under its story, at #pieces.
+  const path = "/crafts/kantha#pieces"
+
+  it("keeps the place at the end of every address, so a shopper never lands at the page's top", () => {
+    const fields = new FormData()
+    fields.append("type", "diary")
+    fields.append("sort", "newest")
+    expect(sortedAddress(path, fields, "price_asc")).toBe(
+      "/crafts/kantha?type=diary&sort=price_asc#pieces"
+    )
+    expect(panelAddress(path, fields, "newest")).toBe("/crafts/kantha?type=diary#pieces")
+    expect(filteredAddress(path, none, "newest")).toBe("/crafts/kantha#pieces")
   })
 })
 
