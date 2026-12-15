@@ -154,6 +154,22 @@ export {
   type OwnValueId,
   type ValueField,
 } from "./catalogue/values"
+export {
+  NewValueV1,
+  OWN_VALUE_WORDS_MAX,
+  OwnValueV1,
+  wordsProblem,
+  type NewValue,
+} from "./catalogue/own-values"
+export {
+  ChangeListingValueBody,
+  type ChangeListingValueInput,
+  type ChangeListingValueOutput,
+  type ListingValueAnswer,
+  type ListingValueDTO,
+  type ListingValueDeleted,
+  type ListingValuesDTO,
+} from "./contracts/listing-values"
 export { lintClaims, type ClaimFinding } from "./catalogue/claims"
 export {
   READINESS_HEADINGS,
@@ -181,6 +197,7 @@ export {
 } from "./catalogue/sku"
 export {
   ProductDetailsBody,
+  productDetailsBodyFor,
   type ProductDetailsBodyInput,
   type ProductDetailsBodyOutput,
   type ProductDetailsDTO,
