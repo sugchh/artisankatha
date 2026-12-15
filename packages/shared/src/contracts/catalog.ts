@@ -12,6 +12,7 @@ import {
   SHOT_TYPES,
   STOCK_NATURES,
 } from "../vocab/index"
+import { isoDate } from "./days"
 import { PaiseAmount } from "./paise"
 import { repeatable } from "./query"
 
@@ -37,9 +38,6 @@ const facetValues = repeatable(CATALOG_FACET_VALUES_MAX, CATALOG_VALUE_MAX)
 
 /** One handle in a query: a category's or an arrival batch's, 100 characters at most. */
 const handle = z.string().trim().min(1).max(CATALOG_VALUE_MAX)
-
-/** A calendar day, `YYYY-MM-DD`, read in IST. */
-const isoDate = z.iso.date()
 
 /**
  * What a listing asks for. A part left out takes its default: no category or batch is the whole

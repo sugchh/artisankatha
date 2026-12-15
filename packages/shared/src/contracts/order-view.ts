@@ -3,6 +3,7 @@ import { z } from "zod"
 import type { AddressLike } from "../address"
 import { ORDER_STAGES, ORDER_STEPS, ORDER_STEP_STATES } from "../order"
 import { PAYMENT_PROVIDERS } from "../payment"
+import { DeliveryPromise } from "./days"
 import { PaiseAmount } from "./paise"
 
 // The order view: GET /store/customers/me/orders/:id answers it to the order's own customer, and
@@ -65,9 +66,7 @@ const OrderViewTotals = z.object({
 // The delivery promise frozen on the order when it was paid (slice 40): the day it leaves by, and
 // the days it should arrive between.
 const FrozenPromise = z.object({
-  dispatch_by: z.iso.date(),
-  window_start: z.iso.date(),
-  window_end: z.iso.date(),
+  ...DeliveryPromise.shape,
   computed_at: z.iso.datetime(),
 })
 

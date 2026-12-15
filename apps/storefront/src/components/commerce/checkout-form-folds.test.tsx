@@ -260,7 +260,6 @@ const sentFields = (sent: FormData) =>
 /** The attempt start's refusal for a PIN no courier serves for this way of paying. */
 const unserviceable = (sent: FormData): PaymentState => ({
   ok: false,
-  // @ts-expect-error slice 40: Pay refuses no PIN yet
   code: "unserviceable_pincode",
   message: "We can't deliver to this PIN code if you pay this way.",
   fields: sentFields(sent),
