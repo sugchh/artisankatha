@@ -1,11 +1,15 @@
-import type { MakingMethod, MaterialKey } from "../vocab/index"
-import type { ProductDetails } from "./details"
+import type { MakingMethod } from "../vocab/index"
+import type { ResolvedFacts } from "./details"
+import { MATERIAL_CLAIMS, type MaterialClaim } from "./values"
 
 // The claim words: finds the words in one text (a title, a subtitle, a description or a
 // photograph's alt text) that no fact of the piece supports, and names each as the text wrote it.
 // The publish gate runs it on every text of a piece, so a claim without its fact hides the piece
 // at the next read. A saved fact is the owner's word (ADR 0112), so a fact that is filled in
-// supports its claim: nothing asks where it came from.
+// supports its claim: nothing asks where it came from. What a value supports is the value's own to
+// say (./values), so a value of the store's own stands behind a claim as a built-in one does.
+// Two kinds of claim name one built-in value: a hand process, such as "hand painted", and "natural
+// dye".
 //
 // Matching is on whole words, case-insensitive, after Unicode normalisation, against a fixed list
 // of forms for each rule, never a bare prefix: "gift", "Giridih" and "rarely" pass. A form's words
@@ -25,44 +29,40 @@ type ClaimRule = Readonly<{
   forms: readonly string[]
   reason: string
   /** Whether the piece's facts support the claim. Never, without facts. */
-  allows: (facts: ProductDetails) => boolean
+  allows: (facts: ResolvedFacts) => boolean
   /** A material word: followed by a word of `LOOKS` it describes appearance, not composition. */
   material?: true
 }>
-
-// Whether each making method is done by hand, which alone supports "handmade": `other` says
-// nothing about the hand. A method added to the list must be classed here before this file
-// compiles, so none counts as done by hand by default.
-const BY_HAND: Readonly<Record<MakingMethod, boolean>> = {
-  hand_block_printed: true,
-  handwoven: true,
-  hand_embroidered: true,
-  hand_painted: true,
-  lost_wax_cast: true,
-  hand_plaited: true,
-  hand_carved: true,
-  wheel_thrown: true,
-  other: false,
-}
-const HAND_METHODS = (Object.keys(BY_HAND) as MakingMethod[]).filter((method) => BY_HAND[method])
-
-/** One of the making methods. */
-const madeBy = (facts: ProductDetails, methods: readonly MakingMethod[]) =>
-  facts.making_method !== null && methods.includes(facts.making_method)
-
-/** One of the materials. */
-const madeOf = (facts: ProductDetails, keys: readonly MaterialKey[]) =>
-  keys.some((key) => facts.materials.includes(key))
 
 const NEVER_ALLOWED = "is never allowed in product copy"
 /** The `allows` of a word no fact can support. */
 const noFact = () => false
 
-/** The claim a specific material makes; its key names it in the operator's sentence. */
-const materialRule = (key: MaterialKey, forms: readonly string[]): ClaimRule => ({
-  forms,
-  reason: `needs the material ${key.replace(/_/g, " ")}`,
-  allows: (facts) => madeOf(facts, [key]),
+// What each material's claim is written as. A claim added to the list must have its words here
+// before this file compiles. Silk alone is any silk.
+const MATERIAL_FORMS: Readonly<Record<MaterialClaim, readonly string[]>> = {
+  silk: ["silk", "pure silk", "100% silk"],
+  tussar_silk: ["tussar", "tussar silk", "tasar", "tasar silk"],
+  mulberry_silk: ["mulberry silk"],
+  cotton: ["cotton", "pure cotton", "100% cotton"],
+  wool: ["wool", "woollen", "woolen", "pure wool", "100% wool"],
+  jute: ["jute"],
+  brass: ["brass", "pure brass", "solid brass"],
+  bell_metal: ["bell metal"],
+  copper: ["copper", "pure copper"],
+  // Not "sabai" alone: Sabai is also the craft's name.
+  sabai_grass: ["sabai grass"],
+  bamboo: ["bamboo"],
+  cane: ["cane"],
+  papier_mache: ["papier mache"],
+}
+
+/** The claim a material makes, which a piece with one that stands behind it may say. */
+const materialRule = (claim: MaterialClaim): ClaimRule => ({
+  forms: MATERIAL_FORMS[claim],
+  reason:
+    claim === "silk" ? "needs a silk material" : `needs the material ${claim.replace(/_/g, " ")}`,
+  allows: (facts) => facts.materials.some((material) => material.claims.includes(claim)),
   material: true,
 })
 
@@ -90,7 +90,7 @@ const LOOKS = new Set([
 const methodRule = (method: MakingMethod, forms: readonly string[]): ClaimRule => ({
   forms,
   reason: `needs the making method ${method.replace(/_/g, " ")}`,
-  allows: (facts) => madeBy(facts, [method]),
+  allows: (facts) => facts.making_method?.key === method,
 })
 
 // The old store's rows, in its order.
@@ -98,12 +98,12 @@ const RULES: readonly ClaimRule[] = [
   {
     forms: ["handmade", "hand made", "handcrafted", "hand crafted", "made by hand"],
     reason: "needs a hand making method",
-    allows: (facts) => madeBy(facts, HAND_METHODS),
+    allows: ({ making_method: method }) => method !== null && method.behaves_as !== "not_by_hand",
   },
   {
     forms: ["handloom", "hand loom", "handloomed", "hand loomed", "handwoven", "hand woven"],
     reason: "needs the making method handwoven, with its loom type",
-    allows: (facts) => madeBy(facts, ["handwoven"]) && facts.loom_type !== null,
+    allows: (facts) => facts.making_method?.behaves_as === "handwoven" && facts.loom_type !== null,
   },
   methodRule("hand_painted", ["hand painted", "handpainted", "painted by hand"]),
   methodRule("hand_block_printed", [
@@ -156,28 +156,9 @@ const RULES: readonly ClaimRule[] = [
       "azo free",
     ],
     reason: "needs a dye spec",
-    allows: (facts) => facts.specs.some((spec) => spec.key === "dye"),
+    allows: (facts) => facts.specs.some(({ spec }) => spec.key === "dye"),
   },
-  // Silk alone is either silk of the vocabulary.
-  {
-    forms: ["silk", "pure silk", "100% silk"],
-    reason: "needs a silk material",
-    allows: (facts) => madeOf(facts, ["tussar_silk", "mulberry_silk"]),
-    material: true,
-  },
-  materialRule("tussar_silk", ["tussar", "tussar silk", "tasar", "tasar silk"]),
-  materialRule("mulberry_silk", ["mulberry silk"]),
-  materialRule("cotton", ["cotton", "pure cotton", "100% cotton"]),
-  materialRule("wool", ["wool", "woollen", "woolen", "pure wool", "100% wool"]),
-  materialRule("jute", ["jute"]),
-  materialRule("brass", ["brass", "pure brass", "solid brass"]),
-  materialRule("bell_metal", ["bell metal"]),
-  materialRule("copper", ["copper", "pure copper"]),
-  // Not "sabai" alone: Sabai is also the craft's name.
-  materialRule("sabai_grass", ["sabai grass"]),
-  materialRule("bamboo", ["bamboo"]),
-  materialRule("cane", ["cane"]),
-  materialRule("papier_mache", ["papier mache"]),
+  ...MATERIAL_CLAIMS.map(materialRule),
   {
     forms: ["sterling silver", "pure silver", "925 silver"],
     reason: "names a material the vocabularies do not have yet",
@@ -272,7 +253,9 @@ function formAt(tokens: readonly Token[], index: number): Form | undefined {
 }
 
 /** The claim words in `text` that `facts` do not support; none, when every claim is supported. */
-export function lintClaims(text: string, facts: ProductDetails | null): ClaimFinding[] {
+export function lintClaims(written: string, facts: ResolvedFacts | null): ClaimFinding[] {
+  // A reader sees no soft hyphen and no zero-width space, so neither may split a claim.
+  const text = written.replace(/\p{Cf}/gu, "")
   const tokens = tokenise(text)
   const findings: ClaimFinding[] = []
   const named = new Set<string>()
