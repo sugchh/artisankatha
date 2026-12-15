@@ -4,6 +4,7 @@ import path from "node:path"
 import {
   CRAFT_HANDLES,
   GST_RATE_CLASSES,
+  IsoStateCode,
   MATERIAL_KEYS,
   ProductDetailsV1,
   ProductHandle,
@@ -22,6 +23,7 @@ import type {
 import { z } from "@medusajs/framework/zod"
 
 import { refuseSeed } from "../lib/refusals"
+import { READY_TO_SHIP_DISPATCH_DAYS_MAX } from "../lib/serviceability"
 import { ARRIVAL_BATCH_HANDLES } from "./data/batches"
 import { CATEGORY_HANDLES } from "./data/categories"
 import { ITEM_TYPE_VALUES } from "./data/item-types"
@@ -29,12 +31,11 @@ import { ITEM_TYPE_VALUES } from "./data/item-types"
 // seed/catalogue.json, the seed's one data file: the old store's 73 pieces, cleaned once by hand,
 // with each photograph's name, hash, size, alt text and kind of shot. SeedCatalogueV1 reads it
 // before anything is written, so a bad edit fails the unit test rather than a seed run. The schema
-// names only the keys the seed reads, and zod drops the rest: the file also holds the place a piece
-// comes from and its GST rate class, which join with their slices (41, 35), and the old store's
-// notes, which the seed never reads. A saved fact is the owner's word (ADR 0112), so the seed saves
-// a piece's facts as they are. Four records carry the states the storefront must draw and the real
-// catalogue has no piece in yet: a saree with a blouse-piece option whose second value is sold out,
-// a bedspread made to order, a hand fan of assorted designs and a sold one-of-a-kind turtle.
+// names only the keys the seed reads, and zod drops the rest: the old store's notes, which the seed
+// never reads. A saved fact is the owner's word (ADR 0112), so the seed saves a piece's facts as
+// they are. Four records carry the states the storefront must draw and the real catalogue has no
+// piece in yet: a saree with a blouse-piece option whose second value is sold out, a bedspread made
+// to order, a hand fan of assorted designs and a sold one-of-a-kind turtle.
 
 /** A seed photograph's name: `<handle>-<n>-<hash12>.webp`, its piece, its place in the gallery and its hash. */
 export const SEED_PHOTO_NAME = /^([a-z0-9]+(?:-[a-z0-9]+)*)-([1-9]|1[0-2])-([0-9a-f]{12})\.webp$/
@@ -86,6 +87,8 @@ const SeedProductV1 = z.object({
   title: z.string().trim().min(1),
   description: z.string().trim().min(1),
   craft_key: z.enum(CRAFT_HANDLES),
+  /** The district the piece comes from. Its state is the file's. */
+  district: z.string().trim().min(1),
   item_type: z.enum(ITEM_TYPE_VALUES),
   category: z.enum(CATEGORY_HANDLES),
   /** The arrival batch the piece came in, or null for none. */
@@ -96,7 +99,7 @@ const SeedProductV1 = z.object({
   quantity: nonNegative.optional(),
   option: SeedOptionV1.optional(),
   stock_nature: z.enum(STOCK_NATURES),
-  /** The days before dispatch, which a made-to-order piece states. */
+  /** The days before dispatch, which a made-to-order piece states and a ready one may leave out. */
   dispatch_days: z
     .object({ min: nonNegative, max: nonNegative })
     .refine((days) => days.min <= days.max, "min is at most max")
@@ -118,6 +121,8 @@ const SeedProductV1 = z.object({
 export const SeedCatalogueV1 = z
   .object({
     v: z.literal(1),
+    /** The one state every piece of the file comes from. */
+    state: z.object({ code: IsoStateCode }),
     products: z.array(SeedProductV1).min(1),
   })
   .superRefine((catalogue, context) => {
@@ -162,6 +167,15 @@ export const SeedCatalogueV1 = z
       })
     })
   })
+
+  // Each piece carries the file's state, so whoever writes a piece needs no more than its record.
+  .transform((catalogue) => ({
+    ...catalogue,
+    products: catalogue.products.map((product) => ({
+      ...product,
+      state_code: catalogue.state.code,
+    })),
+  }))
 
 export type SeedCatalogue = z.infer<typeof SeedCatalogueV1>
 export type SeedProduct = SeedCatalogue["products"][number]
@@ -279,6 +293,19 @@ export function seedProductInput(
 }
 
 /**
+ * A record's days before dispatch: its own, or a ready-to-ship piece's, 1 to the most the delivery
+ * promise counts for one. A made-to-order record always states its own: the schema asks for them.
+ */
+export function seedDispatchDays(
+  product: SeedProduct
+): Pick<ProductDetails, "dispatch_days_min" | "dispatch_days_max"> {
+  return {
+    dispatch_days_min: product.dispatch_days?.min ?? 1,
+    dispatch_days_max: product.dispatch_days?.max ?? READY_TO_SHIP_DISPATCH_DAYS_MAX,
+  }
+}
+
+/**
  * A record's facts, as the facts workflow saves them, with a note for each photograph in the
  * gallery's order: the owner's own photograph of the piece itself. `imageIds` are the photographs'
  * ids in that order. A photograph past the record's, which only the operator adds, takes the
@@ -287,12 +314,13 @@ export function seedProductInput(
 export function seedDetails(product: SeedProduct, imageIds: readonly string[]): ProductDetails {
   return ProductDetailsV1.parse({
     craft_key: product.craft_key,
+    state_code: product.state_code,
+    district: product.district,
     whats_included: product.whats_included,
     is_assorted: product.assorted_note !== null,
     assorted_note: product.assorted_note,
     stock_nature: product.stock_nature,
-    dispatch_days_min: product.dispatch_days?.min ?? null,
-    dispatch_days_max: product.dispatch_days?.max ?? null,
+    ...seedDispatchDays(product),
     materials: product.materials,
     specs: product.specs,
     care_text: product.care_text,

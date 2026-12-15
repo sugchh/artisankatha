@@ -32,6 +32,7 @@ import { suggestVariantSkus } from "../modules/catalog/sku"
 import {
   readSeedCatalogue,
   seedDetails,
+  seedDispatchDays,
   seedFolder,
   seedProductInput,
   seedVariants,
@@ -56,9 +57,9 @@ import { importSeedPieceWorkflow } from "../workflows/seed/import-seed-piece"
 // (ADR 0114). The seed takes no arguments, and the clock that dates a new batch is the one thing
 // it reads beyond the folder, so development, the tests and a rehearsal run it alike. A piece whose
 // handle the store already has keeps everything it has: the seed fills in only what it lacks, such
-// as its batch or its stock, so a second run changes nothing. It never runs in production: the env
-// module refuses it before it checks the settings (config/env.ts), and the script checks again as
-// it starts.
+// as its batch, its stock or its place, so a second run changes nothing. It never runs in
+// production: the env module refuses it before it checks the settings (config/env.ts), and the
+// script checks again as it starts.
 // The developer sets the store up first, then seeds, then previews:
 //
 //   npx medusa exec ./src/scripts/setup-store.ts
@@ -213,7 +214,8 @@ async function ensureHolidays(container: MedusaContainer): Promise<void> {
 
 /**
  * Each item type by its name, such as "Diary", with its id and SKU code. It makes the types the
- * store doesn't have yet, and gives a type made before SKU codes its code.
+ * store doesn't have yet, gives a type made before SKU codes its code, and one made before plurals
+ * its plural. A plural the operator wrote stays, and so does whatever else the metadata holds.
  */
 async function itemTypes(container: MedusaContainer): Promise<Map<string, ItemType>> {
   // The store has a few types, so the seed reads them all. A type's filter takes one name.
@@ -222,20 +224,23 @@ async function itemTypes(container: MedusaContainer): Promise<Map<string, ItemTy
   if (missing.length > 0) {
     const { result } = await createProductTypesWorkflow(container).run({
       input: {
-        product_types: missing.map(({ value, sku_code }) => ({
+        product_types: missing.map(({ value, sku_code, plural }) => ({
           value,
-          metadata: { v: 1, sku_code },
+          metadata: { v: 1, sku_code, plural },
         })),
       },
     })
     have.push(...result)
   }
   const types = new Map<string, ItemType>()
-  for (const { value, sku_code } of ITEM_TYPES) {
+  for (const { value, sku_code, plural } of ITEM_TYPES) {
     const saved = have.find((type) => type.value === value)!
-    if (!readTypeMeta(saved.metadata)) {
+    const meta = readTypeMeta(saved.metadata)
+    if (!meta?.plural) {
+      // Medusa adds these to whatever else the metadata holds.
+      const metadata = { v: 1, sku_code: meta?.sku_code ?? sku_code, plural }
       await updateProductTypesWorkflow(container).run({
-        input: { selector: { id: saved.id }, update: { metadata: { v: 1, sku_code } } },
+        input: { selector: { id: saved.id }, update: { metadata } },
       })
     }
     types.set(value, { id: saved.id, sku_code })
@@ -407,9 +412,9 @@ type SavedPiece = Readonly<{
  * when it has none, its arrival batch when it is in no collection, each variant's parcel, its
  * stock, managed and kept at the warehouse (a piece whose variants Medusa doesn't count has
  * neither), and, for a piece with no facts, its facts with a SKU for each variant that needs one,
- * through the facts workflow, the path Admin's form takes. A piece whose facts have no GST class
- * gets its record's beside the facts it has. A piece the operator gave facts or put in a
- * collection keeps them. Returns what it filled in.
+ * through the facts workflow, the path Admin's form takes. A piece whose facts name no place, no
+ * days before dispatch or no GST class gets its record's beside the facts it has. A piece the
+ * operator gave facts or put in a collection keeps them. Returns what it filled in.
  */
 async function fillPiece(
   container: MedusaContainer,
@@ -478,16 +483,28 @@ async function fillPiece(
     filled.push("stock at the warehouse")
   }
   if (piece.product_details) {
-    // A save replaces the facts, so the class goes in beside every fact the piece has.
     const facts = ProductDetailsV1.parse(piece.product_details)
-    if (!facts.gst_rate_class) {
+    // The place goes in whole or not at all: the record's district may lie in another state than
+    // the one the operator typed. So do the days before dispatch, and never a ready piece's into
+    // one the operator made to order.
+    const placed = facts.state_code || facts.district || facts.cluster
+    const dated = facts.dispatch_days_min !== null || facts.dispatch_days_max !== null
+    const sameLead =
+      (facts.stock_nature === "made_to_order") === (product.stock_nature === "made_to_order")
+    const { state_code, district, gst_rate_class } = product
+    const missing = {
+      ...(placed ? {} : { state_code, district }),
+      ...(dated || !sameLead ? {} : seedDispatchDays(product)),
+      ...(facts.gst_rate_class ? {} : { gst_rate_class }),
+    }
+    if (Object.keys(missing).length > 0) {
+      // A save replaces the facts, so what is missing goes in beside every fact the piece has.
       await upsertProductDetailsWorkflow(container).run({
-        input: {
-          product_id: piece.id,
-          details: { ...facts, gst_rate_class: product.gst_rate_class },
-        },
+        input: { product_id: piece.id, details: { ...facts, ...missing } },
       })
-      filled.push("GST rate class")
+      if (missing.district) filled.push("place")
+      if (missing.dispatch_days_max !== undefined) filled.push("dispatch days")
+      if (missing.gst_rate_class) filled.push("GST rate class")
     }
     return filled
   }
