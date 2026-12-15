@@ -104,11 +104,14 @@ export {
   CRAFT_HANDLES,
   CRAFT_SKU_CODE,
   craftByHandle,
+  normalizeTerm,
+  suggestCraft,
   type Craft,
   type CraftHandle,
   type CraftPlace,
   type CraftSource,
 } from "./vocab/crafts"
+export { COMMON_SPELLINGS, storeSpellingOf } from "./vocab/spellings"
 export {
   ArrivalBatchV1,
   STORE_META_DEFAULTS,
@@ -206,7 +209,7 @@ export {
   type ProductReadiness,
 } from "./contracts/product-details"
 export { CACHE_TAGS, type CacheTag } from "./cache-tags"
-export { BUSINESS, type Business } from "./business"
+export { BUSINESS, whatsAppHref, type Business } from "./business"
 export { cashAllowed, codBagOffer, type CodBag, type CodOfferVerdict } from "./cod"
 export { CLIENT_IP_HEADER, UNKNOWN_CLIENT_IP } from "./client-ip"
 export {

@@ -30,10 +30,14 @@ export type ListingState = Readonly<{
 
 type Param = SearchParams[string]
 
-/** Every value of a parameter, trimmed, each once, blanks dropped. */
+/**
+ * Every value of a parameter, trimmed, each once, blanks dropped. A NUL is dropped too: no shopper
+ * types one, and the backend refuses a request that holds one.
+ */
 function values(param: Param): string[] {
   const list = param === undefined ? [] : Array.isArray(param) ? param : [param]
-  return [...new Set(list.map((value) => value.trim()))].filter((value) => value !== "")
+  const typed = list.map((value) => value.replaceAll("\0", "").trim())
+  return [...new Set(typed)].filter((value) => value !== "")
 }
 
 /** A parameter's first value, trimmed; null when it is missing or blank. */
@@ -72,12 +76,18 @@ export function hasFilters(state: Pick<ListingState, FacetKey | "batch">): boole
   return state.batch !== null || FACET_KEYS.some((key) => state[key].length > 0)
 }
 
+/** The first half of a character that takes two, such as an emoji, with its second half cut off. */
+const HALF_CHARACTER = /[\uD800-\uDBFF]$/
+
 /**
  * The search page's term: the first `q`, trimmed and cut to the length a listing reads, so a
- * pasted paragraph searches its opening words. Null for a missing or blank query.
+ * pasted paragraph searches its opening words. Null for a missing or blank query. The cut counts in
+ * halves of an emoji, so one that straddles it goes whole: its first half alone would reach the
+ * backend as another character, one too many, and be refused.
  */
 export function parseSearchTerm(params: SearchParams): string | null {
-  const term = (first(params.q) ?? "").slice(0, CATALOG_QUERY_MAX).trim()
+  const cut = (first(params.q) ?? "").slice(0, CATALOG_QUERY_MAX)
+  const term = cut.replace(HALF_CHARACTER, "").trim()
   return term === "" ? null : term
 }
 

@@ -29,9 +29,11 @@ export function slugify(value: string): string {
 }
 
 /**
- * A text with its accents taken off: "papier-mâché" becomes "papier-mache". The publish gate
- * offers the result as a handle when that alone makes one.
+ * A text with its accents taken off: "papier-mâché" becomes "papier-mache". The publish gate offers
+ * the result as a handle when that alone makes one, and a search folds every word with it. Only the
+ * accents of the Latin, Greek and Cyrillic letters go: an Indic script writes its vowels as marks
+ * too, and a Bengali word without them is another word.
  */
 export function foldAccents(text: string): string {
-  return text.normalize("NFD").replace(/\p{M}/gu, "")
+  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
 }
