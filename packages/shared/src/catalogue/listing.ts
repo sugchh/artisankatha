@@ -16,5 +16,12 @@ export const CATALOG_QUERY_MAX = 120
 /** The most values a listing applies in one facet. The facets hold about a dozen values. */
 export const CATALOG_FACET_VALUES_MAX = 20
 
+/**
+ * The most photographs one craft or item type brings with it: the home shows each photograph once,
+ * nine of them before its craft tiles, so ten let a tile pass over all nine and still show a piece
+ * of its own.
+ */
+export const CATALOG_FACET_PHOTOS = 10
+
 /** The longest category handle or facet value a listing reads, a handle's own cap. */
 export const CATALOG_VALUE_MAX = 100

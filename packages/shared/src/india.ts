@@ -92,6 +92,11 @@ export function findIndianState(text: string): IndianState | undefined {
   return STATE_BY_KEY.get(text.trim().toLowerCase()) ?? STATE_BY_KEY.get(nameKey(text))
 }
 
+/** The same rule as a schema, for the state a piece comes from. */
+export const IsoStateCode = z
+  .string()
+  .refine(isIndianStateCode, "an ISO state code from the shared table, such as in-wb")
+
 /** Whether a text is a PIN code: six digits, and the first is 1 to 9. */
 export function isIndianPin(text: string): boolean {
   return /^[1-9]\d{5}$/.test(text)
