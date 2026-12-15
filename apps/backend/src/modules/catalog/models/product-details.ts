@@ -14,8 +14,8 @@ import { model } from "@medusajs/framework/utils"
 // as well, so a route finds the row with one read, and Postgres keeps one live row for each
 // piece. Each column follows a field of the shared ProductDetailsV1, and takes the schema's
 // default, so a row written without a value starts where the schema starts, and a row saved
-// before a column came reads its default. The craft is text: the shared schema holds the list, so
-// a new craft needs no migration. A list of the operator's words is JSON.
+// before a column came reads its default. The craft and the state are text: the shared schema holds
+// each list, so a new craft needs no migration. A list of the operator's words is JSON.
 const DEFAULTS = ProductDetailsV1.parse({})
 
 const ProductDetails = model
@@ -25,6 +25,9 @@ const ProductDetails = model
       id: model.id({ prefix: "pdet" }).primaryKey(),
       product_id: model.text(),
       craft_key: model.text().nullable(),
+      state_code: model.text().nullable(),
+      district: model.text().nullable(),
+      cluster: model.text().nullable(),
       whats_included: model
         .json<ProductDetails["whats_included"]>()
         .default(DEFAULTS.whats_included),
