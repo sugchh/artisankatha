@@ -1,3 +1,5 @@
+import type { ChangeEvent, Ref } from "react"
+
 import { FieldError } from "@/components/ui/field-error"
 import { inputStyles, labelStyles } from "@/components/ui/input-styles"
 
@@ -19,6 +21,8 @@ export type FieldSpec<Name extends string = string> = Readonly<{
   digits?: boolean
   /** A field narrower than its row: the PIN code. */
   width?: string
+  /** The field's place in a row it shares, such as the PIN code's beside the city and the state. */
+  cell?: string
 }>
 
 /** The ids that an aria-describedby names: those given, or none. */
@@ -32,12 +36,25 @@ type Props = Readonly<{
   error: string | undefined
   /** It keeps what it holds, still sent and focusable, while its form waits for an answer. */
   readOnly?: boolean
-  onChange?: () => void
+  onChange?: (event: ChangeEvent<HTMLInputElement>) => void
+  /** The input, for an island that writes into it: the checkout's city, which a PIN code fills in. */
+  inputRef?: Ref<HTMLInputElement>
+  /** A line outside the field that describes it too: the city's and state's "filled in" line. */
+  alsoDescribedBy?: string | undefined
 }>
 
 /** A field: its label above it, then the input, then its help and its error, which describe it. */
-export function TextField({ spec, id, value, error, readOnly, onChange }: Props) {
-  const describedBy = idList(spec.help && `${id}-help`, error && `${id}-error`)
+export function TextField({
+  spec,
+  id,
+  value,
+  error,
+  readOnly,
+  onChange,
+  inputRef,
+  alsoDescribedBy,
+}: Props) {
+  const describedBy = idList(spec.help && `${id}-help`, error && `${id}-error`, alsoDescribedBy)
   const classes = [
     spec.prefix ? `peer ${inputStyles} pl-20` : `${inputStyles} mt-2`,
     spec.digits ? "font-medium tracking-digits" : null,
@@ -45,6 +62,7 @@ export function TextField({ spec, id, value, error, readOnly, onChange }: Props)
   ]
   const input = (
     <input
+      ref={inputRef}
       id={id}
       name={spec.name}
       type={spec.type ?? "text"}
@@ -61,7 +79,7 @@ export function TextField({ spec, id, value, error, readOnly, onChange }: Props)
     />
   )
   return (
-    <div>
+    <div className={spec.cell}>
       <label htmlFor={id} className={labelStyles}>
         {spec.label}
         {/* The space is the word's own, so the field's name says "Landmark Optional" and not one word. */}

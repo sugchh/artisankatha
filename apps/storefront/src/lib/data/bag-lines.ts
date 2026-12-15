@@ -1,6 +1,26 @@
 import { lineView, UNREAD, type Bag, type LineView } from "@/lib/bag"
 import { readPiece, readStock } from "@/lib/data/pieces"
+import type { PieceDetail } from "@/lib/piece"
 import { reportFailure } from "@/lib/report"
+
+/**
+ * The pieces of a bag's lines, once for each handle, by handle, from the cached read a piece's page
+ * makes: the bag page's lines, the drawer's cash note and the checkout's cash all read them so. A
+ * piece the store no longer shows is null. A read that fails answers what `failed` makes of its
+ * error, or throws what `failed` throws.
+ */
+export async function readPiecesByHandle<Failed>(
+  handles: Iterable<string>,
+  failed: (error: unknown) => Failed
+): Promise<ReadonlyMap<string, PieceDetail | null | Failed>> {
+  const unique = [...new Set(handles)]
+  const pieces = await Promise.all(unique.map((handle) => readPiece(handle).catch(failed)))
+  return new Map(unique.map((handle, index) => [handle, pieces[index] ?? null]))
+}
+
+/** The handles of a bag's lines that have one. */
+export const handlesOf = (bag: Bag | null) =>
+  (bag?.lines ?? []).flatMap((line) => (line.handle ? [line.handle] : []))
 
 /**
  * Each line of a bag as the bag page shows it (ADR 0083): its piece from the cached read by its
@@ -9,19 +29,18 @@ import { reportFailure } from "@/lib/report"
  * its line keeps the cart's own words, so the shopper can still change the bag and check out.
  */
 export async function readLines(bag: Bag): Promise<LineView[]> {
-  const pieceOf = (handle: string) =>
-    readPiece(handle).catch((error: unknown) => {
-      reportFailure("bag_piece_read_failed", error)
-      return UNREAD
-    })
+  const unread = (error: unknown) => {
+    reportFailure("bag_piece_read_failed", error)
+    return UNREAD
+  }
   const [pieces, stock] = await Promise.all([
-    Promise.all(bag.lines.map((line) => (line.handle ? pieceOf(line.handle) : null))),
+    readPiecesByHandle(handlesOf(bag), unread),
     readStock(bag.lines.flatMap((line) => (line.variantId ? [line.variantId] : []))),
   ])
-  return bag.lines.map((line, index) =>
+  return bag.lines.map((line) =>
     lineView(
       line,
-      pieces[index] ?? null,
+      line.handle ? (pieces.get(line.handle) ?? null) : null,
       line.variantId ? (stock.get(line.variantId) ?? null) : null
     )
   )

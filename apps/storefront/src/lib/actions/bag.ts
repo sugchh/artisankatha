@@ -25,6 +25,7 @@ import {
   type RemovedView,
 } from "@/lib/bag"
 import { CART_FIELDS, readBag } from "@/lib/data/bag"
+import { handlesOf, readPiecesByHandle } from "@/lib/data/bag-lines"
 import { deliveryOf } from "@/lib/data/delivery"
 import { readPiece, regionId } from "@/lib/data/pieces"
 import { readSession, sessionHeaders } from "@/lib/data/session"
@@ -134,13 +135,11 @@ export async function addToBag(
  * nothing.
  */
 async function bagFacts(bag: Bag | null, piece: PieceDetail): Promise<PieceFacts[]> {
-  const handles = new Set(
-    (bag?.lines ?? []).flatMap((line) =>
-      line.handle && line.handle !== piece.handle ? [line.handle] : []
-    )
-  )
-  const others = await Promise.all([...handles].map((other) => readPiece(other)))
-  return [piece.facts, ...others.flatMap((other) => (other ? [other.facts] : []))]
+  const handles = handlesOf(bag).filter((handle) => handle !== piece.handle)
+  const others = await readPiecesByHandle(handles, (error) => {
+    throw error
+  })
+  return [piece.facts, ...[...others.values()].flatMap((other) => (other ? [other.facts] : []))]
 }
 
 /**

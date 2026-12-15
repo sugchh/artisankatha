@@ -63,8 +63,8 @@ const OrderViewTotals = z.object({
   total_paise: PaiseAmount,
 })
 
-// The delivery promise frozen on the order when it was paid (slice 40): the day it leaves by, and
-// the days it should arrive between.
+// The delivery promise frozen on the order when it was paid, by the payment attempt (slice 58): the
+// day it leaves by, and the days it should arrive between.
 const FrozenPromise = z.object({
   ...DeliveryPromise.shape,
   computed_at: z.iso.datetime(),

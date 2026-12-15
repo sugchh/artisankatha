@@ -1,15 +1,14 @@
-import { INDIAN_STATES, RAZORPAY, customerMessage, formatINR } from "@artisankatha/shared"
+import { CASH_ON_DELIVERY, INDIAN_STATES, RAZORPAY, formatINR } from "@artisankatha/shared"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { redirect } from "next/navigation"
 
 import { CheckoutForm } from "@/components/commerce/checkout-form"
-import { ChoiceCard } from "@/components/ui/choice"
 import { recheckSessionPath } from "@/lib/auth-return-path"
-import { waysToPay } from "@/lib/cash"
-import { checkoutChoice, finishedSections } from "@/lib/checkout"
+import { bagCashOffer, waysToPay } from "@/lib/cash"
+import { checkoutChoice, codBeforePin, finishedSections } from "@/lib/checkout"
 import { pieces } from "@/lib/copy"
-import { readCheckout, readPayments } from "@/lib/data/checkout"
+import { readBagFacts, readCheckout, readPayments, readSavedPinAnswer } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
 import { formatFee, orderTotal } from "@/lib/delivery"
 import { pageContainer } from "@/lib/layout"
@@ -23,7 +22,11 @@ const SUM = "flex flex-wrap items-baseline justify-between gap-x-4 py-3"
 // Nothing of this page shows before its reads answer, so it may block (ADR 0048).
 export const instant = false
 
-/** The checkout: who is signed in, what the bag holds, a form for the address, and how to pay. */
+/**
+ * The checkout: who is signed in, what the bag holds, a form for the address, the delivery to its
+ * PIN code, and how to pay. The PIN code it opens with is answered before the first paint, with
+ * the bag's pieces for what cash on delivery says before any answer.
+ */
 export default async function CheckoutPage() {
   // Three reads that don't wait for each other.
   const reads = [readCheckout(), readDelivery(), readPayments()] as const
@@ -32,15 +35,19 @@ export default async function CheckoutPage() {
   if (!checkout) redirect(recheckSessionPath("/checkout"))
   const { customer, bag, address, saved } = checkout
   if (!bag || bag.count === 0) redirect("/bag")
-  const { account, defaults } = checkoutChoice(address, customer, saved)
+  const { account, defaults, pincode } = checkoutChoice(address, customer, saved)
+  // Two reads that don't wait for each other, each from what the first three answered.
+  const [initialLookup, facts] = await Promise.all([
+    readSavedPinAnswer(pincode, bag.id),
+    readBagFacts(bag),
+  ])
 
   // What the order comes to, or null when Medusa offers no way to deliver it.
   const due = delivery ? orderTotal(bag.subtotal, delivery.fee) : null
   const total = due === null ? null : formatINR(due)
-  const ways = due === null ? [] : waysToPay(payments, due)
-  const canPay = ways.length > 0
-  // The region takes cash, and this order is too large for it.
-  const isOverLimit = canPay && ways.length < payments.length
+  // A way to pay this total: cash only while it is within cash's limit.
+  const canPay = due !== null && waysToPay(payments, due).length > 0
+  const offers = (id: string) => payments.some((payment) => payment.id === id)
   return (
     <div className={`${pageContainer} py-12`}>
       <div className="mx-auto flex max-w-110 flex-col gap-8">
@@ -78,53 +85,21 @@ export default async function CheckoutPage() {
         <CheckoutForm
           defaults={defaults}
           finished={finishedSections(address, customer.email)}
+          initialLookup={initialLookup}
           states={INDIAN_STATES}
           account={account}
           labels={canPay ? { pay: `Pay ${total}`, place: "Place order" } : null}
+          delivery={delivery ? { name: delivery.name, fee: formatFee(delivery.fee) } : null}
+          choices={{
+            online: offers(RAZORPAY) ? "A secure payment window opens over this page." : null,
+            cod: offers(CASH_ON_DELIVERY) ? `Pay ${total} in cash when the parcel comes.` : null,
+            codFee: "No extra fee",
+          }}
+          codBeforePin={codBeforePin(bagCashOffer(due ?? bag.subtotal, facts))}
         >
-          {canPay ? (
-            <fieldset
-              className="min-w-0"
-              aria-describedby={isOverLimit ? "payment-limit" : undefined}
-            >
-              <legend>
-                <h2 className="text-h3">Payment</h2>
-              </legend>
-              {/* The total this page shows. Place order sends it, and the store refuses the order
-                  when the bag comes to another (ADR 0100). */}
-              {due === null ? null : <input type="hidden" name="total" value={due} />}
-              {isOverLimit ? (
-                <p id="payment-limit" className="mt-2 text-dust">
-                  {customerMessage("order_over_limit")}
-                </p>
-              ) : null}
-              <div className="mt-4 flex flex-col gap-3">
-                {ways.map(({ id, choice }, index) => (
-                  <ChoiceCard
-                    key={id}
-                    name="payment"
-                    value={id}
-                    defaultChecked={index === 0}
-                    data-online={id === RAZORPAY ? "" : undefined}
-                  >
-                    <span>
-                      <span className="block font-bold">{choice}</span>
-                      <span className="mt-1 block text-small text-dust">
-                        {id === RAZORPAY
-                          ? "A secure payment window opens over this page."
-                          : `Pay ${total} in cash when the parcel comes.`}
-                      </span>
-                    </span>
-                  </ChoiceCard>
-                ))}
-              </div>
-            </fieldset>
-          ) : (
-            <div>
-              <h2 className="text-h3">Payment</h2>
-              <p className="mt-4">We can&apos;t take an order for this bag just now.</p>
-            </div>
-          )}
+          {/* The total this page shows. Place order sends it, and the store refuses the order when
+              the bag comes to another (ADR 0100). */}
+          {due === null ? null : <input type="hidden" name="total" value={due} />}
         </CheckoutForm>
       </div>
     </div>
