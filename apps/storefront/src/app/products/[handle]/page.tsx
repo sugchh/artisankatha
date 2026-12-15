@@ -108,7 +108,7 @@ export default async function PiecePage({ params, searchParams }: Props) {
   const { product, facts, craft } = piece
   const variants = liveVariants(piece, stock)
   const selected = selectVariant(variants, search.variant)
-  const line = stockLine(selected.available_quantity, facts.stock_nature)
+  const line = stockLine(selected.available_quantity, facts.stock_nature, facts.stock_nature_words)
   const dispatch = dispatchLine(facts, selected.availability)
   const groups = optionGroups(variants, selected, facts, stock)
   const row = buyRow(bag, selected.id, facts.stock_nature, stock)

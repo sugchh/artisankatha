@@ -9,7 +9,7 @@ import type { DispatchLine } from "@/lib/product"
 export function DispatchLineView({ line }: { line: DispatchLine }) {
   const icon = { size: 20, className: "mt-0.5 size-5 shrink-0", "aria-hidden": true } as const
   return (
-    <p className="mt-3 flex items-start gap-2 text-body text-kajal">
+    <p className="mt-3 flex items-start gap-2 text-body wrap-anywhere text-kajal">
       {line.icon === "truck" ? (
         <TruckIcon {...icon} focusable="false" />
       ) : (
