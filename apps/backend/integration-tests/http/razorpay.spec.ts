@@ -328,14 +328,19 @@ medusaIntegrationTestRunner({
         return data.map(({ order_id }) => String(order_id))
       }
 
-      /** Waits for the cart's order, which Medusa makes a few seconds after the delivery. */
-      async function orderOf(cart: string) {
+      /**
+       * Waits for the cart's order and its payment. Medusa makes the order a few seconds after the
+       * delivery and takes the payment some steps later, so the order alone comes too early.
+       */
+      async function paidOrderOf(cart: string) {
+        const payments = getContainer().resolve(Modules.PAYMENT)
         for (let tries = 0; tries < 40; tries += 1) {
           const [order] = await ordersOf(cart)
-          if (order) return order
+          const taken = await payments.listPayments({ captured_at: { $ne: null } })
+          if (order && taken.length > 0) return order
           await sleep(500)
         }
-        throw new Error("No order came from the delivery.")
+        throw new Error("No paid order came from the delivery.")
       }
 
       it("makes the order of a paid cart whose browser never comes back", async () => {
@@ -345,7 +350,7 @@ medusaIntegrationTestRunner({
 
         expect(await send(razorpay.deliver("order.paid"))).toBe(200)
 
-        const order = await orderOf(cart)
+        const order = await paidOrderOf(cart)
         const payments = await getContainer().resolve(Modules.PAYMENT).listPayments({})
         expect(payments).toEqual([
           expect.objectContaining({ provider_id: RAZORPAY, captured_at: expect.anything() }),
