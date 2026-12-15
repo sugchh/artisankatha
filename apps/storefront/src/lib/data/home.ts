@@ -1,4 +1,4 @@
-import type { CatalogImageDTO } from "@artisankatha/shared"
+import type { CatalogImageDTO, CatalogTypeFacetValueDTO } from "@artisankatha/shared"
 import { connection } from "next/server"
 
 import { cardPiece } from "@/lib/catalogue"
@@ -16,12 +16,14 @@ export type Home = Readonly<{
   crafts: readonly CraftRow[]
   /** The photograph each craft's tile shows, by the craft's handle. */
   craftPhotos: ReadonlyMap<string, CatalogImageDTO | null>
+  /** Shop by type: the item types with pieces for sale, most sold first, each with one photograph. */
+  types: readonly CatalogTypeFacetValueDTO[]
 }>
 
 /**
- * The home: the stall's first page, for its pieces, its crafts and its newest batch, and that
- * batch's own first page, two entries the shop shares. A batch is read only when the stall has one,
- * and the crafts' names and places ship with the release.
+ * The home: the stall's first page, for its pieces, its crafts, its item types and its newest batch,
+ * and that batch's own first page, two entries the shop shares. A batch is read only when the stall
+ * has one, and the crafts' names and places ship with the release.
  */
 export async function readHome(): Promise<Home> {
   await connection()
@@ -44,5 +46,9 @@ export async function readHome(): Promise<Home> {
     justIn: chosen.justIn.map((card) => cardPiece(card, today)),
     crafts,
     craftPhotos: chosen.crafts,
+    types: stall.facets.type.map((type) => {
+      const photo = chosen.types.get(type.key)
+      return { ...type, images: photo ? [photo] : [] }
+    }),
   }
 }

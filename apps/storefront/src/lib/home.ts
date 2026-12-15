@@ -108,10 +108,10 @@ type TilePhotos = ReadonlyMap<string, CatalogImageDTO | null>
 /**
  * The home shows each photograph once, as the old store does (its ADR-300). The sections choose in
  * their order of importance: the plate first, whose lead is the home's largest paint, then "Just
- * in", then the craft tiles, then the type rail, which the home draws from slice 46. Just in takes
- * the six newest pieces that the plate doesn't show, and only then the plate's own, so it keeps its
- * six. A tile takes its first photograph that no section before it shows, and its newest of all
- * rather than an empty well.
+ * in", then the craft tiles, then Shop by type, which stands first on the page and chooses last: its
+ * tiles are the smallest. Just in takes the six newest pieces that the plate doesn't show, and only
+ * then the plate's own, so it keeps its six. A tile takes its first photograph that no section before
+ * it shows, and its newest of all rather than an empty well.
  */
 export function chooseHomePhotos({
   plate,
@@ -141,7 +141,7 @@ export function chooseHomePhotos({
         return [key, photo]
       })
     )
-  // The craft tiles choose before the type rail.
+  // The craft tiles choose before Shop by type.
   const craftPhotos = choose(crafts)
   return { justIn, crafts: craftPhotos, types: choose(types) }
 }

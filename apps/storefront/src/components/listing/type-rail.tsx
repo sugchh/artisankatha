@@ -13,13 +13,14 @@ import { pageContainer } from "@/lib/layout"
 import { railTiles } from "@/lib/type-rail"
 import { cn } from "@/lib/utils"
 
-// The Shop by type rail (DESIGN.md, Shop by type): under the header of the shop and of each kind of
-// piece, the item types with pieces for sale, most sold first, in one row that never scrolls. A row
-// shows as many types as fit, then All types, which opens every type A to Z. lib/type-rail.ts says
-// how many tiles the row must hold for each tile to show, and the classes below ask the row: the
-// navigation is a container, and each tile is hidden until the container is as wide as that many
-// tiles. So the server writes one row for every screen, and no script measures it. A hidden tile's
-// photograph waits, and a photograph that waits in a hidden box is never fetched.
+// The Shop by type rail (DESIGN.md, Shop by type): under the header of the home, the shop and each
+// kind of piece, the item types with pieces for sale, most sold first, in one row that never
+// scrolls. A row shows as many types as fit, then All types, which opens every type A to Z.
+// lib/type-rail.ts says how many tiles the row must hold for each tile to show, and the classes
+// below ask the row: the navigation is a container, and each tile is hidden until the container is
+// as wide as that many tiles. So the server writes one row for every screen, and no script measures
+// it. A hidden tile's photograph waits, and a photograph that waits in a hidden box is never
+// fetched.
 //
 // An item is wider than its square, so that a name keeps its words whole. The first and the last
 // hang half the difference past the row's ends, so the first square starts on the content's left
