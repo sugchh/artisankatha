@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { CATALOG_QUERY_MAX } from "../contracts/catalog"
+import { CATALOG_QUERY_MAX, CatalogQuery } from "../contracts/catalog"
 import {
   FACET_KEYS,
   hasFilters,
@@ -122,6 +122,12 @@ describe("parseSearchTerm", () => {
     expect(parseSearchTerm({ q: ["dokra", "kantha"] })).toBe("dokra")
   })
 
+  it("drops a NUL, which the backend refuses, from a term and from a filter", () => {
+    expect(parseSearchTerm({ q: "kan\0tha" })).toBe("kantha")
+    expect(parseSearchTerm({ q: "\0" })).toBeNull()
+    expect(parseListingParams({ type: ["\0", "saree\0"] }).type).toEqual(["saree"])
+  })
+
   it("reads a missing or blank query as no search", () => {
     for (const q of [undefined, "", "   ", []]) expect(parseSearchTerm({ q })).toBeNull()
     expect(parseSearchTerm({ sort: "price_asc" })).toBeNull()
@@ -130,7 +136,20 @@ describe("parseSearchTerm", () => {
   it("cuts a query to the length the catalogue contract takes", () => {
     const term = parseSearchTerm({ q: `${"a".repeat(CATALOG_QUERY_MAX)}bcd` })
     expect(term).toBe("a".repeat(CATALOG_QUERY_MAX))
-    // The old line that the catalogue contract takes the term comes back with slice 42 (ADR 0110).
+    expect(CatalogQuery.parse({ q: term }).q).toBe(term)
+  })
+
+  // The store's own, from the old store's Issue 668: an emoji takes two of the 120, and the cut
+  // once left its first half, which reached the backend as one character too many.
+  it("drops an emoji the cut would halve, and keeps one that fits", () => {
+    const halved = parseSearchTerm({ q: `${"a".repeat(CATALOG_QUERY_MAX - 1)}😀` })
+    expect(halved).toBe("a".repeat(CATALOG_QUERY_MAX - 1))
+    const whole = `${"a".repeat(CATALOG_QUERY_MAX - 2)}😀`
+    expect(parseSearchTerm({ q: whole })).toBe(whole)
+    const emojis = parseSearchTerm({ q: "😀".repeat(70) })
+    expect(emojis).toBe("😀".repeat(CATALOG_QUERY_MAX / 2))
+    for (const q of [halved, whole, emojis])
+      expect(CatalogQuery.safeParse({ q }).success).toBe(true)
   })
 })
 

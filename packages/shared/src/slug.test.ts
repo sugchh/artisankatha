@@ -46,4 +46,9 @@ describe("foldAccents", () => {
     expect(foldAccents("papier-mâché-chhau-mask")).toBe("papier-mache-chhau-mask")
     expect(foldAccents("kantha")).toBe("kantha")
   })
+
+  // A Bengali vowel is a mark on its letter, and the word is another one without it.
+  it("keeps an Indic script's marks", () => {
+    expect(foldAccents("কাঁথা").normalize("NFC")).toBe("কাঁথা")
+  })
 })

@@ -7,19 +7,14 @@ import {
   CRAFT_HANDLES,
   CRAFT_SKU_CODE,
   craftByHandle,
-  // @ts-expect-error slice 42 brings the crafts' other spellings
   craftTerms,
-  // @ts-expect-error slice 42 brings the crafts' other spellings
   findCraft,
-  // @ts-expect-error slice 42 brings the crafts' other spellings
   findCraftClashes,
   // @ts-expect-error slice 72 brings a post's crafts
   inRegistryOrder,
   // @ts-expect-error slice 72 brings a post's crafts
   isCraftHandle,
-  // @ts-expect-error slice 42 brings the crafts' other spellings
   normalizeTerm,
-  // @ts-expect-error slice 42 brings the crafts' other spellings
   suggestCraft,
   type Craft,
   type CraftPlace,
@@ -30,8 +25,7 @@ import {
 // the old cases of the CraftV1 schema are gone: the types refuse a craft with no place and a
 // district without its source, and the store's own case below checks what a type can't say. The
 // lines of a GI registration are gone with its three fields, since no craft of the store records
-// one. A craft's other spellings come with the search (slice 42), and the crafts of a post with the
-// Blog (slice 72).
+// one. The crafts of a post come with the Blog (slice 72).
 
 describe("CRAFTS", () => {
   it("holds the five approved crafts with their SKU codes, in registry order", () => {
@@ -87,7 +81,7 @@ describe("CRAFTS", () => {
     }
   })
 
-  it.skip("slice 42: carries the owner's aliases: Pattachitra is one craft and Dhokra finds Dokra", () => {
+  it("carries the owner's aliases: Pattachitra is one craft and Dhokra finds Dokra", () => {
     expect(findCraft("Patachitra")?.handle).toBe("pattachitra")
     expect(findCraft("pata chitra")?.handle).toBe("pattachitra")
     expect(findCraft("Dhokra")?.handle).toBe("dokra")
@@ -95,7 +89,7 @@ describe("CRAFTS", () => {
     expect(findCraft("Chhau masks")?.handle).toBe("chhau-mask-making")
   })
 
-  it.skip("slice 42: has no clash between any name, alias or SKU code", () => {
+  it("has no clash between any name, alias or SKU code", () => {
     expect(findCraftClashes(CRAFTS)).toEqual([])
   })
 })
@@ -109,7 +103,7 @@ describe("findCraftClashes", () => {
     sku_code,
   })
 
-  it.skip("slice 42: names the term and both crafts when an alias repeats a name or another alias", () => {
+  it("names the term and both crafts when an alias repeats a name or another alias", () => {
     const clashes = findCraftClashes([
       base("dokra", "Dokra", "DOKRA", ["Dhokra"]),
       base("sabai", "Sabai", "SABAI", ["dhokra ", "Babui"]),
@@ -121,7 +115,7 @@ describe("findCraftClashes", () => {
     ])
   })
 
-  it.skip("slice 42: names a repeated SKU code and a repeated handle", () => {
+  it("names a repeated SKU code and a repeated handle", () => {
     expect(
       findCraftClashes([
         base("dokra", "Dokra", "PATT", []),
@@ -136,14 +130,14 @@ describe("findCraftClashes", () => {
 })
 
 describe("normalizeTerm and craftTerms", () => {
-  it.skip("slice 42: folds case, accents, hyphens and spacing so spellings meet", () => {
+  it("folds case, accents, hyphens and spacing so spellings meet", () => {
     expect(normalizeTerm("  Pata-Chitra ")).toBe("pata chitra")
     expect(normalizeTerm("Kāntha")).toBe("kantha")
     expect(craftTerms().get("dhokra")?.handle).toBe("dokra")
     expect(craftTerms().get("nakshi kantha")?.handle).toBe("kantha")
   })
 
-  it.skip("slice 42: keeps an Indic script's vowel signs, so a native name folds whole", () => {
+  it("keeps an Indic script's vowel signs, so a native name folds whole", () => {
     expect(normalizeTerm("কাঁথা")).toBe("কাঁথা")
     expect(normalizeTerm(" ছৌ-মুখোশ ")).toBe("ছৌ মুখোশ")
     expect(normalizeTerm("কাঁথা")).not.toBe(normalizeTerm("কথা"))
@@ -151,7 +145,7 @@ describe("normalizeTerm and craftTerms", () => {
 })
 
 describe("suggestCraft", () => {
-  it.skip("slice 42: offers the canonical name for a near miss and nothing for a distant word", () => {
+  it("offers the canonical name for a near miss and nothing for a distant word", () => {
     expect(suggestCraft("kanta")).toBe("Kantha")
     expect(suggestCraft("dokhra")).toBe("Dokra")
     expect(suggestCraft("patachitr")).toBe("Pattachitra")
@@ -159,7 +153,7 @@ describe("suggestCraft", () => {
     expect(suggestCraft("")).toBeNull()
   })
 
-  it.skip("slice 42: offers nothing for a term that already names a craft", () => {
+  it("offers nothing for a term that already names a craft", () => {
     expect(suggestCraft("Dokra")).toBeNull()
     expect(suggestCraft("dhokra")).toBeNull()
   })
