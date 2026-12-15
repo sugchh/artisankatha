@@ -49,6 +49,25 @@ describe("toPieceDetail", () => {
     })
   })
 
+  it("names the piece's craft and district, then what the buyer receives, as a bag line says it", () => {
+    expect(toPieceDetail(two)).toMatchObject({
+      craftLine: "Kantha, Birbhum",
+      about: "Kantha, Birbhum. One stole.",
+    })
+    const assorted = product({
+      facts: {
+        whats_included: { items: [{ quantity: 1, item: "saree" }], excludes: ["blouse piece"] },
+        is_assorted: true,
+        assorted_note: "One saree, design chosen by us",
+      },
+    })
+    expect(toPieceDetail(assorted).about).toBe(
+      "Kantha, Birbhum. One saree. Blouse piece not included. One saree, design chosen by us."
+    )
+    const unsaid = product({ facts: { whats_included: { items: [], excludes: [] } } })
+    expect(toPieceDetail(unsaid).about).toBe("Kantha, Birbhum.")
+  })
+
   it("carries the variants a bag may hold with the options that name them, and the facts the bag reads", () => {
     expect(toPieceDetail(two).variants).toEqual([
       { id: "variant_1", options: [{ title: "Blouse piece", value: "Included" }] },

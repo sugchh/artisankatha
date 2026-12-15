@@ -70,6 +70,8 @@ const delivery = vi.mocked(deliveryOf)
 const DIARY: PieceDetail = {
   handle: "sky-blue-floral-diary",
   title: "Sky Blue Floral Diary",
+  craftLine: "Kantha, Birbhum",
+  about: "Kantha, Birbhum. One diary.",
   photo: null,
   description: null,
   variants: [{ id: "variant_1", options: STANDARD }],
@@ -177,6 +179,7 @@ describe("addToBag", () => {
         line: {
           title: "Sky Blue Floral Diary",
           option: null,
+          craftLine: "Kantha, Birbhum",
           quantity: "Quantity 1",
           price: "₹450",
           photo: null,

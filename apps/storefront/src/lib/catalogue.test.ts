@@ -11,10 +11,11 @@ import { cardPiece, toListing } from "./catalogue"
 const TODAY = "2026-12-14"
 
 describe("cardPiece", () => {
-  it("keeps what a card shows: the handle, the title, the price, its photograph, its badge and its count", () => {
+  it("keeps what a card shows: the handle, the title, its craft and district, the price, its photograph, its badge and its count", () => {
     expect(cardPiece(card(), TODAY)).toEqual({
       handle: "kantha-stole",
       title: "Kantha stole in indigo",
+      craftLine: "Kantha, Birbhum",
       price: 519000,
       photo: "https://media.localhost/kantha-stole.webp",
       badge: { kind: "one_of_a_kind", label: "One of a kind" },
@@ -49,7 +50,7 @@ describe("cardPiece", () => {
 
 describe("toListing", () => {
   it("keeps a page's cards, counts, facets and the stall's batches, and leaves what it applied behind", () => {
-    const facets = { type: [], price: [] }
+    const facets = { craft: [], type: [], price: [] }
     const batches = [
       { handle: "arrived-kantha", title: "Kantha", arrived_on: "2026-12-11", note: null, count: 3 },
     ]
@@ -63,7 +64,15 @@ describe("toListing", () => {
           page_count: 1,
           facets,
           batches,
-          applied: { category: null, batch: null, type: [], price: [], sort: "newest" },
+          applied: {
+            category: null,
+            batch: null,
+            in_craft: null,
+            craft: [],
+            type: [],
+            price: [],
+            sort: "newest",
+          },
         },
         TODAY
       )

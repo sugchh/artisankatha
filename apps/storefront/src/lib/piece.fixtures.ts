@@ -8,6 +8,8 @@ export function pieceDetail(over: Partial<PieceDetail> = {}): PieceDetail {
   return {
     handle: "kantha-stole",
     title: "Kantha stole in indigo",
+    craftLine: "Kantha, Birbhum",
+    about: "Kantha, Birbhum. One stole.",
     photo: {
       url: "https://media.localhost/kantha-stole-1.webp",
       alt: "The stole laid flat, rows of red running stitch across undyed tussar",
