@@ -3,10 +3,11 @@ import path from "node:path"
 import {
   ArrivalBatchV1,
   CACHE_TAGS,
-  ProductDetailsV1,
   addCalendarDays,
   istDate,
+  productDetailsFor,
   readTypeMeta,
+  resolveFacts,
   skuPrefix,
   writeStoreMeta,
   type ReadinessVerdict,
@@ -27,6 +28,7 @@ import {
 import { refuseArguments, refuseOutsideDevelopment, refuseSeed } from "../lib/refusals"
 import { storeSwitchesOf } from "../lib/store-switches"
 import { findWarehouseId, type Query } from "../lib/warehouse"
+import { readListingValues } from "../modules/catalog/listing-values"
 import { loadPieces, refreshCatalogue } from "../modules/catalog/load"
 import { suggestVariantSkus } from "../modules/catalog/sku"
 import {
@@ -403,7 +405,7 @@ type SavedPiece = Readonly<{
     variant_rank: number | null
     manage_inventory: boolean
   }>[]
-  /** The saved row, every column of it: ProductDetailsV1 reads the facts out of it. */
+  /** The saved row, every column of it: productDetailsFor reads the facts out of it. */
   product_details: Readonly<Record<string, unknown>> | null
 }>
 
@@ -483,14 +485,16 @@ async function fillPiece(
     filled.push("stock at the warehouse")
   }
   if (piece.product_details) {
-    const facts = ProductDetailsV1.parse(piece.product_details)
+    // The operator may have given the piece a value of the store's own (ADR 0122).
+    const values = await readListingValues(query)
+    const facts = productDetailsFor(values).parse(piece.product_details)
     // The place goes in whole or not at all: the record's district may lie in another state than
     // the one the operator typed. So do the days before dispatch, and never a ready piece's into
     // one the operator made to order.
     const placed = facts.state_code || facts.district || facts.cluster
     const dated = facts.dispatch_days_min !== null || facts.dispatch_days_max !== null
-    const sameLead =
-      (facts.stock_nature === "made_to_order") === (product.stock_nature === "made_to_order")
+    const nature = resolveFacts(facts, values).stock_nature?.behaves_as
+    const sameLead = (nature === "made_to_order") === (product.stock_nature === "made_to_order")
     const { state_code, district, gst_rate_class } = product
     const missing = {
       ...(placed ? {} : { state_code, district }),

@@ -7,7 +7,7 @@ import { readProductDetails } from "../../../../../modules/catalog/readiness"
 import { upsertProductDetailsWorkflow } from "../../../../../workflows/catalog/upsert-product-details"
 
 // GET and POST /admin/products/:id/details, the facts form's one route (ADR 0111). The middleware
-// has checked a save's body against the shared ProductDetailsBody, and a save runs the one facts
+// has checked a save's body against the shared productDetailsBodyFor, and a save runs the one facts
 // workflow. Both methods answer the shared DTO: the piece's variants with their SKUs, its
 // photographs, its saved facts, and its readiness with the SKUs it suggests (ADR 0114).
 
