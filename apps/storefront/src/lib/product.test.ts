@@ -253,6 +253,32 @@ describe("the stock and dispatch lines", () => {
     ).toBe("Leaves in 10 days.")
   })
 
+  it("starts the small text with the words of the store's own stock nature, until the piece sells", () => {
+    expect(stockLine(3, "small_batch", "Seasonal batch")).toEqual({
+      mark: "last-few",
+      lead: "3 left in this batch",
+      rest: "Seasonal batch.",
+    })
+    expect(stockLine(6, "small_batch", "seasonal batch")?.rest).toBe("Seasonal batch.")
+    expect(stockLine(1, "one_of_a_kind", "Museum piece")).toEqual({
+      mark: "dot",
+      lead: "One of a kind.",
+      rest: "Museum piece. The piece in the photos is the one you get.",
+    })
+    expect(stockLine(0, "small_batch", "Seasonal batch")?.rest).toBeNull()
+    const ordered = facts({
+      stock_nature: "made_to_order",
+      stock_nature_words: "Woven to order",
+      dispatch_days_min: 21,
+      dispatch_days_max: 28,
+    })
+    expect(dispatchLine(ordered, "made_to_order")).toEqual({
+      icon: "clock",
+      lead: "Made after you order.",
+      rest: "Woven to order. Leaves in 21 to 28 days.",
+    })
+  })
+
   it("says a sold one-of-a-kind piece has found a home, and any other sold piece is sold out, with no dispatch line", () => {
     expect(stockLine(0, "one_of_a_kind")).toEqual({
       mark: "home",
@@ -419,7 +445,7 @@ describe("soldNote", () => {
 
 describe("factRows", () => {
   it("writes the material plainly, then the recorded specs with their units", () => {
-    expect(factRows(facts({ materials: ["plant_fibre", "paint"] }))).toEqual([
+    expect(factRows(facts({ materials: ["plant fibre", "paint"] }))).toEqual([
       { term: "Material", detail: "Plant fibre and paint" },
       { term: "Length", detail: "200 cm" },
       { term: "Width", detail: "70 cm" },
@@ -427,17 +453,14 @@ describe("factRows", () => {
   })
 
   it("adds the making method only when one is stated, and the loom of a handwoven piece", () => {
-    expect(factRows(facts({ making_method: "hand_embroidered" }))[1]).toEqual({
+    expect(factRows(facts({ making_method: "Hand embroidered" }))[1]).toEqual({
       term: "Making method",
       detail: "Hand embroidered",
     })
-    expect(factRows(facts({ making_method: "handwoven", loom_type: "pit" })).slice(1, 3)).toEqual([
+    expect(factRows(facts({ making_method: "Handwoven", loom_type: "pit" })).slice(1, 3)).toEqual([
       { term: "Making method", detail: "Handwoven" },
       { term: "Loom", detail: "Pit loom" },
     ])
-    expect(factRows(facts({ making_method: "other" })).map((row) => row.term)).not.toContain(
-      "Making method"
-    )
     expect(factRows(facts({ making_method: null })).map((row) => row.term)).not.toContain(
       "Making method"
     )
@@ -446,14 +469,14 @@ describe("factRows", () => {
   it("holds at most six rows", () => {
     const rows = factRows(
       facts({
-        making_method: "handwoven",
+        making_method: "Handwoven",
         loom_type: "frame",
         specs: [
-          { key: "saree_length", value: "5.5", unit: "m" },
-          { key: "width", value: "110", unit: "cm" },
-          { key: "weight", value: "480", unit: "g" },
-          { key: "dye", value: "Natural indigo" },
-          { key: "pattern", value: "Running stitch" },
+          { term: "Saree length", value: "5.5", unit: "m" },
+          { term: "Width", value: "110", unit: "cm" },
+          { term: "Weight", value: "480", unit: "g" },
+          { term: "Dyes", value: "Natural indigo" },
+          { term: "Pattern", value: "Running stitch" },
         ],
       })
     )

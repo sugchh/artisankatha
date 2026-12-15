@@ -78,6 +78,7 @@ export const product = (
     is_assorted: false,
     assorted_note: null,
     stock_nature: "one_of_a_kind",
+    stock_nature_words: null,
     dispatch_days_min: 1,
     dispatch_days_max: 2,
     cod_eligible: true,
@@ -86,8 +87,8 @@ export const product = (
     loom_type: null,
     materials: ["textile"],
     specs: [
-      { key: "length", value: "200", unit: "cm" },
-      { key: "width", value: "70", unit: "cm" },
+      { term: "Length", value: "200", unit: "cm" },
+      { term: "Width", value: "70", unit: "cm" },
     ],
     care_text: null,
     gst_rate_class: "apparel_threshold",
