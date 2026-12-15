@@ -8,7 +8,7 @@ import {
 import { Input, Textarea } from "@medusajs/ui"
 
 import { Field } from "../field"
-import { Check, Choice } from "./fields"
+import { Check, ChoiceField } from "./fields"
 
 // One photograph's note in the facts form (ADR 0114): beside the photograph, its alt text, what it
 // shows, whose it is and under which licence, and whether the licence asks for its credit to show.
@@ -52,30 +52,22 @@ export function PhotoNote({
         </div>
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <Field id={id("shot")} label={`${photo} shot`}>
-          {(aria) => (
-            <Choice
-              id={id("shot")}
-              name={id("shot")}
-              value={note.shot_type}
-              options={SHOT_TYPES}
-              onChange={(shot_type) => onChange({ shot_type })}
-              {...aria}
-            />
-          )}
-        </Field>
-        <Field id={id("source")} label={`${photo} source`}>
-          {(aria) => (
-            <Choice
-              id={id("source")}
-              name={id("source")}
-              value={note.source}
-              options={IMAGE_SOURCES}
-              onChange={(source) => onChange({ source })}
-              {...aria}
-            />
-          )}
-        </Field>
+        <ChoiceField
+          id={id("shot")}
+          name={id("shot")}
+          label={`${photo} shot`}
+          value={note.shot_type}
+          options={SHOT_TYPES}
+          onChange={(shot_type) => onChange({ shot_type })}
+        />
+        <ChoiceField
+          id={id("source")}
+          name={id("source")}
+          label={`${photo} source`}
+          value={note.source}
+          options={IMAGE_SOURCES}
+          onChange={(source) => onChange({ source })}
+        />
       </div>
       <Check
         id={id("actual")}

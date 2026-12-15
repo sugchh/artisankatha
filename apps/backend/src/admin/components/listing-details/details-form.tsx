@@ -1,6 +1,5 @@
 import {
   CRAFTS,
-  FACT_CAPS,
   GST_RATE_CLASSES,
   INDIAN_STATES,
   LOOM_TYPES,
@@ -15,7 +14,7 @@ import {
   type ProductDetailsVariantDTO,
   type SkuSuggestion,
 } from "@artisankatha/shared"
-import { Button, Drawer, Heading, Label, RadioGroup, Text, Textarea } from "@medusajs/ui"
+import { Button, Drawer, Heading, Label, RadioGroup, Text } from "@medusajs/ui"
 import { useEffect, useState, type FormEvent } from "react"
 
 import {
@@ -27,8 +26,16 @@ import {
   type ListingForm,
   type Problems,
 } from "../../lib/listing-form"
-import { Field } from "../field"
-import { Check, Choice, DaysField, LOCKED_NOTE, Section, TextField, Toggle, idOf } from "./fields"
+import {
+  Check,
+  ChoiceField,
+  DaysField,
+  LOCKED_NOTE,
+  Section,
+  TextField,
+  Toggle,
+  idOf,
+} from "./fields"
 import { PhotoNote } from "./photo-note"
 import { SkuField } from "./sku-field"
 import { SpecsSection } from "./specs-section"
@@ -42,7 +49,7 @@ import { WhatsIncludedSection } from "./whats-included-section"
 // stops at the shared schema's cap (FACT_CAPS), so a save is never refused for a length. The form
 // tells the widget whether it holds changes, so closing it can ask first, as Admin's own drawers
 // do. This file holds the form's state, its save and the order of its sections; the parts are in
-// the files beside it.
+// the files beside it, one field for each kind of fact.
 
 const STATE_CODES: readonly string[] = INDIAN_STATES.map((state) => state.code)
 
@@ -144,19 +151,15 @@ export function DetailsForm({
         </Section>
 
         <Section title="Origin">
-          <Field id={idOf("state_code")} label="State">
-            {(aria) => (
-              <Choice
-                id={idOf("state_code")}
-                name="state_code"
-                value={details.state_code}
-                options={STATE_CODES}
-                wordsOf={stateNameOf}
-                onChange={(state_code) => setDetails({ state_code })}
-                {...aria}
-              />
-            )}
-          </Field>
+          <ChoiceField
+            id={idOf("state_code")}
+            name="state_code"
+            label="State"
+            value={details.state_code}
+            options={STATE_CODES}
+            wordsOf={stateNameOf}
+            onChange={(state_code) => setDetails({ state_code })}
+          />
           <TextField
             fact="district"
             label="District"
@@ -185,38 +188,26 @@ export function DetailsForm({
             onChange={(is_assorted) => setDetails({ is_assorted })}
           />
           {details.is_assorted ? (
-            <Field
-              id={idOf("assorted_note")}
+            <TextField
+              fact="assorted_note"
               label="Assorted note"
               hint="What the shopper receives, since it differs from the photographs."
-            >
-              {(aria) => (
-                <Textarea
-                  id={idOf("assorted_note")}
-                  name="assorted_note"
-                  maxLength={FACT_CAPS.assorted_note}
-                  value={details.assorted_note ?? ""}
-                  onChange={(event) => setDetails({ assorted_note: event.target.value })}
-                  {...aria}
-                />
-              )}
-            </Field>
+              lines="many"
+              value={details.assorted_note}
+              onChange={(assorted_note) => setDetails({ assorted_note })}
+            />
           ) : null}
         </Section>
 
         <Section title="Stock and dispatch">
-          <Field id={idOf("stock_nature")} label="Stock nature">
-            {(aria) => (
-              <Choice
-                id={idOf("stock_nature")}
-                name="stock_nature"
-                value={details.stock_nature}
-                options={STOCK_NATURES}
-                onChange={(stock_nature) => setDetails({ stock_nature })}
-                {...aria}
-              />
-            )}
-          </Field>
+          <ChoiceField
+            id={idOf("stock_nature")}
+            name="stock_nature"
+            label="Stock nature"
+            value={details.stock_nature}
+            options={STOCK_NATURES}
+            onChange={(stock_nature) => setDetails({ stock_nature })}
+          />
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <DaysField
               fact="dispatch_days_min"
@@ -258,31 +249,23 @@ export function DetailsForm({
         </Section>
 
         <Section title="Making">
-          <Field id={idOf("making_method")} label="Making method">
-            {(aria) => (
-              <Choice
-                id={idOf("making_method")}
-                name="making_method"
-                value={details.making_method}
-                options={MAKING_METHODS}
-                onChange={(making_method) => setDetails({ making_method })}
-                {...aria}
-              />
-            )}
-          </Field>
+          <ChoiceField
+            id={idOf("making_method")}
+            name="making_method"
+            label="Making method"
+            value={details.making_method}
+            options={MAKING_METHODS}
+            onChange={(making_method) => setDetails({ making_method })}
+          />
           {asksForLoom(details) ? (
-            <Field id={idOf("loom_type")} label="Loom type">
-              {(aria) => (
-                <Choice
-                  id={idOf("loom_type")}
-                  name="loom_type"
-                  value={details.loom_type}
-                  options={LOOM_TYPES}
-                  onChange={(loom_type) => setDetails({ loom_type })}
-                  {...aria}
-                />
-              )}
-            </Field>
+            <ChoiceField
+              id={idOf("loom_type")}
+              name="loom_type"
+              label="Loom type"
+              value={details.loom_type}
+              options={LOOM_TYPES}
+              onChange={(loom_type) => setDetails({ loom_type })}
+            />
           ) : null}
         </Section>
 
@@ -308,36 +291,24 @@ export function DetailsForm({
 
         <SpecsSection specs={details.specs} onChange={(specs) => setDetails({ specs })} />
 
-        <Field id={idOf("care_text")} label="Care">
-          {(aria) => (
-            <Textarea
-              id={idOf("care_text")}
-              name="care_text"
-              maxLength={FACT_CAPS.care_text}
-              value={details.care_text ?? ""}
-              onChange={(event) => setDetails({ care_text: event.target.value })}
-              {...aria}
-            />
-          )}
-        </Field>
+        <TextField
+          fact="care_text"
+          label="Care"
+          lines="many"
+          value={details.care_text}
+          onChange={(care_text) => setDetails({ care_text })}
+        />
 
         <Section title="GST">
-          <Field
+          <ChoiceField
             id={idOf("gst_rate_class")}
+            name="gst_rate_class"
             label="GST rate class"
             hint="Flat 3, Flat 5 and Flat 18 charge that percent; Flat 3 is for imitation jewellery. Apparel threshold is for clothing and made-up textiles: 5%, or 18% once a piece's price after any discount passes the threshold."
-          >
-            {(aria) => (
-              <Choice
-                id={idOf("gst_rate_class")}
-                name="gst_rate_class"
-                value={details.gst_rate_class}
-                options={GST_RATE_CLASSES}
-                onChange={(gst_rate_class) => setDetails({ gst_rate_class })}
-                {...aria}
-              />
-            )}
-          </Field>
+            value={details.gst_rate_class}
+            options={GST_RATE_CLASSES}
+            onChange={(gst_rate_class) => setDetails({ gst_rate_class })}
+          />
         </Section>
 
         <Section title="Photographs">
