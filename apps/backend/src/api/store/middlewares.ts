@@ -1,4 +1,4 @@
-import { CatalogQuery, PaymentAttemptBody } from "@artisankatha/shared"
+import { CatalogQuery, PaymentAttemptBody, PincodeQuery } from "@artisankatha/shared"
 import {
   validateAndTransformBody,
   validateAndTransformQuery,
@@ -18,7 +18,9 @@ import { rateLimitByIp, rateLimitByPathId } from "../../lib/rate-limit"
 // account's cart alone, counts each press by the shopper's address and by the cart, then reads its
 // body (ADR 0100). An order answers its own customer alone, on its read and its transfer routes,
 // which the store's pages never call (ADR 0101). The catalogue's own route checks its query
-// against the shared schema, and answers 400 for a query outside it (ADR 0110).
+// against the shared schema, and answers 400 for a query outside it (ADR 0110). The delivery check
+// counts each request by the shopper's address before it reads the query, so a malformed request
+// spends the same count, and a bag it asks about must be the caller's own.
 export const storeMiddlewares: MiddlewareRoute[] = [
   { matcher: "/store/carts/:id", middlewares: [refuseOthersCarts] },
   { matcher: "/store/orders/:id", middlewares: [refuseOthersOrders] },
@@ -26,6 +28,15 @@ export const storeMiddlewares: MiddlewareRoute[] = [
     matcher: "/store/catalog",
     method: ["GET"],
     middlewares: [validateAndTransformQuery(CatalogQuery, {})],
+  },
+  {
+    matcher: "/store/pincodes/:pincode",
+    method: ["GET"],
+    middlewares: [
+      rateLimitByIp("pincode_lookup:ip"),
+      validateAndTransformQuery(PincodeQuery, {}),
+      refuseOthersCarts,
+    ],
   },
   {
     matcher: "/store/carts/:id/payment-attempts",

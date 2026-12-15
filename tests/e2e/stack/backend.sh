@@ -16,6 +16,11 @@ export RAZORPAY_API_BASE_URL="$FAKES/razorpay"
 export RAZORPAY_KEY_ID=rzp_test_Fake
 export RAZORPAY_KEY_SECRET=fake-key-secret-not-for-production
 export RAZORPAY_WEBHOOK_SECRET=fake-webhook-secret-not-for-production
+# Shiprocket is the fake at FAKES too, with an API user of its own: no test reaches Shiprocket, and
+# the fake answers by the delivery PIN code. Production refuses the address and the password.
+export SHIPROCKET_API_BASE_URL="$FAKES/shiprocket"
+export SHIPROCKET_EMAIL=api-user@example.com
+export SHIPROCKET_PASSWORD=fake-password-not-for-production
 export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5434/artisankatha_e2e
 # Redis's database 1, so the sessions of the tests and of your own backend never meet.
 export REDIS_URL=redis://127.0.0.1:6381/1

@@ -8,11 +8,14 @@ import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/util
 import { Refusal } from "./errors"
 
 /** A store request after Medusa's own check of the customer's token, which may find none. */
-type CartRequest = MedusaStoreRequest<{ cart_id?: unknown }>
+type CartRequest = MedusaStoreRequest<{ cart_id?: unknown }, { cart_id?: unknown }>
 
-/** The cart a request is about: the id in its path, or the `cart_id` a payment collection asks for. */
+/**
+ * The cart a request is about: the id in its path, the `cart_id` a payment collection asks for, or
+ * the bag the delivery check asks about.
+ */
 function cartIdOf(req: CartRequest): unknown {
-  return req.params.id ?? req.body?.cart_id
+  return req.params.id ?? req.body?.cart_id ?? req.validatedQuery?.cart_id
 }
 
 /**

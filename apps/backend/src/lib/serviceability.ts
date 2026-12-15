@@ -2,7 +2,6 @@ import {
   BUSINESS,
   deliveryPromise,
   findIndianState,
-  readStoreMeta,
   type Business,
   type CodBag,
   type DeliveryPromise,
@@ -14,6 +13,7 @@ import type { RemoteQueryFunction } from "@medusajs/framework/types"
 import { MedusaError } from "@medusajs/framework/utils"
 
 import { codOffer } from "./cod-offer"
+import { storeSwitchesOf } from "./store-switches"
 import { findWarehousePin } from "./warehouse"
 import {
   ShiprocketError,
@@ -194,7 +194,7 @@ type DispatchContext = Pick<PincodeLookupInput, "pickupPin" | "holidays"> &
 /**
  * Where every parcel starts and the days nothing leaves: the warehouse's PIN code and the store
  * switches' holidays. A store without a warehouse, or whose warehouse has no PIN code, isn't set up
- * yet.
+ * yet. Switches that can't be read count no holidays, with a line in the log (store-switches.ts).
  */
 export async function readDispatchContext(query: Query): Promise<DispatchContext> {
   const [{ data: stores }, warehouse] = await Promise.all([
@@ -216,6 +216,6 @@ export async function readDispatchContext(query: Query): Promise<DispatchContext
   return {
     warehouseId: warehouse.id,
     pickupPin: warehouse.pin,
-    holidays: readStoreMeta(stores[0]?.metadata)?.dispatch_holidays ?? [],
+    holidays: storeSwitchesOf(stores[0]?.metadata, "request").dispatch_holidays,
   }
 }
