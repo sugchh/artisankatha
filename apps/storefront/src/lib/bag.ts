@@ -210,6 +210,8 @@ export type DrawerView = Readonly<{
     title: string
     /** The chosen option of a piece with more than one variant: "Blouse piece: Not included". */
     option: string | null
+    /** The piece's craft and district: "Sabai, Jhargram". */
+    craftLine: string
     quantity: string
     price: string
     photo: string | null
@@ -253,8 +255,7 @@ function drawerNotes(
  * piece in the bag, the one just added among them (ADR 0114). The line names the chosen option of
  * a piece with more than one variant, as the old store's does. Only what confirms the add, so
  * nothing in it changes the bag. While Medusa offers no way to deliver, what the order comes to
- * isn't known, so it says no note. The piece's craft and place and the pause notice wait for their
- * slices.
+ * isn't known, so it says no note. The pause notice comes with slice 47.
  */
 export function drawerView(
   piece: PieceDetail,
@@ -271,6 +272,7 @@ export function drawerView(
     line: {
       title: piece.title,
       option: optionLine(piece, variant),
+      craftLine: piece.craftLine,
       quantity: `Quantity ${line.quantity}`,
       price: formatINR(line.total),
       photo: piece.photo?.url ?? null,
@@ -293,6 +295,11 @@ export type LineView = Readonly<{
   title: string
   /** The chosen option of a piece with more than one variant: "Blouse piece: Not included". */
   option: string | null
+  /**
+   * The piece's craft and district, then what the buyer receives: "Sabai, Jhargram. One basket with
+   * lid." Null for a line whose piece has gone or couldn't be read.
+   */
+  about: string | null
   /** The way back to the piece and its chosen option, or null for a piece the store no longer shows. */
   href: string | null
   photo: string | null
@@ -390,6 +397,7 @@ export function lineView(
       ...base,
       title: line.title,
       option: null,
+      about: null,
       href: line.handle && `/products/${line.handle}`,
       photo: null,
       each,
@@ -405,6 +413,7 @@ export function lineView(
       ...base,
       title: line.title,
       option: null,
+      about: null,
       href: null,
       photo: null,
       each: null,
@@ -424,6 +433,7 @@ export function lineView(
     ...base,
     title: piece.title,
     option: optionLine(piece, variant),
+    about: piece.about,
     href: `/products/${piece.handle}${several ? `?variant=${variant.id}` : ""}`,
     photo: piece.photo?.url ?? null,
     each,

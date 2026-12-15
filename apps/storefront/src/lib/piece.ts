@@ -9,13 +9,20 @@ import {
 } from "@artisankatha/shared"
 import { z } from "zod"
 
+import { fullStop } from "@/lib/copy"
+import { craftAndDistrict } from "@/lib/place"
+import { includedSentences } from "@/lib/whats-included"
+
 /**
- * What a card shows for one piece: its name, its price, the address of its first photograph or
- * null, its one badge or none, and how many are left when its card states a count.
+ * What a card shows for one piece: its name, its craft and district, its price, the address of its
+ * first photograph or null, its one badge or none, and how many are left when its card states a
+ * count.
  */
 export type Piece = Readonly<{
   handle: string
   title: string
+  /** "Dokra, Bankura", or null where the card's section already says it. */
+  craftLine: string | null
   price: Paise
   photo: string | null
   badge: Badge | null
@@ -29,6 +36,11 @@ export type Piece = Readonly<{
  */
 export function withoutArrivalBadge(piece: Piece): Piece {
   return piece.badge?.kind === "arrived" ? { ...piece, badge: null } : piece
+}
+
+/** The piece with no craft and district, for a section that already says them, as a craft's page does. */
+export function withoutCraftLine(piece: Piece): Piece {
+  return { ...piece, craftLine: null }
 }
 
 /** What the bag reads of a piece's facts: how it is stocked, its days, and its cash and returns. */
@@ -51,12 +63,16 @@ export type PieceVariant = Pick<CatalogProductDTO["variants"][number], "id" | "o
 
 /**
  * A piece as the bag, its drawer and a page's metadata read it, from the catalogue's product route
- * (ADR 0114): its name, its first photograph with its own alt text, its description or null, its
- * variants with their options, and the facts the bag reads.
+ * (ADR 0114): its name, its craft and district, its first photograph with its own alt text, its
+ * description or null, its variants with their options, and the facts the bag reads.
  */
 export type PieceDetail = Readonly<{
   handle: string
   title: string
+  /** "Sabai, Jhargram". */
+  craftLine: string
+  /** The craft and district, then what the buyer receives: "Sabai, Jhargram. One basket with lid." */
+  about: string
   photo: Readonly<{ url: string; alt: string }> | null
   description: string | null
   /** Its variants, in Admin's order. A bag line of a variant the piece no longer has has gone. */
@@ -65,11 +81,14 @@ export type PieceDetail = Readonly<{
 }>
 
 /** Turns the product route's answer into a piece. */
-export function toPieceDetail({ product, variants, facts }: CatalogProductDTO): PieceDetail {
+export function toPieceDetail({ product, variants, facts, craft }: CatalogProductDTO): PieceDetail {
   const [first] = product.images
+  const craftLine = craftAndDistrict({ craft, district: facts.district })
   return {
     handle: product.handle,
     title: product.title,
+    craftLine,
+    about: [fullStop(craftLine), ...includedSentences(facts)].join(" "),
     photo: first ? { url: first.url, alt: first.alt } : null,
     description: product.description || null,
     variants: variants.map(({ id, options }) => ({ id, options })),

@@ -3,12 +3,15 @@ import {
   type CatalogBatchDTO,
   type CatalogCardDTO,
   type CatalogFacetValueDTO,
+  type CatalogPhotoFacetValueDTO,
   type CatalogResultDTO,
+  type CatalogTypeFacetValueDTO,
   type IsoDate,
   type ListingState,
 } from "@artisankatha/shared"
 
 import { cardCount, type Piece } from "@/lib/piece"
+import { craftAndDistrict } from "@/lib/place"
 
 // A listing as the storefront's pages read it. Since lesson 103 the backend works a listing out:
 // GET /store/catalog sorts, filters, counts and pages the stall, and answers in the shared
@@ -17,23 +20,24 @@ import { cardCount, type Piece } from "@/lib/piece"
 
 /**
  * What a listing asks for. A part left out takes the listing's default: no `category` or `batch`
- * (or a null batch) is the whole stall, no `type` or `price` filters nothing, no `sort` is the
- * newest first, and no `page` is the first.
+ * (or a null batch) is the whole stall, no `craft`, `type` or `price` filters nothing, no `sort` is
+ * the newest first, and no `page` is the first.
  */
-export type ListingQuery = Partial<
-  Pick<ListingState, "type" | "price" | "batch" | "sort" | "page">
-> &
+export type ListingQuery = Partial<ListingState> &
   Readonly<{
     /** A category's handle: the listing holds only the pieces in it. */
     category?: string
+    /** A craft's handle: the listing holds only that craft's pieces, as the craft's page does. */
+    in_craft?: string
   }>
 
 /**
- * The facets a listing offers, each with its values and how many pieces ticking one would show.
- * The craft facet joins them with the crafts.
+ * The facets a listing offers, each with its values and how many pieces ticking one would show. The
+ * crafts and item types come most sold first and carry their newest pieces' photographs.
  */
 export type CatalogFacets = Readonly<{
-  type: readonly CatalogFacetValueDTO[]
+  craft: readonly CatalogPhotoFacetValueDTO[]
+  type: readonly CatalogTypeFacetValueDTO[]
   price: readonly CatalogFacetValueDTO[]
 }>
 
@@ -53,12 +57,13 @@ export type Listing = Readonly<{
 
 /**
  * What a card shows of a piece on `today`, the day its arrival badge is judged on: its handle,
- * title, price and one photograph, its badge, and its count.
+ * title, craft and district, price and one photograph, its badge, and its count.
  */
 export function cardPiece(card: CatalogCardDTO, today: IsoDate): Piece {
   return {
     handle: card.handle,
     title: card.title,
+    craftLine: craftAndDistrict(card),
     price: card.price_paise,
     photo: card.image?.url ?? null,
     badge: badgeFor(card, today),

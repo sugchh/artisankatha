@@ -24,10 +24,19 @@ export function StockMarkIcon({ mark }: { mark: StockMark }) {
   return <span aria-hidden="true" className={DOTS[mark]} />
 }
 
-/** A piece's stock line under its price. */
-export function StockLineView({ line }: { line: StockLine }) {
+/** A piece's stock line under its price, or leading a sold piece's page, over it. */
+export function StockLineView({
+  line,
+  className = "mt-3",
+}: {
+  line: StockLine
+  className?: string
+}) {
   return (
-    <p id="stock-line" className="mt-3 flex flex-wrap items-center gap-x-2 text-body text-kajal">
+    <p
+      id="stock-line"
+      className={`${className} flex flex-wrap items-center gap-x-2 text-body text-kajal`}
+    >
       <StockMarkIcon mark={line.mark} />
       <span className="font-bold">{line.lead}</span>
       {line.rest ? <span className="text-small text-dust">{line.rest}</span> : null}

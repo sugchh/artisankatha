@@ -2,6 +2,7 @@ import { formatINR } from "@artisankatha/shared"
 import Link from "next/link"
 import { Photograph, type PhotoFetch } from "@/components/piece/photograph"
 import { Badge } from "@/components/ui/badge"
+import { cardLink } from "@/components/ui/button-variants"
 import type { Piece } from "@/lib/piece"
 import { cn } from "@/lib/utils"
 
@@ -20,16 +21,20 @@ export const firstRowFetch = (index: number): PhotoFetch =>
 type GridLayout = "grid" | "four"
 
 const GRIDS: Record<GridLayout, string> = {
-  grid: "grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-x-5 sm:gap-y-7 md:gap-y-8 lg:grid-cols-4 lg:gap-x-6",
-  four: "grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-x-5 sm:gap-y-7 md:grid-cols-4 md:gap-y-8 lg:gap-x-6",
+  grid: "grid grid-cols-2 gap-x-3 sm:grid-cols-3 sm:gap-x-5 lg:grid-cols-4 lg:gap-x-6",
+  four: "grid grid-cols-2 gap-x-3 sm:grid-cols-3 sm:gap-x-5 md:grid-cols-4 lg:gap-x-6",
 }
+// The space between two rows of cards stands under each card, inside its cell, and the grid takes the
+// last row's back. A row gap of the grid's own would be the least height of every row a card spans:
+// a card with no first line would keep it there, 32 px and not 12 under its photograph.
+const ROWS = "gap-y-0 -mb-6 sm:-mb-7 md:-mb-8"
+const CELL = "pb-6 sm:pb-7 md:pb-8"
 
 // A card takes four of the grid's rows: its photograph, its first line, its name, its price. Each
 // row is as tall as the tallest card's in that row, so the names of a row start on one line when
-// one card has a badge and the next has none, and the prices stay on one line when one name takes
-// two lines. A row with no badge keeps its first line 12 px tall, the gap under the photograph.
+// one card's first line wraps and the next has none, and the prices stay on one line when one name
+// takes two lines. A row with no first line keeps 12 px there, the gap under the photograph.
 // The cell and the card inside it are both subgrids, so the card's parts reach the grid's rows.
-// Their own row gap is 0: the grid's gap goes between rows of cards, not inside one.
 const SUBGRID = "row-span-4 grid grid-rows-subgrid gap-y-0"
 
 // How wide a card is in each layout of the grid. The browser reads this before it lays the
@@ -64,9 +69,9 @@ export function PieceGrid({
 }) {
   const cardSizes = sizes(layout, besidePanel)
   return (
-    <ul role="list" className={cn(GRIDS[layout], className)}>
+    <ul role="list" className={cn(GRIDS[layout], ROWS, className)}>
       {pieces.map((piece, index) => (
-        <li key={piece.handle} className={cn(SUBGRID, cellClassName?.(index))}>
+        <li key={piece.handle} className={cn(SUBGRID, CELL, cellClassName?.(index))}>
           <PieceCard piece={piece} as={as} fetch={photoFetch(index)} sizes={cardSizes} />
         </li>
       ))}
@@ -76,9 +81,10 @@ export function PieceGrid({
 
 /**
  * One piece in a grid: its photograph in a 4:5 khadi well; 12 px below, its first line with its one
- * badge, and the name 4 px under it; then its price, with "3 left" 12 px after it while a small
- * batch states its count. A card with no badge has no first line, and its name sits 12 px under
- * the photograph. The craft and district join the first line with slice 41.
+ * badge and, 8 px after it or under it on a narrow card, its craft and district, "Dokra, Bankura",
+ * in Small dust; the name 4 px under the line; then its price, with "3 left" 12 px after it while a
+ * small batch states its count. A card with neither has no first line, and its name sits 12 px
+ * under the photograph.
  */
 function PieceCard({
   piece,
@@ -91,22 +97,20 @@ function PieceCard({
   fetch: PhotoFetch
   sizes: string
 }) {
-  const { badge } = piece
+  const { badge, craftLine } = piece
   return (
     <article className={`relative ${SUBGRID}`}>
       <Photograph src={piece.photo} width={640} sizes={sizes} fetch={fetch} />
       <div className="pt-3">
-        {badge ? (
-          <p className="mb-1 flex min-h-6 items-center">
-            <Badge kind={badge.kind}>{badge.label}</Badge>
+        {badge || craftLine ? (
+          <p className="mb-1 flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1">
+            {badge ? <Badge kind={badge.kind}>{badge.label}</Badge> : null}
+            {craftLine ? <span className="text-small text-dust">{craftLine}</span> : null}
           </p>
         ) : null}
       </div>
       <Heading className="text-body font-medium">
-        <Link
-          href={`/products/${piece.handle}`}
-          className="card-link text-kajal no-underline hover:underline"
-        >
+        <Link href={`/products/${piece.handle}`} className={cardLink}>
           {piece.title}
         </Link>
       </Heading>

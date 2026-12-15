@@ -6,11 +6,11 @@ import {
   type MakingMethod,
   type ShotType,
   type SpecKey,
-  type WhatsIncluded,
 } from "@artisankatha/shared"
 
-import { capitalise, countInWords, fullStop, listInWords } from "@/lib/copy"
+import { capitalise, creditCaption, fullStop, listInWords, pieceNoun } from "@/lib/copy"
 import { isMadeToOrder, type Available, type LiveStock } from "@/lib/piece"
+import { describeWhatsIncluded } from "@/lib/whats-included"
 
 // A piece's rules: pure functions over the catalogue's product answer, the stock the stall can sell
 // now and the address, so the page reads, then calls these, and every rule is tested without a
@@ -233,23 +233,37 @@ export function buyBarLine(
   return option ? { text: option, tone: "muted" } : null
 }
 
-/** A clause as a sentence: its first letter a capital, and a full stop after it. */
-const sentence = (text: string) => fullStop(capitalise(text))
+/**
+ * What follows the craft's name, which the page links, under a piece's title. A piece whose village
+ * or cluster the operator named is from there: "Kantha from Nanoor, Birbhum, West Bengal." Without
+ * one the line says only where the craft is at home: "Kantha, a craft of Birbhum, West Bengal."
+ */
+export function provenance({
+  cluster,
+  district,
+  state_name,
+}: Pick<ProductFacts, "cluster" | "district" | "state_name">): string {
+  const place = `${district}, ${state_name}.`
+  return cluster ? ` from ${cluster}, ${place}` : `, a craft of ${place}`
+}
+
+/** A sold piece's note: one sentence, and its link's words. */
+export type SoldNote = Readonly<{ text: string; link: string }>
 
 /**
- * What a buyer receives as a sentence: "One saree. Blouse piece not included." Counts in words up
- * to ten, the items joined with commas and "and", what isn't included a sentence of its own.
+ * The note on a sold piece's page: how many of the craft's pieces can still be bought, and the way
+ * to them, or null when that isn't known or none is left. The sold piece is never counted, so they
+ * are "other" pieces.
  */
-function describeWhatsIncluded(included: WhatsIncluded): string {
-  if (included.items.length === 0) return ""
-  const items = included.items.map(
-    (row) => `${countInWords(row.quantity)} ${row.item}${row.note ? ` (${row.note})` : ""}`
-  )
-  const sentences = [sentence(listInWords(items))]
-  if (included.excludes.length > 0) {
-    sentences.push(sentence(`${listInWords(included.excludes)} not included`))
+export function soldNote(
+  { name }: Pick<CatalogProductDTO["craft"], "name">,
+  count: number | null
+): SoldNote | null {
+  if (!count) return null
+  return {
+    text: `${count} other ${name} ${pieceNoun(count)} ${count === 1 ? "is" : "are"} still in the stall.`,
+    link: `See more ${name}`,
   }
-  return sentences.join(" ")
 }
 
 // Every method and loom has its words, or null where the page states none: `other` says nothing
@@ -392,7 +406,7 @@ export function galleryPhotos(
   const batch = facts.stock_nature === "small_batch" && !facts.is_assorted
   return images.map((image, index) => {
     const label = index === 0 && facts.is_assorted ? ASSORTED_CAPTION : SHOT_LABEL[image.shot_type]
-    const credit = image.requires_attribution ? image.credit : null
+    const credit = creditCaption(image)
     return {
       url: image.url,
       alt: image.alt || title,

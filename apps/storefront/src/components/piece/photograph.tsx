@@ -10,12 +10,22 @@ import type { CSSProperties, SyntheticEvent } from "react"
 export type PhotoFetch = "high" | "eager" | "lazy" | "hidden" | "low"
 
 /**
- * Where a photograph is drawn: on a card, in a slide, as a thumbnail, on a bag line, in the
- * lightbox, where a photograph taller than wide is drawn by its height, filling a box that its
- * parent draws, or in the plate's trio, whole from 768 to 1,023 px.
+ * Where a photograph is drawn: on a card, in a slide, as a thumbnail, on a bag line, on a tile of
+ * Shop by type, in a craft's row of the menu, in the lightbox, where a photograph taller than wide
+ * is drawn by its height, filling a box that its parent draws, or in the plate's trio, whole from
+ * 768 to 1,023 px.
  */
 export type PhotoLook =
-  "card" | "slide" | "thumbnail" | "line" | "lightbox" | "lightboxTall" | "fill" | "trio"
+  | "card"
+  | "slide"
+  | "thumbnail"
+  | "line"
+  | "tile"
+  | "row"
+  | "lightbox"
+  | "lightboxTall"
+  | "fill"
+  | "trio"
 
 // The 4:5 khadi well a piece's photograph sits in. A piece without one shows the well alone.
 const WELL = "aspect-piece rounded-md bg-khadi"
@@ -28,16 +38,22 @@ const LOOKS: Record<PhotoLook, string> = {
   thumbnail: "block h-20 w-16 rounded-thumb bg-khadi object-cover",
   // A bag line's is a thumbnail below 1,024 px, and 144 by 180 px at the 16 px corner from there.
   line: "block h-20 w-16 rounded-thumb bg-khadi object-cover lg:h-45 lg:w-36 lg:rounded-md",
+  // A tile of Shop by type fills its square. Marked, it sits in the tile's ring, whose 16 px corner
+  // less the gap takes the 12 px one.
+  tile: "block size-full rounded-md bg-khadi object-cover group-aria-[current=page]/tile:rounded-thumb",
+  // A craft's row in the menu: a 40 px square at the 8 px corner, whatever the text's size, so the
+  // name beside it keeps the width it needs.
+  row: "block size-[40px] shrink-0 rounded-sm bg-khadi object-cover",
   // The lightbox's photograph keeps its own shape on the lightbox's dark ground, as wide as its
   // slide's square, or as tall for one taller than wide (ADR 0071).
   lightbox: "h-auto w-full max-h-full rounded-tile object-contain",
   lightboxTall: "h-full w-auto max-w-full rounded-tile object-contain",
-  // The order's head leans its photographs in tiles of its own, which crop each one.
+  // A box its parent draws, which gives the shape and the corner: a photograph's well
+  // (photo-well.tsx), or a tile of the order's head.
   fill: "size-full object-cover",
-  // The plate's trio fills its boxes, cropped round the middle, except from 768 to 1,023 px, where
-  // its row of three shows each photograph whole in its khadi well. It is laid over its box, so its
-  // own shape never sets the box's height once the file arrives.
-  trio: "absolute inset-0 size-full object-cover md:max-lg:object-contain",
+  // The plate's trio fills its wells, cropped round the middle, except from 768 to 1,023 px, where
+  // its row of three shows each photograph whole in its khadi well.
+  trio: "size-full object-cover md:max-lg:object-contain",
 }
 
 /**
