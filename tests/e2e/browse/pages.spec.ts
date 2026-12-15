@@ -84,7 +84,8 @@ test("a shopper registers, fills the bag and pays in cash", async ({ page }, tes
   await field(page, "Mobile number").fill("98765 43210")
   await field(page, "First name").fill("Asha")
   await field(page, "Last name").fill("Rao")
-  await field(page, "PIN code").fill("700019")
+  // A PIN code the fake Shiprocket serves with cash on delivery, which waits for its answer.
+  await field(page, "PIN code").fill("700029")
   await field(page, "City or district").fill("Kolkata")
   await field(page, "State").selectOption("West Bengal")
   await field(page, "House, flat or building").fill("Flat 4B")

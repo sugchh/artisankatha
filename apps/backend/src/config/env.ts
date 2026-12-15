@@ -121,6 +121,11 @@ const Shape = z.object({
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
   // The tests' fake Razorpay (tests/fakes, ADR 0118). Unset, the store asks Razorpay itself.
   RAZORPAY_API_BASE_URL: httpUrl.optional(),
+  // Shiprocket's API user, which the delivery check signs in as.
+  SHIPROCKET_EMAIL: z.email().optional(),
+  SHIPROCKET_PASSWORD: z.string().optional(),
+  // The tests' fake Shiprocket (tests/fakes, ADR 0118). Unset, the store asks Shiprocket itself.
+  SHIPROCKET_API_BASE_URL: httpUrl.optional(),
   // Where Admin's photographs are kept: local, the backend's own folder, whatever R2's settings
   // say. Both kinds of test set it, so no test writes to a real bucket (ADR 0115).
   FILE_STORAGE: z.enum(["local"]).optional(),
@@ -151,6 +156,8 @@ type RuntimeConfig = Readonly<{
   revalidateSecret: string
   /** Absent: the store takes cash only (ADR 0010). */
   razorpay: RazorpaySettings | undefined
+  /** Absent: the store can't ask about a PIN code, so the delivery check and an order stop with an error. */
+  shiprocket: ShiprocketSettings | undefined
   /** Absent: photographs are kept in the backend's own folder and served under /static. */
   s3: S3Settings | undefined
 }>
@@ -160,6 +167,13 @@ type RazorpaySettings = Readonly<{
   keyId: string
   keySecret: string
   webhookSecret: string
+  apiBaseUrl: string | undefined
+}>
+
+/** Shiprocket's API user, and where its calls go: absent, to Shiprocket itself. */
+type ShiprocketSettings = Readonly<{
+  email: string
+  password: string
   apiBaseUrl: string | undefined
 }>
 
@@ -179,11 +193,13 @@ export type BackendConfig = Readonly<{ phase: "build"; appEnv: AppEnv }> | Runti
 // The store makes these itself: Medusa signs its tokens and cookies with the first two, and the
 // storefront asks for the third (ADR 0050).
 const OWN_SECRETS = ["JWT_SECRET", "COOKIE_SECRET", "REVALIDATE_SECRET"] as const
-// Any secret, the store's own, Razorpay's or R2's, is refused when it is a placeholder.
+// Any secret, the store's own, Razorpay's, Shiprocket's or R2's, is refused when it is a
+// placeholder.
 const SECRETS = [
   ...OWN_SECRETS,
   "RAZORPAY_KEY_SECRET",
   "RAZORPAY_WEBHOOK_SECRET",
+  "SHIPROCKET_PASSWORD",
   "S3_SECRET_ACCESS_KEY",
 ] as const
 const PLACEHOLDER = /supersecret|changeme|your_|replace_|generate_/i
@@ -193,7 +209,7 @@ const ORIGIN_LISTS = ["STORE_CORS", "ADMIN_CORS", "AUTH_CORS"] as const
 // mark, so production, and any process in production mode, refuses it.
 const NOT_FOR_PRODUCTION = /not-for-production/i
 // The settings that send an outside service's calls to the tests' fakes (ADR 0118).
-const FAKE_ADDRESSES = ["RAZORPAY_API_BASE_URL"] as const
+const FAKE_ADDRESSES = ["RAZORPAY_API_BASE_URL", "SHIPROCKET_API_BASE_URL"] as const
 
 /** Checks a source of settings for one phase: a frozen config, or one MedusaError that lists every fault. */
 export function parseBackendEnv(source: EnvSource, phase: Phase): BackendConfig {
@@ -228,6 +244,7 @@ export function parseBackendEnv(source: EnvSource, phase: Phase): BackendConfig 
     storefrontInternalUrl: required("STOREFRONT_INTERNAL_URL"),
     revalidateSecret: required("REVALIDATE_SECRET"),
     razorpay: razorpayKeys(values, appEnv, violations),
+    shiprocket: shiprocketUser(values, violations),
     s3: s3Settings(values, appEnv, violations),
   }
 
@@ -299,6 +316,17 @@ function razorpayKeys(values: Values, appEnv: AppEnv, violations: string[]) {
     return undefined
   }
   return Object.freeze({ keyId, keySecret, webhookSecret, apiBaseUrl })
+}
+
+// Shiprocket's API user, its email and its password, both or none.
+function shiprocketUser(values: Values, violations: string[]): ShiprocketSettings | undefined {
+  const { SHIPROCKET_EMAIL: email, SHIPROCKET_PASSWORD: password } = values
+  if (email === undefined && password === undefined) return undefined
+  if (email === undefined || password === undefined) {
+    violations.push("SHIPROCKET_EMAIL, SHIPROCKET_PASSWORD: both or none")
+    return undefined
+  }
+  return Object.freeze({ email, password, apiBaseUrl: values.SHIPROCKET_API_BASE_URL })
 }
 
 const S3_GROUP = [

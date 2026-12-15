@@ -1,8 +1,9 @@
 // Days for the store are read in India Standard Time with an explicit zone, whatever zone the
 // process runs in, so an order placed at 01:00 IST falls on the day an Indian calendar shows. A day
-// travels as `YYYY-MM-DD` text, which sorts and compares as text. The rest of the old store's
-// calendar (the delivery promise, the dispatch days, the financial year) comes with the slices that
-// use it.
+// travels as `YYYY-MM-DD` text, which sorts and compares as text. The delivery promise is the one
+// function that dates a delivery: the backend answers it for a PIN code, and the checkout writes it
+// out. The rest of the old store's calendar (the financial year, the clock times) comes with the
+// slices that use it.
 
 const DAY_MS = 86_400_000
 
@@ -11,6 +12,8 @@ const IST_TIME_ZONE = "Asia/Kolkata"
 
 /** A calendar day in IST as `YYYY-MM-DD`. */
 export type IsoDate = string
+
+const SUNDAY = 0
 
 type ISTDateParts = Readonly<{
   year: number
@@ -117,4 +120,85 @@ export function formatDayRange(from: IsoDate, to: IsoDate): string {
   const first =
     from.slice(0, 7) === to.slice(0, 7) ? String(Number(from.slice(8))) : formatDay(from)
   return `${first} to ${formatDay(to)}`
+}
+
+/**
+ * Whether the store hands parcels to the courier on a day: Monday to Saturday, but not on the
+ * holidays the operator keeps in the store switches.
+ */
+export function isDispatchDay(date: IsoDate, holidays: readonly IsoDate[]): boolean {
+  return new Date(parseDate(date)).getUTCDay() !== SUNDAY && !holidays.includes(date)
+}
+
+/** The day a number of dispatch days after another. Zero days is the day itself. */
+export function addDispatchDays(
+  date: IsoDate,
+  days: number,
+  holidays: readonly IsoDate[]
+): IsoDate {
+  let current = date
+  for (let counted = 0; counted < days;) {
+    current = addCalendarDays(current, 1)
+    if (isDispatchDay(current, holidays)) counted += 1
+  }
+  return current
+}
+
+/** The day a parcel leaves by, and the days it should arrive between. */
+export type DeliveryPromise = Readonly<{
+  dispatch_by: IsoDate
+  window_start: IsoDate
+  window_end: IsoDate
+}>
+
+/** The couriers' shortest and longest estimates, in calendar days from the dispatch. */
+export type CourierEstimate = Readonly<{ minDays: number; maxDays: number }>
+
+export type DeliveryPromiseInput = Readonly<{
+  /** When the promise is made. */
+  now: Date
+  /** The IST hour a parcel must be ordered before to count from today. 0 means never today. */
+  cutoffHourIst: number
+  /** The longest dispatch lead time among the pieces, in dispatch days. */
+  dispatchDaysMax: number
+  etd: CourierEstimate
+  /** Days added to the window's end, for the couriers' slow seasons. */
+  festiveBufferDays: number
+  /** The store's holidays, on which nothing is dispatched. */
+  holidays: readonly IsoDate[]
+}>
+
+/**
+ * The delivery promise. An order counts from today when today is a dispatch day and the IST hour
+ * is before the cut-off, and from the next dispatch day otherwise, so a Sunday morning's order
+ * counts from Monday like Saturday evening's. It leaves by that day plus the dispatch lead time,
+ * in dispatch days. It arrives from that day plus the couriers' shortest estimate to their
+ * longest plus the festive buffer, in calendar days, since couriers deliver on Sundays.
+ */
+export function deliveryPromise(input: DeliveryPromiseInput): DeliveryPromise {
+  const { hour } = toISTParts(input.now)
+  const today = istDate(input.now)
+  const start =
+    isDispatchDay(today, input.holidays) && hour < input.cutoffHourIst
+      ? today
+      : addDispatchDays(today, 1, input.holidays)
+  const dispatchBy = addDispatchDays(start, input.dispatchDaysMax, input.holidays)
+  return {
+    dispatch_by: dispatchBy,
+    window_start: addCalendarDays(dispatchBy, input.etd.minDays),
+    window_end: addCalendarDays(dispatchBy, input.etd.maxDays + input.festiveBufferDays),
+  }
+}
+
+/** What a delivery says while the courier gave no estimate: the date follows once it is packed. */
+export const DELIVERY_DATE_TO_FOLLOW =
+  "We'll email you the delivery date once your order is packed."
+
+/**
+ * The delivery promise in a sentence, as the checkout writes it: the day the order leaves and the
+ * days it reaches the shopper, or that the date follows when the courier gave no estimate.
+ */
+export function deliveryWindowSentence(promise: DeliveryPromise | null): string {
+  if (!promise) return DELIVERY_DATE_TO_FOLLOW
+  return `Your order leaves by ${formatDayWithWeekday(promise.dispatch_by)} and reaches you ${formatDayRange(promise.window_start, promise.window_end)}.`
 }

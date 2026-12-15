@@ -4,7 +4,8 @@ import type { ComponentProps, ReactNode } from "react"
 // The store's checkbox and radio (DESIGN.md, Checkbox and radio), as native inputs: a choice
 // submits with its form, so it needs no script, and a screen reader hears a real checkbox or radio.
 // Each is a 22 px box that draws its own state over `appearance: none`:
-// - Off: cotton inside a sutli edge. Disabled: khadi inside the same edge.
+// - Off: cotton inside a sutli edge. Disabled, or a radio that says it isn't offered
+//   (aria-disabled), still focusable so its reason is heard: khadi inside the same edge.
 // - A checked checkbox fills haldi inside a kajal edge, with a 16 px kajal check.
 // - A chosen radio has a 2 px kajal edge round a 10 px kajal dot.
 // The mark sits in a sibling that the input's own state shows (`peer-checked`), so the server draws
@@ -46,7 +47,7 @@ function Radio(props: ChoiceProps) {
     <span data-slot="radio" className="relative inline-flex size-5.5 shrink-0">
       <input
         type="radio"
-        className={`peer ${radioMark.ring} appearance-none transition-[color,background-color,border-color] checked:border-2 checked:border-kajal disabled:bg-khadi`}
+        className={`peer ${radioMark.ring} appearance-none transition-[color,background-color,border-color] checked:border-2 checked:border-kajal disabled:bg-khadi aria-disabled:bg-khadi`}
         {...props}
       />
       <span
@@ -59,11 +60,13 @@ function Radio(props: ChoiceProps) {
 
 /**
  * A card that is the label of its radio, so the whole card chooses it: a way to pay, or an address
- * at the checkout. The chosen card's edge is a 2 px kajal line.
+ * at the checkout. The chosen card's edge is a 2 px kajal line. A choice not offered sits on khadi,
+ * as cash on delivery does before the PIN code is answered, which says so with aria-disabled and
+ * stays focusable, so its reason is read.
  */
 function ChoiceCard({ children, ...radio }: ChoiceProps & Readonly<{ children: ReactNode }>) {
   return (
-    <label className="flex cursor-pointer gap-4 rounded-md border border-jute p-5 has-checked:border-kajal has-checked:outline-2 has-checked:-outline-offset-2 has-checked:outline-kajal">
+    <label className="flex cursor-pointer gap-4 rounded-md border border-jute p-5 has-checked:border-kajal has-checked:outline-2 has-checked:-outline-offset-2 has-checked:outline-kajal has-disabled:cursor-default has-disabled:bg-khadi has-[[aria-disabled=true]]:cursor-default has-[[aria-disabled=true]]:bg-khadi">
       {/* The 22 px radio sits on the first line of the words beside it. */}
       <span className="pt-px">
         <Radio {...radio} />

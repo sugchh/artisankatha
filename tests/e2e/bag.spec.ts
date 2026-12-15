@@ -34,11 +34,13 @@ import { BACKEND as BACKEND_URL } from "./stack/addresses"
 // empty bag at 360 px, which counts four of the newest pieces where the old store showed two (ADR
 // 0073). Since lesson 82 the bag page's toast with its Undo and its six seconds, its words with the
 // text enlarged, and offline at 360 px (ADR 0086). Since lesson 83 the changed bag: a sold piece
-// that stops Checkout, and Update my bag at both widths (ADR 0087). The rest wait for their slice:
-// the toast cases that read the footer's Legal links for slice 70, the delivery check's PIN for
-// slice 40, the checkout for slice 57, and a case that reads a piece's craft and place for slice
-// 41, with the first add, which also opens over the header's pinned row (slice 23); and the bag
-// page's journey and the made-to-order line for slice 58, since they read the summary's ticks.
+// that stops Checkout, and Update my bag at both widths (ADR 0087). Since lesson 111 the delivery
+// check's cases: a page left open across a deploy, and offline at 360 px. The rest wait for their
+// slice: the toast cases that read the footer's Legal links for slice 70, the checkout for slice
+// 57, and a case that reads a piece's craft and place for slice 41, with the first add, which also
+// opens over the header's pinned row (slice 23); the bag page's journey and the made-to-order line
+// for slice 58, since they read the summary's ticks; and the quantity buttons and Remove posted
+// with the page's scripts blocked for slice 84, since this store's steppers need a script.
 // Since lesson 106 a piece's page reads its facts from the catalogue's product route (ADR 0114), so
 // the store's own made-to-order case stands in for the old one. Every case opens its piece by the
 // stock line, which states Medusa's count read at each request (ADR 0077). This stack signs in a
@@ -556,7 +558,7 @@ test("Add to bag works before the page's scripts arrive, as a plain form post", 
   await expect(bagLink(page)).toHaveAccessibleName("Bag, 1 piece")
 })
 
-test.skip("slice 40: a page left open across a deploy shows the notice on both forms and keeps the PIN", async ({
+test("a page left open across a deploy shows the notice on both forms and keeps the PIN", async ({
   page,
 }) => {
   await openBasket(page)
@@ -1130,7 +1132,7 @@ test("a changed bag says so once, and Update my bag fixes every line, after whic
   )
 })
 
-test.skip("slice 40: the quantity buttons and Remove work as plain submit buttons, with the page's scripts blocked", async ({
+test.skip("slice 84: the quantity buttons and Remove work as plain submit buttons, with the page's scripts blocked", async ({
   page,
 }) => {
   await page.route("**/_next/static/**/*.js*", (route) => route.abort())
@@ -1723,7 +1725,7 @@ test.describe("on a phone", () => {
     }
   })
 
-  test.skip("slice 40: offline, Add to bag and the delivery check keep the piece's page and the PIN, each notice focused, and work once back online", async ({
+  test("offline, Add to bag and the delivery check keep the piece's page and the PIN, each notice focused, and work once back online", async ({
     page,
     context,
   }) => {

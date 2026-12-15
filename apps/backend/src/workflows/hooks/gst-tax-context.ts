@@ -4,7 +4,7 @@ import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/util
 import { StepResponse } from "@medusajs/framework/workflows-sdk"
 import { updateTaxLinesWorkflow, upsertTaxLinesWorkflow } from "@medusajs/medusa/core-flows"
 
-import { findWarehouseProvince } from "../../lib/warehouse"
+import { findWarehouse } from "../../lib/warehouse"
 import {
   GST_CONTEXT_KEY,
   piecePricePaise,
@@ -50,7 +50,7 @@ async function setGstTaxContext(
   const found = data[0] as TaxCart | undefined
   if (!found?.shipping_address?.province) return new StepResponse(undefined)
 
-  const stockProvince = await findWarehouseProvince(query)
+  const stockProvince = (await findWarehouse(query))?.address.province
   if (!stockProvince) {
     throw new MedusaError(
       MedusaError.Types.UNEXPECTED_STATE,

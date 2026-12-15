@@ -1,16 +1,20 @@
-import { CASH_ON_DELIVERY, RAZORPAY } from "@artisankatha/shared"
+import { CASH_ON_DELIVERY, RAZORPAY, customerMessage } from "@artisankatha/shared"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import RazorpayProvider from "../../src/modules/razorpay/service"
+import { checkoutAddress } from "../helpers/address"
 import { checkoutSteps } from "../helpers/cart"
 import { standInRazorpay, type Delivery } from "../helpers/razorpay"
+import { standInShiprocket } from "../helpers/shiprocket"
 
 jest.setTimeout(60 * 1000)
 
-// Every request to Razorpay goes to this stand-in. The keys in setup.js are nobody's.
+// Every request to Razorpay goes to this stand-in. The keys in setup.js are nobody's. The start of
+// a payment asks Shiprocket's stand-in about the delivery PIN code, which chooses its answer.
 const razorpay = standInRazorpay()
 beforeEach(() => razorpay.reset())
+standInShiprocket()
 
 // Made with openssl: printf 'order_Test1|pay_Test1' | openssl dgst -sha256 -hmac 'not-a-real-secret'
 const SIGNATURE = "74f9b9a673d10e8c49d1667be8e68af36a04d251654238ce8f3cd9d4e8ba660b"
@@ -66,6 +70,37 @@ medusaIntegrationTestRunner({
         const { cart, key } = await cartToPayFor()
 
         const { session } = await startToPay(cart, key, { razorpay_order_id: "order_2", amount: 1 })
+
+        expect(session.data).toMatchObject({ razorpay_order_id: "order_Test1", amount: 84900 })
+      })
+
+      it("is refused with unserviceable_pincode where no courier delivers, before Razorpay is asked", async () => {
+        const { cart, key } = await cartToPayFor()
+        const tura = checkoutAddress({ city: "Tura", province: "in-ml", postal_code: "794001" })
+        await api.post(`/store/carts/${cart}`, { shipping_address: tura }, key)
+        const opened = await api.post("/store/payment-collections", { cart_id: cart }, key)
+        const sessions = `/store/payment-collections/${opened.data.payment_collection.id}/payment-sessions`
+
+        const refused = await api.post(
+          sessions,
+          { provider_id: RAZORPAY },
+          { ...key, validateStatus: () => true }
+        )
+
+        expect(refused.status).toBe(422)
+        expect(refused.data).toMatchObject({
+          code: "unserviceable_pincode",
+          message: customerMessage("unserviceable_pincode"),
+        })
+        expect(razorpay.asked).toEqual([])
+      })
+
+      it("goes on while the courier can't be asked, since paying online needs no courier's word", async () => {
+        const { cart, key } = await cartToPayFor()
+        const shipping_address = checkoutAddress({ postal_code: "990503" })
+        await api.post(`/store/carts/${cart}`, { shipping_address }, key)
+
+        const { session } = await startToPay(cart, key)
 
         expect(session.data).toMatchObject({ razorpay_order_id: "order_Test1", amount: 84900 })
       })
@@ -293,14 +328,19 @@ medusaIntegrationTestRunner({
         return data.map(({ order_id }) => String(order_id))
       }
 
-      /** Waits for the cart's order, which Medusa makes a few seconds after the delivery. */
-      async function orderOf(cart: string) {
+      /**
+       * Waits for the cart's order and its payment. Medusa makes the order a few seconds after the
+       * delivery and takes the payment some steps later, so the order alone comes too early.
+       */
+      async function paidOrderOf(cart: string) {
+        const payments = getContainer().resolve(Modules.PAYMENT)
         for (let tries = 0; tries < 40; tries += 1) {
           const [order] = await ordersOf(cart)
-          if (order) return order
+          const taken = await payments.listPayments({ captured_at: { $ne: null } })
+          if (order && taken.length > 0) return order
           await sleep(500)
         }
-        throw new Error("No order came from the delivery.")
+        throw new Error("No paid order came from the delivery.")
       }
 
       it("makes the order of a paid cart whose browser never comes back", async () => {
@@ -310,7 +350,7 @@ medusaIntegrationTestRunner({
 
         expect(await send(razorpay.deliver("order.paid"))).toBe(200)
 
-        const order = await orderOf(cart)
+        const order = await paidOrderOf(cart)
         const payments = await getContainer().resolve(Modules.PAYMENT).listPayments({})
         expect(payments).toEqual([
           expect.objectContaining({ provider_id: RAZORPAY, captured_at: expect.anything() }),

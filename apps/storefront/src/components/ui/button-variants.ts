@@ -7,8 +7,11 @@
  * toast's Close on its kajal slip.
  */
 export type ButtonVariant = "primary" | "neem" | "outline" | "ringed" | "plain" | "onKajal" | "link"
-/** 44 px tall, 52 px for the large size, or a 44 px circle round an icon. */
-export type ButtonSize = "default" | "lg" | "icon"
+/**
+ * 44 px tall, 52 px for the large size, 52 px with the default's padding beside a 52 px field, or a
+ * 44 px circle round an icon.
+ */
+export type ButtonSize = "default" | "lg" | "field" | "icon"
 
 // Every button is a pill with a 1.5 px edge and its label in Bricolage 700 on a 20 px line.
 // Only its colours change when it is pressed, over 120 ms. An icon in it is 20 px.
@@ -40,6 +43,8 @@ const VARIANTS: Record<ButtonVariant, string> = {
 const SIZES: Record<ButtonSize, string> = {
   default: "min-h-11 py-2",
   lg: "min-h-13 px-8 py-2",
+  // A button beside a field takes the field's height: the delivery check's Check.
+  field: "min-h-13 px-6 py-2",
   icon: "size-11 p-0",
 }
 

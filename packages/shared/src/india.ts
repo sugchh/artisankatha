@@ -1,3 +1,5 @@
+import { z } from "zod"
+
 /** A state or a union territory of India, as an address names it. */
 export type IndianState = Readonly<{ code: `in-${string}`; name: string }>
 
@@ -46,33 +48,57 @@ export const INDIAN_STATES: readonly IndianState[] = [
 
 const STATE_CODES: ReadonlySet<string> = new Set(INDIAN_STATES.map((state) => state.code))
 
-/** Whether a text is a state's code exactly as an address keeps it, such as "in-wb". */
-export function isIndianStateCode(text: string): boolean {
-  return STATE_CODES.has(text)
+/** Whether a value is a state's code exactly as an address keeps it, such as "in-wb". */
+export function isIndianStateCode(value: unknown): boolean {
+  return typeof value === "string" && STATE_CODES.has(value)
 }
 
-const keyOf = (text: string) => text.trim().toLowerCase().replace(/\s+/g, " ")
+// The other names a state goes by, as a courier's postcode directory and shoppers write them: an
+// old name, or the territory's parts before they were joined.
+const OTHER_NAMES: Readonly<Record<IndianState["code"], readonly string[]>> = {
+  "in-cg": ["Chattisgarh"],
+  "in-dh": ["Dadra and Nagar Haveli", "Daman and Diu"],
+  "in-dl": ["NCT of Delhi", "National Capital Territory of Delhi", "New Delhi"],
+  "in-od": ["Orissa"],
+  "in-py": ["Pondicherry"],
+  "in-tn": ["Tamilnadu"],
+  "in-uk": ["Uttaranchal"],
+}
+
+/** A name as the lookup compares it: no case, accents or punctuation, and "&" read as "and". */
+const nameKey = (text: string) =>
+  text
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
 
 const STATE_BY_KEY: ReadonlyMap<string, IndianState> = new Map(
   INDIAN_STATES.flatMap((state) => [
     [state.code, state],
     [state.code.slice("in-".length), state],
-    [keyOf(state.name), state],
+    ...[state.name, ...(OTHER_NAMES[state.code] ?? [])].map(
+      (name) => [nameKey(name), state] as const
+    ),
   ])
 )
 
 /**
- * A state by its code in any case, with or without "in-" ("in-wb", "IN-WB", "WB"), or by its
- * name ("West Bengal"); undefined when nothing matches.
+ * A state by its code in any case, with or without "in-" ("in-wb", "IN-WB", "WB"), by its name
+ * ("West Bengal") or by another name it goes by ("Orissa"); undefined when nothing matches.
  */
 export function findIndianState(text: string): IndianState | undefined {
-  return STATE_BY_KEY.get(keyOf(text))
+  return STATE_BY_KEY.get(text.trim().toLowerCase()) ?? STATE_BY_KEY.get(nameKey(text))
 }
 
 /** Whether a text is a PIN code: six digits, and the first is 1 to 9. */
 export function isIndianPin(text: string): boolean {
   return /^[1-9]\d{5}$/.test(text)
 }
+
+/** The same rule as a schema, for a PIN code in a route's path. */
+export const IndianPin = z.string().refine(isIndianPin, "a six-digit Indian PIN code")
 
 /**
  * An Indian mobile number as +91 and its ten digits, however it was typed: with spaces or

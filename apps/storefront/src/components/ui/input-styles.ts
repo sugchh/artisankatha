@@ -20,5 +20,11 @@ export const inputStyles = `${FIELD} read-only:bg-khadi read-only:hover:border-s
  */
 export const selectStyles = `${FIELD} aria-readonly:bg-khadi aria-readonly:hover:border-sutli`
 
+/**
+ * A select as wide as the choice it shows, and its cell's width at least and at most: the
+ * checkout's state, whose cell then takes the room a long name needs (DESIGN.md, City and state).
+ */
+export const fittedSelectStyles = `min-h-13 min-w-full max-w-full rounded-sm border border-sutli px-4 py-2 text-body text-kajal field-sizing-content ${STATES} aria-readonly:bg-khadi aria-readonly:hover:border-sutli`
+
 /** A field's label, above it: small, bold and kajal. */
 export const labelStyles = "block text-small font-bold text-kajal"

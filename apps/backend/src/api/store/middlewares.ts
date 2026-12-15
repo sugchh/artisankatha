@@ -1,4 +1,4 @@
-import { CatalogQuery, PaymentAttemptBody } from "@artisankatha/shared"
+import { CatalogQuery, PaymentAttemptBody, PincodeQuery } from "@artisankatha/shared"
 import {
   validateAndTransformBody,
   validateAndTransformQuery,
@@ -9,6 +9,7 @@ import { refuseOddAccountAddresses, refuseOddCartAddresses } from "../../lib/add
 import { refuseGuestCarts, refuseOthersCarts } from "../../lib/carts"
 import { refuseOthersOrders } from "../../lib/orders"
 import { rateLimitByIp, rateLimitByPathId } from "../../lib/rate-limit"
+import { refuseUnservedPins } from "../../lib/serviceability"
 
 // The store's rules on Medusa's own Store API routes. A matcher without a method covers every route
 // under it, so the cart's own rule reaches its read, its update, its lines, its delivery, its
@@ -18,14 +19,27 @@ import { rateLimitByIp, rateLimitByPathId } from "../../lib/rate-limit"
 // account's cart alone, counts each press by the shopper's address and by the cart, then reads its
 // body (ADR 0100). An order answers its own customer alone, on its read and its transfer routes,
 // which the store's pages never call (ADR 0101). The catalogue's own route checks its query
-// against the shared schema, and answers 400 for a query outside it (ADR 0110).
+// against the shared schema, and answers 400 for a query outside it (ADR 0110). The delivery check
+// counts each request by the shopper's address before it reads the query, so a malformed request
+// spends the same count, and a bag it asks about must be the caller's own: each rule on a cart
+// reads its id where the route's handler does, the delivery check's in its query alone. A payment
+// doesn't start for a bag whose PIN code no courier serves.
 export const storeMiddlewares: MiddlewareRoute[] = [
-  { matcher: "/store/carts/:id", middlewares: [refuseOthersCarts] },
+  { matcher: "/store/carts/:id", middlewares: [refuseOthersCarts((req) => req.params.id)] },
   { matcher: "/store/orders/:id", middlewares: [refuseOthersOrders] },
   {
     matcher: "/store/catalog",
     method: ["GET"],
     middlewares: [validateAndTransformQuery(CatalogQuery, {})],
+  },
+  {
+    matcher: "/store/pincodes/:pincode",
+    method: ["GET"],
+    middlewares: [
+      rateLimitByIp("pincode_lookup:ip"),
+      validateAndTransformQuery(PincodeQuery, {}),
+      refuseOthersCarts((req) => req.validatedQuery.cart_id),
+    ],
   },
   {
     matcher: "/store/carts/:id/payment-attempts",
@@ -37,7 +51,16 @@ export const storeMiddlewares: MiddlewareRoute[] = [
       validateAndTransformBody(PaymentAttemptBody),
     ],
   },
-  { matcher: "/store/payment-collections", method: ["POST"], middlewares: [refuseOthersCarts] },
+  {
+    matcher: "/store/payment-collections",
+    method: ["POST"],
+    middlewares: [refuseOthersCarts((req) => req.body?.cart_id)],
+  },
+  {
+    matcher: "/store/payment-collections/:id/payment-sessions",
+    method: ["POST"],
+    middlewares: [refuseUnservedPins],
+  },
   { matcher: "/store/carts", method: ["POST"], middlewares: [refuseOddCartAddresses] },
   { matcher: "/store/carts/:id", method: ["POST"], middlewares: [refuseOddCartAddresses] },
   {

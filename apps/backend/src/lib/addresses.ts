@@ -43,3 +43,31 @@ export function refuseOddAccountAddresses(
   check(AccountAddressBody, req.body)
   next()
 }
+
+/**
+ * A cart's delivery address as the checkout writes it, or null when it isn't one. Medusa writes a
+ * new cart's address with its region's country alone, and copies the address to the order as it
+ * is, so a request that skips the checkout could order a parcel with no name, street or number
+ * (ADR 0099).
+ */
+export function deliveryAddressOf(
+  address: Readonly<Record<string, unknown>> | null | undefined
+): AddressBody | null {
+  // The fields the checkout writes, out of all that Medusa keeps on an address.
+  const written = Object.keys(AddressBody.shape).map((key) => [key, address?.[key]])
+  return AddressBody.safeParse(Object.fromEntries(written)).data ?? null
+}
+
+/**
+ * A bag's delivery address, or the refusal of a bag that has none the checkout writes: an order
+ * needs the address the courier delivers to, and a cash order its PIN code too (ADR 0099).
+ */
+export function requireDeliveryAddress(address: AddressBody | null): AddressBody {
+  if (!address) {
+    throw new MedusaError(
+      MedusaError.Types.NOT_ALLOWED,
+      "This bag needs a complete delivery address."
+    )
+  }
+  return address
+}

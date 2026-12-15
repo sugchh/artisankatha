@@ -312,7 +312,7 @@ medusaIntegrationTestRunner({
         expect(lastPrinted()).toBe(`MEDUSA_PUBLISHABLE_KEY=${replaced.publishableKey}`)
       })
 
-      it.skip("slice 40: in check mode names the delivery option and the warehouse's link to Shiprocket while either is missing, and a run restores them", async () => {
+      it.skip("slice 65: in check mode names the delivery option and the warehouse's link to Shiprocket while either is missing, and a run restores them", async () => {
         await runSetupStore(container, { appEnv: "test", check: false })
         const query = container.resolve(ContainerRegistrationKeys.QUERY)
         const { data: options } = await query.graph({ entity: "shipping_option", fields: ["id"] })

@@ -22,6 +22,9 @@
 //   990429 the courier API is throttling: 429 on every authenticated call
 //   any other PIN: unknown to the directory, no courier serves it
 //
+// A PIN no courier serves is answered as the live API answered 999999 on 15 December 2026: a 200
+// with the 404 in its body, and a 500 from the directory. The old store's fake said 404 to both.
+//
 // The pickup locations carry no PIN to key a scenario on, so the fake
 // answers one list, whose location under the business record's placeholder
 // nickname matches setup-store's demo warehouse; the mismatch test moves the
@@ -522,7 +525,9 @@ function outage(response, pin) {
 function postcode(response, pin) {
   if (outage(response, pin)) return
   const entry = POSTCODES[pin]
-  if (!entry) return json(response, 404, { success: false, message: "Invalid postcode" })
+  if (!entry) {
+    return json(response, 500, { message: `City/State not found for this pincode : ${pin}` })
+  }
   return json(response, 200, {
     success: true,
     postcode_details: {
@@ -541,7 +546,11 @@ function serviceability(response, params) {
   const entry = POSTCODES[pin]
   const wantsCod = params.get("cod") === "1"
   if (!entry || entry.unserviceable || (wantsCod && entry.cod === false)) {
-    return json(response, 404, { message: "Oops! Invalid delivery pincode." })
+    const from = params.get("pickup_postcode")
+    return json(response, 200, {
+      status: 404,
+      message: `No courier service available between ${from} and ${pin}`,
+    })
   }
   const cod = entry.cod === false ? 0 : 1
   const [min, max] = entry.etd

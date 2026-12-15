@@ -22,6 +22,19 @@ const KINDS = {
 
 export type NoticeKind = keyof typeof KINDS
 
+// A notice in Small inside a khadi panel, a box of its own that is no Notice: the delivery check's
+// answers, a paragraph its status region holds, its field's error and its waiting box. Small words
+// 8 px from the icon, padded 12 by 16 px. Its words may wrap under the icon, which sizes itself.
+// The edge's colour is the box's own, and its height the place's that holds it.
+export const SMALL_NOTICE_BOX =
+  "flex flex-wrap items-start gap-2 rounded-sm border px-4 py-3 text-small"
+
+/** A small notice's classes by its kind. On the khadi panel, information takes cotton. */
+export function smallNoticeClasses(kind: NoticeKind): string {
+  const wash = kind === "info" ? "bg-cotton text-kajal" : KINDS[kind].classes
+  return `${SMALL_NOTICE_BOX} border-transparent ${wash}`
+}
+
 export function Notice({
   kind = "info",
   ...props

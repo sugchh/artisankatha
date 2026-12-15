@@ -1,17 +1,24 @@
 "use client"
 
-import { RAZORPAY } from "@artisankatha/shared"
+import type { PaymentProvider } from "@artisankatha/shared"
 import {
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
+  useReducer,
   useRef,
   useState,
   useTransition,
   type ReactNode,
-  type SubmitEvent,
 } from "react"
 
-import { AddressFields } from "@/components/commerce/address-fields"
+import { AddressFields, PIN_PATTERN } from "@/components/commerce/address-fields"
+import {
+  DeliverySection,
+  PaymentSection,
+  type DeliveryWay,
+  type PaymentChoices,
+} from "@/components/commerce/checkout-sections"
 import { FoldingSection } from "@/components/commerce/folding-section"
 import { loadRazorpay, openRazorpay } from "@/components/commerce/razorpay-window"
 import { SubmitButton } from "@/components/commerce/submit-button"
@@ -34,8 +41,15 @@ import {
   type AddressValues,
 } from "@/lib/addresses"
 import { finishPayment, startPayment, type PaymentState } from "@/lib/actions/checkout"
-import type { CheckoutAccount, FinishedSections, SavedChoice } from "@/lib/checkout"
+import type {
+  CheckoutAccount,
+  DeliveryLookupAnswer,
+  FinishedSections,
+  SavedChoice,
+} from "@/lib/checkout"
 import type { Claim, Handoff } from "@/lib/razorpay"
+
+import { usePinLookup } from "./use-pin-lookup"
 
 // Every field's id starts with the form's.
 const FORM = "checkout"
@@ -59,18 +73,25 @@ type Refused = Extract<PaymentState, { ok: false }>
 
 /**
  * The two sections a phone folds once the bag holds them. Each opens on an error in its fields, or on
- * a refusal of Pay that names none of them: a saved address gone, or one that needs a change.
+ * a refusal of Pay that names none of them: a saved address gone, one that needs a change, or a PIN
+ * code nobody serves. The address also stays open until its PIN code is answered as served, since
+ * its PIN field is hidden while it is folded.
  */
 const SECTIONS: Readonly<
   Record<
     Section,
-    Readonly<{ fields: readonly AddressFieldName[]; refusals: readonly Refused["code"][] }>
+    Readonly<{
+      fields: readonly AddressFieldName[]
+      refusals: readonly Refused["code"][]
+      waitsForPin: boolean
+    }>
   >
 > = {
-  contact: { fields: ["phone"], refusals: [] },
+  contact: { fields: ["phone"], refusals: [], waitsForPin: false },
   address: {
     fields: ADDRESS_FIELD_NAMES.filter((name) => name !== "phone"),
-    refusals: ["address_gone", "saved_address_refused"],
+    refusals: ["address_gone", "saved_address_refused", "unserviceable_pincode"],
+    waitsForPin: true,
   },
 }
 const NO_SECTIONS: ReadonlySet<Section> = new Set()
@@ -116,22 +137,40 @@ export type CheckoutFormProps = Readonly<{
   defaults: AddressValues
   /** What the bag holds of each section, as a phone's folded cards say it. */
   finished: FinishedSections
+  /** The answer for the PIN code the page opens with, read before the first paint, or null. */
+  initialLookup: DeliveryLookupAnswer | null
   states: readonly Readonly<{ code: string; name: string }>[]
   /** Who is signed in, and their saved addresses: checking out needs an account. */
   account: CheckoutAccount
   /** The button's words for each way to pay, or null when the bag can't be ordered. */
   labels: Readonly<{ pay: string; place: string }> | null
-  /** The ways to pay. */
+  /** The way to deliver and its fee, which the Delivery panel names, or null without one. */
+  delivery: DeliveryWay | null
+  /** The line under each way to pay, null for one the store's region doesn't offer, and cash's fee. */
+  choices: PaymentChoices
+  /** Why cash on delivery isn't offered before the PIN code is answered for the bag. */
+  codBeforePin: string
+  /** What the page adds to the ways to pay: the total it showed, which Place order sends. */
   children?: ReactNode
 }>
 
-/** The checkout's form. One action takes cash and online, and a refusal comes back field by field. */
+/**
+ * The checkout's form. One action takes cash and online, and a refusal comes back field by field.
+ * A whole PIN code, or a saved address chosen, asks the backend about the bag's delivery there:
+ * its answer fills in the city and the state, writes the Delivery panel and decides cash on
+ * delivery, which waits for it. The answer under the PIN field is for the PIN code typed now,
+ * never for one the shopper has moved on from.
+ */
 export function CheckoutForm({
   defaults,
   finished,
+  initialLookup,
   states,
   account,
   labels,
+  delivery,
+  choices,
+  codBeforePin,
   children,
 }: CheckoutFormProps) {
   const [payment, payAction, paying] = useGuardedActionState(startPayment, null, failedPay)
@@ -147,17 +186,29 @@ export function CheckoutForm({
   const [saveAddress, setSaveAddress] = useState(true)
   // A chosen address deleted since the page opened is gone from the page's next read, so the
   // choice goes to a new address.
-  const chosen = account.saved.some(({ id }) => id === picked) ? picked : null
+  const savedChoice = account.saved.find(({ id }) => id === picked) ?? null
+  const chosen = savedChoice?.id ?? null
+  // The delivery is for the chosen saved address's PIN code, or the one typed. Its answer speaks
+  // for it alone: a refusal under the field as its error, a served PIN code as its help.
+  const pins = usePinLookup({
+    initialLookup,
+    openingPin: defaults.postal_code,
+    savedPin: savedChoice?.pincode ?? null,
+    codBeforePin,
+    online: choices.online !== null,
+  })
+  const { view, way } = pins
   // The fields changed since the last answer: their sentences go, and the list goes with the first.
   const [editedSince, setEditedSince] = useState<{
     answer: PaymentState
     names: ReadonlySet<AddressFieldName>
   }>({ answer: null, names: NONE })
   const edited = editedSince.answer === answer ? editedSince.names : NONE
-  const markEdited = (name: AddressFieldName) =>
+  const markEdited = (...changed: readonly AddressFieldName[]) =>
     setEditedSince((previous) => {
       const names = previous.answer === answer ? previous.names : NONE
-      return names.has(name) ? previous : { answer, names: new Set([...names, name]) }
+      if (changed.every((name) => names.has(name))) return previous
+      return { answer, names: new Set([...names, ...changed]) }
     })
 
   const refused = answer && !answer.ok ? answer : null
@@ -189,11 +240,13 @@ export function CheckoutForm({
     }))
   // An accepted press folds nothing until its payment window is open, so the page moves under it.
   const windowOpening = started !== null && !paying && step === "opening"
+  const pinServed = view.answer !== null && !view.unserved
   const opens = (section: Section) =>
     windowOpening ||
     heldNow.has(section) ||
     SECTIONS[section].fields.some((name) => refused?.errors?.[name]) ||
-    (refused !== null && SECTIONS[section].refusals.includes(refused.code))
+    (refused !== null && SECTIONS[section].refusals.includes(refused.code)) ||
+    (SECTIONS[section].waitsForPin && !pinServed)
   // What each folded section's card says, or null for a section that shows open.
   const cards: Readonly<Record<Section, readonly string[] | null>> = {
     contact: opens("contact") ? null : finished.contact,
@@ -203,6 +256,34 @@ export function CheckoutForm({
   useEffect(() => {
     if (BACK.includes(step)) button.current?.focus()
   }, [step])
+
+  // React resets the form in the commit that lands Pay's answer, which puts every radio and box
+  // back as the page first drew it. Drawing the form again before the paint puts back the address,
+  // the Save box and the way to pay that the shopper chose.
+  const [, redraw] = useReducer((count: number) => count + 1, 0)
+  useLayoutEffect(() => {
+    if (payment) redraw()
+  }, [payment])
+
+  /**
+   * Asks the backend about the bag's delivery to a whole PIN code, for a way to pay. A PIN code
+   * asked while the address is open holds it open until the next accepted press, so its answer
+   * never folds the section under the shopper. While Pay waits nothing is asked, so the answer
+   * judges what was sent.
+   */
+  function askDelivery(pincode: string, provider: PaymentProvider) {
+    if (waiting || !PIN_PATTERN.test(pincode)) return
+    if (cards.address === null) hold("address")
+    pins.ask(pincode, provider)
+  }
+
+  /** A saved address, or a new one by its id's null: its PIN code is asked about. */
+  function chooseAddress(id: string | null) {
+    if (waiting) return
+    setPicked(id)
+    const next = account.saved.find((saved) => saved.id === id)
+    askDelivery(next ? next.pincode : pins.typedPin, way)
+  }
 
   /** Razorpay's window says that the shopper paid. The server asks Razorpay itself. */
   function finish(claim: Claim) {
@@ -234,10 +315,10 @@ export function CheckoutForm({
   }, [started])
 
   /** The press of the button. Paying online fetches Razorpay's script while the server works. */
-  function submit(event: SubmitEvent<HTMLFormElement>) {
+  function submit() {
     // What the press finds open stays open, unless its answer accepts it.
     hold(...SECTION_NAMES.filter((section) => cards[section] === null))
-    const online = new FormData(event.currentTarget).get("payment") === RAZORPAY
+    const online = way === "razorpay"
     if (online) void loadRazorpay()
     setStep(online ? "opening" : "ready")
   }
@@ -301,9 +382,7 @@ export function CheckoutForm({
               chosen={chosen}
               readOnly={waiting}
               // A choice made while Pay waits goes back to the one sent.
-              onChoose={(id) => {
-                if (!waiting) setPicked(id)
-              }}
+              onChoose={chooseAddress}
             />
           ) : null}
           {/* While a saved address is chosen, a new one's fields stay in the form, hidden and
@@ -316,11 +395,20 @@ export function CheckoutForm({
                 values={fields}
                 errors={errors}
                 states={states}
+                lookup={pins.typedLookup}
+                pin={pins.typedPin}
+                pinNote={view.note}
+                pinError={view.error}
                 readOnly={waiting}
                 onEdit={markEdited}
+                onPinChange={(value) => {
+                  pins.type(value)
+                  askDelivery(value, way)
+                }}
               />
             </div>
           </fieldset>
+          <p className="text-small text-dust">The invoice goes to this address too.</p>
           {chosen === null ? (
             <label className="flex min-h-11 cursor-pointer items-center gap-3 has-checked:font-bold">
               <Checkbox
@@ -336,27 +424,48 @@ export function CheckoutForm({
           ) : null}
         </div>
       </FoldingSection>
-      {children}
+      <DeliverySection view={view} checking={pins.checking} delivery={delivery} />
       {labels ? (
-        <div>
-          <SubmitButton ref={button} disabled={step === "confirming"} className={rowButton()}>
-            {/* The chosen way to pay decides which of the two the button says. */}
-            <span className="hidden group-has-[[data-online]:checked]/checkout:inline">
-              {labels.pay}
-            </span>
-            <span className="group-has-[[data-online]:checked]/checkout:hidden">
-              {labels.place}
-            </span>
-          </SubmitButton>
-          <div role="status" aria-atomic="true" className="mt-4 empty:mt-0">
-            {failure ? (
-              <ActionFailure failure={failure} />
-            ) : words ? (
-              <p className="rounded-sm bg-khadi p-4">{words}</p>
-            ) : null}
+        <>
+          <PaymentSection
+            choices={choices}
+            cod={view.cod}
+            way={way}
+            onChoose={(provider) => {
+              // A choice made while Pay waits goes back to the one sent.
+              if (waiting) return
+              pins.choose(provider)
+              // Cash on delivery has a courier's answer of its own.
+              if (provider === "cod") askDelivery(pins.pin, "cod")
+            }}
+          >
+            {children}
+          </PaymentSection>
+          <div>
+            <SubmitButton ref={button} disabled={step === "confirming"} className={rowButton()}>
+              {/* The chosen way to pay decides which of the two the button says. */}
+              <span className="hidden group-has-[[data-online]:checked]/checkout:inline">
+                {labels.pay}
+              </span>
+              <span className="group-has-[[data-online]:checked]/checkout:hidden">
+                {labels.place}
+              </span>
+            </SubmitButton>
+            <div role="status" aria-atomic="true" className="mt-4 empty:mt-0">
+              {failure ? (
+                <ActionFailure failure={failure} />
+              ) : words ? (
+                <p className="rounded-sm bg-khadi p-4">{words}</p>
+              ) : null}
+            </div>
           </div>
+        </>
+      ) : (
+        <div>
+          <h2 className="text-h3">Payment</h2>
+          <p className="mt-4">We can&apos;t take an order for this bag just now.</p>
         </div>
-      ) : null}
+      )}
     </form>
   )
 }

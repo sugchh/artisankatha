@@ -81,7 +81,8 @@ test("an address saved at one order is chosen at the next, which asks for nothin
   await expect(main.getByLabel("First name")).toHaveValue("Test")
   await expect(main.getByRole("checkbox", { name: "Save to my addresses" })).toBeChecked()
   await main.getByLabel("Mobile number").fill("98765 43210")
-  await main.getByLabel("PIN code").fill("700019")
+  // A PIN code the fake Shiprocket serves with cash on delivery, which waits for its answer.
+  await main.getByLabel("PIN code").fill("700029")
   await main.getByLabel("City or district").fill("Kolkata")
   await main.getByLabel("State").selectOption("West Bengal")
   await main.getByLabel("House, flat or building").fill("Flat 4B")

@@ -4,6 +4,7 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { signInOperator } from "../helpers/admin"
 import { checkoutSteps } from "../helpers/cart"
+import { standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, clientIp } from "../helpers/shopper"
 
 jest.setTimeout(120 * 1000)
@@ -13,6 +14,9 @@ jest.setTimeout(120 * 1000)
 // delivery ₹99 below ₹1,500.
 
 type Caller = { headers: Record<string, string> }
+
+// An order asks Shiprocket about its delivery PIN code: the stand-in answers in the process.
+standInShiprocket()
 
 medusaIntegrationTestRunner({
   moduleName: "order-view",

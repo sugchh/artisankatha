@@ -21,9 +21,10 @@ import { iso } from "./dates"
 // the order's page renders. It belongs to no module: it reads the order, its lines and address,
 // its payments with their refunds, and its fulfilments, which Medusa's own Store API routes don't
 // answer in one call. The lines' facts as a piece's listing holds them (what is included, the
-// photograph's words, made to order) come with the piece's facts (slices 28 to 32), the delivery promise
-// with the delivery check (slice 40), the operator's record of the phone call and the parcel with
-// Create shipment (slice 65), and the invoice with slice 64. Until then the view says none.
+// photograph's words, made to order) come with the piece's facts (slices 28 to 32), the delivery
+// promise with the payment attempt that freezes it on the order (slice 58), the operator's record of
+// the phone call and the parcel with Create shipment (slice 65), and the invoice with slice 64.
+// Until then the view says none.
 
 const ORDER_FIELDS = [
   "id",

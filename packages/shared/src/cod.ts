@@ -1,8 +1,10 @@
 import { BUSINESS, type Business } from "./business"
+import type { ErrorCode } from "./errors"
 import type { Paise } from "./money"
 
 // Cash on delivery's rule for a bag, apart from the payment ids in payment.ts: a page that needs
-// only an id then loads none of this (ADR 0031). The backend refuses a cash order on it (ADR 0100).
+// only an id then loads none of this (ADR 0031). The backend refuses a cash order on it (ADR 0100),
+// and adds the courier's answer for the delivery PIN code and the phone to confirm the order on.
 
 /** What the rule reads of a bag. */
 export type CodBag = Readonly<{
@@ -12,8 +14,21 @@ export type CodBag = Readonly<{
   amount_paise: number
 }>
 
-/** Why a bag can't be paid in cash. Each reason is a refusal code, with its sentence. */
-export type CodRefusalReason = "cod_disabled" | "piece_not_eligible" | "order_over_limit"
+/**
+ * Why an order can't be paid in cash, in the order the rules run: the bag's own three, then the
+ * courier's two for the PIN code, then the phone's. Each reason is a refusal code, with its
+ * sentence.
+ */
+export const COD_REFUSAL_REASONS = [
+  "cod_disabled",
+  "piece_not_eligible",
+  "order_over_limit",
+  "cod_unavailable_at_pincode",
+  "serviceability_unavailable",
+  "phone_invalid",
+] as const satisfies readonly ErrorCode[]
+
+export type CodRefusalReason = (typeof COD_REFUSAL_REASONS)[number]
 
 export type CodOfferVerdict =
   Readonly<{ eligible: true }> | Readonly<{ eligible: false; reason: CodRefusalReason }>

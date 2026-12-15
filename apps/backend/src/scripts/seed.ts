@@ -8,9 +8,10 @@ import {
   istDate,
   readTypeMeta,
   skuPrefix,
+  writeStoreMeta,
   type ReadinessVerdict,
 } from "@artisankatha/shared"
-import type { ExecArgs, MedusaContainer, RemoteQueryFunction } from "@medusajs/framework/types"
+import type { ExecArgs, MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, MedusaError, Modules } from "@medusajs/framework/utils"
 import {
   createCollectionsWorkflow,
@@ -20,10 +21,12 @@ import {
   updateProductTypesWorkflow,
   updateProductVariantsWorkflow,
   updateProductsWorkflow,
+  updateStoresWorkflow,
 } from "@medusajs/medusa/core-flows"
 
 import { refuseArguments, refuseOutsideDevelopment, refuseSeed } from "../lib/refusals"
-import { findWarehouseId } from "../lib/warehouse"
+import { storeSwitchesOf } from "../lib/store-switches"
+import { findWarehouseId, type Query } from "../lib/warehouse"
 import { loadPieces, refreshCatalogue } from "../modules/catalog/load"
 import { suggestVariantSkus } from "../modules/catalog/sku"
 import {
@@ -37,6 +40,7 @@ import {
   type SeedProduct,
 } from "../seed/catalogue"
 import { ARRIVAL_BATCHES } from "../seed/data/batches"
+import { NATIONAL_HOLIDAYS_2026 } from "../seed/data/holidays"
 import { CATEGORIES } from "../seed/data/categories"
 import { ITEM_TYPES } from "../seed/data/item-types"
 import { checkSeedPhotos, type VerifiedPhotos } from "../seed/photos"
@@ -46,21 +50,20 @@ import { importSeedPieceWorkflow } from "../workflows/seed/import-seed-piece"
 
 // The seed: the old store's 73 pieces from seed/catalogue.json, with the owner's own photographs
 // of each in seed/photos/, made as drafts in their four arrival batches, through the workflows
-// Admin's paths take. seed-preview.ts then publishes them. Each piece gets its photographs, its
-// category, item type, price, stock, HS code and parcel, and the facts the catalog module's table
-// holds, so it passes the publish gate (ADR 0114). The seed takes no arguments, and the clock that
-// dates a new batch is the one thing it reads beyond the folder, so development, the tests and a
-// rehearsal run it alike. A piece whose handle the store already has keeps everything it has: the
-// seed fills in only what it lacks, such as its batch or its stock, so a second run changes
-// nothing. It never runs in production: the env module refuses it before it checks the settings
-// (config/env.ts), and the script checks again as it starts.
+// Admin's paths take, and the national holidays in the store switches. seed-preview.ts then
+// publishes the pieces. Each piece gets its photographs, its category, item type, price, stock, HS
+// code and parcel, and the facts the catalog module's table holds, so it passes the publish gate
+// (ADR 0114). The seed takes no arguments, and the clock that dates a new batch is the one thing
+// it reads beyond the folder, so development, the tests and a rehearsal run it alike. A piece whose
+// handle the store already has keeps everything it has: the seed fills in only what it lacks, such
+// as its batch or its stock, so a second run changes nothing. It never runs in production: the env
+// module refuses it before it checks the settings (config/env.ts), and the script checks again as
+// it starts.
 // The developer sets the store up first, then seeds, then previews:
 //
 //   npx medusa exec ./src/scripts/setup-store.ts
 //   npx medusa exec ./src/scripts/seed.ts
 //   npx medusa exec ./src/scripts/seed-preview.ts
-
-type Query = Omit<RemoteQueryFunction, symbol>
 
 export type SeedOptions = Readonly<{
   /** The folder that holds catalogue.json and photos/. */
@@ -135,6 +138,7 @@ async function importCatalogue(
     categories: await categoryIds(container),
     batches: await batchIds(container, now),
   }
+  await ensureHolidays(container)
 
   const handles = catalogue.products.map((product) => product.handle)
   const { data } = await query.graph({
@@ -192,6 +196,19 @@ async function readFoundation(
     warehouseId,
     shippingProfileId: profile.id,
   }
+}
+
+/** The 2026 national holidays, written while the store switches hold none. */
+async function ensureHolidays(container: MedusaContainer): Promise<void> {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const { data: stores } = await query.graph({ entity: "store", fields: ["id", "metadata"] })
+  const [store] = stores
+  const switches = storeSwitchesOf(store?.metadata, "script")
+  if (!store || switches.dispatch_holidays.length > 0) return
+  const metadata = writeStoreMeta({ ...switches, dispatch_holidays: [...NATIONAL_HOLIDAYS_2026] })
+  await updateStoresWorkflow(container).run({
+    input: { selector: { id: store.id }, update: { metadata } },
+  })
 }
 
 /**

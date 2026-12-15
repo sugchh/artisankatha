@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest"
 
-import { paise } from "@artisankatha/shared"
+import { customerMessage, paise, type PincodeDTO } from "@artisankatha/shared"
 
 import {
   checkoutChoice,
   chooseAddress,
+  codBeforePin,
+  codChoice,
+  deliverySentence,
   finishedSections,
+  lookupAnswer,
   savedAddress,
   shownTotal,
   totalChanged,
@@ -291,4 +295,155 @@ describe("totalChanged", () => {
       message: "Your total is now ₹949. Check it, then press Place order again.",
     })
   })
+})
+
+// The old store's checkout.test.ts cases for the PIN code's answer at the checkout, whole: the
+// Delivery panel's sentence, the answer the island shows, and cash on delivery before and after a
+// PIN code. Its reasons are the shared words of each refusal code, which customerMessage writes.
+
+const served: PincodeDTO = {
+  state_code: "in-wb",
+  state_name: "West Bengal",
+  district_suggestion: "Kolkata",
+  serviceable: true,
+  cod_available: true,
+  cod_reason: null,
+  promise: { dispatch_by: "2026-10-05", window_start: "2026-10-07", window_end: "2026-10-11" },
+}
+
+describe("deliverySentence", () => {
+  it("writes the dated window and the dispatch date for a served PIN", () => {
+    expect(deliverySentence("700029", served)).toEqual({
+      tone: "success",
+      text: "We deliver to 700029. Your order leaves by Monday 5\u00a0October and reaches you 7 to 11\u00a0October.",
+      note: "We deliver to 700029.",
+    })
+  })
+
+  it("says the date follows while the courier gave none, and that an unserved PIN is not delivered to", () => {
+    expect(deliverySentence("700029", { ...served, promise: null })).toEqual({
+      tone: "info",
+      text: "We deliver to 700029. We'll email you the delivery date once your order is packed.",
+      note: "We deliver to 700029.",
+    })
+    expect(
+      deliverySentence("794001", { ...served, serviceable: false, cod_available: false })
+    ).toEqual({
+      tone: "danger",
+      text: "We can't deliver to 794001 yet. Try another PIN code.",
+      note: "We can't deliver to 794001 yet. Try another PIN code.",
+    })
+  })
+})
+
+describe("lookupAnswer", () => {
+  it("writes the island's answer from the PIN route's: the fields' state and district, the dates and the cash-on-delivery choice", () => {
+    expect(lookupAnswer("700029", served)).toEqual({
+      ok: true,
+      pincode: "700029",
+      state_code: served.state_code,
+      district: served.district_suggestion,
+      serviceable: true,
+      delivery: deliverySentence("700029", served),
+      cod: { offered: true, reason: null },
+    })
+  })
+
+  it("reads a courier outage asked for cash on delivery as the same outage asked for paying online, not as an unserved PIN", () => {
+    // The PIN route fails cash on delivery closed while the courier cannot
+    // be reached (04 D.5, ADR-189), and fails paying online open.
+    const outage = {
+      cod_available: false,
+      cod_reason: "serviceability_unavailable",
+      promise: null,
+    } as const
+    const prepaid = lookupAnswer("700029", { ...served, ...outage, serviceable: true })
+    const cod = lookupAnswer("700029", { ...served, ...outage, serviceable: false })
+
+    expect(cod.delivery).toEqual({
+      tone: "info",
+      text: "We deliver to 700029. We'll email you the delivery date once your order is packed.",
+      note: "We deliver to 700029.",
+    })
+    expect(cod.cod).toEqual({
+      offered: false,
+      reason: customerMessage("serviceability_unavailable"),
+    })
+    // Every field the island gets, the PIN's served state included, is the prepaid outage's.
+    expect(cod.serviceable).toBe(true)
+    expect(cod).toEqual(prepaid)
+    // The fields' state and city are the directory's, cleared when it can't place the PIN (ADR-339).
+    expect(cod).toMatchObject({ state_code: "in-wb", district: "Kolkata" })
+    expect(
+      lookupAnswer("700029", {
+        ...served,
+        ...outage,
+        serviceable: false,
+        state_code: null,
+        state_name: null,
+        district_suggestion: null,
+      })
+    ).toMatchObject({ state_code: null, district: null })
+  })
+})
+
+describe("codChoice", () => {
+  it("offers cash on delivery when the bag may have it, and names the rule otherwise", () => {
+    expect(codChoice(served)).toEqual({ offered: true, reason: null })
+    expect(codChoice({ ...served, cod_available: false, cod_reason: "order_over_limit" })).toEqual({
+      offered: false,
+      reason: "Cash on delivery is for orders up to ₹5,000, so please pay online for this one.",
+    })
+    expect(codChoice({ ...served, cod_available: false, cod_reason: null })).toEqual({
+      offered: false,
+      reason: "Cash on delivery isn't available at this PIN code. Please pay online.",
+    })
+    // An unserved PIN is the reason itself, not a word about paying online.
+    expect(
+      codChoice({ ...served, serviceable: false, cod_available: false, cod_reason: null })
+    ).toEqual({ offered: false, reason: "Cash on delivery needs a PIN code we deliver to." })
+  })
+})
+
+describe("codBeforePin", () => {
+  it("asks for the PIN while the bag itself may have cash on delivery", () => {
+    expect(codBeforePin({ eligible: true })).toBe(
+      "Enter your PIN code to see if cash on delivery is available."
+    )
+  })
+
+  it("names the bag's own refusal before any PIN, since no PIN changes it", () => {
+    expect(codBeforePin({ eligible: false, reason: "piece_not_eligible" })).toBe(
+      "One piece in your bag can't be paid for on delivery, so this order needs paying online."
+    )
+    expect(codBeforePin({ eligible: false, reason: "order_over_limit" })).toBe(
+      "Cash on delivery is for orders up to ₹5,000, so please pay online for this one."
+    )
+  })
+})
+
+// The store's own: the backend judges cash on delivery once (its single cash verdict), so a courier
+// that can't be asked about a bag the cash rules refuse answers with that rule's reason, not
+// serviceability_unavailable. Nobody serves a PIN code only when the route says so with no reason.
+describe("lookupAnswer while the courier can't be asked about a bag cash refuses", () => {
+  it.each(["cod_disabled", "piece_not_eligible", "order_over_limit"] as const)(
+    "reads the PIN as served, its date to follow, with the rule as cash's reason (%s)",
+    (reason) => {
+      const answer = lookupAnswer("700029", {
+        ...served,
+        serviceable: false,
+        cod_available: false,
+        cod_reason: reason,
+        promise: null,
+      })
+      expect(answer.serviceable).toBe(true)
+      expect(answer.delivery).toEqual({
+        tone: "info",
+        text: "We deliver to 700029. We'll email you the delivery date once your order is packed.",
+        note: "We deliver to 700029.",
+      })
+      expect(answer.delivery.text).not.toContain("can't deliver")
+      expect(answer.cod).toEqual({ offered: false, reason: customerMessage(reason) })
+    }
+  )
 })

@@ -5,8 +5,12 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { upsertProductDetailsWorkflow } from "../../src/workflows/catalog/upsert-product-details"
 import { checkoutSteps } from "../helpers/cart"
+import { standInShiprocket } from "../helpers/shiprocket"
 
 jest.setTimeout(60 * 1000)
+
+// An order asks Shiprocket about its delivery PIN code: the stand-in answers in the process.
+standInShiprocket()
 
 medusaIntegrationTestRunner({
   testSuite: ({ api, getContainer }) => {

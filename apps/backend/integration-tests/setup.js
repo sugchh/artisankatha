@@ -7,6 +7,20 @@ process.env.RAZORPAY_KEY_ID = "rzp_test_notARealKey"
 process.env.RAZORPAY_KEY_SECRET = "not-a-real-secret"
 process.env.RAZORPAY_WEBHOOK_SECRET = "not-a-real-webhook-secret"
 
+// A made-up Shiprocket API user, at an address that fetch refuses to open, so no test reaches
+// Shiprocket. The suites that ask about a PIN code answer for Shiprocket in the process
+// (helpers/shiprocket.ts).
+process.env.SHIPROCKET_EMAIL = "api-user@example.com"
+process.env.SHIPROCKET_PASSWORD = "not-a-real-password"
+process.env.SHIPROCKET_API_BASE_URL = "http://127.0.0.1:9/shiprocket"
+
+// Each Jest worker on a Redis database of its own, from 2 up, so the courier's answers and the
+// counts of tries that one file leaves never meet another file running at the same time, nor your
+// own backend on database 0, nor the browser tests on database 1.
+const redis = new URL(process.env.REDIS_URL)
+redis.pathname = `/${1 + Number(process.env.JEST_WORKER_ID ?? 1)}`
+process.env.REDIS_URL = redis.href
+
 // A storefront address that fetch refuses to open: port 9 is one of the Fetch standard's bad
 // ports. A change a test makes then never reaches a storefront that runs on this machine, such as
 // your own npm run dev. The revalidate spec answers for the storefront at this address itself.

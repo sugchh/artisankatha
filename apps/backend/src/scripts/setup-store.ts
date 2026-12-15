@@ -2,8 +2,11 @@ import {
   BUSINESS,
   CASH_ON_DELIVERY,
   RAZORPAY,
+  STORE_META_DEFAULTS,
   isIndianPin,
   isIndianStateCode,
+  readStoreMeta,
+  writeStoreMeta,
   type AppEnv,
 } from "@artisankatha/shared"
 import type { ExecArgs, MedusaContainer } from "@medusajs/framework/types"
@@ -187,7 +190,10 @@ async function fill<Result>(
   return result
 }
 
-/** The store's name and its one currency. A name the operator chose in Admin stays. */
+/**
+ * The store's name, its one currency and its switches. A name the operator chose in Admin stays,
+ * and so do switches the operator edited.
+ */
 async function ensureStore(run: Run): Promise<Store> {
   const [store] = await run.container
     .resolve(Modules.STORE)
@@ -210,6 +216,16 @@ async function ensureStore(run: Run): Promise<Store> {
             ],
           },
         },
+      })
+    )
+  }
+  if (!readStoreMeta(store.metadata)) {
+    // Ordering open and no dispatch holidays: the operator enters them in the metadata editor, and
+    // the seed fills in the national ones. The pause comes with its notice (slice 47).
+    const metadata = writeStoreMeta(STORE_META_DEFAULTS)
+    await fill(run, "store", "store switches, with no dispatch holidays", () =>
+      updateStoresWorkflow(run.container).run({
+        input: { selector: { id: store.id }, update: { metadata } },
       })
     )
   }

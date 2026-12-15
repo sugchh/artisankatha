@@ -128,6 +128,20 @@ describe("productPath", () => {
   })
 })
 
+describe("pincodePath", () => {
+  it("puts a PIN code into the delivery check's route", () => {
+    const { pincodePath } = wrapper
+    expect(pincodePath("700029")).toBe("/store/pincodes/700029")
+  })
+
+  it("refuses any text that isn't a PIN code, which could change the route that the read asks", () => {
+    const { pincodePath } = wrapper
+    for (const text of ["70002", "070029", "700029/..", "700029?mode=cod", " 700029", ""]) {
+      expect(() => pincodePath(text)).toThrow("a PIN code only")
+    }
+  })
+})
+
 describe("refusalCode", () => {
   it("reads a coded refusal back from the SDK error's status and message, and nothing from any other failure", async () => {
     const { refusalCode } = wrapper

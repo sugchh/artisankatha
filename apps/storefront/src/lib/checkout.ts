@@ -1,4 +1,16 @@
-import { AddressInput, addressLines, formatINR, paise, type Paise } from "@artisankatha/shared"
+import {
+  AddressInput,
+  addressLines,
+  customerMessage,
+  deliveryWindowSentence,
+  formatINR,
+  paise,
+  type CodOfferVerdict,
+  type Paise,
+  type PaymentMode,
+  type PaymentProvider,
+  type PincodeDTO,
+} from "@artisankatha/shared"
 import { z } from "zod"
 
 import {
@@ -10,6 +22,12 @@ import {
   type SavedAddress,
 } from "@/lib/addresses"
 import type { Customer } from "@/lib/data/account"
+import {
+  notServed,
+  notServedSentence,
+  servedSentence,
+  type DeliveryTone,
+} from "@/lib/delivery-check"
 
 /** A saved address as its choice at the checkout names it: the name, the rest in one line, and its PIN code. */
 export type SavedChoice = Readonly<{ id: string; name: string; line: string; pincode: string }>
@@ -40,6 +58,14 @@ export const TypedAddress = AddressInput.omit({ email: true })
 export function shownTotal(formData: FormData): Paise | null {
   const total = formData.get("total")
   return typeof total === "string" && /^\d+$/.test(total) ? paise(Number(total)) : null
+}
+
+/**
+ * The way to pay a form posts, by the shared provider names ("razorpay", "cod"), as the PIN code
+ * route names it: cash on delivery, or else paying online.
+ */
+export function paymentModeOf(posted: FormDataEntryValue | null): PaymentMode {
+  return posted === ("cod" satisfies PaymentProvider) ? "cod" : "prepaid"
 }
 
 /** Place order's answer when the bag comes to another total than the page showed. */
@@ -89,13 +115,14 @@ export function savedAddress(cart: StoreCheckout, customerId: string): AddressVa
  * What the checkout opens with: the address the bag holds, chosen among the saved ones when the
  * account keeps it, or else in a new address's fields; with none, the default. A new address starts
  * with the account's name, shown above it. The number is the bag's, or else the account's, or else
- * the chosen address's, so an account without one isn't asked for it at every order.
+ * the chosen address's, so an account without one isn't asked for it at every order. The PIN code
+ * the page opens with is the chosen address's, or else the new address's.
  */
 export function checkoutChoice(
   held: AddressValues | null,
   customer: Pick<Customer, "name" | "email" | "firstName" | "lastName" | "phone">,
   saved: readonly SavedAddress[]
-): Readonly<{ account: CheckoutAccount; defaults: AddressValues }> {
+): Readonly<{ account: CheckoutAccount; defaults: AddressValues; pincode: string }> {
   const chosen = held
     ? saved.find(({ fields }) => sameAddress(fields, held))
     : (saved.find(({ isDefault }) => isDefault) ?? saved[0])
@@ -120,6 +147,7 @@ export function checkoutChoice(
       chosen: chosen?.id ?? null,
     },
     defaults,
+    pincode: chosen?.fields.postal_code ?? defaults.postal_code,
   }
 }
 
@@ -174,4 +202,83 @@ export function chooseAddress(
     saveAddress: ticked && !known,
     savePhone: ticked && !customer.phone,
   }
+}
+
+/**
+ * The Delivery panel's sentence for a PIN code's answer with its tone, and the PIN field's own line.
+ */
+export type DeliverySentence = Readonly<{ tone: DeliveryTone; text: string; note: string }>
+
+/**
+ * The Delivery panel's sentence for the PIN code route's answer: the day the order leaves and the
+ * days it arrives when the courier gave them, that the date follows while it gave none, or that
+ * the PIN code isn't served. `note` is the PIN field's own line, the refusal or that the PIN code
+ * is served, so the answer is in view under the field that a phone's keyboard leaves showing.
+ */
+export function deliverySentence(pincode: string, answer: PincodeDTO): DeliverySentence {
+  if (notServed(answer)) {
+    const text = notServedSentence(pincode)
+    return { tone: "danger", text, note: text }
+  }
+  const note = servedSentence(pincode)
+  return {
+    tone: answer.promise ? "success" : "info",
+    text: `${note} ${deliveryWindowSentence(answer.promise)}`,
+    note,
+  }
+}
+
+/** What cash on delivery needs first: a PIN code that a courier serves. */
+const COD_NEEDS_SERVED_PIN = "Cash on delivery needs a PIN code we deliver to."
+
+/** Whether cash on delivery is offered for the bag, and why not when it isn't. */
+export type CodChoice =
+  Readonly<{ offered: true; reason: null }> | Readonly<{ offered: false; reason: string }>
+
+/** Whether cash on delivery is offered for the bag at the PIN code, and why not when it isn't. */
+export function codChoice(answer: PincodeDTO): CodChoice {
+  if (notServed(answer)) return { offered: false, reason: COD_NEEDS_SERVED_PIN }
+  if (answer.cod_available) return { offered: true, reason: null }
+  return {
+    offered: false,
+    reason: customerMessage(answer.cod_reason ?? "cod_unavailable_at_pincode"),
+  }
+}
+
+/**
+ * A PIN code's answer as the checkout's island shows it: the courier's state and district for the
+ * fields, the Delivery panel's sentence and cash on delivery. The page writes it for a saved PIN
+ * code before the first paint, and the lookup for each PIN code the shopper types.
+ */
+export type DeliveryLookupAnswer = Readonly<{
+  ok: true
+  pincode: string
+  state_code: string | null
+  district: string | null
+  serviceable: boolean
+  delivery: DeliverySentence
+  cod: CodChoice
+}>
+
+/** The island's answer for a PIN code, from the PIN code route's. */
+export function lookupAnswer(pincode: string, answer: PincodeDTO): DeliveryLookupAnswer {
+  return {
+    ok: true,
+    pincode,
+    state_code: answer.state_code,
+    district: answer.district_suggestion,
+    serviceable: !notServed(answer),
+    delivery: deliverySentence(pincode, answer),
+    cod: codChoice(answer),
+  }
+}
+
+/**
+ * Why cash on delivery isn't chosen yet before a PIN code is answered: the bag's own refusal,
+ * which no PIN code changes, or else that the PIN code decides it.
+ */
+export function codBeforePin(offer: CodOfferVerdict): string {
+  return offer.eligible
+    ? "Enter your PIN code to see if cash on delivery is available."
+    : customerMessage(offer.reason)
 }

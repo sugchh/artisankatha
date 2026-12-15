@@ -6,8 +6,8 @@ import { paise } from "./money"
 
 // The old cod.test.ts whole, and one case of the store's own for the limit the checkout reads. The
 // bag's part of the cash-on-delivery offer: what the business record, the pieces and the order's
-// amount decide before any PIN code is known. The backend refuses a cash order on it, and the
-// courier's answer joins with the delivery check (slice 40).
+// amount decide before any PIN code is known. The backend refuses a cash order on it, after the
+// courier's answer for the PIN code and the phone (apps/backend/src/lib/cash.ts).
 
 const bag = {
   pieces: [{ cod_eligible: true }, { cod_eligible: true }],

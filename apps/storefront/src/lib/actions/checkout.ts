@@ -1,9 +1,9 @@
 "use server"
 
 import {
-  CASH_ON_DELIVERY,
   RAZORPAY,
   customerMessage,
+  isIndianPin,
   toPaise,
   type AccountAddressBody,
   type ErrorCode,
@@ -17,6 +17,7 @@ import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { z } from "zod"
 
+import { field } from "@/lib/account"
 import type { GuardCode } from "@/lib/action-state"
 import {
   addressBody,
@@ -30,13 +31,23 @@ import {
   TypedAddress,
   checkoutChoice,
   chooseAddress,
+  lookupAnswer,
+  paymentModeOf,
   problemsHeading,
   shownTotal,
   totalChanged,
   type AddressChoice,
+  type DeliveryLookupAnswer,
 } from "@/lib/checkout"
 import { readCheckout } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
+import { notServed } from "@/lib/delivery-check"
+import {
+  invalidPin,
+  pinLookupFailure,
+  readPincode,
+  type PinLookupFailure,
+} from "@/lib/data/pincode"
 import { clearCartId, readSessionToken } from "@/lib/medusa/cookies"
 import {
   clientIpHeaders,
@@ -47,7 +58,7 @@ import {
 } from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
 import { paymentSession, SESSION_FIELDS } from "@/lib/payment"
-import { readStoredCart } from "@/lib/data/bag"
+import { readBag, readStoredCart } from "@/lib/data/bag"
 import { bearer, type Bearer } from "@/lib/data/session"
 import { askedClaim, toHandoff, type Handoff } from "@/lib/razorpay"
 import { reportFailure } from "@/lib/report"
@@ -115,6 +126,40 @@ export type PaymentState =
     }>
   | null
 
+/**
+ * What the checkout's PIN code lookup answers its island: the PIN code's answer for the bag, or why
+ * there is none, with the PIN code it was for.
+ */
+export type DeliveryLookupState =
+  | DeliveryLookupAnswer
+  | PinLookupFailure
+  | Readonly<{ ok: false; code: "bag_changed" | GuardCode; message: string; pincode: string }>
+  | null
+
+const BAG_CHANGED = "Your bag has changed. Go back to your bag and check it."
+
+/**
+ * The checkout's PIN code lookup: the island posts the PIN code its field holds once it has six
+ * digits, or a saved address's, and the way to pay chosen. The backend answers for the shopper's
+ * bag, so its dispatch days count and cash on delivery is judged over its pieces and its total.
+ */
+export async function lookupDeliveryPin(
+  _previous: DeliveryLookupState,
+  formData: FormData
+): Promise<DeliveryLookupState> {
+  const pincode = field(formData, "postal_code")
+  if (!isIndianPin(pincode)) return invalidPin(pincode)
+  const mode = paymentModeOf(formData.get("provider"))
+  try {
+    const bag = await readBag()
+    if (!bag) return { ok: false, code: "bag_changed", message: BAG_CHANGED, pincode }
+    const answer = await readPincode(pincode, { kind: "bag", cartId: bag.id, mode })
+    return lookupAnswer(pincode, answer)
+  } catch (error) {
+    return pinLookupFailure(error, pincode, "checkout_pin_lookup_failed")
+  }
+}
+
 /** Ties a cart to the token's customer. Answers false when Medusa no longer accepts the token. */
 async function claimCart(cartId: string, token: string): Promise<boolean> {
   try {
@@ -160,7 +205,10 @@ async function deliver(cartId: string, option_id: string, as: Bearer) {
   return (await medusa().store.cart.addShippingMethod(cartId, { option_id }, { fields }, as)).cart
 }
 
-/** Says how the cart is delivered and paid. Answers Medusa's payment session, or null without one. */
+/**
+ * Says how the cart is delivered and paid. Answers Medusa's payment session, or null without one,
+ * or the backend's refusal of the payment in its shared words, such as a PIN code nobody serves.
+ */
 async function openSession(cartId: string, option_id: string, provider_id: string, as: Bearer) {
   const { payment } = medusa().store
   const cart = await deliver(cartId, option_id, as)
@@ -168,11 +216,32 @@ async function openSession(cartId: string, option_id: string, provider_id: strin
     // A payment session says how the shopper pays. Its amount is the cart's total, from Medusa.
     const opened = await payment.initiatePaymentSession(cart, { provider_id }, {}, as)
     const sessions = opened.payment_collection.payment_sessions
-    return sessions?.find((session) => session.provider_id === provider_id) ?? null
+    const session = sessions?.find((one) => one.provider_id === provider_id)
+    return session ? { session } : null
   } catch (error) {
+    const code = refusalCode(error)
+    if (code) return { refusal: { code, message: customerMessage(code) } }
     // The provider didn't answer, so there is nothing to pay yet.
     if (error instanceof FetchError) return null
     throw error
+  }
+}
+
+/**
+ * Pay's own ask of the courier, for a payment session that stands from an earlier press: reopening
+ * it skips the payment-sessions route, whose check refuses a PIN code nobody serves, and the
+ * address may have changed since. It asks as paying online, which a courier that can't be asked
+ * leaves open. Answers the refusal, or null to go on; a read that fails is reported and refuses,
+ * so the press can be tried again.
+ */
+async function refuseUnservedPin(cartId: string, pincode: string): Promise<PressRefusal | null> {
+  try {
+    const answer = await readPincode(pincode, { kind: "bag", cartId, mode: "prepaid" })
+    if (!notServed(answer)) return null
+    return { code: "unserviceable_pincode", message: customerMessage("unserviceable_pincode") }
+  } catch (error) {
+    reportFailure("checkout_pin_check_failed", error)
+    return REFUSALS.payment
   }
 }
 
@@ -229,10 +298,12 @@ async function placeCashOrder(
 }
 
 /**
- * Pay and Place order: the form on /checkout posts the mobile number, and a saved address's id or a
- * new address's fields. Cash places the order, and paying online answers what Razorpay's window
- * needs. A refused field comes back with its sentence, and every refusal with every field as it was
- * typed.
+ * Pay and Place order: the form on /checkout posts the mobile number, a saved address's id or a new
+ * address's fields, and the way to pay. Cash places the order, and paying online answers what
+ * Razorpay's window needs. A refused field comes back with its sentence, and every refusal with
+ * every field as it was typed. The courier is asked about the delivery PIN code at each press, by
+ * the backend or, for a payment that stands, by Pay itself, and its refusal comes back in the
+ * shared words.
  */
 export async function startPayment(
   _previous: PaymentState,
@@ -290,7 +361,7 @@ export async function startPayment(
   const standing = paymentSession(cart, RAZORPAY)
   if (standing) await complete(cart.id, as)
 
-  if (formData.get("payment") === CASH_ON_DELIVERY) {
+  if (paymentModeOf(formData.get("payment_mode")) === "cod") {
     const due = toPaise((await deliver(cart.id, delivery.id, as)).total)
     const shown = shownTotal(formData)
     // A page left open since before the checkout sent its total: the page reads it again.
@@ -299,7 +370,12 @@ export async function startPayment(
   }
   // A form posted before the page's script ran has no window to open.
   if (!(await headers()).has("next-action")) return refuse(REFUSALS.window)
-  const session = standing ?? (await openSession(cart.id, delivery.id, RAZORPAY, as))
+  // Nothing is paid on a standing session by now, so the courier is asked before it opens again.
+  const unserved = standing && (await refuseUnservedPin(cart.id, parsed.data.postal_code))
+  if (unserved) return refuse(unserved)
+  const fresh = standing ? null : await openSession(cart.id, delivery.id, RAZORPAY, as)
+  if (fresh?.refusal) return refuse(fresh.refusal)
+  const session = standing ?? fresh?.session
   const prefill = { name: customer.name, email: customer.email, contact: parsed.data.phone }
   const handoff = session && toHandoff(session.data, prefill)
   return handoff ? { ok: true, handoff, fields } : refuse(REFUSALS.payment)

@@ -1,10 +1,9 @@
 import { suggestSkus, type SkuSuggestion } from "@artisankatha/shared"
-import type { RemoteQueryFunction } from "@medusajs/framework/types"
+
+import type { Query } from "../../lib/warehouse"
 
 // The next free SKU, for Admin's facts form and the seed: the shared rule numbers on from the live
 // SKUs with the piece's prefix, which this module reads.
-
-type Query = Omit<RemoteQueryFunction, symbol>
 
 /**
  * A SKU for each variant that needs one, numbered past every live SKU with the prefix: the form's

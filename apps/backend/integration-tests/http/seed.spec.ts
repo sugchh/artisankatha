@@ -73,13 +73,13 @@ jest.setTimeout(900_000)
 // seed's report takes the checklist's place in the second run's case, and its run has no posts or
 // reviews yet. A case that also read a later slice's part keeps running without it, and that part
 // waits in a case of its own: the Blog's demo posts and topics with slice 72, the demo reviews
-// with slices 73 and 75, the national holidays with slice 40. The cases that read a piece's place
-// or the craft facet wait for slice 41, and so do the golden fixtures, whose facts hold a piece's
-// place and its GST rate class. The preview's cases forget the shop's copy first, since the suite
-// puts the database back between cases, which no subscriber hears of. The last case is the
-// store's own: a piece seeded before the batches gets its batch, one the operator put in a
-// collection keeps it, a piece with no item type or category gets its record's, and a piece whose
-// facts were saved before the GST class had a column gets its record's class (ADR 0117).
+// with slices 73 and 75. The cases that read a piece's place or the craft facet wait for slice 41,
+// and so do the golden fixtures, whose facts hold a piece's place and its GST rate class. The
+// preview's cases forget the shop's copy first, since the suite puts the database back between
+// cases, which no subscriber hears of. The last case is the store's own: a piece seeded before the
+// batches gets its batch, one the operator put in a collection keeps it, a piece with no item type
+// or category gets its record's, and a piece whose facts were saved before the GST class had a
+// column gets its record's class (ADR 0117).
 
 /** The demo posts' handles, newest first, as the Blog lists them. */
 // @ts-expect-error slice 72 brings the demo posts
@@ -1070,7 +1070,7 @@ medusaIntegrationTestRunner({
         expect(afterFirst.product_category).toHaveLength(4)
       })
 
-      it.skip("slice 40: writes the 2026 national holidays", async () => {
+      it("writes the 2026 national holidays", async () => {
         const [store] = afterFirst.store as { metadata: Record<string, unknown> }[]
         expect(store?.metadata).toMatchObject({
           v: 3,

@@ -51,6 +51,30 @@ export const ERROR_CODES = {
     status: 422,
     message: `Cash on delivery is for orders up to ${formatINR(BUSINESS.cod.max_order_paise)}, so please pay online for this one.`,
   },
+  // The courier's answer for the delivery PIN code: no courier collects cash there, or the courier
+  // can't be asked just now, so nobody vouches for it. A cash order then waits, and paying online
+  // goes on.
+  cod_unavailable_at_pincode: {
+    status: 422,
+    message: "Cash on delivery isn't available at this PIN code. Please pay online.",
+  },
+  serviceability_unavailable: {
+    status: 422,
+    message:
+      "We can't check cash on delivery for this PIN code just now. Pay online, or try again in a few minutes.",
+  },
+  // The phone the operator confirms a cash order on is an Indian mobile number.
+  phone_invalid: {
+    status: 422,
+    message:
+      "Cash on delivery needs a 10-digit Indian mobile number, so we can confirm your order by phone.",
+  },
+  // No courier delivers to the PIN code, so no order is placed there, whichever way the shopper
+  // pays.
+  unserviceable_pincode: {
+    status: 422,
+    message: "We can't deliver to this PIN code if you pay this way.",
+  },
   // An order asked for a bag that no signed-in account holds: the store's checkout needs an account
   // (ADR 0100). The checkout asks for a sign-in first, so a shopper meets this only when the
   // session ended between the page and the press.

@@ -7,6 +7,7 @@ import { setupStore } from "../../src/scripts/setup-store"
 import { checkoutAddress } from "../helpers/address"
 import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
 import { DELIVERIES, orderPlacer, type OrderPlacer } from "../helpers/orders"
+import { standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, clientIp, shopper } from "../helpers/shopper"
 
 jest.setTimeout(600_000)
@@ -26,6 +27,9 @@ type Api = Readonly<{
 }>
 
 const KOLKATA = "700029"
+
+// An order asks Shiprocket about its delivery PIN code: the stand-in answers in the process.
+standInShiprocket()
 
 medusaIntegrationTestRunner({
   moduleName: "account-checkout",

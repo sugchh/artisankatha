@@ -41,6 +41,9 @@ describe("error codes", () => {
       "cod_disabled",
       "piece_not_eligible",
       "order_over_limit",
+      "cod_unavailable_at_pincode",
+      "serviceability_unavailable",
+      "phone_invalid",
       "sign_in_required",
       "total_changed",
     ] as const
@@ -56,9 +59,33 @@ describe("error codes", () => {
         422,
         "Cash on delivery is for orders up to ₹5,000, so please pay online for this one.",
       ],
+      [
+        "cod_unavailable_at_pincode",
+        422,
+        "Cash on delivery isn't available at this PIN code. Please pay online.",
+      ],
+      [
+        "serviceability_unavailable",
+        422,
+        "We can't check cash on delivery for this PIN code just now. Pay online, or try again in a few minutes.",
+      ],
+      [
+        "phone_invalid",
+        422,
+        "Cash on delivery needs a 10-digit Indian mobile number, so we can confirm your order by phone.",
+      ],
       ["sign_in_required", 403, "Please sign in again to order. Your bag is still here."],
       ["total_changed", 409, "Your total has changed. Check it, then place your order again."],
     ])
+  })
+
+  // The store's own case: a PIN code that no courier serves is refused whichever way the shopper
+  // pays, in the old store's words.
+  it("refuses a PIN code no courier serves with 422, and says it of this way to pay", () => {
+    expect(ERROR_CODES.unserviceable_pincode.status).toBe(422)
+    expect(customerMessage("unserviceable_pincode")).toBe(
+      "We can't deliver to this PIN code if you pay this way."
+    )
   })
 
   // The store's own case (ADR 0111): the facts form's refusal of a SKU that another variant holds.

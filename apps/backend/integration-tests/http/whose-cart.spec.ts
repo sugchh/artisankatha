@@ -3,11 +3,15 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { checkoutAddress } from "../helpers/address"
 import { checkoutSteps, payInCash } from "../helpers/cart"
+import { standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, type Caller } from "../helpers/shopper"
 
 jest.setTimeout(120 * 1000)
 
 const ADDRESS = checkoutAddress({ first_name: "Bela", last_name: "Das", phone: "+919812345678" })
+
+// An order asks Shiprocket about its delivery PIN code: the stand-in answers in the process.
+standInShiprocket()
 
 medusaIntegrationTestRunner({
   moduleName: "whose-cart",
