@@ -22,6 +22,226 @@
           "enumItems": [],
           "mappedType": "text"
         },
+        "field": {
+          "name": "field",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [
+            "stock_nature",
+            "making_method",
+            "material",
+            "spec"
+          ],
+          "mappedType": "enum"
+        },
+        "words": {
+          "name": "words",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "behaves_as": {
+          "name": "behaves_as",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "claims": {
+          "name": "claims",
+          "type": "jsonb",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "json"
+        },
+        "unit": {
+          "name": "unit",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "is_size": {
+          "name": "is_size",
+          "type": "boolean",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "boolean"
+        },
+        "retired": {
+          "name": "retired",
+          "type": "boolean",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": "false",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "boolean"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": "now()",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": "now()",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        }
+      },
+      "name": "listing_value",
+      "schema": "public",
+      "indexes": [
+        {
+          "keyName": "IDX_listing_value_deleted_at",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE INDEX IF NOT EXISTS \"IDX_listing_value_deleted_at\" ON \"listing_value\" (\"deleted_at\") WHERE deleted_at IS NULL"
+        },
+        {
+          "keyName": "IDX_listing_value_field_words_unique",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE UNIQUE INDEX IF NOT EXISTS \"IDX_listing_value_field_words_unique\" ON \"listing_value\" (\"field\", \"words\") WHERE deleted_at IS NULL"
+        },
+        {
+          "keyName": "listing_value_pkey",
+          "columnNames": [
+            "id"
+          ],
+          "composite": false,
+          "constraint": true,
+          "primary": true,
+          "unique": true
+        }
+      ],
+      "checks": [],
+      "foreignKeys": {},
+      "nativeEnums": {}
+    },
+    {
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": true,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
         "product_id": {
           "name": "product_id",
           "type": "text",
@@ -163,12 +383,8 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "one_of_a_kind",
-            "small_batch",
-            "made_to_order"
-          ],
-          "mappedType": "enum"
+          "enumItems": [],
+          "mappedType": "text"
         },
         "dispatch_days_min": {
           "name": "dispatch_days_min",
@@ -247,18 +463,8 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "hand_block_printed",
-            "handwoven",
-            "hand_embroidered",
-            "hand_painted",
-            "lost_wax_cast",
-            "hand_plaited",
-            "hand_carved",
-            "wheel_thrown",
-            "other"
-          ],
-          "mappedType": "enum"
+          "enumItems": [],
+          "mappedType": "text"
         },
         "loom_type": {
           "name": "loom_type",
@@ -448,6 +654,16 @@
         }
       ],
       "checks": [
+        {
+          "name": "product_details_stock_nature_check",
+          "expression": "stock_nature IN ('one_of_a_kind', 'small_batch', 'made_to_order') OR starts_with(stock_nature, 'lval_')",
+          "definition": "check ((stock_nature IN ('one_of_a_kind', 'small_batch', 'made_to_order') OR starts_with(stock_nature, 'lval_')))"
+        },
+        {
+          "name": "product_details_making_method_check",
+          "expression": "making_method IN ('hand_block_printed', 'handwoven', 'hand_embroidered', 'hand_painted', 'lost_wax_cast', 'hand_plaited', 'hand_carved', 'wheel_thrown', 'other') OR starts_with(making_method, 'lval_')",
+          "definition": "check ((making_method IN ('hand_block_printed', 'handwoven', 'hand_embroidered', 'hand_painted', 'lost_wax_cast', 'hand_plaited', 'hand_carved', 'wheel_thrown', 'other') OR starts_with(making_method, 'lval_')))"
+        },
         {
           "name": "product_details_made_to_order_check",
           "expression": "NOT (stock_nature = 'made_to_order' AND (cod_eligible OR returnable))",
