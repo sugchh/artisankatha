@@ -2,6 +2,16 @@
 export const pageContainer = "mx-auto box-content max-w-page px-5 md:px-8 lg:px-10 xl:px-16"
 
 /**
+ * The header and the footer under a phone's search start, which covers the screen
+ * (search-page.tsx): invisible, so neither the focus nor a screen reader meets them, and in their
+ * boxes, so nothing moves. The layout is one for every page and can't know the page, so they read
+ * the start's marker through the body. Next.js keeps a page the shopper left in the document with
+ * `display: none` on it, and that one doesn't count.
+ */
+export const UNDER_SEARCH_START =
+  "max-md:group-has-[[data-search-start]:not([style*=none])]/page:invisible"
+
+/**
  * A header icon's place: a 44 px box. The account holds it empty while the session is read. With the
  * text enlarged it grows no wider than a fifth of the screen, so a phone's four stand side by side.
  */

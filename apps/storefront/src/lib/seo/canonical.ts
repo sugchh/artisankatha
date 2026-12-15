@@ -2,7 +2,7 @@ import { listingSearch, parseListingParams, type SearchParams } from "@artisanka
 import type { Metadata } from "next"
 import { getImageProps } from "next/image"
 
-import { sortPhrase } from "@/lib/copy"
+import { SEARCH_THE_STALL, piecesMatching, sortPhrase } from "@/lib/copy"
 import { env } from "@/lib/env"
 import type { PieceDetail } from "@/lib/piece"
 
@@ -106,6 +106,18 @@ export function listingMetadata({
     alternates: { canonical: rule.canonical },
     robots: { index: rule.index, follow: true },
     ...openGraphImage(image),
+  }
+}
+
+/**
+ * The search page's metadata: its term in the title, read from the address alone. It is never in a
+ * search engine's index, since a search is the store's own pieces over again, and its links are
+ * followed. It names no canonical: a page kept out of the index stands for no other.
+ */
+export function searchMetadata(term: string | null): Metadata {
+  return {
+    title: term === null ? SEARCH_THE_STALL : piecesMatching(term),
+    robots: { index: false, follow: true },
   }
 }
 

@@ -72,6 +72,7 @@ export async function regionId(): Promise<string> {
 type RouteQuery = Omit<ListingQuery, "batch"> & Readonly<{ batch?: string }>
 
 function routeQuery({
+  q,
   category,
   in_craft,
   batch,
@@ -84,6 +85,7 @@ function routeQuery({
   const kept = (values: readonly string[]) =>
     values.filter((value) => value.length <= CATALOG_VALUE_MAX).slice(0, CATALOG_FACET_VALUES_MAX)
   return {
+    ...(q === undefined ? {} : { q }),
     ...(category === undefined ? {} : { category }),
     ...(in_craft === undefined ? {} : { in_craft }),
     // A handle longer than a value may be is no batch's, and the route would refuse it.
@@ -157,6 +159,11 @@ export function readNewest(count: number): Promise<readonly Piece[]> {
     const today = storeToday()
     return cards.slice(0, count).map((card) => cardPiece(card, today))
   })
+}
+
+/** How many pieces the stall has for sale, for a search field's hint. A failed read gives none. */
+export function readPieceCount(): Promise<number | null> {
+  return fromStall<number | null>("piece_count_unavailable", null, (stall) => stall.total)
 }
 
 /**
