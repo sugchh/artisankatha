@@ -19,8 +19,7 @@ import PiecePage from "./page"
 // here the buy row reads the stall's count at this request (ADR 0076), so a case with no row gives
 // that count, and a read that failed keeps the row (ADR 0114). The old cases that read the place a piece comes from, the
 // craft passage, a sold piece's note on the craft's other pieces and the similar cards' craft line
-// wait for slice 41; the delivery check for slice 40; the "Delivery and returns" and "Seller
-// details" rows and the care question, which read the business record, for slice 46; the pause
+// wait for slice 41; the "Delivery and returns" and "Seller details" rows and the care question, which read the business record, for slice 46; the pause
 // for slice 47; a reserved piece for slice 58; and "What buyers said" for slice 75. Its case of
 // the phone bar's place while the buy block streams is left out while the page blocks.
 
@@ -75,7 +74,8 @@ vi.mock("@/lib/data/pieces", () => ({
   storeToday: () => "2026-12-14",
 }))
 // The gallery's island and the lightbox are client parts the static renderer draws whole: they
-// stay real, as in piece-gallery.test.tsx. Add to bag is a stub that shows what the page gave it.
+// stay real, as in piece-gallery.test.tsx. Add to bag and the delivery check are stubs that show
+// what the page gave them: their states are their own tests' and the browser tests'.
 vi.mock("@/components/commerce/add-to-bag", () => ({
   AddToBag: ({
     handle,
@@ -95,6 +95,9 @@ vi.mock("@/components/commerce/add-to-bag", () => ({
       data-terms={`${terms.tone}: ${terms.text}`}
     />
   ),
+}))
+vi.mock("@/components/piece/delivery-check", () => ({
+  DeliveryCheck: ({ variantId }: { variantId: string }) => <div data-delivery-check={variantId} />,
 }))
 
 const read = vi.mocked(readProduct)
@@ -222,8 +225,8 @@ describe("a piece's page", () => {
     )
   })
 
-  // The store's own case for the old one, whose delivery check waits for slice 40.
-  it("follows ?variant= for the price and the buy row", async () => {
+  // The store's own case for the old one, which read the old store's buy block.
+  it("follows ?variant= for the price, the buy row and the delivery check", async () => {
     read.mockResolvedValue(saree)
     // The stall's count at this request: the buy row reads it, never the cached answer alone.
     stock.mockResolvedValue(
@@ -234,11 +237,13 @@ describe("a piece's page", () => {
     )
     const chosen = await render("yellow-floral-stripe-saree", { variant: "variant_in" })
     expect(chosen).toContain(">₹3,800<")
-    // The sold-out variant shows no buy row.
+    // The sold-out variant shows no buy row, and nothing to check.
     expect(chosen).not.toContain("data-add-to-bag")
+    expect(chosen).not.toContain("data-delivery-check")
     const unchosen = await render("yellow-floral-stripe-saree")
     expect(unchosen).toContain(">₹3,300<")
     expect(unchosen).toContain('data-add-to-bag="yellow-floral-stripe-saree/variant_ni"')
+    expect(unchosen).toContain('data-delivery-check="variant_ni"')
   })
 
   // The store's own case for the old one, whose two rows read the business record (slice 46).
@@ -315,6 +320,7 @@ describe("the buy column", () => {
       '<div data-add-to-bag="yellow-floral-stripe-saree/variant_ni" data-in-bag="false" data-quantity="3: null / No more available"'
     )
     expect(markup).toContain('data-terms="muted: Cash on delivery available."')
+    expect(markup).toContain('data-delivery-check="variant_ni"')
   })
 
   // The store's own case: a choice keeps the page's place and says the new price and option.
@@ -358,6 +364,7 @@ describe("the buy column", () => {
       /<span aria-hidden="true" class="[^"]*\bborder-kajal\b[^"]*"><\/span><span class="font-bold">Sold out<\/span>/
     )
     expect(markup).not.toContain("data-add-to-bag")
+    expect(markup).not.toContain("data-delivery-check")
   })
 
   it("writes a one-of-a-kind piece and a made-to-order piece as the facts they are", async () => {
@@ -395,6 +402,7 @@ describe("the buy column", () => {
       /<p id="stock-line"[^>]*><svg[^>]*><\/svg><span class="font-bold">This piece has found a home<\/span><\/p>/
     )
     expect(markup).not.toContain("data-add-to-bag")
+    expect(markup).not.toContain("data-delivery-check")
   })
 
   it("turns the buy row to View bag once the shopper's bag holds every piece that can be bought now", async () => {
@@ -438,8 +446,8 @@ describe("the buy column", () => {
   it("keeps the buy row at Add to bag, with every piece on sale to choose from, when the bag reads as none", async () => {
     read.mockResolvedValue(product({ facts: { stock_nature: "small_batch" } }))
     stock.mockResolvedValue(new Map([["variant_1", 3]]))
-    expect(await render()).toContain(
-      'data-in-bag="false" data-quantity="3: null / No more available"'
-    )
+    const markup = await render()
+    expect(markup).toContain('data-in-bag="false" data-quantity="3: null / No more available"')
+    expect(markup).toContain('data-delivery-check="variant_1"')
   })
 })

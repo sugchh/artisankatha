@@ -25,9 +25,9 @@ import {
 // client link and the store's own cases at the end. Some old cases change where an earlier ADR of
 // this store replaced what they pin, each said in its own comment: the gallery's status says
 // nothing as the page opens (ADR 0068), the well at 639 px is square (ADR 0070), and the bar's
-// button is in the buy row's form (ADR 0080). The rest wait for their slice: the buy column under the pinned row for slice 23,
-// the delivery check for slice 40, and the cases that read a piece's craft and place or a sold
-// piece's way on to its craft for slice 41. The first case's Similar pieces read each card's craft
+// button is in the buy row's form (ADR 0080). Since lesson 111 the delivery check runs. The rest
+// wait for their slice: the buy column under the pinned row for slice 23, and the cases that read a
+// piece's craft and place or a sold piece's way on to its craft for slice 41. The first case's Similar pieces read each card's craft
 // and place, so the store's own case for the row stands in until slice 41, as does the store's
 // own case of the gallery's dots and column, which the first case reads. The old bag.spec.ts's
 // quantity case runs since lesson 80 (ADR 0084), and the store's own quantity cases stay for the
@@ -398,12 +398,11 @@ test("a made-to-order piece states its lead time and its terms as facts", async 
   await expect(addToBag(main)).toBeVisible()
   // A fact, never a warning: no notice on the page, and its live regions wait empty. The old
   // gallery's status stated "Photo 1 of 2" from the start; this store's says nothing as the page
-  // opens (ADR 0068), so it is one of the two empty regions with the buy row's, in the place of
-  // the delivery check's, which comes with slice 40.
+  // opens (ADR 0068), so it is a third empty region beside the buy row's and the delivery check's.
   await expect(page.locator("main [data-slot='notice']")).toHaveCount(0)
   const statuses = page.locator("main [role='status']")
   await expect(page.locator("main figcaption [role='status']")).toHaveText("")
-  await expect(statuses.filter({ hasNotText: /^Photo \d of \d$/ })).toHaveText(["", ""])
+  await expect(statuses.filter({ hasNotText: /^Photo \d of \d$/ })).toHaveText(["", "", ""])
   const offers = await offersOf(page)
   expect(offers.map((offer) => offer.availability)).toEqual(["https://schema.org/PreOrder"])
   await expectAccessible(page)
@@ -491,7 +490,7 @@ test.skip("slice 41: a sold one-of-a-kind piece leads with having found a home o
   await expectAccessible(page)
 })
 
-test.skip("slice 40: the delivery check answers a served PIN with a dated window, a PIN nobody serves with a refusal, and a short PIN with the field's error", async ({
+test("the delivery check answers a served PIN with a dated window, a PIN nobody serves with a refusal, and a short PIN with the field's error", async ({
   page,
 }) => {
   await page.goto(SAREE)
@@ -1237,7 +1236,9 @@ test("Add to bag says Adding while the stall answers, takes two presses as one p
   await page.unroute(DIARY)
 
   // A piece the stall doesn't sell goes into no bag, and the buy row says so where it was pressed.
+  // The delivery check's form below it names the variant too.
   await main
+    .locator("form", { has: page.getByRole("button", { name: "Add to bag", exact: true }) })
     .locator('input[name="variant"]')
     .evaluate((input: HTMLInputElement) => (input.value = "variant_01NOSUCHPIECE"))
   await add.click()
