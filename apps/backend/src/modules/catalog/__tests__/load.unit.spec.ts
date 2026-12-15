@@ -160,6 +160,31 @@ describe("readCatalogue", () => {
     expect(load).toHaveBeenCalledTimes(1)
   })
 
+  it("loads once for requests that arrive together past the copy's hour, whether or not Redis still holds it", async () => {
+    const HOUR = 60 * 60 * 1000
+    for (const redisHolds of [true, false]) {
+      const redis = fakeRedis()
+      const scope = backendOf(`past-the-hour-${redisHolds}`)
+      const clock = jest.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-15T10:00:00.000Z"))
+      try {
+        await shownPieces(scope, redis as never, counted([owl]))
+        clock.mockReturnValue(Date.parse("2026-12-15T10:00:00.000Z") + HOUR)
+        if (!redisHolds) redis.values.clear()
+        redis.reads.length = 0
+
+        const load = counted([horse])
+        const together = Array.from({ length: 50 }, () => shownPieces(scope, redis as never, load))
+        expect(await Promise.all(together)).toEqual(together.map(() => [horse]))
+        expect(await shownPieces(scope, redis as never, load)).toEqual([horse])
+
+        expect(load).toHaveBeenCalledTimes(1)
+        expect(redis.reads.filter((key) => key.includes(":shown:"))).toHaveLength(1)
+      } finally {
+        clock.mockRestore()
+      }
+    }
+  })
+
   it("loads again after a forget, and a load begun before the forget writes a copy nobody reads", async () => {
     const redis = fakeRedis()
     const scope = backendOf("forgets")
