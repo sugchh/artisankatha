@@ -33,13 +33,13 @@ const STANDARD = [{ title: "Variant", value: "Standard" }]
 // bar, with the classes of this store's bar (ADR 0080); its summary, which waits for the hold's
 // note (slice 58), so a case of the store's own sums the summary from Medusa's delivery (ADR 0081);
 // its lines (ADR 0083); and the changed bag with Update my bag and both Checkouts waiting (ADR
-// 0087). The old case of a line's words waits for the craft and place, slice 41, so a case of the
-// store's own stands in; its stepper, its stops, a sold piece and a gone one come whole. Its case
-// of the read after the request is left out: the cookie's read already waits for the request. Its
-// two empty bag cases come in lesson 80, and Checkout for a shopper who isn't signed in comes in
-// lesson 87 (ADR 0092). Its other cases wait for their slices: the pause (slice 47), and the
-// holder's own payment and the cash card (slice 58). Its case of a streamed h1 over a skeleton is left out while the page
-// blocks until its reads answer (ADR 0048).
+// 0087). The old case of a line's words waits for the returns window of the business record (slice
+// 46), so a case of the store's own stands in; its stepper, its stops, a sold piece and a gone one
+// come whole. Its case of the read after the request is left out: the cookie's read already waits
+// for the request. Its two empty bag cases come in lesson 80, and Checkout for a shopper who isn't
+// signed in comes in lesson 87 (ADR 0092). Its other cases wait for their slices: the pause (slice
+// 47), and the holder's own payment and the cash card (slice 58). Its case of a streamed h1 over a
+// skeleton is left out while the page blocks until its reads answer (ADR 0048).
 
 vi.mock("lucide-react", () => {
   const icon = (props: ComponentProps<"svg">) => <svg {...props} />
@@ -155,6 +155,8 @@ const standard = (subtotal: Paise): Delivery => ({
 const pieceOf = (handle: string, title: string, variantId: string): PieceDetail => ({
   handle,
   title,
+  craftLine: "Kantha, Birbhum",
+  about: "Kantha, Birbhum. One basket with lid.",
   photo: { url: `http://localhost:9000/static/${handle}-1.webp`, alt: "The piece, seen whole" },
   description: null,
   variants: [{ id: variantId, options: STANDARD }],
@@ -237,7 +239,7 @@ describe("the bag page", () => {
     )
   })
 
-  it.skip("slice 41: lists each line with its piece's words, read from the catalogue and the live stock", async () => {
+  it.skip("slice 46: lists each line with its piece's words, read from the catalogue and the live stock", async () => {
     const markup = await render()
 
     expect(markup.match(/<li class="group\/line/g)).toHaveLength(2)
@@ -272,8 +274,8 @@ describe("the bag page", () => {
     )
   })
 
-  // The store's own case until slice 41's craft and place let the old one above run.
-  it("lists each line with its photograph, its stock line and its amount, from the piece and one stock read", async () => {
+  // The store's own case until the returns window of the business record lets the old one above run.
+  it("lists each line with its photograph, its words, its stock line and its amount, from the piece and one stock read", async () => {
     const markup = await render()
 
     expect(markup.match(/<li class="[^"]*\bgroup\/line\b/g)).toHaveLength(2)
@@ -284,6 +286,10 @@ describe("the bag page", () => {
     const line = lineOf(markup, "Sabai basket with lid")
     expect(line).toMatch(
       /<h2 class="text-body font-medium text-kajal"><a href="\/products\/sabai-basket" class="[^"]*inline-block py-1[^"]*">Sabai basket with lid<\/a>/
+    )
+    // The craft and district with what is included, in small type.
+    expect(line).toMatch(
+      /<p class="[^"]*\btext-dust\b[^"]*">Kantha, Birbhum\. One basket with lid\.<\/p>/
     )
     // The stock line's small form: its rani dot, and its words in Small 700.
     expect(line).toMatch(
@@ -578,15 +584,15 @@ describe("the bag page", () => {
   })
 
   // The old empty bag's two cases, whose h1 takes the focus after the removal that empties the bag.
-  // The old "Browse the crafts of India" waits for that page, slice 41 (ADR 0041), and
-  // DESIGN.md gives an empty state one action. Just in counts every piece at every width (ADR
-  // 0073). Its pieces are small batches that arrived today, so each card's badge would be the
-  // arrival's, which Just in leaves out, and each states its count.
+  // Just in counts every piece at every width (ADR 0073). Its pieces are small batches that arrived
+  // today, so each card's badge would be the arrival's, which Just in leaves out, and each states
+  // its count.
   it("shows the empty bag with its one heading and Just in from one read of the newest, and reads no piece", async () => {
     newest.mockResolvedValue(
       ["One", "Two", "Three", "Four"].map((name) => ({
         handle: `piece-${name.toLowerCase()}`,
         title: `${name} piece`,
+        craftLine: "Kantha, Birbhum",
         price: paise(95000),
         photo: `http://localhost:9000/static/piece-${name.toLowerCase()}-1.webp`,
         badge: { kind: "arrived" as const, label: "Arrived 14\u00a0Dec" },
@@ -610,6 +616,7 @@ describe("the bag page", () => {
       expect(markup).toMatch(
         /<a href="\/shop" class="[^"]*\bbg-haldi\b[^"]*\bmin-h-13\b[^"]*\bmax-md:px-\[clamp\(32px,[^"]*">See the newest pieces<svg/
       )
+      expect(markup).toMatch(/<a href="\/crafts" class="[^"]*">Browse the crafts of India<\/a>/)
       // No "Good to know": the announcement bar says the promises.
       expect(markup).not.toContain("Good to know")
       expect(markup).not.toContain("Cash on delivery")
