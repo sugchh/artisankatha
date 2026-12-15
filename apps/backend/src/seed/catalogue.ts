@@ -6,6 +6,7 @@ import {
   GST_RATE_CLASSES,
   IsoStateCode,
   MATERIAL_KEYS,
+  BUILT_IN_VALUES,
   ProductDetailsV1,
   ProductHandle,
   SHOT_TYPES,
@@ -13,6 +14,7 @@ import {
   SpecV1,
   WhatsIncludedV1,
   lintClaims,
+  resolveFacts,
   type ProductDetails,
 } from "@artisankatha/shared"
 import type {
@@ -348,13 +350,14 @@ export function unsupportedClaims(catalogue: SeedCatalogue): string[] {
       product,
       product.images.map((image) => image.file)
     )
+    const facts = resolveFacts(details, BUILT_IN_VALUES)
     const texts: [string, string][] = [
       ["title", product.title],
       ["description", product.description],
       ...product.images.map((image): [string, string] => [`alt of ${image.file}`, image.alt]),
     ]
     return texts.flatMap(([field, text]) =>
-      lintClaims(text, details).map(
+      lintClaims(text, facts).map(
         (finding) => `${product.handle} ${field}: "${finding.word}" ${finding.reason}`
       )
     )

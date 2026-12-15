@@ -1,4 +1,4 @@
-import { CatalogCopy, type CacheTag } from "@artisankatha/shared"
+import { CatalogCopy, type CacheTag, type GateContext } from "@artisankatha/shared"
 import { logger } from "@medusajs/framework/logger"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import {
@@ -11,6 +11,7 @@ import type Redis from "ioredis"
 import { redisClient } from "../../lib/redis"
 import { findWarehouseId, type Query } from "../../lib/warehouse"
 import { revalidateStorefront } from "../../lib/storefront-revalidate"
+import { readListingValues } from "./listing-values"
 import { NOTHING_SOLD, soldLately } from "./sales"
 import {
   PIECE_FIELDS,
@@ -40,19 +41,26 @@ const CURRENCY = "inr"
 const COPY_SECONDS = 60 * 60
 
 /**
- * The store's sales channel for the storefront, the region whose prices a card shows, and the
- * warehouse whose stock the gate checks.
+ * The region whose prices a card shows, and what the gate needs to know about the store: its sales
+ * channel for the storefront, the warehouse whose stock it checks, and the values its facts may
+ * hold. Without a channel the gate reads none, so every piece names it as missing.
  */
-async function readCatalogContext(query: Query) {
-  const [{ data: stores }, { data: regions }, warehouseId] = await Promise.all([
+async function readCatalogContext(
+  query: Query
+): Promise<{ regionId: string | null; gate: GateContext }> {
+  const [{ data: stores }, { data: regions }, warehouseId, listingValues] = await Promise.all([
     query.graph({ entity: "store", fields: ["default_sales_channel_id"] }),
     query.graph({ entity: "region", fields: ["id"], filters: { currency_code: CURRENCY } }),
     findWarehouseId(query),
+    readListingValues(query),
   ])
   return {
-    channelId: stores[0]?.default_sales_channel_id ?? null,
     regionId: regions[0]?.id ?? null,
-    warehouseId,
+    gate: {
+      storefront_sales_channel_id: stores[0]?.default_sales_channel_id ?? "",
+      warehouse_id: warehouseId,
+      listing_values: listingValues,
+    },
   }
 }
 
@@ -86,13 +94,12 @@ async function readRows(
 
 /**
  * The pieces with these ids, whatever their status, each with the gate's verdict: what Admin's
- * facts form reads. Without the storefront's channel every piece names it as missing.
+ * facts form reads.
  */
 export async function loadPieces(query: Query, ids: readonly string[]): Promise<Piece[]> {
-  const { channelId, regionId, warehouseId } = await readCatalogContext(query)
+  const { regionId, gate } = await readCatalogContext(query)
   const rows = await readRows(query, regionId, { id: [...ids] })
-  const context = { storefront_sales_channel_id: channelId ?? "", warehouse_id: warehouseId }
-  return rows.map((row) => toPiece(row, context))
+  return rows.map((row) => toPiece(row, gate))
 }
 
 /**
@@ -102,7 +109,8 @@ export async function loadPieces(query: Query, ids: readonly string[]): Promise<
  * linked to that channel. Without the channel or the region no piece has a card to show.
  */
 export async function loadShownPieces(query: Query): Promise<ShownPiece[]> {
-  const { channelId, regionId, warehouseId } = await readCatalogContext(query)
+  const { regionId, gate } = await readCatalogContext(query)
+  const channelId = gate.storefront_sales_channel_id
   if (!channelId || !regionId) return []
   const rows = await readRows(query, regionId, { status: "published" })
   const variantIds = rows.flatMap((row) =>
@@ -118,7 +126,6 @@ export async function loadShownPieces(query: Query): Promise<ShownPiece[]> {
   const stock = Object.fromEntries(
     Object.entries(counted).map(([id, { availability }]) => [id, availability])
   )
-  const gate = { storefront_sales_channel_id: channelId, warehouse_id: warehouseId }
   return rows.flatMap((row) => {
     const piece = toShownPiece(toPiece(row, gate), { ...gate, stock })
     return piece ? [piece] : []

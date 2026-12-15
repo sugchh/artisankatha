@@ -35,6 +35,7 @@ export async function readProductDetails(
       .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
       .map(({ id, url }) => ({ id, url })),
     details: savedFacts(piece.input.details),
+    own_values: piece.input.context.listing_values.own,
     readiness: { ...piece.readiness, sku_suggestions },
   }
 }

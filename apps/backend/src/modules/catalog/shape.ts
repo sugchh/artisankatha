@@ -1,12 +1,14 @@
 import {
-  ProductDetailsV1,
   SHOT_TYPES,
   assertPublishable,
   availabilityStateOf,
   craftByHandle,
   findIndianState,
+  isOwnValue,
+  productDetailsFor,
   readArrivalBatch,
   readTypeMeta,
+  resolveFacts,
   savedFacts,
   sellableCount,
   slugify,
@@ -15,6 +17,7 @@ import {
   type CatalogSoldDTO,
   type GateContext,
   type ImageNote,
+  type ListingValues,
   type MalformedDetails,
   type Paise,
   type ProductDetails,
@@ -170,9 +173,12 @@ const present = <T>(value: T | null | undefined): value is T => value != null
  * accepts reads as malformed, which hides the piece and names each problem in Admin's panel, so
  * one odd row never fails every listing.
  */
-function detailsOf(row: ProductRow): ProductDetails | MalformedDetails | null {
+function detailsOf(
+  row: ProductRow,
+  values: ListingValues
+): ProductDetails | MalformedDetails | null {
   if (!row.product_details) return null
-  const parsed = ProductDetailsV1.safeParse(row.product_details)
+  const parsed = productDetailsFor(values).safeParse(row.product_details)
   if (parsed.success) return parsed.data
   return {
     malformed: true,
@@ -227,7 +233,7 @@ function toPublishableInput(row: ProductRow, context: GateContext): PublishableI
         })),
       })),
     },
-    details: detailsOf(row),
+    details: detailsOf(row, context.listing_values),
     context,
   }
 }
@@ -295,7 +301,8 @@ function batchOf(row: ProductRow): ShownPiece["batch"] {
  */
 export function toShownPiece(piece: Piece, { stock }: CatalogContext): ShownPiece | null {
   const { row } = piece
-  const details = savedFacts(piece.input.details)
+  const saved = savedFacts(piece.input.details)
+  const details = saved && resolveFacts(saved, piece.input.context.listing_values)
   const state = details?.state_code ? findIndianState(details.state_code) : undefined
   if (
     piece.readiness.verdict !== "shown" ||
@@ -310,7 +317,8 @@ export function toShownPiece(piece: Piece, { stock }: CatalogContext): ShownPiec
   if (!row.type) return null
   const { handle: craftHandle, name: craftName } = craftByHandle(details.craft_key)
   const craft = { handle: craftHandle, name: craftName }
-  const stockNature = details.stock_nature
+  const stockNature = details.stock_nature.behaves_as
+  const method = details.making_method
 
   const images = (row.images ?? [])
     .filter(present)
@@ -413,14 +421,20 @@ export function toShownPiece(piece: Piece, { stock }: CatalogContext): ShownPiec
       is_assorted: details.is_assorted,
       assorted_note: details.assorted_note,
       stock_nature: stockNature,
+      stock_nature_words: isOwnValue(details.stock_nature.key) ? details.stock_nature.words : null,
       dispatch_days_min: details.dispatch_days_min,
       dispatch_days_max: details.dispatch_days_max,
       cod_eligible: details.cod_eligible,
       returnable: details.returnable,
-      making_method: details.making_method,
+      // "Other" says nothing a shopper could use.
+      making_method: method && method.key !== "other" ? method.words : null,
       loom_type: details.loom_type,
-      materials: details.materials,
-      specs: details.specs,
+      materials: details.materials.map((material) => material.words),
+      specs: details.specs.map(({ spec, value, unit }) => ({
+        term: spec.words,
+        value,
+        ...(unit === undefined ? {} : { unit }),
+      })),
       care_text: details.care_text,
       gst_rate_class: details.gst_rate_class,
     },
