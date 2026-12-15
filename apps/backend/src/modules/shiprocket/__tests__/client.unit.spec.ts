@@ -14,8 +14,8 @@ import { lookupPincode } from "../../../lib/serviceability"
 // fail. Nothing here reaches Redis or Shiprocket; integration-tests/http/pincodes.spec.ts proves
 // the HTTP path. The client makes the delivery check's calls alone: the shipment calls and the
 // pickup locations wait for Create shipment (slice 65), and the tracking read for the courier's
-// scans (slice 66). The case on redirects is the store's own, and an unknown PIN code is kept for a
-// day, where the old store asked Shiprocket again each time.
+// scans (slice 66). The case on redirects and the cases under "signing in" are the store's own, and
+// an unknown PIN code is kept for a day, where the old store asked Shiprocket again each time.
 
 const EMAIL = "api-user@example.com"
 const PASSWORD = "s3cret-shiprocket-password"
@@ -265,6 +265,92 @@ describe("transport", () => {
     const { client: c, requests } = client([login(), postcode("West Bengal", "Kolkata")])
     await c.postcode("700029")
     expect(requests.map((request) => request.init.redirect)).toEqual(["error", "error"])
+  })
+})
+
+// The store's own cases. Shiprocket blocks an API user after too many failed sign-ins, and one PIN
+// code asks for its place and its couriers at the same time, so the client signs in once for both
+// and leaves a refused sign-in alone for a while.
+describe("signing in", () => {
+  const SIGN_IN = "/shiprocket/auth/login"
+  const POSTCODE = "/shiprocket/open/postcode/details"
+  const COURIERS = "/shiprocket/courier/serviceability/"
+  const paths = (requests: readonly { url: URL }[]) => requests.map((r) => r.url.pathname)
+  const kolkata = { state: "West Bengal", district: "Kolkata" }
+
+  afterEach(() => {
+    jest.useRealTimers()
+  })
+
+  it("signs in once for two lookups at the same time", async () => {
+    const { client: c, requests } = client([
+      login(),
+      postcode("West Bengal", "Kolkata"),
+      couriers([{ cod: 1, days: "3" }]),
+    ])
+
+    const answers = await Promise.allSettled([c.postcode("700029"), c.serviceability(query)])
+
+    expect(paths(requests)).toEqual([SIGN_IN, POSTCODE, COURIERS])
+    expect(answers).toMatchObject([{ value: kolkata }, { value: { serviceable: true } }])
+  })
+
+  it("signs in once for two lookups at the same time whose kept token gets a 401", async () => {
+    const {
+      client: c,
+      requests,
+      cache,
+    } = client([
+      { status: 401, body: {} },
+      { status: 401, body: {} },
+      login("tok-2"),
+      postcode("West Bengal", "Kolkata"),
+      couriers([{ cod: 1, days: "3" }]),
+    ])
+    await cache.set(SHIPROCKET_CACHE.token.key, "tok-stale", 100)
+
+    const answers = await Promise.allSettled([c.postcode("700029"), c.serviceability(query)])
+
+    expect(paths(requests)).toEqual([POSTCODE, COURIERS, SIGN_IN, POSTCODE, COURIERS])
+    expect(answers).toMatchObject([{ value: kolkata }, { value: { serviceable: true } }])
+    expect(
+      requests.slice(3).map((request) => new Headers(request.init.headers).get("authorization"))
+    ).toEqual(["Bearer tok-2", "Bearer tok-2"])
+  })
+
+  it.each<[string, Scripted]>([
+    ["a 403", { status: 403, body: { message: "Wrong Password" } }],
+    ["a 200 without a token", { status: 200, body: { message: "Blocked" } }],
+  ])("leaves a sign-in refused with %s alone for 15 minutes, then tries again", async (_, no) => {
+    jest.useFakeTimers()
+    const {
+      client: c,
+      requests,
+      warnings,
+    } = client([no, login(), postcode("West Bengal", "Kolkata")])
+
+    await expect(c.postcode("700029")).rejects.toMatchObject({ kind: "unauthenticated" })
+    jest.advanceTimersByTime(15 * 60_000 - 1)
+    await expect(c.postcode("700029")).rejects.toMatchObject({ kind: "unauthenticated" })
+    await expect(c.serviceability(query)).rejects.toMatchObject({ kind: "unauthenticated" })
+    expect(paths(requests)).toEqual([SIGN_IN])
+    expect(warnings).toEqual([`shiprocket login refused ${no.status}`])
+
+    jest.advanceTimersByTime(1)
+    expect(await c.postcode("700029")).toEqual(kolkata)
+    expect(paths(requests)).toEqual([SIGN_IN, SIGN_IN, POSTCODE])
+  })
+
+  it.each<[string, Scripted]>([
+    ["a failed network", { status: 0, fail: true }],
+    ["a 408", { status: 408 }],
+    ["a 429", { status: 429 }],
+    ["a 503", { status: 503 }],
+  ])("tries again at once after %s at sign-in, an outage", async (_, outage) => {
+    const { client: c } = client([outage, outage, login(), postcode("West Bengal", "Kolkata")])
+
+    await expect(c.postcode("700029")).rejects.toMatchObject({ kind: "unavailable" })
+    expect(await c.postcode("700029")).toEqual(kolkata)
   })
 })
 
