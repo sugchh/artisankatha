@@ -42,9 +42,11 @@ jest.setTimeout(180_000)
 // had only a photograph behind it is now a piece with no material, hidden by a value, and the case
 // of that photograph and the lines of sources are gone. The backend keeps a copy of the shown
 // pieces (ADR 0110), so each case forgets it first: the suite puts the database back between
-// cases, which no subscriber hears of. A case that also reads the crafts' facet, a piece's place,
-// the search, the arrival batches, the payment holds or a post's pieces waits for its slice. The
-// store's own cases for the listing and a piece's page are in catalog-route.spec.ts.
+// cases, which no subscriber hears of. The case of a craft page's sold pieces is gone: a craft's
+// page lists only what can be bought, as every listing does (the owner's decision of 15 December
+// 2026), and asks with `in_craft`. A case that also reads the search, the payment holds or a post's
+// pieces waits for its slice. The store's own cases for the listing and a piece's page are in
+// catalog-route.spec.ts.
 
 medusaIntegrationTestRunner({
   moduleName: "catalog",
@@ -130,7 +132,7 @@ medusaIntegrationTestRunner({
 
       beforeEach(() => forgetShownPieces(container))
 
-      it.skip("slice 41: serves only the published pieces that pass the gate, newest first, with facets and batches", async () => {
+      it("serves only the published pieces that pass the gate, newest first, with facets and batches", async () => {
         const result = await catalog()
 
         expect(handlesOf(result)).toEqual(["dokra-owl", "indigo-kantha-saree"])
@@ -142,12 +144,7 @@ medusaIntegrationTestRunner({
             alt: "The saree spread out in daylight",
           },
           craft: { handle: "kantha", name: "Kantha" },
-          place: {
-            district: "Birbhum",
-            state_code: "in-wb",
-            state_name: "West Bengal",
-            origin_confidence: "craft_association",
-          },
+          district: "Birbhum",
           price_paise: 320000,
           stock_nature: "small_batch",
           availability: "in_stock",
@@ -157,17 +154,13 @@ medusaIntegrationTestRunner({
         // Each craft and item type carries the first photographs of its
         // newest listed pieces, newest first (issue #164, ADR-300), so the
         // home's tiles read no page of their own.
-        // @ts-expect-error slice 41 brings the craft facet
         const photographed = (values: CatalogResultDTO["facets"]["craft"]) =>
-          // @ts-expect-error slice 41 brings each value's photographs
           values.map(({ key, label, count, images }) => [
             key,
             label,
             count,
-            // @ts-expect-error slice 41 brings each value's photographs
             images.map((image) => image.url),
           ])
-        // @ts-expect-error slice 41 brings the craft facet
         expect(photographed(result.facets.craft)).toEqual([
           ["dokra", "Dokra", 1, ["https://media.example/dokra-owl-1.webp"]],
           ["kantha", "Kantha", 1, ["https://media.example/indigo-kantha-saree-1.webp"]],
@@ -200,9 +193,9 @@ medusaIntegrationTestRunner({
         ])
       })
 
-      it.skip("slice 42: keeps a value its filters leave without a piece at zero, and names each item type's plural (ADR-150, ADR-164)", async () => {
-        // The suite's database is restored before each case, so the diaries
-        // exist for this case alone. The fixture's Saree type has no plural.
+      // The suite's database is restored before each case, so the diary exists for one case alone.
+      // The fixture's Saree type has no plural.
+      async function createDiary() {
         const { result: types } = await createProductTypesWorkflow(container).run({
           input: {
             product_types: [
@@ -221,17 +214,17 @@ medusaIntegrationTestRunner({
             specs: [{ key: "length", value: "21", unit: "cm" }],
           },
         })
+      }
+
+      it("keeps a value its filters leave without a piece at zero, and names each item type's plural (ADR-150, ADR-164)", async () => {
+        await createDiary()
 
         const diaries = await catalog("?type=diary")
         expect(handlesOf(diaries)).toEqual(["kantha-diary"])
-        // Search finds the type by the plural its record names (ADR-336).
-        expect(handlesOf(await catalog("?q=diaries"))).toEqual(["kantha-diary"])
-        // @ts-expect-error slice 41 brings the craft facet
         expect(diaries.facets.craft.map((value) => [value.key, value.count])).toEqual([
           ["kantha", 1],
           ["dokra", 0],
         ])
-        // @ts-expect-error slice 42 brings the search
         expect(diaries.facets.type.map((value) => [value.key, value.count, value.plural])).toEqual([
           ["saree", 2, null],
           ["diary", 1, "diaries"],
@@ -243,103 +236,40 @@ medusaIntegrationTestRunner({
           ["10000-and-over", 0],
         ])
         // A craft's page lists its own item types only: Dokra has no diary.
-        const dokraPage = await catalog("?craft=dokra&sold=last")
+        const dokraPage = await catalog("?in_craft=dokra")
+        expect(handlesOf(dokraPage)).toEqual(["dokra-owl"])
         expect(dokraPage.facets.type.map((value) => [value.key, value.count])).toEqual([
           ["saree", 1],
         ])
       })
 
-      it.skip("slice 42: filters, searches with alias expansion and offers a craft for a near miss", async () => {
+      it.skip("slice 42: finds an item type by the plural its record names (ADR-336)", async () => {
+        await createDiary()
+        expect(handlesOf(await catalog("?q=diaries"))).toEqual(["kantha-diary"])
+      })
+
+      it("filters by one craft or several, and sorts by price", async () => {
         expect(handlesOf(await catalog("?craft=dokra"))).toEqual(["dokra-owl"])
         expect(handlesOf(await catalog("?craft[]=kantha&craft[]=dokra"))).toEqual([
           "dokra-owl",
-          "indigo-kantha-saree",
-        ])
-        expect(handlesOf(await catalog("?q=Dhokra"))).toEqual(["dokra-owl"])
-        // And a craft by its native name (ADR-336).
-        expect(handlesOf(await catalog(`?q=${encodeURIComponent("কাঁথা")}`))).toEqual([
           "indigo-kantha-saree",
         ])
         expect(handlesOf(await catalog("?sort=price_asc"))).toEqual([
           "dokra-owl",
           "indigo-kantha-saree",
         ])
+      })
+
+      it.skip("slice 42: searches with alias expansion and offers a craft for a near miss", async () => {
+        expect(handlesOf(await catalog("?q=Dhokra"))).toEqual(["dokra-owl"])
+        // And a craft by its native name (ADR-336).
+        expect(handlesOf(await catalog(`?q=${encodeURIComponent("কাঁথা")}`))).toEqual([
+          "indigo-kantha-saree",
+        ])
         const missed = await catalog("?q=kanta")
         expect(missed.total).toBe(0)
         // @ts-expect-error slice 42 brings the search
         expect(missed.did_you_mean).toBe("Kantha")
-      })
-
-      it.skip("slice 41: keeps a craft's sold pieces last and counted in its own scope only (ADR-146)", async () => {
-        // Each sold piece sits where a sort would otherwise put it before the
-        // owl: the elephant is the newest and the cheapest, the turtle the
-        // dearest. A sold Kantha piece shows on no Dokra page.
-        await createPiece(container, fixture, {
-          handle: "dokra-turtle",
-          title: "Dokra turtle",
-          sku: "DOKRA-SAR-002",
-          price: 2200,
-          stocked: 0,
-          details: dokraDetails,
-        })
-        await createPiece(container, fixture, {
-          handle: "dokra-elephant",
-          title: "Dokra elephant",
-          sku: "DOKRA-SAR-003",
-          price: 900,
-          stocked: 0,
-          details: dokraDetails,
-        })
-        await createPiece(container, fixture, {
-          handle: "sold-kantha-saree",
-          title: "Sold Kantha saree",
-          sku: "KANTHA-SAR-007",
-          price: 1500,
-          stocked: 0,
-        })
-
-        const craftPage = async (sort: string) => {
-          const result = await catalog(`?craft=dokra&sold=last&sort=${sort}`)
-          expect(result.total).toBe(3)
-          expect(result.cards.map((card) => card.availability)).toEqual([
-            "in_stock",
-            "sold_out",
-            "sold_out",
-          ])
-          return handlesOf(result)
-        }
-        expect(await craftPage("newest")).toEqual(["dokra-owl", "dokra-elephant", "dokra-turtle"])
-        expect(await craftPage("price_asc")).toEqual([
-          "dokra-owl",
-          "dokra-elephant",
-          "dokra-turtle",
-        ])
-        expect(await craftPage("price_desc")).toEqual([
-          "dokra-owl",
-          "dokra-turtle",
-          "dokra-elephant",
-        ])
-        const record = await catalog("?craft=dokra&sold=last")
-        // @ts-expect-error slice 41 brings the craft facet
-        expect(record.facets.craft.map((value) => [value.key, value.count])).toEqual([
-          ["dokra", 3],
-          ["kantha", 1],
-        ])
-
-        // A category, a search, a craft filter without the option and the
-        // shop leave every sold piece out.
-        expect(handlesOf(await catalog("?category=textiles"))).toEqual([
-          "dokra-owl",
-          "indigo-kantha-saree",
-        ])
-        expect(handlesOf(await catalog("?q=dokra"))).toEqual(["dokra-owl"])
-        expect(handlesOf(await catalog("?craft=dokra"))).toEqual(["dokra-owl"])
-        expect((await catalog()).total).toBe(2)
-        // The option belongs to one craft's scope.
-        expect((await get("/store/catalog?sold=last")).status).toBe(400)
-        expect((await get("/store/catalog?category=textiles&craft=dokra&sold=last")).status).toBe(
-          400
-        )
       })
 
       it.skip("slice 72: answers the pieces named by id that can be bought, leaving out the sold and the unpublished (ADR-271)", async () => {
@@ -369,10 +299,6 @@ medusaIntegrationTestRunner({
           "indigo-kantha-saree",
         ])
         expect((await catalog(`?id=${sold.product_id}&id=${draft.product_id}`)).cards).toEqual([])
-        // Sold pieces come last in one craft's scope only, never among named pieces.
-        expect(
-          (await get(`/store/catalog?craft=dokra&sold=last&id=${dokra.product_id}`)).status
-        ).toBe(400)
       })
 
       it("serves the product page DTO with public facts, similar pieces and no sources", async () => {

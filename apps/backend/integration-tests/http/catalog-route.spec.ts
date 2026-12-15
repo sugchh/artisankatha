@@ -16,10 +16,10 @@ import { catalogFixture, createPiece, eventually, type CreatedPiece } from "../h
 jest.setTimeout(180_000)
 
 // The store's own cases for the catalogue's routes: the listing as lessons 103 and 108 bring it
-// (ADR 0110, ADR 0116) and a piece's own page as lesson 106 brings it (ADR 0114), until the old
-// catalog.spec.ts's cases that read the crafts' facet and the search run. Each case starts from
-// setup-store's store and pieces made through Medusa's own workflows, the paths Admin takes, so
-// this file keeps them apart from the old file, whose pieces the suite keeps for every case.
+// (ADR 0110, ADR 0116), with the crafts of lesson 112, and a piece's own page as lesson 106 brings
+// it (ADR 0114). Each case starts from setup-store's store and pieces made through Medusa's own
+// workflows, the paths Admin takes, so this file keeps them apart from the old file, whose pieces
+// the suite keeps for every case.
 
 medusaIntegrationTestRunner({
   moduleName: "catalog-route",
@@ -31,7 +31,7 @@ medusaIntegrationTestRunner({
     const update = (id: string, change: Record<string, unknown>) =>
       updateProductsWorkflow(container).run({ input: { selector: { id }, update: change } })
 
-    describe("GET /store/catalog before the crafts", () => {
+    describe("GET /store/catalog", () => {
       let saree: CreatedPiece
       let owl: CreatedPiece
 
@@ -133,9 +133,30 @@ medusaIntegrationTestRunner({
           arrived_on: "2026-09-25",
           updated_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
         })
+        const photo = (handle: string) => ({
+          url: `https://media.example/${handle}-1.webp`,
+          alt: "The saree spread out in daylight",
+        })
+        // The sold horse gives the Dokra and figurine values no count and no photograph.
+        expect(result.facets.craft).toEqual([
+          { key: "dokra", label: "Dokra", count: 1, images: [photo("dokra-owl")] },
+          { key: "kantha", label: "Kantha", count: 1, images: [photo("kantha-saree")] },
+        ])
         expect(result.facets.type).toEqual([
-          { key: "figurine", label: "Figurine", count: 1 },
-          { key: "saree", label: "Saree", count: 1 },
+          {
+            key: "figurine",
+            label: "Figurine",
+            count: 1,
+            images: [photo("dokra-owl")],
+            plural: null,
+          },
+          {
+            key: "saree",
+            label: "Saree",
+            count: 1,
+            images: [photo("kantha-saree")],
+            plural: null,
+          },
         ])
         expect(result.facets.price.map(({ key, count }) => [key, count])).toEqual([
           ["under-1000", 0],
@@ -146,6 +167,8 @@ medusaIntegrationTestRunner({
         expect(result.applied).toEqual({
           category: null,
           batch: null,
+          in_craft: null,
+          craft: [],
           type: [],
           price: [],
           sort: "newest",
@@ -187,6 +210,8 @@ medusaIntegrationTestRunner({
         expect((await read("?category=art&type=figurine&sort=price_asc")).applied).toEqual({
           category: "art",
           batch: null,
+          in_craft: null,
+          craft: [],
           type: ["figurine"],
           price: [],
           sort: "price_asc",
@@ -194,8 +219,38 @@ medusaIntegrationTestRunner({
         expect(await read("?category=jewellery")).toMatchObject({ cards: [], total: 0 })
       })
 
+      it("lists a craft's pieces that can be bought, as the page's scope or as a filter", async () => {
+        // The horse is Dokra's too, and sold, so neither answer lists it.
+        const page = await read("?in_craft=dokra")
+        expect(handlesOf(page)).toEqual(["dokra-owl"])
+        expect(page.applied).toMatchObject({ in_craft: "dokra", craft: [] })
+        expect(page.facets.craft.map(({ key, count }) => [key, count])).toEqual([["dokra", 1]])
+        expect(page.facets.type.map(({ key, count }) => [key, count])).toEqual([["figurine", 1]])
+
+        const filtered = await read("?craft=dokra")
+        expect(handlesOf(filtered)).toEqual(["dokra-owl"])
+        expect(filtered.facets.craft.map(({ key, count }) => [key, count])).toEqual([
+          ["dokra", 1],
+          ["kantha", 1],
+        ])
+        expect(filtered.facets.type.map(({ key, count }) => [key, count])).toEqual([
+          ["figurine", 1],
+          ["saree", 0],
+        ])
+      })
+
       it("refuses a malformed query with 400", async () => {
-        for (const query of ["sort=popular", "page=0", "page=x", "type=", "category=", "batch="]) {
+        for (const query of [
+          "sort=popular",
+          "page=0",
+          "page=x",
+          "type=",
+          "category=",
+          "batch=",
+          "craft=",
+          "in_craft=",
+          "in_craft=dokra&in_craft=kantha",
+        ]) {
           const { status } = await get(`/store/catalog?${query}`)
           expect([query, status]).toEqual([query, 400])
         }

@@ -1,5 +1,4 @@
-// @ts-expect-error slice 41 brings the craft registry
-import { CatalogQuery, findCraft, toPaise, type Craft } from "@artisankatha/shared"
+import { CatalogQuery, craftByHandle, toPaise } from "@artisankatha/shared"
 
 import {
   // @ts-expect-error slice 58 brings the availability route, with the payment holds
@@ -42,13 +41,13 @@ type PieceOptions = {
 
 const photo = (handle: string) => ({ url: `https://media.localhost/${handle}.webp`, alt: handle })
 
-// The store's builder makes a fixture without the craft registry (slice 41) and the search text
-// (slice 42): a craft is its key and its key's name, and the search text is empty (ADR 0110). The
-// cases that read either wait for their slice. The old case of specific pieces by handle is gone:
-// nothing in the old store asks the catalogue for pieces by handle (ADR 0114).
+// The store's builder leaves the search text empty until slice 42 brings it (ADR 0110), and the
+// cases that read it wait. The old case of specific pieces by handle is gone: nothing in the old
+// store asks the catalogue for pieces by handle (ADR 0114). So are the cases of a craft page's sold
+// pieces: a craft's page lists only what can be bought, as every listing does (the owner's decision
+// of 15 December 2026). A craft's page asks with `in_craft`, the listing's scope.
 function piece(options: PieceOptions): ShownPiece {
-  const name = options.craft.charAt(0).toUpperCase() + options.craft.slice(1)
-  const craft = (findCraft?.(options.craft) ?? { handle: options.craft, name }) as Craft
+  const craft = craftByHandle(options.craft)!
   const slug = options.type.toLowerCase().replace(/[^a-z0-9]+/g, "-")
   const availability = options.availability ?? "in_stock"
   const available = options.available ?? (availability === "sold_out" ? 0 : 2)
@@ -62,16 +61,9 @@ function piece(options: PieceOptions): ShownPiece {
       id: `prod_${options.handle}`,
       handle: options.handle,
       title: options.title,
-      // @ts-expect-error slice 41 brings the card's craft and place
-      subtitle: null,
       image: options.image === undefined ? photo(options.handle) : options.image,
       craft: { handle: craft.handle, name: craft.name },
-      place: {
-        district,
-        state_code: "in-wb",
-        state_name: "West Bengal",
-        origin_confidence: "craft_association",
-      },
+      district,
       price_paise: toPaise(options.price),
       stock_nature: availability === "made_to_order" ? "made_to_order" : "small_batch",
       is_assorted: false,
@@ -80,11 +72,10 @@ function piece(options: PieceOptions): ShownPiece {
       arrived_on: batch?.arrived_on ?? null,
       updated_at: options.created_at,
     },
-    craft,
-    // @ts-expect-error slice 42 brings an item type's plural
     type: { key: slug, label: options.type, plural },
     categories,
     batch,
+    // @ts-expect-error slice 42 brings the search text
     search_text:
       searchTextOf?.({
         title: options.title,
@@ -117,12 +108,10 @@ function piece(options: PieceOptions): ShownPiece {
     ],
     facts: {
       craft_key: craft.handle,
-      // @ts-expect-error slice 41 brings a piece's place
       state_code: "in-wb",
       state_name: "West Bengal",
       district,
       cluster: null,
-      origin_confidence: "craft_association",
       whats_included: { items: [{ quantity: 1, item: options.type.toLowerCase() }], excludes: [] },
       is_assorted: false,
       assorted_note: null,
@@ -232,7 +221,7 @@ const handles = (result: ReturnType<typeof resolveCatalog>) =>
   result.cards.map((card) => card.handle)
 
 describe("resolveCatalog", () => {
-  it.skip("slice 41: lists in-stock and made-to-order pieces newest first, never a sold one, with facets and batches", () => {
+  it("lists in-stock and made-to-order pieces newest first, never a sold one, with facets and batches", () => {
     const result = resolveCatalog(pieces, query())
     expect(handles(result)).toEqual([
       "indigo-saree",
@@ -242,8 +231,7 @@ describe("resolveCatalog", () => {
       "made-to-order-stole",
     ])
     expect(result.total).toBe(5)
-    expect(result).toMatchObject({ page: 1, page_size: 24, page_count: 1, did_you_mean: null })
-    // @ts-expect-error slice 41 brings the craft facet
+    expect(result).toMatchObject({ page: 1, page_size: 24, page_count: 1 })
     expect(result.facets.craft).toEqual([
       {
         key: "kantha",
@@ -273,14 +261,12 @@ describe("resolveCatalog", () => {
       { ...AUGUST, note: null, count: 2 },
     ])
     expect(result.applied).toEqual({
-      q: null,
       category: null,
+      batch: null,
+      in_craft: null,
       craft: [],
       type: [],
       price: [],
-      batch: null,
-      handle: [],
-      id: [],
       sort: "newest",
     })
   })
@@ -296,10 +282,9 @@ describe("resolveCatalog", () => {
     expect(resolveCatalog(pieces, query({ category: "nothing" })).total).toBe(0)
   })
 
-  it.skip("slice 41: counts each facet with the other filters applied but not its own", () => {
+  it("counts each facet with the other filters applied but not its own", () => {
     const result = resolveCatalog(pieces, query({ craft: "kantha" }))
     expect(handles(result)).toEqual(["indigo-saree", "red-cushion", "made-to-order-stole"])
-    // @ts-expect-error slice 41 brings the craft facet
     expect(result.facets.craft.map((value) => value.count)).toEqual([3, 1, 1])
     // Kantha has no basket and no figurine: they stay, at zero, in their places.
     expect(result.facets.type.map((value) => [value.key, value.count])).toEqual([
@@ -318,7 +303,6 @@ describe("resolveCatalog", () => {
 
     const narrowed = resolveCatalog(pieces, query({ craft: "kantha", price: "under-1000" }))
     expect(handles(narrowed)).toEqual(["red-cushion"])
-    // @ts-expect-error slice 41 brings the craft facet
     expect(narrowed.facets.craft).toEqual([
       { key: "kantha", label: "Kantha", count: 1, images: [photo("red-cushion")] },
       { key: "dokra", label: "Dokra", count: 0, images: [] },
@@ -332,19 +316,17 @@ describe("resolveCatalog", () => {
     ])
   })
 
-  it.skip("slice 41: keeps every value the scope carries, at zero where the other filters leave it no piece, and the four price bands (ADR-150)", () => {
+  it("keeps every value the scope carries, at zero where the other filters leave it no piece, and the four price bands (ADR-150)", () => {
     // A basket narrows the crafts to Sabai; Kantha and Dokra stay at zero, and
     // the bands the basket's price misses stay too.
     const basket = resolveCatalog(pieces, query({ type: "basket" }))
     expect(handles(basket)).toEqual(["sabai-basket"])
     // The crafts keep the scope's order, most pieces first, whatever the filter.
-    // @ts-expect-error slice 41 brings the craft facet
     expect(basket.facets.craft.map((value) => [value.key, value.count])).toEqual([
       ["kantha", 0],
       ["dokra", 0],
       ["sabai", 1],
     ])
-    // @ts-expect-error slice 41 brings the craft facet
     expect(resolveCatalog(pieces, query()).facets.craft.map((value) => value.key)).toEqual([
       "kantha",
       "dokra",
@@ -363,20 +345,18 @@ describe("resolveCatalog", () => {
       ["basket", 1],
       ["cushion-cover", 0],
     ])
-    // @ts-expect-error slice 41 brings the craft facet
     expect(home.facets.craft.map((value) => [value.key, value.count])).toEqual([
       ["kantha", 1],
       ["sabai", 1],
     ])
     // A scope with nothing in it lists no craft or type, and the bands at zero.
     const empty = resolveCatalog(pieces, query({ category: "nothing" }))
-    // @ts-expect-error slice 41 brings the craft facet
     expect(empty.facets.craft).toEqual([])
     expect(empty.facets.type).toEqual([])
     expect(empty.facets.price.map((value) => value.count)).toEqual([0, 0, 0, 0])
   })
 
-  it.skip("slice 42: names each item type's plural from its metadata, or none", () => {
+  it("names each item type's plural from its metadata, or none", () => {
     const result = resolveCatalog(
       [
         pieceAt("diary", "2026-09-25T10:00:00Z", { type: "Diary", plural: "diaries" }),
@@ -384,14 +364,13 @@ describe("resolveCatalog", () => {
       ],
       query({ type: "diary" })
     )
-    // @ts-expect-error slice 42 brings an item type's plural
     expect(result.facets.type.map((value) => [value.key, value.count, value.plural])).toEqual([
       ["diary", 1, "diaries"],
       ["hat", 1, null],
     ])
   })
 
-  it.skip("slice 41: gives each craft and item type the first photographs of its newest listed pieces, ten at most, wherever their page is", () => {
+  it("gives each craft and item type the first photographs of its newest listed pieces, ten at most, wherever their page is", () => {
     // A batch of 24 Kantha pieces fills the first page, so Dokra's pieces are
     // on the second page; the answer still carries their photographs, the
     // one in a batch before the undated one (ADR-100).
@@ -410,19 +389,16 @@ describe("resolveCatalog", () => {
     ]
     const result = resolveCatalog([...kanthaBatch, ...dokra], query())
     expect(handles(result)).not.toContain("dokra-newer")
-    // @ts-expect-error slice 41 brings the craft facet
     expect(result.facets.craft.find((value) => value.key === "dokra")?.images).toEqual([
       photo("dokra-newer"),
       photo("dokra-older"),
     ])
-    // @ts-expect-error slice 41 brings each value's photographs
     expect(result.facets.type.find((value) => value.key === "figurine")?.images).toEqual([
       photo("dokra-newer"),
       photo("dokra-older"),
     ])
     // Kantha's ten newest of its 24, which arrived together and were entered
     // at one moment, so in handle order.
-    // @ts-expect-error slice 41 brings the craft facet
     expect(result.facets.craft.find((value) => value.key === "kantha")?.images).toEqual(
       ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09"].map((n) => photo(`kantha-${n}`))
     )
@@ -430,7 +406,7 @@ describe("resolveCatalog", () => {
     expect(result.facets.price.every((value) => !("images" in value))).toBe(true)
   })
 
-  it.skip("slice 41: never takes a photograph from a sold piece, even one the answer lists by handle", () => {
+  it("never takes a photograph from a sold piece", () => {
     const dokra = [
       pieceAt("dokra-sold", "2026-09-25T10:00:00Z", {
         craft: "dokra",
@@ -445,24 +421,14 @@ describe("resolveCatalog", () => {
       }),
     ]
     const listed = resolveCatalog(dokra, query())
-    // @ts-expect-error slice 41 brings the craft facet
     expect(listed.facets.craft).toEqual([
       { key: "dokra", label: "Dokra", count: 1, images: [photo("dokra-listed")] },
     ])
-    const byHandle = resolveCatalog(dokra, query({ handle: ["dokra-sold", "dokra-listed"] }))
-    // @ts-expect-error slice 41 brings the craft facet
-    expect(byHandle.facets.craft).toEqual([
-      { key: "dokra", label: "Dokra", count: 2, images: [photo("dokra-listed")] },
-    ])
-    const soldAlone = resolveCatalog(dokra, query({ handle: ["dokra-sold"] }))
-    // @ts-expect-error slice 41 brings the craft facet
-    expect(soldAlone.facets.craft).toEqual([{ key: "dokra", label: "Dokra", count: 1, images: [] }])
   })
 
-  it.skip("slice 41: takes a filtered answer's photographs from the pieces its counts are, passing over a piece without one", () => {
+  it("takes a filtered answer's photographs from the pieces its counts are, passing over a piece without one", () => {
     // Under ₹1,000 Kantha's one piece is the cushion, not the newer saree.
     const filtered = resolveCatalog(pieces, query({ price: "under-1000" }))
-    // @ts-expect-error slice 41 brings the craft facet
     expect(filtered.facets.craft).toEqual([
       { key: "kantha", label: "Kantha", count: 1, images: [photo("red-cushion")] },
       { key: "dokra", label: "Dokra", count: 0, images: [] },
@@ -470,7 +436,6 @@ describe("resolveCatalog", () => {
     ])
     // The craft facet ignores its own filter, so Dokra keeps its owl.
     const crafted = resolveCatalog(pieces, query({ craft: "kantha" }))
-    // @ts-expect-error slice 41 brings the craft facet
     expect(crafted.facets.craft.find((value) => value.key === "dokra")?.images).toEqual([
       photo("bell-metal-owl"),
     ])
@@ -480,18 +445,14 @@ describe("resolveCatalog", () => {
     })
     const older = pieceAt("photographed", "2026-09-24T10:00:00Z", { batch: SEPTEMBER })
     const partly = resolveCatalog([unphotographed, older], query())
-    // @ts-expect-error slice 41 brings the craft facet
     expect(partly.facets.craft[0]?.images).toEqual([photo("photographed")])
-    // @ts-expect-error slice 41 brings each value's photographs
     expect(partly.facets.type[0]?.images).toEqual([photo("photographed")])
     const bare = resolveCatalog([unphotographed], query())
-    // @ts-expect-error slice 41 brings the craft facet
     expect(bare.facets.craft[0]?.images).toEqual([])
-    // @ts-expect-error slice 41 brings each value's photographs
     expect(bare.facets.type[0]?.images).toEqual([])
   })
 
-  it.skip("slice 41: filters by several values of one facet at once", () => {
+  it("filters by several values of one facet at once", () => {
     expect(handles(resolveCatalog(pieces, query({ craft: ["dokra", "sabai"] })))).toEqual([
       "bell-metal-owl",
       "sabai-basket",
@@ -654,11 +615,9 @@ describe("search in an item type's plural, a common spelling or a craft's native
   })
 })
 
-describe("resolveCatalog in a craft's scope with its sold pieces last (ADR-146)", () => {
-  // Two Dokra pieces that can be bought and two sold ones, each sold piece
-  // placed where a sort would otherwise lead with it: the turtle is the
-  // newest piece and sits between the two listed prices, the elephant the
-  // cheapest. A sold Kantha piece shows on no other scope.
+describe("resolveCatalog in a craft's scope", () => {
+  // Two Dokra pieces that can be bought and two sold ones, then a Kantha saree that can be bought
+  // and one that sold. No scope shows a sold piece.
   const dokra = (handle: string, price: number, created_at: string, overrides = {}) =>
     pieceAt(handle, created_at, {
       craft: "dokra",
@@ -683,95 +642,52 @@ describe("resolveCatalog in a craft's scope with its sold pieces last (ADR-146)"
       availability: "sold_out",
     }),
   ]
-  const craftScope = (params: Record<string, unknown> = {}) =>
-    resolveCatalog(record, query({ craft: "dokra", sold: "last", ...params }))
 
-  it.skip("slice 41: puts the craft's sold pieces after every piece that can be bought, in each sort", () => {
-    expect(handles(craftScope())).toEqual([
-      "dokra-horse",
-      "dokra-owl",
-      "dokra-turtle",
-      "dokra-elephant",
-    ])
-    expect(handles(craftScope({ sort: "price_asc" }))).toEqual([
-      "dokra-owl",
-      "dokra-horse",
-      "dokra-elephant",
-      "dokra-turtle",
-    ])
-    expect(handles(craftScope({ sort: "price_desc" }))).toEqual([
-      "dokra-horse",
-      "dokra-owl",
-      "dokra-turtle",
-      "dokra-elephant",
-    ])
-  })
-
-  it.skip("slice 41: counts the sold pieces in the scope's total and its facets, and keeps them last under a filter", () => {
-    const result = craftScope()
-    expect(result.total).toBe(4)
-    expect(result.cards.map((card) => card.availability)).toEqual([
-      "in_stock",
-      "in_stock",
-      "sold_out",
-      "sold_out",
-    ])
-    // The photographs are still the pieces that can be bought, newest first,
-    // never the sold turtle or elephant. The craft is the scope here, not a filter: the stall's
-    // Kantha saree is no value of this page's item types, at zero or at all.
-    expect(result.facets.type).toEqual([
-      {
-        key: "figurine",
-        label: "Figurine",
-        count: 4,
-        images: [photo("dokra-horse"), photo("dokra-owl")],
-        plural: "figurines",
-      },
-    ])
-    // The craft facet ignores its own filter: Kantha counts its one listed
-    // piece, because only this craft's record keeps its sold pieces.
-    // @ts-expect-error slice 41 brings the craft facet
-    expect(result.facets.craft.map((value) => [value.key, value.count])).toEqual([
-      ["dokra", 4],
-      ["kantha", 1],
-    ])
-    expect(handles(craftScope({ price: ["under-1000", "1000-2999"], sort: "price_desc" }))).toEqual(
-      ["dokra-owl", "dokra-turtle", "dokra-elephant"]
-    )
-  })
-
-  it.skip("slice 41: keeps the sold pieces last across pages", () => {
-    const listed = Array.from({ length: 24 }, (_, index) =>
-      dokra(`dokra-${String(index).padStart(2, "0")}`, 1000 + index, "2026-08-01T10:00:00Z")
-    )
-    const sold = dokra("dokra-sold", 500, "2026-09-25T10:00:00Z", {
-      batch: SEPTEMBER,
-      availability: "sold_out",
-    })
-    const pieces = [sold, ...listed]
-    const first = resolveCatalog(pieces, query({ craft: "dokra", sold: "last" }))
-    expect(first).toMatchObject({ total: 25, page_count: 2 })
-    expect(handles(first)).not.toContain("dokra-sold")
-    const second = resolveCatalog(pieces, query({ craft: "dokra", sold: "last", page: 2 }))
-    expect(handles(second)).toEqual(["dokra-sold"])
-  })
-
-  it.skip("slice 41: leaves sold pieces out of a category, a search, the shop and a craft filter without the option", () => {
+  it("leaves sold pieces out of a category, the shop, a craft filter and a craft's page", () => {
     expect(handles(resolveCatalog(record, query({ category: "art" })))).toEqual([
       "kantha-saree",
       "dokra-horse",
       "dokra-owl",
     ])
     expect(resolveCatalog(record, query({ category: "art" })).total).toBe(3)
-    expect(handles(resolveCatalog(record, query({ q: "dokra" })))).toEqual([
-      "dokra-horse",
-      "dokra-owl",
-    ])
     expect(handles(resolveCatalog(record, query({ craft: "dokra" })))).toEqual([
       "dokra-horse",
       "dokra-owl",
     ])
     expect(resolveCatalog(record, query()).total).toBe(3)
+    const craftPage = resolveCatalog(record, query({ in_craft: "dokra" }))
+    expect(handles(craftPage)).toEqual(["dokra-horse", "dokra-owl"])
+    expect(craftPage).toMatchObject({ total: 2, applied: { in_craft: "dokra", craft: [] } })
+  })
+
+  it.skip("slice 42: leaves sold pieces out of a search", () => {
+    expect(handles(resolveCatalog(record, query({ q: "dokra" })))).toEqual([
+      "dokra-horse",
+      "dokra-owl",
+    ])
+  })
+
+  it("lists on a craft's page only the values its own pieces hold, since the craft is its scope and no filter", () => {
+    // The stall's Kantha saree is no value of Dokra's page, at zero or at all.
+    const { facets } = resolveCatalog(record, query({ in_craft: "dokra", price: "1000-2999" }))
+    expect(facets.type).toEqual([
+      {
+        key: "figurine",
+        label: "Figurine",
+        count: 1,
+        images: [photo("dokra-owl")],
+        plural: "figurines",
+      },
+    ])
+    expect(facets.craft).toEqual([
+      { key: "dokra", label: "Dokra", count: 1, images: [photo("dokra-owl")] },
+    ])
+    expect(facets.price.map((value) => value.count)).toEqual([0, 1, 1, 0])
+    expect(resolveCatalog(record, query({ in_craft: "ajrakh" }))).toMatchObject({
+      cards: [],
+      total: 0,
+      facets: { craft: [], type: [] },
+    })
   })
 })
 
@@ -918,6 +834,8 @@ function own(handle: string, newest: number, options: OwnOptions = {}): ShownPie
       id: `prod_${handle}`,
       handle,
       title: options.title ?? handle,
+      craft: { handle: "kantha", name: "Kantha" },
+      district: "Birbhum",
       image: null,
       price_paise: price,
       stock_nature: availability === "made_to_order" ? "made_to_order" : "small_batch",
@@ -927,11 +845,10 @@ function own(handle: string, newest: number, options: OwnOptions = {}): ShownPie
       arrived_on: null,
       updated_at: savedAt,
     },
-    type: options.type ?? null,
+    type: options.type ? { ...options.type, plural: null } : null,
     categories: options.categories ?? [],
     batch: null,
     // A piece's page parts, which no listing reads.
-    craft: { handle: "kantha", name: "Kantha" },
     product: {
       handle,
       title: options.title ?? handle,
@@ -944,6 +861,10 @@ function own(handle: string, newest: number, options: OwnOptions = {}): ShownPie
     variants: [],
     facts: {
       craft_key: "kantha",
+      state_code: "in-wb",
+      state_name: "West Bengal",
+      district: "Birbhum",
+      cluster: null,
       whats_included: { items: [], excludes: [] },
       is_assorted: false,
       assorted_note: null,
@@ -1109,8 +1030,7 @@ describe("resolveCatalog over the store's own stall", () => {
   })
 })
 
-// The old store's resolver tests count the craft facet as well. These are its cases for the item
-// type and price facets, over a stall of the store's own (ADR 0061).
+// The old cases over a stall of the store's own, with a piece that has no item type (ADR 0061).
 describe("resolveCatalog's filters and facets over the store's own stall", () => {
   // Seven pieces, the newest first: five item types and a bowl with none, the four price bands,
   // three kinds of piece.
@@ -1162,6 +1082,8 @@ describe("resolveCatalog's filters and facets over the store's own stall", () =>
     expect(result.applied).toEqual({
       category: null,
       batch: null,
+      in_craft: null,
+      craft: [],
       type: ["saree"],
       price: ["under-1000"],
       sort: "newest",
@@ -1186,12 +1108,12 @@ describe("resolveCatalog's filters and facets over the store's own stall", () =>
     ])
 
     const narrowed = resolveCatalog(FACETED, query({ type: "saree", price: "under-1000" }))
-    expect(narrowed.facets.type).toEqual([
-      { key: "saree", label: "Saree", count: 1 },
-      { key: "basket", label: "Basket", count: 0 },
-      { key: "cushion-cover", label: "Cushion cover", count: 1 },
-      { key: "figurine", label: "Figurine", count: 0 },
-      { key: "stole", label: "Stole", count: 0 },
+    expect(counts(narrowed.facets.type)).toEqual([
+      ["saree", 1],
+      ["basket", 0],
+      ["cushion-cover", 1],
+      ["figurine", 0],
+      ["stole", 0],
     ])
     expect(counts(narrowed.facets.price)).toEqual(counts(sarees.facets.price))
   })
