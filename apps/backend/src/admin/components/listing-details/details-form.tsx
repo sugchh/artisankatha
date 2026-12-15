@@ -2,6 +2,7 @@ import {
   CRAFTS,
   FACT_CAPS,
   GST_RATE_CLASSES,
+  INDIAN_STATES,
   LOOM_TYPES,
   MAKING_METHODS,
   MATERIAL_KEYS,
@@ -22,11 +23,12 @@ import {
   blankNote,
   labelOf,
   problemsOf,
+  stateNameOf,
   type ListingForm,
   type Problems,
 } from "../../lib/listing-form"
 import { Field } from "../field"
-import { Check, Choice, DaysField, LOCKED_NOTE, Section, Toggle, idOf } from "./fields"
+import { Check, Choice, DaysField, LOCKED_NOTE, Section, TextField, Toggle, idOf } from "./fields"
 import { PhotoNote } from "./photo-note"
 import { SkuField } from "./sku-field"
 import { SpecsSection } from "./specs-section"
@@ -41,6 +43,8 @@ import { WhatsIncludedSection } from "./whats-included-section"
 // tells the widget whether it holds changes, so closing it can ask first, as Admin's own drawers
 // do. This file holds the form's state, its save and the order of its sections; the parts are in
 // the files beside it.
+
+const STATE_CODES: readonly string[] = INDIAN_STATES.map((state) => state.code)
 
 export function DetailsForm({
   initial,
@@ -137,6 +141,35 @@ export function DetailsForm({
               </div>
             ))}
           </RadioGroup>
+        </Section>
+
+        <Section title="Origin">
+          <Field id={idOf("state_code")} label="State">
+            {(aria) => (
+              <Choice
+                id={idOf("state_code")}
+                name="state_code"
+                value={details.state_code}
+                options={STATE_CODES}
+                wordsOf={stateNameOf}
+                onChange={(state_code) => setDetails({ state_code })}
+                {...aria}
+              />
+            )}
+          </Field>
+          <TextField
+            fact="district"
+            label="District"
+            value={details.district}
+            onChange={(district) => setDetails({ district })}
+          />
+          <TextField
+            fact="cluster"
+            label="Cluster"
+            hint="The village or cluster in the district, if you know it."
+            value={details.cluster}
+            onChange={(cluster) => setDetails({ cluster })}
+          />
         </Section>
 
         <WhatsIncludedSection
