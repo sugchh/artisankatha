@@ -5,6 +5,7 @@ import {
   craftByHandle,
   findIndianState,
   isOwnValue,
+  normalizeTerm,
   productDetailsFor,
   readArrivalBatch,
   readTypeMeta,
@@ -15,6 +16,7 @@ import {
   toPaise,
   type CatalogShownPieceDTO,
   type CatalogSoldDTO,
+  type Craft,
   type GateContext,
   type ImageNote,
   type ListingValues,
@@ -294,6 +296,47 @@ function batchOf(row: ProductRow): ShownPiece["batch"] {
 }
 
 /**
+ * What a search reads of a piece itself. Its craft's other names are the registry's (resolver.ts).
+ */
+type SearchedParts = Readonly<{
+  title: string
+  subtitle: string | null
+  craft: Pick<Craft, "name">
+  type: Readonly<{ value: string; plural: string | null }>
+  /** The names of the piece's public categories: "Textiles". */
+  kinds: readonly string[]
+  /** Its materials in words: "plant fibre". */
+  materials: readonly string[]
+  state: string
+  district: string
+  cluster: string | null
+  skus: readonly string[]
+}>
+
+/**
+ * A piece's search text: every word a search finds it by, folded, in one text. A search matches a
+ * part of it too, so "pot" finds a teapot. An item type is in it by its singular and by the plural
+ * its record names, so "diaries" finds a diary.
+ */
+export function searchTextOf(parts: SearchedParts): string {
+  const { type } = parts
+  const words = [
+    parts.title,
+    parts.subtitle,
+    parts.craft.name,
+    type.value,
+    type.plural,
+    ...parts.kinds,
+    ...parts.materials,
+    parts.state,
+    parts.district,
+    parts.cluster,
+    ...parts.skus,
+  ]
+  return normalizeTerm(words.filter(present).join(" "))
+}
+
+/**
  * The piece a shopper may see, or null when they may not: the gate's verdict isn't "shown". The
  * gate has ruled out what the shaper reads: a shown piece has its facts, a craft, a state and a
  * district, a stock nature and a GST class, an item type, a note with alt text for every photograph
@@ -315,8 +358,8 @@ export function toShownPiece(piece: Piece, { stock }: CatalogContext): ShownPiec
     return null
   }
   if (!row.type) return null
-  const { handle: craftHandle, name: craftName } = craftByHandle(details.craft_key)
-  const craft = { handle: craftHandle, name: craftName }
+  const registered = craftByHandle(details.craft_key)
+  const craft = { handle: registered.handle, name: registered.name }
   const stockNature = details.stock_nature.behaves_as
   const method = details.making_method
 
@@ -362,6 +405,8 @@ export function toShownPiece(piece: Piece, { stock }: CatalogContext): ShownPiec
     .filter((category) => category.is_active && !category.is_internal)
     .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
   const typeKey = typeKeyOf(row.type)
+  const plural = readTypeMeta(row.type.metadata)?.plural ?? null
+  const materials = details.materials.map((material) => material.words)
   const firstImage = images[0]
   const batch = batchOf(row)
   // A piece's page changes when the operator edits the product or saves its facts, so the card
@@ -397,10 +442,22 @@ export function toShownPiece(piece: Piece, { stock }: CatalogContext): ShownPiec
         : {
             key: typeKey,
             label: row.type.value,
-            plural: readTypeMeta(row.type.metadata)?.plural ?? null,
+            plural,
           },
     categories: categories.map((category) => category.handle),
     batch,
+    search_text: searchTextOf({
+      title: row.title,
+      subtitle: row.subtitle ?? null,
+      craft: registered,
+      type: { value: row.type.value, plural },
+      kinds: categories.map((category) => category.name),
+      materials,
+      state: state.name,
+      district: details.district,
+      cluster: details.cluster,
+      skus: variants.flatMap((variant) => (variant.sku ? [variant.sku] : [])),
+    }),
     product: {
       handle: row.handle,
       title: row.title,
@@ -429,7 +486,7 @@ export function toShownPiece(piece: Piece, { stock }: CatalogContext): ShownPiec
       // "Other" says nothing a shopper could use.
       making_method: method && method.key !== "other" ? method.words : null,
       loom_type: details.loom_type,
-      materials: details.materials.map((material) => material.words),
+      materials,
       specs: details.specs.map(({ spec, value, unit }) => ({
         term: spec.words,
         value,
