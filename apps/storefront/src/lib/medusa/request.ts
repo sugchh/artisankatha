@@ -6,6 +6,7 @@ import {
   CLIENT_IP_HEADER,
   UNKNOWN_CLIENT_IP,
   errorCodeOf,
+  isIndianPin,
   isProductHandle,
   type ErrorCode,
 } from "@artisankatha/shared"
@@ -49,6 +50,15 @@ export function storePath(parts: TemplateStringsArray, ...ids: readonly string[]
 export function productPath(handle: string): StorePath {
   if (!isProductHandle(handle)) throw new Error("productPath takes a piece's handle only")
   return `/store/catalog/products/${handle}` as StorePath
+}
+
+/**
+ * The delivery check's route for a PIN code. The PIN code must be one, six digits that don't start
+ * with 0, so a shopper's typing can't change the route it asks either.
+ */
+export function pincodePath(pincode: string): StorePath {
+  if (!isIndianPin(pincode)) throw new Error("pincodePath takes a PIN code only")
+  return `/store/pincodes/${pincode}` as StorePath
 }
 
 /**

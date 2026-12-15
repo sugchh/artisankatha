@@ -6,6 +6,7 @@ import { AddToBag } from "@/components/commerce/add-to-bag"
 import { categoryCrumb, CRUMBS } from "@/components/layout/navigation"
 import { PageBreadcrumb } from "@/components/layout/page-breadcrumb"
 import { AboutPiece } from "@/components/piece/about-piece"
+import { DeliveryCheck } from "@/components/piece/delivery-check"
 import { DispatchLineView } from "@/components/piece/dispatch-line"
 import { OptionPicker } from "@/components/piece/option-picker"
 import { PieceGallery } from "@/components/piece/piece-gallery"
@@ -68,11 +69,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 /**
  * A piece's own page, from the catalogue's product route (ADR 0114): its trail and photographs,
  * its name, the price of the variant `?variant=` names, an assorted design's note, the option
- * picker, the stock and dispatch lines, the buy row and its terms, then its story and facts, then
- * "Similar pieces". The page asks for the piece, the bag and the stock side by side: the bag and
+ * picker, the stock and dispatch lines, the buy row and its terms, the delivery check, then its
+ * story and facts, then "Similar pieces". The page asks for the piece, the bag and the stock side by side: the bag and
  * the stock at each request, the piece from the cache. It reads each variant's stock once, as it
  * stands now (liveVariants), and chooses, picks and states from that. A variant the stall has none
- * of shows no buy row, as in the old store (ADR 0077).
+ * of shows no buy row, as in the old store (ADR 0077), and no delivery check. The check is an island
+ * that asks the backend when the shopper presses Check, so the page reads nothing more for it.
  */
 export default async function PiecePage({ params, searchParams }: Props) {
   const [{ handle }, search] = await Promise.all([params, searchParams])
@@ -132,14 +134,20 @@ export default async function PiecePage({ params, searchParams }: Props) {
           {line ? <StockLineView line={line} /> : null}
           {dispatch ? <DispatchLineView line={dispatch} /> : null}
           {row ? (
-            <AddToBag
-              {...row}
-              handle={product.handle}
-              variantId={selected.id}
-              price={price}
-              barLine={buyBarLine(piece, selected)}
-              terms={serviceLine(facts)}
-            />
+            <>
+              <AddToBag
+                {...row}
+                handle={product.handle}
+                variantId={selected.id}
+                price={price}
+                barLine={buyBarLine(piece, selected)}
+                terms={serviceLine(facts)}
+              />
+              {/* Keyed on the variant, so another choice starts with no answer of the last one. */}
+              <div className="mt-6">
+                <DeliveryCheck key={selected.id} handle={product.handle} variantId={selected.id} />
+              </div>
+            </>
           ) : null}
         </div>
         <div className={RECORD_CELL}>
