@@ -7,7 +7,6 @@ import { useGuardedActionState } from "@/lib/action-state"
 import {
   // @ts-expect-error slice 60: the store confirms no payment of its own yet
   confirmPayment,
-  // @ts-expect-error slice 40: the checkout looks up no PIN yet
   lookupDeliveryPin,
   startPayment,
   type PaymentState,
@@ -19,9 +18,6 @@ import {
   HOLD_WARNINGS,
   // @ts-expect-error slice 60: the online card names no ways to pay online yet
   ONLINE_METHODS,
-  // @ts-expect-error slice 58: the store holds no pieces yet
-  holdEnded,
-  // @ts-expect-error slice 40: the checkout looks up no PIN yet
   type DeliveryLookupAnswer,
   type FinishedSections,
 } from "@/lib/checkout"
@@ -140,6 +136,7 @@ const props: CheckoutFormProps = {
   delivery: { name: "Standard delivery", fee: "₹99" },
   choices: {
     online: "A secure payment window opens over this page.",
+    // @ts-expect-error slice 60: the online card names no ways to pay online yet
     methods: ONLINE_METHODS,
     cod: "Pay ₹1,349 in cash when the parcel comes.",
     codFee: "No extra fee",
@@ -273,7 +270,9 @@ const accepted = (sent: FormData): PaymentState => ({
     seconds_left: 582,
     hold: "We're holding your pieces until 2:32 pm.",
     amount: "₹1,349",
-    ended: holdEnded("asha@example.com"),
+    // slice 58: the store has no hold yet, so nothing says when one ended, and holdEnded isn't
+    // imported.
+    // ended: holdEnded("asha@example.com"),
   },
   razorpay: {
     name: "ArtisanKatha",
@@ -288,7 +287,7 @@ const accepted = (sent: FormData): PaymentState => ({
 })
 
 describe("CheckoutForm on a phone: when a finished section folds", () => {
-  it.skip("slice 40: keeps a refused address open while the shopper types a served PIN, with the focus in the field, and folds it on the next accepted Pay", async () => {
+  it("keeps a refused address open while the shopper types a served PIN, with the focus in the field, and folds it on the next accepted Pay", async () => {
     await open()
     await type("postal_code", "794001")
     expect(field("city").value).toBe("Tura")
@@ -335,12 +334,11 @@ describe("CheckoutForm on a phone: when a finished section folds", () => {
     expect(hiddenOnPhone("postal_code")).toBe(false)
   })
 
-  it.skip("slice 40: keeps a section opened with Change open through a refused press that saves new words, until an accepted one folds it", async () => {
+  it("keeps a section opened with Change open through a refused press that saves new words, until an accepted one folds it", async () => {
     const saved = { contact: CONTACT, address: KOLKATA }
     await open({
       defaults: { ...ADDRESS, city: "Kolkata", province: "in-wb", postal_code: "700029" },
       finished: saved,
-      // @ts-expect-error slice 40: the checkout looks up no PIN yet
       initialLookup: DIRECTORY["700029"],
     })
     expect(cards()).toEqual(["Contact", "Deliver to"])

@@ -1,10 +1,10 @@
+// @vitest-environment happy-dom
 import { act, useState, type ComponentProps } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { AddressValues } from "@/lib/addresses"
 
-// @ts-expect-error slice 40: the checkout looks up no PIN yet
 import { AddressFields, PIN_PATTERN, type AddressFieldsProps } from "./address-fields"
 
 // The address's fields in a browser's DOM, the checkout's and the Addresses
@@ -41,7 +41,6 @@ const STATES = [
   { code: "in-wb", name: "West Bengal" },
 ]
 
-// @ts-expect-error slice 40: the checkout looks up no PIN yet
 type Lookup = NonNullable<AddressFieldsProps["lookup"]>
 
 /** The PIN directory as the lookup answers it; a PIN it cannot place answers no state and no district. */
@@ -77,11 +76,9 @@ function Island() {
         values={EMPTY}
         errors={{}}
         states={STATES}
-        // @ts-expect-error slice 40: the checkout looks up no PIN yet
         lookup={answer?.pincode === pin ? answer : null}
         pin={pin}
         onEdit={() => {}}
-        // @ts-expect-error slice 40: the checkout looks up no PIN yet
         onPinChange={(value) => {
           setPin(value)
           if (PIN_PATTERN.test(value)) void lookUp(value).then(setAnswer)
@@ -134,7 +131,7 @@ async function type(field: HTMLInputElement, text: string) {
   }
 }
 
-describe.skip("slice 40: AddressFields: the city and the state a PIN filled in", () => {
+describe("AddressFields: the city and the state a PIN filled in", () => {
   it("replaces an earlier PIN's city and state with the next PIN's after one it could not place", async () => {
     await type(pinField(), "781001")
     expect(cityField().value).toBe("Guwahati")
@@ -186,7 +183,7 @@ describe.skip("slice 40: AddressFields: the city and the state a PIN filled in",
   })
 })
 
-describe.skip("slice 40: AddressFields: a PIN whose lookup gets no answer", () => {
+describe("AddressFields: a PIN whose lookup gets no answer", () => {
   it.each(["connection_failed", "rate_limited", "lookup_failed"] as const)(
     "clears the city and state an earlier PIN filled in (%s)",
     async (code) => {

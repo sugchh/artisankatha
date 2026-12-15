@@ -9,12 +9,10 @@ import { STALE_ACTION_MESSAGE, useGuardedActionState } from "@/lib/action-state"
 import {
   // @ts-expect-error slice 60: the store confirms no payment of its own yet
   confirmPayment,
-  // @ts-expect-error slice 40: the checkout looks up no PIN yet
   lookupDeliveryPin,
   startPayment,
   // @ts-expect-error slice 60: the store confirms no payment of its own yet
   type ConfirmState,
-  // @ts-expect-error slice 40: the checkout looks up no PIN yet
   type DeliveryLookupState,
   type PaymentState,
 } from "@/lib/actions/checkout"
@@ -27,7 +25,6 @@ import {
   ONLINE_METHODS,
   // @ts-expect-error slice 58: the store holds no pieces yet
   holdEnded,
-  // @ts-expect-error slice 40: the checkout looks up no PIN yet
   lookupAnswer,
   type CheckoutAccount,
 } from "@/lib/checkout"
@@ -120,6 +117,7 @@ const props: CheckoutFormProps = {
   delivery: { name: "Standard delivery", fee: "₹99" },
   choices: {
     online: "A secure payment window opens over this page.",
+    // @ts-expect-error slice 60: the online card names no ways to pay online yet
     methods: ONLINE_METHODS,
     cod: "Pay ₹1,349 in cash when the parcel comes. We'll call you to confirm your order before it leaves.",
     codFee: "No extra fee",
@@ -150,7 +148,7 @@ const render = (states: States = {}, over: Partial<CheckoutFormProps> = {}) => {
 
 /** The cash-on-delivery radio, enabled. */
 const COD_OFFERED =
-  /<input type="radio" (?![^>]*disabled="")[^>]*name="payment_mode" value="cod"\/>/
+  /<input type="radio" (?![^>]*aria-disabled="true")[^>]*name="payment_mode" value="cod"\/>/
 
 /** The Pay block, which is the phone's buy bar. */
 const barOf = (markup: string) =>
@@ -213,7 +211,7 @@ function setValue(field: HTMLInputElement | HTMLSelectElement, value: string) {
 }
 
 describe("CheckoutForm", () => {
-  it.skip("slice 40: lays the sections out in order, the account's contact first, every field with its semantics and no asterisk", () => {
+  it("lays the sections out in order, the account's contact first, every field with its semantics and no asterisk", () => {
     const markup = render()
     const order = ["Contact", "Delivery address", "Delivery", "Payment"].map((heading) =>
       markup.indexOf(`>${heading}</h2>`)
@@ -242,7 +240,8 @@ describe("CheckoutForm", () => {
       /<select id="[^"]+-province" name="province" autoComplete="address-level1" required=""/
     )
     expect(markup).toContain('<option value="in-wb">West Bengal</option>')
-    expect(markup).toMatch(/Landmark<span class="[^"]*text-dust">Optional<\/span>/)
+    // The space is the word's own, so the field's name reads "Landmark Optional" (ADR 0095).
+    expect(markup).toMatch(/Landmark<span class="[^"]*text-dust"> Optional<\/span>/)
     // No asterisk anywhere but in a class, which may hold calc's product.
     expect(markup.replace(/ class="[^"]*"/g, "")).not.toContain("*")
     expect(markup).not.toContain("We send your order and its link here.")
@@ -257,7 +256,9 @@ describe("CheckoutForm", () => {
     expect(markup).not.toMatch(/>\s*0?[1-4][.)]\s/)
   })
 
-  it.skip("slice 40: names the button by the amount in the phone's buy bar, with the total over it, and keeps cash on delivery off until the PIN is answered", () => {
+  // It reads the phone's buy bar, the hold's note (slice 58) and the online card's methods
+  // (slice 60), so it waits for the last of them; the store's own case after it reads its PIN part.
+  it.skip("slice 60: names the button by the amount in the phone's buy bar, with the total over it, and keeps cash on delivery off until the PIN is answered", () => {
     const markup = render()
     // Sticky inside its track below 768px, and a block of the form from 768px up (ADR-195).
     expect(markup).toMatch(
@@ -275,13 +276,32 @@ describe("CheckoutForm", () => {
     // @ts-expect-error slice 60: the online card names no ways to pay online yet
     expect(ONLINE_METHODS.every((method) => markup.includes(`>${method}</span>`))).toBe(true)
     expect(markup).toMatch(
-      /<input type="radio" class="[^"]*" disabled=""[^>]* name="payment_mode" value="cod"\/>/
+      /<input type="radio" class="[^"]*" aria-disabled="true"[^>]* name="payment_mode" value="cod"\/>/
     )
     expect(markup).toContain("Enter your PIN code to see if cash on delivery is available.")
     expect(markup).not.toContain("No extra fee")
     expect(markup).toContain("Enter your PIN code above to see the delivery dates.")
     expect(markup).not.toContain("holding your pieces")
     expect(markup).not.toContain("data-hold")
+  })
+
+  // The store's own: the case above without the buy bar, the hold and the methods.
+  it("chooses paying online and keeps cash on delivery off, with its reason, until the PIN is answered", () => {
+    const markup = render()
+    expect(markup).toMatch(
+      /<input type="radio" class="[^"]*" aria-labelledby="[^"]+-online"[^>]* name="payment_mode" checked="" value="razorpay"\/>/
+    )
+    expect(markup).toContain("A secure payment window opens over this page.")
+    expect(markup).toMatch(
+      /<input type="radio" class="[^"]*" aria-disabled="true"[^>]* aria-describedby="[^"]+-cod-reason" name="payment_mode" value="cod"\/>/
+    )
+    expect(markup).toMatch(
+      /<span id="[^"]+-cod-reason"[^>]*>Enter your PIN code to see if cash on delivery is available\.<\/span>/
+    )
+    expect(markup).not.toContain("No extra fee")
+    expect(markup).toContain("Enter your PIN code above to see the delivery dates.")
+    // The button holds both its labels, and the way to pay chosen shows one (ADR 0095).
+    expect(markup).toMatch(/<button type="submit"[^>]*>.*Pay ₹1,349.*Place order.*<\/button>/)
   })
 
   it.skip("slice 47: disables Pay while ordering is paused, with the pause notice above it as its reason, and fetches no Razorpay", () => {
@@ -304,7 +324,7 @@ describe("CheckoutForm", () => {
     expect(markup).toMatch(COD_OFFERED)
   })
 
-  it.skip("slice 40: writes the Delivery panel and offers cash on delivery, with no extra fee, once the PIN is answered for the bag", () => {
+  it("writes the Delivery panel and offers cash on delivery, with no extra fee, once the PIN is answered for the bag", () => {
     const markup = render({ lookup: served })
     expect(markup).toMatch(
       /<span>Standard delivery<\/span><span class="[^"]*">₹99<\/span><\/p><p[^>]*>We deliver to 700029\. Your order leaves by Monday 5 October/
@@ -317,7 +337,7 @@ describe("CheckoutForm", () => {
     expect(markup).not.toContain("Enter your PIN code to see if cash on delivery")
   })
 
-  it.skip("slice 40: starts from a saved PIN's answer, read by the page, so the dates and cash on delivery stand before anything is typed", () => {
+  it("starts from a saved PIN's answer, read by the page, so the dates and cash on delivery stand before anything is typed", () => {
     hook.mockImplementation(((action: unknown, initial: unknown) => {
       if (action === lookupDeliveryPin) return [initial, dispatch, false]
       if (action === startPayment) return [null, dispatch, false]
@@ -328,7 +348,6 @@ describe("CheckoutForm", () => {
       <CheckoutForm
         {...props}
         defaults={{ ...props.defaults, postal_code: "700029" }}
-        // @ts-expect-error slice 40: the checkout looks up no PIN yet
         initialLookup={served}
       />
     )
@@ -342,14 +361,14 @@ describe("CheckoutForm", () => {
     expect(markup).toMatch(COD_OFFERED)
   })
 
-  it.skip("slice 40: keeps the address open while its PIN has no answer, since its PIN field would be hidden", () => {
+  it("keeps the address open while its PIN has no answer, since its PIN field would be hidden", () => {
     const markup = render({}, { defaults: saved, finished })
     expect(markup).toContain(">Contact</h2>")
     expect(markup).not.toContain(">Deliver to</h2>")
     expect(markup).toContain("Enter your PIN code above to see the delivery dates.")
   })
 
-  it.skip("slice 40: puts the PIN's own answer under the PIN field: served as its help, unserved as its error, with cash on delivery's reason", () => {
+  it("puts the PIN's own answer under the PIN field: served as its help, unserved as its error, with cash on delivery's reason", () => {
     const servedMarkup = render(
       { lookup: served },
       { defaults: { ...props.defaults, postal_code: "700029" } }
@@ -384,7 +403,7 @@ describe("CheckoutForm", () => {
     expect(retyped).not.toMatch(COD_OFFERED)
   })
 
-  it.skip("slice 40: says a PIN asked for cash on delivery while the courier cannot be reached is served, its date to follow, and cash on delivery off for now", () => {
+  it("says a PIN asked for cash on delivery while the courier cannot be reached is served, its date to follow, and cash on delivery off for now", () => {
     // The PIN route's answer, which fails cash on delivery closed in an outage (04 D.5).
     const markup = render({
       lookup: lookupAnswer("700029", {
@@ -409,7 +428,7 @@ describe("CheckoutForm", () => {
       "We deliver to 700029. We&#x27;ll email you the delivery date once your order is packed."
     )
     expect(markup).toMatch(
-      /<input type="radio" class="[^"]*" disabled=""[^>]* aria-describedby="[^"]+-cod-reason" name="payment_mode" value="cod"\/>/
+      /<input type="radio" class="[^"]*" aria-disabled="true"[^>]* aria-describedby="[^"]+-cod-reason" name="payment_mode" value="cod"\/>/
     )
     expect(markup).toMatch(
       /<span id="[^"]+-cod-reason"[^>]*>We can&#x27;t check cash on delivery for this PIN code just now\. Pay online, or try again in a few minutes\.<\/span>/
@@ -421,7 +440,7 @@ describe("CheckoutForm", () => {
     )
   })
 
-  it.skip("slice 59: names the rule that keeps cash on delivery off this bag", () => {
+  it("names the rule that keeps cash on delivery off this bag", () => {
     const markup = render({
       lookup: {
         ...served,
@@ -432,7 +451,7 @@ describe("CheckoutForm", () => {
       },
     })
     expect(markup).toMatch(
-      /<input type="radio" class="[^"]*" disabled=""[^>]* aria-describedby="([^"]+-cod-reason)" name="payment_mode" value="cod"\/>/
+      /<input type="radio" class="[^"]*" aria-disabled="true"[^>]* aria-describedby="([^"]+-cod-reason)" name="payment_mode" value="cod"\/>/
     )
     expect(markup).toMatch(
       /<span id="[^"]+-cod-reason"[^>]*>Cash on delivery is for orders up to ₹5,000, so please pay online for this one\./
@@ -519,7 +538,6 @@ describe("CheckoutForm", () => {
   })
 
   it("collapses the sections the bag already holds into cards with Change on a phone, keeping their fields in the form", () => {
-    // @ts-expect-error slice 40: the checkout looks up no PIN yet
     const markup = render({ lookup: served }, { defaults: saved, finished, initialLookup: served })
     expect(markup).toMatch(
       /<div class="[^"]*md:hidden"><span[^>]*><svg[^>]*><\/svg><\/span><div class="min-w-0 flex-1"><h2 class="[^"]*uppercase">Contact<\/h2><p[^>]*>asha<wbr\/>@example\.com<\/p><p[^>]*>\+91 98765 43210<\/p><\/div><button type="button" class="[^"]*">Change<span class="sr-only"> contact<\/span><\/button><\/div>/
@@ -533,7 +551,7 @@ describe("CheckoutForm", () => {
     expect(markup).toContain('name="address_1" value="12 Lake Road"')
   })
 
-  it.skip("slice 40: opens a finished section that has an error, and leaves one the bag does not hold open", () => {
+  it("opens a finished section that has an error, and leaves one the bag does not hold open", () => {
     const failed = render(
       {
         payment: {
@@ -556,30 +574,6 @@ describe("CheckoutForm", () => {
     ).not.toContain(">Deliver to</h2>")
 
     expect(render({}, { finished: { contact: null, address: null } })).not.toContain("Change")
-  })
-
-  // The store's own (ADR 0097): the case above without its unserved PIN, which slice 40 brings.
-  it("opens a finished section with an error in its fields, and folds none the bag doesn't hold", () => {
-    const failed = render(
-      {
-        payment: {
-          ok: false,
-          code: "invalid_address",
-          message: "Fix 1 thing to continue",
-          errors: { address_1: "Enter the house, flat or building." },
-          fields: { ...saved, address_1: "" },
-        },
-      },
-      { defaults: saved, finished }
-    )
-    // Contact stays folded, and the address opens on its error.
-    expect(failed).toContain('Change<span class="sr-only"> contact</span>')
-    expect(failed).not.toContain('Change<span class="sr-only"> delivery address</span>')
-    expect(failed).toContain("Enter the house, flat or building.")
-    // A bag that holds nothing folds nothing.
-    expect(
-      render({}, { defaults: saved, finished: { contact: null, address: null } })
-    ).not.toContain("Change")
   })
 
   it.skip("slice 58: states the hold's deadline for a screen reader once Pay is answered, with the live regions in place and the button still there", () => {
@@ -826,7 +820,7 @@ describe("CheckoutForm while Pay waits for its answer", () => {
     expect(keep.checked).toBe(false)
   })
 
-  it.skip("slice 40: asks for no PIN's dates while Pay waits: a saved address and cash on delivery keep the choice that was sent", async () => {
+  it("asks for no PIN's dates while Pay waits: a saved address and cash on delivery keep the choice that was sent", async () => {
     const over = {
       account: {
         name: "Priya Sen",
@@ -854,14 +848,15 @@ describe("CheckoutForm while Pay waits for its answer", () => {
     expect(radio("address_id", "caddr_1").checked).toBe(true)
     await act(async () => radio("payment_mode", "cod").click())
     expect(radio("payment_mode", "razorpay").checked).toBe(true)
-    expect(input("provider").value).toBe("razorpay")
+    // The radio itself goes with the form: the old store sent a hidden copy of it as well.
+    expect(new FormData(form()).get("payment_mode")).toBe("razorpay")
     expect(askDelivery).not.toHaveBeenCalled()
 
     // Once the answer is in, a choice asks again.
     await show(
       {
         lookup: served,
-        // @ts-expect-error slice 40: the checkout looks up no PIN yet
+        // @ts-expect-error ADR 0095: the refusal names an email the form keeps no field for, so it isn't narrowed
         payment: { ...refused, errors: { phone: "Enter a 10-digit mobile number." } },
       },
       over
@@ -875,7 +870,7 @@ describe("CheckoutForm while Pay waits for its answer", () => {
     })
   })
 
-  it.skip("slice 40: fills nothing from a PIN's answer that lands while Pay waits, so the refusal's city and state are the fields' own", async () => {
+  it("fills nothing from a PIN's answer that lands while Pay waits, so the refusal's city and state are the fields' own", async () => {
     const over = { defaults: { ...props.defaults, postal_code: "700029" } }
     await show({}, over)
     // The PIN was asked for before the press, and its answer lands while Pay waits.
@@ -925,7 +920,7 @@ describe("CheckoutForm when a PIN's lookup gets no answer", () => {
     document.body.replaceChildren()
   })
 
-  it.skip("slice 40: shows the connection notice under Delivery, keeps the PIN and the focus in its field, and asks again for the next PIN", async () => {
+  it("shows the connection notice under Delivery, keeps the PIN and the focus in its field, and asks again for the next PIN", async () => {
     await show(null)
     const pin = document
       .querySelector("form")!
@@ -959,7 +954,7 @@ describe("CheckoutForm when a PIN's lookup gets no answer", () => {
     })
   })
 
-  it.skip("slice 40: clears the city and state an earlier PIN filled in when the next PIN's lookup gets no answer", async () => {
+  it("clears the city and state an earlier PIN filled in when the next PIN's lookup gets no answer", async () => {
     await show(null)
     const form = document.querySelector("form")!
     const pin = form.elements.namedItem("postal_code") as HTMLInputElement
@@ -1207,7 +1202,7 @@ describe("CheckoutForm once Pay's answer lands", () => {
   const radio = (name: string, value: string) =>
     form().querySelector<HTMLInputElement>(`input[name="${name}"][value="${value}"]`)!
 
-  it.skip("slice 40: keeps the address, the Save box and cash on delivery as chosen after a Place order that got no answer", async () => {
+  it("keeps the address, the Save box and cash on delivery as chosen after a Place order that got no answer", async () => {
     vi.mocked(startPayment).mockRejectedValue(new TypeError("Failed to fetch"))
     const over = {
       defaults: { ...saved },
@@ -1231,9 +1226,8 @@ describe("CheckoutForm once Pay's answer lands", () => {
     const keep = form().elements.namedItem("save_address") as HTMLInputElement
     await act(async () => keep.click())
     await act(async () => radio("payment_mode", "cod").click())
-    const place = Array.from(form().querySelectorAll("button")).find(
-      (button) => button.textContent === "Place order"
-    )!
+    // The button holds both labels, and the way to pay chosen shows one (ADR 0095, ADR 0097).
+    const place = form().querySelector<HTMLButtonElement>('button[type="submit"]')!
     await act(async () => place.click())
 
     expect(form().textContent).toContain("We didn't hear back from the stall")
@@ -1245,7 +1239,6 @@ describe("CheckoutForm once Pay's answer lands", () => {
     expect(Object.fromEntries(new FormData(form()))).toMatchObject({
       address_id: "",
       payment_mode: "cod",
-      provider: "cod",
     })
     expect(new FormData(form()).has("save_address")).toBe(false)
   })
