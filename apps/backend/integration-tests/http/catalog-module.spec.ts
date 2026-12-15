@@ -95,9 +95,21 @@ medusaIntegrationTestRunner({
 
     it("refuses a stock nature the shared list doesn't have", async () => {
       await expect(
-        // @ts-expect-error a stock nature off the shared list
         catalog().createProductDetails({ product_id: productId, stock_nature: "bespoke" })
       ).rejects.toThrow("product_details_stock_nature_check")
+    })
+
+    it("refuses a making method the shared list doesn't have, and takes an own value's id for either", async () => {
+      await expect(
+        catalog().createProductDetails({ product_id: productId, making_method: "bespoke" })
+      ).rejects.toThrow("product_details_making_method_check")
+      await expect(
+        catalog().createProductDetails({
+          product_id: productId,
+          stock_nature: "lval_seasonal",
+          making_method: "lval_jamdani",
+        })
+      ).resolves.toMatchObject({ stock_nature: "lval_seasonal", making_method: "lval_jamdani" })
     })
 
     it("refuses a piece made to order that still takes cash or returns", async () => {
