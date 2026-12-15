@@ -77,8 +77,12 @@ The sentence under a piece's title that names its craft, as a link, and its plac
 _Avoid_: Origin badge, location chip, made-in label
 
 **Product facts**:
-The typed, checked statements about one piece that its page may show, such as its stock nature (one of a kind, a small batch, or made to order) and the days it takes to leave the studio. In code they are the catalog module's `product_details`, one row for each piece. The operator saves them in Admin, and a saved fact is the owner's word: nothing records where it came from (ADR 0112).
+The typed, checked statements about one piece that its page may show, such as its stock nature (a listing value that behaves as one of a kind, a small batch, or made to order) and the days it takes to leave the studio. In code they are the catalog module's `product_details`, one row for each piece. The operator saves them in Admin, and a saved fact is the owner's word: nothing records where it came from (ADR 0112).
 _Avoid_: Metadata, attributes, specs when the whole set is meant
+
+**Listing value**:
+One of the values a piece's stock nature, making method, materials or specs may hold: its words, and what it behaves as, such as a "Seasonal batch" that behaves as a small batch. The built-in ones are in code. The operator adds the store's own in Admin's settings, and retires one to take it off the facts form while the pieces that have it keep it. In code the one table is `catalogue/values.ts`, and the store's own are `listing_value` rows (ADR 0122).
+_Avoid_: Custom field, option, attribute value, tag
 
 **Publish gate**:
 The rule that decides whether the shop shows a published piece: every fact its page needs is filled in, no word in its title, subtitle, description or alt text claims what its facts don't support, and its SKUs, price, parcel, HS code, category and stock are in order. In code it is `assertPublishable`, run on every catalogue load and for Admin's panel (ADR 0114).

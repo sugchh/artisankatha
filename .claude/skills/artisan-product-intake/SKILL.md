@@ -14,7 +14,7 @@ Work from the repository root. Two files hold every rule you apply:
 
 A saved fact is the owner's word (ADR 0112). So the draft holds values alone: no source beside a value, no line of the owner's answers, nothing marked confirmed. An answer the owner gives goes straight into its value.
 
-Every value you draft for a controlled field is a key that exists in the code: `packages/shared/src/catalogue/details.ts` (`ProductDetailsV1`, `ImageNoteV1`, `FACT_CAPS`), `packages/shared/src/vocab/index.ts` (the vocabularies), `packages/shared/src/vocab/crafts.ts` (`CRAFTS`, the only craft registry), `packages/shared/src/india.ts` (`INDIAN_STATES`, for `state_code`) and `packages/shared/src/gst.ts` (`GST_RATE_CLASSES`).
+Every value you draft for a controlled field is a key that exists in the code: `packages/shared/src/catalogue/details.ts` (`ProductDetailsV1`, `ImageNoteV1`, `FACT_CAPS`), `packages/shared/src/vocab/index.ts` (the vocabularies), `packages/shared/src/vocab/crafts.ts` (`CRAFTS`, the only craft registry), `packages/shared/src/india.ts` (`INDIAN_STATES`, for `state_code`) and `packages/shared/src/gst.ts` (`GST_RATE_CLASSES`). The operator also keeps values of the store's own for `stock_nature`, `making_method`, `materials` and `specs`, in Admin under Settings, Listing values, which no file holds. When no key fits, draft the nearest one with `(open)` and ask under "Open questions" whether to add one, with its words and what it behaves as.
 
 ## 1. Inspect the folder
 

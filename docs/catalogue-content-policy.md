@@ -8,6 +8,7 @@ The publish gate checks what code can check, every time the store reads the cata
 | --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | The facts of a piece (`product_details`), and the most each may hold (`FACT_CAPS`)                                          | `packages/shared/src/catalogue/details.ts` (`ProductDetailsV1`, `ImageNoteV1`)                             |
 | The vocabularies: stock natures, materials, specs and the size specs, making methods, loom types, shot types, image sources | `packages/shared/src/vocab/index.ts`                                                                       |
+| What each stock nature, making method, material and spec behaves as; the store's own are in Admin, Settings, Listing values | `packages/shared/src/catalogue/values.ts`                                                                  |
 | The craft registry `CRAFTS`: each craft's names, SKU code and home places with their sources                                | `packages/shared/src/vocab/crafts.ts`                                                                      |
 | The states a piece's `state_code` may hold (`INDIAN_STATES`)                                                                | `packages/shared/src/india.ts`                                                                             |
 | The GST rate classes (`GST_RATE_CLASSES`) and their rates                                                                   | `packages/shared/src/gst.ts`                                                                               |
@@ -97,12 +98,13 @@ The **Listing details** section of the product page shows the readiness panel at
 - `one_of_a_kind`: exactly one physical object, so the buyer receives the one in the photographs.
 - `small_batch`: a handful of near-identical objects. The store captions its photographs "These photos show the batch. Yours is one of its near-identical pieces."
 - `made_to_order`: made after the order. It needs both dispatch-day numbers. Saving turns cash on delivery and returns off, and the form shows both off, with "A piece made to order can't take cash on delivery or be returned."
+- A stock nature of the store's own, added under Settings, Listing values, behaves as one of these three, and its words start the small text after the stock line.
 
 **Cash on delivery and returns** (`cod_eligible`, `returnable`). Both are on by default; the two switches turn them off for one piece.
 
 **Making** (`making_method`, `loom_type`). The method is one of `hand_block_printed`, `handwoven`, `hand_embroidered`, `hand_painted`, `lost_wax_cast`, `hand_plaited`, `hand_carved`, `wheel_thrown` or `other`. Left blank, no method is stated: no blocker and no warning, but no hand-process word may appear in the copy. A handwoven piece needs its loom type: `pit`, `frame`, `jacquard_handloom` or `unknown`; the form asks for it only then, and the schema clears it for any other method. `other` says nothing about the hand, so it supports no hand-process claim.
 
-**Materials** (`materials`). Tick each key; at least one is required. See "Records, photographs and supplier figures" for the generic and specific keys. There is no `terracotta` key, because the word is used as a colour name: record a terracotta piece as `clay`. A material the vocabulary lacks, such as silver or palm leaf, needs a code change by the developer; until then record the nearest generic key.
+**Materials** (`materials`). Tick each key; at least one is required. See "Records, photographs and supplier figures" for the generic and specific keys. There is no `terracotta` key, because the word is used as a colour name: record a terracotta piece as `clay`. A material the list lacks, such as palm leaf: the operator adds it in Admin under Settings, Listing values, with a claim word ticked only if the material is that. Until then record the nearest generic key.
 
 **Specs** (`specs`). Choose **Add a spec** for each row: a key, a value of up to 60 characters and a unit of up to 12.
 
@@ -282,7 +284,7 @@ The store shows a credit after its photograph's caption, and only when "licence 
 - Be specific rather than lyrical: "Kantha-stitched cushion cover in cotton".
 - Say only what a fact supports, and name no place (principle 4).
 - While a fact is open, leave out the sentence that would state it (what's included, a use, a specific material). A generic material may be named as the store shows it ("metal"), even on a photograph.
-- A fact the vocabularies have no key for, such as a vessel's capacity, goes in the description; a new key needs a code change by the developer.
+- A fact the vocabularies have no key for, such as a vessel's capacity, goes in the description, or the operator adds a spec for it in Admin under Settings, Listing values.
 - A painted or metal piece whose use is not known ends its description with exactly: "For decorative display only; food-contact and heat suitability are unverified."
 - Write plain Indian English: colour, jewellery, metre; ₹ with Indian digit grouping (₹1,25,000).
 - Say "piece" rather than "product".
@@ -349,7 +351,7 @@ Ask only for what is missing and affects the listing. Ask the answerable questio
 ### Pattachitra and other painted items, and Chhau masks
 
 - Is it an artwork, or a painted object such as a fan, a box, a diary or a mask? (item type)
-- What support and medium: cloth, paper, palm leaf, papier-mâché, clay; natural colours? (`materials`: `textile`, `paper`, `papier_mache`, `clay`, `paint`; there is no palm-leaf key, so record `plant_fibre` for now; natural colours need a `dye` spec)
+- What support and medium: cloth, paper, palm leaf, papier-mâché, clay; natural colours? (`materials`: `textile`, `paper`, `papier_mache`, `clay`, `paint`; palm leaf is not built in, so add it under Settings, Listing values, or record `plant_fibre` until it is; natural colours need a `dye` spec)
 - What are the dimensions of the artwork or object? (`specs`)
 - Is a frame, a stand or mounting hardware included? (`whats_included`)
 - Is it painted by hand? (`making_method` `hand_painted`)
