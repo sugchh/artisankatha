@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest"
 import {
   INDIAN_STATES,
   IndianPin,
-  // @ts-expect-error slice 41: the craft registry and a piece's place bring the schema
   IsoStateCode,
   findIndianState,
   isIndianPin,
@@ -15,9 +14,8 @@ import {
 
 // The old store's india/index.test.ts whole, under the names this store gives the two functions,
 // then the store's own cases. The state table's GST codes and slugs wait for the invoices (slice
-// 64), and the state code as a schema for the craft registry and a piece's place (slice 41). One
-// line of the old PIN case goes: this store's PIN rule reads the text as it is, and the address
-// rule trims a typed PIN before it asks.
+// 64). One line of the old PIN case goes: this store's PIN rule reads the text as it is, and the
+// address rule trims a typed PIN before it asks.
 
 describe("INDIAN_STATES", () => {
   it.skip("slice 64: lists the 36 states and union territories with unique codes", () => {
@@ -107,7 +105,7 @@ describe("isIsoStateCode", () => {
 })
 
 describe("IsoStateCode", () => {
-  it.skip("slice 41: is the same rule as a schema, naming the shared table", () => {
+  it("is the same rule as a schema, naming the shared table", () => {
     expect(IsoStateCode.parse("in-wb")).toBe("in-wb")
     const refused = IsoStateCode.safeParse("wb")
     expect(refused.success).toBe(false)

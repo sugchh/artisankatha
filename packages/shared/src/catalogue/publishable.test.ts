@@ -14,10 +14,8 @@ import {
 // test breaks one rule and expects its blocker by code.
 //
 // A saved fact is the owner's word (ADR 0112), so the gate reads values alone. The old cases of
-// sources, of a demo fact and of isSourced are gone, and so are the warnings for care and a making
-// method nobody confirmed. A case that also reads the place a piece comes from waits for slice 41,
-// and a case of the store's own covers the rest of it now. The fixture still names the place: the
-// schema drops a key it doesn't hold yet, and keeps it once slice 41 adds it.
+// sources, of a demo fact and of isSourced are gone, and so are the origin's confidence and the
+// warnings for care and a making method nobody confirmed.
 
 const CHANNEL = "sc_storefront"
 const WAREHOUSE = "sloc_warehouse"
@@ -204,13 +202,12 @@ describe("assertPublishable on the details", () => {
     ).toEqual(["made_to_order_dispatch_days_missing"])
   })
 
-  it.skip("slice 41: wants the origin's parts, at least one material, a size with a unit and the GST class", () => {
+  it("wants the origin's parts, at least one material, a size with a unit and the GST class", () => {
     expect(
       codes(
         assertPublishable(
           input({
             details: details({
-              // @ts-expect-error slice 41 brings the place a piece comes from
               state_code: null,
               district: null,
               materials: [],
@@ -229,21 +226,7 @@ describe("assertPublishable on the details", () => {
     ])
   })
 
-  it("wants at least one material, a size with its unit and the GST class", () => {
-    expect(
-      codes(
-        assertPublishable(
-          input({
-            details: details({
-              materials: [],
-              specs: [{ key: "saree_length", value: "5.5" }],
-              gst_rate_class: null,
-            }),
-          })
-        )
-      )
-    ).toEqual(["materials_missing", "size_spec_missing", "gst_rate_class_missing"])
-    // A spec that states no size, unit or not, is no size.
+  it("counts a spec that states no size, unit or not, as no size", () => {
     expect(
       codes(
         assertPublishable(
@@ -251,6 +234,15 @@ describe("assertPublishable on the details", () => {
         )
       )
     ).toEqual(["size_spec_missing"])
+  })
+
+  it("asks for the district of a piece whose state is known, and for no village or cluster", () => {
+    expect(
+      assertPublishable(input({ details: details({ district: null, cluster: null }) })).blockers
+    ).toEqual([{ code: "district_missing", message: "The district is not set" }])
+    expect(assertPublishable(input({ details: details({ cluster: "Nanoor" }) })).blockers).toEqual(
+      []
+    )
   })
 
   it("counts a photograph whose note has empty alt text as having none", () => {

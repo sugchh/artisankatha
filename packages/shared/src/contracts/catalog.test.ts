@@ -1,12 +1,20 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  CATALOG_FACET_PHOTOS,
   CATALOG_PAGE_SIZE,
   CatalogCard,
+  CatalogProductResponse,
   CatalogQuery,
   CatalogResult,
   ProductHandle,
 } from "./catalog"
+
+// The old store's contracts/catalog.test.ts. Its case of a craft page's sold pieces is gone, with
+// the option it read: a craft's page lists only the pieces that can be bought, as every listing
+// does (the owner's decision of 15 December 2026). So is its line of pieces asked for by handle,
+// which nothing asks (ADR 0114). A card names its piece's district and no confidence in it, since a
+// saved fact is the owner's word (ADR 0112).
 
 describe("CatalogQuery", () => {
   it.skip("slice 72: defaults to the first page of the newest pieces with nothing applied", () => {
@@ -14,42 +22,18 @@ describe("CatalogQuery", () => {
       craft: [],
       type: [],
       price: [],
-      handle: [],
       id: [],
-      sold: "hidden",
       sort: "newest",
       page: 1,
     })
     expect(CATALOG_PAGE_SIZE).toBe(24)
   })
 
-  it.skip("slice 41: lists sold pieces last only in one craft's scope (ADR-146)", () => {
-    // @ts-expect-error slice 41 brings a craft page's sold pieces
-    expect(CatalogQuery.parse({ craft: "dokra", sold: "last" }).sold).toBe("last")
-    expect(
-      CatalogQuery.parse({ craft: "dokra", sold: "last", type: "figurine", price: "under-1000" })
-    ).toMatchObject({ craft: ["dokra"], sold: "last" })
-    // Categories, search, the whole shop and a list of handles leave sold pieces out.
-    for (const outside of [
-      { sold: "last" },
-      { sold: "last", craft: ["dokra", "kantha"] },
-      { sold: "last", craft: "dokra", category: "art" },
-      { sold: "last", craft: "dokra", q: "owl" },
-      { sold: "last", craft: "dokra", handle: "dokra-owl" },
-      { sold: "last", craft: "dokra", id: "prod_01JOWL" },
-    ]) {
-      expect(CatalogQuery.safeParse(outside).success, JSON.stringify(outside)).toBe(false)
-    }
-    expect(CatalogQuery.safeParse({ craft: "dokra", sold: "first" }).success).toBe(false)
-  })
-
-  it.skip("slice 41: reads a repeated parameter as one value or many, as the query parser hands it over", () => {
-    // @ts-expect-error slice 41 brings the craft facet
+  it("reads a repeated parameter as one value or many, as the query parser hands it over", () => {
     expect(CatalogQuery.parse({ craft: "kantha" }).craft).toEqual(["kantha"])
-    // @ts-expect-error slice 41 brings the craft facet
     expect(CatalogQuery.parse({ craft: ["kantha", "dokra"] }).craft).toEqual(["kantha", "dokra"])
-    expect(CatalogQuery.parse({ handle: ["a", "b"], page: "3", sort: "price_asc" })).toMatchObject({
-      handle: ["a", "b"],
+    expect(CatalogQuery.parse({ type: ["a", "b"], page: "3", sort: "price_asc" })).toMatchObject({
+      type: ["a", "b"],
       page: 3,
       sort: "price_asc",
     })
@@ -66,7 +50,7 @@ describe("CatalogQuery", () => {
     expect(CatalogQuery.safeParse({ id: "" }).success).toBe(false)
   })
 
-  it.skip("slice 41: refuses an unknown sort, a page below one and an empty facet value", () => {
+  it("refuses an unknown sort, a page below one and an empty facet value", () => {
     expect(CatalogQuery.safeParse({ sort: "popular" }).success).toBe(false)
     expect(CatalogQuery.safeParse({ page: "0" }).success).toBe(false)
     expect(CatalogQuery.safeParse({ page: "x" }).success).toBe(false)
@@ -81,12 +65,7 @@ const card = {
   subtitle: null,
   image: { url: "https://media.example/1.webp", alt: "Indigo Kantha saree, spread out" },
   craft: { handle: "kantha", name: "Kantha" },
-  place: {
-    district: "Birbhum",
-    state_code: "in-wb",
-    state_name: "West Bengal",
-    origin_confidence: "craft_association",
-  },
+  district: "Birbhum",
   price_paise: 320000,
   stock_nature: "small_batch",
   is_assorted: false,
@@ -122,11 +101,11 @@ describe("CatalogCard and CatalogResult", () => {
       applied: {
         q: null,
         category: null,
+        in_craft: null,
         craft: [],
         type: [],
         price: [],
         batch: null,
-        handle: [],
         id: [],
         sort: "newest",
       },
@@ -135,7 +114,7 @@ describe("CatalogCard and CatalogResult", () => {
     expect(CatalogResult.parse(result)).toEqual(result)
   })
 
-  it.skip("slice 41: carries on each craft and type value its newest listed pieces' photographs, at most ten, and none on a price band", () => {
+  it("carries on each craft and type value its newest listed pieces' photographs, at most ten, and none on a price band", () => {
     const photo = (n: number) => ({ url: `https://media.example/${n}.webp`, alt: `Piece ${n}` })
     const facets = {
       craft: [{ key: "kantha", label: "Kantha", count: 1, images: [card.image] }],
@@ -146,7 +125,6 @@ describe("CatalogCard and CatalogResult", () => {
     expect(parse(facets).success).toBe(true)
     // Enough for the home's craft tiles to pass over the plate's three and
     // Just in's six (#234).
-    // @ts-expect-error slice 41 brings each value's photographs
     expect(CATALOG_FACET_PHOTOS).toBe(10)
     const most = Array.from({ length: 10 }, (_, index) => photo(index))
     expect(parse({ ...facets, craft: [{ ...facets.craft[0], images: most }] }).success).toBe(true)
@@ -168,7 +146,7 @@ describe("CatalogCard and CatalogResult", () => {
     )
   })
 
-  it.skip("slice 41: takes a facet value with no pieces, and an item type with its plural or none (ADR-150)", () => {
+  it("takes a facet value with no pieces, and an item type with its plural or none (ADR-150)", () => {
     const facets = CatalogResult.shape.facets.parse({
       craft: [{ key: "dokra", label: "Dokra", count: 0, images: [] }],
       type: [
@@ -177,7 +155,6 @@ describe("CatalogCard and CatalogResult", () => {
       ],
       price: [{ key: "10000-and-over", label: "₹10,000 and over", count: 0 }],
     })
-    // @ts-expect-error slice 41 brings an item type's plural
     expect(facets.type.map((value) => [value.count, value.plural])).toEqual([
       [9, "diaries"],
       [0, null],
@@ -207,15 +184,22 @@ describe("ProductHandle", () => {
   })
 })
 
-// The store's own cases, for the contract as lessons 103 and 108 bring it: a listing scoped by
-// category or arrival batch, item type and price band, in one of three orders, a page at a time. The old cases above run once
-// their slices add the crafts (41) and the pieces a post names (72), each with their keys.
-describe("the catalogue contract before the crafts", () => {
-  // The old card's craft and place wait for slice 41, and its subtitle for a card that shows it.
-  const { craft, place, subtitle, ...today } = card
+// The store's own cases, for the contract as lessons 103, 108 and 112 bring it: a listing scoped by
+// category, arrival batch or craft, filtered by craft, item type and price band, in one of three
+// orders, a page at a time. The old cases above that wait run once slice 72 adds the pieces a post
+// names.
+describe("the store's own catalogue contract", () => {
+  // The old card's subtitle waits for a card that shows it.
+  const { subtitle, ...today } = card
 
   it("defaults to the first page of the whole stall, newest first, with nothing applied", () => {
-    expect(CatalogQuery.parse({})).toEqual({ type: [], price: [], sort: "newest", page: 1 })
+    expect(CatalogQuery.parse({})).toEqual({
+      craft: [],
+      type: [],
+      price: [],
+      sort: "newest",
+      page: 1,
+    })
   })
 
   it("reads a repeated parameter as one value or many, and a page from its digits", () => {
@@ -226,6 +210,7 @@ describe("the catalogue contract before the crafts", () => {
     })
     expect(CatalogQuery.parse({ category: "textiles", page: "3", sort: "price_asc" })).toEqual({
       category: "textiles",
+      craft: [],
       type: [],
       price: [],
       sort: "price_asc",
@@ -252,6 +237,18 @@ describe("the catalogue contract before the crafts", () => {
     })
     expect(CatalogQuery.safeParse({ category: "a".repeat(101) }).success).toBe(false)
     expect(CatalogQuery.safeParse({ type: "b".repeat(101) }).success).toBe(false)
+    expect(CatalogQuery.safeParse({ craft: keys(21) }).success).toBe(false)
+  })
+
+  it("takes one craft as the listing's scope, apart from the crafts ticked in its filters", () => {
+    expect(CatalogQuery.parse({ in_craft: "dokra", type: "figurine" })).toMatchObject({
+      in_craft: "dokra",
+      craft: [],
+      type: ["figurine"],
+    })
+    expect(CatalogQuery.safeParse({ in_craft: " " }).success).toBe(false)
+    expect(CatalogQuery.safeParse({ in_craft: "a".repeat(101) }).success).toBe(false)
+    expect(CatalogQuery.safeParse({ in_craft: ["dokra", "kantha"] }).success).toBe(false)
   })
 
   it("refuses a handle longer than 100 characters", () => {
@@ -269,7 +266,8 @@ describe("the catalogue contract before the crafts", () => {
       page_size: 24,
       page_count: 1,
       facets: {
-        type: [{ key: "saree", label: "Saree", count: 1 }],
+        craft: [{ key: "kantha", label: "Kantha", count: 1, images: [card.image] }],
+        type: [{ key: "saree", label: "Saree", count: 1, images: [], plural: "sarees" }],
         price: [{ key: "3000-9999", label: "₹3,000 to ₹9,999", count: 1 }],
       },
       batches: [
@@ -281,7 +279,15 @@ describe("the catalogue contract before the crafts", () => {
           count: 1,
         },
       ],
-      applied: { category: null, type: [], price: [], batch: null, sort: "newest" },
+      applied: {
+        category: null,
+        batch: null,
+        in_craft: null,
+        craft: [],
+        type: [],
+        price: [],
+        sort: "newest",
+      },
     }
     expect(CatalogResult.parse(result)).toEqual(result)
   })
@@ -290,6 +296,26 @@ describe("the catalogue contract before the crafts", () => {
     expect(CatalogQuery.parse({ batch: "arrived-kantha" }).batch).toBe("arrived-kantha")
     expect(CatalogQuery.safeParse({ batch: " " }).success).toBe(false)
     expect(CatalogQuery.safeParse({ batch: "a".repeat(101) }).success).toBe(false)
+  })
+
+  it("refuses a card that names no craft or no district", () => {
+    const { craft, district, ...nowhere } = today
+    expect(CatalogCard.safeParse({ ...nowhere, craft }).success).toBe(false)
+    expect(CatalogCard.safeParse({ ...nowhere, district }).success).toBe(false)
+    expect(CatalogCard.safeParse({ ...today, district: null }).success).toBe(false)
+  })
+
+  it("names the place a piece comes from on its page: its state, its district and, if known, its village or cluster", () => {
+    const facts = CatalogProductResponse.shape.facts.pick({
+      state_code: true,
+      state_name: true,
+      district: true,
+      cluster: true,
+    })
+    const place = { state_code: "in-wb", state_name: "West Bengal", district: "Birbhum" }
+    expect(facts.parse({ ...place, cluster: "Nanoor" }).cluster).toBe("Nanoor")
+    expect(facts.parse({ ...place, cluster: null }).cluster).toBeNull()
+    expect(facts.safeParse({ ...place, cluster: null, district: null }).success).toBe(false)
   })
 
   it("refuses a card whose arrival day is not a day", () => {

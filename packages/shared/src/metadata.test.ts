@@ -243,18 +243,26 @@ describe("TypeMetaV1 and readTypeMeta", () => {
     expect(readTypeMeta({ sku_code: "SAR" })).toBeUndefined()
   })
 
-  it.skip("slice 42: keeps the item type's plural in lower case, and reads a blank or odd one as none without losing the code", () => {
+  it("keeps the item type's plural in lower case, and reads a blank or odd one as none without losing the code", () => {
     expect(readTypeMeta({ v: 1, sku_code: "DIA", plural: "diaries" })).toEqual({
       v: 1,
       sku_code: "DIA",
       plural: "diaries",
     })
-    // @ts-expect-error slice 42 brings an item type's plural
     expect(readTypeMeta({ v: 1, sku_code: "SPC", plural: " Spectacle Cases " })?.plural).toBe(
       "spectacle cases"
     )
     expect(readTypeMeta({ v: 1, sku_code: "DIA", plural: "  " })).toEqual({ v: 1, sku_code: "DIA" })
     expect(readTypeMeta({ v: 1, sku_code: "DIA", plural: 2 })).toEqual({ v: 1, sku_code: "DIA" })
+  })
+
+  it("reads a plural of 60 characters at most, and a longer one as none", () => {
+    const plural = "x".repeat(60)
+    expect(readTypeMeta({ v: 1, sku_code: "DIA", plural })?.plural).toBe(plural)
+    expect(readTypeMeta({ v: 1, sku_code: "DIA", plural: `${plural}x` })).toEqual({
+      v: 1,
+      sku_code: "DIA",
+    })
   })
 })
 
