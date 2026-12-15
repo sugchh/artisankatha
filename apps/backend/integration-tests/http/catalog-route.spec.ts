@@ -165,6 +165,7 @@ medusaIntegrationTestRunner({
           ["10000-and-over", 0],
         ])
         expect(result.applied).toEqual({
+          q: null,
           category: null,
           batch: null,
           in_craft: null,
@@ -208,6 +209,7 @@ medusaIntegrationTestRunner({
         expect(handlesOf(await read("?sort=price_desc"))).toEqual(["kantha-saree", "dokra-owl"])
         expect(await read("?page=2")).toMatchObject({ cards: [], total: 2, page: 2 })
         expect((await read("?category=art&type=figurine&sort=price_asc")).applied).toEqual({
+          q: null,
           category: "art",
           batch: null,
           in_craft: null,
@@ -239,8 +241,22 @@ medusaIntegrationTestRunner({
         ])
       })
 
+      // The store's own (ADR 0123): the old search read none of the three.
+      it("searches a piece's kind, its materials and its state too, and finds nothing for a word no piece holds", async () => {
+        expect(handlesOf(await read("?q=textiles"))).toEqual(["kantha-saree"])
+        expect(handlesOf(await read("?q=brass"))).toEqual(["dokra-owl"])
+        expect(handlesOf(await read("?q=west%20bengal"))).toEqual(["dokra-owl", "kantha-saree"])
+        expect(await read("?q=ajrak")).toMatchObject({
+          total: 0,
+          did_you_mean: null,
+          applied: { q: "ajrak" },
+        })
+      })
+
       it("refuses a malformed query with 400", async () => {
         for (const query of [
+          "q=",
+          `q=${"a".repeat(121)}`,
           "sort=popular",
           "page=0",
           "page=x",

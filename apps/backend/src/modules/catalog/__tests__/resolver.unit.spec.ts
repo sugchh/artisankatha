@@ -16,7 +16,6 @@ import {
   searchPieces,
   similarTo,
 } from "../resolver"
-// @ts-expect-error slice 42 brings the search text
 import { searchTextOf, type ShownPiece } from "../shape"
 import { NOTHING_SOLD } from "../sales"
 
@@ -42,15 +41,16 @@ type PieceOptions = {
   batch?: { handle: string; title: string; arrived_on: string }
   district?: string
   sku?: string
+  /** Its materials in words; by default textile. */
+  materials?: readonly string[]
   /** The piece's first photograph; by default one named for its handle. */
   image?: { url: string; alt: string } | null
 }
 
 const photo = (handle: string) => ({ url: `https://media.localhost/${handle}.webp`, alt: handle })
 
-// The store's builder leaves the search text empty until slice 42 brings it (ADR 0110), and the
-// cases that read it wait. The old case of specific pieces by handle is gone: nothing in the old
-// store asks the catalogue for pieces by handle (ADR 0114). So are the cases of a craft page's sold
+// The old case of specific pieces by handle is gone: nothing in the old store asks the catalogue
+// for pieces by handle (ADR 0114). So are the cases of a craft page's sold
 // pieces: a craft's page lists only what can be bought, as every listing does (the owner's decision
 // of 15 December 2026). A craft's page asks with `in_craft`, the listing's scope.
 function piece(options: PieceOptions): ShownPiece {
@@ -82,17 +82,18 @@ function piece(options: PieceOptions): ShownPiece {
     type: { key: slug, label: options.type, plural },
     categories,
     batch,
-    // @ts-expect-error slice 42 brings the search text
-    search_text:
-      searchTextOf?.({
-        title: options.title,
-        subtitle: null,
-        craft,
-        type: { value: options.type, plural },
-        district,
-        cluster: null,
-        skus: options.sku ? [options.sku] : [],
-      }) ?? "",
+    search_text: searchTextOf({
+      title: options.title,
+      subtitle: null,
+      craft,
+      type: { value: options.type, plural },
+      kinds: categories,
+      materials: options.materials ?? ["textile"],
+      state: "West Bengal",
+      district,
+      cluster: null,
+      skus: options.sku ? [options.sku] : [],
+    }),
     product: {
       handle: options.handle,
       title: options.title,
@@ -130,7 +131,7 @@ function piece(options: PieceOptions): ShownPiece {
       returnable: true,
       making_method: null,
       loom_type: null,
-      materials: ["textile"],
+      materials: [...(options.materials ?? ["textile"])],
       specs: [{ term: "Length", value: "30", unit: "cm" }],
       care_text: null,
       gst_rate_class: "flat_5",
@@ -275,6 +276,7 @@ describe("resolveCatalog", () => {
       { ...AUGUST, note: null, count: 2 },
     ])
     expect(result.applied).toEqual({
+      q: null,
       category: null,
       batch: null,
       in_craft: null,
@@ -512,7 +514,7 @@ describe("resolveCatalog", () => {
     expect(handles(resolveCatalog(pieces, query({ sort: "price_desc" })))[0]).toBe("sabai-basket")
   })
 
-  it.skip("slice 42: searches title, craft names and aliases, item type, district and SKU, folding case and accents", () => {
+  it("searches title, craft names and aliases, item type, district and SKU, folding case and accents", () => {
     expect(handles(resolveCatalog(pieces, query({ q: "Dhokra" })))).toEqual(["bell-metal-owl"])
     expect(handles(resolveCatalog(pieces, query({ q: "cushion" })))).toEqual(["red-cushion"])
     expect(handles(resolveCatalog(pieces, query({ q: "Bankura" })))).toEqual(["bell-metal-owl"])
@@ -520,18 +522,14 @@ describe("resolveCatalog", () => {
       "indigo-saree",
     ])
     expect(handles(resolveCatalog(pieces, query({ q: "Kāntha saree" })))).toEqual(["indigo-saree"])
-    // @ts-expect-error slice 42 brings the search
     expect(resolveCatalog(pieces, query({ q: "Dhokra" })).applied.q).toBe("Dhokra")
   })
 
-  it.skip("slice 42: offers a craft for a misspelt empty search and nothing otherwise", () => {
+  it("offers a craft for a misspelt empty search and nothing otherwise", () => {
     const missed = resolveCatalog(pieces, query({ q: "kanta" }))
     expect(missed.total).toBe(0)
-    // @ts-expect-error slice 42 brings the search
     expect(missed.did_you_mean).toBe("Kantha")
-    // @ts-expect-error slice 42 brings the search
     expect(resolveCatalog(pieces, query({ q: "ajrak" })).did_you_mean).toBeNull()
-    // @ts-expect-error slice 42 brings the search
     expect(resolveCatalog(pieces, query({ q: "kantha" })).did_you_mean).toBeNull()
   })
 
@@ -586,7 +584,7 @@ describe("search in an item type's plural, a common spelling or a craft's native
   ]
   const found = (q: string) => handles(resolveCatalog(stall, query({ q })))
 
-  it.skip("slice 42: finds an item type by the plural its record names, as by its singular", () => {
+  it("finds an item type by the plural its record names, as by its singular", () => {
     expect(found("saree")).toEqual(["kantha-saree"])
     expect(found("sarees")).toEqual(["kantha-saree"])
     expect(found("diary")).toEqual(["kantha-diary"])
@@ -595,7 +593,7 @@ describe("search in an item type's plural, a common spelling or a craft's native
     expect(found("Kantha diaries")).toEqual(["kantha-diary"])
   })
 
-  it.skip("slice 42: finds a piece by a common spelling of its item type: sari and saris as saree, jewelry as jewellery", () => {
+  it("finds a piece by a common spelling of its item type: sari and saris as saree, jewelry as jewellery", () => {
     expect(found("sari")).toEqual(["kantha-saree"])
     expect(found("Saris")).toEqual(["kantha-saree"])
     expect(found("jewellery")).toEqual(["dokra-set"])
@@ -603,29 +601,83 @@ describe("search in an item type's plural, a common spelling or a craft's native
     expect(found("dokra jewelry")).toEqual(["dokra-set"])
   })
 
-  it.skip("slice 42: finds a craft's pieces by its native name", () => {
+  it("finds a craft's pieces by its native name", () => {
     expect(found("কাঁথা")).toEqual(["kantha-saree", "kantha-diary"])
     expect(found("ডোকরা")).toEqual(["dokra-set", "dokra-owl"])
     expect(found("কথা")).toEqual([])
   })
 
-  it.skip("slice 42: offers no craft for a word that names an item type, so sari never suggests Sabai", () => {
-    // @ts-expect-error slice 42 brings the search
+  it("offers no craft for a word that names an item type, so sari never suggests Sabai", () => {
     expect(resolveCatalog(stall, query({ q: "sari" })).did_you_mean).toBeNull()
     const noSarees = stall.filter((candidate) => candidate.card.handle !== "kantha-saree")
     const sari = resolveCatalog(noSarees, query({ q: "sari" }))
     expect(sari.total).toBe(0)
-    // @ts-expect-error slice 42 brings the search
     expect(sari.did_you_mean).toBeNull()
   })
 
-  it.skip("slice 42: weighs a craft for the words beside an item type's", () => {
+  it("weighs a craft for the words beside an item type's", () => {
     const missed = resolveCatalog(stall, query({ q: "kanta saree" }))
     expect(missed.total).toBe(0)
-    // @ts-expect-error slice 42 brings the search
     expect(missed.did_you_mean).toBe("Kantha")
-    // @ts-expect-error slice 42 brings the search
     expect(resolveCatalog(stall, query({ q: "sabai sarees" })).did_you_mean).toBeNull()
+  })
+})
+
+// The store's own: a search also reads a piece's kind, its materials and its state (the owner's
+// decision of 15 December 2026, ADR 0123). The old one found nothing for a kind of piece that the
+// header's navigation names.
+describe("search in what the old store's left out", () => {
+  const stall = [
+    pieceAt("kantha-saree", "2026-09-25T10:00:00Z"),
+    pieceAt("fish-tray", "2026-09-24T10:00:00Z", {
+      title: "Colourful fish motif tray",
+      craft: "pattachitra",
+      type: "Tray",
+      category: "home and living",
+      materials: ["wood", "paint"],
+      district: "Paschim Medinipur",
+    }),
+  ]
+  const search = (q: string) => resolveCatalog(stall, query({ q }))
+
+  it("finds a piece by its kind, its materials and its state, alone or beside another word", () => {
+    expect(handles(search("textiles"))).toEqual(["kantha-saree"])
+    expect(handles(search("wood"))).toEqual(["fish-tray"])
+    expect(handles(search("wood tray"))).toEqual(["fish-tray"])
+    expect(handles(search("Bengal"))).toEqual(["kantha-saree", "fish-tray"])
+    expect(handles(search("wood saree"))).toEqual([])
+  })
+
+  it("finds a craft by a whole word of its other names, so a basket is no tray of basketry", () => {
+    const sabai = [
+      pieceAt("sabai-tray", "2026-09-25T10:00:00Z", { craft: "sabai", type: "Tray" }),
+      pieceAt("sabai-basket", "2026-09-24T10:00:00Z", { craft: "sabai", type: "Basket" }),
+    ]
+    const sabaiFor = (q: string) => handles(resolveCatalog(sabai, query({ q })))
+    expect(sabaiFor("basket")).toEqual(["sabai-basket"])
+    expect(sabaiFor("basketry")).toEqual(["sabai-tray", "sabai-basket"])
+    expect(sabaiFor("babui tray")).toEqual(["sabai-tray"])
+  })
+
+  it("finds nothing for a search with no word in it, where the old one listed the whole stall", () => {
+    for (const q of ["!!!", "😀"]) {
+      expect(search(q)).toMatchObject({ total: 0, did_you_mean: null, applied: { q } })
+    }
+  })
+
+  it("weighs a craft only for the words that no piece holds", () => {
+    expect(search("kanta wood").did_you_mean).toBe("Kantha")
+    expect(search("wood saree").did_you_mean).toBeNull()
+    expect(resolveCatalog(stall, query()).did_you_mean).toBeNull()
+  })
+
+  it("offers no craft whose last piece has sold, since its search would find nothing too", () => {
+    const sold = stall.map((each) =>
+      each.card.craft.handle === "kantha"
+        ? { ...each, card: { ...each.card, availability: "sold_out" as const } }
+        : each
+    )
+    expect(resolveCatalog(sold, query({ q: "kanta" })).did_you_mean).toBeNull()
   })
 })
 
@@ -674,7 +726,7 @@ describe("resolveCatalog in a craft's scope", () => {
     expect(craftPage).toMatchObject({ total: 2, applied: { in_craft: "dokra", craft: [] } })
   })
 
-  it.skip("slice 42: leaves sold pieces out of a search", () => {
+  it("leaves sold pieces out of a search", () => {
     expect(handles(resolveCatalog(record, query({ q: "dokra" })))).toEqual([
       "dokra-horse",
       "dokra-owl",
@@ -918,6 +970,7 @@ function own(handle: string, newest: number, options: OwnOptions = {}): ShownPie
     type: options.type ? { ...options.type, plural: null } : null,
     categories: options.categories ?? [],
     batch: null,
+    search_text: "",
     // A piece's page parts, which no listing reads.
     product: {
       handle,
@@ -1151,6 +1204,7 @@ describe("resolveCatalog's filters and facets over the store's own stall", () =>
     expect(cardHandles(result)).toEqual(["jamdani-saree"])
     expect(result).toMatchObject({ total: 1, page_count: 1 })
     expect(result.applied).toEqual({
+      q: null,
       category: null,
       batch: null,
       in_craft: null,

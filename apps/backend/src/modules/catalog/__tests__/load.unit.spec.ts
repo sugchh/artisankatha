@@ -70,6 +70,7 @@ function shown(handle: string): ShownPiece {
     type: { key: "figurine", label: "Figurine", plural: "figurines" },
     categories: ["art"],
     batch: null,
+    search_text: "",
     product: {
       handle,
       title: handle,
