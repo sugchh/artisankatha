@@ -14,10 +14,10 @@ import { redisClient } from "../../lib/redis"
 // has 5 seconds; a 408, 429, 5xx or a failed attempt gets one retry, and a 401 a fresh login and
 // one repeat. Calls at the same time share one login, and a refused login isn't repeated for 15
 // minutes, since Shiprocket blocks an API user after too many failed ones. A log line carries a
-// fixed label alone: never the credentials, a PIN code or the address. A 404 (or an empty list of
-// couriers) is Shiprocket's no. Any other refusal, a 2xx with nothing to read, or a cache that
-// fails is no answer, so neither a bad day at Shiprocket nor a Redis outage ever says the store
-// doesn't deliver somewhere.
+// fixed label alone: never the credentials, a PIN code or the address. A 404, in the status or
+// inside a 200's body, or an empty list of couriers, is Shiprocket's no. Any other refusal, a 2xx
+// with nothing to read, or a cache that fails is no answer, so neither a bad day at Shiprocket nor
+// a Redis outage ever says the store doesn't deliver somewhere.
 
 /** Shiprocket's API. The tests give the client another address. */
 export const SHIPROCKET_API = "https://apiv2.shiprocket.in/v1/external"
@@ -114,6 +114,11 @@ const Courier = z.object({
   estimated_delivery_days: z.coerce.string().catch(""),
 })
 
+// A PIN code no courier serves: the live API answers 200, with the 404 in its body.
+const NoCourier = z.object({ status: z.literal(404) })
+// A PIN code the directory doesn't know: the live API answers 500, and its collection shows a 403.
+const UnknownPostcode = z.object({ message: z.string().regex(/not found for/i) })
+
 const DEFAULT_TIMEOUT_MS = 5_000
 const RETRY_STATUSES = new Set([408, 429])
 const REFUSED_LOGIN_MS = 15 * 60_000
@@ -163,27 +168,30 @@ export function createShiprocketClient(deps: ShiprocketClientDeps): ShiprocketLo
    * One request: an answer, or nothing after a failed network or the timeout, as for a 5xx. A
    * redirect fails it too, so the login's body is never sent on to another address.
    */
-  function fetchOnce(call: Call, url: URL, init: RequestInit): Promise<Response | undefined> {
+  async function fetchOnce(call: Call, url: URL, init: RequestInit): Promise<Reply | undefined> {
     const signal = AbortSignal.timeout(timeoutMs)
-    return doFetch(url, { ...init, redirect: "error", signal }).catch(() => {
+    const response = await doFetch(url, { ...init, redirect: "error", signal }).catch(() => {
       warn(call, "network failure")
       return undefined
     })
+    if (!response) return undefined
+    return { status: response.status, body: await response.json().catch(() => undefined) }
   }
 
-  const transient = (response: Response | undefined) =>
-    response === undefined || response.status >= 500 || RETRY_STATUSES.has(response.status)
-  const outcome = (response: Response | undefined) => response?.status ?? "failure"
+  const transient = (call: Call, reply: Reply | undefined) =>
+    reply === undefined ||
+    ((reply.status >= 500 || RETRY_STATUSES.has(reply.status)) && !isUnknownPostcode(call, reply))
+  const outcome = (reply: Reply | undefined) => reply?.status ?? "failure"
 
   /** A request with its one retry: the answer, or `unavailable`. */
   async function send(call: Call, url: URL, init: RequestInit): Promise<Reply> {
-    let response = await fetchOnce(call, url, init)
-    if (transient(response)) {
-      warn(call, `retry after ${outcome(response)}`)
-      response = await fetchOnce(call, url, init)
+    let reply = await fetchOnce(call, url, init)
+    if (transient(call, reply)) {
+      warn(call, `retry after ${outcome(reply)}`)
+      reply = await fetchOnce(call, url, init)
     }
-    if (response === undefined || transient(response)) throw unavailable(call, outcome(response))
-    return { status: response.status, body: await response.json().catch(() => undefined) }
+    if (reply === undefined || transient(call, reply)) throw unavailable(call, outcome(reply))
+    return reply
   }
 
   const credentialsRefused = () =>
@@ -220,7 +228,8 @@ export function createShiprocketClient(deps: ShiprocketClientDeps): ShiprocketLo
 
   /**
    * A lookup with the kept token, or a fresh login, and on a 401 a fresh login and one repeat. A
-   * 404 is an answer the caller reads; any other refusal is `unavailable`.
+   * 404, or the directory's words for a PIN code it doesn't know, is an answer the caller reads; any
+   * other refusal is `unavailable`.
    */
   async function get(call: Call, path: string, params: Record<string, string>): Promise<Reply> {
     const url = new URL(`${deps.baseUrl}${path}`)
@@ -237,8 +246,8 @@ export function createShiprocketClient(deps: ShiprocketClientDeps): ShiprocketLo
         throw new ShiprocketError("unauthenticated", "the courier API refused the fresh token")
       }
     }
-    if (reply.status >= 300 && reply.status !== 404) throw unavailable(call, reply.status)
-    return reply
+    if (reply.status < 300 || reply.status === 404 || isUnknownPostcode(call, reply)) return reply
+    throw unavailable(call, reply.status)
   }
 
   return {
@@ -247,12 +256,12 @@ export function createShiprocketClient(deps: ShiprocketClientDeps): ShiprocketLo
       const hit = await cachedAnswer(key, PostcodeDetails.nullable())
       if (hit !== undefined) return hit
 
-      const { status, body } = await get("postcode", "/open/postcode/details", { postcode: pin })
-      if (status === 404) {
+      const reply = await get("postcode", "/open/postcode/details", { postcode: pin })
+      if (reply.status === 404 || isUnknownPostcode("postcode", reply)) {
         await remember(key, JSON.stringify(null), SHIPROCKET_CACHE.unknownPostcodeTtlSeconds)
         return null
       }
-      const answer = PostcodeAnswer.safeParse(body)
+      const answer = PostcodeAnswer.safeParse(reply.body)
       if (!answer.success) return null
       const { state, city } = answer.data.postcode_details
       const details: PostcodeDetails = { state, district: city }
@@ -281,16 +290,25 @@ export function createShiprocketClient(deps: ShiprocketClientDeps): ShiprocketLo
   }
 }
 
+/** Whether the directory said it doesn't know the PIN code, which it words as a refusal. */
+function isUnknownPostcode(call: Call, { status, body }: Reply): boolean {
+  return (
+    call === "postcode" &&
+    (status === 403 || status === 500) &&
+    UnknownPostcode.safeParse(body).success
+  )
+}
+
 /**
- * Shiprocket's answer about a delivery PIN: a 404, or a 2xx whose list of couriers is there and
- * empty, is no courier; a list with couriers is read for each one's cash flag and its estimate in
- * days. A 2xx without the list (a body that won't read, a 204, a page served with a 200, a shape the
- * store doesn't know) is no answer.
+ * Shiprocket's answer about a delivery PIN: a 404, also one inside a 200's body, or a 2xx whose list
+ * of couriers is there and empty, is no courier; a list with couriers is read for each one's cash
+ * flag and its estimate in days. A 2xx with neither (a body that won't read, a 204, a page served
+ * with a 200, a shape the store doesn't know) is no answer.
  */
 function readServiceability(status: number, body: unknown): Serviceability | undefined {
   if (status === 404) return { serviceable: false }
   const list = CourierList.safeParse(body)
-  if (!list.success) return undefined
+  if (!list.success) return NoCourier.safeParse(body).success ? { serviceable: false } : undefined
   const couriers = list.data.data.available_courier_companies
   if (couriers.length === 0) return { serviceable: false }
 
