@@ -154,14 +154,29 @@ export function DetailsForm({
             onValueChange={(value) =>
               setDetails({ craft_key: value as ProductDetails["craft_key"] })
             }
-            className="grid grid-cols-1 gap-2 md:grid-cols-2"
+            className="grid grid-cols-1 gap-x-2 gap-y-3 md:grid-cols-2"
           >
+            {/* A supplier's bill may spell a craft another way, so each shows its other
+                spellings. */}
             {CRAFTS.map((craft) => (
-              <div key={craft.handle} className="flex items-center gap-x-2">
-                <RadioGroup.Item id={`ld-craft-${craft.handle}`} value={craft.handle} />
-                <Label htmlFor={`ld-craft-${craft.handle}`} size="small">
-                  {craft.name}
-                </Label>
+              <div key={craft.handle} className="flex items-start gap-x-2">
+                <RadioGroup.Item
+                  id={`ld-craft-${craft.handle}`}
+                  value={craft.handle}
+                  aria-describedby={`ld-craft-${craft.handle}-also`}
+                />
+                <div>
+                  <Label htmlFor={`ld-craft-${craft.handle}`} size="small">
+                    {craft.name}
+                  </Label>
+                  <Text
+                    id={`ld-craft-${craft.handle}-also`}
+                    size="xsmall"
+                    className="text-ui-fg-subtle"
+                  >
+                    {craft.aliases.join(", ")}
+                  </Text>
+                </div>
               </div>
             ))}
           </RadioGroup>
