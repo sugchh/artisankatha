@@ -8,10 +8,9 @@ import {
 import { bodyOf, formOf, labelOf, problemsOf, summaryOf } from "../listing-form"
 
 // The old store's test of the facts form's state. A saved fact is the owner's word (ADR 0112), so
-// its cases about a fact's source, an owner answer and a reference are deleted, not skipped. A case
-// about facts the table doesn't hold yet waits for the slice that adds them: the place a piece
-// comes from (slice 41). The other cases are the store's own: a cleared field and a loom for the
-// facts the table holds now, what the form says before a save, and what the widget lists.
+// its cases about a fact's source, an owner answer and a reference are deleted, not skipped. The
+// other cases are the store's own: text trimmed, a loom for a handwoven piece alone, what the form
+// says before a save, and what the widget lists.
 
 const dto = (overrides: Partial<ProductDetailsDTO> = {}): ProductDetailsDTO => ({
   product_id: "prod_fan",
@@ -80,7 +79,7 @@ describe("the Listing details form", () => {
     })
   })
 
-  it.skip("slice 41: reads a cleared field as not entered and leaves out a row left blank", () => {
+  it("reads a cleared field as not entered and leaves out a row left blank", () => {
     const details = ProductDetailsV1.parse({})
     const form = {
       details: {
@@ -129,11 +128,14 @@ describe("the Listing details form", () => {
     })
   })
 
-  it("reads a cleared field as not entered and leaves out a row left blank, in the facts the table holds", () => {
+  it("posts each text field trimmed, with the notes and units that hold words", () => {
     const details = ProductDetailsV1.parse({})
     const form = {
       details: {
         ...details,
+        state_code: "in-wb",
+        district: " Paschim Medinipur ",
+        cluster: " Naya",
         assorted_note: "",
         care_text: " ",
         whats_included: {
@@ -168,6 +170,9 @@ describe("the Listing details form", () => {
     const body = ProductDetailsBody.parse(bodyOf(form, []))
 
     expect(body.details).toMatchObject({
+      state_code: "in-wb",
+      district: "Paschim Medinipur",
+      cluster: "Naya",
       assorted_note: null,
       care_text: null,
       whats_included: {
@@ -277,6 +282,9 @@ describe("what the widget lists", () => {
   it("lists every fact before the first save, each not saved", () => {
     expect(summaryOf(null, photos)).toEqual([
       { label: "Craft", value: "-" },
+      { label: "State", value: "-" },
+      { label: "District", value: "-" },
+      { label: "Cluster", value: "-" },
       { label: "What's included", value: "-" },
       { label: "Assorted design", value: "-" },
       { label: "Stock nature", value: "-" },
@@ -297,6 +305,8 @@ describe("what the widget lists", () => {
       summaryOf(
         facts({
           craft_key: "pattachitra",
+          state_code: "in-wb",
+          district: "Paschim Medinipur",
           whats_included: {
             items: [
               { quantity: 1, item: "hand fan" },
@@ -322,6 +332,9 @@ describe("what the widget lists", () => {
       )
     ).toEqual([
       { label: "Craft", value: "Pattachitra" },
+      { label: "State", value: "West Bengal" },
+      { label: "District", value: "Paschim Medinipur" },
+      { label: "Cluster", value: "-" },
       { label: "What's included", value: "1 hand fan, 2 tassel; not included: stand" },
       { label: "Assorted design", value: "No" },
       { label: "Stock nature", value: "Small batch" },
