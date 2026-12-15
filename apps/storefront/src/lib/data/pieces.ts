@@ -17,7 +17,6 @@ import { z } from "zod"
 
 import { cardPiece, toListing, type Listing, type ListingQuery } from "@/lib/catalogue"
 import { liveCraftCount, readLiveCraftRows } from "@/lib/crafts"
-import { selectPlate, type HomePlate } from "@/lib/home"
 import { isNotFound, productPath, readStore, storePath } from "@/lib/medusa/request"
 import {
   availableOf,
@@ -308,15 +307,4 @@ export async function readStock(variantIds: readonly string[]): Promise<LiveStoc
     reportFailure("stock_read_failed", error)
     return new Map()
   }
-}
-
-/**
- * The home's plate: the stall's first page, for its newest batch, and that batch's own first page,
- * two entries the shop shares. A batch is read only when the stall has one.
- */
-export async function readPlate(): Promise<HomePlate> {
-  await connection()
-  const stall = await catalogPage({})
-  const batch = stall.batches[0]
-  return selectPlate(stall, batch ? await catalogPage({ batch: batch.handle }) : null)
 }

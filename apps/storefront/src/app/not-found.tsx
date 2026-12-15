@@ -4,17 +4,17 @@ import Link from "next/link"
 import { Suspense } from "react"
 
 import { JUST_IN_ROW, JustInRow } from "@/components/editorial/just-in"
-import { KINDS, NEW_IN } from "@/components/layout/navigation"
-import { buttonVariants, pillLink } from "@/components/ui/button-variants"
+import { CRAFTS_OF_INDIA, KINDS, NEW_IN } from "@/components/layout/navigation"
+import { FLUSH, buttonVariants, pillLink } from "@/components/ui/button-variants"
 import { readNewest } from "@/lib/data/pieces"
 import { pageContainer } from "@/lib/layout"
 
 export const metadata: Metadata = { title: "Page not found" }
 
-// The ways on, in the old store's order. Crafts of India and Help and contact join with their
-// pages, so no link leads to a page this store doesn't build yet (ADR 0041). The search field
-// joins with search, and the lead's "Search the stall" with it.
-const WAYS_ON = [NEW_IN]
+// The ways on, in the old store's order. Help and contact joins with its page, so no link leads to
+// a page this store doesn't build yet (ADR 0041). The search field joins with search, and the
+// lead's "Search the stall" with it.
+const WAYS_ON = [NEW_IN, CRAFTS_OF_INDIA]
 
 /**
  * What a shopper sees at an address the store doesn't have, and for a piece it doesn't hold: what
@@ -30,7 +30,7 @@ export default function NotFound() {
         <p className="mt-4 max-w-measure text-lead text-kajal lg:mt-6">
           The link may be old, or the page may have moved. Start from one of these.
         </p>
-        <ul role="list" className="mt-6 -ml-2 flex flex-wrap gap-x-4">
+        <ul role="list" className={`mt-6 flex flex-wrap gap-x-4 ${FLUSH}`}>
           {WAYS_ON.map((way) => (
             <li key={way.label}>
               <Link href={way.href} className={buttonVariants({ variant: "link" })}>

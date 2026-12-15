@@ -15,10 +15,10 @@ import { OrderSummary } from "@/components/commerce/order-summary"
 import { ChalkAside } from "@/components/editorial/chalk-aside"
 import { JUST_IN_ROW, JustInRow } from "@/components/editorial/just-in"
 import { EmptyState } from "@/components/feedback/empty-state"
-import { NEW_IN } from "@/components/layout/navigation"
+import { CRAFTS_OF_INDIA, NEW_IN } from "@/components/layout/navigation"
 import { Photograph, type PhotoFetch } from "@/components/piece/photograph"
 import { StockMarkIcon } from "@/components/piece/stock-line"
-import { buttonVariants, rowButton } from "@/components/ui/button-variants"
+import { FLUSH, buttonVariants, flushLink, rowButton } from "@/components/ui/button-variants"
 import { FactTag } from "@/components/ui/fact-tag"
 import { Notice } from "@/components/ui/notice"
 import { checkoutPath } from "@/lib/auth-return-path"
@@ -38,6 +38,7 @@ import {
   summarySideColumn,
 } from "@/lib/layout"
 import type { Piece } from "@/lib/piece"
+import { cn } from "@/lib/utils"
 
 // A bag belongs to one shopper, so a search engine is asked to leave this page out.
 export const metadata: Metadata = { title: "Your bag", robots: { index: false, follow: false } }
@@ -93,8 +94,9 @@ const newestFetch = (index: number) => (index < 2 ? "high" : "lazy")
 /**
  * What a shopper with nothing in the bag sees (DESIGN.md, "Skeletons and empty states"): the empty
  * state, with the chalk aside over the page's one h1, one sentence and the way to the newest
- * pieces, then those pieces. A failed read of them leaves the row out, and the empty bag stays.
- * With the text enlarged on a phone, the button's side padding keeps its share of the screen.
+ * pieces, its one button, with the crafts beside it as a link; then those pieces. A failed read of
+ * them leaves the row out, and the empty bag stays. With the text enlarged on a phone, the button's
+ * side padding keeps its share of the screen.
  */
 function EmptyBag({ newest }: { newest: readonly Piece[] }) {
   return (
@@ -105,10 +107,19 @@ function EmptyBag({ newest }: { newest: readonly Piece[] }) {
         heading="Your bag is empty"
         sentence="Anything you add waits here while you look around."
         action={
-          <Link href={NEW_IN.href} className={`${buttonVariants({ size: "lg" })} ${phoneInset8}`}>
-            See the newest pieces
-            <ArrowRightIcon size={20} aria-hidden="true" focusable="false" />
-          </Link>
+          // With the text enlarged the two take a line each, and their words wrap inside the panel.
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            <Link
+              href={NEW_IN.href}
+              className={cn(buttonVariants({ size: "lg" }), "shrink", phoneInset8)}
+            >
+              See the newest pieces
+              <ArrowRightIcon size={20} aria-hidden="true" focusable="false" />
+            </Link>
+            <Link href={CRAFTS_OF_INDIA.href} className={cn(flushLink, "shrink")}>
+              Browse the crafts of India
+            </Link>
+          </div>
         }
       />
       <JustInRow pieces={newest} photoFetch={newestFetch} className="mt-12 lg:mt-16 xl:mt-24" />
@@ -146,6 +157,7 @@ function Line({ line, fetch }: { line: LineView; fetch: PhotoFetch }) {
               )}
             </h2>
             {line.option ? <p className="mt-1 text-small text-dust">{line.option}</p> : null}
+            {line.about ? <p className="mt-1 text-small text-dust">{line.about}</p> : null}
           </div>
           <div className={line.fix === null ? AMOUNT : CHANGED_AMOUNT}>
             <p className="font-bold">{line.price}</p>
@@ -336,7 +348,7 @@ function BagWithLines({
           </OrderSummary>
           {noCash ? <CashCard reason={noCash} /> : null}
           {/* On a phone the way back follows the summary. */}
-          <KeepBrowsing className="mt-6 -ml-2 md:hidden" />
+          <KeepBrowsing className={`mt-6 md:hidden ${FLUSH}`} />
         </div>
       </div>
       <BuyBar kind="total">

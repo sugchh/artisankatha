@@ -6,6 +6,7 @@ import { MobileNav } from "@/components/layout/mobile-nav"
 import { NavLinks } from "@/components/layout/nav-links"
 import { MENU_NAV, PRIMARY_NAV } from "@/components/layout/navigation"
 import { SessionLinks } from "@/components/layout/session-links"
+import { readMenuCrafts } from "@/lib/data/pieces"
 import { pageContainer } from "@/lib/layout"
 
 // The header of every page (DESIGN.md, Header): one row over a jute rule, then from 768 px the
@@ -31,7 +32,12 @@ export function SiteHeader() {
       <div className="border-b-1 border-jute">
         <div className={ROW}>
           <div className="flex lg:hidden">
-            <MobileNav items={MENU_NAV} account={<MenuAccount />} lockup={<Lockup place="menu" />}>
+            <MobileNav
+              items={MENU_NAV}
+              crafts={readMenuCrafts()}
+              account={<MenuAccount />}
+              lockup={<Lockup place="menu" />}
+            >
               <MenuIcon size={24} className="size-6" focusable="false" />
             </MobileNav>
           </div>
