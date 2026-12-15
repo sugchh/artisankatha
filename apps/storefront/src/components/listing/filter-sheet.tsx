@@ -1,3 +1,4 @@
+import { FACET_KEYS } from "@artisankatha/shared"
 import { XIcon } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { useRef, useState, type RefObject } from "react"
@@ -12,7 +13,6 @@ import {
   countAddress,
   filteredAddress,
   sameFilters,
-  showPiecesLabel,
   toggled,
   withoutBoxes,
   type AppliedFilters,
@@ -24,7 +24,7 @@ import {
 // 34 pieces"), and a Close, "Close filters", plain on a phone and ringed from 768 px. Then the
 // panel's groups in 48 px rows, scrolling: one column on a phone, two from 768 px, three from
 // 1,024 px. Then a footer under a 1 px jute rule: "Clear all filters" while anything is ticked, and
-// the one haldi button, which counts what it will show: "Show 9 pieces". A tick stays in the sheet
+// the one haldi button, which counts what it will show: "Show 9 diaries". A tick stays in the sheet
 // until the button applies it, and asks the storefront's count route how many pieces it would show
 // (ADR 0065). The button names the answer, and a polite status says it again. At zero it reads "No
 // pieces match" and does nothing. Closing the sheet any other way drops the ticks, and it opens next
@@ -35,22 +35,30 @@ import {
 /** The sheet's ticks, and what the button counts for them. */
 type Draft = Readonly<{
   filters: AppliedFilters
-  /** How many pieces the ticks would show: the last count read, or null when it couldn't be read. */
-  total: number | null
+  /** What the ticks would show: the last count read, or null when it couldn't be read. */
+  count: ListingCount | null
   /** Whether a newer count is on its way. Until it lands, the button keeps the last number. */
   counting: boolean
 }>
 
 /** Whether the count route's answer holds a count. */
 const isCount = (body: unknown): body is ListingCount =>
-  typeof body === "object" && body !== null && "total" in body && typeof body.total === "number"
+  typeof body === "object" &&
+  body !== null &&
+  "total" in body &&
+  typeof body.total === "number" &&
+  "label" in body &&
+  typeof body.label === "string"
 
-/** How many pieces a set of ticks would show, asked of the count route; null when it can't say. */
-async function readCount(address: string, signal: AbortSignal): Promise<number | null> {
+/** The button's words for a count. One the store couldn't read still applies the ticks. */
+const buttonWords = (count: ListingCount | null) => count?.label ?? "Show pieces"
+
+/** What a set of ticks would show, asked of the count route; null when it can't say. */
+async function readCount(address: string, signal: AbortSignal): Promise<ListingCount | null> {
   try {
     const response = await fetch(address, { signal })
     const body: unknown = response.ok ? await response.json() : null
-    return isCount(body) ? body.total : null
+    return isCount(body) ? body : null
   } catch {
     // A later tick stopped this request, or no answer came: the button still applies the ticks.
     return null
@@ -64,9 +72,9 @@ export function FilterSheet({
   groups,
   path,
   sort,
-  total,
+  count,
   context,
-  category,
+  scope,
   batch,
 }: FilterSheetData & {
   open: boolean
@@ -83,19 +91,19 @@ export function FilterSheet({
   const [draft, setDraft] = useState<Draft | null>(null)
   const request = useRef<AbortController | null>(null)
   const chosen = draft?.filters ?? applied
-  const anyChosen = chosen.type.length > 0 || chosen.price.length > 0
-  const shown = draft ? draft.total : total
-  const nothing = shown === 0
+  const anyChosen = FACET_KEYS.some((key) => chosen[key].length > 0)
+  const shown = draft ? draft.count : count
+  const nothing = shown?.total === 0
 
   const choose = async (filters: AppliedFilters) => {
-    setDraft({ filters, total: shown, counting: true })
+    setDraft({ filters, count: shown, counting: true })
     request.current?.abort()
     const asked = new AbortController()
     request.current = asked
-    const counted = await readCount(countAddress(category, filters), asked.signal)
+    const counted = await readCount(countAddress(scope, filters), asked.signal)
     // A later tick has asked again, or the sheet has closed: this answer names nothing.
     if (request.current !== asked) return
-    setDraft({ filters, total: counted, counting: false })
+    setDraft({ filters, count: counted, counting: false })
   }
 
   const apply = () => {
@@ -172,12 +180,12 @@ export function FilterSheet({
               onClick={apply}
               className={`${buttonVariants({ size: "lg" })} min-w-fit flex-1 md:ml-auto md:w-80 md:flex-none`}
             >
-              {showPiecesLabel(shown)}
+              {buttonWords(shown)}
             </button>
           </div>
           {/* Says the button's words once a count lands, so a screen reader hears each one. */}
           <p role="status" className="sr-only">
-            {draft && !draft.counting ? showPiecesLabel(draft.total) : ""}
+            {draft && !draft.counting ? buttonWords(draft.count) : ""}
           </p>
         </div>
       </SheetContent>

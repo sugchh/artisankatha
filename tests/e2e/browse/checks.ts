@@ -104,8 +104,10 @@ async function socialCard(page: Page) {
 // photograph, at 1200 px through the image path the CI image serves
 // photographs from (Next's optimiser; the deployed store's is the edge's),
 // with its alt text. The old store's own image sizes made it 1280 px; this
-// store keeps Next.js's, where the card is 1200 px (ADR 0104).
-export async function expectPhotographCard(page: Page, photo: Locator) {
+// store keeps Next.js's, where the card is 1200 px (ADR 0104). A piece's card
+// in a listing says nothing of its photograph, since the name beside it does,
+// so a craft's page hands over the words its social card needs instead.
+export async function expectPhotographCard(page: Page, photo: Locator, words?: RegExp) {
   const { url } = await socialCard(page)
   expect(url.pathname).toBe("/_next/image")
   expect(url.searchParams.get("w")).toBe("1200")
@@ -113,7 +115,7 @@ export async function expectPhotographCard(page: Page, photo: Locator) {
   expect(url.searchParams.get("url")).toBe(shown.searchParams.get("url"))
   await expect(page.locator('meta[property="og:image:alt"]')).toHaveAttribute(
     "content",
-    (await photo.getAttribute("alt"))!
+    words ?? (await photo.getAttribute("alt"))!
   )
 }
 

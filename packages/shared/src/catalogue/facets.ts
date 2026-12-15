@@ -44,10 +44,15 @@ function first(param: Param): string | null {
 const isSort = (value: string | null): value is CatalogSort =>
   (CATALOG_SORTS as readonly (string | null)[]).includes(value)
 
-/** A whole number of one or more, written in digits alone; 1 for anything else. */
+/**
+ * A whole number of one or more, written in digits alone; 1 for anything else. A number past the
+ * safe integers is none, since the backend refuses it (`CatalogQuery`).
+ */
 function pageOf(param: Param): number {
   const text = first(param)
-  return text !== null && /^\d+$/.test(text) && Number(text) >= 1 ? Number(text) : 1
+  if (text === null || !/^\d+$/.test(text)) return 1
+  const page = Number(text)
+  return page >= 1 && Number.isSafeInteger(page) ? page : 1
 }
 
 export function parseListingParams(params: SearchParams): ListingState {

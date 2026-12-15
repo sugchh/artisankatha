@@ -25,14 +25,15 @@ import {
 // client link and the store's own cases at the end. Some old cases change where an earlier ADR of
 // this store replaced what they pin, each said in its own comment: the gallery's status says
 // nothing as the page opens (ADR 0068), the well at 639 px is square (ADR 0070), and the bar's
-// button is in the buy row's form (ADR 0080). Since lesson 111 the delivery check runs. The rest
-// wait for their slice: the buy column under the pinned row for slice 23, and the cases that read a
-// piece's craft and place or a sold piece's way on to its craft for slice 41. The first case's Similar pieces read each card's craft
-// and place, so the store's own case for the row stands in until slice 41, as does the store's
-// own case of the gallery's dots and column, which the first case reads. The old bag.spec.ts's
+// button is in the buy row's form (ADR 0080). Since lesson 111 the delivery check runs, and since
+// lesson 112 the first case, with the piece's craft and place, and the sold turtle's page, with its
+// way on to its craft. Their lines on the returns window and the record's two last rows, which read
+// the business record, are a case of their own that waits for slice 46; the buy column under the
+// pinned row waits for slice 23. The store's own cases of the row of similar pieces and of the
+// gallery's dots and column stay for what the first case doesn't read. The old bag.spec.ts's
 // quantity case runs since lesson 80 (ADR 0084), and the store's own quantity cases stay for the
-// words beside the stepper once the bag holds some (ADR 0078). Its first drawer case reads a
-// piece's craft and place, so the store's own drawer case stands in until slice 41 (ADR 0079).
+// words beside the stepper once the bag holds some (ADR 0078). Its first drawer case opens over the
+// header's pinned row, so the store's own drawer case stands in until slice 23 (ADR 0079).
 //
 // The product journey (04 T4.5, E.4.4, E.3, E.7, E.9): the seeded pieces the
 // CI stack publishes, browsed through Caddy, in the four demo states the
@@ -98,7 +99,7 @@ async function offersOf(page: Page): Promise<Offer[]> {
   return offers["@type"] === "AggregateOffer" ? offers.offers : [offers]
 }
 
-test.skip("slice 41: a product page shows the piece, its provenance, its price and its live stock, and the option chosen", async ({
+test("a product page shows the piece, its provenance, its price and its live stock, and the option chosen", async ({
   page,
   isMobile,
 }) => {
@@ -117,7 +118,8 @@ test.skip("slice 41: a product page shows the piece, its provenance, its price a
   await expect(main.locator('[lang="hi-Latn"] + h1')).toHaveCount(1)
 
   // The provenance line: the craft links, the place is plain, and the
-  // wording says the place is the craft's association (owner decision 29).
+  // wording says the craft is the district's: no village or cluster is
+  // recorded for this piece.
   const provenance = main.locator("h1 + p")
   await expect(provenance).toHaveText("Kantha, a craft of Birbhum, West Bengal.")
   await expect(provenance.getByRole("link", { name: "Kantha" })).toHaveAttribute(
@@ -137,7 +139,9 @@ test.skip("slice 41: a product page shows the piece, its provenance, its price a
   // The piece's first photograph is its social card, in place of the brand
   // card (ADR-218, ADR-250).
   await expectPhotographCard(page, images.first())
-  await expect(main.locator("figcaption")).toHaveText(`${BATCH_CAPTION} Photo 1 of 2`)
+  // The old caption ended with the status's "Photo 1 of 2"; this store's
+  // status says nothing as the page opens (ADR 0068).
+  await expect(main.locator("figcaption")).toHaveText(BATCH_CAPTION)
   await expect(main.getByRole("button", { name: "View larger", exact: true })).toBeVisible()
   await expect(main.getByRole("button", { name: /^(Previous|Next) photo$/ })).toHaveCount(0)
   const dot = main.getByRole("button", { name: "Photo 2 of 2", exact: true })
@@ -193,22 +197,14 @@ test.skip("slice 41: a product page shows the piece, its provenance, its price a
   // The stock line gives the count, so nothing beside the quantity repeats it (ADR-244).
   await expect(main.getByText(/^\d+ available$/)).toHaveCount(0)
   await expect(addToBag(main)).toBeVisible()
-  await expect(
-    main.getByText(
-      "Cash on delivery available. Return it within 7 days of delivery and we'll pick it up free."
-    )
-  ).toBeVisible()
 
   // About this piece: the description ending with the colour note, then the
-  // facts with what's included; the delivery and seller rows closed under it.
+  // facts with what's included.
   const about = main.getByRole("region", { name: "About this piece" })
   await expect(about.getByText("Photographed in daylight against a grey card.")).toBeVisible()
   await expect(about.locator("dt", { hasText: "Saree length" })).toBeVisible()
   await expect(about.locator("dd", { hasText: "One saree." })).toBeVisible()
   await expect(about.getByRole("link", { name: "Read about Kantha" })).toHaveCount(0)
-  await expect(main.locator("details[open]")).toHaveCount(0)
-  await main.locator("summary", { hasText: "Seller details" }).click()
-  await expect(main.locator("dd", { hasText: "KANTHA-SAR-017" })).toBeVisible()
 
   // The craft passage after the record: the craft's name, its summary from
   // its content file, the link and the craft's count in the stall, before
@@ -231,16 +227,21 @@ test.skip("slice 41: a product page shows the piece, its provenance, its price a
   expect(passageBox && similarBox && passageBox.y < similarBox.y).toBe(true)
 
   // Similar pieces rank the category first, then the craft (owner decision
-  // 28): the saree's row is Textiles sarees, not the newer Kantha spectacle
-  // cases of Home and living; two on a phone, four from 1024px.
+  // 28): the saree's row is Textiles, not the newer Kantha spectacle cases of
+  // Home and living. The seed's Textiles are sarees and a bedspread, and a
+  // batch's pieces come in the order they were entered (ADR 0116), so the
+  // bedspread may stand among them, where the old case had four sarees. Every
+  // one shows at every width, two across on a phone, where the old store
+  // showed two (ADR 0073), and four from 768px.
   const similarTitles = similar.getByRole("heading", { level: 3 })
-  await expect(similarTitles).toHaveCount(isMobile ? 2 : 4)
+  await expect(similarTitles).toHaveCount(4)
   await expectCardsPerRow(similar.getByRole("article"), isMobile ? 2 : 4)
-  for (const title of await similarTitles.all()) await expect(title).toHaveText(/ Saree$/)
+  for (const title of await similarTitles.all())
+    await expect(title).toHaveText(/ (Saree|Bedspread)$/)
   // Similar pieces mix crafts and days, so each card keeps its craft and district (ADR-244).
   await expect(
     similar.getByRole("article").filter({ visible: true }).getByText(CRAFT_LINE)
-  ).toHaveCount(isMobile ? 2 : 4)
+  ).toHaveCount(4)
 
   // Product JSON-LD with one offer per variant, and the canonical without a variant.
   const offers = await offersOf(page)
@@ -251,6 +252,26 @@ test.skip("slice 41: a product page shows the piece, its provenance, its price a
   await expectCanonical(page, SAREE)
   await expectNoOverflow(page)
   await expectAccessible(page)
+})
+
+// The lines of the old first case and of the sold turtle's that read the business record: the
+// returns window, and the record's Delivery and returns and Seller details rows.
+test.skip("slice 46: a piece's page states its returns window, and its record ends with delivery and returns and the seller's details", async ({
+  page,
+}) => {
+  await page.goto(SAREE)
+  const main = page.getByRole("main")
+  await expect(
+    main.getByText(
+      "Cash on delivery available. Return it within 7 days of delivery and we'll pick it up free."
+    )
+  ).toBeVisible()
+  await expect(main.locator("details[open]")).toHaveCount(0)
+  await main.locator("summary", { hasText: "Seller details" }).click()
+  await expect(main.locator("dd", { hasText: "KANTHA-SAR-017" })).toBeVisible()
+  // A sold piece's record holds both rows too.
+  await page.goto(TURTLE)
+  await expect(page.getByRole("main").locator("details")).toHaveCount(2)
 })
 
 /** The screen's height in the gallery's band journeys. */
@@ -412,7 +433,7 @@ test("a made-to-order piece states its lead time and its terms as facts", async 
 const topsOf = (locators: readonly Locator[]) =>
   Promise.all(locators.map(async (locator) => (await locator.boundingBox())?.y ?? Number.NaN))
 
-test.skip("slice 41: a sold one-of-a-kind piece leads with having found a home over its muted price, a way on to more of its craft and its record, then similar pieces, with nothing to buy and no craft passage", async ({
+test("a sold one-of-a-kind piece leads with having found a home over its muted price, a way on to more of its craft and its record, then similar pieces, with nothing to buy and no craft passage", async ({
   page,
   isMobile,
 }) => {
@@ -441,11 +462,9 @@ test.skip("slice 41: a sold one-of-a-kind piece leads with having found a home o
     /^\d+ other Dokra pieces? (?:is|are) still in the stall\./
   )
   const about = main.getByRole("heading", { name: "About this piece", level: 2 })
-  const record = main.locator("details")
-  await expect(record).toHaveCount(2)
   const similar = main.getByRole("region", { name: "Similar pieces" })
   await expect(similar.getByRole("heading", { level: 2 })).toHaveText("Similar pieces")
-  // The row holds three or more; a phone shows its first two.
+  // The row holds three or more.
   expect(await similar.locator("article").count()).toBeGreaterThanOrEqual(3)
   // Nothing to buy, and no craft passage (ADR-153): the provenance line and
   // the note lead to the craft.
@@ -456,7 +475,7 @@ test.skip("slice 41: a sold one-of-a-kind piece leads with having found a home o
 
   // The page's order, the same at every size: the title, the stock line,
   // the price, the note's link, the record, then the similar pieces.
-  const tops = await topsOf([title, stock, price, more, about, record.last(), similar])
+  const tops = await topsOf([title, stock, price, more, about, similar])
   expect(tops).not.toContain(Number.NaN)
   expect(tops).toEqual(tops.toSorted((a, b) => a - b))
   // The record stands in the buy column, on the title's line: from 1024px
@@ -1124,9 +1143,10 @@ test("from 1024 px the buy column stands beside the gallery, 24 px under the scr
     const photos = main.getByRole("region", { name: "Photos" })
     await expect(photos).toBeVisible()
     const row = (await photos.boundingBox())!
-    const words = (await title.boundingBox())!
-    expect(words.x).toBeGreaterThan(row.x + row.width)
-    expect(words.y).toBeCloseTo(row.y, 0)
+    // The column's first line, level with the photograph, is the chalk aside over the title.
+    const aside = (await main.getByText("Achha chunaav!").boundingBox())!
+    expect(aside.x).toBeGreaterThan(row.x + row.width)
+    expect(aside.y).toBeCloseTo(row.y, 0)
     // The gallery takes 6 of the 12 columns at both widths: at 1440 its square is 558 px, beside
     // the thumbnails' column (ADR 0070).
     if (width === 1440) {
@@ -1395,6 +1415,7 @@ test("Add to bag opens the drawer, from the right from 768 px and from the foot 
   const drawer = addedDrawer(page)
   await expect(drawer.getByRole("heading", { level: 2, name: "Added to your bag" })).toBeFocused()
   await expect(drawer).toContainText("Sky Blue Floral Diary")
+  await expect(drawer).toContainText("Kantha, Birbhum")
   await expect(drawer).toContainText("Quantity 2")
   await expect(drawer.locator("dl")).toHaveText("Bag subtotal, 2 pieces₹1,500")
   // Not signed in, Checkout goes to Sign in, which returns to the checkout (ADR 0092).

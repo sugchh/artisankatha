@@ -11,9 +11,8 @@ import { skuPrefix, skuProblem } from "./sku"
 // "Published but hidden from the store". Nothing refuses Admin's write, and nothing reaches a
 // shopper until every blocker clears. A saved fact is the owner's word (ADR 0112), so the gate
 // reads values alone. The caller shapes Medusa's data into PublishableInput: this function reads
-// no database and no environment. The place a piece comes from brings its own rules with slice
-// 41. A piece's arrival batch is a warning, never a blocker: a piece with no batch is shown, with
-// no "Arrived" badge.
+// no database and no environment. A piece's arrival batch is a warning, never a blocker: a piece
+// with no batch is shown, with no "Arrived" badge.
 
 export type ProductStatus = "draft" | "proposed" | "published" | "rejected"
 
@@ -87,6 +86,8 @@ export type BlockerCode =
   | "made_to_order_dispatch_days_missing"
   | "made_to_order_cod_eligible"
   | "made_to_order_returnable"
+  | "state_code_missing"
+  | "district_missing"
   | "materials_missing"
   | "size_spec_missing"
   | "image_missing"
@@ -203,9 +204,9 @@ type Problems = Readonly<{
 }>
 
 /**
- * The rules on the facts: what's included, the stock nature and what it asks, at least one
- * material, a size with its unit, a note with alt text for every photograph, a loom for a
- * handwoven piece, and the photograph warnings.
+ * The rules on the facts: the craft, what's included, the stock nature and what it asks, the state
+ * and district the piece comes from, at least one material, a size with its unit, a note with alt
+ * text for every photograph, a loom for a handwoven piece, and the photograph warnings.
  */
 function factRules(details: ProductDetails, product: PublishableProduct, add: Problems): void {
   if (!details.craft_key) add.blocker("craft_missing", "The craft is not set")
@@ -253,6 +254,8 @@ function factRules(details: ProductDetails, product: PublishableProduct, add: Pr
     }
   }
 
+  if (!details.state_code) add.blocker("state_code_missing", "The state is not set")
+  if (!details.district) add.blocker("district_missing", "The district is not set")
   if (details.materials.length === 0) add.blocker("materials_missing", "No material is recorded")
   if (!details.specs.some((spec) => SIZE_SPEC_KEYS.includes(spec.key) && spec.unit)) {
     add.blocker("size_spec_missing", "No size is recorded with its unit")

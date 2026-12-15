@@ -37,17 +37,17 @@ import { BACKEND as BACKEND_URL } from "./stack/addresses"
 // that stops Checkout, and Update my bag at both widths (ADR 0087). Since lesson 111 the delivery
 // check's cases: a page left open across a deploy, and offline at 360 px. The rest wait for their
 // slice: the toast cases that read the footer's Legal links for slice 70, the checkout for slice
-// 57, and a case that reads a piece's craft and place for slice 41, with the first add, which also
-// opens over the header's pinned row (slice 23); the bag page's journey and the made-to-order line
-// for slice 58, since they read the summary's ticks; and the quantity buttons and Remove posted
-// with the page's scripts blocked for slice 84, since this store's steppers need a script.
-// Since lesson 106 a piece's page reads its facts from the catalogue's product route (ADR 0114), so
-// the store's own made-to-order case stands in for the old one. Every case opens its piece by the
-// stock line, which states Medusa's count read at each request (ADR 0077). This stack signs in a
-// new shopper for each case (ci-shopper.ts), so the old reset of the CI customer before the run has
-// nothing to reset and is left out. The journey changes a basket's stock through Admin, which drops
-// every page's cached catalogue, so it is a project of its own, after the phone's and the laptop's
-// and before the revalidation journey, as in the old store.
+// 57, and the first add, which opens over the header's pinned row, for slice 23; the bag page's
+// journey and the made-to-order line for slice 58, since they read the summary's ticks; and the
+// quantity buttons and Remove posted with the page's scripts blocked for slice 84, since this
+// store's steppers need a script. Since lesson 106 a piece's page reads its facts from the
+// catalogue's product route (ADR 0114), so the store's own made-to-order case stands in for the old
+// one. Every case opens its piece by the stock line, which states Medusa's count read at each
+// request (ADR 0077). This stack signs in a new shopper for each case (ci-shopper.ts), so the old
+// reset of the CI customer before the run has nothing to reset and is left out. The journey changes
+// a basket's stock through Admin, which drops every page's cached catalogue, so it is a project of
+// its own, after the phone's and the laptop's and before the revalidation journey, as in the old
+// store.
 //
 // The bag journey (04 T5.2, T5.3, E.4.6, E.1; 03 §5.1): a shopper presses
 // "Add to bag" on a product page, through Caddy, and the piece goes into a
@@ -411,9 +411,9 @@ async function fixAChangedBag(page: Page, checkout: (state: "button" | "link") =
   }
 }
 
-// It opens the drawer over the header's pinned row (slice 23) and reads the line's craft and place,
-// "Sabai, Jhargram" (slice 41), so it waits; product.spec.ts's own drawer case stands in (ADR 0079).
-test.skip("slice 41: Add to bag puts the piece in a cookie cart, opens the drawer and turns the button to View bag", async ({
+// It opens the drawer over the header's pinned row (slice 23), so it waits; product.spec.ts's own
+// drawer case stands in (ADR 0079).
+test.skip("slice 23: Add to bag puts the piece in a cookie cart, opens the drawer and turns the button to View bag", async ({
   page,
   context,
 }) => {
@@ -639,10 +639,10 @@ test("a batch piece takes a quantity on its product page, stopped at what can st
   await expect(main.getByText("3 left in this batch")).toBeVisible()
 })
 
-// It reads the line's craft and place (slice 41), the returns window from the business record
-// (slice 46), and the summary's hold note and ticks (slice 58), so it waits for the last of them; the
-// store's own bag line case below stands in. Its photograph's alt is empty, as on a card, since the
-// name beside it says what it shows (ADR 0083): that line changes with slice 58.
+// It reads the returns window from the business record (slice 46), and the summary's hold note and
+// ticks (slice 58), so it waits for the last of them; the store's own bag line case below stands
+// in. Its photograph's alt is empty, as on a card, since the name beside it says what it shows (ADR
+// 0083): that line changes with slice 58.
 test.skip("slice 58: the bag page lists the line, changes its quantity with plain buttons, removes it and keeps the header's count", async ({
   page,
   browser,
@@ -959,8 +959,7 @@ test("a piece that sells while it is in a bag says so, stays in the list, and st
   }
 })
 
-// The store's own case for the bag's lines (ADR 0083), until slice 41 brings the craft and place
-// the old case above reads.
+// The store's own case for the bag's lines (ADR 0083), until slice 58 lets the old case above run.
 test("a bag line shows its photograph and stock line, and stops plus at what the stall has", async ({
   page,
 }) => {
@@ -974,6 +973,8 @@ test("a bag line shows its photograph and stock line, and stops plus at what the
   const photo = line.locator("img")
   await expect(photo).toBeVisible()
   expect(await photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+  // The craft and district with what is included.
+  await expect(line).toContainText("Sabai, Jhargram. One basket with lid.")
   await expect(line).toContainText("3 left in this batch")
   await expect(quantity).toContainText("Quantity 1")
   await expect(line).toContainText("2 more available")
@@ -1580,8 +1581,7 @@ test.describe("on a phone", () => {
   })
 
   // Enlarged text (DESIGN.md, Bag line): a line gives way inside the screen, its amount going under
-  // its name, at the right. The header is wider than 360 px at 200 % (Issue 137, item 4), so the
-  // case reads the list's own box, not the page's.
+  // its name, at the right.
   test("with the text enlarged, a bag line keeps its words and its stepper inside the screen", async ({
     page,
   }) => {

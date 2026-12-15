@@ -3,12 +3,11 @@ import { describe, expect, it } from "vitest"
 import { ProductDetailsV1 } from "./details"
 
 // The old store's catalogue/details.test.ts. The seam is the schema a save checks a piece's facts
-// against. The schema has every old fact but the place a piece comes from (slice 41), so the two
-// old cases that read it wait, and the store's own cases stand in. A saved fact is the owner's word (ADR 0112), so the old case of a fact's source is
+// against. A saved fact is the owner's word (ADR 0112), so the old case of a fact's source is
 // gone, and so are the lines of a confirmation, a confidence and the "unconfirmed" making method.
 
 describe("ProductDetailsV1", () => {
-  it.skip("slice 41: fills every default, so a first partial save from the widget is a valid row", () => {
+  it("fills every default, so a first partial save from the widget is a valid row", () => {
     expect(ProductDetailsV1.parse({})).toEqual({
       craft_key: null,
       state_code: null,
@@ -32,42 +31,6 @@ describe("ProductDetailsV1", () => {
     })
   })
 
-  it("fills every default but the place's, which comes with slice 41", () => {
-    expect(ProductDetailsV1.parse({})).toEqual({
-      craft_key: null,
-      whats_included: { items: [], excludes: [] },
-      is_assorted: false,
-      assorted_note: null,
-      stock_nature: null,
-      dispatch_days_min: null,
-      dispatch_days_max: null,
-      cod_eligible: true,
-      returnable: true,
-      making_method: null,
-      loom_type: null,
-      materials: [],
-      specs: [],
-      care_text: null,
-      gst_rate_class: null,
-      image_notes: [],
-    })
-  })
-
-  it("accepts only the store's crafts and its lists' keys", () => {
-    expect(ProductDetailsV1.safeParse({ craft_key: "kantha" }).success).toBe(true)
-    expect(ProductDetailsV1.safeParse({ craft_key: "Kantha" }).success).toBe(false)
-    expect(ProductDetailsV1.safeParse({ craft_key: "ajrakh" }).success).toBe(false)
-    expect(ProductDetailsV1.safeParse({ materials: ["cotton", "textile"] }).success).toBe(true)
-    expect(ProductDetailsV1.safeParse({ materials: ["brass alloy"] }).success).toBe(false)
-    expect(ProductDetailsV1.safeParse({ specs: [{ key: "colour", value: "red" }] }).success).toBe(
-      false
-    )
-    expect(ProductDetailsV1.safeParse({ gst_rate_class: "flat_3" }).success).toBe(true)
-    expect(ProductDetailsV1.safeParse({ gst_rate_class: "flat_12" }).success).toBe(false)
-    expect(ProductDetailsV1.safeParse({ making_method: "machine_made" }).success).toBe(false)
-    expect(ProductDetailsV1.safeParse({ making_method: "unconfirmed" }).success).toBe(false)
-  })
-
   it("caps what the operator types, since the facts route takes it from Admin", () => {
     const item = { quantity: 1, item: "saree" }
     expect(
@@ -83,7 +46,19 @@ describe("ProductDetailsV1", () => {
     expect(ProductDetailsV1.safeParse({ assorted_note: "  " }).success).toBe(false)
   })
 
-  it.skip("slice 41: accepts only registry crafts, table states and vocabulary keys", () => {
+  it("keeps a piece's district and its village or cluster as typed, trimmed and capped, never blank", () => {
+    expect(ProductDetailsV1.parse({ district: " Birbhum ", cluster: "Nanoor" })).toMatchObject({
+      district: "Birbhum",
+      cluster: "Nanoor",
+    })
+    for (const place of ["district", "cluster"]) {
+      expect(ProductDetailsV1.safeParse({ [place]: "x".repeat(80) }).success).toBe(true)
+      expect(ProductDetailsV1.safeParse({ [place]: "x".repeat(81) }).success).toBe(false)
+      expect(ProductDetailsV1.safeParse({ [place]: "  " }).success).toBe(false)
+    }
+  })
+
+  it("accepts only registry crafts, table states and vocabulary keys", () => {
     expect(ProductDetailsV1.safeParse({ craft_key: "kantha" }).success).toBe(true)
     expect(ProductDetailsV1.safeParse({ craft_key: "Kantha" }).success).toBe(false)
     expect(ProductDetailsV1.safeParse({ craft_key: "ajrakh" }).success).toBe(false)
@@ -97,6 +72,7 @@ describe("ProductDetailsV1", () => {
     expect(ProductDetailsV1.safeParse({ gst_rate_class: "flat_3" }).success).toBe(true)
     expect(ProductDetailsV1.safeParse({ gst_rate_class: "flat_12" }).success).toBe(false)
     expect(ProductDetailsV1.safeParse({ making_method: "machine_made" }).success).toBe(false)
+    expect(ProductDetailsV1.safeParse({ making_method: "unconfirmed" }).success).toBe(false)
   })
 
   it("forces cash on delivery and returns off for a made-to-order piece", () => {

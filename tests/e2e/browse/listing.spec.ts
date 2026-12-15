@@ -56,7 +56,7 @@ async function expectCanonical(page: Page, path: string, index: boolean) {
   )
 }
 
-test.skip("slice 4: the shop lists the catalogue with its count, its facets and its pages", async ({
+test("the shop lists the catalogue with its count, its facets and its pages", async ({
   page,
   isMobile,
 }) => {
@@ -76,7 +76,9 @@ test.skip("slice 4: the shop lists the catalogue with its count, its facets and 
   const first = cards(page).first()
   await expect(first.getByRole("heading", { level: 2 })).toHaveText(/\S/)
   await expect(first.getByRole("link")).toHaveAttribute("href", /^\/products\/[a-z0-9-]+$/)
-  await expect(first.getByRole("img")).toHaveAttribute("alt", /\S/)
+  // The old card described its photograph. This store's card leaves that to the name beside it, so
+  // its alt is empty and no image role is there to find (ADR 0060).
+  await expect(first.locator("img")).toHaveAttribute("alt", "")
   await expect(first.getByText(PRICE)).toBeVisible()
   // The shop has no photograph of its own, so its social card is the brand
   // card (ADR-250).
@@ -129,9 +131,7 @@ test.skip("slice 4: the shop lists the catalogue with its count, its facets and 
   await expectAccessible(page)
 })
 
-test.skip("slice 4: a filter and a sort are one GET form, and every state is a URL", async ({
-  page,
-}) => {
+test("a filter and a sort are one GET form, and every state is a URL", async ({ page }) => {
   await page.goto("/shop")
   const main = page.getByRole("main")
   const before = await pieceCount(page)
@@ -180,13 +180,11 @@ test.skip("slice 4: a filter and a sort are one GET form, and every state is a U
 
 // The filter sheet (05 §7.26, §7.37; ADR-150), at 1280 and at 360: its
 // button counts the would-be result as the shopper chooses, from the
-// storefront's count route; a choice that matches nothing reads "No pieces
-// match" and applies nothing; once applied, the toolbar counts exactly what
-// the button stated. In the seeded Home and living every diary is under
-// ₹1,000 (board 3.11 draws the same). Until the crafts come (slice 41) the
-// sheet has no Craft group, and until each item type has its plural the
-// button counts pieces, "Show 9 pieces", where the old one names the type,
-// "Show 9 diaries" (ADR 0065).
+// storefront's count route, and names the item type; a choice that matches
+// nothing reads "No pieces match" and applies nothing; once applied, the
+// toolbar counts exactly what the button stated, in its words. In the
+// seeded Home and living every diary is under ₹1,000 (board 3.11 draws the
+// same).
 test("the filter sheet counts what it will show, and the listing shows that many once applied", async ({
   page,
 }) => {
@@ -200,16 +198,16 @@ test("the filter sheet counts what it will show, and the listing shows that many
   await expect(sheet.getByRole("button", { name: `Show ${all} pieces` })).toBeVisible()
   await expect(sheet.getByRole("button", { name: "Clear all filters" })).toHaveCount(0)
   // The groups in the panel's order.
-  await expect(sheet.locator("legend")).toHaveText(["Item type", "Price"])
+  await expect(sheet.locator("legend")).toHaveText(["Item type", "Craft", "Price"])
 
   await sheet.getByRole("checkbox", { name: /^Diary\b/ }).check()
-  // The status speaks once the count has come, and the button says the same.
-  const status = sheet.getByRole("status")
-  await expect(status).toHaveText(/^Show \d+ pieces$/)
-  const diaries = await numberIn(status)
+  const show = sheet.getByRole("button", { name: /^Show \d+ diaries$/ })
+  await expect(show).toBeVisible()
+  const diaries = await numberIn(show)
   expect(diaries).toBeGreaterThan(1)
   expect(diaries).toBeLessThan(all)
-  await expect(sheet.getByRole("button", { name: `Show ${diaries} pieces` })).toBeVisible()
+  const status = sheet.getByRole("status")
+  await expect(status).toHaveText(`Show ${diaries} diaries`)
 
   const band = sheet.getByRole("checkbox", { name: /^₹1,000 to ₹2,999\b/ })
   await band.check()
@@ -221,20 +219,21 @@ test("the filter sheet counts what it will show, and the listing shows that many
   await expect(sheet).toBeVisible()
   await expect(page).toHaveURL(/\/shop\/home-and-living$/)
   await band.uncheck()
-  await expect(status).toHaveText(`Show ${diaries} pieces`)
+  await expect(status).toHaveText(`Show ${diaries} diaries`)
   await expectAccessible(page)
 
-  await sheet.getByRole("button", { name: `Show ${diaries} pieces` }).click()
+  await sheet.getByRole("button", { name: `Show ${diaries} diaries` }).click()
   await expect(page).toHaveURL(/\/shop\/home-and-living\?type=diary$/)
   await expect(sheet).toHaveCount(0)
   await expect(filters).toBeFocused()
-  await expect(main.getByRole("status")).toHaveText(new RegExp(`^${diaries} pieces`))
+  // The toolbar's count names the type as the button did (05 §7.26).
+  await expect(main.getByRole("status")).toHaveText(new RegExp(`^${diaries} diaries`))
   await expect(filters).toHaveAccessibleName("Filters, 1 applied")
 
-  // Under the diary, the bands with none stay, disabled at zero.
+  // Under the diary, the crafts that make none stay, disabled at zero.
   await filters.click()
-  const prices = sheet.getByRole("group", { name: "Price" })
-  const disabled = prices.getByRole("checkbox", { disabled: true })
+  const crafts = sheet.getByRole("group", { name: "Craft" })
+  const disabled = crafts.getByRole("checkbox", { disabled: true })
   expect(await disabled.count()).toBeGreaterThan(0)
   await expect(disabled.first().locator("xpath=ancestor::label[1]")).toHaveText(/0 pieces$/)
   // The line still names every piece of the category, whatever the address filters.
@@ -292,9 +291,8 @@ test("at 768px the filter sheet opens and closes", async ({ page, isMobile }) =>
 // groups with their counts, six values then "Show N more", a ticked box
 // applying at once with no "Show pieces" once the page's scripts run, focus
 // back on the box, and the values with no pieces under the filter disabled.
-// The old case's craft lines wait for the crafts in the next case, whole: the price group stands
-// in for the craft group's disabled box. Two lines of lesson 58's own case join it, and the case
-// of lesson 58 gives way to this one (ADR 0066).
+// Two lines of lesson 58's own case join it, and the case of lesson 58 gives way to this one
+// (ADR 0066).
 test("from 1440px the facet panel applies a ticked box at once", async ({ page, isMobile }) => {
   test.skip(isMobile, "the panel is the wide screen's layout (05 §4.7)")
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -304,7 +302,7 @@ test("from 1440px the facet panel applies a ticked box at once", async ({ page, 
   await expect(panel).toBeVisible()
   await expect(filtersButton(main)).toBeHidden()
   await expect(panel.getByRole("button", { name: "Show pieces" })).toBeHidden()
-  await expect(panel.locator("legend")).toHaveText(["Item type", "Price"])
+  await expect(panel.locator("legend")).toHaveText(["Item type", "Craft", "Price"])
   const types = panel.getByRole("group", { name: "Item type" })
   await expect(types.getByText(/^Show \d+ more$/)).toBeVisible()
   // Lesson 58's lines: the eight behind "Show 8 more" are fields of the form, but out of sight
@@ -324,8 +322,7 @@ test("from 1440px the facet panel applies a ticked box at once", async ({ page, 
   expect(await pieceCount(page)).toBe(diaries)
   await expect(panel.getByRole("checkbox", { name: /^Diary\b/ })).toBeChecked()
   await expect(panel.getByRole("checkbox", { name: /^Diary\b/ })).toBeFocused()
-  // Every diary on the seed costs under ₹1,000, so the other three bands are disabled.
-  const disabled = panel.getByRole("group", { name: "Price" }).getByRole("checkbox", {
+  const disabled = panel.getByRole("group", { name: "Craft" }).getByRole("checkbox", {
     disabled: true,
   })
   expect(await disabled.count()).toBeGreaterThan(0)
@@ -345,21 +342,6 @@ test("from 1440px the facet panel applies a ticked box at once", async ({ page, 
   await expect(more).toHaveAttribute("open", "")
   await expectNoOverflow(page)
   await expectAccessible(page)
-})
-
-test.skip("slice 41: from 1440px the facet panel's craft group disables a craft with no pieces under the filter", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(isMobile, "the panel is the wide screen's layout (05 §4.7)")
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto("/shop?type=diary")
-  const panel = page.locator("[data-facet-panel]")
-  await expect(panel.locator("legend")).toHaveText(["Item type", "Craft", "Price"])
-  const disabled = panel.getByRole("group", { name: "Craft" }).getByRole("checkbox", {
-    disabled: true,
-  })
-  expect(await disabled.count()).toBeGreaterThan(0)
 })
 
 // The store's own (ADR 0066): a tick by keyboard applies at once too, and the page stays where it
@@ -530,9 +512,7 @@ function cardFor(page: Page, href: string): Locator {
   return cards(page).filter({ has: page.locator(`a[href="${href}"]`) })
 }
 
-// The old case reads a card's craft and district too, which come with slice 41. The store's own
-// case after it checks the rest.
-test.skip("slice 41: a small batch's card counts what is left, and a made-to-order card shows only its badge", async ({
+test("a small batch's card counts what is left, and a made-to-order card shows only its badge", async ({
   page,
 }) => {
   await page.goto("/shop/textiles")
@@ -540,20 +520,6 @@ test.skip("slice 41: a small batch's card counts what is left, and a made-to-ord
   await expect(batch.locator('[data-slot="badge"]')).toHaveText(/^Arrived \d{1,2}\s\p{L}{3,4}$/u)
   // A category mixes crafts, so its cards keep the craft and district (ADR-244).
   await expect(batch.getByText("Kantha, Birbhum")).toBeVisible()
-  await expect(batch.getByText("3 left", { exact: true })).toBeVisible()
-
-  const made = cardFor(page, MADE_TO_ORDER)
-  await expect(made.locator('[data-slot="badge"]')).toHaveText("Made to order")
-  await expect(made.getByText(/\d+ left/)).toHaveCount(0)
-  await expectNoOverflow(page)
-})
-
-test("a small batch's card has its arrival's badge and counts what is left, and a made-to-order card only its badge", async ({
-  page,
-}) => {
-  await page.goto("/shop/textiles")
-  const batch = cardFor(page, SMALL_BATCH)
-  await expect(batch.locator('[data-slot="badge"]')).toHaveText(/^Arrived \d{1,2}\s\p{L}{3,4}$/u)
   await expect(batch.getByText("3 left", { exact: true })).toBeVisible()
 
   const made = cardFor(page, MADE_TO_ORDER)
@@ -664,24 +630,16 @@ test("the server writes Sort as one plain GET form, whole", async ({ page }) => 
   expect(html).toContain('href="/shop?page=2"')
 })
 
-// The old case's craft line waits for the crafts in the next case, whole (ADR 0062). The item
-// type's line stands in for it here.
 test("the server writes the filters into the same GET form, whole", async ({ page }) => {
   // The facets as named fields, their submit button, and the Filters pill
   // as a disclosure.
   const html = await (await page.request.get("/shop")).text()
   expect(html).toMatch(/<input type="checkbox"[^>]* name="type"[^>]* value="[a-z-]+"/)
+  expect(html).toMatch(/<input type="checkbox"[^>]* name="craft"[^>]* value="[a-z-]+"/)
   expect(html).toContain(">Show pieces</button>")
   expect(html).toMatch(
     /<details data-filters-toggle="">\s*<summary aria-label="Filters" aria-controls="listing-filters"/
   )
-})
-
-test.skip("slice 41: the server writes the craft facet's boxes into the same GET form", async ({
-  page,
-}) => {
-  const html = await (await page.request.get("/shop")).text()
-  expect(html).toMatch(/<input type="checkbox"[^>]* name="craft"[^>]* value="[a-z-]+"/)
 })
 
 // The store's own (ADR 0064): below 1,440 px the Filters pill opens the filter sheet, which holds
@@ -707,7 +665,7 @@ test("below 1440px the Filters pill opens the filter sheet, and Show pieces appl
     "aria-expanded",
     "true"
   )
-  await expect(sheet.locator("legend")).toHaveText(["Item type", "Price"])
+  await expect(sheet.locator("legend")).toHaveText(["Item type", "Craft", "Price"])
   // The focus starts on the first box, and nothing is ticked yet to clear.
   await expect(sheet.getByRole("checkbox").first()).toBeFocused()
   await expect(sheet.getByRole("button", { name: "Clear all filters" })).toHaveCount(0)
@@ -820,8 +778,7 @@ for (const [order, address] of [
       expect(Math.abs(sorted.x - filters.x)).toBeLessThanOrEqual(1)
     }
 
-    // At twice the text's size the header's icons run past a 360 px screen, as before this lesson
-    // (lesson 58's Issue), so the case reads the pills' own edges.
+    // At twice the text's size each pill still ends inside the screen.
     await enlargeText(page, 200)
     const screen = page.viewportSize()!.width
     for (const pill of [filtersPill, sort]) {
@@ -856,7 +813,7 @@ test("a chip removes its filter, and a filter that matches nothing says so and c
 
   await page.goto("/shop?type=diary&price=10000-and-over")
   await expect(main.getByRole("heading", { name: "No pieces match these filters" })).toBeVisible()
-  await expect(main.getByRole("status")).toHaveText(/^0 pieces/)
+  await expect(main.getByRole("status")).toHaveText(/^0 diaries/)
   await expect(chips.getByRole("link")).toHaveText(["Diary", "₹10,000 and over"])
   await expect(main.getByRole("link", { name: "Clear all filters" })).toHaveCount(1)
   await expect(cards(page)).toHaveCount(0)
@@ -873,7 +830,6 @@ test("a chip removes its filter, and a filter that matches nothing says so and c
     await page.setViewportSize({ width: 1280, height: 720 })
   } else {
     // With the text at twice its size, each chip still ends inside the screen and holds its words.
-    // The header runs past the screen at that size (lesson 58's Issue), so the case reads the chips.
     await enlargeText(page, 200)
     const screen = page.viewportSize()!.width
     for (const chip of await chips.getByRole("link").all()) {

@@ -3,7 +3,8 @@ import { z } from "zod"
 import { isoDate } from "./contracts/days"
 
 // What the store keeps in a Medusa record's metadata, each with a version, so a later shape can
-// read an earlier one: the store switches, an item type's SKU code, and an arrival batch's day.
+// read an earlier one: the store switches, an item type's SKU code and plural, and an arrival
+// batch's day.
 
 // The store switches: the business values the operator changes in Admin without a release, in the
 // metadata editor of Settings › Store. Whether ordering is paused and the day it reopens, which the
@@ -78,7 +79,9 @@ export function writeStoreMeta(switches: StoreMeta): z.output<typeof StoreMetaV3
 }
 
 // An item type's SKU code is the TYPE part of a piece's SKU, three upper-case letters, typed in
-// Admin's product type metadata as { "v": 1, "sku_code": "FAN" }.
+// Admin's product type metadata as { "v": 1, "sku_code": "FAN", "plural": "hand fans" }. The plural
+// is what a listing of one type counts, as in "9 hand fans". It is optional: without one, or with
+// one that isn't words or runs past 60 characters, the listing counts pieces.
 
 /** The item type part of a SKU: three upper-case letters, such as FAN or SAR. */
 export const TYPE_SKU_CODE = /^[A-Z]{3}$/
@@ -86,6 +89,7 @@ export const TYPE_SKU_CODE = /^[A-Z]{3}$/
 export const TypeMetaV1 = z.object({
   v: z.literal(1),
   sku_code: z.string().regex(TYPE_SKU_CODE, "three upper-case letters"),
+  plural: z.string().trim().toLowerCase().min(1).max(60).optional().catch(undefined),
 })
 export type TypeMeta = z.infer<typeof TypeMetaV1>
 

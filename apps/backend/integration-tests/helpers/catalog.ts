@@ -132,12 +132,14 @@ export async function catalogFixture(container: MedusaContainer): Promise<Catalo
 }
 
 /**
- * The facts of a piece that passes every rule of the gate: a Kantha saree with what it comes
- * with, its material, its size, and the note of its one photograph.
+ * The facts of a piece that passes every rule of the gate: a Kantha saree from Birbhum with what
+ * it comes with, its material, its size, and the note of its one photograph.
  */
 export function completeDetails(imageId: string): ProductDetailsInput {
   return {
     craft_key: "kantha",
+    state_code: "in-wb",
+    district: "Birbhum",
     whats_included: { items: [{ quantity: 1, item: "saree" }], excludes: ["blouse piece"] },
     stock_nature: "small_batch",
     dispatch_days_min: 1,
@@ -162,6 +164,38 @@ export function completeDetails(imageId: string): ProductDetailsInput {
 }
 
 /**
+ * Stocks each variant at a location, and answers its inventory item, in the variants' order. Medusa
+ * made the items with the variants, since each manages its stock.
+ */
+export async function stockVariants(
+  container: MedusaContainer,
+  variantIds: readonly string[],
+  { location_id, quantity }: Readonly<{ location_id: string; quantity: number }>
+): Promise<string[]> {
+  const { data: variants } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "product_variant",
+    fields: ["id", "inventory_items.inventory_item_id"],
+    filters: { id: [...variantIds] },
+  })
+  const inventoryItemIds = variantIds.map((id) => {
+    const itemId = variants.find((variant) => variant.id === id)?.inventory_items?.[0]
+      ?.inventory_item_id
+    if (!itemId) throw new Error(`Medusa made no inventory item for the variant ${id}`)
+    return itemId
+  })
+  await createInventoryLevelsWorkflow(container).run({
+    input: {
+      inventory_levels: inventoryItemIds.map((inventory_item_id) => ({
+        inventory_item_id,
+        location_id,
+        stocked_quantity: quantity,
+      })),
+    },
+  })
+  return inventoryItemIds
+}
+
+/**
  * A piece in the fixture's category, item type and batch, each variant stocked at the studio,
  * with its facts saved through the facts workflow.
  */
@@ -170,7 +204,6 @@ export async function createPiece(
   fixture: CatalogFixture,
   options: PieceOptions
 ): Promise<CreatedPiece> {
-  const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const option = options.option ?? {
     title: "Size",
     variants: [{ value: "One size", sku: options.sku ?? null }],
@@ -216,25 +249,9 @@ export async function createPiece(
     ({ value }) => product.variants.find((variant) => variant.title === value)!.id
   )
 
-  const { data: variants } = await query.graph({
-    entity: "product_variant",
-    fields: ["id", "inventory_items.inventory_item_id"],
-    filters: { id: variantIds },
-  })
-  const inventoryItemIds = variantIds.map((id) => {
-    const itemId = variants.find((variant) => variant.id === id)?.inventory_items?.[0]
-      ?.inventory_item_id
-    if (!itemId) throw new Error(`Medusa made no inventory item for ${options.handle}`)
-    return itemId
-  })
-  await createInventoryLevelsWorkflow(container).run({
-    input: {
-      inventory_levels: inventoryItemIds.map((inventoryItemId) => ({
-        inventory_item_id: inventoryItemId,
-        location_id: fixture.warehouse_id,
-        stocked_quantity: options.stocked ?? 3,
-      })),
-    },
+  const inventoryItemIds = await stockVariants(container, variantIds, {
+    location_id: fixture.warehouse_id,
+    quantity: options.stocked ?? 3,
   })
 
   const imageId = product.images![0]!.id

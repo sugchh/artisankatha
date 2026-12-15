@@ -15,6 +15,7 @@ import {
   bodyPhotos,
   lintClaims,
   priceBandOf,
+  readTypeMeta,
   slugify,
   toPaise,
   type CatalogProductDTO,
@@ -53,6 +54,7 @@ import {
   type SeedCatalogue,
 } from "../../src/seed/catalogue"
 import { importSeedPieceWorkflow } from "../../src/workflows/seed/import-seed-piece"
+import { GOLDEN_FIXTURES, buildGoldenFixture, type BuiltFixture } from "../helpers/fixtures"
 import { CATALOGUE, snapshot, type Snapshot } from "../helpers/snapshot"
 
 jest.setTimeout(900_000)
@@ -73,13 +75,14 @@ jest.setTimeout(900_000)
 // seed's report takes the checklist's place in the second run's case, and its run has no posts or
 // reviews yet. A case that also read a later slice's part keeps running without it, and that part
 // waits in a case of its own: the Blog's demo posts and topics with slice 72, the demo reviews
-// with slices 73 and 75. The cases that read a piece's place or the craft facet wait for slice 41,
-// and so do the golden fixtures, whose facts hold a piece's place and its GST rate class. The
-// preview's cases forget the shop's copy first, since the suite puts the database back between
-// cases, which no subscriber hears of. The last case is the store's own: a piece seeded before the
-// batches gets its batch, one the operator put in a collection keeps it, a piece with no item type
-// or category gets its record's, and a piece whose facts were saved before the GST class had a
-// column gets its record's class (ADR 0117).
+// with slices 73 and 75. The old case of the seven pieces hidden for want of a district is turned
+// round: the owner named their districts on 15 December 2026, and a saved fact is the owner's word,
+// so no seeded piece is hidden. The preview's cases forget the shop's copy first, since the suite
+// puts the database back between cases, which no subscriber hears of. The last cases are the
+// store's own: a piece seeded before the batches gets its batch, one the operator put in a
+// collection keeps it, a piece with no item type or category gets its record's, and a piece whose
+// facts were saved before the GST class or the place had a column, or with no days before dispatch,
+// gets its record's (ADR 0117). An item type seeded before the plurals gets its own.
 
 /** The demo posts' handles, newest first, as the Blog lists them. */
 // @ts-expect-error slice 72 brings the demo posts
@@ -935,6 +938,10 @@ medusaIntegrationTestRunner({
         expect(basket.variants[0]?.sku).toMatch(/^SABAI-BSK-\d{3}$/)
         expect(basket.product_details).toMatchObject({
           craft_key: "sabai",
+          state_code: "in-wb",
+          district: "Jhargram",
+          dispatch_days_min: 1,
+          dispatch_days_max: 2,
           materials: ["plant_fibre"],
           whats_included: {
             items: [{ quantity: 1, item: "basket with lid" }],
@@ -1068,6 +1075,50 @@ medusaIntegrationTestRunner({
         })
         expect(afterFirst.product_type).toHaveLength(22)
         expect(afterFirst.product_category).toHaveLength(4)
+      })
+
+      it("gives each item type its SKU code and its plural, as a listing of one type counts it", async () => {
+        const types = afterFirst.product_type as { value: string; metadata: unknown }[]
+        const metadataOf = (value: string) => types.find((type) => type.value === value)?.metadata
+        expect(metadataOf("Diary")).toEqual({ v: 1, sku_code: "DIA", plural: "diaries" })
+        expect(metadataOf("Spectacle case")).toEqual({
+          v: 1,
+          sku_code: "SPC",
+          plural: "spectacle cases",
+        })
+        for (const type of types) expect(readTypeMeta(type.metadata)?.plural).toMatch(/^[a-z ]+s$/)
+      })
+
+      it("gives an item type seeded before the plurals its own, keeps what the operator wrote, and changes nothing more", async () => {
+        const types = container.resolve(Modules.PRODUCT)
+        const read = async (value: string) => (await types.listProductTypes({ value }))[0]!
+        const diary = await read("Diary")
+        const saree = await read("Saree")
+        // As a store seeded before lesson 112 holds the first, with a SKU code and a note of the
+        // operator's own. Medusa adds what a save names to the metadata, and an empty text takes a
+        // key out.
+        await types.updateProductTypes(diary.id, {
+          metadata: { sku_code: "DRY", note: "Cloth bound", plural: "" },
+        })
+        expect((await read("Diary")).metadata).toEqual({
+          v: 1,
+          sku_code: "DRY",
+          note: "Cloth bound",
+        })
+        await types.updateProductTypes(saree.id, { metadata: { plural: "saris" } })
+
+        await quietSeed()
+
+        expect((await read("Diary")).metadata).toEqual({
+          v: 1,
+          sku_code: "DRY",
+          note: "Cloth bound",
+          plural: "diaries",
+        })
+        expect((await read("Saree")).metadata).toEqual({ v: 1, sku_code: "SAR", plural: "saris" })
+        const filled = await snapshot(container, CATALOGUE)
+        await quietSeed()
+        expect(await snapshot(container, CATALOGUE)).toEqual(filled)
       })
 
       it("writes the 2026 national holidays", async () => {
@@ -1306,22 +1357,15 @@ medusaIntegrationTestRunner({
           })
         })
 
-        it.skip("slice 41: leaves the pieces with a real blocker published but hidden from the store", () => {
-          const noDistrict = catalogue.products
-            // @ts-expect-error slice 41 brings a piece's place
-            .filter((product) => product.district === null)
-            .map((product) => product.handle)
+        it("hides no seeded piece: the seven the old store hid for want of a district have the one the owner named", () => {
+          const districtOf = (handle: string) => products.get(handle)?.product_details?.district
+          expect(WALL_PIECES.map(districtOf)).toEqual(WALL_PIECES.map(() => "Paschim Medinipur"))
+          expect(districtOf("openwork-woven-hat")).toBe("Jhargram")
           const hidden = pieces.filter((piece) => !piece.readiness.publishable)
-          expect(hidden.map((piece) => piece.row.handle).sort()).toEqual(noDistrict.sort())
-          for (const piece of hidden) {
-            expect(piece.readiness.verdict).toBe("published_but_hidden")
-            expect(piece.readiness.blockers.map((blocker) => blocker.code)).toContain(
-              "district_missing"
-            )
-          }
+          expect(hidden.map((piece) => piece.row.handle)).toEqual([])
         })
 
-        it.skip("slice 41: serves exactly the seeded pieces whose readiness has no blocker, less the sold one, with the facet counts they make", async () => {
+        it("serves exactly the seeded pieces whose readiness has no blocker, less the sold one, with the facet counts they make", async () => {
           // A sold piece stays shown on its own page and leaves the listings.
           const sold = new Set(
             catalogue.products
@@ -1345,7 +1389,6 @@ medusaIntegrationTestRunner({
           const facet = (values: { key: string; count: number }[]) =>
             Object.fromEntries(values.map((value) => [value.key, value.count]))
           const { facets } = pages[0] as CatalogResultDTO
-          // @ts-expect-error slice 41 brings the craft facet
           expect(facet(facets.craft)).toEqual(
             counted((row) => String(row.product_details?.craft_key))
           )
@@ -1545,6 +1588,88 @@ medusaIntegrationTestRunner({
           expect(piece?.readiness.verdict).toBe("shown")
         })
 
+        it("places a published piece saved before the place had its columns, and keeps what the operator typed of another's", async () => {
+          const query = container.resolve(ContainerRegistrationKeys.QUERY)
+          const catalog = container.resolve<CatalogModuleService>(CATALOG_MODULE)
+          const placeless = products.get("openwork-woven-hat") as ProductRow
+          const typed = products.get("yellow-floral-stripe-saree") as ProductRow
+          const half = products.get("sky-blue-floral-diary") as ProductRow
+          const rowOf = async (piece: ProductRow) =>
+            (await catalog.listProductDetails({ product_id: piece.id }))[0]!
+          const saved = await rowOf(placeless)
+          // As a piece saved before lesson 112 holds it; one whose place the operator typed whole;
+          // and one of which they typed the state alone.
+          await catalog.updateProductDetails([
+            { id: saved.id, state_code: null, district: null },
+            { id: (await rowOf(typed)).id, district: "Bolpur, Birbhum", cluster: "Nanoor" },
+            { id: (await rowOf(half)).id, state_code: "in-od", district: null },
+          ])
+          const [hidden] = await loadPieces(query, [placeless.id])
+          expect(hidden?.readiness.verdict).toBe("published_but_hidden")
+          expect(hidden?.readiness.blockers.map((blocker) => blocker.code)).toEqual([
+            "state_code_missing",
+            "district_missing",
+          ])
+
+          const run = await quietSeed()
+
+          expect(run.filled).toEqual([{ handle: placeless.handle, filled: ["place"] }])
+          expect(await rowOf(placeless)).toEqual({ ...saved, updated_at: expect.any(Date) })
+          const [placed] = await loadPieces(query, [placeless.id])
+          expect(placed?.readiness.verdict).toBe("shown")
+          expect(await rowOf(typed)).toMatchObject({
+            district: "Bolpur, Birbhum",
+            cluster: "Nanoor",
+          })
+          // A record's district never joins a state the operator typed: the piece waits for theirs.
+          expect(await rowOf(half)).toMatchObject({ state_code: "in-od", district: null })
+          const [waiting] = await loadPieces(query, [half.id])
+          expect(waiting?.readiness.blockers.map((blocker) => blocker.code)).toEqual([
+            "district_missing",
+          ])
+          expect((await quietSeed()).filled).toEqual([])
+        })
+
+        it("gives a published piece with no days before dispatch its record's, and keeps what the operator typed", async () => {
+          const catalog = container.resolve<CatalogModuleService>(CATALOG_MODULE)
+          const ready = products.get("sky-blue-floral-diary") as ProductRow
+          const typed = products.get("bird-motif-lidded-basket") as ProductRow
+          const half = products.get("openwork-woven-hat") as ProductRow
+          const toOrder = products.get("red-black-bead-jewellery-set") as ProductRow
+          const rowOf = async (piece: ProductRow) =>
+            (await catalog.listProductDetails({ product_id: piece.id }))[0]!
+          const saved = await rowOf(ready)
+          // As a piece seeded before lesson 112 holds it; one whose days the operator typed; one of
+          // which they typed the days at most alone; and one they made to order since.
+          await catalog.updateProductDetails([
+            { id: saved.id, dispatch_days_min: null, dispatch_days_max: null },
+            { id: (await rowOf(typed)).id, dispatch_days_min: 3, dispatch_days_max: 5 },
+            { id: (await rowOf(half)).id, dispatch_days_min: null, dispatch_days_max: 4 },
+            {
+              id: (await rowOf(toOrder)).id,
+              stock_nature: "made_to_order",
+              cod_eligible: false,
+              returnable: false,
+              dispatch_days_min: null,
+              dispatch_days_max: null,
+            },
+          ])
+
+          const run = await quietSeed()
+
+          expect(run.filled).toEqual([{ handle: ready.handle, filled: ["dispatch days"] }])
+          expect(await rowOf(ready)).toEqual({ ...saved, updated_at: expect.any(Date) })
+          expect(saved).toMatchObject({ dispatch_days_min: 1, dispatch_days_max: 2 })
+          expect(await rowOf(typed)).toMatchObject({ dispatch_days_min: 3, dispatch_days_max: 5 })
+          expect(await rowOf(half)).toMatchObject({ dispatch_days_min: null, dispatch_days_max: 4 })
+          // A piece made to order never takes the days of one ready to ship: it waits for its own.
+          expect(await rowOf(toOrder)).toMatchObject({
+            dispatch_days_min: null,
+            dispatch_days_max: null,
+          })
+          expect((await quietSeed()).filled).toEqual([])
+        })
+
         describe("with the golden fixtures built beside it", () => {
           // The SKU each fixture's readiness suggestion gives on this
           // database, one past the seeded pieces' highest number.
@@ -1556,7 +1681,6 @@ medusaIntegrationTestRunner({
             "fixture-sold-out-figurine": "DOKRA-FIG-008",
           }
           let previewed: Snapshot
-          // @ts-expect-error slice 41 brings the golden fixtures
           let built: Map<string, BuiltFixture>
           let fixtures: Map<string, ProductRow>
           let judged: Map<string, Piece>
@@ -1567,13 +1691,10 @@ medusaIntegrationTestRunner({
             await dbUtils.restore()
             previewed = await everything(container)
             built = new Map()
-            // @ts-expect-error slice 41 brings the golden fixtures
             for (const options of GOLDEN_FIXTURES) {
-              // @ts-expect-error slice 41 brings the golden fixtures
               built.set(options.handle, await buildGoldenFixture(container, options))
             }
             const rows = await readProducts(container)
-            // @ts-expect-error slice 41 brings the golden fixtures
             fixtures = new Map(GOLDEN_FIXTURES.map(({ handle }) => [handle, rows.get(handle)!]))
             const ids = [...built.values()].map((fixture) => fixture.product_id)
             const read = await loadPieces(container.resolve(ContainerRegistrationKeys.QUERY), ids)
@@ -1581,7 +1702,7 @@ medusaIntegrationTestRunner({
             await dbUtils.snapshot()
           })
 
-          it.skip("slice 41: adds five test-only products and reshapes no seeded one", async () => {
+          it("adds five test-only products and reshapes no seeded one", async () => {
             expect([...built.keys()]).toEqual(Object.keys(SUGGESTED))
             expect(
               catalogue.products.filter((product) => product.handle.startsWith("fixture-"))
@@ -1593,8 +1714,7 @@ medusaIntegrationTestRunner({
             expect(after.product).toHaveLength(previewed.product.length + 5)
           })
 
-          it.skip("slice 41: takes the suggested SKU and reuses a seeded piece's photographs", () => {
-            // @ts-expect-error slice 41 brings the golden fixtures
+          it("takes the suggested SKU and reuses a seeded piece's photographs", () => {
             for (const options of GOLDEN_FIXTURES) {
               const row = fixtures.get(options.handle) as ProductRow
               const details = row.product_details as ProductDetails
@@ -1616,22 +1736,16 @@ medusaIntegrationTestRunner({
             }
           })
 
-          it.skip("slice 41: passes the gate and is served", async () => {
+          it("passes the gate and is served", async () => {
             for (const [handle, piece] of judged) {
               expect([handle, piece.readiness.blockers]).toEqual([handle, []])
               expect(piece.readiness.verdict).toBe("shown")
             }
             const handles = Object.keys(SUGGESTED)
-            const { data } = await api.get(
-              `/store/catalog?${handles.map((handle) => `handle=${handle}`).join("&")}`,
-              storeHeaders
-            )
-            expect(
-              CatalogResult.parse(data)
-                .cards.map((card) => card.handle)
-                .sort()
-            ).toEqual([...handles].sort())
-            // A sold piece stays out of the listings and reachable by its handle.
+            // A sold piece stays out of the listings and reachable at its own address.
+            for (const handle of handles) {
+              expect((await page(handle)).product.handle).toBe(handle)
+            }
             const served = (await listing()).flatMap((result) => result.cards)
             expect(served.map((card) => card.handle)).toEqual(
               expect.arrayContaining(
@@ -1641,7 +1755,7 @@ medusaIntegrationTestRunner({
             expect(served.map((card) => card.handle)).not.toContain("fixture-sold-out-figurine")
           })
 
-          it.skip("slice 41: builds each golden shape", async () => {
+          it("builds each golden shape", async () => {
             const fan = await page("fixture-assorted-hand-fan")
             expect(fan.facts).toMatchObject({
               is_assorted: true,

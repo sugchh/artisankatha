@@ -11,26 +11,30 @@ import { robotsFor, sitemapFor } from "./sitemap"
 // and the search out, and names the sitemap.
 //
 // The old repo's test, brought in lesson 98 (ADR 0104). The store's sitemap lists the pages it
-// has: the home, the shop, every category and every piece the shop lists, with no dates. A
-// piece's stock comes with the catalogue route (lesson 103, ADR 0110), so the sold-piece case runs.
-// The old first case, with each entry's date, waits for the information pages (46, with the
-// crafts of 41), and the Blog's cases for slice 70.
+// has: the home, the shop, the crafts index, every category, every craft with a content file and
+// every piece the shop lists, with no dates. A piece's stock comes with the catalogue route (lesson
+// 103, ADR 0110), so the sold-piece case runs. The old first case, with each entry's date, waits for
+// the information pages (slice 46), and the Blog's cases for slice 70.
 
 const ORIGIN = "https://artisankatha.test"
 
 describe("sitemapFor", () => {
   // The store's own case, in the old first case's place.
-  it("lists the home, the shop, every category and every piece, absolute on the origin", () => {
+  it("lists the home, the shop, the crafts, every category, every craft with a page and every piece, absolute on the origin", () => {
     expect(
       sitemapFor(ORIGIN, {
         pieces: [{ handle: "kantha-stole" }, { handle: "dokra-owl" }],
         categories: [{ handle: "textiles" }, { handle: "home-and-living" }],
+        crafts: [{ handle: "kantha" }, { handle: "dokra" }],
       })
     ).toEqual([
       { url: `${ORIGIN}/` },
       { url: `${ORIGIN}/shop` },
+      { url: `${ORIGIN}/crafts` },
       { url: `${ORIGIN}/shop/textiles` },
       { url: `${ORIGIN}/shop/home-and-living` },
+      { url: `${ORIGIN}/crafts/kantha` },
+      { url: `${ORIGIN}/crafts/dokra` },
       { url: `${ORIGIN}/products/kantha-stole` },
       { url: `${ORIGIN}/products/dokra-owl` },
     ])
@@ -75,6 +79,7 @@ describe("sitemapFor", () => {
     const urls = sitemapFor(ORIGIN, {
       pieces: [{ handle: "bird-vine-medallion-bedspread" }],
       categories: [],
+      crafts: [],
     }).map((entry) => entry.url)
 
     expect(urls).toContain(`${ORIGIN}/products/bird-vine-medallion-bedspread`)
@@ -164,18 +169,20 @@ describe("sitemapFor", () => {
     const urls = sitemapFor(ORIGIN, {
       pieces: [{ handle: "dokra-owl" }, { handle: "दीया-लैंप" }, { handle: "../../account" }],
       categories: [{ handle: "home-&-living" }, { handle: "textiles" }],
+      crafts: [],
     }).map((entry) => entry.url)
 
     expect(urls).toEqual([
       `${ORIGIN}/`,
       `${ORIGIN}/shop`,
+      `${ORIGIN}/crafts`,
       `${ORIGIN}/shop/textiles`,
       `${ORIGIN}/products/dokra-owl`,
     ])
   })
 
   it("joins the paths to an origin written with a trailing slash", () => {
-    const [home, shop] = sitemapFor(`${ORIGIN}/`, { pieces: [], categories: [] })
+    const [home, shop] = sitemapFor(`${ORIGIN}/`, { pieces: [], categories: [], crafts: [] })
     expect(home?.url).toBe(`${ORIGIN}/`)
     expect(shop?.url).toBe(`${ORIGIN}/shop`)
   })

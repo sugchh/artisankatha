@@ -5,7 +5,8 @@ import type { UrlObject } from "node:url"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { CatalogFacets } from "@/lib/catalogue"
-import { readCatalog } from "@/lib/data/pieces"
+import { craftValue, listing, typeValue } from "@/lib/catalogue.fixtures"
+import { readCatalog, readItemTypes } from "@/lib/data/pieces"
 import type { Piece } from "@/lib/piece"
 
 import ShopPage from "./page"
@@ -38,13 +39,15 @@ vi.mock("next/navigation", () => ({
 }))
 // The trail's structured data names the site's address (ADR 0104).
 vi.mock("@/lib/env", () => ({ env: () => ({ public: { siteUrl: "https://artisankatha.test" } }) }))
-vi.mock("@/lib/data/pieces", () => ({ readCatalog: vi.fn() }))
+vi.mock("@/lib/data/pieces", () => ({ readCatalog: vi.fn(), readItemTypes: vi.fn() }))
 
 const read = vi.mocked(readCatalog)
+const itemTypes = vi.mocked(readItemTypes)
 
 const piece = (n: number): Piece => ({
   handle: `piece-${n}`,
   title: `Piece ${n}`,
+  craftLine: "Kantha, Birbhum",
   price: toPaise(1250),
   photo: `http://localhost:9000/static/piece-${n}.webp`,
   badge: null,
@@ -59,21 +62,11 @@ const bands = (under: number, low: number, mid: number, high: number) => [
   { key: "10000-and-over", label: "₹10,000 and over", count: high },
 ]
 
+const NO_FACETS: CatalogFacets = { craft: [], type: [], price: [] }
+
 /** A page of the catalogue as readCatalog answers it: these cards, of `total` pieces. */
-const answer = (
-  cards: Piece[],
-  total: number,
-  page = 1,
-  facets: CatalogFacets = { type: [], price: [] }
-) => ({
-  cards,
-  total,
-  page,
-  page_size: 24,
-  page_count: Math.ceil(total / 24),
-  facets,
-  batches: [],
-})
+const answer = (cards: Piece[], total: number, page = 1, facets: CatalogFacets = NO_FACETS) =>
+  listing(cards, { total, page, facets })
 
 /** Twelve cards, the fewest a listing shows its filters for. */
 const twelve = Array.from({ length: 12 }, (_, index) => piece(index + 1))
@@ -83,6 +76,8 @@ const shop = async (params: Record<string, string | string[]> = {}) =>
 
 beforeEach(() => {
   read.mockReset()
+  itemTypes.mockReset()
+  itemTypes.mockResolvedValue([])
 })
 
 describe("the shop", () => {
@@ -92,7 +87,7 @@ describe("the shop", () => {
 
     expect(markup).toMatch(/<h1[^>]*>All pieces<\/h1>/)
     expect(markup).toMatch(
-      /<p role="status"[^>]*>3 pieces<span class="sr-only">, newest first<\/span><\/p>/
+      /<div role="status"[^>]*>3 pieces<span class="sr-only">, newest first<\/span><\/div>/
     )
     expect(markup.match(/<article\b/g)).toHaveLength(3)
     expect(markup).toMatch(/<h2[^>]*><a href="\/products\/piece-1"[^>]*>Piece 1<\/a><\/h2>/)
@@ -137,13 +132,31 @@ describe("the shop", () => {
     // The count's status names the sort order for a screen reader, which reads it out when a
     // sort changes it (ADR 0058).
     expect(form).toMatch(
-      /<p role="status"[^>]*>3 pieces<span class="sr-only">, sorted by price, high to low<\/span><\/p>/
+      /<div role="status"[^>]*>3 pieces<span class="sr-only">, sorted by price, high to low<\/span><\/div>/
     )
     expect(form).toMatch(/<input type="radio"[^>]* name="sort" checked="" value="price_desc"/)
     expect(form).toMatch(/<button type="submit"[^>]*>Sort<\/button>/)
     expect(form.match(/<article\b/g)).toHaveLength(3)
     // The page's number is no field of the form, so a new sort order starts on the first page.
     expect(form).not.toMatch(/<input[^>]* name="page"/)
+  })
+
+  it("names the one item type it filters by in its count, and counts pieces under two", async () => {
+    const facets = {
+      craft: [],
+      type: [
+        typeValue("Diary", 9, { plural: "diaries" }),
+        typeValue("Tray", 7, { plural: "trays" }),
+      ],
+      price: bands(32, 0, 0, 0),
+    }
+    read.mockResolvedValue(answer([piece(1)], 9, 1, facets))
+    expect(await shop({ type: "diary" })).toMatch(
+      /<div role="status"[^>]*>9 diaries<span class="sr-only">, newest first<\/span><\/div>/
+    )
+    expect(await shop({ type: ["diary", "tray"] })).toMatch(/<div role="status"[^>]*>9 pieces</)
+    // A type the answer doesn't list is no filter, so it changes no word of the count.
+    expect(await shop({ type: ["diary", "basket"] })).toMatch(/<div role="status"[^>]*>9 diaries</)
   })
 
   it("keeps the sort order in each page's link, and leaves the newest first out of the address", async () => {
@@ -163,8 +176,8 @@ describe("the shop", () => {
     await shop({ page: "two" })
 
     expect(read.mock.calls).toEqual([
-      [{ type: [], price: [], batch: null, sort: "newest", page: 2 }],
-      [{ type: [], price: [], batch: null, sort: "newest", page: 1 }],
+      [{ craft: [], type: [], price: [], batch: null, sort: "newest", page: 2 }],
+      [{ craft: [], type: [], price: [], batch: null, sort: "newest", page: 1 }],
     ])
   })
 
@@ -174,8 +187,8 @@ describe("the shop", () => {
     await shop({ sort: "cheapest" })
 
     expect(read.mock.calls).toEqual([
-      [{ type: [], price: [], batch: null, sort: "price_asc", page: 1 }],
-      [{ type: [], price: [], batch: null, sort: "newest", page: 1 }],
+      [{ craft: [], type: [], price: [], batch: null, sort: "price_asc", page: 1 }],
+      [{ craft: [], type: [], price: [], batch: null, sort: "newest", page: 1 }],
     ])
   })
 
@@ -184,7 +197,16 @@ describe("the shop", () => {
     await shop({ type: ["diary", "tray", "diary"], price: "under-1000" })
 
     expect(read.mock.calls).toEqual([
-      [{ type: ["diary", "tray"], price: ["under-1000"], batch: null, sort: "newest", page: 1 }],
+      [
+        {
+          craft: [],
+          type: ["diary", "tray"],
+          price: ["under-1000"],
+          batch: null,
+          sort: "newest",
+          page: 1,
+        },
+      ],
       // While filters apply, the filter sheet's line counts every piece: "73 pieces".
       [],
     ])
@@ -192,10 +214,8 @@ describe("the shop", () => {
 
   it("keeps the filters in each page's link, and ticks their boxes in the form, so a sort keeps them too", async () => {
     const facets = {
-      type: [
-        { key: "diary", label: "Diary", count: 9 },
-        { key: "tray", label: "Tray", count: 7 },
-      ],
+      craft: [],
+      type: [typeValue("Diary", 9), typeValue("Tray", 7)],
       price: bands(32, 0, 0, 0),
     }
     read.mockResolvedValue(answer([piece(25), piece(26)], 32, 2, facets))
@@ -215,10 +235,8 @@ describe("the shop", () => {
 
   it("draws the filters from twelve pieces: the Filters pill, a box for each value with its count, and Show pieces", async () => {
     const facets = {
-      type: [
-        { key: "diary", label: "Diary", count: 9 },
-        { key: "tray", label: "Tray", count: 3 },
-      ],
+      craft: [],
+      type: [typeValue("Diary", 9), typeValue("Tray", 3)],
       price: bands(10, 2, 0, 0),
     }
     read.mockResolvedValue(answer(twelve, 12, 1, facets))
@@ -244,8 +262,32 @@ describe("the shop", () => {
     expect(form).toMatch(/sizes="\(min-width: 90rem\) 227px, /)
   })
 
+  it("filters by craft in a group between Item type and Price, each craft with its count", async () => {
+    const facets = {
+      craft: [craftValue("kantha", 9), craftValue("dokra", 0)],
+      type: [typeValue("Diary", 9), typeValue("Tray", 3)],
+      price: bands(10, 2, 0, 0),
+    }
+    read.mockResolvedValue(answer(twelve, 30, 1, facets))
+    const markup = await shop({ craft: "kantha" })
+
+    expect(read.mock.calls[0]).toEqual([
+      { craft: ["kantha"], type: [], price: [], batch: null, sort: "newest", page: 1 },
+    ])
+    const panel = markup.match(/<search id="listing-filters".*<\/search>/)?.[0] ?? ""
+    expect(
+      panel.match(/<legend[^>]*>[^<]*/g)?.map((legend) => legend.replace(/<[^>]+>/, ""))
+    ).toEqual(["Item type", "Craft", "Price"])
+    expect(panel).toMatch(/<input type="checkbox"[^>]* name="craft" checked="" value="kantha"/)
+    // A craft with no pieces under the other filters stays, disabled.
+    expect(panel).toMatch(/<input type="checkbox"[^>]* disabled="" name="craft" value="dokra"/)
+    // Its chip removes it, and the next page's link keeps it.
+    expect(markup).toMatch(/<a href="\/shop" aria-label="Remove filter: Kantha"/)
+    expect(markup).toMatch(/<a href="\/shop\?craft=kantha&amp;page=2"[^>]*aria-label="Page 2"/)
+  })
+
   it("draws no filters under twelve pieces, and keeps them while a box applies one", async () => {
-    const facets = { type: [], price: bands(3, 8, 0, 0) }
+    const facets = { craft: [], type: [], price: bands(3, 8, 0, 0) }
     read.mockResolvedValue(answer(twelve.slice(0, 11), 11, 1, facets))
     const eleven = await shop()
     expect(eleven).not.toContain("data-filters-toggle")
@@ -259,7 +301,7 @@ describe("the shop", () => {
   })
 
   it("draws no box, no chip and no link with a value the address names that no piece holds (ADR 0062, 0063)", async () => {
-    const facets = { type: [{ key: "diary", label: "Diary", count: 9 }], price: bands(9, 3, 0, 0) }
+    const facets = { craft: [], type: [typeValue("Diary", 9)], price: bands(9, 3, 0, 0) }
     // Thirty pieces: two pages, so the page links are drawn too.
     read.mockResolvedValue(answer(twelve, 30, 1, facets))
     const markup = await shop({ type: ["diary", "call-us-now"] })
@@ -274,10 +316,8 @@ describe("the shop", () => {
 
   it("names each applied filter in a chip that removes it, and ends the row with Clear all filters", async () => {
     const facets = {
-      type: [
-        { key: "diary", label: "Diary", count: 9 },
-        { key: "tray", label: "Tray", count: 7 },
-      ],
+      craft: [],
+      type: [typeValue("Diary", 9), typeValue("Tray", 7)],
       price: bands(32, 0, 0, 0),
     }
     read.mockResolvedValue(answer([piece(25), piece(26)], 32, 2, facets))
@@ -301,7 +341,9 @@ describe("the shop", () => {
   })
 
   it("draws no chips while no filter applies", async () => {
-    read.mockResolvedValue(answer(twelve, 12, 1, { type: [], price: bands(10, 2, 0, 0) }))
+    read.mockResolvedValue(
+      answer(twelve, 12, 1, { craft: [], type: [], price: bands(10, 2, 0, 0) })
+    )
     const markup = await shop({ sort: "price_asc" })
 
     expect(markup).not.toContain("Applied filters")
@@ -311,10 +353,8 @@ describe("the shop", () => {
   it("says no piece matches the filters, keeps their chips above, and offers Clear all filters once", async () => {
     // Every diary costs under ₹1,000, so the dearest band leaves nothing.
     const facets = {
-      type: [
-        { key: "diary", label: "Diary", count: 0 },
-        { key: "tray", label: "Tray", count: 0 },
-      ],
+      craft: [],
+      type: [typeValue("Diary", 0), typeValue("Tray", 0)],
       price: bands(9, 0, 0, 0),
     }
     read.mockResolvedValue(answer([], 0, 1, facets))
@@ -322,7 +362,7 @@ describe("the shop", () => {
     const form = markup.match(/<form.*<\/form>/)?.[0] ?? ""
 
     expect(form).toMatch(
-      /<p role="status"[^>]*>0 pieces<span class="sr-only">, newest first<\/span><\/p>/
+      /<div role="status"[^>]*>0 pieces<span class="sr-only">, newest first<\/span><\/div>/
     )
     expect(form).toContain('aria-label="Remove filter: Diary"')
     expect(form).toContain('aria-label="Remove filter: ₹10,000 and over"')
@@ -338,7 +378,7 @@ describe("the shop", () => {
   })
 
   it("says no piece matches a filter no piece holds, with no chip and no word from the address", async () => {
-    const facets = { type: [{ key: "diary", label: "Diary", count: 9 }], price: bands(9, 3, 0, 0) }
+    const facets = { craft: [], type: [typeValue("Diary", 9)], price: bands(9, 3, 0, 0) }
     read.mockResolvedValue(answer([], 0, 1, facets))
     const markup = await shop({ type: "call-us-now" })
 
@@ -354,7 +394,7 @@ describe("the shop", () => {
     const markup = await shop({ page: "2" })
 
     expect(markup).toMatch(
-      /<p role="status"[^>]*>73 pieces<span class="sr-only">, newest first<\/span><\/p>/
+      /<div role="status"[^>]*>73 pieces<span class="sr-only">, newest first<\/span><\/div>/
     )
     expect(markup).toContain('aria-label="Pagination"')
     expect(markup).toContain("Page 2 of 4")
@@ -386,6 +426,7 @@ describe("an arrival batch in the shop", () => {
     const markup = await shop({ batch: "arrived-kantha" })
 
     expect(read).toHaveBeenCalledWith({
+      craft: [],
       type: [],
       price: [],
       batch: "arrived-kantha",
@@ -410,6 +451,8 @@ describe("an arrival batch in the shop", () => {
     const [card] = markup.match(/<article\b.*?<\/article>/g) ?? []
 
     expect(card).not.toContain('data-slot="badge"')
+    // The batch says nothing of the crafts in it, so the card keeps its own.
+    expect(card).toContain(">Kantha, Birbhum</span>")
     expect(card).toContain(">3 left</span>")
   })
 
@@ -422,23 +465,24 @@ describe("an arrival batch in the shop", () => {
     expect(markup).toContain("No pieces match these filters")
   })
 
-  it("draws a card's badge in its first line, and a small batch's count beside its price", async () => {
+  it("draws a card's badge, then its craft and district, in its first line, and a small batch's count beside its price", async () => {
     read.mockResolvedValue(
       answer(
         [
           { ...piece(1), badge: { kind: "arrived", label: "Arrived 11\u00a0Dec" }, left: 3 },
           { ...piece(2), badge: { kind: "made_to_order", label: "Made to order" } },
           piece(3),
+          { ...piece(4), craftLine: null },
         ],
-        3
+        4
       )
     )
     const markup = await shop()
-    const [first, second, third] = markup.match(/<article\b.*?<\/article>/g) ?? []
+    const [first, second, third, fourth] = markup.match(/<article\b.*?<\/article>/g) ?? []
 
     // The first line is a row of its own, so the names of a row start on one line.
     expect(first).toMatch(
-      /<div class="pt-3"><p class="mb-1 flex min-h-6 items-center"><span data-slot="badge" class="[^"]*\bbg-rani\b[^"]*">Arrived 11\u00a0Dec<\/span><\/p><\/div><h2/
+      /<div class="pt-3"><p class="[^"]*\bmin-h-6 flex-wrap\b[^"]*"><span data-slot="badge" class="[^"]*\bbg-rani\b[^"]*">Arrived 11\u00a0Dec<\/span><span class="text-small text-dust">Kantha, Birbhum<\/span><\/p><\/div><h2/
     )
     expect(first).toMatch(
       /<span aria-hidden="true" class="[^"]*\bbg-rani\b[^"]*"><\/span>3 left<\/span>/
@@ -447,7 +491,61 @@ describe("an arrival batch in the shop", () => {
       /<span data-slot="badge" class="[^"]*\bborder-neem\b[^"]*">Made to order<\/span>/
     )
     expect(second).not.toContain(" left<")
-    // With no badge the line holds nothing: 12 px under the photograph, or the row's badge line.
-    expect(third).toMatch(/<div class="pt-3"><\/div><h2/)
+    // With no badge the craft and district stand alone.
+    expect(third).toMatch(
+      /<div class="pt-3"><p[^>]*><span class="text-small text-dust">Kantha, Birbhum<\/span><\/p><\/div><h2/
+    )
+    // With neither the line holds nothing: the name sits 12 px under the photograph.
+    expect(fourth).toMatch(/<div class="pt-3"><\/div><h2/)
+  })
+})
+
+describe("the shop's Shop by type rail", () => {
+  const STALL = [typeValue("Saree", 17), typeValue("Diary", 9), typeValue("Hat", 1)]
+  const rail = (markup: string) =>
+    markup.match(/<nav aria-label="Shop by type".*?<\/nav>/)?.[0] ?? ""
+  const marked = (markup: string) =>
+    [...rail(markup).matchAll(/<a href="([^"]*)" aria-current="page"/g)].map(([, href]) => href)
+
+  beforeEach(() => {
+    itemTypes.mockResolvedValue(STALL)
+  })
+
+  it("heads the page, over the trail, with the whole stall's types", async () => {
+    read.mockResolvedValue(answer([piece(1)], 1))
+    const markup = await shop()
+
+    expect([...rail(markup).matchAll(/<a href="([^"]*)"/g)].map(([, href]) => href)).toEqual([
+      "/shop?type=saree",
+      "/shop?type=diary",
+      "/shop?type=hat",
+    ])
+    expect(marked(markup)).toEqual([])
+    expect(markup.indexOf('aria-label="Shop by type"')).toBeLessThan(
+      markup.indexOf('aria-label="Breadcrumb"')
+    )
+  })
+
+  it("marks the one type the address filters by, in any order and on any page of it", async () => {
+    read.mockResolvedValue(answer([piece(1)], 49, 2))
+    expect(marked(await shop({ type: "diary" }))).toEqual(["/shop?type=diary"])
+    expect(marked(await shop({ type: "hat", sort: "price_asc", page: "2" }))).toEqual([
+      "/shop?type=hat",
+    ])
+  })
+
+  it("stays, with no tile marked, under any other filter, and over a listing with no match", async () => {
+    read.mockResolvedValue(answer([], 0))
+    const others: Record<string, string | string[]>[] = [
+      { type: ["saree", "diary"] },
+      { type: "saree", price: "under-1000" },
+      { type: "lamp" },
+      { batch: "arrived-kantha" },
+    ]
+    for (const params of others) {
+      const markup = await shop(params)
+      expect(rail(markup)).toContain("/shop?type=saree")
+      expect(marked(markup)).toEqual([])
+    }
   })
 })

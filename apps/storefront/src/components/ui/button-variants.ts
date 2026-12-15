@@ -59,10 +59,19 @@ export function buttonVariants({
 }
 
 /**
- * A link's look on a line of its own that starts where the text above starts: the offset undoes
- * the link's 8 px of padding. "Show 8 more" under a group of the filters.
+ * The offset that starts a link's words where the text above starts: it undoes the link's 8 px of
+ * padding and its edge of 1.5 px.
  */
-export const flushLink = `${buttonVariants({ variant: "link" })} -ml-2`
+export const FLUSH = "-ml-[calc(0.5rem+1.5px)]"
+
+/** A link's look on a line of its own, flush with the text above: "Show 8 more" under a filter. */
+export const flushLink = `${buttonVariants({ variant: "link" })} ${FLUSH}`
+
+/**
+ * The one link of a card or a tile: its name, in kajal, underlined under the pointer. theme.css's
+ * card-link stretches it over the whole card, so a card is one tab stop and one target.
+ */
+export const cardLink = "card-link text-kajal no-underline hover:underline"
 
 /**
  * A filter pill that is a link (DESIGN.md, Filter pill): 44 px tall, 16 px in, a sutli edge on

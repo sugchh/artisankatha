@@ -2,7 +2,7 @@ import { CatalogProductResponse, CatalogResult } from "@artisankatha/shared"
 import { FetchError } from "@medusajs/js-sdk"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { product } from "@/lib/catalogue.fixtures"
+import { craftValue, photo, product, typeValue } from "@/lib/catalogue.fixtures"
 import { readCartId } from "@/lib/medusa/cookies"
 import { readStore } from "@/lib/medusa/request"
 import { reportFailure } from "@/lib/report"
@@ -10,10 +10,12 @@ import { reportFailure } from "@/lib/report"
 import {
   readAvailable,
   readCatalog,
+  readCraftCount,
+  readItemTypes,
   readListedPieces,
+  readMenuCrafts,
   readNewest,
   readPiece,
-  readPlate,
   readProduct,
   readStock,
   regionId,
@@ -50,6 +52,8 @@ const card = (handle: string, over: Record<string, unknown> = {}) => ({
   id: `prod_${handle}`,
   handle,
   title: `Piece ${handle}`,
+  craft: { handle: "kantha", name: "Kantha" },
+  district: "Birbhum",
   image: { url: `https://media.test/${handle}.webp`, alt: `Piece ${handle}` },
   price_paise: 75_000,
   stock_nature: "small_batch",
@@ -68,9 +72,17 @@ const answer = (cards: readonly unknown[], over: Record<string, unknown> = {}) =
   page: 1,
   page_size: 24,
   page_count: cards.length === 0 ? 0 : 1,
-  facets: { type: [], price: [] },
+  facets: { craft: [], type: [], price: [] },
   batches: [],
-  applied: { category: null, batch: null, type: [], price: [], sort: "newest" },
+  applied: {
+    category: null,
+    batch: null,
+    in_craft: null,
+    craft: [],
+    type: [],
+    price: [],
+    sort: "newest",
+  },
   ...over,
 })
 
@@ -123,17 +135,23 @@ describe("the catalogue's reads", () => {
 
 describe("readCatalog", () => {
   it("asks the catalogue route for the listing, and checks the answer with the shared schema", async () => {
-    await readCatalog({ category: "textiles", type: ["saree", "stole"], price: ["under-1000"] })
+    await readCatalog({
+      category: "textiles",
+      craft: ["kantha"],
+      type: ["saree", "stole"],
+      price: ["under-1000"],
+    })
 
     expect(store).toHaveBeenCalledExactlyOnceWith(CatalogResult, "/store/catalog", {
       category: "textiles",
+      craft: ["kantha"],
       type: ["saree", "stole"],
       price: ["under-1000"],
     })
   })
 
   it("leaves a default out of the query, so one listing has one cache entry", async () => {
-    await readCatalog({ type: [], price: [], sort: "newest", page: 1 })
+    await readCatalog({ craft: [], type: [], price: [], sort: "newest", page: 1 })
     await readCatalog({ sort: "price_asc", page: 2 })
 
     expect(store.mock.calls.map(([, , query]) => query)).toEqual([
@@ -151,7 +169,8 @@ describe("readCatalog", () => {
 
   it("hands each card to the page as a piece: its handle, title, price, first photograph, badge and count", async () => {
     const facets = {
-      type: [{ key: "saree", label: "Saree", count: 1 }],
+      craft: [{ key: "kantha", label: "Kantha", count: 1, images: [] }],
+      type: [{ key: "saree", label: "Saree", count: 1, images: [], plural: "sarees" }],
       price: [{ key: "under-1000", label: "Under ₹1,000", count: 1 }],
     }
     answers["/store/catalog"] = answer(
@@ -164,6 +183,7 @@ describe("readCatalog", () => {
         {
           handle: "kantha-stole",
           title: "Piece kantha-stole",
+          craftLine: "Kantha, Birbhum",
           price: 75_000,
           photo: "https://media.test/kantha-stole.webp",
           badge: null,
@@ -172,6 +192,7 @@ describe("readCatalog", () => {
         {
           handle: "dokra-owl",
           title: "Piece dokra-owl",
+          craftLine: "Kantha, Birbhum",
           price: 120_000,
           photo: null,
           badge: null,
@@ -194,31 +215,27 @@ describe("readCatalog", () => {
   })
 })
 
-describe("readPlate", () => {
-  const kantha = {
-    handle: "arrived-kantha",
-    title: "Kantha",
-    arrived_on: "2026-12-11",
-    note: null,
-    count: 1,
-  }
-
-  it("reads the stall's first page for its newest batch, then the batch's own page", async () => {
-    store.mockImplementation(
-      async (_schema, _path, query) =>
-        (query && "batch" in query
-          ? answer([card("kantha-stole")], { batches: [kantha] })
-          : answer([card("dokra-owl")], { batches: [kantha] })) as never
-    )
-    const plate = await readPlate()
-
-    expect(store.mock.calls.map(([, , query]) => query)).toEqual([{}, { batch: "arrived-kantha" }])
-    expect(plate).toMatchObject({ kind: "batch", batch: "arrived-kantha", lead: "1 piece." })
+describe("a craft's pieces", () => {
+  it("are asked for by the craft as the listing's scope, beside its filters", async () => {
+    await readCatalog({ in_craft: "kantha" })
+    await readCatalog({ in_craft: "kantha", type: ["diary"], sort: "price_desc" })
+    expect(store.mock.calls.map(([, , query]) => query)).toEqual([
+      { in_craft: "kantha" },
+      { in_craft: "kantha", type: ["diary"], sort: "price_desc" },
+    ])
   })
+})
 
-  it("reads no batch while the stall has none, and keeps the store's words", async () => {
-    expect(await readPlate()).toEqual({ kind: "store" })
-    expect(store).toHaveBeenCalledTimes(1)
+describe("readCraftCount", () => {
+  it("counts a craft's pieces for sale from the stall's first page, which the shop shares", async () => {
+    const craft = [craftValue("kantha", 35), craftValue("dokra", 11)]
+    answers["/store/catalog"] = answer([], { facets: { craft, type: [], price: [] } })
+    expect(await readCraftCount("dokra")).toBe(11)
+    expect(await readCraftCount("sabai")).toBe(0)
+    expect(store.mock.calls.map(([, path, query]) => [path, query])).toEqual([
+      ["/store/catalog", {}],
+      ["/store/catalog", {}],
+    ])
   })
 })
 
@@ -302,20 +319,67 @@ describe("readNewest", () => {
     expect(store).toHaveBeenCalledExactlyOnceWith(CatalogResult, "/store/catalog", {})
     expect(cacheTag.mock.calls).toEqual([["catalog"]])
   })
+})
 
-  it("leaves the row out when the listing can't be read, reported by its label alone", async () => {
-    const down = new FetchError("Service Unavailable", "Service Unavailable", 503)
-    store.mockRejectedValue(down)
-    expect(await readNewest(4)).toEqual([])
-    expect(reportFailure).toHaveBeenCalledExactlyOnceWith("newest_pieces_unavailable", down)
-  })
+describe("readItemTypes", () => {
+  it("gives the whole stall's item types with pieces for sale, in the answer's order", async () => {
+    // Most sold first is the backend's order, whatever each type's count says.
+    const type = [typeValue("Hat", 1), typeValue("Saree", 17)]
+    answers["/store/catalog"] = answer([card("a")], { facets: { craft: [], type, price: [] } })
 
-  it("lets a prerender stop at the wait for the request, and reports no failure", async () => {
-    const stopped = new Error("The prerender stopped")
-    connection.mockRejectedValueOnce(stopped)
-    await expect(readNewest(4)).rejects.toBe(stopped)
-    expect(reportFailure).not.toHaveBeenCalled()
+    expect(await readItemTypes()).toEqual(type)
+    // The stall with no filter: the shop's own first page, one cache entry.
+    expect(store).toHaveBeenCalledExactlyOnceWith(CatalogResult, "/store/catalog", {})
+    expect(cacheTag.mock.calls).toEqual([["catalog"]])
   })
+})
+
+describe("readMenuCrafts", () => {
+  it("names each craft with pieces for sale, its district and its newest photograph, in the answer's order", async () => {
+    const craft = [
+      craftValue("sabai", 14, { images: [photo("basket"), photo("tray")] }),
+      craftValue("kantha", 35, { images: [] }),
+    ]
+    answers["/store/catalog"] = answer([], { facets: { craft, type: [], price: [] } })
+
+    expect(await readMenuCrafts()).toEqual([
+      { handle: "sabai", name: "Sabai", district: "Jhargram", photo: photo("basket").url },
+      { handle: "kantha", name: "Kantha", district: "Birbhum", photo: null },
+    ])
+    // The stall with no filter, the entry every page shares.
+    expect(store).toHaveBeenCalledExactlyOnceWith(CatalogResult, "/store/catalog", {})
+  })
+})
+
+// What a page can do without: the row of newest pieces, a craft's count, the rail's types and the
+// menu's crafts. Each comes from the stall's first page, and a failure costs its own part alone.
+describe("a part read from the stall", () => {
+  const PARTS = [
+    { label: "newest_pieces_unavailable", without: [], read: () => readNewest(4) },
+    { label: "craft_count_unavailable", without: null, read: () => readCraftCount("dokra") },
+    { label: "item_types_unavailable", without: [], read: () => readItemTypes() },
+    { label: "menu_crafts_unavailable", without: [], read: () => readMenuCrafts() },
+  ]
+
+  it.each(PARTS)(
+    "is left out when the stall can't be read, reported by its label alone: $label",
+    async ({ label, without, read }) => {
+      const down = new FetchError("Service Unavailable", "Service Unavailable", 503)
+      store.mockRejectedValue(down)
+      expect(await read()).toEqual(without)
+      expect(reportFailure).toHaveBeenCalledExactlyOnceWith(label, down)
+    }
+  )
+
+  it.each(PARTS)(
+    "lets a prerender stop at the wait for the request, and reports no failure: $label",
+    async ({ read }) => {
+      const stopped = new Error("The prerender stopped")
+      connection.mockRejectedValueOnce(stopped)
+      await expect(read()).rejects.toBe(stopped)
+      expect(reportFailure).not.toHaveBeenCalled()
+    }
+  )
 })
 
 describe("readAvailable", () => {

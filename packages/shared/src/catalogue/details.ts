@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { GST_RATE_CLASSES } from "../gst"
+import { IsoStateCode } from "../india"
 import { CRAFT_HANDLES } from "../vocab/crafts"
 import {
   IMAGE_SOURCES,
@@ -26,6 +27,8 @@ import {
  * more, and Admin's form stops at the same numbers.
  */
 export const FACT_CAPS = {
+  district: 80,
+  cluster: 80,
   rows: 20,
   quantity: 999,
   item: 120,
@@ -103,6 +106,11 @@ export const asksForLoom = (details: { making_method: MakingMethod | null }): bo
 export const ProductDetailsV1 = z
   .object({
     craft_key: z.enum(CRAFT_HANDLES).nullable().default(null),
+    // Where the piece comes from: its state and its district, and the village or cluster in the
+    // district when the operator knows it.
+    state_code: IsoStateCode.nullable().default(null),
+    district: words(FACT_CAPS.district).nullable().default(null),
+    cluster: words(FACT_CAPS.cluster).nullable().default(null),
     whats_included: WhatsIncludedV1.default({ items: [], excludes: [] }),
     is_assorted: z.boolean().default(false),
     assorted_note: words(FACT_CAPS.assorted_note).nullable().default(null),

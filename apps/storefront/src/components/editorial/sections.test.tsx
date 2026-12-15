@@ -1,24 +1,27 @@
-import { toPaise } from "@artisankatha/shared"
+import { craftByHandle, toPaise, type CraftHandle } from "@artisankatha/shared"
 import type { ComponentProps } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
-import { readCatalog } from "@/lib/data/pieces"
+import { photo } from "@/lib/catalogue.fixtures"
+import type { CraftRow } from "@/lib/crafts"
 import type { HomePlate } from "@/lib/home"
 import type { Piece } from "@/lib/piece"
 
+import { CraftTilesSection } from "./craft-tiles"
 import { JustInRow, JustInSection } from "./just-in"
 import { Plate } from "./plate"
 
-// The home's two sections that this store draws before the crafts: the plate, with the newest
-// arrival batch or in the store's own words, and "Just in at the stall". The old store's
-// sections.test.tsx reads the crafts' facet, so it comes with slice 41 and takes this file's place
-// (ADR 0046).
+// The home's sections as the server draws them: the plate, with the newest arrival batch or in the
+// store's own words, "Just in at the stall", and the craft tiles. What each shows is worked out
+// before they draw (lib/home.test.ts), so each case hands a section its own. The old store's
+// sections.test.tsx, as far as this store's sections go: its crafts page and craft's page are
+// tested beside their pages, its type rail is Shop by type (type-rail.test.tsx), and "How the stall
+// works" waits for slice 46.
 
 // A test has no Next.js router, so a plain link stands in for next/link, and a URL object becomes
 // its path. getImageProps reads the build's image settings, which a test doesn't have, so a
 // stand-in hands back what it was asked for, which keeps how the card asks for its photograph.
-// The read of the pieces is stubbed, so each case hands the section its own.
 vi.mock("next/link", () => ({
   default: ({
     href,
@@ -36,31 +39,17 @@ vi.mock("next/link", () => ({
   ),
 }))
 vi.mock("next/image", () => ({ getImageProps: (asked: object) => ({ props: asked }) }))
-vi.mock("next/server", () => ({ connection: async () => {} }))
-vi.mock("@/lib/data/pieces", () => ({ readCatalog: vi.fn() }))
-
-const read = vi.mocked(readCatalog)
 
 const piece = (n: number): Piece => ({
   handle: `piece-${n}`,
   title: `Piece ${n}`,
+  craftLine: "Kantha, Birbhum",
   price: toPaise(1250),
   photo: `http://localhost:9000/static/piece-${n}.webp`,
   badge: null,
   left: null,
 })
 const SIX = [1, 2, 3, 4, 5, 6].map(piece)
-
-/** The catalogue's first page as readCatalog answers it, with these cards. */
-const firstPage = (cards: Piece[]) => ({
-  cards,
-  total: cards.length,
-  page: 1,
-  page_size: 24,
-  page_count: Math.ceil(cards.length / 24),
-  facets: { type: [], price: [] },
-  batches: [],
-})
 
 const STORE: HomePlate = { kind: "store" }
 
@@ -69,27 +58,20 @@ const BATCH: HomePlate = {
   kind: "batch",
   batch: "arrived-kantha",
   heading: "Kantha, unpacked on 11\u00a0December",
-  lead: "35 pieces.",
+  lead: "35 pieces, from a craft of Birbhum, West Bengal.",
   photos: [2, 4, 9].map((n) => ({
     url: `http://localhost:9000/static/piece-${n}.webp`,
     alt: `Piece ${n} from the front`,
-    handle: `piece-${n}`,
   })),
+  craft: null,
 }
 
-/** The section as the server draws it under this plate, or null when it draws nothing. */
-async function justIn(plate: HomePlate = STORE): Promise<string | null> {
-  const element = await JustInSection({ plate })
-  return element === null ? null : renderToStaticMarkup(element)
-}
+/** Just in as the server draws it, by default as the first section with a photograph. */
+const justIn = (pieces: readonly Piece[] = SIX, first = true) =>
+  renderToStaticMarkup(<JustInSection pieces={pieces} first={first} />)
 
 /** Every opening tag of one element in the markup. */
 const tags = (html: string, name: string) => html.match(new RegExp(`<${name}\\b[^>]*>`, "g")) ?? []
-
-beforeEach(() => {
-  read.mockReset()
-  read.mockResolvedValue(firstPage([...SIX, piece(7), piece(8)]))
-})
 
 describe("the plate", () => {
   it("heads the home with the store's own words and one way into the shop, while no batch has arrived", () => {
@@ -111,7 +93,7 @@ describe("the plate", () => {
 
     expect(html).toMatch(/<p lang="hi-Latn"[^>]*>Ek dum fresh!<\/p>/)
     expect(html).toMatch(/<h1 id="plate-heading"[^>]*>Kantha, unpacked on 11\u00a0December<\/h1>/)
-    expect(html).toContain(">35 pieces.</p>")
+    expect(html).toContain(">35 pieces, from a craft of Birbhum, West Bengal.</p>")
     // The page's one haldi button, to the shop listing the batch.
     expect(tags(html, "a")).toEqual([
       expect.stringMatching(/^<a href="\/shop\?batch=arrived-kantha" class="[^"]*\bbg-haldi\b/),
@@ -128,22 +110,35 @@ describe("the plate", () => {
   })
 })
 
-describe("Just in at the stall", () => {
-  it("shows the six newest pieces, each named in an h3 under the section's h2", async () => {
-    const html = (await justIn())!
+describe("the plate's way into the craft", () => {
+  it("follows See the new batch, with the count of every piece the craft has, to the craft's page", () => {
+    const craft = { handle: "kantha", name: "Kantha", count: 40 }
+    const html = renderToStaticMarkup(<Plate plate={{ ...BATCH, craft }} />)
 
-    // The catalogue's first page, newest first, which the shop's first page shares.
-    expect(read).toHaveBeenCalledWith()
+    expect(
+      [...html.matchAll(/<a href="([^"]*)"[^>]*>([^<]*)</g)].map(([, ...link]) => link)
+    ).toEqual([
+      ["/shop?batch=arrived-kantha", "See the new batch"],
+      ["/crafts/kantha", "All 40 Kantha pieces"],
+    ])
+    // One haldi button: the craft's way is a link.
+    expect(tags(html, "a").filter((link) => link.includes(" bg-haldi "))).toHaveLength(1)
+  })
+})
+
+describe("Just in at the stall", () => {
+  it("shows the pieces it is handed as cards, each named in an h3 under the section's h2", () => {
+    const html = justIn()
+
     expect(html).toContain('<section aria-labelledby="just-in-heading"')
     expect(html).toMatch(/<h2 id="just-in-heading"[^>]*>Just in at the stall<\/h2>/)
     expect(tags(html, "h3")).toHaveLength(6)
     expect(html).toContain(">Piece 6</a>")
-    expect(html).not.toContain(">Piece 7</a>")
     expect(tags(html, "h2")).toHaveLength(1)
   })
 
-  it("is four across from 768 px, and shows the fifth and sixth only from 640 to 767 px, where its rows are three across", async () => {
-    const html = (await justIn())!
+  it("is four across from 768 px, and shows the fifth and sixth only from 640 to 767 px, where its rows are three across", () => {
+    const html = justIn()
     const items = tags(html, "li")
 
     expect(items).toHaveLength(6)
@@ -155,32 +150,27 @@ describe("Just in at the stall", () => {
     )
   })
 
-  it("leaves the plate's pieces until last, so each photograph shows once, and lets every photograph wait", async () => {
-    const html = (await justIn(BATCH))!
-    const names = [...html.matchAll(/>(Piece \d)<\/a>/g)].map(([, name]) => name)
+  it("lets every photograph wait under a plate whose own fill the first screen", () => {
+    const images = tags(justIn(SIX, false), "img")
 
-    expect(names).toEqual(["Piece 1", "Piece 3", "Piece 5", "Piece 6", "Piece 7", "Piece 8"])
-    // The plate's photographs fill the first screen.
-    for (const image of tags(html, "img"))
-      expect(image).toMatch(/loading="lazy"(?!.*fetchPriority)/)
+    expect(images).toHaveLength(6)
+    for (const image of images) expect(image).toMatch(/loading="lazy"(?!.*fetchPriority)/)
   })
 
-  it("leaves out a card's arrival badge, since the section names its pieces as just in", async () => {
-    read.mockResolvedValue(
-      firstPage([
-        { ...piece(1), badge: { kind: "arrived", label: "Arrived 11\u00a0Dec" }, left: 3 },
-        { ...piece(2), badge: { kind: "made_to_order", label: "Made to order" } },
-      ])
-    )
-    const html = (await justIn())!
+  it("leaves out a card's arrival badge and its craft and district, since the section names its pieces as just in", () => {
+    const html = justIn([
+      { ...piece(1), badge: { kind: "arrived", label: "Arrived 11\u00a0Dec" }, left: 3 },
+      { ...piece(2), badge: { kind: "made_to_order", label: "Made to order" } },
+    ])
 
     expect(html).not.toContain("Arrived")
+    expect(html).not.toContain("Kantha, Birbhum")
     expect(html).toContain(">Made to order</span>")
     expect(html).toContain(">3 left</span>")
   })
 
-  it("fetches the first row's photographs first while the plate above them has none", async () => {
-    const images = tags((await justIn())!, "img")
+  it("fetches the first row's photographs first while the plate above them has none", () => {
+    const images = tags(justIn(), "img")
 
     expect(images).toHaveLength(6)
     for (const image of images.slice(0, 2)) expect(image).toContain('fetchPriority="high"')
@@ -190,8 +180,8 @@ describe("Just in at the stall", () => {
     for (const image of images.slice(4)) expect(image).toContain('loading="lazy"')
   })
 
-  it("leads to everything new twice: a link by the heading from 768 px, a pill under the pieces below it", async () => {
-    const html = (await justIn())!
+  it("leads to everything new twice: a link by the heading from 768 px, a pill under the pieces below it", () => {
+    const html = justIn()
     const seeAll = [...html.matchAll(/<a href="([^"]*)" class="([^"]*)">See everything new</g)]
 
     expect(seeAll.map(([, href]) => href)).toEqual(["/shop", "/shop"])
@@ -202,10 +192,8 @@ describe("Just in at the stall", () => {
     expect(underPieces).toEqual(expect.arrayContaining(["w-full", "md:hidden"]))
   })
 
-  it("isn't on the page while the stall has no piece, so the home doesn't read as a closed shop", async () => {
-    read.mockResolvedValue(firstPage([]))
-
-    expect(await justIn()).toBeNull()
+  it("isn't on the page while the stall has no piece, so the home doesn't read as a closed shop", () => {
+    expect(justIn([])).toBe("")
   })
 })
 
@@ -219,6 +207,7 @@ describe("Just in as one row, under a page that already leads to the newest piec
     expect(html).toMatch(/<h2 id="just-in-heading"[^>]*>Just in at the stall<\/h2>/)
     expect(tags(html, "h3")).toHaveLength(4)
     expect(html).not.toContain("See everything new")
+    expect(html).not.toContain("Kantha, Birbhum")
     // Two across on a phone, three from 640 px, four from 768 px: no card hides (ADR 0073).
     expect(tags(html, "li").join(" ")).not.toContain("hidden")
     expect(html).toMatch(
@@ -243,5 +232,84 @@ describe("Just in as one row, under a page that already leads to the newest piec
 
   it("draws nothing while the stall has no piece, or couldn't be read", () => {
     expect(row([])).toBe("")
+  })
+})
+
+describe("the craft tiles", () => {
+  const craft = (handle: CraftHandle, district: string, count: number): CraftRow => ({
+    craft: craftByHandle(handle),
+    count,
+    district,
+    place: `${district}, West Bengal`,
+    summary: "",
+    images: [photo(`${handle}-newest`)],
+  })
+  const FIVE = [
+    craft("kantha", "Birbhum", 35),
+    craft("sabai", "Jhargram", 14),
+    craft("dokra", "Bankura", 11),
+    craft("pattachitra", "Paschim Medinipur", 11),
+    craft("chhau-mask-making", "Purulia", 1),
+  ]
+  /** The photograph the home chose for each, which needn't be the craft's newest. */
+  const photos = new Map(FIVE.map(({ craft }) => [craft.handle, photo(craft.handle)]))
+  const tiles = (rows: readonly CraftRow[] = FIVE) =>
+    renderToStaticMarkup(<CraftTilesSection rows={rows} photos={photos} />)
+
+  it("name each craft in the rows' order under Crafts of India, one link a craft, in English alone", () => {
+    const html = tiles()
+
+    expect(html).toMatch(/^<section aria-labelledby="crafts-heading"/)
+    expect(html).toMatch(/<h2 id="crafts-heading"[^>]*>Crafts of India<\/h2>/)
+    expect(
+      [...html.matchAll(/<h3[^>]*><a href="([^"]*)"[^>]*>([^<]*)</g)].map(([, ...a]) => a)
+    ).toEqual([
+      ["/crafts/kantha", "Kantha"],
+      ["/crafts/sabai", "Sabai"],
+      ["/crafts/dokra", "Dokra"],
+      ["/crafts/pattachitra", "Pattachitra"],
+      ["/crafts/chhau-mask-making", "Chhau mask making"],
+    ])
+    expect(tags(html, "a")).toHaveLength(5)
+    // The native name is the craft's own page's (DESIGN.md, Craft tiles).
+    expect(html).not.toContain('lang="bn"')
+  })
+
+  it("say each craft's district and state, then its count on a line of its own", () => {
+    const html = tiles()
+
+    expect(html).toMatch(/<p[^>]*>Birbhum, West Bengal<br\/>35 pieces<\/p>/)
+    expect(html).toMatch(/<p[^>]*>Purulia, West Bengal<br\/>1 piece<\/p>/)
+  })
+
+  it("show a square photograph each at the 24 px corner on a phone and the 16 px one from 640 px, with no words of its own", () => {
+    const html = tiles()
+    const images = tags(html, "img")
+
+    expect(images).toHaveLength(5)
+    // The one the home chose, so no photograph shows twice on it.
+    expect(images[0]).toContain('src="https://media.localhost/kantha.webp"')
+    // They stand under the plate and Just in, so each waits until it nears the screen.
+    for (const image of images) {
+      expect(image).toContain('alt=""')
+      expect(image).toMatch(/loading="lazy"(?!.*fetchPriority)/)
+    }
+    expect(html.match(/<div class="[^"]*\baspect-square rounded-lg sm:rounded-md\b/g)).toHaveLength(
+      5
+    )
+    expect(html.match(/<h3 class="[^"]*\btext-h2 sm:text-h3\b/g)).toHaveLength(5)
+  })
+
+  it("stand three across from 640 px and five from 1,024 px, 20 and 24 px apart", () => {
+    const row = /<ul class="([^"]*)"/.exec(tiles())?.[1]?.split(" ")
+
+    expect(row).toEqual(
+      expect.arrayContaining(["sm:grid-cols-3", "sm:gap-x-5", "lg:grid-cols-5", "lg:gap-x-6"])
+    )
+  })
+
+  it("aren't on the home while fewer than two crafts have pieces: one tile is no row of crafts", () => {
+    expect(tiles(FIVE.slice(0, 1))).toBe("")
+    expect(tiles([])).toBe("")
   })
 })

@@ -1,7 +1,7 @@
 import { paise, type CatalogProductDTO } from "@artisankatha/shared"
 import { describe, expect, it } from "vitest"
 
-import { product, productImage, variant } from "@/lib/catalogue.fixtures"
+import { kantha, product, productImage, variant } from "@/lib/catalogue.fixtures"
 import { stockLine, type LiveStock } from "@/lib/piece"
 
 import {
@@ -19,8 +19,10 @@ import {
   madeToOrderTag,
   optionGroups,
   policySentences,
+  provenance,
   selectVariant,
   serviceLine,
+  soldNote,
 } from "./product"
 
 // The old store's lib/product.test.ts: a piece's page's rules, one fixture for each rule. The
@@ -30,8 +32,9 @@ import {
 // Medusa's Store API at each request (ADR 0076), so a live answer is a count, not the old
 // availability route's state: its cases say so. Its old availabilityLines is two rules here, the
 // stock line (lib/piece.ts, which the bag reads too) and the dispatch line. Cases wait for their
-// slices: a reserved piece (slice 58), the returns window from the business record (slice 46),
-// and the place and the craft's other pieces (slice 41).
+// slices: a reserved piece (slice 58) and the returns window from the business record (slice 46).
+// A piece records no confidence in its place (ADR 0112), so its line reads the village or cluster:
+// named, the piece is from there.
 
 const live = (entries: [string, number | null][]): LiveStock => new Map(entries)
 
@@ -384,6 +387,33 @@ describe("policySentences", () => {
       returns: "You can't return this piece (made to order).",
       cod: "No cash on delivery (made to order).",
     })
+  })
+})
+
+describe("provenance", () => {
+  it("says the piece is from its village or cluster, when the operator named one, then the district", () => {
+    expect(provenance(facts({ cluster: "Nanoor" }))).toBe(" from Nanoor, Birbhum, West Bengal.")
+  })
+
+  it("says the craft is the district's otherwise, with no second sentence", () => {
+    expect(provenance(facts())).toBe(", a craft of Birbhum, West Bengal.")
+  })
+})
+
+describe("soldNote", () => {
+  it("counts the craft's other pieces still in the stall and leads to more of the craft", () => {
+    expect(soldNote(kantha, 10)).toEqual({
+      text: "10 other Kantha pieces are still in the stall.",
+      link: "See more Kantha",
+    })
+    expect(soldNote(kantha, 1)).toMatchObject({
+      text: "1 other Kantha piece is still in the stall.",
+    })
+  })
+
+  it("says nothing while the stall's count is unknown, or when it holds no other", () => {
+    expect(soldNote(kantha, null)).toBeNull()
+    expect(soldNote(kantha, 0)).toBeNull()
   })
 })
 

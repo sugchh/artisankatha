@@ -1,16 +1,20 @@
-// The listing's own rules, as pure functions, so a page reads its catalogue and then calls these.
-// The old store's lib/listing.ts holds the rest of them: the craft's and the search's.
+// The listing's own rules, as pure functions, so a page reads its catalogue and then calls these. A
+// craft's page has a few more of its own in lib/crafts.ts, and the search's come with slice 42.
 
 import {
+  FACET_KEYS,
   arrivalLabel,
+  hasFilters,
   listingSearch,
   type CatalogBatchDTO,
   type CatalogSort,
+  type FacetKey,
   type ListingState,
 } from "@artisankatha/shared"
+import type { UrlObject } from "node:url"
 
-import type { CatalogFacets } from "@/lib/catalogue"
-import { pieces } from "@/lib/copy"
+import type { CatalogFacets, Listing, ListingQuery } from "@/lib/catalogue"
+import { pieceNoun, pieces } from "@/lib/copy"
 
 /** A page's number, or a gap between page numbers. */
 export type PageItem = number | "gap"
@@ -39,6 +43,26 @@ export function hasPage({ page, page_count }: Readonly<{ page: number; page_coun
 }
 
 /**
+ * A listing's path as its page and the place on it where the listing starts, if that isn't the
+ * page's top: a craft's starts under its story, at "/crafts/kantha#pieces".
+ */
+function startOf(path: string): Readonly<{ pathname: string; hash?: string }> {
+  const [pathname = "", hash] = path.split("#")
+  return hash === undefined ? { pathname } : { pathname, hash }
+}
+
+/** A link to a state of the listing, which lands where the listing starts. */
+export function listingHref(path: string, state: Partial<ListingState>): UrlObject {
+  return { ...startOf(path), search: listingSearch(state) }
+}
+
+/** The same as text, for a router: the path, the query, then the place. */
+function addressOf(path: string, query: string): string {
+  const { pathname, hash } = startOf(path)
+  return `${pathname}${query}${hash === undefined ? "" : `#${hash}`}`
+}
+
+/**
  * The address a sort order asks for, built as a browser builds a GET form's address: the listing's
  * path, then the form's fields with the new sort order in place of the old one. So the Sort pill
  * and the form without scripts land on the same page. The form holds no page number, so a new sort
@@ -52,7 +76,7 @@ export function sortedAddress(path: string, fields: FormData, sort: CatalogSort)
     if (name !== "sort" && typeof value === "string") query.append(name, value)
   }
   query.append("sort", sort)
-  return `${path}?${query}`
+  return addressOf(path, `?${query}`)
 }
 
 /** The facet panel shows for a listing of this many pieces or more. */
@@ -62,18 +86,19 @@ const FACET_MIN_VALUES = 2
 /** A group shows this many values, and keeps the rest behind "Show 8 more". */
 const GROUP_SHOWN_VALUES = 6
 
-/** The panel's groups, in their order and with their names. The craft joins with the crafts. */
+/** The panel's groups, in their order and with their names. */
 const PANEL_GROUPS = [
   { key: "type", label: "Item type" },
+  { key: "craft", label: "Craft" },
   { key: "price", label: "Price" },
-] as const
+] as const satisfies readonly Readonly<{ key: FacetKey; label: string }>[]
 
 /** One value of a group, as its row draws it. */
 export type PanelValue = Readonly<{ key: string; label: string; count: number; disabled: boolean }>
 
 /** One group of the panel: its first six values, the rest, and the values the address applies. */
 export type PanelFacet = Readonly<{
-  key: keyof CatalogFacets
+  key: FacetKey
   label: string
   values: readonly PanelValue[]
   more: readonly PanelValue[]
@@ -90,7 +115,7 @@ export type PanelFacet = Readonly<{
  */
 export function panelFacets(
   facets: CatalogFacets,
-  filters: Readonly<Record<keyof CatalogFacets, readonly string[]>>
+  filters: Readonly<Record<FacetKey, readonly string[]>>
 ): PanelFacet[] {
   return PANEL_GROUPS.flatMap(({ key, label }) => {
     const listed = facets[key]
@@ -131,7 +156,7 @@ export function showsFacetPanel(applied: number, total: number): boolean {
  * The filters a listing applies: the address's values that the answer lists, facet by facet, and
  * the arrival batch, when the answer lists it.
  */
-export type AppliedFilters = Pick<ListingState, keyof CatalogFacets | "batch">
+export type AppliedFilters = Pick<ListingState, FacetKey | "batch">
 
 /**
  * The values the panel's boxes tick, and the batch's handle when the answer lists it (`listedBatch`).
@@ -142,10 +167,8 @@ export function appliedFilters(
   groups: readonly PanelFacet[],
   batch: string | null
 ): AppliedFilters {
-  const of = (key: keyof CatalogFacets) => [
-    ...(groups.find((group) => group.key === key)?.applied ?? []),
-  ]
-  return { type: of("type"), price: of("price"), batch }
+  const of = (key: FacetKey) => [...(groups.find((group) => group.key === key)?.applied ?? [])]
+  return { craft: of("craft"), type: of("type"), price: of("price"), batch }
 }
 
 /** The batch the address asks for, when the answer lists it among the stall's batches. */
@@ -157,7 +180,7 @@ export function listedBatch(
 }
 
 /** An applied value as its chip shows it: the facet or the batch, the value's key, and its name. */
-export type Chip = Readonly<{ key: keyof CatalogFacets | "batch"; value: string; label: string }>
+export type Chip = Readonly<{ key: FacetKey | "batch"; value: string; label: string }>
 
 /**
  * The applied values as chips: the batch first, named by its day as its pieces' badge names it,
@@ -186,7 +209,7 @@ export function withoutChip(filters: AppliedFilters, chip: Chip): AppliedFilters
  * draws no batch, so the batch stays, as the chip above the cards still shows it.
  */
 export function withoutBoxes(filters: AppliedFilters): AppliedFilters {
-  return { ...filters, type: [], price: [] }
+  return { ...filters, craft: [], type: [], price: [] }
 }
 
 /**
@@ -197,7 +220,7 @@ export function withoutBoxes(filters: AppliedFilters): AppliedFilters {
 export function toggled(
   groups: readonly PanelFacet[],
   filters: AppliedFilters,
-  key: keyof CatalogFacets,
+  key: FacetKey,
   value: string
 ): AppliedFilters {
   const ticked = filters[key].includes(value)
@@ -212,7 +235,7 @@ export function toggled(
 export function sameFilters(a: AppliedFilters, b: AppliedFilters): boolean {
   const same = (x: readonly string[], y: readonly string[]) =>
     x.length === y.length && x.every((value) => y.includes(value))
-  return same(a.type, b.type) && same(a.price, b.price) && a.batch === b.batch
+  return FACET_KEYS.every((key) => same(a[key], b[key])) && a.batch === b.batch
 }
 
 /**
@@ -221,7 +244,7 @@ export function sameFilters(a: AppliedFilters, b: AppliedFilters): boolean {
  * the filter sheet, a chip and a page's link spell one state one way (ADR 0064).
  */
 export function filteredAddress(path: string, filters: AppliedFilters, sort: CatalogSort): string {
-  return `${path}${listingSearch({ ...filters, sort })}`
+  return addressOf(path, listingSearch({ ...filters, sort }))
 }
 
 /**
@@ -232,12 +255,12 @@ export function filteredAddress(path: string, filters: AppliedFilters, sort: Cat
  * hands over the sort order, and a new filter starts on the first page (ADR 0066).
  */
 export function panelAddress(path: string, fields: FormData, sort: CatalogSort): string {
-  const ticked = (key: keyof CatalogFacets) =>
-    fields.getAll(key).filter((value) => typeof value === "string")
+  const ticked = (key: FacetKey) => fields.getAll(key).filter((value) => typeof value === "string")
   const batch = fields.get("batch")
   return filteredAddress(
     path,
     {
+      craft: ticked("craft"),
       type: ticked("type"),
       price: ticked("price"),
       batch: typeof batch === "string" && batch !== "" ? batch : null,
@@ -246,14 +269,95 @@ export function panelAddress(path: string, fields: FormData, sort: CatalogSort):
   )
 }
 
+/** A listing as its parts draw it, worked out once from its address and its answer. */
+export type ListingView = Readonly<{
+  path: string
+  sort: CatalogSort
+  groups: readonly PanelFacet[]
+  batch: CatalogBatchDTO | null
+  applied: AppliedFilters
+  chips: readonly Chip[]
+  /** The link of "Clear all filters", which keeps the sort order and goes back to the first page. */
+  cleared: UrlObject
+  /** Whether the listing has no piece before any filter, so there is nothing to narrow or to sort. */
+  bare: boolean
+}>
+
 /**
- * The filter sheet's button for the pieces its ticks would show: "Show 9 pieces", or "No pieces
- * match", which applies nothing. A count the store couldn't read leaves "Show pieces", which still
- * applies the ticks.
+ * What the address applies of a listing. Every link and field the listing draws comes from this, so
+ * they spell only the values the panel ticks and a batch the stall has, and no word of the address
+ * reaches them.
  */
-export function showPiecesLabel(total: number | null): string {
-  if (total === null) return "Show pieces"
-  return total === 0 ? "No pieces match" : `Show ${pieces(total)}`
+export function listingView({
+  path,
+  filters,
+  sort,
+  catalogue,
+}: Readonly<{
+  /**
+   * The listing's address, which its form and every link of it start from. It ends in the place on
+   * the page where the listing starts when that isn't its top: "/crafts/kantha#pieces".
+   */
+  path: string
+  /** The values and the batch the address asks for. */
+  filters: AppliedFilters
+  /** The sort order the cards are in. */
+  sort: CatalogSort
+  catalogue: Pick<Listing, "facets" | "batches" | "total">
+}>): ListingView {
+  const groups = panelFacets(catalogue.facets, filters)
+  const batch = listedBatch(catalogue.batches, filters.batch)
+  return {
+    path,
+    sort,
+    groups,
+    batch,
+    applied: appliedFilters(groups, batch?.handle ?? null),
+    chips: filterChips(groups, batch),
+    cleared: listingHref(path, { sort }),
+    bare: catalogue.total === 0 && !hasFilters(filters),
+  }
+}
+
+/** A listing's answer, as far as its count reads it. */
+export type Counted = Readonly<{ total: number; facets: CatalogFacets }>
+
+/**
+ * The item type a listing counts: the one it filters by, when the answer lists it and its record
+ * names its plural. With no type, several, or one without a plural, the listing counts pieces.
+ */
+export function countedType(
+  { facets }: Pick<Counted, "facets">,
+  { type }: Pick<AppliedFilters, "type">
+) {
+  const [only, ...others] = type
+  const counted = facets.type.find(({ key }) => key === only)
+  if (others.length > 0 || !counted?.plural) return null
+  return { one: counted.label.toLowerCase(), many: counted.plural }
+}
+
+/** What a listing counts, for a number of them: "diary" or "diaries", otherwise "piece" or "pieces". */
+export function listingNoun(
+  answer: Pick<Counted, "facets">,
+  filters: Pick<AppliedFilters, "type">,
+  count: number
+): string {
+  const type = countedType(answer, filters)
+  if (type === null) return pieceNoun(count)
+  return count === 1 ? type.one : type.many
+}
+
+/** A listing's count: "9 diaries" under one item type, otherwise "36 pieces". */
+export function listingCount(answer: Counted, filters: Pick<AppliedFilters, "type">): string {
+  return `${answer.total} ${listingNoun(answer, filters, answer.total)}`
+}
+
+/**
+ * The filter sheet's button for what its ticks would show: "Show 9 diaries", "Show 36 pieces", or
+ * "No pieces match", which applies nothing.
+ */
+export function showPiecesLabel(answer: Counted, filters: Pick<AppliedFilters, "type">): string {
+  return answer.total === 0 ? "No pieces match" : `Show ${listingCount(answer, filters)}`
 }
 
 /**
@@ -267,16 +371,33 @@ export function sheetContext(name: string | null, total: number): string {
 /** The storefront's route that counts the pieces a set of filters would show (ADR 0065). */
 const COUNT_PATH = "/api/listing-count"
 
-/** What the count route answers: how many pieces the ticks would show. */
-export type ListingCount = Readonly<{ total: number }>
+/** What the count route answers: how many pieces the ticks would show, and the button's words for it. */
+export type ListingCount = Readonly<{ total: number; label: string }>
+
+/** What a listing holds before any filter: the whole stall, one category or one craft. */
+export type ListingScope = Readonly<
+  { kind: "stall" } | { kind: "category" | "craft"; handle: string }
+>
+
+/** A scope as the catalogue's query spells it, and the count route's address with it. */
+export function scopeQuery(scope: ListingScope): Pick<ListingQuery, "category" | "in_craft"> {
+  switch (scope.kind) {
+    case "stall":
+      return {}
+    case "category":
+      return { category: scope.handle }
+    case "craft":
+      return { in_craft: scope.handle }
+  }
+}
 
 /**
- * The count route's address for the sheet's ticks: the listing's category, or none for the whole
- * stall, its batch, then the ticks group by group. No sort and no page, since neither changes the
- * count.
+ * The count route's address for the sheet's ticks: the listing's category or craft, or none for the
+ * whole stall, its batch, then the ticks group by group. No sort and no page, since neither changes
+ * the count.
  */
-export function countAddress(category: string | null, filters: AppliedFilters): string {
-  const query = new URLSearchParams(category === null ? {} : { category })
+export function countAddress(scope: ListingScope, filters: AppliedFilters): string {
+  const query = new URLSearchParams(scopeQuery(scope))
   if (filters.batch !== null) query.append("batch", filters.batch)
   for (const { key } of PANEL_GROUPS) {
     for (const value of filters[key]) query.append(key, value)

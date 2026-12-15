@@ -54,7 +54,8 @@ describe("parseListingParams", () => {
 
   it("reads a whole page number of one or more and falls back to one for anything else", () => {
     expect(parseListingParams({ page: "3" }).page).toBe(3)
-    for (const page of ["0", "-1", "1.5", "abc", ""]) {
+    // The backend refuses a number past the safe integers, so that isn't a page either.
+    for (const page of ["0", "-1", "1.5", "abc", "", "9007199254740992", "9".repeat(400)]) {
       expect(parseListingParams({ page }).page).toBe(1)
     }
   })

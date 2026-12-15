@@ -1,6 +1,7 @@
-import { CatalogQuery } from "@artisankatha/shared"
+import { CatalogQuery, type CatalogQueryInput } from "@artisankatha/shared"
 
-import { productDto, resolveCatalog } from "../resolver"
+import { productDto, resolveCatalog as resolve } from "../resolver"
+import { NOTHING_SOLD } from "../sales"
 import {
   toPiece,
   toShownPiece,
@@ -17,8 +18,7 @@ import {
 
 // The old store's file. The store counts a piece's stock with Medusa's getVariantAvailability
 // (ADR 0110), so the context carries that count, and shown() below reads it from the row's levels.
-// A saved fact is the owner's word (ADR 0112), so the rows' sources are gone. The place and the GST
-// rate class stay in the rows: the shared schema drops them until their slices (41, 35).
+// A saved fact is the owner's word (ADR 0112), so the rows' sources are gone.
 
 const CHANNEL = "sc_storefront"
 const WAREHOUSE = "sloc_warehouse"
@@ -260,6 +260,10 @@ describe("a piece's variants", () => {
   })
 })
 
+/** The old cases ask of the pieces alone, as a stall that has sold nothing. */
+const resolveCatalog = (pieces: readonly ShownPiece[], query: CatalogQueryInput) =>
+  resolve({ pieces: [...pieces], sold: NOTHING_SOLD }, query)
+
 describe("newest first over shaped pieces", () => {
   it("lists pieces created within one second in creation order, not by handle", () => {
     const result = resolveCatalog(seeded, CatalogQuery.parse({}))
@@ -376,6 +380,8 @@ describe("toShownPiece with the publish gate", () => {
   const facts = {
     updated_at: "2026-12-01T10:00:00.000Z",
     craft_key: "sabai",
+    state_code: "in-wb",
+    district: "Jhargram",
     whats_included: { items: [{ quantity: 1, item: "basket" }], excludes: [] },
     stock_nature: "small_batch",
     materials: ["sabai_grass"],
@@ -461,11 +467,13 @@ describe("toShownPiece with the publish gate", () => {
   const shape = (row: ProductRow, stock: CatalogContext["stock"] = BOTH) =>
     toShownPiece(toPiece(row, stocked(stock)), stocked(stock))
 
-  it("draws the card from the lowest price, the hero photograph with its note's words, and the title", () => {
+  it("draws the card from the title, the craft and district, the hero photograph with its note's words, and the lowest price", () => {
     expect(shape(basket())?.card).toEqual({
       id: "prod_basket",
       handle: "sabai-basket",
       title: "Sabai basket",
+      craft: { handle: "sabai", name: "Sabai" },
+      district: "Jhargram",
       image: { url: "https://media.example/basket-1.webp", alt: "The basket from the front" },
       price_paise: 95000,
       stock_nature: "small_batch",
@@ -491,7 +499,7 @@ describe("toShownPiece with the publish gate", () => {
     expect(shape(basket({ collection: { ...batch, metadata: null } }))?.batch).toBeNull()
   })
 
-  it("gives the piece's page its photographs by what they show, its variants, its facts and its craft", () => {
+  it("gives the piece's page its photographs by what they show, its variants and its facts", () => {
     const piece = shape(basket())
 
     expect(piece?.product.images.map((image) => [image.id, image.alt])).toEqual([
@@ -506,25 +514,43 @@ describe("toShownPiece with the publish gate", () => {
       ["SABAI-BSK-002", 95000, 1],
     ])
     expect(piece?.variants[0]?.options).toEqual([{ title: "Size", value: "Large" }])
-    expect(piece?.facts).toMatchObject({ craft_key: "sabai", materials: ["sabai_grass"] })
-    expect(piece?.craft).toEqual({ handle: "sabai", name: "Sabai" })
+    expect(piece?.facts).toMatchObject({
+      craft_key: "sabai",
+      state_code: "in-wb",
+      state_name: "West Bengal",
+      district: "Jhargram",
+      cluster: null,
+      materials: ["sabai_grass"],
+    })
   })
 
-  it("keeps the public categories in Admin's order, and keys the item type by its name", () => {
+  it("names the village or cluster on the piece's page when the operator knows it", () => {
+    const piece = shape(basket({ product_details: { ...facts, cluster: "Nayagram" } }))
+    expect(piece?.facts.cluster).toBe("Nayagram")
+  })
+
+  it("keeps the public categories in Admin's order, and keys the item type by its name, with its plural from its metadata", () => {
     const piece = shape(basket())
 
     expect(piece?.categories).toEqual(["gifts", "home-and-living"])
-    expect(piece?.type).toEqual({ key: "storage-basket", label: "Storage basket" })
+    expect(piece?.type).toEqual({ key: "storage-basket", label: "Storage basket", plural: null })
+    const counted = { v: 1, sku_code: "BSK", plural: "storage baskets" }
+    expect(shape(basket({ type: { value: "Storage basket", metadata: counted } }))?.type).toEqual({
+      key: "storage-basket",
+      label: "Storage basket",
+      plural: "storage baskets",
+    })
     const unnamed = basket({ type: { value: "—", metadata: { v: 1, sku_code: "BSK" } } })
     expect(shape(unnamed)?.type).toBeNull()
   })
 
-  it("shows no piece the gate holds back: outside the storefront's channel, without a price, a type, a handle its page can open, or published", () => {
+  it("shows no piece the gate holds back: outside the storefront's channel, without a price, a type, a district, a handle its page can open, or published", () => {
     const held = [
       basket({ sales_channels: [{ id: "sc_wholesale" }] }),
       basket({ sales_channels: null }),
       basket({ variants: [variant("variant_large", null)] }),
       basket({ type: null }),
+      basket({ product_details: { ...facts, district: null } }),
       basket({ handle: "a".repeat(101) }),
       basket({ handle: "सबाई-टोकरी" }),
       basket({ handle: "Sabai-Basket" }),

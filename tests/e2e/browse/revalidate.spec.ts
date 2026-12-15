@@ -12,25 +12,20 @@ import { BACKEND as BACKEND_URL } from "../stack/addresses"
 // the server wrote it, and puts the piece back as it found it; one restocks
 // the sold turtle for the card a one-of-a-kind piece in stock shows.
 //
-// A product_details save revalidates in its workflow's last step, so the
-// webhook has landed when the Admin route answers. An edit or a stock change
-// revalidates from a subscriber, after the route answers, so the journey
-// watches the shop, a cached read of its own, until it shows the change: the
-// webhook has then landed. The product page, cached before the edit and not
-// requested since, must show the change at its very next request; an
-// invalidation that serves stale content while it refreshes would answer that
-// request with the old page (ADR-108). The old journey watches the Sabai
-// craft page; the craft pages come with slice 41 (ADR 0051), so this one
-// watches the Sabai batch's listing, where the basket is on the first page:
-// the shop's first page is the Kantha batch's (ADR 0116). The store's own buy row case
-// changes the basket's stock and reads the buy row, which reads the stock at
-// each request, so the next request shows the change (ADR 0076). Its stock line case reads the
-// line the same way: "In stock" above five, the count at five or fewer, and "Sold out" with no
-// buy row at none (ADR 0077).
+// A product_details save revalidates in its workflow's last step, so the webhook has landed when
+// the Admin route answers. An edit or a stock change revalidates from a subscriber, after the route
+// answers, so the journey watches the Sabai craft's page, a cached read of its own, until it shows
+// the change: the webhook has then landed. The product page, cached before the edit and not
+// requested since, must show the change at its very next request; an invalidation that serves stale
+// content while it refreshes would answer that request with the old page (ADR-108). The store's own
+// buy row case changes the basket's stock and reads the buy row, which reads the stock at each
+// request, so the next request shows the change (ADR 0076). Its stock line case reads the line the
+// same way: "In stock" above five, the count at five or fewer, and "Sold out" with no buy row at
+// none (ADR 0077).
 
 const HANDLE = "pink-rim-round-lidded-basket"
 const PRODUCT = `/products/${HANDLE}`
-const CRAFT = "/shop?batch=arrived-sabai"
+const CRAFT = "/crafts/sabai"
 const IN_STOCK = "https://schema.org/InStock"
 const OUT_OF_STOCK = "https://schema.org/OutOfStock"
 
@@ -60,7 +55,7 @@ async function html(request: APIRequestContext, path: string): Promise<string> {
   return response.text()
 }
 
-/** Reads the shop until it shows the change, which means the webhook has landed. */
+/** Reads the craft's page until it shows the change, which means the webhook has landed. */
 async function waitForCraftPage(request: APIRequestContext, shows: (page: string) => boolean) {
   await expect.poll(async () => shows(await html(request, CRAFT)), { timeout: 30_000 }).toBe(true)
 }
@@ -141,36 +136,29 @@ test("a stock change in Admin shows on the stock line at the next request, and S
   await expect(add).toBeVisible()
 })
 
-// It reads a craft's page, which comes with slice 41; the search engines' lesson left it waiting
-// (ADR 0104).
-test.skip("slice 41: a stock change through the inventory routes shows on the page at the next request after the webhook", async ({
+// The old case kept the sold piece on its craft's page, last and under its badge. This store's
+// craft page lists only what can be bought (the owner's decision of 15 December 2026), so a piece
+// that sells out leaves it, and one restocked comes back.
+test("a stock change through the inventory routes shows on the page at the next request after the webhook", async ({
   request,
 }) => {
   const stock = await stockOf(api, HANDLE)
-  // The piece's card on the craft page, and whether it is the last card and
-  // says Sold out: a craft page keeps its sold pieces, last (ADR-146).
-  const cards = (page: string) => page.split("<article").slice(1)
-  const card = (page: string) => cards(page).find((one) => one.includes(`href="${PRODUCT}"`))
-  const soldLast = (page: string) => {
-    const last = cards(page).at(-1) ?? ""
-    return last.includes(`href="${PRODUCT}"`) && last.includes("Sold out")
-  }
-  const forSale = (page: string) => !(card(page)?.includes("Sold out") ?? true)
+  const listed = (page: string) => page.includes(`href="${PRODUCT}"`)
 
   expect(await html(request, PRODUCT)).toContain(IN_STOCK)
-  expect(forSale(await html(request, CRAFT))).toBe(true)
+  expect(listed(await html(request, CRAFT))).toBe(true)
 
-  // Sold out, the piece moves to the end of its craft page's listing under
-  // the Sold out badge, and its page's offer says so at the next request.
+  // Sold out, the piece leaves its craft's page, and its own page's offer
+  // says so at the next request.
   await stock.set(0)
   try {
-    await waitForCraftPage(request, soldLast)
+    await waitForCraftPage(request, (page) => !listed(page))
     const sold = await html(request, PRODUCT)
     expect(sold).toContain(OUT_OF_STOCK)
     expect(sold).not.toContain(IN_STOCK)
   } finally {
     await stock.set(stock.stocked)
-    await waitForCraftPage(request, forSale)
+    await waitForCraftPage(request, listed)
   }
   // Restocked, the same holds the other way.
   expect(await html(request, PRODUCT)).toContain(IN_STOCK)
@@ -183,36 +171,6 @@ test.skip("slice 41: a stock change through the inventory routes shows on the pa
 // stock.
 const TURTLE = "dokra-openwork-turtle"
 const ART = "/shop/art"
-
-// The old case reads the card's craft and district too, which come with slice 41. The store's own
-// case after it checks the rest.
-test.skip("slice 41: a restocked one-of-a-kind piece's card shows its badge and no count", async ({
-  page,
-  request,
-}) => {
-  const stock = await stockOf(api, TURTLE)
-  const listed = (listing: string) => listing.includes(`href="/products/${TURTLE}"`)
-  expect(listed(await html(request, ART))).toBe(false)
-
-  await stock.leaveOne()
-  try {
-    await expect.poll(async () => listed(await html(request, ART)), { timeout: 30_000 }).toBe(true)
-    for (const width of [1280, 360]) {
-      await page.setViewportSize({ width, height: 900 })
-      await page.goto(ART)
-      const card = page
-        .getByRole("main")
-        .getByRole("article")
-        .filter({ has: page.locator(`a[href="/products/${TURTLE}"]`) })
-      await expect(card.locator('[data-slot="badge"]')).toHaveText("One of a kind")
-      await expect(card.getByText("Dokra, Bankura")).toBeVisible()
-      await expect(card.getByText(/\d+ left/)).toHaveCount(0)
-    }
-  } finally {
-    await stock.set(stock.stocked)
-    await expect.poll(async () => listed(await html(request, ART)), { timeout: 30_000 }).toBe(false)
-  }
-})
 
 test("a restocked one-of-a-kind piece's card shows its badge and no count", async ({
   page,
@@ -233,6 +191,7 @@ test("a restocked one-of-a-kind piece's card shows its badge and no count", asyn
         .getByRole("article")
         .filter({ has: page.locator(`a[href="/products/${TURTLE}"]`) })
       await expect(card.locator('[data-slot="badge"]')).toHaveText("One of a kind")
+      await expect(card.getByText("Dokra, Bankura")).toBeVisible()
       await expect(card.getByText(/\d+ left/)).toHaveCount(0)
     }
   } finally {

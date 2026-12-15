@@ -181,6 +181,7 @@ describe("AddToBag", () => {
         line: {
           title: "Sky Blue Floral Diary",
           option: null,
+          craftLine: "Kantha, Birbhum",
           quantity: "Quantity 1",
           price: "₹750",
           photo: null,

@@ -49,8 +49,32 @@ Every published piece that a shopper can browse.
 _Avoid_: Inventory, product list
 
 **Listing**:
-One page of pieces that a shopper browses: the shop or one kind of piece, narrowed by its filters, in one order. In code the backend's `GET /store/catalog` answers it, and the storefront's `readCatalog` reads it.
+One page of pieces that a shopper browses: the shop, one kind of piece or one craft's pieces, narrowed by its filters, in one order. In code the backend's `GET /store/catalog` answers it, and the storefront's `readCatalog` reads it.
 _Avoid_: Product list, PLP, search results when no search was made
+
+**End panel**:
+The panel after a listing's last piece, which says how many pieces wait outside its filters, or what else the stall holds, and offers the one way to them. A craft page's listing closes with it. In code it is `components/listing/end-panel.tsx`.
+_Avoid_: Load more, footer banner, cross-sell
+
+**Craft**:
+A named craft tradition, such as Kantha, Dokra, Sabai or Pattachitra, with its name in its own script and the places it is at home. Every piece belongs to exactly one craft, and each craft has its own page. In code the list is `CRAFTS` in the shared `vocab/crafts.ts`, and a new craft joins it only with the owner's approval.
+_Avoid_: Category, art form, technique
+
+**Crafts of India**:
+The storefront's section for its crafts: the crafts index at `/crafts`, which lists every craft with pieces for sale, most sold first, and the name that leads to it. In code `readLiveCraftRows` in `lib/crafts.ts` lists them.
+_Avoid_: Crafts of Bengal, category tiles
+
+**Craft page**:
+The page of one craft, at `/crafts/<handle>`: its names, its summary, how many of its pieces are for sale, its district and state, its story with the sources it draws on, and its pieces for sale as a listing. The summary and the story are the craft's content file, `content/crafts/<handle>.md`. It states facts about the tradition, never about one piece.
+_Avoid_: Craft collection, craft landing page
+
+**Craft passage**:
+The panel that closes a piece's page before Similar pieces: the craft's name, its summary and the way to its page, with how many of its pieces are in the stall. A sold piece's page has none, since its note leads to the craft. In code it is `components/piece/craft-passage.tsx`.
+_Avoid_: About the craft, craft blurb, brand story
+
+**Provenance line**:
+The sentence under a piece's title that names its craft, as a link, and its place: "Kantha, a craft of Birbhum, West Bengal.", or "Kantha from Nanoor, Birbhum, West Bengal." when the operator named the village or cluster. In code it is `provenance` in `lib/product.ts`.
+_Avoid_: Origin badge, location chip, made-in label
 
 **Product facts**:
 The typed, checked statements about one piece that its page may show, such as its stock nature (one of a kind, a small batch, or made to order) and the days it takes to leave the studio. In code they are the catalog module's `product_details`, one row for each piece. The operator saves them in Admin, and a saved fact is the owner's word: nothing records where it came from (ADR 0112).
@@ -87,6 +111,14 @@ _Avoid_: Tag, sticker, chip (a chip is an applied filter)
 **Plate**:
 The head of the home: the newest arrival batch in three of its own photographs, the day it was unpacked and "See the new batch"; with no batch, the store's own headline and "Shop all pieces". In code `lib/home.ts` chooses it and `components/editorial/plate.tsx` draws it.
 _Avoid_: Hero, banner
+
+**Item type**:
+What a piece is as an object: a saree, a diary, a hand fan. Every piece has one. In code it is Medusa's product type.
+_Avoid_: Category (a kind of piece, such as Textiles), product kind
+
+**Shop by type**:
+The row under the header of the home, the shop and each kind of piece: the item types with pieces for sale, most sold first, as many as the screen's width fits, then All types, which opens every type from A to Z. In code `lib/type-rail.ts` chooses its tiles and `components/listing/type-rail.tsx` draws them.
+_Avoid_: Craft rail, category carousel, quick links
 
 **Listing details**:
 The section of Admin's product page where the operator reads a piece's product facts and edits them, with its variants' SKUs, in a drawer. In code it is the widget `src/admin/widgets/listing-details.tsx` (ADR 0113).

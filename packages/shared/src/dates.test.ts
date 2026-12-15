@@ -13,7 +13,6 @@ import {
   formatDayWithWeekday,
   // @ts-expect-error slice 63: the order emails write a window with weekdays
   formatWindowWithWeekdays,
-  // @ts-expect-error slice 65: Admin's order operations write a full date
   formatFullDate,
   // @ts-expect-error slice 64: the invoice's declaration states a month
   formatMonthAndYear,
@@ -269,7 +268,7 @@ describe("formatDayWithWeekday", () => {
 })
 
 describe("formatFullDate", () => {
-  it.skip("slice 65: writes the day, the month and the year, the day and the month joined by a non-breaking space", () => {
+  it("writes the day, the month and the year, the day and the month joined by a non-breaking space", () => {
     expect(formatFullDate("2026-09-28")).toBe("28\u{a0}September 2026")
     expect(formatFullDate("2025-01-03")).toBe("3\u{a0}January 2025")
   })

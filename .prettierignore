@@ -3,6 +3,8 @@ package-lock.json
 apps/storefront/src/lib/cn-tables.ts
 # Written by medusa db:generate, and kept as Medusa writes it: a later run rewrites the snapshot whole.
 apps/backend/src/modules/*/migrations/
+# The crafts' stories: each file's front matter holds its sources as one line of JSON, which lib/content.ts reads and Prettier would break over many lines.
+apps/storefront/content/
 # Agent skills from their authors, added with `npx skills add` and kept as they write them: an update rewrites each folder whole.
 .claude/skills/building-admin-dashboard-customizations/
 .claude/skills/building-storefronts/

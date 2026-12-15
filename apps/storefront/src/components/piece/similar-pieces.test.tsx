@@ -8,8 +8,8 @@ import type { Piece } from "@/lib/piece"
 import { SimilarPieces } from "./similar-pieces"
 
 // "Similar pieces" under a piece's page, as the server draws it. The old store's case for it is in
-// product-page.test.tsx, and reads each card's craft line, so it waits for slice 41 there. As in sections.test.tsx, a plain
-// link stands in for next/link, and getImageProps hands back what it was asked for.
+// product-page.test.tsx. As in sections.test.tsx, a plain link stands in for next/link, and
+// getImageProps hands back what it was asked for.
 vi.mock("next/link", () => ({
   default: ({ href, className, children }: ComponentProps<"a">) => (
     <a href={href} className={className}>
@@ -22,6 +22,7 @@ vi.mock("next/image", () => ({ getImageProps: (asked: object) => ({ props: asked
 const piece = (n: number): Piece => ({
   handle: `piece-${n}`,
   title: `Piece ${n}`,
+  craftLine: "Kantha, Birbhum",
   price: toPaise(1250),
   photo: `http://localhost:9000/static/piece-${n}.webp`,
   badge: null,
@@ -58,6 +59,10 @@ describe("SimilarPieces", () => {
     expect(four).toContain(
       'sizes="(min-width: 90rem) 310px, (min-width: 48rem) 22vw, (min-width: 40rem) 30vw, 44vw"'
     )
+  })
+
+  it("keeps each card's craft and district, since the row mixes crafts", () => {
+    expect(row(3).match(/>Kantha, Birbhum<\/span>/g)).toHaveLength(3)
   })
 
   it("lets every photograph wait until it nears the screen, with no priority of its own", () => {

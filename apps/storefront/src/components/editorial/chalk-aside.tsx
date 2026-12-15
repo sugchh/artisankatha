@@ -4,6 +4,8 @@
 // brings a page state brings its line here.
 const ASIDES = {
   homeNewestBatch: "Ek dum fresh!",
+  craftPage: "Aaiye, dekhiye!",
+  piecePage: "Achha chunaav!",
   emptyBag: "Thaila khaali hai",
   confirmation: "Shukriya ji!",
 } as const

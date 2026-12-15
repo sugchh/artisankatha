@@ -24,11 +24,9 @@ import {
 // the bedspread's lines about a source are gone. The schema names only the keys the seed reads, so
 // the photographs' old names and masters are read from the file itself, and seedDetails takes a
 // piece and its photographs alone. The store's seed saves what it saved before this slice: a piece
-// with one variant names it Default, a piece that states no days before dispatch saves none, a
-// claim word needs its fact, not a confirmed one, and a product's input carries no SKU, since the
-// facts workflow writes the SKUs, as Admin's facts form does. A case that also read a later
-// slice's part keeps running without it, and that part waits in a case of its own: the place a
-// piece comes from, with slice 41.
+// with one variant names it Default, a claim word needs its fact, not a confirmed one, and a
+// product's input carries no SKU, since the facts workflow writes the SKUs, as Admin's facts form
+// does.
 
 const FILE = path.join(process.cwd(), "seed", "catalogue.json")
 const raw = () => JSON.parse(readFileSync(FILE, "utf8")) as SeedCatalogue
@@ -136,15 +134,16 @@ describe("the committed catalogue.json", () => {
     expect(variants.reduce((sum, variant) => sum + variant.price, 0)).toBe(156_299)
   })
 
-  it.skip("slice 41: keeps the M3 totals by district", () => {
-    // @ts-expect-error slice 41 brings a piece's place
+  // The old totals had seven pieces with no district. The owner named them on 15 December 2026, a
+  // fact and no demo value: the woven hat is from Jhargram, the six painted wall pieces from
+  // Paschim Medinipur.
+  it("keeps the M3 totals by district, with the seven the owner named", () => {
     expect(count(committed.products.map((product) => product.district))).toEqual({
       Birbhum: 35,
-      Jhargram: 13,
+      Jhargram: 14,
       Bankura: 11,
-      "Paschim Medinipur": 5,
+      "Paschim Medinipur": 11,
       Purulia: 2,
-      null: 7,
     })
   })
 
@@ -254,8 +253,8 @@ describe("the committed catalogue.json", () => {
         cod_eligible: true,
         returnable: true,
       })
-      // A record that states no days before dispatch saves none.
-      expect(details).toMatchObject({ dispatch_days_min: null, dispatch_days_max: null })
+      // The ready-to-ship defaults stand where the record states no lead time.
+      expect(details).toMatchObject({ dispatch_days_min: 1, dispatch_days_max: 2 })
     })
 
     it("makes the openwork turtle a sold one-of-a-kind piece: one variant, nothing in stock", () => {
@@ -405,6 +404,14 @@ describe("SeedCatalogueV1", () => {
     ).toEqual(["each option value once"])
   })
 
+  it("refuses a piece with no district, which the gate would hide", () => {
+    expect(
+      issuesOf((catalogue) => {
+        catalogue.products[0].district = " "
+      })
+    ).toHaveLength(1)
+  })
+
   it("refuses a made-to-order piece that states no dispatch days", () => {
     expect(
       issuesOf((catalogue) => {
@@ -437,6 +444,14 @@ describe("seedDetails", () => {
       }))
     )
     expect(OWNER_PHOTO_LICENCE).toBe("Owner's own photograph")
+  })
+
+  it("places a piece in the file's one state and in its own district", () => {
+    expect(seedDetails(product("openwork-woven-hat"), ["img_1"])).toMatchObject({
+      state_code: "in-wb",
+      district: "Jhargram",
+      cluster: null,
+    })
   })
 
   it("lets the linter find what the gate would find", () => {

@@ -49,6 +49,17 @@ export function listInWords(items: readonly string[]): string {
   return CONJUNCTION.format(items)
 }
 
+/**
+ * The caption a photograph's credit earns: the credit, only when its licence asks for it to show.
+ * The record's own flag says so, a piece's photograph note or a craft's content file, never the
+ * licence's wording.
+ */
+export function creditCaption(
+  photo: Readonly<{ credit: string | null; requires_attribution: boolean }>
+): string | null {
+  return photo.requires_attribution && photo.credit ? photo.credit : null
+}
+
 /** A count of pieces: "1 piece", "24 pieces". */
 export function pieces(count: number): string {
   return `${count} ${pieceNoun(count)}`

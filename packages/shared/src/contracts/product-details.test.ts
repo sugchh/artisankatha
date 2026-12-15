@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest"
 
 import { ProductDetailsBody } from "./product-details"
 
-// The old store's contracts/product-details.test.ts, with two cases of the store's own. Two old
-// cases read the craft, which comes with slice 41, so they wait. Their lines that read a source or
-// the "unconfirmed" making method are gone, since a saved fact is the owner's word (ADR 0112).
+// The old store's contracts/product-details.test.ts, with two cases of the store's own. Its lines
+// that read a source or the "unconfirmed" making method are gone, since a saved fact is the owner's
+// word (ADR 0112).
 
 describe("ProductDetailsBody", () => {
-  it.skip("slice 41: fills the facts' defaults and leaves every SKU alone when no variant is named", () => {
+  it("fills the facts' defaults and leaves every SKU alone when no variant is named", () => {
     const body = ProductDetailsBody.parse({ details: { craft_key: "pattachitra" } })
 
     expect(body.variants).toEqual([])
@@ -38,7 +38,7 @@ describe("ProductDetailsBody", () => {
     ).toBe(false)
   })
 
-  it.skip("slice 41: refuses facts outside the vocabularies and a body without facts", () => {
+  it("refuses facts outside the vocabularies and a body without facts", () => {
     expect(ProductDetailsBody.safeParse({ details: { craft_key: "not-a-craft" } }).success).toBe(
       false
     )

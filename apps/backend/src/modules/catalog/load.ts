@@ -1,4 +1,4 @@
-import { CatalogCopy, type CacheTag, type CatalogCopyDTO } from "@artisankatha/shared"
+import { CatalogCopy, type CacheTag } from "@artisankatha/shared"
 import { logger } from "@medusajs/framework/logger"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import {
@@ -11,10 +11,12 @@ import type Redis from "ioredis"
 import { redisClient } from "../../lib/redis"
 import { findWarehouseId, type Query } from "../../lib/warehouse"
 import { revalidateStorefront } from "../../lib/storefront-revalidate"
+import { NOTHING_SOLD, soldLately } from "./sales"
 import {
   PIECE_FIELDS,
   toPiece,
   toShownPiece,
+  type Catalogue,
   type Piece,
   type ProductRow,
   type ShownPiece,
@@ -28,7 +30,8 @@ import {
 // (src/subscribers/storefront-revalidate.ts) and a save of a piece's facts forget the copy before
 // they tell the storefront (refreshCatalogue), so the storefront's next read finds the change. The
 // copy also ends an hour after it was saved, as the storefront's own entries do, since an order's
-// stock change emits no event the subscriber hears.
+// stock change emits no event the subscriber hears. The copy carries what sold lately as well
+// (sales.ts), so a sale moves the crafts and the item types with the next copy.
 
 /** The store's one currency, as setup-store makes its region. */
 const CURRENCY = "inr"
@@ -122,6 +125,34 @@ export async function loadShownPieces(query: Query): Promise<ShownPiece[]> {
   })
 }
 
+/** Warns that a part of the catalogue failed, and why, in words a log may hold. */
+const failed = (what: string, why: unknown) =>
+  logger.warn(`catalog ${what} failed: ${why instanceof Error ? why.message : why}`)
+
+/**
+ * An error's name and code. A failed read's message holds its statement with the values in it,
+ * which a log must not.
+ */
+const nameAndCode = (error: unknown): string =>
+  error instanceof Error
+    ? [error.name, "code" in error ? error.code : ""].filter(Boolean).join(" ")
+    : typeof error
+
+/**
+ * The whole catalogue, read from Postgres. The orders failing never fails a listing: then nothing
+ * counts as sold, the one with the most pieces for sale comes first, and the failure is a warning.
+ */
+export async function loadCatalogue(query: Query): Promise<Catalogue> {
+  const [pieces, sold] = await Promise.all([
+    loadShownPieces(query),
+    soldLately(query).catch((error: unknown) => {
+      failed("sales read", nameAndCode(error))
+      return NOTHING_SOLD
+    }),
+  ])
+  return { pieces, sold }
+}
+
 /**
  * The copy's keys, one set for each database, by its host and name, since tests and rehearsals
  * point backends with their own databases at one Redis. Forgetting the copy moves the generation
@@ -139,8 +170,8 @@ function keysOf(scope: MedusaContainer) {
   }
 }
 
-/** The copy as Redis holds it: the pieces, and when they were saved, in milliseconds. */
-type Copy = CatalogCopyDTO
+/** The copy as Redis holds it: the catalogue, and when it was saved, in milliseconds. */
+type Copy = Catalogue & Readonly<{ saved_at: number }>
 
 /**
  * The copy in a text from Redis, or null when the text isn't one: not JSON, or written by a
@@ -156,30 +187,33 @@ function copyOf(text: string): Copy | null {
   }
 }
 
-const failed = (what: string, error: unknown) =>
-  logger.warn(`catalog copy ${what} failed: ${error instanceof Error ? error.message : error}`)
+/**
+ * Whether a copy is less than an hour old. Redis drops its copy an hour after the write, which the
+ * load came before, so for that long Redis still holds a copy that has had its hour.
+ */
+const isFresh = (copy: Copy): boolean => Date.now() - copy.saved_at < COPY_SECONDS * 1000
 
 type Store = Pick<Redis, "get" | "set">
 
-/** The copy under a key, or a load from Postgres that becomes that copy. */
+/** The fresh copy under a key, or a load from Postgres that becomes that copy. */
 async function readOrLoad(
   redis: Store,
   key: string,
-  load: () => Promise<ShownPiece[]>
+  load: () => Promise<Catalogue>
 ): Promise<Copy> {
   let text: string | null = null
   try {
     text = await redis.get(key)
   } catch (error) {
-    failed("read", error)
+    failed("copy read", error)
   }
   const copy = text === null ? null : copyOf(text)
-  if (copy) return copy
-  const fresh = { saved_at: Date.now(), pieces: await load() }
+  if (copy && isFresh(copy)) return copy
+  const fresh = { saved_at: Date.now(), ...(await load()) }
   try {
     await redis.set(key, JSON.stringify(fresh), "EX", COPY_SECONDS)
   } catch (error) {
-    failed("write", error)
+    failed("copy write", error)
   }
   return fresh
 }
@@ -191,9 +225,9 @@ async function readOrLoad(
 const held = new Map<string, Readonly<{ key: string; copy: Promise<Copy> }>>()
 
 /** Loads under way while Redis can't be read, by database, so requests that arrive together share one. */
-const loading = new Map<string, Promise<ShownPiece[]>>()
+const loading = new Map<string, Promise<Catalogue>>()
 
-function loadOnce(database: string, load: () => Promise<ShownPiece[]>): Promise<ShownPiece[]> {
+function loadOnce(database: string, load: () => Promise<Catalogue>): Promise<Catalogue> {
   const running = loading.get(database)
   if (running) return running
   const started = load().finally(() => loading.delete(database))
@@ -202,36 +236,44 @@ function loadOnce(database: string, load: () => Promise<ShownPiece[]>): Promise<
 }
 
 /**
- * The pieces the storefront may show: the copy this process holds, while its generation is the
- * current one and it is less than an hour old; otherwise the copy in Redis, or a load from
- * Postgres that becomes the copy. Redis failing never fails a listing: the load answers, and the
- * failure is a warning.
+ * The catalogue: the copy this process holds, while its generation is the current one and it is
+ * less than an hour old; otherwise the copy in Redis, or a load from Postgres that becomes the
+ * copy. Redis failing never fails a listing: the load answers, and the failure is a warning.
  */
-export async function shownPieces(
+export async function readCatalogue(
   scope: MedusaContainer,
   redis: Store = redisClient(),
-  load: () => Promise<ShownPiece[]> = () =>
-    loadShownPieces(scope.resolve(ContainerRegistrationKeys.QUERY))
-): Promise<readonly ShownPiece[]> {
+  load: () => Promise<Catalogue> = () =>
+    loadCatalogue(scope.resolve(ContainerRegistrationKeys.QUERY))
+): Promise<Catalogue> {
   const keys = keysOf(scope)
   let generation: string
   try {
     generation = (await redis.get(keys.generation)) ?? "0"
   } catch (error) {
-    failed("read", error)
+    failed("copy read", error)
     return loadOnce(keys.database, load)
   }
   const key = keys.copy(generation)
   const kept = held.get(keys.database)
   if (kept?.key === key) {
     const copy = await kept.copy
-    if (Date.now() - copy.saved_at < COPY_SECONDS * 1000) return copy.pieces
+    if (isFresh(copy)) return copy
+    // Of the requests that waited for a copy past its hour, the first begins the next read and the
+    // rest join it.
+    const next = held.get(keys.database)
+    if (next !== kept && next?.key === key) return next.copy
   }
   const copy = readOrLoad(redis, key, load)
   held.set(keys.database, { key, copy })
   // A failed load leaves nothing held, so the next request tries again.
   copy.catch(() => held.get(keys.database)?.copy === copy && held.delete(keys.database))
-  return (await copy).pieces
+  return copy
+}
+
+/** The pieces the storefront may show, for a route that puts no craft or item type in order. */
+export async function shownPieces(scope: MedusaContainer): Promise<readonly ShownPiece[]> {
+  return (await readCatalogue(scope)).pieces
 }
 
 /** Forgets the copy, so the next listing reads Postgres. A failure is a warning. */
@@ -242,7 +284,7 @@ export async function forgetShownPieces(
   try {
     await redis.incr(keysOf(scope).generation)
   } catch (error) {
-    failed("forget", error)
+    failed("copy forget", error)
   }
 }
 

@@ -6,8 +6,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AddToBag } from "@/components/commerce/add-to-bag"
 import type { Bag } from "@/lib/bag"
 import { card, product, productImage, variant } from "@/lib/catalogue.fixtures"
+import { readCraftContent, type CraftContentDTO } from "@/lib/content"
 import { readBag } from "@/lib/data/bag"
-import { readAvailable, readProduct } from "@/lib/data/pieces"
+import { readAvailable, readCraftCount, readProduct } from "@/lib/data/pieces"
 
 import PiecePage from "./page"
 
@@ -17,11 +18,10 @@ import PiecePage from "./page"
 // one render, and the gallery's own markup is piece-gallery.test.tsx's. Add to bag is a stub: its
 // states are add-to-bag.test.tsx's. The old cases read a variant's state from the cached answer;
 // here the buy row reads the stall's count at this request (ADR 0076), so a case with no row gives
-// that count, and a read that failed keeps the row (ADR 0114). The old cases that read the place a piece comes from, the
-// craft passage, a sold piece's note on the craft's other pieces and the similar cards' craft line
-// wait for slice 41; the "Delivery and returns" and "Seller details" rows and the care question, which read the business record, for slice 46; the pause
-// for slice 47; a reserved piece for slice 58; and "What buyers said" for slice 75. Its case of
-// the phone bar's place while the buy block streams is left out while the page blocks.
+// that count, and a read that failed keeps the row (ADR 0114). The "Delivery and returns" and
+// "Seller details" rows and the care question, which read the business record, wait for slice 46;
+// the pause for slice 47; a reserved piece for slice 58; and "What buyers said" for slice 75. Its
+// case of the phone bar's place while the buy block streams is left out while the page blocks.
 
 // Each icon is a plain, empty svg, so a case reads what stands around it.
 vi.mock("lucide-react", async (importOriginal) => {
@@ -67,8 +67,10 @@ vi.mock("@/lib/env", () => ({
   env: () => ({ public: { siteUrl: "https://artisankatha.test" } }),
 }))
 vi.mock("@/lib/data/bag", () => ({ readBag: vi.fn() }))
+vi.mock("@/lib/content", () => ({ readCraftContent: vi.fn() }))
 vi.mock("@/lib/data/pieces", () => ({
   readAvailable: vi.fn(),
+  readCraftCount: vi.fn(),
   readPiece: vi.fn(),
   readProduct: vi.fn(),
   storeToday: () => "2026-12-14",
@@ -103,6 +105,17 @@ vi.mock("@/components/piece/delivery-check", () => ({
 const read = vi.mocked(readProduct)
 const stock = vi.mocked(readAvailable)
 const bag = vi.mocked(readBag)
+const content = vi.mocked(readCraftContent)
+const craftCount = vi.mocked(readCraftCount)
+
+const craftContent = (over: Partial<CraftContentDTO> = {}): CraftContentDTO => ({
+  hero: null,
+  summary: "Embroidery in simple running stitches.",
+  sources: [{ title: "A book" }],
+  last_updated: "2026-10-21",
+  body: "It is a household craft.",
+  ...over,
+})
 
 const render = async (handle = "kantha-stole", search: Record<string, string> = {}) =>
   renderToStaticMarkup(
@@ -141,6 +154,17 @@ const sold = product({
   similar: [card({ handle: "a" }), card({ handle: "b" }), card({ handle: "c" })],
 })
 
+/** The stall's count at this request, which says the piece has sold. */
+const none = new Map([["variant_1", 0]])
+
+/** The craft passage: the page's one section that links to its craft to read about it. */
+const passageOf = (markup: string): string => {
+  const sections = markup.match(/<section aria-label="About .*?<\/section>/g) ?? []
+  const passage = sections.find((section) => section.includes(">Read about "))
+  if (!passage) throw new Error("the page has no craft passage")
+  return passage
+}
+
 const twoPhotographs = [
   productImage(),
   productImage({ id: "img_2", url: "https://media.localhost/two.webp", shot_type: "detail" }),
@@ -152,21 +176,41 @@ beforeEach(() => {
   stock.mockResolvedValue(new Map())
   bag.mockReset()
   bag.mockResolvedValue(null)
+  content.mockReset()
+  content.mockResolvedValue(craftContent())
+  craftCount.mockReset()
+  craftCount.mockResolvedValue(null)
 })
 
 describe("a piece's page", () => {
-  // The store's own case for the old first one, whose aside and provenance line wait for slice 41.
-  it("renders the trail, the title, the price with its GST note and the structured data", async () => {
+  it("renders the breadcrumb, the aside over the title, the provenance line, the price with its GST note and the structured data", async () => {
     read.mockResolvedValue(product())
     const markup = await render()
     expect(markup).toContain('href="/shop"')
+    // The trail ends at the piece's category, since the h1 names the piece: no current item.
     expect(markup).toContain('href="/shop/textiles"')
-    expect(markup).toMatch(/<h1 class="text-h1">Kantha stole in indigo<\/h1>/)
+    expect(markup).not.toContain('aria-current="page"')
+    // The page's one chalk aside stands over the title.
+    expect(markup).toMatch(
+      /<p lang="hi-Latn"[^>]*>Achha chunaav!<\/p><h1 class="[^"]*\btext-h1\b[^"]*">Kantha stole in indigo<\/h1>/
+    )
+    expect(markup.match(/lang="hi-Latn"/g)).toHaveLength(1)
+    // The craft links, the place is plain, and no second sentence follows.
+    expect(markup).toMatch(
+      /<a[^>]*href="\/crafts\/kantha"[^>]*>Kantha<\/a>, a craft of Birbhum, West Bengal\.<\/p>/
+    )
     expect(markup).toMatch(
       /<span class="[^"]*\btext-price\b[^"]*">₹5,190<\/span> <span[^>]*>incl\. GST<\/span>/
     )
     expect(markup).toContain('<script type="application/ld+json">')
     expect(markup).toContain('"sku":"KANTHA-STL-001"')
+  })
+
+  it("says a piece is from its village or cluster when the operator named one", async () => {
+    read.mockResolvedValue(product({ facts: { cluster: "Nanoor" } }))
+    const markup = await render()
+    expect(markup).toContain("</a> from Nanoor, Birbhum, West Bengal.</p>")
+    expect(markup).not.toContain("a craft of")
   })
 
   it("captions a one-of-a-kind piece's gallery by shot role, the first photograph of an assorted design with the disclosure, and fetches only the first eagerly", async () => {
@@ -270,14 +314,117 @@ describe("a piece's page", () => {
     )
   })
 
-  // The store's own case for the old one, whose cards' craft line waits for slice 41.
-  it("shows similar pieces from three, after the record, and never on fewer", async () => {
-    read.mockResolvedValue(product({ similar: [card({ handle: "a" }), card({ handle: "b" })] }))
-    expect(await render()).not.toContain("Similar pieces")
-    read.mockResolvedValue(sold)
+  it("closes the page's columns with the craft passage: its name, the summary, the way to read about it and its count, before the similar pieces", async () => {
+    read.mockResolvedValue(product({ similar: sold.similar }))
+    craftCount.mockResolvedValue(14)
     const markup = await render()
-    expect(markup).toMatch(/<h2 id="similar-heading"[^>]*>Similar pieces<\/h2>/)
-    expect(markup.indexOf("About this piece")).toBeLessThan(markup.indexOf("Similar pieces"))
+    expect(content).toHaveBeenCalledWith("kantha")
+    expect(craftCount).toHaveBeenCalledWith("kantha")
+    const passage = passageOf(markup)
+    expect(passage).toMatch(/^<section aria-label="About Kantha"/)
+    // The English name alone: the native name is the craft page's.
+    expect(passage).toContain('<h2 class="text-h2">Kantha</h2>')
+    expect(passage).not.toContain('lang="bn"')
+    expect(passage).toContain("Embroidery in simple running stitches.")
+    // The line under the piece's name gives the place, so the passage names none.
+    expect(passage).not.toContain("Birbhum")
+    expect(passage).toMatch(/<a[^>]*href="\/crafts\/kantha"[^>]*>Read about Kantha<svg/)
+    expect(passage).toContain(">14 pieces in the stall</p>")
+    // A piece's photograph never stands for the craft: no content file names one, so the words
+    // stand alone.
+    expect(passage).not.toContain("<img")
+    expect(markup.match(/Read about Kantha/g)).toHaveLength(1)
+    const at = markup.indexOf(passage)
+    expect(markup.indexOf("About this piece")).toBeLessThan(at)
+    expect(at).toBeLessThan(markup.indexOf(">Similar pieces</h2>"))
+  })
+
+  it("shows the craft's own photograph from its content file, with the credit its licence requires, and no count when the stall cannot be read", async () => {
+    read.mockResolvedValue(product())
+    content.mockResolvedValue(
+      craftContent({
+        hero: {
+          url: "https://media.localhost/kantha-making.webp",
+          alt: "Running stitch worked across layered cloth",
+          credit: "Photo: Amit Sen, Wikimedia Commons",
+          requires_attribution: true,
+        },
+      })
+    )
+    const passage = passageOf(await render())
+    expect(passage).toMatch(
+      /<img src="https:\/\/media\.localhost\/kantha-making\.webp" alt="Running stitch worked across layered cloth"[^>]*loading="lazy"/
+    )
+    expect(passage).toContain(">Photo: Amit Sen, Wikimedia Commons</figcaption>")
+    expect(passage).not.toContain("in the stall")
+  })
+
+  it("has no passage for a craft with no content file, whose own page answers not found", async () => {
+    read.mockResolvedValue(product({ craft: { handle: "pattachitra", name: "Pattachitra" } }))
+    content.mockResolvedValue(null)
+    const markup = await render()
+    expect(markup).not.toContain("About Pattachitra")
+    expect(markup).not.toContain("Read about")
+  })
+
+  it("shows similar pieces from three, after the record, each card with every line, and never on fewer", async () => {
+    read.mockResolvedValue(product({ similar: sold.similar }))
+    const three = await render()
+    expect(three).toMatch(/<h2 id="similar-heading"[^>]*>Similar pieces<\/h2>/)
+    expect(three.indexOf("About this piece")).toBeLessThan(three.indexOf("Similar pieces"))
+    // Pieces of other crafts and days, so every card keeps its first line: its badge, then its
+    // craft and district.
+    const similar = three.slice(three.indexOf(">Similar pieces</h2>"))
+    expect(similar.match(/>One of a kind<\/span><span[^>]*>Kantha, Birbhum<\/span>/g)).toHaveLength(
+      3
+    )
+    read.mockResolvedValue(product({ similar: sold.similar.slice(0, 2) }))
+    expect(await render()).not.toContain("Similar pieces")
+  })
+
+  it("leads a sold piece's page with its found-a-home line over the muted price, then the note, its record and the similar pieces, with no buy block and no craft passage", async () => {
+    read.mockResolvedValue(sold)
+    stock.mockResolvedValue(none)
+    craftCount.mockResolvedValue(14)
+    const markup = await render()
+    // The page's order.
+    const at = [
+      ">Kantha stole in indigo</h1>",
+      ", a craft of Birbhum, West Bengal.</p>",
+      ">This piece has found a home</span>",
+      ">₹5,190</span>",
+      ">14 other Kantha pieces are still in the stall.</p>",
+      ">About this piece<",
+      ">Similar pieces</h2>",
+    ].map((text) => markup.indexOf(text))
+    expect(at).not.toContain(-1)
+    expect(at).toEqual(at.toSorted((a, b) => a - b))
+    // Nothing outranks it: the price at the line's size, muted, still saying it includes GST, and no
+    // aside praising a choice nobody can make.
+    expect(markup).toMatch(
+      /<span class="[^"]*\bfont-bold\b[^"]*\btext-dust\b[^"]*">₹5,190<\/span> <span[^>]*>incl\. GST<\/span>/
+    )
+    expect(markup).not.toContain("text-price")
+    expect(markup).not.toContain("Achha chunaav!")
+    // The note leads on to more of the craft.
+    expect(markup).toMatch(/<a[^>]*href="\/crafts\/kantha"[^>]*>See more Kantha<svg/)
+    // Nothing to buy, and no craft passage: its content is not read.
+    expect(markup).not.toContain("data-add-to-bag")
+    expect(markup).not.toContain("data-delivery-check")
+    expect(markup).not.toContain("Read about")
+    expect(content).not.toHaveBeenCalled()
+  })
+
+  it("leaves a sold piece's note out while the stall cannot be read, and when the craft has nothing else for sale", async () => {
+    read.mockResolvedValue(sold)
+    stock.mockResolvedValue(none)
+    for (const count of [null, 0]) {
+      craftCount.mockResolvedValue(count)
+      const markup = await render()
+      expect(markup).toContain(">This piece has found a home</span>")
+      expect(markup).not.toContain("still in the stall")
+      expect(markup).not.toContain("See more")
+    }
   })
 
   it("says a sold batch is sold out", async () => {

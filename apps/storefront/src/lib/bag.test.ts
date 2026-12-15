@@ -272,12 +272,14 @@ describe("buyRow", () => {
 
 // The old drawerView cases (ADR 0079): the line, the subtotal with its count, the two notes, the
 // announcement and the photograph. Its notes come from how Medusa delivers the bag (ADR 0084), not
-// from the business record, and the cash note from every piece in the bag (ADR 0114). The piece's
-// craft and place, its option and the pause notice wait for their slices.
+// from the business record, and the cash note from every piece in the bag (ADR 0114). The pause
+// notice waits for its slice (47).
 describe("drawerView", () => {
   const diary: PieceDetail = {
     handle: "sky-blue-floral-diary",
     title: "Sky Blue Floral Diary",
+    craftLine: "Kantha, Birbhum",
+    about: "Kantha, Birbhum. One diary.",
     photo: { url: "https://media.localhost/diary-1.webp", alt: "The piece, seen whole" },
     description: null,
     variants: [{ id: "variant_01", options: STANDARD }],
@@ -323,6 +325,7 @@ describe("drawerView", () => {
       line: {
         title: "Sky Blue Floral Diary",
         option: null,
+        craftLine: "Kantha, Birbhum",
         quantity: "Quantity 2",
         price: "₹1,500",
         photo: "https://media.localhost/diary-1.webp",
@@ -390,7 +393,7 @@ describe("drawerView", () => {
   })
 
   // The store's own case: the old drawer names the chosen option of a piece of more than one
-  // variant, and its case waits for slice 41, since it reads the place too.
+  // variant.
   it("names the chosen option of a piece of more than one variant, and none for one of one", () => {
     const saree: PieceDetail = {
       ...diary,
@@ -417,12 +420,13 @@ describe("drawerView", () => {
 
 // The old store's bagView cases for a line, in this store's fields (ADR 0083), with what Update my
 // bag sets the line to since lesson 83 (ADR 0087), and the facts and the returns since lesson 106
-// (ADR 0114). Its fields for the craft and place come with slice 41, and a reserved piece with
-// slice 58.
+// (ADR 0114). A reserved piece comes with slice 58.
 describe("lineView", () => {
   const basket: PieceDetail = {
     handle: "sabai-basket",
     title: "Sabai basket with lid",
+    craftLine: "Sabai, Jhargram",
+    about: "Sabai, Jhargram. One basket with lid.",
     photo: { url: "https://media.localhost/basket-1.webp", alt: "The piece, seen whole" },
     description: null,
     variants: [{ id: "variant_b", options: STANDARD }],
@@ -462,6 +466,8 @@ describe("lineView", () => {
       title: "Sabai basket with lid",
       // A piece of one variant names no option, and its way back is its page.
       option: null,
+      // Its craft and district, then what the buyer receives.
+      about: "Sabai, Jhargram. One basket with lid.",
       href: "/products/sabai-basket",
       photo: "https://media.localhost/basket-1.webp",
       price: "₹2,500",
@@ -531,6 +537,7 @@ describe("lineView", () => {
   it("keeps a line the stall no longer shows, under the cart's own words, with only Remove", () => {
     const gone = {
       href: null,
+      about: null,
       photo: null,
       each: null,
       stock: null,
@@ -556,6 +563,7 @@ describe("lineView", () => {
       variant: "variant_b",
       title: "Sabai basket",
       option: null,
+      about: null,
       href: "/products/sabai-basket",
       photo: null,
       price: "₹2,500",
@@ -573,8 +581,7 @@ describe("lineView", () => {
     })
   })
 
-  // The store's own case: the old bag line names the chosen option and links to it, and its case
-  // waits for slice 41, since it reads the place too.
+  // The store's own case: the old bag line names the chosen option and links to it.
   it("names the chosen option of a piece of more than one variant, and opens its page on it", () => {
     const options = (value: string) => [{ title: "Lid", value }]
     const lidded: PieceDetail = {
@@ -608,6 +615,8 @@ describe("lineView of a made-to-order piece", () => {
   const bedspread: PieceDetail = {
     handle: "kantha-bedspread",
     title: "Kantha bedspread",
+    craftLine: "Kantha, Birbhum",
+    about: "Kantha, Birbhum. One bedspread.",
     photo: null,
     description: null,
     variants: [{ id: "variant_bed", options: STANDARD }],
@@ -684,6 +693,8 @@ describe("bagChange", () => {
   const stole: PieceDetail = {
     handle: "kantha-stole",
     title: "Kantha stole in indigo",
+    craftLine: "Kantha, Birbhum",
+    about: "Kantha, Birbhum. One stole.",
     photo: null,
     description: null,
     variants: [{ id: "variant_1", options: STANDARD }],

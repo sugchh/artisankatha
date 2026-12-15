@@ -4,7 +4,7 @@
 import type { CatalogSort } from "@artisankatha/shared"
 import { useRef, useState, type ReactNode } from "react"
 
-import type { PanelFacet } from "@/lib/listing"
+import type { ListingCount, ListingScope, PanelFacet } from "@/lib/listing"
 import { useMediaQuery, WIDE_SCREEN } from "@/lib/media-query"
 import { useOnDemand } from "@/lib/on-demand"
 
@@ -26,12 +26,12 @@ export type FilterSheetData = Readonly<{
   path: string
   /** The listing's sort order, which "Show pieces" keeps. */
   sort: CatalogSort
-  /** How many pieces the listing shows now. The button counts them until a tick asks again. */
-  total: number
+  /** What the listing shows now, and the button's words for it, until a tick asks again. */
+  count: ListingCount
   /** The line under the sheet's title: "Home and living, 34 pieces". */
   context: string
-  /** The listing's category, within which the count route counts. Null for the whole stall. */
-  category: string | null
+  /** What the listing holds before any filter: the count route counts within it. */
+  scope: ListingScope
   /** The batch the listing holds, which "Show pieces" and the count keep. Null for none. */
   batch: string | null
 }>

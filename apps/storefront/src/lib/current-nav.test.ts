@@ -15,7 +15,7 @@ const current = (address: string) => {
 }
 
 describe("currentNavItem", () => {
-  it.skip("slice 41: marks the item whose page this is", () => {
+  it("marks the item whose page this is", () => {
     expect(current("/shop")).toBe("New in")
     expect(current("/shop/textiles")).toBe("Textiles")
     expect(current("/shop/home-and-living")).toBe("Home and living")
@@ -35,7 +35,7 @@ describe("currentNavItem", () => {
     expect(current("/shop/textiles?price=under-1000")).toBe("Textiles")
   })
 
-  it.skip("slice 41: gives a craft's page to Crafts of India", () => {
+  it("gives a craft's page to Crafts of India", () => {
     expect(current("/crafts/kantha")).toBe("Crafts of India")
   })
 

@@ -51,7 +51,14 @@ medusaIntegrationTestRunner({
     }
 
     it("keeps a piece's facts in their own table, and Query reads them through the piece", async () => {
-      await saveFacts({ stock_nature: "small_batch", dispatch_days_min: 2, dispatch_days_max: 4 })
+      await saveFacts({
+        state_code: "in-wb",
+        district: "Birbhum",
+        cluster: "Nanoor",
+        stock_nature: "small_batch",
+        dispatch_days_min: 2,
+        dispatch_days_max: 4,
+      })
 
       const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
         entity: "product",
@@ -61,6 +68,9 @@ medusaIntegrationTestRunner({
 
       expect(data[0]?.product_details).toMatchObject({
         product_id: productId,
+        state_code: "in-wb",
+        district: "Birbhum",
+        cluster: "Nanoor",
         stock_nature: "small_batch",
         dispatch_days_min: 2,
         dispatch_days_max: 4,

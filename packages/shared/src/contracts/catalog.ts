@@ -3,7 +3,12 @@ import { z } from "zod"
 import { AVAILABILITY_STATES } from "../catalogue/availability"
 import { WhatsIncludedV1, SpecV1 } from "../catalogue/details"
 import { GST_RATE_CLASSES } from "../gst"
-import { CATALOG_FACET_VALUES_MAX, CATALOG_SORTS, CATALOG_VALUE_MAX } from "../catalogue/listing"
+import {
+  CATALOG_FACET_PHOTOS,
+  CATALOG_FACET_VALUES_MAX,
+  CATALOG_SORTS,
+  CATALOG_VALUE_MAX,
+} from "../catalogue/listing"
 import { isProductHandle } from "../slug"
 import {
   LOOM_TYPES,
@@ -20,13 +25,15 @@ import { repeatable } from "./query"
 // answer (ADR 0110), and what a piece's own page gets from GET /store/catalog/products/:handle
 // (ADR 0114). The backend types its answer with these schemas, and the storefront
 // parses the answer with the same ones, so the two apps can't drift apart. The old store's
-// contract is larger: its search, crafts, a craft page's sold pieces and a post's pieces join this
-// one with the lessons that build them, as the facts table grows by lesson (ADR 0109). zod drops a
-// key a schema doesn't name, so an answer with more keys still parses.
+// contract is larger: its search and a post's pieces join this one with the lessons that build
+// them, as the facts table grows by lesson (ADR 0109). zod drops a key a schema doesn't name, so an
+// answer with more keys still parses. No answer says how many of anything the store sold: the
+// backend puts the crafts and item types in order by it, and only the order leaves the backend.
 
 // A listing's numbers live in catalogue/listing.ts, which the browser can import without zod. The
 // contract hands them on, as the old contract held them.
 export {
+  CATALOG_FACET_PHOTOS,
   CATALOG_PAGE_SIZE,
   CATALOG_QUERY_MAX,
   CATALOG_SORTS,
@@ -36,22 +43,30 @@ export {
 /** A facet's values: 20 at most, each 100 characters at most. */
 const facetValues = repeatable(CATALOG_FACET_VALUES_MAX, CATALOG_VALUE_MAX)
 
-/** One handle in a query: a category's or an arrival batch's, 100 characters at most. */
+/** One handle in a query: a category's, an arrival batch's or a craft's, 100 characters at most. */
 const handle = z.string().trim().min(1).max(CATALOG_VALUE_MAX)
 
 /**
- * What a listing asks for. A part left out takes its default: no category or batch is the whole
- * stall, no item type or price band filters nothing, the newest come first, on the first page. The
- * storefront reads a shopper's address leniently and asks with a clean query, so the backend is
- * strict: an unknown order, a page below one, an empty value, a value over 100 characters or more
- * than 20 values in one facet is refused with 400.
+ * What a listing asks for. A part left out takes its default: no category, batch or craft is the
+ * whole stall, no tick filters nothing, the newest come first, on the first page. The storefront
+ * reads a shopper's address leniently and asks with a clean query, so the backend is strict: an
+ * unknown order, a page below one, an empty value, a value over 100 characters or more than 20
+ * values in one facet is refused with 400.
  */
 export const CatalogQuery = z.object({
   /** A category's handle: the listing holds only the pieces in it. */
   category: handle.optional(),
   /** An arrival batch's handle: the listing holds only the pieces in it. */
   batch: handle.optional(),
-  /** Item type keys. Ticks in one facet widen the listing. */
+  /**
+   * A craft's handle: the listing holds only that craft's pieces, as the craft's own page does. It
+   * is the listing's scope and no filter, so the facets list only what the craft's pieces hold. The
+   * crafts ticked in Filters are `craft`.
+   */
+  in_craft: handle.optional(),
+  /** Craft handles. Ticks in one facet widen the listing. */
+  craft: facetValues,
+  /** Item type keys. */
   type: facetValues,
   /** Price band keys (`PRICE_BANDS`). */
   price: facetValues,
@@ -82,6 +97,26 @@ export type CatalogFacetValueDTO = z.infer<typeof CatalogFacetValue>
 
 /** A piece's first photograph as a card shows it: its address and its words for a screen reader. */
 const CatalogImage = z.object({ url: z.string(), alt: z.string() })
+export type CatalogImageDTO = z.infer<typeof CatalogImage>
+
+/**
+ * A craft's value with the first photographs of the pieces it counts, the newest first, each piece
+ * once, so a tile draws from the answer it already has. Empty when none of them has a photograph.
+ */
+const CatalogPhotoFacetValue = CatalogFacetValue.extend({
+  images: z.array(CatalogImage).max(CATALOG_FACET_PHOTOS),
+})
+export type CatalogPhotoFacetValueDTO = z.infer<typeof CatalogPhotoFacetValue>
+
+/**
+ * An item type's value, with its photographs and its plural in lower case, "diaries", for a listing
+ * that counts one type. The plural is null until the operator writes one.
+ */
+const CatalogTypeFacetValue = CatalogPhotoFacetValue.extend({ plural: z.string().nullable() })
+export type CatalogTypeFacetValueDTO = z.infer<typeof CatalogTypeFacetValue>
+
+/** A piece's craft as an answer names it. The rest of a craft is in the registry (vocab/crafts). */
+const PieceCraft = z.object({ handle: z.string(), name: z.string() })
 
 /**
  * One card: what a listing draws of a piece, and the facts the store reads off it. Its stock is
@@ -93,6 +128,9 @@ export const CatalogCard = z.object({
   id: z.string(),
   handle: z.string(),
   title: z.string(),
+  craft: PieceCraft,
+  /** The district the piece comes from, which the card names after its craft. */
+  district: z.string(),
   image: CatalogImage.nullable(),
   /** The lowest price of the piece's variants, with tax. */
   price_paise: PaiseAmount,
@@ -134,8 +172,14 @@ export const CatalogResult = z.object({
   page: z.int().min(1),
   page_size: z.int().min(1),
   page_count: z.int().nonnegative(),
+  /**
+   * The crafts and the item types come most sold first, then the one with the most pieces for sale
+   * in the whole stall, then by name: one order in every listing, whatever its scope and filters.
+   * The price bands come in price order, with no photographs.
+   */
   facets: z.object({
-    type: z.array(CatalogFacetValue),
+    craft: z.array(CatalogPhotoFacetValue),
+    type: z.array(CatalogTypeFacetValue),
     price: z.array(CatalogFacetValue),
   }),
   /** Every arrival batch with a shown piece, the newest first, whatever the listing's scope. */
@@ -143,6 +187,8 @@ export const CatalogResult = z.object({
   applied: z.object({
     category: z.string().nullable(),
     batch: z.string().nullable(),
+    in_craft: z.string().nullable(),
+    craft: z.array(z.string()),
     type: z.array(z.string()),
     price: z.array(z.string()),
     sort: z.enum(CATALOG_SORTS),
@@ -168,7 +214,7 @@ const CatalogProductImage = z.object({
  * and its stock when the backend read it, the facts a shopper reads, the craft, its arrival batch,
  * and the similar pieces. Only a piece the publish gate shows has one: a handle that is
  * unpublished, hidden by the gate or unknown answers 404 alike, so nothing tells a hidden piece
- * from a missing one. The place a piece comes from joins the facts with slice 41.
+ * from a missing one.
  */
 export const CatalogProductResponse = z.object({
   product: z.object({
@@ -196,6 +242,11 @@ export const CatalogProductResponse = z.object({
   ),
   facts: z.object({
     craft_key: z.string(),
+    /** Where the piece comes from: "Nanoor, Birbhum, West Bengal", its cluster only if known. */
+    state_code: z.string(),
+    state_name: z.string(),
+    district: z.string(),
+    cluster: z.string().nullable(),
     whats_included: WhatsIncludedV1,
     is_assorted: z.boolean(),
     assorted_note: z.string().nullable(),
@@ -211,7 +262,7 @@ export const CatalogProductResponse = z.object({
     care_text: z.string().nullable(),
     gst_rate_class: z.enum(GST_RATE_CLASSES),
   }),
-  craft: z.object({ handle: z.string(), name: z.string() }),
+  craft: PieceCraft,
   batch: PieceBatch.nullable(),
   similar: z.array(CatalogCard),
 })
@@ -227,11 +278,10 @@ export const CatalogShownPiece = z.object({
   card: CatalogCard,
   /** When Medusa saved the piece, ISO 8601 to the millisecond, so it sorts as text. */
   created_at: z.string(),
-  /** The piece's item type: its name made into a key, and its name. */
-  type: z.object({ key: z.string(), label: z.string() }).nullable(),
+  /** The piece's item type: its name made into a key, its name, and its plural if it has one. */
+  type: CatalogTypeFacetValue.pick({ key: true, label: true, plural: true }).nullable(),
   /** The handles of the piece's public categories, in Admin's order. */
   categories: z.array(z.string()).readonly(),
-  craft: CatalogProductResponse.shape.craft,
   batch: CatalogProductResponse.shape.batch,
   product: CatalogProductResponse.shape.product,
   variants: CatalogProductResponse.shape.variants,
@@ -239,6 +289,23 @@ export const CatalogShownPiece = z.object({
 })
 export type CatalogShownPieceDTO = z.infer<typeof CatalogShownPiece>
 
-/** The backend's copy of the catalogue: the shown pieces, and when it saved them, in milliseconds. */
-export const CatalogCopy = z.object({ saved_at: z.number(), pieces: z.array(CatalogShownPiece) })
+/**
+ * How many pieces the store sold lately, of each craft and each item type by its key. The backend
+ * sorts the facets by it, and no answer holds it.
+ */
+const CatalogSold = z.object({
+  craft: z.record(z.string(), z.int().nonnegative()),
+  type: z.record(z.string(), z.int().nonnegative()),
+})
+export type CatalogSoldDTO = z.infer<typeof CatalogSold>
+
+/**
+ * The backend's copy of the catalogue: the shown pieces, what sold lately, and when it saved them,
+ * in milliseconds.
+ */
+export const CatalogCopy = z.object({
+  saved_at: z.number(),
+  pieces: z.array(CatalogShownPiece),
+  sold: CatalogSold,
+})
 export type CatalogCopyDTO = z.infer<typeof CatalogCopy>

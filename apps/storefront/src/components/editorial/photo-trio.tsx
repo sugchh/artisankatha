@@ -1,5 +1,6 @@
-import { Photograph } from "@/components/piece/photograph"
-import type { PlatePhoto } from "@/lib/home"
+import type { CatalogImageDTO } from "@artisankatha/shared"
+
+import { PhotoWell } from "@/components/piece/photo-well"
 import { cn } from "@/lib/utils"
 
 // Three photographs as one group (DESIGN.md, "The plate"): a lead at 3:4 and the 24 px corner
@@ -31,7 +32,6 @@ export const trioCell =
 // The lead's share beside the pair, and three equal columns from 768 to 1,023 px. A track's least
 // is nought, so no photograph widens its track past its share.
 const PAIRED_TRACKS = "grid-cols-[minmax(0,1.16fr)_minmax(0,1fr)] md:max-lg:grid-cols-3"
-const WELL = "relative overflow-clip bg-khadi"
 const LEAD_BESIDE_PAIR =
   "row-span-2 rounded-lg md:max-lg:row-span-1 md:max-lg:aspect-hero md:max-lg:rounded-tile"
 const LONE_LEAD = "rounded-lg aspect-hero md:max-lg:rounded-tile"
@@ -51,34 +51,31 @@ export function PhotoTrio({
   photos,
   className,
 }: {
-  photos: readonly PlatePhoto[]
+  photos: readonly CatalogImageDTO[]
   className?: string
 }) {
   const [lead, ...pair] = photos
   if (!lead) return null
   return (
     <div className={cn(className, PHOTO_GRID, PAIRED_TRACKS)}>
-      <div className={cn(WELL, pair.length > 0 ? LEAD_BESIDE_PAIR : LONE_LEAD)}>
-        <Photograph
-          src={lead.url}
-          alt={lead.alt}
-          width={640}
-          sizes={LEAD_SIZES}
-          fetch="high"
-          look="trio"
-        />
-      </div>
+      <PhotoWell
+        src={lead.url}
+        alt={lead.alt}
+        sizes={LEAD_SIZES}
+        fetch="high"
+        look="trio"
+        className={pair.length > 0 ? LEAD_BESIDE_PAIR : LONE_LEAD}
+      />
       {pair.map((photo) => (
-        <div key={photo.url} className={cn(WELL, PAIR)}>
-          <Photograph
-            src={photo.url}
-            alt={photo.alt}
-            width={640}
-            sizes={PAIR_SIZES}
-            fetch="eager"
-            look="trio"
-          />
-        </div>
+        <PhotoWell
+          key={photo.url}
+          src={photo.url}
+          alt={photo.alt}
+          sizes={PAIR_SIZES}
+          fetch="eager"
+          look="trio"
+          className={PAIR}
+        />
       ))}
     </div>
   )

@@ -1,13 +1,14 @@
 import { CheckIcon, TruckIcon, XIcon } from "lucide-react"
 import Link from "next/link"
-import { useEffect, useRef, useState, type MouseEvent, type RefObject } from "react"
+import { useEffect, useRef, useState, type RefObject } from "react"
 
 import { CheckoutLink } from "@/components/commerce/checkout-link"
 import { Photograph } from "@/components/piece/photograph"
 import { buttonVariants, rowButton } from "@/components/ui/button-variants"
 import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import type { DrawerView } from "@/lib/bag"
-import { useMediaQuery } from "@/lib/media-query"
+import { closeOnLink } from "@/lib/close-on-link"
+import { useMediaQuery, WIDE } from "@/lib/media-query"
 
 // The bag drawer (ADR 0079), as in the old store: it opens after each add and confirms it, and
 // nothing in it changes the bag. From 768 px it is a drawer from the right, and below it a sheet
@@ -26,8 +27,6 @@ import { useMediaQuery } from "@/lib/media-query"
 // buy row fetches this module on demand, so it runs in the browser without a directive of its own,
 // and every word in it arrives written from the add's answer.
 
-/** theme.css's md: from here the bag opens as a drawer from the right. */
-const WIDE = "(width >= 48rem)"
 // Keep browsing closes the drawer: a button in a link's look, centred under the actions, as tall
 // as every action in the drawer.
 const KEEP_BROWSING = `${buttonVariants({ variant: "link", size: "lg" })} self-center`
@@ -66,12 +65,6 @@ export function BagDrawer({
     if (side.current !== wide && open) heading.current?.focus()
     side.current = wide
   }, [wide, open])
-  // Next.js keeps a page the shopper left in the document, hidden (ADR 0048). A drawer still open
-  // there would hold the focus and hide the next page from a screen reader, so View bag and
-  // Checkout close it as they navigate.
-  const closeOnLink = (event: MouseEvent<HTMLElement>) => {
-    if (event.target instanceof Element && event.target.closest("a")) onOpenChange(false)
-  }
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange} onOpenChangeComplete={setOpened}>
@@ -79,7 +72,8 @@ export function BagDrawer({
         side={wide ? "right" : "bottom"}
         initialFocus={heading}
         finalFocus={returnFocus}
-        onClick={closeOnLink}
+        // View bag and Checkout close it as they navigate.
+        onClick={closeOnLink(onOpenChange)}
         className={
           wide
             ? "gap-6 overflow-y-auto overscroll-contain p-8"
@@ -123,6 +117,7 @@ function DrawerParts({ view, heading, checkoutHref }: Parts) {
         <div className="flex min-w-0 flex-col gap-1">
           <p className="text-body font-medium text-kajal">{line.title}</p>
           {line.option ? <p className="text-small text-dust">{line.option}</p> : null}
+          <p className="text-small text-dust">{line.craftLine}</p>
           <p className="text-small text-dust">{line.quantity}</p>
           <p className="pt-1 text-body font-bold text-kajal tabular-nums">{line.price}</p>
         </div>
@@ -187,6 +182,7 @@ function SheetParts({ view, heading, checkoutHref }: Parts) {
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <p className="text-body font-medium text-kajal">{line.title}</p>
           {line.option ? <p className="text-small text-dust">{line.option}</p> : null}
+          <p className="text-small text-dust">{line.craftLine}</p>
           <p className="text-small text-dust">{line.quantity}</p>
         </div>
         <p className="shrink-0 text-body font-bold text-kajal tabular-nums">{line.price}</p>

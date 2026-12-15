@@ -77,6 +77,7 @@ describe("the client islands of a page's first load", () => {
     expect(islands).toContain("components/commerce/bag-line-forms.tsx")
     expect(islands).toContain("components/listing/sort-control.tsx")
     expect(islands).toContain("components/listing/filter-control.tsx")
+    expect(islands).toContain("components/listing/all-types-control.tsx")
     expect(islands).toContain("components/listing/facet-panel-live.tsx")
     expect(islands).toContain("components/piece/gallery-track.tsx")
     expect(islands).toContain("components/piece/photo-alone.tsx")

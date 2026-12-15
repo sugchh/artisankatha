@@ -35,12 +35,16 @@ export function Section({ title, children }: { title: string; children: ReactNod
   )
 }
 
-/** A choice from one of the store's lists, as Admin's own selects show it. */
+/**
+ * A choice from one of the store's lists, as Admin's own selects show it: each option is its key in
+ * words, or the words `wordsOf` gives it.
+ */
 export function Choice<T extends string>({
   id,
   name,
   value,
   options,
+  wordsOf = labelOf,
   onChange,
   ...aria
 }: {
@@ -48,6 +52,7 @@ export function Choice<T extends string>({
   name: string
   value: T | null
   options: readonly T[]
+  wordsOf?: (option: T) => string
   onChange: (value: T) => void
   "aria-label"?: string
   "aria-describedby"?: string
@@ -61,7 +66,7 @@ export function Choice<T extends string>({
       <Select.Content>
         {options.map((option) => (
           <Select.Item key={option} value={option}>
-            {labelOf(option)}
+            {wordsOf(option)}
           </Select.Item>
         ))}
       </Select.Content>
@@ -159,6 +164,36 @@ export function DaysField({
           step={1}
           value={value ?? ""}
           onChange={(event) => onChange(wholeDays(event.target.value))}
+          {...aria}
+        />
+      )}
+    </Field>
+  )
+}
+
+/** A line of the operator's own words, up to the fact's cap. */
+export function TextField({
+  fact,
+  label,
+  hint,
+  value,
+  onChange,
+}: {
+  fact: "district" | "cluster"
+  label: string
+  hint?: string
+  value: string | null
+  onChange: (text: string) => void
+}) {
+  return (
+    <Field id={idOf(fact)} label={label} hint={hint}>
+      {(aria) => (
+        <Input
+          id={idOf(fact)}
+          name={fact}
+          maxLength={FACT_CAPS[fact]}
+          value={value ?? ""}
+          onChange={(event) => onChange(event.target.value)}
           {...aria}
         />
       )}

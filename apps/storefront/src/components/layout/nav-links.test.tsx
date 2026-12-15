@@ -39,10 +39,18 @@ function linksAt(path: string, query = "", known = true): string[] {
   return renderToStaticMarkup(<NavLinks items={PRIMARY_NAV} />).match(/<a\b[^>]*>/g) ?? []
 }
 const marked = (links: string[]) => links.filter((link) => link.includes('aria-current="page"'))
-const LABELS = ["New in", "Textiles", "Home and living", "Art", "Jewellery", "Gifts under ₹1,000"]
+const LABELS = [
+  "New in",
+  "Textiles",
+  "Home and living",
+  "Art",
+  "Jewellery",
+  "Crafts of India",
+  "Gifts under ₹1,000",
+]
 
 describe("the header's navigation", () => {
-  it("holds a link to the shop, to each kind of piece and to the gifts, in the navigation's order", () => {
+  it("holds a link to the shop, to each kind of piece, to the crafts and to the gifts, in the navigation's order", () => {
     const markup = renderToStaticMarkup(<NavLinks items={PRIMARY_NAV} />)
 
     expect(markup).toMatch(/^<ul\b/)
@@ -53,6 +61,7 @@ describe("the header's navigation", () => {
       "/shop/home-and-living",
       "/shop/art",
       "/shop/jewellery",
+      "/crafts",
       "/shop?price=under-1000",
     ])
   })
@@ -67,6 +76,14 @@ describe("the header's navigation", () => {
     expect(marked(linksAt("/shop", "type=diary&price=under-1000"))).toEqual([
       expect.stringContaining('data-label="Gifts under ₹1,000"'),
     ])
+  })
+
+  it("marks Crafts of India, and no other item, on the crafts' page and on each craft's own", () => {
+    for (const path of ["/crafts", "/crafts/kantha"]) {
+      expect(marked(linksAt(path))).toEqual([
+        expect.stringContaining('data-label="Crafts of India"'),
+      ])
+    }
   })
 
   it("marks nothing on a page the navigation doesn't name", () => {

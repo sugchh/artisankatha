@@ -4,10 +4,12 @@ import { notFound } from "next/navigation"
 
 import { CRUMBS } from "@/components/layout/navigation"
 import { ListingPage } from "@/components/listing/listing-page"
+import { TypeRail } from "@/components/listing/type-rail"
 import { listingDescription } from "@/lib/copy"
-import { readCatalog } from "@/lib/data/pieces"
+import { readCatalog, readItemTypes } from "@/lib/data/pieces"
 import { hasPage } from "@/lib/listing"
 import { listingMetadata } from "@/lib/seo/canonical"
+import { markedType } from "@/lib/type-rail"
 
 type Props = Readonly<{ searchParams: Promise<SearchParams> }>
 
@@ -24,27 +26,32 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 export const instant = false
 
 /**
- * The shop: every piece in the stall, or one arrival batch's, in the sort order its address asks
- * for, 24 to a page.
+ * The shop, under the Shop by type rail: every piece in the stall, or one arrival batch's, in the
+ * sort order its address asks for, 24 to a page.
  */
 export default async function ShopPage({ searchParams }: Props) {
   const state = parseListingParams(await searchParams)
-  const { type, price, batch, sort, page } = state
-  const catalogue = await readCatalog({ type, price, batch, sort, page })
+  // The rail's types are read beside the listing. The read never fails: with no types, no rail.
+  const itemTypes = readItemTypes()
+  const catalogue = await readCatalog(state)
   // A page past the last is an address nobody was given.
   if (!hasPage(catalogue)) notFound()
   // The filter sheet's line counts every piece in the stall, whatever the address filters.
   const stall = hasFilters(state) ? await readCatalog() : catalogue
   return (
-    <ListingPage
-      trail={[CRUMBS.home]}
-      page={CRUMBS.shop}
-      filters={{ type, price, batch }}
-      sort={sort}
-      catalogue={catalogue}
-      scope={{ category: null, total: stall.total }}
-      // The shop is where every other way leads, so an empty one leads home.
-      wayOn={{ label: "Back to home", path: CRUMBS.home.path }}
-    />
+    <>
+      {/* The rail's tiles lead to this page, so it marks the one whose type alone narrows it. */}
+      <TypeRail types={await itemTypes} marked={markedType(state)} />
+      <ListingPage
+        trail={[CRUMBS.home]}
+        page={CRUMBS.shop}
+        filters={state}
+        sort={state.sort}
+        catalogue={catalogue}
+        scope={{ kind: "stall", total: stall.total }}
+        // The shop is where every other way leads, so an empty one leads home.
+        wayOn={{ label: "Back to home", path: CRUMBS.home.path }}
+      />
+    </>
   )
 }

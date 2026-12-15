@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "basis": "The old development seed's 73 records, cleaned once by hand. The photographs are the owner's own photographs of the actual pieces (WebP files exported once from the owner's PNG masters with sharp, fitted inside 2,000 px on the long edge and never enlarged, so each keeps its master's own size of 1,254 to 1,537 px, at WebP quality 80, sRGB, with no metadata), and the state, West Bengal, is confirmed by the owner; the six painted wall pieces' craft, Pattachitra, is confirmed by owner decision 26(b). Every other value is an illustrative demo value, not confirmed, which the seed writes with a demo source. Four records carry, as demo facts like every other, the states the storefront must render and the real catalogue has no confirmed piece in yet (the owner's decision of 2026-09-29 on issue #23): the last saree with a blouse-piece option whose second value is sold out, the bedspread made to order, the hand fan as an assorted design, and the openwork turtle as a sold one-of-a-kind piece.",
+  "basis": "The old development seed's 73 records, cleaned once by hand. The photographs are the owner's own photographs of the actual pieces (WebP files exported once from the owner's PNG masters with sharp, fitted inside 2,000 px on the long edge and never enlarged, so each keeps its master's own size of 1,254 to 1,537 px, at WebP quality 80, sRGB, with no metadata), and the state, West Bengal, is confirmed by the owner; the six painted wall pieces' craft, Pattachitra, is confirmed by owner decision 26(b). The district of those six, Paschim Medinipur, and of the woven hat, Jhargram, is the owner's answer of 15 December 2026. Every other value is an illustrative demo value, not confirmed, which the seed writes with a demo source. Four records carry, as demo facts like every other, the states the storefront must render and the real catalogue has no confirmed piece in yet (the owner's decision of 2026-09-29 on issue #23): the last saree with a blouse-piece option whose second value is sold out, the bedspread made to order, the hand fan as an assorted design, and the openwork turtle as a sold one-of-a-kind piece.",
   "state": {
     "code": "in-wb",
     "confirmed": "owner, old issue #85"
@@ -2596,7 +2596,7 @@
       "price": 750,
       "quantity": 3,
       "stock_nature": "small_batch",
-      "district": null,
+      "district": "Jhargram",
       "origin_confidence": null,
       "whats_included": {
         "items": [
@@ -5376,7 +5376,7 @@
       "price": 1200,
       "quantity": 3,
       "stock_nature": "small_batch",
-      "district": null,
+      "district": "Paschim Medinipur",
       "origin_confidence": null,
       "whats_included": {
         "items": [
@@ -5501,7 +5501,7 @@
       "price": 1400,
       "quantity": 3,
       "stock_nature": "small_batch",
-      "district": null,
+      "district": "Paschim Medinipur",
       "origin_confidence": null,
       "whats_included": {
         "items": [
@@ -5565,7 +5565,7 @@
       "price": 1100,
       "quantity": 3,
       "stock_nature": "small_batch",
-      "district": null,
+      "district": "Paschim Medinipur",
       "origin_confidence": null,
       "whats_included": {
         "items": [
@@ -5629,7 +5629,7 @@
       "price": 950,
       "quantity": 3,
       "stock_nature": "small_batch",
-      "district": null,
+      "district": "Paschim Medinipur",
       "origin_confidence": null,
       "whats_included": {
         "items": [
@@ -5754,7 +5754,7 @@
       "price": 800,
       "quantity": 3,
       "stock_nature": "small_batch",
-      "district": null,
+      "district": "Paschim Medinipur",
       "origin_confidence": null,
       "whats_included": {
         "items": [
@@ -5818,7 +5818,7 @@
       "price": 800,
       "quantity": 3,
       "stock_nature": "small_batch",
-      "district": null,
+      "district": "Paschim Medinipur",
       "origin_confidence": null,
       "whats_included": {
         "items": [

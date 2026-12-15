@@ -2,6 +2,7 @@ import {
   CRAFTS,
   ProductDetailsV1,
   asksForLoom,
+  findIndianState,
   type ImageNote,
   type ProductDetails,
   type ProductDetailsBodyInput,
@@ -51,6 +52,8 @@ function entered(value: string | null | undefined): string | null {
 function posted(details: ProductDetails): ProductDetails {
   return {
     ...details,
+    district: entered(details.district),
+    cluster: entered(details.cluster),
     assorted_note: entered(details.assorted_note),
     care_text: entered(details.care_text),
     whats_included: {
@@ -174,6 +177,9 @@ export function summaryOf(
       "Craft",
       (facts) => CRAFTS.find(({ handle }) => handle === facts.craft_key)?.name ?? NOT_SAVED
     ),
+    row("State", (facts) => (facts.state_code ? stateNameOf(facts.state_code) : NOT_SAVED)),
+    row("District", (facts) => facts.district ?? NOT_SAVED),
+    row("Cluster", (facts) => facts.cluster ?? NOT_SAVED),
     row("What's included", includedOf),
     row("Assorted design", (facts) =>
       facts.is_assorted ? (facts.assorted_note ?? "Yes, with no note") : "No"
@@ -220,6 +226,9 @@ export function blankNote(imageId: string, position: number): ImageNote {
     requires_attribution: false,
   }
 }
+
+/** A state's code as the operator reads it: "in-wb" is "West Bengal". */
+export const stateNameOf = (code: string): string => findIndianState(code)?.name ?? code
 
 /** A vocabulary key as the operator reads it: "hand_block_printed" is "Hand block printed". */
 export function labelOf(key: string): string {

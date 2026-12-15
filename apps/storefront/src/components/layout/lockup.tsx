@@ -52,7 +52,7 @@ export function Lockup({ place }: { place: keyof typeof PLACES }) {
     <Link
       href="/"
       aria-label="artisankatha, home"
-      className={`inline-flex min-h-11 min-w-11 flex-wrap items-center text-h3 font-bold text-kajal no-underline hover:underline ${PLACES[place].gap}`}
+      className={`inline-flex min-h-11 min-w-[min(2.75rem,20vw)] flex-wrap items-center text-h3 font-bold text-kajal no-underline hover:underline ${PLACES[place].gap}`}
     >
       <Mark className={PLACES[place].mark} />
       <span className="hidden md:inline">artisankatha</span>

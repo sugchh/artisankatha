@@ -4,6 +4,7 @@
 import { useRef, useState, type ReactNode } from "react"
 
 import type { NavItem } from "@/components/layout/navigation"
+import type { MenuCraft } from "@/lib/data/pieces"
 import { headerIcon } from "@/lib/layout"
 import { useOnDemand } from "@/lib/on-demand"
 
@@ -11,17 +12,21 @@ import { useOnDemand } from "@/lib/on-demand"
 // the first load holds: the drawer, with Base UI's Dialog under it, is a module of its own, fetched
 // when a shopper first reaches for the button by pointer or by focus. The rows, the account's row,
 // the lockup and the icon come from the server as props, so this island imports no icon, no mark
-// and no cookie reader.
+// and no cookie reader. The crafts come as a promise, which only a request settles: the button is in
+// the page's static shell, and the drawer waits for them when it opens.
 const loadDrawer = () => import("@/components/layout/menu-drawer")
 
 export function MobileNav({
   items,
+  crafts,
   account,
   lockup,
   children,
 }: {
   /** The menu's rows. */
   items: readonly NavItem[]
+  /** The crafts under them, read at request time. The promise never fails. */
+  crafts: Promise<readonly MenuCraft[]>
   /** The account's row at the top of the drawer, drawn by the server at request time. */
   account: ReactNode
   /** The lockup at the start of the drawer's top row, drawn by the server. */
@@ -50,6 +55,7 @@ export function MobileNav({
       {drawer.module ? (
         <drawer.module.MenuDrawer
           items={items}
+          crafts={crafts}
           account={account}
           lockup={lockup}
           open={open}

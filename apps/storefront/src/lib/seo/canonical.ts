@@ -57,7 +57,23 @@ export function openGraphImage(photo: CardPhoto | null): Pick<Metadata, "openGra
 }
 
 /**
- * A listing's metadata: its title, its description and the rule above. The title is the listing's
+ * A craft's photograph for its social card: its own once its content file has one, else its newest
+ * piece's, which the stall's craft facet carries. Never another craft's, so a craft with neither
+ * takes the brand card.
+ */
+export function craftPhoto(
+  hero: CardPhoto | null,
+  handle: string,
+  stall: Readonly<{
+    facets: Readonly<{ craft: readonly Readonly<{ key: string; images: readonly CardPhoto[] }>[] }>
+  }> | null
+): CardPhoto | null {
+  return hero ?? stall?.facets.craft.find(({ key }) => key === handle)?.images[0] ?? null
+}
+
+/**
+ * A listing's metadata: its title, its description, the rule above and, for a craft's page, its
+ * photograph. The title is the listing's
  * name, then the sort order when it isn't the newest first, then the page past the first: "All
  * pieces, sorted by price, low to high, page 2". The tab and the browser's history show it. A
  * screen reader hears the sort order from the count's status: Next.js's announcer reads the h1
@@ -68,11 +84,14 @@ export function listingMetadata({
   description,
   path,
   params,
+  image = null,
 }: {
   name: string
   description: string
   path: string
   params: SearchParams
+  /** The listing's own photograph for its social card: only a craft has one. */
+  image?: CardPhoto | null
 }): Metadata {
   const { sort, page } = parseListingParams(params)
   const rule = urlRule(path, params)
@@ -86,6 +105,7 @@ export function listingMetadata({
     description,
     alternates: { canonical: rule.canonical },
     robots: { index: rule.index, follow: true },
+    ...openGraphImage(image),
   }
 }
 

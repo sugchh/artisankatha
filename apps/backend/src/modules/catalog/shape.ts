@@ -4,6 +4,7 @@ import {
   assertPublishable,
   availabilityStateOf,
   craftByHandle,
+  findIndianState,
   readArrivalBatch,
   readTypeMeta,
   savedFacts,
@@ -11,6 +12,7 @@ import {
   slugify,
   toPaise,
   type CatalogShownPieceDTO,
+  type CatalogSoldDTO,
   type GateContext,
   type ImageNote,
   type MalformedDetails,
@@ -155,6 +157,12 @@ export type CatalogContext = GateContext &
 /** A piece the storefront may show: its card, what the resolver reads, and its own page's parts. */
 export type ShownPiece = CatalogShownPieceDTO
 
+/** What the catalogue's routes read: the pieces the storefront may show, and what sold lately. */
+export type Catalogue = Readonly<{ pieces: readonly ShownPiece[]; sold: CatalogSoldDTO }>
+
+/** An item type's key in an address, made from its name: "storage-basket" for Storage basket. */
+export const typeKeyOf = (type: Readonly<{ value: string }>): string => slugify(type.value)
+
 const present = <T>(value: T | null | undefined): value is T => value != null
 
 /**
@@ -281,23 +289,27 @@ function batchOf(row: ProductRow): ShownPiece["batch"] {
 
 /**
  * The piece a shopper may see, or null when they may not: the gate's verdict isn't "shown". The
- * gate has ruled out what the shaper reads: a shown piece has its facts, a craft, a stock nature
- * and a GST class, an item type, a note with alt text for every photograph and a price for every
- * variant.
+ * gate has ruled out what the shaper reads: a shown piece has its facts, a craft, a state and a
+ * district, a stock nature and a GST class, an item type, a note with alt text for every photograph
+ * and a price for every variant.
  */
 export function toShownPiece(piece: Piece, { stock }: CatalogContext): ShownPiece | null {
   const { row } = piece
   const details = savedFacts(piece.input.details)
+  const state = details?.state_code ? findIndianState(details.state_code) : undefined
   if (
     piece.readiness.verdict !== "shown" ||
     !details?.craft_key ||
+    !state ||
+    !details.district ||
     !details.stock_nature ||
     !details.gst_rate_class
   ) {
     return null
   }
   if (!row.type) return null
-  const craft = craftByHandle(details.craft_key)
+  const { handle: craftHandle, name: craftName } = craftByHandle(details.craft_key)
+  const craft = { handle: craftHandle, name: craftName }
   const stockNature = details.stock_nature
 
   const images = (row.images ?? [])
@@ -341,7 +353,7 @@ export function toShownPiece(piece: Piece, { stock }: CatalogContext): ShownPiec
     .filter(present)
     .filter((category) => category.is_active && !category.is_internal)
     .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
-  const typeKey = slugify(row.type.value)
+  const typeKey = typeKeyOf(row.type)
   const firstImage = images[0]
   const batch = batchOf(row)
   // A piece's page changes when the operator edits the product or saves its facts, so the card
@@ -355,6 +367,8 @@ export function toShownPiece(piece: Piece, { stock }: CatalogContext): ShownPiec
       id: row.id,
       handle: row.handle,
       title: row.title,
+      craft,
+      district: details.district,
       image: firstImage ? { url: firstImage.url, alt: firstImage.alt } : null,
       // The lowest price of the piece's variants, which the card shows as "from".
       price_paise: variants
@@ -369,9 +383,15 @@ export function toShownPiece(piece: Piece, { stock }: CatalogContext): ShownPiec
     },
     created_at: iso(row.created_at),
     // A type whose name keeps no letter or digit makes no key an address could ask for.
-    type: typeKey === "" ? null : { key: typeKey, label: row.type.value },
+    type:
+      typeKey === ""
+        ? null
+        : {
+            key: typeKey,
+            label: row.type.value,
+            plural: readTypeMeta(row.type.metadata)?.plural ?? null,
+          },
     categories: categories.map((category) => category.handle),
-    craft: { handle: craft.handle, name: craft.name },
     batch,
     product: {
       handle: row.handle,
@@ -385,6 +405,10 @@ export function toShownPiece(piece: Piece, { stock }: CatalogContext): ShownPiec
     variants,
     facts: {
       craft_key: craft.handle,
+      state_code: state.code,
+      state_name: state.name,
+      district: details.district,
+      cluster: details.cluster,
       whats_included: details.whats_included,
       is_assorted: details.is_assorted,
       assorted_note: details.assorted_note,

@@ -1,20 +1,29 @@
 /** The page's column: one width and one set of margins for the header, each page and the footer. */
 export const pageContainer = "mx-auto box-content max-w-page px-5 md:px-8 lg:px-10 xl:px-16"
 
-/** A header icon's place: a 44 px box. The account holds it empty while the session is read. */
-export const headerIconPlace = "inline-flex size-11 shrink-0"
+/**
+ * A header icon's place: a 44 px box. The account holds it empty while the session is read. With the
+ * text enlarged it grows no wider than a fifth of the screen, so a phone's four stand side by side.
+ */
+export const headerIconPlace = "inline-flex h-11 w-[min(2.75rem,20vw)] shrink-0"
 
 /** A header icon: a 44 px plain circle round a 24 px kajal icon, khadi under the pointer. */
 export const headerIcon = `${headerIconPlace} items-center justify-center rounded-pill border border-transparent text-kajal no-underline transition-colors hover:bg-khadi active:bg-khadi`
 
-// A panel's side padding on a phone, and a large button's inside one: the step at the default text
-// size, and with the text enlarged no more than the step's share of a 360 px screen, so a phone's
-// narrow column keeps for the words the room the padding would double into. From 768 px the step
-// stands. The cash-on-delivery panel's 20 px, the empty state's 24 px, and the empty bag's large
-// button's 32 px.
+// A panel's side padding on a phone, and a large button's inside one, at 20, 24 and 32 px: the step
+// at the default text size, and with the text enlarged no more than the step's share of a 360 px
+// screen, so a phone's narrow column keeps for the words the room the padding would double into.
+// From 768 px the step stands.
 export const phoneInset5 = "max-md:px-[clamp(20px,calc(100vw*20/360),--spacing(5))]"
 export const phoneInset6 = "max-md:px-[clamp(24px,calc(100vw*24/360),--spacing(6))]"
 export const phoneInset8 = "max-md:px-[clamp(32px,calc(100vw*32/360),--spacing(8))]"
+
+/**
+ * A phone's grid of two across: two equal columns while each holds 8rem, as at the default text
+ * size from 320 px, and one when it can't, as with the text enlarged. Never more than two, so a
+ * lone item takes half the row.
+ */
+export const phonePairs = "grid-cols-[repeat(auto-fill,minmax(min(max(8rem,34%),100%),1fr))]"
 
 // The summary's columns, on the bag and an order's page. From 1,024 px the main column takes
 // columns 1 to 7 of twelve, 24 px apart, and the summary columns 9 to 12; below, the summary
