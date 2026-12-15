@@ -1,13 +1,15 @@
 import { paise } from "@artisankatha/shared"
+import { logger } from "@medusajs/framework/logger"
 import type { MedusaContainer } from "@medusajs/framework/types"
 
-import { forgetShownPieces, shownPieces } from "../load"
+import { forgetShownPieces, loadCatalogue, readCatalogue } from "../load"
 import type { ShownPiece } from "../shape"
 
-// The copy of the shown pieces in Redis, and the copy each process holds (ADR 0110), with a Redis
-// of a Map's making that counts its reads. The load from Postgres is a stand-in that counts its
-// calls: the route's own test reads Postgres for real. Each case names a database of its own, since
-// the process keeps its copy by database between cases.
+// The copy of the shown pieces in Redis, with how many of each craft and item type sold lately, and
+// the copy each process holds (ADR 0110), with a Redis of a Map's making that counts its reads. The
+// load from Postgres is a stand-in that counts its calls: the route's own test reads Postgres for
+// real. Each case names a database of its own, since the process keeps its copy by database between
+// cases.
 
 function fakeRedis() {
   const values = new Map<string, string>()
@@ -114,9 +116,15 @@ function shown(handle: string): ShownPiece {
 const owl = shown("dokra-owl")
 const horse = shown("dokra-horse")
 
-const counted = (pieces: readonly ShownPiece[]) => jest.fn(async () => [...pieces])
+const SOLD = { craft: { dokra: 4 }, type: { figurine: 4 } }
+const counted = (pieces: readonly ShownPiece[]) =>
+  jest.fn(async () => ({ pieces: [...pieces], sold: SOLD }))
 
-describe("shownPieces", () => {
+/** The pieces of the catalogue that a read answers. */
+const shownPieces = async (...read: Parameters<typeof readCatalogue>) =>
+  (await readCatalogue(...read)).pieces
+
+describe("readCatalogue", () => {
   it("loads once, keeps the copy for an hour, and answers the next read from it", async () => {
     const redis = fakeRedis()
     const load = counted([owl])
@@ -161,7 +169,7 @@ describe("shownPieces", () => {
     // Admin saves a change while this load reads Postgres: its forget lands mid-load.
     const overtaken = jest.fn(async () => {
       await forgetShownPieces(scope, redis as never)
-      return [owl]
+      return { pieces: [owl], sold: SOLD }
     })
     expect(await shownPieces(scope, redis as never, overtaken)).toEqual([owl])
 
@@ -183,8 +191,14 @@ describe("shownPieces", () => {
       // A copy a backend before the craft pages wrote: cards that name no craft and no district.
       [
         "placeless",
-        JSON.stringify({ saved_at: Date.now(), pieces: [{ ...horse, card: placeless }] }),
+        JSON.stringify({
+          saved_at: Date.now(),
+          pieces: [{ ...horse, card: placeless }],
+          sold: SOLD,
+        }),
       ],
+      // And one with no count of what sold.
+      ["no-sales", JSON.stringify({ saved_at: Date.now(), pieces: [horse] })],
     ] as const) {
       const redis = fakeRedis()
       const scope = backendOf(database)
@@ -196,6 +210,21 @@ describe("shownPieces", () => {
       const copy = JSON.parse(redis.values.get(`catalog:127.0.0.1:5434/${database}:shown:0`)!)
       expect(copy.pieces).toEqual([horse])
     }
+  })
+
+  it("keeps how many sold in the copy with the pieces, for the listing's order", async () => {
+    const redis = fakeRedis()
+    const load = counted([owl])
+    const scope = backendOf("sold")
+
+    expect(await readCatalogue(scope, redis as never, load)).toMatchObject({
+      pieces: [owl],
+      sold: SOLD,
+    })
+    const copy = JSON.parse(redis.values.get("catalog:127.0.0.1:5434/sold:shown:0")!)
+    expect(copy.sold).toEqual(SOLD)
+    expect((await readCatalogue(scope, redis as never, load)).sold).toEqual(SOLD)
+    expect(load).toHaveBeenCalledTimes(1)
   })
 
   it("keeps one copy for each database, so two backends on one Redis never share pieces", async () => {
@@ -223,5 +252,29 @@ describe("shownPieces", () => {
     ])
     expect(load).toHaveBeenCalledTimes(1)
     await expect(forgetShownPieces(scope, broken as never)).resolves.toBeUndefined()
+  })
+})
+
+describe("loadCatalogue", () => {
+  it("answers the pieces when the orders can't be read, with nothing sold and a warning that names the error alone", async () => {
+    const warn = jest.spyOn(logger, "warn").mockImplementation(() => logger)
+    // The database's driver puts the statement and its values in the message.
+    const timedOut = Object.assign(new Error(`select * from "order" where "id" > 'order_01'`), {
+      name: "DriverException",
+      code: "57014",
+    })
+    const graph = jest.fn(async ({ entity }: { entity: string }) => {
+      if (entity === "order") throw timedOut
+      return { data: [] }
+    })
+    try {
+      expect(await loadCatalogue({ graph } as never)).toEqual({
+        pieces: [],
+        sold: { craft: {}, type: {} },
+      })
+      expect(warn.mock.calls).toEqual([["catalog sales read failed: DriverException 57014"]])
+    } finally {
+      warn.mockRestore()
+    }
   })
 })

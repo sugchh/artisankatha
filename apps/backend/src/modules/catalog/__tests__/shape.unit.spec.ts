@@ -1,6 +1,7 @@
-import { CatalogQuery } from "@artisankatha/shared"
+import { CatalogQuery, type CatalogQueryInput } from "@artisankatha/shared"
 
-import { productDto, resolveCatalog } from "../resolver"
+import { productDto, resolveCatalog as resolve } from "../resolver"
+import { NOTHING_SOLD } from "../sales"
 import {
   toPiece,
   toShownPiece,
@@ -258,6 +259,10 @@ describe("a piece's variants", () => {
     expect(orderOf(saree).row).toEqual(["KANTHA-SAR-017", "KANTHA-SAR-018"])
   })
 })
+
+/** The old cases ask of the pieces alone, as a stall that has sold nothing. */
+const resolveCatalog = (pieces: readonly ShownPiece[], query: CatalogQueryInput) =>
+  resolve({ pieces: [...pieces], sold: NOTHING_SOLD }, query)
 
 describe("newest first over shaped pieces", () => {
   it("lists pieces created within one second in creation order, not by handle", () => {

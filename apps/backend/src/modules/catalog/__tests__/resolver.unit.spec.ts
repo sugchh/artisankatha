@@ -1,17 +1,24 @@
-import { CatalogQuery, craftByHandle, toPaise } from "@artisankatha/shared"
+import {
+  CatalogQuery,
+  CatalogResult,
+  craftByHandle,
+  toPaise,
+  type CatalogQueryInput,
+} from "@artisankatha/shared"
 
 import {
   // @ts-expect-error slice 58 brings the availability route, with the payment holds
   availabilityDto,
   batchesOf,
   productDto,
-  resolveCatalog,
+  resolveCatalog as resolve,
   // @ts-expect-error slice 72 brings the Blog's piece picker
   searchPieces,
   similarTo,
 } from "../resolver"
 // @ts-expect-error slice 42 brings the search text
 import { searchTextOf, type ShownPiece } from "../shape"
+import { NOTHING_SOLD } from "../sales"
 
 // The resolver over a small shown catalogue (ADR-27, 03 §3.8.7): scope,
 // facets counted without their own filter, search with alias expansion, item
@@ -217,6 +224,12 @@ const pieces: ShownPiece[] = [
 ]
 
 const query = (params: Record<string, unknown> = {}) => CatalogQuery.parse(params)
+/** The old cases ask of the pieces alone, as a stall that has sold nothing. */
+const resolveCatalog = (
+  pieces: readonly ShownPiece[],
+  query: CatalogQueryInput,
+  sold = NOTHING_SOLD
+) => resolve({ pieces: [...pieces], sold }, query)
 const handles = (result: ReturnType<typeof resolveCatalog>) =>
   result.cards.map((card) => card.handle)
 
@@ -688,6 +701,62 @@ describe("resolveCatalog in a craft's scope", () => {
       total: 0,
       facets: { craft: [], type: [] },
     })
+  })
+})
+
+// The store's own cases for the order of the crafts and item types: how many of each sold lately,
+// as the load counts them (sales.ts), then how many the whole stall has for sale, then the name.
+describe("resolveCatalog with what the store sold lately", () => {
+  const keys = (values: readonly { key: string }[]) => values.map((value) => value.key)
+  const SOLD = {
+    craft: { sabai: 4, dokra: 4 },
+    type: { stole: 2, "cushion-cover": 1, teapot: 9 },
+  }
+
+  it("puts the most sold first, and a value nobody bought after them, whatever the filters and the scope", () => {
+    for (const params of [{}, { price: "under-1000" }, { craft: "kantha", sort: "price_desc" }]) {
+      const { facets } = resolveCatalog(pieces, query(params), SOLD)
+      expect(keys(facets.craft)).toEqual(["dokra", "sabai", "kantha"])
+      // Nothing for sale is a teapot, so what it sold puts it nowhere.
+      expect(keys(facets.type)).toEqual(["stole", "cushion-cover", "basket", "figurine", "saree"])
+    }
+    const home = resolveCatalog(pieces, query({ category: "home-and-living" }), SOLD)
+    expect(keys(home.facets.craft)).toEqual(["sabai", "kantha"])
+    expect(keys(home.facets.type)).toEqual(["cushion-cover", "basket"])
+  })
+
+  it("puts the one with more pieces for sale first when two sold as many", () => {
+    const { facets } = resolveCatalog(pieces, query(), {
+      craft: { dokra: 2, kantha: 2 },
+      type: {},
+    })
+    expect(keys(facets.craft)).toEqual(["kantha", "dokra", "sabai"])
+  })
+
+  it("breaks a tie by the whole stall's pieces for sale, so a smaller listing keeps the stall's order", () => {
+    // Home and living holds two Sabai pieces and one Kantha, and the stall three Kantha.
+    const tray = pieceAt("sabai-tray", "2026-08-13T10:00:00Z", {
+      craft: "sabai",
+      type: "Basket",
+      category: "home-and-living",
+    })
+    const { facets } = resolveCatalog([...pieces, tray], query({ category: "home-and-living" }))
+    expect(facets.craft.map(({ key, count }) => [key, count])).toEqual([
+      ["kantha", 1],
+      ["sabai", 2],
+    ])
+  })
+
+  it("keeps the price bands in price order, and says nowhere how many sold", () => {
+    const result = resolveCatalog(pieces, query(), SOLD)
+    expect(keys(result.facets.price)).toEqual([
+      "under-1000",
+      "1000-2999",
+      "3000-9999",
+      "10000-and-over",
+    ])
+    // The shared contract has no place for a sales number.
+    expect(CatalogResult.parse(result)).toEqual(result)
   })
 })
 
