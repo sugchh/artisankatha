@@ -242,6 +242,20 @@
   p {
     text-wrap: pretty;
   }
+  /* The mark that clears a search field, which Chromium and Safari draw in a blue of their own: a
+     20 px dust cross, since nothing the browser draws keeps its default (DESIGN.md). With forced
+     colours the browser's own stays. */
+  @media (forced-colors: none) {
+    ::-webkit-search-cancel-button {
+      width: 1.25rem;
+      height: 1.25rem;
+      appearance: none;
+      cursor: pointer;
+      background-color: var(--color-dust);
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M18 6 6 18M6 6l12 12'/%3E%3C/svg%3E")
+        center / contain no-repeat;
+    }
+  }
   ::selection {
     background-color: var(--color-haldi-soft);
     color: var(--color-kajal);

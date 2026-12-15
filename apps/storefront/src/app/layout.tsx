@@ -20,7 +20,8 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en-IN" className={`${ui.variable} ${chalk.variable}`}>
-      <body>
+      {/* The header and the footer read from here whether the page covers a phone's screen. */}
+      <body className="group/page">
         <SkipLink />
         <SiteHeader />
         {/* The skip link's target. A screen magnifier follows focus, so the landmark takes it. */}

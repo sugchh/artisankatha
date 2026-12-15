@@ -1,7 +1,7 @@
 import { cacheLife } from "next/cache"
 
 import { Lockup } from "@/components/layout/lockup"
-import { pageContainer } from "@/lib/layout"
+import { UNDER_SEARCH_START, pageContainer } from "@/lib/layout"
 
 const BLURB =
   "ArtisanKatha is a project of Nanritam. It helps artisans from different regions of India earn a decent livelihood by selling their crafts."
@@ -9,7 +9,7 @@ const BLURB =
 /** The footer of every page: the lockup, whose project the stall is, then the legal line. */
 export function SiteFooter() {
   return (
-    <footer className="bg-khadi pt-10 pb-9 md:pt-16 md:pb-10">
+    <footer className={`bg-khadi pt-10 pb-9 md:pt-16 md:pb-10 ${UNDER_SEARCH_START}`}>
       <div className={pageContainer}>
         <div className="flex max-w-105 flex-col items-start gap-5">
           <Lockup place="footer" />
