@@ -284,7 +284,6 @@ describe("parseBackendEnv in the run phase, development", () => {
       keyId: exampleValues.RAZORPAY_KEY_ID,
       apiBaseUrl: exampleValues.RAZORPAY_API_BASE_URL,
     })
-    // @ts-expect-error slice 40: the config has no Shiprocket account yet
     expect(config.shiprocket).toMatchObject({ apiBaseUrl: exampleValues.SHIPROCKET_API_BASE_URL })
     // @ts-expect-error slice 50: the config has no email yet
     expect(config.email).toEqual({ mock: true, smtpUrl: exampleValues.SMTP_URL })
@@ -522,7 +521,6 @@ describe("parseBackendEnv in the run phase, production", () => {
       prefix: "store",
     })
     expect(config.razorpay).toBeUndefined()
-    // @ts-expect-error slice 40: the config has no Shiprocket account yet
     expect(config.shiprocket).toEqual({
       email: "api@artisankatha.com",
       password: "shiprocket-api-user-password",
@@ -723,6 +721,44 @@ describe("the backend's settings today", () => {
     )
     expect(refusal(developmentValues({ ...keys, ...fake, NODE_ENV: "production" }))).toContain(
       "RAZORPAY_API_BASE_URL: the tests' fake, never in production"
+    )
+  })
+
+  it("takes Shiprocket's API user, its email and its password, both or none", () => {
+    const user = { SHIPROCKET_EMAIL: "api-user@example.com", SHIPROCKET_PASSWORD: "a-password" }
+    const config = parseBackendEnv(developmentValues(user), "run")
+
+    expect(config.phase === "run" && config.shiprocket).toEqual({
+      email: user.SHIPROCKET_EMAIL,
+      password: user.SHIPROCKET_PASSWORD,
+    })
+    for (const part of [
+      { SHIPROCKET_EMAIL: user.SHIPROCKET_EMAIL },
+      { SHIPROCKET_PASSWORD: "x" },
+    ]) {
+      expect(refusal(developmentValues(part))).toContain("both or none")
+    }
+    expect(refusal(developmentValues({ ...user, SHIPROCKET_EMAIL: "api-user" }))).toContain(
+      "SHIPROCKET_EMAIL"
+    )
+    expect(refusal(developmentValues({ ...user, SHIPROCKET_PASSWORD: "your_password" }))).toContain(
+      "SHIPROCKET_PASSWORD: a placeholder"
+    )
+  })
+
+  it("sends Shiprocket's calls to the tests' fake outside production, and refuses the fake in production mode", () => {
+    const user = { SHIPROCKET_EMAIL: "api-user@example.com", SHIPROCKET_PASSWORD: "a-password" }
+    const fake = { SHIPROCKET_API_BASE_URL: "http://127.0.0.1:4010/shiprocket" }
+
+    const config = parseBackendEnv(developmentValues({ ...user, ...fake }), "run")
+    expect(config.phase === "run" && config.shiprocket?.apiBaseUrl).toBe(
+      fake.SHIPROCKET_API_BASE_URL
+    )
+    expect(refusal(productionValues(fake))).toContain(
+      "SHIPROCKET_API_BASE_URL: the tests' fake, never in production"
+    )
+    expect(refusal(developmentValues({ ...user, ...fake, NODE_ENV: "production" }))).toContain(
+      "SHIPROCKET_API_BASE_URL: the tests' fake, never in production"
     )
   })
 
