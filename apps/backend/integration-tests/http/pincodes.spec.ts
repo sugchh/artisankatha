@@ -29,8 +29,8 @@ jest.setTimeout(180_000)
 // old store asked its fakes service, so its check that the service answers is the stand-in here.
 // The keys of the PINs used are cleared first, so a run never inherits an earlier run's answers,
 // and every run counts its rate limit on a fresh forwarded IP. A refusal's seconds to wait are its
-// Retry-After header alone: this store's refusal body carries no details (ADR 0091). The last case
-// is the store's own: the checkout's bag.
+// Retry-After header alone: this store's refusal body carries no details (ADR 0091). The last two
+// cases are the store's own: the checkout's bag, and a bag's id sent in a request's body.
 
 const KOLKATA = "700029"
 const GUWAHATI = "781001"
@@ -343,6 +343,40 @@ medusaIntegrationTestRunner({
         })
         const stranger = await accountHolder(api, headers)
         expect((await lookup(KOLKATA, query, stranger)).status).toBe(404)
+      })
+
+      it("reads the bag from the query alone: a cart_id in the body neither passes the check nor skips it", async () => {
+        const fixture = await catalogFixture(container)
+        const piece = await createPiece(container, fixture, {
+          handle: "bodied-kantha-saree",
+          title: "Bodied Kantha saree",
+          sku: "KANTHA-SAR-104",
+          price: 5200,
+        })
+        const { data } = await api.get("/store/regions", { headers })
+        const region_id: string = data.regions[0].id
+        const owner = await accountHolder(api, headers)
+        const items = [{ variant_id: piece.variant_id, quantity: 1 }]
+        const { data: owned } = await api.post(
+          "/store/carts",
+          { region_id, items },
+          { headers: { ...headers, ...owner } }
+        )
+        // The stranger's own bag before Sign in, which any caller may name.
+        const { data: guest } = await api.post("/store/carts", { region_id }, { headers })
+        const stranger = await accountHolder(api, headers)
+
+        for (const cart_id of [guest.cart.id, 0]) {
+          const answer = await api.get(
+            `/store/pincodes/${KOLKATA}?mode=cod&cart_id=${owned.cart.id}`,
+            {
+              headers: { ...headers, ...stranger },
+              data: { cart_id },
+              validateStatus: () => true,
+            }
+          )
+          expect(answer.status).toBe(404)
+        }
       })
     })
   },

@@ -3,23 +3,34 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { upsertProductDetailsWorkflow } from "../../src/workflows/catalog/upsert-product-details"
+import { checkoutAddress } from "../helpers/address"
 import { signInOperator } from "../helpers/admin"
-import { checkoutSteps } from "../helpers/cart"
+import { checkoutSteps, payInCash } from "../helpers/cart"
+import { standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, clientIp } from "../helpers/shopper"
 
 jest.setTimeout(120 * 1000)
 
 // The store's own cases for a cash-on-delivery order in one request (ADR 0100), named after the old
 // checkout.spec.ts's cash cases. That file comes with the payment hold (slice 58), since every case
-// of it reads the hold's record. A piece costs ₹750 here, and delivery ₹99 below ₹1,500.
+// of it reads the hold's record. A piece costs ₹750 here, and delivery ₹99 below ₹1,500. Each order
+// asks Shiprocket's stand-in about its delivery PIN code, which chooses the courier's answer.
 const TOTAL_PAISE = 84_900
+
+// Delivery addresses whose PIN codes the stand-in answers: no courier delivers to Tura, couriers
+// take no cash to Guwahati, and Shiprocket is down for 990503.
+const TURA = checkoutAddress({ city: "Tura", province: "in-ml", postal_code: "794001" })
+const GUWAHATI = checkoutAddress({ city: "Guwahati", province: "in-as", postal_code: "781001" })
+const SHIPROCKET_DOWN = checkoutAddress({ postal_code: "990503" })
+
+standInShiprocket()
 
 type Caller = { headers: Record<string, string> }
 
 medusaIntegrationTestRunner({
   moduleName: "cash-order",
   testSuite: ({ api, getContainer }) => {
-    const { cartToPayFor } = checkoutSteps({ api, getContainer })
+    const { cartToPayFor, complete } = checkoutSteps({ api, getContainer })
 
     /** A cart with a piece, an address and a way to deliver, moved to Asha's account as Pay moves it. */
     async function ashasCart(price?: number) {
@@ -132,6 +143,60 @@ medusaIntegrationTestRunner({
           code: "piece_not_eligible",
           message: customerMessage("piece_not_eligible"),
         })
+        expect(await ordersOf(cart)).toEqual([])
+      })
+
+      it("is refused with unserviceable_pincode where no courier delivers, ordering nothing", async () => {
+        const { cart, asha } = await ashasCart()
+        await api.post(`/store/carts/${cart}`, { shipping_address: TURA }, asha)
+
+        const refused = await press(cart, asha)
+
+        expect(refused.status).toBe(422)
+        expect(refused.data).toMatchObject({
+          code: "unserviceable_pincode",
+          message: customerMessage("unserviceable_pincode"),
+        })
+        expect(await ordersOf(cart)).toEqual([])
+      })
+
+      it("is refused with cod_unavailable_at_pincode where the couriers take no cash, ordering nothing", async () => {
+        const { cart, asha } = await ashasCart()
+        await api.post(`/store/carts/${cart}`, { shipping_address: GUWAHATI }, asha)
+
+        const refused = await press(cart, asha)
+
+        expect(refused.status).toBe(422)
+        expect(refused.data).toMatchObject({
+          code: "cod_unavailable_at_pincode",
+          message: customerMessage("cod_unavailable_at_pincode"),
+        })
+        expect(await ordersOf(cart)).toEqual([])
+      })
+
+      it("is refused with serviceability_unavailable while the courier can't be asked, ordering nothing", async () => {
+        const { cart, asha } = await ashasCart()
+        await api.post(`/store/carts/${cart}`, { shipping_address: SHIPROCKET_DOWN }, asha)
+
+        const refused = await press(cart, asha)
+
+        expect(refused.status).toBe(422)
+        expect(refused.data).toMatchObject({
+          code: "serviceability_unavailable",
+          message: customerMessage("serviceability_unavailable"),
+        })
+        expect(await ordersOf(cart)).toEqual([])
+      })
+
+      it("is refused where the couriers take no cash, also through Medusa's own routes", async () => {
+        const { cart, asha } = await ashasCart()
+        await api.post(`/store/carts/${cart}`, { shipping_address: GUWAHATI }, asha)
+        await payInCash(api, cart, asha)
+
+        const refused = await complete(cart, asha)
+
+        expect(refused.status).toBe(422)
+        expect(refused.data.message).toBe(customerMessage("cod_unavailable_at_pincode"))
         expect(await ordersOf(cart)).toEqual([])
       })
 

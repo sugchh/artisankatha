@@ -9,12 +9,16 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { checkoutAddress } from "../helpers/address"
 import { checkoutSteps, payInCash } from "../helpers/cart"
+import { standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, type Caller } from "../helpers/shopper"
 
 jest.setTimeout(120 * 1000)
 
 /** What the backend answers a request that holds a NUL character. */
 const NUL_REFUSAL = "This request holds a NUL character, which the store can't keep."
+
+// An order asks Shiprocket about its delivery PIN code: the stand-in answers in the process.
+standInShiprocket()
 
 medusaIntegrationTestRunner({
   moduleName: "address-rule",
