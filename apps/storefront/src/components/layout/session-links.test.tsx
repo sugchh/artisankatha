@@ -207,7 +207,7 @@ describe("the header's request-time section", () => {
     // The account's empty place is the link's box alone: its size, with no
     // fill, edge or pointer wash, since there is nothing in it to press.
     const place = classOf(accountLink(fallback))!.split(" ")
-    expect(place).toContain("size-11")
+    expect(place).toEqual(expect.arrayContaining(["h-11", "w-[min(2.75rem,20vw)]"]))
     for (const reading of [
       null,
       { initial: "A", firstName: "Asha" },

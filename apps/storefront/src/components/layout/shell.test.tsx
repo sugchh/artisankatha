@@ -18,6 +18,8 @@ vi.mock("next/navigation", () => ({
 // The header's account and bag read at request time. This test draws the header before they answer.
 vi.mock("@/lib/data/account", () => ({ readHeaderAccount: vi.fn() }))
 vi.mock("@/lib/data/bag", () => ({ readBagOrNone: vi.fn() }))
+// The menu's crafts are read at request time too, and the drawer that shows them is closed here.
+vi.mock("@/lib/data/pieces", () => ({ readMenuCrafts: vi.fn(async () => []) }))
 // The footer's last line keeps its year for a day. The test reads which lifetime it asks for.
 const { cacheLife } = vi.hoisted(() => ({ cacheLife: vi.fn() }))
 vi.mock("next/cache", () => ({ cacheLife }))
@@ -44,7 +46,7 @@ describe("the shell", () => {
       expect.stringMatching(/href="\/".*aria-label="artisankatha, home"/),
       expect.stringMatching(/aria-label="Bag"/),
     ])
-    expect(row).toMatch(/<span aria-hidden="true" class="[^"]*size-11[^"]*"><\/span><a\b/)
+    expect(row).toMatch(/<span aria-hidden="true" class="[^"]*\bh-11 [^"]*"><\/span><a\b/)
   })
 
   it("has the navigation under the header's row from 768 px, and the menu's button until 1,024 px", () => {
@@ -60,11 +62,12 @@ describe("the shell", () => {
       "Home and living",
       "Art",
       "Jewellery",
+      "Crafts of India",
       "Gifts under ₹1,000",
     ])
     // The home is no item of the navigation, so nothing is marked there.
     expect(nav).not.toContain("aria-current")
-    // From 1,024 px the row holds every link the menu does, and the menu's button leaves.
+    // From 1,024 px the row leads everywhere the menu does, and the menu's button leaves.
     expect(html).toMatch(/<div class="flex lg:hidden"><button\b[^>]*aria-label="Open menu"/)
   })
 

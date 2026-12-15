@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url"
 
 import { describe, expect, it } from "vitest"
 
-import { MENU_NAV, PRIMARY_NAV } from "./navigation"
+import { CRAFTS_OF_INDIA, MENU_NAV, PRIMARY_NAV } from "./navigation"
 
 // Every link of the header's row and of the menu leads to a page this store builds, so a shopper
 // never meets the not-found page from either. A link joins the navigation in the pull request
@@ -38,18 +38,21 @@ describe("the navigation's links", () => {
     }
   )
 
-  it("list New in, the four kinds of piece, then Gifts under ₹1,000, in the header's row and in the menu", () => {
-    const labels = [
+  it("list the kinds of piece between New in and Crafts of India, and the gifts last", () => {
+    expect(PRIMARY_NAV.map((item) => item.label)).toEqual([
       "New in",
       "Textiles",
       "Home and living",
       "Art",
       "Jewellery",
+      "Crafts of India",
       "Gifts under ₹1,000",
-    ]
-
-    expect(PRIMARY_NAV.map((item) => item.label)).toEqual(labels)
-    expect(MENU_NAV.map((item) => item.label)).toEqual(labels)
+    ])
     expect(hasPageFile("/blog")).toBe(false)
+  })
+
+  it("leave Crafts of India out of the menu's rows, since it heads the menu's crafts", () => {
+    expect(MENU_NAV).toEqual(PRIMARY_NAV.filter((item) => item !== CRAFTS_OF_INDIA))
+    expect(MENU_NAV).toHaveLength(PRIMARY_NAV.length - 1)
   })
 })

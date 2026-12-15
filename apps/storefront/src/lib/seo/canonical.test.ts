@@ -6,6 +6,7 @@ import { pieceDetail } from "@/lib/piece.fixtures"
 
 import {
   absoluteUrl,
+  craftPhoto,
   listingMetadata,
   metaDescription,
   openGraphImage,
@@ -19,7 +20,7 @@ vi.mock("@/lib/env", () => ({ env: () => ({ public: { siteUrl: "https://artisank
 // piece's metadata. The old repo's test, brought in lesson 98 with two changes (ADR 0104): its
 // pieces are the store's own (lib/piece.fixtures.ts) in place of the old catalogue answer, and a
 // card is 1,200 px wide, the size of Next.js's own list nearest a large card's. The cases of pages
-// that come later wait for them: a craft's page (slice 41), the search page (42), a piece's reviews
+// that come later wait for them: the search page (slice 42), a piece's reviews
 // (75), and the image loader of the deployed store (33). Their bodies name what those slices bring
 // under @ts-expect-error, since it doesn't exist yet.
 
@@ -104,14 +105,13 @@ describe("listingMetadata", () => {
     })
   })
 
-  it.skip("slice 41: carries a craft page's photograph as its social card, in place of the brand card", () => {
+  it("carries a craft page's photograph as its social card, in place of the brand card", () => {
     expect(
       listingMetadata({
         name: "Kantha",
         description: "Running stitch.",
         path: "/crafts/kantha",
         params: {},
-        // @ts-expect-error slice 41 gives a listing its photograph
         image: STOLE,
       }).openGraph
     ).toEqual({ images: [{ url: STOLE_CARD, alt: STOLE.alt }] })
@@ -157,17 +157,13 @@ describe("craftPhoto", () => {
     facets: { craft: [{ key: "kantha", label: "Kantha", count: 3, images: [piece] }] },
   }
 
-  it.skip("slice 41: is the craft's hero photograph", () => {
-    // @ts-expect-error slice 41 brings craftPhoto
+  it("is the craft's hero photograph", () => {
     expect(craftPhoto(hero, "kantha", answer)).toEqual(hero)
   })
 
-  it.skip("slice 41: without a hero, is the craft's newest listed piece's first photograph, and never another craft's", () => {
-    // @ts-expect-error slice 41 brings craftPhoto
+  it("without a hero, is the craft's newest listed piece's first photograph, and never another craft's", () => {
     expect(craftPhoto(null, "kantha", answer)).toEqual(piece)
-    // @ts-expect-error slice 41 brings craftPhoto
     expect(craftPhoto(null, "dokra", answer)).toBeNull()
-    // @ts-expect-error slice 41 brings craftPhoto
     expect(craftPhoto(null, "kantha", null)).toBeNull()
   })
 })
