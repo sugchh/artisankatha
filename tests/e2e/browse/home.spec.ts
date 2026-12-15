@@ -119,7 +119,8 @@ test.skip("slice 46: the home shows the type rail, the plate, Just in, the craft
   await expectCardsPerRow(tiles, Math.min(isMobile ? 2 : 5, await tiles.count()))
   for (const tile of await tiles.all()) {
     await expect(tile.getByRole("link")).toHaveAttribute("href", /^\/crafts\/[a-z-]+$/)
-    await expect(tile.getByText(/, West Bengal(, and Odisha)?\. \d+ pieces?$/)).toBeVisible()
+    // The approved design sets the count on a line of its own (Issue 263).
+    await expect(tile.getByText(/, West Bengal\d+ pieces?$/)).toBeVisible()
     await expect(tile.locator("img")).toHaveAttribute("alt", "")
   }
   await expect(crafts.locator('[lang="bn"]')).toHaveCount(0)
@@ -263,11 +264,7 @@ for (const width of [768, 1023]) {
   })
 }
 
-// The old case reads each card's craft and district, which come with slice 41. The store's own
-// case after it checks the rest.
-test.skip("slice 41: See the new batch lists the batch, named on a pill that removes it", async ({
-  page,
-}) => {
+test("See the new batch lists the batch, named on a pill that removes it", async ({ page }) => {
   await page.goto("/")
   await page.getByRole("link", { name: "See the new batch" }).click()
   await expect(page).toHaveURL(/\/shop\?batch=arrived-kantha$/)
@@ -279,18 +276,7 @@ test.skip("slice 41: See the new batch lists the batch, named on a pill that rem
   for (const card of await pieces.all()) {
     await expect(card.getByText(/^Kantha, /)).toBeVisible()
   }
-})
-
-test("See the new batch lists the batch's pieces, named on a pill that leads back to the shop", async ({
-  page,
-}) => {
-  await page.goto("/")
-  await page.getByRole("link", { name: "See the new batch" }).click()
-  await expect(page).toHaveURL(/\/shop\?batch=arrived-kantha$/)
-  await expectPageHeading(page.getByRole("main"), "All pieces")
-  const pill = page.getByRole("link", { name: /^Remove filter: Arrived \d{1,2}\s\p{L}+$/u })
-  await expect(pill).toHaveAttribute("href", "/shop")
-  await expect(page.getByRole("main").getByRole("article").first()).toBeVisible()
+  // The store's own lines: the page holds for axe, and the pill leads back to the whole shop.
   await expectAccessible(page)
   await pill.click()
   await expect(page).toHaveURL(/\/shop$/)
@@ -304,10 +290,7 @@ for (const [width, perRow] of [
   [767, 3],
   [1023, 3],
 ] as const) {
-  test.skip(`slice 41: the craft tiles are ${perRow} across at ${width} px`, async ({
-    page,
-    isMobile,
-  }) => {
+  test(`the craft tiles are ${perRow} across at ${width} px`, async ({ page, isMobile }) => {
     test.skip(isMobile, "the wide rows are a desktop check")
     await page.setViewportSize({ width, height: 900 })
     await page.goto("/")
@@ -329,10 +312,7 @@ for (const [width, perRow] of [
   })
 }
 
-test.skip("slice 41: the craft tiles are reachable by keyboard, one stop each", async ({
-  page,
-  isMobile,
-}) => {
+test("the craft tiles are reachable by keyboard, one stop each", async ({ page, isMobile }) => {
   test.skip(isMobile, "the tab order across the tiles is a desktop check")
   await page.goto("/")
   const tiles = page.getByRole("main").getByRole("region", { name: "Crafts of India" })
@@ -341,4 +321,64 @@ test.skip("slice 41: the craft tiles are reachable by keyboard, one stop each", 
   await expect(first).toBeFocused()
   await page.keyboard.press("Tab")
   await expect(tiles.getByRole("listitem").nth(1).getByRole("link")).toBeFocused()
+})
+
+// The store's own case beside the two old ones: what each tile says and where it leads, and that
+// the home shows no photograph twice. The sections choose in order, so a craft's tile passes over
+// the photographs the plate and Just in show, and Shop by type over all of theirs (lib/home.ts).
+test("the home's craft tiles name each craft, its place and its count, and no photograph shows twice on the page", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto("/")
+  const main = page.getByRole("main")
+  const crafts = main.getByRole("region", { name: "Crafts of India" })
+  const tiles = crafts.getByRole("listitem")
+  await expect(crafts.getByRole("heading", { level: 3 })).toHaveText([
+    "Kantha",
+    "Sabai",
+    "Pattachitra",
+    "Dokra",
+    "Chhau mask making",
+  ])
+  await expectCardsPerRow(tiles, isMobile ? 2 : 5)
+  for (const tile of await tiles.all()) {
+    await expect(tile.getByRole("link")).toHaveAttribute("href", /^\/crafts\/[a-z-]+$/)
+    await expect(tile.getByRole("paragraph")).toHaveText(
+      /^\p{L}[\p{L} ]+, West Bengal\d+ pieces?$/u
+    )
+    await expect(tile.locator("img")).toHaveAttribute("alt", "")
+  }
+  await expect(crafts.locator('[lang="bn"]')).toHaveCount(0)
+
+  // By its media address: the optimiser serves one photograph at several widths.
+  const photographs = await main
+    .locator("img")
+    .filter({ visible: true })
+    .evaluateAll((images) =>
+      images.map((image) => {
+        const { src } = image as HTMLImageElement
+        return {
+          photograph: new URL(src).searchParams.get("url") ?? src,
+          type: image.closest("nav") ? image.closest("li")!.textContent : null,
+        }
+      })
+    )
+  const shown = photographs.filter(({ type }) => type === null).map((image) => image.photograph)
+  // Three on the plate, four in Just in and five tiles.
+  expect(shown).toHaveLength(12)
+  expect(new Set(shown).size).toBe(shown.length)
+  // Every spectacle case is in a section by the time Shop by type chooses, so its tile shows one
+  // again. Every other type has a piece of its own to show.
+  const types = photographs.filter(({ type }) => type !== null)
+  expect(types.length).toBeGreaterThanOrEqual(3)
+  expect(new Set(types.map((image) => image.photograph)).size).toBe(types.length)
+  for (const { type, photograph } of types) {
+    if (type !== "Spectacle case") expect(shown, type ?? "").not.toContain(photograph)
+  }
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+
+  await crafts.getByRole("link", { name: "Dokra" }).click()
+  await expect(page).toHaveURL(/\/crafts\/dokra$/)
 })

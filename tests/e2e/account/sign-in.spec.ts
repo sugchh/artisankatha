@@ -63,7 +63,6 @@ test("Checkout sends a shopper who isn't signed in to Sign in, which returns to 
   await expectAccessible(page)
 
   // On a phone with the text at twice its size, the form and its sentence stay inside the screen.
-  // The header is wider than that screen at this size, an older Issue, so the form's box is read.
   const { width, height } = page.viewportSize()!
   await page.setViewportSize({ width: 360, height: 740 })
   await enlargeText(page, 200)

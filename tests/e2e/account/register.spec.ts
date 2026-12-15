@@ -77,7 +77,6 @@ test("a refused Register answers under the field, with the form filled in again"
   await expectAccessible(page)
 
   // On a phone with the text at twice its size, the form and its sentences stay inside the screen.
-  // The header is wider than that screen at this size, an older Issue, so the form's box is read.
   await page.setViewportSize({ width: 360, height: 740 })
   await enlargeText(page, 200)
   const form = (await main.locator("form").boundingBox())!

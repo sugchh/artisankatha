@@ -45,7 +45,7 @@ test("a piece's page points at itself, takes its photograph as its card, and sta
   })
 })
 
-test("the robots file keeps the checkout out and names the sitemap, which lists the shop, a kind and a piece", async ({
+test("the robots file keeps the checkout out and names the sitemap, which lists the shop, a kind, the crafts and a piece", async ({
   request,
   baseURL,
 }) => {
@@ -61,5 +61,7 @@ test("the robots file keeps the checkout out and names the sitemap, which lists 
   const paths = [...(await sitemap.text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map(
     ([, url]) => new URL(url!).pathname
   )
-  expect(paths).toEqual(expect.arrayContaining(["/", "/shop", "/shop/textiles", DIARY]))
+  expect(paths).toEqual(
+    expect.arrayContaining(["/", "/shop", "/crafts", "/shop/textiles", "/crafts/kantha", DIARY])
+  )
 })

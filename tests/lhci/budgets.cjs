@@ -41,7 +41,8 @@ const ORDER_PAGES = { script: 180, transfer: 500, beacon: false }
 const ROWS = [
   { path: "/", script: 155, transfer: 900, photo: true },
   { path: "/shop", script: 155, transfer: 800, photo: true },
-  { path: "/crafts/kantha", script: 155, transfer: 800, slice: 41 },
+  // Its largest paint on a phone is its words: the pieces stand under its story.
+  { path: "/crafts/kantha", script: 155, transfer: 800 },
   { path: "/products/sky-blue-floral-diary", script: 160, transfer: 800, photo: true },
   { path: "/search?q=kantha", script: 155, transfer: 800, slice: 42 },
   // The empty bag's largest paint is the first of the newest pieces' photographs (ADR 0084).

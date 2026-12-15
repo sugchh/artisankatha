@@ -6,11 +6,12 @@ import { adminApi, signInToAdmin, stockOf, type AdminApi, type Json } from "../a
 
 // The old store's journeys through the Listing details widget at 390 px, Admin's width, and the
 // store's own journey for the facts form and its readiness panel (ADR 0113, ADR 0114). A saved
-// fact is the owner's word (ADR 0112), so the old journeys' owner answers and the care
-// confirmation are deleted, and a making method left blank stands where the old store's said
-// "unconfirmed". The old journeys wait for the slices they read: the place a piece comes from, the
-// GST rate class and a craft found by its other spellings (41), uploads to the store's own limit
-// (33) and Admin's roles (76).
+// fact is the owner's word (ADR 0112), so the old journeys' owner answers, origin confidence and
+// care confirmation are deleted, and a making method left blank stands where the old store's said
+// "unconfirmed". The craft is picked from the form's list of five: the old form found it by its
+// other spellings, which come with the search (slice 42). Whether the store serves a piece is read
+// from the piece's own page, since nothing asks the catalogue for a piece by its handle (ADR 0114).
+// The Cataloguer's journey waits for Admin's roles (76).
 //
 // Each journey makes its pieces as drafts through the same Admin API the dashboard calls, on the
 // item type and category the operator keeps, and deletes them again.
@@ -158,20 +159,6 @@ async function createDraftFan(
   return product.id
 }
 
-/** The handles /store/catalog serves for this one, with the storefront's publishable key. */
-async function servedHandles(request: APIRequestContext, api: AdminApi, handle: string) {
-  const { api_keys } = (await api.get("/admin/api-keys?type=publishable")) as {
-    api_keys: Json[]
-  }
-  const key = api_keys.find((row) => !row.revoked_at)
-  const response = await request.get(`/store/catalog?handle=${handle}`, {
-    headers: { "x-publishable-api-key": String(key!.token) },
-  })
-  expect(response.ok(), await response.text()).toBe(true)
-  const { cards } = (await response.json()) as { cards: { handle: string }[] }
-  return cards.map((card) => card.handle)
-}
-
 /** The status GET /store/catalog/products/:handle answers: 200 for a piece the store shows. */
 async function pageStatus(request: APIRequestContext, api: AdminApi, handle: string) {
   const { api_keys } = (await api.get("/admin/api-keys?type=publishable")) as {
@@ -204,13 +191,11 @@ async function enterFanFacts(page: Page) {
   await widget.getByRole("button", { name: "Edit" }).click()
   await expect(drawer).toBeVisible()
 
-  await drawer.getByLabel("Search crafts by name or alias", { exact: true }).fill("Patachitra")
   await drawer.getByRole("radio", { name: "Pattachitra" }).check()
 
   await choose(page, drawer, "State", "West Bengal")
   await drawer.getByLabel("District", { exact: true }).fill("Paschim Medinipur")
   await drawer.getByLabel("Cluster", { exact: true }).fill("Naya")
-  await choose(page, drawer, "Origin confidence", "Confirmed")
 
   await drawer.getByRole("button", { name: "Add an item" }).click()
   await drawer.getByLabel("Item 1", { exact: true }).fill("hand fan")
@@ -249,7 +234,7 @@ async function enterFanFacts(page: Page) {
   await expect(widget.getByText(/Suggested SKU: PATT-FAN-\d{3}/)).toBeVisible()
 }
 
-test.skip("slice 41: the operator enters a PATT-FAN-001-shaped product by hand, from draft to published", async ({
+test("the operator enters a PATT-FAN-001-shaped product by hand, from draft to published", async ({
   page,
   request,
 }) => {
@@ -272,7 +257,7 @@ test.skip("slice 41: the operator enters a PATT-FAN-001-shaped product by hand, 
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   })
 
-  await test.step("enters the facts in the intake order, each with an owner answer", async () => {
+  await test.step("enters the facts in the intake order", async () => {
     await enterFanFacts(page)
   })
 
@@ -300,7 +285,7 @@ test.skip("slice 41: the operator enters a PATT-FAN-001-shaped product by hand, 
     await expect(widget.getByRole("list", { name: "Blockers" })).toContainText(
       'The description says "handmade"'
     )
-    expect(await servedHandles(request, api, handle)).toEqual([])
+    expect(await pageStatus(request, api, handle)).toBe(404)
   })
 
   await test.step("chooses the making method, after which the piece is live and served", async () => {
@@ -310,7 +295,8 @@ test.skip("slice 41: the operator enters a PATT-FAN-001-shaped product by hand, 
 
     await expect(widget.getByText("Live on the store")).toBeVisible()
     await expect(widget.getByRole("list", { name: "Blockers" })).toBeHidden()
-    expect(await servedHandles(request, api, handle)).toEqual([handle])
+    // The save forgets the catalogue's copy before it answers (ADR 0111).
+    expect(await pageStatus(request, api, handle)).toBe(200)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   })
 
@@ -319,7 +305,8 @@ test.skip("slice 41: the operator enters a PATT-FAN-001-shaped product by hand, 
   // seeded photograph (04 E.8, ADR-112).
   await test.step("takes the piece off sale again, so the store the later tiers measure is the seeded one", async () => {
     await api.post(`/admin/products/${productId}`, { status: "draft" })
-    expect(await servedHandles(request, api, handle)).toEqual([])
+    // Medusa tells the subscriber that forgets the copy after the save answers.
+    await expect.poll(() => pageStatus(request, api, handle)).toBe(404)
   })
 })
 
@@ -388,13 +375,13 @@ test.skip("slice 76: a Cataloguer enters a piece by hand, from draft to live, an
       await choose(page, drawer, "Making method", "Hand painted")
       await save(drawer)
       await expect(widget.getByText("Live on the store")).toBeVisible()
-      expect(await servedHandles(request, operator, handle)).toEqual([handle])
+      expect(await pageStatus(request, operator, handle)).toBe(200)
     })
   } finally {
     if (productId) await operator.delete(`/admin/products/${productId}`)
     await remove()
   }
-  expect(await servedHandles(request, operator, handle)).toEqual([])
+  await expect.poll(() => pageStatus(request, operator, handle)).toBe(404)
 })
 
 test("the operator adds a phone-sized photograph in the product's Media section", async ({
@@ -435,6 +422,9 @@ const savedFact = (widget: Locator, name: string) =>
 // The facts the widget lists, in its order.
 const SUMMARY_ROWS = [
   "Craft",
+  "State",
+  "District",
+  "Cluster",
   "What's included",
   "Assorted design",
   "Stock nature",
@@ -485,6 +475,8 @@ test("the operator saves a piece's facts in the Listing details widget, until it
     await test.step("enters every fact the store needs, and saves them", async () => {
       await widget.getByRole("button", { name: "Edit" }).click()
       await drawer.getByRole("radio", { name: "Pattachitra" }).check()
+      await choose(page, drawer, "State", "West Bengal")
+      await drawer.getByLabel("District", { exact: true }).fill("Paschim Medinipur")
       await drawer.getByRole("button", { name: "Add an item" }).click()
       await drawer.getByLabel("Item 1", { exact: true }).fill("hand fan")
       await choose(page, drawer, "Stock nature", "Small batch")
@@ -504,6 +496,9 @@ test("the operator saves a piece's facts in the Listing details widget, until it
       await save(drawer)
       await expect(page.getByText("Listing details saved")).toBeVisible()
       await expect(savedFact(widget, "Craft")).toHaveText("Pattachitra")
+      await expect(savedFact(widget, "State")).toHaveText("West Bengal")
+      await expect(savedFact(widget, "District")).toHaveText("Paschim Medinipur")
+      await expect(savedFact(widget, "Cluster")).toHaveText("-")
       await expect(savedFact(widget, "What's included")).toHaveText("1 hand fan")
       await expect(savedFact(widget, "Stock nature")).toHaveText("Small batch")
       await expect(savedFact(widget, "Dispatch days")).toHaveText("1 to 3")

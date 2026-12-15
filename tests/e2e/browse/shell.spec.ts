@@ -141,13 +141,14 @@ async function expectMenu(page: Page) {
   await expect(signIn).toHaveAttribute("href", "/login")
   const firstRow = menu.getByRole("navigation", { name: "Menu" }).getByRole("link").first()
   expect((await signIn.boundingBox())!.y).toBeLessThan((await firstRow.boundingBox())!.y)
-  // The crafts with live pieces, each with its count, under the label that
-  // links the crafts index.
-  const crafts = menu.getByRole("region", { name: "Crafts of India" })
-  await expect(crafts.getByRole("link", { name: "All crafts" })).toHaveAttribute("href", "/crafts")
-  const craftRows = crafts.getByRole("link", { name: /^\S.* \d+ pieces?$/ })
-  expect(await craftRows.count()).toBeGreaterThanOrEqual(2)
-  await expect(craftRows.first()).toHaveAttribute("href", /^\/crafts\/[a-z-]+$/)
+  // The crafts with live pieces under Crafts of India, which links the crafts index. The approved
+  // design heads them with a row and names each craft's district, where the old store had a label,
+  // "All crafts" and a count (Issue 263).
+  const crafts = menu.getByRole("region", { name: "Crafts of India" }).getByRole("link")
+  await expect(crafts.first()).toHaveText("Crafts of India")
+  await expect(crafts.first()).toHaveAttribute("href", "/crafts")
+  expect(await crafts.count()).toBeGreaterThanOrEqual(3)
+  await expect(crafts.nth(1)).toHaveAttribute("href", /^\/crafts\/[a-z-]+$/)
   await expectTargets(menu.getByRole("region", { name: "Help" }).getByRole("link"), MENU_HELP)
   await expect(menu.getByText(/^We answer from .+\.$/)).toBeVisible()
   return { menu, open }
@@ -290,8 +291,8 @@ test("from 768 px the navigation's row leads to each page it names, marks it, an
     await page.evaluate(() => document.fonts.ready)
     return links.evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().left))
   }
-  // The old row's items whose pages the store builds: all but Crafts of India and the Blog.
-  const built = NAV.filter(([label]) => label !== "Crafts of India" && label !== "Blog")
+  // The old row's items whose pages the store builds: all but the Blog.
+  const built = NAV.filter(([label]) => label !== "Blog")
   await page.goto("/")
   await expectTargets(links, built)
   await expect(nav.locator('[aria-current="page"]')).toHaveCount(0)
@@ -306,6 +307,9 @@ test("from 768 px the navigation's row leads to each page it names, marks it, an
     await expect(item).toHaveCSS("text-decoration-line", "underline")
     expect(await lefts()).toEqual(atRest)
   }
+  // A craft's own page is Crafts of India's.
+  await page.goto("/crafts/kantha")
+  await expect(nav.locator('[aria-current="page"]')).toHaveText("Crafts of India")
   await expectAccessible(page)
 
   // Every page reads the session, so the server draws the row with the address in hand: the HTML
@@ -395,23 +399,46 @@ test("the navigation's row is hidden below 768 px, and with enlarged text it scr
   await expectNoOverflow(page)
 })
 
-test.skip("slice 41: the craft rail heads the browse pages, with the craft whose page it is marked", async ({
+// The old store's craft rail, New in and then the crafts, headed these pages. The owner's Shop by
+// type rail takes its place: item types alone, on the shop and each kind of piece, and never on a
+// craft's page, where its tiles would lead away from the craft (Issue 262).
+test("the Shop by type rail heads the shop and each kind of piece, with the one type that filters the shop marked", async ({
   page,
 }) => {
-  const rail = page.getByRole("main").getByRole("navigation", { name: "Crafts" })
-  await page.goto("/crafts/kantha")
-  await expect(rail.getByRole("link").first()).toHaveAccessibleName("New in")
-  await expect(rail.getByRole("link").first()).toHaveAttribute("href", "/shop")
-  await expect(rail.getByRole("link", { name: "Kantha" })).toHaveAttribute("aria-current", "page")
+  const rail = page.getByRole("main").getByRole("navigation", { name: "Shop by type" })
+  await page.goto("/shop?type=saree")
+  await expect(rail.getByRole("link", { name: "Saree" })).toHaveAttribute("aria-current", "page")
   await expect(rail.locator('[aria-current="page"]')).toHaveCount(1)
   expect(await rail.getByRole("link").count()).toBeGreaterThanOrEqual(3)
+  await expect(rail.getByRole("link", { name: "New in" })).toHaveCount(0)
   await expectNoOverflow(page)
 
-  for (const path of ["/shop", "/shop/textiles", "/search?q=kantha"]) {
+  for (const path of ["/shop", "/shop/textiles", "/shop/textiles?type=saree"]) {
     await page.goto(path)
-    await expect(rail.getByRole("link", { name: "Kantha" })).toHaveAttribute(
+    await expect(rail.getByRole("link", { name: "Saree" })).toHaveAttribute(
       "href",
-      "/crafts/kantha"
+      "/shop?type=saree"
+    )
+    await expect(rail.locator('[aria-current="page"]')).toHaveCount(0)
+    await expectNoOverflow(page)
+  }
+
+  for (const path of ["/crafts", "/crafts/kantha"]) {
+    await page.goto(path)
+    await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toBeVisible()
+    await expect(rail).toHaveCount(0)
+  }
+})
+
+test.skip("slice 42: the Shop by type rail heads the search page, its start included", async ({
+  page,
+}) => {
+  const rail = page.getByRole("main").getByRole("navigation", { name: "Shop by type" })
+  for (const path of ["/search", "/search?q=kantha"]) {
+    await page.goto(path)
+    await expect(rail.getByRole("link", { name: "Saree" })).toHaveAttribute(
+      "href",
+      "/shop?type=saree"
     )
     await expect(rail.locator('[aria-current="page"]')).toHaveCount(0)
     await expectNoOverflow(page)
@@ -919,7 +946,7 @@ for (const [path, words, basis] of WORDS_ROOM) {
 // device's own face for the script (05 §3.3, §3.7; ADR-242): the store
 // declares no face that covers Bengali, and the page fetches its two font
 // files at most, Bricolage and the chalk aside's Kalam.
-test.skip("slice 41: a craft page draws its native name in the device's own face, fetching no Bengali file", async ({
+test("a craft page draws its native name in the device's own face, fetching no Bengali file", async ({
   page,
 }) => {
   const fonts: string[] = []
@@ -1031,8 +1058,8 @@ test.skip("slice 70: a missing path shows the not-found page inside the shell, w
 })
 
 // The store's own case until slice 70's above: the not-found page's ways on that this store has
-// today. The search field, Crafts of India, Help and contact, and the sticker join with their slices.
-test("a missing path offers New in, the kinds on a phone and the four newest pieces, whose photographs no other page asks for", async ({
+// today. The search field, Help and contact, and the sticker join with their slices.
+test("a missing path offers New in and Crafts of India, the kinds on a phone and the four newest pieces, whose photographs no other page asks for", async ({
   page,
   isMobile,
 }) => {
@@ -1041,7 +1068,10 @@ test("a missing path offers New in, the kinds on a phone and the four newest pie
   const main = page.getByRole("main")
   await expect(main.getByRole("heading", { level: 1 })).toHaveText(NOT_FOUND_HEADING)
   await expect(main.getByText("Start from one of these.", { exact: false })).toBeVisible()
-  await expectTargets(main.getByRole("list").first().getByRole("link"), [["New in", "/shop"]])
+  await expectTargets(main.getByRole("list").first().getByRole("link"), [
+    ["New in", "/shop"],
+    ["Crafts of India", "/crafts"],
+  ])
   const kinds = main.getByRole("navigation", { name: "Or browse by kind" })
   if (isMobile) await expectTargets(kinds.getByRole("link"), NAV.slice(1, 5))
   else await expect(kinds).toBeHidden()
@@ -1203,7 +1233,8 @@ test("below 1,024 px the menu leads to the shop, each kind of piece and the gift
   expect((await signIn.boundingBox())!.y).toBeLessThan((await rows.first().boundingBox())!.y)
   await expectAccessible(page)
   // Past the last row, Base UI's guard sends the focus back to the first, a moment after the press.
-  for (let press = 0; press < built.length + 3; press++) {
+  const stops = await menu.getByRole("link").count()
+  for (let press = 0; press < stops + 3; press++) {
     await page.keyboard.press("Tab")
     await expect
       .poll(() => menu.evaluate((dialog) => dialog.contains(document.activeElement)))
@@ -1237,4 +1268,61 @@ test("below 1,024 px the menu leads to the shop, each kind of piece and the gift
   }
   await page.keyboard.press("Escape")
   await expect(menu).toBeHidden()
+})
+
+// The menu's crafts (DESIGN.md, Craft tiles; Issue 263): Crafts of India over a row for each craft
+// with pieces for sale, most sold first. Nobody buys a craft's pieces while this runs but Kantha's,
+// which lead anyway.
+test("below 1,024 px the menu lists the crafts under Crafts of India, and fetches their photographs only once it opens", async ({
+  page,
+  isMobile,
+}) => {
+  if (!isMobile) await page.setViewportSize({ width: 768, height: 1024 })
+  const asked: string[] = []
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/_next/image") asked.push(request.url())
+  })
+  // Sign in shows no photograph of its own.
+  await page.goto("/login", { waitUntil: "networkidle" })
+  expect(asked).toEqual([])
+  const open = banner(page).getByRole("button", { name: "Open menu" })
+  await open.click()
+  const menu = page.getByRole("dialog", { name: "Menu" })
+  const crafts = menu.getByRole("region", { name: "Crafts of India" })
+  const rows = crafts.getByRole("link")
+  await expect(rows).toHaveText([
+    "Crafts of India",
+    "KanthaBirbhum",
+    "SabaiJhargram",
+    "PattachitraPaschim Medinipur",
+    "DokraBankura",
+    "Chhau mask makingPurulia",
+  ])
+  expect(await rows.evaluateAll((links) => links.map((link) => link.getAttribute("href")))).toEqual(
+    [
+      "/crafts",
+      "/crafts/kantha",
+      "/crafts/sabai",
+      "/crafts/pattachitra",
+      "/crafts/dokra",
+      "/crafts/chhau-mask-making",
+    ]
+  )
+  // Under the navigation's rows, which leave Crafts of India to it. A phone's header names no craft.
+  const gifts = menu.getByRole("link", { name: "Gifts under ₹1,000" })
+  expect((await rows.first().boundingBox())!.y).toBeGreaterThan((await gifts.boundingBox())!.y)
+  await rows.last().scrollIntoViewIfNeeded()
+  await expect.poll(() => new Set(asked).size).toBe(5)
+  for (const row of (await rows.all()).slice(1)) {
+    expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(56)
+  }
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+
+  // A row closes the menu as it leads to its page, and on that page the menu marks it alone.
+  await rows.first().click()
+  await expectPageHeading(page.getByRole("main").filter({ visible: true }), "Crafts of India")
+  await expect(menu).toBeHidden()
+  await open.click()
+  await expect(menu.locator('[aria-current="page"]')).toHaveText("Crafts of India")
 })
