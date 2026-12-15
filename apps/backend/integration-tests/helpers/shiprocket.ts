@@ -25,6 +25,7 @@ export const courierCacheKeysOf = (pin: string) => [
 
 // The answers by delivery PIN code, the browser tests' fake's (tests/fakes/shiprocket) for the
 // codes these suites deliver to: the couriers' estimates in days, and whether they collect cash.
+// A PIN code no courier serves is answered as the live API answered 999999 on 15 December 2026.
 const POSTCODES: Readonly<
   Record<string, { city: string; state: string; etd?: [number, number]; cod?: false }>
 > = {
@@ -46,11 +47,16 @@ function answer(path: string, params: URLSearchParams): { status: number; body: 
   if (outage) return { status: outage, body: { message: "Service Unavailable" } }
   const entry = POSTCODES[pin ?? ""]
   if (path === "/open/postcode/details") {
-    if (!entry) return { status: 404, body: { success: false, message: "Invalid postcode" } }
+    if (!entry) {
+      return { status: 500, body: { message: `City/State not found for this pincode : ${pin}` } }
+    }
     const postcode_details = { postcode: pin, city: entry.city, state: entry.state }
     return { status: 200, body: { success: true, postcode_details } }
   }
-  if (!entry?.etd) return { status: 404, body: { message: "Oops! Invalid delivery pincode." } }
+  if (!entry?.etd) {
+    const message = `No courier service available between ${PICKUP_PIN} and ${pin}`
+    return { status: 200, body: { status: 404, message } }
+  }
   const cod = entry.cod === false ? 0 : 1
   const couriers = entry.etd.map((days, index) => ({
     courier_company_id: index + 1,

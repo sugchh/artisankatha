@@ -354,6 +354,58 @@ describe("signing in", () => {
   })
 })
 
+// The store's own cases: what the live API answered for 999999, a PIN code nobody has, on 15
+// December 2026. Its published collection shows the directory's no as a 403, so both are read.
+describe("a PIN code Shiprocket doesn't know or serve, in the live API's words", () => {
+  const NO_COURIER = {
+    status: 200,
+    body: { status: 404, message: "No courier service available between 723155 and 999999" },
+  }
+
+  it("reads the 404 in a 200's body as no courier, and keeps that for six hours", async () => {
+    const { client: c, cache, warnings } = client([login(), NO_COURIER])
+    const nowhere = { ...query, deliveryPin: "999999" }
+
+    expect(await c.serviceability(nowhere)).toEqual({ serviceable: false })
+    expect(cache.entries.get(serviceabilityCacheKey(nowhere))?.ttlSeconds).toBe(
+      SHIPROCKET_CACHE.serviceabilityTtlSeconds
+    )
+    expect(warnings).toEqual([])
+  })
+
+  it.each<[string, Scripted]>([
+    [
+      "the live API's 500",
+      { status: 500, body: { message: "City/State not found for this pincode : 999999" } },
+    ],
+    [
+      "the collection's 403",
+      { status: 403, body: { message: "Mapped City-State details not found for 999999" } },
+    ],
+  ])(
+    "reads %s as a PIN code the directory doesn't know, asked once and kept a day",
+    async (_, no) => {
+      const { client: c, cache, requests, warnings } = client([login(), no])
+
+      expect(await c.postcode("999999")).toBeNull()
+      expect(requests).toHaveLength(2)
+      expect(cache.entries.get(postcodeCacheKey("999999"))).toEqual({
+        value: "null",
+        ttlSeconds: SHIPROCKET_CACHE.unknownPostcodeTtlSeconds,
+      })
+      expect(warnings).toEqual([])
+    }
+  )
+
+  it("keeps any other 500 from the directory an outage, tried once more and not kept", async () => {
+    const down = { status: 500, body: { message: "Server Error" } }
+    const { client: c, cache } = client([login(), down, down])
+
+    await expect(c.postcode("999999")).rejects.toMatchObject({ kind: "unavailable" })
+    expect(cache.entries.has(postcodeCacheKey("999999"))).toBe(false)
+  })
+})
+
 describe("postcode", () => {
   it("answers the state and district, caching them for 30 days", async () => {
     const { client: c, requests, cache } = client([login(), postcode("West Bengal", "Kolkata")])
