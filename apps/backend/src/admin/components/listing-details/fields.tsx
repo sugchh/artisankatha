@@ -1,7 +1,17 @@
 import { FACT_CAPS, type ProductDetails } from "@artisankatha/shared"
 import { Plus, Trash } from "@medusajs/icons"
-import { Button, Checkbox, IconButton, Input, Label, Select, Switch, Text } from "@medusajs/ui"
-import type { ReactNode } from "react"
+import {
+  Button,
+  Checkbox,
+  IconButton,
+  Input,
+  Label,
+  Select,
+  Switch,
+  Text,
+  Textarea,
+} from "@medusajs/ui"
+import type { ChangeEvent, ReactNode } from "react"
 
 import { labelOf } from "../../lib/listing-form"
 import { Field } from "../field"
@@ -74,6 +84,29 @@ export function Choice<T extends string>({
   )
 }
 
+/** A labelled choice from one of the store's lists: the one field every such fact takes. */
+export function ChoiceField<T extends string>({
+  id,
+  label,
+  hint,
+  ...choice
+}: {
+  id: string
+  label: string
+  hint?: string
+  name: string
+  value: T | null
+  options: readonly T[]
+  wordsOf?: (option: T) => string
+  onChange: (value: T) => void
+}) {
+  return (
+    <Field id={id} label={label} hint={hint}>
+      {(aria) => <Choice id={id} {...choice} {...aria} />}
+    </Field>
+  )
+}
+
 /** A checkbox with its label beside it. */
 export function Check({
   id,
@@ -94,7 +127,7 @@ export function Check({
         checked={checked}
         onCheckedChange={(next) => onChange(next === true)}
       />
-      <Label htmlFor={id} size="small">
+      <Label htmlFor={id} size="small" className="min-w-0 break-words">
         {label}
       </Label>
     </div>
@@ -171,29 +204,34 @@ export function DaysField({
   )
 }
 
-/** A line of the operator's own words, up to the fact's cap. */
+/** The operator's own words, up to the fact's cap: one line, or as many as they take. */
 export function TextField({
   fact,
   label,
   hint,
   value,
+  lines = "one",
   onChange,
 }: {
-  fact: "district" | "cluster"
+  fact: "district" | "cluster" | "assorted_note" | "care_text"
   label: string
   hint?: string
   value: string | null
+  lines?: "one" | "many"
   onChange: (text: string) => void
 }) {
+  const Control = lines === "one" ? Input : Textarea
   return (
     <Field id={idOf(fact)} label={label} hint={hint}>
       {(aria) => (
-        <Input
+        <Control
           id={idOf(fact)}
           name={fact}
           maxLength={FACT_CAPS[fact]}
           value={value ?? ""}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+            onChange(event.target.value)
+          }
           {...aria}
         />
       )}

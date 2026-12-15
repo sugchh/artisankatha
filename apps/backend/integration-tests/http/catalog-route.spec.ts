@@ -386,6 +386,7 @@ medusaIntegrationTestRunner({
           is_assorted: false,
           assorted_note: null,
           stock_nature: "small_batch",
+          stock_nature_words: null,
           dispatch_days_min: 1,
           dispatch_days_max: 2,
           cod_eligible: true,
@@ -393,7 +394,7 @@ medusaIntegrationTestRunner({
           making_method: null,
           loom_type: null,
           materials: ["cotton"],
-          specs: [{ key: "saree_length", value: "5.5", unit: "m" }],
+          specs: [{ term: "Saree length", value: "5.5", unit: "m" }],
           care_text: "Dry clean only.",
           gst_rate_class: "apparel_threshold",
         })

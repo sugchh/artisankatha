@@ -1,18 +1,19 @@
 import { isWholeRupees, type Paise } from "../money"
 import { HANDLE_MAX, SLUG_PATTERN, foldAccents } from "../slug"
-import { SIZE_SPEC_KEYS } from "../vocab/index"
 import { lintClaims } from "./claims"
-import { asksForLoom, type ProductDetails } from "./details"
+import { asksForLoom, resolveFacts, type ProductDetails, type ResolvedFacts } from "./details"
 import { skuPrefix, skuProblem } from "./sku"
+import type { ListingValues } from "./values"
 
 // The publish gate (ADR 0114): one pure function over one product's Medusa record and its facts,
 // returning what the operator reads in Admin's facts panel and the verdict the catalogue applies
 // on every read. A published piece with any blocker is served by no catalogue route and reads
 // "Published but hidden from the store". Nothing refuses Admin's write, and nothing reaches a
 // shopper until every blocker clears. A saved fact is the owner's word (ADR 0112), so the gate
-// reads values alone. The caller shapes Medusa's data into PublishableInput: this function reads
-// no database and no environment. A piece's arrival batch is a warning, never a blocker: a piece
-// with no batch is shown, with no "Arrived" badge.
+// reads values alone, and it reads what a listing value behaves as, so one of the store's own is
+// judged as a built-in one is (ADR 0122). The caller shapes Medusa's data into PublishableInput:
+// this function reads no database and no environment. A piece's arrival batch is a warning, never a
+// blocker: a piece with no batch is shown, with no "Arrived" badge.
 
 export type ProductStatus = "draft" | "proposed" | "published" | "rejected"
 
@@ -61,6 +62,8 @@ export type GateContext = Readonly<{
   storefront_sales_channel_id: string
   /** The store's warehouse, the stock location setup-store makes; null while it has none. */
   warehouse_id: string | null
+  /** The values the store's facts may hold, its own among them (./values). */
+  listing_values: ListingValues
 }>
 
 export type PublishableInput = Readonly<{
@@ -208,7 +211,7 @@ type Problems = Readonly<{
  * and district the piece comes from, at least one material, a size with its unit, a note with alt
  * text for every photograph, a loom for a handwoven piece, and the photograph warnings.
  */
-function factRules(details: ProductDetails, product: PublishableProduct, add: Problems): void {
+function factRules(details: ResolvedFacts, product: PublishableProduct, add: Problems): void {
   if (!details.craft_key) add.blocker("craft_missing", "The craft is not set")
   if (details.whats_included.items.length === 0) {
     add.blocker("whats_included_missing", "What's included has no item")
@@ -220,9 +223,10 @@ function factRules(details: ProductDetails, product: PublishableProduct, add: Pr
   // A one-of-a-kind piece is one object: not assorted, one variant, and at most one in stock at
   // any location, checked on every read, so a later edit that breaks it hides the piece. A
   // made-to-order piece has its dispatch days, takes no cash and no returns.
-  if (!details.stock_nature) {
+  const nature = details.stock_nature?.behaves_as
+  if (!nature) {
     add.blocker("stock_nature_missing", "The stock nature is not set")
-  } else if (details.stock_nature === "one_of_a_kind") {
+  } else if (nature === "one_of_a_kind") {
     if (details.is_assorted) {
       add.blocker("one_of_a_kind_assorted", "A one-of-a-kind piece cannot be an assorted design")
     }
@@ -239,7 +243,7 @@ function factRules(details: ProductDetails, product: PublishableProduct, add: Pr
         `A one-of-a-kind piece has ${stocked} in stock; it can have at most 1`
       )
     }
-  } else if (details.stock_nature === "made_to_order") {
+  } else if (nature === "made_to_order") {
     if (details.dispatch_days_min === null || details.dispatch_days_max === null) {
       add.blocker(
         "made_to_order_dispatch_days_missing",
@@ -257,7 +261,7 @@ function factRules(details: ProductDetails, product: PublishableProduct, add: Pr
   if (!details.state_code) add.blocker("state_code_missing", "The state is not set")
   if (!details.district) add.blocker("district_missing", "The district is not set")
   if (details.materials.length === 0) add.blocker("materials_missing", "No material is recorded")
-  if (!details.specs.some((spec) => SIZE_SPEC_KEYS.includes(spec.key) && spec.unit)) {
+  if (!details.specs.some(({ spec, unit }) => spec.is_size && unit)) {
     add.blocker("size_spec_missing", "No size is recorded with its unit")
   }
   for (const image of product.images) {
@@ -297,7 +301,7 @@ function factRules(details: ProductDetails, product: PublishableProduct, add: Pr
  * alt text of each photograph. Without facts, nothing supports a claim.
  */
 function claimRules(
-  details: ProductDetails | null,
+  details: ResolvedFacts | null,
   product: PublishableProduct,
   add: Problems
 ): void {
@@ -435,7 +439,8 @@ export function assertPublishable(input: PublishableInput): Readiness {
     claim: (problem) => blockers.push(problem),
   }
 
-  const details = savedFacts(input.details)
+  const saved = savedFacts(input.details)
+  const details = saved && resolveFacts(saved, input.context.listing_values)
   if (input.details === null) {
     add.blocker("details_missing", "The listing details have not been entered")
   } else if (details === null) {

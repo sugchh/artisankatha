@@ -3,13 +3,11 @@ import {
   type AvailabilityState,
   type CatalogProductDTO,
   type LoomType,
-  type MakingMethod,
   type ShotType,
-  type SpecKey,
 } from "@artisankatha/shared"
 
 import { capitalise, creditCaption, fullStop, listInWords, pieceNoun } from "@/lib/copy"
-import { isMadeToOrder, type Available, type LiveStock } from "@/lib/piece"
+import { isMadeToOrder, withOwnWords, type Available, type LiveStock } from "@/lib/piece"
 import { describeWhatsIncluded } from "@/lib/whats-included"
 
 // A piece's rules: pure functions over the catalogue's product answer, the stock the stall can sell
@@ -174,7 +172,7 @@ export type DispatchLine = Readonly<{ icon: "truck" | "clock"; lead: string; res
  * recorded, has none. The publish gate keeps a made-to-order piece without its days hidden.
  */
 export function dispatchLine(
-  facts: Pick<ProductFacts, "dispatch_days_min" | "dispatch_days_max">,
+  facts: Pick<ProductFacts, "dispatch_days_min" | "dispatch_days_max" | "stock_nature_words">,
   state: AvailabilityState
 ): DispatchLine | null {
   const { dispatch_days_min: min, dispatch_days_max: max } = facts
@@ -184,7 +182,7 @@ export function dispatchLine(
     return {
       icon: "clock",
       lead: "Made after you order.",
-      rest: `Leaves in ${dispatchRange(min, max)}.`,
+      rest: withOwnWords(facts.stock_nature_words, `Leaves in ${dispatchRange(min, max)}.`),
     }
   }
   return { icon: "truck", lead: "Ready to ship.", rest: `Leaves within ${day(max)}.` }
@@ -266,41 +264,13 @@ export function soldNote(
   }
 }
 
-// Every method and loom has its words, or null where the page states none: `other` says nothing
-// about the hand, and an unknown loom nothing at all. A method added to the shared list must be
-// worded here before this file compiles.
-const MAKING_METHOD_LABEL: Readonly<Record<MakingMethod, string | null>> = {
-  hand_block_printed: "Hand block printed",
-  handwoven: "Handwoven",
-  hand_embroidered: "Hand embroidered",
-  hand_painted: "Hand painted",
-  lost_wax_cast: "Lost-wax cast",
-  hand_plaited: "Hand plaited",
-  hand_carved: "Hand carved",
-  wheel_thrown: "Wheel thrown",
-  other: null,
-}
-
+// Every loom has its words, or null where the page states none: an unknown loom says nothing at
+// all. The answer brings a piece's other values in words (ADR 0122).
 const LOOM_LABEL: Readonly<Record<LoomType, string | null>> = {
   pit: "Pit loom",
   frame: "Frame loom",
   jacquard_handloom: "Jacquard handloom",
   unknown: null,
-}
-
-const SPEC_LABEL: Readonly<Record<SpecKey, string>> = {
-  length: "Length",
-  width: "Width",
-  height: "Height",
-  diameter: "Diameter",
-  weight: "Weight",
-  saree_length: "Saree length",
-  blouse_piece: "Blouse piece",
-  closure: "Closure",
-  finish: "Finish",
-  pattern: "Pattern",
-  fibre_count: "Fibre count",
-  dye: "Dyes",
 }
 
 /** The facts list holds at most this many rows. */
@@ -309,28 +279,25 @@ export const FACTS_MAX_ROWS = 6
 /** One fact: its term and its words. A wide row's words are prose, written under the term. */
 export type FactRow = Readonly<{ term: string; detail: string; wide?: true }>
 
-/** A list's key as words: "plant_fibre" as "plant fibre". */
-const words = (key: string) => key.replace(/_/g, " ")
-
 /**
- * The facts list: one-line facts only, the material first, the making method when one is stated
- * (`other` says nothing about the hand), the loom of a handwoven piece, then the specs in their
- * order, six rows at most.
+ * The facts list: one-line facts only, the material first, the making method when one is stated, the
+ * loom of a piece woven by hand, then the specs in their order, six rows at most.
  */
 export function factRows(
   facts: Pick<ProductFacts, "materials" | "making_method" | "loom_type" | "specs">
 ): FactRow[] {
   const rows: FactRow[] = []
   if (facts.materials.length > 0) {
-    rows.push({ term: "Material", detail: capitalise(listInWords(facts.materials.map(words))) })
+    rows.push({ term: "Material", detail: capitalise(listInWords(facts.materials)) })
   }
-  const method = facts.making_method && MAKING_METHOD_LABEL[facts.making_method]
-  if (method) rows.push({ term: "Making method", detail: method })
-  const loom = facts.making_method === "handwoven" && facts.loom_type && LOOM_LABEL[facts.loom_type]
+  if (facts.making_method) {
+    rows.push({ term: "Making method", detail: capitalise(facts.making_method) })
+  }
+  const loom = facts.loom_type && LOOM_LABEL[facts.loom_type]
   if (loom) rows.push({ term: "Loom", detail: loom })
   for (const spec of facts.specs) {
     rows.push({
-      term: SPEC_LABEL[spec.key],
+      term: capitalise(spec.term),
       detail: spec.unit ? `${spec.value} ${spec.unit}` : spec.value,
     })
   }

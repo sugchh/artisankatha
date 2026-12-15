@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 
 import {
+  BUILT_IN_VALUES,
   // @ts-expect-error slice 70 brings a post's page
   BlogPostResponse,
   CatalogProductResponse,
@@ -14,6 +15,7 @@ import {
   // @ts-expect-error slice 71 brings a post's photographs
   bodyPhotos,
   lintClaims,
+  resolveFacts,
   priceBandOf,
   readTypeMeta,
   slugify,
@@ -53,6 +55,7 @@ import {
   seedVariants,
   type SeedCatalogue,
 } from "../../src/seed/catalogue"
+import { addListingValueWorkflow } from "../../src/workflows/catalog/listing-values"
 import { importSeedPieceWorkflow } from "../../src/workflows/seed/import-seed-piece"
 import { GOLDEN_FIXTURES, buildGoldenFixture, type BuiltFixture } from "../helpers/fixtures"
 import { CATALOGUE, snapshot, type Snapshot } from "../helpers/snapshot"
@@ -657,7 +660,7 @@ medusaIntegrationTestRunner({
             })
             expect(note?.alt).not.toBe("")
             expect(note?.alt).not.toMatch(/\p{Pd}/u)
-            expect(lintClaims(note?.alt ?? "", details)).toEqual([])
+            expect(lintClaims(note?.alt ?? "", resolveFacts(details, BUILT_IN_VALUES))).toEqual([])
           })
           expect(product.thumbnail).toBe(ranked[0]?.url)
         }
@@ -1670,6 +1673,47 @@ medusaIntegrationTestRunner({
           expect((await quietSeed()).filled).toEqual([])
         })
 
+        it("fills a piece that has values of the store's own, and keeps them", async () => {
+          const catalog = container.resolve<CatalogModuleService>(CATALOG_MODULE)
+          const query = container.resolve(ContainerRegistrationKeys.QUERY)
+          const ready = products.get("sky-blue-floral-diary") as ProductRow
+          const ordered = products.get("red-black-bead-jewellery-set") as ProductRow
+          const rowOf = async (piece: ProductRow) =>
+            (await catalog.listProductDetails({ product_id: piece.id }))[0]!
+          const keyOf = async (words: string, behaves_as: "small_batch" | "made_to_order") => {
+            const { result } = await addListingValueWorkflow(container).run({
+              input: { field: "stock_nature", words, behaves_as },
+            })
+            return result.key
+          }
+          const seasonal = await keyOf("Seasonal batch", "small_batch")
+          const toOrder = await keyOf("Woven to order", "made_to_order")
+          const dateless = { dispatch_days_min: null, dispatch_days_max: null }
+          await catalog.updateProductDetails([
+            { id: (await rowOf(ready)).id, stock_nature: seasonal, ...dateless },
+            {
+              id: (await rowOf(ordered)).id,
+              stock_nature: toOrder,
+              cod_eligible: false,
+              returnable: false,
+              ...dateless,
+            },
+          ])
+
+          const run = await quietSeed()
+
+          expect(run.filled).toEqual([{ handle: ready.handle, filled: ["dispatch days"] }])
+          expect(await rowOf(ready)).toMatchObject({
+            stock_nature: seasonal,
+            dispatch_days_min: 1,
+            dispatch_days_max: 2,
+          })
+          // It behaves as made to order, so a ready piece's days never go into it.
+          expect(await rowOf(ordered)).toMatchObject({ stock_nature: toOrder, ...dateless })
+          const [piece] = await loadPieces(query, [ready.id])
+          expect(piece?.readiness.verdict).toBe("shown")
+        })
+
         describe("with the golden fixtures built beside it", () => {
           // The SKU each fixture's readiness suggestion gives on this
           // database, one past the seeded pieces' highest number.
@@ -1791,7 +1835,7 @@ medusaIntegrationTestRunner({
                 items: [{ quantity: 1, item: "saree" }],
                 excludes: ["blouse piece"],
               },
-              making_method: "hand_embroidered",
+              making_method: "Hand embroidered",
               gst_rate_class: "flat_5",
               craft_key: "kantha",
             })

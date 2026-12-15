@@ -5,9 +5,9 @@ import type { StockLine, StockMark } from "@/lib/piece"
 // The stock line, 12 px under a piece's price (DESIGN.md, "Buy row"): an 8 px mark, 8 px before
 // the words, which are set in Body 700 in kajal, and what follows them in small dust. A neem dot
 // says the piece is in stock, the rani dot that few are left, a kajal ring that none is (ADR 0077),
-// and a 16 px house in the words' kajal that a one-of-a-kind piece has found a home (ADR 0114). The words carry
-// the state, so the mark is hidden from screen readers. The id is the one the old store's browser
-// tests read.
+// and a 16 px house in the words' kajal that a one-of-a-kind piece has found a home (ADR 0114). The
+// words carry the state, so the mark is hidden from screen readers. A long word of the store's own
+// (ADR 0122) breaks inside the line. The id is the one the old store's browser tests read.
 
 /** The 8 px dots and ring before the words. */
 const DOTS: Readonly<Record<Exclude<StockMark, "home">, string>> = {
@@ -35,7 +35,7 @@ export function StockLineView({
   return (
     <p
       id="stock-line"
-      className={`${className} flex flex-wrap items-center gap-x-2 text-body text-kajal`}
+      className={`${className} flex flex-wrap items-center gap-x-2 text-body wrap-anywhere text-kajal`}
     >
       <StockMarkIcon mark={line.mark} />
       <span className="font-bold">{line.lead}</span>

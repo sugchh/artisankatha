@@ -25,6 +25,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - A card and a bag line name the piece's craft and district, and a piece's page says where it comes from, as in "Kantha, a craft of Birbhum, West Bengal.", with a way on to the craft.
 - The home, the shop and each kind of piece open with Shop by type: the item types that sell most, as many as the screen fits, and All types, which opens every type from A to Z. The shop's filters gain Craft.
 - Admin's facts form takes the state, the district and the village or cluster a piece comes from. An item type's plural in its metadata makes a listing of it count "9 diaries".
+- Listing values, in Admin's settings: the operator adds a stock nature, a making method, a material or a spec that the store's lists don't have, such as palm leaf, and says what it behaves as. The facts form offers it, the publish gate and the claim words treat it as one of the store's own, and the piece's page shows its words. A value can get new words, be retired and brought back, or be deleted while no piece has it.
 
 ### Changed
 

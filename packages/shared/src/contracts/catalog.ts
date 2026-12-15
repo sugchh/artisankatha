@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 import { AVAILABILITY_STATES } from "../catalogue/availability"
-import { WhatsIncludedV1, SpecV1 } from "../catalogue/details"
+import { WhatsIncludedV1 } from "../catalogue/details"
 import { GST_RATE_CLASSES } from "../gst"
 import {
   CATALOG_FACET_PHOTOS,
@@ -10,13 +10,7 @@ import {
   CATALOG_VALUE_MAX,
 } from "../catalogue/listing"
 import { isProductHandle } from "../slug"
-import {
-  LOOM_TYPES,
-  MAKING_METHODS,
-  MATERIAL_KEYS,
-  SHOT_TYPES,
-  STOCK_NATURES,
-} from "../vocab/index"
+import { LOOM_TYPES, SHOT_TYPES, STOCK_NATURES } from "../vocab/index"
 import { isoDate } from "./days"
 import { PaiseAmount } from "./paise"
 import { repeatable } from "./query"
@@ -250,15 +244,20 @@ export const CatalogProductResponse = z.object({
     whats_included: WhatsIncludedV1,
     is_assorted: z.boolean(),
     assorted_note: z.string().nullable(),
+    /** What the stock nature behaves as. */
     stock_nature: z.enum(STOCK_NATURES),
+    /** The words of a stock nature of the store's own, or null for a built-in one. */
+    stock_nature_words: z.string().nullable(),
     dispatch_days_min: z.int().nullable(),
     dispatch_days_max: z.int().nullable(),
     cod_eligible: z.boolean(),
     returnable: z.boolean(),
-    making_method: z.enum(MAKING_METHODS).nullable(),
+    /** In words, as the page writes it. Null when none is stated, or only "other". */
+    making_method: z.string().nullable(),
     loom_type: z.enum(LOOM_TYPES).nullable(),
-    materials: z.array(z.enum(MATERIAL_KEYS)),
-    specs: z.array(SpecV1),
+    /** In words that read inside a sentence: "sabai grass". */
+    materials: z.array(z.string()),
+    specs: z.array(z.object({ term: z.string(), value: z.string(), unit: z.string().optional() })),
     care_text: z.string().nullable(),
     gst_rate_class: z.enum(GST_RATE_CLASSES),
   }),

@@ -338,7 +338,7 @@ medusaIntegrationTestRunner({
           state_name: "West Bengal",
           district: "Birbhum",
           materials: ["cotton"],
-          specs: [{ key: "saree_length", value: "5.5", unit: "m" }],
+          specs: [{ term: "Saree length", value: "5.5", unit: "m" }],
           care_text: null,
           gst_rate_class: "apparel_threshold",
         })

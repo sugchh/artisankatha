@@ -81,9 +81,11 @@ export default defineConfig({
       },
     },
     // The facts form's journey makes draft pieces and saves their facts, and each change drops the
-    // catalogue for every page. So Admin's cases run after both browse projects, as the bag's do.
+    // catalogue for every page. So Admin's cases run after both browse projects, as the bag's do. Two
+    // journeys at once would take the same next free SKU, so one worker runs them all.
     {
       name: "admin",
+      workers: 1,
       testMatch: "admin/**/*.spec.ts",
       dependencies: ["phone", "laptop"],
       use: {

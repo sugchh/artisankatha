@@ -290,13 +290,25 @@ describe("a piece's page", () => {
     expect(unchosen).toContain('data-delivery-check="variant_ni"')
   })
 
+  it("starts the stock line's small text with the words of the store's own stock nature", async () => {
+    read.mockResolvedValue(
+      product({
+        variants: [variant({ available_quantity: 3 })],
+        facts: { stock_nature: "small_batch", stock_nature_words: "Seasonal batch" },
+      })
+    )
+    expect(await render()).toMatch(
+      />3 left in this batch<\/span><span class="text-small text-dust">Seasonal batch\.<\/span>/
+    )
+  })
+
   // The store's own case for the old one, whose two rows read the business record (slice 46).
   it("tells About this piece in the description, the colour note and the facts", async () => {
     read.mockResolvedValue(
       product({
         facts: {
           materials: ["cotton"],
-          making_method: "hand_embroidered",
+          making_method: "Hand embroidered",
           care_text: "Dry clean only.",
         },
       })

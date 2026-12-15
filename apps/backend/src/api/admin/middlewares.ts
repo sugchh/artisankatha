@@ -1,20 +1,46 @@
-import { ProductDetailsBody } from "@artisankatha/shared"
-import { validateAndTransformBody, type MiddlewareRoute } from "@medusajs/framework/http"
+import { NewValueV1, ChangeListingValueBody, productDetailsBodyFor } from "@artisankatha/shared"
+import {
+  validateAndTransformBody,
+  type MedusaNextFunction,
+  type MedusaRequest,
+  type MedusaResponse,
+  type MiddlewareRoute,
+} from "@medusajs/framework/http"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
 import { validateUploadedImages } from "../../lib/media-validation"
 import { refuseNul } from "../../lib/nul"
+import { readListingValues } from "../../modules/catalog/listing-values"
+
+/** Checks a save of a piece's facts for the values the store has at this request (ADR 0122). */
+async function validateFacts(req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) {
+  const values = await readListingValues(req.scope.resolve(ContainerRegistrationKeys.QUERY))
+  await validateAndTransformBody(productDetailsBodyFor(values))(req, res, next)
+}
 
 // The store's rules on its own Admin routes. Medusa asks for a signed-in Admin user on every route
 // under /admin before these run. The facts route refuses a NUL, which Postgres can't keep, in its
 // address and in a save's body. A save's body is then checked against the shared schema, and a body
-// outside it answers 400 (ADR 0111). Medusa's own upload route, after Medusa has read its files,
-// checks each photograph and keeps only a copy with nothing hidden in it (ADR 0115).
+// outside it answers 400 (ADR 0111). The listing values' routes keep the same two rules. Medusa's
+// own upload route, after Medusa has read its files, checks each photograph and keeps only a copy
+// with nothing hidden in it (ADR 0115).
 export const adminMiddlewares: MiddlewareRoute[] = [
   { matcher: "/admin/products/:id/details", middlewares: [refuseNul] },
   {
     matcher: "/admin/products/:id/details",
     method: ["POST"],
-    middlewares: [validateAndTransformBody(ProductDetailsBody)],
+    middlewares: [validateFacts],
+  },
+  { matcher: "/admin/listing-values", middlewares: [refuseNul] },
+  {
+    matcher: "/admin/listing-values",
+    method: ["POST"],
+    middlewares: [validateAndTransformBody(NewValueV1)],
+  },
+  {
+    matcher: "/admin/listing-values/:key",
+    method: ["POST"],
+    middlewares: [validateAndTransformBody(ChangeListingValueBody)],
   },
   { matcher: "/admin/uploads", method: ["POST"], middlewares: [validateUploadedImages] },
 ]

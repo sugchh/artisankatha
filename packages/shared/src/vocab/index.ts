@@ -1,7 +1,8 @@
 import { formatINR, toPaise, type Paise } from "../money"
 
-// The store's fixed lists of values, each one reviewed in a pull request and never typed in Admin.
-// Every value a piece's fact may hold is a key of one of these lists, so adding a value is a code
+// The store's fixed lists of values, each one reviewed in a pull request. A stock nature, a making
+// method, a material and a spec may also be a value of the store's own, which the operator adds in
+// Admin (../catalogue/values): what each value here behaves as is there. Any other value is a code
 // change. The crafts have a file of their own beside this one (./crafts).
 
 export type PriceBand = Readonly<{

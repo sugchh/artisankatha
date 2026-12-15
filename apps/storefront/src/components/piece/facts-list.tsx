@@ -13,7 +13,7 @@ export function FactsList({ rows, className }: { rows: readonly FactRow[]; class
     <dl className={cn("grid gap-y-2 text-small", className)}>
       {rows.map((row) => (
         <div key={row.term} className={cn("flex flex-wrap gap-x-3", row.wide && "gap-y-1")}>
-          <dt className="basis-30 text-dust">{row.term}</dt>
+          <dt className="basis-30 wrap-anywhere text-dust">{row.term}</dt>
           <dd
             className={cn(
               "min-w-0 wrap-anywhere text-kajal",

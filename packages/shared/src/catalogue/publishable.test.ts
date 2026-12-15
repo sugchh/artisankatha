@@ -8,6 +8,7 @@ import {
   type PublishableInput,
   type PublishableProduct,
 } from "./publishable"
+import { BUILT_IN_VALUES } from "./values"
 
 // The old store's publishable.test.ts. The seam is the pure gate: a shaped product and its facts
 // in, the blockers, warnings and verdict out. The fixture is a piece that passes every rule; each
@@ -86,6 +87,7 @@ function product(overrides: Partial<PublishableProduct> = {}): PublishableProduc
 const context = (warehouse_id: string | null = WAREHOUSE) => ({
   storefront_sales_channel_id: CHANNEL,
   warehouse_id,
+  listing_values: BUILT_IN_VALUES,
 })
 
 function input(overrides: Partial<PublishableInput> = {}): PublishableInput {

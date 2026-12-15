@@ -1,11 +1,23 @@
 import {
+  BUILT_IN_VALUES,
   ProductDetailsBody,
   ProductDetailsV1,
+  listingValues,
+  type OwnValue,
   type ProductDetails,
   type ProductDetailsDTO,
 } from "@artisankatha/shared"
 
-import { bodyOf, formOf, labelOf, problemsOf, summaryOf } from "../listing-form"
+import {
+  bodyOf,
+  formOf,
+  labelOf,
+  nameOf,
+  offered,
+  problemsOf,
+  renamedSpec,
+  summaryOf,
+} from "../listing-form"
 
 // The old store's test of the facts form's state. A saved fact is the owner's word (ADR 0112), so
 // its cases about a fact's source, an owner answer and a reference are deleted, not skipped. The
@@ -17,6 +29,7 @@ const dto = (overrides: Partial<ProductDetailsDTO> = {}): ProductDetailsDTO => (
   variants: [],
   images: [],
   details: null,
+  own_values: [],
   readiness: {
     verdict: "not_ready",
     heading: "Not ready to publish",
@@ -240,17 +253,23 @@ describe("what the facts form says before a save", () => {
   })
 
   it("has nothing to say about facts the schema takes", () => {
-    expect(problemsOf(facts({ dispatch_days_min: 1, dispatch_days_max: 3 }))).toEqual({})
+    expect(
+      problemsOf(facts({ dispatch_days_min: 1, dispatch_days_max: 3 }), BUILT_IN_VALUES)
+    ).toEqual({})
   })
 
   it("asks for fewer days at least than at most, under the days at least", () => {
-    expect(problemsOf(facts({ dispatch_days_min: 5, dispatch_days_max: 3 }))).toEqual({
+    expect(
+      problemsOf(facts({ dispatch_days_min: 5, dispatch_days_max: 3 }), BUILT_IN_VALUES)
+    ).toEqual({
       dispatch_days_min: "This is more than the days at most. Type 3 or fewer.",
     })
   })
 
   it("names the most days a piece may take, under each field past it", () => {
-    expect(problemsOf(facts({ dispatch_days_min: 400, dispatch_days_max: 366 }))).toEqual({
+    expect(
+      problemsOf(facts({ dispatch_days_min: 400, dispatch_days_max: 366 }), BUILT_IN_VALUES)
+    ).toEqual({
       dispatch_days_min: "Type 365 days or fewer.",
       dispatch_days_max: "Type 365 days or fewer.",
     })
@@ -277,10 +296,10 @@ describe("what the widget lists", () => {
     requires_attribution: false,
   })
   const valueOf = (details: ProductDetails | null, label: string) =>
-    summaryOf(details, photos).find((row) => row.label === label)?.value
+    summaryOf(details, photos, BUILT_IN_VALUES).find((row) => row.label === label)?.value
 
   it("lists every fact before the first save, each not saved", () => {
-    expect(summaryOf(null, photos)).toEqual([
+    expect(summaryOf(null, photos, BUILT_IN_VALUES)).toEqual([
       { label: "Craft", value: "-" },
       { label: "State", value: "-" },
       { label: "District", value: "-" },
@@ -328,7 +347,8 @@ describe("what the widget lists", () => {
           gst_rate_class: "flat_5",
           image_notes: [note("img_1", "The painted fan"), note("img_gone", "A removed photograph")],
         }),
-        photos
+        photos,
+        BUILT_IN_VALUES
       )
     ).toEqual([
       { label: "Craft", value: "Pattachitra" },
@@ -378,7 +398,99 @@ describe("what the widget lists", () => {
 
   it("says when a piece has no photograph yet", () => {
     expect(
-      summaryOf(facts({}), []).find((row) => row.label === "Photographs with alt text")?.value
+      summaryOf(facts({}), [], BUILT_IN_VALUES).find(
+        (row) => row.label === "Photographs with alt text"
+      )?.value
     ).toBe("No photographs")
+  })
+})
+
+describe("the values of the store's own", () => {
+  const seasonal = {
+    field: "stock_nature",
+    key: "lval_seasonal",
+    words: "Seasonal batch",
+    behaves_as: "small_batch",
+    retired: false,
+  } satisfies OwnValue
+  const jamdani = {
+    field: "making_method",
+    key: "lval_jamdani",
+    words: "Jamdani woven",
+    behaves_as: "handwoven",
+    retired: false,
+  } satisfies OwnValue
+  const shola = {
+    field: "material",
+    key: "lval_shola",
+    words: "shola pith",
+    claims: [],
+    retired: true,
+  } satisfies OwnValue
+  const values = listingValues([seasonal, jamdani, shola])
+
+  it("are offered after the built-in ones, a retired one only to the piece that has it", () => {
+    expect(offered(values.stock_nature, [null])).toEqual([
+      "one_of_a_kind",
+      "small_batch",
+      "made_to_order",
+      "lval_seasonal",
+    ])
+    expect(offered(values.material, ["cotton"])).not.toContain("lval_shola")
+    expect(offered(values.material, ["lval_shola"]).at(-1)).toBe("lval_shola")
+  })
+
+  it("are named by their words, with a capital first, and by whether they are retired", () => {
+    expect(nameOf(values.stock_nature, "lval_seasonal")).toBe("Seasonal batch")
+    expect(nameOf(values.material, "lval_shola")).toBe("Shola pith (retired)")
+    expect(nameOf(values.material, "sabai_grass")).toBe("Sabai grass")
+    expect(nameOf(values.material, "lval_gone")).toBe("lval_gone")
+  })
+
+  it("bring their own unit into a spec's row, and take it away again, but never one that was typed", () => {
+    const { spec } = listingValues([
+      {
+        field: "spec",
+        key: "lval_depth",
+        words: "Depth",
+        unit: "cm",
+        is_size: true,
+        retired: false,
+      },
+      {
+        field: "spec",
+        key: "lval_load",
+        words: "Load",
+        unit: "kg",
+        is_size: false,
+        retired: false,
+      },
+    ])
+    const row = { key: "length", value: "12" } as const
+    expect(renamedSpec(row, "lval_depth", spec)).toEqual({
+      key: "lval_depth",
+      value: "12",
+      unit: "cm",
+    })
+    const depth = { key: "lval_depth", value: "12", unit: "cm" } as const
+    expect(renamedSpec(depth, "dye", spec)).toEqual({ key: "dye", value: "12" })
+    expect(renamedSpec(depth, "lval_load", spec)).toMatchObject({ unit: "kg" })
+    expect(renamedSpec({ ...depth, unit: "mm" }, "lval_load", spec)).toMatchObject({ unit: "mm" })
+  })
+
+  it("read in the widget's rows, with a loom for a method woven by hand", () => {
+    const details: ProductDetails = {
+      ...ProductDetailsV1.parse({}),
+      stock_nature: "lval_seasonal",
+      making_method: "lval_jamdani",
+      loom_type: "pit",
+      materials: ["cotton", "lval_shola"],
+    }
+    const rows = new Map(summaryOf(details, [], values).map((row) => [row.label, row.value]))
+    expect(rows.get("Stock nature")).toBe("Seasonal batch")
+    expect(rows.get("Making method")).toBe("Jamdani woven")
+    expect(rows.get("Loom type")).toBe("Pit")
+    expect(rows.get("Materials")).toBe("Cotton, Shola pith (retired)")
+    expect(problemsOf(details, values)).toEqual({})
   })
 })

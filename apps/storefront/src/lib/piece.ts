@@ -9,7 +9,7 @@ import {
 } from "@artisankatha/shared"
 import { z } from "zod"
 
-import { fullStop } from "@/lib/copy"
+import { capitalise, fullStop } from "@/lib/copy"
 import { craftAndDistrict } from "@/lib/place"
 import { includedSentences } from "@/lib/whats-included"
 
@@ -155,14 +155,30 @@ export type StockMark = "dot" | "last-few" | "ring" | "home"
 /** The stock line under a piece's price: its mark, its words in 700, and what follows them. */
 export type StockLine = Readonly<{ mark: StockMark; lead: string; rest: string | null }>
 
+/** The operator's words as a sentence, whatever letter they typed first. */
+const ownSentence = (words: string) => fullStop(capitalise(words))
+
+/**
+ * A line's small text, led by the words of a stock nature of the store's own (ADR 0122): "Museum
+ * piece. The piece in the photos is the one you get."
+ */
+export function withOwnWords(ownWords: string | null, text: string): string {
+  return ownWords ? `${ownSentence(ownWords)} ${text}` : text
+}
+
 /**
  * The stock line for what the stall can sell of a variant, by the piece's stock nature: a
  * one-of-a-kind piece is the one in the photographs, or has found a home once sold; a small batch
  * states its count in digits while five or fewer are left, "In stock" above that, and "Sold out"
  * at none (ADR 0077); a made-to-order piece has none, since its dispatch line says it all. A
- * variant that nothing caps has no line.
+ * variant that nothing caps has no line. The nature is what the piece's own one behaves as, and
+ * `ownWords` are its words, which start the small text while the piece can be bought.
  */
-export function stockLine(available: Available, stockNature: StockNature): StockLine | null {
+export function stockLine(
+  available: Available,
+  stockNature: StockNature,
+  ownWords: string | null = null
+): StockLine | null {
   if (available === null) return null
   if (available === 0) {
     return stockNature === "one_of_a_kind"
@@ -174,12 +190,13 @@ export function stockLine(available: Available, stockNature: StockNature): Stock
     return {
       mark: "dot",
       lead: "One of a kind.",
-      rest: "The piece in the photos is the one you get.",
+      rest: withOwnWords(ownWords, "The piece in the photos is the one you get."),
     }
   }
+  const rest = ownWords && ownSentence(ownWords)
   return statesCount(available)
-    ? { mark: "last-few", lead: `${available} left in this batch`, rest: null }
-    : { mark: "dot", lead: "In stock", rest: null }
+    ? { mark: "last-few", lead: `${available} left in this batch`, rest }
+    : { mark: "dot", lead: "In stock", rest }
 }
 
 /**

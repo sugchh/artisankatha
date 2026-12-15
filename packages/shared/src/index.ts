@@ -129,6 +129,8 @@ export {
   SpecV1,
   WhatsIncludedV1,
   asksForLoom,
+  productDetailsFor,
+  resolveFacts,
   takesNoCashOrReturns,
   type ImageNote,
   type ProductDetails,
@@ -136,6 +138,38 @@ export {
   type Spec,
   type WhatsIncluded,
 } from "./catalogue/details"
+export {
+  BUILT_IN_VALUES,
+  MATERIAL_CLAIMS,
+  METHOD_KINDS,
+  OWN_VALUE_PREFIX,
+  VALUE_FIELDS,
+  isOwnValue,
+  listingValues,
+  type ListingValue,
+  type ListingValues,
+  type MaterialClaim,
+  type MethodKind,
+  type OwnValue,
+  type OwnValueId,
+  type ValueField,
+} from "./catalogue/values"
+export {
+  NewValueV1,
+  OWN_VALUE_WORDS_MAX,
+  OwnValueV1,
+  wordsProblem,
+  type NewValue,
+} from "./catalogue/own-values"
+export {
+  ChangeListingValueBody,
+  type ChangeListingValueInput,
+  type ChangeListingValueOutput,
+  type ListingValueAnswer,
+  type ListingValueDTO,
+  type ListingValueDeleted,
+  type ListingValuesDTO,
+} from "./contracts/listing-values"
 export { lintClaims, type ClaimFinding } from "./catalogue/claims"
 export {
   READINESS_HEADINGS,
@@ -163,6 +197,7 @@ export {
 } from "./catalogue/sku"
 export {
   ProductDetailsBody,
+  productDetailsBodyFor,
   type ProductDetailsBodyInput,
   type ProductDetailsBodyOutput,
   type ProductDetailsDTO,
