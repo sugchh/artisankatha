@@ -102,7 +102,8 @@ async function askCourier<T>(call: Promise<T>): Promise<Outcome<T>> {
     if (error.kind === "unavailable") return "unavailable"
     throw new MedusaError(
       MedusaError.Types.UNEXPECTED_STATE,
-      "Shiprocket refused the store's API user: check SHIPROCKET_EMAIL and SHIPROCKET_PASSWORD"
+      "Shiprocket refused the store's API user: check SHIPROCKET_EMAIL and SHIPROCKET_PASSWORD " +
+        "(a # or a $ in the password needs the form .env.example shows), then restart the backend"
     )
   }
 }

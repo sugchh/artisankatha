@@ -12,10 +12,12 @@ import { redisClient } from "../../lib/redis"
 // couriers' serviceability, each answer kept in Redis for a while, as Shiprocket's published API
 // collection shapes them. The shipment calls come with Create shipment (slice 65). Each attempt
 // has 5 seconds; a 408, 429, 5xx or a failed attempt gets one retry, and a 401 a fresh login and
-// one repeat. A log line carries a fixed label alone: never the credentials, a PIN code or the
-// address. A 404 (or an empty list of couriers) is Shiprocket's no. Any other refusal, a 2xx with
-// nothing to read, or a cache that fails is no answer, so neither a bad day at Shiprocket nor a
-// Redis outage ever says the store doesn't deliver somewhere.
+// one repeat. Calls at the same time share one login, and a refused login isn't repeated for 15
+// minutes, since Shiprocket blocks an API user after too many failed ones. A log line carries a
+// fixed label alone: never the credentials, a PIN code or the address. A 404 (or an empty list of
+// couriers) is Shiprocket's no. Any other refusal, a 2xx with nothing to read, or a cache that
+// fails is no answer, so neither a bad day at Shiprocket nor a Redis outage ever says the store
+// doesn't deliver somewhere.
 
 /** Shiprocket's API. The tests give the client another address. */
 export const SHIPROCKET_API = "https://apiv2.shiprocket.in/v1/external"
@@ -114,6 +116,7 @@ const Courier = z.object({
 
 const DEFAULT_TIMEOUT_MS = 5_000
 const RETRY_STATUSES = new Set([408, 429])
+const REFUSED_LOGIN_MS = 15 * 60_000
 
 type Call = "login" | "postcode" | "serviceability"
 type Reply = Readonly<{ status: number; body: unknown }>
@@ -121,6 +124,11 @@ type Reply = Readonly<{ status: number; body: unknown }>
 export function createShiprocketClient(deps: ShiprocketClientDeps): ShiprocketLookups {
   const doFetch = deps.fetch ?? fetch
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  // The login under way, and until when a refused one is left alone. Both stay in this process's
+  // memory, not in Redis: the email and password are read at start, so a restart with the right
+  // ones logs in at once.
+  let loginUnderWay: Promise<string> | undefined
+  let refusedUntil = 0
 
   /** A fixed label for the log, never a value: the call or the cache, and what befell it. */
   const warn = (call: Call | "cache", what: string) =>
@@ -178,6 +186,9 @@ export function createShiprocketClient(deps: ShiprocketClientDeps): ShiprocketLo
     return { status: response.status, body: await response.json().catch(() => undefined) }
   }
 
+  const credentialsRefused = () =>
+    new ShiprocketError("unauthenticated", "the courier API refused the credentials")
+
   async function login(): Promise<string> {
     const { status, body } = await send("login", new URL(`${deps.baseUrl}/auth/login`), {
       method: "POST",
@@ -187,11 +198,24 @@ export function createShiprocketClient(deps: ShiprocketClientDeps): ShiprocketLo
     const answer = LoginAnswer.safeParse(body)
     if (status >= 400 || !answer.success) {
       warn("login", `refused ${status}`)
-      throw new ShiprocketError("unauthenticated", "the courier API refused the credentials")
+      refusedUntil = Date.now() + REFUSED_LOGIN_MS
+      throw credentialsRefused()
     }
     const { token } = answer.data
     await remember(SHIPROCKET_CACHE.token.key, token, SHIPROCKET_CACHE.token.ttlSeconds)
     return token
+  }
+
+  /**
+   * A fresh token, from one login for every call that needs one at the same time. For 15 minutes
+   * after a refused login, the same refusal without a request or another line in the log.
+   */
+  async function freshToken(): Promise<string> {
+    if (Date.now() < refusedUntil) throw credentialsRefused()
+    loginUnderWay ??= login().finally(() => {
+      loginUnderWay = undefined
+    })
+    return loginUnderWay
   }
 
   /**
@@ -204,10 +228,10 @@ export function createShiprocketClient(deps: ShiprocketClientDeps): ShiprocketLo
     const request = (token: string) =>
       send(call, url, { method: "GET", headers: { authorization: `Bearer ${token}` } })
 
-    const token = (await cached(SHIPROCKET_CACHE.token.key)) ?? (await login())
+    const token = (await cached(SHIPROCKET_CACHE.token.key)) ?? (await freshToken())
     let reply = await request(token)
     if (reply.status === 401) {
-      reply = await request(await login())
+      reply = await request(await freshToken())
       if (reply.status === 401) {
         warn(call, "unauthenticated after refresh")
         throw new ShiprocketError("unauthenticated", "the courier API refused the fresh token")
