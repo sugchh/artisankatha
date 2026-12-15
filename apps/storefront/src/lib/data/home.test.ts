@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { batch, card, catalogue, craftValue, photo } from "@/lib/catalogue.fixtures"
+import { batch, card, catalogue, craftValue, photo, typeValue } from "@/lib/catalogue.fixtures"
 import { catalogPage } from "@/lib/data/pieces"
 
 import { readHome } from "./home"
@@ -25,7 +25,11 @@ const stall = catalogue({
       craftValue("kantha", 3, { images: ["stole", "saree", "old-diary"].map(photo) }),
       craftValue("dokra", 1, { images: [photo("owl")] }),
     ],
-    type: [],
+    type: [
+      typeValue("Stole", 2, { images: ["stole", "old-stole"].map(photo) }),
+      typeValue("Figurine", 1, { images: [photo("owl")] }),
+      typeValue("Tray", 1),
+    ],
     price: [],
   },
 })
@@ -66,6 +70,18 @@ describe("readHome", () => {
         ["dokra", photo("owl")],
       ])
     )
+  })
+
+  it("hands Shop by type every item type in the catalogue's order, each with a photograph no section before it shows", async () => {
+    const { types } = await readHome()
+
+    // The plate shows the stole. The owl is the stall's one figurine, so it shows again, and no
+    // tray has a photograph.
+    expect(types.map(({ label, images }) => [label, images])).toEqual([
+      ["Stole", [photo("old-stole")]],
+      ["Figurine", [photo("owl")]],
+      ["Tray", []],
+    ])
   })
 
   it("reads no batch while the stall has none, and keeps the store's words", async () => {

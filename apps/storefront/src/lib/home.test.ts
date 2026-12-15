@@ -10,7 +10,7 @@ import { JUST_IN_PIECES, PLATE_PHOTOS, chooseHomePhotos, selectPlate } from "./h
 // tested without a backend. The old store's home.test.ts. Its changes, beside the names of this
 // store: a batch's title names its crafts (ADR 0116); a piece's place is the owner's word, with no
 // confirmation to wait for (ADR 0112), so the case of the confirmed districts is gone; and "How the
-// stall works" comes with slice 46, as does the type rail, whose photographs are chosen already.
+// stall works" comes with slice 46. The type rail is Shop by type, the shop's own row (ADR 0121).
 
 /** A craft of the home, as lib/crafts.ts lists it, with the photographs its tile could show. */
 const row = (handle: CraftHandle, place: string, count: number, photos: string[]): CraftRow => ({

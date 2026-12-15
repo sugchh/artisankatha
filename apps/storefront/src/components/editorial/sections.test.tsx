@@ -16,7 +16,8 @@ import { Plate } from "./plate"
 // store's own words, "Just in at the stall", and the craft tiles. What each shows is worked out
 // before they draw (lib/home.test.ts), so each case hands a section its own. The old store's
 // sections.test.tsx, as far as this store's sections go: its crafts page and craft's page are
-// tested beside their pages, and its type rail and "How the stall works" wait for slice 46.
+// tested beside their pages, its type rail is Shop by type (type-rail.test.tsx), and "How the stall
+// works" waits for slice 46.
 
 // A test has no Next.js router, so a plain link stands in for next/link, and a URL object becomes
 // its path. getImageProps reads the build's image settings, which a test doesn't have, so a
