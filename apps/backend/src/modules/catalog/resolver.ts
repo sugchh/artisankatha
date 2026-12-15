@@ -181,7 +181,7 @@ export function similarTo(piece: ShownPiece, pieces: readonly ShownPiece[]): Sho
     candidate.categories.some((category) => piece.categories.includes(category))
   const sameCategory = others.filter(inCategory)
   const sameCraft = others.filter(
-    (candidate) => !inCategory(candidate) && candidate.craft.handle === piece.craft.handle
+    (candidate) => !inCategory(candidate) && candidate.card.craft.handle === piece.card.craft.handle
   )
   const newest = compare("newest")
   return [...sameCategory.sort(newest), ...sameCraft.sort(newest)].slice(0, SIMILAR_MAX)
@@ -193,7 +193,7 @@ export function productDto(piece: ShownPiece, pieces: readonly ShownPiece[]): Ca
     product: piece.product,
     variants: piece.variants,
     facts: piece.facts,
-    craft: piece.craft,
+    craft: piece.card.craft,
     batch: piece.batch,
     similar: similarTo(piece, pieces).map((similar) => similar.card),
   }
