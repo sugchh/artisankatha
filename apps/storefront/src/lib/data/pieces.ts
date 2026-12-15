@@ -9,12 +9,14 @@ import {
   type IsoDate,
   type CatalogProductDTO,
   type CatalogResultDTO,
+  type CatalogTypeFacetValueDTO,
 } from "@artisankatha/shared"
 import { cacheLife, cacheTag } from "next/cache"
 import { connection } from "next/server"
 import { z } from "zod"
 
-import { toListing, type Listing, type ListingQuery } from "@/lib/catalogue"
+import { cardPiece, toListing, type Listing, type ListingQuery } from "@/lib/catalogue"
+import { liveCraftCount, readLiveCraftRows } from "@/lib/crafts"
 import { selectPlate, type HomePlate } from "@/lib/home"
 import { isNotFound, productPath, readStore, storePath } from "@/lib/medusa/request"
 import {
@@ -72,7 +74,9 @@ type RouteQuery = Omit<ListingQuery, "batch"> & Readonly<{ batch?: string }>
 
 function routeQuery({
   category,
+  in_craft,
   batch,
+  craft = [],
   type = [],
   price = [],
   sort,
@@ -82,8 +86,10 @@ function routeQuery({
     values.filter((value) => value.length <= CATALOG_VALUE_MAX).slice(0, CATALOG_FACET_VALUES_MAX)
   return {
     ...(category === undefined ? {} : { category }),
+    ...(in_craft === undefined ? {} : { in_craft }),
     // A handle longer than a value may be is no batch's, and the route would refuse it.
     ...(batch == null || batch.length > CATALOG_VALUE_MAX ? {} : { batch }),
+    ...(kept(craft).length === 0 ? {} : { craft: kept(craft) }),
     ...(kept(type).length === 0 ? {} : { type: kept(type) }),
     ...(kept(price).length === 0 ? {} : { price: kept(price) }),
     ...(sort === undefined || sort === "newest" ? {} : { sort }),
@@ -110,8 +116,12 @@ export async function readCatalog(query: ListingQuery = {}): Promise<Listing> {
   return toListing(await catalogPage(routeQuery(query)), storeToday())
 }
 
-/** The catalogue route's answer for one query, kept for an hour under the catalogue's tag. */
-async function catalogPage(query: RouteQuery): Promise<CatalogResultDTO> {
+/**
+ * The catalogue route's answer for one query, kept for an hour under the catalogue's tag. readHome
+ * reads its two with this, since the plate needs what no listing shows; every other caller is here.
+ * Whoever calls it waits for the request first.
+ */
+export async function catalogPage(query: RouteQuery): Promise<CatalogResultDTO> {
   "use cache"
   cacheLife("hours")
   cacheTag(CACHE_TAGS.catalog)
@@ -119,31 +129,80 @@ async function catalogPage(query: RouteQuery): Promise<CatalogResultDTO> {
 }
 
 /**
- * The home's plate: the stall's first page, for its newest batch, and that batch's own first page,
- * two entries the shop shares. A batch is read only when the stall has one.
+ * One thing of the stall, for a part that a page can do without: `pick` takes it from the shop's
+ * first page with no filter, the one entry every shopper shares. A read that fails is reported under
+ * its label and gives the fallback, so the page still answers when Medusa doesn't (ADR 0038). The
+ * wait for the request comes before the catch: a build's prerender stops there, and that is no
+ * failure.
  */
-export async function readPlate(): Promise<HomePlate> {
+async function fromStall<T>(
+  label: string,
+  fallback: T,
+  pick: (stall: CatalogResultDTO) => T | Promise<T>
+): Promise<T> {
   await connection()
-  const stall = await catalogPage({})
-  const batch = stall.batches[0]
-  return selectPlate(stall, batch ? await catalogPage({ batch: batch.handle }) : null)
+  try {
+    return await pick(await catalogPage({}))
+  } catch (error) {
+    reportFailure(label, error)
+    return fallback
+  }
 }
 
 /**
  * The shop's newest pieces, for a row under a page that isn't about them: the not-found page's
- * and the empty bag's. They come from the shop's first page, its own cache entry. A read that
- * fails is reported and leaves the row out, so the page still answers when Medusa doesn't. The
- * wait for the request comes before the catch: a build's prerender stops there, and that is no
- * failure.
+ * and the empty bag's. A failed read leaves the row out.
  */
-export async function readNewest(count: number): Promise<Piece[]> {
-  await connection()
-  try {
-    return (await readCatalog()).cards.slice(0, count)
-  } catch (error) {
-    reportFailure("newest_pieces_unavailable", error)
-    return []
-  }
+export function readNewest(count: number): Promise<readonly Piece[]> {
+  return fromStall("newest_pieces_unavailable", [], ({ cards }) => {
+    const today = storeToday()
+    return cards.slice(0, count).map((card) => cardPiece(card, today))
+  })
+}
+
+/**
+ * How many of a craft's pieces are for sale, for a piece's page: the craft passage's count, and a
+ * sold piece's way on. A failed read gives none.
+ */
+export function readCraftCount(handle: string): Promise<number | null> {
+  return fromStall<number | null>("craft_count_unavailable", null, (stall) =>
+    liveCraftCount(stall, handle)
+  )
+}
+
+/**
+ * The item types with pieces for sale, for the Shop by type rail: the whole stall's, most sold
+ * first, in the order the backend counts (ADR 0110), so a filtered shop and each kind of piece show
+ * the same ones. A failed read leaves the rail out.
+ */
+export function readItemTypes(): Promise<readonly CatalogTypeFacetValueDTO[]> {
+  return fromStall("item_types_unavailable", [], ({ facets }) => facets.type)
+}
+
+/** A craft as the menu's row shows it: plain data, since the browser draws the menu. */
+export type MenuCraft = Readonly<{
+  handle: string
+  name: string
+  /** Its home district, or null for a craft whose district no source records. */
+  district: string | null
+  /** The address of its newest piece's photograph, or null when none of its pieces has one. */
+  photo: string | null
+}>
+
+/**
+ * The crafts with pieces for sale, for the menu, most sold first. Every page's header asks. A failed
+ * read leaves the crafts out of the menu.
+ */
+export function readMenuCrafts(): Promise<readonly MenuCraft[]> {
+  return fromStall("menu_crafts_unavailable", [], async (stall) => {
+    const rows = await readLiveCraftRows(stall)
+    return rows.map(({ craft, district, images }) => ({
+      handle: craft.handle,
+      name: craft.name,
+      district,
+      photo: images[0]?.url ?? null,
+    }))
+  })
 }
 
 /** A piece the shop lists, as the sitemap reads it: its handle and its stock's state. */
@@ -207,7 +266,7 @@ export async function readPiece(handle: string): Promise<PieceDetail | null> {
  * stock line is for everyone; a handle of the wrong shape costs none. A read that fails is
  * reported and gives no count: the page's stock line falls back to the product route's cached
  * answer (ADR 0114), the buy row keeps Add to bag, and the stall still decides at the press. The
- * wait for the request comes before the catch, as in readNewest.
+ * wait for the request comes before the catch, as in fromStall.
  */
 export async function readAvailable(handle: string): Promise<LiveStock> {
   if (!isHandle(handle)) return new Map()
@@ -249,4 +308,15 @@ export async function readStock(variantIds: readonly string[]): Promise<LiveStoc
     reportFailure("stock_read_failed", error)
     return new Map()
   }
+}
+
+/**
+ * The home's plate: the stall's first page, for its newest batch, and that batch's own first page,
+ * two entries the shop shares. A batch is read only when the stall has one.
+ */
+export async function readPlate(): Promise<HomePlate> {
+  await connection()
+  const stall = await catalogPage({})
+  const batch = stall.batches[0]
+  return selectPlate(stall, batch ? await catalogPage({ batch: batch.handle }) : null)
 }
