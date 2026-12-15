@@ -41,18 +41,22 @@ const GIFTS: NavItem = {
   href: { pathname: "/shop", query: { price: LOWEST_BAND.key } },
 }
 
-/**
- * The navigation, in order: the header's row from 768 px. The old store's also holds Crafts of
- * India and the Blog, before the gifts. Each joins with its page, so no link leads to a page this
- * store doesn't build yet (ADR 0041).
- */
-export const PRIMARY_NAV: readonly NavItem[] = [NEW_IN, ...KINDS, GIFTS]
+/** Crafts of India: the crafts' page, whose section holds each craft's own page. */
+export const CRAFTS_OF_INDIA: NavItem = {
+  label: "Crafts of India",
+  href: { pathname: "/crafts" },
+  section: "/crafts/",
+}
 
 /**
- * The menu's rows: the navigation's own, today. Crafts of India will join the navigation and stay
- * out of these rows, because it heads the menu's list of crafts.
+ * The navigation, in order: the header's row from 768 px. The old store's also holds the Blog,
+ * after Crafts of India. It joins with its page, so no link leads to a page this store doesn't
+ * build yet (ADR 0041).
  */
-export const MENU_NAV: readonly NavItem[] = PRIMARY_NAV
+export const PRIMARY_NAV: readonly NavItem[] = [NEW_IN, ...KINDS, CRAFTS_OF_INDIA, GIFTS]
+
+/** The menu's rows: the navigation's without Crafts of India, which heads the menu's crafts. */
+export const MENU_NAV: readonly NavItem[] = PRIMARY_NAV.filter((item) => item !== CRAFTS_OF_INDIA)
 
 /** A step of a page's trail: the page's name, and its path. */
 export type Crumb = Readonly<{ name: string; path: string }>
@@ -61,10 +65,17 @@ export type Crumb = Readonly<{ name: string; path: string }>
 export const CRUMBS = {
   home: { name: "Home", path: "/" },
   shop: { name: "All pieces", path: "/shop" },
+  crafts: { name: CRAFTS_OF_INDIA.label, path: "/crafts" },
 } as const satisfies Record<string, Crumb>
 
 /** A kind of piece as a step of a trail: its name, and its page's path. */
 export const categoryCrumb = (category: Readonly<{ name: string; handle: string }>): Crumb => ({
   name: category.name,
   path: `${CRUMBS.shop.path}/${category.handle}`,
+})
+
+/** A craft as a step of a trail: its name, and its page's path. */
+export const craftCrumb = (craft: Readonly<{ name: string; handle: string }>): Crumb => ({
+  name: craft.name,
+  path: `${CRUMBS.crafts.path}/${craft.handle}`,
 })

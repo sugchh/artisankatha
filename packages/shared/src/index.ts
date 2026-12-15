@@ -197,6 +197,7 @@ export {
   formatDay,
   formatDayRange,
   formatDayWithWeekday,
+  formatFullDate,
   istDate,
   type CourierEstimate,
   type DeliveryPromise,

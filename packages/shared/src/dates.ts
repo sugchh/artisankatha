@@ -103,6 +103,11 @@ export function formatShortDay(date: IsoDate): string {
   return DAY_AND_SHORT_MONTH.format(new Date(parseDate(date))).replace(" ", "\u00a0")
 }
 
+/** A day with its year, "28 September 2026", the day and the month joined as `formatDay` joins them. */
+export function formatFullDate(date: IsoDate): string {
+  return `${formatDay(date)} ${date.slice(0, 4)}`
+}
+
 const WEEKDAY = new Intl.DateTimeFormat("en-IN", { weekday: "long", timeZone: "UTC" })
 
 /** A day with its weekday, "Friday 2 October", as a sentence writes a delivery day. */

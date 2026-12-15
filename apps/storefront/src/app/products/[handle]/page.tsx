@@ -1,22 +1,33 @@
 import { formatINR } from "@artisankatha/shared"
 import type { Metadata } from "next"
+import Link from "next/link"
 import { notFound } from "next/navigation"
 
 import { AddToBag } from "@/components/commerce/add-to-bag"
-import { categoryCrumb, CRUMBS } from "@/components/layout/navigation"
+import { ChalkAside } from "@/components/editorial/chalk-aside"
+import { categoryCrumb, craftCrumb, CRUMBS } from "@/components/layout/navigation"
 import { PageBreadcrumb } from "@/components/layout/page-breadcrumb"
 import { AboutPiece } from "@/components/piece/about-piece"
+import { CraftPassage } from "@/components/piece/craft-passage"
 import { DeliveryCheck } from "@/components/piece/delivery-check"
 import { DispatchLineView } from "@/components/piece/dispatch-line"
 import { OptionPicker } from "@/components/piece/option-picker"
 import { PieceGallery } from "@/components/piece/piece-gallery"
 import { SimilarPieces } from "@/components/piece/similar-pieces"
+import { SoldNoteView } from "@/components/piece/sold-note"
 import { StockLineView } from "@/components/piece/stock-line"
 import { buyRow } from "@/lib/bag"
 import { cardPiece } from "@/lib/catalogue"
+import { readCraftContent } from "@/lib/content"
 import { fullStop } from "@/lib/copy"
 import { readBag } from "@/lib/data/bag"
-import { readAvailable, readPiece, readProduct, storeToday } from "@/lib/data/pieces"
+import {
+  readAvailable,
+  readCraftCount,
+  readPiece,
+  readProduct,
+  storeToday,
+} from "@/lib/data/pieces"
 import { env } from "@/lib/env"
 import { pageContainer } from "@/lib/layout"
 import { stockLine } from "@/lib/piece"
@@ -28,8 +39,10 @@ import {
   liveVariants,
   optionLine,
   optionGroups,
+  provenance,
   selectVariant,
   serviceLine,
+  soldNote,
 } from "@/lib/product"
 import { productMetadata } from "@/lib/seo/canonical"
 import { JsonLd, productJsonLd } from "@/lib/seo/json-ld"
@@ -44,13 +57,16 @@ type Props = Readonly<{
 // line level with the photograph's top: under the trail's 44 px and the 16 px after it (ADR 0070).
 const GALLERY_CELL = "lg:col-span-6 lg:row-start-1"
 const RECORD_CELL = "mt-8 lg:col-span-6 lg:row-start-2"
+// Below 1,024 px the page is one column.
+const BUY_COLUMN =
+  "mt-8 max-w-measure lg:col-span-6 lg:col-start-7 lg:row-span-2 lg:row-start-1 lg:mt-15"
 // The buy column stays in view while the gallery and the record scroll, 24 px under the top of
 // the screen, on a screen tall enough to hold it (55.5rem). When the header's row is pinned
-// (slice 23), the column stops 24 px under the row. Below 1,024 px the page is one column.
-// "Similar pieces" comes after the grid, never inside it: a sticky box stays in view only while the
-// box that holds it is on screen, so inside the grid the column would stand over the row's cards.
-const BUY_COLUMN =
-  "mt-8 max-w-measure lg:col-span-6 lg:col-start-7 lg:row-span-2 lg:row-start-1 lg:mt-15 lg:self-start lg:top-6 lg:[@media(min-height:55.5rem)]:sticky"
+// (slice 23), the column stops 24 px under the row. A sold piece's column holds its record too, so
+// it scrolls with the page. "Similar pieces" comes after the grid, never inside it: a sticky box
+// stays in view only while the box that holds it is on screen, so inside the grid the column would
+// stand over the row's cards.
+const IN_VIEW = "lg:self-start lg:top-6 lg:[@media(min-height:55.5rem)]:sticky"
 
 // Nothing of this page shows before its reads answer, so it may block (ADR 0048).
 export const instant = false
@@ -68,13 +84,18 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 /**
  * A piece's own page, from the catalogue's product route (ADR 0114): its trail and photographs,
- * its name, the price of the variant `?variant=` names, an assorted design's note, the option
- * picker, the stock and dispatch lines, the buy row and its terms, the delivery check, then its
- * story and facts, then "Similar pieces". The page asks for the piece, the bag and the stock side by side: the bag and
- * the stock at each request, the piece from the cache. It reads each variant's stock once, as it
- * stands now (liveVariants), and chooses, picks and states from that. A variant the stall has none
- * of shows no buy row, as in the old store (ADR 0077), and no delivery check. The check is an island
- * that asks the backend when the shopper presses Check, so the page reads nothing more for it.
+ * its name, its craft and place, the price of the variant `?variant=` names, an assorted design's
+ * note, the option picker, the stock and dispatch lines, the buy row and its terms, the delivery
+ * check, then its story and facts, then the passage on its craft, then "Similar pieces". The page
+ * asks for the piece, the bag and the stock side by side: the bag and the stock at each request, the
+ * piece from the cache. It reads each variant's stock once, as it stands now (liveVariants), and
+ * chooses, picks and states from that. A variant the stall has none of shows no buy row, as in the
+ * old store (ADR 0077), and no delivery check. The check is an island that asks the backend when the
+ * shopper presses Check, so the page reads nothing more for it.
+ *
+ * Once every variant has sold the page leads with that, over the price in dust, and then with the
+ * way on to the craft's other pieces; its story and facts follow in the same column. It has nothing
+ * to buy and no passage on its craft, since the note leads there (DESIGN.md, "A sold piece's page").
  */
 export default async function PiecePage({ params, searchParams }: Props) {
   const [{ handle }, search] = await Promise.all([params, searchParams])
@@ -84,7 +105,7 @@ export default async function PiecePage({ params, searchParams }: Props) {
     readAvailable(handle),
   ])
   if (!piece) notFound()
-  const { product, facts } = piece
+  const { product, facts, craft } = piece
   const variants = liveVariants(piece, stock)
   const selected = selectVariant(variants, search.variant)
   const line = stockLine(selected.available_quantity, facts.stock_nature)
@@ -94,12 +115,38 @@ export default async function PiecePage({ params, searchParams }: Props) {
   const price = formatINR(selected.price_paise)
   const option = optionLine(piece, selected)
   const today = storeToday()
+  // A stock read that failed keeps the buy row, whatever the cached answer said (ADR 0114).
+  const sold = !row && variants.every((variant) => variant.availability === "sold_out")
+  const [content, craftCount] = await Promise.all([
+    sold ? null : readCraftContent(craft.handle),
+    readCraftCount(craft.handle),
+  ])
+  const note = sold ? soldNote(craft, craftCount) : null
   // The trail ends at the piece's kind, since the h1 names the piece.
   const trail = [
     CRUMBS.home,
     CRUMBS.shop,
     ...(product.category ? [categoryCrumb(product.category)] : []),
   ]
+  // What both columns say the same: what the piece is called, and its craft and place.
+  const named = (
+    <>
+      {product.subtitle ? <p className="mt-2 text-body text-dust">{product.subtitle}</p> : null}
+      <p className="mt-4">
+        <Link href={{ pathname: craftCrumb(craft).path }} className="font-bold">
+          {craft.name}
+        </Link>
+        {provenance(facts)}
+      </p>
+    </>
+  )
+  // Every price the store shows includes GST (ADR 0117).
+  const gst = <span className="text-small text-dust">incl. GST</span>
+  const assorted =
+    facts.is_assorted && facts.assorted_note ? (
+      <p className="mt-3 text-body text-kajal">{fullStop(facts.assorted_note)}</p>
+    ) : null
+  const about = <AboutPiece description={product.description} rows={aboutRows(facts)} />
   return (
     <div className={`${pageContainer} py-12`}>
       <JsonLd data={productJsonLd(piece, stock, env().public.siteUrl)} />
@@ -113,47 +160,64 @@ export default async function PiecePage({ params, searchParams }: Props) {
             />
           </div>
         </div>
-        <div className={BUY_COLUMN}>
-          <h1 className="text-h1">{product.title}</h1>
-          {product.subtitle ? <p className="mt-2 text-body text-dust">{product.subtitle}</p> : null}
-          {/* Every price the store shows includes GST (ADR 0117). */}
-          <p className="mt-6 flex flex-wrap items-baseline gap-x-2">
-            <span className="text-price tabular-nums">{price}</span>{" "}
-            <span className="text-small text-dust">incl. GST</span>
-          </p>
-          {option ? (
-            // A choice keeps the page's place and changes the price: said once it has, as a status.
-            <p role="status" className="sr-only">{`${price}. ${fullStop(option)}`}</p>
-          ) : null}
-          {facts.is_assorted && facts.assorted_note ? (
-            <p className="mt-3 text-body text-kajal">{fullStop(facts.assorted_note)}</p>
-          ) : null}
-          {groups.length > 0 ? (
-            <OptionPicker groups={groups} handle={product.handle} className="mt-6" />
-          ) : null}
-          {line ? <StockLineView line={line} /> : null}
-          {dispatch ? <DispatchLineView line={dispatch} /> : null}
-          {row ? (
-            <>
-              <AddToBag
-                {...row}
-                handle={product.handle}
-                variantId={selected.id}
-                price={price}
-                barLine={buyBarLine(piece, selected)}
-                terms={serviceLine(facts)}
-              />
-              {/* Keyed on the variant, so another choice starts with no answer of the last one. */}
-              <div className="mt-6">
-                <DeliveryCheck key={selected.id} handle={product.handle} variantId={selected.id} />
-              </div>
-            </>
-          ) : null}
-        </div>
-        <div className={RECORD_CELL}>
-          <AboutPiece description={product.description} rows={aboutRows(facts)} />
-        </div>
+        {sold ? (
+          <div className={BUY_COLUMN}>
+            <h1 className="text-h1">{product.title}</h1>
+            {named}
+            {line ? <StockLineView line={line} className="mt-6" /> : null}
+            <p className="mt-3 flex flex-wrap items-baseline gap-x-2">
+              <span className="font-bold text-dust tabular-nums">{price}</span> {gst}
+            </p>
+            {assorted}
+            {note ? <SoldNoteView note={note} path={craftCrumb(craft).path} /> : null}
+            <div className="mt-8">{about}</div>
+          </div>
+        ) : (
+          <>
+            <div className={`${BUY_COLUMN} ${IN_VIEW}`}>
+              <ChalkAside state="piecePage" />
+              <h1 className="mt-2 text-h1">{product.title}</h1>
+              {named}
+              <p className="mt-6 flex flex-wrap items-baseline gap-x-2">
+                <span className="text-price tabular-nums">{price}</span> {gst}
+              </p>
+              {option ? (
+                // A choice keeps the page's place and changes the price: said once it has, as a
+                // status.
+                <p role="status" className="sr-only">{`${price}. ${fullStop(option)}`}</p>
+              ) : null}
+              {assorted}
+              {groups.length > 0 ? (
+                <OptionPicker groups={groups} handle={product.handle} className="mt-6" />
+              ) : null}
+              {line ? <StockLineView line={line} /> : null}
+              {dispatch ? <DispatchLineView line={dispatch} /> : null}
+              {row ? (
+                <>
+                  <AddToBag
+                    {...row}
+                    handle={product.handle}
+                    variantId={selected.id}
+                    price={price}
+                    barLine={buyBarLine(piece, selected)}
+                    terms={serviceLine(facts)}
+                  />
+                  {/* Keyed on the variant, so another choice starts with no answer of the last. */}
+                  <div className="mt-6">
+                    <DeliveryCheck
+                      key={selected.id}
+                      handle={product.handle}
+                      variantId={selected.id}
+                    />
+                  </div>
+                </>
+              ) : null}
+            </div>
+            <div className={RECORD_CELL}>{about}</div>
+          </>
+        )}
       </div>
+      {content ? <CraftPassage craft={craft} content={content} count={craftCount} /> : null}
       <SimilarPieces pieces={piece.similar.map((card) => cardPiece(card, today))} />
     </div>
   )
