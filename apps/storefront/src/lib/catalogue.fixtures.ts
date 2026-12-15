@@ -134,6 +134,7 @@ export const catalogue = (over: Partial<CatalogResultDTO> = {}): CatalogResultDT
   facets: { craft: [], type: [], price: [] },
   batches: [],
   applied: {
+    q: null,
     category: null,
     batch: null,
     in_craft: null,
@@ -142,6 +143,7 @@ export const catalogue = (over: Partial<CatalogResultDTO> = {}): CatalogResultDT
     price: [],
     sort: "newest",
   },
+  did_you_mean: null,
   ...over,
 })
 
@@ -187,5 +189,6 @@ export const listing = (cards: readonly Piece[] = [], over: Partial<Listing> = {
   page_count: Math.ceil((over.total ?? cards.length) / 24),
   facets: { craft: [], type: [], price: [] },
   batches: [],
+  did_you_mean: null,
   ...over,
 })

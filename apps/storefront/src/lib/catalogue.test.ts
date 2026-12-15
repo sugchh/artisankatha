@@ -65,6 +65,7 @@ describe("toListing", () => {
           facets,
           batches,
           applied: {
+            q: null,
             category: null,
             batch: null,
             in_craft: null,
@@ -73,6 +74,7 @@ describe("toListing", () => {
             price: [],
             sort: "newest",
           },
+          did_you_mean: "Kantha",
         },
         TODAY
       )
@@ -84,6 +86,7 @@ describe("toListing", () => {
       page_count: 1,
       facets,
       batches,
+      did_you_mean: "Kantha",
     })
   })
 })

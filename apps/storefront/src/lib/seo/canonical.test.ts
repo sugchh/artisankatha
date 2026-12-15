@@ -11,6 +11,7 @@ import {
   metaDescription,
   openGraphImage,
   productMetadata,
+  searchMetadata,
   urlRule,
 } from "./canonical"
 
@@ -20,8 +21,8 @@ vi.mock("@/lib/env", () => ({ env: () => ({ public: { siteUrl: "https://artisank
 // piece's metadata. The old repo's test, brought in lesson 98 with two changes (ADR 0104): its
 // pieces are the store's own (lib/piece.fixtures.ts) in place of the old catalogue answer, and a
 // card is 1,200 px wide, the size of Next.js's own list nearest a large card's. The cases of pages
-// that come later wait for them: the search page (slice 42), a piece's reviews
-// (75), and the image loader of the deployed store (33). Their bodies name what those slices bring
+// that come later wait for them: a piece's reviews (slice 75) and the image loader of the deployed
+// store (33). Their bodies name what those slices bring
 // under @ts-expect-error, since it doesn't exist yet.
 
 describe("urlRule", () => {
@@ -169,13 +170,11 @@ describe("craftPhoto", () => {
 })
 
 describe("searchMetadata", () => {
-  it.skip("slice 42: echoes the term or names the page, and is never indexed while its links are followed", () => {
-    // @ts-expect-error slice 42 brings searchMetadata
+  it("echoes the term or names the page, and is never indexed while its links are followed", () => {
     expect(searchMetadata("kantha stole")).toEqual({
       title: "Pieces matching kantha stole",
       robots: { index: false, follow: true },
     })
-    // @ts-expect-error slice 42 brings searchMetadata
     expect(searchMetadata(null)).toEqual({
       title: "Search the stall",
       robots: { index: false, follow: true },
