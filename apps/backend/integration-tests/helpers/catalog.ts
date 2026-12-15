@@ -132,12 +132,14 @@ export async function catalogFixture(container: MedusaContainer): Promise<Catalo
 }
 
 /**
- * The facts of a piece that passes every rule of the gate: a Kantha saree with what it comes
- * with, its material, its size, and the note of its one photograph.
+ * The facts of a piece that passes every rule of the gate: a Kantha saree from Birbhum with what
+ * it comes with, its material, its size, and the note of its one photograph.
  */
 export function completeDetails(imageId: string): ProductDetailsInput {
   return {
     craft_key: "kantha",
+    state_code: "in-wb",
+    district: "Birbhum",
     whats_included: { items: [{ quantity: 1, item: "saree" }], excludes: ["blouse piece"] },
     stock_nature: "small_batch",
     dispatch_days_min: 1,

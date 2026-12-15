@@ -72,7 +72,6 @@ medusaIntegrationTestRunner({
       const handlesOf = (result: CatalogResultDTO) => result.cards.map((card) => card.handle)
       const dokraDetails: Partial<ProductDetailsInput> = {
         craft_key: "dokra",
-        // @ts-expect-error slice 41 brings a piece's place
         district: "Bankura",
         whats_included: { items: [{ quantity: 1, item: "owl figurine" }], excludes: [] },
         materials: ["brass"],
@@ -376,7 +375,7 @@ medusaIntegrationTestRunner({
         ).toBe(400)
       })
 
-      it.skip("slice 41: serves the product page DTO with public facts, similar pieces and no sources", async () => {
+      it("serves the product page DTO with public facts, similar pieces and no sources", async () => {
         const data = await ok("/store/catalog/products/indigo-kantha-saree")
 
         const dto: CatalogProductDTO = CatalogProductResponse.parse(data)
@@ -515,11 +514,10 @@ medusaIntegrationTestRunner({
         })
       })
 
-      it.skip("slice 41: keeps one details row per product across saves, and the next read shows the change", async () => {
+      it("keeps one details row per product across saves, and the next read shows the change", async () => {
         await upsertProductDetailsWorkflow(container).run({
           input: {
             product_id: shown.product_id,
-            // @ts-expect-error slice 41 brings a piece's place
             details: { ...completeDetails(shown.image_id), district: "Bolpur, Birbhum" },
           },
         })
@@ -531,11 +529,10 @@ medusaIntegrationTestRunner({
           filters: { product_id: shown.product_id },
         })
         expect(rows).toHaveLength(1)
-        // The district's column comes with a later slice, so Medusa's generated types don't have
-        // it yet: read loosely, the line type-checks with and without those types.
+        // Medusa writes a new column's type as the backend starts: read loosely, the line
+        // type-checks before that start too.
         expect((rows[0] as { district?: unknown } | undefined)?.district).toBe("Bolpur, Birbhum")
         const { data } = await get("/store/catalog/products/indigo-kantha-saree")
-        // @ts-expect-error slice 41 brings a piece's place
         expect(CatalogProductResponse.parse(data).facts.district).toBe("Bolpur, Birbhum")
 
         // The save is the piece's latest change, so its card carries the

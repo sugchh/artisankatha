@@ -117,6 +117,8 @@ medusaIntegrationTestRunner({
           id: saree.product_id,
           handle: "kantha-saree",
           title: "Kantha saree",
+          craft: { handle: "kantha", name: "Kantha" },
+          district: "Birbhum",
           // The photograph's own words from its note (ADR 0114).
           image: {
             url: "https://media.example/kantha-saree-1.webp",
@@ -321,6 +323,10 @@ medusaIntegrationTestRunner({
         ])
         expect(dto.facts).toEqual({
           craft_key: "kantha",
+          state_code: "in-wb",
+          state_name: "West Bengal",
+          district: "Birbhum",
+          cluster: null,
           whats_included: { items: [{ quantity: 1, item: "saree" }], excludes: ["blouse piece"] },
           is_assorted: false,
           assorted_note: null,
