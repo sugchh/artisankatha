@@ -29,7 +29,8 @@ jest.setTimeout(180_000)
 // The old store's file. The backend keeps a copy of the shown pieces (ADR 0110), which Medusa's
 // events make it forget, after the Admin route answers, so each check of the catalogue waits up to
 // ten seconds for the change to show. A saved fact is the owner's word (ADR 0112), so filling in
-// the making method, with no source, is what shows the claimed saree again.
+// the making method, with no source, is what shows the claimed saree again. The store's own case is
+// the piece with no district.
 
 medusaIntegrationTestRunner({
   moduleName: "catalog-gate",
@@ -177,6 +178,27 @@ medusaIntegrationTestRunner({
         await admin(`/admin/products/${piece.product_id}`, { handle: "kantha-stole" })
         await expectShown("kantha-stole")
         expect(await pageStatus("kantha-stole")).toBe(200)
+      })
+
+      it("hides a piece saved with no district, naming it, and shows it once the district is typed", async () => {
+        const piece = pieces["kantha-stole"]!
+        const save = (district: string | null) =>
+          upsertProductDetailsWorkflow(container).run({
+            input: {
+              product_id: piece.product_id,
+              details: { ...completeDetails(piece.image_id), district },
+            },
+          })
+        await save(null)
+
+        await expectHidden("kantha-stole")
+        expect(await readiness("kantha-stole")).toMatchObject({
+          verdict: "published_but_hidden",
+          blockers: [{ code: "district_missing", message: "The district is not set" }],
+        })
+
+        await save("Birbhum")
+        await expectShown("kantha-stole")
       })
 
       it("hides a one-of-a-kind piece raised to 3 in stock at the warehouse", async () => {
