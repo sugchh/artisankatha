@@ -19,9 +19,12 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - Every price includes GST, and the checkout names it by each piece's GST rate class: CGST and SGST for a parcel to West Bengal, where the stock is, and IGST elsewhere; delivery at the highest rate among the pieces in the bag. What a shopper pays doesn't change. A piece's page says "incl. GST" beside its price, and an order's sums end "Prices include taxes."
 - Admin's facts form takes a piece's GST rate class, and a piece without one stays hidden from the store. The seed gives each of its pieces the old store's class.
 - Admin refuses a promotion whose discount on the pieces doesn't include taxes, with how to make one that does, and keeps nothing of it. Free delivery is taken as Admin sends it.
+- A piece's page checks delivery to a PIN code: when the parcel should arrive, a PIN no courier serves, and when cash on delivery isn't offered there. The answer asks Shiprocket, and keeps the PIN when it can't.
+- At the checkout the PIN code fills in the city and the state, and the Delivery panel shows the days the parcel should arrive between. Cash on delivery is offered once the PIN is answered for the bag, and names its reason when it isn't.
 
 ### Changed
 
+- A cash order, and every payment, is refused for a PIN code no courier serves. When Shiprocket can't be reached, paying online goes on without dates and cash on delivery waits.
 - The backend runs Medusa 2.23.1, so Admin draws with React 19 and no longer carries React Router's three advisories.
 - `setup-store` makes the store from the business record: it names the sales channel and the publishable key "ArtisanKatha Storefront", writes only what is missing, and ends by printing `MEDUSA_PUBLISHABLE_KEY=…`. With `-- --check` it writes nothing, names what a run would make, and exits 1 while anything is missing. In production it refuses to invent a warehouse and says what to enter in Admin.
 - `setup-store` makes rupee prices tax-inclusive, for the currency and the region India, and puts India's tax region on the store's GST provider.

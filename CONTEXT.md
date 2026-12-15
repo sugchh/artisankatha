@@ -30,6 +30,10 @@ _Avoid_: Layout, chrome, template
 The one person with full access to Admin, who runs the store day to day. Today the operator is the owner.
 _Avoid_: Admin user, staff, merchant
 
+**Store switches**:
+The only business values the operator changes without a release, in the store's metadata in Admin: whether ordering is paused, the date it is paused until, and the dispatch holidays.
+_Avoid_: Store settings, feature flags, maintenance mode
+
 **Fake**:
 A small server of the tests' own that answers in place of an outside service: Razorpay, Shiprocket, Google's sign-in or Cloudflare's Turnstile check. Only tests talk to a fake. The store that the owner runs talks to the real service, and production refuses a fake.
 _Avoid_: Mock server, stub, demo mode, sandbox
@@ -110,6 +114,10 @@ _Avoid_: Shipping method, shipping rate
 The buyer pays the courier when the parcel comes. The store takes it for an order of up to ₹5,000.
 _Avoid_: COD in copy, pay later
 
+**Cash-on-delivery offer**:
+Whether a bag is offered cash on delivery before the shopper's details are saved: the business record offers it, every piece allows it, the total is within the ceiling and the courier collects cash at the PIN code. The phone is checked when the order is placed, not here, since the delivery check runs while the shopper is still typing it. Before any PIN code is known, the bag's own part of it (the record, the pieces and the ceiling) is what the bag and the checkout say.
+_Avoid_: COD eligibility for the delivery check's answer, COD check
+
 **Customer account**:
 A shopper's registered identity. The checkout needs one, and browsing and the bag don't. Every order belongs to the account that placed it.
 _Avoid_: User, login, profile
@@ -129,3 +137,33 @@ _Avoid_: Shipping state, buyer's state
 **Supply type**:
 Intra-state when the place of supply is the warehouse's state, where the GST is CGST and SGST at half the rate each; inter-state otherwise, where it is one IGST line.
 _Avoid_: Local or national tax
+
+### Delivery
+
+**Warehouse**:
+The one place pieces ship from: the store's first stock location, whose address is the courier's pickup address, whose PIN code starts every delivery promise and whose state decides how GST splits. The operator enters it before the store sells; development runs on a demo address.
+_Avoid_: Fulfilment centre, studio or shop when the shipping origin is meant, location on its own
+
+**Dispatch day**:
+A day the store hands parcels to the courier: Monday to Saturday, minus the holidays the operator enters in the store switches. The dispatch lead time counts only these days; the delivery window counts every day.
+_Avoid_: Business day, working day when the courier's calendar is meant
+
+**Dispatch lead time**:
+The range of dispatch days between an order and its dispatch, declared for each piece: short for a piece ready to ship, longer for one made to order.
+_Avoid_: Processing time, handling time, delivery time
+
+**Delivery window**:
+The days within which a parcel should reach the buyer: from the dispatch date plus the courier's shortest estimate, to the date plus its longest and the festive buffer.
+_Avoid_: ETA, expected delivery date when a single date is implied
+
+**Delivery promise**:
+The dispatch-by date and the delivery window for a piece or a bag at a PIN code, counted from the warehouse's next dispatch day. There is none while the courier gives no estimate.
+_Avoid_: Estimate, SLA, per-page delivery date
+
+**Delivery check**:
+The form on a piece's page that takes a delivery PIN code and answers, in words, the delivery window for that piece (its own dispatch lead time counted) and whether cash on delivery is available there, or that the PIN code can't be served yet. It keeps no PIN code between pages.
+_Avoid_: Serviceability check, pincode widget, ETA calculator
+
+**Serviceability**:
+Whether a courier delivers to a PIN code from the warehouse, and whether one collects cash on delivery there, as Shiprocket answers it. When Shiprocket can't be asked, paying online is assumed possible and cash on delivery is not.
+_Avoid_: Coverage, deliverability, pin check
