@@ -12,7 +12,7 @@ import {
   type CatalogTypeFacetValueDTO,
 } from "@artisankatha/shared"
 
-import type { ShownPiece } from "./shape"
+import type { Catalogue, ShownPiece } from "./shape"
 
 // The catalogue's answers, worked out over the pieces of one load: pure functions, so a route
 // reads the pieces once and these filter, count, sort and cut a page (ADR 0110), or pick one
@@ -22,7 +22,7 @@ import type { ShownPiece } from "./shape"
 // search joins these with slice 42.
 
 type Facet = "craft" | "type" | "price"
-type FacetValue = Readonly<{ key: string; label: string }>
+type FacetValue = Readonly<{ key: string; label: string; plural?: string | null }>
 
 /**
  * One definition for each facet: the value a piece holds, which the filter and the counts both
@@ -59,15 +59,13 @@ function inScope(piece: ShownPiece, query: CatalogQueryInput): boolean {
   return query.category === undefined || piece.categories.includes(query.category)
 }
 
-/** A value of a facet: the listing's pieces that hold it, and those it counts. */
-type Tally = { value: FacetValue; held: ShownPiece[]; counted: ShownPiece[] }
+/** A value of a facet, with the listing's pieces that it counts. */
+type Tally = { value: FacetValue; counted: ShownPiece[] }
 
 /**
  * A facet's values, each with the pieces it would show under every other facet's filter but not
  * its own, so a ticked value never hides its neighbours' counts. A value that any piece in the
- * listing holds stays, at zero when the other filters leave it none. The value most pieces hold
- * comes first, whatever the filters, then the rest by name, so no value moves while the shopper
- * narrows the listing.
+ * listing holds stays, at zero when the other filters leave it none.
  */
 function tallyFacet(
   scoped: readonly ShownPiece[],
@@ -79,27 +77,45 @@ function tallyFacet(
   for (const piece of scoped) {
     const value = FACETS[facet](piece)
     if (value === null) continue
-    const tally = tallies.get(value.key) ?? { value, held: [], counted: [] }
-    tally.held.push(piece)
+    const tally = tallies.get(value.key) ?? { value, counted: [] }
     if (others.every((other) => passes(piece, other, query))) tally.counted.push(piece)
     tallies.set(value.key, tally)
   }
-  return [...tallies.values()].sort(
-    (a, b) => b.held.length - a.held.length || a.value.label.localeCompare(b.value.label, "en")
+  return [...tallies.values()]
+}
+
+/**
+ * The crafts or the item types in the one order every list of them keeps: the most sold first, then
+ * the one with the most pieces for sale in the whole stall, then by name. A listing's scope and
+ * filters change none of the three, so no value moves as the shopper narrows a listing, and two
+ * listings side by side say nothing of what sold.
+ */
+function mostSoldFirst(
+  tallies: Tally[],
+  facet: "craft" | "type",
+  { pieces, sold }: Catalogue
+): Tally[] {
+  const forSale = new Map<string, number>()
+  for (const piece of pieces) {
+    const value = isSold(piece) ? null : FACETS[facet](piece)
+    if (value) forSale.set(value.key, (forSale.get(value.key) ?? 0) + 1)
+  }
+  const soldOf = ({ value }: Tally) => sold[facet][value.key] ?? 0
+  const forSaleOf = ({ value }: Tally) => forSale.get(value.key) ?? 0
+  return tallies.sort(
+    (a, b) =>
+      soldOf(b) - soldOf(a) ||
+      forSaleOf(b) - forSaleOf(a) ||
+      a.value.label.localeCompare(b.value.label, "en")
   )
 }
 
-/** A value with its count. */
 const facetValue = ({ value: { key, label }, counted }: Tally): CatalogFacetValueDTO => ({
   key,
   label,
   count: counted.length,
 })
 
-/**
- * A value with the first photographs of the pieces it counts, the newest first as the listing's
- * pieces come, a piece without one passed over.
- */
 const photoFacetValue = (tally: Tally): CatalogPhotoFacetValueDTO => ({
   ...facetValue(tally),
   images: tally.counted
@@ -107,10 +123,9 @@ const photoFacetValue = (tally: Tally): CatalogPhotoFacetValueDTO => ({
     .slice(0, CATALOG_FACET_PHOTOS),
 })
 
-/** An item type's value with its photographs and its plural, which each of its pieces carries. */
 const typeFacetValue = (tally: Tally): CatalogTypeFacetValueDTO => ({
   ...photoFacetValue(tally),
-  plural: tally.held[0]?.type?.plural ?? null,
+  plural: tally.value.plural ?? null,
 })
 
 /** The price facet: the four bands in price order, each with its count, at zero too. */
@@ -168,16 +183,16 @@ function compare(sort: CatalogQueryInput["sort"]): (a: ShownPiece, b: ShownPiece
  * cards. The facets count over the same pieces before their filters. The batches are the whole
  * stall's, whatever the scope, so the home finds the newest from any listing.
  */
-export function resolveCatalog(
-  pieces: readonly ShownPiece[],
-  query: CatalogQueryInput
-): CatalogResultDTO {
+export function resolveCatalog(catalogue: Catalogue, query: CatalogQueryInput): CatalogResultDTO {
+  const { pieces } = catalogue
   // Newest first before anything reads them, so a facet's first photographs are its newest pieces'.
   const scoped = pieces.filter((piece) => inScope(piece, query)).sort(compare("newest"))
   const matched = scoped
     .filter((piece) => FACET_NAMES.every((facet) => passes(piece, facet, query)))
     .sort(compare(query.sort))
   const start = (query.page - 1) * CATALOG_PAGE_SIZE
+  const facet = (of: "craft" | "type") =>
+    mostSoldFirst(tallyFacet(scoped, of, query), of, catalogue)
   return {
     cards: matched.slice(start, start + CATALOG_PAGE_SIZE).map((piece) => piece.card),
     total: matched.length,
@@ -185,8 +200,8 @@ export function resolveCatalog(
     page_size: CATALOG_PAGE_SIZE,
     page_count: Math.ceil(matched.length / CATALOG_PAGE_SIZE),
     facets: {
-      craft: tallyFacet(scoped, "craft", query).map(photoFacetValue),
-      type: tallyFacet(scoped, "type", query).map(typeFacetValue),
+      craft: facet("craft").map(photoFacetValue),
+      type: facet("type").map(typeFacetValue),
       price: countPrices(scoped, query),
     },
     batches: batchesOf(pieces),

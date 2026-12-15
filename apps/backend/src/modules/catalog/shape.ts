@@ -12,6 +12,7 @@ import {
   slugify,
   toPaise,
   type CatalogShownPieceDTO,
+  type CatalogSoldDTO,
   type GateContext,
   type ImageNote,
   type MalformedDetails,
@@ -155,6 +156,12 @@ export type CatalogContext = GateContext &
 
 /** A piece the storefront may show: its card, what the resolver reads, and its own page's parts. */
 export type ShownPiece = CatalogShownPieceDTO
+
+/** What the catalogue's routes read: the pieces the storefront may show, and what sold lately. */
+export type Catalogue = Readonly<{ pieces: readonly ShownPiece[]; sold: CatalogSoldDTO }>
+
+/** An item type's key in an address, made from its name: "storage-basket" for Storage basket. */
+export const typeKeyOf = (type: Readonly<{ value: string }>): string => slugify(type.value)
 
 const present = <T>(value: T | null | undefined): value is T => value != null
 
@@ -346,7 +353,7 @@ export function toShownPiece(piece: Piece, { stock }: CatalogContext): ShownPiec
     .filter(present)
     .filter((category) => category.is_active && !category.is_internal)
     .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
-  const typeKey = slugify(row.type.value)
+  const typeKey = typeKeyOf(row.type)
   const firstImage = images[0]
   const batch = batchOf(row)
   // A piece's page changes when the operator edits the product or saves its facts, so the card

@@ -289,6 +289,23 @@ export const CatalogShownPiece = z.object({
 })
 export type CatalogShownPieceDTO = z.infer<typeof CatalogShownPiece>
 
-/** The backend's copy of the catalogue: the shown pieces, and when it saved them, in milliseconds. */
-export const CatalogCopy = z.object({ saved_at: z.number(), pieces: z.array(CatalogShownPiece) })
+/**
+ * How many pieces the store sold lately, of each craft and each item type by its key. The backend
+ * sorts the facets by it, and no answer holds it.
+ */
+const CatalogSold = z.object({
+  craft: z.record(z.string(), z.int().nonnegative()),
+  type: z.record(z.string(), z.int().nonnegative()),
+})
+export type CatalogSoldDTO = z.infer<typeof CatalogSold>
+
+/**
+ * The backend's copy of the catalogue: the shown pieces, what sold lately, and when it saved them,
+ * in milliseconds.
+ */
+export const CatalogCopy = z.object({
+  saved_at: z.number(),
+  pieces: z.array(CatalogShownPiece),
+  sold: CatalogSold,
+})
 export type CatalogCopyDTO = z.infer<typeof CatalogCopy>

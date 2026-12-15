@@ -242,6 +242,7 @@ export {
   type CatalogCopyDTO,
   type CatalogProductDTO,
   type CatalogShownPieceDTO,
+  type CatalogSoldDTO,
   type CatalogFacetValueDTO,
   type CatalogImageDTO,
   type CatalogPhotoFacetValueDTO,
