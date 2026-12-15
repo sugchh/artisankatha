@@ -36,7 +36,8 @@ export default async function ShopPage({ searchParams }: Props) {
   const catalogue = await readCatalog(state)
   // A page past the last is an address nobody was given.
   if (!hasPage(catalogue)) notFound()
-  // The filter sheet's line counts every piece in the stall, whatever the address filters.
+  // Every piece in the stall, whatever the address filters: the filter sheet's line and the end
+  // panel count them, and an empty result shows the newest.
   const stall = hasFilters(state) ? await readCatalog() : catalogue
   return (
     <>
@@ -48,7 +49,9 @@ export default async function ShopPage({ searchParams }: Props) {
         filters={state}
         sort={state.sort}
         catalogue={catalogue}
-        scope={{ kind: "stall", total: stall.total }}
+        whole={stall}
+        stall={stall}
+        scope={{ kind: "stall" }}
         // The shop is where every other way leads, so an empty one leads home.
         wayOn={{ label: "Back to home", path: CRUMBS.home.path }}
       />

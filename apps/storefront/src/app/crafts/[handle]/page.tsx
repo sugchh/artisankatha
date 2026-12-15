@@ -7,7 +7,7 @@ import { CraftStory } from "@/components/editorial/craft-story"
 import { craftCrumb, CRUMBS } from "@/components/layout/navigation"
 import { PageBreadcrumb } from "@/components/layout/page-breadcrumb"
 import { CraftPieces } from "@/components/listing/craft-pieces"
-import { craftFigures, liveCraftCount, readCraftPage, readLiveCraftRows } from "@/lib/crafts"
+import { craftFigures, readCraftPage, readLiveCraftRows } from "@/lib/crafts"
 import { readCatalog } from "@/lib/data/pieces"
 import { pageContainer } from "@/lib/layout"
 import { hasPage, scopeQuery } from "@/lib/listing"
@@ -51,14 +51,16 @@ export default async function CraftPage({ params, searchParams }: Props) {
   const { craft, content } = page
   // The craft is what the page lists, so a craft its address names filters nothing.
   const state = { ...parseListingParams(search), craft: [] }
+  const scope = { kind: "craft", handle: craft.handle } as const
   const [catalogue, stall] = await Promise.all([
-    readCatalog({ ...state, ...scopeQuery({ kind: "craft", handle: craft.handle }) }),
-    // The whole stall, for the other crafts, which the end panel names, and for every piece of this
-    // one, which the figures and the end panel count whatever the address filters.
+    readCatalog({ ...state, ...scopeQuery(scope) }),
+    // The whole stall, for the other crafts, which the end panel names.
     readCatalog(),
   ])
   if (!hasPage(catalogue)) notFound()
-  const total = hasFilters(state) ? liveCraftCount(stall, craft.handle) : catalogue.total
+  // Every piece of the craft, whatever the address filters: the figures and the end panel count
+  // them, and an empty result shows the newest.
+  const whole = hasFilters(state) ? await readCatalog(scopeQuery(scope)) : catalogue
   const others = (await readLiveCraftRows(stall)).filter((row) => row.craft.handle !== craft.handle)
   return (
     <div className={`${pageContainer} pt-4 pb-12 lg:pt-6`}>
@@ -66,7 +68,7 @@ export default async function CraftPage({ params, searchParams }: Props) {
       <CraftOpening
         craft={craft}
         summary={content.summary}
-        figures={craftFigures(craft, total)}
+        figures={craftFigures(craft, whole.total)}
         beside={
           content.hero ? (
             <CraftPhotograph hero={content.hero} />
@@ -81,7 +83,7 @@ export default async function CraftPage({ params, searchParams }: Props) {
         filters={state}
         sort={state.sort}
         catalogue={catalogue}
-        total={total}
+        whole={whole}
         others={others.map((row) => row.craft.name)}
       />
     </div>

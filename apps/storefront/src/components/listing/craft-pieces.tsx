@@ -1,8 +1,7 @@
 import type { CatalogSort, Craft, FacetKey, ListingState } from "@artisankatha/shared"
 
 import { CRUMBS, craftCrumb } from "@/components/layout/navigation"
-import { EndPanel } from "@/components/listing/end-panel"
-import { ListingForm } from "@/components/listing/listing-page"
+import { ListingForm, type WholeListing } from "@/components/listing/listing-page"
 import { ScopeEmpty } from "@/components/listing/scope-empty"
 import type { Listing } from "@/lib/catalogue"
 import { CRAFT_PIECES, craftCount, craftEndPanel } from "@/lib/crafts"
@@ -22,7 +21,7 @@ export function CraftPieces({
   filters,
   sort,
   catalogue,
-  total,
+  whole,
   others,
 }: {
   craft: Craft
@@ -31,13 +30,14 @@ export function CraftPieces({
   /** The sort order the cards are in. */
   sort: CatalogSort
   catalogue: Listing
-  /** How many of the craft's pieces are for sale, whatever the address filters. */
-  total: number
+  /** The craft's pieces with no filter. */
+  whole: WholeListing
   /** The names of the other crafts with pieces for sale, in the stall's order. */
   others: readonly string[]
 }) {
   const path = `${craftCrumb(craft).path}#${CRAFT_PIECES}`
-  const view = listingView({ path, filters, sort, catalogue })
+  const scope = { kind: "craft", handle: craft.handle } as const
+  const view = listingView({ path, scope, filters, sort, catalogue })
   const count = (
     <h2 id={HEADING} className="text-h2 lining-nums">
       {craftCount(craft, catalogue, view.applied)}
@@ -47,16 +47,6 @@ export function CraftPieces({
   // batch's chip is there, the day its pieces arrived.
   const withoutSaid = (piece: Piece) =>
     withoutCraftLine(view.batch ? withoutArrivalBadge(piece) : piece)
-  const end =
-    catalogue.page < catalogue.page_count
-      ? null
-      : craftEndPanel({
-          craft,
-          others,
-          outside: total - catalogue.total,
-          total,
-          noun: listingNoun(catalogue, view.applied, 1),
-        })
   return (
     <section id={CRAFT_PIECES} aria-labelledby={HEADING} className="mt-12 scroll-mt-6 xl:mt-16">
       {view.bare ? (
@@ -69,7 +59,7 @@ export function CraftPieces({
         <ListingForm
           view={view}
           catalogue={catalogue}
-          scope={{ kind: "craft", handle: craft.handle, total }}
+          whole={{ ...whole, cards: whole.cards.map(withoutCraftLine) }}
           name={craft.name}
           count={count}
           countFirst
@@ -78,14 +68,14 @@ export function CraftPieces({
           // The story stands above them, so they are below the first screen at every width, and
           // their photographs wait until they near it.
           photoFetch={() => "lazy"}
-        >
-          {end ? (
-            <EndPanel
-              copy={end}
-              href={end.action.to === "crafts" ? { pathname: CRUMBS.crafts.path } : view.cleared}
-            />
-          ) : null}
-        </ListingForm>
+          end={craftEndPanel({
+            craft,
+            others,
+            outside: whole.total - catalogue.total,
+            total: whole.total,
+            noun: listingNoun(catalogue, view.applied, 1),
+          })}
+        />
       )}
     </section>
   )

@@ -48,9 +48,14 @@ export default async function CategoryPage({ params, searchParams }: Props) {
   const state = parseListingParams(search)
   const itemTypes = readItemTypes()
   const scope = { kind: "category", handle: category.handle } as const
-  const catalogue = await readCatalog({ ...state, ...scopeQuery(scope) })
+  const [catalogue, stall] = await Promise.all([
+    readCatalog({ ...state, ...scopeQuery(scope) }),
+    // The whole stall, which the end panel leads on to.
+    readCatalog(),
+  ])
   if (!hasPage(catalogue)) notFound()
-  // The filter sheet's line counts every piece in the category, whatever the address filters.
+  // Every piece in the category, whatever the address filters: the filter sheet's line and the end
+  // panel count them, and an empty result shows the newest.
   const whole = hasFilters(state) ? await readCatalog(scopeQuery(scope)) : catalogue
   return (
     <>
@@ -63,7 +68,9 @@ export default async function CategoryPage({ params, searchParams }: Props) {
         filters={state}
         sort={state.sort}
         catalogue={catalogue}
-        scope={{ ...scope, total: whole.total }}
+        whole={whole}
+        stall={stall}
+        scope={scope}
         // A category empties the day its last piece sells. The rest of the stall is one step away.
         wayOn={{ label: "See all pieces", path: CRUMBS.shop.path }}
       />

@@ -44,11 +44,12 @@ const sizes = (layout: GridLayout, besidePanel: boolean) =>
   `(min-width: 90rem) ${besidePanel ? "227px" : "310px"}, (min-width: ${layout === "four" ? "48rem" : "64rem"}) 22vw, (min-width: 40rem) 30vw, 44vw`
 
 /**
- * The pieces as a list of cards. Their names are h2 straight under the page's h1, and h3 under a
- * section's h2. `cellClassName` gives a card's cell classes by its place, for a card that a narrow
- * row leaves out. `photoFetch` says how each card fetches its photograph by its place: by default
- * as the first row of a grid in the first screen. `besidePanel` says the facet panel stands beside
- * the grid from 1,440 px. `layout` is a listing's grid by default, or `four` for a row of pieces.
+ * The pieces as a list of cards. Their names are h2 straight under the page's h1, and one level
+ * under a section's heading. `cellClassName` gives a card's cell classes by its place, for a card
+ * that a narrow row leaves out. `photoFetch` says how each card fetches its photograph by its
+ * place: by default as the first row of a grid in the first screen. `besidePanel` says the facet
+ * panel stands beside the grid from 1,440 px. `layout` is a listing's grid by default, or `four`
+ * for a row of pieces.
  */
 export function PieceGrid({
   pieces,
@@ -60,7 +61,7 @@ export function PieceGrid({
   layout = "grid",
 }: {
   pieces: readonly Piece[]
-  as: "h2" | "h3"
+  as: "h2" | "h3" | "h4"
   className?: string
   cellClassName?: (index: number) => string | undefined
   photoFetch?: (index: number) => PhotoFetch
@@ -93,7 +94,7 @@ function PieceCard({
   sizes,
 }: {
   piece: Piece
-  as: "h2" | "h3"
+  as: "h2" | "h3" | "h4"
   fetch: PhotoFetch
   sizes: string
 }) {
