@@ -1,4 +1,9 @@
-import { CatalogQuery, type CatalogQueryInput } from "@artisankatha/shared"
+import {
+  BUILT_IN_VALUES,
+  CatalogQuery,
+  listingValues,
+  type CatalogQueryInput,
+} from "@artisankatha/shared"
 
 import { productDto, resolveCatalog as resolve } from "../resolver"
 import { NOTHING_SOLD } from "../sales"
@@ -26,6 +31,7 @@ const WAREHOUSE = "sloc_warehouse"
 const context: CatalogContext = {
   storefront_sales_channel_id: CHANNEL,
   warehouse_id: WAREHOUSE,
+  listing_values: BUILT_IN_VALUES,
   stock: {},
 }
 
@@ -520,8 +526,45 @@ describe("toShownPiece with the publish gate", () => {
       state_name: "West Bengal",
       district: "Jhargram",
       cluster: null,
-      materials: ["sabai_grass"],
+      materials: ["sabai grass"],
     })
+  })
+
+  it("gives the page every fact in words, and a stock nature of the store's own what it behaves as", () => {
+    const listing_values = listingValues([
+      {
+        field: "stock_nature",
+        key: "lval_seasonal",
+        words: "Seasonal batch",
+        behaves_as: "small_batch",
+        retired: false,
+      },
+      { field: "material", key: "lval_shola", words: "shola pith", claims: [], retired: true },
+    ])
+    const context = { ...stocked(BOTH), listing_values }
+    const factsOf = (change: object) =>
+      toShownPiece(toPiece(basket({ product_details: { ...facts, ...change } }), context), context)
+        ?.facts
+    expect(
+      factsOf({
+        stock_nature: "lval_seasonal",
+        making_method: "hand_plaited",
+        materials: ["sabai_grass", "lval_shola"],
+      })
+    ).toMatchObject({
+      stock_nature: "small_batch",
+      stock_nature_words: "Seasonal batch",
+      making_method: "Hand plaited",
+      materials: ["sabai grass", "shola pith"],
+      specs: [{ term: "Diameter", value: "20", unit: "cm" }],
+    })
+    // A built-in nature has no words of its own, and "other" says nothing of how a piece was made.
+    expect(factsOf({ making_method: "other" })).toMatchObject({
+      stock_nature_words: null,
+      making_method: null,
+    })
+    // A piece that names a value the store doesn't have is hidden.
+    expect(factsOf({ stock_nature: "lval_gone" })).toBeUndefined()
   })
 
   it("names the village or cluster on the piece's page when the operator knows it", () => {
