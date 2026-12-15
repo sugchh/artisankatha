@@ -187,9 +187,15 @@ function copyOf(text: string): Copy | null {
   }
 }
 
+/**
+ * Whether a copy is less than an hour old. Redis drops its copy an hour after the write, which the
+ * load came before, so for that long Redis still holds a copy that has had its hour.
+ */
+const isFresh = (copy: Copy): boolean => Date.now() - copy.saved_at < COPY_SECONDS * 1000
+
 type Store = Pick<Redis, "get" | "set">
 
-/** The copy under a key, or a load from Postgres that becomes that copy. */
+/** The fresh copy under a key, or a load from Postgres that becomes that copy. */
 async function readOrLoad(
   redis: Store,
   key: string,
@@ -202,7 +208,7 @@ async function readOrLoad(
     failed("copy read", error)
   }
   const copy = text === null ? null : copyOf(text)
-  if (copy) return copy
+  if (copy && isFresh(copy)) return copy
   const fresh = { saved_at: Date.now(), ...(await load()) }
   try {
     await redis.set(key, JSON.stringify(fresh), "EX", COPY_SECONDS)
@@ -252,7 +258,11 @@ export async function readCatalogue(
   const kept = held.get(keys.database)
   if (kept?.key === key) {
     const copy = await kept.copy
-    if (Date.now() - copy.saved_at < COPY_SECONDS * 1000) return copy
+    if (isFresh(copy)) return copy
+    // Of the requests that waited for a copy past its hour, the first begins the next read and the
+    // rest join it.
+    const next = held.get(keys.database)
+    if (next !== kept && next?.key === key) return next.copy
   }
   const copy = readOrLoad(redis, key, load)
   held.set(keys.database, { key, copy })
