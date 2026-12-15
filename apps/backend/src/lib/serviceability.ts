@@ -1,0 +1,221 @@
+import {
+  BUSINESS,
+  deliveryPromise,
+  findIndianState,
+  readStoreMeta,
+  type Business,
+  type CodBag,
+  type DeliveryPromise,
+  type IsoDate,
+  type PaymentMode,
+  type PincodeDTO,
+} from "@artisankatha/shared"
+import type { RemoteQueryFunction } from "@medusajs/framework/types"
+import { MedusaError } from "@medusajs/framework/utils"
+
+import { codOffer } from "./cod-offer"
+import { findWarehousePin } from "./warehouse"
+import {
+  ShiprocketError,
+  type PostcodeDetails,
+  type ShiprocketLookups,
+} from "../modules/shiprocket/client"
+
+// The answer behind GET /store/pincodes/:pincode: the courier's postcode directory for the state
+// and the district, its serviceability for the couriers, cash on delivery and their estimate, and
+// the shared delivery promise for the dates. Served and cash on delivery are read from one answer,
+// so a PIN code that couriers serve for prepaid parcels alone is served without cash, never
+// unserved. A courier that can't be asked leaves paying online open and cash on delivery closed:
+// a shopper paying online may go on without dates, and no cash order goes to a PIN code nobody
+// vouched for. A cash order and the start of an online payment ask the same question through
+// askServiceability, and apply their own refusals.
+
+export type PincodeLookupInput = Readonly<{
+  pincode: string
+  mode: PaymentMode
+  /** The warehouse's PIN code, where every parcel starts. */
+  pickupPin: string
+  /** The holidays the operator keeps in the store switches. */
+  holidays: readonly IsoDate[]
+  now: Date
+  /** The longest dispatch lead time among the pieces, in dispatch days. */
+  dispatchDaysMax: number
+  /**
+   * The checkout's bag, when the lookup is for one: its pieces and its total, so cash on delivery
+   * is the cash offer's answer and `cod_reason` names the rule that failed. The phone is the
+   * form's to check and the placement's, since the lookup runs before it is saved. Without a bag,
+   * cash on delivery is the courier's word and the business record's alone.
+   */
+  cod?: CodBag
+}>
+
+// Every bag is asked about at the lightest courier slab until the pieces carry their weights to
+// the courier, with Create shipment (slice 65).
+export const DEFAULT_WEIGHT_SLAB_KG = 0.5
+
+// A piece ready to ship leaves within 2 dispatch days: the promise's lead time when no piece is
+// asked about, and its floor when one is.
+export const READY_TO_SHIP_DISPATCH_DAYS_MAX = 2
+
+/**
+ * The dispatch lead time a promise counts for the pieces asked about: the longest among them,
+ * never under the ready-to-ship lead time, so a piece made to order gets its own window and
+ * nothing promises a dispatch sooner than the store's own floor.
+ */
+export function dispatchDaysMaxOf(
+  pieces: readonly Readonly<{ dispatch_days_max: number | null }>[]
+): number {
+  return pieces.reduce(
+    (longest, piece) => Math.max(longest, piece.dispatch_days_max ?? 0),
+    READY_TO_SHIP_DISPATCH_DAYS_MAX
+  )
+}
+
+type Outcome<T> = T | "unavailable"
+
+/**
+ * A courier that can't be asked is an answer to give. Shiprocket refusing the store's API user is
+ * the setup's fault, as settings left out are, and any other error is a bug: both go on up.
+ */
+async function askCourier<T>(call: Promise<T>): Promise<Outcome<T>> {
+  try {
+    return await call
+  } catch (error) {
+    if (!(error instanceof ShiprocketError)) throw error
+    if (error.kind === "unavailable") return "unavailable"
+    throw new MedusaError(
+      MedusaError.Types.UNEXPECTED_STATE,
+      "Shiprocket refused the store's API user: check SHIPROCKET_EMAIL and SHIPROCKET_PASSWORD"
+    )
+  }
+}
+
+export async function lookupPincode(
+  client: ShiprocketLookups,
+  input: PincodeLookupInput,
+  business: Business = BUSINESS
+): Promise<PincodeDTO> {
+  const [postcode, answer] = await Promise.all([
+    askCourier(client.postcode(input.pincode)),
+    askServiceability(client, input, business),
+  ])
+  return { ...placeOf(postcode), ...serviceOf(answer, input, business) }
+}
+
+/** The state and the district, as the store names a state; the directory's own word otherwise. */
+function placeOf(
+  postcode: Outcome<PostcodeDetails | null>
+): Pick<PincodeDTO, "state_code" | "state_name" | "district_suggestion"> {
+  if (postcode === "unavailable" || postcode === null) {
+    return { state_code: null, state_name: null, district_suggestion: null }
+  }
+  const state = findIndianState(postcode.state)
+  return {
+    state_code: state?.code ?? null,
+    state_name: state?.name ?? postcode.state,
+    district_suggestion: postcode.district,
+  }
+}
+
+/**
+ * The courier's answer for a delivery PIN code, before a way to pay reads it: served, with whether
+ * a courier collects cash there and the promise; unserved; or unavailable while the courier can't
+ * be asked. Whether the store offers cash is the cash rules' to say, in codOffer.
+ */
+export type ServiceabilityAnswer = Readonly<
+  | { outcome: "served"; cod_available: boolean; promise: DeliveryPromise | null }
+  | { outcome: "unserved" | "unavailable"; cod_available: false; promise: null }
+>
+
+export async function askServiceability(
+  client: ShiprocketLookups,
+  input: Omit<PincodeLookupInput, "mode">,
+  business: Business = BUSINESS
+): Promise<ServiceabilityAnswer> {
+  const serviceability = await askCourier(
+    client.serviceability({
+      pickupPin: input.pickupPin,
+      deliveryPin: input.pincode,
+      weightKg: DEFAULT_WEIGHT_SLAB_KG,
+    })
+  )
+  if (serviceability === "unavailable") {
+    return { outcome: "unavailable", cod_available: false, promise: null }
+  }
+  if (!serviceability.serviceable) {
+    return { outcome: "unserved", cod_available: false, promise: null }
+  }
+  return {
+    outcome: "served",
+    cod_available: serviceability.codAvailable,
+    promise: serviceability.etd
+      ? deliveryPromise({
+          now: input.now,
+          cutoffHourIst: business.dispatch.cutoff_hour_ist,
+          dispatchDaysMax: input.dispatchDaysMax,
+          etd: serviceability.etd,
+          festiveBufferDays: business.dispatch.festive_buffer_days,
+          holidays: input.holidays,
+        })
+      : null,
+  }
+}
+
+// A lookup without a bag: no piece and no total for the cash rules to refuse.
+const NO_BAG: CodBag = { pieces: [], amount_paise: 0 }
+
+/**
+ * The answer's service, cash on delivery and promise. A PIN code nobody serves is unserved either
+ * way. Otherwise the cash offer's one verdict says whether cash is offered and why not, and paying
+ * online goes on while the courier can't be asked.
+ */
+function serviceOf(
+  answer: ServiceabilityAnswer,
+  input: PincodeLookupInput,
+  business: Business
+): Pick<PincodeDTO, "serviceable" | "cod_available" | "cod_reason" | "promise"> {
+  if (answer.outcome === "unserved") {
+    return { serviceable: false, cod_available: false, cod_reason: null, promise: null }
+  }
+  const verdict = codOffer({ ...(input.cod ?? NO_BAG), serviceability: answer }, business)
+  return {
+    serviceable: answer.outcome === "served" || input.mode === "prepaid",
+    cod_available: verdict.eligible,
+    cod_reason: verdict.eligible ? null : verdict.reason,
+    promise: answer.promise,
+  }
+}
+
+type Query = Omit<RemoteQueryFunction, symbol>
+
+type DispatchContext = Pick<PincodeLookupInput, "pickupPin" | "holidays"> &
+  Readonly<{ warehouseId: string }>
+
+/**
+ * Where every parcel starts and the days nothing leaves: the warehouse's PIN code and the store
+ * switches' holidays. A store without a warehouse, or whose warehouse has no PIN code, isn't set up
+ * yet.
+ */
+export async function readDispatchContext(query: Query): Promise<DispatchContext> {
+  const [{ data: stores }, warehouse] = await Promise.all([
+    query.graph({ entity: "store", fields: ["metadata"] }),
+    findWarehousePin(query),
+  ])
+  if (!warehouse) {
+    throw new MedusaError(
+      MedusaError.Types.UNEXPECTED_STATE,
+      "The store has no warehouse: run setup-store"
+    )
+  }
+  if (!warehouse.pin) {
+    throw new MedusaError(
+      MedusaError.Types.UNEXPECTED_STATE,
+      `The warehouse ${warehouse.name} has no PIN code: complete its address in Admin, Settings › Locations & Shipping`
+    )
+  }
+  return {
+    warehouseId: warehouse.id,
+    pickupPin: warehouse.pin,
+    holidays: readStoreMeta(stores[0]?.metadata)?.dispatch_holidays ?? [],
+  }
+}
