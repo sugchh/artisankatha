@@ -1,7 +1,11 @@
 import { BUSINESS, type Business } from "@artisankatha/shared"
 
-import type { ServiceabilityAnswer } from "../serviceability"
-import { codEligibility, codOffer, type CodEligibilityInput } from "../cod-offer"
+import {
+  codEligibility,
+  codOffer,
+  type CodEligibilityInput,
+  type ServiceabilityAnswer,
+} from "../cod-offer"
 
 // The old store's checkout/__tests__/cod.unit.spec.ts whole, beside the cash rule in lib. The cash
 // rules as one function over what the placement has read: the business record, the pieces' facts,

@@ -4,22 +4,28 @@ import {
   findIndianState,
   type Business,
   type CodBag,
-  type DeliveryPromise,
   type IsoDate,
   type PaymentMode,
   type PincodeDTO,
 } from "@artisankatha/shared"
-import type { RemoteQueryFunction } from "@medusajs/framework/types"
-import { MedusaError } from "@medusajs/framework/utils"
+import type {
+  MedusaNextFunction,
+  MedusaResponse,
+  MedusaStoreRequest,
+} from "@medusajs/framework/http"
+import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
 
-import { codOffer } from "./cod-offer"
-import { storeSwitchesOf } from "./store-switches"
-import { findWarehousePin } from "./warehouse"
 import {
   ShiprocketError,
+  shiprocketClient,
   type PostcodeDetails,
   type ShiprocketLookups,
 } from "../modules/shiprocket/client"
+import { readBag } from "./bag"
+import { codOffer, type ServiceabilityAnswer } from "./cod-offer"
+import { Refusal } from "./errors"
+import { storeSwitchesOf } from "./store-switches"
+import { findWarehouse, type Query } from "./warehouse"
 
 // The answer behind GET /store/pincodes/:pincode: the courier's postcode directory for the state
 // and the district, its serviceability for the couriers, cash on delivery and their estimate, and
@@ -27,12 +33,20 @@ import {
 // so a PIN code that couriers serve for prepaid parcels alone is served without cash, never
 // unserved. A courier that can't be asked leaves paying online open and cash on delivery closed:
 // a shopper paying online may go on without dates, and no cash order goes to a PIN code nobody
-// vouched for. A cash order and the start of an online payment ask the same question through
-// askServiceability, and apply their own refusals.
+// vouched for. A cash order (cash.ts) and the start of a payment (refuseUnservedPins below) ask
+// the same question through refuseUnservedBag, which refuses a PIN code nobody serves, and a cash
+// order then applies the cash rules to its answer. The courier is asked through
+// ShiprocketLookups, the client's seam in modules/shiprocket.
 
-export type PincodeLookupInput = Readonly<{
+/** What the promise reads of a piece asked about: its longest dispatch lead time, if it states one. */
+export type DispatchPiece = Readonly<{ dispatch_days_max: number | null }>
+
+/** A delivery PIN code and the pieces asked about. */
+type DeliveryAsk = Readonly<{ pincode: string; pieces: readonly DispatchPiece[] }>
+
+/** What the courier is asked, and what its promise counts from. */
+type DeliveryInput = Readonly<{
   pincode: string
-  mode: PaymentMode
   /** The warehouse's PIN code, where every parcel starts. */
   pickupPin: string
   /** The holidays the operator keeps in the store switches. */
@@ -40,14 +54,19 @@ export type PincodeLookupInput = Readonly<{
   now: Date
   /** The longest dispatch lead time among the pieces, in dispatch days. */
   dispatchDaysMax: number
-  /**
-   * The checkout's bag, when the lookup is for one: its pieces and its total, so cash on delivery
-   * is the cash offer's answer and `cod_reason` names the rule that failed. The phone is the
-   * form's to check and the placement's, since the lookup runs before it is saved. Without a bag,
-   * cash on delivery is the courier's word and the business record's alone.
-   */
-  cod?: CodBag
 }>
+
+export type PincodeLookupInput = DeliveryInput &
+  Readonly<{
+    mode: PaymentMode
+    /**
+     * The checkout's bag, when the lookup is for one: its pieces and its total, so cash on delivery
+     * is the cash offer's answer and `cod_reason` names the rule that failed. The phone is the
+     * form's to check and the placement's, since the lookup runs before it is saved. Without a
+     * bag, cash on delivery is the courier's word and the business record's alone.
+     */
+    cod?: CodBag
+  }>
 
 // Every bag is asked about at the lightest courier slab until the pieces carry their weights to
 // the courier, with Create shipment (slice 65).
@@ -62,9 +81,7 @@ export const READY_TO_SHIP_DISPATCH_DAYS_MAX = 2
  * never under the ready-to-ship lead time, so a piece made to order gets its own window and
  * nothing promises a dispatch sooner than the store's own floor.
  */
-export function dispatchDaysMaxOf(
-  pieces: readonly Readonly<{ dispatch_days_max: number | null }>[]
-): number {
+export function dispatchDaysMaxOf(pieces: readonly DispatchPiece[]): number {
   return pieces.reduce(
     (longest, piece) => Math.max(longest, piece.dispatch_days_max ?? 0),
     READY_TO_SHIP_DISPATCH_DAYS_MAX
@@ -117,19 +134,9 @@ function placeOf(
   }
 }
 
-/**
- * The courier's answer for a delivery PIN code, before a way to pay reads it: served, with whether
- * a courier collects cash there and the promise; unserved; or unavailable while the courier can't
- * be asked. Whether the store offers cash is the cash rules' to say, in codOffer.
- */
-export type ServiceabilityAnswer = Readonly<
-  | { outcome: "served"; cod_available: boolean; promise: DeliveryPromise | null }
-  | { outcome: "unserved" | "unavailable"; cod_available: false; promise: null }
->
-
-export async function askServiceability(
+async function askServiceability(
   client: ShiprocketLookups,
-  input: Omit<PincodeLookupInput, "mode">,
+  input: DeliveryInput,
   business: Business = BUSINESS
 ): Promise<ServiceabilityAnswer> {
   const serviceability = await askCourier(
@@ -186,9 +193,7 @@ function serviceOf(
   }
 }
 
-type Query = Omit<RemoteQueryFunction, symbol>
-
-type DispatchContext = Pick<PincodeLookupInput, "pickupPin" | "holidays"> &
+type DispatchContext = Pick<DeliveryInput, "pickupPin" | "holidays"> &
   Readonly<{ warehouseId: string }>
 
 /**
@@ -199,7 +204,7 @@ type DispatchContext = Pick<PincodeLookupInput, "pickupPin" | "holidays"> &
 export async function readDispatchContext(query: Query): Promise<DispatchContext> {
   const [{ data: stores }, warehouse] = await Promise.all([
     query.graph({ entity: "store", fields: ["metadata"] }),
-    findWarehousePin(query),
+    findWarehouse(query),
   ])
   if (!warehouse) {
     throw new MedusaError(
@@ -207,7 +212,8 @@ export async function readDispatchContext(query: Query): Promise<DispatchContext
       "The store has no warehouse: run setup-store"
     )
   }
-  if (!warehouse.pin) {
+  const pickupPin = warehouse.address.postal_code
+  if (!pickupPin) {
     throw new MedusaError(
       MedusaError.Types.UNEXPECTED_STATE,
       `The warehouse ${warehouse.name} has no PIN code: complete its address in Admin, Settings › Locations & Shipping`
@@ -215,7 +221,63 @@ export async function readDispatchContext(query: Query): Promise<DispatchContext
   }
   return {
     warehouseId: warehouse.id,
-    pickupPin: warehouse.pin,
+    pickupPin,
     holidays: storeSwitchesOf(stores[0]?.metadata, "request").dispatch_holidays,
   }
+}
+
+/**
+ * The delivery check's question for a PIN code and the pieces asked about: from the warehouse, now,
+ * past the store's holidays, for the longest dispatch lead time among the pieces.
+ */
+export async function deliveryInputFor(query: Query, ask: DeliveryAsk): Promise<DeliveryInput> {
+  const { pickupPin, holidays } = await readDispatchContext(query)
+  return {
+    pincode: ask.pincode,
+    pickupPin,
+    holidays,
+    now: new Date(),
+    dispatchDaysMax: dispatchDaysMaxOf(ask.pieces),
+  }
+}
+
+/**
+ * The courier's answer for a bag's delivery PIN code, asked again at each press, so a changed
+ * address gets its own answer, which the cash rules then read. A PIN code no courier serves is
+ * refused with unserviceable_pincode, whichever way the shopper pays.
+ */
+export async function refuseUnservedBag(
+  query: Query,
+  ask: DeliveryAsk
+): Promise<ServiceabilityAnswer> {
+  const answer = await askServiceability(shiprocketClient(), await deliveryInputFor(query, ask))
+  if (answer.outcome === "unserved") throw new Refusal("unserviceable_pincode")
+  return answer
+}
+
+/**
+ * Refuses to start a payment for a bag whose delivery PIN code no courier serves, with
+ * unserviceable_pincode, before Razorpay is asked for an order: no parcel goes there, whichever
+ * way the shopper pays. Paying online needs nothing else of the courier, so while Shiprocket can't
+ * be asked the payment goes on. A cash session meets the whole cash rule when its order is placed.
+ * A bag without an address the checkout writes, none yet or one with a PIN code off the shared
+ * rule, has no PIN code to ask about: nothing goes to Shiprocket, and the order hook refuses the
+ * bag (ADR 0099).
+ */
+export async function refuseUnservedPins(
+  req: MedusaStoreRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
+  const { data } = await query.graph({
+    entity: "payment_collection",
+    fields: ["cart.id"],
+    filters: { id: req.params.id },
+  })
+  const cartId = data[0]?.cart?.id
+  if (!cartId) return next()
+  const { address, pieces } = await readBag(query, cartId)
+  if (address) await refuseUnservedBag(query, { pincode: address.postal_code, pieces })
+  next()
 }

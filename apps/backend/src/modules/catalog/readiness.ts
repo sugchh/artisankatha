@@ -1,6 +1,6 @@
 import { savedFacts, skuPrefixOf, type ProductDetailsDTO } from "@artisankatha/shared"
-import type { RemoteQueryFunction } from "@medusajs/framework/types"
 
+import type { Query } from "../../lib/warehouse"
 import { loadPieces } from "./load"
 import { suggestVariantSkus } from "./sku"
 
@@ -10,8 +10,6 @@ import { suggestVariantSkus } from "./sku"
 // piece that fails reads "Published but hidden from the store" with its blockers. A saved row the
 // schema no longer accepts answers no facts, and its readiness names each problem. The piece's
 // variants and photographs travel with it, so the form needs no second read.
-
-type Query = Omit<RemoteQueryFunction, symbol>
 
 /** The piece's facts, variants, photographs and readiness, or undefined for an unknown id. */
 export async function readProductDetails(

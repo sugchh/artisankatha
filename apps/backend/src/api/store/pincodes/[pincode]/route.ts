@@ -1,17 +1,18 @@
-import { IndianPin, type PincodeDTO, type PincodeQueryInput } from "@artisankatha/shared"
+import {
+  IndianPin,
+  type CodBag,
+  type PincodeDTO,
+  type PincodeQueryInput,
+} from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
 
-import { readBag } from "../../../../lib/cash"
+import { readBag } from "../../../../lib/bag"
+import { deliveryInputFor, lookupPincode, type DispatchPiece } from "../../../../lib/serviceability"
+import type { Query } from "../../../../lib/warehouse"
 import { shownPieces } from "../../../../modules/catalog/load"
 import { shiprocketClient } from "../../../../modules/shiprocket/client"
-import {
-  dispatchDaysMaxOf,
-  lookupPincode,
-  readDispatchContext,
-  type PincodeLookupInput,
-} from "../../../../lib/serviceability"
 
 // GET /store/pincodes/:pincode?mode=prepaid|cod&variant_id=&cart_id=: the state, the district,
 // whether a courier serves the PIN code, cash on delivery and the delivery promise. The middlewares
@@ -31,15 +32,16 @@ export async function GET(
     throw new MedusaError(MedusaError.Types.INVALID_DATA, message)
   }
   const { mode, variant_id: variantIds, cart_id: cartId } = req.validatedQuery
-  const [context, asked] = await Promise.all([
-    readDispatchContext(req.scope.resolve(ContainerRegistrationKeys.QUERY)),
-    cartId ? bagAskedAbout(req.scope, cartId) : variantsAskedAbout(req.scope, variantIds),
-  ])
-  const input = { pincode: pincode.data, mode, ...context, now: new Date(), ...asked }
+  const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
+  const { pieces, cod } = cartId
+    ? await bagAskedAbout(query, cartId)
+    : await variantsAskedAbout(req.scope, variantIds)
+  const input = { ...(await deliveryInputFor(query, { pincode: pincode.data, pieces })), mode, cod }
   res.json(await lookupPincode(shiprocketClient(), input))
 }
 
-type AskedAbout = Pick<PincodeLookupInput, "dispatchDaysMax" | "cod">
+/** The pieces asked about, and the bag the cash offer judges when the checkout asks. */
+type AskedAbout = Readonly<{ pieces: readonly DispatchPiece[]; cod?: CodBag }>
 
 async function variantsAskedAbout(
   scope: MedusaContainer,
@@ -47,13 +49,10 @@ async function variantsAskedAbout(
 ): Promise<AskedAbout> {
   const pieces = variantIds.length === 0 ? [] : await shownPieces(scope)
   const asked = pieces.filter((piece) => piece.variants.some(({ id }) => variantIds.includes(id)))
-  return { dispatchDaysMax: dispatchDaysMaxOf(asked.map((piece) => piece.facts)) }
+  return { pieces: asked.map((piece) => piece.facts) }
 }
 
-async function bagAskedAbout(scope: MedusaContainer, cartId: string): Promise<AskedAbout> {
-  const bag = await readBag(scope, cartId)
-  return {
-    dispatchDaysMax: dispatchDaysMaxOf(bag.pieces),
-    cod: { pieces: bag.pieces, amount_paise: bag.amount_paise },
-  }
+async function bagAskedAbout(query: Query, cartId: string): Promise<AskedAbout> {
+  const { pieces, amount_paise } = await readBag(query, cartId)
+  return { pieces, cod: { pieces, amount_paise } }
 }

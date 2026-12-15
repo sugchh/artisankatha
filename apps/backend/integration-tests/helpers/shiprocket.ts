@@ -1,10 +1,10 @@
+import { redisClient } from "../../src/lib/redis"
+import { DEFAULT_WEIGHT_SLAB_KG } from "../../src/lib/serviceability"
 import {
   SHIPROCKET_CACHE,
   postcodeCacheKey,
   serviceabilityCacheKey,
 } from "../../src/modules/shiprocket/client"
-import { DEFAULT_WEIGHT_SLAB_KG } from "../../src/lib/serviceability"
-import { redisClient } from "../../src/lib/redis"
 
 // Where setup.js sends the backend's Shiprocket calls in these tests: an address fetch refuses.
 const API = process.env.SHIPROCKET_API_BASE_URL ?? ""

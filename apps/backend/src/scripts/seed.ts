@@ -11,7 +11,7 @@ import {
   writeStoreMeta,
   type ReadinessVerdict,
 } from "@artisankatha/shared"
-import type { ExecArgs, MedusaContainer, RemoteQueryFunction } from "@medusajs/framework/types"
+import type { ExecArgs, MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, MedusaError, Modules } from "@medusajs/framework/utils"
 import {
   createCollectionsWorkflow,
@@ -26,7 +26,7 @@ import {
 
 import { refuseArguments, refuseOutsideDevelopment, refuseSeed } from "../lib/refusals"
 import { storeSwitchesOf } from "../lib/store-switches"
-import { findWarehouseId } from "../lib/warehouse"
+import { findWarehouseId, type Query } from "../lib/warehouse"
 import { loadPieces, refreshCatalogue } from "../modules/catalog/load"
 import { suggestVariantSkus } from "../modules/catalog/sku"
 import {
@@ -64,8 +64,6 @@ import { importSeedPieceWorkflow } from "../workflows/seed/import-seed-piece"
 //   npx medusa exec ./src/scripts/setup-store.ts
 //   npx medusa exec ./src/scripts/seed.ts
 //   npx medusa exec ./src/scripts/seed-preview.ts
-
-type Query = Omit<RemoteQueryFunction, symbol>
 
 export type SeedOptions = Readonly<{
   /** The folder that holds catalogue.json and photos/. */
