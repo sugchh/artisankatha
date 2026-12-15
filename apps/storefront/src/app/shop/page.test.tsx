@@ -11,9 +11,9 @@ import type { Piece } from "@/lib/piece"
 
 import ShopPage from "./page"
 
-// The shop as the server draws it, with the catalogue's read stubbed. The old store's listing
-// tests are built on round 3's catalogue answer, so they come then (ADR 0052). Until then this
-// file is the store's own, and its empty case keeps the old one's words.
+// The shop as the server draws it, with the catalogue's read stubbed. The old store's
+// listing-page.test.tsx is here case by case, over the store's own page: its category's, craft's
+// and search's cases are in those pages' tests (ADR 0123).
 
 // A test has no Next.js router, so a plain link stands in for next/link, with an address written
 // out as Next.js writes one. getImageProps reads the build's image settings, which a test doesn't
@@ -409,6 +409,43 @@ describe("the shop", () => {
     read.mockResolvedValue(answer([], 73, 5))
 
     await expect(shop({ page: "5" })).rejects.toThrow("404")
+  })
+})
+
+// The old listing page's cases of what follows a listing's last piece, with their words.
+describe("the shop's end", () => {
+  const whole = { craft: [craftValue("kantha", 18), craftValue("dokra", 6)], type: [], price: [] }
+
+  it("closes its last page with the crafts of the stall, and no page before it", async () => {
+    read.mockResolvedValue(answer([piece(1)], 3, 1, whole))
+    const markup = await shop()
+    expect(markup).toContain("That&#x27;s every piece in the stall")
+    expect(markup).toContain("2 crafts: Kantha and Dokra.")
+    expect(markup).toMatch(/<a href="\/crafts"[^>]*>See all crafts<\/a>/)
+
+    read.mockResolvedValue(answer([piece(1)], 30, 1, whole))
+    expect(await shop()).not.toContain("That&#x27;s every")
+  })
+
+  it("says how many pieces wait outside the filters, and leads to all of them with the sort kept", async () => {
+    read.mockImplementation(async (query) =>
+      query ? answer([piece(1)], 9) : answer([piece(1)], 73)
+    )
+    const markup = await shop({ type: "diary", sort: "price_asc" })
+    expect(markup).toContain("That&#x27;s every piece that matches")
+    expect(markup).toContain("64 more pieces wait outside your filters.")
+    expect(markup).toMatch(/<a href="\/shop\?sort=price_asc"[^>]*>See all 73 pieces<\/a>/)
+  })
+
+  // Four at every width (ADR 0073), where the old row left two out on a phone.
+  it("shows the four newest pieces under a result its filters empty, one heading level down", async () => {
+    read.mockImplementation(async (query) => (query ? answer([], 0) : answer(twelve, 73)))
+    const markup = await shop({ type: "diary" })
+    const newest = markup.slice(markup.indexOf("Newest pieces"))
+    expect(markup).toMatch(/<h2 id="newest-heading"[^>]*>Newest pieces<\/h2>/)
+    expect(newest.match(/<article\b/g)).toHaveLength(4)
+    expect(newest.match(/<h3\b/g)).toHaveLength(4)
+    expect(markup).not.toContain("That&#x27;s every")
   })
 })
 
