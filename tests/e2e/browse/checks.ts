@@ -13,6 +13,17 @@ export async function expectAccessible(page: Page) {
   // content and can land a frame after it; axe scanning in between finds no
   // <title>. A page that has none still fails here, once the wait is over.
   await expect(page).not.toHaveTitle("")
+  // axe reads the colours as drawn, so a fade or a colour change still running reads as neither
+  // colour: a dialog fading in, or a button turning back from khadi to haldi once its add answers.
+  // It waits for each one that is running and ends: a spinner turns for ever, so it is left out.
+  await page.evaluate(async () => {
+    const ending = document
+      .getAnimations()
+      .filter(
+        (run) => run.playState === "running" && run.effect?.getComputedTiming().endTime !== Infinity
+      )
+    await Promise.allSettled(ending.map((run) => run.finished))
+  })
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
   expect(results.violations).toEqual([])
 }
