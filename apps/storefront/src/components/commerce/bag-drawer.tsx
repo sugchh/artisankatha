@@ -3,6 +3,7 @@ import Link from "next/link"
 import { useEffect, useRef, useState, type RefObject } from "react"
 
 import { CheckoutLink } from "@/components/commerce/checkout-link"
+import { PauseNotice } from "@/components/feedback/pause-notice"
 import { Photograph } from "@/components/piece/photograph"
 import { buttonVariants, rowButton } from "@/components/ui/button-variants"
 import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet"
@@ -15,21 +16,27 @@ import { useMediaQuery, WIDE } from "@/lib/media-query"
 // from the foot with its grabber, both over the scrim. The width is read as it mounts and followed
 // while it is open, so a phone turned on its side gets the drawer. Both say "Added to your bag"
 // beside a neem check, show the line just added, the bag's subtotal with its count and its two
-// notes, on free delivery and on cash on delivery, then Checkout, View bag and Keep browsing,
-// which closes it. The drawer sets the line in a khadi panel, the free-delivery note in a band,
+// notes, on free delivery and on cash on delivery, then Checkout, View bag and Keep browsing, which
+// closes it. While ordering is paused Checkout is turned off, with the pause notice over it as its
+// reason (ADR 0126). The drawer sets the line in a khadi panel, the free-delivery note in a band,
 // haldi-soft while it says what is left and neem-soft once delivery is free, and the actions one
 // under another, with "Change quantities on the bag page." at its foot. The sheet sets the line as
 // a row, one dust line of both notes under the subtotal, and View bag beside Checkout. The drawer
-// or the sheet is the one
-// scroll container, so on a short screen or with enlarged text Keep browsing stays in reach. The
-// heading takes the focus as it opens, and the buy row's control takes it back as it closes. Once
-// it has opened, one polite status region says the whole phrase, after the dialog's own name. The
-// buy row fetches this module on demand, so it runs in the browser without a directive of its own,
-// and every word in it arrives written from the add's answer.
+// or the sheet is the one scroll container, so on a short screen or with enlarged text Keep
+// browsing stays in reach. The heading takes the focus as it opens, and the buy row's control takes
+// it back as it closes. Once it has opened, one polite status region says the whole phrase, after
+// the dialog's own name. The buy row fetches this module on demand, so it runs in the browser
+// without a directive of its own, and every word in it arrives written from the add's answer.
 
 // Keep browsing closes the drawer: a button in a link's look, centred under the actions, as tall
 // as every action in the drawer.
 const KEEP_BROWSING = `${buttonVariants({ variant: "link", size: "lg" })} self-center`
+
+// The page under the drawer shows a pause too, so the drawer's notice has an id of its own.
+const PAUSE_ID = "drawer-pause-notice"
+
+/** Why the drawer's Checkout waits: the ids of the words that say so. */
+const waitingFor = (view: DrawerView) => (view.pauseNotice ? [PAUSE_ID] : [])
 
 type Parts = Readonly<{
   view: DrawerView
@@ -147,7 +154,8 @@ function DrawerParts({ view, heading, checkoutHref }: Parts) {
       </div>
 
       <div className="flex flex-col gap-3">
-        <CheckoutLink href={checkoutHref} className={rowButton()} />
+        {view.pauseNotice ? <PauseNotice id={PAUSE_ID} notice={view.pauseNotice} /> : null}
+        <CheckoutLink href={checkoutHref} className={rowButton()} reasons={waitingFor(view)} />
         <Link href="/bag" className={rowButton("outline")}>
           View bag
         </Link>
@@ -193,6 +201,7 @@ function SheetParts({ view, heading, checkoutHref }: Parts) {
         {view.notes ? <p className="text-small text-dust">{view.notes.line}</p> : null}
       </div>
 
+      {view.pauseNotice ? <PauseNotice id={PAUSE_ID} notice={view.pauseNotice} /> : null}
       {/* Each takes the width of its words and shares what is left two to three. Where both don't
           fit on one line, a narrow phone or enlarged text, each takes a row. */}
       <div className="flex flex-wrap gap-3">
@@ -202,7 +211,11 @@ function SheetParts({ view, heading, checkoutHref }: Parts) {
         >
           View bag
         </Link>
-        <CheckoutLink href={checkoutHref} className={`${buttonVariants({ size: "lg" })} grow-3`} />
+        <CheckoutLink
+          href={checkoutHref}
+          className={`${buttonVariants({ size: "lg" })} grow-3`}
+          reasons={waitingFor(view)}
+        />
       </div>
       <SheetClose className={KEEP_BROWSING}>Keep browsing</SheetClose>
     </>

@@ -7,6 +7,7 @@ import {
 
 import { refuseOddAccountAddresses, refuseOddCartAddresses } from "../../lib/addresses"
 import { refuseGuestCarts, refuseOthersCarts } from "../../lib/carts"
+import { refusePaymentsWhilePaused } from "../../lib/ordering"
 import { refuseOthersOrders } from "../../lib/orders"
 import { rateLimitByIp, rateLimitByPathId } from "../../lib/rate-limit"
 import { refuseUnservedPins } from "../../lib/serviceability"
@@ -18,12 +19,12 @@ import { refuseUnservedPins } from "../../lib/serviceability"
 // rule after the cart's owner is checked (ADR 0099). The store's own cash route takes a signed-in
 // account's cart alone, counts each press by the shopper's address and by the cart, then reads its
 // body (ADR 0100). An order answers its own customer alone, on its read and its transfer routes,
-// which the store's pages never call (ADR 0101). The catalogue's own route checks its query
-// against the shared schema, and answers 400 for a query outside it (ADR 0110). The delivery check
-// counts each request by the shopper's address before it reads the query, so a malformed request
-// spends the same count, and a bag it asks about must be the caller's own: each rule on a cart
-// reads its id where the route's handler does, the delivery check's in its query alone. A payment
-// doesn't start for a bag whose PIN code no courier serves.
+// which the store's pages never call (ADR 0101). The catalogue's own route checks its query against
+// the shared schema, and answers 400 for a query outside it (ADR 0110). The delivery check counts
+// each request by the shopper's address before it reads the query, so a malformed request spends
+// the same count, and a bag it asks about must be the caller's own: each rule on a cart reads its
+// id where the route's handler does, the delivery check's in its query alone. A payment doesn't
+// start while ordering is paused (ADR 0126), nor for a bag whose PIN code no courier serves.
 export const storeMiddlewares: MiddlewareRoute[] = [
   { matcher: "/store/carts/:id", middlewares: [refuseOthersCarts((req) => req.params.id)] },
   { matcher: "/store/orders/:id", middlewares: [refuseOthersOrders] },
@@ -59,7 +60,7 @@ export const storeMiddlewares: MiddlewareRoute[] = [
   {
     matcher: "/store/payment-collections/:id/payment-sessions",
     method: ["POST"],
-    middlewares: [refuseUnservedPins],
+    middlewares: [refusePaymentsWhilePaused, refuseUnservedPins],
   },
   { matcher: "/store/carts", method: ["POST"], middlewares: [refuseOddCartAddresses] },
   { matcher: "/store/carts/:id", method: ["POST"], middlewares: [refuseOddCartAddresses] },

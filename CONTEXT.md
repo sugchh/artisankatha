@@ -31,8 +31,28 @@ The one person with full access to Admin, who runs the store day to day. Today t
 _Avoid_: Admin user, staff, merchant
 
 **Store switches**:
-The only business values the operator changes without a release, in the store's metadata in Admin: whether ordering is paused, the date it is paused until, and the dispatch holidays.
+The only business values the operator changes without a release, on Admin's Store page: whether ordering is paused and the day it reopens, in the Ordering panel, and the dispatch holidays, in the metadata editor (ADR 0126).
 _Avoid_: Store settings, feature flags, maintenance mode
+
+**Business record**:
+The facts about the business that a page, a rule or a script reads, written once in the shared `BUSINESS`: the seller and its GSTIN, the contacts, the delivery fee, cash on delivery, returns, dispatch and the announcement. It changes in a pull request and goes out with a release (ADR 0125).
+_Avoid_: Config, settings, constants
+
+**Business setting**:
+One value of the business record as a content file names it, such as `:setting{key="returns.window_days"}`. The page writes the value in its place.
+_Avoid_: Variable, placeholder, shortcode
+
+**Seller**:
+The body that sells the pieces and writes the invoices: SPECTRA, under Nanritam. ArtisanKatha is the name it trades under, and a project of Nanritam.
+_Avoid_: Vendor, merchant, the kind of body SPECTRA is
+
+**Grievance officer**:
+The person who answers a complaint the stall's support couldn't settle, named on Help and the grievance page as India's E-Commerce Rules ask.
+_Avoid_: Support, complaints team
+
+**Pause notice**:
+The one sentence of every place that shows a pause: "Checkout is paused until Monday 12 October." or "Checkout is paused for now." In code it is `pauseNotice` in the shared package (ADR 0126).
+_Avoid_: Maintenance message, closed banner
 
 **Fake**:
 A small server of the tests' own that answers in place of an outside service: Razorpay, Shiprocket, Google's sign-in or Cloudflare's Turnstile check. Only tests talk to a fake. The store that the owner runs talks to the real service, and production refuses a fake.

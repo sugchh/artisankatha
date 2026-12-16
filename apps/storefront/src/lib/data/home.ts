@@ -2,6 +2,7 @@ import type { CatalogImageDTO, CatalogTypeFacetValueDTO } from "@artisankatha/sh
 import { connection } from "next/server"
 
 import { cardPiece } from "@/lib/catalogue"
+import { readStallStatements, type StallStatement } from "@/lib/content"
 import { readLiveCraftRows, type CraftRow } from "@/lib/crafts"
 import { catalogPage, storeToday } from "@/lib/data/pieces"
 import { chooseHomePhotos, selectPlate, type HomePlate } from "@/lib/home"
@@ -18,6 +19,8 @@ export type Home = Readonly<{
   craftPhotos: ReadonlyMap<string, CatalogImageDTO | null>
   /** Shop by type: the item types with pieces for sale, most sold first, each with one photograph. */
   types: readonly CatalogTypeFacetValueDTO[]
+  /** "How the stall works", from About's content file. */
+  statements: readonly StallStatement[]
 }>
 
 /**
@@ -29,9 +32,10 @@ export async function readHome(): Promise<Home> {
   await connection()
   const stall = await catalogPage({})
   const newest = stall.batches[0]
-  const [batch, crafts] = await Promise.all([
+  const [batch, crafts, statements] = await Promise.all([
     newest ? catalogPage({ batch: newest.handle }) : null,
     readLiveCraftRows(stall),
+    readStallStatements(),
   ])
   const plate = selectPlate(stall, batch, crafts)
   const chosen = chooseHomePhotos({
@@ -50,5 +54,6 @@ export async function readHome(): Promise<Home> {
       const photo = chosen.types.get(type.key)
       return { ...type, images: photo ? [photo] : [] }
     }),
+    statements,
   }
 }

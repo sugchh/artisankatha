@@ -46,6 +46,11 @@ beforeEach(() => {
 })
 
 describe("readHome", () => {
+  it("hands How the stall works its three statements, in their order", async () => {
+    const { statements } = await readHome()
+    expect(statements.map(({ key }) => key)).toEqual(["sourcing", "photography", "packing"])
+  })
+
   it("reads the stall's first page and its newest batch's, two entries the shop shares, and nothing else", async () => {
     await readHome()
     expect(read.mock.calls).toEqual([[{}], [{ batch: "arrived-kantha" }]])

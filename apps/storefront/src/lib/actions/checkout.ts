@@ -41,6 +41,7 @@ import {
 } from "@/lib/checkout"
 import { readCheckout } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
+import { readPauseAtPress } from "@/lib/data/storefront"
 import { notServed } from "@/lib/delivery-check"
 import {
   invalidPin,
@@ -245,6 +246,21 @@ async function refuseUnservedPin(cartId: string, pincode: string): Promise<Press
   }
 }
 
+/**
+ * Pay's own read of the pause, for a payment session that stands: reopening it skips the
+ * payment-sessions route, which refuses while ordering is paused. It asks the backend at the press,
+ * and a read that fails refuses, as the PIN code's check does.
+ */
+async function refusePause(): Promise<PressRefusal | null> {
+  try {
+    if (!(await readPauseAtPress())) return null
+    return { code: "ordering_paused", message: customerMessage("ordering_paused") }
+  } catch (error) {
+    reportFailure("checkout_pause_check_failed", error)
+    return REFUSALS.payment
+  }
+}
+
 /** Asks Medusa for the order, and opens its page. Comes back when Medusa makes none. */
 async function complete(cartId: string, as: Bearer): Promise<void> {
   try {
@@ -370,9 +386,12 @@ export async function startPayment(
   }
   // A form posted before the page's script ran has no window to open.
   if (!(await headers()).has("next-action")) return refuse(REFUSALS.window)
-  // Nothing is paid on a standing session by now, so the courier is asked before it opens again.
-  const unserved = standing && (await refuseUnservedPin(cart.id, parsed.data.postal_code))
-  if (unserved) return refuse(unserved)
+  // Nothing is paid on a standing session by now. Opening it again skips Medusa's route that
+  // refuses a pause and a PIN code nobody serves, so both are asked here.
+  const held =
+    standing &&
+    ((await refusePause()) ?? (await refuseUnservedPin(cart.id, parsed.data.postal_code)))
+  if (held) return refuse(held)
   const fresh = standing ? null : await openSession(cart.id, delivery.id, RAZORPAY, as)
   if (fresh?.refusal) return refuse(fresh.refusal)
   const session = standing ?? fresh?.session

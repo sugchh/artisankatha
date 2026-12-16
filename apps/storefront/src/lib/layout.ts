@@ -2,6 +2,22 @@
 export const pageContainer = "mx-auto box-content max-w-page px-5 md:px-8 lg:px-10 xl:px-16"
 
 /**
+ * The frame of a page that opens with its trail: its space under the header and over the footer.
+ */
+export const pageFrame = `${pageContainer} pt-4 pb-12 lg:pt-6`
+
+/**
+ * A section headed at its left: from 1,024 px its h2 in columns 1 to 4 and its words in columns 5
+ * to 12 beside it, and below that the h2 over its words. Help's and About's.
+ */
+export const headedSection = "lg:grid lg:grid-cols-12 lg:gap-x-6"
+export const sectionHeadingCell = "lg:col-span-4"
+export const sectionWordsCell = "lg:col-start-5 lg:col-end-13 lg:mt-0"
+
+/** The capitals over a group of links: the footer's columns and the policy menu's. */
+export const groupLabel = "text-label text-dust uppercase"
+
+/**
  * The header and the footer under a phone's search start, which covers the screen
  * (search-page.tsx): invisible, so neither the focus nor a screen reader meets them, and in their
  * boxes, so nothing moves. The layout is one for every page and can't know the page, so they read
@@ -11,6 +27,19 @@ export const pageContainer = "mx-auto box-content max-w-page px-5 md:px-8 lg:px-
 export const UNDER_SEARCH_START =
   "max-md:group-has-[[data-search-start]:not([style*=none])]/page:invisible"
 
+// The checkout's reduced header, read the same way from the checkout's own marker. Its parts are in
+// every page's header, hidden, and take the place of the menu, the search, the account, the bag and
+// the navigation while the checkout is the page shown (checkout-links.tsx). The announcement bar
+// and the footer give way too. Each is a whole literal, since Tailwind reads the classes as
+// written.
+export const OFF_CHECKOUT = "group-has-[[data-checkout]:not([style*=none])]/page:hidden"
+export const ON_CHECKOUT = "group-has-[[data-checkout]:not([style*=none])]/page:flex"
+export const ON_PHONE_CHECKOUT =
+  "max-md:group-has-[[data-checkout]:not([style*=none])]/page:inline-flex"
+
+/** An error page is calm, so the announcement bar gives way to it. */
+export const OFF_ERROR_PAGE = "group-has-[[data-route-error]:not([style*=none])]/page:hidden"
+
 /**
  * A header icon's place: a 44 px box. The account holds it empty while the session is read. With the
  * text enlarged it grows no wider than a fifth of the screen, so a phone's four stand side by side.
@@ -19,6 +48,19 @@ export const headerIconPlace = "inline-flex h-11 w-[min(2.75rem,20vw)] shrink-0"
 
 /** A header icon: a 44 px plain circle round a 24 px kajal icon, khadi under the pointer. */
 export const headerIcon = `${headerIconPlace} items-center justify-center rounded-pill border border-transparent text-kajal no-underline transition-colors hover:bg-khadi active:bg-khadi`
+
+// A row of a list of facts: its term in dust in a 120 px column, and its value beside it in the
+// rest of the row. The value goes under its term once the row can't give it 120 px, as with the
+// text enlarged on a phone, and a word or an address wider than its room breaks. The seller's
+// details on Help and on a piece's page.
+export const factRow = "flex flex-wrap"
+export const factTerm = "basis-30 text-dust"
+export const factValue = "min-w-0 grow basis-30 wrap-anywhere text-kajal"
+
+// A link set in a line of text, 44 px tall to the pointer while its line keeps its height: padding
+// above and below, taken back by a negative margin. tallLink in Body or Lead, tallSmallLink in Small.
+export const tallLink = "-my-2.5 inline-block py-2.5"
+export const tallSmallLink = "-my-3.5 inline-block py-3.5"
 
 // A panel's side padding on a phone, and a large button's inside one, at 20, 24 and 32 px: the step
 // at the default text size, and with the text enlarged no more than the step's share of a 360 px

@@ -6,6 +6,8 @@
 // slices that use it.
 
 const DAY_MS = 86_400_000
+/** IST is five and a half hours ahead of UTC, all year. */
+const IST_OFFSET_MS = 330 * 60_000
 
 /** The time zone every day of the store is read in. */
 const IST_TIME_ZONE = "Asia/Kolkata"
@@ -103,6 +105,32 @@ export function formatShortDay(date: IsoDate): string {
   return DAY_AND_SHORT_MONTH.format(new Date(parseDate(date))).replace(" ", "\u00a0")
 }
 
+/**
+ * The instant of a wall-clock time in India Standard Time, the other way round from `toISTParts`,
+ * or null for a time the calendar doesn't have, such as 31 February or 24:00.
+ */
+export function fromISTParts(parts: ISTDateParts & Readonly<{ second: number }>): Date | null {
+  const { year, month, day, hour, minute, second } = parts
+  const wall = new Date(Date.UTC(year, month - 1, day, hour, minute, second))
+  // Date.UTC rolls a part past its end into the next one, so a time that comes back changed was
+  // never on the calendar.
+  const real =
+    wall.getUTCFullYear() === year &&
+    wall.getUTCMonth() === month - 1 &&
+    wall.getUTCDate() === day &&
+    wall.getUTCHours() === hour &&
+    wall.getUTCMinutes() === minute &&
+    wall.getUTCSeconds() === second
+  return real ? new Date(wall.getTime() - IST_OFFSET_MS) : null
+}
+
+/** A time in IST as people say it: "2:32 pm", "12:10 am", and "8 pm" on the hour. */
+export function formatISTTime(instant: Date): string {
+  const { hour, minute } = toISTParts(instant)
+  const minutes = minute === 0 ? "" : `:${String(minute).padStart(2, "0")}`
+  return `${hour % 12 || 12}${minutes} ${hour < 12 ? "am" : "pm"}`
+}
+
 /** A day with its year, "28 September 2026", the day and the month joined as `formatDay` joins them. */
 export function formatFullDate(date: IsoDate): string {
   return `${formatDay(date)} ${date.slice(0, 4)}`
@@ -134,6 +162,9 @@ export function formatDayRange(from: IsoDate, to: IsoDate): string {
 export function isDispatchDay(date: IsoDate, holidays: readonly IsoDate[]): boolean {
   return new Date(parseDate(date)).getUTCDay() !== SUNDAY && !holidays.includes(date)
 }
+
+/** The dispatch days of a week in words, as Help and the delivery policy write them. */
+export const DISPATCH_WEEK = "Monday to Saturday"
 
 /** The day a number of dispatch days after another. Zero days is the day itself. */
 export function addDispatchDays(

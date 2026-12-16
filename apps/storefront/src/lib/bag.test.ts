@@ -338,6 +338,7 @@ describe("drawerView", () => {
         cash: "Cash on delivery isn't offered for this bag.",
         line: "Free delivery. Cash on delivery isn't offered for this bag.",
       },
+      pauseNotice: null,
       announcement: "Added. Subtotal ₹6,700.",
     })
   })
@@ -478,7 +479,7 @@ describe("lineView", () => {
       stock: { mark: "last-few", lead: "3 left in this batch", rest: null },
       // A batch has no fact tag and takes returns; the bag's cash reads its facts.
       tags: [],
-      returns: null,
+      returns: "Return it within 7 days of delivery and we'll pick it up free.",
       facts: basket.facts,
       // How many more the bag can take, beside the stepper.
       stepper: { down: 1, up: 3, note: "1 more available" },
@@ -516,6 +517,7 @@ describe("lineView", () => {
       stepper: null,
       notice: "Sold while it waited in your bag.",
       fix: 0,
+      returns: null,
     })
   })
 

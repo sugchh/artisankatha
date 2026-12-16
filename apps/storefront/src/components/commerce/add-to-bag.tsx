@@ -6,6 +6,7 @@ import { useId, useRef, useState } from "react"
 
 import { BuyBar } from "@/components/commerce/buy-bar"
 import { ActionFailure } from "@/components/feedback/action-failure"
+import { PauseNotice } from "@/components/feedback/pause-notice"
 import { rowButton, stepButton, stepperFrame } from "@/components/ui/button-variants"
 import { Spinner } from "@/components/ui/spinner"
 import { failedPress, useAnswerOfThisVisit, useGuardedActionState } from "@/lib/action-state"
@@ -65,6 +66,7 @@ export function AddToBag({
   barLine,
   terms,
   oneAtATime,
+  pauseNotice,
 }: {
   handle: string
   variantId: string
@@ -87,6 +89,8 @@ export function AddToBag({
   terms: TonedLine
   /** A made-to-order piece goes in one at a time: the row states "Quantity 1" and offers no choice. */
   oneAtATime: boolean
+  /** Ordering is paused: the row still adds, and says so under its terms (ADR 0126). */
+  pauseNotice: string | null
 }) {
   const [answer, formAction, pending] = useGuardedActionState(addToBag, null, failedPress)
   // A return to the page by Back starts without the drawer it opened or the refusal it showed.
@@ -126,7 +130,16 @@ export function AddToBag({
     return row.current?.querySelector<HTMLElement>("a, button[type=submit]") ?? null
   }
 
-  const termsLine = <p className={`mt-3 text-small ${TONE[terms.tone]}`}>{terms.text}</p>
+  const termsLine = (
+    <>
+      <p className={`mt-3 text-small ${TONE[terms.tone]}`}>{terms.text}</p>
+      {pauseNotice ? (
+        <div className="mt-4">
+          <PauseNotice notice={pauseNotice} />
+        </div>
+      ) : null}
+    </>
+  )
 
   return (
     <div ref={row} className="mt-6 max-w-measure">

@@ -144,7 +144,6 @@ describe("ConfirmationContent", () => {
     expect(markup).toContain(
       "You can cancel until your order is packed, or ask for a return once it arrives. Write to us with order number 1042"
     )
-    // @ts-expect-error slice 46 brings the support contact
     expect(markup).toContain(BUSINESS.support.hours)
     expect(markup).toMatch(/<a href="mailto:[^"]+\?subject=Order%201042"[^>]*>.*Email us<\/a>/)
     expect(markup).toMatch(

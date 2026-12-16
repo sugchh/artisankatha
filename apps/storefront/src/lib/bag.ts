@@ -221,6 +221,8 @@ export type DrawerView = Readonly<{
   subtotal: string
   /** Its notes on free delivery and cash on delivery, or none while Medusa offers no delivery. */
   notes: DrawerNotes | null
+  /** The pause notice over its turned-off Checkout, or null while ordering is open. */
+  pauseNotice: string | null
   /** The whole phrase the drawer's status region says once it has opened. */
   announcement: string
 }>
@@ -255,14 +257,15 @@ function drawerNotes(
  * piece in the bag, the one just added among them (ADR 0114). The line names the chosen option of
  * a piece with more than one variant, as the old store's does. Only what confirms the add, so
  * nothing in it changes the bag. While Medusa offers no way to deliver, what the order comes to
- * isn't known, so it says no note. The pause notice comes with slice 47.
+ * isn't known, so it says no note. While ordering is paused it carries the pause notice (ADR 0126).
  */
 export function drawerView(
   piece: PieceDetail,
   variantId: string,
   bag: Bag,
   delivery: Delivery | null,
-  bagFacts: readonly PieceFacts[]
+  bagFacts: readonly PieceFacts[],
+  pauseNotice: string | null = null
 ): DrawerView {
   const line = bag.lines.find((candidate) => candidate.variantId === variantId)
   const variant = piece.variants.find((candidate) => candidate.id === variantId)
@@ -280,6 +283,7 @@ export function drawerView(
     subtotalLabel: `Bag subtotal, ${pieces(bag.count)}`,
     subtotal,
     notes: delivery && drawerNotes(bag.subtotal, delivery, bagFacts),
+    pauseNotice,
     announcement: `Added. Subtotal ${subtotal}.`,
   }
 }
@@ -311,7 +315,9 @@ export type LineView = Readonly<{
   stock: StockLine | null
   /** Its fact tags: a made-to-order piece's days. */
   tags: readonly string[]
-  /** That it can't be returned, with why, or null. */
+  /**
+   * How long it can be returned, or that it can't be and why; null for a piece that isn't known.
+   */
   returns: string | null
   /** Its piece's facts, or null for a line whose piece has gone or couldn't be read. */
   facts: PieceFacts | null
@@ -438,7 +444,8 @@ export function lineView(
     photo: piece.photo?.url ?? null,
     each,
     tags: isMadeToOrder(facts.stock_nature) ? [madeToOrderTag(facts)] : [],
-    returns: policySentences(facts).returns,
+    // A sold piece has no return to promise: its notice says what there is to say.
+    returns: available === 0 ? null : policySentences(facts).returns,
     facts,
     ...lineState(line.quantity, available, facts.stock_nature),
   }

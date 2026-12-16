@@ -11,15 +11,16 @@ import { useOnDemand } from "@/lib/on-demand"
 // The phone menu's button, below 1,024 px. Every page carries the header, so the button is all that
 // the first load holds: the drawer, with Base UI's Dialog under it, is a module of its own, fetched
 // when a shopper first reaches for the button by pointer or by focus. The rows, the account's row,
-// the lockup and the icon come from the server as props, so this island imports no icon, no mark
-// and no cookie reader. The crafts come as a promise, which only a request settles: the button is in
-// the page's static shell, and the drawer waits for them when it opens.
+// the help links, the lockup and the icon come from the server as props, so this island imports no
+// icon, no mark and no cookie reader. The crafts come as a promise, which only a request settles:
+// the button is in the page's static shell, and the drawer waits for them when it opens.
 const loadDrawer = () => import("@/components/layout/menu-drawer")
 
 export function MobileNav({
   items,
   crafts,
   account,
+  help,
   lockup,
   children,
 }: {
@@ -29,6 +30,8 @@ export function MobileNav({
   crafts: Promise<readonly MenuCraft[]>
   /** The account's row at the top of the drawer, drawn by the server at request time. */
   account: ReactNode
+  /** The help links at the drawer's foot, drawn by the server. */
+  help: ReactNode
   /** The lockup at the start of the drawer's top row, drawn by the server. */
   lockup: ReactNode
   /** The button's icon, drawn by the server. */
@@ -57,6 +60,7 @@ export function MobileNav({
           items={items}
           crafts={crafts}
           account={account}
+          help={help}
           lockup={lockup}
           open={open}
           onOpenChange={setOpen}

@@ -129,6 +129,11 @@ const props: CheckoutFormProps = {
   redirectMode: false,
   codBeforePin: "Enter your PIN code to see if cash on delivery is available.",
   pauseNotice: null,
+  agreement: (
+    <>
+      By ordering you agree to the <a href="/policies/terms">terms of sale</a>.
+    </>
+  ),
   account: { name: "Asha Sen", email: "asha@example.com", saved: [], chosen: null },
 }
 
@@ -304,24 +309,31 @@ describe("CheckoutForm", () => {
     expect(markup).toMatch(/<button type="submit"[^>]*>.*Pay ₹1,349.*Place order.*<\/button>/)
   })
 
-  it.skip("slice 47: disables Pay while ordering is paused, with the pause notice above it as its reason, and fetches no Razorpay", () => {
+  // It holds no phone's buy bar (slice 60), so the button is read in the form itself.
+  it("disables Pay while ordering is paused, with the pause notice above it as its reason, and submits nothing", () => {
     const markup = render(
       { lookup: served },
-      // @ts-expect-error slice 47: the checkout reads no pause yet
-      { pauseNotice: "Checkout is paused until Monday 12 October." }
+      { pauseNotice: "Checkout is paused until Monday 12 October." }
     )
     expect(markup).toMatch(
-      /<div[^>]*role="status"[^>]*id="pause-notice"[^>]*><svg[^>]*><\/svg><p class="font-bold">Checkout is paused until Monday 12 October\.<\/p><\/div>/
+      /<div[^>]*role="status"[^>]*id="pause-notice"[^>]*><svg[^>]*>.*?<\/svg><p class="font-bold">Checkout is paused until Monday 12 October\.<\/p><\/div>/
     )
-    expect(barOf(markup)).toMatch(
-      /<button type="button" aria-disabled="true" aria-describedby="pause-notice" class="[^"]*">Pay ₹1,349<\/button>/
+    expect(markup).toMatch(
+      /<button type="button" aria-disabled="true" aria-describedby="pause-notice" class="[^"]*"><span[^>]*>Pay ₹1,349<\/span><span[^>]*>Place order<\/span><\/button>/
     )
-    expect(markup.indexOf("Checkout is paused")).toBeLessThan(markup.indexOf("Pay ₹1,349</button>"))
+    expect(markup.indexOf("Checkout is paused")).toBeLessThan(markup.indexOf("Pay ₹1,349</span>"))
     expect(markup).not.toContain('type="submit"')
-    expect(markup).not.toContain("When you press Pay")
+    expect(markup).not.toContain("By ordering you agree")
     // The rest of the form still works: the dates and cash on delivery stand.
     expect(markup).toContain("We deliver to 700029. Your order leaves by Monday 5 October")
     expect(markup).toMatch(COD_OFFERED)
+  })
+
+  it("says under the button what ordering agrees to, with its links", () => {
+    const markup = render()
+    expect(markup).toMatch(
+      /<\/button><p class="[^"]*\btext-small\b[^"]*">By ordering you agree to the <a href="\/policies\/terms">terms of sale<\/a>\.<\/p>/
+    )
   })
 
   it("writes the Delivery panel and offers cash on delivery, with no extra fee, once the PIN is answered for the bag", () => {

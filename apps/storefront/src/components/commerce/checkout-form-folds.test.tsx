@@ -148,6 +148,7 @@ const props: CheckoutFormProps = {
   redirectMode: false,
   codBeforePin: "Enter your PIN code to see if cash on delivery is available.",
   pauseNotice: null,
+  agreement: null,
   account: { name: "Asha Sen", email: "asha@example.com", saved: [], chosen: null },
 }
 

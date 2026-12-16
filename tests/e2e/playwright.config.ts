@@ -94,6 +94,18 @@ export default defineConfig({
         viewport: { width: 390, height: 844 },
       },
     },
+    // Pausing ordering turns every Checkout off, so this runs after every project whose shoppers
+    // pay (ADR 0126).
+    {
+      name: "pause",
+      testMatch: "pause.spec.ts",
+      dependencies: ["revalidate", "checkout", "account", "admin"],
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: STOREFRONT,
+        viewport: { width: 1280, height: 800 },
+      },
+    },
   ],
   // Playwright 1.65.1 starts these in this order, each once the one before answers, and stops
   // all three after the tests. A port that answers already stops the run: close npm run dev first.

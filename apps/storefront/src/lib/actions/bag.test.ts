@@ -8,6 +8,7 @@ import { CART_FIELDS, readBag } from "@/lib/data/bag"
 import { deliveryOf } from "@/lib/data/delivery"
 import { readPiece } from "@/lib/data/pieces"
 import { readSession, sessionHeaders } from "@/lib/data/session"
+import { readPauseNotice } from "@/lib/data/storefront"
 import { writeCartId } from "@/lib/medusa/cookies"
 import type { PieceDetail } from "@/lib/piece"
 import { customerMessage, toPaise } from "@artisankatha/shared"
@@ -20,7 +21,7 @@ const STANDARD = [{ title: "Variant", value: "Standard" }]
 // The old actions/bag.test.ts, whole since lesson 83 brought Update my bag's cases (ADR 0087). Each
 // add answers the bag drawer's words, as there (ADR 0079), its two notes from how Medusa delivers
 // the bag (ADR 0084), its cash note from every piece's facts (ADR 0114), and its Checkout from the
-// session (ADR 0092). One old add case waits for the pause (slice 47); the one that steps the
+// session (ADR 0092). The one that steps the
 // quantity by a post is left out (ADR 0078). The old store's two cash cases read the bag's other
 // pieces from its catalogue; here each is the product route's piece, so the cases put a
 // made-to-order basket in the bag first. Each press on a bag line answers what it
@@ -56,6 +57,7 @@ vi.mock("@/lib/data/bag", async (importOriginal) => ({
   readBag: vi.fn(),
 }))
 vi.mock("@/lib/data/delivery", () => ({ deliveryOf: vi.fn() }))
+vi.mock("@/lib/data/storefront", () => ({ readPauseNotice: vi.fn(async () => null) }))
 vi.mock("@/lib/data/session", () => ({
   readSession: vi.fn(async () => null),
   sessionHeaders: vi.fn(async () => undefined),
@@ -191,6 +193,7 @@ describe("addToBag", () => {
           cash: "Cash on delivery is available for this bag.",
           line: "Add ₹1,050 more for free delivery. Cash on delivery is available for this bag.",
         },
+        pauseNotice: null,
         announcement: "Added. Subtotal ₹450.",
       },
       // Not signed in: the session's stub answers none.
@@ -218,8 +221,8 @@ describe("addToBag", () => {
     expect(await addToBag(null, diary)).toMatchObject({ ok: true, checkoutHref: "/checkout" })
   })
 
-  it.skip("slice 47: still adds while ordering is paused, and the drawer's words carry the pause notice", async () => {
-    // Slice 47 reads the pause from the storefront's settings: "Checkout is paused for now."
+  it("still adds while ordering is paused, and the drawer's words carry the pause notice", async () => {
+    vi.mocked(readPauseNotice).mockResolvedValueOnce("Checkout is paused for now.")
     const state = await addToBag(null, diary)
 
     expect(cart.create).toHaveBeenCalled()

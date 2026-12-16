@@ -1,5 +1,8 @@
 import {
+  BUSINESS,
   availabilityStateOf,
+  freePickupWithin,
+  whatsAppHref,
   type AvailabilityState,
   type CatalogProductDTO,
   type LoomType,
@@ -190,19 +193,21 @@ export function dispatchLine(
 
 type PolicyFacts = Pick<ProductFacts, "stock_nature" | "cod_eligible" | "returnable">
 
+/** What follows a return's window while its pickup costs nothing. */
+const FREE_PICKUP = freePickupWithin(BUSINESS.returns) ? " and we'll pick it up free" : ""
+
 /**
- * A piece's cash-on-delivery fact, and its returns fact when it can't be returned, as sentences: a
- * made-to-order piece's refusals carry their reason. The returns window of a piece that can be
- * returned comes with the business record (slice 46).
+ * A piece's cash-on-delivery fact and its returns fact as sentences, from the piece's own flags and
+ * the business record. A made-to-order piece's refusals carry their reason. The service line, a bag
+ * line and the piece's record write them.
  */
-export function policySentences(facts: PolicyFacts): Readonly<{
-  cod: string
-  returns: string | null
-}> {
+export function policySentences(facts: PolicyFacts): Readonly<{ cod: string; returns: string }> {
   const because = isMadeToOrder(facts.stock_nature) ? " (made to order)" : ""
   return {
     cod: facts.cod_eligible ? "Cash on delivery available." : `No cash on delivery${because}.`,
-    returns: facts.returnable ? null : `You can't return this piece${because}.`,
+    returns: facts.returnable
+      ? `Return it within ${BUSINESS.returns.window_days} days of delivery${FREE_PICKUP}.`
+      : `You can't return this piece${because}.`,
   }
 }
 
@@ -215,7 +220,7 @@ export function serviceLine(facts: PolicyFacts): TonedLine {
     return { text: "Made to order: no returns, no cash on delivery.", tone: "ink" }
   }
   const policy = policySentences(facts)
-  return { text: [policy.cod, policy.returns].filter(Boolean).join(" "), tone: "muted" }
+  return { text: `${policy.cod} ${policy.returns}`, tone: "muted" }
 }
 
 /**
@@ -276,8 +281,11 @@ const LOOM_LABEL: Readonly<Record<LoomType, string | null>> = {
 /** The facts list holds at most this many rows. */
 export const FACTS_MAX_ROWS = 6
 
-/** One fact: its term and its words. A wide row's words are prose, written under the term. */
-export type FactRow = Readonly<{ term: string; detail: string; wide?: true }>
+/**
+ * One fact: its term and its words. A wide row's words are prose, written under the term, and an
+ * address makes them a link.
+ */
+export type FactRow = Readonly<{ term: string; detail: string; wide?: true; href?: string }>
 
 /**
  * The facts list: one-line facts only, the material first, the making method when one is stated, the
@@ -305,9 +313,9 @@ export function factRows(
 }
 
 /**
- * The rows under "About this piece": the facts list, then what the buyer receives, then the care
- * when the operator wrote it, both wide rows, since they can run to prose. An assorted design's
- * note stays beside the price.
+ * The rows under "About this piece": the facts list, then what the buyer receives, then the care,
+ * both wide rows, since they can run to prose. A piece whose care the operator hasn't written asks
+ * the shopper to ask, on WhatsApp. An assorted design's note stays beside the price.
  */
 export function aboutRows(
   facts: Pick<
@@ -321,7 +329,16 @@ export function aboutRows(
     ...(included !== ""
       ? [{ term: "What's included", detail: included, wide: true as const }]
       : []),
-    ...(facts.care_text ? [{ term: "Care", detail: facts.care_text, wide: true as const }] : []),
+    {
+      term: "Care",
+      wide: true,
+      ...(facts.care_text
+        ? { detail: facts.care_text }
+        : {
+            detail: "Ask us how to care for this piece",
+            href: whatsAppHref(BUSINESS.support.whatsapp),
+          }),
+    },
   ]
 }
 

@@ -15,6 +15,7 @@ import { StoreCart, toBag } from "@/lib/bag"
 import { readBag } from "@/lib/data/bag"
 import { readDelivery } from "@/lib/data/delivery"
 import { readNewest, readPiece, readStock } from "@/lib/data/pieces"
+import { readPauseNotice } from "@/lib/data/storefront"
 import { readSession } from "@/lib/data/session"
 import type { Delivery } from "@/lib/delivery"
 import type { PieceDetail } from "@/lib/piece"
@@ -49,6 +50,7 @@ vi.mock("lucide-react", () => {
     CircleAlertIcon: icon,
     InfoIcon: icon,
     MinusIcon: icon,
+    PauseIcon: icon,
     PlusIcon: icon,
     TrashIcon: icon,
     TriangleAlertIcon: icon,
@@ -84,6 +86,7 @@ vi.mock("@/lib/action-state", async (importOriginal) => ({
 }))
 vi.mock("@/lib/data/bag", () => ({ readBag: vi.fn() }))
 vi.mock("@/lib/data/delivery", () => ({ readDelivery: vi.fn() }))
+vi.mock("@/lib/data/storefront", () => ({ readPauseNotice: vi.fn(async () => null) }))
 vi.mock("@/lib/data/session", () => ({
   readSession: vi.fn(async () => ({ token: "jwt", customerId: "cus_1" })),
 }))
@@ -95,6 +98,7 @@ vi.mock("@/lib/data/pieces", () => ({
 vi.mock("@/lib/report", () => ({ reportFailure: vi.fn() }))
 
 const bag = vi.mocked(readBag)
+const pause = vi.mocked(readPauseNotice)
 const delivery = vi.mocked(readDelivery)
 const piece = vi.mocked(readPiece)
 const stock = vi.mocked(readStock)
@@ -212,6 +216,7 @@ const button = (markup: string, value: number) =>
 beforeEach(() => {
   vi.clearAllMocks()
   bag.mockResolvedValue(bagOf(baskets(2), oneStole))
+  pause.mockResolvedValue(null)
   piece.mockImplementation(async (handle) =>
     handle === "sabai-basket" ? basket : handle === "kantha-stole" ? stole : null
   )
@@ -787,8 +792,7 @@ describe("the bag page", () => {
     expect(markup).not.toContain(message)
   })
 
-  it.skip("slice 47: disables Checkout while ordering is paused, with the pause notice above it as its reason", async () => {
-    // @ts-expect-error slice 47: the bag page reads no pause yet
+  it("disables Checkout while ordering is paused, with the pause notice above it as its reason", async () => {
     pause.mockResolvedValue("Checkout is paused until Monday 12 October.")
     const markup = await render()
     expect(markup).toMatch(
@@ -805,8 +809,7 @@ describe("the bag page", () => {
     expect(button(markup, 3)).toBeDefined()
   })
 
-  it.skip("slice 47: ties both reasons to Checkout while a line cannot be bought and ordering is paused", async () => {
-    // @ts-expect-error slice 47: the bag page reads no pause yet
+  it("ties both reasons to Checkout while a line cannot be bought and ordering is paused", async () => {
     pause.mockResolvedValue("Checkout is paused for now.")
     stock.mockResolvedValue(
       new Map([
@@ -821,7 +824,7 @@ describe("the bag page", () => {
     expect(markup).toContain("Checkout is paused for now.")
   })
 
-  it.skip("slice 47: shows no pause notice while ordering is open", async () => {
+  it("shows no pause notice while ordering is open", async () => {
     expect(await render()).not.toContain("pause-notice")
   })
 

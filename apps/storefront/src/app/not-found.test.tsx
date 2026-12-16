@@ -34,7 +34,7 @@ describe("the not-found page", () => {
     )
   })
 
-  it("leads to the newest pieces and to the crafts, then on a phone to each kind of piece", () => {
+  it("leads to the newest pieces, to the crafts and to Help, then on a phone to each kind of piece", () => {
     const html = renderToStaticMarkup(<NotFound />)
 
     expect(
@@ -42,6 +42,7 @@ describe("the not-found page", () => {
     ).toEqual([
       ["/shop", "New in"],
       ["/crafts", "Crafts of India"],
+      ["/help", "Help and contact"],
       ["/shop/textiles", "Textiles"],
       ["/shop/home-and-living", "Home and living"],
       ["/shop/art", "Art"],

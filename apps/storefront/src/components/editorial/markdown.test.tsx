@@ -4,11 +4,11 @@ import { describe, expect, it } from "vitest"
 
 import { Markdown } from "./markdown"
 
-// The Markdown body (04 E.4.11, E.1): rendered as prose on the tokens, with
+// The Markdown body: rendered as prose on the tokens, with
 // raw HTML dropped, an image rendered as its alt text alone, and links kept
 // only on the allowlist (http, https, mailto, tel, a path or fragment on
 // this site), so the static CSP holds whatever a content file says; a link
-// wider than its line breaks rather than running past it (ADR-191).
+// wider than its line breaks rather than running past it.
 //
 // The old repo's test. Its four cases of the business values a policy writes wait for the policies
 // (slice 46), and PostBody's cases come with the Blog (slice 70).
@@ -62,18 +62,17 @@ describe("Markdown", () => {
     expect(markup).not.toContain("evil.example")
   })
 
-  it.skip("slice 46: writes a :setting directive as the business record's value (04 E.4.11)", () => {
+  it("writes a :setting directive as the business record's value", () => {
     const markup = render(
       'Delivery is :setting{key="shipping.flat_fee"} below :setting{key="shipping.free_threshold"}, and returns run :setting{key="returns.window_days"} days.'
     )
     expect(markup).toContain("Delivery is ₹99 below ₹1,500, and returns run 7 days.")
   })
 
-  it.skip("slice 46: writes a contact setting as its link: an email to mail, a phone to call, WhatsApp to chat", () => {
+  it("writes a contact setting as its link: an email to mail, a phone to call, WhatsApp to chat", () => {
     const markup = render(
       'Write to :setting{key="support.email"}, call :setting{key="support.phone"} or message :setting{key="support.whatsapp"}.'
     )
-    // @ts-expect-error slice 46 brings the shopper's contacts to the business record
     const { email, phone, whatsapp } = BUSINESS.support
     expect(markup).toContain(
       `<a href="mailto:${encodeURI(email)}" class="font-bold wrap-anywhere">${email}</a>`
@@ -82,7 +81,7 @@ describe("Markdown", () => {
     expect(markup).toContain(`<a href="${whatsAppHref(whatsapp)}" class="font-bold wrap-anywhere">`)
   })
 
-  it.skip("slice 46: draws the delivery fees from the business record where ::delivery-fees stands (05 §7.29)", () => {
+  it("draws the delivery fees from the business record where ::delivery-fees stands", () => {
     const markup = render("Fees:\n\n::delivery-fees\n")
     expect(markup).toMatch(/Bags under ₹1,500<\/dt>\s*<dd[^>]*>₹99<\/dd>/)
     expect(markup).toMatch(/Bags of ₹1,500 and more<\/dt>\s*<dd[^>]*>Free<\/dd>/)
@@ -91,7 +90,7 @@ describe("Markdown", () => {
     )
   })
 
-  it.skip("slice 46: draws what can and cannot be returned where ::return-kinds stands, each a word as well as a mark", () => {
+  it("draws what can and cannot be returned where ::return-kinds stands, each a word as well as a mark", () => {
     const markup = render("::return-kinds\n")
     expect(markup).toContain("Ready-to-send pieces")
     expect(markup).toContain(

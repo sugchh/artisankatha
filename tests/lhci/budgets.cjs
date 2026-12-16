@@ -77,7 +77,6 @@ const ROWS = [
     transfer: 400,
     lcp: 1800,
     tbt: 150,
-    slice: 46,
   },
   { path: "/blog", script: 155, transfer: 900, tbt: 150, slice: 70 },
   { path: "/blog/how-a-dokra-figure-is-cast", script: 155, transfer: 900, tbt: 150, slice: 70 },

@@ -177,3 +177,39 @@ describe("the client references of the not-found page", () => {
   // The piece's page holds them through its trail, since lesson 63.
   it.each(pages)("%s holds each of them itself", holdsThem)
 })
+
+// The third rule: the business record stays on the server (ADR 0125). It is one object, so a
+// browser module that reads anything from its file carries all of it, the grievance officer's
+// name, email and phone with it. A sentence an island shows comes from a module of its own, as the
+// hours do (packages/shared/src/support.ts).
+const SELLER = "lib/seller.ts"
+const RECORD = readFileSync(path.join(SRC, "../../../packages/shared/src/business.ts"), "utf8")
+const RECORD_NAMES = new Set(
+  [...RECORD.matchAll(/^export (?:function|const) (\w+)/gm)].map((match) => match[1])
+)
+const importsBusiness = (file: string) =>
+  [...read(file).matchAll(/^import (?!type\b)\{([^}]*)\} from ["']@artisankatha\/shared["']/gm)]
+    .flatMap((match) => (match[1] ?? "").split(","))
+    .some((name) => RECORD_NAMES.has(name.trim().split(/\s/)[0] ?? ""))
+
+describe("the business record", () => {
+  const islands = sources.filter((file) => directive(file) === "client")
+
+  it("is found where a server module reads it, by each name its file exports", () => {
+    expect(RECORD_NAMES).toContain("BUSINESS")
+    expect(RECORD_NAMES).toContain("whatsAppHref")
+    expect(importsBusiness(SELLER)).toBe(true)
+    expect(islands).toContain("app/error.tsx")
+  })
+
+  it.each(islands)("%s leaves it on the server", (island) => {
+    const files = [island, ...reached(island).map((edge) => edge.split(" -> ")[1] ?? "")]
+    expect(
+      files.filter(
+        (file) =>
+          file === SELLER ||
+          ((file.endsWith(".ts") || file.endsWith(".tsx")) && importsBusiness(file))
+      )
+    ).toEqual([])
+  })
+})

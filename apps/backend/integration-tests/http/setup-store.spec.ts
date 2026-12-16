@@ -670,90 +670,17 @@ medusaIntegrationTestRunner({
         expect(inrAfter).toEqual([{ id: inr[0].id, is_tax_inclusive: true }])
       })
 
-      it.skip("slice 47: moves the store switches of version 1 on to version 3, keeping the pause and the holidays, and check mode reports them until then", async () => {
-        await runSetupStore(container, { appEnv: "test", check: false })
-        const query = container.resolve(ContainerRegistrationKeys.QUERY)
-        const { data: stores } = await query.graph({ entity: "store", fields: ["id"] })
-        const switches = async () =>
-          (await query.graph({ entity: "store", fields: ["metadata"] })).data[0].metadata
-        // As setup-store left a store before ADR-141, paused by the operator.
-        await updateStoresWorkflow(container).run({
-          input: {
-            selector: { id: stores[0].id },
-            update: {
-              metadata: {
-                v: 1,
-                ordering_paused: true,
-                pause_message: "Back after Durga Puja.",
-                dispatch_holidays: ["2026-10-20"],
-              },
-            },
-          },
-        })
-
-        const earlier = await runSetupStore(container, { appEnv: "test", check: true })
-        expect(earlier.missing).toEqual([
-          { kind: "store", description: expect.stringMatching(/store switches at version 3/) },
-        ])
-
-        await runSetupStore(container, { appEnv: "test", check: false })
-        expect(await switches()).toEqual({
-          v: 3,
-          ordering_paused: true,
-          dispatch_holidays: "2026-10-20",
-        })
-        const after = await runSetupStore(container, { appEnv: "test", check: true })
-        expect(after.missing).toEqual([])
-      })
-
-      it.skip("slice 47: moves the store switches of version 2 on to version 3, keeping the pause, its date and the holidays as one line the editor edits, and check mode reports them until then", async () => {
-        await runSetupStore(container, { appEnv: "test", check: false })
-        const query = container.resolve(ContainerRegistrationKeys.QUERY)
-        const { data: stores } = await query.graph({ entity: "store", fields: ["id"] })
-        const switches = async () =>
-          (await query.graph({ entity: "store", fields: ["metadata"] })).data[0].metadata
-        // As setup-store left a store before ADR-269, paused by the operator.
-        await updateStoresWorkflow(container).run({
-          input: {
-            selector: { id: stores[0].id },
-            update: {
-              metadata: {
-                v: 2,
-                ordering_paused: true,
-                paused_until: "2026-11-12",
-                dispatch_holidays: ["2026-11-08", "2026-11-09"],
-              },
-            },
-          },
-        })
-
-        const earlier = await runSetupStore(container, { appEnv: "test", check: true })
-        expect(earlier.missing).toEqual([
-          { kind: "store", description: expect.stringMatching(/store switches at version 3/) },
-        ])
-
-        await runSetupStore(container, { appEnv: "test", check: false })
-        expect(await switches()).toEqual({
-          v: 3,
-          ordering_paused: true,
-          paused_until: "2026-11-12",
-          dispatch_holidays: "2026-11-08, 2026-11-09",
-        })
-        const after = await runSetupStore(container, { appEnv: "test", check: true })
-        expect(after.missing).toEqual([])
-      })
-
-      it.skip("slice 47: refuses store switches whose date ordering reopens or a dispatch holiday is not a date, naming the field and the holiday, and changes nothing", async () => {
+      it("refuses store switches whose date ordering reopens or a dispatch holiday is not a date, naming the field and the holiday, and changes nothing", async () => {
         await runSetupStore(container, { appEnv: "test", check: false })
         const query = container.resolve(ContainerRegistrationKeys.QUERY)
         const { data: stores } = await query.graph({ entity: "store", fields: ["id"] })
         const malformed = [
           {
             metadata: {
-              v: 2,
+              v: 3,
               ordering_paused: true,
               paused_until: "12 October",
-              dispatch_holidays: [],
+              dispatch_holidays: "",
             },
             named: /store switches .* are malformed \(paused_until\)/,
           },
@@ -814,7 +741,38 @@ medusaIntegrationTestRunner({
         expect(await snapshot(container)).toEqual(partial)
       })
 
-      it.skip("slice 47: in production, with the warehouse entered in Admin, sets up the rest around it and pauses ordering", async () => {
+      // The store's own case for the pause until the next one runs whole.
+      it("starts a production store with ordering paused, and a later run leaves the operator's switch alone", async () => {
+        const address = {
+          address_1: "1 Test Lane",
+          city: "Purulia",
+          province: "in-wb",
+          postal_code: "723155",
+          country_code: "in",
+          phone: "+917477793196",
+        }
+        await createStockLocationsWorkflow(container).run({
+          input: { locations: [{ name: "Para pickup", address }] },
+        })
+        const query = container.resolve(ContainerRegistrationKeys.QUERY)
+        const store = async () =>
+          (await query.graph({ entity: "store", fields: ["id", "metadata"] })).data[0]!
+
+        await runSetupStore(container, { appEnv: "production", check: false })
+        const { id, metadata } = await store()
+        expect(metadata).toEqual({ v: 3, ordering_paused: true, dispatch_holidays: "" })
+
+        const open = { ...metadata, ordering_paused: false }
+        await updateStoresWorkflow(container).run({
+          input: { selector: { id }, update: { metadata: open } },
+        })
+        const again = await runSetupStore(container, { appEnv: "production", check: false })
+        expect(again.missing).toEqual([])
+        expect((await store()).metadata).toEqual(open)
+      })
+
+      // It reads the parcels' provider, which comes with the shipments.
+      it.skip("slice 65: in production, with the warehouse entered in Admin, sets up the rest around it and pauses ordering", async () => {
         await createStockLocationsWorkflow(container).run({
           input: {
             locations: [

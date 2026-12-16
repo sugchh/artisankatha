@@ -255,7 +255,6 @@ describe("helpWords", () => {
         "You can cancel until your order is packed.",
         "After delivery, you can return a piece within 7 days and we'll pick it up free.",
       ],
-      // @ts-expect-error slice 46 brings the support contact
       write: `Message us with order number 1042. We're here ${BUSINESS.support.hours}.`,
     })
   })
@@ -304,7 +303,6 @@ describe("helpWords", () => {
     // @ts-expect-error slice 68 brings helpWords
     expect(helpWords(deliveredOrderView(), "2026-10-12")).toEqual({
       rules: [],
-      // @ts-expect-error slice 46 brings the support contact
       write: `Message us with order number 1042. We're here ${BUSINESS.support.hours}.`,
     })
   })
@@ -313,7 +311,6 @@ describe("helpWords", () => {
     // @ts-expect-error slice 68 brings helpWords
     expect(helpWords(orderView({ stage: "cancelled" }), today)).toEqual({
       rules: [],
-      // @ts-expect-error slice 46 brings the support contact
       write: `Message us with order number 1042 if anything is unclear. We're here ${BUSINESS.support.hours}.`,
     })
   })

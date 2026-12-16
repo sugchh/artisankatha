@@ -22,6 +22,7 @@ vi.mock("lucide-react", () => {
     CircleAlertIcon: icon,
     InfoIcon: icon,
     MinusIcon: icon,
+    PauseIcon: icon,
     PlusIcon: icon,
     ShoppingBagIcon: icon,
   }
@@ -55,6 +56,7 @@ const render = (
     barLine = null,
     terms = { text: "You can't return this piece.", tone: "muted" },
     oneAtATime = false,
+    pauseNotice = null,
   }: {
     pending?: boolean
     holdsAll?: boolean
@@ -62,6 +64,7 @@ const render = (
     barLine?: TonedLine | null
     terms?: TonedLine
     oneAtATime?: boolean
+    pauseNotice?: string | null
   } = {}
 ) => {
   actionState.mockReturnValue([state, dispatch, pending])
@@ -75,6 +78,7 @@ const render = (
       barLine={barLine}
       terms={terms}
       oneAtATime={oneAtATime}
+      pauseNotice={pauseNotice}
     />
   )
 }
@@ -94,6 +98,15 @@ describe("AddToBag", () => {
     expect(markup).not.toContain("View bag")
     // The answer's region is there before any answer, so an answer is announced.
     expect(markup).toMatch(/<div role="status" aria-atomic="true"[^>]*><\/div>/)
+  })
+
+  it("still adds while ordering is paused, with the pause notice under its terms", () => {
+    const markup = render(null, { pauseNotice: "Checkout is paused for now." })
+    expect(markup).toMatch(
+      /<p class="[^"]*">You can(?:&#x27;|')t return this piece\.<\/p><div class="mt-4"><div data-slot="notice" role="status"[^>]*><svg[^>]*><\/svg><p class="font-bold">Checkout is paused for now\.<\/p>/
+    )
+    expect(markup).toMatch(/<button type="submit" class="[^"]*"><svg[^>]*><\/svg>Add to bag</)
+    expect(render(null)).not.toContain("paused")
   })
 
   it("draws the phone's buy bar inside the row's form, its one button naming the price", () => {
@@ -193,6 +206,7 @@ describe("AddToBag", () => {
           cash: "Cash on delivery is available for this bag.",
           line: "Add ₹750 more for free delivery. Cash on delivery is available for this bag.",
         },
+        pauseNotice: null,
         announcement: "Added. Subtotal ₹750.",
       },
       checkoutHref: "/checkout",

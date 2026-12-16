@@ -8,7 +8,20 @@ import { SiteHeader } from "./site-header"
 
 // A test has no Next.js router, so a plain link stands in for next/link.
 vi.mock("next/link", () => ({
-  default: ({ children, ...rest }: ComponentProps<"a">) => <a {...rest}>{children}</a>,
+  default: ({
+    href,
+    children,
+    ...rest
+  }: Omit<ComponentProps<"a">, "href"> & {
+    href: string | { pathname: string; hash?: string }
+  }) => (
+    <a
+      href={typeof href === "string" ? href : `${href.pathname}${href.hash ? `#${href.hash}` : ""}`}
+      {...rest}
+    >
+      {children}
+    </a>
+  ),
 }))
 // The navigation's row reads the address from the router. Here the page is the home.
 vi.mock("next/navigation", () => ({
@@ -33,10 +46,17 @@ afterEach(() => {
 })
 
 describe("the shell", () => {
-  it("has a header with the menu's button, the link home, the search, then the account's place and the bag", () => {
+  it("has a header with the menu's button, the link home, the search and Help, then the account's place and the bag", () => {
     const html = renderToStaticMarkup(<SiteHeader />)
     // The header's first part is its row. The navigation follows it, in a landmark of its own.
     const row = html.slice(0, html.indexOf("<nav"))
+    // The checkout's own parts are in it too, each hidden until the checkout is the page shown.
+    const checkout = row.match(
+      /<(a|div)\b[^>]*class="[^"]*\bhidden\b[^"]*data-checkout[^"]*:(?:inline-)?flex/g
+    )
+    const shown = row
+      .replace(/<a href="\/bag" aria-label="Back to bag".*?<\/a>/, "")
+      .replace(/<div class="ml-auto hidden .*$/, "")
 
     // The menu's button comes first, closed. The drawer isn't in the page until it is opened.
     expect(html).toMatch(/^<header\b/)
@@ -46,10 +66,12 @@ describe("the shell", () => {
     expect(html.indexOf('aria-label="Open menu"')).toBeLessThan(html.indexOf("<a"))
     expect(html).not.toContain('role="dialog"')
     // Before the session is read: the account's empty place, then the bag without a count.
-    expect(row.match(/<a\b[^>]*>/g)).toEqual([
+    expect(checkout).toHaveLength(2)
+    expect(shown.match(/<a\b[^>]*>/g)).toEqual([
       expect.stringMatching(/href="\/".*aria-label="artisankatha, home"/),
       // The icon below 1,024 px, and the field from there.
       expect.stringMatching(/aria-label="Search".*\blg:hidden/),
+      expect.stringMatching(/href="\/help" aria-label="Help".*\bmax-md:hidden/),
       expect.stringMatching(/aria-label="Bag"/),
     ])
     expect(row).toMatch(/<div class="hidden lg:block[^"]*"><search><form action="\/search">/)
@@ -76,10 +98,10 @@ describe("the shell", () => {
     // The home is no item of the navigation, so nothing is marked there.
     expect(nav).not.toContain("aria-current")
     // From 1,024 px the row leads everywhere the menu does, and the menu's button leaves.
-    expect(html).toMatch(/<div class="flex lg:hidden"><button\b[^>]*aria-label="Open menu"/)
+    expect(html).toMatch(/<div class="flex lg:hidden [^"]*"><button\b[^>]*aria-label="Open menu"/)
   })
 
-  it("has a footer that names Nanritam, this year, SPECTRA's GSTIN and the currency", async () => {
+  it("has a footer with Help's and the stall's links, then Nanritam, this year, SPECTRA's GSTIN and the legal links", async () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     vi.setSystemTime(new Date("2027-06-15T12:00:00Z"))
 
@@ -90,6 +112,21 @@ describe("the shell", () => {
 
     expect(html).toMatch(/^<footer\b/)
     expect(html).toContain("ArtisanKatha is a project of Nanritam.")
+    expect(html).toContain(">Phir milenge!</p>")
+    expect(
+      [...html.matchAll(/<nav\b[^>]*>(?:<h2[^>]*>([^<]*))?/g)].map(([, name]) => name)
+    ).toEqual(["Help", "The stall", undefined])
+    expect([...html.matchAll(/<a href="([^"]*)"/g)].map(([, href]) => href)).toEqual([
+      "/",
+      "/policies/delivery-and-returns",
+      "/policies/cash-on-delivery",
+      "/help#wheres-my-order",
+      "/help",
+      "/crafts",
+      "/about",
+      "/policies/terms",
+      "/policies/grievance",
+    ])
     expect(html).toContain("© 2027 Nanritam. GSTIN 19ACZFS8610F1ZG (SPECTRA). Prices in rupees.")
     // The year is read in a part that Next.js keeps for a day, so no page waits for a request.
     expect(cacheLife).toHaveBeenCalledWith("days")

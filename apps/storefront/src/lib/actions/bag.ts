@@ -29,6 +29,7 @@ import { handlesOf, readPiecesByHandle } from "@/lib/data/bag-lines"
 import { deliveryOf } from "@/lib/data/delivery"
 import { readPiece, regionId } from "@/lib/data/pieces"
 import { readSession, sessionHeaders } from "@/lib/data/session"
+import { readPauseNotice } from "@/lib/data/storefront"
 import { writeCartId } from "@/lib/medusa/cookies"
 import { refusalCode } from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
@@ -107,7 +108,7 @@ export async function addToBag(
       reportFailure("drawer_delivery_unavailable", error)
       return null
     })
-    const drawer = drawerView(piece, variantId, bag, delivery, facts)
+    const drawer = drawerView(piece, variantId, bag, delivery, facts, await readPauseNotice())
     // The drawer's Checkout: the checkout, or Sign in returning to it (ADR 0092).
     const checkoutHref = checkoutPath((await readSession()) !== null)
     // Draw the page again, so the header's count and the buy row show the bag as it is now.

@@ -253,7 +253,7 @@ for (const [width, space] of [
   [1024, 8],
   [1440, 8],
 ] as const) {
-  test.skip(`slice 46: the nav row's cells stand ${space} px from each rule at ${width} px`, async ({
+  test(`the nav row's cells stand ${space} px from each rule at ${width} px`, async ({
     page,
     isMobile,
   }) => {
@@ -1056,8 +1056,8 @@ test.skip("slice 70: a missing path shows the not-found page inside the shell, w
 })
 
 // The store's own case until slice 70's above: the not-found page's ways on that this store has
-// today. The search field, Help and contact, and the sticker join with their slices.
-test("a missing path offers New in and Crafts of India, the kinds on a phone and the four newest pieces, whose photographs no other page asks for", async ({
+// today. The sticker joins with its slice.
+test("a missing path offers New in, Crafts of India and Help, the kinds on a phone and the four newest pieces, whose photographs no other page asks for", async ({
   page,
   isMobile,
 }) => {
@@ -1069,6 +1069,7 @@ test("a missing path offers New in and Crafts of India, the kinds on a phone and
   await expectTargets(main.getByRole("list").first().getByRole("link"), [
     ["New in", "/shop"],
     ["Crafts of India", "/crafts"],
+    ["Help and contact", "/help"],
   ])
   const kinds = main.getByRole("navigation", { name: "Or browse by kind" })
   if (isMobile) await expectTargets(kinds.getByRole("link"), NAV.slice(1, 5))
@@ -1101,11 +1102,19 @@ test("a missing path offers New in and Crafts of India, the kinds on a phone and
   await expect(page.locator('link[rel="preload"][as="image"]')).toHaveCount(0)
 })
 
-test.skip("slice 46: on the checkout the reduced header ends on the right-hand edge, with the way back before the lockup on a phone", async ({
+test("on the checkout the reduced header ends on the right-hand edge, with the way back before the lockup on a phone", async ({
   page,
   isMobile,
 }) => {
   await signInCiShopper(page.context())
+  // Our checkout needs something to buy: an empty bag goes to the bag's page.
+  await page.goto("/products/sky-blue-floral-diary")
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: /^Add to bag/ })
+    .first()
+    .click()
+  await expect(page.getByRole("dialog", { name: "Added to your bag" })).toBeVisible()
   await page.goto("/checkout")
   const header = banner(page)
   // The phone's arrow and the words from 768px share the name; one shows at a time.

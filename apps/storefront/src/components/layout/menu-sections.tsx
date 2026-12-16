@@ -1,12 +1,30 @@
-import { UserRoundIcon } from "lucide-react"
+import { SUPPORT_HOURS_LINE } from "@artisankatha/shared"
+import {
+  BanknoteIcon,
+  CircleHelpIcon,
+  PackageSearchIcon,
+  TruckIcon,
+  UserRoundIcon,
+  type LucideIcon,
+} from "lucide-react"
 import Link from "next/link"
 import { connection } from "next/server"
 import { Suspense } from "react"
 
+import {
+  HELP_AND_CONTACT,
+  HELP_LINKS,
+  POLICY_LINKS,
+  WHERES_MY_ORDER,
+  type NavItem,
+} from "@/components/layout/navigation"
 import { AccountMark } from "@/components/layout/session-links"
 import { readHeaderAccount, type HeaderAccount } from "@/lib/data/account"
+import { groupLabel } from "@/lib/layout"
 
-// The menu's account row (DESIGN.md, Header icons): the menu's first row, over a 1 px jute rule
+// The menu's parts that the server draws: its account row, first, and its help links, last.
+//
+// The account row (DESIGN.md, Header icons): the menu's first row, over a 1 px jute rule
 // above the navigation. Signed out, "Sign in" with the person icon. Signed in, the header's mark
 // beside the first name, or "Your account" for an account with no first name, over what the
 // account holds. It reads the header's account, which React's cache shares with the header in one
@@ -66,5 +84,42 @@ export function MenuAccount() {
     >
       <MenuAccountContent />
     </Suspense>
+  )
+}
+
+/** Each help link's icon, by the link itself, so a link moved in the list keeps its own. */
+const HELP_ICONS = new Map<NavItem, LucideIcon>([
+  [POLICY_LINKS["delivery-and-returns"], TruckIcon],
+  [POLICY_LINKS["cash-on-delivery"], BanknoteIcon],
+  [WHERES_MY_ORDER, PackageSearchIcon],
+  [HELP_AND_CONTACT, CircleHelpIcon],
+])
+
+/**
+ * The menu's help links, under its crafts, and when someone answers. The header holds no Help icon
+ * below 768 px, so this is a phone's way to it.
+ */
+export function MenuHelp() {
+  return (
+    <section aria-labelledby="menu-help" className="mt-2 border-t-1 border-jute pt-3">
+      <h3 id="menu-help" className={`${groupLabel} px-5`}>
+        Help
+      </h3>
+      <ul className="mt-1">
+        {HELP_LINKS.map((item) => {
+          const Icon = HELP_ICONS.get(item) ?? CircleHelpIcon
+          return (
+            <li key={item.label}>
+              {/* With the text enlarged a row takes two lines: its padding keeps rows apart. */}
+              <Link href={item.href} className={`${ROW} py-2`}>
+                <Icon size={20} className="size-5 shrink-0" focusable="false" />
+                {item.label}
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
+      <p className="mt-2 px-5 text-small text-dust">{SUPPORT_HOURS_LINE}</p>
+    </section>
   )
 }

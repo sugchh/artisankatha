@@ -151,19 +151,6 @@ async function expectPageEndClearOf(page: Page, toast: Locator, { whole = true }
   if (!whole) await expect(last).toBeInViewport()
 }
 
-/**
- * The store's own form of expectPageEndClearOf until the footer's Legal links (slice 70): the
- * footer's last line is its legal line, so scrolled to the page's end, that line is in view and
- * ends above the toast. With the text enlarged on a phone it is read in view in part.
- */
-async function expectLegalLineClearOf(page: Page, toast: Locator, { whole = true } = {}) {
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
-  const line = page.getByRole("contentinfo").getByText(/^© \d{4} .+\. Prices in rupees\.$/)
-  await expect(line).toBeInViewport(whole ? { ratio: 1 } : {})
-  const box = (await line.boundingBox())!
-  expect(box.y + box.height).toBeLessThanOrEqual((await toast.boundingBox())!.y)
-}
-
 /** Waits for the toast to come to rest: it rises 8 px as it fades in. */
 const toastAtRest = (toast: Locator) =>
   toast.evaluate((node) => Promise.all(node.getAnimations().map((run) => run.finished)))
@@ -1063,7 +1050,7 @@ test("a removal says which piece went in a toast whose Undo takes the focus, wai
   await expect(bagStatus(page)).toHaveText("")
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your bag is empty")
   await expectAccessible(page)
-  await expectLegalLineClearOf(page, toast)
+  await expectPageEndClearOf(page, toast)
   await page.waitForTimeout(6_500)
   await expect(toast).toContainText(`Removed ${BATCH.title}.`)
 
@@ -1489,7 +1476,7 @@ test.describe("on a phone", () => {
     const raised = (await toast.boundingBox())!
     expect((await bar.boundingBox())!.y - (raised.y + raised.height)).toBeCloseTo(16, 0)
     await expectNoOverflow(page)
-    await expectLegalLineClearOf(page, toast)
+    await expectPageEndClearOf(page, toast)
     const ended = (await bar.boundingBox())!
     expect(ended.y + ended.height).toBeCloseTo(740, 0)
 
@@ -1522,7 +1509,7 @@ test.describe("on a phone", () => {
     const slip = (await toast.boundingBox())!
     expect((await bar.boundingBox())!.y).toBeGreaterThanOrEqual(slip.y + slip.height)
     await expectFocusNeverBehindBar(page, toast)
-    await expectLegalLineClearOf(page, toast, { whole: false })
+    await expectPageEndClearOf(page, toast, { whole: false })
     await toast.getByRole("button", { name: "Undo" }).click()
     await expect(bagLine(page, basket).remove).toBeFocused()
   })

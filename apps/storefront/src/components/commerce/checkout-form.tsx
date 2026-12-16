@@ -24,6 +24,7 @@ import { loadRazorpay, openRazorpay } from "@/components/commerce/razorpay-windo
 import { SubmitButton } from "@/components/commerce/submit-button"
 import { ActionFailure } from "@/components/feedback/action-failure"
 import { ErrorSummary } from "@/components/feedback/error-summary"
+import { PAUSE_NOTICE_ID, PauseNotice } from "@/components/feedback/pause-notice"
 import { breakBeforeAt } from "@/components/ui/break-before-at"
 import { rowButton } from "@/components/ui/button-variants"
 import { Checkbox, ChoiceCard } from "@/components/ui/choice"
@@ -150,6 +151,10 @@ export type CheckoutFormProps = Readonly<{
   choices: PaymentChoices
   /** Why cash on delivery isn't offered before the PIN code is answered for the bag. */
   codBeforePin: string
+  /** Why nothing can be ordered just now, or null while ordering is open (ADR 0126). */
+  pauseNotice: string | null
+  /** What a press of the button agrees to, with its links, drawn by the server. */
+  agreement: ReactNode
   /** What the page adds to the ways to pay: the total it showed, which Place order sends. */
   children?: ReactNode
 }>
@@ -171,6 +176,8 @@ export function CheckoutForm({
   delivery,
   choices,
   codBeforePin,
+  pauseNotice,
+  agreement,
   children,
 }: CheckoutFormProps) {
   const [payment, payAction, paying] = useGuardedActionState(startPayment, null, failedPay)
@@ -324,6 +331,13 @@ export function CheckoutForm({
   }
 
   const words = paying || started ? WORDS[step] : null
+  // The chosen way to pay decides which of the two the button says.
+  const label = labels ? (
+    <>
+      <span className="hidden group-has-[[data-online]:checked]/checkout:inline">{labels.pay}</span>
+      <span className="group-has-[[data-online]:checked]/checkout:hidden">{labels.place}</span>
+    </>
+  ) : null
   return (
     <form
       action={payAction}
@@ -442,15 +456,27 @@ export function CheckoutForm({
             {children}
           </PaymentSection>
           <div>
-            <SubmitButton ref={button} disabled={step === "confirming"} className={rowButton()}>
-              {/* The chosen way to pay decides which of the two the button says. */}
-              <span className="hidden group-has-[[data-online]:checked]/checkout:inline">
-                {labels.pay}
-              </span>
-              <span className="group-has-[[data-online]:checked]/checkout:hidden">
-                {labels.place}
-              </span>
-            </SubmitButton>
+            {pauseNotice ? (
+              // No button submits the form, so neither a press nor Enter in a field sends anything.
+              <div className="flex flex-col gap-3">
+                <PauseNotice id={PAUSE_NOTICE_ID} notice={pauseNotice} />
+                <button
+                  type="button"
+                  aria-disabled="true"
+                  aria-describedby={PAUSE_NOTICE_ID}
+                  className={rowButton()}
+                >
+                  {label}
+                </button>
+              </div>
+            ) : (
+              <>
+                <SubmitButton ref={button} disabled={step === "confirming"} className={rowButton()}>
+                  {label}
+                </SubmitButton>
+                <p className="mt-3 text-small text-dust">{agreement}</p>
+              </>
+            )}
             <div role="status" aria-atomic="true" className="mt-4 empty:mt-0">
               {failure ? (
                 <ActionFailure failure={failure} />

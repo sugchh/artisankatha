@@ -6,12 +6,13 @@ import { isoDate } from "./contracts/days"
 // read an earlier one: the store switches, an item type's SKU code and plural, and an arrival
 // batch's day.
 
-// The store switches: the business values the operator changes in Admin without a release, in the
-// metadata editor of Settings › Store. Whether ordering is paused and the day it reopens, which the
-// pause notice reads (slice 47), and the dispatch holidays, which the delivery promise skips.
-// setup-store writes them, and the seed fills in the national holidays. The editor saves the whole
-// metadata, an emptied row as an empty string, and only plain values, so the holidays are one line
-// of ISO days parted by commas, "2026-11-08, 2026-11-09", and empty for none.
+// The store switches: the business values the operator changes in Admin without a release, under
+// Settings › Store. Whether ordering is paused and the day it reopens, which the Ordering form
+// there saves and the pause notice reads (ADR 0126), and the dispatch holidays, which the delivery
+// promise skips. setup-store writes them, and the seed fills in the national holidays, which the
+// operator changes in the metadata editor. That editor saves the whole metadata, an emptied row as
+// an empty string, and only plain values, so the holidays are one line of ISO days parted by
+// commas, "2026-11-08, 2026-11-09", and empty for none.
 const PAUSED_UNTIL = isoDate.optional().or(z.literal("").transform(() => undefined))
 
 const isIsoDate = (entry: string) => isoDate.safeParse(entry).success
