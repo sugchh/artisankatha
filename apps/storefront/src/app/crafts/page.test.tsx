@@ -10,7 +10,8 @@ import CraftsPage, { metadata } from "./page"
 
 // The crafts index as the server draws it, with the catalogue's read stubbed and the five content
 // files read as they ship. The old CraftIndexSection cases of sections.test.tsx, over the approved
-// design: two equal cards and then three across, no figures, and one place a craft (Issue 263).
+// design: no figures and one place a craft (Issue 263), each craft a row with its photograph first
+// (the canvas "Crafts of India, redesigned", 16 December 2026).
 
 vi.mock("next/link", () => ({
   default: ({
@@ -57,11 +58,11 @@ describe("the crafts index", () => {
     expect(markup).toContain(
       "Each craft has its own page, with its story and every piece we have of it."
     )
-    // Each card counts its own pieces, so the page states no figure of its own.
+    // Each row counts its own pieces, so the page states no figure of its own.
     expect(markup).not.toContain("<dl")
   })
 
-  it("draws every craft with pieces for sale as a card, in the answer's order, with its place, count, summary and photograph", async () => {
+  it("draws every craft with pieces for sale as a row, in the answer's order, with its place, count, summary and photograph", async () => {
     read.mockResolvedValue(
       answer(craftValue("pattachitra", 1), craftValue("kantha", 35), craftValue("dokra", 11))
     )
@@ -78,8 +79,8 @@ describe("the crafts index", () => {
     expect(markup).not.toContain('lang="bn"')
     expect(markup).toContain("Paschim Medinipur, West Bengal")
     expect(markup).not.toContain("Odisha")
-    expect(markup).toMatch(/<p[^>]*font-bold[^>]*>35 pieces<\/p>/)
-    expect(markup).toMatch(/<p[^>]*font-bold[^>]*>1 piece<\/p>/)
+    expect(markup).toMatch(/<p[^>]*font-bold[^>]*><span>See <span>35 pieces<\/span><\/span>/)
+    expect(markup).toMatch(/<p[^>]*font-bold[^>]*><span>See <span>1 piece<\/span><\/span>/)
     expect(markup).toContain(
       "Embroidery in simple running stitches, traditionally worked through layers of old saris and dhotis."
     )
@@ -87,24 +88,35 @@ describe("the crafts index", () => {
     expect(read).toHaveBeenCalledExactlyOnceWith()
   })
 
-  it("stands two cards across and then three from 1,024 px, the first two larger, at 4:3", async () => {
+  it("draws each craft as a row, its square photograph beside its name, in two columns from 1,024 px", async () => {
     read.mockResolvedValue(
       answer(craftValue("kantha", 35), craftValue("sabai", 14), craftValue("dokra", 11))
     )
-    const cards = (await render()).match(/<li class="relative.*?<\/li>/g) ?? []
+    const markup = await render()
+    const rows = markup.match(/<li class="relative.*?<\/li>/g) ?? []
 
-    expect(cards).toHaveLength(3)
-    for (const card of cards.slice(0, 2)) {
-      expect(card).toMatch(/^<li class="[^"]*lg:col-span-3[^"]*">/)
-      expect(card).toMatch(/aspect-square[^"]*lg:aspect-landscape/)
-      expect(card).toMatch(/<h2 class="[^"]*lg:text-h1/)
+    expect(markup).toMatch(/<ul class="[^"]*lg:grid-cols-2[^"]*">/)
+    expect(rows).toHaveLength(3)
+    for (const row of rows) {
+      // Each row lies on a jute rule, and a rule tops each column's first row: no rule crosses the
+      // gutter between the two columns.
+      expect(row).toMatch(
+        /^<li class="[^"]*border-b border-jute[^"]*first:border-t[^"]*lg:nth-2:border-t[^"]*">/
+      )
+      // 96 px on a phone, 128 px from 768 px, 160 px from 1,024 px, always square, and in pixels:
+      // with the text enlarged the photograph keeps its width and the words go under it.
+      expect(row).toMatch(
+        /class="[^"]*aspect-square w-\[96px\] [^"]*md:w-\[128px\] [^"]*lg:w-\[160px\]"/
+      )
+      expect(row).toMatch(/^<li class="[^"]*flex-wrap[^"]*">/)
+      expect(row).toContain('class="flex min-w-28 flex-1 basis-28 ')
+      expect(row).toMatch(/<h2 class="text-h3">/)
+      expect(row).not.toContain("lg:aspect-landscape")
+      expect(row).not.toContain("lg:text-h1")
     }
-    expect(cards[2]).toMatch(/^<li class="[^"]*lg:col-span-2[^"]*">/)
-    expect(cards[2]).not.toContain("lg:aspect-landscape")
-    expect(cards[2]).not.toContain("lg:text-h1")
   })
 
-  it("shows each craft's newest piece's photograph, the first card's fetched first and the rest as they near the screen", async () => {
+  it("shows each craft's newest piece's photograph, the first row's fetched first and the rest as they near the screen", async () => {
     read.mockResolvedValue(
       answer(
         craftValue("kantha", 35, { images: [photo("saree"), photo("older-saree")] }),
