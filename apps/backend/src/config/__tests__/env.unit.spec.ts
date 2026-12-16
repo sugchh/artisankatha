@@ -283,7 +283,6 @@ describe("parseBackendEnv in the run phase, development", () => {
     expect(config.shiprocket).toMatchObject({ apiBaseUrl: exampleValues.SHIPROCKET_API_BASE_URL })
     // ADR 0127: no mock stands in for SES, and .env.example holds no SES key.
     expect(config.email).toBeUndefined()
-    // @ts-expect-error slice 54: the config has no Google client yet
     expect(config.google).toEqual({
       clientId: exampleValues.GOOGLE_CLIENT_ID,
       clientSecret: exampleValues.GOOGLE_CLIENT_SECRET,
@@ -779,6 +778,36 @@ describe("the backend's settings today", () => {
     expect(refusal(productionValues({ STOREFRONT_URL: "http://localhost:3000" }))).toContain(
       "STOREFRONT_URL: https on a public host in production"
     )
+  })
+
+  it("takes Google's client id and its secret, both or none, and needs both in production", () => {
+    const client = {
+      GOOGLE_CLIENT_ID: "123456789012-abc.apps.googleusercontent.com",
+      GOOGLE_CLIENT_SECRET: "GOCSPX-aClientSecret",
+    }
+
+    const config = parseBackendEnv(developmentValues(client), "run")
+    expect(config.phase === "run" && config.google).toEqual({
+      clientId: client.GOOGLE_CLIENT_ID,
+      clientSecret: client.GOOGLE_CLIENT_SECRET,
+    })
+    const none = parseBackendEnv(developmentValues(), "run")
+    expect(none.phase === "run" && none.google).toBeUndefined()
+    for (const part of [
+      { GOOGLE_CLIENT_ID: client.GOOGLE_CLIENT_ID },
+      { GOOGLE_CLIENT_SECRET: client.GOOGLE_CLIENT_SECRET },
+    ]) {
+      expect(refusal(developmentValues(part))).toContain("both or none")
+    }
+    expect(refusal(developmentValues({ ...client, GOOGLE_CLIENT_ID: "my-client" }))).toContain(
+      "GOOGLE_CLIENT_ID"
+    )
+    expect(
+      refusal(developmentValues({ ...client, GOOGLE_CLIENT_SECRET: "your_client_secret" }))
+    ).toContain("GOOGLE_CLIENT_SECRET: a placeholder")
+    expect(
+      refusal(productionValues({ GOOGLE_CLIENT_ID: undefined, GOOGLE_CLIENT_SECRET: undefined }))
+    ).toContain("GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET: required in production")
   })
 
   it("refuses .env.example's values in production, and starts on production's own", () => {

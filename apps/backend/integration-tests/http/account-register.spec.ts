@@ -17,6 +17,7 @@ import Redis from "ioredis"
 import { config } from "../../src/config/env"
 import { setupStore } from "../../src/scripts/setup-store"
 import { createOperator } from "../helpers/admin"
+import { googleAccount, googleCode, reachGoogleFake, type GoogleFake } from "../helpers/google"
 import { codeIn, eventually, inbox } from "../helpers/ses"
 import { accountHolder } from "../helpers/shopper"
 
@@ -57,6 +58,12 @@ const bearer = (token: string) => ({ authorization: `Bearer ${token}` })
 const fresh = (name: string) =>
   `${name}-${Date.now()}-${Math.round(Math.random() * 1e6)}@example.com`
 
+/**
+ * A new Gmail address, which Google hosts, so a Google sign-in with it may join an account (ADR
+ * 0134).
+ */
+const freshGmail = (name: string) => fresh(name).replace("@example.com", "@gmail.com")
+
 const PASSWORD = "quiet-lantern-river"
 
 const freshIp = () => `10.${randomInt(0, 256)}.${randomInt(0, 256)}.${randomInt(1, 255)}`
@@ -67,7 +74,6 @@ medusaIntegrationTestRunner({
     describe("registering with an email and a password", () => {
       let container: MedusaContainer
       let headers: Record<string, string>
-      // @ts-expect-error slice 54: no account signs in with Google yet
       let google: GoogleFake
       let restoreSiteverify: () => void
 
@@ -140,12 +146,10 @@ medusaIntegrationTestRunner({
         (await api.get("/store/customers/me", { headers: { ...headers, ...bearer(token) } })).data
           .customer
 
-      // @ts-expect-error slice 54: no account signs in with Google yet
       async function signInWithGoogle(account: ReturnType<typeof googleAccount>) {
         const started = await api.post("/auth/customer/google", {}, { headers })
         const state = String(new URL(started.data.location).searchParams.get("state"))
         const { data } = await api.post(
-          // @ts-expect-error slice 54: no account signs in with Google yet
           `/auth/customer/google/callback?code=${googleCode(account)}&state=${state}`,
           {},
           { headers }
@@ -155,8 +159,8 @@ medusaIntegrationTestRunner({
 
       beforeAll(async () => {
         container = getContainer()
-        // Slice 54 reaches the Google fake here, and slice 55 answers the security check.
-        google = { restore: () => {} }
+        google = reachGoogleFake()
+        // Slice 55 answers the security check here.
         restoreSiteverify = () => {}
         const { publishableKey } = await setupStore(container)
         headers = { "x-publishable-api-key": String(publishableKey) }
@@ -296,7 +300,7 @@ medusaIntegrationTestRunner({
         expect(identities).toHaveLength(1)
       })
 
-      it.skip("slice 54: answers an email with a password account plainly, and one with a Google account that it signs in with Google", async () => {
+      it("answers an email with a password account plainly, and one with a Google account that it signs in with Google", async () => {
         const email = fresh("member")
         await registerAccount(email)
 
@@ -308,7 +312,6 @@ medusaIntegrationTestRunner({
           details: { sign_in: "password" },
         })
 
-        // @ts-expect-error slice 54: no account signs in with Google yet
         const account = googleAccount()
         const token = await signInWithGoogle(account)
         expect((await createAccount(token)).status).toBe(200)
@@ -366,10 +369,10 @@ medusaIntegrationTestRunner({
         expect(await codeFor(eleventh.email)).toMatch(/^\d{6}$/)
       })
 
-      it.skip("slice 54: joins a Google sign-in with a password account's email to that account, and sends the notice once", async () => {
-        const email = fresh("linked")
+      it("joins a Google sign-in with a password account's email to that account, and sends the notice once", async () => {
+        // ADR 0134: Google joins a password account only on an address it hosts.
+        const email = freshGmail("linked")
         const { customerId } = await registerAccount(email)
-        // @ts-expect-error slice 54: no account signs in with Google yet
         const account = googleAccount({ email })
 
         const first = await signInWithGoogle(account)
@@ -390,7 +393,7 @@ medusaIntegrationTestRunner({
         expect(await container.resolve(Modules.CUSTOMER).listCustomers({ email })).toHaveLength(1)
       })
 
-      it.skip("slice 54: tells each account the ways it signs in, from the identities that name it alone", async () => {
+      it("tells each account the ways it signs in, from the identities that name it alone", async () => {
         const methodsOf = async (token: string | null) =>
           api.get("/store/customers/me/sign-in-methods", {
             headers: { ...headers, ...(token ? bearer(token) : {}) },
@@ -402,7 +405,6 @@ medusaIntegrationTestRunner({
           sign_in_methods: { google: false, password: true },
         })
 
-        // @ts-expect-error slice 54: no account signs in with Google yet
         const googleFirst = await signInWithGoogle(googleAccount())
         expect((await createAccount(googleFirst)).status).toBe(200)
         const googleOnly = await api.post(
@@ -415,9 +417,8 @@ medusaIntegrationTestRunner({
         })
 
         // A password session reads the Google identity that joined its account.
-        const email = fresh("joined-methods")
+        const email = freshGmail("joined-methods")
         const both = await registerAccount(email)
-        // @ts-expect-error slice 54: no account signs in with Google yet
         const joining = await signInWithGoogle(googleAccount({ email }))
         expect((await createAccount(joining)).status).toBe(200)
         expect((await methodsOf(both.token)).data).toEqual({

@@ -15,6 +15,13 @@ import {
 
 import { setupStore } from "../../src/scripts/setup-store"
 import { createOperator } from "../helpers/admin"
+import {
+  googleAccount,
+  googleCode,
+  reachGoogleFake,
+  signInWithGoogle,
+  type GoogleFake,
+} from "../helpers/google"
 import { codeIn, eventually, inbox, resetTokenIn } from "../helpers/ses"
 import { accountHolder } from "../helpers/shopper"
 
@@ -39,8 +46,9 @@ jest.setTimeout(300_000)
 // The old file comes whole (ADR 0093). Since lesson 118 its cases of the
 // emailed code and the password link run (ADR 0130, ADR 0131), reading the code
 // and the link from the fake SES where they read Mailpit. The case of Forgot's
-// one answer waits for Google and the security check (slices 54 and 55); the
-// store's own case below holds it for a password account meanwhile. The cut-off
+// one answer waits for the security check (slice 55); the store's own case
+// below holds it meanwhile, for an account that signs in with Google alone too
+// since lesson 119 (ADR 0134). The cut-off
 // is the time emailpass saved the password, so the case of an account update
 // carrying metadata keeps the sign-out rather than refusing the update. A limit's
 // seconds come in Retry-After (ADR 0091).
@@ -81,7 +89,6 @@ medusaIntegrationTestRunner({
     describe("signing in with a password, and resetting a forgotten one", () => {
       let container: MedusaContainer
       let headers: Record<string, string>
-      // @ts-expect-error slice 54: no account signs in with Google yet
       let google: GoogleFake
       let restoreSiteverify: () => void
 
@@ -171,8 +178,8 @@ medusaIntegrationTestRunner({
 
       beforeAll(async () => {
         container = getContainer()
-        // Slice 54 reaches the Google fake here, and slice 55 answers the security check.
-        google = { restore: () => {} }
+        google = reachGoogleFake()
+        // Slice 55 answers the security check here.
         restoreSiteverify = () => {}
         const { publishableKey } = await setupStore(container)
         headers = { "x-publishable-api-key": String(publishableKey) }
@@ -312,12 +319,10 @@ medusaIntegrationTestRunner({
         const member = fresh("forgetful")
         await passwordAccount(member)
         const nobody = fresh("nobody")
-        // @ts-expect-error slice 54: no account signs in with Google yet
         const googleOnly = googleAccount()
         const started = await api.post("/auth/customer/google", {}, { headers })
         const state = String(new URL(started.data.location).searchParams.get("state"))
         const signedIn = await api.post(
-          // @ts-expect-error slice 54: no account signs in with Google yet
           `/auth/customer/google/callback?code=${googleCode(googleOnly)}&state=${state}`,
           {},
           { headers }
@@ -446,6 +451,7 @@ medusaIntegrationTestRunner({
     describe("the store's sign-in", () => {
       let container: MedusaContainer
       let headers: Record<string, string>
+      let google: GoogleFake
 
       const quietly = { validateStatus: () => true }
 
@@ -475,9 +481,12 @@ medusaIntegrationTestRunner({
 
       beforeAll(async () => {
         container = getContainer()
+        google = reachGoogleFake()
         const { publishableKey } = await setupStore(container)
         headers = { "x-publishable-api-key": publishableKey }
       })
+
+      afterAll(() => google.restore())
 
       it("gives a shopper's token 30 days, from Sign in and from Register's last call alike", async () => {
         const days = (token: string) => {
@@ -671,9 +680,14 @@ medusaIntegrationTestRunner({
       const requestReset = (email: string, path = "/auth/customer/emailpass/reset-password") =>
         api.post(path, { identifier: email }, from())
 
-      it("answers 201 to every reset request, and emails the link only to a shopper's account", async () => {
+      it("answers 201 to every reset request, and emails the link only to a shopper's password account", async () => {
         const member = fresh("forgetful")
         await shopper(member)
+        const googleOnly = (
+          await api.get("/store/customers/me", {
+            headers: { ...headers, ...(await signInWithGoogle(api, headers)) },
+          })
+        ).data.customer.email as string
         const halfway = fresh("halfway")
         await api.post(
           "/auth/customer/emailpass/register",
@@ -684,15 +698,15 @@ medusaIntegrationTestRunner({
         await createOperator(container, operator)
         const nobody = fresh("nobody")
 
-        for (const email of [nobody, halfway, operator.email, member.toUpperCase()]) {
+        for (const email of [nobody, halfway, operator.email, googleOnly, member.toUpperCase()]) {
           const answer = await requestReset(email)
           expect(answer.status).toBe(201)
         }
 
         expect((await resetTokenIn(member)).split(".")).toHaveLength(3)
-        // The member's link arrived after the three others had their turn, so they sent nothing.
+        // The member's link arrived after the four others had their turn, so they sent nothing.
         await sleep(1_000)
-        for (const email of [nobody, halfway, operator.email]) {
+        for (const email of [nobody, halfway, operator.email, googleOnly]) {
           expect(await inbox(email)).toEqual([])
         }
         expect((await requestReset("asha")).status).toBe(400)
