@@ -1,7 +1,7 @@
 ---
 title: Delivery and returns
 lead: One kind of delivery, a small fee that goes away on bigger bags, and a :setting{key="returns.pickup"} pickup if you send something back within :setting{key="returns.window_days"} days.
-last_updated: 2026-12-15
+last_updated: 2026-12-16
 ---
 
 ## Delivery
@@ -18,7 +18,7 @@ We pack and send parcels :setting{key="dispatch.days"}, except on holidays, and 
 
 Made-to-order pieces are made after you order, and their page says how long that takes. If your bag mixes them with other pieces, everything leaves together on the later date.
 
-Once the parcel is on its way, we email you the courier's tracking. The link in that email shows your order, its invoice and the tracking, without an account.
+Once the parcel is on its way, we email you the courier's tracking. The link in that email shows your order, its invoice and the tracking, and you can open it without signing in.
 
 ## Cancelling an order
 

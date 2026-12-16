@@ -1,7 +1,7 @@
 ---
 title: Help and contact
 lead: Ask us anything about a piece, a delivery or an order. If you have an order number, send it along and we'll find things faster.
-last_updated: 2026-12-15
+last_updated: 2026-12-16
 whatsapp_line: Easiest for sending a photo of a piece or a parcel.
 email_line: Best when you need an answer in writing, like for a return or an invoice.
 phone_line: For a quick question about a piece or a delivery date.
@@ -10,9 +10,9 @@ grievance_line: If we haven't put something right, write to our grievance office
 
 ## Where's my order?
 
-Open the link in your order email. It shows your order and where it's got to, with the invoice and, once it's on its way, the courier's tracking. You don't need an account. The link works for :setting{key="order_link.days"} days from our latest email, and every new email about the order brings a fresh one.
+Open the link in your order email. It shows where your order is, with its invoice, and the courier's tracking once the parcel is on its way. You can open it without signing in. The link works for :setting{key="order_link.days"} days from our latest email, and every new email about the order brings a fresh one.
 
-Can't find the email? Check your spam folder, or write to us with your order number or the email you ordered with.
+Can't find the email? Check your spam folder, or write to us with your order number or the email address you ordered with.
 
 ## When will my order reach me?
 
@@ -20,11 +20,11 @@ Each piece's page says when it leaves us, and checkout shows the delivery dates 
 
 ## What does delivery cost?
 
-:setting{key="shipping.flat_fee"} on bags under :setting{key="shipping.free_threshold"}, and nothing from :setting{key="shipping.free_threshold"} up. Prices include GST, and checkout shows the full amount before you pay.
+Delivery is :setting{key="shipping.flat_fee"} on bags under :setting{key="shipping.free_threshold"}, and nothing from :setting{key="shipping.free_threshold"} up. Prices include GST, and checkout shows the full amount before you pay.
 
 ## Can I pay cash on delivery?
 
-Yes, on bags up to :setting{key="cod.max_order"}, at no extra cost, except for made-to-order pieces. We'll call or message you to confirm before the parcel leaves. [Cash on delivery](/policies/cash-on-delivery) has the details.
+Yes, at no extra cost, on bags up to :setting{key="cod.max_order"}. A bag with a made-to-order piece in it has to be paid online. We'll call or message you to confirm before the parcel leaves. [Cash on delivery](/policies/cash-on-delivery) has the details.
 
 ## How do I return a piece?
 
@@ -36,4 +36,4 @@ Yes, for free, :setting{key="cancellation_rule"}. Write or message us with your 
 
 ## Do you deliver outside India?
 
-No, only to addresses in India, and every price is in rupees.
+No. We deliver only to addresses in India, and every price is in rupees.

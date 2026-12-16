@@ -1,14 +1,14 @@
 ---
 title: Cash on delivery
 lead: Pay in cash when your parcel arrives, on bags up to :setting{key="cod.max_order"}, at no extra cost.
-last_updated: 2026-12-15
+last_updated: 2026-12-16
 ---
 
 ## Which orders can be paid on delivery
 
-The :setting{key="cod.max_order"} limit includes delivery. Made-to-order pieces are the exception: we make them after you order, so a bag with one of them in it is paid online.
+The :setting{key="cod.max_order"} limit includes delivery. A bag with a made-to-order piece in it has to be paid online, because we make that piece after you order.
 
-The courier can't collect cash at every PIN code. Checkout tells you before you order whether your bag and PIN code can pay on delivery, and placing the order includes a quick security check.
+The courier can't collect cash at every PIN code. Checkout tells you before you order whether your bag and PIN code can pay on delivery. When you choose cash on delivery, checkout runs a quick security check to stop robots placing orders, and tells you when it's done.
 
 ## Before your order leaves
 

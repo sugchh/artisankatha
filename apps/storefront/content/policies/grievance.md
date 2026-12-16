@@ -1,7 +1,7 @@
 ---
 title: Grievance redressal
 lead: If something went wrong with an order and we haven't fixed it, our grievance officer will look into it.
-last_updated: 2026-12-15
+last_updated: 2026-12-16
 ---
 
 ## Start with us
@@ -19,7 +19,7 @@ Please include your order number, what went wrong and, for a damaged or wrong pi
 
 ## What happens next
 
-We write back within :setting{key="grievance.acknowledge"} to say we've received your complaint, and again when it's resolved, within :setting{key="grievance.resolve"}.
+We write back within :setting{key="grievance.acknowledge"} to say we've received your complaint. We resolve it within :setting{key="grievance.resolve"}, and write to you again when we do.
 
 ## If you're still not satisfied
 
