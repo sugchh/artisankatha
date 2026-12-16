@@ -75,12 +75,18 @@ export async function clearSession(): Promise<void> {
   )
 }
 
-/** What Register keeps of a posted form: the names and email as typed, and the page to return to. */
+/**
+ * What Register keeps of a posted form: the names and email as typed, and the page to return to.
+ * Once Medusa has the sign-in, its token too, which the code step confirms the code under, and
+ * when the last code went, in seconds, which the step's countdown runs from (ADR 0130).
+ */
 const Registration = z.object({
   first_name: z.string(),
   last_name: z.string(),
   email: z.string(),
   next: z.string(),
+  token: z.string().optional(),
+  sent_at: z.number().optional(),
 })
 
 export type Registration = z.infer<typeof Registration>
