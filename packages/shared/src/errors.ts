@@ -82,6 +82,12 @@ export const ERROR_CODES = {
     status: 403,
     message: "Please sign in again to order. Your bag is still here.",
   },
+  // The operator paused ordering in Admin (ADR 0126). The checkout's button is off by then, so a
+  // shopper meets this only when the pause began after the page was drawn.
+  ordering_paused: {
+    status: 409,
+    message: "Ordering is paused for now. Please check back soon.",
+  },
   // The order would come to another total than the checkout page showed, such as after a change to
   // the delivery fee, so nothing is ordered (ADR 0100).
   total_changed: {
