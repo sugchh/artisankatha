@@ -14,6 +14,9 @@ const tests = {
     testMatch: ["**/integration-tests/http/*.spec.ts"],
     maxWorkers: 2,
     workerIdleMemoryLimit: "1MB",
+    // The fake services, such as the fake SES, run once for the whole run (ADR 0127).
+    globalSetup: "./integration-tests/fakes-start.mjs",
+    globalTeardown: "./integration-tests/fakes-stop.mjs",
   },
 }[process.env.TEST_TYPE]
 if (!tests) throw new Error("Set TEST_TYPE to unit or integration:http")
