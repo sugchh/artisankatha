@@ -1,23 +1,22 @@
 import { randomInt } from "node:crypto"
 
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { Modules } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { createCustomerAccountWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import {
   CLIENT_IP_HEADER,
   CUSTOMER_SESSION_DAYS,
   EMAIL_CODE,
-  // @ts-expect-error slice 53: the shared package has no password link yet
-  STOREFRONT_ROUTES,
   // @ts-expect-error slice 55: the shared package has no security check yet
   TURNSTILE_TOKEN_HEADER,
   customerMessage,
-  // @ts-expect-error slice 53: the shared package has no sign-out cut-off yet
-  readCustomerMeta,
 } from "@artisankatha/shared"
 
 import { setupStore } from "../../src/scripts/setup-store"
 import { createOperator } from "../helpers/admin"
+import { codeIn, eventually, inbox, resetTokenIn } from "../helpers/ses"
+import { accountHolder } from "../helpers/shopper"
 
 jest.setTimeout(300_000)
 
@@ -37,10 +36,14 @@ jest.setTimeout(300_000)
 // comes from an address of its own unless a test counts one address, so no
 // test spends another's budget.
 //
-// The old file comes whole (ADR 0093). Every one of its cases waits: each makes
-// its account through the emailed code (slice 51), or resets a password (slice
-// 53), or reads Google (slice 54) or the security check (slice 55). The
-// store's own cases below prove Sign in's answers and its limit now.
+// The old file comes whole (ADR 0093). Since lesson 118 its cases of the
+// emailed code and the password link run (ADR 0130, ADR 0131), reading the code
+// and the link from the fake SES where they read Mailpit. The case of Forgot's
+// one answer waits for Google and the security check (slices 54 and 55); the
+// store's own case below holds it for a password account meanwhile. The cut-off
+// is the time emailpass saved the password, so the case of an account update
+// carrying metadata keeps the sign-out rather than refusing the update. A limit's
+// seconds come in Retry-After (ADR 0091).
 
 type Api = Readonly<{
   get: (path: string, config?: object) => Promise<{ status: number; data: any }>
@@ -66,6 +69,8 @@ const fresh = (name: string) =>
 
 const freshIp = () => `10.${randomInt(0, 256)}.${randomInt(0, 256)}.${randomInt(1, 255)}`
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
 const PASSWORD = "quiet-lantern-river"
 const SIGN_IN = "/auth/customer/emailpass"
 const NEW_PASSWORD = "brass-kettle-monsoon"
@@ -89,13 +94,9 @@ medusaIntegrationTestRunner({
       const signIn = (email: string, password: string, ip = freshIp()) =>
         api.post("/auth/customer/emailpass", { email, password }, from(ip))
 
+      // Slice 55 sends the security check's passing token with Register and Forgot.
       const register = (email: string, ip = freshIp()) =>
-        api.post(
-          "/auth/customer/emailpass/register",
-          { email, password: PASSWORD },
-          // @ts-expect-error slice 55: no security check yet
-          from(ip, { [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN })
-        )
+        api.post("/auth/customer/emailpass/register", { email, password: PASSWORD }, from(ip))
 
       const requestCode = (token: string, email: string, ip = freshIp()) =>
         api.post(
@@ -115,47 +116,21 @@ medusaIntegrationTestRunner({
           from(freshIp(), bearer(token))
         )
 
-      // @ts-expect-error slice 55: no security check yet
-      const requestReset = (email: string, ip = freshIp(), turnstile = PASSING_TOKEN) =>
+      const requestReset = (email: string, ip = freshIp(), turnstile: string | null = null) =>
         api.post(
           "/auth/customer/emailpass/reset-password",
           { identifier: email },
-          from(ip, { [TURNSTILE_TOKEN_HEADER]: turnstile })
+          from(ip, turnstile === null ? {} : { [TURNSTILE_TOKEN_HEADER]: turnstile })
         )
 
       const saveNewPassword = (resetToken: string, password: string, ip = freshIp()) =>
         api.post("/auth/customer/emailpass/update", { password }, from(ip, bearer(resetToken)))
 
-      /** The 6-digit code of the newest code email to the address. */
-      async function codeFor(email: string): Promise<string> {
-        // @ts-expect-error slice 51: no code is emailed yet
-        await eventually(async () => (await inbox(email)).length > 0)
-        // @ts-expect-error slice 51: no code is emailed yet
-        const [newest] = await inbox(email)
-        // @ts-expect-error slice 51: no code is emailed yet
-        const code = (await messageText(newest!.ID)).match(/\b\d{6}\b/)?.[0]
-        if (!code) throw new Error("the code email carried no code")
-        return code
-      }
+      /** The 6-digit code of the newest code email to the address: from the fake SES. */
+      const codeFor = (email: string) => codeIn(email)
 
       /** The token in the newest password email's link, once one has arrived. */
-      async function resetTokenFor(email: string): Promise<string> {
-        const resets = async () =>
-          // @ts-expect-error slice 53: no password link is emailed yet
-          (await inbox(email)).filter(
-            // @ts-expect-error slice 53: no password link is emailed yet
-            ({ Subject }) => Subject === "Your link to set a new password"
-          )
-        // @ts-expect-error slice 53: no password link is emailed yet
-        await eventually(async () => (await resets()).length > 0)
-        const [newest] = await resets()
-        // @ts-expect-error slice 53: no password link is emailed yet
-        const link = (await messageText(newest!.ID)).match(
-          new RegExp(`${STOREFRONT_ROUTES.resetLink("")}([A-Za-z0-9_.-]+)`)
-        )
-        if (!link) throw new Error("the password email carried no link")
-        return link[1]!
-      }
+      const resetTokenFor = (email: string) => resetTokenIn(email)
 
       /** Registers and confirms the code; the registration's token, which names no customer yet. */
       async function confirmedIdentity(email: string): Promise<string> {
@@ -178,6 +153,17 @@ medusaIntegrationTestRunner({
 
       const passwordAccount = async (email: string) => makeAccount(await confirmedIdentity(email))
 
+      /** When the email's password was last saved, as emailpass keeps it on its own row (ADR 0131). */
+      async function savedAt(email: string): Promise<string | undefined> {
+        const [login] = await container
+          .resolve(Modules.AUTH)
+          .listProviderIdentities(
+            { provider: "emailpass", entity_id: email },
+            { select: ["provider_metadata"] }
+          )
+        return login?.provider_metadata?.password_updated_at as string | undefined
+      }
+
       const asCustomer = (token: string) => ({
         headers: { ...headers, ...bearer(token) },
         ...quietly,
@@ -185,10 +171,9 @@ medusaIntegrationTestRunner({
 
       beforeAll(async () => {
         container = getContainer()
-        // @ts-expect-error slice 54: no account signs in with Google yet
-        google = reachGoogleFake()
-        // @ts-expect-error slice 55: no security check yet
-        restoreSiteverify = answerSiteverify()
+        // Slice 54 reaches the Google fake here, and slice 55 answers the security check.
+        google = { restore: () => {} }
+        restoreSiteverify = () => {}
         const { publishableKey } = await setupStore(container)
         headers = { "x-publishable-api-key": String(publishableKey) }
       })
@@ -198,7 +183,7 @@ medusaIntegrationTestRunner({
         google.restore()
       })
 
-      it.skip("slice 51: answers a wrong password and an unknown email the same, and signs the account in with its password", async () => {
+      it("answers a wrong password and an unknown email the same, and signs the account in with its password", async () => {
         const email = fresh("member")
         const { customerId } = await passwordAccount(email)
 
@@ -219,7 +204,7 @@ medusaIntegrationTestRunner({
         expect(claimsOf(right.data.token).actor_id).toBe(customerId)
       })
 
-      it.skip("slice 51: signs in an identity whose code was confirmed but which has no account yet, with a token the account is made for", async () => {
+      it("signs in an identity whose code was confirmed but which has no account yet, with a token the account is made for", async () => {
         const email = fresh("unfinished")
         await confirmedIdentity(email)
 
@@ -233,7 +218,7 @@ medusaIntegrationTestRunner({
         expect(me.data.customer).toMatchObject({ id: customerId, email, has_account: true })
       })
 
-      it.skip("slice 51: refuses the sixth failure in 15 minutes for one email, and a success clears the email's count", async () => {
+      it("refuses the sixth failure in 15 minutes for one email, and a success clears the email's count", async () => {
         const email = fresh("guessed")
         await passwordAccount(email)
 
@@ -248,10 +233,11 @@ medusaIntegrationTestRunner({
         const blocked = await signIn(email, PASSWORD)
         expect(blocked.status).toBe(429)
         expect(blocked.data).toMatchObject({ code: "rate_limited" })
-        expect(blocked.data.details.retry_after).toBeGreaterThan(14 * 60)
+        // ADR 0091: the seconds to wait come in Retry-After, as HTTP says them.
+        expect(Number(blocked.headers["retry-after"])).toBeGreaterThan(14 * 60)
       })
 
-      it.skip("slice 51: refuses the sixth failure in 15 minutes from one address, and never counts its successes", async () => {
+      it("refuses the sixth failure in 15 minutes from one address, and never counts its successes", async () => {
         const ip = freshIp()
         const email = fresh("neighbour")
         await passwordAccount(email)
@@ -269,7 +255,7 @@ medusaIntegrationTestRunner({
         expect((await signIn(email, PASSWORD)).status).toBe(200)
       })
 
-      it.skip("slice 51: refuses the eleventh registration, code or reset request in an hour for one email, however often it registers again", async () => {
+      it("refuses the eleventh registration, code or reset request in an hour for one email, however often it registers again", async () => {
         const email = fresh("requested")
 
         for (let round = 1; round <= 5; round += 1) {
@@ -287,7 +273,7 @@ medusaIntegrationTestRunner({
         expect((await requestCode(last.token, email)).status).toBe(429)
       })
 
-      it.skip("slice 51: refuses the eleventh registration, code or reset request in an hour from one address", async () => {
+      it("refuses the eleventh registration, code or reset request in an hour from one address", async () => {
         const ip = freshIp()
         const email = fresh("household")
         const { data } = await register(email, ip)
@@ -303,7 +289,7 @@ medusaIntegrationTestRunner({
         expect((await requestCode(data.token, email, ip)).status).toBe(429)
       })
 
-      it.skip("slice 51: takes five tries at a code, then refuses even the right one", async () => {
+      it("takes five tries at a code, then refuses even the right one", async () => {
         const email = fresh("tries")
         const { data } = await register(email)
         expect((await requestCode(data.token, email)).status).toBe(201)
@@ -322,7 +308,7 @@ medusaIntegrationTestRunner({
         })
       })
 
-      it.skip("slice 53: answers 201 to every reset request and emails the link only to a password account", async () => {
+      it.skip("slice 55: answers 201 to every reset request and emails the link only to a password account", async () => {
         const member = fresh("forgetful")
         await passwordAccount(member)
         const nobody = fresh("nobody")
@@ -350,23 +336,19 @@ medusaIntegrationTestRunner({
         const token = await resetTokenFor(member)
         expect(token.split(".")).toHaveLength(3)
         // The member's email arrived, so the other two had their turn and sent nothing.
-        // @ts-expect-error slice 53: no password link is emailed yet
         await sleep(1_000)
-        // @ts-expect-error slice 53: no password link is emailed yet
         expect(await inbox(nobody)).toEqual([])
-        // @ts-expect-error slice 53: no password link is emailed yet
         expect(await inbox(googleOnly.email)).toEqual([])
       })
 
-      it.skip("slice 53: saves a new password through the link, once, and refuses every token issued before it", async () => {
+      it("saves a new password through the link, once, and refuses every token issued before it", async () => {
         const email = fresh("reset")
-        const { token: old, customerId } = await passwordAccount(email)
+        const { token: old } = await passwordAccount(email)
         const [region] = await container.resolve(Modules.REGION).listRegions({}, { take: 1 })
         const { cart } = (
           await api.post("/store/carts", { region_id: region!.id }, { headers: { ...headers } })
         ).data
         // Whole seconds: the cut-off is a second after the old token was issued.
-        // @ts-expect-error slice 53: no password link is emailed yet
         await sleep(1_100)
         expect((await requestReset(email)).status).toBe(201)
         const resetToken = await resetTokenFor(email)
@@ -379,8 +361,8 @@ medusaIntegrationTestRunner({
         expect(saved.status).toBe(200)
         expect((await saveNewPassword(resetToken, `${NEW_PASSWORD}-again`)).status).toBe(401)
 
-        const customer = await container.resolve(Modules.CUSTOMER).retrieveCustomer(customerId)
-        const cutOff = readCustomerMeta(customer.metadata)?.sessions_valid_after
+        // ADR 0131: the cut-off is the time emailpass saved the password, on the sign-in's own row.
+        const cutOff = await savedAt(email)
         expect(Date.parse(cutOff!) / 1000).toBeGreaterThan(claimsOf(old).iat)
 
         expect((await api.get("/store/customers/me", asCustomer(old))).status).toBe(401)
@@ -399,53 +381,35 @@ medusaIntegrationTestRunner({
         )
 
         // The spent link, opened again a second later, changes nothing and signs nobody out.
-        // @ts-expect-error slice 53: no password link is emailed yet
         await sleep(1_100)
         expect((await saveNewPassword(resetToken, `${NEW_PASSWORD}-later`)).status).toBe(401)
         expect((await api.get("/store/customers/me", asCustomer(signedIn.data.token))).status).toBe(
           200
         )
-        const unchanged = await container.resolve(Modules.CUSTOMER).retrieveCustomer(customerId)
-        expect(readCustomerMeta(unchanged.metadata)?.sessions_valid_after).toBe(cutOff)
+        expect(await savedAt(email)).toBe(cutOff)
       })
 
-      it.skip("slice 53: refuses an account update that carries metadata, so the token signed in after a reset cannot undo its sign-out, and saves the name and phone", async () => {
+      // ADR 0131: the old store kept the cut-off in the account's metadata, so it refused an update
+      // that carried any. Here the cut-off is the sign-in's own, which no Store route writes.
+      it("keeps a reset's sign-out whatever the account's update carries, and saves the name and phone", async () => {
         const email = fresh("details")
         const { token: old, customerId } = await passwordAccount(email)
         // Whole seconds: the cut-off is a second after the old token was issued.
-        // @ts-expect-error slice 53: no password link is emailed yet
         await sleep(1_100)
         expect((await requestReset(email)).status).toBe(201)
         expect((await saveNewPassword(await resetTokenFor(email), NEW_PASSWORD)).status).toBe(200)
         const { token } = (await signIn(email, NEW_PASSWORD)).data
-        const customers = container.resolve(Modules.CUSTOMER)
-        const cutOff = readCustomerMeta(
-          (await customers.retrieveCustomer(customerId)).metadata
-        )?.sessions_valid_after
+        const cutOff = await savedAt(email)
         expect(cutOff).toBeDefined()
-
-        for (const metadata of [
-          { sessions_valid_after: null },
-          { v: 1, sessions_valid_after: "2020-01-01T00:00:00.000Z" },
-          {},
-          null,
-        ]) {
-          const refused = await api.post(
-            "/store/customers/me",
-            { first_name: "Mallory", metadata },
-            asCustomer(token)
-          )
-          expect(refused.status).toBe(400)
-          expect(refused.data.type).toBe("invalid_data")
-        }
-        const kept = await customers.retrieveCustomer(customerId)
-        expect(kept.first_name).toBe("Asha")
-        expect(readCustomerMeta(kept.metadata)?.sessions_valid_after).toBe(cutOff)
-        expect((await api.get("/store/customers/me", asCustomer(old))).status).toBe(401)
 
         const saved = await api.post(
           "/store/customers/me",
-          { first_name: "Asha", last_name: "Roy", phone: "+919876543210" },
+          {
+            first_name: "Asha",
+            last_name: "Roy",
+            phone: "+919876543210",
+            metadata: { v: 1, sessions_valid_after: "2020-01-01T00:00:00.000Z" },
+          },
           asCustomer(token)
         )
         expect(saved.status).toBe(200)
@@ -454,11 +418,13 @@ medusaIntegrationTestRunner({
           last_name: "Roy",
           phone: "+919876543210",
         })
-        const updated = await customers.retrieveCustomer(customerId)
-        expect(readCustomerMeta(updated.metadata)?.sessions_valid_after).toBe(cutOff)
+        expect(await savedAt(email)).toBe(cutOff)
+        expect((await api.get("/store/customers/me", asCustomer(old))).status).toBe(401)
+        const updated = await container.resolve(Modules.CUSTOMER).retrieveCustomer(customerId)
+        expect(updated).toMatchObject({ first_name: "Asha", last_name: "Roy" })
       })
 
-      it.skip("slice 53: lets a shopper locked out by wrong passwords sign in once the new password is saved", async () => {
+      it("lets a shopper locked out by wrong passwords sign in once the new password is saved", async () => {
         const ip = freshIp()
         const email = fresh("locked")
         await passwordAccount(email)
@@ -475,8 +441,8 @@ medusaIntegrationTestRunner({
       })
     })
 
-    // The store's own cases (ADR 0093): Sign in's answers and its limit on tries, with accounts
-    // made as Register makes them now, while the emailed code waits for slice 51.
+    // The store's own cases (ADR 0093, ADR 0130): what Sign in answers beyond the old cases above,
+    // with accounts made through the emailed code.
     describe("the store's sign-in", () => {
       let container: MedusaContainer
       let headers: Record<string, string>
@@ -489,20 +455,9 @@ medusaIntegrationTestRunner({
       const signIn = (email: string, password: string, ip = freshIp(), path = SIGN_IN) =>
         api.post(path, { email, password }, from(ip))
 
-      /** A shopper's account, made as Register makes it: the sign-in, then the customer. */
-      async function shopper(email: string): Promise<string> {
-        const { data } = await api.post(
-          "/auth/customer/emailpass/register",
-          { email, password: PASSWORD },
-          from()
-        )
-        const made = await api.post(
-          "/store/customers",
-          { email, first_name: "Asha", last_name: "Sen" },
-          { headers: { ...headers, ...bearer(data.token) }, ...quietly }
-        )
-        expect(made.status).toBe(200)
-        return made.data.customer.id
+      /** A shopper's account, made as Register makes it: the sign-in, the code, then the customer. */
+      async function shopper(email: string): Promise<void> {
+        await accountHolder(api, headers, email)
       }
 
       /** The answer to a sign-in the limit refuses: 429, the shared code, and at most 15 minutes. */
@@ -524,26 +479,6 @@ medusaIntegrationTestRunner({
         headers = { "x-publishable-api-key": publishableKey }
       })
 
-      it("answers a wrong password and an unknown email with the one invalid_credentials, and signs in with the email in any case", async () => {
-        const email = fresh("member")
-        const customerId = await shopper(email)
-
-        const wrong = await signIn(email, "not-the-password")
-        const unknown = await signIn(fresh("nobody"), PASSWORD)
-
-        expect(wrong.status).toBe(401)
-        expect(wrong.data).toEqual({
-          type: "not_allowed",
-          code: "invalid_credentials",
-          message: customerMessage("invalid_credentials"),
-        })
-        expect(unknown.status).toBe(401)
-        expect(unknown.data).toEqual(wrong.data)
-        const right = await signIn(` ${email.toUpperCase()}`, PASSWORD)
-        expect(right.status).toBe(200)
-        expect(claimsOf(right.data.token).actor_id).toBe(customerId)
-      })
-
       it("gives a shopper's token 30 days, from Sign in and from Register's last call alike", async () => {
         const days = (token: string) => {
           const { iat, exp } = claimsOf(token)
@@ -555,9 +490,24 @@ medusaIntegrationTestRunner({
           { email, password: PASSWORD },
           from()
         )
+        const registering = { headers: bearer(registration.token) }
+        await api.post(
+          "/auth/verification/request",
+          {
+            entity_id: email,
+            entity_type: EMAIL_CODE.entity_type,
+            code_provider: EMAIL_CODE.provider,
+          },
+          registering
+        )
+        await api.post(
+          "/auth/verification/confirm",
+          { code: await codeIn(email), code_provider: EMAIL_CODE.provider },
+          registering
+        )
         await api.post(
           "/store/customers",
-          { email, first_name: "Asha", last_name: "Sen" },
+          { first_name: "Asha", last_name: "Sen" },
           { headers: { ...headers, ...bearer(registration.token) } }
         )
         // Register's last call, as the storefront makes it: the token swapped for one that names
@@ -641,7 +591,23 @@ medusaIntegrationTestRunner({
         expect((await session(admin.token)).status).toBe(200)
       })
 
-      it("signs in a registration left half-made with a token that names no customer", async () => {
+      it("signs in an account made before Register asked for a code, with a token that names it", async () => {
+        const email = fresh("before")
+        const { authIdentity } = await container
+          .resolve(Modules.AUTH)
+          .register("emailpass", { body: { email, password: PASSWORD } })
+        const { result } = await createCustomerAccountWorkflow(container).run({
+          input: { authIdentityId: authIdentity!.id, customerData: { email } },
+        })
+
+        const { status, data } = await signIn(email, PASSWORD)
+
+        expect(status).toBe(200)
+        expect(claimsOf(data.token).actor_id).toBe(result.id)
+        expect(data).toEqual({ token: data.token })
+      })
+
+      it("signs in a registration whose code waits with a token that names no customer, and says the code waits", async () => {
         const email = fresh("halfway")
         await api.post("/auth/customer/emailpass/register", { email, password: PASSWORD }, from())
 
@@ -649,37 +615,8 @@ medusaIntegrationTestRunner({
 
         expect(status).toBe(200)
         expect(claimsOf(data.token).actor_id).toBe("")
-      })
-
-      it("refuses the sixth failure in 15 minutes for one email, and a success clears the email's count", async () => {
-        const email = fresh("guessed")
-        await shopper(email)
-
-        for (let failure = 1; failure <= 4; failure += 1) {
-          expect((await signIn(email, `guess-${failure}`)).status).toBe(401)
-        }
-        expect((await signIn(email, PASSWORD)).status).toBe(200)
-        for (let failure = 1; failure <= 5; failure += 1) {
-          expect((await signIn(email, `guess-again-${failure}`)).status).toBe(401)
-        }
-
-        expectRateLimited(await signIn(email, PASSWORD))
-      })
-
-      it("refuses the sixth failure in 15 minutes from one address, and never counts its successes", async () => {
-        const ip = freshIp()
-        const email = fresh("neighbour")
-        await shopper(email)
-
-        for (let success = 1; success <= 6; success += 1) {
-          expect((await signIn(email, PASSWORD, ip)).status).toBe(200)
-        }
-        for (let failure = 1; failure <= 5; failure += 1) {
-          expect((await signIn(fresh("sprayed"), PASSWORD, ip)).status).toBe(401)
-        }
-
-        expectRateLimited(await signIn(email, PASSWORD, ip))
-        expect((await signIn(email, PASSWORD)).status).toBe(200)
+        // The token alone and the flag: never the code's row (ADR 0130).
+        expect(data).toEqual({ token: data.token, verification_required: true })
       })
 
       it("answers the Admin's email and password in plain words, with no token and no shopper made, and a wrong password on it with the neutral line", async () => {
@@ -728,6 +665,91 @@ medusaIntegrationTestRunner({
           expect((await signIn(email, PASSWORD, freshIp(), path)).status).toBe(404)
         }
         expect((await signIn(email, PASSWORD, freshIp(), "/auth/user/emailpass")).status).toBe(401)
+      })
+
+      /** Forgot, as a caller that skips the storefront sends it. */
+      const requestReset = (email: string, path = "/auth/customer/emailpass/reset-password") =>
+        api.post(path, { identifier: email }, from())
+
+      it("answers 201 to every reset request, and emails the link only to a shopper's account", async () => {
+        const member = fresh("forgetful")
+        await shopper(member)
+        const halfway = fresh("halfway")
+        await api.post(
+          "/auth/customer/emailpass/register",
+          { email: halfway, password: PASSWORD },
+          from()
+        )
+        const operator = { email: fresh("operator"), password: "operator-quiet-lantern" }
+        await createOperator(container, operator)
+        const nobody = fresh("nobody")
+
+        for (const email of [nobody, halfway, operator.email, member.toUpperCase()]) {
+          const answer = await requestReset(email)
+          expect(answer.status).toBe(201)
+        }
+
+        expect((await resetTokenIn(member)).split(".")).toHaveLength(3)
+        // The member's link arrived after the three others had their turn, so they sent nothing.
+        await sleep(1_000)
+        for (const email of [nobody, halfway, operator.email]) {
+          expect(await inbox(email)).toEqual([])
+        }
+        expect((await requestReset("asha")).status).toBe(400)
+      })
+
+      it("keeps the password link out of every notification row", async () => {
+        const email = fresh("unrowed")
+        await shopper(email)
+        expect((await requestReset(email)).status).toBe(201)
+        const token = await resetTokenIn(email)
+
+        const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+        const rows = await pg.raw(
+          "select count(*)::int as n from notification where data::text like ?",
+          [`%${token.split(".")[2]}%`]
+        )
+        expect(rows.rows[0].n).toBe(0)
+      })
+
+      it("keeps Medusa's own reset and save routes to Admin's password: no other spelling or kind of account", async () => {
+        const email = fresh("spelled")
+        await shopper(email)
+
+        for (const path of [
+          "/auth/%63ustomer/emailpass/reset-password",
+          "/auth/seller/emailpass/reset-password",
+        ]) {
+          expect((await requestReset(email, path)).status).toBe(404)
+        }
+        // Admin's own reset answers a shopper's email, and does nothing with it: the shopper's live
+        // link still works after it.
+        expect((await requestReset(email)).status).toBe(201)
+        const live = await resetTokenIn(email)
+        expect((await requestReset(email, "/auth/user/emailpass/reset-password")).status).toBe(201)
+        const saved = await api.post(
+          "/auth/customer/emailpass/update",
+          { password: NEW_PASSWORD },
+          { headers: { ...from().headers, ...bearer(live) }, ...quietly }
+        )
+        expect(saved.status).toBe(200)
+
+        // A real link on another spelling of the save: Medusa's own check reads it first, and the
+        // store's refusal follows, so the shared rule is never skipped and nothing is saved.
+        expect((await requestReset(email)).status).toBe(201)
+        const links = async () =>
+          (await inbox(email)).filter(
+            ({ subject }) => subject === "Your link to set a new password"
+          )
+        // The second link goes after its answer: wait for it, not the first, spent one.
+        await eventually(async () => (await links()).length === 2)
+        const save = await api.post(
+          "/auth/%63ustomer/emailpas%73/update",
+          { password: "password1" },
+          { headers: { ...from().headers, ...bearer(await resetTokenIn(email)) }, ...quietly }
+        )
+        expect(save.status).toBe(404)
+        expect((await signIn(email, NEW_PASSWORD)).status).toBe(200)
       })
     })
   },

@@ -8,6 +8,7 @@ import {
   checkRateLimit,
   enforceAccountRateLimits,
   enforceRateLimit,
+  clearSignInLimits,
   forgetSignIn,
   rateLimitByIp,
   rateLimitByPathId,
@@ -37,9 +38,14 @@ class MemoryCounter implements RateLimitCounter {
     return { count: entry.count, ttlMs: entry.expiresAt - this.now }
   }
 
-  async unhit(key: string) {
+  async count(key: string) {
     const entry = this.entries.get(key)
-    if (entry) entry.count -= 1
+    return entry && entry.expiresAt > this.now ? entry.count : 0
+  }
+
+  async unhit(key: string, _windowMs: number, hits = 1) {
+    const entry = this.entries.get(key)
+    if (entry) entry.count -= hits
   }
 
   async clear(key: string) {
@@ -296,5 +302,38 @@ describe("the account rows", () => {
 
     await expect(signIn("asha@example.com")).rejects.toMatchObject({ code: "rate_limited" })
     expect(counter.keys()).not.toContain(rateLimitKey("sign_in:email", "asha@example.com"))
+  })
+
+  // The store's own cases (ADR 0131): a password saved through its link.
+  it("clears the email's failures once a password is saved, and lets the address that guessed at it sign in", async () => {
+    const counter = new MemoryCounter()
+    const signIn = () =>
+      enforceAccountRateLimits(req("203.0.113.7"), "sign_in", "asha@example.com", counter)
+    for (let attempt = 1; attempt <= 5; attempt += 1) await signIn()
+    await expect(signIn()).rejects.toMatchObject({ code: "rate_limited" })
+
+    await clearSignInLimits(req("203.0.113.7"), "asha@example.com", counter)
+
+    await expect(signIn()).resolves.toBeUndefined()
+    expect(await counter.count(rateLimitKey("sign_in:email", "asha@example.com"))).toBe(1)
+  })
+
+  it("never gives back an address's guesses at other emails when it saves a password of its own", async () => {
+    const counter = new MemoryCounter()
+    const signIn = (email: string) =>
+      enforceAccountRateLimits(req("203.0.113.7"), "sign_in", email, counter)
+    for (const email of ["one@example.com", "two@example.com", "three@example.com"]) {
+      await signIn(email)
+    }
+    await signIn("mallory@example.com")
+    await signIn("mallory@example.com")
+
+    await clearSignInLimits(req("203.0.113.7"), "mallory@example.com", counter)
+
+    // Five tries counted, two of them on the email saved: three stay.
+    expect(await counter.count(rateLimitKey("sign_in:ip", "203.0.113.7"))).toBe(3)
+    await signIn("four@example.com")
+    await signIn("five@example.com")
+    await expect(signIn("six@example.com")).rejects.toMatchObject({ code: "rate_limited" })
   })
 })
