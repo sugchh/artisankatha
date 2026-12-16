@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 
+import { EMAIL_MARK_PATH } from "@artisankatha/shared"
 import { describe, expect, it } from "vitest"
 
 // The store's icons are Next's metadata files in this directory, each a
@@ -77,5 +78,15 @@ describe("the store's icons", () => {
   it("render icon.png at 192 px and apple-icon.png at 180 px", () => {
     expect(sizeOfPng(read("icon.png"))).toEqual({ width: 192, height: 192 })
     expect(sizeOfPng(read("apple-icon.png"))).toEqual({ width: 180, height: 180 })
+  })
+
+  // The emails' header shows the mark at 40 px, from the storefront (ADR 0127): a PNG three times
+  // that size, since a mail app shows no SVG, at the path the backend's emails point to.
+  it("serve the emails' mark as a 120 px PNG at the path the emails point to", () => {
+    const mark = readFileSync(
+      fileURLToPath(new URL(`../../public${EMAIL_MARK_PATH}`, import.meta.url))
+    )
+
+    expect(sizeOfPng(mark)).toEqual({ width: 120, height: 120 })
   })
 })

@@ -6,7 +6,7 @@ process.loadEnvFile(".env.example")
 // its code in a __tests__ folder and needs no database. An HTTP test starts the
 // store on Postgres.
 const tests = {
-  unit: { testMatch: ["**/src/**/__tests__/**/*.unit.spec.ts"] },
+  unit: { testMatch: ["**/src/**/__tests__/**/*.unit.spec.{ts,tsx}"] },
   // Two files at a time, each in a new worker (ADR 0028). Each file starts Medusa, and part
   // of the memory a start takes stays in the process after the file ends. A limit below any
   // worker's memory makes Jest start a new worker after every file.
@@ -21,9 +21,20 @@ if (!tests) throw new Error("Set TEST_TYPE to unit or integration:http")
 module.exports = {
   transform: {
     "^.+\\.[jt]s$": ["@swc/jest", { jsc: { parser: { syntax: "typescript", decorators: true } } }],
+    // An email's templates are React (ADR 0127). JSX is parsed in .tsx files only, since in a .ts
+    // file a type in angle brackets would read as an element.
+    "^.+\\.tsx$": [
+      "@swc/jest",
+      {
+        jsc: {
+          parser: { syntax: "typescript", tsx: true },
+          transform: { react: { runtime: "automatic" } },
+        },
+      },
+    ],
   },
   testEnvironment: "node",
-  moduleFileExtensions: ["js", "ts", "json"],
+  moduleFileExtensions: ["js", "ts", "tsx", "json"],
   modulePathIgnorePatterns: ["<rootDir>/.medusa/"],
   setupFiles: ["./integration-tests/setup.js"],
   ...tests,
