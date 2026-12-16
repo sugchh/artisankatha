@@ -66,6 +66,7 @@ test("a pull request with no changed file runs every step", () => {
 // The script on a merge, as GitHub checks a pull request: a repo of its own, a branch merged into
 // main, and the outputs file that the workflow's later steps read.
 const SCRIPT = fileURLToPath(new URL("ci-scope.mjs", import.meta.url))
+const WORKFLOW = new URL("../.github/workflows/ci.yml", import.meta.url)
 
 function outputsOfMerge(change) {
   const home = mkdtempSync(path.join(tmpdir(), "ci-scope-"))
@@ -122,4 +123,9 @@ test("a page moved out of apps/ counts where it left, so it runs every step", ()
     git("mv", "apps/storefront/content/help.md", "help.md")
   })
   assert.deepEqual(outputs, { tests: "true", speed: "true" })
+})
+
+test("the workflow reads the two outputs the script writes, and no other", () => {
+  const read = readFileSync(WORKFLOW, "utf8").matchAll(/steps\.scope\.outputs\.(\w+)/g)
+  assert.deepEqual([...new Set([...read].map(([, name]) => name))].sort(), ["speed", "tests"])
 })
