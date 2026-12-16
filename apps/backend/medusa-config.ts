@@ -65,6 +65,37 @@ const s3Files =
       ]
     : []
 
+// Email through Amazon SES, the store's own provider for Medusa's Notification module (ADR 0127).
+// A backend without SES's settings keeps Medusa's default module, and a send fails with Medusa's
+// "no provider" error. Setting the module replaces Medusa's default, so Admin's own notices (the
+// channel `feed`) keep their local provider here.
+const email =
+  config.phase === "run" && config.email
+    ? [
+        {
+          resolve: "@medusajs/medusa/notification",
+          options: {
+            providers: [
+              {
+                resolve: "@medusajs/medusa/notification-local",
+                id: "local",
+                options: { name: "Local Notification Provider", channels: ["feed"] },
+              },
+              {
+                resolve: "./src/modules/email",
+                id: "email",
+                options: {
+                  channels: ["email"],
+                  ses: config.email,
+                  storefrontUrl: config.storefrontUrl,
+                },
+              },
+            ],
+          },
+        },
+      ]
+    : []
+
 module.exports = defineConfig({
   projectConfig:
     config.phase === "run"
@@ -110,5 +141,6 @@ module.exports = defineConfig({
       },
     },
     ...s3Files,
+    ...email,
   ],
 })

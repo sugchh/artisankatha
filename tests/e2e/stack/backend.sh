@@ -21,6 +21,13 @@ export RAZORPAY_WEBHOOK_SECRET=fake-webhook-secret-not-for-production
 export SHIPROCKET_API_BASE_URL="$FAKES/shiprocket"
 export SHIPROCKET_EMAIL=api-user@example.com
 export SHIPROCKET_PASSWORD=fake-password-not-for-production
+# SES is the fake at FAKES too, with a key of its own, whatever your .env holds: no test sends a real
+# email (ADR 0127). Production refuses the address and the marked secret.
+export SES_API_BASE_URL="$FAKES/ses"
+export SES_REGION=ap-south-1
+export SES_SENDER_EMAIL=orders@artisankatha.test
+export SES_ACCESS_KEY_ID=fake-access-key-id-not-for-production
+export SES_SECRET_ACCESS_KEY=fake-secret-access-key-not-for-production
 export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5434/artisankatha_e2e
 # Redis's database 1, so the sessions of the tests and of your own backend never meet.
 export REDIS_URL=redis://127.0.0.1:6381/1
