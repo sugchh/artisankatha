@@ -49,10 +49,10 @@ test("Checkout sends a shopper who isn't signed in to Sign in, which returns to 
 
   // A wrong password comes back under the password, with the email filled in again in lower case.
   await main.getByLabel("Email").fill(shopper.email.toUpperCase())
-  await main.getByLabel("Password").fill("not the password")
+  await main.getByLabel("Password", { exact: true }).fill("not the password")
   await main.getByRole("button", { name: "Sign in" }).click()
   await expect(page).toHaveURL("/login?error=invalid_credentials&next=%2Fcheckout")
-  const password = main.getByLabel("Password")
+  const password = main.getByLabel("Password", { exact: true })
   await expect(password).toBeFocused()
   await expect(password).toHaveAttribute("aria-invalid", "true")
   await expect(password).toHaveAccessibleDescription(
@@ -117,7 +117,7 @@ test("A session Medusa refuses goes through /login/ended to Sign in, which says 
 
   // Signing in again comes back to the account.
   await main.getByLabel("Email").fill(shopper.email)
-  await main.getByLabel("Password").fill(shopper.password)
+  await main.getByLabel("Password", { exact: true }).fill(shopper.password)
   await main.getByRole("button", { name: "Sign in" }).click()
   await expect(page).toHaveURL("/account")
   await expectPageHeading(page, "Your account")
@@ -135,7 +135,7 @@ test("A shopper who opens the account signed out comes back to it once signed in
   await page.goto("/account")
   await expect(page).toHaveURL("/login")
   await main.getByLabel("Email").fill(shopper.email)
-  await main.getByLabel("Password").fill(shopper.password)
+  await main.getByLabel("Password", { exact: true }).fill(shopper.password)
   await main.getByRole("button", { name: "Sign in" }).click()
 
   await expect(page).toHaveURL("/account")

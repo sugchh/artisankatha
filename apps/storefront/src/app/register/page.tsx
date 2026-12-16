@@ -3,6 +3,7 @@ import { CircleAlertIcon } from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
 
+import { PasswordField } from "@/components/auth/password-field"
 import { rowButton } from "@/components/ui/button-variants"
 import { FieldError } from "@/components/ui/field-error"
 import { idList } from "@/components/ui/form-fields"
@@ -141,22 +142,18 @@ export default async function RegisterPage({ searchParams }: Props) {
             <label htmlFor="register-password" className={labelStyles}>
               Password
             </label>
-            <input
+            <PasswordField
               id="register-password"
-              name="password"
-              type="password"
               autoComplete="new-password"
-              required
               minLength={PASSWORD_LENGTH.min}
               maxLength={PASSWORD_LENGTH.max}
               autoFocus={focus === "password"}
-              aria-invalid={invalid.password || undefined}
-              aria-describedby={idList(
+              invalid={invalid.password}
+              describedBy={idList(
                 failed && "register-failed",
                 "register-password-hint",
                 passwordError && "register-password-error"
               )}
-              className={FIELD}
             />
             <p id="register-password-hint" className="mt-2 text-small text-dust">
               {PASSWORD_HINT}

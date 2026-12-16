@@ -2,6 +2,7 @@
 
 import { EMAIL_MAX, PASSWORD_LENGTH } from "@artisankatha/shared"
 
+import { PasswordField } from "@/components/auth/password-field"
 import { ActionFailure } from "@/components/feedback/action-failure"
 import { rowButton } from "@/components/ui/button-variants"
 import { FieldError } from "@/components/ui/field-error"
@@ -13,8 +14,9 @@ import { signIn, type SignInFormState } from "@/lib/actions/password"
 // Sign in's email and password form (ADR 0092). It posts without a script, and every refusal still
 // comes back in the address: the page reads it and hands in the email from its cookie and the line
 // under the field it is about, or the id of the notice above the form. A press that gets no answer
-// stays on the page instead of reaching its error boundary: the notice over the fields, which
-// takes the focus, and the email as typed. The password never comes back.
+// stays on the page instead of reaching its error boundary: the notice over the fields, which takes
+// the focus, and the email as typed. The password never comes back. Its field shows the password on
+// a press (ADR 0132).
 
 // The store's one field, 8 px under its label.
 const FIELD = `${inputStyles} mt-2`
@@ -91,17 +93,13 @@ export function SignInForm({
         <label htmlFor="sign-in-password" className={labelStyles}>
           Password
         </label>
-        <input
+        <PasswordField
           id="sign-in-password"
-          name="password"
-          type="password"
           autoComplete="current-password"
-          required
           maxLength={PASSWORD_LENGTH.max}
           autoFocus={passwordError !== undefined || focusPassword}
-          aria-invalid={fieldError !== undefined || undefined}
-          aria-describedby={describedBy.filter(Boolean).join(" ") || undefined}
-          className={FIELD}
+          invalid={fieldError !== undefined}
+          describedBy={describedBy.filter(Boolean).join(" ") || undefined}
         />
         {fieldError !== undefined ? (
           <FieldError id="sign-in-password-error">{fieldError}</FieldError>
