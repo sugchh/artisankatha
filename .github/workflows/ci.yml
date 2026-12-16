@@ -21,6 +21,9 @@ jobs:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Two commits deep: GitHub's merge of the branch into main, and the main it merged into,
+          # so the Scope step can list what the pull request changes.
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Set up Node
@@ -28,6 +31,17 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
+
+      # Which slow steps the pull request's files can reach (ADR 0129): docs alone skip the backend's
+      # tests, the browser tests and the speed budget, and files no page is made from skip the speed
+      # budget. It runs main's copy of the script, before any of the pull request's code, so a change
+      # can't choose its own steps. A step runs unless the scope says false, so a missing output, as
+      # on a main without the script, runs it.
+      - name: Scope
+        id: scope
+        run: |
+          git show HEAD^1:scripts/ci-scope.mjs > "$RUNNER_TEMP/ci-scope.mjs" || exit 0
+          node "$RUNNER_TEMP/ci-scope.mjs"
 
       # Before anything is installed: a high or critical advisory stops the check (ADR 0014).
       - name: Audit
@@ -42,20 +56,27 @@ jobs:
         run: npm run check
 
       - name: Start Postgres and Redis
+        if: steps.scope.outputs.tests != 'false'
         run: docker compose up --wait
 
       - name: Test the backend
+        if: steps.scope.outputs.tests != 'false'
         run: npm run test:integration
 
       # Chromium for Lighthouse, its headless shell for the browser tests, and the libraries they
       # need on Ubuntu, by the lockfile's Playwright. Playwright's docs advise against caching
       # them: restoring takes about as long as a download.
       - name: Install the browsers
+        if: steps.scope.outputs.tests != 'false'
         run: npx --no-install playwright install --with-deps chromium
 
       - name: Test in the browser
+        if: steps.scope.outputs.tests != 'false'
         run: npm run test:e2e
 
-      # Seven pages, three runs each, on a simulated slow phone. A row over its budget fails.
+      # Each page of tests/lhci/budgets.cjs three times on a simulated slow phone, then each page whose
+      # largest paint is a photograph or streams in three times more, with Chrome slowed (ADRs 0044
+      # and 0101). The log lists every load's numbers, and a row over its budget fails.
       - name: Measure the speed budget
+        if: steps.scope.outputs.speed != 'false'
         run: npm run test:lhci
