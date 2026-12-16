@@ -32,6 +32,7 @@ it("opens with Shop by type, over the plate, each type leading to the shop and n
     justIn: [],
     crafts: [],
     craftPhotos: new Map(),
+    statements: [],
     types: ["Saree", "Basket"].map((label) => typeValue(label, 3, { images: [photo(label)] })),
   })
   const markup = renderToStaticMarkup(await Home())

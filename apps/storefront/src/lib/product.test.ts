@@ -310,19 +310,9 @@ describe("the stock and dispatch lines", () => {
 })
 
 describe("serviceLine", () => {
-  it.skip("slice 46: states cash on delivery and the returns window from the piece's flags and the business record", () => {
+  it("states cash on delivery and the returns window from the piece's flags and the business record", () => {
     expect(serviceLine(facts({ stock_nature: "small_batch" }))).toEqual({
       text: "Cash on delivery available. Return it within 7 days of delivery and we'll pick it up free.",
-      tone: "muted",
-    })
-    expect(serviceLine(facts({ cod_eligible: false, returnable: false })).text).toBe(
-      "No cash on delivery. You can't return this piece."
-    )
-  })
-
-  it("states cash on delivery, and a piece that can't be returned, from the piece's flags", () => {
-    expect(serviceLine(facts({ stock_nature: "small_batch" }))).toEqual({
-      text: "Cash on delivery available.",
       tone: "muted",
     })
     expect(serviceLine(facts({ cod_eligible: false, returnable: false })).text).toBe(
@@ -382,20 +372,9 @@ describe("buyBarLine", () => {
 })
 
 describe("policySentences", () => {
-  it.skip("slice 46: writes the returns window and cash on delivery from the piece's flags and the business record", () => {
+  it("writes the returns window and cash on delivery from the piece's flags and the business record", () => {
     expect(policySentences(facts({ stock_nature: "small_batch" }))).toEqual({
       returns: "Return it within 7 days of delivery and we'll pick it up free.",
-      cod: "Cash on delivery available.",
-    })
-    expect(policySentences(facts({ cod_eligible: false, returnable: false }))).toEqual({
-      returns: "You can't return this piece.",
-      cod: "No cash on delivery.",
-    })
-  })
-
-  it("writes cash on delivery from the piece's flag, and returns only for a piece that can't be returned", () => {
-    expect(policySentences(facts({ stock_nature: "small_batch" }))).toEqual({
-      returns: null,
       cod: "Cash on delivery available.",
     })
     expect(policySentences(facts({ cod_eligible: false, returnable: false }))).toEqual({
@@ -521,7 +500,7 @@ describe("aboutRows", () => {
     ])
   })
 
-  it("leaves the assorted note to the price's side, and a care nobody wrote out", () => {
+  it("leaves the assorted note to the price's side, and asks for a care nobody wrote", () => {
     const rows = aboutRows(
       facts({
         is_assorted: true,
@@ -531,7 +510,12 @@ describe("aboutRows", () => {
       })
     )
     expect(rows.find((row) => row.term === "What's included")?.detail).toBe("One hand fan.")
-    expect(rows.map((row) => row.term)).not.toContain("Care")
+    expect(rows.at(-1)).toEqual({
+      term: "Care",
+      detail: "Ask us how to care for this piece",
+      href: "https://wa.me/917477793196",
+      wide: true,
+    })
     expect(
       aboutRows(facts({ whats_included: { items: [], excludes: [] } })).map((row) => row.term)
     ).not.toContain("What's included")

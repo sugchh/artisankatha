@@ -18,9 +18,8 @@ import PiecePage from "./page"
 // one render, and the gallery's own markup is piece-gallery.test.tsx's. Add to bag is a stub: its
 // states are add-to-bag.test.tsx's. The old cases read a variant's state from the cached answer;
 // here the buy row reads the stall's count at this request (ADR 0076), so a case with no row gives
-// that count, and a read that failed keeps the row (ADR 0114). The "Delivery and returns" and
-// "Seller details" rows and the care question, which read the business record, wait for slice 46;
-// the pause for slice 47; a reserved piece for slice 58; and "What buyers said" for slice 75. Its
+// that count, and a read that failed keeps the row (ADR 0114). A
+// reserved piece waits for slice 58, and "What buyers said" for slice 75. Its
 // case of the phone bar's place while the buy block streams is left out while the page blocks.
 
 // Each icon is a plain, empty svg, so a case reads what stands around it.
@@ -67,6 +66,7 @@ vi.mock("@/lib/env", () => ({
   env: () => ({ public: { siteUrl: "https://artisankatha.test" } }),
 }))
 vi.mock("@/lib/data/bag", () => ({ readBag: vi.fn() }))
+vi.mock("@/lib/data/storefront", () => ({ readPauseNotice: vi.fn(async () => null) }))
 vi.mock("@/lib/content", () => ({ readCraftContent: vi.fn() }))
 vi.mock("@/lib/data/pieces", () => ({
   readAvailable: vi.fn(),
@@ -302,8 +302,7 @@ describe("a piece's page", () => {
     )
   })
 
-  // The store's own case for the old one, whose two rows read the business record (slice 46).
-  it("tells About this piece in the description, the colour note and the facts", async () => {
+  it("tells About this piece in the description, the colour note and the facts, then delivery and returns and the seller details", async () => {
     read.mockResolvedValue(
       product({
         facts: {
@@ -323,6 +322,29 @@ describe("a piece's page", () => {
     // What's included and the care are prose: under their term, in Small 400 (ADR 0114).
     expect(markup).toMatch(
       /<dt[^>]*>Care<\/dt><dd class="[^"]*\bbasis-full font-normal\b[^"]*">Dry clean only\.<\/dd>/
+    )
+    // Two closed rows follow it, the delivery terms and the seller details.
+    expect(
+      markup.match(/<summary[^>]*>[\s\S]*?<\/summary>/g)?.map((row) => row.replace(/<[^>]+>/g, ""))
+    ).toEqual(["Delivery and returns", "Seller details"])
+    expect(markup).not.toContain("<details open")
+    expect(markup).toContain("Return it within 7 days of delivery and we&#x27;ll pick it up free.")
+    expect(markup).toContain("You can cancel until your order is packed. Contact us to cancel")
+    // The seller's rows: who packs it, the MRP in the Rules' own words, and the grievance officer,
+    // whose name leads to the policy.
+    expect(markup).toContain("<p>Packed and marketed by SPECTRA, ")
+    expect(markup).toMatch(
+      /<dt[^>]*>MRP<\/dt><dd[^>]*><span class="[^"]*">₹5,190<\/span> inclusive of taxes<\/dd>/
+    )
+    expect(markup).toMatch(/<a[^>]*href="\/policies\/grievance"[^>]*>/)
+    expect(markup).toMatch(/<dt[^>]*>Piece code<\/dt><dd[^>]*>KANTHA-STL-001<\/dd>/)
+    expect(markup).toMatch(/<dt[^>]*>Net quantity<\/dt><dd[^>]*>1 piece<\/dd>/)
+  })
+
+  it("asks how to care for a piece whose care the operator hasn't written, in the care row", async () => {
+    read.mockResolvedValue(product())
+    expect(await render()).toMatch(
+      /<dt[^>]*>Care<\/dt><dd[^>]*><a href="https:\/\/wa\.me\/[^"]*">Ask us how to care for this piece<\/a><\/dd>/
     )
   })
 
@@ -478,7 +500,9 @@ describe("the buy column", () => {
     expect(markup).toContain(
       '<div data-add-to-bag="yellow-floral-stripe-saree/variant_ni" data-in-bag="false" data-quantity="3: null / No more available"'
     )
-    expect(markup).toContain('data-terms="muted: Cash on delivery available."')
+    expect(markup).toContain(
+      'data-terms="muted: Cash on delivery available. Return it within 7 days of delivery and we&#x27;ll pick it up free."'
+    )
     expect(markup).toContain('data-delivery-check="variant_ni"')
   })
 
