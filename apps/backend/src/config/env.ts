@@ -110,6 +110,8 @@ const Shape = z.object({
   STORE_CORS: originList.optional(),
   ADMIN_CORS: originList.optional(),
   AUTH_CORS: originList.optional(),
+  // The storefront as a shopper opens it: an email's links and its mark point there.
+  STOREFRONT_URL: httpUrl.optional(),
   // The storefront on the store's own network, so plain http is allowed in production too.
   STOREFRONT_INTERNAL_URL: httpUrl.optional(),
   REVALIDATE_SECRET: z.string().optional(),
@@ -137,6 +139,18 @@ const Shape = z.object({
   S3_FILE_URL: httpUrl.optional(),
   S3_REGION: z.string().optional(),
   S3_PREFIX: z.string().optional(),
+  // Amazon SES, which sends the store's email: its region, the address it sends from, and an IAM
+  // user's key that may only send (ADR 0127). z.email refuses a line break, which would start a
+  // header of its own.
+  SES_REGION: z
+    .string()
+    .regex(/^[a-z]{2}(-[a-z]+)+-\d$/, "an AWS region, such as ap-south-1")
+    .optional(),
+  SES_SENDER_EMAIL: z.email().optional(),
+  SES_ACCESS_KEY_ID: z.string().optional(),
+  SES_SECRET_ACCESS_KEY: z.string().optional(),
+  // The tests' fake SES (tests/fakes, ADR 0127). Unset, the store asks SES itself.
+  SES_API_BASE_URL: httpUrl.optional(),
 })
 type Values = z.infer<typeof Shape>
 
@@ -150,6 +164,8 @@ type RuntimeConfig = Readonly<{
   storeCors: string
   adminCors: string
   authCors: string
+  /** The storefront's address as a shopper opens it, which an email's links and mark use. */
+  storefrontUrl: string
   /** Where the backend asks the storefront to drop a cache tag (lib/storefront-revalidate.ts). */
   storefrontInternalUrl: string
   /** What the storefront's POST /api/revalidate asks for: the same value in both apps. */
@@ -160,6 +176,8 @@ type RuntimeConfig = Readonly<{
   shiprocket: ShiprocketSettings | undefined
   /** Absent: photographs are kept in the backend's own folder and served under /static. */
   s3: S3Settings | undefined
+  /** Absent: the store sends no email, and a send fails with Medusa's "no provider" error. */
+  email: EmailSettings | undefined
 }>
 
 /** Razorpay's key and the webhook's secret, and where its calls go: absent, to Razorpay itself. */
@@ -188,12 +206,25 @@ type S3Settings = Readonly<{
   prefix: string
 }>
 
+/**
+ * Amazon SES: where it runs, the address it sends from, a key that may only send, and where its
+ * calls go.
+ */
+export type EmailSettings = Readonly<{
+  region: string
+  senderEmail: string
+  accessKeyId: string
+  secretAccessKey: string
+  /** Absent: SES itself. Set: the tests' fake. */
+  apiBaseUrl: string | undefined
+}>
+
 export type BackendConfig = Readonly<{ phase: "build"; appEnv: AppEnv }> | RuntimeConfig
 
 // The store makes these itself: Medusa signs its tokens and cookies with the first two, and the
 // storefront asks for the third (ADR 0050).
 const OWN_SECRETS = ["JWT_SECRET", "COOKIE_SECRET", "REVALIDATE_SECRET"] as const
-// Any secret, the store's own, Razorpay's, Shiprocket's or R2's, is refused when it is a
+// Any secret, the store's own, Razorpay's, Shiprocket's, R2's or SES's, is refused when it is a
 // placeholder.
 const SECRETS = [
   ...OWN_SECRETS,
@@ -201,6 +232,7 @@ const SECRETS = [
   "RAZORPAY_WEBHOOK_SECRET",
   "SHIPROCKET_PASSWORD",
   "S3_SECRET_ACCESS_KEY",
+  "SES_SECRET_ACCESS_KEY",
 ] as const
 const PLACEHOLDER = /supersecret|changeme|your_|replace_|generate_/i
 // The web addresses whose pages may call the backend from a browser.
@@ -209,7 +241,11 @@ const ORIGIN_LISTS = ["STORE_CORS", "ADMIN_CORS", "AUTH_CORS"] as const
 // mark, so production, and any process in production mode, refuses it.
 const NOT_FOR_PRODUCTION = /not-for-production/i
 // The settings that send an outside service's calls to the tests' fakes (ADR 0118).
-const FAKE_ADDRESSES = ["RAZORPAY_API_BASE_URL", "SHIPROCKET_API_BASE_URL"] as const
+const FAKE_ADDRESSES = [
+  "RAZORPAY_API_BASE_URL",
+  "SHIPROCKET_API_BASE_URL",
+  "SES_API_BASE_URL",
+] as const
 
 /** Checks a source of settings for one phase: a frozen config, or one MedusaError that lists every fault. */
 export function parseBackendEnv(source: EnvSource, phase: Phase): BackendConfig {
@@ -220,7 +256,7 @@ export function parseBackendEnv(source: EnvSource, phase: Phase): BackendConfig 
   const violations = secretFaults(values)
   const appEnvIssue = appEnvViolation(source)
   if (appEnvIssue) violations.push(appEnvIssue)
-  if (appEnv === "production") violations.push(...corsFaults(values))
+  if (appEnv === "production") violations.push(...corsFaults(values), ...storefrontFaults(values))
   if (appEnv === "production" || inProductionMode(values.NODE_ENV)) {
     violations.push(...markedFaults(values), ...fakeFaults(values))
   }
@@ -241,11 +277,13 @@ export function parseBackendEnv(source: EnvSource, phase: Phase): BackendConfig 
     storeCors: required("STORE_CORS"),
     adminCors: required("ADMIN_CORS"),
     authCors: required("AUTH_CORS"),
+    storefrontUrl: required("STOREFRONT_URL"),
     storefrontInternalUrl: required("STOREFRONT_INTERNAL_URL"),
     revalidateSecret: required("REVALIDATE_SECRET"),
     razorpay: razorpayKeys(values, appEnv, violations),
     shiprocket: shiprocketUser(values, violations),
     s3: s3Settings(values, appEnv, violations),
+    email: sesSettings(values, appEnv, violations),
   }
 
   if (violations.length > 0) refuse(source, phase, violations)
@@ -275,6 +313,14 @@ function corsFaults(values: Values): string[] {
     }
   }
   return faults
+}
+
+// An email's links reach a shopper's browser, so in production they are https on a public host.
+function storefrontFaults(values: Values): string[] {
+  const url = values.STOREFRONT_URL
+  return url === undefined || isPublicHttpsUrl(url)
+    ? []
+    : ["STOREFRONT_URL: https on a public host in production"]
 }
 
 // No fake ever stands in for an outside service in production, nor in production mode whatever
@@ -338,11 +384,13 @@ const S3_GROUP = [
   "S3_REGION",
   "S3_PREFIX",
 ] as const
-type S3Name = (typeof S3_GROUP)[number]
 
-/** Whether all seven are set: the values then hold each as a string. */
-function hasEveryS3(values: Values): values is Values & Record<S3Name, string> {
-  return S3_GROUP.every((name) => values[name] !== undefined)
+/** Whether every named value is set: the values then hold each as a string. */
+function hasEvery<Name extends keyof Values>(
+  values: Values,
+  names: readonly Name[]
+): values is Values & Record<Name, string> {
+  return names.every((name) => values[name] !== undefined)
 }
 
 // R2's seven values, all or none: without them Admin's photographs stay in the backend's own
@@ -359,7 +407,7 @@ function s3Settings(values: Values, appEnv: AppEnv, violations: string[]): S3Set
     if (production) violations.push(`${S3_GROUP.join(", ")}: required in production`)
     return undefined
   }
-  if (!hasEveryS3(values)) {
+  if (!hasEvery(values, S3_GROUP)) {
     violations.push(`${S3_GROUP.join(", ")}: all seven or none (missing ${missing.join(", ")})`)
     return undefined
   }
@@ -382,6 +430,38 @@ function s3Settings(values: Values, appEnv: AppEnv, violations: string[]): S3Set
     fileUrl: values.S3_FILE_URL,
     region: values.S3_REGION,
     prefix: values.S3_PREFIX,
+  })
+}
+
+const SES_GROUP = [
+  "SES_REGION",
+  "SES_SENDER_EMAIL",
+  "SES_ACCESS_KEY_ID",
+  "SES_SECRET_ACCESS_KEY",
+] as const
+
+// SES's four values, all or none: without them the store sends no email, which development and
+// the tests allow. Production sends every order's email, so it needs all four.
+function sesSettings(
+  values: Values,
+  appEnv: AppEnv,
+  violations: string[]
+): EmailSettings | undefined {
+  const missing = SES_GROUP.filter((name) => values[name] === undefined)
+  if (missing.length === SES_GROUP.length) {
+    if (appEnv === "production") violations.push(`${SES_GROUP.join(", ")}: required in production`)
+    return undefined
+  }
+  if (!hasEvery(values, SES_GROUP)) {
+    violations.push(`${SES_GROUP.join(", ")}: all four or none (missing ${missing.join(", ")})`)
+    return undefined
+  }
+  return Object.freeze({
+    region: values.SES_REGION,
+    senderEmail: values.SES_SENDER_EMAIL,
+    accessKeyId: values.SES_ACCESS_KEY_ID,
+    secretAccessKey: values.SES_SECRET_ACCESS_KEY,
+    apiBaseUrl: values.SES_API_BASE_URL,
   })
 }
 
