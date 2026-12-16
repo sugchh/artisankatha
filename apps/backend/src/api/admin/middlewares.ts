@@ -1,4 +1,9 @@
-import { NewValueV1, ChangeListingValueBody, productDetailsBodyFor } from "@artisankatha/shared"
+import {
+  ChangeListingValueBody,
+  NewValueV1,
+  OrderingBody,
+  productDetailsBodyFor,
+} from "@artisankatha/shared"
 import {
   validateAndTransformBody,
   type MedusaNextFunction,
@@ -21,9 +26,10 @@ async function validateFacts(req: MedusaRequest, res: MedusaResponse, next: Medu
 // The store's rules on its own Admin routes. Medusa asks for a signed-in Admin user on every route
 // under /admin before these run. The facts route refuses a NUL, which Postgres can't keep, in its
 // address and in a save's body. A save's body is then checked against the shared schema, and a body
-// outside it answers 400 (ADR 0111). The listing values' routes keep the same two rules. Medusa's
-// own upload route, after Medusa has read its files, checks each photograph and keeps only a copy
-// with nothing hidden in it (ADR 0115).
+// outside it answers 400 (ADR 0111). The listing values' routes keep the same two rules, and so
+// does the ordering switch, whose body takes no free text to hold a NUL. Medusa's own upload route,
+// after Medusa has read its files, checks each photograph and keeps only a copy with nothing hidden
+// in it (ADR 0115).
 export const adminMiddlewares: MiddlewareRoute[] = [
   { matcher: "/admin/products/:id/details", middlewares: [refuseNul] },
   {
@@ -41,6 +47,11 @@ export const adminMiddlewares: MiddlewareRoute[] = [
     matcher: "/admin/listing-values/:key",
     method: ["POST"],
     middlewares: [validateAndTransformBody(ChangeListingValueBody)],
+  },
+  {
+    matcher: "/admin/ordering",
+    method: ["POST"],
+    middlewares: [validateAndTransformBody(OrderingBody)],
   },
   { matcher: "/admin/uploads", method: ["POST"], middlewares: [validateUploadedImages] },
 ]

@@ -1,4 +1,9 @@
-import { STORE_META_DEFAULTS, readStoreMeta, type StoreMeta } from "@artisankatha/shared"
+import {
+  STORE_META_DEFAULTS,
+  StoreMetaV3,
+  readStoreMeta,
+  type StoreMeta,
+} from "@artisankatha/shared"
 import { logger } from "@medusajs/framework/logger"
 import type { Logger } from "@medusajs/framework/types"
 import { MedusaError } from "@medusajs/framework/utils"
@@ -8,6 +13,21 @@ import { MedusaError } from "@medusajs/framework/utils"
 // store doesn't know. An operator's script stops and names the fix, since setup-store writes them
 // afresh. A shopper's request goes on with the defaults, ordering open and no holidays, and logs a
 // fixed label, so a PIN code check never fails on the operator's edit.
+
+/**
+ * What is wrong with switches the operator typed, each value named, or null: none yet, or every
+ * value well formed. A request reads past a day that is none, and setup-store stops on it, so the
+ * operator hears of the typo.
+ */
+export function storeSwitchesProblem(metadata: unknown): string | null {
+  if (!metadata || typeof metadata !== "object" || !("v" in metadata)) return null
+  const parsed = StoreMetaV3.safeParse(metadata)
+  if (parsed.success) return null
+  const named = parsed.error.issues.map(({ path, message }) =>
+    path[0] === "dispatch_holidays" ? `dispatch_holidays: ${message}` : path.join(".")
+  )
+  return `The store switches in the store's metadata are malformed (${named.join(", ")}): correct them in Admin, Settings › Store`
+}
 
 /** Who reads the switches: an operator's script, or a shopper's request. */
 type Reader = "script" | "request"

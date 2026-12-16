@@ -1,3 +1,4 @@
+import { BUSINESS, toRupees } from "@artisankatha/shared"
 import { Modules } from "@medusajs/framework/utils"
 import { createWorkflow, transform, WorkflowResponse } from "@medusajs/framework/workflows-sdk"
 import {
@@ -19,10 +20,16 @@ const INDIA = {
   service_zones: [{ name: "India", geo_zones: [{ type: "country" as const, country_code: "in" }] }],
 }
 
-// In rupees: ₹99, and nothing for a bag whose pieces come to ₹1,500 or more.
-const FREE_FROM = { attribute: "item_total", operator: "gte" as const, value: 1500 }
+// The business record's fee, and nothing for a bag whose pieces come to its free sum, in the rupees
+// that Medusa keeps. The policies' words read the same record (ADR 0125).
+const { flat_fee_paise, free_threshold_paise } = BUSINESS.shipping
+const FREE_FROM = {
+  attribute: "item_total",
+  operator: "gte" as const,
+  value: toRupees(free_threshold_paise),
+}
 const PRICES = [
-  { currency_code: "inr", amount: 99 },
+  { currency_code: "inr", amount: toRupees(flat_fee_paise) },
   { currency_code: "inr", amount: 0, rules: [FREE_FROM] },
 ]
 

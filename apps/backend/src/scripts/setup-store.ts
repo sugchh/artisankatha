@@ -29,6 +29,7 @@ import {
 } from "@medusajs/medusa/core-flows"
 
 import { config, scriptArguments } from "../config/env"
+import { storeSwitchesProblem } from "../lib/store-switches"
 import { WAREHOUSE_FIRST } from "../lib/warehouse"
 import { GST_PROVIDER_ID } from "../modules/gst"
 import { setUpDeliveryWorkflow } from "../workflows/set-up-delivery"
@@ -219,10 +220,13 @@ async function ensureStore(run: Run): Promise<Store> {
       })
     )
   }
+  const problem = storeSwitchesProblem(store.metadata)
+  if (problem) throw new MedusaError(MedusaError.Types.INVALID_DATA, problem)
   if (!readStoreMeta(store.metadata)) {
-    // Ordering open and no dispatch holidays: the operator enters them in the metadata editor, and
-    // the seed fills in the national ones. The pause comes with its notice (slice 47).
-    const metadata = writeStoreMeta(STORE_META_DEFAULTS)
+    // No dispatch holidays: the operator enters them in the metadata editor, and the seed fills in
+    // the national ones. Ordering is open, but a new production store starts paused, and the
+    // operator opens it in Admin once the first order can be packed (ADR 0126).
+    const metadata = writeStoreMeta({ ...STORE_META_DEFAULTS, ordering_paused: run.production })
     await fill(run, "store", "store switches, with no dispatch holidays", () =>
       updateStoresWorkflow(run.container).run({
         input: { selector: { id: store.id }, update: { metadata } },
