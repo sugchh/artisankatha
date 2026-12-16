@@ -4,9 +4,6 @@ name: ci
 on:
   pull_request:
     branches: [main]
-    # The three default types, and ready_for_review: a pull request opened as a draft has its first
-    # run when it is marked ready (ADR 0129).
-    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -17,8 +14,6 @@ concurrency:
 
 jobs:
   check:
-    # A draft's run skips its one job, so it starts no runner (ADR 0129).
-    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     # The owner's limit (ADR 0124): pull request 273's check took 35 min 53 s of the 40 before.
     timeout-minutes: 60
