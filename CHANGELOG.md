@@ -29,6 +29,11 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - Search: a field in the header from 1,024 px, and an icon below it that opens the search page, full-screen on a phone with Cancel back to the page before. It finds pieces by name, craft in any spelling (Dhokra, কাঁথা), item type, kind, material, place and SKU, with the shop's filters and order. A search with no match says what it looks at, offers the craft probably meant ("Did you mean Kantha?"), WhatsApp and the crafts to browse. The missing page has a search field too.
 - The last page of the shop and of each kind of piece ends with what else there is: the pieces outside the filters, the rest of the stall or the crafts. A listing whose filters leave nothing shows its four newest pieces.
 - Admin's facts form shows each craft's other spellings under its name.
+- Help and contact, with the three ways to reach the stall, seven questions that open one at a time, who sells the pieces and the grievance officer. The policies: delivery and returns, cash on delivery, the terms of sale and grievance redressal. About the stall, with who runs it.
+- The footer leads to them, the header has a Help icon from 768 px, and the phone's menu ends with the help links. A bar over the header says up to what sum cash on delivery goes and from what sum delivery is free.
+- A piece's page says how long it can be returned, with "Delivery and returns" and "Seller details" under its facts. The home ends with "How the stall works".
+- The checkout has a header of its own, with the way back to the bag, and says what ordering agrees to.
+- Ordering, on Admin's Store page: the operator pauses it, with the day it reopens, and opens it again. Every page then says so, and nobody can pay.
 
 ### Changed
 
