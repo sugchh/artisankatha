@@ -4,14 +4,16 @@ import Link from "next/link"
 import { redirect } from "next/navigation"
 
 import { CheckoutForm } from "@/components/commerce/checkout-form"
+import { POLICY_LINKS } from "@/components/layout/navigation"
 import { recheckSessionPath } from "@/lib/auth-return-path"
 import { bagCashOffer, waysToPay } from "@/lib/cash"
 import { checkoutChoice, codBeforePin, finishedSections } from "@/lib/checkout"
 import { pieces } from "@/lib/copy"
 import { readBagFacts, readCheckout, readPayments, readSavedPinAnswer } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
+import { readPauseNotice } from "@/lib/data/storefront"
 import { formatFee, orderTotal } from "@/lib/delivery"
-import { pageContainer } from "@/lib/layout"
+import { pageContainer, tallSmallLink } from "@/lib/layout"
 
 // A checkout belongs to one shopper, so a search engine is asked to leave this page out.
 export const metadata: Metadata = { title: "Check out", robots: { index: false, follow: false } }
@@ -28,9 +30,9 @@ export const instant = false
  * the bag's pieces for what cash on delivery says before any answer.
  */
 export default async function CheckoutPage() {
-  // Three reads that don't wait for each other.
-  const reads = [readCheckout(), readDelivery(), readPayments()] as const
-  const [checkout, delivery, payments] = await Promise.all(reads)
+  // Four reads that don't wait for each other.
+  const reads = [readCheckout(), readDelivery(), readPayments(), readPauseNotice()] as const
+  const [checkout, delivery, payments, pauseNotice] = await Promise.all(reads)
   // Checking out needs an account, and something to buy.
   if (!checkout) redirect(recheckSessionPath("/checkout"))
   const { customer, bag, address, saved } = checkout
@@ -49,7 +51,8 @@ export default async function CheckoutPage() {
   const canPay = due !== null && waysToPay(payments, due).length > 0
   const offers = (id: string) => payments.some((payment) => payment.id === id)
   return (
-    <div className={`${pageContainer} py-12`}>
+    // The marker reduces the header and takes the bar and the footer away (lib/layout.ts).
+    <div data-checkout className={`${pageContainer} py-12`}>
       <div className="mx-auto flex max-w-110 flex-col gap-8">
         <h1 id="checkout-heading" className="text-h1">
           Check out
@@ -96,6 +99,8 @@ export default async function CheckoutPage() {
             codFee: "No extra fee",
           }}
           codBeforePin={codBeforePin(bagCashOffer(due ?? bag.subtotal, facts))}
+          pauseNotice={pauseNotice}
+          agreement={<Agreement />}
         >
           {/* The total this page shows. Place order sends it, and the store refuses the order when
               the bag comes to another (ADR 0100). */}
@@ -103,5 +108,25 @@ export default async function CheckoutPage() {
         </CheckoutForm>
       </div>
     </div>
+  )
+}
+
+/** What ordering agrees to. The checkout shows no footer, so these are its way to the terms. */
+function Agreement() {
+  return (
+    <>
+      By ordering you agree to the{" "}
+      <Link href={POLICY_LINKS.terms.href} className={`${tallSmallLink} font-bold`}>
+        terms of sale
+      </Link>{" "}
+      and the{" "}
+      <Link
+        href={{ ...POLICY_LINKS["delivery-and-returns"].href, hash: "returns" }}
+        className={`${tallSmallLink} font-bold`}
+      >
+        returns policy
+      </Link>
+      .
+    </>
   )
 }

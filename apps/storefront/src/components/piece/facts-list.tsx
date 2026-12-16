@@ -20,7 +20,7 @@ export function FactsList({ rows, className }: { rows: readonly FactRow[]; class
               row.wide ? "basis-full font-normal" : "grow basis-30 font-medium"
             )}
           >
-            {row.detail}
+            {row.href ? <a href={row.href}>{row.detail}</a> : row.detail}
           </dd>
         </div>
       ))}

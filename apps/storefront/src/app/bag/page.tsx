@@ -15,6 +15,7 @@ import { OrderSummary } from "@/components/commerce/order-summary"
 import { ChalkAside } from "@/components/editorial/chalk-aside"
 import { JUST_IN_ROW, JustInRow } from "@/components/editorial/just-in"
 import { EmptyState } from "@/components/feedback/empty-state"
+import { PAUSE_NOTICE_ID, PauseNotice } from "@/components/feedback/pause-notice"
 import { CRAFTS_OF_INDIA, NEW_IN } from "@/components/layout/navigation"
 import { Photograph, type PhotoFetch } from "@/components/piece/photograph"
 import { StockMarkIcon } from "@/components/piece/stock-line"
@@ -29,6 +30,7 @@ import { readLines } from "@/lib/data/bag-lines"
 import { readDelivery } from "@/lib/data/delivery"
 import { readNewest } from "@/lib/data/pieces"
 import { readSession } from "@/lib/data/session"
+import { readPauseNotice } from "@/lib/data/storefront"
 import { orderSums, orderTotal, type Delivery } from "@/lib/delivery"
 import {
   pageContainer,
@@ -257,7 +259,8 @@ export const instant = false
  * shows the press running and any failure, and the status region says what changed (ADR 0085). A
  * removal or a failure shows in the toast, whose Undo puts a removed piece back (ADR 0086). While a
  * line can't be bought as it stands, the changed bag's notice says so over the lines, and both
- * Checkouts wait for its Update my bag (ADR 0087).
+ * Checkouts wait for its Update my bag (ADR 0087). They wait too while ordering is paused, with the
+ * pause notice in the summary (ADR 0126).
  */
 export default async function BagPage() {
   // The line forms' state, the status region and the toast hold the page whichever the bag shows,
@@ -272,10 +275,11 @@ export default async function BagPage() {
     )
   }
   // Only a bag with pieces asks Medusa what delivering it costs, and for the pieces and their stock.
-  const [delivery, lines, session] = await Promise.all([
+  const [delivery, lines, session, pauseNotice] = await Promise.all([
     readDelivery(),
     readLines(bag),
     readSession(),
+    readPauseNotice(),
   ])
   return (
     <BagForms lineIds={bag.lines.map((line) => line.id)}>
@@ -285,6 +289,7 @@ export default async function BagPage() {
         change={bagChange(lines)}
         delivery={delivery}
         checkoutHref={checkoutPath(session !== null)}
+        pauseNotice={pauseNotice}
       />
     </BagForms>
   )
@@ -301,6 +306,7 @@ function BagWithLines({
   change,
   delivery,
   checkoutHref,
+  pauseNotice,
 }: {
   bag: Bag
   lines: readonly LineView[]
@@ -308,6 +314,8 @@ function BagWithLines({
   delivery: Delivery | null
   /** The checkout, or Sign in returning to it for a shopper who isn't signed in. */
   checkoutHref: string
+  /** Why nobody can check out just now, or null while ordering is open (ADR 0126). */
+  pauseNotice: string | null
 }) {
   const { rows, total, note } = orderSums(bag.subtotal, delivery)
   // What the order comes to: the pieces and Medusa's delivery, or the pieces alone without it.
@@ -315,8 +323,9 @@ function BagWithLines({
     lines,
     delivery ? orderTotal(bag.subtotal, delivery.fee) : bag.subtotal
   )
-  // Checkout waits while the bag has changed, tied to the notice's words.
-  const reasons = change ? [CHANGED_ID] : []
+  // Checkout waits while ordering is paused, and while the bag has changed, tied to the words of
+  // each.
+  const reasons = [...(pauseNotice ? [PAUSE_NOTICE_ID] : []), ...(change ? [CHANGED_ID] : [])]
   // The bar shows what the order comes to: the total, or the subtotal while there is none.
   const due = total ?? rows[0]
   return (
@@ -340,6 +349,11 @@ function BagWithLines({
         <div className={SUMMARY}>
           <OrderSummary rows={rows} total={total}>
             {note ? <p className={`mt-3 text-small ${MUTED_WHILE_BAG_BUSY}`}>{note}</p> : null}
+            {pauseNotice ? (
+              <div className="mt-4">
+                <PauseNotice id={PAUSE_NOTICE_ID} notice={pauseNotice} />
+              </div>
+            ) : null}
             <CheckoutLink
               href={checkoutHref}
               className={`mt-4 ${rowButton()} max-md:hidden`}

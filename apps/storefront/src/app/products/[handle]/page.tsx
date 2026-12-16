@@ -13,6 +13,7 @@ import { DeliveryCheck } from "@/components/piece/delivery-check"
 import { DispatchLineView } from "@/components/piece/dispatch-line"
 import { OptionPicker } from "@/components/piece/option-picker"
 import { PieceGallery } from "@/components/piece/piece-gallery"
+import { PieceRecord } from "@/components/piece/piece-record"
 import { SimilarPieces } from "@/components/piece/similar-pieces"
 import { SoldNoteView } from "@/components/piece/sold-note"
 import { StockLineView } from "@/components/piece/stock-line"
@@ -28,6 +29,7 @@ import {
   readProduct,
   storeToday,
 } from "@/lib/data/pieces"
+import { readPauseNotice } from "@/lib/data/storefront"
 import { env } from "@/lib/env"
 import { pageContainer } from "@/lib/layout"
 import { stockLine } from "@/lib/piece"
@@ -83,15 +85,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 /**
- * A piece's own page, from the catalogue's product route (ADR 0114): its trail and photographs,
- * its name, its craft and place, the price of the variant `?variant=` names, an assorted design's
- * note, the option picker, the stock and dispatch lines, the buy row and its terms, the delivery
- * check, then its story and facts, then the passage on its craft, then "Similar pieces". The page
- * asks for the piece, the bag and the stock side by side: the bag and the stock at each request, the
- * piece from the cache. It reads each variant's stock once, as it stands now (liveVariants), and
- * chooses, picks and states from that. A variant the stall has none of shows no buy row, as in the
- * old store (ADR 0077), and no delivery check. The check is an island that asks the backend when the
- * shopper presses Check, so the page reads nothing more for it.
+ * A piece's own page, from the catalogue's product route (ADR 0114): its trail and photographs, its
+ * name, its craft and place, the price of the variant `?variant=` names, an assorted design's note,
+ * the option picker, the stock and dispatch lines, the buy row and its terms, the delivery check,
+ * then its story and facts with its delivery and seller rows, then the passage on its craft, then
+ * "Similar pieces". The page asks for the piece, the bag, the stock and the store's pause side by
+ * side: the bag and the stock at each request, the others from the cache. It reads each variant's
+ * stock once, as it stands now (liveVariants), and chooses, picks and states from that. A variant
+ * the stall has none of shows no buy row, as in the old store (ADR 0077), and no delivery check.
+ * The check is an island that asks the backend when the shopper presses Check, so the page reads
+ * nothing more for it.
  *
  * Once every variant has sold the page leads with that, over the price in dust, and then with the
  * way on to the craft's other pieces; its story and facts follow in the same column. It has nothing
@@ -99,10 +102,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
  */
 export default async function PiecePage({ params, searchParams }: Props) {
   const [{ handle }, search] = await Promise.all([params, searchParams])
-  const [piece, bag, stock] = await Promise.all([
+  const [piece, bag, stock, pauseNotice] = await Promise.all([
     readProduct(handle),
     readBag(),
     readAvailable(handle),
+    readPauseNotice(),
   ])
   if (!piece) notFound()
   const { product, facts, craft } = piece
@@ -146,7 +150,12 @@ export default async function PiecePage({ params, searchParams }: Props) {
     facts.is_assorted && facts.assorted_note ? (
       <p className="mt-3 text-body text-kajal">{fullStop(facts.assorted_note)}</p>
     ) : null
-  const about = <AboutPiece description={product.description} rows={aboutRows(facts)} />
+  const record = (
+    <>
+      <AboutPiece description={product.description} rows={aboutRows(facts)} />
+      <PieceRecord piece={piece} variant={selected} price={price} />
+    </>
+  )
   return (
     <div className={`${pageContainer} py-12`}>
       <JsonLd data={productJsonLd(piece, stock, env().public.siteUrl)} />
@@ -170,7 +179,7 @@ export default async function PiecePage({ params, searchParams }: Props) {
             </p>
             {assorted}
             {note ? <SoldNoteView note={note} path={craftCrumb(craft).path} /> : null}
-            <div className="mt-8">{about}</div>
+            <div className="mt-8">{record}</div>
           </div>
         ) : (
           <>
@@ -201,6 +210,7 @@ export default async function PiecePage({ params, searchParams }: Props) {
                     price={price}
                     barLine={buyBarLine(piece, selected)}
                     terms={serviceLine(facts)}
+                    pauseNotice={pauseNotice}
                   />
                   {/* Keyed on the variant, so another choice starts with no answer of the last. */}
                   <div className="mt-6">
@@ -213,7 +223,7 @@ export default async function PiecePage({ params, searchParams }: Props) {
                 </>
               ) : null}
             </div>
-            <div className={RECORD_CELL}>{about}</div>
+            <div className={RECORD_CELL}>{record}</div>
           </>
         )}
       </div>

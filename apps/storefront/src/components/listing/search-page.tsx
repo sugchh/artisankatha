@@ -22,7 +22,7 @@ import type { TileType } from "@/components/listing/type-tile"
 import type { Listing } from "@/lib/catalogue"
 import { SEARCH_THE_STALL, pieces, searchHint } from "@/lib/copy"
 import type { CraftRow } from "@/lib/crafts"
-import { pageContainer } from "@/lib/layout"
+import { pageContainer, tallLink } from "@/lib/layout"
 import { listingView } from "@/lib/listing"
 import { withoutArrivalBadge } from "@/lib/piece"
 import {
@@ -216,9 +216,6 @@ export function SearchResults({
   )
 }
 
-/** A link inside a sentence, with a target 44 px tall that moves no line. */
-const TALL_LINK = "-my-2.5 inline-block py-2.5"
-
 /**
  * A search with no match. It has no count and no Sort, since there is nothing to count or to sort.
  */
@@ -247,7 +244,7 @@ export function SearchNoMatch({
             Did you mean{" "}
             <Link
               href={{ pathname: SEARCH_PATH, search: listingSearch({}, suggestion) }}
-              className={`${TALL_LINK} font-bold`}
+              className={`${tallLink} font-bold`}
             >
               {suggestion}
             </Link>
@@ -258,7 +255,7 @@ export function SearchNoMatch({
           {searchNoMatchLine(crafts.map(({ craft }) => craft))}
         </p>
         <p className="mt-2 max-w-measure text-dust">
-          <a href={whatsAppHref(BUSINESS.support.whatsapp)} className={TALL_LINK}>
+          <a href={whatsAppHref(BUSINESS.support.whatsapp)} className={tallLink}>
             Tell us on WhatsApp
           </a>{" "}
           what you are looking for.
