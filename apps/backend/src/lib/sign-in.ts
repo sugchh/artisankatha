@@ -4,7 +4,7 @@ import type {
   MedusaRequest,
   MedusaResponse,
 } from "@medusajs/framework/http"
-import { MedusaError } from "@medusajs/framework/utils"
+import { MedusaError, Modules } from "@medusajs/framework/utils"
 
 /**
  * Keeps Medusa's own sign-in route to Admin's password (ADR 0093). Medusa's route checks a password
@@ -31,15 +31,27 @@ type Verified = MedusaRequest & { auth_context?: AuthContext }
 
 /**
  * Keeps Medusa's token refresh to a token that names no account yet: Register's, swapped once for
- * one that names the account it made (ADR 0094). Every token lasts 30 days, so a refresh of one
- * that names an account, or of Admin's session, would turn a stolen token into a fresh 30 days, as
- * often as asked. Medusa's own check runs first on this route and leaves the token it verified on
- * the request, so the header is read once, as Medusa reads it, whatever its case or spacing. A
- * request that reaches here without that token is refused too.
+ * one that names the account it made (ADR 0094), and only once there is one (ADR 0130). Before the
+ * account, Medusa's refresh would answer the emailed code's row. Every token lasts 30 days, so a
+ * refresh of one that names an account, or of Admin's session, would turn a stolen token into a
+ * fresh 30 days, as often as asked. Medusa's own check runs first on this route and leaves the
+ * token it verified on the request, so the header is read once, as Medusa reads it, whatever its
+ * case or spacing. A request that reaches here without that token is refused too.
  */
-export function refuseRenewals(req: Verified, _res: MedusaResponse, next: MedusaNextFunction) {
+export async function refuseRenewals(
+  req: Verified,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
   if (req.session?.auth_context || req.auth_context?.actor_id !== "") {
     throw new MedusaError(MedusaError.Types.NOT_FOUND, "A signed-in token isn't renewed.")
+  }
+  const identity = await req.scope
+    .resolve(Modules.AUTH)
+    .retrieveAuthIdentity(req.auth_context.auth_identity_id)
+  const names = identity.app_metadata ?? {}
+  if (!names.customer_id && !names.user_id) {
+    throw new MedusaError(MedusaError.Types.NOT_FOUND, "There is no account to name yet.")
   }
   next()
 }

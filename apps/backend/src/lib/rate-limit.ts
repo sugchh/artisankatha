@@ -25,6 +25,9 @@ export const RATE_LIMITS = {
   "sign_in:email": { limit: 5, windowMs: 15 * 60_000 },
   "account_request:ip": { limit: 10, windowMs: 60 * 60_000 },
   "account_request:email": { limit: 10, windowMs: 60 * 60_000 },
+  // Every try at an emailed code, right or wrong, for one email, whichever sign-in it registered
+  // (ADR 0130): a new Register makes a new sign-in, and so new tries at its code.
+  "code_confirm:email": { limit: 10, windowMs: 60 * 60_000 },
 } as const satisfies Record<string, { limit: number; windowMs: number }>
 
 export type RateLimitScope = keyof typeof RATE_LIMITS

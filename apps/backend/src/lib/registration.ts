@@ -2,13 +2,23 @@ import type { MedusaNextFunction, MedusaRequest, MedusaResponse } from "@medusaj
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { MedusaError, Modules } from "@medusajs/framework/utils"
 import {
+  EMAIL_CODE,
   PASSWORD_PROBLEMS,
-  customerMessage,
+  normalizeEmail,
   passwordProblem,
   type RegisterBodyOutput,
 } from "@artisankatha/shared"
 
-import { enforceAccountRateLimits } from "./rate-limit"
+import { Refusal } from "./errors"
+import {
+  bearerClaims,
+  holdsItsEmail,
+  passwordIdentityOf,
+  registeredEmailOf,
+  underEmailLock,
+} from "./password-identity"
+import { enforceAccountRateLimits, enforceRateLimit, redisCounter } from "./rate-limit"
+import { redisClient } from "./redis"
 
 /** Who may register on Medusa's own route: a shopper and an Admin user, each with a password. */
 const OPEN_REGISTRATION = new Map([
@@ -38,8 +48,10 @@ export function requireOpenRegistration(
 
 /**
  * The store's check on Medusa's own register route, after the shared RegisterBody has parsed the
- * body (ADR 0089). The try counts first, so a refused one counts too (ADR 0091). Nothing here
- * deletes or joins a sign-in.
+ * body (ADR 0089). The try counts first, so a refused one counts too (ADR 0091). An email whose
+ * sign-in holds it (an account, the Admin's, or a confirmed code) is answered plainly. A sign-in
+ * that holds nothing is a registration nobody finished: it is deleted, its code with it, so nobody
+ * keeps someone else's email unconfirmed, and Medusa registers the new one (ADR 0130).
  */
 export async function requireRegistration(
   req: MedusaRequest<RegisterBodyOutput>,
@@ -50,29 +62,70 @@ export async function requireRegistration(
   await enforceAccountRateLimits(req, "account_request", email)
   const problem = passwordProblem(password, email)
   if (problem) throw new MedusaError(MedusaError.Types.INVALID_DATA, PASSWORD_PROBLEMS[problem])
-  if (await namesAnAccount(req.scope, email)) {
-    throw new MedusaError(
-      MedusaError.Types.DUPLICATE_ERROR,
-      customerMessage("account_exists"),
-      "account_exists"
-    )
-  }
+  await underEmailLock(req.scope, email, () => replaceUnconfirmed(req.scope, email))
   // Medusa's route reads req.body, not req.validatedBody, so the lowered email goes back into it.
   req.body.email = email
   next()
 }
 
+/** Answers account_exists for an email held for good, and deletes a registration nobody finished. */
+async function replaceUnconfirmed(container: MedusaContainer, email: string): Promise<void> {
+  const identity = await passwordIdentityOf(container, email)
+  if (!identity) return
+  if (holdsItsEmail(identity)) throw new Refusal("account_exists", { sign_in: "password" })
+  await container.resolve(Modules.AUTH).deleteAuthIdentities([identity.auth_identity_id])
+}
+
 /**
- * Whether an email's sign-in already names an account: a shopper's, an Admin user's, or both.
- * Emailpass keys a sign-in by the email itself, so one lookup finds it. A sign-in that names none
- * is a registration left half-made, and Medusa finishes it when the same password comes again.
+ * A new code, on Medusa's own POST /auth/verification/request (ADR 0130): Register's rows of the
+ * address and of the email, so registering an email again never buys its code emails a new hour.
+ * The email is the raw body's, the one the provider sends to, lowercased as the provider lowers it.
  */
-async function namesAnAccount(container: MedusaContainer, email: string): Promise<boolean> {
-  const [login] = await container
-    .resolve(Modules.AUTH)
-    .listProviderIdentities(
-      { provider: "emailpass", entity_id: email },
-      { relations: ["auth_identity"] }
-    )
-  return Object.keys(login?.auth_identity?.app_metadata ?? {}).length > 0
+export async function limitCodeRequests(
+  req: MedusaRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const body = req.body as { entity_id?: unknown } | undefined
+  const email = normalizeEmail(String(body?.entity_id ?? ""))
+  await enforceAccountRateLimits(req, "account_request", email)
+  next()
+}
+
+/**
+ * Medusa's own two code routes, kept to the store's emailed code (ADR 0130): Medusa has a provider
+ * of its own, whose code a request without a `code_provider` would ask for, over the shopper's own.
+ */
+export function requireEmailCodes(
+  req: MedusaRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const body = (req.body ?? {}) as { code_provider?: unknown; entity_type?: unknown }
+  const asksForCode = req.path.endsWith("/request")
+  if (
+    body.code_provider !== EMAIL_CODE.provider ||
+    (asksForCode && body.entity_type !== EMAIL_CODE.entity_type)
+  ) {
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, "Only the emailed code is taken here.")
+  }
+  next()
+}
+
+/**
+ * A try at a code, on Medusa's own POST /auth/verification/confirm (ADR 0130): counted for the
+ * email the token's sign-in registered, so a new Register, which makes a new sign-in with five
+ * tries of its own, never buys more guesses at one email than the row allows. A request without a
+ * shopper's token passes, and Medusa's own check refuses it.
+ */
+export async function limitCodeConfirms(
+  req: MedusaRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const identityId = bearerClaims(req)?.auth_identity_id
+  const email =
+    typeof identityId === "string" ? await registeredEmailOf(req.scope, identityId) : undefined
+  if (email) await enforceRateLimit(redisCounter(redisClient()), "code_confirm:email", email)
+  next()
 }
