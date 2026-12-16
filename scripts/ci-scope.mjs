@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import { appendFileSync, realpathSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 
-// Which of the check's slow steps a pull request's files can reach (ADR 0130). The places below are
+// Which of the check's slow steps a pull request's files can reach (ADR 0129). The places below are
 // the safe ones, so a file anywhere else, in a new place too, runs every step.
 
 // Docs: docs/, and Markdown at the root, in .claude/ or in .github/. Not Markdown in apps/, which

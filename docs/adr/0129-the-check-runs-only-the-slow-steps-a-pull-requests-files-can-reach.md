@@ -14,6 +14,8 @@ The owner chose on 16 December 2026 that the check runs a slow step only when a 
 - Any other file runs every step. The list names the safe places, so a file in a new place, the root `package.json`, `turbo.json` or `compose.yaml` runs every step. A step runs unless its output says `false`, so a missing output runs it too.
 - The Scope step runs `main`'s copy of the script, taken with `git show HEAD^1:scripts/ci-scope.mjs`, before the audit, the install or any other code of the pull request runs. A pull request can't choose its own steps by changing the script, or by setting a variable for the steps after its own code. While `main` has no script, as on this pull request, the step writes no output, and every step runs.
 
+Issue 278's item 1, a draft pull request that starts no check, was dropped: the owner chose on 16 December 2026 that every pull request starts its check as soon as it opens, a draft too.
+
 The checkout fetches two commits, GitHub's merge commit and the `main` it merged into, so listing the files needs nothing from GitHub's API.
 
 ## Considered options

@@ -32,7 +32,7 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
 
-      # Which slow steps the pull request's files can reach (ADR 0130): docs alone skip the backend's
+      # Which slow steps the pull request's files can reach (ADR 0129): docs alone skip the backend's
       # tests, the browser tests and the speed budget, and files no page is made from skip the speed
       # budget. It runs main's copy of the script, before any of the pull request's code, so a change
       # can't choose its own steps. A step runs unless the scope says false, so a missing output, as
