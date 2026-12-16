@@ -2,6 +2,7 @@ import { CUSTOMER_SESSION_DAYS, EMAIL_CODE } from "@artisankatha/shared"
 import { defineConfig } from "@medusajs/framework/utils"
 
 import { config } from "./src/config/env"
+import { PASSWORD_HASH } from "./src/lib/password-hash"
 import { UPLOAD_LIMITS } from "./src/lib/upload-limits"
 import type { EmailOtpOptions } from "./src/modules/email-otp/service"
 
@@ -20,10 +21,6 @@ const razorpay =
   config.phase === "run" && config.razorpay
     ? [{ resolve: "./src/modules/razorpay", id: "razorpay", options: { ...config.razorpay } }]
     : []
-
-// Each new password's scrypt hash: an OWASP line with the memory of Medusa's default, 32 MiB, and
-// three times its work (ADR 0089). A hash keeps its own settings, so an older one still checks.
-const PASSWORD_HASH = { logN: 15, r: 8, p: 3 }
 
 // Where Admin's photographs are kept: R2 when its settings are set, through Medusa's S3 provider
 // (ADR 0115). Without them, or with FILE_STORAGE=local as in the tests, Medusa keeps its default:
@@ -141,7 +138,8 @@ module.exports = defineConfig({
           {
             resolve: "@medusajs/medusa/auth-emailpass",
             id: "emailpass",
-            options: { hashConfig: PASSWORD_HASH },
+            // Each new password's scrypt hash (ADR 0089).
+            options: { hashConfig: { ...PASSWORD_HASH } },
           },
         ],
         // Register's emailed code, sent straight through SES and never as a notification, so the

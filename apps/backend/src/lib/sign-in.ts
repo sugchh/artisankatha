@@ -5,6 +5,10 @@ import type {
   MedusaResponse,
 } from "@medusajs/framework/http"
 import { MedusaError, Modules } from "@medusajs/framework/utils"
+import { normalizeEmail } from "@artisankatha/shared"
+
+import { passwordIdentityOf } from "./password-identity"
+import { enforceAccountRateLimits } from "./rate-limit"
 
 /**
  * Keeps Medusa's own sign-in route to Admin's password (ADR 0093). Medusa's route checks a password
@@ -22,6 +26,52 @@ export function refuseOtherSignIns(
   const { actor_type, auth_provider } = req.params
   if (auth_provider === "emailpass" && actor_type !== "user") {
     throw new MedusaError(MedusaError.Types.NOT_FOUND, "Sign in at /auth/customer/emailpass.")
+  }
+  next()
+}
+
+/**
+ * Keeps Medusa's own reset to Admin's password (ADR 0131), as refuseOtherSignIns keeps its sign-in.
+ * The shop's Forgot is the store's own route at /auth/customer/emailpass/reset-password, which
+ * Medusa registers before this pattern. Another spelling of it, such as /auth/%63ustomer/…, is
+ * refused: Medusa's route would put a shopper's token on its event bus. Admin's own reset counts
+ * against Register's rows, and does nothing but answer for an email that names no Admin user: each
+ * reset replaces the email's live link, so a shopper's link must never be replaced through it.
+ */
+export async function refuseOtherResets(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const { actor_type, auth_provider } = req.params
+  if (auth_provider !== "emailpass") return next()
+  if (actor_type !== "user") {
+    throw new MedusaError(MedusaError.Types.NOT_FOUND, "Not found.")
+  }
+  const body = req.body as { identifier?: unknown } | undefined
+  const email = normalizeEmail(String(body?.identifier ?? ""))
+  await enforceAccountRateLimits(req, "account_request", email)
+  if (!(await passwordIdentityOf(req.scope, email))?.user_id) {
+    res.sendStatus(201)
+    return
+  }
+  next()
+}
+
+/**
+ * Keeps Medusa's own save of a new password to Admin's (ADR 0131). The shop's save is the store's
+ * own route at /auth/customer/emailpass/update, which checks the shared rule before it spends the
+ * link; another spelling of it would reach Medusa's own route, which skips the rule. Medusa's own
+ * check reads a link first on this pattern, so another spelling can spend a link, but never save.
+ */
+export function refuseOtherSaves(
+  req: MedusaRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const { actor_type, auth_provider } = req.params
+  if (auth_provider === "emailpass" && actor_type !== "user") {
+    throw new MedusaError(MedusaError.Types.NOT_FOUND, "Not found.")
   }
   next()
 }

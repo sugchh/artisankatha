@@ -8,13 +8,14 @@ import {
 import type { SignInBodyOutput } from "@artisankatha/shared"
 
 import { Refusal } from "../../../../lib/errors"
+import { checkAgainstNoHash } from "../../../../lib/password-hash"
 import { enforceAccountRateLimits, forgetSignIn } from "../../../../lib/rate-limit"
 
 // POST /auth/customer/emailpass: Sign in with a password, the store's route at Medusa's own path
 // (ADR 0093), after the shared SignInBody has parsed the body. The try counts first, before any
 // password is checked. Then the route checks the password and answers the token as Medusa's route
 // does, with four differences: a wrong password and an unknown email get the one
-// invalid_credentials; a sign-in that works is forgotten so the
+// invalid_credentials, in the same time (ADR 0131); a sign-in that works is forgotten so the
 // limit counts failures only; the Admin's email gets its plain answer and no token; and the answer
 // holds the token alone. A sign-in whose account was never made still gets a token that names no
 // customer: with `verification_required` while its emailed code waits, for Sign in's
@@ -29,7 +30,10 @@ export async function POST(req: MedusaRequest<SignInBodyOutput>, res: MedusaResp
   const { success, authIdentity, mfaChallenge } = await req.scope
     .resolve(Modules.AUTH)
     .authenticate("emailpass", { body: { email, password } })
-  if (!success || !authIdentity) throw new Refusal("invalid_credentials")
+  if (!success || !authIdentity) {
+    if (!(await hasSignIn(req, email))) await checkAgainstNoHash(password)
+    throw new Refusal("invalid_credentials")
+  }
   await forgetSignIn(req, email)
   if (isAdminOnly(authIdentity)) throw new Refusal("admin_email")
   const signIn = {
@@ -57,6 +61,13 @@ async function accountToken(req: MedusaRequest, authIdentity: AuthIdentityDTO): 
   )
 }
 
+/** Whether an email has a password sign-in at all, whatever its password. */
+async function hasSignIn(req: MedusaRequest, email: string): Promise<boolean> {
+  const logins = await req.scope
+    .resolve(Modules.AUTH)
+    .listProviderIdentities({ provider: "emailpass", entity_id: email }, { select: ["id"] })
+  return logins.length > 0
+}
 
 /** Whether a sign-in names an Admin user and no shopper: the Admin's email, typed into the shop. */
 function isAdminOnly(identity: AuthIdentityDTO): boolean {
