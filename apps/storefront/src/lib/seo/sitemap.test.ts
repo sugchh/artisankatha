@@ -14,7 +14,7 @@ import { robotsFor, sitemapFor } from "./sitemap"
 // has: the home, the shop, the crafts index, every category, every craft with a content file and
 // every piece the shop lists, with no dates. A piece's stock comes with the catalogue route (lesson
 // 103, ADR 0110), so the sold-piece case runs. The old first case, with each entry's date, waits for
-// the information pages (slice 46), and the Blog's cases for slice 70.
+// Privacy and its dates (slice 78), and the Blog's cases for slice 70.
 
 const ORIGIN = "https://artisankatha.test"
 
@@ -31,6 +31,12 @@ describe("sitemapFor", () => {
       { url: `${ORIGIN}/` },
       { url: `${ORIGIN}/shop` },
       { url: `${ORIGIN}/crafts` },
+      { url: `${ORIGIN}/help` },
+      { url: `${ORIGIN}/policies/delivery-and-returns` },
+      { url: `${ORIGIN}/policies/cash-on-delivery` },
+      { url: `${ORIGIN}/policies/terms` },
+      { url: `${ORIGIN}/policies/grievance` },
+      { url: `${ORIGIN}/about` },
       { url: `${ORIGIN}/shop/textiles` },
       { url: `${ORIGIN}/shop/home-and-living` },
       { url: `${ORIGIN}/crafts/kantha` },
@@ -42,7 +48,7 @@ describe("sitemapFor", () => {
 
   // A waiting case's input goes through a variable, so TypeScript checks only what the store
   // reads today and lets the keys of later slices through.
-  it.skip("slice 46: lists the pages, the categories, the crafts and the pieces, absolute on the origin", () => {
+  it.skip("slice 78: lists the pages, Privacy among them, the categories, the crafts and the pieces, absolute on the origin", () => {
     const input = {
       pieces: [
         { handle: "kantha-stole", updated_at: "2026-09-29T14:58:59.201Z" },
@@ -172,10 +178,8 @@ describe("sitemapFor", () => {
       crafts: [],
     }).map((entry) => entry.url)
 
-    expect(urls).toEqual([
-      `${ORIGIN}/`,
-      `${ORIGIN}/shop`,
-      `${ORIGIN}/crafts`,
+    // After the pages whose addresses are written here.
+    expect(urls.slice(urls.indexOf(`${ORIGIN}/about`) + 1)).toEqual([
       `${ORIGIN}/shop/textiles`,
       `${ORIGIN}/products/dokra-owl`,
     ])

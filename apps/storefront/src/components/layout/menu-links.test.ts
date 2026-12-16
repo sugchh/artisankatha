@@ -3,11 +3,18 @@ import { fileURLToPath } from "node:url"
 
 import { describe, expect, it } from "vitest"
 
-import { CRAFTS_OF_INDIA, MENU_NAV, PRIMARY_NAV } from "./navigation"
+import {
+  CRAFTS_OF_INDIA,
+  FOOTER_GROUPS,
+  LEGAL_LINKS,
+  MENU_NAV,
+  POLICY_MENU,
+  PRIMARY_NAV,
+} from "./navigation"
 
-// Every link of the header's row and of the menu leads to a page this store builds, so a shopper
-// never meets the not-found page from either. A link joins the navigation in the pull request
-// that builds its page (ADR 0041).
+// Every link of the header's row, the menu, the footer and the policy menu leads to a page this
+// store builds, so a shopper never meets the not-found page from one. A link joins the navigation
+// in the pull request that builds its page (ADR 0041).
 const APP = fileURLToPath(new URL("../../app", import.meta.url))
 
 /**
@@ -27,10 +34,18 @@ function hasPageFile(pathname: string): boolean {
   return existsSync(`${folder}/page.tsx`)
 }
 
-/** Each link of the header's row and of the menu, once. */
-const LINKS = [...new Set([...PRIMARY_NAV, ...MENU_NAV])]
+/** Each link of the shell, once. */
+const LINKS = [
+  ...new Set([
+    ...PRIMARY_NAV,
+    ...MENU_NAV,
+    ...FOOTER_GROUPS.flatMap(({ links }) => links),
+    ...LEGAL_LINKS,
+    ...POLICY_MENU,
+  ]),
+]
 
-describe("the navigation's links", () => {
+describe("the shell's links", () => {
   it.each(LINKS.map((item) => [item.label, item.href.pathname ?? ""]))(
     "lead %s to a page the app builds, at %s",
     (_, pathname) => {

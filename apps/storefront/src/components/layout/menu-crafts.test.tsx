@@ -65,6 +65,7 @@ async function mount(path: string, crafts: readonly MenuCraft[] = CRAFTS) {
       <MobileNav
         items={MENU_NAV}
         crafts={Promise.resolve(crafts)}
+        help={null}
         account={<p>Sign in</p>}
         lockup={<p>artisankatha</p>}
       >

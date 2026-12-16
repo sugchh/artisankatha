@@ -9,7 +9,15 @@ import { ErrorState } from "./error-state"
 
 // A test has no Next.js router, so a plain link stands in for next/link.
 vi.mock("next/link", () => ({
-  default: ({ children, ...rest }: ComponentProps<"a">) => <a {...rest}>{children}</a>,
+  default: ({
+    href,
+    children,
+    ...rest
+  }: Omit<ComponentProps<"a">, "href"> & { href: string | { pathname: string } }) => (
+    <a href={typeof href === "string" ? href : href.pathname} {...rest}>
+      {children}
+    </a>
+  ),
 }))
 
 const error = Object.assign(new Error("render failed"), { digest: "123" })
@@ -43,14 +51,13 @@ describe("a route's error page", () => {
     expect(routeError).toMatch(/<div class="[^"]*md:hidden[^"]*"><div data-slot="notice"/)
   })
 
-  it.skip("slice 26: gives the hours someone answers from the business record, and Help", async () => {
+  it("gives the hours someone answers from the business record, and Help", async () => {
     const { BUSINESS } = await import("@artisankatha/shared")
-    // @ts-expect-error slice 26: the business record names the hours someone answers
     expect(text(routeError)).toContain(`We answer from ${BUSINESS.support.hours}. Help and contact`)
     expect(routeError).toMatch(/<a [^>]*href="\/help"[^>]*>Help and contact<\/a>/)
   })
 
-  it.skip("slice 23: marks its frame, so the shell hides the announcement bar (05 §8.17)", () => {
+  it("marks its frame, so the shell hides the announcement bar", () => {
     expect(routeError).toMatch(/^<div data-route-error="true" class=/)
   })
 })

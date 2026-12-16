@@ -6,7 +6,7 @@ import { connection } from "next/server"
 
 import { readHeaderAccount } from "@/lib/data/account"
 
-import { MenuAccount, MenuAccountContent } from "./menu-sections"
+import { MenuAccount, MenuAccountContent, MenuHelp } from "./menu-sections"
 import { AccountMark } from "./session-links"
 
 // The menu's account row (04 E.4.9; 05 §7.22; ADR-226, ADR-252, ADR-323),
@@ -28,8 +28,8 @@ vi.mock("next/link", () => ({
     href,
     children,
     ...rest
-  }: Omit<ComponentProps<"a">, "href"> & { href: { pathname: string } }) => (
-    <a href={href.pathname} {...rest}>
+  }: Omit<ComponentProps<"a">, "href"> & { href: { pathname: string; hash?: string } }) => (
+    <a href={`${href.pathname}${href.hash ? `#${href.hash}` : ""}`} {...rest}>
       {children}
     </a>
   ),
@@ -102,5 +102,23 @@ describe("the menu's account row", () => {
     expect(shownLines(markup)).toEqual([])
     expect(markup).not.toContain("data-icon")
     expect(markup).not.toContain("Sign in")
+  })
+})
+
+// The store's own case: below 768 px the header holds no Help icon, so the menu leads there.
+describe("the menu's help links", () => {
+  it("lead to the policies, to the answer about an order and to Help, each with an icon, over the hours", () => {
+    const markup = renderToStaticMarkup(<MenuHelp />)
+    expect(markup).toMatch(
+      /<section aria-labelledby="menu-help"[^>]*><h3 id="menu-help"[^>]*>Help</
+    )
+    expect(links(markup)).toEqual([
+      "/policies/delivery-and-returns",
+      "/policies/cash-on-delivery",
+      "/help#wheres-my-order",
+      "/help",
+    ])
+    expect(markup.match(/<svg/g)).toHaveLength(4)
+    expect(markup).toContain(">We answer from 8 am to 8 pm IST, every day.</p>")
   })
 })
