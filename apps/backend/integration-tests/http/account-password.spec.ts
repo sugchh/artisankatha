@@ -6,7 +6,6 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import {
   CLIENT_IP_HEADER,
   CUSTOMER_SESSION_DAYS,
-  // @ts-expect-error slice 51: the shared package has no emailed code yet
   EMAIL_CODE,
   // @ts-expect-error slice 53: the shared package has no password link yet
   STOREFRONT_ROUTES,

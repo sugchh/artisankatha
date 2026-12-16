@@ -18,6 +18,17 @@ export const ERROR_CODES = {
     status: 409,
     message: "There's already an account with this email. Sign in, or set a new password.",
   },
+  // The emailed code was wrong, has expired or took its five tries, so no account is made yet
+  // (ADR 0130). The words don't say which: each of the three has the same remedy.
+  verification_required: {
+    status: 403,
+    message: "That code is wrong or has expired. Check the email, or ask for a new code.",
+  },
+  // The code's email or a password link couldn't go just now. Nothing was made that needs undoing.
+  security_email_unavailable: {
+    status: 503,
+    message: "We couldn't send the email just now. Please try again in a few minutes.",
+  },
   // Sign in's one answer for a wrong password and for an email with no account, so the words don't
   // say which of the two was wrong.
   invalid_credentials: {
@@ -104,8 +115,16 @@ export const ERROR_CODES = {
 
 export type ErrorCode = keyof typeof ERROR_CODES
 
-/** The body the backend answers a coded refusal with: Medusa's `type`, the code and its words. */
-export type ErrorBody = Readonly<{ type: string; code: ErrorCode; message: string }>
+/**
+ * The body the backend answers a coded refusal with: Medusa's `type`, the code and its words, and
+ * what else the refusal says, such as why an emailed code was refused.
+ */
+export type ErrorBody = Readonly<{
+  type: string
+  code: ErrorCode
+  message: string
+  details?: Readonly<Record<string, string>>
+}>
 
 /** Whether a value is one of the table's codes. A name every object has, such as "toString", isn't. */
 export function isErrorCode(value: unknown): value is ErrorCode {

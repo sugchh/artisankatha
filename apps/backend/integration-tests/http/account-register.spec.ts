@@ -5,7 +5,6 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import {
   CLIENT_IP_HEADER,
-  // @ts-expect-error slice 51: the shared package has no emailed code yet
   EMAIL_CODE,
   PASSWORD_PROBLEMS,
   // @ts-expect-error slice 55: the shared package has no security check yet
