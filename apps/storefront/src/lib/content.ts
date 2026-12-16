@@ -1,19 +1,19 @@
 import { readFile } from "node:fs/promises"
 import path from "node:path"
 
-import { craftByHandle, type Craft } from "@artisankatha/shared"
+import { craftByHandle, slugify, type Craft } from "@artisankatha/shared"
 import { cacheLife } from "next/cache"
 import { z } from "zod"
 
-// The content files: content/crafts/*.md, one for each craft, each a block of `key: value` lines
-// between two `---` lines and the Markdown body after it. A list is written as one line of JSON, and
-// a blank value means none. The files ship with a release and are changed in a pull request, so the
-// reader below keeps each for hours under no tag: a release starts with an empty cache, and
-// `next dev` shows an edit after a restart. The information pages' files, and the business values
-// their words name, come with slice 46.
+// The content files: content/crafts/*.md, one for each craft, and the information pages', about.md,
+// help.md and content/policies/*.md. Each is a block of `key: value` lines between two `---` lines
+// and the Markdown body after it. A list or an object is written as one line of JSON, and a blank
+// value means none. The files ship with a release and are changed in a pull request, so the readers
+// below keep each for hours under no tag: a release starts with an empty cache, and `next dev`
+// shows an edit after a restart. The business values their words name are in business-settings.ts.
 
 /** A content file as it is written: its front matter's values as text, and its Markdown. */
-type ContentFile = Readonly<{ fields: Readonly<Record<string, string>>; body: string }>
+export type ContentFile = Readonly<{ fields: Readonly<Record<string, string>>; body: string }>
 
 const FRONT_MATTER = /^---\n([\s\S]*?)\n---\n/
 const FIELD_LINE = /^([a-z_]+):(?: (.*))?$/
@@ -107,8 +107,123 @@ export const CraftContent = z
 /** One craft's file, typed, with its Markdown body. */
 export type CraftContentDTO = z.infer<typeof CraftContent> & Readonly<{ body: string }>
 
+/** One line of words in the front matter, which a page can't go without. */
+const line = z.string().trim().min(1)
+
+/**
+ * What every information page's file gives: its title, which is its h1, its lead, which may name a
+ * business setting as the body does, and the day its words last changed, which a policy shows.
+ */
+export const InfoPageContent = z.object({ title: line, lead: line, last_updated: z.iso.date() })
+
+/** The policies, each a file under content/policies/. Privacy comes with slice 78. */
+export type PolicyKind = "delivery-and-returns" | "cash-on-delivery" | "terms" | "grievance"
+
+export type PolicyContentDTO = z.infer<typeof InfoPageContent> & Readonly<{ body: string }>
+
+/** One policy's file, typed, with its Markdown body. */
+export async function readPolicyContent(kind: PolicyKind): Promise<PolicyContentDTO> {
+  "use cache"
+  cacheLife("hours")
+  const { fields, body } = await readContent(`policies/${kind}`)
+  return { ...InfoPageContent.parse(fields), body }
+}
+
+/** A question Help answers: its words, the anchor they make, and its answer in Markdown. */
+export type FaqQuestion = Readonly<{ anchor: string; question: string; answer: string }>
+
+/** A heading's anchor: "Where's my order?" is `wheres-my-order`, "Returns" is `returns`. */
+export const sectionAnchor = (heading: string): string => slugify(heading.replace(/['’]/g, ""))
+
+/** Help's questions, from its body: each `## ` heading asks one, and what follows answers it. */
+export function faqQuestions(body: string): FaqQuestion[] {
+  const [before = "", ...sections] = body.split(/^## /m)
+  if (before.trim() !== "") throw new Error("help.md: words before the first question")
+  return sections.map((section) => {
+    const [question = "", ...rest] = section.split("\n")
+    const answer = rest.join("\n").trim()
+    if (answer === "") throw new Error(`help.md: no answer to ${question}`)
+    return { anchor: sectionAnchor(question), question: question.trim(), answer }
+  })
+}
+
+/** Help's own lines: what each way to reach the stall is good for, and the grievance card's. */
+const HelpFields = InfoPageContent.extend({
+  whatsapp_line: line,
+  email_line: line,
+  phone_line: line,
+  grievance_line: line,
+})
+
+export type HelpContentDTO = z.infer<typeof HelpFields> &
+  Readonly<{ questions: readonly FaqQuestion[] }>
+
+export async function readHelpContent(): Promise<HelpContentDTO> {
+  "use cache"
+  cacheLife("hours")
+  const { fields, body } = await readContent("help")
+  return { ...HelpFields.parse(fields), questions: faqQuestions(body) }
+}
+
+const AboutFields = InfoPageContent.extend({ crafts_line: line })
+
+export type AboutContentDTO = z.infer<typeof AboutFields> &
+  Readonly<{
+    /**
+     * "Who runs the stall", the body's Markdown: the owner's own words, or null while there are
+     * none.
+     */
+    owner: string | null
+    /** "How the stall works", in About's fuller words where it has them. */
+    statements: StallStatement[]
+  }>
+
+export async function readAboutContent(): Promise<AboutContentDTO> {
+  "use cache"
+  cacheLife("hours")
+  const { fields, body } = await readContent("about")
+  return {
+    ...AboutFields.parse(fields),
+    owner: body.trim() || null,
+    statements: AboutStatements.parse(fields),
+  }
+}
+
+/**
+ * "How the stall works": three statements in About's front matter, each a title, one or two
+ * sentences, the fuller wording About gives it when it has one, and who said so and when. The
+ * source stays in the file, for whoever changes the words.
+ */
+const STATEMENTS = ["sourcing", "photography", "packing"] as const
+
+const Statement = jsonLine(
+  z.object({
+    title: line,
+    statement: line,
+    in_full: line.optional(),
+    source: line,
+  })
+)
+
+export const AboutStatements = z
+  .object({ sourcing: Statement, photography: Statement, packing: Statement })
+  .transform((fields) => STATEMENTS.map((key) => ({ key, ...fields[key] })))
+
+export type StallStatement = z.infer<typeof AboutStatements>[number]
+
+export async function readStallStatements(): Promise<StallStatement[]> {
+  "use cache"
+  cacheLife("hours")
+  return AboutStatements.parse((await readContent("about")).fields)
+}
+
 /** `next dev`, `next start` and vitest all run with the storefront's folder as their own. */
 const contentPath = (name: string) => path.join(process.cwd(), "content", `${name}.md`)
+
+/** One file of the content folder, by its name without the extension. */
+export async function readContent(name: string): Promise<ContentFile> {
+  return parseContent(await readFile(contentPath(name), "utf8"), name)
+}
 
 const isMissingFile = (error: unknown) =>
   error instanceof Error && "code" in error && error.code === "ENOENT"
@@ -128,9 +243,8 @@ export async function readCraftContent(handle: string): Promise<CraftContentDTO 
 async function craftFile(handle: Craft["handle"]): Promise<CraftContentDTO | null> {
   "use cache"
   cacheLife("hours")
-  const name = `crafts/${handle}`
   try {
-    const { fields, body } = parseContent(await readFile(contentPath(name), "utf8"), name)
+    const { fields, body } = await readContent(`crafts/${handle}`)
     return { ...CraftContent.parse(fields), body }
   } catch (error) {
     if (isMissingFile(error)) return null

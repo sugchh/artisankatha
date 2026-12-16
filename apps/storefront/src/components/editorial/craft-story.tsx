@@ -1,9 +1,9 @@
 import type { Craft } from "@artisankatha/shared"
-import { MinusIcon, PlusIcon } from "lucide-react"
 
 import { BESIDE_WORDS } from "@/components/editorial/craft-opening"
 import { Markdown } from "@/components/editorial/markdown"
 import { SourcesList } from "@/components/editorial/sources-list"
+import { AccordionSummary } from "@/components/ui/accordion-summary"
 import type { CraftContentDTO } from "@/lib/content"
 import { cn } from "@/lib/utils"
 
@@ -49,21 +49,7 @@ export function CraftStory({
           classes.story
         )}
       >
-        <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 py-3 font-bold lg:hidden [&::-webkit-details-marker]:hidden">
-          About {craft.name}
-          <PlusIcon
-            size={20}
-            className="size-5 shrink-0 group-open:hidden"
-            aria-hidden="true"
-            focusable="false"
-          />
-          <MinusIcon
-            size={20}
-            className="hidden size-5 shrink-0 group-open:block"
-            aria-hidden="true"
-            focusable="false"
-          />
-        </summary>
+        <AccordionSummary className="lg:hidden">About {craft.name}</AccordionSummary>
         <div className="pb-6 lg:pb-0">
           <Markdown body={content.body} />
           <SourcesList sources={content.sources} />

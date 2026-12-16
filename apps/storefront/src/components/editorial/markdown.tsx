@@ -1,5 +1,8 @@
-import { slugify } from "@artisankatha/shared"
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown"
+
+import { PolicyBlock } from "@/components/information/policy-blocks"
+import { contentParts } from "@/lib/business-settings"
+import { sectionAnchor } from "@/lib/content"
 
 // The Markdown of a content file, drawn on the server by react-markdown, so no script for it
 // reaches the browser. Raw HTML in a file is dropped. A link keeps its address only on the list
@@ -8,7 +11,8 @@ import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown"
 // says. The words are prose at the measure: paragraphs 16 px apart and list items 8 px, a section's
 // h2 48 px below what comes before it, with an anchor made from its words, and an h3 24 px. A link
 // is neem and underlined as every link in running text is, at 700, and breaks when it is wider than
-// its line. The business values a policy writes come with the policies (slice 46).
+// its line. The business settings are written out before the Markdown is read, and a policy's drawn
+// parts stand where their lines stood (lib/business-settings.ts).
 const SAFE_SCHEMES = new Set(["http", "https", "mailto", "tel"])
 
 /** A link's address, or none: a scheme on the list, or a path or fragment on this site, never `//`. */
@@ -26,9 +30,7 @@ function textOf(node: HastElement | HastElement["children"][number]): string {
   return "children" in node ? node.children.map(textOf).join("") : ""
 }
 
-/** A heading's anchor: "Where's my order?" is `wheres-my-order`, "Returns" is `returns`. */
-const anchorOf = (node: HastElement | undefined) =>
-  node ? slugify(textOf(node).replace(/['’]/g, "")) : undefined
+const anchorOf = (node: HastElement | undefined) => (node ? sectionAnchor(textOf(node)) : undefined)
 
 const PROSE = "mt-4 max-w-measure text-body text-kajal first:mt-0"
 const LIST = "mt-4 max-w-measure pl-6 text-body text-kajal marker:text-dust first:mt-0"
@@ -53,11 +55,15 @@ const components: Components = {
   img: ({ alt }) => alt ?? null,
 }
 
-/** A content file's body as the store's prose. */
+/** A content file's body as the store's prose, with a policy's drawn parts among it. */
 export function Markdown({ body }: { body: string }) {
-  return (
-    <ReactMarkdown skipHtml urlTransform={safeUrl} components={components}>
-      {body}
-    </ReactMarkdown>
+  return contentParts(body).map((part, index) =>
+    typeof part === "string" ? (
+      <ReactMarkdown key={index} skipHtml urlTransform={safeUrl} components={components}>
+        {part}
+      </ReactMarkdown>
+    ) : (
+      <PolicyBlock key={index} block={part.block} />
+    )
   )
 }
