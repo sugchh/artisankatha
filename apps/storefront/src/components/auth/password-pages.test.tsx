@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { useGuardedActionState } from "@/lib/action-state"
-import { readResetToken, readSessionToken, readTypedEmail } from "@/lib/medusa/cookies"
+import { isSignedIn } from "@/lib/data/account"
+import { readResetToken, readTypedEmail } from "@/lib/medusa/cookies"
 
 import { ForgotPasswordForm } from "./forgot-password-page"
 import { ResetPasswordForm } from "./reset-password-page"
@@ -22,7 +23,8 @@ import { SignInChoice } from "./sign-in-page"
 // Since lesson 118 Forgot's and Reset's cases run (ADR 0131), but three of Forgot's, which read
 // the security check (slice 55). The store's own cases draw Forgot's form and refusals without it.
 // The limit's words say how long, 15 minutes, in place of the old "a moment" (ADR 0093). Sign in
-// reads the session too, for the line after /login/ended, so the cookie stub answers it (ADR 0094).
+// asks Medusa whether the shopper is signed in, to send one who is on, so that read is stubbed and
+// a redirect throws its path (ADR 0133).
 
 // Reset reads the link's claims through lib/password, whose calls are server-only.
 vi.mock("server-only", () => ({}))
@@ -52,6 +54,11 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }))
+vi.mock("next/navigation", () => ({
+  redirect: vi.fn((path: string) => {
+    throw new Error(`REDIRECT ${path}`)
+  }),
+}))
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }))
 const userAgent = vi.hoisted(() => ({ value: "Mozilla/5.0 Chrome/124" }))
 vi.mock("next/headers", () => ({
@@ -63,8 +70,8 @@ vi.mock("@/lib/env", () => ({
 vi.mock("@/lib/medusa/cookies", () => ({
   readTypedEmail: vi.fn(),
   readResetToken: vi.fn(),
-  readSessionToken: vi.fn(),
 }))
+vi.mock("@/lib/data/account", () => ({ isSignedIn: vi.fn() }))
 vi.mock("@/lib/actions/password", () => ({
   signIn: vi.fn(),
   requestReset: vi.fn(),
@@ -98,6 +105,7 @@ beforeEach(() => {
   userAgent.value = "Mozilla/5.0 Chrome/124"
   vi.mocked(readTypedEmail).mockResolvedValue(undefined)
   vi.mocked(readResetToken).mockResolvedValue(undefined)
+  vi.mocked(isSignedIn).mockResolvedValue(false)
   // Sign in's form before any answer; the static renderer writes a path for its dispatcher.
   vi.mocked(useGuardedActionState).mockReturnValue([null, "/sign-in" as never, false])
 })
@@ -209,7 +217,7 @@ describe("SignInChoice, the store's own", () => {
     expect(focused(markup)).toEqual(["sign-in-email"])
   })
 
-  it("says the session ended above the form once /login/ended dropped it, and not to a shopper still signed in", async () => {
+  it("says the session ended above the form once /login/ended dropped it", async () => {
     const markup = await render(SignInChoice, { session: "ended" })
     expect(markup).toContain("You&#x27;ve been signed out.")
     expect(markup).toContain("Sign in again to carry on.")
@@ -218,13 +226,19 @@ describe("SignInChoice, the store's own", () => {
     expect(await render(SignInChoice, { session: "ended", error: "rate_limited" })).not.toContain(
       "Sign in again to carry on."
     )
+  })
 
-    const claims = { actor_type: "customer", actor_id: "cus_01", exp: NOW.getTime() / 1000 + 60 }
-    const live = `e30.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.signature`
-    vi.mocked(readSessionToken).mockResolvedValueOnce(live)
-    expect(await render(SignInChoice, { session: "ended" })).not.toContain(
-      "Sign in again to carry on."
+  it("sends a shopper Medusa names on to the page asked for, or to the account, before any form", async () => {
+    vi.mocked(isSignedIn).mockResolvedValue(true)
+    await expect(render(SignInChoice)).rejects.toThrow("REDIRECT /account")
+    await expect(render(SignInChoice, { next: "/checkout" })).rejects.toThrow("REDIRECT /checkout")
+    // Sign in's own path, or another site's, would start again: the account instead.
+    await expect(render(SignInChoice, { next: "/register" })).rejects.toThrow("REDIRECT /account")
+    await expect(render(SignInChoice, { next: "//elsewhere.example" })).rejects.toThrow(
+      "REDIRECT /account"
     )
+    // A link that says the session ended can't tell a signed-in shopper otherwise.
+    await expect(render(SignInChoice, { session: "ended" })).rejects.toThrow("REDIRECT /account")
   })
 })
 

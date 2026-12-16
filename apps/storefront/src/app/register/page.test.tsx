@@ -3,6 +3,7 @@ import type { ComponentProps, ReactElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { isSignedIn } from "@/lib/data/account"
 import { readRegistration } from "@/lib/medusa/cookies"
 
 import ConfirmEmail from "./confirm/page"
@@ -16,7 +17,7 @@ import RegisterForm from "./page"
 // line inside Instagram's browser and Google's answer (slice 54), and the security check (slice
 // 55). The code step's cases run since lesson 118 (ADR 0130): its page is ConfirmEmail. The store's
 // own cases put the rule's words under the password, the names' under both names, and a failure
-// above the form.
+// above the form, and send a shopper Medusa names on, so that read is stubbed (ADR 0133).
 
 vi.mock("lucide-react", () => {
   const icon = (props: ComponentProps<"svg">) => <svg {...props} />
@@ -58,6 +59,7 @@ vi.mock("@/lib/env", () => ({
   env: () => ({ public: { turnstileSiteKey: "1x00000000000000000000AA" } }),
 }))
 vi.mock("@/lib/medusa/cookies", () => ({ readRegistration: vi.fn() }))
+vi.mock("@/lib/data/account", () => ({ isSignedIn: vi.fn() }))
 vi.mock("@/lib/actions/register", () => ({
   register: vi.fn(),
   confirmCode: vi.fn(),
@@ -82,6 +84,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW })
   userAgent.value = "Mozilla/5.0 Chrome/124"
   vi.mocked(readRegistration).mockResolvedValue(null)
+  vi.mocked(isSignedIn).mockResolvedValue(false)
 })
 
 describe("RegisterForm", () => {
@@ -239,6 +242,15 @@ describe("Register's refusals by field", () => {
     )
     expect(wait).not.toContain('aria-invalid="true"')
     expect(focused(wait)).toEqual(["register-password"])
+  })
+})
+
+describe("Register for a shopper already signed in", () => {
+  it("sends a shopper Medusa names on to the page asked for, or to the account, before any form", async () => {
+    vi.mocked(isSignedIn).mockResolvedValue(true)
+    await expect(render(RegisterForm)).rejects.toThrow("REDIRECT /account")
+    await expect(render(RegisterForm, { next: "/checkout" })).rejects.toThrow("REDIRECT /checkout")
+    await expect(render(RegisterForm, { next: "/login" })).rejects.toThrow("REDIRECT /account")
   })
 })
 
