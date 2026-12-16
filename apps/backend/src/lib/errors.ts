@@ -12,8 +12,15 @@ import {
   type ErrorCode,
 } from "@artisankatha/shared"
 
-/** What a refusal may carry beside its code: the seconds until a limit lets the caller try again. */
-export type RefusalDetails = Readonly<{ retry_after?: number }>
+/**
+ * What a refusal may carry beside its code: the seconds until a limit lets the caller try again,
+ * why an emailed code was refused, and how an account that holds an email signs in.
+ */
+export type RefusalDetails = Readonly<{
+  retry_after?: number
+  reason?: string
+  sign_in?: "password"
+}>
 
 /**
  * A refusal with a shared code, and the details it may carry. Its status comes from the code, as
@@ -43,9 +50,15 @@ export const handleError: MedusaErrorHandlerFunction = (error, req, res, next) =
 
   const code = error.code
   const { status } = ERROR_CODES[code]
-  const body: ErrorBody = { type: error.type, code, message: customerMessage(code) }
+  const said = detailsOf(error)
+  const body: ErrorBody = {
+    type: error.type,
+    code,
+    message: customerMessage(code),
+    details: reasons(said),
+  }
   // HTTP's own way to say when to try again (RFC 9110, section 10.2.3).
-  const retryAfter = error instanceof Refusal ? error.details?.retry_after : undefined
+  const retryAfter = said?.retry_after
   if (retryAfter !== undefined) res.set("Retry-After", String(retryAfter))
   // Fixed labels only: the code, the status, the method and the route's pattern. Never the path,
   // which carries a cart's id.
@@ -53,6 +66,30 @@ export const handleError: MedusaErrorHandlerFunction = (error, req, res, next) =
     .resolve(ContainerRegistrationKeys.LOGGER)
     .info([code, status, req.method, routePattern(req)].join(" ").trimEnd())
   res.status(status).json(body)
+}
+
+/**
+ * A refusal's details, the known ones alone. A Refusal thrown inside a Medusa workflow, such as the
+ * emailed code's, reaches the handler as a plain copy of itself: its details, but not its class.
+ */
+function detailsOf(error: unknown): RefusalDetails | undefined {
+  const details = (error as { details?: Record<string, unknown> }).details
+  if (typeof details !== "object" || details === null) return undefined
+  const { retry_after, reason, sign_in } = details
+  return {
+    ...(typeof retry_after === "number" && { retry_after }),
+    ...(typeof reason === "string" && { reason }),
+    ...(sign_in === "password" && { sign_in }),
+  }
+}
+
+/**
+ * What a refusal's body says beside its code: why it was refused and how the account signs in. The
+ * seconds to wait go in Retry-After. None, when there is nothing to say.
+ */
+function reasons(details: RefusalDetails | undefined): ErrorBody["details"] {
+  const { retry_after: _, ...said } = details ?? {}
+  return Object.keys(said).length > 0 ? said : undefined
 }
 
 /** The pattern of the route that matched, such as `/store/carts/:id/line-items`. Empty if none did. */
