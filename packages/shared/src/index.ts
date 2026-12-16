@@ -221,6 +221,7 @@ export {
 } from "./business"
 export { pauseNotice, type PauseSwitches } from "./pause"
 export { SUPPORT_HOURS, SUPPORT_HOURS_LINE } from "./support"
+export { EMAIL_MARK_PATH } from "./email-mark"
 export { OrderingBody, type OrderingBodyOutput, type OrderingDTO } from "./contracts/ordering"
 export { StorefrontResponse, type StorefrontDTO } from "./contracts/storefront"
 export { cashAllowed, codBagOffer, type CodBag, type CodOfferVerdict } from "./cod"
