@@ -131,8 +131,16 @@ export function isErrorCode(value: unknown): value is ErrorCode {
   return typeof value === "string" && Object.hasOwn(ERROR_CODES, value)
 }
 
-/** The sentence a shopper reads for a code. */
-export function customerMessage(code: ErrorCode): string {
+// Register's plain answer for an email whose account signs in with Google: account_exists, with
+// `details.sign_in` "google". The one code whose words turn on a detail: the shopper does something
+// else for each answer, and the SDK's error keeps only the words.
+const SIGNS_IN_WITH_GOOGLE = "This email signs in with Google."
+
+/**
+ * The sentence a shopper reads for a code. For account_exists, how the account signs in picks it.
+ */
+export function customerMessage(code: ErrorCode, details?: Readonly<{ sign_in?: string }>): string {
+  if (code === "account_exists" && details?.sign_in === "google") return SIGNS_IN_WITH_GOOGLE
   return ERROR_CODES[code].message
 }
 
@@ -142,6 +150,9 @@ export function customerMessage(code: ErrorCode): string {
  * answer, Medusa's own wording included, names none.
  */
 export function errorCodeOf(status: number, message: string): ErrorCode | undefined {
+  if (status === ERROR_CODES.account_exists.status && message === SIGNS_IN_WITH_GOOGLE) {
+    return "account_exists"
+  }
   return (Object.keys(ERROR_CODES) as ErrorCode[]).find(
     (code) => ERROR_CODES[code].status === status && ERROR_CODES[code].message === message
   )

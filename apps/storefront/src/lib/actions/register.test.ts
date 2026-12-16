@@ -138,7 +138,6 @@ describe("register", () => {
 
   it.skip("slice 54: answers an email that has an account plainly, by how that account signs in", async () => {
     vi.mocked(startRegistration).mockRejectedValueOnce(
-      // @ts-expect-error slice 54: customerMessage takes no details until Google signs in
       refusal(409, customerMessage("account_exists", { sign_in: "password" }))
     )
     expect(await redirectOf(register(filled()))).toBe(
@@ -146,7 +145,6 @@ describe("register", () => {
     )
 
     vi.mocked(startRegistration).mockRejectedValueOnce(
-      // @ts-expect-error slice 54: customerMessage takes no details until Google signs in
       refusal(409, customerMessage("account_exists", { sign_in: "google" }))
     )
     expect(await redirectOf(register(filled({ next: "" })))).toBe(
