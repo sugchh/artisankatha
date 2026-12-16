@@ -47,6 +47,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - A piece whose handle is longer than 100 characters, or holds anything but lower-case letters, digits and hyphens, no longer shows in the shop, since its page couldn't open.
 - Cash on delivery is refused for a bag that holds a piece whose saved facts take no cash, at the checkout and through Medusa's own routes.
 - Newest first means the day a piece's arrival batch arrived, then the day it was entered: a batch's pieces stay together, and a piece in no batch comes after every batch.
+- Crafts of India lists each craft as a row, its photograph beside its words and much smaller: 96 px on a phone and 160 px on a wide screen, in two columns from 1,024 px. All five crafts fit on one screen of a laptop.
 
 ### Fixed
 

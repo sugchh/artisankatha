@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 
-import { CraftCards } from "@/components/editorial/craft-card"
+import { CraftList } from "@/components/editorial/craft-list"
 import { CRUMBS } from "@/components/layout/navigation"
 import { PageBreadcrumb } from "@/components/layout/page-breadcrumb"
 import { PageHead } from "@/components/layout/page-head"
@@ -37,7 +37,7 @@ export default async function CraftsPage() {
         intro="Each craft has its own page, with its story and every piece we have of it."
       />
       {rows.length > 0 ? (
-        <CraftCards rows={rows} />
+        <CraftList rows={rows} />
       ) : (
         // No craft for sale is no piece for sale, so the page says what the empty shop says.
         <div className="mt-8">
