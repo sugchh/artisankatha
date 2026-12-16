@@ -1,21 +1,22 @@
 import { describe, expect, it } from "vitest"
 
-import { REGISTER_REFUSALS, refusalOf, registrationCookie } from "./register-form"
-// @ts-expect-error slice 51: Register has no emailed code yet
-import { CODE_ANSWERS } from "./register-form"
-// @ts-expect-error slice 51: Register has no emailed code yet
-import { codeStepPath } from "./register-form"
-// @ts-expect-error slice 51: Register has no emailed code yet
-import { resendSecondsLeft } from "./register-form"
+import {
+  CODE_ANSWERS,
+  REGISTER_REFUSALS,
+  codeStepPath,
+  refusalOf,
+  registrationCookie,
+  resendSecondsLeft,
+} from "./register-form"
 
 // What Register says back (ADR 0088): a refusal travels in the address by its key alone, and the
 // page reads back only a key it knows. The old register-form.test.ts comes whole. Its cases of the
-// emailed code's step and countdown wait for the code (slice 51 in round 3), and its cases that
-// read the answer for an email that signs in with Google wait for Google (slice 54). The store's
+// emailed code's step and countdown run since lesson 118 (ADR 0130), and its cases that read the
+// answer for an email that signs in with Google wait for Google (slice 54). The store's
 // own cases read the keys back and keep the registration cookie's flags.
 
 describe("Register's refusals", () => {
-  it.skip("slice 51: travel by key", () => {
+  it("travel by key", () => {
     expect(codeStepPath("code")).toBe("/register/confirm?error=code")
     expect(codeStepPath("sent")).toBe("/register/confirm?sent=1")
   })
@@ -37,7 +38,7 @@ describe("Register's refusals", () => {
 })
 
 describe("resendSecondsLeft", () => {
-  it.skip("slice 51: counts the minute from the last code, and nothing once it is up or with none sent", () => {
+  it("counts the minute from the last code, and nothing once it is up or with none sent", () => {
     expect(resendSecondsLeft(1_000, 1_018)).toBe(42)
     expect(resendSecondsLeft(1_000, 1_059.5)).toBe(1)
     expect(resendSecondsLeft(1_000, 1_060)).toBe(0)
