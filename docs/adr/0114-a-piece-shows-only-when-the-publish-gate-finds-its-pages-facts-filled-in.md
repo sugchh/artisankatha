@@ -59,5 +59,5 @@ A case that reads a source, a confirmation, a confidence or a demo mark is delet
 - A product made by a script without facts, SKUs or a parcel no longer shows. The seed fills them in.
 - `next.config.ts` sets `agentRules: false` and `experimental.agentUpgrade: false`. Next.js 16.5's `next dev` writes an `AGENTS.md` of notes for coding agents, which a commit of every change would take in, and its upgrade reminders stop an agent's `next dev` or `next build`. The repo keeps its own guidance, and upgrades come from Dependabot; with both off, `next dev` removes the file it wrote before.
 - The Redis copy grows from about 30 KB to about 210 KB for 73 pieces.
-- STORE_FIELDS and its contract test move to lesson 120, which reads the account and its orders through Medusa's own routes.
+- STORE_FIELDS and its contract test move to lesson 121, which reads the account and its orders through Medusa's own routes.
 - A piece the gate hides can still be put in a cart through Medusa's own Store API, as in the old store: the Issue holds it, with the gate's check at an order's completion as the fix.
