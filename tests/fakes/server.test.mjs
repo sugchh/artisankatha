@@ -57,6 +57,9 @@ test("sends each request to the fake its first path segment names", async () => 
     response: "XXXX.DUMMY.TOKEN.XXXX",
   })
   assert.equal((await siteverify.json()).success, true)
+
+  const sent = await fetch(`${base}/ses/sent?to=nobody%40example.com`)
+  assert.deepEqual(await sent.json(), { messages: [] })
 })
 
 test("answers 404 for a path no fake answers", async () => {
