@@ -34,6 +34,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - A piece's page says how long it can be returned, with "Delivery and returns" and "Seller details" under its facts. The home ends with "How the stall works".
 - The checkout has a header of its own, with the way back to the bag, and says what ordering agrees to.
 - Ordering, on Admin's Store page: the operator pauses it, with the day it reopens, and opens it again. Every page then says so, and nobody can pay.
+- The backend sends email through Amazon SES, each in the store's frame: the mark and the name at its head, and at its foot how to ask, by replying or on WhatsApp. `npx medusa exec ./src/scripts/email-check.ts` sends a check to the address SES sends from. The order and account emails come in their own changes.
 
 ### Changed
 

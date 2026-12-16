@@ -881,6 +881,10 @@ Skeletons are khadi shapes at the real sizes and radii of what replaces them, ba
 - **The sticker:** the one tilted label a page may carry: a haldi pill padded 8px by 20px, the page's chalk aside in kajal Kalam, rotated -6 degrees as a static tilt, over the hard 3 by 4px kajal offset. Not a link and not focusable. In the first release only the not-found page carries one ("Arre!").
 - **The chalk aside:** Kalam 700 at 22/26 in neem, marked `lang="hi-Latn"`, straight wherever it sits, one string a page state from a closed list ("Ek dum fresh!" over the home's newest batch, "Achha chunaav!" on a piece's page that can still be bought, "Aaiye, dekhiye!" over a craft's name on its page, "Thaila khaali hai" over the empty bag, "Kuch nahi mila" over a search with no match, "Shukriya ji!" over the order's number on the confirmation, "Chai ke saath!" over the Blog's index).
 
+### Emails
+
+- **The email frame:** one frame for every email, light only, kajal on cotton, every word in the system sans (no Bricolage, no chalk), since a mail app loads neither face: a column of at most 600px, padded 40px above and 32px at the sides, 16px at the sides on a phone; the 40px mark beside the lowercase wordmark in 20px 700; 32px under them the heading at 30px 700, then the body's paragraphs 12px apart, links neem and underlined; 40px under them a 1px jute rule, and 24px under it the footer in Small dust: "Questions? Reply to this email or WhatsApp us on" the number, which stays on one line, then the support hours. A long address or link breaks rather than widen the column.
+
 ### Named Rules
 
 **The Nothing On The Photograph Rule.** Badges, names, prices, hearts and actions sit below the photograph in fixed slots. The piece is seen whole, in its khadi well: a card's 4:5 well and the gallery's square crop only the plain ground round it, and the lightbox shows each photograph whole.

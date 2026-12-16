@@ -55,8 +55,16 @@ The one sentence of every place that shows a pause: "Checkout is paused until Mo
 _Avoid_: Maintenance message, closed banner
 
 **Fake**:
-A small server of the tests' own that answers in place of an outside service: Razorpay, Shiprocket, Google's sign-in or Cloudflare's Turnstile check. Only tests talk to a fake. The store that the owner runs talks to the real service, and production refuses a fake.
+A small server of the tests' own that answers in place of an outside service: Razorpay, Shiprocket, Google's sign-in, Cloudflare's Turnstile check or Amazon SES. Only tests talk to a fake. The store that the owner runs talks to the real service, and production refuses a fake.
 _Avoid_: Mock server, stub, demo mode, sandbox
+
+**Email frame**:
+What every email of the store shares around its own words: the mark and the wordmark at its head, then the email's heading and body, then a footer that says how to ask, by replying or on WhatsApp in the support hours. Light only, in the system sans. In code it is `EmailLayout` (ADR 0127).
+_Avoid_: Email template (a template is one email's own words), email theme
+
+**Email check**:
+The email `npx medusa exec ./src/scripts/email-check.ts` sends through SES, to the address SES sends from: proof that the backend's SES settings work, before any order sends one.
+_Avoid_: Test email (a test talks to the fake SES)
 
 ### The catalogue
 
