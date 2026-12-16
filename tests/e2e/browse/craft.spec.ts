@@ -108,9 +108,10 @@ test("Crafts of India draws each craft with live pieces as a card with its name,
   await expectAccessible(page)
 })
 
-// The store's own (Issue 263): one column on a phone; a row of two, then rows of three, from
-// 1,024 px, the first two cards larger, with their photographs at 4:3.
-test("Crafts of India stands in one column on a phone, and two then three across from 1024px", async ({
+// The canvas "Crafts of India, redesigned" (16 December 2026): each craft a row, its square
+// photograph beside its words, 96 px on a phone and 160 px from 1,024 px, in one column on a phone
+// and two from 1,024 px.
+test("Crafts of India draws each craft as a row, one column on a phone and two from 1024px", async ({
   page,
   isMobile,
 }) => {
@@ -121,18 +122,22 @@ test("Crafts of India stands in one column on a phone, and two then three across
   const boxes = await crafts.evaluateAll((items) =>
     items.map((item) => {
       const photo = item.querySelector("img")!.getBoundingClientRect()
+      const name = item.querySelector("h2")!.getBoundingClientRect()
       return {
         top: Math.round(item.getBoundingClientRect().top),
-        shape: photo.width / photo.height,
+        width: Math.round(photo.width),
+        height: Math.round(photo.height),
+        beside: name.left >= photo.right,
       }
     })
   )
   const rows = new Map<number, number>()
   for (const { top } of boxes) rows.set(top, (rows.get(top) ?? 0) + 1)
-  expect([...rows.values()]).toEqual(isMobile ? [1, 1, 1, 1, 1] : [2, 3])
-  boxes.forEach(({ shape }, index) => {
-    expect(shape).toBeCloseTo(!isMobile && index < 2 ? 4 / 3 : 1, 1)
-  })
+  expect([...rows.values()]).toEqual(isMobile ? [1, 1, 1, 1, 1] : [2, 2, 1])
+  const side = isMobile ? 96 : 160
+  for (const { width, height, beside } of boxes) {
+    expect({ width, height, beside }).toEqual({ width: side, height: side, beside: true })
+  }
 })
 
 test("a craft page opens with its trail, aside, names, figures and history, then lists its pieces", async ({
