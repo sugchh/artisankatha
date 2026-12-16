@@ -4,6 +4,7 @@ import type { ReactNode } from "react"
 import { chalk, ui } from "./fonts"
 import "./theme.css"
 
+import { AnnouncementBar } from "@/components/layout/announcement-bar"
 import { SiteFooter } from "@/components/layout/site-footer"
 import { SiteHeader } from "@/components/layout/site-header"
 import { SkipLink } from "@/components/layout/skip-link"
@@ -20,9 +21,11 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en-IN" className={`${ui.variable} ${chalk.variable}`}>
-      {/* The header and the footer read from here whether the page covers a phone's screen. */}
+      {/* The bar, the header and the footer read from here which page is shown: the checkout, an
+          error page, or one that covers a phone's screen (lib/layout.ts). */}
       <body className="group/page">
         <SkipLink />
+        <AnnouncementBar />
         <SiteHeader />
         {/* The skip link's target. A screen magnifier follows focus, so the landmark takes it. */}
         <main id="content" tabIndex={-1} className="min-h-svh">

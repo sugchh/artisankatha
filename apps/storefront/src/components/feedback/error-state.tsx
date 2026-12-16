@@ -1,9 +1,11 @@
 // No "use client": only app/error.tsx imports this, and that file's "use client" already brings
 // it to the browser. A server page that imported it would fail the build on its useEffect.
 
+import { SUPPORT_HOURS_LINE } from "@artisankatha/shared"
 import Link from "next/link"
 import { useEffect } from "react"
 
+import { HELP_AND_CONTACT } from "@/components/layout/navigation"
 import { buttonVariants } from "@/components/ui/button-variants"
 
 // The page's one haldi button, and the outline one beside it: large, across a phone's column.
@@ -11,7 +13,8 @@ const WIDE = "w-full md:w-auto"
 
 /**
  * What a page shows when it couldn't load (05 §8.17): what happened in plain words, that it was
- * nothing the shopper did, then "Try again" and the way home. The page's one centred stack.
+ * nothing the shopper did, then "Try again", the way home, and when someone answers, with Help. The
+ * page's one centred stack. Its marker takes the announcement bar off the page (lib/layout.ts).
  */
 export function ErrorState({ error, retry }: { error: unknown; retry: () => void }) {
   // Next.js gives an error from the server a digest and no message. The digest is in the
@@ -22,7 +25,10 @@ export function ErrorState({ error, retry }: { error: unknown; retry: () => void
   }, [digest])
 
   return (
-    <div className="mx-auto flex max-w-measure flex-col items-center py-12 text-center">
+    <div
+      data-route-error
+      className="mx-auto flex max-w-measure flex-col items-center py-12 text-center"
+    >
       <h1 className="text-h1">Something went wrong on our side</h1>
       <p className="mt-4 text-lead">
         This page didn&apos;t load, and it&apos;s nothing you did. Please try again in a moment.
@@ -39,6 +45,10 @@ export function ErrorState({ error, retry }: { error: unknown; retry: () => void
           Go to the home page
         </Link>
       </div>
+      <p className="mt-8">{SUPPORT_HOURS_LINE}</p>
+      <Link href={HELP_AND_CONTACT.href} className={buttonVariants({ variant: "link" })}>
+        {HELP_AND_CONTACT.label}
+      </Link>
     </div>
   )
 }

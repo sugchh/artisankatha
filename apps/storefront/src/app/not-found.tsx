@@ -4,7 +4,7 @@ import Link from "next/link"
 import { Suspense } from "react"
 
 import { JUST_IN_ROW, JustInRow } from "@/components/editorial/just-in"
-import { CRAFTS_OF_INDIA, KINDS, NEW_IN } from "@/components/layout/navigation"
+import { CRAFTS_OF_INDIA, HELP_AND_CONTACT, KINDS, NEW_IN } from "@/components/layout/navigation"
 import { CountedSearchField } from "@/components/layout/search-field"
 import { FLUSH, buttonVariants, pillLink } from "@/components/ui/button-variants"
 import { SEARCH_THE_STALL } from "@/lib/copy"
@@ -14,9 +14,8 @@ import { SEARCH_PATH } from "@/lib/search"
 
 export const metadata: Metadata = { title: "Page not found" }
 
-// The ways on, in the old store's order, after the search field. Help and contact joins with its
-// page, so no link leads to a page this store doesn't build yet (ADR 0041).
-const WAYS_ON = [NEW_IN, CRAFTS_OF_INDIA]
+// The ways on, in the old store's order, after the search field.
+const WAYS_ON = [NEW_IN, CRAFTS_OF_INDIA, HELP_AND_CONTACT]
 
 /**
  * What a shopper sees at an address the store doesn't have, and for a piece it doesn't hold: what

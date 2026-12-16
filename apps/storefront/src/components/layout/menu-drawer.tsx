@@ -14,11 +14,12 @@ import type { MenuCraft } from "@/lib/data/pieces"
 // holds the lockup and the ringed Close, which takes the focus when the menu opens. Then the
 // account's row, drawn by the server, and the navigation's rows, 52 px each with a dust chevron:
 // the row of the page shown at 700 with aria-current, the others at 600. Under them the crafts
-// (DESIGN.md, Craft tiles). The menu keeps the focus inside, closes on Escape, on the scrim and on
-// any link it holds, and gives the focus back to the menu's button. Its rows are plain links that
-// close the drawer as they navigate, so the drawer never outlives the page it opened on.
-// mobile-nav.tsx fetches this module on demand, so it runs in the browser without a directive of
-// its own, and no photograph of a craft is in a page before its menu opens.
+// (DESIGN.md, Craft tiles), and last the help links, drawn by the server. The menu keeps the focus
+// inside, closes on Escape, on the scrim and on any link it holds, and gives the focus back to the
+// menu's button. Its rows are plain links that close the drawer as they navigate, so the drawer
+// never outlives the page it opened on. mobile-nav.tsx fetches this module on demand, so it runs in
+// the browser without a directive of its own, and no photograph of a craft is in a page before its
+// menu opens.
 const ROW =
   "focus-inset flex min-h-13 items-center justify-between gap-3 px-5 text-lead text-kajal no-underline hover:bg-khadi"
 const CHEVRON = (
@@ -74,6 +75,7 @@ export function MenuDrawer({
   items,
   crafts,
   account,
+  help,
   lockup,
   open,
   onOpenChange,
@@ -84,6 +86,8 @@ export function MenuDrawer({
   crafts: Promise<readonly MenuCraft[]>
   /** The account's row over the navigation, drawn by the server. */
   account: ReactNode
+  /** The help links under the crafts, drawn by the server. */
+  help: ReactNode
   lockup: ReactNode
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -128,6 +132,7 @@ export function MenuDrawer({
           <Suspense fallback={null}>
             <MenuCrafts crafts={crafts} />
           </Suspense>
+          {help}
         </div>
       </SheetContent>
     </Sheet>
