@@ -255,8 +255,8 @@ test("a product page shows the piece, its provenance, its price and its live sto
 })
 
 // The lines of the old first case and of the sold turtle's that read the business record: the
-// returns window, and the record's Delivery and returns and Seller details rows.
-test.skip("slice 46: a piece's page states its returns window, and its record ends with delivery and returns and the seller's details", async ({
+// returns window, and the record's Delivery and returns and Seller details rows (ADR 0125).
+test("a piece's page states its returns window, and its record ends with delivery and returns and the seller's details", async ({
   page,
 }) => {
   await page.goto(SAREE)

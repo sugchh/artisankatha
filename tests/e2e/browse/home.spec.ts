@@ -20,11 +20,12 @@ import {
 async function expectPiece(card: Locator) {
   await expect(card.getByRole("heading", { level: 3 })).toHaveText(/\S/)
   await expect(card.getByRole("link")).toHaveAttribute("href", /^\/products\/[a-z0-9-]+$/)
-  await expect(card.getByRole("img")).toHaveAttribute("alt", /\S/)
+  // The name beside it says what the photograph shows, so its alt is empty (ADR 0083).
+  await expect(card.locator("img")).toHaveAttribute("alt", "")
   await expect(card.getByText(/^₹[\d,]+$/)).toBeVisible()
 }
 
-test.skip("slice 46: the home shows the type rail, the plate, Just in, the craft tiles and How the stall works", async ({
+test("the home shows Shop by type, the plate, Just in, the craft tiles and How the stall works", async ({
   page,
   isMobile,
 }) => {
@@ -40,20 +41,16 @@ test.skip("slice 46: the home shows the type rail, the plate, Just in, the craft
     new RegExp(`^${escapedOrigin}/?$`)
   )
 
-  // The type rail (05 §7.34): each item type with live pieces, its
-  // photograph and its listing, without New in, which the header's
-  // navigation leads with (ADR-244); the row scrolls sideways where it does
-  // not fit, which the seed's fourteen types do at both widths.
-  const rail = main.getByRole("navigation", { name: "Item types" })
-  const types = rail.getByRole("link")
-  // The rail streams in: its first tile is there before the count is read.
-  await expect(types.first()).toHaveAttribute("href", /^\/shop\?type=[a-z-]+$/)
-  expect(await types.count()).toBeGreaterThan(2)
-  for (const type of await types.all()) {
-    await expect(type).toHaveAttribute("href", /^\/shop\?type=[a-z-]+$/)
-  }
+  // Shop by type: each item type with pieces for sale, its photograph and its listing. The row
+  // never scrolls: the types that fit show, then All types (ADR 0121; its own cases are
+  // type-rail.spec.ts).
+  const rail = main.getByRole("navigation", { name: "Shop by type" })
+  const types = rail.locator('a[href^="/shop?type="]').filter({ visible: true })
+  await expect(types.first()).toBeVisible()
+  expect(await types.count()).toBeGreaterThan(1)
+  await expect(rail.getByRole("button", { name: "All types" })).toBeVisible()
   const scrolls = await rail.evaluate((element) => element.scrollWidth > element.clientWidth)
-  expect(scrolls).toBe(true)
+  expect(scrolls).toBe(false)
 
   // The plate (05 §7.43): the home's one aside above the headline, the
   // page's one h1, the lead without the craft the headline names, and "See
@@ -127,9 +124,8 @@ test.skip("slice 46: the home shows the type rail, the plate, Just in, the craft
 
   // Each photograph once (ADR-300): the seed holds another listed piece for
   // every place on the plate, in Just in and on the craft tiles, so the
-  // three show no photograph twice. The type rail chooses last, after every
-  // spectacle case is on the page, so its spectacle case alone shows one
-  // again; every other type shows a piece of its own.
+  // three show no photograph twice. Shop by type chooses last, and each of
+  // its tiles shows a piece of its own.
   // A photograph by its media address, which Next's optimiser serves it from.
   const photographOf = (src: string) => new URL(src).searchParams.get("url") ?? src
   const photographs = async (scope: Locator) =>
@@ -151,9 +147,6 @@ test.skip("slice 46: the home shows the type rail, the plate, Just in, the craft
     )
   ).map(({ label, src }) => ({ label, photograph: photographOf(src) }))
   expect(new Set(railTiles.map((tile) => tile.photograph)).size).toBe(railTiles.length)
-  expect(
-    railTiles.filter((tile) => shown.includes(tile.photograph)).map((tile) => tile.label)
-  ).toEqual(["Spectacle case"])
 
   // "How the stall works" (05 §7.44): About's three statements, which every
   // stack shows since the owner confirmed them (ADR-211).
