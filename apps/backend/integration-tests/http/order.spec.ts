@@ -1,10 +1,11 @@
-import { randomInt, randomUUID } from "node:crypto"
+import { randomUUID } from "node:crypto"
 
-import { CASH_ON_DELIVERY, CLIENT_IP_HEADER, customerMessage } from "@artisankatha/shared"
+import { CASH_ON_DELIVERY, customerMessage } from "@artisankatha/shared"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { upsertProductDetailsWorkflow } from "../../src/workflows/catalog/upsert-product-details"
 import { checkoutSteps } from "../helpers/cart"
+import { accountHolder } from "../helpers/shopper"
 import { standInShiprocket } from "../helpers/shiprocket"
 
 jest.setTimeout(60 * 1000)
@@ -117,20 +118,9 @@ medusaIntegrationTestRunner({
       })
     })
 
-    /** Registers a shopper, and answers the headers that a request of theirs carries. */
-    async function signedIn(email: string, key: { headers: object }) {
-      const login = { email, password: "not-a-real-password" }
-      const as = (token: string) => ({
-        headers: { ...key.headers, authorization: `Bearer ${token}` },
-      })
-      // From an address of its own, so Register's limit on tries counts no run against another.
-      const address = `10.${randomInt(0, 256)}.${randomInt(0, 256)}.${randomInt(1, 255)}`
-      const opened = await api.post("/auth/customer/emailpass/register", login, {
-        headers: { [CLIENT_IP_HEADER]: address },
-      })
-      await api.post("/store/customers", { email }, as(opened.data.token))
-      const { data } = await api.post("/auth/customer/emailpass", login)
-      return as(data.token)
+    /** Registers a shopper through the emailed code, and answers the headers a request of theirs carries. */
+    async function signedIn(email: string, key: { headers: Record<string, string> }) {
+      return { headers: { ...key.headers, ...(await accountHolder(api, key.headers, email)) } }
     }
 
     /** The ids that Medusa answers when this reader asks for one order by its id. */

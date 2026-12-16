@@ -65,6 +65,7 @@ describe("RATE_LIMITS", () => {
       "sign_in:email": { limit: 5, windowMs: 900_000 },
       "account_request:ip": { limit: 10, windowMs: 3_600_000 },
       "account_request:email": { limit: 10, windowMs: 3_600_000 },
+      "code_confirm:email": { limit: 10, windowMs: 3_600_000 },
     })
   })
 })
