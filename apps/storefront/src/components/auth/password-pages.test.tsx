@@ -3,10 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { useGuardedActionState } from "@/lib/action-state"
-import { readSessionToken, readTypedEmail } from "@/lib/medusa/cookies"
-// @ts-expect-error slice 53: there is no password link yet
-import { readResetToken } from "@/lib/medusa/cookies"
+import { readResetToken, readSessionToken, readTypedEmail } from "@/lib/medusa/cookies"
 
+import { ForgotPasswordForm } from "./forgot-password-page"
+import { ResetPasswordForm } from "./reset-password-page"
 import { SignInChoice } from "./sign-in-page"
 
 // Sign in's email form, Forgot and Reset (04 E.4.9, E.4.10, TMA.3; ADR-226,
@@ -19,11 +19,13 @@ import { SignInChoice } from "./sign-in-page"
 //
 // The old file comes whole (ADR 0092). Sign in's cases run but two: the page with Google and
 // Forgot your password, and the line inside Instagram's browser, wait for Google (slice 54).
-// Forgot's and Reset's cases wait for slice 53, which brings their pages: the imports are left
-// out, since a missing module stops the file, and the cases name each page under the slice.
+// Since lesson 118 Forgot's and Reset's cases run (ADR 0131), but three of Forgot's, which read
+// the security check (slice 55). The store's own cases draw Forgot's form and refusals without it.
 // The limit's words say how long, 15 minutes, in place of the old "a moment" (ADR 0093). Sign in
 // reads the session too, for the line after /login/ended, so the cookie stub answers it (ADR 0094).
 
+// Reset reads the link's claims through lib/password, whose calls are server-only.
+vi.mock("server-only", () => ({}))
 vi.mock("lucide-react", () => {
   const icon = (props: ComponentProps<"svg">) => <svg {...props} />
   return {
@@ -227,10 +229,9 @@ describe("SignInChoice, the store's own", () => {
 })
 
 describe("ForgotPasswordForm", () => {
-  it.skip("slice 53: asks for the email, with the security check's field, and Send the link", async () => {
+  it.skip("slice 55: asks for the email, with the security check's field, and Send the link", async () => {
     vi.mocked(readTypedEmail).mockResolvedValue("asha@example.com")
 
-    // @ts-expect-error slice 53: there is no Forgot page yet
     const markup = await render(ForgotPasswordForm)
 
     expect(markup).toContain('value="asha@example.com"')
@@ -238,18 +239,16 @@ describe("ForgotPasswordForm", () => {
     expect(markup).toContain(">Send the link</button>")
   })
 
-  it.skip("slice 53: leaves the security check's row out until the shopper first touches the form (ADR-318)", async () => {
-    // @ts-expect-error slice 53: there is no Forgot page yet
+  it.skip("slice 55: leaves the security check's row out until the shopper first touches the form (ADR-318)", async () => {
     const markup = await render(ForgotPasswordForm)
 
     expect(markup).not.toContain('role="status"')
     expect(markup).not.toContain("security check")
   })
 
-  it.skip("slice 53: gives the one answer, naming the email typed, whatever the outcome", async () => {
+  it("gives the one answer, naming the email typed, whatever the outcome", async () => {
     vi.mocked(readTypedEmail).mockResolvedValue("asha@example.com")
 
-    // @ts-expect-error slice 53: there is no Forgot page yet
     const markup = await render(ForgotPasswordForm, { sent: "1" })
 
     expect(markup).toContain('role="status"')
@@ -260,32 +259,49 @@ describe("ForgotPasswordForm", () => {
     expect(markup).toContain('href="/forgot-password"')
   })
 
-  it.skip("slice 53: puts a refusal under the email or above the form", async () => {
-    // @ts-expect-error slice 53: there is no Forgot page yet
+  it.skip("slice 55: puts a refusal under the email or above the form", async () => {
     expect(await render(ForgotPasswordForm, { error: "email_invalid" })).toMatch(
       /aria-invalid="true"[^>]*aria-describedby="forgot-email-error"/
     )
-    // @ts-expect-error slice 53: there is no Forgot page yet
     expect(await render(ForgotPasswordForm, { error: "turnstile_failed" })).toContain(
       'role="alert"'
     )
   })
 
-  it.skip("slice 53: takes the focus to a refused email, and nowhere without a refusal", async () => {
-    // @ts-expect-error slice 53: there is no Forgot page yet
+  it("takes the focus to a refused email, and nowhere without a refusal", async () => {
     expect(focused(await render(ForgotPasswordForm, { error: "email_invalid" }))).toEqual([
       "forgot-email",
     ])
-    // @ts-expect-error slice 53: there is no Forgot page yet
     expect(focused(await render(ForgotPasswordForm))).toEqual([])
   })
 })
 
+// The store's own cases, while the security check waits for slice 55.
+describe("ForgotPasswordForm, the store's own", () => {
+  it("asks for the email, filled in from the email typed last, and Send the link", async () => {
+    vi.mocked(readTypedEmail).mockResolvedValue("asha@example.com")
+
+    const markup = await render(ForgotPasswordForm)
+
+    expect(markup).toContain('value="asha@example.com"')
+    expect(markup).toContain(">Send the link</button>")
+    expect(markup).toContain('href="/login"')
+  })
+
+  it("puts a refusal under the email or above the form", async () => {
+    expect(await render(ForgotPasswordForm, { error: "email_invalid" })).toMatch(
+      /aria-invalid="true"[^>]*aria-describedby="forgot-email-error"/
+    )
+    const limited = await render(ForgotPasswordForm, { error: "rate_limited" })
+    expect(limited).toContain('role="alert"')
+    expect(limited).toContain("Wait up to an hour")
+  })
+})
+
 describe("ResetPasswordForm", () => {
-  it.skip("slice 53: asks for a new password for the link's email, with the shared rule and the note that it signs other devices out", async () => {
+  it("asks for a new password for the link's email, with the shared rule and the note that it signs other devices out", async () => {
     vi.mocked(readResetToken).mockResolvedValue(resetToken("asha@example.com"))
 
-    // @ts-expect-error slice 53: there is no Reset page yet
     const markup = await render(ResetPasswordForm)
 
     expect(markup).toContain("Choose a new password")
@@ -296,10 +312,9 @@ describe("ResetPasswordForm", () => {
     expect(markup).toContain(">Save password</button>")
   })
 
-  it.skip("slice 53: puts the rule's refusal under the field", async () => {
+  it("puts the rule's refusal under the field", async () => {
     vi.mocked(readResetToken).mockResolvedValue(resetToken("asha@example.com"))
 
-    // @ts-expect-error slice 53: there is no Reset page yet
     const markup = await render(ResetPasswordForm, { error: "password_common" })
 
     expect(markup).toContain("That password is too common.")
@@ -307,18 +322,16 @@ describe("ResetPasswordForm", () => {
     expect(focused(markup)).toEqual(["reset-password"])
   })
 
-  it.skip("slice 53: takes the focus nowhere without a refusal", async () => {
+  it("takes the focus nowhere without a refusal", async () => {
     vi.mocked(readResetToken).mockResolvedValue(resetToken("asha@example.com"))
 
-    // @ts-expect-error slice 53: there is no Reset page yet
     expect(focused(await render(ResetPasswordForm))).toEqual([])
   })
 
-  it.skip("slice 53: offers a new link for a link past its 15 minutes, a spent one or none", async () => {
+  it("offers a new link for a link past its 15 minutes, a spent one or none", async () => {
     vi.mocked(readResetToken).mockResolvedValueOnce(
       resetToken("asha@example.com", NOW.getTime() / 1000)
     )
-    // @ts-expect-error slice 53: there is no Reset page yet
     for (const markup of [await render(ResetPasswordForm), await render(ResetPasswordForm)]) {
       expect(markup).toContain("This link has expired")
       expect(markup).toContain('href="/forgot-password"')

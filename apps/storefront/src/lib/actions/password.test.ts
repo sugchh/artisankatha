@@ -3,32 +3,29 @@ import { FetchError } from "@medusajs/js-sdk"
 import { redirect } from "next/navigation"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { clearTypedEmail, writeSessionToken, writeTypedEmail } from "@/lib/medusa/cookies"
-// @ts-expect-error slice 53: there is no password link yet
-import { clearResetToken } from "@/lib/medusa/cookies"
-// @ts-expect-error slice 53: there is no password link yet
-import { readResetToken } from "@/lib/medusa/cookies"
-import { signInWithPassword } from "@/lib/password"
-// @ts-expect-error slice 53: there is no password link yet
-import { requestPasswordReset } from "@/lib/password"
-// @ts-expect-error slice 53: there is no password link yet
-import { resetClaimsOf } from "@/lib/password"
-// @ts-expect-error slice 53: there is no password link yet
-import { saveNewPassword } from "@/lib/password"
-// @ts-expect-error slice 53: there are no account details yet
+import {
+  clearResetToken,
+  clearTypedEmail,
+  readResetToken,
+  writeSessionToken,
+  writeTypedEmail,
+} from "@/lib/medusa/cookies"
+import {
+  requestPasswordReset,
+  resetClaimsOf,
+  saveNewPassword,
+  signInWithPassword,
+} from "@/lib/password"
+// @ts-expect-error slice 56: there are no account details yet
 import { readAccount } from "@/lib/data/account"
-// @ts-expect-error slice 53: there are no account details yet
+// @ts-expect-error slice 56: there are no account details yet
 import { readForAccount } from "@/lib/data/account"
 import { reportFailure } from "@/lib/report"
 import { moveBagToCustomer } from "@/lib/sign-in"
 
-import { signIn } from "./password"
-// @ts-expect-error slice 53: there is no password link yet
+import { requestReset, saveResetPassword, signIn } from "./password"
+// @ts-expect-error slice 56: Details has no Change password yet
 import { changePassword } from "./password"
-// @ts-expect-error slice 53: there is no password link yet
-import { requestReset } from "./password"
-// @ts-expect-error slice 53: there is no password link yet
-import { saveResetPassword } from "./password"
 
 // Sign in, Forgot and Reset's server actions (04 E.4.10, D.7, TMA.3;
 // ADR-226, ADR-230) with the Medusa calls and the cookies stubbed: the email
@@ -40,9 +37,11 @@ import { saveResetPassword } from "./password"
 // Change password, the same request for the account's own email.
 //
 // The old file comes whole (ADR 0092). Sign in's cases run, the one for a sign-in that names no
-// account with this store's meaning: a Register that stopped halfway. Forgot, Reset and Change
-// password wait for slice 53, their imports named under it. The store's own cases read Medusa's
-// own words for a wrong password, and keep no email longer than any account's.
+// account with this store's meaning: a Register that stopped halfway. Since lesson 118 Forgot's
+// and Reset's run (ADR 0131) but the two that send the security check's token (slice 55). Change
+// password waits for the account's Details (slice 56). The store's own cases read Medusa's own
+// words for a wrong password, keep no email longer than any account's, and give Forgot's reasons
+// without the security check.
 
 // The action reads Medusa's refusals through the request wrapper, which is server-only.
 vi.mock("server-only", () => ({}))
@@ -163,7 +162,7 @@ describe("requestReset", () => {
   const filled = (over: Record<string, string> = {}) =>
     form({ email: " Asha.Sen@Example.COM ", turnstile_token: "turnstile-token", ...over })
 
-  it.skip("slice 53: asks for the link for the lowercased email with the security check, keeps the email and gives the one answer", async () => {
+  it.skip("slice 55: asks for the link for the lowercased email with the security check, keeps the email and gives the one answer", async () => {
     const path = await redirectOf(requestReset(filled()))
 
     expect(requestPasswordReset).toHaveBeenCalledWith({
@@ -174,14 +173,14 @@ describe("requestReset", () => {
     expect(path).toBe("/forgot-password?sent=1")
   })
 
-  it.skip("slice 53: refuses an email that is not one before any call", async () => {
+  it("refuses an email that is not one before any call", async () => {
     expect(await redirectOf(requestReset(filled({ email: "asha" })))).toBe(
       "/forgot-password?error=email_invalid"
     )
     expect(requestPasswordReset).not.toHaveBeenCalled()
   })
 
-  it.skip("slice 53: says why a request was refused: the security check, the limit, or a failure it reports", async () => {
+  it.skip("slice 55: says why a request was refused: the security check, the limit, or a failure it reports", async () => {
     vi.mocked(requestPasswordReset).mockRejectedValueOnce(
       // @ts-expect-error slice 55: there is no security check yet
       refusal(403, customerMessage("turnstile_failed"))
@@ -202,7 +201,7 @@ describe("requestReset", () => {
 
 describe("changePassword", () => {
   beforeEach(() => {
-    // @ts-expect-error slice 53: there are no account details yet
+    // @ts-expect-error slice 56: there are no account details yet
     vi.mocked(readForAccount).mockImplementation(async (_here, read) =>
       read({ token: "jwt.customer", customerId: "cus_1" })
     )
@@ -216,7 +215,7 @@ describe("changePassword", () => {
     })
   })
 
-  it.skip("slice 53: asks for the link for the account's own email, never the form's, and says it went", async () => {
+  it.skip("slice 56: asks for the link for the account's own email, never the form's, and says it went", async () => {
     const path = await redirectOf(
       changePassword(form({ email: "someone@example.com", turnstile_token: "turnstile-token" }))
     )
@@ -229,7 +228,7 @@ describe("changePassword", () => {
     expect(path).toBe("/account/details?password=sent")
   })
 
-  it.skip("slice 53: comes back to Details with Forgot's reasons for a refused request", async () => {
+  it.skip("slice 56: comes back to Details with Forgot's reasons for a refused request", async () => {
     vi.mocked(requestPasswordReset).mockRejectedValueOnce(
       // @ts-expect-error slice 55: there is no security check yet
       refusal(403, customerMessage("turnstile_failed"))
@@ -250,7 +249,7 @@ describe("changePassword", () => {
 describe("saveResetPassword", () => {
   const filled = (password = "brass kettle monsoon") => form({ password })
 
-  it.skip("slice 53: saves the new password under the link's token, signs the shopper in on this device and goes to the account", async () => {
+  it("saves the new password under the link's token, signs the shopper in on this device and goes to the account", async () => {
     const path = await redirectOf(saveResetPassword(filled()))
 
     expect(saveNewPassword).toHaveBeenCalledWith("reset-token", "brass kettle monsoon")
@@ -261,7 +260,7 @@ describe("saveResetPassword", () => {
     expect(path).toBe("/account")
   })
 
-  it.skip("slice 53: checks the shared rule for the link's email before the link is spent", async () => {
+  it("checks the shared rule for the link's email before the link is spent", async () => {
     expect(await redirectOf(saveResetPassword(filled("password1")))).toBe(
       "/reset-password?error=password_common"
     )
@@ -271,7 +270,7 @@ describe("saveResetPassword", () => {
     expect(saveNewPassword).not.toHaveBeenCalled()
   })
 
-  it.skip("slice 53: shows the expired link without a live token, and once Medusa refuses a spent one", async () => {
+  it("shows the expired link without a live token, and once Medusa refuses a spent one", async () => {
     vi.mocked(resetClaimsOf).mockReturnValueOnce(null)
     expect(await redirectOf(saveResetPassword(filled()))).toBe("/reset-password")
     expect(saveNewPassword).not.toHaveBeenCalled()
@@ -282,7 +281,7 @@ describe("saveResetPassword", () => {
     expect(reportFailure).not.toHaveBeenCalled()
   })
 
-  it.skip("slice 53: reports a save nobody refused on purpose and keeps the link for another try", async () => {
+  it("reports a save nobody refused on purpose and keeps the link for another try", async () => {
     const failure = new Error("backend down")
     vi.mocked(saveNewPassword).mockRejectedValueOnce(failure)
 
@@ -291,12 +290,37 @@ describe("saveResetPassword", () => {
     expect(clearResetToken).not.toHaveBeenCalled()
   })
 
-  it.skip("slice 53: sends the shopper to Sign in when the password saved but the sign-in after it failed", async () => {
+  it("sends the shopper to Sign in when the password saved but the sign-in after it failed", async () => {
     const failure = new Error("backend down")
     vi.mocked(signInWithPassword).mockRejectedValueOnce(failure)
 
     expect(await redirectOf(saveResetPassword(filled()))).toBe("/login")
     expect(reportFailure).toHaveBeenCalledWith("sign_in_failed", failure)
+  })
+})
+
+describe("requestReset, the store's own", () => {
+  const filled = () => form({ email: " Asha.Sen@Example.COM " })
+
+  it("asks for the link for the lowercased email, keeps the email and gives the one answer", async () => {
+    const path = await redirectOf(requestReset(filled()))
+
+    expect(requestPasswordReset).toHaveBeenCalledWith({ email: "asha.sen@example.com" })
+    expect(writeTypedEmail).toHaveBeenCalledWith("asha.sen@example.com")
+    expect(path).toBe("/forgot-password?sent=1")
+  })
+
+  it("says why a request was refused: the limit, or a failure it reports", async () => {
+    vi.mocked(requestPasswordReset).mockRejectedValueOnce(
+      refusal(429, customerMessage("rate_limited"))
+    )
+    expect(await redirectOf(requestReset(filled()))).toBe("/forgot-password?error=rate_limited")
+    expect(reportFailure).not.toHaveBeenCalled()
+
+    const failure = new Error("backend down")
+    vi.mocked(requestPasswordReset).mockRejectedValueOnce(failure)
+    expect(await redirectOf(requestReset(filled()))).toBe("/forgot-password?error=failed")
+    expect(reportFailure).toHaveBeenCalledWith("password_link_failed", failure)
   })
 })
 
