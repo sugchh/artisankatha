@@ -272,7 +272,6 @@ describe("parseBackendEnv in the run phase, development", () => {
     expect(config.redisUrl).toBe(exampleValues.REDIS_URL)
     // @ts-expect-error slice 76: the config has no MFA key yet
     expect(config.authMfaEncryptionKey).toBe(exampleValues.AUTH_MFA_ENCRYPTION_KEY)
-    // @ts-expect-error slice 51: the config has no OTP secret yet
     expect(config.otpHashSecret).toBe(exampleValues.OTP_HASH_SECRET)
     expect(config.storeCors).toBe(exampleValues.STORE_CORS)
     expect(config.storefrontInternalUrl).toBe(exampleValues.STOREFRONT_INTERNAL_URL)
@@ -658,9 +657,9 @@ describe("the business record (ADR-53)", () => {
 
 // This store's own cases: the rules the backend has today, whose old cases wait for a slice.
 describe("the backend's settings today", () => {
-  it("lists each of the ten missing values in one refusal", () => {
+  it("lists each of the eleven missing values in one refusal", () => {
     const message = refusal({})
-    expect(message.match(/: required$/gm)).toHaveLength(10)
+    expect(message.match(/: required$/gm)).toHaveLength(11)
     expect(message).toContain("- DATABASE_URL: required")
   })
 
@@ -672,6 +671,9 @@ describe("the backend's settings today", () => {
     expect(refusal(developmentValues({ JWT_SECRET: "short" }))).toContain("JWT_SECRET: at least")
     expect(refusal(developmentValues({ REVALIDATE_SECRET: "short" }))).toContain(
       "REVALIDATE_SECRET: at least"
+    )
+    expect(refusal(developmentValues({ OTP_HASH_SECRET: "too-short" }))).toContain(
+      "OTP_HASH_SECRET: at least"
     )
     expect(refusal(developmentValues({ COOKIE_SECRET: "changeme".repeat(6) }))).toContain(
       "COOKIE_SECRET: a placeholder"
@@ -785,6 +787,7 @@ describe("the backend's settings today", () => {
     expect(message).toContain("STORE_CORS: https origins on public hosts in production")
     expect(message).toContain("JWT_SECRET: marked not-for-production")
     expect(message).toContain("REVALIDATE_SECRET: marked not-for-production")
+    expect(message).toContain("OTP_HASH_SECRET: marked not-for-production")
     expect(parseBackendEnv(productionValues(), "run").phase).toBe("run")
   })
 

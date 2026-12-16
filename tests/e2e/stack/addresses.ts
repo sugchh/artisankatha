@@ -14,6 +14,12 @@ export const KEY_FILE = path.join(__dirname, "..", "test-results", "publishable-
 /** The header the backend reads a shopper's address from (ADR 0091). The storefront sets it. */
 export const CLIENT_IP_HEADER = "x-ak-client-ip"
 
+/**
+ * The header the edge sets with a shopper's address, which the storefront forwards (ADR 0091). A
+ * browser that sends one counts against an address of its own, as the edge would count it.
+ */
+export const EDGE_IP_HEADER = "x-ak-edge-ip"
+
 /** An address no other test uses, so Register's limit on tries counts no test against another. */
 export const freshAddress = () =>
   `10.${randomInt(0, 256)}.${randomInt(0, 256)}.${randomInt(1, 255)}`

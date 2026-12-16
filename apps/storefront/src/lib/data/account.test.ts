@@ -5,7 +5,7 @@ import { readSessionToken } from "@/lib/medusa/cookies"
 import { readStore } from "@/lib/medusa/request"
 import { reportFailure } from "@/lib/report"
 
-import { readCustomer, readHeaderAccount } from "./account"
+import { isSignedIn, readCustomer, readHeaderAccount } from "./account"
 
 // The header's account (05 §7.22, 04 E.4.9; ADR-252, ADR-323): what the
 // account link and the menu's account row show, read from the session
@@ -124,5 +124,30 @@ describe("readHeaderAccount", () => {
     expect(header).toEqual({ initial: "A", firstName: "Asha" })
     expect(page?.name).toBe("Asha Das")
     expect(store).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("isSignedIn", () => {
+  it("is no for a visitor without a session, with no backend read", async () => {
+    expect(await isSignedIn()).toBe(false)
+    expect(store).not.toHaveBeenCalled()
+  })
+
+  it("is yes once the backend names the session's customer", async () => {
+    session.mockResolvedValue(signedIn)
+    store.mockResolvedValue(customer("Asha"))
+    expect(await isSignedIn()).toBe(true)
+  })
+
+  it("is no once the backend refuses the session", async () => {
+    session.mockResolvedValue(signedIn)
+    store.mockRejectedValue(new FetchError("Unauthorized", "Unauthorized", 401))
+    expect(await isSignedIn()).toBe(false)
+  })
+
+  it("is no when the read fails otherwise, so the forms stay in reach", async () => {
+    session.mockResolvedValue(signedIn)
+    store.mockRejectedValue(new FetchError("Service Unavailable", "Service Unavailable", 503))
+    expect(await isSignedIn()).toBe(false)
   })
 })

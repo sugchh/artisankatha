@@ -35,6 +35,9 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - The checkout has a header of its own, with the way back to the bag, and says what ordering agrees to.
 - Ordering, on Admin's Store page: the operator pauses it, with the day it reopens, and opens it again. Every page then says so, and nobody can pay.
 - The backend sends email through Amazon SES, each in the store's frame: the mark and the name at its head, and at its foot how to ask, by replying or on WhatsApp. `npx medusa exec ./src/scripts/email-check.ts` sends a check to the address SES sends from. The order and account emails come in their own changes.
+- Register emails a six-digit code before the account is made: "Check your email" names the address, takes the code in one field and offers a new one after a minute, and Change the email goes back to the form. The account is made, and the shopper signed in, only once the code comes back.
+- Forgot your password: Sign in links to a page that emails a link to choose a new password, with the same answer whatever the email. The link works once, within 15 minutes, and Save password signs the shopper in.
+- Sign in, Register and the new password's page have a Show password button inside the password field.
 
 ### Changed
 
@@ -49,15 +52,21 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - Cash on delivery is refused for a bag that holds a piece whose saved facts take no cash, at the checkout and through Medusa's own routes.
 - Newest first means the day a piece's arrival batch arrived, then the day it was entered: a batch's pieces stay together, and a piece in no batch comes after every batch.
 - Crafts of India lists each craft as a row, its photograph beside its words and much smaller: 96 px on a phone and 160 px on a wide screen, in two columns from 1,024 px. All five crafts fit on one screen of a laptop.
+- Register for an email that already has an account links to set a new password.
+- A registration whose code nobody entered no longer holds its email: registering that email again starts afresh, whatever the password.
 
 ### Fixed
 
 - With text at twice its size, no page is wider than a phone's screen.
+- Sign in and Create an account no longer show their forms to a shopper who is already signed in. Each goes on to the page asked for, or to the account, and Back after signing in stays on the account.
 
 ### Security
 
 - A cart's line can no longer be deleted through another cart's address (Medusa 2.23.1).
 - A made-up shop address no longer makes the backend read every piece from Postgres: the backend works each listing out from one copy of the pieces that it keeps in Redis.
+- Saving a new password through its link signs the account out on every other browser and phone.
+- Sign in takes as long for an email with no account as for a wrong password, so its time doesn't say which emails have accounts.
+- Register's code and the password link are kept in no notification row, so neither Admin nor a backup holds them.
 
 ## [0.2.0] - 2026-12-12
 

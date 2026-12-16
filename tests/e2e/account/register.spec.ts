@@ -8,15 +8,22 @@ import {
   expectPageHeading,
   expectTextInsideBoxes,
 } from "../browse/checks"
-import { BACKEND, CLIENT_IP_HEADER, freshAddress } from "../stack/addresses"
+import { codeFor } from "../inbox"
+import { BACKEND, CLIENT_IP_HEADER, EDGE_IP_HEADER, freshAddress } from "../stack/addresses"
 
-// Register's refusals by field (ADR 0088) and its limit on tries (ADR 0091), the store's own
-// cases: the old register.spec.ts reads the emailed code, the security check and Google, and comes
-// with the code in round 3. A password the rule refuses comes back under the password, then an
-// email that has an account under the email, each with the names and the email filled in again,
-// the password empty and the focus on the refused field. Each run registers an email of its own.
+// Register's refusals by field (ADR 0088), its emailed code (ADR 0130) and its limit on tries (ADR
+// 0091), the store's own cases: the old register.spec.ts reads the security check and Google too,
+// and comes with them. A password the rule refuses comes back under the password; the right one
+// goes to the code step, where a wrong code is refused under the field and the emailed one makes
+// the account; then an email that has an account comes back under the email, with a link to set a
+// new password. Each answer keeps the names and the email filled in again, the password empty and
+// the focus on the refused field. Each run registers an email of its own.
 
 const PASSWORD = "quiet-lantern-river"
+
+// Each run's browser at an address of its own, as the edge would name it, so Register's limit on
+// tries counts no run against another (ADR 0091).
+test.use({ extraHTTPHeaders: { [EDGE_IP_HEADER]: freshAddress() } })
 
 async function fill(page: Page, email: string, password: string) {
   const main = page.getByRole("main")
@@ -55,14 +62,34 @@ test("a refused Register answers under the field, with the form filled in again"
   await expect(main.getByLabel("Password", { exact: true })).toHaveValue("")
   await expectAccessible(page)
 
-  // The account is made at once, and Register returns to the page it was asked for.
+  // The right password goes to the code step: a wrong code is refused under the field, and the
+  // emailed one makes the account and returns to the page Register was asked for.
   await main.getByLabel("Password", { exact: true }).fill(PASSWORD)
   await main.getByRole("button", { name: "Create account" }).click()
+  await expect(page).toHaveURL("/register/confirm")
+  await expectPageHeading(page, "Check your email")
+  await expect(main.getByText(lowered)).toBeVisible()
+  await expect(main.getByText("You can ask for a new code in a minute.")).toBeVisible()
+  await expectAccessible(page)
+  const code = await codeFor(lowered)
+  await main.getByLabel("Code").fill(code === "000000" ? "111111" : "000000")
+  await main.getByRole("button", { name: "Confirm email" }).click()
+  await expect(page).toHaveURL("/register/confirm?error=code")
+  await expectRefusedField(
+    page,
+    "Code",
+    "That code is wrong or has expired. Check the email, or ask for a new code."
+  )
+  await expectAccessible(page)
+  await main.getByLabel("Code").fill(code)
+  await main.getByRole("button", { name: "Confirm email" }).click()
   await expectPageHeading(page, /^Your bag/)
 
   // Signed out, a second Register with that email gets the plain answer under the email.
   await page.goto("/account")
   await page.getByRole("button", { name: "Sign out" }).click()
+  // Sign out lands on the home first: Register sends a shopper still signed in on (ADR 0133).
+  await expect(page).toHaveURL("/")
   await page.goto("/register")
   await fill(page, email, PASSWORD)
   await expect(page).toHaveURL("/register?error=account_exists")
@@ -74,6 +101,10 @@ test("a refused Register answers under the field, with the form filled in again"
   await expect(main.getByLabel("Last name")).toHaveValue("Sen")
   await expect(main.getByLabel("Email")).toHaveValue(lowered)
   await expect(main.getByLabel("Password", { exact: true })).toHaveValue("")
+  await expect(main.getByRole("link", { name: "Set a new password" })).toHaveAttribute(
+    "href",
+    "/forgot-password"
+  )
   await expectAccessible(page)
 
   // On a phone with the text at twice its size, the form and its sentences stay inside the screen.

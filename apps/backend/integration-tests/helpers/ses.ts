@@ -14,11 +14,47 @@ export type SentEmail = Readonly<{
   tags: Readonly<Record<string, string>>
 }>
 
+// The fetch of the test's process, kept as this file loads: a suite's stand-in for Razorpay or
+// Shiprocket replaces globalThis.fetch and refuses any address it doesn't expect.
+const realFetch = globalThis.fetch
+
 /** Every message the fake SES took for an address. */
 export async function inbox(address: string): Promise<SentEmail[]> {
   const base = process.env.SES_API_BASE_URL
   if (!base) throw new Error("no fake SES: the HTTP tests' global setup starts it")
-  const response = await fetch(`${base}/sent?to=${encodeURIComponent(address)}`)
+  const response = await realFetch(`${base}/sent?to=${encodeURIComponent(address)}`)
   if (!response.ok) throw new Error(`the fake SES answered ${response.status}`)
   return ((await response.json()) as { messages: SentEmail[] }).messages
+}
+
+/** Waits for a check to hold, asking again every 100 ms, for up to 10 seconds. */
+export async function eventually(check: () => Promise<boolean>, timeoutMs = 10_000): Promise<void> {
+  const until = Date.now() + timeoutMs
+  while (!(await check())) {
+    if (Date.now() > until) throw new Error("waited too long")
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+}
+
+/** The newest message the fake SES took for an address with a subject, once one has come. */
+export async function newestEmail(address: string, subject: string): Promise<SentEmail> {
+  const matching = async () => (await inbox(address)).filter((email) => email.subject === subject)
+  await eventually(async () => (await matching()).length > 0)
+  return (await matching()).at(-1)!
+}
+
+/** The code in the newest code email to an address, as the shopper reads it (ADR 0130). */
+export async function codeIn(address: string): Promise<string> {
+  const { text } = await newestEmail(address, "Your code to finish signing up")
+  const code = text?.match(/\b\d{6}\b/)?.[0]
+  if (!code) throw new Error("the code email carried no code")
+  return code
+}
+
+/** The token in the newest password email's link to an address (ADR 0131). */
+export async function resetTokenIn(address: string): Promise<string> {
+  const { text } = await newestEmail(address, "Your link to set a new password")
+  const link = text?.match(/\/reset-password\/([A-Za-z0-9_.-]+)/)
+  if (!link) throw new Error("the password email carried no link")
+  return link[1]!
 }

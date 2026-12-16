@@ -1,9 +1,17 @@
-import { EMAIL_MAX, NAME_MAX, PASSWORD_HINT, PASSWORD_LENGTH } from "@artisankatha/shared"
+import {
+  EMAIL_CODE,
+  EMAIL_MAX,
+  NAME_MAX,
+  PASSWORD_HINT,
+  PASSWORD_LENGTH,
+} from "@artisankatha/shared"
 import { CircleAlertIcon } from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
+import { redirect } from "next/navigation"
 
-import { rowButton } from "@/components/ui/button-variants"
+import { PasswordField } from "@/components/auth/password-field"
+import { flushLink, rowButton } from "@/components/ui/button-variants"
 import { FieldError } from "@/components/ui/field-error"
 import { idList } from "@/components/ui/form-fields"
 import { inputStyles, labelStyles } from "@/components/ui/input-styles"
@@ -11,6 +19,7 @@ import { Notice } from "@/components/ui/notice"
 import { isName } from "@/lib/account"
 import { register } from "@/lib/actions/register"
 import { safeReturnPath, signInPath } from "@/lib/auth-return-path"
+import { isSignedIn } from "@/lib/data/account"
 import { pageContainer } from "@/lib/layout"
 import { readRegistration } from "@/lib/medusa/cookies"
 import { REGISTER_REFUSALS, firstValue, refusalOf, type RegisterField } from "@/lib/register-form"
@@ -30,14 +39,18 @@ const FIELD = `${inputStyles} mt-2`
 export const instant = false
 
 /**
- * Register: a form for a shopper's names, email and new password, posting to `register`. A refusal
- * comes back by its key in the address and sits under the part of the form it is about, or above
- * the form, and that part takes the focus. The names and the email come back from the
- * registration cookie, the password never (ADR 0088).
+ * Register: a form for a shopper's names, email and new password, posting to `register`, which
+ * emails a code to confirm the address (ADR 0130). A refusal comes back by its key in the address
+ * and sits under the part of the form it is about, or above the form, and that part takes the
+ * focus. The names and the email come back from the registration cookie, the password never (ADR
+ * 0088). An email that has an account links to a new password (ADR 0131).
  */
 export default async function RegisterPage({ searchParams }: Props) {
-  const [query, registration] = await Promise.all([searchParams, readRegistration()])
+  const reads = [searchParams, readRegistration(), isSignedIn()] as const
+  const [query, registration, signedIn] = await Promise.all(reads)
   const returnTo = safeReturnPath(firstValue(query.next))
+  // A shopper Medusa already names goes on to the page asked for, or to the account (ADR 0133).
+  if (signedIn) redirect(returnTo)
   const refusal = refusalOf(REGISTER_REFUSALS, query.error)
   const answer = refusal ? REGISTER_REFUSALS[refusal] : null
   const errorOf = (part: RegisterField | null) =>
@@ -136,27 +149,33 @@ export default async function RegisterPage({ searchParams }: Props) {
               className={FIELD}
             />
             {emailError ? <FieldError id="register-email-error">{emailError}</FieldError> : null}
+            {refusal === "account_exists" ? (
+              <p className="mt-1 flex flex-wrap gap-x-4">
+                <Link href={signInPath(returnTo)} className={flushLink}>
+                  Sign in
+                </Link>
+                <Link href="/forgot-password" className={flushLink}>
+                  Set a new password
+                </Link>
+              </p>
+            ) : null}
           </div>
           <div>
             <label htmlFor="register-password" className={labelStyles}>
               Password
             </label>
-            <input
+            <PasswordField
               id="register-password"
-              name="password"
-              type="password"
               autoComplete="new-password"
-              required
               minLength={PASSWORD_LENGTH.min}
               maxLength={PASSWORD_LENGTH.max}
               autoFocus={focus === "password"}
-              aria-invalid={invalid.password || undefined}
-              aria-describedby={idList(
+              invalid={invalid.password}
+              describedBy={idList(
                 failed && "register-failed",
                 "register-password-hint",
                 passwordError && "register-password-error"
               )}
-              className={FIELD}
             />
             <p id="register-password-hint" className="mt-2 text-small text-dust">
               {PASSWORD_HINT}
@@ -165,9 +184,16 @@ export default async function RegisterPage({ searchParams }: Props) {
               <FieldError id="register-password-error">{passwordError}</FieldError>
             ) : null}
           </div>
-          <button type="submit" className={rowButton()}>
-            Create account
-          </button>
+          <div className="flex flex-col gap-3">
+            <button type="submit" className={rowButton()}>
+              Create account
+            </button>
+            <p className="text-small text-dust">
+              We&apos;ll email you a{" "}
+              <span className="whitespace-nowrap">{EMAIL_CODE.digits}-digit</span> code to confirm
+              the address.
+            </p>
+          </div>
         </form>
         <p>
           Already have an account? <Link href={signInPath(returnTo)}>Sign in</Link>

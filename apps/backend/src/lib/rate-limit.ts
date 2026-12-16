@@ -25,6 +25,9 @@ export const RATE_LIMITS = {
   "sign_in:email": { limit: 5, windowMs: 15 * 60_000 },
   "account_request:ip": { limit: 10, windowMs: 60 * 60_000 },
   "account_request:email": { limit: 10, windowMs: 60 * 60_000 },
+  // Every try at an emailed code, right or wrong, for one email, whichever sign-in it registered
+  // (ADR 0130): a new Register makes a new sign-in, and so new tries at its code.
+  "code_confirm:email": { limit: 10, windowMs: 60 * 60_000 },
 } as const satisfies Record<string, { limit: number; windowMs: number }>
 
 export type RateLimitScope = keyof typeof RATE_LIMITS
@@ -33,12 +36,14 @@ type PathIdScope = Extract<RateLimitScope, `${string}:cart`>
 
 /**
  * What the limiter needs from its store: count one hit on a key inside a window, and say how many
- * milliseconds the window has left; and, for a sign-in that worked, take one hit back or drop a
- * key. Redis is the store below; a test passes one of its own.
+ * milliseconds the window has left; read a key's count; and, for a sign-in that worked or a
+ * password saved, take hits back or drop a key. Redis is the store below; a test passes one of its
+ * own.
  */
 export interface RateLimitCounter {
   hit(key: string, windowMs: number): Promise<{ count: number; ttlMs: number }>
-  unhit(key: string, windowMs: number): Promise<void>
+  count(key: string): Promise<number>
+  unhit(key: string, windowMs: number, hits?: number): Promise<void>
   clear(key: string): Promise<void>
 }
 
@@ -94,10 +99,13 @@ export function redisCounter(redis: Redis): RateLimitCounter {
       })
       return { count, ttlMs }
     },
-    // A window that ended between the hit and its take-back leaves a count of -1. It gets an
+    async count(key) {
+      return Number((await redis.get(key)) ?? 0)
+    },
+    // A window that ended between the hit and its take-back leaves a count below 0. It gets an
     // expiry too, so no key outlives a window.
-    async unhit(key, windowMs) {
-      await redis.multi().decr(key).pexpire(key, windowMs, "NX").exec()
+    async unhit(key, windowMs, hits = 1) {
+      await redis.multi().decrby(key, hits).pexpire(key, windowMs, "NX").exec()
     },
     async clear(key) {
       await redis.del(key)
@@ -170,6 +178,30 @@ export async function forgetSignIn(
       rateLimitKey("sign_in:ip", ipSubject(clientIp(req))),
       RATE_LIMITS["sign_in:ip"].windowMs
     ),
+  ])
+}
+
+/**
+ * A password saved through its link (ADR 0131): the email's Sign in failures are cleared, and the
+ * address that saved it takes back as many of its own as the email had, at most what it holds. A
+ * shopper locked out by wrong guesses then signs in with the new password at once, while an address
+ * that guessed at other accounts keeps those guesses: saving a password of its own buys it none.
+ */
+export async function clearSignInLimits(
+  req: Pick<MedusaRequest, "headers">,
+  email: string,
+  counter: RateLimitCounter = redisCounter(redisClient())
+): Promise<void> {
+  const emailKey = rateLimitKey("sign_in:email", email)
+  const ipKey = rateLimitKey("sign_in:ip", ipSubject(clientIp(req)))
+  const [emailFailures, ipTries] = await Promise.all([
+    counter.count(emailKey),
+    counter.count(ipKey),
+  ])
+  const hits = Math.min(emailFailures, ipTries)
+  await Promise.all([
+    counter.clear(emailKey),
+    hits > 0 ? counter.unhit(ipKey, RATE_LIMITS["sign_in:ip"].windowMs, hits) : undefined,
   ])
 }
 

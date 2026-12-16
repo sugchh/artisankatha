@@ -4,7 +4,7 @@ import { z } from "zod"
 import { isToken, sessionCookie } from "@/lib/account"
 import { cartCookie, isCartId } from "@/lib/bag"
 import { env } from "@/lib/env"
-import { typedEmailCookie } from "@/lib/password-form"
+import { resetTokenCookie, typedEmailCookie } from "@/lib/password-form"
 import { registrationCookie } from "@/lib/register-form"
 
 /** The open cart's id from the shopper's cookie, or null when the cookie holds no cart id. */
@@ -70,16 +70,23 @@ export async function clearSession(): Promise<void> {
     sessionCookie(site),
     cartCookie(site),
     registrationCookie(site),
-    typedEmailCookie(site)
+    typedEmailCookie(site),
+    resetTokenCookie(site)
   )
 }
 
-/** What Register keeps of a posted form: the names and email as typed, and the page to return to. */
+/**
+ * What Register keeps of a posted form: the names and email as typed, and the page to return to.
+ * Once Medusa has the sign-in, its token too, which the code step confirms the code under, and
+ * when the last code went, in seconds, which the step's countdown runs from (ADR 0130).
+ */
 const Registration = z.object({
   first_name: z.string(),
   last_name: z.string(),
   email: z.string(),
   next: z.string(),
+  token: z.string().optional(),
+  sent_at: z.number().optional(),
 })
 
 export type Registration = z.infer<typeof Registration>
@@ -125,4 +132,26 @@ export async function readTypedEmail(): Promise<string | undefined> {
 /** Drops the typed email, once the shopper is signed in. Only a Server Function can. */
 export async function clearTypedEmail(): Promise<void> {
   await drop(typedEmailCookie(env().public.siteUrl))
+}
+
+/**
+ * Keeps a password link's token for its 15 minutes, once the link has been opened, so the address
+ * bar, the history and any page's referrer never hold it (ADR 0131). Only a route handler can.
+ */
+export async function writeResetToken(token: string): Promise<void> {
+  const { name, options } = resetTokenCookie(env().public.siteUrl)
+  const jar = await cookies()
+  jar.set(name, token, options)
+}
+
+/** The password link's token this browser opened, or undefined for none. */
+export async function readResetToken(): Promise<string | undefined> {
+  const jar = await cookies()
+  const token = jar.get(resetTokenCookie(env().public.siteUrl).name)?.value
+  return token && isToken(token) ? token : undefined
+}
+
+/** Drops the password link's token, once it is spent or refused. Only a Server Function can. */
+export async function clearResetToken(): Promise<void> {
+  await drop(resetTokenCookie(env().public.siteUrl))
 }

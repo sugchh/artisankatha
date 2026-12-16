@@ -68,8 +68,17 @@ export {
   passwordProblem,
   type PasswordProblem,
 } from "./auth"
-export { RegisterBody, type RegisterBodyOutput } from "./contracts/registration"
-export { SignInBody, type SignInBodyOutput } from "./contracts/password"
+export { EMAIL_CODE, RegisterBody, type RegisterBodyOutput } from "./contracts/registration"
+export {
+  NewPasswordBody,
+  PASSWORD_LINK_MINUTES,
+  PasswordResetBody,
+  RESET_LINK_PATH,
+  SignInBody,
+  type NewPasswordBodyOutput,
+  type PasswordResetBodyOutput,
+  type SignInBodyOutput,
+} from "./contracts/password"
 export { PaymentAttemptBody, type PaymentAttemptAnswer } from "./contracts/payment-attempt"
 export {
   PincodeQuery,

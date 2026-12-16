@@ -1,11 +1,12 @@
 import { CircleAlertIcon, InfoIcon } from "lucide-react"
 import Link from "next/link"
+import { redirect } from "next/navigation"
 
 import { SignInForm } from "@/components/auth/sign-in-form"
 import { rowButton } from "@/components/ui/button-variants"
 import { Notice } from "@/components/ui/notice"
 import { registerPath, safeReturnPath, sessionEndedIn } from "@/lib/auth-return-path"
-import { readSession } from "@/lib/data/session"
+import { isSignedIn } from "@/lib/data/account"
 import { readTypedEmail } from "@/lib/medusa/cookies"
 import { SESSION_ENDED_NOTICE, SIGN_IN_REFUSALS } from "@/lib/password-form"
 import { firstValue, refusalOf } from "@/lib/register-form"
@@ -17,7 +18,8 @@ import { firstValue, refusalOf } from "@/lib/register-form"
 // (the old store's Issue 406), since a new shopper arrives there mid-purchase. A refusal comes
 // back in the address by its key: a line under the field it is about, or a notice above the form,
 // with the email filled in again and the password never. Once /login/ended has dropped a session
-// Medusa refused, an information notice above the form says so (ADR 0094).
+// Medusa refused, an information notice above the form says so (ADR 0094). A shopper already
+// signed in never sees the form: the page sends them where Sign in would have (ADR 0133).
 
 /**
  * The heading and its line: checking out's when Checkout sent the shopper here, else what an
@@ -32,14 +34,16 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>
 
 /** Sign in's column, read at request time from the address and the cookies. */
 export async function SignInChoice({ searchParams }: { searchParams: SearchParams }) {
-  const reads = [searchParams, readTypedEmail(), readSession()] as const
-  const [query, typedEmail, session] = await Promise.all(reads)
+  const reads = [searchParams, readTypedEmail(), isSignedIn()] as const
+  const [query, typedEmail, signedIn] = await Promise.all(reads)
+  const returnTo = safeReturnPath(firstValue(query.next))
+  // A shopper Medusa already names goes on to the page asked for, or to the account (ADR 0133).
+  if (signedIn) redirect(returnTo)
   const refusal = refusalOf(SIGN_IN_REFUSALS, query.error)
   const answer = refusal ? SIGN_IN_REFUSALS[refusal] : null
-  // The session's end shows only without a refusal and while nobody is signed in, so a link that
-  // carries it can't tell a signed-in shopper otherwise.
-  const ended = !refusal && sessionEndedIn(query) && !session
-  const returnTo = safeReturnPath(firstValue(query.next))
+  // The session's end shows only without a refusal. A signed-in shopper never gets this far, so a
+  // link that carries it can't tell them otherwise.
+  const ended = !refusal && sessionEndedIn(query)
   const checkingOut = returnTo === "/checkout"
   const heading = checkingOut ? HEADINGS.checkout : HEADINGS.plain
   const registerHref = registerPath(returnTo)

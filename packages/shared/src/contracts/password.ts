@@ -1,14 +1,36 @@
 import { z } from "zod"
 
-import { normalizeEmail } from "../auth"
+import { isEmail, normalizeEmail } from "../auth"
 
 // Sign in's body, as the backend parses it before any password is checked (ADR 0093). The email
 // comes out trimmed and in lower case, as Register keeps it, so one address counts as one email
 // in the limit and finds one sign-in. The password stays as typed: its spaces are part of it.
-// Forgot and Reset join this file with slice 53.
 export const SignInBody = z.object({
   email: z.string().transform(normalizeEmail).pipe(z.string().min(1)),
   password: z.string(),
 })
 
 export type SignInBodyOutput = z.output<typeof SignInBody>
+
+// Forgot's body on the store's own reset route at Medusa's path (ADR 0131): the email a link is
+// asked for, lowercased as Register keeps it, so the request finds the one sign-in. The answer is
+// the same whatever the email.
+export const PasswordResetBody = z.object({
+  identifier: z
+    .string()
+    .transform(normalizeEmail)
+    .refine(isEmail, "Enter an email, like name@example.com."),
+})
+
+export type PasswordResetBodyOutput = z.output<typeof PasswordResetBody>
+
+// Reset's body on the store's own save route: the new password as typed. The email is the link's.
+export const NewPasswordBody = z.object({ password: z.string() })
+
+export type NewPasswordBodyOutput = z.output<typeof NewPasswordBody>
+
+/** How long a password link works: Medusa's reset token lives 15 minutes. */
+export const PASSWORD_LINK_MINUTES = 15
+
+/** The storefront's page a password link opens. The token follows it as one more segment. */
+export const RESET_LINK_PATH = "/reset-password"

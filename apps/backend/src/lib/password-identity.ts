@@ -1,0 +1,99 @@
+import { getAuthContextFromJwtToken, type MedusaRequest } from "@medusajs/framework/http"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { EMAIL_CODE } from "@artisankatha/shared"
+
+// An email's password sign-in, as the account routes weigh it (ADR 0130), and the token a request
+// carries. Emailpass keys its sign-in by the email itself, which every route lowercases first, so
+// one lookup finds it. A sign-in with an account, an Admin user or a confirmed code holds its email
+// for good. One with none of the three is a registration nobody finished, and the next Register of
+// that email replaces it.
+
+export type PasswordIdentity = Readonly<{
+  auth_identity_id: string
+  /** The shopper's account it signs in to, once there is one. */
+  customer_id: string | undefined
+  /** The Admin user it signs in to, when the email is the Admin's. */
+  user_id: string | undefined
+  /** Whether its emailed code was ever confirmed. */
+  confirmed: boolean
+}>
+
+const named = (value: unknown) => (typeof value === "string" && value ? value : undefined)
+
+/** The password sign-in registered with an email, if any. */
+export async function passwordIdentityOf(
+  container: MedusaContainer,
+  email: string
+): Promise<PasswordIdentity | null> {
+  const auth = container.resolve(Modules.AUTH)
+  const [login] = await auth.listProviderIdentities(
+    { provider: "emailpass", entity_id: email },
+    { relations: ["auth_identity"] }
+  )
+  if (!login?.auth_identity) return null
+  // The emailed code's rows alone: Medusa has a provider of its own, which the store never offers.
+  const verifications = await auth.listAuthVerifications({
+    auth_identity_id: login.auth_identity.id,
+    entity_id: email,
+    entity_type: EMAIL_CODE.entity_type,
+    code_provider: EMAIL_CODE.provider,
+  })
+  const names = login.auth_identity.app_metadata ?? {}
+  return {
+    auth_identity_id: login.auth_identity.id,
+    customer_id: named(names.customer_id),
+    user_id: named(names.user_id),
+    confirmed: verifications.some((verification) => Boolean(verification.verified_at)),
+  }
+}
+
+/** Whether a sign-in holds its email for good: an account, the Admin's, or a confirmed code. */
+export function holdsItsEmail(identity: PasswordIdentity): boolean {
+  return Boolean(identity.customer_id || identity.user_id || identity.confirmed)
+}
+
+/** The lock every account route takes for an email, so two tabs can't interleave on it. */
+export async function underEmailLock<T>(
+  container: MedusaContainer,
+  email: string,
+  job: () => Promise<T>
+): Promise<T> {
+  return container
+    .resolve(Modules.LOCKING)
+    .execute(`customer-email:${email}`, job, { timeout: EMAIL_LOCK_SECONDS })
+}
+
+/** How long an account route waits for an email's lock, in seconds. */
+const EMAIL_LOCK_SECONDS = 10
+
+/**
+ * The claims of a request's bearer token for a kind of account, its signature and expiry checked as
+ * Medusa checks them, or null for none. A middleware reads it here whether or not Medusa's own
+ * check on the route has run yet.
+ */
+export function bearerClaims(
+  req: Pick<MedusaRequest, "headers" | "scope">,
+  actorType = "customer"
+): Readonly<Record<string, unknown>> | null {
+  const { http } = req.scope.resolve(ContainerRegistrationKeys.CONFIG_MODULE).projectConfig
+  return getAuthContextFromJwtToken(
+    req.headers.authorization,
+    http.jwtSecret as string,
+    ["bearer"],
+    [actorType],
+    http.jwtPublicKey,
+    http.jwtVerifyOptions ?? http.jwtOptions
+  ) as Readonly<Record<string, unknown>> | null
+}
+
+/** The email a sign-in registered with: its emailpass login's own, or undefined for none. */
+export async function registeredEmailOf(
+  container: MedusaContainer,
+  authIdentityId: string
+): Promise<string | undefined> {
+  const [login] = await container
+    .resolve(Modules.AUTH)
+    .listProviderIdentities({ provider: "emailpass", auth_identity_id: authIdentityId })
+  return login?.entity_id
+}

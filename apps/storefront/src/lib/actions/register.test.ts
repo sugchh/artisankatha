@@ -8,28 +8,27 @@ import {
   readRegistration,
   writeRegistration,
   writeSessionToken,
+  writeTypedEmail,
   type Registration,
 } from "@/lib/medusa/cookies"
-import { finishRegistration, startRegistration } from "@/lib/register"
-// @ts-expect-error slice 51: Register has no emailed code yet
-import { confirmEmailCode } from "@/lib/register"
-// @ts-expect-error slice 51: Register has no emailed code yet
-import { sendEmailCode } from "@/lib/register"
+import {
+  confirmEmailCode,
+  finishRegistration,
+  sendEmailCode,
+  startRegistration,
+} from "@/lib/register"
 import { reportFailure } from "@/lib/report"
 import { moveBagToCustomer } from "@/lib/sign-in"
 
-import { register } from "./register"
-// @ts-expect-error slice 51: Register has no emailed code yet
-import { confirmCode } from "./register"
-// @ts-expect-error slice 51: Register has no emailed code yet
-import { resendCode } from "./register"
+import { confirmCode, register, resendCode } from "./register"
 
-// Register's Server Function with the Medusa calls and the cookies stubbed (ADR 0088). The old
-// actions/register.test.ts comes whole. Its two cases of a form refused before any call run. Its
-// cases of the emailed code wait for the code (slice 51 in round 3), the answer by how an account
-// signs in for Google (slice 54), and the refused security check for Turnstile (slice 55). Its
-// stub of lib/sign-in, which moves the bag after the code, came back with Sign in's lesson 87. The
-// store's own cases make the account at once, answer a taken email and report a failure.
+// Register's Server Functions with the Medusa calls and the cookies stubbed (ADR 0088, ADR 0130).
+// The old actions/register.test.ts comes whole. Its cases of a form refused before any call run,
+// and since lesson 118 its cases of the emailed code. Its first case waits for the security check
+// (slice 55), whose token it sends, as do its cases of the answer by how an account signs in for
+// Google (slice 54) and of the refused security check. Its stub of lib/sign-in, which moves the
+// bag after the code, came back with Sign in's lesson 87. The store's own cases register without
+// the security check, answer a taken email and report a failure.
 
 // The action reads Medusa's refusals through the request wrapper, which is server-only.
 vi.mock("server-only", () => ({}))
@@ -43,6 +42,7 @@ vi.mock("@/lib/medusa/cookies", () => ({
   writeRegistration: vi.fn(),
   clearRegistration: vi.fn(),
   writeSessionToken: vi.fn(),
+  writeTypedEmail: vi.fn(),
 }))
 vi.mock("@/lib/register", () => ({
   startRegistration: vi.fn(),
@@ -94,14 +94,13 @@ beforeEach(() => {
   vi.mocked(finishRegistration).mockResolvedValue("customer-token")
   vi.mocked(readRegistration).mockResolvedValue({
     ...KEPT,
-    // @ts-expect-error slice 51: a registration keeps no token yet
     token: "registration-token",
     sent_at: NOW.getTime() / 1000 - 120,
   })
 })
 
 describe("register", () => {
-  it.skip("slice 51: registers the lowercased email with the password as typed, emails the code and goes to the code step", async () => {
+  it.skip("slice 55: registers the lowercased email with the password as typed, emails the code and goes to the code step", async () => {
     const path = await redirectOf(register(filled()))
 
     expect(startRegistration).toHaveBeenCalledWith({
@@ -172,9 +171,8 @@ describe("register", () => {
     expect(reportFailure).toHaveBeenCalledWith("register_failed", failure)
   })
 
-  it.skip("slice 51: goes on to the code step when the code email fails, where a new one can be sent", async () => {
+  it("goes on to the code step when the code email fails, where a new one can be sent", async () => {
     vi.mocked(sendEmailCode).mockRejectedValueOnce(
-      // @ts-expect-error slice 50: the shared package has no security_email_unavailable code yet
       refusal(503, customerMessage("security_email_unavailable"))
     )
 
@@ -185,26 +183,27 @@ describe("register", () => {
   })
 })
 
-describe("register at once", () => {
-  it("makes the account, signs the shopper in and returns to the page asked for, dropping what it kept", async () => {
+describe("register, the store's own", () => {
+  it("registers the lowercased email with the password as typed, emails the code and goes to the code step, making no account yet", async () => {
     const path = await redirectOf(register(filled()))
 
     expect(startRegistration).toHaveBeenCalledWith({
       email: "asha.sen@example.com",
       password: " quiet lantern river ",
     })
-    expect(finishRegistration).toHaveBeenCalledWith("registration-token", {
-      email: "asha.sen@example.com",
-      first_name: "Asha",
-      last_name: "Sen",
+    expect(sendEmailCode).toHaveBeenCalledWith("registration-token", "asha.sen@example.com")
+    expect(writeRegistration).toHaveBeenLastCalledWith({
+      ...KEPT,
+      token: "registration-token",
+      sent_at: NOW.getTime() / 1000,
     })
-    expect(writeSessionToken).toHaveBeenCalledWith("customer-token")
-    expect(clearRegistration).toHaveBeenCalled()
-    expect(path).toBe("/checkout")
+    expect(finishRegistration).not.toHaveBeenCalled()
+    expect(writeSessionToken).not.toHaveBeenCalled()
+    expect(path).toBe("/register/confirm")
   })
 
-  // The backend answers account_exists; Medusa's own 401 still answers a registration left
-  // half-made, when another password comes (ADR 0089).
+  // The backend answers account_exists; Medusa's own 401 answers two registrations of one email at
+  // once (ADR 0130).
   it.each([
     [409, customerMessage("account_exists")],
     [401, "Identity with email already exists"],
@@ -215,8 +214,10 @@ describe("register at once", () => {
       "/register?error=account_exists&next=%2Fcheckout"
     )
     expect(writeRegistration).toHaveBeenCalledWith(KEPT)
-    expect(finishRegistration).not.toHaveBeenCalled()
+    expect(sendEmailCode).not.toHaveBeenCalled()
     expect(reportFailure).not.toHaveBeenCalled()
+    // Set a new password opens Forgot with the email in it (ADR 0131).
+    expect(writeTypedEmail).toHaveBeenCalledWith("asha.sen@example.com")
   })
 
   it("says to wait above the form when Register's limit refuses, keeping what was typed, and reports nothing", async () => {
@@ -226,7 +227,7 @@ describe("register at once", () => {
 
     expect(await redirectOf(register(filled()))).toBe("/register?error=wait&next=%2Fcheckout")
     expect(writeRegistration).toHaveBeenCalledWith(KEPT)
-    expect(finishRegistration).not.toHaveBeenCalled()
+    expect(sendEmailCode).not.toHaveBeenCalled()
     expect(reportFailure).not.toHaveBeenCalled()
   })
 
@@ -240,17 +241,25 @@ describe("register at once", () => {
 
   it("reports a failure nobody refused, keeps the shopper signed out, and says so above the form", async () => {
     const failure = new Error("backend down")
-    vi.mocked(finishRegistration).mockRejectedValueOnce(failure)
+    vi.mocked(startRegistration).mockRejectedValueOnce(failure)
 
     expect(await redirectOf(register(filled({ next: "" })))).toBe("/register?error=failed")
     expect(reportFailure).toHaveBeenCalledWith("register_failed", failure)
     expect(writeSessionToken).not.toHaveBeenCalled()
     expect(clearRegistration).not.toHaveBeenCalled()
   })
+
+  it("goes on to the code step when the code email fails for a reason nobody gave, and reports it", async () => {
+    const failure = new Error("backend down")
+    vi.mocked(sendEmailCode).mockRejectedValueOnce(failure)
+
+    expect(await redirectOf(register(filled()))).toBe("/register/confirm?error=failed")
+    expect(reportFailure).toHaveBeenCalledWith("email_code_failed", failure)
+  })
 })
 
 describe("confirmCode", () => {
-  it.skip("slice 51: confirms the code, makes the account, signs the shopper in, moves the bag and returns to where Register started", async () => {
+  it("confirms the code, makes the account, signs the shopper in, moves the bag and returns to where Register started", async () => {
     const path = await redirectOf(confirmCode(form({ code: " 482913 " })))
 
     expect(confirmEmailCode).toHaveBeenCalledWith("registration-token", "482913")
@@ -264,9 +273,8 @@ describe("confirmCode", () => {
     expect(path).toBe("/checkout")
   })
 
-  it.skip("slice 51: sends a wrong or expired code back to the code step, and makes no account", async () => {
+  it("sends a wrong or expired code back to the code step, and makes no account", async () => {
     vi.mocked(confirmEmailCode).mockRejectedValueOnce(
-      // @ts-expect-error slice 51: the shared package has no verification_required code yet
       refusal(403, customerMessage("verification_required"))
     )
 
@@ -277,14 +285,14 @@ describe("confirmCode", () => {
     expect(writeSessionToken).not.toHaveBeenCalled()
   })
 
-  it.skip("slice 51: starts again without a registration to confirm", async () => {
+  it("starts again without a registration to confirm", async () => {
     vi.mocked(readRegistration).mockResolvedValueOnce({ ...KEPT })
 
     expect(await redirectOf(confirmCode(form({ code: "482913" })))).toBe("/register")
     expect(confirmEmailCode).not.toHaveBeenCalled()
   })
 
-  it.skip("slice 51: keeps the shopper signed in when the bag cannot move, and reports it", async () => {
+  it("keeps the shopper signed in when the bag cannot move, and reports it", async () => {
     const failure = new Error("cart gone")
     vi.mocked(moveBagToCustomer).mockRejectedValueOnce(failure)
 
@@ -294,7 +302,7 @@ describe("confirmCode", () => {
 })
 
 describe("resendCode", () => {
-  it.skip("slice 51: sends a new code and restarts the countdown", async () => {
+  it("sends a new code and restarts the countdown", async () => {
     const path = await redirectOf(resendCode())
 
     expect(sendEmailCode).toHaveBeenCalledWith("registration-token", "asha.sen@example.com")
@@ -306,12 +314,11 @@ describe("resendCode", () => {
     expect(path).toBe("/register/confirm?sent=1")
   })
 
-  it.skip("slice 51: says to wait when the code was sent too recently, or that the email could not go", async () => {
+  it("says to wait when the code was sent too recently, or that the email could not go", async () => {
     vi.mocked(sendEmailCode).mockRejectedValueOnce(refusal(429, customerMessage("rate_limited")))
     expect(await redirectOf(resendCode())).toBe("/register/confirm?error=wait")
 
     vi.mocked(sendEmailCode).mockRejectedValueOnce(
-      // @ts-expect-error slice 50: the shared package has no security_email_unavailable code yet
       refusal(503, customerMessage("security_email_unavailable"))
     )
     expect(await redirectOf(resendCode())).toBe("/register/confirm?error=email_unavailable")

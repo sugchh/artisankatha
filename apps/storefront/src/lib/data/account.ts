@@ -63,6 +63,19 @@ export const readCustomer = cache(async (): Promise<Customer | null> => {
   return { id: customer.id, email: customer.email, name, firstName, lastName, phone }
 })
 
+/**
+ * Whether Medusa names the shopper the session is for: Sign in and Register send that shopper on
+ * (ADR 0133). A read that fails counts as signed out, so the forms stay in reach while Medusa
+ * doesn't answer. The header reports that failure, from the same read.
+ */
+export async function isSignedIn(): Promise<boolean> {
+  try {
+    return (await readCustomer()) !== null
+  } catch {
+    return false
+  }
+}
+
 /** An address of the account, as Medusa's customer routes answer it. */
 const CustomerAddress = StoreAddress.extend({ id: z.string(), is_default_shipping: z.boolean() })
 

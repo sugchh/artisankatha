@@ -6,7 +6,7 @@ import {
   expectPageHeading,
   expectTextInsideBoxes,
 } from "../browse/checks"
-import { registerCiShopper } from "../ci-shopper"
+import { registerCiShopper, signInCiShopper } from "../ci-shopper"
 import { BACKEND, STOREFRONT } from "../stack/addresses"
 
 // Sign in's way back (ADR 0092), the store's own case: the old account.spec.ts reads Google and
@@ -15,7 +15,8 @@ import { BACKEND, STOREFRONT } from "../stack/addresses"
 // password comes back under the password with the email filled in again, and the right one
 // returns to the checkout with the bag. Each run registers a shopper of its own. Every page that
 // needs the shopper goes through /login/ended, which drops a session Medusa refuses and keeps the
-// bag (ADR 0094).
+// bag (ADR 0094). A shopper already signed in never sees Sign in or Register: each sends them on,
+// and Sign out brings both forms back (ADR 0133).
 
 const PIECE = "/products/sky-blue-floral-diary"
 
@@ -49,10 +50,10 @@ test("Checkout sends a shopper who isn't signed in to Sign in, which returns to 
 
   // A wrong password comes back under the password, with the email filled in again in lower case.
   await main.getByLabel("Email").fill(shopper.email.toUpperCase())
-  await main.getByLabel("Password").fill("not the password")
+  await main.getByLabel("Password", { exact: true }).fill("not the password")
   await main.getByRole("button", { name: "Sign in" }).click()
   await expect(page).toHaveURL("/login?error=invalid_credentials&next=%2Fcheckout")
-  const password = main.getByLabel("Password")
+  const password = main.getByLabel("Password", { exact: true })
   await expect(password).toBeFocused()
   await expect(password).toHaveAttribute("aria-invalid", "true")
   await expect(password).toHaveAccessibleDescription(
@@ -117,7 +118,7 @@ test("A session Medusa refuses goes through /login/ended to Sign in, which says 
 
   // Signing in again comes back to the account.
   await main.getByLabel("Email").fill(shopper.email)
-  await main.getByLabel("Password").fill(shopper.password)
+  await main.getByLabel("Password", { exact: true }).fill(shopper.password)
   await main.getByRole("button", { name: "Sign in" }).click()
   await expect(page).toHaveURL("/account")
   await expectPageHeading(page, "Your account")
@@ -135,9 +136,77 @@ test("A shopper who opens the account signed out comes back to it once signed in
   await page.goto("/account")
   await expect(page).toHaveURL("/login")
   await main.getByLabel("Email").fill(shopper.email)
-  await main.getByLabel("Password").fill(shopper.password)
+  await main.getByLabel("Password", { exact: true }).fill(shopper.password)
   await main.getByRole("button", { name: "Sign in" }).click()
 
   await expect(page).toHaveURL("/account")
   await expectPageHeading(page, "Your account")
+})
+
+test("A signed-in shopper never sees Sign in or Create an account: each goes on to the page asked for, or to the account", async ({
+  page,
+  request,
+}) => {
+  const shopper = await registerCiShopper(request)
+  const main = page.getByRole("main")
+
+  await page.goto("/register")
+  await main.getByRole("link", { name: "Sign in", exact: true }).click()
+  await expect(page).toHaveURL("/login")
+  // Next.js keeps Register in the document, hidden, with its own Email (ADR 0048).
+  await main.getByLabel("Email").filter({ visible: true }).fill(shopper.email)
+  await main
+    .getByLabel("Password", { exact: true })
+    .filter({ visible: true })
+    .fill(shopper.password)
+  await main.getByRole("button", { name: "Sign in" }).click()
+  await expect(page).toHaveURL("/account")
+
+  // Back passes the two forms the shopper came through, Sign in then Register, and stays on the
+  // account.
+  await page.goBack()
+  await expect(page).toHaveURL("/account")
+  await page.goBack()
+  await expect(page).toHaveURL("/account")
+  await expectPageHeading(page, "Your account")
+
+  const ways = [
+    ["/login", "/account"],
+    ["/register", "/account"],
+    ["/login?next=%2Fbag", "/bag"],
+    ["/register?next=%2Fbag", "/bag"],
+  ] as const
+  for (const [path, landing] of ways) {
+    await page.goto(path)
+    await expect(page).toHaveURL(landing)
+  }
+
+  // Forgot stays open: a shopper who is signed in may still want a new password.
+  await page.goto("/forgot-password")
+  await expectPageHeading(page, "Forgot your password?")
+})
+
+// The router keeps a page's redirect (ADR 0094), so Sign in, once it has sent a signed-in shopper
+// on in the page, must show its form again after Sign out.
+test("After Sign out, Sign in and Create an account show their forms again, though Sign in had sent the shopper on", async ({
+  page,
+  context,
+}) => {
+  await signInCiShopper(context)
+  const main = page.getByRole("main")
+
+  await page.goto("/forgot-password")
+  await main.getByRole("link", { name: "Back to sign in" }).click()
+  await expect(page).toHaveURL("/account")
+  await main.getByRole("button", { name: "Sign out" }).click()
+  await expect(page).toHaveURL("/")
+
+  await page.getByRole("banner").getByRole("link", { name: "Sign in", exact: true }).click()
+  await expect(page).toHaveURL("/login")
+  await expectPageHeading(page, "Sign in")
+  await expect(main.getByRole("button", { name: "Sign in" })).toBeVisible()
+  await main.getByRole("link", { name: "Create an account" }).click()
+  await expect(page).toHaveURL("/register")
+  await expectPageHeading(page, "Create an account")
+  await expect(main.getByRole("button", { name: "Create account" })).toBeVisible()
 })

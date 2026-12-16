@@ -5,7 +5,6 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import {
   CLIENT_IP_HEADER,
-  // @ts-expect-error slice 51: the shared package has no emailed code yet
   EMAIL_CODE,
   PASSWORD_PROBLEMS,
   // @ts-expect-error slice 55: the shared package has no security check yet
@@ -13,9 +12,13 @@ import {
   customerMessage,
 } from "@artisankatha/shared"
 
+import Redis from "ioredis"
+
 import { config } from "../../src/config/env"
 import { setupStore } from "../../src/scripts/setup-store"
 import { createOperator } from "../helpers/admin"
+import { codeIn, eventually, inbox } from "../helpers/ses"
+import { accountHolder } from "../helpers/shopper"
 
 jest.setTimeout(300_000)
 
@@ -46,6 +49,7 @@ type Api = Readonly<{
 const claimsOf = (token: string) =>
   JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString("utf8")) as {
     actor_id: string
+    auth_identity_id: string
   }
 
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` })
@@ -70,8 +74,8 @@ medusaIntegrationTestRunner({
       const quietly = { validateStatus: () => true }
 
       /** Medusa's native register behind the store's middleware: the answer, a token on success. */
-      // @ts-expect-error slice 55: no security check yet
-      const register = (email: string, password = PASSWORD, token: string | null = PASSING_TOKEN) =>
+      // Slice 55 passes the security check's token by default.
+      const register = (email: string, password = PASSWORD, token: string | null = null) =>
         api.post(
           "/auth/customer/emailpass/register",
           { email, password },
@@ -96,17 +100,8 @@ medusaIntegrationTestRunner({
           { headers: { [CLIENT_IP_HEADER]: ip, ...bearer(token) }, ...quietly }
         )
 
-      /** The code of the newest code email to the address, as the shopper reads it. */
-      async function codeFor(email: string, sent = 1): Promise<string> {
-        // @ts-expect-error slice 51: no code is emailed yet
-        await eventually(async () => (await inbox(email)).length >= sent)
-        // @ts-expect-error slice 51: no code is emailed yet
-        const [newest] = await inbox(email)
-        // @ts-expect-error slice 51: no code is emailed yet
-        const code = (await messageText(newest!.ID)).match(/\b\d{6}\b/)?.[0]
-        if (!code) throw new Error("the code email carried no code")
-        return code
-      }
+      /** The code of the newest code email to the address, as the shopper reads it: from the fake SES. */
+      const codeFor = (email: string) => codeIn(email)
 
       const confirmCode = (token: string, code: string) =>
         api.post(
@@ -160,10 +155,9 @@ medusaIntegrationTestRunner({
 
       beforeAll(async () => {
         container = getContainer()
-        // @ts-expect-error slice 54: no account signs in with Google yet
-        google = reachGoogleFake()
-        // @ts-expect-error slice 55: no security check yet
-        restoreSiteverify = answerSiteverify()
+        // Slice 54 reaches the Google fake here, and slice 55 answers the security check.
+        google = { restore: () => {} }
+        restoreSiteverify = () => {}
         const { publishableKey } = await setupStore(container)
         headers = { "x-publishable-api-key": String(publishableKey) }
       })
@@ -173,7 +167,7 @@ medusaIntegrationTestRunner({
         google.restore()
       })
 
-      it.skip("slice 51: makes a new customer only once the emailed code is confirmed, from the identity's lowercased email, beside a pre-launch guest record", async () => {
+      it("makes a new customer only once the emailed code is confirmed, from the identity's lowercased email, beside a pre-launch guest record", async () => {
         const email = fresh("asha")
         const customers = container.resolve(Modules.CUSTOMER)
         const guest = await customers.createCustomers({
@@ -225,7 +219,7 @@ medusaIntegrationTestRunner({
         expect(unchanged).toMatchObject({ email, first_name: "Before", has_account: false })
       })
 
-      it.skip("slice 51: keeps the code in the email alone: in no notification row and no Redis key", async () => {
+      it("keeps the code in the email alone: in no notification row and no Redis key", async () => {
         const email = fresh("secret")
         const { data } = await register(email)
         expect((await requestCode(data.token, email)).status).toBe(201)
@@ -239,11 +233,9 @@ medusaIntegrationTestRunner({
         expect(rows.rows[0].n).toBe(0)
         // A connection of the suite's own: the app's shared client stays open.
         if (config.phase !== "run") throw new Error("the suite needs a run's REDIS_URL")
-        // @ts-expect-error slice 51: the suite reads Redis with ioredis once a code is emailed
         const redis = new Redis(config.redisUrl)
         try {
           const keys = await redis.keys("*")
-          // @ts-expect-error slice 51: the suite reads Redis with ioredis once a code is emailed
           expect(keys.some((key) => key.includes(code))).toBe(false)
           for (const key of keys) {
             const type = await redis.type(key)
@@ -262,7 +254,7 @@ medusaIntegrationTestRunner({
         }
       })
 
-      it.skip("slice 51: replaces an unconfirmed identity of the same email, so nobody holds someone else's email", async () => {
+      it("replaces an unconfirmed identity of the same email, so nobody holds someone else's email", async () => {
         const email = fresh("squatted")
         const auth = container.resolve(Modules.AUTH)
         expect((await register(email, "someone-elses-guess")).status).toBe(200)
@@ -283,7 +275,7 @@ medusaIntegrationTestRunner({
         expect((await requestCode(data.token, email)).status).toBe(201)
       })
 
-      it.skip("slice 51: never replaces an identity that has a confirmed code, answering account_exists", async () => {
+      it("never replaces an identity that has a confirmed code, answering account_exists", async () => {
         const email = fresh("confirmed")
         const { data } = await register(email)
         await requestCode(data.token, email)
@@ -352,7 +344,7 @@ medusaIntegrationTestRunner({
         expect(identities).toEqual([])
       })
 
-      it.skip("slice 51: counts code emails by the shopper's address: one address's eleventh in the hour is refused, and the same registrant from its own address gets its code", async () => {
+      it("counts code emails by the shopper's address: one address's eleventh in the hour is refused, and the same registrant from its own address gets its code", async () => {
         const shared = freshIp()
         const registrants: { email: string; token: string }[] = []
         for (let n = 1; n <= 11; n += 1) {
@@ -391,12 +383,9 @@ medusaIntegrationTestRunner({
         // A second sign-in names the account at once, and sends no second notice.
         expect(claimsOf(await signInWithGoogle(account)).actor_id).toBe(customerId)
         const notices = async () =>
-          // @ts-expect-error slice 51: no code is emailed yet
           (await inbox(email)).filter(
-            // @ts-expect-error slice 51: no code is emailed yet
-            ({ Subject }) => Subject === "You can now sign in with Google"
+            ({ subject }) => subject === "You can now sign in with Google"
           )
-        // @ts-expect-error slice 51: no code is emailed yet
         await eventually(async () => (await notices()).length === 1)
         expect(await container.resolve(Modules.CUSTOMER).listCustomers({ email })).toHaveLength(1)
       })
@@ -509,13 +498,7 @@ medusaIntegrationTestRunner({
 
       it("answers account_exists in the shared words for a shopper's email and an Admin user's alike, and deletes neither sign-in", async () => {
         const shopper = fresh("member")
-        const { data } = await register(shopper)
-        const made = await api.post(
-          "/store/customers",
-          { email: shopper, first_name: "Asha", last_name: "Sen" },
-          { headers: { ...headers, ...bearer(data.token) }, ...quietly }
-        )
-        expect(made.status).toBe(200)
+        await accountHolder(api, headers, shopper)
         const operator = { email: fresh("operator"), password: "operator-quiet-lantern" }
         await createOperator(container, operator)
 
@@ -533,14 +516,17 @@ medusaIntegrationTestRunner({
         expect(signedIn.status).toBe(200)
       })
 
-      it("lets Medusa finish a registration left half-made with the same password, and answers its own 401 to another", async () => {
+      // ADR 0130: a registration nobody confirmed holds its email no more. Medusa used to finish
+      // one with the same password and answer its own 401 to another (ADR 0089).
+      it("replaces a registration left half-made, whatever password comes next", async () => {
         const email = fresh("halfway")
-        expect((await register(email)).status).toBe(200)
+        const first = await register(email)
+        expect(first.status).toBe(200)
 
-        expect((await register(email)).status).toBe(200)
-        const other = await register(email, "another-quiet-lantern")
-        expect(other.status).toBe(401)
-        expect(other.data.message).toBe("Identity with email already exists")
+        const again = await register(email, "another-quiet-lantern")
+        expect(again.status).toBe(200)
+        const login = await loginOf(email)
+        expect(login?.auth_identity_id).not.toBe(claimsOf(first.data.token).auth_identity_id)
       })
 
       /** The answer to a try that the limit refuses: 429, the shared code and words, and when to try again. */
@@ -597,6 +583,128 @@ medusaIntegrationTestRunner({
           r: hash.readUInt32BE(8),
           p: hash.readUInt32BE(12),
         }).toEqual({ logN: 15, r: 8, p: 3 })
+      })
+
+      // ADR 0130, the store's own cases for the review of lesson 118.
+      const codeBody = (email: string) => ({
+        entity_id: email,
+        entity_type: EMAIL_CODE.entity_type,
+        code_provider: EMAIL_CODE.provider,
+      })
+      const asRegistering = (token: string, ip = freshIp()) => ({
+        headers: { [CLIENT_IP_HEADER]: ip, authorization: `Bearer ${token}` },
+        ...quietly,
+      })
+
+      it("takes Medusa's code routes for the emailed code alone, never Medusa's own provider", async () => {
+        const email = fresh("provider")
+        const { data } = await register(email)
+
+        const asked = await api.post(
+          "/auth/verification/request",
+          { entity_id: email, entity_type: EMAIL_CODE.entity_type },
+          asRegistering(data.token)
+        )
+        expect(asked.status).toBe(400)
+        const confirmed = await api.post(
+          "/auth/verification/confirm",
+          { code: "482913" },
+          asRegistering(data.token)
+        )
+        expect(confirmed.status).toBe(400)
+      })
+
+      it("refuses a second code within the minute, and says when to ask again in Retry-After", async () => {
+        const email = fresh("again")
+        const { data } = await register(email)
+        const ask = () =>
+          api.post("/auth/verification/request", codeBody(email), asRegistering(data.token))
+        expect((await ask()).status).toBe(201)
+
+        const again = await ask()
+
+        expect(again.status).toBe(429)
+        expect(again.data).toMatchObject({ code: "rate_limited" })
+        const seconds = Number(again.headers["retry-after"])
+        expect(seconds).toBeGreaterThan(0)
+        expect(seconds).toBeLessThanOrEqual(60)
+      })
+
+      it("counts tries at a code for the email, so a new Register buys no more of them", async () => {
+        const email = fresh("guesses")
+        const first = await register(email)
+        const tryCode = (token: string, code: string) =>
+          api.post(
+            "/auth/verification/confirm",
+            { code, code_provider: EMAIL_CODE.provider },
+            asRegistering(token)
+          )
+        for (let attempt = 1; attempt <= 10; attempt += 1) {
+          expect((await tryCode(first.data.token, "000000")).status).toBe(403)
+        }
+
+        const second = await register(email)
+        const asked = await api.post(
+          "/auth/verification/request",
+          codeBody(email),
+          asRegistering(second.data.token)
+        )
+        expect(asked.status).toBe(201)
+        const eleventh = await tryCode(second.data.token, await codeIn(email))
+        expect(eleventh.status).toBe(429)
+        expect(eleventh.data).toMatchObject({ code: "rate_limited" })
+      })
+
+      it("answers a retried account with the account it made, so a sign-in cut short can finish", async () => {
+        const email = fresh("retried")
+        const { data } = await register(email)
+        await api.post("/auth/verification/request", codeBody(email), asRegistering(data.token))
+        await api.post(
+          "/auth/verification/confirm",
+          { code: await codeIn(email), code_provider: EMAIL_CODE.provider },
+          asRegistering(data.token)
+        )
+        const make = () =>
+          api.post(
+            "/store/customers",
+            { first_name: "Asha", last_name: "Sen" },
+            { headers: { ...headers, authorization: `Bearer ${data.token}` }, ...quietly }
+          )
+
+        const made = await make()
+        const again = await make()
+
+        expect(made.status).toBe(200)
+        expect(again.status).toBe(200)
+        expect(again.data.customer.id).toBe(made.data.customer.id)
+      })
+
+      it("renews a registration's token only once its account exists", async () => {
+        const email = fresh("renew")
+        const { data } = await register(email)
+        const refresh = () =>
+          api.post(
+            "/auth/token/refresh",
+            {},
+            { headers: { authorization: `Bearer ${data.token}` }, ...quietly }
+          )
+        // Before the account, Medusa's refresh would answer the code's row.
+        expect((await refresh()).status).toBe(404)
+
+        await api.post("/auth/verification/request", codeBody(email), asRegistering(data.token))
+        await api.post(
+          "/auth/verification/confirm",
+          { code: await codeIn(email), code_provider: EMAIL_CODE.provider },
+          asRegistering(data.token)
+        )
+        const made = await api.post(
+          "/store/customers",
+          { first_name: "Asha" },
+          { headers: { ...headers, authorization: `Bearer ${data.token}` } }
+        )
+        const renewed = await refresh()
+        expect(renewed.status).toBe(200)
+        expect(claimsOf(renewed.data.token).actor_id).toBe(made.data.customer.id)
       })
     })
   },

@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest"
 // @ts-expect-error slice 55: there is no security check yet
 import { FORGOT_TURNSTILE_ACTION, PasswordResetBody, SignInBody } from "./password"
 
-// The old file comes whole (ADR 0093). Sign in's body runs; Forgot's waits for slice 53, and the
-// security check's action name for slice 55.
+// The old file comes whole (ADR 0093). Sign in's body runs, and Forgot's since lesson 118 (ADR
+// 0131). The security check's action name waits for slice 55.
 
 describe("SignInBody", () => {
   it("lowercases and trims the email before any auth call, and keeps the password as typed", () => {
@@ -20,7 +20,7 @@ describe("SignInBody", () => {
 })
 
 describe("PasswordResetBody", () => {
-  it.skip("slice 53: lowercases the identifier Medusa's reset looks the identity up by", () => {
+  it("lowercases the identifier Medusa's reset looks the identity up by", () => {
     expect(PasswordResetBody.parse({ identifier: " Asha@Example.com" })).toEqual({
       identifier: "asha@example.com",
     })

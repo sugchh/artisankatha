@@ -115,6 +115,9 @@ const Shape = z.object({
   // The storefront on the store's own network, so plain http is allowed in production too.
   STOREFRONT_INTERNAL_URL: httpUrl.optional(),
   REVALIDATE_SECRET: z.string().optional(),
+  // The key the emailed code is kept under as an HMAC, so a copy of the database can't be read
+  // for a live code (ADR 0130).
+  OTP_HASH_SECRET: z.string().optional(),
   RAZORPAY_KEY_ID: z
     .string()
     .regex(/^rzp_(test|live)_[A-Za-z0-9]+$/, "a Razorpay key id (rzp_test_… or rzp_live_…)")
@@ -170,6 +173,8 @@ type RuntimeConfig = Readonly<{
   storefrontInternalUrl: string
   /** What the storefront's POST /api/revalidate asks for: the same value in both apps. */
   revalidateSecret: string
+  /** The key Register's emailed code is kept under, as an HMAC (ADR 0130). */
+  otpHashSecret: string
   /** Absent: the store takes cash only (ADR 0010). */
   razorpay: RazorpaySettings | undefined
   /** Absent: the store can't ask about a PIN code, so the delivery check and an order stop with an error. */
@@ -221,9 +226,10 @@ export type EmailSettings = Readonly<{
 
 export type BackendConfig = Readonly<{ phase: "build"; appEnv: AppEnv }> | RuntimeConfig
 
-// The store makes these itself: Medusa signs its tokens and cookies with the first two, and the
-// storefront asks for the third (ADR 0050).
-const OWN_SECRETS = ["JWT_SECRET", "COOKIE_SECRET", "REVALIDATE_SECRET"] as const
+// The store makes these itself: Medusa signs its tokens and cookies with the first two, the
+// storefront asks for the third (ADR 0050), and the emailed code is kept under the fourth (ADR
+// 0130).
+const OWN_SECRETS = ["JWT_SECRET", "COOKIE_SECRET", "REVALIDATE_SECRET", "OTP_HASH_SECRET"] as const
 // Any secret, the store's own, Razorpay's, Shiprocket's, R2's or SES's, is refused when it is a
 // placeholder.
 const SECRETS = [
@@ -280,6 +286,7 @@ export function parseBackendEnv(source: EnvSource, phase: Phase): BackendConfig 
     storefrontUrl: required("STOREFRONT_URL"),
     storefrontInternalUrl: required("STOREFRONT_INTERNAL_URL"),
     revalidateSecret: required("REVALIDATE_SECRET"),
+    otpHashSecret: required("OTP_HASH_SECRET"),
     razorpay: razorpayKeys(values, appEnv, violations),
     shiprocket: shiprocketUser(values, violations),
     s3: s3Settings(values, appEnv, violations),

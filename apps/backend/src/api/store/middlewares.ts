@@ -8,6 +8,7 @@ import {
 import { refuseOddAccountAddresses, refuseOddCartAddresses } from "../../lib/addresses"
 import { refuseGuestCarts, refuseOthersCarts } from "../../lib/carts"
 import { refusePaymentsWhilePaused } from "../../lib/ordering"
+import { refuseTokensBeforeReset } from "../../lib/password"
 import { refuseOthersOrders } from "../../lib/orders"
 import { rateLimitByIp, rateLimitByPathId } from "../../lib/rate-limit"
 import { refuseUnservedPins } from "../../lib/serviceability"
@@ -24,8 +25,11 @@ import { refuseUnservedPins } from "../../lib/serviceability"
 // each request by the shopper's address before it reads the query, so a malformed request spends
 // the same count, and a bag it asks about must be the caller's own: each rule on a cart reads its
 // id where the route's handler does, the delivery check's in its query alone. A payment doesn't
-// start while ordering is paused (ADR 0126), nor for a bag whose PIN code no courier serves.
+// start while ordering is paused (ADR 0126), nor for a bag whose PIN code no courier serves. A
+// shopper's token issued before the account's password was saved is refused on every route (ADR
+// 0131).
 export const storeMiddlewares: MiddlewareRoute[] = [
+  { matcher: "/store", middlewares: [refuseTokensBeforeReset] },
   { matcher: "/store/carts/:id", middlewares: [refuseOthersCarts((req) => req.params.id)] },
   { matcher: "/store/orders/:id", middlewares: [refuseOthersOrders] },
   {

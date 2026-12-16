@@ -1,22 +1,23 @@
-// @ts-expect-error slice 51: the shared package has no emailed code yet
 import { EMAIL_CODE } from "@artisankatha/shared"
 import type { ComponentProps, ReactElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { isSignedIn } from "@/lib/data/account"
 import { readRegistration } from "@/lib/medusa/cookies"
 
+import ConfirmEmail from "./confirm/page"
 import RegisterForm from "./page"
 
-// Register as the server draws it, with the registration cookie and the action stubbed (ADR
-// 0088). The old register-page.test.tsx comes whole. It drew the old page's request-time section,
-// RegisterForm, so its import names this page that: the page is that section here. Two of its
-// cases run: an email that has an account answered under the email, filled in again and never the
+// Register as the server draws it, with the registration cookie and the action stubbed (ADR 0088).
+// The old register-page.test.tsx comes whole. It drew the old page's request-time section,
+// RegisterForm, so its import names this page that: the page is that section here. Two of its cases
+// run: an email that has an account answered under the email, filled in again and never the
 // password, and the focus on the refused field. Its other cases wait: Continue with Google, the
-// line inside Instagram's browser and Google's answer (slice 54), the security check (slice 55),
-// and the code step (slice 51 in round 3), whose page doesn't exist yet, so ConfirmEmail is named
-// under the slice. The store's own cases put the rule's words under the password, the names' under
-// both names, and a failure above the form.
+// line inside Instagram's browser and Google's answer (slice 54), and the security check (slice
+// 55). The code step's cases run since lesson 118 (ADR 0130): its page is ConfirmEmail. The store's
+// own cases put the rule's words under the password, the names' under both names, and a failure
+// above the form, and send a shopper Medusa names on, so that read is stubbed (ADR 0133).
 
 vi.mock("lucide-react", () => {
   const icon = (props: ComponentProps<"svg">) => <svg {...props} />
@@ -58,6 +59,7 @@ vi.mock("@/lib/env", () => ({
   env: () => ({ public: { turnstileSiteKey: "1x00000000000000000000AA" } }),
 }))
 vi.mock("@/lib/medusa/cookies", () => ({ readRegistration: vi.fn() }))
+vi.mock("@/lib/data/account", () => ({ isSignedIn: vi.fn() }))
 vi.mock("@/lib/actions/register", () => ({
   register: vi.fn(),
   confirmCode: vi.fn(),
@@ -82,6 +84,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW })
   userAgent.value = "Mozilla/5.0 Chrome/124"
   vi.mocked(readRegistration).mockResolvedValue(null)
+  vi.mocked(isSignedIn).mockResolvedValue(false)
 })
 
 describe("RegisterForm", () => {
@@ -242,6 +245,15 @@ describe("Register's refusals by field", () => {
   })
 })
 
+describe("Register for a shopper already signed in", () => {
+  it("sends a shopper Medusa names on to the page asked for, or to the account, before any form", async () => {
+    vi.mocked(isSignedIn).mockResolvedValue(true)
+    await expect(render(RegisterForm)).rejects.toThrow("REDIRECT /account")
+    await expect(render(RegisterForm, { next: "/checkout" })).rejects.toThrow("REDIRECT /checkout")
+    await expect(render(RegisterForm, { next: "/login" })).rejects.toThrow("REDIRECT /account")
+  })
+})
+
 describe("ConfirmEmail", () => {
   const kept = {
     first_name: "Asha",
@@ -251,11 +263,9 @@ describe("ConfirmEmail", () => {
     token: "registration-token",
   }
 
-  it.skip("slice 51: says where the code went, takes it in one field and counts down to a new one", async () => {
-    // @ts-expect-error slice 51: a registration keeps no token yet
+  it("says where the code went, takes it in one field and counts down to a new one", async () => {
     vi.mocked(readRegistration).mockResolvedValue({ ...kept, sent_at: NOW.getTime() / 1000 - 18 })
 
-    // @ts-expect-error slice 51: there is no code step yet
     const markup = await render(ConfirmEmail)
 
     expect(markup).toContain("Check your email")
@@ -271,16 +281,15 @@ describe("ConfirmEmail", () => {
     ]) {
       expect(field).toContain(attribute)
     }
-    expect(markup).toContain("You can ask for a new code in 42 seconds.")
+    // ADR 0130: a still line, where the old page counted the seconds.
+    expect(markup).toContain("You can ask for a new code in a minute.")
     expect(markup).not.toContain("Send a new code")
     expect(markup).toContain('href="/register"')
   })
 
-  it.skip("slice 51: puts a wrong code's refusal under the field, and offers a new code once the minute is up", async () => {
-    // @ts-expect-error slice 51: a registration keeps no token yet
+  it("puts a wrong code's refusal under the field, and offers a new code once the minute is up", async () => {
     vi.mocked(readRegistration).mockResolvedValue({ ...kept, sent_at: NOW.getTime() / 1000 - 75 })
 
-    // @ts-expect-error slice 51: there is no code step yet
     const markup = await render(ConfirmEmail, { error: "code" })
 
     expect(markup).toMatch(/id="register-code"[^>]*aria-invalid="true"/)
@@ -289,11 +298,9 @@ describe("ConfirmEmail", () => {
     expect(markup).toContain(">Send a new code<")
   })
 
-  it.skip("slice 51: starts again on Register without a registration to confirm", async () => {
-    // @ts-expect-error slice 51: a registration keeps no token yet
+  it("starts again on Register without a registration to confirm", async () => {
     vi.mocked(readRegistration).mockResolvedValue({ ...kept, token: undefined })
 
-    // @ts-expect-error slice 51: there is no code step yet
     await expect(render(ConfirmEmail)).rejects.toThrow("REDIRECT /register")
   })
 })
