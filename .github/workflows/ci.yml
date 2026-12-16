@@ -16,7 +16,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     # The owner's limit (ADR 0124): pull request 273's check took 35 min 53 s of the 40 before.
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

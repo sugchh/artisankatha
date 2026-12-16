@@ -71,10 +71,10 @@ function productionValues(overrides: EnvSource = {}): EnvSource {
     SHIPROCKET_EMAIL: "api@artisankatha.com",
     SHIPROCKET_PASSWORD: "shiprocket-api-user-password",
     SHIPROCKET_WEBHOOK_TOKEN: "shiprocket-webhook-token",
-    AWS_REGION: "ap-south-1",
-    AWS_SENDER_EMAIL: "orders@artisankatha.com",
-    AWS_ACCESS_KEY_ID: "AKIAIOSFODNN7EXAMPLE",
-    AWS_SECRET_ACCESS_KEY: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    SES_REGION: "ap-south-1",
+    SES_SENDER_EMAIL: "orders@artisankatha.com",
+    SES_ACCESS_KEY_ID: "AKIAIOSFODNN7EXAMPLE",
+    SES_SECRET_ACCESS_KEY: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
     TURNSTILE_SECRET_KEY: "0x4AAAAAAAExampleSecretKey",
     GOOGLE_CLIENT_ID: "123456789012-production.apps.googleusercontent.com",
     GOOGLE_CLIENT_SECRET: "GOCSPX-productionClientSecret",
@@ -282,8 +282,8 @@ describe("parseBackendEnv in the run phase, development", () => {
       apiBaseUrl: exampleValues.RAZORPAY_API_BASE_URL,
     })
     expect(config.shiprocket).toMatchObject({ apiBaseUrl: exampleValues.SHIPROCKET_API_BASE_URL })
-    // @ts-expect-error slice 50: the config has no email yet
-    expect(config.email).toEqual({ mock: true, smtpUrl: exampleValues.SMTP_URL })
+    // ADR 0127: no mock stands in for SES, and .env.example holds no SES key.
+    expect(config.email).toBeUndefined()
     // @ts-expect-error slice 54: the config has no Google client yet
     expect(config.google).toEqual({
       clientId: exampleValues.GOOGLE_CLIENT_ID,
@@ -363,9 +363,7 @@ describe("parseBackendEnv in the run phase, development", () => {
     expect(refusal(developmentValues({ SHIPROCKET_PASSWORD: undefined }))).toContain(
       "SHIPROCKET_PASSWORD"
     )
-    expect(
-      refusal(developmentValues({ AWS_SES_MOCK_EMAILS: "false", AWS_REGION: "ap-south-1" }))
-    ).toContain("AWS_SENDER_EMAIL")
+    expect(refusal(developmentValues({ SES_REGION: "ap-south-1" }))).toContain("SES_SENDER_EMAIL")
   })
 
   it("treats a blank value as unset", () => {
@@ -420,43 +418,42 @@ describe("parseBackendEnv in the run phase, development", () => {
     expect(config.phase === "run" && config.s3).toBeUndefined()
   })
 
-  it.skip("slice 50: requires the SES group whenever the mock is off, and then carries it", () => {
-    expect(refusal(developmentValues({ AWS_SES_MOCK_EMAILS: "false" }))).toContain("AWS_REGION")
+  // ADR 0127: no mock stands in for SES, so the group is all four or none, and the fake's address
+  // travels with it.
+  it("requires the whole SES group once any of it is set, and then carries it", () => {
+    expect(refusal(developmentValues({ SES_ACCESS_KEY_ID: "AKIAIOSFODNN7EXAMPLE" }))).toContain(
+      "SES_REGION"
+    )
 
     const config = parseBackendEnv(
       developmentValues({
-        AWS_SES_MOCK_EMAILS: "false",
-        AWS_REGION: "ap-south-1",
-        AWS_SENDER_EMAIL: "orders@example.com",
-        AWS_ACCESS_KEY_ID: "AKIAIOSFODNN7EXAMPLE",
-        AWS_SECRET_ACCESS_KEY: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        SES_REGION: "ap-south-1",
+        SES_SENDER_EMAIL: "orders@example.com",
+        SES_ACCESS_KEY_ID: "AKIAIOSFODNN7EXAMPLE",
+        SES_SECRET_ACCESS_KEY: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
       }),
       "run"
     )
-    // @ts-expect-error slice 50: the config has no email yet
     expect(config.phase === "run" && config.email).toEqual({
-      mock: false,
-      ses: {
-        region: "ap-south-1",
-        senderEmail: "orders@example.com",
-        accessKeyId: "AKIAIOSFODNN7EXAMPLE",
-        secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
-      },
+      region: "ap-south-1",
+      senderEmail: "orders@example.com",
+      accessKeyId: "AKIAIOSFODNN7EXAMPLE",
+      secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      apiBaseUrl: undefined,
     })
   })
 
-  it.skip("slice 50: rejects a sender address that is not one plain address", () => {
+  it("rejects a sender address that is not one plain address", () => {
     expect(
       refusal(
         developmentValues({
-          AWS_SES_MOCK_EMAILS: "false",
-          AWS_REGION: "ap-south-1",
-          AWS_SENDER_EMAIL: "orders@example.com\r\nBcc: x@example.com",
-          AWS_ACCESS_KEY_ID: "AKIAIOSFODNN7EXAMPLE",
-          AWS_SECRET_ACCESS_KEY: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+          SES_REGION: "ap-south-1",
+          SES_SENDER_EMAIL: "orders@example.com\r\nBcc: x@example.com",
+          SES_ACCESS_KEY_ID: "AKIAIOSFODNN7EXAMPLE",
+          SES_SECRET_ACCESS_KEY: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
         })
       )
-    ).toContain("AWS_SENDER_EMAIL")
+    ).toContain("SES_SENDER_EMAIL")
   })
 
   it("rejects a live Razorpay key outside production", () => {
@@ -523,8 +520,8 @@ describe("parseBackendEnv in the run phase, production", () => {
       password: "shiprocket-api-user-password",
       webhookToken: "shiprocket-webhook-token",
     })
-    // @ts-expect-error slice 50: the config has no email yet
-    expect(config.email.mock).toBe(false)
+    // ADR 0127: no mock stands in for SES, so production carries the group itself.
+    expect(config.email).toMatchObject({ region: "ap-south-1", apiBaseUrl: undefined })
     // @ts-expect-error slice 79: the config has no Sentry DSN yet
     expect(config.sentryDsn).toBe("https://examplePublicKey@o0.ingest.sentry.io/0")
   })
@@ -535,7 +532,8 @@ describe("parseBackendEnv in the run phase, production", () => {
     expect(message).toContain("JWT_SECRET")
     expect(message).toContain("AUTH_MFA_ENCRYPTION_KEY")
     expect(message).toContain("STOREFRONT_URL")
-    expect(message).toContain("AWS_SES_MOCK_EMAILS")
+    // ADR 0127: .env.example holds no SES key and no mock, so production misses the group.
+    expect(message).toContain("SES_SENDER_EMAIL")
     expect(message).toContain("RAZORPAY_API_BASE_URL")
     expect(message).toContain("TURNSTILE_SECRET_KEY")
     // The Google fake's client never signs a customer in to the live store (04 F.9).
@@ -589,12 +587,12 @@ describe("parseBackendEnv in the run phase, production", () => {
     })
   })
 
-  it.skip("slice 50: rejects the fake-service URLs and the email mock", () => {
+  // ADR 0127: the fake SES takes the place of the email mock and Mailpit.
+  it("rejects the fake-service URLs", () => {
     for (const [name, value] of [
       ["RAZORPAY_API_BASE_URL", "http://fakes:4010/razorpay"],
       ["SHIPROCKET_API_BASE_URL", "http://fakes:4010/shiprocket"],
-      ["SMTP_URL", "smtp://mailpit:1025"],
-      ["AWS_SES_MOCK_EMAILS", "true"],
+      ["SES_API_BASE_URL", "http://fakes:4010/ses"],
     ]) {
       expect(refusal(productionValues({ [name]: value }))).toContain(name)
     }
@@ -603,8 +601,8 @@ describe("parseBackendEnv in the run phase, production", () => {
   it.skip("slice 79: requires the media, courier and email groups and the error reporting DSN", () => {
     expect(refusal(productionValues({ S3_ENDPOINT: undefined }))).toContain("S3_ENDPOINT")
     expect(refusal(productionValues({ SHIPROCKET_EMAIL: undefined }))).toContain("SHIPROCKET_EMAIL")
-    expect(refusal(productionValues({ AWS_ACCESS_KEY_ID: undefined }))).toContain(
-      "AWS_ACCESS_KEY_ID"
+    expect(refusal(productionValues({ SES_ACCESS_KEY_ID: undefined }))).toContain(
+      "SES_ACCESS_KEY_ID"
     )
     expect(refusal(productionValues({ SENTRY_DSN: undefined }))).toContain("SENTRY_DSN")
   })
@@ -660,9 +658,9 @@ describe("the business record (ADR-53)", () => {
 
 // This store's own cases: the rules the backend has today, whose old cases wait for a slice.
 describe("the backend's settings today", () => {
-  it("lists each of the nine missing values in one refusal", () => {
+  it("lists each of the ten missing values in one refusal", () => {
     const message = refusal({})
-    expect(message.match(/: required$/gm)).toHaveLength(9)
+    expect(message.match(/: required$/gm)).toHaveLength(10)
     expect(message).toContain("- DATABASE_URL: required")
   })
 
@@ -756,6 +754,28 @@ describe("the backend's settings today", () => {
     )
     expect(refusal(developmentValues({ ...user, ...fake, NODE_ENV: "production" }))).toContain(
       "SHIPROCKET_API_BASE_URL: the tests' fake, never in production"
+    )
+  })
+
+  it("sends SES's calls to the tests' fake outside production, and keeps an email's links on https in production", () => {
+    const ses = {
+      SES_REGION: "ap-south-1",
+      SES_SENDER_EMAIL: "orders@example.com",
+      SES_ACCESS_KEY_ID: "AKIAIOSFODNN7EXAMPLE",
+      SES_SECRET_ACCESS_KEY: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      SES_API_BASE_URL: "http://127.0.0.1:4010/ses",
+    }
+
+    const config = parseBackendEnv(developmentValues(ses), "run")
+    expect(config.phase === "run" && config.email?.apiBaseUrl).toBe(ses.SES_API_BASE_URL)
+    expect(config.phase === "run" && config.storefrontUrl).toBe("http://localhost:3000")
+    expect(refusal(developmentValues({ ...ses, SES_REGION: "Mumbai" }))).toContain("SES_REGION")
+    expect(
+      refusal(developmentValues({ ...ses, SES_SECRET_ACCESS_KEY: "your_secret_key" }))
+    ).toContain("SES_SECRET_ACCESS_KEY: a placeholder")
+    expect(refusal(productionValues({ SES_REGION: undefined }))).toContain("all four or none")
+    expect(refusal(productionValues({ STOREFRONT_URL: "http://localhost:3000" }))).toContain(
+      "STOREFRONT_URL: https on a public host in production"
     )
   })
 

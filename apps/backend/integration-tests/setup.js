@@ -14,6 +14,15 @@ process.env.SHIPROCKET_EMAIL = "api-user@example.com"
 process.env.SHIPROCKET_PASSWORD = "not-a-real-password"
 process.env.SHIPROCKET_API_BASE_URL = "http://127.0.0.1:9/shiprocket"
 
+// Made-up SES settings, since a developer's .env may hold a real SES key, and no test may meet it.
+// SES's calls go to the fake SES that fakes-start.mjs starts for the HTTP tests (ADR 0127). Where
+// no fake runs, as in the unit tests, they go to a port where nothing answers.
+process.env.SES_REGION = "ap-south-1"
+process.env.SES_SENDER_EMAIL = "orders@artisankatha.test"
+process.env.SES_ACCESS_KEY_ID = "AKIAFAKESESTESTKEY00"
+process.env.SES_SECRET_ACCESS_KEY = "not-a-real-secret-access-key"
+process.env.SES_API_BASE_URL ||= "http://127.0.0.1:9/ses"
+
 // Each Jest worker on a Redis database of its own, from 2 up, so the courier's answers and the
 // counts of tries that one file leaves never meet another file running at the same time, nor your
 // own backend on database 0, nor the browser tests on database 1.

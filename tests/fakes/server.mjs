@@ -1,15 +1,17 @@
 // The fake services that the automated tests talk to in place of Razorpay, Shiprocket, Google's
-// sign-in and Cloudflare's Turnstile check (ADR 0118). Playwright starts it before the backend
-// (tests/e2e/playwright.config.ts). Each fake answers under its own first path segment:
-// /razorpay, /shiprocket, /google and /cloudflare.
+// sign-in, Cloudflare's Turnstile check (ADR 0118) and Amazon SES (ADR 0127). Playwright starts it
+// before the backend (tests/e2e/playwright.config.ts), and the backend's HTTP tests start it in
+// their global setup. Each fake answers under its own first path segment: /razorpay, /shiprocket,
+// /google, /cloudflare and /ses.
 import { createServer } from "node:http"
 
 import { cloudflare } from "./cloudflare/index.mjs"
 import { google } from "./google/index.mjs"
 import { razorpay } from "./razorpay/index.mjs"
+import { ses } from "./ses/index.mjs"
 import { shiprocket } from "./shiprocket/index.mjs"
 
-const FAKES = new Map(Object.entries({ razorpay, shiprocket, google, cloudflare }))
+const FAKES = new Map(Object.entries({ razorpay, shiprocket, google, cloudflare, ses }))
 
 function json(response, status, body) {
   response.writeHead(status, { "content-type": "application/json" })
@@ -40,8 +42,11 @@ export function startFakes(port) {
   })
 }
 
-// Run as a script, as Playwright runs it (playwright.config.ts gives PORT).
+// Run as a script, as Playwright runs it (playwright.config.ts gives PORT). No top-level await:
+// Jest loads this file with require() for the backend's HTTP tests, and require() refuses a module
+// that awaits at its top.
 if (import.meta.main) {
-  const server = await startFakes(Number(process.env.PORT))
-  console.log(`fakes listening on ${server.address().port}`)
+  startFakes(Number(process.env.PORT)).then((server) =>
+    console.log(`fakes listening on ${server.address().port}`)
+  )
 }

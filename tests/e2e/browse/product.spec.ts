@@ -1104,8 +1104,6 @@ test("a piece with one photograph opens it larger from View larger and from the 
     await dialog.getByRole("button", { name: "Zoom out" }).click()
     await expect(square).toBeVisible()
   }
-  // axe reads the colours as drawn, so it waits for the lightbox's 280 ms fade to end.
-  await page.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)))
   await expectAccessible(page)
   await page.keyboard.press("Escape")
   await expect(dialog).toBeHidden()

@@ -241,8 +241,6 @@ test("All types lists every type from A to Z with no counts, and Escape and Clos
   const edge = (await sheet(page).boundingBox())!
   expect(Math.abs(first.x - title.x)).toBeLessThan(1)
   expect(Math.abs(edge.x + edge.width - (last.x + last.width) - (title.x - edge.x))).toBeLessThan(1)
-  // Its words are paler until it has finished fading in, so the check waits for that.
-  await page.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)))
   await expectAccessible(page)
 
   await page.keyboard.press("Escape")
