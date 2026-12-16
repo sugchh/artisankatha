@@ -8,6 +8,7 @@ import {
 import { CircleAlertIcon } from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
+import { redirect } from "next/navigation"
 
 import { PasswordField } from "@/components/auth/password-field"
 import { flushLink, rowButton } from "@/components/ui/button-variants"
@@ -18,6 +19,7 @@ import { Notice } from "@/components/ui/notice"
 import { isName } from "@/lib/account"
 import { register } from "@/lib/actions/register"
 import { safeReturnPath, signInPath } from "@/lib/auth-return-path"
+import { isSignedIn } from "@/lib/data/account"
 import { pageContainer } from "@/lib/layout"
 import { readRegistration } from "@/lib/medusa/cookies"
 import { REGISTER_REFUSALS, firstValue, refusalOf, type RegisterField } from "@/lib/register-form"
@@ -44,8 +46,11 @@ export const instant = false
  * 0088). An email that has an account links to a new password (ADR 0131).
  */
 export default async function RegisterPage({ searchParams }: Props) {
-  const [query, registration] = await Promise.all([searchParams, readRegistration()])
+  const reads = [searchParams, readRegistration(), isSignedIn()] as const
+  const [query, registration, signedIn] = await Promise.all(reads)
   const returnTo = safeReturnPath(firstValue(query.next))
+  // A shopper Medusa already names goes on to the page asked for, or to the account (ADR 0133).
+  if (signedIn) redirect(returnTo)
   const refusal = refusalOf(REGISTER_REFUSALS, query.error)
   const answer = refusal ? REGISTER_REFUSALS[refusal] : null
   const errorOf = (part: RegisterField | null) =>

@@ -58,6 +58,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 ### Fixed
 
 - With text at twice its size, no page is wider than a phone's screen.
+- Sign in and Create an account no longer show their forms to a shopper who is already signed in. Each goes on to the page asked for, or to the account, and Back after signing in stays on the account.
 
 ### Security
 
