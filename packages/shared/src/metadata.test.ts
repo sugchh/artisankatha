@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest"
 
 import {
   ArrivalBatchV1,
-  // @ts-expect-error slice 47: the pause brings the switches' earlier versions
-  StoreMetaV2,
   StoreMetaV3,
   TypeMetaV1,
   readArrivalBatch,
@@ -14,9 +12,9 @@ import {
 
 // The old store's metadata.test.ts, its store switches, item type and arrival batch parts. The seam
 // is the parser: any metadata value in, the typed value or nothing out, never a throw. The switches
-// come at version 3 with the dispatch holidays, which the delivery promise skips; the versions
-// before it wait for the pause, which moves them on (slice 47). The file's other parts come with
-// their slices: the cart's and the order's with the payment attempt (slice 58).
+// come at version 3 alone: this store never wrote the two before it, so the cases that move those
+// on stay out (ADR 0126). The file's other parts come with their slices: the cart's and the order's
+// with the payment attempt (slice 58).
 
 describe("StoreMetaV3", () => {
   it("fills an empty holiday string when it is absent and takes no date", () => {
@@ -102,28 +100,6 @@ describe("writeStoreMeta", () => {
   })
 })
 
-describe("StoreMetaV2", () => {
-  it.skip("slice 47: keeps the date ordering reopens and the holidays as a list of ISO dates", () => {
-    expect(
-      StoreMetaV2.parse({
-        v: 2,
-        ordering_paused: true,
-        paused_until: "2026-10-12",
-        dispatch_holidays: ["2026-10-20", "2026-10-21"],
-      })
-    ).toEqual({
-      v: 2,
-      ordering_paused: true,
-      paused_until: "2026-10-12",
-      dispatch_holidays: ["2026-10-20", "2026-10-21"],
-    })
-    expect(
-      StoreMetaV2.safeParse({ v: 2, ordering_paused: false, dispatch_holidays: ["20 Oct 2026"] })
-        .success
-    ).toBe(false)
-  })
-})
-
 describe("readStoreMeta", () => {
   it("reads version 3's holidays, ISO dates parted by commas as the editor holds them, as the list", () => {
     expect(
@@ -171,56 +147,12 @@ describe("readStoreMeta", () => {
     }
   })
 
-  it.skip("slice 47: reads a stored version 2 as version 3 with its date and its list", () => {
-    expect(
-      readStoreMeta({
-        v: 2,
-        ordering_paused: true,
-        paused_until: "2026-10-12",
-        dispatch_holidays: ["2026-10-20"],
-      })
-    ).toEqual({
-      v: 3,
-      ordering_paused: true,
-      paused_until: "2026-10-12",
-      dispatch_holidays: ["2026-10-20"],
-    })
-    expect(readStoreMeta({ v: 2, ordering_paused: false })).toEqual({
-      v: 3,
-      ordering_paused: false,
-      dispatch_holidays: [],
-    })
-  })
-
-  it.skip("slice 47: reads a stored version 1 as version 3 with no date and its list, whatever its pause_message holds", () => {
-    expect(
-      readStoreMeta({
-        v: 1,
-        ordering_paused: true,
-        pause_message: "Back after Durga Puja.",
-        dispatch_holidays: ["2026-10-20"],
-      })
-    ).toEqual({ v: 3, ordering_paused: true, dispatch_holidays: ["2026-10-20"] })
-    expect(readStoreMeta({ v: 1, ordering_paused: false })).toEqual({
-      v: 3,
-      ordering_paused: false,
-      dispatch_holidays: [],
-    })
-    expect(readStoreMeta({ v: 1, ordering_paused: true, pause_message: "x".repeat(161) })).toEqual({
+  it("reads a date that is not one as no date, so a typo never lifts the pause", () => {
+    expect(readStoreMeta({ v: 3, ordering_paused: true, paused_until: "12/10/2026" })).toEqual({
       v: 3,
       ordering_paused: true,
       dispatch_holidays: [],
     })
-  })
-
-  it.skip("slice 47: reads a date that is not one as no date, so a typo never lifts the pause", () => {
-    for (const v of [2, 3]) {
-      expect(readStoreMeta({ v, ordering_paused: true, paused_until: "12/10/2026" })).toEqual({
-        v: 3,
-        ordering_paused: true,
-        dispatch_holidays: [],
-      })
-    }
   })
 
   it("treats a missing or malformed value as absent instead of throwing", () => {

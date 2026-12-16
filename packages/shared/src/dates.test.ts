@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest"
 
 import {
-  // @ts-expect-error slice 46: the policy pages and Help write the dispatch week
   DISPATCH_WEEK,
   // @ts-expect-error slice 58: the payment hold's deadline brings the clock
   IST_TIME_ZONE,
@@ -21,11 +20,9 @@ import {
   formatDayRange,
   // @ts-expect-error slice 64: the invoices are numbered by financial year
   financialYear,
-  // @ts-expect-error slice 46: the policy pages read an IST time
   fromISTParts,
   // @ts-expect-error slice 65: Admin's order operations write a clock time
   formatISTClock,
-  // @ts-expect-error slice 46: the policy pages write a time as people say it
   formatISTTime,
   isDispatchDay,
   istDate,
@@ -129,7 +126,7 @@ describe("isDispatchDay", () => {
 })
 
 describe("DISPATCH_WEEK", () => {
-  it.skip("slice 46: names the first and last of the week's days isDispatchDay accepts, as the policies write it", () => {
+  it("names the first and last of the week's days isDispatchDay accepts, as the policies write it", () => {
     const week = ["2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09"]
     const days = [...week, "2026-10-10", "2026-10-11"].filter((date) => isDispatchDay(date, []))
     const name = (date: string) =>
@@ -289,13 +286,13 @@ describe("formatISTClock", () => {
 })
 
 describe("formatISTTime", () => {
-  it.skip("slice 46: writes an instant as a shopper reads a time in IST, as people say it: 2:32 pm, 12:10 am", () => {
+  it("writes an instant as a shopper reads a time in IST, as people say it: 2:32 pm, 12:10 am", () => {
     expect(formatISTTime(new Date("2026-10-03T09:02:00.000Z"))).toBe("2:32 pm")
     expect(formatISTTime(new Date("2026-10-03T18:40:00.000Z"))).toBe("12:10 am")
     expect(formatISTTime(new Date("2026-10-03T06:35:00.000Z"))).toBe("12:05 pm")
   })
 
-  it.skip("slice 46: leaves out the minutes on the hour, as 8 am to 8 pm is written", () => {
+  it("leaves out the minutes on the hour, as 8 am to 8 pm is written", () => {
     expect(formatISTTime(new Date("2026-10-03T02:30:00.000Z"))).toBe("8 am")
     expect(formatISTTime(new Date("2026-10-03T14:30:59.000Z"))).toBe("8 pm")
   })
@@ -325,7 +322,7 @@ describe("deliveryWindowSentence", () => {
 })
 
 describe("fromISTParts", () => {
-  it.skip("slice 46: reads an IST wall-clock time as its instant, five and a half hours ahead of UTC", () => {
+  it("reads an IST wall-clock time as its instant, five and a half hours ahead of UTC", () => {
     expect(
       fromISTParts({ year: 2026, month: 10, day: 7, hour: 14, minute: 5, second: 9 })?.toISOString()
     ).toBe("2026-10-07T08:35:09.000Z")
@@ -334,7 +331,7 @@ describe("fromISTParts", () => {
     ).toBe("2026-10-01T00:00:00.000Z")
   })
 
-  it.skip("slice 46: answers null for a time the calendar does not have", () => {
+  it("answers null for a time the calendar does not have", () => {
     for (const parts of [
       { year: 2026, month: 2, day: 31, hour: 10, minute: 0, second: 0 },
       { year: 2026, month: 13, day: 7, hour: 10, minute: 0, second: 0 },
