@@ -5,6 +5,7 @@ import { safeReturnPath, signInAgainPath, signInPath } from "@/lib/auth-return-p
 import { bearer, readSession, type Session } from "@/lib/data/session"
 import { clearSessionToken } from "@/lib/medusa/cookies"
 import { isUnauthorized, readStore, storePath } from "@/lib/medusa/request"
+import { seeOther } from "@/lib/see-other"
 
 // GET /login/ended (ADR 0094): where every page that needs the shopper sends one it can't name.
 // The handler looks at the session again: Medusa still takes it, and the shopper goes back to the
@@ -36,16 +37,4 @@ async function medusaAnswer(session: Session): Promise<"taken" | "refused" | "no
   } catch (error) {
     return isUnauthorized(error) ? "refused" : "none"
   }
-}
-
-/**
- * A 303 to a path on this site, never stored, as the answer belongs to one shopper. The Location is
- * the path alone: the browser reads it against the address it asked, which a server behind a proxy
- * doesn't know.
- */
-function seeOther(path: string): Response {
-  return new Response(null, {
-    status: 303,
-    headers: { location: path, "cache-control": "no-store" },
-  })
 }

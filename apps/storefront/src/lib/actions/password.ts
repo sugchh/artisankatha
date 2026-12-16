@@ -1,23 +1,51 @@
 "use server"
 
-import { EMAIL_MAX, PASSWORD_LENGTH, normalizeEmail } from "@artisankatha/shared"
+import {
+  EMAIL_MAX,
+  PASSWORD_LENGTH,
+  isEmail,
+  normalizeEmail,
+  passwordProblem,
+} from "@artisankatha/shared"
 import { redirect } from "next/navigation"
 
 import { field } from "@/lib/account"
 import type { GuardCode } from "@/lib/action-state"
 import { safeReturnPath, signInRefusedPath } from "@/lib/auth-return-path"
-import { clearTypedEmail, writeSessionToken, writeTypedEmail } from "@/lib/medusa/cookies"
-import { isRateLimited, refusalCode } from "@/lib/medusa/request"
-import { signInWithPassword } from "@/lib/password"
-import { SIGN_IN_REFUSALS, type SignInRefusal } from "@/lib/password-form"
+import {
+  clearResetToken,
+  clearTypedEmail,
+  readResetToken,
+  writeSessionToken,
+  writeTypedEmail,
+} from "@/lib/medusa/cookies"
+import { isRateLimited, isUnauthorized, refusalCode } from "@/lib/medusa/request"
+import {
+  requestPasswordReset,
+  resetClaimsOf,
+  saveNewPassword,
+  signInWithPassword,
+} from "@/lib/password"
+import {
+  RESET_PATH,
+  SIGN_IN_REFUSALS,
+  forgotPath,
+  resetRefusedPath,
+  type ForgotRefusal,
+  type SignInRefusal,
+} from "@/lib/password-form"
 import { refusalOf } from "@/lib/register-form"
 import { reportFailure } from "@/lib/report"
 import { moveBagToCustomer } from "@/lib/sign-in"
 
-// Sign in's Server Function (ADR 0092), posted by its form's island. It keeps the email typed in
-// its cookie first, so a refused form comes back with it. Each refusal goes back to Sign in by its
-// key, with the page to return to; a failure that nobody refused on purpose is reported first. A
+// Sign in, Forgot and Reset's Server Functions (ADR 0092, ADR 0131). Sign in's is posted by its
+// form's island, the other two by forms drawn on the server. Sign in and Forgot keep the email
+// typed in its cookie first, so a refused form and Forgot's answer come back with it. Each refusal
+// goes back to its page by its key; a failure that nobody refused on purpose is reported first. A
 // sign-in keeps the session, moves an open bag to the customer and returns to where it started.
+// Forgot gives one answer whatever the email. Reset checks the shared rule for the link's email
+// before the backend spends the link, saves the password, which signs the account out everywhere,
+// and signs the shopper in on this device with it.
 
 /** Sign in's form as read: the email as every call to Medusa has it, the password as typed. */
 type SignInForm = Readonly<{ email: string; password: string; next: string }>
@@ -89,4 +117,67 @@ export async function signIn(_previous: SignInFormState, formData: FormData): Pr
   if (form.email.length <= EMAIL_MAX) await writeTypedEmail(form.email)
   else await clearTypedEmail()
   redirect(await pathAfterSignIn(form))
+}
+
+/** Forgot's key for a refused request. */
+function forgotRefusal(error: unknown): ForgotRefusal {
+  if (isRateLimited(error)) return "rate_limited"
+  reportFailure("password_link_failed", error)
+  return "failed"
+}
+
+/** Where a request for a link goes: the one answer, or back to Forgot with its refusal. */
+async function pathAfterRequest(email: string): Promise<string> {
+  if (!isEmail(email)) return forgotPath("email_invalid")
+  try {
+    await requestPasswordReset({ email })
+  } catch (error) {
+    return forgotPath(forgotRefusal(error))
+  }
+  return forgotPath("sent")
+}
+
+/** Send the link: the form on /forgot-password. */
+export async function requestReset(formData: FormData): Promise<void> {
+  const email = normalizeEmail(field(formData, "email"))
+  if (email.length <= EMAIL_MAX) await writeTypedEmail(email)
+  redirect(await pathAfterRequest(email))
+}
+
+/** Where a new password goes: the account signed in on this device, or back to Reset. */
+async function pathAfterReset(token: string, email: string, password: string): Promise<string> {
+  const problem = passwordProblem(password, email)
+  if (problem) return resetRefusedPath(`password_${problem}`)
+  try {
+    await saveNewPassword(token, password)
+  } catch (error) {
+    // Spent or refused: the page shows the expired link once its cookie is gone.
+    if (!isUnauthorized(error)) {
+      reportFailure("password_save_failed", error)
+      return resetRefusedPath("failed")
+    }
+    await clearResetToken()
+    return RESET_PATH
+  }
+  await clearResetToken()
+  let session: string | null
+  try {
+    session = await signInWithPassword(email, password)
+  } catch (error) {
+    reportFailure("sign_in_failed", error)
+    return "/login"
+  }
+  if (!session) return "/login"
+  await startSession(session)
+  return "/account"
+}
+
+/** Save password: the form on /reset-password. */
+export async function saveResetPassword(formData: FormData): Promise<void> {
+  const token = await readResetToken()
+  const link = token ? resetClaimsOf(token, Date.now() / 1000) : null
+  if (!token || !link) redirect(RESET_PATH)
+  // Read as typed: a password keeps its spaces.
+  const typed = formData.get("password")
+  redirect(await pathAfterReset(token, link.email, typeof typed === "string" ? typed : ""))
 }

@@ -1,10 +1,11 @@
 "use client"
 
 import { EMAIL_MAX, PASSWORD_LENGTH } from "@artisankatha/shared"
+import Link from "next/link"
 
 import { PasswordField } from "@/components/auth/password-field"
 import { ActionFailure } from "@/components/feedback/action-failure"
-import { rowButton } from "@/components/ui/button-variants"
+import { flushLink, rowButton } from "@/components/ui/button-variants"
 import { FieldError } from "@/components/ui/field-error"
 import { inputStyles, labelStyles } from "@/components/ui/input-styles"
 import { Spinner } from "@/components/ui/spinner"
@@ -16,7 +17,7 @@ import { signIn, type SignInFormState } from "@/lib/actions/password"
 // under the field it is about, or the id of the notice above the form. A press that gets no answer
 // stays on the page instead of reaching its error boundary: the notice over the fields, which takes
 // the focus, and the email as typed. The password never comes back. Its field shows the password on
-// a press (ADR 0132).
+// a press (ADR 0132), and Forgot your password sits under it, on the left edge (ADR 0131).
 
 // The store's one field, 8 px under its label.
 const FIELD = `${inputStyles} mt-2`
@@ -89,7 +90,7 @@ export function SignInForm({
           <FieldError id="sign-in-email-error">{emailLine}</FieldError>
         ) : null}
       </div>
-      <div>
+      <div className="flex flex-col">
         <label htmlFor="sign-in-password" className={labelStyles}>
           Password
         </label>
@@ -104,6 +105,9 @@ export function SignInForm({
         {fieldError !== undefined ? (
           <FieldError id="sign-in-password-error">{fieldError}</FieldError>
         ) : null}
+        <Link href="/forgot-password" className={`${flushLink} mt-1 self-start`}>
+          Forgot your password?
+        </Link>
       </div>
       <button type="submit" aria-busy={pending || undefined} className={rowButton()}>
         {pending ? <Spinner /> : null}
