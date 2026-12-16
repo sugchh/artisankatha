@@ -3,13 +3,14 @@ import { readFileSync } from "node:fs"
 
 import { expect, type APIRequestContext, type BrowserContext } from "@playwright/test"
 
+import { codeFor } from "./inbox"
 import { BACKEND, CLIENT_IP_HEADER, KEY_FILE, STOREFRONT, freshAddress } from "./stack/addresses"
 
 // The shopper the journeys sign in as. The old store's CI stack makes one test customer when it
 // starts. This stack's database is made empty at each run (stack/backend.sh), so each call
-// registers a shopper of its own, named Test as the old one is, through the same three Store API
-// calls that the storefront's Create account makes. Each one's password is random, made for the
-// run, so the repo holds none.
+// registers a shopper of its own, named Test as the old one is, through the calls the storefront's
+// Create account and Confirm email make: the code is read from the fake SES (ADR 0130). Each one's
+// password is random, made for the run, so the repo holds none.
 
 /** A shopper's email and password, made for one run. */
 export type Credentials = Readonly<{ email: string; password: string }>
@@ -18,19 +19,29 @@ export type Credentials = Readonly<{ email: string; password: string }>
 export async function registerCiShopper(request: APIRequestContext): Promise<Credentials> {
   const email = `ci-shopper-${randomUUID()}@artisankatha.test`
   const credentials = { email, password: randomUUID() }
-  // From an address of its own, as Register's limit on tries counts ten an hour from one.
+  // From an address of its own, as Register's limit on tries counts ten an hour from one, and a
+  // new code counts against the same row.
+  const from = { [CLIENT_IP_HEADER]: freshAddress() }
   const registered = await request.post(`${BACKEND}/auth/customer/emailpass/register`, {
-    headers: { [CLIENT_IP_HEADER]: freshAddress() },
+    headers: from,
     data: credentials,
   })
   expect(registered.ok(), await registered.text()).toBe(true)
   const { token: registration } = (await registered.json()) as { token: string }
+  const bearer = { authorization: `Bearer ${registration}` }
+  const asked = await request.post(`${BACKEND}/auth/verification/request`, {
+    headers: { ...from, ...bearer },
+    data: { entity_id: email, entity_type: "email", code_provider: "email-otp" },
+  })
+  expect(asked.ok(), await asked.text()).toBe(true)
+  const confirmed = await request.post(`${BACKEND}/auth/verification/confirm`, {
+    headers: bearer,
+    data: { code: await codeFor(email), code_provider: "email-otp" },
+  })
+  expect(confirmed.ok(), await confirmed.text()).toBe(true)
   const created = await request.post(`${BACKEND}/store/customers`, {
-    headers: {
-      authorization: `Bearer ${registration}`,
-      "x-publishable-api-key": readFileSync(KEY_FILE, "utf8").trim(),
-    },
-    data: { email, first_name: "Test", last_name: "Shopper" },
+    headers: { ...bearer, "x-publishable-api-key": readFileSync(KEY_FILE, "utf8").trim() },
+    data: { first_name: "Test", last_name: "Shopper" },
   })
   expect(created.ok(), await created.text()).toBe(true)
   return credentials

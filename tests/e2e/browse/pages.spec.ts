@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
+import { codeFor } from "../inbox"
 import { expectAccessible, expectNoOverflow } from "./checks"
 
 /**
@@ -57,9 +58,18 @@ test("a shopper registers, fills the bag and pays in cash", async ({ page }, tes
   await field(page, "First name").fill("Asha")
   await field(page, "Last name").fill("Rao")
   // The database is empty at each run, and each width registers its own shopper.
-  await field(page, "Email").fill(`asha-${testInfo.project.name}@example.com`)
-  await field(page, "Password").fill("a long test password")
+  const email = `asha-${testInfo.project.name}@example.com`
+  await field(page, "Email").fill(email)
+  // Exactly: the field's Show password button is named for the password too (ADR 0132).
+  await page
+    .getByLabel("Password", { exact: true })
+    .filter({ visible: true })
+    .fill("a long test password")
   await page.getByRole("button", { name: "Create account" }).click()
+  // The code emailed to the address makes the account (ADR 0130).
+  await expectPage(page, "Check your email")
+  await field(page, "Code").fill(await codeFor(email))
+  await page.getByRole("button", { name: "Confirm email" }).click()
   await expectPage(page, "Your account")
   // Signed in, the header shows the first name's initial where Sign in stood.
   const account = page.getByRole("banner").getByRole("link", { name: "Account", exact: true })

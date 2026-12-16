@@ -24,7 +24,8 @@ const slowdownFor = (benchmarkIndex) =>
 // transfer as served (gzip, headers included), in KB, and lab LCP and TBT in ms where a row
 // departs from the 2.0 s and 200 ms most rows share. The piece is a demo piece of the browser
 // tests' seed (apps/backend/src/scripts/seed.ts). A row loads as a visitor who isn't
-// signed in, and a row with `session` as the shopper that session.cjs registers.
+// signed in, a row with `session` as the shopper that session.cjs registers, and a row with
+// `state` with the cookie its page reads: a registration waiting for its code, or a password link.
 //
 // A row with `photo` is a page whose largest paint is a photograph. Lighthouse's estimate counts
 // every script that ran before the photograph painted in its fast load, so such a page loads a
@@ -64,9 +65,9 @@ const ROWS = [
   { path: "/order/view", ...ORDER_PAGES, slice: 68 },
   { path: "/login", ...ORDER_PAGES },
   { path: "/register", ...ORDER_PAGES },
-  { path: "/register/confirm", ...ORDER_PAGES, state: "register", slice: 50 },
-  { path: "/forgot-password", ...ORDER_PAGES, slice: 53 },
-  { path: "/reset-password", ...ORDER_PAGES, state: "reset", slice: 53 },
+  { path: "/register/confirm", ...ORDER_PAGES, state: "register" },
+  { path: "/forgot-password", ...ORDER_PAGES },
+  { path: "/reset-password", ...ORDER_PAGES, state: "reset" },
   { path: "/account", ...ORDER_PAGES, session: true },
   { path: "/account/addresses", ...ORDER_PAGES, session: true, slice: 56 },
   { path: "/account/addresses/new", ...ORDER_PAGES, session: true, slice: 56 },

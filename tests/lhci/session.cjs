@@ -3,13 +3,19 @@ const path = require("node:path")
 
 const { PAGES, STOREFRONT_URL } = require("./budgets.cjs")
 
-// The cookie each row of the speed budget loads with, from the old repo's tests/lhci/session.cjs,
+// The cookies each row of the speed budget loads with, from the old repo's tests/lhci/session.cjs,
 // set by Lighthouse CI before each page's load as its `puppeteerScript`. A row with `session`
-// loads with the session cookie that the storefront's Sign in sets, and every other row as a
-// visitor without it. Lighthouse clears no cookie between loads, so the script sets or removes it
-// for every load. The old file also set two cookies for rows with `state`; they come back with
-// slices 50 and 53, whose pages read them.
+// loads with the session cookie that the storefront's Sign in sets. Confirm your email and Reset
+// draw their whole page only for a browser holding a registration waiting for its code or a live
+// password link, so a row with `state` loads with that cookie, as Register and the password
+// email's link would leave it: a registration whose code went just now, for an email of the store's
+// own test domain, and a link's token signed by no one, since the page reads its claims for the
+// email and the minutes left and sends it to the backend only on Save (ADR 0130, ADR 0131). Every
+// other row loads as a visitor holding none of them. Lighthouse clears no cookie between loads, so
+// the script sets or removes each for every load.
 const BACKEND_URL = "http://localhost:9000"
+// The fakes that stack.sh starts: the shopper's code is read from the fake SES (ADR 0130).
+const FAKES = process.env.FAKES ?? "http://127.0.0.1:4010"
 // The publishable key that the browser tests' seed writes (tests/e2e/stack/backend.sh).
 const KEY_FILE = path.join(__dirname, "..", "e2e", "test-results", "publishable-key")
 const SHOPPER = {
@@ -17,8 +23,9 @@ const SHOPPER = {
   // The backend refuses a password that holds the email's name (ADR 0089).
   password: "lighthouse-runs-password-not-for-production",
 }
+const STATE_EMAIL = "lhci-visitor@artisankatha.test"
 const ROWS = new Map(PAGES.map((page) => [page.path, page]))
-const SESSION_COOKIE = "ak_jwt"
+const NAMES = { session: "ak_jwt", register: "ak_register", reset: "ak_reset" }
 
 /** A POST to the backend's API, with its JSON answer. */
 async function post(route, body, headers = {}) {
@@ -33,43 +40,95 @@ async function post(route, body, headers = {}) {
   return response.json()
 }
 
+/** The code in the newest code email to the shopper, from the fake SES. */
+async function emailedCode() {
+  const response = await fetch(`${FAKES}/ses/sent?to=${encodeURIComponent(SHOPPER.email)}`)
+  const { messages } = await response.json()
+  const code = messages.at(-1)?.text?.match(/\b\d{6}\b/)?.[0]
+  if (!code) throw new Error("no code email reached the fake SES: is stack.sh's fake running?")
+  return code
+}
+
 // The stack's database is new at each run, so the first sign-in of a run fails, and the shopper
-// registers as the storefront's Register does: an identity, then a customer for it.
+// registers as the storefront's Register does: a sign-in, its emailed code, then a customer for it.
 let token
 async function sessionToken() {
   if (token) return token
   const signIn = () => post("/auth/customer/emailpass", SHOPPER)
-  const session = await signIn().catch(async () => {
-    const registration = await post("/auth/customer/emailpass/register", SHOPPER)
-    await post(
-      "/store/customers",
-      { email: SHOPPER.email, first_name: "Lighthouse", last_name: "Shopper" },
-      {
-        authorization: `Bearer ${registration.token}`,
-        "x-publishable-api-key": readFileSync(KEY_FILE, "utf8").trim(),
-      }
-    )
-    return signIn()
-  })
+  const session = await signIn()
+    .then((answer) => (answer.verification_required ? Promise.reject() : answer))
+    .catch(async () => {
+      const registration = await post("/auth/customer/emailpass/register", SHOPPER)
+      const bearer = { authorization: `Bearer ${registration.token}` }
+      const code = { entity_id: SHOPPER.email, entity_type: "email", code_provider: "email-otp" }
+      await post("/auth/verification/request", code, bearer)
+      await post(
+        "/auth/verification/confirm",
+        { code: await emailedCode(), code_provider: "email-otp" },
+        bearer
+      )
+      await post(
+        "/store/customers",
+        { first_name: "Lighthouse", last_name: "Shopper" },
+        {
+          ...bearer,
+          "x-publishable-api-key": readFileSync(KEY_FILE, "utf8").trim(),
+        }
+      )
+      return signIn()
+    })
   token = session.token
   return token
 }
 
+const base64url = (value) => Buffer.from(JSON.stringify(value)).toString("base64url")
+
+/** The registration Register keeps once its code was sent (apps/storefront/src/lib/medusa/cookies.ts). */
+function registration(nowSeconds) {
+  return encodeURIComponent(
+    JSON.stringify({
+      first_name: "Lighthouse",
+      last_name: "Visitor",
+      email: STATE_EMAIL,
+      next: "/account",
+      token: "lhci-registration",
+      sent_at: nowSeconds,
+    })
+  )
+}
+
+/** A password link's token with the claims Reset reads, live for the next few minutes. */
+function resetToken(nowSeconds) {
+  const claims = { purpose: "reset", entity_id: STATE_EMAIL, exp: nowSeconds + 5 * 60 }
+  return `${base64url({ alg: "none", typ: "JWT" })}.${base64url(claims)}.lhci`
+}
+
+/** The cookies a row loads with, by their key in NAMES. */
+async function cookiesFor(row) {
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  if (row?.session) return { session: await sessionToken() }
+  if (row?.state === "register") return { register: registration(nowSeconds) }
+  if (row?.state === "reset") return { reset: resetToken(nowSeconds) }
+  return {}
+}
+
 module.exports = async (browser, { url }) => {
   const { pathname, search } = new URL(url)
-  const row = ROWS.get(`${pathname}${search}`)
+  const values = await cookiesFor(ROWS.get(`${pathname}${search}`))
   const page = await browser.newPage()
   try {
-    if (row?.session) {
-      await page.setCookie({
-        name: SESSION_COOKIE,
-        url: STOREFRONT_URL,
-        value: await sessionToken(),
-        httpOnly: true,
-        sameSite: "Lax",
-      })
-    } else {
-      await page.deleteCookie({ name: SESSION_COOKIE, url: STOREFRONT_URL })
+    for (const [key, name] of Object.entries(NAMES)) {
+      if (values[key]) {
+        await page.setCookie({
+          name,
+          url: STOREFRONT_URL,
+          value: values[key],
+          httpOnly: true,
+          sameSite: "Lax",
+        })
+      } else {
+        await page.deleteCookie({ name, url: STOREFRONT_URL })
+      }
     }
   } finally {
     await page.close()

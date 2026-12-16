@@ -1,0 +1,337 @@
+import { randomInt, randomUUID } from "node:crypto"
+
+import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test"
+
+import { expectAccessible, expectNoOverflow, expectPageHeading } from "../browse/checks"
+import { codeFor, newestText, resetLinkFor } from "../inbox"
+import { EDGE_IP_HEADER } from "../stack/addresses"
+
+// Signing in with a password, and resetting a forgotten one (04 TMA.3,
+// E.4.9, E.4.10; ADR-226, ADR-230). A shopper makes an account through
+// Register and signs out at the end of Your details (ADR-324); a wrong
+// password gets the one neutral line under the password, with the email
+// kept; the right one signs in. Signed in in a
+// second browser too, the shopper forgets the password: Forgot, which asks
+// Cloudflare for its security check only once the email is typed
+// (ADR-318), gives its one answer naming the email, the link read from
+// Mailpit lands on the page with its token gone from the address bar after
+// the 303, a new password signs this browser in on the account and the
+// second browser out, and the spent link, refused on Save, offers a new one.
+// Each browser counts against an address of its own (the edge trusts
+// CF-Connecting-IP from the runner), so the account
+// rate limits never meet another journey's requests; axe passes at 1280 and
+// 360 px, and nothing overflows at 360.
+//
+// The old file comes whole (ADR 0131), reading the emails from the fake SES
+// where it read Mailpit. Its two journeys wait for the security check (slice
+// 55) and for Sign out at the end of Your details (slice 56). The store's own
+// journeys below make the same walk without them: a browser's address is the
+// edge's header, as the edge sets it, where the old store's was Cloudflare's.
+
+const PASSWORD = "quiet-lantern-river"
+const NEW_PASSWORD = "brass-kettle-monsoon"
+
+test.describe.configure({ mode: "serial" })
+
+const email = `password-${randomUUID().slice(0, 8)}@example.com`
+
+const freshAddress = () => `198.${18 + randomInt(2)}.${randomInt(256)}.${randomInt(1, 255)}`
+
+/** A browser of its own, at an address of its own, with the security check's fake. */
+async function shopper(browser: Browser): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext({
+    extraHTTPHeaders: { [EDGE_IP_HEADER]: freshAddress() },
+  })
+  // @ts-expect-error slice 55: there is no security check yet
+  await installTurnstileFake(context)
+  return { context, page: await context.newPage() }
+}
+
+async function expectAccessibleAtBothWidths(page: Page) {
+  await expectAccessible(page)
+  await page.setViewportSize({ width: 360, height: 780 })
+  await expectAccessible(page)
+  await expectNoOverflow(page)
+  await page.setViewportSize({ width: 1280, height: 900 })
+}
+
+async function signIn(page: Page, password: string) {
+  const main = page.getByRole("main")
+  await main.getByLabel("Email").fill(email.toUpperCase())
+  await main.getByLabel("Password", { exact: true }).fill(password)
+  await main.getByRole("button", { name: "Sign in" }).click()
+}
+
+test.skip("slice 56: a shopper with a password signs in, and a wrong password gets the one neutral line", async ({
+  browser,
+}) => {
+  const { context, page } = await shopper(browser)
+  const main = page.getByRole("main")
+
+  await page.goto("/register")
+  await main.getByLabel("First name").fill("Asha")
+  await main.getByLabel("Last name").fill("Sen")
+  await main.getByLabel("Email").fill(email)
+  await main.getByLabel("Password", { exact: true }).fill(PASSWORD)
+  await expect(main.locator('input[name="turnstile_token"]')).toHaveValue("XXXX.DUMMY.TOKEN.XXXX")
+  await main.getByRole("button", { name: "Create account" }).click()
+  await expect(page).toHaveURL("/register/confirm")
+  const code = (await newestText(email, "Your code to finish signing up")).match(/\b\d{6}\b/)![0]
+  await main.getByLabel("Code").fill(code)
+  await main.getByRole("button", { name: "Confirm email" }).click()
+  await expect(page).toHaveURL("/account")
+  // At 1280 px Sign out is the end of Your details (ADR-324).
+  await page
+    .getByRole("navigation", { name: "Your account" })
+    .getByRole("link", { name: "Your details" })
+    .click()
+  await expect(page).toHaveURL("/account/details")
+  await main
+    .getByRole("region", { name: "Sign out" })
+    .getByRole("button", { name: "Sign out" })
+    .click()
+  await expect(page).toHaveURL("/")
+
+  await page.goto("/login")
+  await expectPageHeading(page, "Sign in")
+  await expect(main.getByLabel("Password", { exact: true })).toHaveAttribute(
+    "autocomplete",
+    "current-password"
+  )
+  await expect(main.locator('input[name="turnstile_token"]')).toHaveCount(0)
+  await signIn(page, "not-the-password")
+
+  await expect(page).toHaveURL("/login?error=invalid_credentials")
+  await expect(
+    main.getByText("That email and password don't match. Try again, or set a new password.")
+  ).toBeVisible()
+  await expect(main.getByLabel("Password", { exact: true })).toHaveAttribute("aria-invalid", "true")
+  await expect(main.getByLabel("Email")).toHaveValue(email)
+  await expect(main.getByLabel("Password", { exact: true })).toHaveValue("")
+  await expectAccessibleAtBothWidths(page)
+
+  await signIn(page, PASSWORD)
+  await expect(page).toHaveURL("/account")
+  await expectPageHeading(page, "Your orders")
+  await expect(page.getByRole("banner").getByRole("link", { name: "Account" })).toBeVisible()
+  await context.close()
+})
+
+test.skip("slice 56: a forgotten password: the emailed link, a new password, and every other browser signed out", async ({
+  browser,
+}) => {
+  const other = await shopper(browser)
+  await other.page.goto("/login")
+  await signIn(other.page, PASSWORD)
+  await expect(other.page).toHaveURL("/account")
+
+  const { context, page } = await shopper(browser)
+  // @ts-expect-error slice 55: there is no security check yet
+  const cloudflare = recordCloudflare(page)
+  const main = page.getByRole("main")
+  await page.goto("/login")
+  await main.getByRole("link", { name: "Forgot your password?" }).click()
+  await expect(page).toHaveURL("/forgot-password")
+  await expectPageHeading(page, "Forgot your password?")
+  // The security check waits for the shopper's first touch of the form (ADR-318).
+  await page.waitForLoadState("networkidle")
+  expect(cloudflare).toEqual([])
+  await expect(main.getByText(/security check/)).toHaveCount(0)
+  // Sign in stays mounted, hidden, after the client navigation.
+  await main.getByLabel("Email").filter({ visible: true }).fill(email)
+  await expect(main.locator('input[name="turnstile_token"]')).toHaveValue("XXXX.DUMMY.TOKEN.XXXX")
+  await expectAccessibleAtBothWidths(page)
+  await main.getByRole("button", { name: "Send the link" }).click()
+
+  await expect(page).toHaveURL("/forgot-password?sent=1")
+  await expect(main.getByRole("status")).toContainText(
+    `If there's an account with ${email}, a link to choose a new password is on its way.`
+  )
+  await expectAccessibleAtBothWidths(page)
+
+  const link = (await newestText(email, "Your link to set a new password")).match(
+    /https?:\/\/\S+\/reset-password\/[A-Za-z0-9_.-]+/
+  )![0]
+  const token = link.split("/reset-password/")[1]!
+  const exchange = await page.request.get(link, { maxRedirects: 0 })
+  expect(exchange.status()).toBe(303)
+  expect(exchange.headers().location).toBe("/reset-password")
+  await page.goto(link)
+  await expect(page).toHaveURL("/reset-password")
+  expect(page.url()).not.toContain(token)
+  await expectPageHeading(page, "Choose a new password")
+  await expect(main.getByText(email)).toBeVisible()
+  await expect(
+    main.getByText("Saving it signs you out on every other phone and computer.")
+  ).toBeVisible()
+  await expectAccessibleAtBothWidths(page)
+
+  await main.getByLabel("New password").fill(NEW_PASSWORD)
+  await main.getByRole("button", { name: "Save password" }).click()
+  await expect(page).toHaveURL("/account")
+  await expectPageHeading(page, "Your orders")
+
+  // The second browser still holds its cookie, which the backend now
+  // refuses, so its header reads Sign in on any page (ADR-252).
+  await other.page.goto("/")
+  await expect(other.page.getByRole("banner").getByRole("link", { name: "Sign in" })).toBeVisible()
+  await other.page.goto("/account")
+  await expect(other.page).toHaveURL(/\/login\?next=%2Faccount$/)
+  await expectPageHeading(other.page, "Sign in")
+  await expect(other.page.getByRole("banner").getByRole("link", { name: "Sign in" })).toBeVisible()
+  await signIn(other.page, PASSWORD)
+  await expect(other.page).toHaveURL("/login?error=invalid_credentials")
+  await signIn(other.page, NEW_PASSWORD)
+  await expect(other.page).toHaveURL("/account")
+
+  // A spent link looks live until Medusa refuses it on Save.
+  await page.goto(link)
+  await main.getByLabel("New password").fill(`${NEW_PASSWORD}-again`)
+  await main.getByRole("button", { name: "Save password" }).click()
+  await expect(page).toHaveURL("/reset-password")
+  await expectPageHeading(page, "This link has expired")
+  await expect(main.getByRole("link", { name: "Send a new link" })).toHaveAttribute(
+    "href",
+    "/forgot-password"
+  )
+  await expectAccessibleAtBothWidths(page)
+  await other.context.close()
+  await context.close()
+})
+
+// The store's own journeys, while the security check and Your details wait (ADR 0131). Each
+// browser counts against an address of its own, so no journey spends another's limits.
+
+/** A browser of its own, at an address of its own. */
+async function browserOf(browser: Browser): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext({
+    extraHTTPHeaders: { [EDGE_IP_HEADER]: freshAddress() },
+  })
+  return { context, page: await context.newPage() }
+}
+
+test("a shopper registers through the emailed code, and Sign in shows the password and answers a wrong one in the one neutral line", async ({
+  browser,
+}) => {
+  const { context, page } = await browserOf(browser)
+  const main = page.getByRole("main")
+
+  await page.goto("/register")
+  await main.getByLabel("First name").fill("Asha")
+  await main.getByLabel("Last name").fill("Sen")
+  await main.getByLabel("Email").fill(email)
+  await main.getByLabel("Password", { exact: true }).fill(PASSWORD)
+  await main.getByRole("button", { name: "Create account" }).click()
+  await expect(page).toHaveURL("/register/confirm")
+  await main.getByLabel("Code").fill(await codeFor(email))
+  await main.getByRole("button", { name: "Confirm email" }).click()
+  await expect(page).toHaveURL("/account")
+  await main.getByRole("button", { name: "Sign out" }).click()
+  await expect(page).toHaveURL("/")
+
+  await page.goto("/login")
+  await expectPageHeading(page, "Sign in")
+  const field = main.getByLabel("Password", { exact: true })
+  await expect(field).toHaveAttribute("autocomplete", "current-password")
+  await field.fill("not-the-password")
+  // Show password shows what was typed, and hides it again.
+  const show = main.getByRole("button", { name: "Show password" })
+  await expect(show).toHaveAttribute("aria-pressed", "false")
+  await show.click()
+  await expect(field).toHaveAttribute("type", "text")
+  await expect(show).toHaveAttribute("aria-pressed", "true")
+  await show.click()
+  await expect(field).toHaveAttribute("type", "password")
+  await main.getByLabel("Email").fill(email.toUpperCase())
+  await main.getByRole("button", { name: "Sign in" }).click()
+
+  await expect(page).toHaveURL("/login?error=invalid_credentials")
+  await expect(
+    main.getByText("That email and password don't match. Try again, or set a new password.")
+  ).toBeVisible()
+  await expect(main.getByLabel("Email")).toHaveValue(email)
+  await expectAccessibleAtBothWidths(page)
+  await signIn(page, PASSWORD)
+  await expect(page).toHaveURL("/account")
+  await context.close()
+})
+
+test("a forgotten password: the emailed link, a new password signed in here, and the other browser signed out", async ({
+  browser,
+}) => {
+  const other = await browserOf(browser)
+  await other.page.goto("/login")
+  await signIn(other.page, PASSWORD)
+  await expect(other.page).toHaveURL("/account")
+
+  const { context, page } = await browserOf(browser)
+  const main = page.getByRole("main")
+  await page.goto("/login")
+  await main.getByRole("link", { name: "Forgot your password?" }).click()
+  await expect(page).toHaveURL("/forgot-password")
+  await expectPageHeading(page, "Forgot your password?")
+  // Sign in stays mounted, hidden, after the client navigation.
+  await main.getByLabel("Email").filter({ visible: true }).fill(email)
+  await expectAccessibleAtBothWidths(page)
+  await main.getByRole("button", { name: "Send the link" }).click()
+
+  await expect(page).toHaveURL("/forgot-password?sent=1")
+  await expect(main.getByRole("status")).toContainText(
+    `If there's an account with ${email}, a link to choose a new password is on its way.`
+  )
+  await expectAccessibleAtBothWidths(page)
+
+  const link = await resetLinkFor(email)
+  const token = link.split("/reset-password/")[1]!
+  const exchange = await page.request.get(link, { maxRedirects: 0 })
+  expect(exchange.status()).toBe(303)
+  expect(exchange.headers().location).toBe("/reset-password")
+  await page.goto(link)
+  await expect(page).toHaveURL("/reset-password")
+  expect(page.url()).not.toContain(token)
+  await expectPageHeading(page, "Choose a new password")
+  await expect(main.getByText(email)).toBeVisible()
+  await expect(
+    main.getByText("Saving it signs you out on every other phone and computer.")
+  ).toBeVisible()
+  await expectAccessibleAtBothWidths(page)
+
+  // A password the rule refuses comes back under the field, and the link still works. The page
+  // before the refusal stays mounted, hidden, so the field is the visible one.
+  const newPassword = main.getByLabel("New password", { exact: true }).filter({ visible: true })
+  await newPassword.fill("password1")
+  await main.getByRole("button", { name: "Save password" }).click()
+  await expect(page).toHaveURL("/reset-password?error=password_common")
+  await expect(newPassword).toBeFocused()
+  await expect(newPassword).toHaveAttribute("aria-invalid", "true")
+
+  await newPassword.fill(NEW_PASSWORD)
+  await main.getByRole("button", { name: "Save password" }).filter({ visible: true }).click()
+  await expect(page).toHaveURL("/account")
+  await expectPageHeading(page, "Your account")
+
+  // The other browser still holds its cookie, which the backend now refuses: the account sends
+  // it through /login/ended to Sign in, which says the session ended (ADR 0094).
+  await other.page.goto("/account")
+  await expect(other.page).toHaveURL(/\/login\?/)
+  await expectPageHeading(other.page, "Sign in")
+  await expect(other.page.getByText("You've been signed out.")).toBeVisible()
+  await signIn(other.page, PASSWORD)
+  await expect(other.page).toHaveURL(/\/login\?error=invalid_credentials/)
+  await signIn(other.page, NEW_PASSWORD)
+  await expect(other.page).toHaveURL("/account")
+
+  // A spent link looks live until the backend refuses it on Save.
+  await page.goto(link)
+  await main.getByLabel("New password", { exact: true }).fill(`${NEW_PASSWORD}-again`)
+  await main.getByRole("button", { name: "Save password" }).click()
+  await expect(page).toHaveURL("/reset-password")
+  await expectPageHeading(page, "This link has expired")
+  await expect(main.getByRole("link", { name: "Send a new link" })).toHaveAttribute(
+    "href",
+    "/forgot-password"
+  )
+  await expectAccessibleAtBothWidths(page)
+  await other.context.close()
+  await context.close()
+})
