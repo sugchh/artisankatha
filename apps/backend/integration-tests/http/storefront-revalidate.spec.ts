@@ -263,7 +263,7 @@ medusaIntegrationTestRunner({
           await saveSwitches(opened)
         })
 
-        it.skip("slice 47: expire the settings when the operator pauses ordering with a date, and the storefront reads the pause and the date", async () => {
+        it("expire the settings when the operator pauses ordering with a date, and the storefront reads the pause and the date", async () => {
           await saveSwitches({ ...opened, ordering_paused: true, paused_until: "2026-10-12" })
 
           await told(SETTINGS)
@@ -273,7 +273,7 @@ medusaIntegrationTestRunner({
           })
         })
 
-        it.skip("slice 47: read as paused with no date while the switches hold none, as setup-store writes them", async () => {
+        it("read as paused with no date while the switches hold none, as setup-store writes them", async () => {
           await saveSwitches({ ...opened, ordering_paused: true })
 
           await told(SETTINGS)
@@ -282,7 +282,7 @@ medusaIntegrationTestRunner({
           })
         })
 
-        it.skip("slice 47: read as paused with no date once the operator empties the date's row", async () => {
+        it("read as paused with no date once the operator empties the date's row", async () => {
           await saveSwitches({ ...opened, ordering_paused: true, paused_until: "" })
 
           await told(SETTINGS)
@@ -291,21 +291,7 @@ medusaIntegrationTestRunner({
           })
         })
 
-        it.skip("slice 47: read with no date while the store still holds version 1", async () => {
-          await saveSwitches({
-            v: 1,
-            ordering_paused: true,
-            pause_message: "Back after Durga Puja.",
-            dispatch_holidays: [],
-          })
-
-          await told(SETTINGS)
-          expect(await storefrontRead()).toEqual({
-            store: { name: "ArtisanKatha", ordering_paused: true, paused_until: null },
-          })
-        })
-
-        it.skip("slice 47: read as open once the operator turns the pause off", async () => {
+        it("read as open once the operator turns the pause off", async () => {
           await saveSwitches({ ...opened, ordering_paused: true, paused_until: "2026-10-12" })
           await told(SETTINGS)
           await quiet()

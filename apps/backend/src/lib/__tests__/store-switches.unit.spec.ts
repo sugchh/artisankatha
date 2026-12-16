@@ -1,6 +1,6 @@
 import { STORE_META_DEFAULTS } from "@artisankatha/shared"
 
-import { storeSwitchesOf } from "../store-switches"
+import { storeSwitchesOf, storeSwitchesProblem } from "../store-switches"
 
 // The store's own cases: the one rule for store switches that can't be read, which the seed and
 // the delivery check share. The seams are the store's metadata as Query answers it, and a logger
@@ -39,5 +39,26 @@ describe("storeSwitchesOf", () => {
     expect(storeSwitchesOf(UNREADABLE, "request", logger)).toEqual(STORE_META_DEFAULTS)
     expect(storeSwitchesOf(null, "request", logger)).toEqual(STORE_META_DEFAULTS)
     expect(warnings).toEqual(["store switches unreadable", "store switches unreadable"])
+  })
+})
+
+describe("storeSwitchesProblem", () => {
+  it("names the day ordering reopens and each holiday that are no dates, and where to correct them", () => {
+    expect(
+      storeSwitchesProblem({
+        v: 3,
+        ordering_paused: true,
+        paused_until: "12 October",
+        dispatch_holidays: "2026-11-08, 9 November",
+      })
+    ).toBe(
+      'The store switches in the store\'s metadata are malformed (paused_until, dispatch_holidays: "9 November" is not a YYYY-MM-DD date): correct them in Admin, Settings › Store'
+    )
+  })
+
+  it("finds nothing wrong with well-formed switches, or with a store that has none yet", () => {
+    for (const metadata of [{ v: 3, ordering_paused: false }, {}, { note: "mine" }, null]) {
+      expect(storeSwitchesProblem(metadata)).toBeNull()
+    }
   })
 })
