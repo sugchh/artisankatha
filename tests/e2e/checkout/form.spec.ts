@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test"
 
 import { expectAccessible, expectPageHeading } from "../browse/checks"
-import { signInCiShopper } from "../ci-shopper"
+import { freshMobile, signInCiShopper } from "../ci-shopper"
 import { installCheckoutFakes, installTurnstileFake } from "./fakes"
 
 // The checkout's refusals by field (ADR 0095) and its saved addresses (ADR 0096), the store's own
@@ -83,7 +83,8 @@ test("an address saved at one order is chosen at the next, which asks for nothin
   await expect(main.getByRole("radio", { name: "A new address" })).toHaveCount(0)
   await expect(main.getByLabel("First name")).toHaveValue("Test")
   await expect(main.getByRole("checkbox", { name: "Save to my addresses" })).toBeChecked()
-  await main.getByLabel("Mobile number").fill("98765 43210")
+  const mobile = freshMobile()
+  await main.getByLabel("Mobile number").fill(mobile)
   // A PIN code the fake Shiprocket serves with cash on delivery, which waits for its answer.
   await main.getByLabel("PIN code").fill("700029")
   await main.getByLabel("City or district").fill("Kolkata")
@@ -100,7 +101,7 @@ test("an address saved at one order is chosen at the next, which asks for nothin
   await expect(main.getByRole("radio", { name: "A new address" })).not.toBeChecked()
   await expect(main.getByLabel("House, flat or building")).toBeHidden()
   await expect(main.getByRole("checkbox", { name: "Save to my addresses" })).toHaveCount(0)
-  await expect(main.getByLabel("Mobile number")).toHaveValue("9876543210")
+  await expect(main.getByLabel("Mobile number")).toHaveValue(mobile)
   await expectAccessible(page)
   await placeOrder()
   // The order went to the saved address. Next.js keeps the checkout in the document, hidden.

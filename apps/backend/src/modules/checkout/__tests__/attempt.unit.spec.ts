@@ -1,0 +1,122 @@
+import type { ErrorCode } from "@artisankatha/shared"
+
+import {
+  settleOutcome,
+  type CompletionResult,
+  type ReacquireResult,
+  type SettlePlan,
+} from "../attempt"
+import type { AttemptCart } from "../cart"
+
+// The store's own cases (ADR 0137): what settle makes of an attempt, decided once from its plan,
+// a late payment's re-take and the completion, and written once.
+
+const AT = new Date("2026-10-05T04:40:00.000Z")
+const CART = { id: "cart_01" } as AttemptCart
+
+/** A paid attempt's plan to complete its cart, on time or late. */
+const plan = (provider: "razorpay" | "cod", late = false): SettlePlan => ({
+  outcome: "complete",
+  attempt_id: "pa_01",
+  provider,
+  cart: CART,
+  late,
+  payment_id: provider === "razorpay" ? "pay_01" : null,
+})
+
+const failed = (message: string, code: ErrorCode | null = null): CompletionResult => ({
+  ok: false,
+  unhonoured: false,
+  message,
+  code,
+})
+
+describe("settle's outcome", () => {
+  it("leaves an attempt as it stands while nothing is paid, or once it settled", () => {
+    for (const outcome of ["stored", "unpaid"] as const) {
+      expect(
+        settleOutcome(
+          { outcome, attempt_id: "pa_01", provider: "razorpay" },
+          undefined,
+          undefined,
+          AT
+        )
+      ).toEqual({ columns: null, refusal: null })
+    }
+  })
+
+  it("converts an attempt to the order its cart became, whoever made it", () => {
+    const own: SettlePlan = {
+      outcome: "order_exists",
+      attempt_id: "pa_01",
+      provider: "razorpay",
+      order_id: "order_01",
+    }
+    const completed: CompletionResult = { ok: true, order_id: "order_02" }
+
+    expect(settleOutcome(own, undefined, undefined, AT)).toEqual({
+      columns: { id: "pa_01", status: "converted", order_id: "order_01", settled_at: AT },
+      refusal: null,
+    })
+    expect(settleOutcome(plan("cod"), undefined, completed, AT)).toEqual({
+      columns: { id: "pa_01", status: "converted", order_id: "order_02", settled_at: AT },
+      refusal: null,
+    })
+  })
+
+  it("sends a payment it can't honour to its refund, and gives a cash attempt up, with the reason as the refusal", () => {
+    const superseded: SettlePlan = {
+      outcome: "unhonoured",
+      attempt_id: "pa_01",
+      provider: "razorpay",
+      reason: "attempt_superseded",
+      payment_id: "pay_01",
+    }
+    const taken: ReacquireResult = { ok: false, reason: "temporarily_reserved" }
+    const refusedByHook: CompletionResult = { ok: false, unhonoured: true, code: "attempt_expired" }
+
+    expect(settleOutcome(superseded, undefined, undefined, AT)).toEqual({
+      columns: {
+        id: "pa_01",
+        status: "refund_pending",
+        last_error: "attempt_superseded",
+        razorpay_payment_id: "pay_01",
+      },
+      refusal: "attempt_superseded",
+    })
+    expect(settleOutcome(plan("razorpay", true), taken, undefined, AT)).toMatchObject({
+      columns: { status: "refund_pending", last_error: "temporarily_reserved" },
+      refusal: "temporarily_reserved",
+    })
+    expect(settleOutcome(plan("cod", true), taken, undefined, AT)).toEqual({
+      columns: {
+        id: "pa_01",
+        status: "expired",
+        end_reason: "abandoned",
+        last_error: "temporarily_reserved",
+      },
+      refusal: "temporarily_reserved",
+    })
+    expect(settleOutcome(plan("razorpay"), undefined, refusedByHook, AT)).toMatchObject({
+      columns: { status: "refund_pending", last_error: "attempt_expired" },
+      refusal: "attempt_expired",
+    })
+  })
+
+  it("records any other failure of a payment online and leaves it settling, and gives a cash attempt up with its code", () => {
+    expect(
+      settleOutcome(plan("razorpay"), undefined, failed("Razorpay is unavailable"), AT)
+    ).toEqual({
+      columns: { id: "pa_01", last_error: "Razorpay is unavailable" },
+      refusal: null,
+    })
+    expect(settleOutcome(plan("cod"), undefined, failed("Paused", "ordering_paused"), AT)).toEqual({
+      columns: { id: "pa_01", status: "expired", end_reason: "abandoned", last_error: "Paused" },
+      refusal: "ordering_paused",
+    })
+    expect(settleOutcome(plan("cod"), undefined, failed("No session"), AT)).toMatchObject({
+      columns: { status: "expired", end_reason: "abandoned", last_error: "No session" },
+      refusal: null,
+    })
+  })
+})

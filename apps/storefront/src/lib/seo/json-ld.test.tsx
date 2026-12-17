@@ -1,8 +1,9 @@
-import { paise } from "@artisankatha/shared"
+import { paise, type AvailabilityState } from "@artisankatha/shared"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 
 import { product, variant } from "@/lib/catalogue.fixtures"
+import type { LiveStock } from "@/lib/piece"
 
 import {
   JsonLd,
@@ -27,7 +28,7 @@ import {
 const ORIGIN = "https://artisankatha.test"
 
 /** No count read at this request: each variant reads as the cached answer has it. */
-const UNREAD = new Map<string, number | null>()
+const UNREAD: LiveStock = new Map()
 
 describe("articleJsonLd", () => {
   it.skip("slice 70: writes a BlogPosting with its title, summary, cover, published date and address, signed by the stall", () => {
@@ -82,16 +83,18 @@ describe("productJsonLd", () => {
     })
   })
 
-  // The store's own case: the stock line's states as an Offer's availability, from the count read
-  // at this request.
-  it("is out of stock at none left, and in stock while some are left or nothing caps the count", () => {
-    const availability = (available: number | null) => {
-      const offers = productJsonLd(product(), new Map([["variant_1", available]]), ORIGIN).offers
+  // The store's own case: the stock line's states as an Offer's availability, from the state read
+  // at this request (ADR 0137).
+  it("is out of stock at none left, and in stock while some are left, held by others or uncapped", () => {
+    const availability = (state: AvailabilityState, available: number | null) => {
+      const live = new Map([["variant_1", { state, available_quantity: available }]])
+      const offers = productJsonLd(product(), live, ORIGIN).offers
       return "availability" in offers ? offers.availability : null
     }
-    expect(availability(0)).toBe("https://schema.org/OutOfStock")
-    expect(availability(1)).toBe("https://schema.org/InStock")
-    expect(availability(null)).toBe("https://schema.org/InStock")
+    expect(availability("sold_out", 0)).toBe("https://schema.org/OutOfStock")
+    expect(availability("in_stock", 1)).toBe("https://schema.org/InStock")
+    expect(availability("temporarily_reserved", 0)).toBe("https://schema.org/InStock")
+    expect(availability("in_stock", null)).toBe("https://schema.org/InStock")
   })
 
   // The store's own case: a piece's description and photographs may be missing.

@@ -6,7 +6,7 @@ import { useId, useRef, useState } from "react"
 
 import { BuyBar } from "@/components/commerce/buy-bar"
 import { ActionFailure } from "@/components/feedback/action-failure"
-import { PauseNotice } from "@/components/feedback/pause-notice"
+import { LINE_TONE, TermsLine } from "@/components/piece/terms-line"
 import { rowButton, stepButton, stepperFrame } from "@/components/ui/button-variants"
 import { Spinner } from "@/components/ui/spinner"
 import { failedPress, useAnswerOfThisVisit, useGuardedActionState } from "@/lib/action-state"
@@ -19,9 +19,6 @@ const ADD_BUTTON = rowButton()
 const VIEW_BAG = rowButton("outline")
 
 const loadDrawer = () => import("@/components/commerce/bag-drawer")
-
-/** A toned line's words: in ink, or muted. */
-const TONE = { ink: "text-kajal", muted: "text-dust" } as const
 
 /**
  * Gives the focus to the View bag link as it takes the place of the button just pressed. The focus
@@ -130,16 +127,7 @@ export function AddToBag({
     return row.current?.querySelector<HTMLElement>("a, button[type=submit]") ?? null
   }
 
-  const termsLine = (
-    <>
-      <p className={`mt-3 text-small ${TONE[terms.tone]}`}>{terms.text}</p>
-      {pauseNotice ? (
-        <div className="mt-4">
-          <PauseNotice notice={pauseNotice} />
-        </div>
-      ) : null}
-    </>
-  )
+  const termsLine = <TermsLine terms={terms} pauseNotice={pauseNotice} />
 
   return (
     <div ref={row} className="mt-6 max-w-measure">
@@ -235,7 +223,10 @@ export function AddToBag({
           <BuyBar kind={barLine ? "piece-line" : "piece"}>
             {barLine ? (
               // One line: its words in full reach a screen reader through the button's description.
-              <p id={`${id}-bar-line`} className={`mb-3 truncate text-small ${TONE[barLine.tone]}`}>
+              <p
+                id={`${id}-bar-line`}
+                className={`mb-3 truncate text-small ${LINE_TONE[barLine.tone]}`}
+              >
                 {barLine.text}
               </p>
             ) : null}

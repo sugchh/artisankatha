@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest"
 
 import {
   ArrivalBatchV1,
+  CartMetaV1,
+  OrderMetaV1,
   StoreMetaV3,
   TypeMetaV1,
   readArrivalBatch,
+  readCartMeta,
+  readOrderMeta,
   readStoreMeta,
   readTypeMeta,
   writeStoreMeta,
@@ -13,8 +17,7 @@ import {
 // The old store's metadata.test.ts, its store switches, item type and arrival batch parts. The seam
 // is the parser: any metadata value in, the typed value or nothing out, never a throw. The switches
 // come at version 3 alone: this store never wrote the two before it, so the cases that move those
-// on stay out (ADR 0126). The file's other parts come with their slices: the cart's and the order's
-// with the payment attempt (slice 58).
+// on stay out (ADR 0126). The cart's and the order's parts came with the payment attempt (slice 58).
 
 describe("StoreMetaV3", () => {
   it("fills an empty holiday string when it is absent and takes no date", () => {
@@ -213,5 +216,51 @@ describe("ArrivalBatchV1 and readArrivalBatch", () => {
     ).toBe(false)
     expect(readArrivalBatch({ arrived_on: "2026-09-25" })).toBeUndefined()
     expect(readArrivalBatch(undefined)).toBeUndefined()
+  })
+})
+
+describe("CartMetaV1", () => {
+  const promise = {
+    dispatch_by: "2026-10-05",
+    window_start: "2026-10-07",
+    window_end: "2026-10-09",
+    computed_at: "2026-10-03T09:30:00.000Z",
+  }
+
+  it("carries the attempt id and the frozen promise, which may be null after a courier outage", () => {
+    expect(CartMetaV1.parse({ v: 1, attempt_id: "pa_1", promise })).toEqual({
+      v: 1,
+      attempt_id: "pa_1",
+      promise,
+    })
+    expect(readCartMeta({ v: 1, attempt_id: "pa_1", promise: null })).toEqual({
+      v: 1,
+      attempt_id: "pa_1",
+      promise: null,
+    })
+  })
+
+  it("reads a cart without an attempt, or with a malformed value, as none", () => {
+    expect(readCartMeta(null)).toBeUndefined()
+    expect(readCartMeta({})).toBeUndefined()
+    expect(readCartMeta({ v: 1, attempt_id: "", promise: null })).toBeUndefined()
+    expect(
+      readCartMeta({ v: 1, attempt_id: "pa_1", promise: { ...promise, computed_at: "today" } })
+    ).toBeUndefined()
+  })
+})
+
+describe("OrderMetaV1 and readOrderMeta", () => {
+  const copied = { v: 1, attempt_id: "pa_1", promise: null }
+
+  it("reads what the completion copied from the cart, with no phone confirmation yet", () => {
+    expect(readOrderMeta(copied)).toEqual(copied)
+  })
+
+  it("adds the time the operator confirmed a cash-on-delivery order by phone", () => {
+    const confirmed = { ...copied, cod_confirmed_at: "2026-10-06T09:30:00.000Z" }
+    expect(OrderMetaV1.parse(confirmed)).toEqual(confirmed)
+    expect(readOrderMeta({ ...copied, cod_confirmed_at: "this morning" })).toBeUndefined()
+    expect(readOrderMeta(null)).toBeUndefined()
   })
 })

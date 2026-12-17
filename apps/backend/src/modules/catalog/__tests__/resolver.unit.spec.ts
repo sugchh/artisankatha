@@ -7,7 +7,6 @@ import {
 } from "@artisankatha/shared"
 
 import {
-  // @ts-expect-error slice 58 brings the availability route, with the payment holds
   availabilityDto,
   batchesOf,
   productDto,
@@ -898,7 +897,7 @@ describe("similarTo and productDto", () => {
 })
 
 describe("availabilityDto", () => {
-  it.skip("slice 58: answers the variants asked about in order and leaves out those of no shown piece", () => {
+  it("answers the variants asked about in order and leaves out those of no shown piece", () => {
     expect(
       availabilityDto(["variant_sabai-basket", "variant_unknown", "variant_indigo-saree"], pieces)
     ).toEqual({

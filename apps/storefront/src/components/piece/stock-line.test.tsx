@@ -43,4 +43,17 @@ describe("StockLineView", () => {
       /<p id="stock-line" class="[^"]*\btext-kajal\b[^"]*"><svg (?![^>]*text-neem)[^>]*>.*<\/svg><span class="font-bold">This piece has found a home<\/span>/
     )
   })
+
+  // The store's own case: a piece other shoppers are paying for (ADR 0137).
+  it("draws the clock of a reserved piece in the words' kajal, then why, in small dust", () => {
+    expect(
+      draw({
+        mark: "clock",
+        lead: "Temporarily reserved",
+        rest: "Someone is paying for the last one right now.",
+      })
+    ).toMatch(
+      /<p id="stock-line" class="[^"]*\btext-kajal\b[^"]*"><svg (?![^>]*text-)[^>]*class="[^"]*\blucide-clock size-4 shrink-0"[^>]*>.*<\/svg><span class="font-bold">Temporarily reserved<\/span><span class="text-small text-dust">Someone is paying for the last one right now\.<\/span><\/p>/
+    )
+  })
 })

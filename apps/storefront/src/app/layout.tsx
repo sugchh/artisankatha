@@ -9,6 +9,7 @@ import { SiteFooter } from "@/components/layout/site-footer"
 import { SiteHeader } from "@/components/layout/site-header"
 import { SkipLink } from "@/components/layout/skip-link"
 import { env } from "@/lib/env"
+import { HOLD_BAR_SLOT } from "@/lib/layout"
 
 export const metadata: Metadata = {
   // A page names its canonical as a path, and Next.js writes it on the site's own origin.
@@ -26,6 +27,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body className="group/page">
         <SkipLink />
         <AnnouncementBar />
+        {/* The hold bar's slot, empty but while a payment hold runs at the checkout, whose island
+            draws the bar into it (hold-countdown.tsx). */}
+        <div id={HOLD_BAR_SLOT} className="contents" />
         <SiteHeader />
         {/* The skip link's target. A screen magnifier follows focus, so the landmark takes it. */}
         <main id="content" tabIndex={-1} className="min-h-svh">

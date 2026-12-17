@@ -247,8 +247,11 @@ export function BagForms({
         updateFailure: updated && !updated.ok ? updated : null,
       }}
     >
-      {/* A box of its own for the focus's searches: it draws nothing. */}
-      <div ref={scope} className="contents">
+      {/* A box of its own for the focus's searches: it draws nothing. A real block, not
+          display: contents, since Next.js scrolls a new page to its top only when its first
+          element has a box: one without reads as already in view, and the bag kept the scroll
+          of the page before it. */}
+      <div ref={scope}>
         <p role="status" aria-atomic="true" className="sr-only">
           {announcement}
         </p>

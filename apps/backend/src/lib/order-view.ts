@@ -4,6 +4,7 @@ import {
   istDate,
   orderTotals,
   paise,
+  readOrderMeta,
   toPaise,
   type AddressLike,
   type OrderStage,
@@ -23,9 +24,10 @@ import { iso } from "./dates"
 // answer in one call. A page of the account's orders is one read too, each order shaped the same
 // way, so its card and its page say the same about it (ADR 0136). The lines' facts as a piece's
 // listing holds them (what is included, the photograph's words, made to order) come with the
-// piece's facts (slices 28 to 32), the delivery promise with the payment attempt that freezes it on
-// the order (slice 58), the operator's record of the phone call and the parcel with Create shipment
-// (slice 65), and the invoice with slice 64. Until then the view says none.
+// piece's facts (slices 28 to 32), the operator's record of the phone call and the parcel with
+// Create shipment (slice 65), and the invoice with slice 64. Until then the view says none. The
+// delivery promise is the one the payment attempt froze on the cart, which Medusa copied onto the
+// order with the attempt's id (ADR 0137).
 
 const ORDER_FIELDS = [
   "id",
@@ -33,6 +35,7 @@ const ORDER_FIELDS = [
   "email",
   "created_at",
   "status",
+  "metadata",
   "original_item_total",
   "shipping_total",
   "total",
@@ -128,7 +131,7 @@ function viewOf(order: OrderRow): OrderViewDTO {
     stage: orderStage(order, fulfilment),
     payment_method,
     cod_confirmed_at: null,
-    promise: null,
+    promise: readOrderMeta(order.metadata)?.promise ?? null,
   }
   return {
     display_id: Number(order.display_id),
@@ -190,6 +193,7 @@ type OrderRow = PaymentRows &
     email?: string | null
     created_at: string | Date
     status: string
+    metadata?: Record<string, unknown> | null
     original_item_total: unknown
     shipping_total: unknown
     items?: readonly (LineRow | null)[] | null

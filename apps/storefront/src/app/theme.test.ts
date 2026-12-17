@@ -104,6 +104,16 @@ describe("theme.css, compiled", () => {
     }
   })
 
+  // The store's own: the checkout's hold bar measures its height while it is pinned and writes it on
+  // the root (hold-countdown.tsx), and the top scroll padding keeps it free, with 16 px more.
+  it("keeps the pinned hold bar's measured height free at the top of the screen", async () => {
+    const css = await built([])
+    expect(css).toMatch(
+      /@property --hold-bar-height\s*\{\s*syntax: "<length>";\s*inherits: true;\s*initial-value: 0px;?\s*\}/
+    )
+    expect(css).toMatch(/scroll-padding-block:\s*calc\(var\(--hold-bar-height\) \+ 1em\)/)
+  })
+
   it("writes the primary colour on :root with no utility asking for it", async () => {
     const css = await built([])
     expect(css).toMatch(/:root, :host\s*\{[^}]*--color-primary:\s*var\(--color-haldi\);/)

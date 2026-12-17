@@ -1,8 +1,15 @@
-import { CLIENT_IP_HEADER, TURNSTILE_TOKEN_HEADER } from "@artisankatha/shared"
+import {
+  CLIENT_IP_HEADER,
+  TURNSTILE_TOKEN_HEADER,
+  toPaise,
+  type PaymentProvider,
+} from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
+import { CHECKOUT_MODULE } from "../../src/modules/checkout"
+import type CheckoutModuleService from "../../src/modules/checkout/service"
 import { setupStore } from "../../src/scripts/setup-store"
 import { checkoutAddress } from "../helpers/address"
 import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
@@ -100,11 +107,13 @@ medusaIntegrationTestRunner({
         expect(guestOrders).toEqual([])
       })
 
-      it.skip("slice 58: refuses a payment attempt, prepaid or cash on delivery, for a bag whose customer has no account", async () => {
+      // A bag before Sign in: a cart made with an email ties to a guest record, and answers nobody
+      // here (ADR 0098), so the bag has no email.
+      it("refuses a payment attempt, prepaid or cash on delivery, for a bag whose customer has no account", async () => {
         const who = shopper()
         const { data: created } = await api.post(
           "/store/carts",
-          { region_id: regionId, email: who.email },
+          { region_id: regionId },
           { headers }
         )
         const cartId: string = created.cart.id
@@ -132,16 +141,15 @@ medusaIntegrationTestRunner({
           { headers }
         )
 
-        // @ts-expect-error slice 58: the shared package has no payment provider yet
+        const { data: shown } = await api.get(`/store/carts/${cartId}`, { headers })
+        const total_paise = toPaise(Number(shown.cart.total))
         const start = (provider: PaymentProvider) =>
           api.post(
             `/store/carts/${cartId}/payment-attempts`,
-            { provider },
+            { provider, total_paise },
             {
               headers: {
                 ...headers,
-                // @ts-expect-error slice 58: the shared package has no cart header yet
-                [CART_ID_HEADER]: cartId,
                 [CLIENT_IP_HEADER]: clientIp(),
                 [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN,
               },
@@ -156,7 +164,6 @@ medusaIntegrationTestRunner({
             "sign_in_required",
           ])
         }
-        // @ts-expect-error slice 58: no checkout module yet
         const checkout = container.resolve<CheckoutModuleService>(CHECKOUT_MODULE)
         expect(await checkout.listPaymentAttempts({ cart_id: cartId })).toEqual([])
       })

@@ -33,12 +33,17 @@ export type StorePath = string & { readonly __brand: "StorePath" }
 // A Medusa id: a prefix in small letters, "_", then 26 capital letters and digits.
 const MEDUSA_ID = /^[a-z]+_[0-9A-Z]{26}$/
 
+/** Whether a value has the shape of a Medusa id, and of the given kind when one is named ("pa"). */
+export function isMedusaId(value: string, prefix?: string): boolean {
+  return MEDUSA_ID.test(value) && (prefix === undefined || value.startsWith(`${prefix}_`))
+}
+
 /**
  * A Store API path from a template, such as storePath`/store/carts/${id}` (ADR 0034). Each value
  * must have the shape of a Medusa id, so none can bring a "/", a "?" or a ".." into the path.
  */
 export function storePath(parts: TemplateStringsArray, ...ids: readonly string[]): StorePath {
-  if (!ids.every((id) => MEDUSA_ID.test(id))) throw new Error("storePath takes Medusa ids only")
+  if (!ids.every((id) => isMedusaId(id))) throw new Error("storePath takes Medusa ids only")
   return String.raw(parts, ...ids) as StorePath
 }
 

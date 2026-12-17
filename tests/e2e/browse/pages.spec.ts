@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 
 import { installTurnstileFake } from "../checkout/fakes"
+import { freshMobile } from "../ci-shopper"
 import { codeFor } from "../inbox"
 import { expectAccessible, expectNoOverflow } from "./checks"
 
@@ -95,7 +96,7 @@ test("a shopper registers, fills the bag and pays in cash", async ({ page }, tes
   await page.getByRole("link", { name: "Checkout" }).click()
   await expectPage(page, "Check out")
 
-  await field(page, "Mobile number").fill("98765 43210")
+  await field(page, "Mobile number").fill(freshMobile())
   await field(page, "First name").fill("Asha")
   await field(page, "Last name").fill("Rao")
   // A PIN code the fake Shiprocket serves with cash on delivery, which waits for its answer.

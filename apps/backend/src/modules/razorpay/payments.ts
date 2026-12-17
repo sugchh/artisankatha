@@ -26,6 +26,21 @@ export function paymentMismatch(
 }
 
 /**
+ * The payments that pay for the order, the one to take first: the captured ones, then the
+ * authorized ones, each in the order they were made.
+ */
+export function matchingPayments(
+  payments: readonly RazorpayPayment[],
+  expected: ExpectedPayment
+): RazorpayPayment[] {
+  const paying = payments.filter((one) => isPaid(one) && !paymentMismatch(one, expected))
+  return [
+    ...paying.filter(({ status }) => status === "captured"),
+    ...paying.filter(({ status }) => status !== "captured"),
+  ]
+}
+
+/**
  * The payment that pays for the order: the first captured one, or else the first authorized one,
  * in the order they were made. When none pays, the reason a paid one doesn't, or null when nothing
  * was paid at all.
@@ -34,10 +49,9 @@ export function choosePayment(
   payments: readonly RazorpayPayment[],
   expected: ExpectedPayment
 ): { payment: RazorpayPayment } | { mismatch: string | null } {
-  const paid = payments.filter(isPaid)
-  const paying = paid.filter((one) => !paymentMismatch(one, expected))
-  const payment = paying.find(({ status }) => status === "captured") ?? paying[0]
+  const [payment] = matchingPayments(payments, expected)
   if (payment) return { payment }
+  const paid = payments.filter(isPaid)
   return { mismatch: paid.map((one) => paymentMismatch(one, expected)).find(Boolean) ?? null }
 }
 

@@ -8,6 +8,7 @@ import {
   priceBandOf,
   storeSpellingOf,
   suggestCraft,
+  type AvailabilityDTO,
   type CatalogBatchDTO,
   type CatalogFacetValueDTO,
   type CatalogPhotoFacetValueDTO,
@@ -314,5 +315,28 @@ export function productDto(piece: ShownPiece, pieces: readonly ShownPiece[]): Ca
     craft: piece.card.craft,
     batch: piece.batch,
     similar: similarTo(piece, pieces).map((similar) => similar.card),
+  }
+}
+
+/**
+ * The availability route's answer: each variant asked about, in the order asked, with its state
+ * and count from the live load (ADR 0137). A variant of no shown piece is left out, so the route
+ * never describes a hidden piece. So is one whose stock nothing caps: no count or hold changes it,
+ * and the storefront reads the catalogue's own answer for it.
+ */
+export function availabilityDto(
+  variantIds: readonly string[],
+  pieces: readonly ShownPiece[]
+): AvailabilityDTO {
+  const variants = new Map(
+    pieces.flatMap((piece) => piece.variants.map((variant) => [variant.id, variant] as const))
+  )
+  return {
+    variants: variantIds.flatMap((id) => {
+      const variant = variants.get(id)
+      if (!variant || variant.available_quantity === null) return []
+      const { availability: state, available_quantity } = variant
+      return [{ variant_id: id, state, available_quantity }]
+    }),
   }
 }

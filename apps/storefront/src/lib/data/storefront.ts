@@ -38,12 +38,3 @@ export async function readPauseNotice(): Promise<string | null> {
     return null
   }
 }
-
-/**
- * The pause notice at a press, read from the backend past the cache, so a missed drop of the tag
- * can't leave a press open. A read that fails throws, and the press refuses.
- */
-export async function readPauseAtPress(): Promise<string | null> {
-  const { store } = await readStore(StorefrontResponse, storePath`/store/storefront`)
-  return pauseNotice(store, storeToday())
-}

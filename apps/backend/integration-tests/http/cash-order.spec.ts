@@ -18,9 +18,10 @@ import { PASSING_TOKEN, REFUSED_TOKEN, answerSiteverify } from "../helpers/turns
 jest.setTimeout(120 * 1000)
 
 // The store's own cases for a cash-on-delivery order in one request (ADR 0100), named after the old
-// checkout.spec.ts's cash cases. That file comes with the payment hold (slice 58), since every case
-// of it reads the hold's record. A piece costs ₹750 here, and delivery ₹99 below ₹1,500. Each order
-// asks Shiprocket's stand-in about its delivery PIN code, which chooses the courier's answer.
+// checkout.spec.ts's cash cases, which checkout.spec.ts brings with the payment hold (ADR 0137). The
+// route answers the payment attempt, its order among it. A piece costs ₹750 here, and delivery ₹99
+// below ₹1,500. Each order asks Shiprocket's stand-in about its delivery PIN code, which chooses the
+// courier's answer.
 const TOTAL_PAISE = 84_900
 
 // Delivery addresses whose PIN codes the stand-in answers: no courier delivers to Tura, couriers
@@ -91,7 +92,11 @@ medusaIntegrationTestRunner({
 
         expect(placed.status).toBe(200)
         const [order] = await ordersOf(cart)
-        expect(placed.data).toEqual({ order: { id: order.id } })
+        expect(placed.data).toMatchObject({
+          provider: "cod",
+          status: "converted",
+          order: { id: order.id },
+        })
         expect(order.payment_collections?.[0]?.payments).toEqual([
           expect.objectContaining({
             provider_id: CASH_ON_DELIVERY,
@@ -112,7 +117,7 @@ medusaIntegrationTestRunner({
         expect([...both, later].map(({ status }) => status)).toEqual([200, 200, 200])
         const [order, ...others] = await ordersOf(cart)
         expect(others).toEqual([])
-        for (const { data } of [...both, later]) expect(data).toEqual({ order: { id: order.id } })
+        for (const { data } of [...both, later]) expect(data.order).toEqual({ id: order.id })
       })
 
       it("is refused with total_changed, ordering nothing, when the total moved since the page showed it", async () => {
@@ -286,7 +291,7 @@ medusaIntegrationTestRunner({
         expect(Number(refused.headers["retry-after"])).toBeGreaterThan(0)
       })
 
-      it("takes only cash and the total in whole paise", async () => {
+      it("takes only the store's two ways to pay and the total in whole paise", async () => {
         const { cart, asha } = await ashasCart()
         const send = (body: object) =>
           api.post(`/store/carts/${cart}/payment-attempts`, body, {
@@ -300,7 +305,7 @@ medusaIntegrationTestRunner({
 
         const answers = await Promise.all(
           [
-            { provider: "razorpay", total_paise: TOTAL_PAISE },
+            { provider: "upi", total_paise: TOTAL_PAISE },
             { provider: "cod", total_paise: "84900" },
             { provider: "cod", total_paise: TOTAL_PAISE, cart_id: cart },
           ].map(send)

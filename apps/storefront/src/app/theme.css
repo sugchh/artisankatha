@@ -187,6 +187,14 @@
   initial-value: 0px;
 }
 
+/* The checkout's hold bar's height while it is pinned at the top of the screen, which the bar
+   measures and writes on the root (hold-countdown.tsx), and 0 without a pinned bar. */
+@property --hold-bar-height {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 :root {
   color-scheme: light;
   /* The focus ring's two parts: a 2 px kajal line, and a haldi-soft halo outside it. */
@@ -201,9 +209,11 @@
     accent-color: var(--color-haldi);
     caret-color: var(--color-kajal);
     scrollbar-color: var(--color-sutli) var(--color-cotton);
-    /* The room the browser keeps free when it scrolls a focused control into view: 16 px at the
-       top, and at the foot the phone's buy bar, the toast's room and 16 px more. */
-    scroll-padding-block: 1em calc(var(--buy-bar-height) + var(--toast-height) + 1em);
+    /* The room the browser keeps free when it scrolls a focused control into view: at the top the
+       pinned hold bar and 16 px more, and at the foot the phone's buy bar, the toast's room and
+       16 px more. */
+    scroll-padding-block: calc(var(--hold-bar-height) + 1em)
+      calc(var(--buy-bar-height) + var(--toast-height) + 1em);
   }
   /* A toast never covers the end of the page: the body keeps its room while it shows. */
   body {

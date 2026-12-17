@@ -7,8 +7,10 @@ import type { AddToBag } from "@/components/commerce/add-to-bag"
 import type { Bag } from "@/lib/bag"
 import { card, product, productImage, variant } from "@/lib/catalogue.fixtures"
 import { readCraftContent, type CraftContentDTO } from "@/lib/content"
+import { readViewerAvailability } from "@/lib/data/availability"
 import { readBag } from "@/lib/data/bag"
-import { readAvailable, readCraftCount, readProduct } from "@/lib/data/pieces"
+import { readCraftCount, readProduct } from "@/lib/data/pieces"
+import type { LiveStock } from "@/lib/piece"
 
 import PiecePage from "./page"
 
@@ -17,10 +19,11 @@ import PiecePage from "./page"
 // figure (ADR 0068); this store's page blocks until its reads answer (ADR 0048), so its cases read
 // one render, and the gallery's own markup is piece-gallery.test.tsx's. Add to bag is a stub: its
 // states are add-to-bag.test.tsx's. The old cases read a variant's state from the cached answer;
-// here the buy row reads the stall's count at this request (ADR 0076), so a case with no row gives
-// that count, and a read that failed keeps the row (ADR 0114). A
-// reserved piece waits for slice 58, and "What buyers said" for slice 75. Its
-// case of the phone bar's place while the buy block streams is left out while the page blocks.
+// here the buy row reads the variant's state at this request, from the availability route (ADR
+// 0076, ADR 0137), so a case with no row gives that state, and a read that failed keeps the row
+// (ADR 0114). A reserved piece keeps its row turned off, as in the old store. "What buyers said"
+// waits for slice 75. Its case of the phone bar's place while the buy block streams is left out
+// while the page blocks.
 
 // Each icon is a plain, empty svg, so a case reads what stands around it.
 vi.mock("lucide-react", async (importOriginal) => {
@@ -68,8 +71,8 @@ vi.mock("@/lib/env", () => ({
 vi.mock("@/lib/data/bag", () => ({ readBag: vi.fn() }))
 vi.mock("@/lib/data/storefront", () => ({ readPauseNotice: vi.fn(async () => null) }))
 vi.mock("@/lib/content", () => ({ readCraftContent: vi.fn() }))
+vi.mock("@/lib/data/availability", () => ({ readViewerAvailability: vi.fn() }))
 vi.mock("@/lib/data/pieces", () => ({
-  readAvailable: vi.fn(),
   readCraftCount: vi.fn(),
   readPiece: vi.fn(),
   readProduct: vi.fn(),
@@ -103,7 +106,7 @@ vi.mock("@/components/piece/delivery-check", () => ({
 }))
 
 const read = vi.mocked(readProduct)
-const stock = vi.mocked(readAvailable)
+const stock = vi.mocked(readViewerAvailability)
 const bag = vi.mocked(readBag)
 const content = vi.mocked(readCraftContent)
 const craftCount = vi.mocked(readCraftCount)
@@ -116,6 +119,15 @@ const craftContent = (over: Partial<CraftContentDTO> = {}): CraftContentDTO => (
   body: "It is a household craft.",
   ...over,
 })
+
+/**
+ * What the phone's buy bar holds inside its measure (ADR 0080), with or without its line, or null
+ * when the page draws none. Add to bag is a stub here, so only the reserved row's bar shows.
+ */
+const barOf = (markup: string): string | null =>
+  /<div data-buy-bar="piece(?:-line)?"[^>]*><div class="max-w-measure">([\s\S]*?)<\/div><\/div>/.exec(
+    markup
+  )?.[1] ?? null
 
 const render = async (handle = "kantha-stole", search: Record<string, string> = {}) =>
   renderToStaticMarkup(
@@ -155,7 +167,7 @@ const sold = product({
 })
 
 /** The stall's count at this request, which says the piece has sold. */
-const none = new Map([["variant_1", 0]])
+const none: LiveStock = new Map([["variant_1", { state: "sold_out", available_quantity: 0 }]])
 
 /** The craft passage: the page's one section that links to its craft to read about it. */
 const passageOf = (markup: string): string => {
@@ -275,8 +287,8 @@ describe("a piece's page", () => {
     // The stall's count at this request: the buy row reads it, never the cached answer alone.
     stock.mockResolvedValue(
       new Map([
-        ["variant_ni", 3],
-        ["variant_in", 0],
+        ["variant_ni", { state: "in_stock", available_quantity: 3 }],
+        ["variant_in", { state: "sold_out", available_quantity: 0 }],
       ])
     )
     const chosen = await render("yellow-floral-stripe-saree", { variant: "variant_in" })
@@ -480,12 +492,13 @@ describe("the buy column", () => {
     read.mockResolvedValue(saree)
     stock.mockResolvedValue(
       new Map([
-        ["variant_ni", 3],
-        ["variant_in", 0],
+        ["variant_ni", { state: "in_stock", available_quantity: 3 }],
+        ["variant_in", { state: "sold_out", available_quantity: 0 }],
       ])
     )
     const markup = await render("yellow-floral-stripe-saree")
-    expect(stock).toHaveBeenCalledWith("yellow-floral-stripe-saree")
+    // Every variant in one read, as the viewer sees them.
+    expect(stock).toHaveBeenCalledWith(["variant_ni", "variant_in"])
     expect(markup).toMatch(
       /<a href="\/products\/yellow-floral-stripe-saree\?variant=variant_ni" data-scroll="kept" aria-current="true"[^>]*><svg[^>]*><\/svg>Not included<span aria-hidden="true" class="hidden"><\/span><\/a>/
     )
@@ -511,8 +524,8 @@ describe("the buy column", () => {
     read.mockResolvedValue(saree)
     stock.mockResolvedValue(
       new Map([
-        ["variant_ni", 3],
-        ["variant_in", 2],
+        ["variant_ni", { state: "in_stock", available_quantity: 3 }],
+        ["variant_in", { state: "in_stock", available_quantity: 2 }],
       ])
     )
     const markup = await render("yellow-floral-stripe-saree", { variant: "variant_ni" })
@@ -538,7 +551,7 @@ describe("the buy column", () => {
 
   it("shows the sold-out variant's own state when it is the one selected, with no buy row and no bar", async () => {
     read.mockResolvedValue(saree)
-    stock.mockResolvedValue(new Map([["variant_in", 0]]))
+    stock.mockResolvedValue(new Map([["variant_in", { state: "sold_out", available_quantity: 0 }]]))
     const markup = await render("yellow-floral-stripe-saree", { variant: "variant_in" })
     expect(markup).toMatch(
       /aria-current="true"[^>]*><svg[^>]*><\/svg>Included \(sold out\)<span aria-hidden="true" class="hidden"><\/span><\/a>/
@@ -579,7 +592,7 @@ describe("the buy column", () => {
 
   it("says a sold one-of-a-kind piece has found a home under the house, with no buy row", async () => {
     read.mockResolvedValue(sold)
-    stock.mockResolvedValue(new Map([["variant_1", 0]]))
+    stock.mockResolvedValue(new Map([["variant_1", { state: "sold_out", available_quantity: 0 }]]))
     const markup = await render()
     expect(markup).toMatch(
       /<p id="stock-line"[^>]*><svg[^>]*><\/svg><span class="font-bold">This piece has found a home<\/span><\/p>/
@@ -588,9 +601,90 @@ describe("the buy column", () => {
     expect(markup).not.toContain("data-delivery-check")
   })
 
+  // The old case, in this store's markup: the bar's button sits in the bar's own measure (ADR
+  // 0080), the stock line ends with when the stall was asked, and Check again keeps the page's
+  // place (ADR 0137).
+  it("prefers the live state: a reserved piece says why under the clock and disables its button and its bar with that reason", async () => {
+    read.mockResolvedValue(product({ facts: { stock_nature: "small_batch" } }))
+    stock.mockResolvedValue(
+      new Map([["variant_1", { state: "temporarily_reserved", available_quantity: 0 }]])
+    )
+    // The page is drawn at 2:34 pm in India, a moment after the read.
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2026-12-18T09:04:00.000Z"))
+    const markup = await render()
+    vi.useRealTimers()
+    expect(markup).toMatch(
+      /<p id="stock-line"[^>]*><svg[^>]*><\/svg><span class="font-bold">Temporarily reserved<\/span><span class="text-small text-dust">Someone is paying for the last one right now\. If their payment doesn&#x27;t go through, it&#x27;s back within 10 minutes\. Checked at 2:34 pm\.<\/span><\/p>/
+    )
+    expect(markup).toMatch(
+      /<button type="button" aria-disabled="true" aria-describedby="stock-line"[^>]*><svg[^>]*><\/svg>Add to bag<\/button>/
+    )
+    expect(markup).not.toContain("data-add-to-bag")
+    expect(barOf(markup)).toMatch(
+      /<button type="button" aria-disabled="true" aria-describedby="stock-line"[^>]*>Temporarily reserved<\/button>/
+    )
+    // The reserved bar is the button alone, for an option piece too.
+    read.mockResolvedValue(saree)
+    stock.mockResolvedValue(
+      new Map([["variant_ni", { state: "temporarily_reserved", available_quantity: 0 }]])
+    )
+    expect(barOf(await render("yellow-floral-stripe-saree"))).toMatch(
+      /^<button type="button" aria-disabled="true" aria-describedby="stock-line"[^>]*>Temporarily reserved<\/button>$/
+    )
+    // "It comes back here": a link to the page itself reads the stock again,
+    // outside the stock line the buttons point at.
+    expect(markup).toMatch(
+      /<\/p><a href="\/products\/kantha-stole" data-scroll="kept"[^>]*>Check again<\/a>/
+    )
+    expect(markup).not.toMatch(/id="stock-line"[^>]*>(?:(?!<\/p>)[\s\S])*Check again/)
+  })
+
+  // The store's own case: what the old buy block kept beside the turned-off row.
+  it("keeps a reserved piece's terms and delivery check, opens Check again on its variant, and is no sold piece", async () => {
+    read.mockResolvedValue(saree)
+    stock.mockResolvedValue(
+      new Map([
+        ["variant_ni", { state: "temporarily_reserved", available_quantity: 0 }],
+        ["variant_in", { state: "sold_out", available_quantity: 0 }],
+      ])
+    )
+    const markup = await render("yellow-floral-stripe-saree", { variant: "variant_ni" })
+    expect(markup).toMatch(
+      /<a href="\/products\/yellow-floral-stripe-saree\?variant=variant_ni"[^>]*>Check again<\/a>/
+    )
+    expect(markup).toMatch(/<svg[^>]*><\/svg><span>Ready to ship. Leaves within 2 days.<\/span>/)
+    expect(markup).toContain(
+      "Cash on delivery available. Return it within 7 days of delivery and we&#x27;ll pick it up free."
+    )
+    expect(markup).toContain('data-delivery-check="variant_ni"')
+    expect(markup).not.toContain("has found a home")
+    expect(markup).not.toContain("still in the stall")
+    // A held value of a piece with options says why it can't be chosen.
+    stock.mockResolvedValue(
+      new Map([
+        ["variant_ni", { state: "in_stock", available_quantity: 3 }],
+        ["variant_in", { state: "temporarily_reserved", available_quantity: 0 }],
+      ])
+    )
+    expect(await render("yellow-floral-stripe-saree")).toMatch(
+      /<button type="button" aria-disabled="true"[^>]*>Included \(temporarily reserved\)<\/button>/
+    )
+  })
+
+  it("asks for the variants as soon as the piece names them, beside the bag's read", async () => {
+    read.mockResolvedValue(saree)
+    let answer: (bag: Bag | null) => void = () => {}
+    bag.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const drawn = render("yellow-floral-stripe-saree")
+    await vi.waitFor(() => expect(stock).toHaveBeenCalledWith(["variant_ni", "variant_in"]))
+    answer(null)
+    expect(await drawn).toContain('data-add-to-bag="yellow-floral-stripe-saree/variant_ni"')
+  })
+
   it("turns the buy row to View bag once the shopper's bag holds every piece that can be bought now", async () => {
     read.mockResolvedValue(product())
-    stock.mockResolvedValue(new Map([["variant_1", 1]]))
+    stock.mockResolvedValue(new Map([["variant_1", { state: "in_stock", available_quantity: 1 }]]))
     const holding: Bag = {
       id: "cart_1",
       lines: [
@@ -613,9 +707,9 @@ describe("the buy column", () => {
 
   it("offers a quantity only while more than one piece can be added, capped at what is available less what the bag holds", async () => {
     read.mockResolvedValue(product({ facts: { stock_nature: "small_batch" } }))
-    stock.mockResolvedValue(new Map([["variant_1", 4]]))
+    stock.mockResolvedValue(new Map([["variant_1", { state: "in_stock", available_quantity: 4 }]]))
     expect(await render()).toContain('data-quantity="4: null / No more available"')
-    stock.mockResolvedValue(new Map([["variant_1", 1]]))
+    stock.mockResolvedValue(new Map([["variant_1", { state: "in_stock", available_quantity: 1 }]]))
     expect(await render()).toContain('data-quantity="none"')
   })
 
@@ -628,7 +722,7 @@ describe("the buy column", () => {
 
   it("keeps the buy row at Add to bag, with every piece on sale to choose from, when the bag reads as none", async () => {
     read.mockResolvedValue(product({ facts: { stock_nature: "small_batch" } }))
-    stock.mockResolvedValue(new Map([["variant_1", 3]]))
+    stock.mockResolvedValue(new Map([["variant_1", { state: "in_stock", available_quantity: 3 }]]))
     const markup = await render()
     expect(markup).toContain('data-in-bag="false" data-quantity="3: null / No more available"')
     expect(markup).toContain('data-delivery-check="variant_1"')

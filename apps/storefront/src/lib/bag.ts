@@ -1,14 +1,27 @@
-import { formatINR, toPaise, type Paise } from "@artisankatha/shared"
+import {
+  BUSINESS,
+  PAYMENT_HOLD_MINUTES,
+  codUpTo,
+  customerMessage,
+  formatINR,
+  freeDeliveryFrom,
+  freePickupWithin,
+  toPaise,
+  type CodOfferVerdict,
+  type Paise,
+} from "@artisankatha/shared"
 import { z } from "zod"
 
-import { capitalise, countInWords, listInWords, pieceNoun, pieces } from "@/lib/copy"
+import { capitalise, countInWords, listInWords, minutesNoun, pieceNoun, pieces } from "@/lib/copy"
 import { bagCashOffer, cashNote } from "@/lib/cash"
 import { freeDelivery, orderTotal, type Delivery, type FreeDelivery } from "@/lib/delivery"
 import {
+  RESERVED,
   isMadeToOrder,
   statesCount,
   stockLine,
   type Available,
+  type LiveAvailability,
   type LiveStock,
   type PieceDetail,
   type PieceFacts,
@@ -168,22 +181,29 @@ export function quantityChoice(
   return { max, note: `${max} more available. ${holds}`, limit }
 }
 
-/** What a piece's buy row offers for one variant: View bag or Add to bag, and how many go in. */
-export type BuyRow = Readonly<{
-  /** The bag holds every piece of the variant the stall can sell now: the row says View bag. */
-  holdsAll: boolean
-  /** The quantity before Add to bag, or null where one press adds one. */
-  choice: QuantityChoice | null
-  /** A made-to-order piece goes in one at a time: the row states "Quantity 1". */
-  oneAtATime: boolean
-}>
+/**
+ * What a piece's buy row offers for one variant: Add to bag or View bag, and how many go in; or,
+ * while other shoppers are paying for its last pieces, Add to bag turned off (ADR 0137).
+ */
+export type BuyRow =
+  | Readonly<{
+      kind: "add"
+      /** The bag holds every piece of the variant the stall can sell now: the row says View bag. */
+      holdsAll: boolean
+      /** The quantity before Add to bag, or null where one press adds one. */
+      choice: QuantityChoice | null
+      /** A made-to-order piece goes in one at a time: the row states "Quantity 1". */
+      oneAtATime: boolean
+    }>
+  | Readonly<{ kind: "reserved" }>
 
 /**
- * A variant's buy row, from the count the stall gave at this request: none at nought, as the old
- * store's page has none for a sold variant (ADR 0077). A read that failed counts nothing and hides
- * nothing, so the row keeps Add to bag, one press at a time, and the stall decides at the press. A
- * made-to-order piece goes in one at a time, its days being for one: once the bag holds it, the row
- * says View bag.
+ * A variant's buy row, from its state at this request: none at nought, as the old store's page has
+ * none for a sold variant (ADR 0077), and one turned off while other shoppers' holds take its last
+ * pieces, as the old store's has (ADR 0137). A read that failed counts nothing and hides nothing,
+ * so the row keeps Add to bag, one press at a time, and the stall decides at the press. A
+ * made-to-order piece goes in one at a time, its days being for one: once the bag holds it, the
+ * row says View bag.
  */
 export function buyRow(
   bag: Bag | null,
@@ -191,10 +211,13 @@ export function buyRow(
   nature: PieceFacts["stock_nature"],
   stock: LiveStock
 ): BuyRow | null {
-  const available = stock.get(variantId) ?? null
+  const live = stock.get(variantId)
+  if (live?.state === "temporarily_reserved") return { kind: "reserved" }
+  const available = live?.available_quantity ?? null
   if (available === 0) return null
   const oneAtATime = isMadeToOrder(nature)
   return {
+    kind: "add",
     holdsAll: oneAtATime
       ? quantityIn(bag, variantId) >= 1
       : holdsAllAvailable(bag, variantId, available),
@@ -291,6 +314,12 @@ export function drawerView(
 /** A bag line's minus and plus: the quantity each press asks for, null at its stop, and its words. */
 type LineStepper = Readonly<{ down: number | null; up: number | null; note: string | null }>
 
+/**
+ * What changed about a line, in a notice: a warning while other shoppers are paying for its last
+ * pieces, since it may come back, else information. Its lead in bold, then what follows it.
+ */
+export type LineNotice = Readonly<{ kind: "info" | "warning"; lead: string; rest: string | null }>
+
 /** What the bag page shows for one line, every word written on the server. */
 export type LineView = Readonly<{
   id: string
@@ -324,7 +353,7 @@ export type LineView = Readonly<{
   /** Null where there is nothing to step: the line then shows "Quantity 2" in words. */
   stepper: LineStepper | null
   /** What changed, while the line can't be bought as it stands. */
-  notice: string | null
+  notice: LineNotice | null
   /**
    * The quantity Update my bag sets the line to while it can't be bought as it stands: what is
    * left, or nought, which removes it.
@@ -332,27 +361,50 @@ export type LineView = Readonly<{
   fix: number | null
 }>
 
+/** Information that a line changed, in one bold sentence. */
+const changed = (lead: string): LineNotice => ({ kind: "info", lead, rest: null })
+
+/**
+ * The warning on a line whose last pieces other shoppers are paying for: the stock line's words,
+ * closed, then the shared sentence and what Update my bag does to the line, said before the press.
+ */
+const RESERVED_NOTICE: LineNotice = {
+  kind: "warning",
+  lead: `${RESERVED.lead}.`,
+  rest: `${RESERVED.rest} Update my bag takes it out.`,
+}
+
 /**
  * A line's stock line, stepper, notice and fix for what the stall can sell now, as in the old
- * store: a piece that sold, and a quantity above what is left, each say what changed in place of
- * the stock line, and stay in the list with the quantity Update my bag sets them to (ADR 0087).
- * Minus then asks for what is left in one press, since Medusa refuses any quantity above the
+ * store: a piece another shopper is paying for, a piece that sold, and a quantity above what is
+ * left, each say what changed in place of the stock line, and stay in the list with the quantity
+ * Update my bag sets them to (ADR 0087): what is left, or nought for a piece that can't be bought
+ * now. Minus then asks for what is left in one press, since Medusa refuses any quantity above the
  * stock. Otherwise the stepper stops at one, at the stock, and at the ten a line takes (ADR 0078),
  * with how many more beside it while the stock line states the count.
  */
 function lineState(
   quantity: number,
-  available: Available,
+  live: LiveAvailability | null,
   nature: PieceFacts["stock_nature"]
 ): Pick<LineView, "stock" | "stepper" | "notice" | "fix"> {
+  if (live?.state === "temporarily_reserved") {
+    return { stock: null, stepper: null, notice: RESERVED_NOTICE, fix: 0 }
+  }
+  const available = live?.available_quantity ?? null
   if (available === 0) {
-    return { stock: null, stepper: null, notice: "Sold while it waited in your bag.", fix: 0 }
+    return {
+      stock: null,
+      stepper: null,
+      notice: changed("Sold while it waited in your bag."),
+      fix: 0,
+    }
   }
   if (available !== null && quantity > available) {
     return {
       stock: null,
       stepper: { down: available, up: null, note: null },
-      notice: `Only ${available} left now.`,
+      notice: changed(`Only ${available} left now.`),
       fix: available,
     }
   }
@@ -379,15 +431,15 @@ export const UNREAD = "unread" as const
 /**
  * One line as the bag page shows it (ADR 0083): its name, chosen option, way back and photograph
  * from the piece's cached read, its facts' tag and returns (ADR 0114), and its stock line, stepper
- * and notice from what the stall can sell now. A piece the store no longer shows, or one that no longer has the
- * line's variant, keeps the line under the cart's own words, with only Remove, and Update my bag
- * takes it out. A piece whose read failed keeps the cart's own words too, but nothing says it has
- * gone.
+ * and notice from the variant's state now, or null where nothing was read of it (ADR 0137). A
+ * piece the store no longer shows, or one that no longer has the line's variant, keeps the line
+ * under the cart's own words, with only Remove, and Update my bag takes it out. A piece whose read
+ * failed keeps the cart's own words too, but nothing says it has gone.
  */
 export function lineView(
   line: BagLine,
   piece: PieceDetail | null | typeof UNREAD,
-  available: Available
+  live: LiveAvailability | null
 ): LineView {
   const base = {
     id: line.id,
@@ -410,7 +462,7 @@ export function lineView(
       tags: [],
       returns: null,
       facts: null,
-      ...lineState(line.quantity, available, "small_batch"),
+      ...lineState(line.quantity, live, "small_batch"),
     }
   }
   const variant = piece?.variants.find((candidate) => candidate.id === line.variantId)
@@ -428,7 +480,7 @@ export function lineView(
       returns: null,
       facts: null,
       stepper: null,
-      notice: "No longer available.",
+      notice: changed("No longer available."),
       fix: 0,
     }
   }
@@ -444,10 +496,11 @@ export function lineView(
     photo: piece.photo?.url ?? null,
     each,
     tags: isMadeToOrder(facts.stock_nature) ? [madeToOrderTag(facts)] : [],
-    // A sold piece has no return to promise: its notice says what there is to say.
-    returns: available === 0 ? null : policySentences(facts).returns,
+    // A piece that can't be bought now has no return to promise: its notice says what there is to
+    // say.
+    returns: live?.available_quantity === 0 ? null : policySentences(facts).returns,
     facts,
-    ...lineState(line.quantity, available, facts.stock_nature),
+    ...lineState(line.quantity, live, facts.stock_nature),
   }
 }
 
@@ -528,10 +581,21 @@ export function quantityAnnouncement(bag: Bag, quantity: number): string {
 }
 
 /**
- * Why cash on delivery isn't offered for the bag, when a piece in it takes no cash: the summary's
- * card, naming those pieces, made to order or not (ADR 0114). It asks the shared rule, as the
- * drawer does, over what the order comes to and every line's facts; the switch and the limit have
- * cards of their own (slice 58), so this says nothing for them. Null while cash is offered.
+ * The card's line under its title, "Cash on delivery isn't offered for this bag", for the switch
+ * and the limit. Checkout says the shared refusal's words, which would repeat the title here.
+ */
+const CASH_CARD_LINES: Partial<
+  Record<Extract<CodOfferVerdict, { eligible: false }>["reason"], string>
+> = {
+  cod_disabled: "Pay online for now.",
+  order_over_limit: `It's for orders up to ${formatINR(BUSINESS.cod.max_order_paise)}.`,
+}
+
+/**
+ * Why cash on delivery isn't offered for the bag: the summary's card. It asks the shared rule, as
+ * the drawer does, over what the order comes to and every line's facts (ADR 0114). The pieces that
+ * take no cash are named, made to order or not; the switch and the limit have a line of their
+ * own. Null while cash is offered.
  */
 export function cashRefusal(lines: readonly LineView[], total: Paise): string | null {
   const read = lines.flatMap((line) =>
@@ -541,7 +605,10 @@ export function cashRefusal(lines: readonly LineView[], total: Paise): string | 
     total,
     read.map(({ facts }) => facts)
   )
-  if (offer.eligible || offer.reason !== "piece_not_eligible") return null
+  if (offer.eligible) return null
+  if (offer.reason !== "piece_not_eligible") {
+    return CASH_CARD_LINES[offer.reason] ?? customerMessage(offer.reason)
+  }
   const refused = read.filter(({ facts }) => !facts.cod_eligible)
   const names = listInWords(refused.map(({ title }) => title))
   const made = refused.every(({ facts }) => isMadeToOrder(facts.stock_nature))
@@ -549,3 +616,28 @@ export function cashRefusal(lines: readonly LineView[], total: Paise): string | 
   const what = made ? `${verb} made to order and can't` : "can't"
   return `${names} ${what} be paid for on delivery, so this order needs paying online.`
 }
+
+/** The free pickup of a changed mind, while the business record charges nothing for it. */
+const PICKUP_PROMISE = freePickupWithin(BUSINESS.returns)
+
+/**
+ * The stall's promises under the bag's summary, as ticks: free delivery from the sum Medusa's way to
+ * deliver sets, while it sets one (ADR 0084); cash on delivery up to the record's limit, while the
+ * record offers it and no card above says this bag can't have it; and the free pickup.
+ */
+export function bagPromises(delivery: Delivery | null, cashOffered: boolean): string[] {
+  const freeFrom = delivery?.freeFrom ?? null
+  return [
+    ...(freeFrom === null
+      ? []
+      : [freeDeliveryFrom({ ...BUSINESS.shipping, free_threshold_paise: freeFrom })]),
+    ...(BUSINESS.cod.enabled && cashOffered ? [codUpTo(BUSINESS.cod)] : []),
+    ...(PICKUP_PROMISE ? [PICKUP_PROMISE] : []),
+  ]
+}
+
+/**
+ * The note under the bag's Checkout: what a bag doesn't do, and what pressing Pay does for as long
+ * as the payment takes (ADR 0137).
+ */
+export const HOLD_NOTE = `Adding a piece to your bag doesn't hold it. We hold your pieces for ${PAYMENT_HOLD_MINUTES} ${minutesNoun(PAYMENT_HOLD_MINUTES)} while you pay.`

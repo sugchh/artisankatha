@@ -5,6 +5,8 @@ import type {
 } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
 
+import { CHECKOUT_MODULE } from "../modules/checkout"
+import type CheckoutModuleService from "../modules/checkout/service"
 import { Refusal } from "./errors"
 
 /** A store request after Medusa's own check of the customer's token, which may find none. */
@@ -56,5 +58,50 @@ export async function refuseGuestCarts(
   const filters = { id: req.params.id }
   const { data } = await query.graph({ entity: "cart", fields: ["customer_id"], filters })
   if (!data[0]?.customer_id) throw new Refusal("sign_in_required")
+  next()
+}
+
+/**
+ * Keeps a payment attempt to the customer whose cart it holds (ADR 0098, ADR 0137): the start
+ * takes a signed-in account's cart alone, so every attempt's cart has a customer, and every other
+ * caller gets 404, as for an attempt that doesn't exist. A stranger can't tell the two apart.
+ */
+export async function refuseOthersAttempts(
+  req: MedusaStoreRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const { id } = req.params
+  const checkout = req.scope.resolve<CheckoutModuleService>(CHECKOUT_MODULE)
+  const [attempt] = await checkout.listPaymentAttempts({ id }, { select: ["cart_id"], take: 1 })
+  const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
+  const { data } = attempt
+    ? await query.graph({
+        entity: "cart",
+        fields: ["customer_id"],
+        filters: { id: attempt.cart_id },
+      })
+    : { data: [] }
+  const owner = data[0]?.customer_id
+  if (!owner || owner !== req.auth_context?.actor_id) {
+    throw new MedusaError(MedusaError.Types.NOT_FOUND, `Payment attempt with id '${id}' not found`)
+  }
+  next()
+}
+
+/**
+ * Refuses a cart or line write on Medusa's own store routes that carries `metadata` (ADR 0137).
+ * Medusa copies a cart's metadata, and each line's, onto the order, and the payment attempt's id and
+ * its frozen delivery promise ride there: the store writes them, and a shopper never does. The
+ * storefront sends none, so the refusal names no field for a shopper to fix.
+ */
+export function refuseCartMetadata(
+  req: MedusaStoreRequest<{ metadata?: unknown }>,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  if (req.body?.metadata !== undefined) {
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, "A cart's metadata is the store's own.")
+  }
   next()
 }

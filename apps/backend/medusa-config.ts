@@ -151,6 +151,9 @@ module.exports = defineConfig({
     // The store's own catalog module: a piece's facts (ADR 0109). It needs no setting, so it
     // loads in both phases.
     { resolve: "./src/modules/catalog" },
+    // The store's own checkout module: the payment attempt and its hold (ADR 0137). It needs no
+    // setting either.
+    { resolve: "./src/modules/checkout" },
     { resolve: "@medusajs/medusa/payment", options: { providers: [cod, ...razorpay] } },
     { resolve: "@medusajs/medusa/tax", options: { providers: [gst] } },
     {

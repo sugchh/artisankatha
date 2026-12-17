@@ -1,29 +1,23 @@
-import { CASH_ON_DELIVERY } from "@artisankatha/shared"
-import type { BigNumberInput } from "@medusajs/framework/types"
+import { MedusaError } from "@medusajs/framework/utils"
 import {
   StepResponse,
   WorkflowResponse,
   createStep,
   createWorkflow,
   transform,
-  when,
 } from "@medusajs/framework/workflows-sdk"
-import {
-  acquireLockStep,
-  completeCartWorkflow,
-  createPaymentCollectionForCartWorkflow,
-  createPaymentSessionsWorkflow,
-  releaseLockStep,
-  useQueryGraphStep,
-} from "@medusajs/medusa/core-flows"
 
-import { refuseCash } from "../../lib/cash"
 import { Refusal } from "../../lib/errors"
-import { paiseOf } from "../../lib/money"
+import { abandonCodAttempt, type PaymentAttemptRow } from "../../modules/checkout/attempt"
+import { settlePaymentAttemptWorkflow } from "./settle-payment-attempt"
+import { startPaymentAttemptWorkflow } from "./start-payment-attempt"
 
-// A cash-on-delivery order in one request (ADR 0100): the cart's checks, a cash payment session,
-// then Medusa's own completion, which runs the order hook and authorises the session. A step that
-// fails undoes the steps before it, so a refused order leaves no session behind.
+// A cash-on-delivery order in one request (ADR 0100, ADR 0137): the start, the same hold a payment
+// online takes, with the cash rules, then settle, which completes the cart with the cash session
+// authorised and converts the attempt. Razorpay is never asked. The answer is the converted
+// attempt. A failure after the start and before the order exists gives the attempt up, so its hold
+// stops counting at once, and answers the refusal. The security check runs before it, on the route
+// (ADR 0135).
 
 export type PlaceCodOrderInput = Readonly<{
   cart_id: string
@@ -31,77 +25,47 @@ export type PlaceCodOrderInput = Readonly<{
   total_paise: number
 }>
 
-/** What the workflow reads of the cart. */
-type Cart = { total: BigNumberInput; payment_collection?: { id: string } | null }
+// The first half: the start, run as a workflow of its own rather than as a step, whose lock steps
+// would skip themselves inside this one. A start that fails has undone itself and holds nothing.
+// Undone when the second half throws before settle decided, as a lock that never freed: the
+// attempt is given up as settle would.
+const startCodAttemptStep = createStep(
+  "start-cod-attempt",
+  async ({ cart_id, total_paise }: PlaceCodOrderInput, { container }) => {
+    const { result } = await startPaymentAttemptWorkflow(container).run({
+      input: { cart_id, provider: "cod", total_paise },
+    })
+    return new StepResponse<PaymentAttemptRow, string>(result.attempt, result.attempt.id)
+  },
+  async (attemptId, { container }) => {
+    if (attemptId) await abandonCodAttempt(container, attemptId, "The cash order wasn't placed")
+  }
+)
 
-/**
- * Refuses the order before anything is written: a total that moved since the page showed it, then
- * a bag that the cash rule refuses, each with the shopper's sentence.
- */
-const refuseMovedTotalOrCashStep = createStep(
-  "refuse-moved-total-or-cash",
-  async (
-    { cart, cart_id, total_paise }: { cart: Cart; cart_id: string; total_paise: number },
-    { container }
-  ) => {
-    if (paiseOf(cart.total) !== total_paise) throw new Refusal("total_changed")
-    await refuseCash(container, cart_id)
-    return new StepResponse(undefined)
+// The second half: settle, run as a workflow of its own with its two locks. A cash order answers
+// with its order alone: settle gives up a cash attempt whose completion failed, and its refusal is
+// the answer, or a failure to place the order when no refusal names it. Settle records every
+// outcome itself, so there is nothing to undo.
+const settleCodAttemptStep = createStep(
+  "settle-cod-attempt",
+  async ({ attempt_id }: Readonly<{ attempt_id: string }>, { container }) => {
+    const { result } = await settlePaymentAttemptWorkflow(container).run({
+      input: { attempt_id },
+    })
+    if (result.attempt.status !== "converted") {
+      throw result.refusal
+        ? new Refusal(result.refusal)
+        : new MedusaError(MedusaError.Types.UNEXPECTED_STATE, "The order could not be placed")
+    }
+    return new StepResponse<PaymentAttemptRow>(result.attempt)
   }
 )
 
 export const placeCodOrderWorkflow = createWorkflow(
   "place-cod-order",
   function (input: PlaceCodOrderInput) {
-    // The cart's lock, which Medusa's completion takes on its own route and leaves to the workflow
-    // that runs it as a step: one press of a cart at a time, and no other change to the cart while
-    // it becomes an order.
-    acquireLockStep({ key: input.cart_id, timeout: 30, ttl: 120 })
-    const { data: placed } = useQueryGraphStep({
-      entity: "order_cart",
-      fields: ["order_id"],
-      filters: { cart_id: input.cart_id },
-    }).config({ name: "placed-order" })
-    const { data: cart } = useQueryGraphStep({
-      entity: "cart",
-      fields: ["total", "payment_collection.id"],
-      filters: { id: input.cart_id },
-      options: { isList: false, throwIfKeyNotFound: true },
-    }).config({ name: "cart-to-order" })
-
-    // A press that comes second, at once or later, finds the order the first one placed.
-    const unplaced = transform({ placed }, ({ placed }) => placed.length === 0)
-    when("checks", { unplaced }, ({ unplaced }) => unplaced).then(() => {
-      refuseMovedTotalOrCashStep({
-        cart: cart as Cart,
-        cart_id: input.cart_id,
-        total_paise: input.total_paise,
-      })
-    })
-    // A cart that started an online payment has a collection already, and keeps it.
-    const opened = when(
-      "no-payment-collection",
-      { unplaced, cart },
-      ({ unplaced, cart }) => unplaced && !cart.payment_collection
-    ).then(() =>
-      createPaymentCollectionForCartWorkflow.runAsStep({ input: { cart_id: input.cart_id } })
-    )
-    const created = when("order", { unplaced }, ({ unplaced }) => unplaced).then(() => {
-      const payment_collection_id = transform(
-        { cart, opened },
-        ({ cart, opened }) => cart.payment_collection?.id ?? opened!.id
-      )
-      // Medusa deletes the collection's other sessions, such as an online one, first.
-      createPaymentSessionsWorkflow.runAsStep({
-        input: { payment_collection_id, provider_id: CASH_ON_DELIVERY },
-      })
-      return completeCartWorkflow.runAsStep({ input: { id: input.cart_id } })
-    })
-    releaseLockStep({ key: input.cart_id })
-
-    const order = transform({ placed, created }, ({ placed, created }) => ({
-      id: placed[0]?.order_id ?? created!.id,
-    }))
-    return new WorkflowResponse(order)
+    const attempt = startCodAttemptStep(input)
+    const settle = transform({ attempt }, ({ attempt }) => ({ attempt_id: attempt.id }))
+    return new WorkflowResponse(settleCodAttemptStep(settle))
   }
 )

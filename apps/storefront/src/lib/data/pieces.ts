@@ -19,34 +19,16 @@ import { z } from "zod"
 import { cardPiece, toListing, type Listing, type ListingQuery } from "@/lib/catalogue"
 import { liveCraftCount, readLiveCraftRows } from "@/lib/crafts"
 import { isNotFound, productPath, readStore, storePath } from "@/lib/medusa/request"
-import {
-  availableOf,
-  isHandle,
-  StoreStock,
-  toPieceDetail,
-  type LiveStock,
-  type Piece,
-  type PieceDetail,
-} from "@/lib/piece"
+import { isHandle, toPieceDetail, type Piece, type PieceDetail } from "@/lib/piece"
 import { reportFailure } from "@/lib/report"
 
 // Every read here is kept in Next.js's cache for an hour, one entry for each argument, and shared
 // by every shopper (ADR 0050). POST /api/revalidate drops an entry sooner by its tag. A read takes
-// no cookie and no token, so no shopper's data can reach an entry.
-//
-// readAvailable and readStock are the exceptions. They are never cached, since they ask for the
-// stock at each request. They take no cookie either: the stock is the same for every visitor.
+// no cookie and no token, so no shopper's data can reach an entry. The stock as it stands now is
+// read at each request, never cached, in availability.ts.
 
 /** What the Store API's region list answers, as far as the store reads it. */
 const RegionList = z.object({ regions: z.array(z.object({ id: z.string() })) })
-
-/** What the Store API's product list answers for one piece's stock, as far as the store reads it. */
-const StockList = z.object({
-  products: z.array(z.object({ variants: z.array(StoreStock).nullish() })),
-})
-
-/** What the Store API's variant list answers for a bag's stock, as far as the store reads it. */
-const VariantList = z.object({ variants: z.array(StoreStock) })
 
 /** The id of the store's one region. It sets the currency of every price. */
 export async function regionId(): Promise<string> {
@@ -265,55 +247,4 @@ async function productByHandle(handle: string): Promise<CatalogProductDTO | null
 export async function readPiece(handle: string): Promise<PieceDetail | null> {
   const answer = await readProduct(handle)
   return answer && toPieceDetail(answer)
-}
-
-/**
- * What the stall can sell now of each of a piece's variants, by the variant's id, for the stock
- * line and the buy row (ADR 0076, ADR 0077). It reads Medusa at each request and is never cached,
- * so an Admin change or an order shows at the next request. Every visitor costs a read, since the
- * stock line is for everyone; a handle of the wrong shape costs none. A read that fails is
- * reported and gives no count: the page's stock line falls back to the product route's cached
- * answer (ADR 0114), the buy row keeps Add to bag, and the stall still decides at the press. The
- * wait for the request comes before the catch, as in fromStall.
- */
-export async function readAvailable(handle: string): Promise<LiveStock> {
-  if (!isHandle(handle)) return new Map()
-  await connection()
-  try {
-    const { products } = await readStore(StockList, storePath`/store/products`, {
-      handle,
-      // Medusa's guide adds each variant's count at the locations of the key's sales channel.
-      fields:
-        "variants.id,variants.manage_inventory,variants.allow_backorder,+variants.inventory_quantity",
-      limit: 1,
-    })
-    const variants = products[0]?.variants ?? []
-    return new Map(variants.map((variant) => [variant.id, availableOf(variant)]))
-  } catch (error) {
-    reportFailure("stock_read_failed", error)
-    return new Map()
-  }
-}
-
-/**
- * What the stall can sell now of each of a bag's variants, by the variant's id, in one read for
- * every line (ADR 0083). Like readAvailable it reads Medusa at each request and is never cached.
- * The ids come from the shopper's cart, which Medusa answered, and go into the query, never the
- * path. A variant the answer leaves out has no count, nor has any variant when the read fails,
- * which is reported: the bag still opens, and the stall decides at the next press.
- */
-export async function readStock(variantIds: readonly string[]): Promise<LiveStock> {
-  if (variantIds.length === 0) return new Map()
-  await connection()
-  try {
-    const { variants } = await readStore(VariantList, storePath`/store/product-variants`, {
-      id: variantIds,
-      fields: "id,manage_inventory,allow_backorder,+inventory_quantity",
-      limit: variantIds.length,
-    })
-    return new Map(variants.map((variant) => [variant.id, availableOf(variant)]))
-  } catch (error) {
-    reportFailure("stock_read_failed", error)
-    return new Map()
-  }
 }

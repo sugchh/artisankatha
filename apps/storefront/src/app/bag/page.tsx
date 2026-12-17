@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, ArrowRightIcon, InfoIcon, TriangleAlertIcon } from "lucide-react"
+import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, InfoIcon, TriangleAlertIcon } from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
 
@@ -23,7 +23,16 @@ import { FLUSH, buttonVariants, flushLink, rowButton } from "@/components/ui/but
 import { FactTag } from "@/components/ui/fact-tag"
 import { Notice } from "@/components/ui/notice"
 import { checkoutPath } from "@/lib/auth-return-path"
-import { bagChange, cashRefusal, type Bag, type BagChange, type LineView } from "@/lib/bag"
+import {
+  HOLD_NOTE,
+  bagChange,
+  bagPromises,
+  cashRefusal,
+  type Bag,
+  type BagChange,
+  type LineNotice,
+  type LineView,
+} from "@/lib/bag"
 import { pieces } from "@/lib/copy"
 import { readBag } from "@/lib/data/bag"
 import { readLines } from "@/lib/data/bag-lines"
@@ -129,6 +138,51 @@ function EmptyBag({ newest }: { newest: readonly Piece[] }) {
   )
 }
 
+/** The icon of a line's notice: information, or the warning's triangle (DESIGN.md, Notices). */
+const NOTICE_ICONS = { info: InfoIcon, warning: TriangleAlertIcon } as const
+
+/**
+ * What changed about a line, as DESIGN.md's notices put it: its lead as the title in Body 700, and
+ * what follows it as the line in Small.
+ */
+function LineNoticeView({ notice }: { notice: LineNotice }) {
+  const Icon = NOTICE_ICONS[notice.kind]
+  return (
+    <Notice kind={notice.kind}>
+      <Icon aria-hidden="true" focusable="false" />
+      <p>
+        <span className="block font-bold">{notice.lead}</span>
+        {notice.rest ? (
+          <>
+            {" "}
+            <span className="block text-small">{notice.rest}</span>
+          </>
+        ) : null}
+      </p>
+    </Notice>
+  )
+}
+
+/**
+ * The stall's promises under the summary, each beside a neem tick in a box one line of its words
+ * high, so the tick stays on the first line however the words wrap or grow.
+ */
+function Promises({ promises }: { promises: readonly string[] }) {
+  return (
+    // The list keeps its role where a list without markers would lose it, as the lines' list does.
+    <ul role="list" className="mt-6 flex flex-col gap-3 text-small text-kajal">
+      {promises.map((promise) => (
+        <li key={promise} className="flex items-start gap-3">
+          <span className="flex h-[1lh] shrink-0 items-center text-neem">
+            <CheckIcon size={16} aria-hidden="true" focusable="false" />
+          </span>
+          {promise}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 /**
  * One line: its photograph, its name as the way back to the piece with Medusa's sum at the right,
  * the stock line's small form or what changed, and its form.
@@ -162,7 +216,7 @@ function Line({ line, fetch }: { line: LineView; fetch: PhotoFetch }) {
             {line.about ? <p className="mt-1 text-small text-dust">{line.about}</p> : null}
           </div>
           <div className={line.fix === null ? AMOUNT : CHANGED_AMOUNT}>
-            <p className="font-bold">{line.price}</p>
+            <p className="font-bold tabular-nums">{line.price}</p>
             {line.each || line.stepper ? (
               // Its room is kept while a press can change the quantity, so "₹950 each" arriving
               // after the press moves nothing under it.
@@ -191,12 +245,7 @@ function Line({ line, fetch }: { line: LineView; fetch: PhotoFetch }) {
         {line.notice ? (
           // A stopped plus names these words as its reason.
           <div id={noticeId(line.id)} className="mt-3">
-            <Notice kind="info">
-              <InfoIcon aria-hidden="true" focusable="false" />
-              <p>
-                <span className="font-bold">{line.notice}</span>
-              </p>
-            </Notice>
+            <LineNoticeView notice={line.notice} />
           </div>
         ) : null}
       </div>
@@ -260,7 +309,9 @@ export const instant = false
  * removal or a failure shows in the toast, whose Undo puts a removed piece back (ADR 0086). While a
  * line can't be bought as it stands, the changed bag's notice says so over the lines, and both
  * Checkouts wait for its Update my bag (ADR 0087). They wait too while ordering is paused, with the
- * pause notice in the summary (ADR 0126).
+ * pause notice in the summary (ADR 0126). Under the summary's Checkout the note says a bag holds
+ * nothing until Pay (ADR 0137); then the card while cash on delivery isn't offered, and the stall's
+ * promises, cash on delivery's left out while the card shows.
  */
 export default async function BagPage() {
   // The line forms' state, the status region and the toast hold the page whichever the bag shows,
@@ -359,8 +410,10 @@ function BagWithLines({
               className={`mt-4 ${rowButton()} max-md:hidden`}
               reasons={reasons}
             />
+            <p className="mt-3 text-small text-dust">{HOLD_NOTE}</p>
           </OrderSummary>
           {noCash ? <CashCard reason={noCash} /> : null}
+          <Promises promises={bagPromises(delivery, noCash === null)} />
           {/* On a phone the way back follows the summary. */}
           <KeepBrowsing className={`mt-6 md:hidden ${FLUSH}`} />
         </div>

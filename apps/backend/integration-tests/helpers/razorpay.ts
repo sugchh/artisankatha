@@ -92,11 +92,15 @@ export function standInRazorpay() {
 
   return {
     asked,
-    /** The shopper pays in Razorpay's window: the order's whole amount, unless a test says less. */
+    /**
+     * The shopper pays in Razorpay's window: the last order, or the one `order_id` names, its whole
+     * amount unless a test says less.
+     */
     pay(details: Partial<Payment> = {}) {
-      const order = orders[orders.length - 1]
+      const named = orders.find(({ id }) => id === details.order_id)
+      const order = named ?? orders[orders.length - 1]
       const payment: Payment = {
-        id: "pay_Test1",
+        id: `pay_Test${payments.length + 1}`,
         order_id: order.id,
         amount: order.amount,
         currency: order.currency,

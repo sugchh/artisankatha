@@ -7,7 +7,6 @@ import { StoreCheckout } from "@/lib/checkout"
 import { sessionHeaders, type Bearer } from "@/lib/data/session"
 import { readCartId } from "@/lib/medusa/cookies"
 import { isNotFound, readStore, storePath } from "@/lib/medusa/request"
-import { StorePaymentCart } from "@/lib/payment"
 import { reportFailure } from "@/lib/report"
 
 /** A cart path the storefront may ask Medusa for: one the shared contract lists (ADR 0136). */
@@ -31,14 +30,13 @@ export const CART_FIELDS = (
 ).join(",")
 
 /**
- * What the Store API's cart answers, as far as the store reads it: the bag's part, the checkout's
- * and the payment's. The last two come only when a read asks for their fields.
+ * What the Store API's cart answers, as far as the store reads it: the bag's part and the
+ * checkout's. The checkout's comes only when a read asks for its fields.
  */
 const CartAnswer = z.object({
   cart: z.object({
     ...StoreCart.shape,
     ...StoreCheckout.shape,
-    ...StorePaymentCart.shape,
     completed_at: z.string().nullish(),
   }),
 })
@@ -48,7 +46,7 @@ const CartAnswer = z.object({
  * asked for, or null. The read carries the session's token, or the one given, since a cart with a
  * customer answers no other.
  */
-export async function readStoredCart(more: readonly string[] = [], as?: Bearer) {
+async function readStoredCart(more: readonly string[] = [], as?: Bearer) {
   const id = await readCartId()
   if (!id) return null
   try {

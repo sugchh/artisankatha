@@ -1,0 +1,101 @@
+import type { CartMeta } from "@artisankatha/shared"
+import {
+  WorkflowResponse,
+  createWorkflow,
+  transform,
+  when,
+} from "@medusajs/framework/workflows-sdk"
+import { acquireLockStep, releaseLockStep, updateCartsStep } from "@medusajs/medusa/core-flows"
+
+import {
+  ATTEMPT_LOCK_TIMEOUT_S,
+  attemptLockKey,
+  settleOutcome,
+} from "../../modules/checkout/attempt"
+import { now } from "../../modules/checkout/clock"
+import { readAttemptStep, writeAttemptStep } from "./steps/attempt-rows"
+import { completeCartForAttemptStep } from "./steps/complete-cart-for-attempt"
+import { decideSettleStep } from "./steps/decide-settle"
+import { reacquireHoldStep } from "./steps/reacquire-hold"
+
+// Settle (ADR 0137): where a paid attempt becomes an order, whoever asks. The confirm route asks
+// after Razorpay's window, the start when Razorpay's webhook made the order first, and a cash order
+// in the same request as its start; every call ends in one of the same results, under the attempt's
+// lock and Medusa's cart lock. The plan decides what happens: a paid attempt whose deadline passed
+// takes its pieces again first, with a fresh promise for the cart, and a paid attempt is completed
+// by Medusa's own workflow, as a step, which copies the attempt's id and promise from the cart onto
+// the order. What the attempt becomes is then worked out once, by `settleOutcome`, and written
+// once. The answer is the attempt, and the refusal a cash order answers with when it made no
+// order. Nothing after money has moved is undone.
+
+export type SettlePaymentAttemptInput = Readonly<{ attempt_id: string }>
+
+const LOCK_TTL_S = 120
+
+export const settlePaymentAttemptWorkflow = createWorkflow(
+  "settle-payment-attempt",
+  function (input: SettlePaymentAttemptInput) {
+    const located = readAttemptStep(input)
+    const attemptKey = transform({ located }, ({ located }) => attemptLockKey(located.id))
+    const cartKey = transform({ located }, ({ located }) => located.cart_id)
+    // The attempt's lock, then the cart's, each a step of its own. Medusa's Redis lock takes
+    // several keys at once and keeps the ones it got while another is busy, and it isn't
+    // re-entrant, so a settle that met the cart held by a completion or a bag change would sit on
+    // its own attempt's key. Taken in turn, a busy cart is waited for alone, and the attempt's key
+    // goes when its step is undone if the cart never frees.
+    acquireLockStep({ key: attemptKey, timeout: ATTEMPT_LOCK_TIMEOUT_S, ttl: LOCK_TTL_S }).config({
+      name: "acquire-attempt-lock",
+    })
+    acquireLockStep({ key: cartKey, timeout: ATTEMPT_LOCK_TIMEOUT_S, ttl: LOCK_TTL_S }).config({
+      name: "acquire-cart-lock",
+    })
+
+    const plan = decideSettleStep(input)
+
+    const reacquired = when(
+      "reacquire-late-hold",
+      { plan },
+      ({ plan }) => plan.outcome === "complete" && plan.late
+    ).then(() => reacquireHoldStep({ plan }))
+
+    when("refresh-promise", { reacquired }, ({ reacquired }) => reacquired?.ok === true).then(
+      () => {
+        updateCartsStep(
+          transform({ plan, reacquired }, ({ plan, reacquired }) => {
+            const metadata: CartMeta = {
+              v: 1,
+              attempt_id: plan.attempt_id,
+              promise: reacquired?.ok ? reacquired.promise : null,
+            }
+            return plan.outcome === "complete" ? [{ id: plan.cart.id, metadata }] : []
+          })
+        )
+      }
+    )
+
+    const completion = when(
+      "complete-cart",
+      { plan, reacquired },
+      ({ plan, reacquired }) =>
+        plan.outcome === "complete" && (!plan.late || reacquired?.ok === true)
+    ).then(() => completeCartForAttemptStep({ plan }))
+
+    const outcome = transform(
+      { plan, reacquired, completion },
+      ({ plan, reacquired, completion }) => settleOutcome(plan, reacquired, completion, now())
+    )
+    writeAttemptStep(transform({ outcome }, ({ outcome }) => ({ columns: outcome.columns })))
+
+    const attempt = readAttemptStep(input).config({ name: "read-settled-attempt" })
+    releaseLockStep({
+      key: transform({ attemptKey, cartKey }, ({ attemptKey, cartKey }) => [attemptKey, cartKey]),
+    })
+
+    return new WorkflowResponse(
+      transform({ attempt, outcome }, ({ attempt, outcome }) => ({
+        attempt,
+        refusal: outcome.refusal,
+      }))
+    )
+  }
+)

@@ -27,6 +27,11 @@ export function pieceNoun(count: number): string {
   return count === 1 ? "piece" : "pieces"
 }
 
+/** The word a count of minutes takes: "minute" for one, "minutes" for any other number. */
+export function minutesNoun(count: number): string {
+  return count === 1 ? "minute" : "minutes"
+}
+
 /** A text with its first letter a capital: "kantha" becomes "Kantha". */
 export function capitalise(text: string): string {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}`

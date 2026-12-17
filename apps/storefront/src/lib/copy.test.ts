@@ -8,6 +8,7 @@ import {
   googleOtherEmail,
   listInWords,
   lowerFirst,
+  minutesNoun,
   pieces,
   sortPhrase,
 } from "./copy"
@@ -27,6 +28,14 @@ describe("pieces", () => {
   it("counts pieces with the singular for one", () => {
     expect(pieces(1)).toBe("1 piece")
     expect(pieces(24)).toBe("24 pieces")
+  })
+})
+
+// The store's own: a hold of one minute reads "1 minute" (ADR 0137).
+describe("minutesNoun", () => {
+  it("takes the singular for one minute and the plural for any other number", () => {
+    expect(minutesNoun(1)).toBe("minute")
+    expect(minutesNoun(10)).toBe("minutes")
   })
 })
 

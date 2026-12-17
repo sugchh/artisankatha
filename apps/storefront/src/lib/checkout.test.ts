@@ -295,6 +295,13 @@ describe("totalChanged", () => {
       message: "Your total is now ₹949. Check it, then press Place order again.",
     })
   })
+
+  // The store's own: Pay sends the total the page showed too (ADR 0137).
+  it("names Pay for a press of Pay", () => {
+    expect(totalChanged(paise(94_900), "razorpay").message).toBe(
+      "Your total is now ₹949. Check it, then press Pay again."
+    )
+  })
 })
 
 // The old store's checkout.test.ts cases for the PIN code's answer at the checkout, whole: the

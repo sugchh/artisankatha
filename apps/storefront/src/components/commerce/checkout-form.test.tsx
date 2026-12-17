@@ -4,32 +4,31 @@ import { createRoot, type Root } from "react-dom/client"
 import { renderToStaticMarkup } from "react-dom/server"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { openRazorpay as openRazorpayCheckout } from "@/components/commerce/razorpay-window"
+import {
+  loadRazorpay,
+  openRazorpay as openRazorpayCheckout,
+} from "@/components/commerce/razorpay-window"
 import { STALE_ACTION_MESSAGE, useGuardedActionState } from "@/lib/action-state"
 import {
+  checkPayment,
   // @ts-expect-error slice 60: the store confirms no payment of its own yet
   confirmPayment,
+  finishPayment,
   lookupDeliveryPin,
   startPayment,
+  type CheckState,
   // @ts-expect-error slice 60: the store confirms no payment of its own yet
   type ConfirmState,
   type DeliveryLookupState,
   type PaymentState,
 } from "@/lib/actions/checkout"
 import {
-  // @ts-expect-error slice 58: the store holds no pieces yet
-  HOLD_BAR,
-  // @ts-expect-error slice 58: the store holds no pieces yet
-  HOLD_WARNINGS,
   // @ts-expect-error slice 60: the online card names no ways to pay online yet
   ONLINE_METHODS,
-  // @ts-expect-error slice 58: the store holds no pieces yet
-  holdEnded,
   lookupAnswer,
   type CheckoutAccount,
 } from "@/lib/checkout"
 import { EMPTY_ADDRESS_VALUES as EMPTY_ADDRESS } from "@/lib/addresses"
-// @ts-expect-error slice 58: the store holds no pieces yet
 import { HOLD_BAR_SLOT } from "@/lib/layout"
 
 import { CheckoutForm, type CheckoutFormProps } from "./checkout-form"
@@ -70,6 +69,10 @@ vi.mock("@/lib/actions/checkout", () => ({
   lookupDeliveryPin: vi.fn(),
   startPayment: vi.fn(),
   confirmPayment: vi.fn(),
+  // The store's own: Razorpay's window hands its payment to this server function, and Check
+  // payment asks again about a payment it left unsettled (ADR 0137).
+  finishPayment: vi.fn(),
+  checkPayment: vi.fn(),
 }))
 vi.mock("@/lib/action-state", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/action-state")>()),
@@ -89,6 +92,8 @@ type States = {
   payment?: PaymentState
   paying?: boolean
   confirm?: ConfirmState
+  check?: CheckState
+  checking?: boolean
 }
 
 const props: CheckoutFormProps = {
@@ -102,9 +107,8 @@ const props: CheckoutFormProps = {
   labels: {
     pay: "Pay ₹1,349",
     place: "Place order",
-    // @ts-expect-error slice 58: the store holds no pieces yet
-    payNote:
-      "When you press Pay, we hold these pieces for you for 10 minutes. By paying you agree to the terms of sale and the returns policy.",
+    // @ts-expect-error T10: the island says the hold itself, and the page's agreement the terms
+    payNote: "When you press Pay, we hold these pieces for you for 10 minutes.",
     placeNote: "By placing this order you agree to the terms of sale and the returns policy.",
     placeUnanswered: (
       <>
@@ -123,7 +127,6 @@ const props: CheckoutFormProps = {
     codFee: "No extra fee",
   },
   turnstile: { siteKey: "1x00000000000000000000AA", action: "cod_placement" },
-  hold: { warnings: HOLD_WARNINGS, bar: HOLD_BAR, bagHref: "/bag" },
   returned: null,
   initialLookup: null,
   redirectMode: false,
@@ -142,6 +145,7 @@ const render = (states: States = {}, over: Partial<CheckoutFormProps> = {}) => {
     if (action === lookupDeliveryPin) return [states.lookup ?? null, dispatch, false]
     if (action === startPayment) return [states.payment ?? null, dispatch, states.paying ?? false]
     if (action === confirmPayment) return [states.confirm ?? null, dispatch, false]
+    if (action === checkPayment) return [states.check ?? null, dispatch, states.checking ?? false]
     throw new Error("an action the form does not have")
   }) as never)
   // A PIN's answer arrives for the PIN typed, which its field then holds.
@@ -272,9 +276,7 @@ describe("CheckoutForm", () => {
     const bar = barOf(markup)
     expect(bar).toMatch(/<dt[^>]*>Total<\/dt><dd[^>]*>₹1,349<\/dd>/)
     expect(bar).toMatch(/<button type="submit" class="[^"]*"><svg[^>]*><\/svg>Pay ₹1,349<\/button>/)
-    expect(markup).toContain(
-      "When you press Pay, we hold these pieces for you for 10 minutes. By paying you agree to the terms of sale and the returns policy."
-    )
+    expect(markup).toContain("When you press Pay, we hold these pieces for you for 10 minutes.")
     expect(markup).toContain('<input type="hidden" name="provider" value="razorpay"/>')
     // Pay online is chosen, with Razorpay's methods as its tags.
     expect(markup).toContain("A secure payment window opens over this page.")
@@ -329,10 +331,10 @@ describe("CheckoutForm", () => {
     expect(markup).toMatch(COD_OFFERED)
   })
 
-  it("says under the button what ordering agrees to, with its links", () => {
+  it("says above the button what pressing Pay holds, while paying online is the choice, and what ordering agrees to, with its links", () => {
     const markup = render()
     expect(markup).toMatch(
-      /<\/button><p class="[^"]*\btext-small\b[^"]*">By ordering you agree to the <a href="\/policies\/terms">terms of sale<\/a>\.<\/p>/
+      /<p class="[^"]*\btext-small\b[^"]*"><span class="hidden group-has-\[\[data-online\]:checked\]\/checkout:inline">When you press Pay, we hold your pieces for 10 minutes\. <\/span>By ordering you agree to the <a href="\/policies\/terms">terms of sale<\/a>\.<\/p><button type="submit"/
     )
   })
 
@@ -354,6 +356,7 @@ describe("CheckoutForm", () => {
       if (action === lookupDeliveryPin) return [initial, dispatch, false]
       if (action === startPayment) return [null, dispatch, false]
       if (action === confirmPayment) return [null, dispatch, false]
+      if (action === checkPayment) return [null, vi.fn(), false]
       throw new Error("an action the form does not have")
     }) as never)
     const markup = renderToStaticMarkup(
@@ -588,39 +591,41 @@ describe("CheckoutForm", () => {
     expect(render({}, { finished: { contact: null, address: null } })).not.toContain("Change")
   })
 
-  it.skip("slice 58: states the hold's deadline for a screen reader once Pay is answered, with the live regions in place and the button still there", () => {
+  it("states the hold's deadline for a screen reader once Pay is answered, with the live regions in place and the button still there", () => {
     const markup = render({
       payment: {
         ok: true,
-        // @ts-expect-error slice 58: the store holds no pieces yet
+        // @ts-expect-error ADR 0095: the form keeps no email, since the account's is text
         fields: { ...EMPTY_ADDRESS, email: "asha@example.com" },
         attempt: {
           id: "pa_1",
           seconds_left: 582,
           hold: "We're holding your pieces until 2:32 pm.",
-          amount: "₹1,349",
-          ended: holdEnded("asha@example.com"),
         },
-        razorpay: {
-          name: "ArtisanKatha",
-          key_id: "rzp_test_x",
+        // The store's own name for Razorpay's fields, which the window opens with.
+        handoff: {
+          key: "rzp_test_x",
           order_id: "order_1",
-          amount: 134_900 as never,
+          amount: 134_900,
           currency: "INR",
           prefill: { name: "Asha Sen", email: "asha@example.com", contact: "+919876543210" },
         },
-        return_path: "/checkout/razorpay/return?attempt=pa_1",
-        confirming_path: "/order/confirmed/pending?attempt=pa_1",
       },
     })
-    expect(markup).toContain('<p class="sr-only">We&#x27;re holding your pieces until 2:32 pm.</p>')
+    // The sentence has an id, and Pay names it as its description (the design review's F2).
+    expect(markup).toContain(
+      '<p id="hold-sentence" class="sr-only">We&#x27;re holding your pieces until 2:32 pm.</p>'
+    )
+    expect(markup).toMatch(/<button type="submit" aria-describedby="hold-sentence"/)
     // The count is drawn into the page's slot in the browser, and the dialog fetched when it ends.
     expect(markup).not.toContain("data-hold-bar")
     expect(markup).not.toContain("Try paying again")
     expect(markup).toMatch(/<p role="status" aria-atomic="true" class="sr-only"><\/p>/)
     expect(markup).toMatch(/<p role="alert" aria-atomic="true" class="sr-only"><\/p>/)
-    // Pay stays a submit: the server answers the same attempt while nothing has changed.
-    expect(barOf(markup)).toMatch(/<button type="submit"[^>]*>.*Pay ₹1,349<\/button>/)
+    // Pay stays a submit: the server answers the same attempt while nothing has changed. The form
+    // holds no phone's buy bar (slice 60), so the button is read in the form itself, with both its
+    // labels (ADR 0095).
+    expect(markup).toMatch(/<button type="submit"[^>]*>.*Pay ₹1,349.*<\/button>/)
     expect(markup).not.toContain("Pay now")
   })
 
@@ -640,6 +645,21 @@ describe("CheckoutForm", () => {
     )
     expect(declined).toContain("Payment didn&#x27;t go through.")
     expect(declined).toContain("it comes back within 5 to 7 working days.")
+  })
+})
+
+// The store's own: Check payment is a plain form, so a check posted before the page's script ran
+// comes back with its answer and its form, the same attempt in it.
+describe("CheckoutForm after a Check payment that posted without a script", () => {
+  it("says the payment still isn't there, with a way to ask, and keeps Check payment's form with the same attempt", () => {
+    const markup = render({ check: { ok: false, code: "unconfirmed", attempt: "pa_1" } })
+    expect(markup).toMatch(
+      /<p id="check-payment-words">We still can&#x27;t see your payment, so don&#x27;t pay again\. Press Check payment in a few minutes, or <a [^>]*href="\/help"[^>]*>ask us<\/a> about it\.<\/p>/
+    )
+    // A form of its own after the checkout's, the attempt's id its one field.
+    expect(markup).toMatch(
+      /<\/form><form[^>]*><input type="hidden" name="attempt_id" value="pa_1"\/>.*<button type="submit" aria-describedby="check-payment-words"[^>]*>.*Check payment.*<\/button><\/form>$/
+    )
   })
 })
 
@@ -755,6 +775,7 @@ describe("CheckoutForm while Pay waits for its answer", () => {
       if (action === lookupDeliveryPin) return [states.lookup ?? null, askDelivery, false]
       if (action === startPayment) return [states.payment ?? null, dispatch, states.paying ?? false]
       if (action === confirmPayment) return [states.confirm ?? null, vi.fn(), false]
+      if (action === checkPayment) return [null, vi.fn(), false]
       throw new Error("an action the form does not have")
     }) as never)
     await act(async () => root!.render(<CheckoutForm {...props} {...over} />))
@@ -913,6 +934,7 @@ describe("CheckoutForm when a PIN's lookup gets no answer", () => {
       if (action === lookupDeliveryPin) return [lookup, askDelivery, false]
       if (action === startPayment) return [null, dispatch, false]
       if (action === confirmPayment) return [null, vi.fn(), false]
+      if (action === checkPayment) return [null, vi.fn(), false]
       throw new Error("an action the form does not have")
     }) as never)
     await act(async () => root!.render(<CheckoutForm {...props} />))
@@ -1001,28 +1023,24 @@ describe("CheckoutForm once Razorpay's Checkout returns paid", () => {
   let states: States & { confirming?: boolean } = {}
   let root: Root | undefined
 
-  const started: PaymentState = {
+  // Pay's answer once it is accepted, so a case can read its hold.
+  const started: Extract<PaymentState, { ok: true }> = {
     ok: true,
-    // @ts-expect-error slice 58: the store holds no pieces yet
+    // @ts-expect-error ADR 0095: the form keeps no email, since the account's is text
     fields: { ...EMPTY_ADDRESS, email: "asha@example.com", phone: "9876543210" },
     attempt: {
       id: "pa_1",
       seconds_left: 582,
       hold: "We're holding your pieces until 2:32 pm.",
-      amount: "₹1,349",
-      // slice 58: the store has no hold yet, so nothing says when one ended.
-      // ended: holdEnded("asha@example.com"),
     },
-    razorpay: {
-      name: "ArtisanKatha",
-      key_id: "rzp_test_x",
+    // The store's own name for Razorpay's fields, which the window opens with.
+    handoff: {
+      key: "rzp_test_x",
       order_id: "order_1",
-      amount: 134_900 as never,
+      amount: 134_900,
       currency: "INR",
       prefill: { name: "Asha Sen", email: "asha@example.com", contact: "+919876543210" },
     },
-    return_path: "/checkout/razorpay/return?attempt=pa_1",
-    confirming_path: "/order/confirmed/pending?attempt=pa_1",
   }
   const signed = {
     razorpay_order_id: "order_1",
@@ -1037,27 +1055,43 @@ describe("CheckoutForm once Razorpay's Checkout returns paid", () => {
       if (action === startPayment) return [states.payment ?? null, dispatch, states.paying ?? false]
       if (action === confirmPayment)
         return [states.confirm ?? null, confirm, states.confirming ?? false]
+      if (action === checkPayment)
+        return [states.check ?? null, checkAction, states.checking ?? false]
       throw new Error("an action the form does not have")
     }) as never)
     await act(async () => root!.render(<CheckoutForm {...props} />))
   }
+  const checkAction = vi.fn()
 
   /** Razorpay calls Checkout's handler with the signed fields once the shopper has paid. */
   const payInCheckout = async () => {
-    const [handoff] = vi.mocked(openRazorpayCheckout).mock.lastCall!
-    // @ts-expect-error slice 60: the store confirms no payment of its own yet
-    await act(async () => handoff.onSuccess(signed))
+    // The store's own window takes the handler third, after the hold's seconds (ADR 0137).
+    const [, , paid] = vi.mocked(openRazorpayCheckout).mock.lastCall!
+    await act(async () => paid(signed))
   }
+  /** The words a button shows: its label, or its progressive form while it waits. */
+  const shownWords = (button: HTMLButtonElement) =>
+    [...button.querySelectorAll(":scope > span > span")]
+      .filter((cell) => !cell.classList.contains("invisible"))
+      .map((cell) => cell.textContent)
 
   const pay = () => document.querySelector<HTMLButtonElement>('button[type="submit"]')!
   const holdBar = () => document.querySelector("[data-hold-bar]")
+  let endConfirm: (step: "changed" | "unconfirmed") => void = () => {}
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     vi.useFakeTimers()
     confirm.mockClear()
     assign.mockClear()
-    vi.mocked(openRazorpayCheckout).mockReset().mockResolvedValue(undefined)
+    vi.mocked(openRazorpayCheckout).mockReset()
+    // The store's own: the form opens the window once Razorpay's script is here.
+    vi.mocked(loadRazorpay).mockResolvedValue(true)
+    // The confirm stays out until a case answers it, or the case ends: React holds every later
+    // action of the file behind a transition that never ends.
+    vi.mocked(finishPayment)
+      .mockReset()
+      .mockReturnValue(new Promise((resolve) => (endConfirm = resolve)))
     vi.spyOn(window.location, "assign").mockImplementation(assign)
     const slot = document.createElement("div")
     slot.id = HOLD_BAR_SLOT
@@ -1067,6 +1101,7 @@ describe("CheckoutForm once Razorpay's Checkout returns paid", () => {
   })
 
   afterEach(async () => {
+    await act(async () => endConfirm("unconfirmed"))
     await act(async () => root?.unmount())
     root = undefined
     document.body.replaceChildren()
@@ -1074,26 +1109,28 @@ describe("CheckoutForm once Razorpay's Checkout returns paid", () => {
     vi.restoreAllMocks()
   })
 
-  it.skip("slice 60: says Confirming payment, busy with the spinner, and takes the hold bar away while the store confirms the payment", async () => {
+  // The design review's E3 and F3: the bar stays while the store confirms, so nothing moves under
+  // the shopper, and Pay is turned off with aria-disabled, so it keeps the focus.
+  it("says Confirming payment, busy with the spinner and turned off, and keeps the hold bar while the store confirms the payment", async () => {
     await show({ payment: started })
     expect(openRazorpayCheckout).toHaveBeenCalledTimes(1)
     expect(holdBar()?.textContent).toContain("9:42")
-    expect(pay().textContent).toBe("Pay ₹1,349")
+    // The button holds both its labels, and the way to pay chosen shows one (ADR 0095).
+    expect(pay().textContent).toContain("Pay ₹1,349")
 
+    // The store's own confirm: the attempt's id and the signed fields go to finishPayment.
     await payInCheckout()
-    expect(confirm).toHaveBeenCalledTimes(1)
-    expect(Object.fromEntries(confirm.mock.calls[0]![0] as FormData)).toEqual({
-      attempt: "pa_1",
-      ...signed,
-    })
-    await show({ payment: started, confirming: true })
+    expect(finishPayment).toHaveBeenCalledTimes(1)
+    expect(finishPayment).toHaveBeenCalledWith("pa_1", signed)
+    await show({ payment: started })
 
-    expect(pay().textContent).toBe("Confirming payment")
+    expect(shownWords(pay())).toEqual(["Confirming payment"])
     expect(pay().getAttribute("aria-busy")).toBe("true")
     expect(pay().querySelector('svg[data-slot="spinner"]')).not.toBeNull()
-    expect(holdBar()).toBeNull()
-    // Nothing says the hold still runs: its sentence beside Pay goes with the bar.
-    expect(document.body.textContent).not.toContain("We're holding your pieces")
+    expect(pay().getAttribute("aria-disabled")).toBe("true")
+    expect(pay().disabled).toBe(false)
+    expect(holdBar()?.textContent).toContain("9:42")
+    expect(document.body.textContent).toContain("We're holding your pieces")
     // What was paid for stays as it was sent.
     const phone = document.querySelector("form")!.elements.namedItem("phone") as HTMLInputElement
     expect(phone.readOnly).toBe(true)
@@ -1155,22 +1192,15 @@ describe("CheckoutForm once Razorpay's Checkout returns paid", () => {
     expect(assign).toHaveBeenCalledWith("/order/confirmed/pending?attempt=pa_1")
   })
 
-  it.skip("slice 60: gives Pay back once the confirm answers that the bag changed, and a fresh Pay's hold shows again", async () => {
+  it("gives Pay back once the confirm answers that the bag changed, and a fresh Pay's hold shows again", async () => {
+    // The store's own confirm answers "changed", and the form says it in its own words.
+    vi.mocked(finishPayment).mockResolvedValue("changed")
     await show({ payment: started })
     await payInCheckout()
-    await show({ payment: started, confirming: true })
-    await show({
-      payment: started,
-      confirm: {
-        ok: false,
-        code: "bag_changed",
-        message:
-          "Your bag changed, so press Pay again. If you paid for the old bag, that money comes back to your account by itself.",
-      },
-    })
-    expect(pay().textContent).toBe("Pay ₹1,349")
+    await show({ payment: started })
+    expect(pay().textContent).toContain("Pay ₹1,349")
     expect(pay().hasAttribute("aria-busy")).toBe(false)
-    expect(document.body.textContent).toContain("Your bag changed, so press Pay again.")
+    expect(document.body.textContent).toContain("Your bag changed while you paid.")
     // The paid attempt's hold is over.
     expect(holdBar()).toBeNull()
 
@@ -1178,9 +1208,72 @@ describe("CheckoutForm once Razorpay's Checkout returns paid", () => {
     expect(assign).not.toHaveBeenCalled()
 
     // The next Pay is a fresh attempt, with its own hold.
-    // @ts-expect-error slice 58: the store holds no pieces yet
     await show({ payment: { ...started, attempt: { ...started.attempt, id: "pa_2" } } })
     expect(holdBar()?.textContent).toContain("9:42")
+  })
+
+  // The store's own: a payment the confirm left unsettled is checked again by a press of its own,
+  // which confirms the same attempt with no fields, until slice 61's payment-confirming page. It is
+  // the one action in view: Pay is turned off beside it, named by its words (the design review's I1).
+  const checkButton = () =>
+    [...document.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Check payment")
+    )
+
+  it("says not to pay again while the payment isn't confirmed, turns Pay off, and offers Check payment, which posts the attempt from a form of its own", async () => {
+    vi.mocked(finishPayment).mockResolvedValue("unconfirmed")
+    await show({ payment: started })
+    await payInCheckout()
+    await show({ payment: started })
+
+    const words = document.getElementById("check-payment-words")!
+    expect(words.textContent).toBe(
+      "We can't see your payment yet, so don't pay again. Press Check payment in a minute, and if the money has reached us, your order is placed."
+    )
+    expect(words.closest('[data-slot="notice"]')?.className).toContain("bg-haldi-soft")
+    expect(holdBar()).toBeNull()
+    // Pay is turned off, still focusable, and says why; a press of it asks nothing.
+    expect(pay().getAttribute("aria-disabled")).toBe("true")
+    expect(pay().getAttribute("aria-describedby")).toBe("check-payment-words")
+    const check = checkButton()!
+    expect(document.activeElement).toBe(check)
+    expect(check.getAttribute("aria-describedby")).toBe("check-payment-words")
+    // Its own form, after the checkout's, holds the attempt's id alone: a check sends no address.
+    const own = check.form!
+    expect(own).not.toBe(pay().form)
+    expect(Object.fromEntries(new FormData(own))).toEqual({ attempt_id: "pa_1" })
+    await act(async () => check.click())
+    expect(checkAction).toHaveBeenCalledTimes(1)
+    expect(Object.fromEntries(checkAction.mock.calls[0]![0] as FormData)).toEqual({
+      attempt_id: "pa_1",
+    })
+  })
+
+  it("says Checking payment while a check runs, keeping the focus, keeps Check payment while the payment still isn't there, and takes it away once the bag changed", async () => {
+    vi.mocked(finishPayment).mockResolvedValue("unconfirmed")
+    await show({ payment: started })
+    await payInCheckout()
+    await show({ payment: started, checking: true })
+    expect(checkButton()!.getAttribute("aria-busy")).toBe("true")
+    expect(checkButton()!.getAttribute("aria-disabled")).toBe("true")
+    expect(checkButton()!.disabled).toBe(false)
+    expect(document.activeElement).toBe(checkButton())
+    expect(shownWords(checkButton()!)).toEqual(["Checking payment"])
+
+    await show({ payment: started, check: { ok: false, code: "unconfirmed", attempt: "pa_1" } })
+    expect(document.getElementById("check-payment-words")!.textContent).toBe(
+      "We still can't see your payment, so don't pay again. Press Check payment in a few minutes, or ask us about it."
+    )
+    expect(document.querySelector('#check-payment-words a[href="/help"]')?.textContent).toBe(
+      "ask us"
+    )
+    expect(checkButton()).toBeDefined()
+
+    await show({ payment: started, check: { ok: false, code: "changed", attempt: "pa_1" } })
+    expect(document.body.textContent).toContain("Your bag changed while you paid.")
+    expect(checkButton()).toBeUndefined()
+    expect(pay().hasAttribute("aria-disabled")).toBe(false)
+    expect(document.activeElement).toBe(pay())
   })
 })
 
@@ -1197,6 +1290,7 @@ describe("CheckoutForm once Pay's answer lands", () => {
       if (action === startPayment)
         return actual.useGuardedActionState(startPayment, null, onFailure)
       if (action === confirmPayment) return [null, vi.fn(), false]
+      if (action === checkPayment) return [null, vi.fn(), false]
       throw new Error("an action the form does not have")
     }) as never)
     const container = document.createElement("div")

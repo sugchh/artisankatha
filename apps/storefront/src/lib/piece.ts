@@ -1,13 +1,13 @@
 import {
   BUSINESS,
+  customerMessage,
   isProductHandle,
-  sellableCount,
+  type AvailabilityState,
   type Badge,
   type CatalogProductDTO,
   type Paise,
   type StockNature,
 } from "@artisankatha/shared"
-import { z } from "zod"
 
 import { capitalise, fullStop } from "@/lib/copy"
 import { craftAndDistrict } from "@/lib/place"
@@ -103,30 +103,18 @@ export function toPieceDetail({ product, variants, facts, craft }: CatalogProduc
 export type Available = number | null
 
 /**
- * What the stall can sell of each variant now, by its id, read at each request (readAvailable,
- * readStock): a count, or null when nothing caps it. A variant missing from it has no count read.
+ * A variant's state and count as the availability route answers them at this request: the stock
+ * less what orders hold less other shoppers' live payment holds, so a variant whose last pieces
+ * they hold is temporarily reserved (ADR 0137).
  */
-export type LiveStock = ReadonlyMap<string, Available>
-
-/** The part of a Store API variant that says what the stall can sell of it now. */
-export const StoreStock = z.object({
-  id: z.string(),
-  manage_inventory: z.boolean().nullish(),
-  allow_backorder: z.boolean().nullish(),
-  inventory_quantity: z.number().nullish(),
-})
-
-type StoreStock = z.infer<typeof StoreStock>
+export type LiveAvailability = Readonly<{ state: AvailabilityState; available_quantity: Available }>
 
 /**
- * What the stall can sell of a variant now, by the one rule both apps read stock by (the shared
- * sellableCount, ADR 0076, ADR 0110). Medusa's count is what the locations of the store's sales
- * channel hold, less what orders hold: nought for a variant without a stock level, and below
- * nought when orders hold more than the shelf has.
+ * Each variant's state and count now, by its id, read at each request (readAvailability). A
+ * variant missing from it has no read: the store doesn't show its piece, nothing caps its stock,
+ * or the read failed.
  */
-export function availableOf(variant: Omit<StoreStock, "id">): Available {
-  return sellableCount(variant, variant.inventory_quantity)
-}
+export type LiveStock = ReadonlyMap<string, LiveAvailability>
 
 /**
  * Whether the stock line and a card state a count this size, or say nothing of it: a small batch
@@ -147,10 +135,11 @@ export function cardCount(stockNature: StockNature, available: number | null): n
 }
 
 /**
- * What stands before the stock line's words: a neem dot, the rani dot of the last few, a ring, or
- * the house of a one-of-a-kind piece that has sold.
+ * What stands before the stock line's words: a neem dot, the rani dot of the last few, a ring, the
+ * clock of a piece other shoppers are paying for, or the house of a one-of-a-kind piece that has
+ * sold.
  */
-export type StockMark = "dot" | "last-few" | "ring" | "home"
+export type StockMark = "dot" | "last-few" | "ring" | "clock" | "home"
 
 /** The stock line under a piece's price: its mark, its words in 700, and what follows them. */
 export type StockLine = Readonly<{ mark: StockMark; lead: string; rest: string | null }>
@@ -198,6 +187,15 @@ export function stockLine(
     ? { mark: "last-few", lead: `${available} left in this batch`, rest }
     : { mark: "dot", lead: "In stock", rest }
 }
+
+/**
+ * What the stall says of a variant whose last pieces other shoppers are paying for: its lead, and
+ * the shared refusal's words, so it says it one way on a piece's page, a bag line and at Pay.
+ */
+export const RESERVED = {
+  lead: "Temporarily reserved",
+  rest: customerMessage("temporarily_reserved"),
+} as const
 
 /**
  * Whether a text from an address can be a piece's handle: "dhokra-horse", 100 characters at most,

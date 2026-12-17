@@ -29,6 +29,7 @@ import {
 } from "@artisankatha/shared"
 
 import { iso } from "../../lib/dates"
+import type { HoldsByItem } from "../checkout/holds"
 
 // One product row from Query, shaped in two steps. toPiece reads the row into the publish gate's
 // input and runs the gate (ADR 0114). toShownPiece shapes a piece the gate shows into what a
@@ -79,6 +80,7 @@ export const PIECE_FIELDS = [
   "variants.options.option.title",
   "variants.calculated_price.*",
   "variants.inventory_items.required_quantity",
+  "variants.inventory_items.inventory.id",
   "variants.inventory_items.inventory.location_levels.location_id",
   "variants.inventory_items.inventory.location_levels.stocked_quantity",
 ] as const
@@ -105,6 +107,7 @@ type VariantRow = Readonly<{
   inventory_items?: readonly (Readonly<{
     required_quantity?: number | null
     inventory?: Readonly<{
+      id?: string | null
       location_levels?: readonly (Readonly<{
         location_id: string
         stocked_quantity: number
@@ -152,12 +155,14 @@ export type Piece = Readonly<{
 }>
 
 /**
- * What the shaper needs beyond the row: the gate's context, and how many of each variant the
- * stall holds in the storefront's sales channel, as Medusa's getVariantAvailability counts them
- * (load.ts).
+ * What the shaper needs beyond the row: the gate's context, how many of each variant the stall
+ * holds in the storefront's sales channel, as Medusa's getVariantAvailability counts them
+ * (load.ts), and, for the availability route's live read, the units other shoppers' live payment
+ * holds take of each inventory item (ADR 0137). The cached catalogue passes no holds, so its cards
+ * read the stock alone.
  */
 export type CatalogContext = GateContext &
-  Readonly<{ stock: Readonly<Record<string, number | null>> }>
+  Readonly<{ stock: Readonly<Record<string, number | null>>; holds?: HoldsByItem }>
 
 /** A piece the storefront may show: its card, what the resolver reads, and its own page's parts. */
 export type ShownPiece = CatalogShownPieceDTO
@@ -272,6 +277,19 @@ type Shot = Readonly<{
 }>
 
 /**
+ * The units of a variant that other shoppers' live holds take: for each of its inventory items,
+ * the units held over the units one of the variant needs, rounded up, and the most of any item. A
+ * piece's variant keeps one inventory item of one unit, so this is exact; a variant of several
+ * would offer no more than the holds leave.
+ */
+function heldOf(variant: VariantRow, holds: HoldsByItem): number {
+  return (variant.inventory_items ?? []).filter(present).reduce((most, item) => {
+    const units = item.inventory?.id ? (holds[item.inventory.id] ?? 0) : 0
+    return Math.max(most, Math.ceil(units / Math.max(1, item.required_quantity ?? 1)))
+  }, 0)
+}
+
+/**
  * How many of the piece the stall can sell now, the sum over its variants, or null when any of
  * them has no count: a piece with such a variant states no count.
  */
@@ -340,9 +358,13 @@ export function searchTextOf(parts: SearchedParts): string {
  * The piece a shopper may see, or null when they may not: the gate's verdict isn't "shown". The
  * gate has ruled out what the shaper reads: a shown piece has its facts, a craft, a state and a
  * district, a stock nature and a GST class, an item type, a note with alt text for every photograph
- * and a price for every variant.
+ * and a price for every variant. A variant's count is its stock less what other shoppers hold, and
+ * it is temporarily reserved while their holds take the last of it.
  */
-export function toShownPiece(piece: Piece, { stock }: CatalogContext): ShownPiece | null {
+export function toShownPiece(
+  piece: Piece,
+  { stock, holds = {} }: CatalogContext
+): ShownPiece | null {
   const { row } = piece
   const saved = savedFacts(piece.input.details)
   const details = saved && resolveFacts(saved, piece.input.context.listing_values)
@@ -381,25 +403,31 @@ export function toShownPiece(piece: Piece, { stock }: CatalogContext): ShownPiec
       requires_attribution: note.requires_attribution,
     }))
 
-  const variants = row.variants.flatMap((variant) => {
+  const counted = row.variants.flatMap((variant) => {
     const price = priceOf(variant)
     if (price === null) return []
-    const available = sellableCount(variant, stock[variant.id])
-    return [
-      {
-        id: variant.id,
-        title: variant.title ?? "",
-        sku: variant.sku ?? null,
-        price_paise: price,
-        options: (variant.options ?? [])
-          .filter(present)
-          .flatMap(({ value, option }) => (option ? [{ title: option.title, value }] : [])),
-        availability: availabilityStateOf({ available, stock_nature: stockNature }),
-        available_quantity: available,
-      },
-    ]
+    const stocked = sellableCount(variant, stock[variant.id])
+    // A variant nothing caps can always be sold, so no hold takes from it.
+    const held = stocked === null ? 0 : Math.min(stocked, heldOf(variant, holds))
+    return [{ variant, price, held, available: stocked === null ? null : stocked - held }]
   })
+  const variants = counted.map(({ variant, price, held, available }) => ({
+    id: variant.id,
+    title: variant.title ?? "",
+    sku: variant.sku ?? null,
+    price_paise: price,
+    options: (variant.options ?? [])
+      .filter(present)
+      .flatMap(({ value, option }) => (option ? [{ title: option.title, value }] : [])),
+    availability: availabilityStateOf({
+      available,
+      stock_nature: stockNature,
+      held_by_others: held,
+    }),
+    available_quantity: available,
+  }))
   const available = availableOf(variants.map((variant) => variant.available_quantity))
+  const heldByOthers = counted.reduce((sum, { held }) => sum + held, 0)
   const categories = (row.categories ?? [])
     .filter(present)
     .filter((category) => category.is_active && !category.is_internal)
@@ -429,7 +457,11 @@ export function toShownPiece(piece: Piece, { stock }: CatalogContext): ShownPiec
         .reduce((low, price) => (price < low ? price : low)),
       stock_nature: stockNature,
       is_assorted: details.is_assorted,
-      availability: availabilityStateOf({ available, stock_nature: stockNature }),
+      availability: availabilityStateOf({
+        available,
+        stock_nature: stockNature,
+        held_by_others: heldByOthers,
+      }),
       available_quantity: available,
       arrived_on: batch?.arrived_on ?? null,
       updated_at: updatedAt,

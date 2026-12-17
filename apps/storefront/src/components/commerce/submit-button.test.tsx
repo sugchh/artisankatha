@@ -66,3 +66,49 @@ describe("the submit button with a progressive form", () => {
     expect(markup).toContain('data-slot="spinner"')
   })
 })
+
+// The checkout's Pay while the store confirms a payment that Razorpay's window handed back: no form
+// is on its way, and the label takes its progressive form all the same (ADR 0137).
+describe("the submit button while the page waits for something else", () => {
+  it("says its progressive form after the spinner, busy, with no press of its form", () => {
+    status.pending = false
+    const markup = renderToStaticMarkup(
+      <SubmitButton waiting="Confirming payment" busy disabled className={rowButton()}>
+        Pay ₹1,349
+      </SubmitButton>
+    )
+
+    expect(markup).toMatch(/^<button type="submit" disabled="" aria-busy="true"/)
+    expect(markup).toMatch(/<span class="[^"]*invisible[^"]*">Pay ₹1,349<\/span>/)
+    expect(markup).toMatch(/<svg data-slot="spinner".*?<\/svg>Confirming payment<\/span>/)
+  })
+
+  // Check payment at the checkout keeps the focus while its form is on its way.
+  it("stays focusable while its form is on its way, turned off by aria-disabled", () => {
+    status.pending = true
+    const markup = renderToStaticMarkup(
+      <SubmitButton focusable waiting="Checking payment" className={rowButton()}>
+        Check payment
+      </SubmitButton>
+    )
+    status.pending = false
+
+    expect(markup).toMatch(/^<button type="submit" aria-disabled="true" aria-busy="true"/)
+    expect(markup).toMatch(/<svg data-slot="spinner".*?<\/svg>Checking payment<\/span>/)
+  })
+
+  // Pay's progressive form shows while the store confirms, and not while its own form starts.
+  it("lets busy alone decide the progressive form when it is given", () => {
+    status.pending = true
+    const markup = renderToStaticMarkup(
+      <SubmitButton busy={false} waiting="Confirming payment" className={rowButton()}>
+        Pay ₹1,349
+      </SubmitButton>
+    )
+    status.pending = false
+
+    expect(markup).toMatch(/^<button type="submit" disabled=""/)
+    expect(markup).not.toContain("aria-busy")
+    expect(markup).toMatch(/<span class="[^"]*invisible[^"]*">.*Confirming payment<\/span>/)
+  })
+})

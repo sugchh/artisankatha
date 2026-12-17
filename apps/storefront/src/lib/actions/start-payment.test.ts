@@ -1,48 +1,49 @@
-import { RAZORPAY, customerMessage, type ErrorCode, type PincodeDTO } from "@artisankatha/shared"
+import { ERROR_CODES, customerMessage, type ErrorCode } from "@artisankatha/shared"
 import { FetchError } from "@medusajs/js-sdk"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { headers } from "next/headers"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { readCheckout } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
-import { readPauseAtPress } from "@/lib/data/storefront"
-import { readStore } from "@/lib/medusa/request"
 
 import { startPayment } from "./checkout"
 
-// The store's own: what Pay and Place order answer when the backend refuses the delivery PIN code,
-// a refusal the courier's answer brings at each press, also when a payment session stands from an
-// earlier press. The checkout's reads, the bag's move to the account and Medusa's calls are
-// stubbed: each case says what the backend answers.
+// The store's own: what Pay and Place order answer once both start the bag's payment attempt (ADR
+// 0137). Pay answers the hold it started, with its deadline and Razorpay's fields, and every refusal
+// of the backend's comes back in the shared words, every field kept: a PIN code nobody serves, a
+// pause, a piece another shopper is paying for, a total that moved. The checkout's reads, the bag's
+// move to the account and Medusa's calls are stubbed: each case says what the backend answers.
 
-const cart = { update: vi.fn(), addShippingMethod: vi.fn(), complete: vi.fn() }
-const payment = { initiatePaymentSession: vi.fn() }
+const cart = { update: vi.fn(), addShippingMethod: vi.fn() }
 const client = { fetch: vi.fn() }
 
 vi.mock("server-only", () => ({}))
 vi.mock("next/cache", () => ({ refresh: vi.fn() }))
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers({ "next-action": "a" })) }))
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  redirect: vi.fn((path: string) => {
+    throw new Error(`NEXT_REDIRECT;${path}`)
+  }),
+}))
 vi.mock("@/lib/data/checkout", () => ({ readCheckout: vi.fn() }))
 vi.mock("@/lib/data/delivery", () => ({ readDelivery: vi.fn() }))
-vi.mock("@/lib/data/storefront", () => ({ readPauseAtPress: vi.fn(async () => null) }))
-vi.mock("@/lib/data/bag", () => ({ readBag: vi.fn(), readStoredCart: vi.fn() }))
+vi.mock("@/lib/data/bag", () => ({ readBag: vi.fn() }))
 vi.mock("@/lib/sign-in", () => ({ transferBag: vi.fn() }))
+vi.mock("@/lib/report", () => ({ reportFailure: vi.fn() }))
 vi.mock("@/lib/medusa/cookies", () => ({
   clearCartId: vi.fn(),
   readSessionToken: vi.fn(async () => "a-token"),
 }))
-vi.mock("@/lib/data/session", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/data/session")>()),
-  sessionHeaders: vi.fn(async () => ({ authorization: "Bearer a-token" })),
-}))
 vi.mock("@/lib/medusa/request", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/medusa/request")>()),
-  readStore: vi.fn(),
   clientIpHeaders: vi.fn(async () => ({ "x-ak-client-ip": "10.1.2.3" })),
 }))
-vi.mock("@/lib/medusa/sdk", () => ({ medusa: () => ({ store: { cart, payment }, client }) }))
+vi.mock("@/lib/medusa/sdk", () => ({ medusa: () => ({ store: { cart }, client }) }))
 
 /** A cart's id as Medusa makes one: the request wrapper takes no other into a path. */
 const CART_ID = "cart_01JDRYAZQ4H5NB6V2W3X4Y5Z6A"
+const ATTEMPT_ID = "pa_01JDRYAZQ4H5NB6V2W3X4Y5Z6B"
 
 /** A new address as the form posts it, valid by the shared rule, and the way to pay. */
 const ADDRESS = {
@@ -62,10 +63,25 @@ const press = (fields: Record<string, string>) => {
   for (const [name, value] of Object.entries({ ...ADDRESS, ...fields })) data.set(name, value)
   return data
 }
+/** A press of Pay with the total the page showed. */
+const PAY = { payment_mode: "razorpay", total: "134900" }
 
 /** The backend's refusal of a request with a shared code, as the SDK hands it on. */
 const refusal = (code: ErrorCode) =>
-  new FetchError(customerMessage(code), "Unprocessable Entity", 422)
+  new FetchError(customerMessage(code), "Refused", ERROR_CODES[code].status)
+
+/** The attempt the backend answers a start of Pay with: ten minutes from 09:02 UTC. */
+const attempt = {
+  attempt_id: ATTEMPT_ID,
+  provider: "razorpay",
+  status: "active",
+  end_reason: null,
+  expires_at: "2026-10-03T09:02:00.000Z",
+  amount_paise: 134_900,
+  late: false,
+  razorpay: { key_id: "rzp_test_1", order_id: "order_1", amount: 134_900, currency: "INR" },
+  order: null,
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -88,17 +104,54 @@ beforeEach(() => {
     fee: 9_900,
     freeFrom: null,
   } as never)
-  cart.update.mockResolvedValue({ cart: { id: CART_ID, payment_collection: null } })
-  cart.addShippingMethod.mockResolvedValue({
-    cart: { id: CART_ID, total: 1349, payment_collection: { id: "paycol_1" } },
-  })
+  cart.update.mockResolvedValue({ cart: { id: CART_ID } })
+  cart.addShippingMethod.mockResolvedValue({ cart: { id: CART_ID, total: 1349 } })
+  client.fetch.mockResolvedValue(attempt)
 })
 
-describe("startPayment and the delivery PIN code", () => {
-  it("answers Pay with the backend's refusal of a PIN code nobody serves, every field kept", async () => {
-    payment.initiatePaymentSession.mockRejectedValue(refusal("unserviceable_pincode"))
+afterEach(() => {
+  vi.useRealTimers()
+})
 
-    expect(await startPayment(null, press({ payment_mode: "razorpay" }))).toEqual({
+describe("startPayment and the payment hold", () => {
+  it("starts the attempt with the total the page showed, and answers the hold's deadline and Razorpay's fields", async () => {
+    // Nine and a half minutes before the deadline, on the storefront server's clock.
+    vi.useFakeTimers({ now: new Date("2026-10-03T08:52:30.000Z"), toFake: ["Date"] })
+
+    expect(await startPayment(null, press(PAY))).toEqual({
+      ok: true,
+      handoff: {
+        key: "rzp_test_1",
+        order_id: "order_1",
+        amount: 134_900,
+        currency: "INR",
+        prefill: { name: "Asha Sen", email: "asha@example.com", contact: "+919876543210" },
+      },
+      attempt: {
+        id: ATTEMPT_ID,
+        seconds_left: 570,
+        hold: "We're holding your pieces until 2:32 pm.",
+      },
+      fields: ADDRESS,
+    })
+    // The shopper's own session says whose cart it is, with no cart header (ADR 0098).
+    expect(client.fetch).toHaveBeenCalledWith(`/store/carts/${CART_ID}/payment-attempts`, {
+      method: "POST",
+      body: { provider: "razorpay", total_paise: 134_900 },
+      headers: { authorization: "Bearer a-token", "x-ak-client-ip": "10.1.2.3" },
+    })
+    expect(cart.addShippingMethod).toHaveBeenCalledWith(
+      CART_ID,
+      { option_id: "so_1" },
+      { fields: "id,total" },
+      { authorization: "Bearer a-token" }
+    )
+  })
+
+  it("answers Pay with the backend's refusal of a PIN code nobody serves, every field kept", async () => {
+    client.fetch.mockRejectedValue(refusal("unserviceable_pincode"))
+
+    expect(await startPayment(null, press(PAY))).toEqual({
       ok: false,
       code: "unserviceable_pincode",
       message: "We can't deliver to this PIN code if you pay this way.",
@@ -119,97 +172,68 @@ describe("startPayment and the delivery PIN code", () => {
       `/store/carts/${CART_ID}/payment-attempts`,
       expect.objectContaining({ body: { provider: "cod", total_paise: 134_900 } })
     )
-    expect(payment.initiatePaymentSession).not.toHaveBeenCalled()
   })
 
-  it("asks the courier again before Pay reopens a payment that stands, and refuses a PIN code nobody serves", async () => {
-    // An earlier press to a served PIN code left Razorpay's session standing, unpaid; the address
-    // now holds a PIN code no courier serves.
-    const standing = {
-      id: "payses_1",
-      provider_id: RAZORPAY,
-      data: { key_id: "rzp_test_1", razorpay_order_id: "order_1", amount: 134_900 },
-    }
-    cart.update.mockResolvedValue({
-      cart: { id: CART_ID, payment_collection: { id: "paycol_1", payment_sessions: [standing] } },
-    })
-    cart.complete.mockResolvedValue({ type: "cart", cart: { id: CART_ID } })
-    const unserved: PincodeDTO = {
-      state_code: "in-ml",
-      state_name: "Meghalaya",
-      district_suggestion: "Tura",
-      serviceable: false,
-      cod_available: false,
-      cod_reason: null,
-      promise: null,
-    }
-    vi.mocked(readStore).mockResolvedValue(unserved)
+  it("answers Pay while ordering is paused with the start's refusal, and opens no window", async () => {
+    client.fetch.mockRejectedValue(refusal("ordering_paused"))
 
-    expect(await startPayment(null, press({ payment_mode: "razorpay" }))).toEqual({
-      ok: false,
-      code: "unserviceable_pincode",
-      message: "We can't deliver to this PIN code if you pay this way.",
-      fields: ADDRESS,
-    })
-    expect(readStore).toHaveBeenCalledWith(
-      expect.anything(),
-      "/store/pincodes/794001",
-      { mode: "prepaid", cart_id: CART_ID },
-      { "x-ak-client-ip": "10.1.2.3", authorization: "Bearer a-token" }
-    )
-    expect(payment.initiatePaymentSession).not.toHaveBeenCalled()
-  })
-
-  it("refuses to reopen a payment that stands while ordering is paused, and asks Razorpay for nothing", async () => {
-    // The shopper closed Razorpay's window unpaid, then the operator paused ordering in Admin.
-    const standing = {
-      id: "payses_1",
-      provider_id: RAZORPAY,
-      data: { key_id: "rzp_test_1", razorpay_order_id: "order_1", amount: 134_900 },
-    }
-    cart.update.mockResolvedValue({
-      cart: { id: CART_ID, payment_collection: { id: "paycol_1", payment_sessions: [standing] } },
-    })
-    cart.complete.mockResolvedValue({ type: "cart", cart: { id: CART_ID } })
-    vi.mocked(readPauseAtPress).mockResolvedValueOnce("Checkout is paused for now.")
-
-    expect(await startPayment(null, press({ payment_mode: "razorpay" }))).toEqual({
+    expect(await startPayment(null, press(PAY))).toEqual({
       ok: false,
       code: "ordering_paused",
       message: "Ordering is paused for now. Please check back soon.",
       fields: ADDRESS,
     })
-    // A payment already made on the session still becomes its order.
-    expect(cart.complete).toHaveBeenCalled()
-    expect(payment.initiatePaymentSession).not.toHaveBeenCalled()
   })
 
-  it("refuses to reopen a payment that stands when the pause can't be read, so the press can be tried again", async () => {
-    const standing = {
-      id: "payses_1",
-      provider_id: RAZORPAY,
-      data: { key_id: "rzp_test_1", razorpay_order_id: "order_1", amount: 134_900 },
-    }
-    cart.update.mockResolvedValue({
-      cart: { id: CART_ID, payment_collection: { id: "paycol_1", payment_sessions: [standing] } },
-    })
-    cart.complete.mockResolvedValue({ type: "cart", cart: { id: CART_ID } })
-    vi.mocked(readPauseAtPress).mockRejectedValueOnce(new Error("backend down"))
+  it("answers a piece another shopper is paying for as the shared words, every field kept", async () => {
+    client.fetch.mockRejectedValue(refusal("temporarily_reserved"))
 
-    expect(await startPayment(null, press({ payment_mode: "razorpay" }))).toMatchObject({
+    expect(await startPayment(null, press(PAY))).toEqual({
       ok: false,
-      code: "payment_failed",
+      code: "temporarily_reserved",
+      message:
+        "Someone is paying for the last one right now. If their payment doesn't go through, it's back within 10 minutes.",
       fields: ADDRESS,
     })
-    expect(payment.initiatePaymentSession).not.toHaveBeenCalled()
+  })
+
+  it("says the total the bag comes to now when it moved since the page, naming Pay", async () => {
+    client.fetch.mockRejectedValue(refusal("total_changed"))
+    cart.addShippingMethod.mockResolvedValue({ cart: { id: CART_ID, total: 1449 } })
+
+    expect(await startPayment(null, press(PAY))).toEqual({
+      ok: false,
+      code: "total_changed",
+      message: "Your total is now ₹1,449. Check it, then press Pay again.",
+      fields: ADDRESS,
+    })
+  })
+
+  it("holds nothing for a Pay posted before the page's script ran, which has no window to open", async () => {
+    vi.mocked(headers).mockResolvedValueOnce(new Headers() as never)
+
+    expect(await startPayment(null, press(PAY))).toMatchObject({
+      ok: false,
+      code: "window_needed",
+      fields: ADDRESS,
+    })
+    expect(client.fetch).not.toHaveBeenCalled()
+  })
+
+  it("opens the order that Razorpay's webhook made before this press", async () => {
+    client.fetch.mockResolvedValue({ ...attempt, status: "converted", order: { id: "order_9" } })
+
+    await expect(startPayment(null, press(PAY))).rejects.toThrow(
+      "NEXT_REDIRECT;/order/confirmed/order_9"
+    )
   })
 
   it("answers a payment start that fails, as a wrong courier password makes it, as a payment to try again, every field kept", async () => {
-    payment.initiatePaymentSession.mockRejectedValue(
+    client.fetch.mockRejectedValue(
       new FetchError("An unknown error occurred.", "Internal Server Error", 500)
     )
 
-    expect(await startPayment(null, press({ payment_mode: "razorpay" }))).toEqual({
+    expect(await startPayment(null, press(PAY))).toEqual({
       ok: false,
       code: "payment_failed",
       message: "We couldn't start the payment just now. Try again in a moment.",

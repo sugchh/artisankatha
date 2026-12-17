@@ -1,0 +1,102 @@
+import { readCartMeta, type PaymentProvider } from "@artisankatha/shared"
+import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
+import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
+
+import { requireDeliveryAddress } from "../../../lib/addresses"
+import { Refusal } from "../../../lib/errors"
+import { refuseWhilePaused } from "../../../lib/ordering"
+import { CHECKOUT_MODULE } from "../../../modules/checkout"
+import type { PaymentAttemptRow } from "../../../modules/checkout/attempt"
+import { readAttemptCart, readCartOrder, type AttemptCart } from "../../../modules/checkout/cart"
+import { now } from "../../../modules/checkout/clock"
+import { contentHashOfCart } from "../../../modules/checkout/content-hash"
+import { isLiveHold } from "../../../modules/checkout/holds"
+import type CheckoutModuleService from "../../../modules/checkout/service"
+import { razorpayAccount } from "../../../modules/razorpay/account"
+
+export type ReadStartContextInput = Readonly<{
+  cart_id: string
+  provider: PaymentProvider
+  /** The total the checkout page showed, in paise. */
+  total_paise: number
+}>
+
+/**
+ * What the start goes on with: an attempt answered as it stands, or a new attempt to hold for.
+ * The answered one is the cart's live attempt for the same contents, whose deadline never moves,
+ * or, once the cart is an order (`ordered`), the attempt that order names.
+ */
+export type StartContext =
+  | Readonly<{ kind: "reuse"; attempt: PaymentAttemptRow; ordered: boolean }>
+  | Readonly<{
+      kind: "new"
+      cart: AttemptCart & Readonly<{ customer_id: string }>
+      provider: PaymentProvider
+      content_hash: string
+      /** The cart's other active attempts, which a new start ends: `superseded` when the contents changed, `lapsed` when only the deadline passed. */
+      supersede: { id: string; end_reason: "superseded" | "lapsed" }[]
+    }>
+
+// What the start of a payment decides from (ADR 0137), read under the cart's lock and refused in
+// turn: ordering paused (ADR 0126); paying online on a backend without Razorpay's keys; a bag no
+// account holds, which the route's own rule should already have refused (ADR 0100); an empty bag;
+// a bag without the address the checkout writes (ADR 0099) or without its delivery; a total that
+// moved since the page showed it. A cart that is already an order answers with the attempt its
+// order names, so a second press, or a press that waited for the lock behind its twin, gets the
+// order and never a refusal. A read: nothing to undo.
+export const readStartContextStep = createStep(
+  "read-start-context",
+  async ({ cart_id, provider, total_paise }: ReadStartContextInput, { container }) => {
+    const query = container.resolve(ContainerRegistrationKeys.QUERY)
+    const checkout = container.resolve<CheckoutModuleService>(CHECKOUT_MODULE)
+
+    await refuseWhilePaused(query)
+    if (provider === "razorpay" && !razorpayAccount()) throw new Refusal("store_not_configured")
+    const cart = await readAttemptCart(query, cart_id)
+    if (cart.completed) {
+      const order = await readCartOrder(query, cart_id)
+      const attemptId = readCartMeta(cart.metadata)?.attempt_id
+      const [made] =
+        attemptId && order?.attempt_id === attemptId
+          ? await checkout.listPaymentAttempts({ id: attemptId, cart_id })
+          : []
+      if (!made) {
+        throw new MedusaError(
+          MedusaError.Types.INVALID_DATA,
+          `Cart ${cart_id} is already completed`
+        )
+      }
+      return new StepResponse<StartContext>({ kind: "reuse", attempt: made, ordered: true })
+    }
+    const { customer_id } = cart
+    if (!cart.has_account || !customer_id) throw new Refusal("sign_in_required")
+    if (cart.lines.length === 0) {
+      throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "This bag is empty.")
+    }
+    requireDeliveryAddress(cart.address)
+    if (!cart.has_shipping_method) {
+      throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "This bag needs Standard delivery.")
+    }
+    if (cart.amount_paise !== total_paise) throw new Refusal("total_changed")
+
+    const content_hash = contentHashOfCart(cart, provider)
+    const at = now()
+    const active = await checkout.listPaymentAttempts({ cart_id, status: "active" })
+    const reuse = active.find(
+      (attempt) => attempt.content_hash === content_hash && isLiveHold(attempt, at)
+    )
+    if (reuse) {
+      return new StepResponse<StartContext>({ kind: "reuse", attempt: reuse, ordered: false })
+    }
+    return new StepResponse<StartContext>({
+      kind: "new",
+      cart: { ...cart, customer_id },
+      provider,
+      content_hash,
+      supersede: active.map((attempt) => ({
+        id: attempt.id,
+        end_reason: attempt.content_hash === content_hash ? "lapsed" : "superseded",
+      })),
+    })
+  }
+)

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto"
+import { randomInt, randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 
 import { expect, type APIRequestContext, type BrowserContext } from "@playwright/test"
@@ -21,6 +21,15 @@ import {
 
 /** A shopper's email and password, made for one run. */
 export type Credentials = Readonly<{ email: string; password: string }>
+
+/**
+ * A mobile number of the shopper's own, ten digits from 9, as the old store's journeys give each
+ * shopper. A press of Pay holds the pieces for one phone at a time across bags (ADR 0137), so
+ * journeys that share a number would refuse each other's Pay.
+ */
+export function freshMobile(): string {
+  return `9${randomInt(100_000_000, 1_000_000_000)}`
+}
 
 /**
  * Registers a new shopper named Test, at a new address or the one given, and answers the email and

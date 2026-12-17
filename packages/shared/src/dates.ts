@@ -2,15 +2,22 @@
 // process runs in, so an order placed at 01:00 IST falls on the day an Indian calendar shows. A day
 // travels as `YYYY-MM-DD` text, which sorts and compares as text. The delivery promise is the one
 // function that dates a delivery: the backend answers it for a PIN code, and the checkout writes it
-// out. The rest of the old store's calendar (the financial year, the clock times) comes with the
-// slices that use it.
+// out. A rule that reads the time takes a clock, so that a test can fix the time: the old store's
+// rules took `systemClock` in production. The rest of the old store's calendar (the financial year,
+// the operator's clock times) comes with the slices that use it.
 
 const DAY_MS = 86_400_000
 /** IST is five and a half hours ahead of UTC, all year. */
 const IST_OFFSET_MS = 330 * 60_000
 
 /** The time zone every day of the store is read in. */
-const IST_TIME_ZONE = "Asia/Kolkata"
+export const IST_TIME_ZONE = "Asia/Kolkata"
+
+/** A clock to pass in, so a rule that reads the time is tested at a time of its own. */
+export type Clock = () => Date
+
+/** The clock the store runs on: the current time. */
+export const systemClock: Clock = () => new Date()
 
 /** A calendar day in IST as `YYYY-MM-DD`. */
 export type IsoDate = string

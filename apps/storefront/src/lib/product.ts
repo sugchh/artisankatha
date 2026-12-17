@@ -1,6 +1,6 @@
 import {
   BUSINESS,
-  availabilityStateOf,
+  formatISTTime,
   freePickupWithin,
   whatsAppHref,
   type AvailabilityState,
@@ -10,7 +10,15 @@ import {
 } from "@artisankatha/shared"
 
 import { capitalise, creditCaption, fullStop, listInWords, pieceNoun } from "@/lib/copy"
-import { isMadeToOrder, withOwnWords, type Available, type LiveStock } from "@/lib/piece"
+import {
+  RESERVED,
+  isMadeToOrder,
+  stockLine,
+  withOwnWords,
+  type Available,
+  type LiveStock,
+  type StockLine,
+} from "@/lib/piece"
 import { describeWhatsIncluded } from "@/lib/whats-included"
 
 // A piece's rules: pure functions over the catalogue's product answer, the stock the stall can sell
@@ -22,37 +30,54 @@ export type ProductVariant = CatalogProductDTO["variants"][number]
 type ProductFacts = CatalogProductDTO["facts"]
 type ProductImage = CatalogProductDTO["product"]["images"][number]
 
-/** A variant's state and count now, by the shared rule over its live count and the stock nature. */
+/** A variant's state and count now. */
 type LiveState = Readonly<{ state: AvailabilityState; available: Available }>
 
 /**
- * The variant's state from the count the stall gave at this request (ADR 0076), else the state the
- * product route's cached answer carried, as when the read failed (ADR 0114).
+ * The variant's state and count as the availability route answered at this request, other
+ * shoppers' holds taken off (ADR 0137), else as the product route's cached answer carried them, as
+ * when the read failed (ADR 0114).
  */
 export function liveStateOf(
   variant: Pick<ProductVariant, "id" | "availability" | "available_quantity">,
-  facts: Pick<ProductFacts, "stock_nature">,
   live: LiveStock
 ): LiveState {
-  const available = live.get(variant.id)
-  if (available === undefined) {
-    return { state: variant.availability, available: variant.available_quantity }
-  }
-  return { state: availabilityStateOf({ available, stock_nature: facts.stock_nature }), available }
+  const now = live.get(variant.id)
+  return now
+    ? { state: now.state, available: now.available_quantity }
+    : { state: variant.availability, available: variant.available_quantity }
 }
 
 /**
- * Each variant with its state and count now (liveStateOf), so the page chooses, pickes and states
+ * Each variant with its state and count now (liveStateOf), so the page chooses, picks and states
  * from one reading of the stock.
  */
 export function liveVariants(
-  piece: Pick<CatalogProductDTO, "variants" | "facts">,
+  piece: Pick<CatalogProductDTO, "variants">,
   live: LiveStock
 ): ProductVariant[] {
   return piece.variants.map((variant) => {
-    const { state, available } = liveStateOf(variant, piece.facts, live)
+    const { state, available } = liveStateOf(variant, live)
     return { ...variant, availability: state, available_quantity: available }
   })
+}
+
+/**
+ * The stock line under the price for a variant as it stands now (liveVariants), read at
+ * `checkedAt`: while other shoppers hold its last pieces, the clock and the shared words, ending
+ * with when the stall was asked, so a press of Check again that finds it still held says so; else
+ * its count's line by the piece's stock nature.
+ */
+export function variantStockLine(
+  variant: Pick<ProductVariant, "availability" | "available_quantity">,
+  facts: Pick<ProductFacts, "stock_nature" | "stock_nature_words">,
+  checkedAt: Date
+): StockLine | null {
+  if (variant.availability === "temporarily_reserved") {
+    const checked = `Checked at ${formatISTTime(checkedAt)}.`
+    return { mark: "clock", lead: RESERVED.lead, rest: `${RESERVED.rest} ${checked}` }
+  }
+  return stockLine(variant.available_quantity, facts.stock_nature, facts.stock_nature_words)
 }
 
 /**
@@ -104,13 +129,12 @@ export function closedReason(choice: OptionChoice): string | null {
 /**
  * The option picker's groups: one for each option of the selected variant, its values in the
  * variants' order, each leading to the variant with this value and the selected variant's other
- * values. A combination the piece doesn't come in, or one sold out now, says why. A piece of one
- * variant has no picker.
+ * values. A combination the piece doesn't come in, or one sold out or reserved now, says why. A
+ * piece of one variant has no picker.
  */
 export function optionGroups(
   variants: readonly ProductVariant[],
   selected: ProductVariant,
-  facts: Pick<ProductFacts, "stock_nature">,
   live: LiveStock
 ): OptionGroup[] {
   if (variants.length < 2) return []
@@ -140,7 +164,7 @@ export function optionGroups(
           value,
           variant_id: variant.id,
           selected: variant.id === selected.id,
-          reason: STATE_REASON[liveStateOf(variant, facts, live).state],
+          reason: STATE_REASON[liveStateOf(variant, live).state],
         }
       }),
     }

@@ -1,5 +1,6 @@
 import { lineView, UNREAD, type Bag, type LineView } from "@/lib/bag"
-import { readPiece, readStock } from "@/lib/data/pieces"
+import { readAvailability } from "@/lib/data/availability"
+import { readPiece } from "@/lib/data/pieces"
 import type { PieceDetail } from "@/lib/piece"
 import { reportFailure } from "@/lib/report"
 
@@ -24,9 +25,10 @@ export const handlesOf = (bag: Bag | null) =>
 
 /**
  * Each line of a bag as the bag page shows it (ADR 0083): its piece from the cached read by its
- * handle, the read a piece's page and the bag drawer make, and what the stall can sell now of
- * every line's variant from one read at this request. A piece's read that fails is reported, and
- * its line keeps the cart's own words, so the shopper can still change the bag and check out.
+ * handle, the read a piece's page and the bag drawer make, and every line's variant as it stands
+ * now from one read at this request, as the bag's holder sees it: their own payment's hold never
+ * counts against them (ADR 0137). A piece's read that fails is reported, and its line keeps the
+ * cart's own words, so the shopper can still change the bag and check out.
  */
 export async function readLines(bag: Bag): Promise<LineView[]> {
   const unread = (error: unknown) => {
@@ -35,7 +37,10 @@ export async function readLines(bag: Bag): Promise<LineView[]> {
   }
   const [pieces, stock] = await Promise.all([
     readPiecesByHandle(handlesOf(bag), unread),
-    readStock(bag.lines.flatMap((line) => (line.variantId ? [line.variantId] : []))),
+    readAvailability(
+      bag.lines.flatMap((line) => (line.variantId ? [line.variantId] : [])),
+      bag.id
+    ),
   ])
   return bag.lines.map((line) =>
     lineView(
