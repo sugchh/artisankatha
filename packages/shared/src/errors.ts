@@ -1,5 +1,6 @@
 import { BUSINESS } from "./business"
 import { formatINR } from "./money"
+import { PAYMENT_HOLD_MINUTES } from "./payment-attempt"
 
 // The refusals the backend answers with a code, and the sentence a shopper reads for each (ADR
 // 0075). The backend's error handler answers a coded refusal with this table's status and words.
@@ -110,6 +111,29 @@ export const ERROR_CODES = {
   total_changed: {
     status: 409,
     message: "Your total has changed. Check it, then place your order again.",
+  },
+  // Another shopper's payment holds the last of a piece (ADR 0137): the stock is there, but promised
+  // to them for a few minutes. Sold out says it's gone; this says it may come back.
+  temporarily_reserved: {
+    status: 400,
+    message: `Someone is paying for the last one right now. If their payment doesn't go through, it's back within ${PAYMENT_HOLD_MINUTES} minutes.`,
+  },
+  // Razorpay couldn't make the payment's order, or this backend has no Razorpay keys (ADR 0137).
+  // The words don't name the service, and paying by cash stays open.
+  store_not_configured: {
+    status: 503,
+    message: "Online payment isn't working right now. Please try again in a while.",
+  },
+  // The attempt's hold ran out before its order was made, and its pieces couldn't be held again.
+  attempt_expired: {
+    status: 409,
+    message: "Time ran out on your payment. Press Pay again to hold your pieces.",
+  },
+  // The bag, the address or the way to pay changed after Pay was pressed, so the payment no longer
+  // matches what would be ordered.
+  attempt_superseded: {
+    status: 409,
+    message: "Your bag or delivery details changed. Check them, then press Pay again.",
   },
   // Admin's facts form: the SKU the operator typed belongs to another variant, so nothing is saved
   // (ADR 0111). The operator reads these words, not a shopper, beside the suggested SKU (ADR 0114).

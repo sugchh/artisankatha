@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { isoDate } from "./contracts/days"
+import { DeliveryPromise, isoDate } from "./contracts/days"
 
 // What the store keeps in a Medusa record's metadata, each with a version, so a later shape can
 // read an earlier one: the store switches, an item type's SKU code and plural, and an arrival
@@ -115,5 +115,43 @@ export type ArrivalBatch = z.infer<typeof ArrivalBatchV1>
 /** A collection's metadata as an arrival batch, or undefined when it holds no well-formed day. */
 export function readArrivalBatch(metadata: unknown): ArrivalBatch | undefined {
   const parsed = ArrivalBatchV1.safeParse(metadata)
+  return parsed.success ? parsed.data : undefined
+}
+
+// The delivery promise as the payment attempt freezes it at Pay: the promise's three days and when
+// they were worked out, so every page and email after Pay shows the same days. A late payment that
+// takes its pieces again works them out again (ADR 0137).
+export const FrozenPromiseV1 = DeliveryPromise.extend({ computed_at: z.iso.datetime() })
+
+export type FrozenPromise = z.infer<typeof FrozenPromiseV1>
+
+// A cart's metadata once a payment attempt has started: the attempt's id and the frozen promise,
+// null when the courier gave no estimate. The start writes it, and Medusa's own completion copies it
+// onto the order, so the order carries both from the moment it exists (ADR 0137).
+export const CartMetaV1 = z.object({
+  v: z.literal(1),
+  attempt_id: z.string().min(1),
+  promise: FrozenPromiseV1.nullable(),
+})
+
+export type CartMeta = z.infer<typeof CartMetaV1>
+
+/** The attempt a cart's metadata names, or nothing when no attempt has started or the value is malformed. */
+export function readCartMeta(metadata: unknown): CartMeta | undefined {
+  const parsed = CartMetaV1.safeParse(metadata)
+  return parsed.success ? parsed.data : undefined
+}
+
+// An order's metadata: what the completion copied from the cart, and the time the operator
+// confirmed a cash order by phone, which Create shipment writes once (slice 65).
+export const OrderMetaV1 = CartMetaV1.extend({
+  cod_confirmed_at: z.iso.datetime().optional(),
+})
+
+export type OrderMeta = z.infer<typeof OrderMetaV1>
+
+/** The order's attempt, promise and phone confirmation, or nothing when the value is malformed. */
+export function readOrderMeta(metadata: unknown): OrderMeta | undefined {
+  const parsed = OrderMetaV1.safeParse(metadata)
   return parsed.success ? parsed.data : undefined
 }
