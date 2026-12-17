@@ -91,8 +91,11 @@ test("a refused Register answers under the field, with the form filled in again"
   await expectPageHeading(page, /^Your bag/)
 
   // Signed out, a second Register with that email gets the plain answer under the email.
-  await page.goto("/account")
-  await page.getByRole("button", { name: "Sign out" }).click()
+  await page.goto("/account/details")
+  await page
+    .getByRole("region", { name: "Sign out" })
+    .getByRole("button", { name: "Sign out" })
+    .click()
   // Sign out lands on the home first: Register sends a shopper still signed in on (ADR 0133).
   await expect(page).toHaveURL("/")
   await page.goto("/register")
