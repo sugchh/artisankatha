@@ -35,19 +35,18 @@ import { BACKEND as BACKEND_URL } from "./stack/addresses"
 // 0073). Since lesson 82 the bag page's toast with its Undo and its six seconds, its words with the
 // text enlarged, and offline at 360 px (ADR 0086). Since lesson 83 the changed bag: a sold piece
 // that stops Checkout, and Update my bag at both widths (ADR 0087). Since lesson 111 the delivery
-// check's cases: a page left open across a deploy, and offline at 360 px. The rest wait for their
-// slice: the toast cases that read the footer's Legal links for slice 70, the checkout for slice
-// 57, and the first add, which opens over the header's pinned row, for slice 23; the bag page's
-// journey and the made-to-order line for slice 58, since they read the summary's ticks; and the
-// quantity buttons and Remove posted with the page's scripts blocked for slice 84, since this
-// store's steppers need a script. Since lesson 106 a piece's page reads its facts from the
-// catalogue's product route (ADR 0114), so the store's own made-to-order case stands in for the old
-// one. Every case opens its piece by the stock line, which states Medusa's count read at each
-// request (ADR 0077). This stack signs in a new shopper for each case (ci-shopper.ts), so the old
-// reset of the CI customer before the run has nothing to reset and is left out. The journey changes
-// a basket's stock through Admin, which drops every page's cached catalogue, so it is a project of
-// its own, after the phone's and the laptop's and before the revalidation journey, as in the old
-// store.
+// check's cases: a page left open across a deploy, and offline at 360 px. Since lesson 122 the bag
+// page's journey and the made-to-order line, which read the summary's hold note and ticks (ADR
+// 0137). The rest wait for their slice: the toast cases that read the footer's Legal links for
+// slice 70, the checkout for slice 57, and the first add, which opens over the header's pinned row,
+// for slice 23; and the quantity buttons and Remove posted with the page's scripts blocked for
+// slice 84, since this store's steppers need a script. Since lesson 106 a piece's page reads its
+// facts from the catalogue's product route (ADR 0114). Every case opens its piece by the stock
+// line, which states the count the availability route reads at each request (ADR 0077, ADR 0137).
+// This stack signs in a new shopper for each case (ci-shopper.ts), so the old reset of the CI
+// customer before the run has nothing to reset and is left out. The journey changes a basket's
+// stock through Admin, which drops every page's cached catalogue, so it is a project of its own,
+// after the phone's and the laptop's and before the revalidation journey, as in the old store.
 //
 // The bag journey (04 T5.2, T5.3, E.4.6, E.1; 03 §5.1): a shopper presses
 // "Add to bag" on a product page, through Caddy, and the piece goes into a
@@ -626,11 +625,10 @@ test("a batch piece takes a quantity on its product page, stopped at what can st
   await expect(main.getByText("3 left in this batch")).toBeVisible()
 })
 
-// It reads the returns window from the business record (slice 46), and the summary's hold note and
-// ticks (slice 58), so it waits for the last of them; the store's own bag line case below stands
-// in. Its photograph's alt is empty, as on a card, since the name beside it says what it shows (ADR
-// 0083): that line changes with slice 58.
-test.skip("slice 58: the bag page lists the line, changes its quantity with plain buttons, removes it and keeps the header's count", async ({
+// Its photograph's alt is empty, as on a card, since the name beside it says what it shows, and the
+// line reads that it loads, as the store's own case of a bag line did until the summary's hold note
+// and ticks came (ADR 0083, ADR 0137).
+test("the bag page lists the line, changes its quantity with plain buttons, removes it and keeps the header's count", async ({
   page,
   browser,
   baseURL,
@@ -648,7 +646,10 @@ test.skip("slice 58: the bag page lists the line, changes its quantity with plai
   const { line, minus, plus, remove, quantity } = bagLine(page, BATCH.title)
   await expect(line).toHaveCount(1)
   await expect(line.getByRole("link", { name: BATCH.title })).toHaveAttribute("href", BATCH.path)
-  await expect(line.getByRole("img")).toHaveAttribute("alt", /.+/)
+  const photo = line.locator("img")
+  await expect(photo).toHaveAttribute("alt", "")
+  await expect(photo).toBeVisible()
+  expect(await photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
   // The craft and district with what is included, the stock line's small
   // form, the returns, the amount and what each costs (05 §7.18).
   await expect(line).toContainText("Sabai, Jhargram. One basket with lid.")
@@ -855,9 +856,7 @@ test("a failure shows as a toast that fades after six seconds, and stays under t
   await expect(line.getByText(STALE)).toBeVisible()
 })
 
-// It reads the summary's ticks too (slice 58), so it waits; the store's own case after it runs the
-// rest.
-test.skip("slice 58: a made-to-order line keeps its quantity, and the bag says cash on delivery isn't offered for it", async ({
+test("a made-to-order line keeps its quantity, and the bag says cash on delivery isn't offered for it", async ({
   page,
 }) => {
   await page.goto(BEDSPREAD.path)
@@ -882,34 +881,6 @@ test.skip("slice 58: a made-to-order line keeps its quantity, and the bag says c
   // No tick under it promises what the card refuses.
   await expect(main.getByText("Cash on delivery on bags up to ₹5,000")).toHaveCount(0)
   await expect(main.getByText("Free pickup if you return within 7 days")).toBeVisible()
-  await expectAccessible(page)
-  await expectNoOverflow(page)
-})
-
-// The store's own case for the old one above, without the summary's ticks, which come with
-// slice 58 (ADR 0114).
-test("a made-to-order line keeps its quantity and its terms, and the bag's card says why cash on delivery isn't offered", async ({
-  page,
-}) => {
-  await page.goto(BEDSPREAD.path)
-  const drawer = await addToBag(page)
-  await expect(drawer.getByText("Cash on delivery isn't offered for this bag.")).toBeVisible()
-  await drawer.getByRole("link", { name: "View bag" }).click()
-
-  const { line, minus, plus, quantity } = bagLine(page, BEDSPREAD.title)
-  await expect(line).toHaveCount(1)
-  await expect(line).toContainText("Made to order, 21 to 28 days")
-  await expect(line).toContainText("You can't return this piece (made to order).")
-  await expect(line.getByText("Quantity 1", { exact: true })).toBeVisible()
-  for (const stepper of [minus, plus, quantity]) await expect(stepper).toHaveCount(0)
-  // The card in the summary column, with the shared rule's reason (05 §8.7, ADR-169).
-  const main = page.getByRole("main")
-  await expect(
-    main.getByText("Cash on delivery isn't offered for this bag", { exact: true })
-  ).toBeVisible()
-  await expect(main).toContainText(
-    "Bird & Vine Medallion Bedspread is made to order and can't be paid for on delivery, so this order needs paying online."
-  )
   await expectAccessible(page)
   await expectNoOverflow(page)
 })
@@ -944,37 +915,6 @@ test("a piece that sells while it is in a bag says so, stays in the list, and st
   } finally {
     await stock.set(1)
   }
-})
-
-// The store's own case for the bag's lines (ADR 0083), until slice 58 lets the old case above run.
-test("a bag line shows its photograph and stock line, and stops plus at what the stall has", async ({
-  page,
-}) => {
-  await openBatch(page)
-  const drawer = await addToBag(page)
-  await drawer.getByRole("link", { name: "View bag" }).click()
-  await expectPageHeading(page, "Your bag")
-
-  const { line, plus, quantity } = bagLine(page, BATCH.title)
-  // The piece's own photograph, loaded, and its stock line read at this request.
-  const photo = line.locator("img")
-  await expect(photo).toBeVisible()
-  expect(await photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
-  // The craft and district with what is included.
-  await expect(line).toContainText("Sabai, Jhargram. One basket with lid.")
-  await expect(line).toContainText("3 left in this batch")
-  await expect(quantity).toContainText("Quantity 1")
-  await expect(line).toContainText("2 more available")
-
-  await plus.click()
-  await expect(quantity).toContainText("Quantity 2")
-  await expect(line).toContainText("₹950 each")
-  await plus.click()
-  await expect(quantity).toContainText("Quantity 3")
-  // The stall has three: plus stays in place, says why, and asks for three again.
-  await expect(plus).toHaveAttribute("aria-disabled", "true")
-  await expect(plus).toHaveAccessibleDescription("No more available")
-  await expectAccessible(page)
 })
 
 // The store's own cases for what a press on a bag line answers (ADR 0085), and for the toast after

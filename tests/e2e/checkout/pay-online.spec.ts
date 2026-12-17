@@ -1,14 +1,14 @@
 import { expect, test } from "@playwright/test"
 
 import { expectPageHeading } from "../browse/checks"
-import { signInCiShopper } from "../ci-shopper"
+import { freshMobile, signInCiShopper } from "../ci-shopper"
 import { fakeOrder, installCheckoutFakes, openedCheckouts, payHeldCheckout } from "./fakes"
 
-// A shopper pays online through the fake Razorpay (ADR 0118), the store's own case. The backend
-// asks the fake for an order, Playwright serves the fake Checkout in place of Razorpay's script,
-// the test pays there as the shopper would, and the backend checks the signature and the payment
-// with the fake before it places the order. No request leaves this machine. It orders a diary that
-// no other case reads.
+// A shopper pays online through the fake Razorpay (ADR 0118), the store's own case. Pay starts the
+// bag's payment attempt, which holds the piece and asks the fake for an order (ADR 0137);
+// Playwright serves the fake Checkout in place of Razorpay's script, the test pays there as the
+// shopper would, and the confirm checks the signature and the payment with the fake before it
+// places the order. No request leaves this machine. It orders a diary that no other case reads.
 
 const ORDERED = "/products/blue-coral-chevron-diary"
 
@@ -26,7 +26,7 @@ test("a shopper pays online through the fake Razorpay, and the order is placed",
   await page.goto("/checkout")
   await expectPageHeading(page, "Check out")
 
-  await main.getByLabel("Mobile number").fill("98765 43210")
+  await main.getByLabel("Mobile number").fill(freshMobile())
   // A PIN code the fake Shiprocket serves: the payment starts only for one a courier serves.
   await main.getByLabel("PIN code").fill("700029")
   await main.getByLabel("City or district").fill("Kolkata")
@@ -43,11 +43,17 @@ test("a shopper pays online through the fake Razorpay, and the order is placed",
   ).toBeVisible()
   const opened = await openedCheckouts(page)
   expect(opened).toHaveLength(1)
-  const { order_id: orderId, amount } = opened[0]!
+  const { order_id: orderId, amount, timeout } = opened[0]!
   expect((await fakeOrder(orderId)).order.status).toBe("created")
+  // Pay holds the piece while the window is open, and the window closes itself when the hold does.
+  await expect(page.locator("[data-hold-bar]")).toBeVisible()
+  expect(timeout).toBeGreaterThan(590)
+  expect(timeout).toBeLessThanOrEqual(600)
 
   await payHeldCheckout(page)
   await expectPageHeading(page, /^Order \d+$/)
+  // The hold ended with the payment, and its bar went with the checkout.
+  await expect(page.locator("[data-hold-bar]").filter({ visible: true })).toHaveCount(0)
   await expect(main.getByText("Online payment.").filter({ visible: true })).toBeVisible()
   const { order, refunds } = await fakeOrder(orderId)
   expect(order).toMatchObject({ status: "paid", amount })
