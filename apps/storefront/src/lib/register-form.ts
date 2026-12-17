@@ -30,6 +30,11 @@ export const REGISTER_REFUSALS = {
   password_common: passwordRefusal("common"),
   password_contains_email: passwordRefusal("contains_email"),
   account_exists: { field: "email", message: customerMessage("account_exists") },
+  // An email whose account Google made: it has no password to sign in with (ADR 0134).
+  signs_in_with_google: {
+    field: "email",
+    message: customerMessage("account_exists", { sign_in: "google" }),
+  },
   // Register's limit counts an hour from the first try (ADR 0091).
   wait: { field: null, message: "That's a lot of tries. Wait up to an hour, then try again." },
   failed: {

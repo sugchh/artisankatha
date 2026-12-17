@@ -24,6 +24,16 @@ export const SIGN_IN_REFUSALS = {
     message:
       "You haven't finished creating this account. Create an account again with this email to get a new code.",
   },
+  // A Google sign-in that didn't finish, whatever the reason: the words name no service's error,
+  // and the shopper can only try again (ADR 0134).
+  google: {
+    field: null,
+    message:
+      "We couldn't sign you in with Google. Please try again, or use your email and password.",
+  },
+  // A Google sign-in with the email of a password account on an address Google doesn't host, which
+  // Google can't join to it: the password signs in (ADR 0134).
+  account_exists: { field: null, message: customerMessage("account_exists") },
   failed: {
     field: null,
     message: "We couldn't sign you in just now. Please try again in a moment.",

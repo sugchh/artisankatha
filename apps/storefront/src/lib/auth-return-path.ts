@@ -42,11 +42,17 @@ export function registerRefusedPath(refusal: RegisterRefusal, returnTo: string):
 }
 
 /**
- * Sign in with a refusal's key, keeping the path to return to. Its arguments come in the old
- * store's order, the other way round from Register's, as the old test calls it.
+ * Sign in with a refusal's key, by default a Google sign-in that didn't finish, keeping the path to
+ * return to. Its arguments come in the old store's order, the other way round from Register's, as
+ * the old test calls it.
  */
-export function signInRefusedPath(returnTo: string, refusal: SignInRefusal): string {
+export function signInRefusedPath(returnTo: string, refusal: SignInRefusal = "google"): string {
   return withReturnTo("/login", returnTo, { error: refusal })
+}
+
+/** Continue with Google's link: /login/google, keeping the path to return to (ADR 0134). */
+export function googleStartPath(returnTo: string): string {
+  return withReturnTo("/login/google", returnTo, {})
 }
 
 /** Register, keeping the path to return to once the account is made. */

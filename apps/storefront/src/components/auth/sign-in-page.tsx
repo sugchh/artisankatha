@@ -1,18 +1,23 @@
 import { CircleAlertIcon, InfoIcon } from "lucide-react"
+import { headers } from "next/headers"
 import Link from "next/link"
 import { redirect } from "next/navigation"
 
+import { GoogleSignIn } from "@/components/auth/google-sign-in"
 import { SignInForm } from "@/components/auth/sign-in-form"
 import { rowButton } from "@/components/ui/button-variants"
 import { Notice } from "@/components/ui/notice"
 import { registerPath, safeReturnPath, sessionEndedIn } from "@/lib/auth-return-path"
 import { isSignedIn } from "@/lib/data/account"
+import { inAppBrowserOf } from "@/lib/in-app-browser"
 import { readTypedEmail } from "@/lib/medusa/cookies"
 import { SESSION_ENDED_NOTICE, SIGN_IN_REFUSALS } from "@/lib/password-form"
 import { firstValue, refusalOf } from "@/lib/register-form"
 
 // Sign in (ADR 0092): one column, "Sign in" and the line that says what an account is for, then
-// the email and the password, Sign in, and "New here? Create an account". Reached from Checkout,
+// Continue with Google, "or", the email and the password, Sign in, and "New here? Create an
+// account". Inside Instagram's or Facebook's browser a line naming the app stands
+// in Google's place, read from the user agent on the server (ADR 0134). Reached from Checkout,
 // which needs an account, the page heads "Sign in to check out" with "Your bag is still here.",
 // signing in returns to the checkout, and Create an account is an outline button under Sign in
 // (the old store's Issue 406), since a new shopper arrives there mid-purchase. A refusal comes
@@ -34,8 +39,8 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>
 
 /** Sign in's column, read at request time from the address and the cookies. */
 export async function SignInChoice({ searchParams }: { searchParams: SearchParams }) {
-  const reads = [searchParams, readTypedEmail(), isSignedIn()] as const
-  const [query, typedEmail, signedIn] = await Promise.all(reads)
+  const reads = [searchParams, readTypedEmail(), isSignedIn(), headers()] as const
+  const [query, typedEmail, signedIn, requestHeaders] = await Promise.all(reads)
   const returnTo = safeReturnPath(firstValue(query.next))
   // A shopper Medusa already names goes on to the page asked for, or to the account (ADR 0133).
   if (signedIn) redirect(returnTo)
@@ -47,8 +52,12 @@ export async function SignInChoice({ searchParams }: { searchParams: SearchParam
   const checkingOut = returnTo === "/checkout"
   const heading = checkingOut ? HEADINGS.checkout : HEADINGS.plain
   const registerHref = registerPath(returnTo)
-  // The notice above the form describes the password, which takes the focus after a failure.
-  const refusalId = answer?.field === null ? "sign-in-refusal" : undefined
+  const inAppBrowser = inAppBrowserOf(requestHeaders.get("user-agent"))
+  // The notice above the form describes the password, which takes the focus after a failure. After
+  // a Google sign-in that didn't finish it describes Continue with Google, which takes the focus.
+  const noticeId = answer?.field === null ? "sign-in-refusal" : undefined
+  const googleRefused = refusal === "google"
+  const refusalId = googleRefused ? undefined : noticeId
   return (
     <>
       <div>
@@ -56,7 +65,7 @@ export async function SignInChoice({ searchParams }: { searchParams: SearchParam
         <p className="mt-2 text-lead text-dust">{heading.lead}</p>
       </div>
       {answer?.field === null ? (
-        <Notice kind="danger" id={refusalId}>
+        <Notice kind="danger" id={noticeId}>
           <CircleAlertIcon aria-hidden="true" focusable="false" />
           <p>{answer.message}</p>
         </Notice>
@@ -70,6 +79,12 @@ export async function SignInChoice({ searchParams }: { searchParams: SearchParam
           </p>
         </Notice>
       ) : null}
+      <GoogleSignIn
+        returnTo={returnTo}
+        inAppBrowser={inAppBrowser}
+        or="or"
+        refusalId={googleRefused ? noticeId : undefined}
+      />
       <SignInForm
         next={returnTo}
         // The typed email comes back only with a refusal, not on every visit to Sign in.

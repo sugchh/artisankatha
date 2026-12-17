@@ -54,9 +54,13 @@ type Names = Readonly<{ first_name: string; last_name: string }>
 
 /**
  * Makes the customer under the registration's token, once its code is confirmed: the backend takes
- * the email from the sign-in, so only the names go. Answers the shopper's session token.
+ * the email from the sign-in, so only the names go, and none for a Google sign-in, whose profile
+ * has them (ADR 0134). Answers the shopper's session token.
  */
-export async function finishRegistration(token: string, names: Names): Promise<string> {
+export async function finishRegistration(
+  token: string,
+  names: Partial<Names> = {}
+): Promise<string> {
   const { auth, store } = medusa()
   await store.customer.create(names, { fields: "id" }, bearer(token))
   const { token: session } = await auth.refresh(bearer(token))
