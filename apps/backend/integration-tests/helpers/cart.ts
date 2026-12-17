@@ -1,4 +1,4 @@
-import { CASH_ON_DELIVERY } from "@artisankatha/shared"
+import { CASH_ON_DELIVERY, TURNSTILE_TOKEN_HEADER } from "@artisankatha/shared"
 import { Modules, ProductStatus } from "@medusajs/framework/utils"
 import { createProductsWorkflow } from "@medusajs/medusa/core-flows"
 import type { medusaIntegrationTestRunner } from "@medusajs/test-utils"
@@ -6,6 +6,7 @@ import type { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { setupStore } from "../../src/scripts/setup-store"
 import { upsertProductDetailsWorkflow } from "../../src/workflows/catalog/upsert-product-details"
 import { checkoutAddress } from "./address"
+import { PASSING_TOKEN } from "./turnstile"
 
 /** What the test runner gives a suite: `api` sends requests, and the container holds the modules. */
 type Suite = Parameters<Parameters<typeof medusaIntegrationTestRunner>[0]["testSuite"]>[0]
@@ -78,9 +79,20 @@ export function checkoutSteps({ api, getContainer }: Pick<Suite, "api" | "getCon
   return { cartToPayFor, cartOf, complete }
 }
 
-/** Opens the cart's payment collection, and asks for a session with the cash provider. */
-export async function payInCash(api: Suite["api"], cart: string, config: object) {
+/**
+ * Opens the cart's payment collection, and asks for a session with the cash provider, with the
+ * security check's token that a cash session needs (ADR 0135).
+ */
+export async function payInCash(
+  api: Suite["api"],
+  cart: string,
+  config: { headers?: Record<string, string> }
+) {
   const { data } = await api.post("/store/payment-collections", { cart_id: cart }, config)
   const sessions = `/store/payment-collections/${data.payment_collection.id}/payment-sessions`
-  await api.post(sessions, { provider_id: CASH_ON_DELIVERY }, config)
+  const checked = {
+    ...config,
+    headers: { ...config.headers, [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN },
+  }
+  await api.post(sessions, { provider_id: CASH_ON_DELIVERY }, checked)
 }

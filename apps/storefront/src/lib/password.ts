@@ -1,3 +1,4 @@
+import { TURNSTILE_TOKEN_HEADER } from "@artisankatha/shared"
 import { z } from "zod"
 
 import { claimsOf, customerIdOf } from "@/lib/account"
@@ -41,13 +42,23 @@ export async function signInWithPassword(email: string, password: string): Promi
   return TokenAnswer.parse(await auth.refresh(bearer(token))).token
 }
 
-/** Asks the store's Forgot route for a password link: it answers the same whatever the email. */
-export async function requestPasswordReset({ email }: Readonly<{ email: string }>): Promise<void> {
+/**
+ * Asks the store's Forgot route for a password link, with the security check's token (ADR 0135):
+ * it answers the same whatever the email.
+ */
+export async function requestPasswordReset({
+  email,
+  turnstileToken,
+}: Readonly<{ email: string; turnstileToken: string }>): Promise<void> {
   await medusa().client.fetch("/auth/customer/emailpass/reset-password", {
     method: "POST",
     body: { identifier: email },
     // The route answers 201 with no JSON.
-    headers: { accept: "text/plain", ...(await clientIpHeaders()) },
+    headers: {
+      accept: "text/plain",
+      ...(await clientIpHeaders()),
+      [TURNSTILE_TOKEN_HEADER]: turnstileToken,
+    },
   })
 }
 

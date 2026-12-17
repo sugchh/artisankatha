@@ -1,7 +1,8 @@
-import { EMAIL_MAX, PASSWORD_LINK_MINUTES } from "@artisankatha/shared"
+import { EMAIL_MAX, FORGOT_TURNSTILE_ACTION, PASSWORD_LINK_MINUTES } from "@artisankatha/shared"
 import { ArrowLeftIcon, CircleAlertIcon, MailCheckIcon } from "lucide-react"
 import Link from "next/link"
 
+import { FormSecurityCheck } from "@/components/auth/form-security-check"
 import { flushLink, rowButton } from "@/components/ui/button-variants"
 import { FieldError } from "@/components/ui/field-error"
 import { idList } from "@/components/ui/form-fields"
@@ -17,7 +18,8 @@ import { firstValue, refusalOf } from "@/lib/register-form"
 // link. Once posted, the one answer, the same whatever the email ("If there's an account with …"),
 // naming the address typed, with how to send it again. The form is drawn on the server and posts to
 // a Server Function; a refusal comes back by its key in the address, and the email takes the focus,
-// described by it.
+// described by it. The security check loads on the shopper's first touch of the form, under the
+// email, where the store has a site key (ADR 0135).
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>
 
@@ -104,6 +106,7 @@ export async function ForgotPasswordForm({ searchParams }: { searchParams: Searc
               />
               {emailError ? <FieldError id="forgot-email-error">{emailError}</FieldError> : null}
             </div>
+            <FormSecurityCheck action={FORGOT_TURNSTILE_ACTION} />
             <button type="submit" className={rowButton()}>
               Send the link
             </button>

@@ -1,4 +1,9 @@
-import { CASH_ON_DELIVERY, RAZORPAY, customerMessage } from "@artisankatha/shared"
+import {
+  CASH_ON_DELIVERY,
+  RAZORPAY,
+  TURNSTILE_TOKEN_HEADER,
+  customerMessage,
+} from "@artisankatha/shared"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
@@ -7,6 +12,7 @@ import { checkoutAddress } from "../helpers/address"
 import { checkoutSteps } from "../helpers/cart"
 import { standInRazorpay, type Delivery } from "../helpers/razorpay"
 import { standInShiprocket } from "../helpers/shiprocket"
+import { PASSING_TOKEN } from "../helpers/turnstile"
 
 jest.setTimeout(60 * 1000)
 
@@ -28,10 +34,17 @@ medusaIntegrationTestRunner({
     const { cartToPayFor, cartOf, complete } = checkoutSteps({ api, getContainer })
 
     /** Opens a payment session with Razorpay, and answers what a browser would get. */
-    async function startToPay(cart: string, key: object, data?: object, provider_id = RAZORPAY) {
+    async function startToPay(
+      cart: string,
+      key: { headers: Record<string, string> },
+      data?: object,
+      provider_id = RAZORPAY
+    ) {
       const opened = await api.post("/store/payment-collections", { cart_id: cart }, key)
       const sessions = `/store/payment-collections/${opened.data.payment_collection.id}/payment-sessions`
-      const answer = await api.post(sessions, { provider_id, data }, key)
+      // ADR 0135: a cash session needs the security check's token; Razorpay's ignores it.
+      const checked = { headers: { ...key.headers, [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN } }
+      const answer = await api.post(sessions, { provider_id, data }, checked)
       const [session] = answer.data.payment_collection.payment_sessions
       return { session, path: `${sessions}/${session.id}` }
     }

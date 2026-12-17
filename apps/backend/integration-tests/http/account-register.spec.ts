@@ -7,7 +7,6 @@ import {
   CLIENT_IP_HEADER,
   EMAIL_CODE,
   PASSWORD_PROBLEMS,
-  // @ts-expect-error slice 55: the shared package has no security check yet
   TURNSTILE_TOKEN_HEADER,
   customerMessage,
 } from "@artisankatha/shared"
@@ -20,6 +19,7 @@ import { createOperator } from "../helpers/admin"
 import { googleAccount, googleCode, reachGoogleFake, type GoogleFake } from "../helpers/google"
 import { codeIn, eventually, inbox } from "../helpers/ses"
 import { accountHolder } from "../helpers/shopper"
+import { PASSING_TOKEN, REFUSED_TOKEN, answerSiteverify } from "../helpers/turnstile"
 
 jest.setTimeout(300_000)
 
@@ -80,8 +80,7 @@ medusaIntegrationTestRunner({
       const quietly = { validateStatus: () => true }
 
       /** Medusa's native register behind the store's middleware: the answer, a token on success. */
-      // Slice 55 passes the security check's token by default.
-      const register = (email: string, password = PASSWORD, token: string | null = null) =>
+      const register = (email: string, password = PASSWORD, token: string | null = PASSING_TOKEN) =>
         api.post(
           "/auth/customer/emailpass/register",
           { email, password },
@@ -160,8 +159,7 @@ medusaIntegrationTestRunner({
       beforeAll(async () => {
         container = getContainer()
         google = reachGoogleFake()
-        // Slice 55 answers the security check here.
-        restoreSiteverify = () => {}
+        restoreSiteverify = answerSiteverify()
         const { publishableKey } = await setupStore(container)
         headers = { "x-publishable-api-key": String(publishableKey) }
       })
@@ -325,7 +323,7 @@ medusaIntegrationTestRunner({
         })
       })
 
-      it.skip("slice 55: checks the shared password rule and Turnstile on the server", async () => {
+      it("checks the shared password rule and Turnstile on the server", async () => {
         const email = fresh("rules")
 
         const common = await register(email, "password1")
@@ -334,7 +332,6 @@ medusaIntegrationTestRunner({
         expect(short.status).toBe(400)
         const local = await register(email, `my-${email.split("@")[0]}-pass`)
         expect(local.status).toBe(400)
-        // @ts-expect-error slice 55: no security check yet
         const refused = await register(email, PASSWORD, REFUSED_TOKEN)
         expect(refused.status).toBe(403)
         expect(refused.data).toMatchObject({ code: "turnstile_failed" })
@@ -430,8 +427,8 @@ medusaIntegrationTestRunner({
     })
 
     // The store's own cases (ADR 0089, ADR 0091): the check before Medusa registers, from the
-    // shared rules, and its limit on tries, while the emailed code, Google and the security check
-    // wait for their slices.
+    // shared rules, and its limit on tries. Each request carries the security check's passing
+    // token, which the fake Cloudflare vouches for (ADR 0135).
     describe("the store's check before Medusa registers", () => {
       let container: MedusaContainer
       let headers: Record<string, string>
@@ -439,7 +436,10 @@ medusaIntegrationTestRunner({
       const quietly = { validateStatus: () => true }
 
       /** The headers of a request from one address, as the storefront forwards it. */
-      const from = (ip = freshIp()) => ({ headers: { [CLIENT_IP_HEADER]: ip }, ...quietly })
+      const from = (ip = freshIp()) => ({
+        headers: { [CLIENT_IP_HEADER]: ip, [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN },
+        ...quietly,
+      })
 
       /** Medusa's own register, as a caller that skips the storefront sends it. */
       const register = (email: string, password = PASSWORD, ip = freshIp()) =>
@@ -613,6 +613,45 @@ medusaIntegrationTestRunner({
           asRegistering(data.token)
         )
         expect(confirmed.status).toBe(400)
+      })
+
+      // ADR 0135: Admin's kind of registration runs no security check, so it needs an open
+      // invitation, as Admin's own invitation page has, and its token gets no code email.
+      it("refuses Admin's kind of registration without an open invitation, so the shop's Sign in has nothing to start an account from", async () => {
+        const email = fresh("uninvited")
+        const pair = { email, password: PASSWORD }
+
+        const registered = await api.post("/auth/user/emailpass/register", pair, {
+          headers: { [CLIENT_IP_HEADER]: freshIp() },
+          ...quietly,
+        })
+        expect(registered.status).toBe(400)
+        expect(registered.data.message).toBe("An Admin account needs an open invitation.")
+        expect(await loginOf(email)).toBeUndefined()
+
+        const signedIn = await api.post("/auth/customer/emailpass", pair, from())
+        expect(signedIn.status).toBe(401)
+        expect(await inbox(email)).toEqual([])
+      })
+
+      it("sends no code to Admin's kind of registration, which runs no security check", async () => {
+        const email = fresh("admin-kind")
+        await container.resolve(Modules.USER).createInvites({ email })
+        const { data } = await api.post(
+          "/auth/user/emailpass/register",
+          { email, password: PASSWORD },
+          { headers: { [CLIENT_IP_HEADER]: freshIp() }, ...quietly }
+        )
+        expect(data.token).toEqual(expect.any(String))
+
+        const asked = await api.post(
+          "/auth/verification/request",
+          codeBody(email),
+          asRegistering(data.token)
+        )
+
+        expect(asked.status).toBe(401)
+        expect(await inbox(email)).toEqual([])
       })
 
       it("refuses a second code within the minute, and says when to ask again in Retry-After", async () => {

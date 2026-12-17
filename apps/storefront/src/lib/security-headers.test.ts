@@ -21,11 +21,13 @@ const PRODUCTION_CSP =
 // Each call names the site's address, since the policy reads its scheme (ADR 0105).
 const SITE = "https://artisankatha.com"
 
-// The old policy less Cloudflare's hosts: the bot check's (slice 55) and the visitor count's
-// (slice 79). Each slice takes its lines out of here, and then this is the old policy (ADR 0105).
-const TODAYS_CSP = PRODUCTION_CSP.replaceAll(" https://challenges.cloudflare.com", "")
-  .replace(" https://static.cloudflareinsights.com", "")
-  .replace(" https://cloudflareinsights.com", "")
+// The old policy less the visitor count's Cloudflare hosts (slice 79). Each slice takes its lines
+// out of here, and then this is the old policy (ADR 0105). The security check's came with lesson
+// 120 (ADR 0135).
+const TODAYS_CSP = PRODUCTION_CSP.replace(" https://static.cloudflareinsights.com", "").replace(
+  " https://cloudflareinsights.com",
+  ""
+)
 
 describe("contentSecurityPolicy", () => {
   it("is the E.1 policy with the media URL's origin, path and all, for a built server", () => {

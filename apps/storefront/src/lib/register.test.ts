@@ -1,4 +1,4 @@
-import { CLIENT_IP_HEADER, EMAIL_CODE } from "@artisankatha/shared"
+import { CLIENT_IP_HEADER, EMAIL_CODE, TURNSTILE_TOKEN_HEADER } from "@artisankatha/shared"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { medusa } from "@/lib/medusa/sdk"
@@ -8,7 +8,8 @@ import { sendEmailCode, startRegistration } from "./register"
 // Register's calls to Medusa. The old register.test.ts comes whole: its one case, a code email
 // asked for under the registration's token with the shopper's address, runs since lesson 118 (ADR
 // 0130), with the store's client, medusa(), where the old one was medusaSdk(). The store's own
-// case: the first call carries the shopper's address (ADR 0091).
+// case: the first call carries the shopper's address (ADR 0091) and the security check's token
+// (ADR 0135).
 
 vi.mock("server-only", () => ({}))
 vi.mock("next/headers", () => ({
@@ -39,16 +40,18 @@ describe("sendEmailCode", () => {
 })
 
 describe("startRegistration", () => {
-  it("registers through the SDK's fetch with the edge's address, and answers the token", async () => {
+  it("registers through the SDK's fetch with the edge's address and the security check's token, and answers the token", async () => {
     const fetch = vi.fn(async () => ({ token: "registration-token" }))
     vi.mocked(medusa).mockReturnValue({ client: { fetch } } as never)
     const credentials = { email: "asha@example.com", password: "quiet-lantern-river" }
 
-    expect(await startRegistration(credentials)).toBe("registration-token")
+    expect(await startRegistration({ ...credentials, turnstileToken: "turnstile-token" })).toBe(
+      "registration-token"
+    )
     expect(fetch).toHaveBeenCalledWith("/auth/customer/emailpass/register", {
       method: "POST",
       body: credentials,
-      headers: { [CLIENT_IP_HEADER]: "203.0.113.7" },
+      headers: { [CLIENT_IP_HEADER]: "203.0.113.7", [TURNSTILE_TOKEN_HEADER]: "turnstile-token" },
     })
   })
 })

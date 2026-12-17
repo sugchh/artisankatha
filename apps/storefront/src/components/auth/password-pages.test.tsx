@@ -20,11 +20,11 @@ import { SignInChoice } from "./sign-in-page"
 //
 // The old file comes whole (ADR 0092). Since lesson 119 every Sign in case runs: the page with
 // Google, whose email field says username rather than email (ADR 0134), and the line inside
-// Instagram's browser. Since lesson 118 Forgot's and Reset's cases run (ADR 0131), but three of
-// Forgot's, which read the security check (slice 55). The store's own cases draw Forgot's form and
-// refusals without it. The limit's words say how long, 15 minutes, in place of the old "a moment"
-// (ADR 0093). Sign in asks Medusa whether the shopper is signed in, to send one who is on, so that
-// read is stubbed and a redirect throws its path (ADR 0133).
+// Instagram's browser. Since lesson 118 Forgot's and Reset's cases run (ADR 0131), and since lesson
+// 120 the three of Forgot's that read the security check (ADR 0135). The store's own cases draw
+// Forgot's link back to Sign in and the limit's words. The limit's words say how long, 15 minutes,
+// in place of the old "a moment" (ADR 0093). Sign in asks Medusa whether the shopper is signed in,
+// to send one who is on, so that read is stubbed and a redirect throws its path (ADR 0133).
 
 // Reset reads the link's claims through lib/password, whose calls are server-only.
 vi.mock("server-only", () => ({}))
@@ -255,7 +255,7 @@ describe("SignInChoice, the store's own", () => {
 })
 
 describe("ForgotPasswordForm", () => {
-  it.skip("slice 55: asks for the email, with the security check's field, and Send the link", async () => {
+  it("asks for the email, with the security check's field, and Send the link", async () => {
     vi.mocked(readTypedEmail).mockResolvedValue("asha@example.com")
 
     const markup = await render(ForgotPasswordForm)
@@ -265,7 +265,7 @@ describe("ForgotPasswordForm", () => {
     expect(markup).toContain(">Send the link</button>")
   })
 
-  it.skip("slice 55: leaves the security check's row out until the shopper first touches the form (ADR-318)", async () => {
+  it("leaves the security check's row out until the shopper first touches the form (ADR-318)", async () => {
     const markup = await render(ForgotPasswordForm)
 
     expect(markup).not.toContain('role="status"')
@@ -285,7 +285,7 @@ describe("ForgotPasswordForm", () => {
     expect(markup).toContain('href="/forgot-password"')
   })
 
-  it.skip("slice 55: puts a refusal under the email or above the form", async () => {
+  it("puts a refusal under the email or above the form", async () => {
     expect(await render(ForgotPasswordForm, { error: "email_invalid" })).toMatch(
       /aria-invalid="true"[^>]*aria-describedby="forgot-email-error"/
     )
@@ -302,22 +302,10 @@ describe("ForgotPasswordForm", () => {
   })
 })
 
-// The store's own cases, while the security check waits for slice 55.
+// The store's own cases: the link back to Sign in, and the limit's words.
 describe("ForgotPasswordForm, the store's own", () => {
-  it("asks for the email, filled in from the email typed last, and Send the link", async () => {
-    vi.mocked(readTypedEmail).mockResolvedValue("asha@example.com")
-
-    const markup = await render(ForgotPasswordForm)
-
-    expect(markup).toContain('value="asha@example.com"')
-    expect(markup).toContain(">Send the link</button>")
-    expect(markup).toContain('href="/login"')
-  })
-
-  it("puts a refusal under the email or above the form", async () => {
-    expect(await render(ForgotPasswordForm, { error: "email_invalid" })).toMatch(
-      /aria-invalid="true"[^>]*aria-describedby="forgot-email-error"/
-    )
+  it("links back to Sign in, and says how long to wait once the limit is spent", async () => {
+    expect(await render(ForgotPasswordForm)).toContain('href="/login"')
     const limited = await render(ForgotPasswordForm, { error: "rate_limited" })
     expect(limited).toContain('role="alert"')
     expect(limited).toContain("Wait up to an hour")

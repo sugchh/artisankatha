@@ -29,6 +29,11 @@ export SES_API_BASE_URL="$FAKES/ses"
 # the backend below and nowhere else, sends those two calls to the fake (ADR 0134).
 export GOOGLE_CLIENT_ID=000000000000-fake-not-for-production.apps.googleusercontent.com
 export GOOGLE_CLIENT_SECRET=fake-client-secret-not-for-production
+# Cloudflare's security check is the fake at FAKES too, under Cloudflare's always-pass test secret,
+# which it vouches for any token under, whatever your .env holds: no test reaches Cloudflare (ADR
+# 0135). Production refuses both values.
+export TURNSTILE_API_BASE_URL="$FAKES/cloudflare"
+export TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
 export SES_REGION=ap-south-1
 export SES_SENDER_EMAIL=orders@artisankatha.test
 export SES_ACCESS_KEY_ID=fake-access-key-id-not-for-production

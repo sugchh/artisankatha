@@ -2,6 +2,7 @@ import {
   CASH_ON_DELIVERY,
   CLIENT_IP_HEADER,
   RAZORPAY,
+  TURNSTILE_TOKEN_HEADER,
   addCalendarDays,
   customerMessage,
   istDate,
@@ -15,6 +16,7 @@ import { checkoutSteps } from "../helpers/cart"
 import { standInRazorpay } from "../helpers/razorpay"
 import { standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, clientIp } from "../helpers/shopper"
+import { PASSING_TOKEN } from "../helpers/turnstile"
 
 jest.setTimeout(120 * 1000)
 
@@ -61,14 +63,23 @@ medusaIntegrationTestRunner({
       api.post(
         `/store/carts/${cart}/payment-attempts`,
         { provider: "cod", total_paise: TOTAL_PAISE },
-        { headers: { ...headers, [CLIENT_IP_HEADER]: clientIp() }, ...answered }
+        {
+          headers: {
+            ...headers,
+            [CLIENT_IP_HEADER]: clientIp(),
+            [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN,
+          },
+          ...answered,
+        }
       )
 
     /** Opens the cart's payment, and asks for a session with one of the store's two providers. */
     async function startPayment(cart: string, shopper: Caller, provider_id: string) {
       const { data } = await api.post("/store/payment-collections", { cart_id: cart }, shopper)
       const path = `/store/payment-collections/${data.payment_collection.id}/payment-sessions`
-      return api.post(path, { provider_id }, { ...shopper, ...answered })
+      // A cash session needs the security check's token (ADR 0135).
+      const headers = { ...shopper.headers, [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN }
+      return api.post(path, { provider_id }, { headers, ...answered })
     }
 
     describe("the ordering switch", () => {

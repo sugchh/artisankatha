@@ -17,6 +17,11 @@ jobs:
     runs-on: ubuntu-latest
     # The owner's limit (ADR 0124): pull request 273's check took 35 min 53 s of the 40 before.
     timeout-minutes: 60
+    env:
+      # The storefront's build writes the security check's site key into its pages. Here it is
+      # Cloudflare's always-pass test key: the browser tests serve Cloudflare's script from a fake,
+      # and the speed budget touches no form (ADR 0135).
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

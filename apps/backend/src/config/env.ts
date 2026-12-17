@@ -7,6 +7,7 @@ import {
   appEnvViolation,
   inProductionMode,
   isPublicHttpsUrl,
+  isTurnstileTestKey,
   runningAppEnv,
   type AppEnv,
 } from "@artisankatha/shared"
@@ -163,6 +164,11 @@ const Shape = z.object({
     )
     .optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
+  // Cloudflare's security check (Turnstile): the secret of the widget the storefront shows, which
+  // asks Cloudflare whether a shopper's token is good (ADR 0135).
+  TURNSTILE_SECRET_KEY: z.string().optional(),
+  // The tests' fake Cloudflare (tests/fakes). Unset, the store asks Cloudflare itself.
+  TURNSTILE_API_BASE_URL: httpUrl.optional(),
 })
 type Values = z.infer<typeof Shape>
 
@@ -194,6 +200,8 @@ type RuntimeConfig = Readonly<{
   email: EmailSettings | undefined
   /** Absent: Medusa has no Google provider, so Continue with Google goes back to Sign in. */
   google: GoogleClient | undefined
+  /** Absent: Register, Forgot and a cash order run without the security check (ADR 0135). */
+  turnstile: TurnstileSettings | undefined
 }>
 
 /** Razorpay's key and the webhook's secret, and where its calls go: absent, to Razorpay itself. */
@@ -238,14 +246,20 @@ export type EmailSettings = Readonly<{
 /** The OAuth client that Google sign-in runs under (ADR 0134). */
 type GoogleClient = Readonly<{ clientId: string; clientSecret: string }>
 
+/** The security check's secret, and where its calls go (ADR 0135). */
+export type TurnstileSettings = Readonly<{
+  secretKey: string
+  /** Absent: Cloudflare itself. Set: the tests' fake. */
+  apiBaseUrl: string | undefined
+}>
+
 export type BackendConfig = Readonly<{ phase: "build"; appEnv: AppEnv }> | RuntimeConfig
 
 // The store makes these itself: Medusa signs its tokens and cookies with the first two, the
 // storefront asks for the third (ADR 0050), and the emailed code is kept under the fourth (ADR
 // 0130).
 const OWN_SECRETS = ["JWT_SECRET", "COOKIE_SECRET", "REVALIDATE_SECRET", "OTP_HASH_SECRET"] as const
-// Any secret, the store's own, Razorpay's, Shiprocket's, R2's, SES's or Google's, is refused when
-// it is a placeholder.
+// Any secret, the store's own or an outside service's, is refused when it is a placeholder.
 const SECRETS = [
   ...OWN_SECRETS,
   "RAZORPAY_KEY_SECRET",
@@ -254,6 +268,7 @@ const SECRETS = [
   "S3_SECRET_ACCESS_KEY",
   "SES_SECRET_ACCESS_KEY",
   "GOOGLE_CLIENT_SECRET",
+  "TURNSTILE_SECRET_KEY",
 ] as const
 const PLACEHOLDER = /supersecret|changeme|your_|replace_|generate_/i
 // The web addresses whose pages may call the backend from a browser.
@@ -266,6 +281,7 @@ const FAKE_ADDRESSES = [
   "RAZORPAY_API_BASE_URL",
   "SHIPROCKET_API_BASE_URL",
   "SES_API_BASE_URL",
+  "TURNSTILE_API_BASE_URL",
 ] as const
 
 /** Checks a source of settings for one phase: a frozen config, or one MedusaError that lists every fault. */
@@ -307,6 +323,7 @@ export function parseBackendEnv(source: EnvSource, phase: Phase): BackendConfig 
     s3: s3Settings(values, appEnv, violations),
     email: sesSettings(values, appEnv, violations),
     google: googleClient(values, appEnv, violations),
+    turnstile: turnstileSettings(values, appEnv, violations),
   }
 
   if (violations.length > 0) refuse(source, phase, violations)
@@ -476,6 +493,29 @@ function googleClient(
     return undefined
   }
   return Object.freeze({ clientId, clientSecret })
+}
+
+// The security check's secret: without it Register, Forgot and a cash order run unchecked, which
+// development and a fresh clone allow (ADR 0135). Production checks every one of them, with a
+// widget's own secret: Cloudflare's published test secrets pass any token.
+function turnstileSettings(
+  values: Values,
+  appEnv: AppEnv,
+  violations: string[]
+): TurnstileSettings | undefined {
+  const secretKey = values.TURNSTILE_SECRET_KEY
+  if (secretKey === undefined) {
+    if (appEnv === "production") violations.push("TURNSTILE_SECRET_KEY: required in production")
+    return undefined
+  }
+  // A test key passes any token, as a fake would, so production mode refuses it too.
+  if (
+    (appEnv === "production" || inProductionMode(values.NODE_ENV)) &&
+    isTurnstileTestKey(secretKey)
+  ) {
+    violations.push("TURNSTILE_SECRET_KEY: a Cloudflare test key in production")
+  }
+  return Object.freeze({ secretKey, apiBaseUrl: values.TURNSTILE_API_BASE_URL })
 }
 
 const SES_GROUP = [

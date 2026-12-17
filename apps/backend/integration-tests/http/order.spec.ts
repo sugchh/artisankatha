@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto"
 
-import { CASH_ON_DELIVERY, customerMessage } from "@artisankatha/shared"
+import { CASH_ON_DELIVERY, TURNSTILE_TOKEN_HEADER, customerMessage } from "@artisankatha/shared"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { upsertProductDetailsWorkflow } from "../../src/workflows/catalog/upsert-product-details"
 import { checkoutSteps } from "../helpers/cart"
 import { accountHolder } from "../helpers/shopper"
 import { standInShiprocket } from "../helpers/shiprocket"
+import { PASSING_TOKEN } from "../helpers/turnstile"
 
 jest.setTimeout(60 * 1000)
 
@@ -18,10 +19,12 @@ medusaIntegrationTestRunner({
     const { cartToPayFor, complete } = checkoutSteps({ api, getContainer })
 
     /** Opens the cart's payment collection, and asks for a session with the cash provider. */
-    async function payInCash(cart: string, key: object) {
+    async function payInCash(cart: string, key: { headers: Record<string, string> }) {
       const { data } = await api.post("/store/payment-collections", { cart_id: cart }, key)
       const sessions = `/store/payment-collections/${data.payment_collection.id}/payment-sessions`
-      await api.post(sessions, { provider_id: CASH_ON_DELIVERY }, key)
+      // ADR 0135: a cash session needs the security check's token.
+      const checked = { headers: { ...key.headers, [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN } }
+      await api.post(sessions, { provider_id: CASH_ON_DELIVERY }, checked)
     }
 
     /** A cart to pay for, moved to a new account as Pay moves it, and the headers of that account. */

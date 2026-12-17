@@ -69,8 +69,14 @@ export {
   passwordProblem,
   type PasswordProblem,
 } from "./auth"
-export { EMAIL_CODE, RegisterBody, type RegisterBodyOutput } from "./contracts/registration"
 export {
+  EMAIL_CODE,
+  REGISTER_TURNSTILE_ACTION,
+  RegisterBody,
+  type RegisterBodyOutput,
+} from "./contracts/registration"
+export {
+  FORGOT_TURNSTILE_ACTION,
   NewPasswordBody,
   PASSWORD_LINK_MINUTES,
   PasswordResetBody,
@@ -80,7 +86,12 @@ export {
   type PasswordResetBodyOutput,
   type SignInBodyOutput,
 } from "./contracts/password"
-export { PaymentAttemptBody, type PaymentAttemptAnswer } from "./contracts/payment-attempt"
+export {
+  COD_TURNSTILE_ACTION,
+  PaymentAttemptBody,
+  TURNSTILE_TOKEN_HEADER,
+  type PaymentAttemptAnswer,
+} from "./contracts/payment-attempt"
 export {
   PincodeQuery,
   PincodeResponse,

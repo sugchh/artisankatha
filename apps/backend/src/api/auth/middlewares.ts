@@ -6,6 +6,7 @@ import {
   type MiddlewareRoute,
 } from "@medusajs/framework/http"
 import {
+  FORGOT_TURNSTILE_ACTION,
   NewPasswordBody,
   PasswordResetBody,
   RegisterBody,
@@ -21,6 +22,7 @@ import {
   requireOpenRegistration,
   requireRegistration,
 } from "../../lib/registration"
+import { turnstileRefusal } from "../../lib/turnstile"
 import {
   refuseOtherResets,
   refuseOtherSaves,
@@ -37,8 +39,8 @@ import {
 // account, and only Admin's token makes a session (ADR 0094). Medusa's code routes take the
 // store's emailed code alone, a new code counts against Register's rows, and each try at a code
 // against its email's own (ADR 0130). Forgot and the save are the store's own routes at Medusa's
-// paths, which parse their bodies here, Forgot after the rows count it; Medusa's own two on their
-// pattern serve Admin's password alone (ADR 0131).
+// paths, which parse their bodies here, Forgot after the rows count it and its security check
+// passes (ADR 0135); Medusa's own two on their pattern serve Admin's password alone (ADR 0131).
 export const authMiddlewares: MiddlewareRoute[] = [
   {
     matcher: "/auth/:actor_type/:auth_provider/register",
@@ -67,7 +69,7 @@ export const authMiddlewares: MiddlewareRoute[] = [
   {
     matcher: "/auth/customer/emailpass/reset-password",
     method: ["POST"],
-    middlewares: [validateAndTransformBody(PasswordResetBody), limitResetRequests],
+    middlewares: [validateAndTransformBody(PasswordResetBody), checkResetRequests],
   },
   {
     matcher: "/auth/customer/emailpass/update",
@@ -101,12 +103,18 @@ export const authMiddlewares: MiddlewareRoute[] = [
   },
 ]
 
-/** Forgot's request, counted against the account rows before the store's route answers it. */
-async function limitResetRequests(
+/**
+ * Forgot's request, counted against the account rows, then its security check, solved for the
+ * email, before the store's route answers it (ADR 0135).
+ */
+async function checkResetRequests(
   req: MedusaRequest<PasswordResetBodyOutput>,
   _res: MedusaResponse,
   next: MedusaNextFunction
 ) {
-  await enforceAccountRateLimits(req, "account_request", req.validatedBody.identifier)
+  const { identifier } = req.validatedBody
+  await enforceAccountRateLimits(req, "account_request", identifier)
+  const refusal = await turnstileRefusal(req, identifier, FORGOT_TURNSTILE_ACTION)
+  if (refusal) throw refusal
   next()
 }

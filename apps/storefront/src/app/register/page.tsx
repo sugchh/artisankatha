@@ -4,6 +4,7 @@ import {
   NAME_MAX,
   PASSWORD_HINT,
   PASSWORD_LENGTH,
+  REGISTER_TURNSTILE_ACTION,
 } from "@artisankatha/shared"
 import { CircleAlertIcon } from "lucide-react"
 import type { Metadata } from "next"
@@ -12,6 +13,7 @@ import Link from "next/link"
 import { redirect } from "next/navigation"
 
 import { GoogleSignIn } from "@/components/auth/google-sign-in"
+import { FormSecurityCheck } from "@/components/auth/form-security-check"
 import { PasswordField } from "@/components/auth/password-field"
 import { flushLink, rowButton } from "@/components/ui/button-variants"
 import { FieldError } from "@/components/ui/field-error"
@@ -48,7 +50,8 @@ export const instant = false
  * focus. The names and the email come back from the registration cookie, the password never (ADR
  * 0088). An email that has an account links to a new password (ADR 0131). Continue with Google
  * comes first, then "or with your email"; inside Instagram's or Facebook's browser a line naming
- * the app stands in Google's place (ADR 0134).
+ * the app stands in Google's place (ADR 0134). The security check loads on the shopper's first
+ * touch of the form, under the password, where the store has a site key (ADR 0135).
  */
 export default async function RegisterPage({ searchParams }: Props) {
   const reads = [searchParams, readRegistration(), isSignedIn(), headers()] as const
@@ -191,6 +194,7 @@ export default async function RegisterPage({ searchParams }: Props) {
               <FieldError id="register-password-error">{passwordError}</FieldError>
             ) : null}
           </div>
+          <FormSecurityCheck action={REGISTER_TURNSTILE_ACTION} />
           <div className="flex flex-col gap-3">
             <button type="submit" className={rowButton()}>
               Create account

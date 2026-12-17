@@ -58,21 +58,44 @@ function Radio(props: ChoiceProps) {
   )
 }
 
+// A choice card's edge: jute, the chosen one's a 2 px kajal line drawn over it, and khadi for a
+// choice not offered. Its row is the radio's label, the radio beside its words.
+const CARD_EDGE =
+  "rounded-md border border-jute has-checked:border-kajal has-checked:outline-2 has-checked:-outline-offset-2 has-checked:outline-kajal has-disabled:bg-khadi has-[[aria-disabled=true]]:bg-khadi"
+const CARD_ROW =
+  "flex cursor-pointer gap-4 p-5 has-disabled:cursor-default has-[[aria-disabled=true]]:cursor-default"
+
 /**
  * A card that is the label of its radio, so the whole card chooses it: a way to pay, or an address
  * at the checkout. The chosen card's edge is a 2 px kajal line. A choice not offered sits on khadi,
  * as cash on delivery does before the PIN code is answered, which says so with aria-disabled and
- * stays focusable, so its reason is read.
+ * stays focusable, so its reason is read. What goes `below` the words stays inside the card, under
+ * the words and out of the label, so a press on it chooses nothing: cash on delivery's security
+ * check, whose frame a label may not hold (ADR 0135).
  */
-function ChoiceCard({ children, ...radio }: ChoiceProps & Readonly<{ children: ReactNode }>) {
-  return (
-    <label className="flex cursor-pointer gap-4 rounded-md border border-jute p-5 has-checked:border-kajal has-checked:outline-2 has-checked:-outline-offset-2 has-checked:outline-kajal has-disabled:cursor-default has-disabled:bg-khadi has-[[aria-disabled=true]]:cursor-default has-[[aria-disabled=true]]:bg-khadi">
+function ChoiceCard({
+  children,
+  below,
+  ...radio
+}: ChoiceProps & Readonly<{ children: ReactNode; below?: ReactNode }>) {
+  const row = (
+    <>
       {/* The 22 px radio sits on the first line of the words beside it. */}
       <span className="pt-px">
         <Radio {...radio} />
       </span>
       {children}
-    </label>
+    </>
+  )
+  if (!below) return <label className={`${CARD_ROW} ${CARD_EDGE}`}>{row}</label>
+  return (
+    <div className={CARD_EDGE}>
+      <label className={CARD_ROW}>{row}</label>
+      {/* Its first box stands for the radio's column, so what is below lines up with the words. */}
+      <div className="-mt-1 flex gap-4 px-5 pb-5 before:w-5.5 before:shrink-0">
+        <div className="min-w-0 grow">{below}</div>
+      </div>
+    </div>
   )
 }
 

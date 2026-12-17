@@ -12,15 +12,18 @@ import { refuseTokensBeforeReset } from "../../lib/password"
 import { refuseOthersOrders } from "../../lib/orders"
 import { rateLimitByIp, rateLimitByPathId } from "../../lib/rate-limit"
 import { refuseUnservedPins } from "../../lib/serviceability"
+import { requireCashSessionTurnstile, requireCodTurnstile } from "../../lib/turnstile"
 
 // The store's rules on Medusa's own Store API routes. A matcher without a method covers every route
 // under it, so the cart's own rule reaches its read, its update, its lines, its delivery, its
 // transfer and its order. With a method, Medusa matches that path alone: a payment collection names
 // its cart in the body (ADR 0098), and each write that holds an address is read by the checkout's
 // rule after the cart's owner is checked (ADR 0099). The store's own cash route takes a signed-in
-// account's cart alone, counts each press by the shopper's address and by the cart, then reads its
-// body (ADR 0100). An order answers its own customer alone, on its read and its transfer routes,
-// which the store's pages never call (ADR 0101). The catalogue's own route checks its query against
+// account's cart alone, counts each press by the shopper's address and by the cart, reads its body
+// (ADR 0100), then asks Cloudflare about the security check's token, solved for the cart in the
+// path, before anything is held (ADR 0135). A cash session on Medusa's own route needs the token
+// too. An order answers its own customer alone, on its read and its transfer routes, which the
+// store's pages never call (ADR 0101). The catalogue's own route checks its query against
 // the shared schema, and answers 400 for a query outside it (ADR 0110). The delivery check counts
 // each request by the shopper's address before it reads the query, so a malformed request spends
 // the same count, and a bag it asks about must be the caller's own: each rule on a cart reads its
@@ -54,6 +57,7 @@ export const storeMiddlewares: MiddlewareRoute[] = [
       rateLimitByIp("payment_attempt_start:ip"),
       rateLimitByPathId("payment_attempt_start:cart"),
       validateAndTransformBody(PaymentAttemptBody),
+      requireCodTurnstile(),
     ],
   },
   {
@@ -64,7 +68,7 @@ export const storeMiddlewares: MiddlewareRoute[] = [
   {
     matcher: "/store/payment-collections/:id/payment-sessions",
     method: ["POST"],
-    middlewares: [refusePaymentsWhilePaused, refuseUnservedPins],
+    middlewares: [refusePaymentsWhilePaused, refuseUnservedPins, requireCashSessionTurnstile()],
   },
   { matcher: "/store/carts", method: ["POST"], middlewares: [refuseOddCartAddresses] },
   { matcher: "/store/carts/:id", method: ["POST"], middlewares: [refuseOddCartAddresses] },

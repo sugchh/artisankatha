@@ -15,8 +15,9 @@ import RegisterForm from "./page"
 // run: an email that has an account answered under the email, filled in again and never the
 // password, and the focus on the refused field. Since lesson 119 its cases of Continue with Google,
 // the line inside Instagram's browser and Google's answer run (ADR 0134): their lines of the
-// security check moved into slice 55's cases, and the 18+ line is gone, the Terms of sale saying it.
-// The security check waits (slice 55). The code step's cases run since lesson 118 (ADR 0130): its
+// security check moved into the security check's cases, and the 18+ line is gone, the Terms of sale
+// saying it. The security check's cases run since lesson 120 (ADR 0135), with a site key the
+// settings stub holds. The code step's cases run since lesson 118 (ADR 0130): its
 // page is ConfirmEmail. The store's own cases put the rule's words under the password, the names'
 // under both names, and a failure above the form, and send a shopper Medusa names on, so that read
 // is stubbed (ADR 0133).
@@ -110,7 +111,7 @@ describe("RegisterForm", () => {
     expect(markup).toContain('href="/login?next=%2Fcheckout"')
   })
 
-  it.skip("slice 55: leaves the security check's row out until the shopper first touches the form (ADR-318)", async () => {
+  it("leaves the security check's row out until the shopper first touches the form (ADR-318)", async () => {
     const markup = await render(RegisterForm)
 
     // From the case that offers Google (ADR 0134).
@@ -162,7 +163,7 @@ describe("RegisterForm", () => {
     expect(await render(RegisterForm, { error: "<script>" })).not.toContain('role="alert"')
   })
 
-  it.skip("slice 55: puts a refused security check above the form", async () => {
+  it("puts a refused security check above the form", async () => {
     // From the case that says an email signs in with Google (ADR 0134).
     const refused = await render(RegisterForm, { error: "turnstile_failed" })
     expect(refused).toMatch(/role="alert".*couldn&#x27;t check that you&#x27;re a person/)
@@ -187,7 +188,11 @@ describe("RegisterForm", () => {
     expect(focused(await render(RegisterForm, { error: "names_missing" }))).toEqual([
       "register-last-name",
     ])
-    expect(focused(await render(RegisterForm, { error: "turnstile_failed" }))).toEqual([])
+    // ADR 0135: a refused security check is said above the form, so, as after any failure there,
+    // the focus goes to the password, which comes back empty (ADR 0088). The old page focused none.
+    expect(focused(await render(RegisterForm, { error: "turnstile_failed" }))).toEqual([
+      "register-password",
+    ])
     expect(focused(await render(RegisterForm))).toEqual([])
   })
 })

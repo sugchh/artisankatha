@@ -24,6 +24,9 @@ export const PasswordResetBody = z.object({
 
 export type PasswordResetBodyOutput = z.output<typeof PasswordResetBody>
 
+/** The action Forgot's security check runs as, which the backend's check asks Cloudflare for (ADR 0135). */
+export const FORGOT_TURNSTILE_ACTION = "forgot_password"
+
 // Reset's body on the store's own save route: the new password as typed. The email is the link's.
 export const NewPasswordBody = z.object({ password: z.string() })
 

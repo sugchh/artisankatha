@@ -11,5 +11,11 @@ export const PaymentAttemptBody = z.strictObject({
 
 export type PaymentAttemptBody = z.output<typeof PaymentAttemptBody>
 
+// The security check's token travels under this header, on the cash order's request and on
+// Register's and Forgot's, each solved for its own action (ADR 0135). An action is what the
+// widget ran as, which Cloudflare's answer names: letters, digits, _ and -, 32 at most.
+export const TURNSTILE_TOKEN_HEADER = "x-turnstile-token"
+export const COD_TURNSTILE_ACTION = "cod_placement"
+
 /** What the route answers: the order the cart became. */
 export type PaymentAttemptAnswer = Readonly<{ order: Readonly<{ id: string }> }>

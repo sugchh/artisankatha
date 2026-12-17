@@ -38,10 +38,10 @@ import { changePassword } from "./password"
 //
 // The old file comes whole (ADR 0092). Sign in's cases run, the one for a sign-in that names no
 // account with this store's meaning: a Register that stopped halfway. Since lesson 118 Forgot's
-// and Reset's run (ADR 0131) but the two that send the security check's token (slice 55). Change
-// password waits for the account's Details (slice 56). The store's own cases read Medusa's own
-// words for a wrong password, keep no email longer than any account's, and give Forgot's reasons
-// without the security check.
+// and Reset's run (ADR 0131), and since lesson 120 the two that send the security check's token
+// (ADR 0135). Change password waits for the account's Details (slice 56). The store's own cases
+// read Medusa's own words for a wrong password, keep no email longer than any account's, and send
+// an empty token from a Forgot that shows no security check.
 
 // The action reads Medusa's refusals through the request wrapper, which is server-only.
 vi.mock("server-only", () => ({}))
@@ -162,7 +162,7 @@ describe("requestReset", () => {
   const filled = (over: Record<string, string> = {}) =>
     form({ email: " Asha.Sen@Example.COM ", turnstile_token: "turnstile-token", ...over })
 
-  it.skip("slice 55: asks for the link for the lowercased email with the security check, keeps the email and gives the one answer", async () => {
+  it("asks for the link for the lowercased email with the security check, keeps the email and gives the one answer", async () => {
     const path = await redirectOf(requestReset(filled()))
 
     expect(requestPasswordReset).toHaveBeenCalledWith({
@@ -180,9 +180,8 @@ describe("requestReset", () => {
     expect(requestPasswordReset).not.toHaveBeenCalled()
   })
 
-  it.skip("slice 55: says why a request was refused: the security check, the limit, or a failure it reports", async () => {
+  it("says why a request was refused: the security check, the limit, or a failure it reports", async () => {
     vi.mocked(requestPasswordReset).mockRejectedValueOnce(
-      // @ts-expect-error slice 55: there is no security check yet
       refusal(403, customerMessage("turnstile_failed"))
     )
     expect(await redirectOf(requestReset(filled()))).toBe("/forgot-password?error=turnstile_failed")
@@ -230,7 +229,6 @@ describe("changePassword", () => {
 
   it.skip("slice 56: comes back to Details with Forgot's reasons for a refused request", async () => {
     vi.mocked(requestPasswordReset).mockRejectedValueOnce(
-      // @ts-expect-error slice 55: there is no security check yet
       refusal(403, customerMessage("turnstile_failed"))
     )
     expect(await redirectOf(changePassword(form({ turnstile_token: "" })))).toBe(
@@ -300,27 +298,14 @@ describe("saveResetPassword", () => {
 })
 
 describe("requestReset, the store's own", () => {
-  const filled = () => form({ email: " Asha.Sen@Example.COM " })
+  // A development store without a site key shows no check, so its form posts no token (ADR 0135).
+  it("sends an empty token from a form that shows no security check, for the backend to judge", async () => {
+    await redirectOf(requestReset(form({ email: "asha@example.com" })))
 
-  it("asks for the link for the lowercased email, keeps the email and gives the one answer", async () => {
-    const path = await redirectOf(requestReset(filled()))
-
-    expect(requestPasswordReset).toHaveBeenCalledWith({ email: "asha.sen@example.com" })
-    expect(writeTypedEmail).toHaveBeenCalledWith("asha.sen@example.com")
-    expect(path).toBe("/forgot-password?sent=1")
-  })
-
-  it("says why a request was refused: the limit, or a failure it reports", async () => {
-    vi.mocked(requestPasswordReset).mockRejectedValueOnce(
-      refusal(429, customerMessage("rate_limited"))
-    )
-    expect(await redirectOf(requestReset(filled()))).toBe("/forgot-password?error=rate_limited")
-    expect(reportFailure).not.toHaveBeenCalled()
-
-    const failure = new Error("backend down")
-    vi.mocked(requestPasswordReset).mockRejectedValueOnce(failure)
-    expect(await redirectOf(requestReset(filled()))).toBe("/forgot-password?error=failed")
-    expect(reportFailure).toHaveBeenCalledWith("password_link_failed", failure)
+    expect(requestPasswordReset).toHaveBeenCalledWith({
+      email: "asha@example.com",
+      turnstileToken: "",
+    })
   })
 })
 

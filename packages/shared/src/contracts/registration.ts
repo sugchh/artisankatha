@@ -5,7 +5,7 @@ import { isEmail, normalizeEmail } from "../auth"
 // Register's body, as the backend parses it on Medusa's own POST /auth/customer/emailpass/register
 // (ADR 0089). The email comes out trimmed and in lower case, and passes the one email check that
 // Register also uses, so the two apps can't disagree on an address. The password stays as typed:
-// its spaces are part of it. The security check joins with lesson 120.
+// its spaces are part of it.
 export const RegisterBody = z.object({
   email: z
     .string()
@@ -15,6 +15,9 @@ export const RegisterBody = z.object({
 })
 
 export type RegisterBodyOutput = z.output<typeof RegisterBody>
+
+/** The action Register's security check runs as, which the backend's check asks Cloudflare for (ADR 0135). */
+export const REGISTER_TURNSTILE_ACTION = "register"
 
 /**
  * The emailed code that proves a new shopper holds the email before the account is made (ADR

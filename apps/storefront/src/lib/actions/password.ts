@@ -121,16 +121,17 @@ export async function signIn(_previous: SignInFormState, formData: FormData): Pr
 
 /** Forgot's key for a refused request. */
 function forgotRefusal(error: unknown): ForgotRefusal {
+  if (refusalCode(error) === "turnstile_failed") return "turnstile_failed"
   if (isRateLimited(error)) return "rate_limited"
   reportFailure("password_link_failed", error)
   return "failed"
 }
 
 /** Where a request for a link goes: the one answer, or back to Forgot with its refusal. */
-async function pathAfterRequest(email: string): Promise<string> {
+async function pathAfterRequest(email: string, turnstileToken: string): Promise<string> {
   if (!isEmail(email)) return forgotPath("email_invalid")
   try {
-    await requestPasswordReset({ email })
+    await requestPasswordReset({ email, turnstileToken })
   } catch (error) {
     return forgotPath(forgotRefusal(error))
   }
@@ -141,7 +142,8 @@ async function pathAfterRequest(email: string): Promise<string> {
 export async function requestReset(formData: FormData): Promise<void> {
   const email = normalizeEmail(field(formData, "email"))
   if (email.length <= EMAIL_MAX) await writeTypedEmail(email)
-  redirect(await pathAfterRequest(email))
+  // The security check's token, empty where the page shows no check (ADR 0135).
+  redirect(await pathAfterRequest(email, field(formData, "turnstile_token")))
 }
 
 /** Where a new password goes: the account signed in on this device, or back to Reset. */

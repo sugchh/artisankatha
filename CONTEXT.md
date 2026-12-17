@@ -58,6 +58,10 @@ _Avoid_: Maintenance message, closed banner
 A small server of the tests' own that answers in place of an outside service: Razorpay, Shiprocket, Google's sign-in, Cloudflare's Turnstile check or Amazon SES. Only tests talk to a fake. The store that the owner runs talks to the real service, and production refuses a fake.
 _Avoid_: Mock server, stub, demo mode, sandbox
 
+**Security check**:
+Cloudflare's check (Turnstile) that a person, not a robot, sends Register, Forgot or a cash order. The storefront's widget hands the shopper's browser a token, usually without asking anything, and the backend asks Cloudflare whether the token is good for that form before it does anything. A shopper reads "a quick security check". In code it is `turnstile` (ADR 0135).
+_Avoid_: Captcha, bot check, Turnstile in shopper copy
+
 **Email frame**:
 What every email of the store shares around its own words: the mark and the wordmark at its head, then the email's heading and body, then a footer that says how to ask, by replying or on WhatsApp in the support hours. Light only, in the system sans. In code it is `EmailLayout` (ADR 0127).
 _Avoid_: Email template (a template is one email's own words), email theme

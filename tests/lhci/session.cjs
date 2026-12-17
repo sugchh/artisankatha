@@ -23,6 +23,9 @@ const SHOPPER = {
   // The backend refuses a password that holds the email's name (ADR 0089).
   password: "lighthouse-runs-password-not-for-production",
 }
+// Register runs the security check: the stack's backend asks the fake Cloudflare under Cloudflare's
+// always-pass test secret, which vouches for any token (ADR 0135).
+const CHECKED = { "x-turnstile-token": "XXXX.DUMMY.TOKEN.XXXX" }
 const STATE_EMAIL = "lhci-visitor@artisankatha.test"
 const ROWS = new Map(PAGES.map((page) => [page.path, page]))
 const NAMES = { session: "ak_jwt", register: "ak_register", reset: "ak_reset" }
@@ -58,7 +61,7 @@ async function sessionToken() {
   const session = await signIn()
     .then((answer) => (answer.verification_required ? Promise.reject() : answer))
     .catch(async () => {
-      const registration = await post("/auth/customer/emailpass/register", SHOPPER)
+      const registration = await post("/auth/customer/emailpass/register", SHOPPER, CHECKED)
       const bearer = { authorization: `Bearer ${registration.token}` }
       const code = { entity_id: SHOPPER.email, entity_type: "email", code_provider: "email-otp" }
       await post("/auth/verification/request", code, bearer)

@@ -8,12 +8,15 @@ import {
   expectPageHeading,
   expectTextInsideBoxes,
 } from "../browse/checks"
+import { installTurnstileFake, recordCloudflare } from "../checkout/fakes"
 import { codeFor } from "../inbox"
 import { BACKEND, CLIENT_IP_HEADER, EDGE_IP_HEADER, freshAddress } from "../stack/addresses"
 
-// Register's refusals by field (ADR 0088), its emailed code (ADR 0130) and its limit on tries (ADR
-// 0091), the store's own cases: the old register.spec.ts reads the security check and Google too,
-// and comes with them. A password the rule refuses comes back under the password; the right one
+// Register's refusals by field (ADR 0088), its emailed code (ADR 0130), its limit on tries (ADR
+// 0091) and its security check (ADR 0135), the store's own cases: the old register.spec.ts reads
+// the account's pages (slice 56) and the visitor count (slice 79) too, and comes with them. Each
+// browser serves Cloudflare's script from the checkout journeys' fake, whose token the stack's
+// test secret vouches for. A password the rule refuses comes back under the password; the right one
 // goes to the code step, where a wrong code is refused under the field and the emailed one makes
 // the account; then an email that has an account comes back under the email, with a link to set a
 // new password. Each answer keeps the names and the email filled in again, the password empty and
@@ -24,6 +27,8 @@ const PASSWORD = "quiet-lantern-river"
 // Each run's browser at an address of its own, as the edge would name it, so Register's limit on
 // tries counts no run against another (ADR 0091).
 test.use({ extraHTTPHeaders: { [EDGE_IP_HEADER]: freshAddress() } })
+
+test.beforeEach(async ({ context }) => installTurnstileFake(context))
 
 async function fill(page: Page, email: string, password: string) {
   const main = page.getByRole("main")
@@ -139,4 +144,34 @@ test("Register says to wait up to an hour once an email has had its ten tries", 
   await expect(page.getByRole("main").getByLabel("Password", { exact: true })).toBeFocused()
   await expect(page.getByRole("main").getByLabel("Email")).toHaveValue(email)
   await expectAccessible(page)
+})
+
+// The old register.spec.ts's lines for the security check (ADR-318), in a case of the store's own.
+test("Register asks Cloudflare for its security check on the first touch of the form, and again after a refusal", async ({
+  page,
+}) => {
+  const cloudflare = recordCloudflare(page)
+  const main = page.getByRole("main")
+  const token = main.locator('input[name="turnstile_token"]')
+
+  await page.goto("/register")
+  // The security check waits for the shopper's first touch of the form.
+  await page.waitForLoadState("networkidle")
+  expect(cloudflare).toEqual([])
+  await expect(main.getByText(/security check/)).toHaveCount(0)
+  await main.getByLabel("First name").fill("Asha")
+  await expect(
+    main.getByRole("status").filter({ hasText: "Security check complete" })
+  ).toBeVisible()
+  await expect(token).toHaveValue("XXXX.DUMMY.TOKEN.XXXX")
+  expect(cloudflare).toHaveLength(1)
+  await expectAccessible(page)
+
+  // A refused form comes back without its check, which starts again on the next touch.
+  await fill(page, "asha@example.com", "password1")
+  await expect(page).toHaveURL("/register?error=password_common")
+  await expect(main.getByText(/security check/)).toHaveCount(0)
+  await expect(token).toHaveValue("")
+  await main.getByLabel("Password", { exact: true }).fill(PASSWORD)
+  await expect(token).toHaveValue("XXXX.DUMMY.TOKEN.XXXX")
 })

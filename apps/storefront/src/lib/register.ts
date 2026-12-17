@@ -1,4 +1,4 @@
-import { EMAIL_CODE } from "@artisankatha/shared"
+import { EMAIL_CODE, TURNSTILE_TOKEN_HEADER } from "@artisankatha/shared"
 import { z } from "zod"
 
 import { clientIpHeaders } from "@/lib/medusa/request"
@@ -12,18 +12,23 @@ import { medusa } from "@/lib/medusa/sdk"
 
 const TokenAnswer = z.object({ token: z.string() })
 
+type Started = Readonly<{ email: string; password: string; turnstileToken: string }>
+
 /**
  * Registers the email and password with Medusa, from the shopper's address, which the backend's
- * limit counts (ADR 0091). The SDK's own register takes no headers, so this calls its fetch.
- * Answers the registration's token.
+ * limit counts (ADR 0091), with the security check's token, which the backend asks Cloudflare
+ * about (ADR 0135). The SDK's own register takes no headers, so this calls its fetch. Answers the
+ * registration's token.
  */
-export async function startRegistration(
-  credentials: Readonly<{ email: string; password: string }>
-): Promise<string> {
+export async function startRegistration({
+  email,
+  password,
+  turnstileToken,
+}: Started): Promise<string> {
   const answer: unknown = await medusa().client.fetch("/auth/customer/emailpass/register", {
     method: "POST",
-    body: credentials,
-    headers: await clientIpHeaders(),
+    body: { email, password },
+    headers: { ...(await clientIpHeaders()), [TURNSTILE_TOKEN_HEADER]: turnstileToken },
   })
   return TokenAnswer.parse(answer).token
 }

@@ -24,11 +24,10 @@ import { confirmCode, register, resendCode } from "./register"
 
 // Register's Server Functions with the Medusa calls and the cookies stubbed (ADR 0088, ADR 0130).
 // The old actions/register.test.ts comes whole. Its cases of a form refused before any call run,
-// and since lesson 118 its cases of the emailed code. Its first case waits for the security check
-// (slice 55), whose token it sends, as do its cases of the answer by how an account signs in for
-// Google (slice 54) and of the refused security check. Its stub of lib/sign-in, which moves the
-// bag after the code, came back with Sign in's lesson 87. The store's own cases register without
-// the security check, answer a taken email and report a failure.
+// since lesson 118 its cases of the emailed code, and since lesson 120 its cases that send the
+// security check's token (ADR 0135). Its stub of lib/sign-in, which moves the bag after the code,
+// came back with Sign in's lesson 87. The store's own cases make no account before the code,
+// answer a taken email and report a failure.
 
 // The action reads Medusa's refusals through the request wrapper, which is server-only.
 vi.mock("server-only", () => ({}))
@@ -100,7 +99,7 @@ beforeEach(() => {
 })
 
 describe("register", () => {
-  it.skip("slice 55: registers the lowercased email with the password as typed, emails the code and goes to the code step", async () => {
+  it("registers the lowercased email with the password as typed, emails the code and goes to the code step", async () => {
     const path = await redirectOf(register(filled()))
 
     expect(startRegistration).toHaveBeenCalledWith({
@@ -153,9 +152,8 @@ describe("register", () => {
     expect(sendEmailCode).not.toHaveBeenCalled()
   })
 
-  it.skip("slice 55: sends a refused security check back to the form, and reports a failure it did not expect", async () => {
+  it("sends a refused security check back to the form, and reports a failure it did not expect", async () => {
     vi.mocked(startRegistration).mockRejectedValueOnce(
-      // @ts-expect-error slice 55: the shared package has no turnstile_failed code yet
       refusal(403, customerMessage("turnstile_failed"))
     )
     expect(await redirectOf(register(filled()))).toBe(
@@ -188,6 +186,7 @@ describe("register, the store's own", () => {
     expect(startRegistration).toHaveBeenCalledWith({
       email: "asha.sen@example.com",
       password: " quiet lantern river ",
+      turnstileToken: "turnstile-token",
     })
     expect(sendEmailCode).toHaveBeenCalledWith("registration-token", "asha.sen@example.com")
     expect(writeRegistration).toHaveBeenLastCalledWith({

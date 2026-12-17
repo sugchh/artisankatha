@@ -1,4 +1,9 @@
-import { CASH_ON_DELIVERY, CLIENT_IP_HEADER, customerMessage } from "@artisankatha/shared"
+import {
+  CASH_ON_DELIVERY,
+  CLIENT_IP_HEADER,
+  TURNSTILE_TOKEN_HEADER,
+  customerMessage,
+} from "@artisankatha/shared"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
@@ -8,6 +13,7 @@ import { signInOperator } from "../helpers/admin"
 import { checkoutSteps, payInCash } from "../helpers/cart"
 import { standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, clientIp } from "../helpers/shopper"
+import { PASSING_TOKEN, REFUSED_TOKEN, answerSiteverify } from "../helpers/turnstile"
 
 jest.setTimeout(120 * 1000)
 
@@ -40,13 +46,20 @@ medusaIntegrationTestRunner({
       return { cart, key, asha, region, product }
     }
 
-    /** Place order's press: the total the page showed, from an address of its own. */
-    function press(cart: string, caller: Caller, total_paise = TOTAL_PAISE) {
+    /**
+     * Place order's press: the total the page showed, from an address of its own, with the security
+     * check's token (ADR 0135).
+     */
+    function press(cart: string, caller: Caller, total_paise = TOTAL_PAISE, token = PASSING_TOKEN) {
       return api.post(
         `/store/carts/${cart}/payment-attempts`,
         { provider: "cod", total_paise },
         {
-          headers: { ...caller.headers, [CLIENT_IP_HEADER]: clientIp() },
+          headers: {
+            ...caller.headers,
+            [CLIENT_IP_HEADER]: clientIp(),
+            ...(token ? { [TURNSTILE_TOKEN_HEADER]: token } : {}),
+          },
           validateStatus: () => true,
         }
       )
@@ -213,6 +226,42 @@ medusaIntegrationTestRunner({
         expect(await ordersOf(cart)).toEqual([])
       })
 
+      // ADR 0135: the security check comes before the order, and a cart it refused stays as it was.
+      it("is refused with turnstile_failed without the security check's token, or with one Cloudflare refuses, ordering nothing", async () => {
+        const { cart, asha } = await ashasCart()
+
+        const restoreSiteverify = answerSiteverify()
+        const refused = await Promise.all([
+          press(cart, asha, TOTAL_PAISE, ""),
+          press(cart, asha, TOTAL_PAISE, REFUSED_TOKEN),
+        ]).finally(restoreSiteverify)
+
+        for (const answer of refused) {
+          expect(answer.status).toBe(403)
+          expect(answer.data).toMatchObject({
+            code: "turnstile_failed",
+            message: customerMessage("turnstile_failed"),
+          })
+        }
+        expect(await ordersOf(cart)).toEqual([])
+        expect((await press(cart, asha)).status).toBe(200)
+      })
+
+      it("needs the security check for a cash session through Medusa's own route too", async () => {
+        const { cart, asha } = await ashasCart()
+        const { data } = await api.post("/store/payment-collections", { cart_id: cart }, asha)
+        const sessions = `/store/payment-collections/${data.payment_collection.id}/payment-sessions`
+
+        const refused = await api.post(
+          sessions,
+          { provider_id: CASH_ON_DELIVERY },
+          { ...asha, validateStatus: () => true }
+        )
+
+        expect(refused.status).toBe(403)
+        expect(refused.data).toMatchObject({ code: "turnstile_failed" })
+      })
+
       it("answers 404 for a cart that another account holds, as for a cart that doesn't exist", async () => {
         const { cart, key } = await ashasCart()
         const bela = { headers: { ...key.headers, ...(await accountHolder(api, key.headers)) } }
@@ -241,7 +290,11 @@ medusaIntegrationTestRunner({
         const { cart, asha } = await ashasCart()
         const send = (body: object) =>
           api.post(`/store/carts/${cart}/payment-attempts`, body, {
-            headers: { ...asha.headers, [CLIENT_IP_HEADER]: clientIp() },
+            headers: {
+              ...asha.headers,
+              [CLIENT_IP_HEADER]: clientIp(),
+              [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN,
+            },
             validateStatus: () => true,
           })
 

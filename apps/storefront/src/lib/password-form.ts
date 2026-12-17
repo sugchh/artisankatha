@@ -63,6 +63,8 @@ export const RESET_PATH = "/reset-password"
 
 export const FORGOT_REFUSALS = {
   email_invalid: { field: "email", message: "Enter your email, like name@example.com." },
+  // The security check didn't pass (ADR 0135).
+  turnstile_failed: { field: null, message: customerMessage("turnstile_failed") },
   rate_limited: {
     field: null,
     message: "That's a lot of tries. Wait up to an hour, then try again.",
