@@ -39,6 +39,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - Forgot your password: Sign in links to a page that emails a link to choose a new password, with the same answer whatever the email. The link works once, within 15 minutes, and Save password signs the shopper in.
 - Sign in, Register and the new password's page have a Show password button inside the password field.
 - Continue with Google on Sign in and Register: a first sign-in makes the account from the Google account's name and email, and a later one signs in, back to the page the sign-in started from with the bag. A Google sign-in with the Gmail address of an account that has a password joins that account, and the account gets "You can now sign in with Google". On any other address, Sign in asks for the password. Register says when an email signs in with Google. Inside Instagram's or Facebook's browser, where Google refuses to sign in, a line says to use the email or open the page in the browser.
+- A quick security check on Register, Forgot your password and a cash-on-delivery order. Cloudflare runs it once the shopper starts filling in the form, or chooses cash on delivery, and usually asks nothing: a row under the form says "Running a quick security check", then "Security check complete". A form whose check didn't pass comes back with "We couldn't check that you're a person. Please try again."
 
 ### Changed
 
