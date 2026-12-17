@@ -17,8 +17,7 @@ import {
 // never made, makes the account first, then the one refresh.
 //
 // The old file comes whole (ADR 0131), with the store's client, medusa(), where the old one was
-// medusaSdk(). Its case of Forgot's call with the security check waits for slice 55; the store's
-// own case asks for the link without it.
+// medusaSdk(). Its case of Forgot's call with the security check runs since lesson 120 (ADR 0135).
 
 vi.mock("server-only", () => ({}))
 vi.mock("next/headers", () => ({
@@ -80,8 +79,7 @@ describe("signInWithPassword", () => {
 })
 
 describe("requestPasswordReset", () => {
-  it.skip("slice 55: asks Medusa's reset for the email, with the security check and the shopper's address", async () => {
-    // @ts-expect-error slice 55: Forgot sends no security check yet
+  it("asks Medusa's reset for the email, with the security check and the shopper's address", async () => {
     await requestPasswordReset({ email: "asha@example.com", turnstileToken: "turnstile-token" })
 
     expect(sdk.client.fetch).toHaveBeenCalledWith("/auth/customer/emailpass/reset-password", {
@@ -121,18 +119,5 @@ describe("resetClaimsOf", () => {
     expect(resetClaimsOf(link({ entity_id: "asha@example.com", exp: 2_000 }), 2_000)).toBeNull()
     expect(resetClaimsOf(NAMED, 0)).toBeNull()
     expect(resetClaimsOf("not-a-token", 0)).toBeNull()
-  })
-})
-
-// The store's own case, while the security check waits: Forgot's call with the shopper's address.
-describe("requestPasswordReset, the store's own", () => {
-  it("asks the store's Forgot route for the email, with the shopper's address", async () => {
-    await requestPasswordReset({ email: "asha@example.com" })
-
-    expect(sdk.client.fetch).toHaveBeenCalledWith("/auth/customer/emailpass/reset-password", {
-      method: "POST",
-      body: { identifier: "asha@example.com" },
-      headers: { accept: "text/plain", [CLIENT_IP_HEADER]: "203.0.113.7" },
-    })
   })
 })

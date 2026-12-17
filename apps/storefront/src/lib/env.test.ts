@@ -8,6 +8,10 @@ import { detectPhase, parseStorefrontEnv, type EnvSource, type Phase } from "./e
 // The seam is the pure parser: a source object and a phase in, a frozen env or
 // one Error that lists every violation out. `env()` is that same call on
 // process.env, once.
+//
+// Since lesson 120 the security check's cases run (ADR 0135). A development store needs no site
+// key, so .env.example holds none: the build's case reads it as unset, and the two cases of
+// missing values leave its name out. Production still needs one, never Cloudflare's test key.
 
 const exampleValues = parseExample(readFileSync(path.join(process.cwd(), ".env.example"), "utf8"))
 const PUBLISHABLE_KEY = "pk_01HXYZ0123456789ABCDEFGHJK"
@@ -73,14 +77,14 @@ describe("detectPhase", () => {
 })
 
 describe("parseStorefrontEnv in the build phase", () => {
-  it.skip("slice 55: needs the build values and no server value, so next build runs without secrets", () => {
+  it("needs the build values and no server value, so next build runs without secrets", () => {
     expect(parseStorefrontEnv(buildValues(), "build")).toEqual({
       phase: "build",
       appEnv: "development",
       public: {
         siteUrl: exampleValues.NEXT_PUBLIC_SITE_URL,
         mediaUrl: exampleValues.NEXT_PUBLIC_MEDIA_URL,
-        turnstileSiteKey: exampleValues.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
+        turnstileSiteKey: undefined,
         cfBeaconToken: undefined,
       },
     })
@@ -95,11 +99,10 @@ describe("parseStorefrontEnv in the build phase", () => {
     expect(env).not.toHaveProperty("server")
   })
 
-  it.skip("slice 55: reports a missing build value", () => {
+  it("reports a missing build value", () => {
     const message = refusal({}, "build")
     expect(message).toContain("NEXT_PUBLIC_SITE_URL")
     expect(message).toContain("NEXT_PUBLIC_MEDIA_URL")
-    expect(message).toContain("NEXT_PUBLIC_TURNSTILE_SITE_KEY")
   })
 
   it("does not demand APP_ENV of a production-mode build", () => {
@@ -146,14 +149,13 @@ describe("parseStorefrontEnv in the run phase, development", () => {
     ).toContain("NEXT_PUBLIC_MEDIA_URL")
   })
 
-  it.skip("slice 55: lists every missing value in one refusal", () => {
+  it("lists every missing value in one refusal", () => {
     const message = refusal({})
     for (const name of [
       "MEDUSA_BACKEND_URL",
       "MEDUSA_PUBLISHABLE_KEY",
       "NEXT_PUBLIC_SITE_URL",
       "NEXT_PUBLIC_MEDIA_URL",
-      "NEXT_PUBLIC_TURNSTILE_SITE_KEY",
     ]) {
       expect(message).toContain(name)
     }
@@ -254,7 +256,7 @@ describe("parseStorefrontEnv in the run phase, production", () => {
     ).toContain("NEXT_PUBLIC_MEDIA_URL")
   })
 
-  it.skip("slice 55: rejects Cloudflare's test Turnstile site key", () => {
+  it("rejects Cloudflare's test Turnstile site key", () => {
     expect(
       refusal(productionValues({ NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA" }))
     ).toContain("NEXT_PUBLIC_TURNSTILE_SITE_KEY")
@@ -371,5 +373,21 @@ describe("parseStorefrontEnv for this store's own settings", () => {
     const message = refusal(developmentValues({ MEDUSA_PUBLISHABLE_KEY: key }))
     expect(message).toContain("MEDUSA_PUBLISHABLE_KEY")
     expect(message).not.toContain(key)
+  })
+})
+
+// The store's own case (ADR 0135): without a site key a development store shows no security check.
+describe("the security check's site key", () => {
+  it("may be missing in development, and must be set in production", () => {
+    const none = parseStorefrontEnv(developmentValues(), "run")
+    expect(none.public.turnstileSiteKey).toBeUndefined()
+    const key = "0x4AAAAAAADevelopmentSiteKey"
+    expect(
+      parseStorefrontEnv(developmentValues({ NEXT_PUBLIC_TURNSTILE_SITE_KEY: key }), "run").public
+        .turnstileSiteKey
+    ).toBe(key)
+    expect(refusal(productionValues({ NEXT_PUBLIC_TURNSTILE_SITE_KEY: undefined }))).toContain(
+      "NEXT_PUBLIC_TURNSTILE_SITE_KEY: required in production"
+    )
   })
 })
