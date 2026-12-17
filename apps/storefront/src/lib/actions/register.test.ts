@@ -136,7 +136,7 @@ describe("register", () => {
     expect(startRegistration).not.toHaveBeenCalled()
   })
 
-  it.skip("slice 54: answers an email that has an account plainly, by how that account signs in", async () => {
+  it("answers an email that has an account plainly, by how that account signs in", async () => {
     vi.mocked(startRegistration).mockRejectedValueOnce(
       refusal(409, customerMessage("account_exists", { sign_in: "password" }))
     )

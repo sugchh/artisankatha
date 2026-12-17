@@ -18,13 +18,13 @@ import { SignInChoice } from "./sign-in-page"
 // security check and its one answer naming the email typed; and Reset's
 // form for the link's email, or the expired link offering a new one.
 //
-// The old file comes whole (ADR 0092). Sign in's cases run but two: the page with Google and
-// Forgot your password, and the line inside Instagram's browser, wait for Google (slice 54).
-// Since lesson 118 Forgot's and Reset's cases run (ADR 0131), but three of Forgot's, which read
-// the security check (slice 55). The store's own cases draw Forgot's form and refusals without it.
-// The limit's words say how long, 15 minutes, in place of the old "a moment" (ADR 0093). Sign in
-// asks Medusa whether the shopper is signed in, to send one who is on, so that read is stubbed and
-// a redirect throws its path (ADR 0133).
+// The old file comes whole (ADR 0092). Since lesson 119 every Sign in case runs: the page with
+// Google, whose email field says username rather than email (ADR 0134), and the line inside
+// Instagram's browser. Since lesson 118 Forgot's and Reset's cases run (ADR 0131), but three of
+// Forgot's, which read the security check (slice 55). The store's own cases draw Forgot's form and
+// refusals without it. The limit's words say how long, 15 minutes, in place of the old "a moment"
+// (ADR 0093). Sign in asks Medusa whether the shopper is signed in, to send one who is on, so that
+// read is stubbed and a redirect throws its path (ADR 0133).
 
 // Reset reads the link's claims through lib/password, whose calls are server-only.
 vi.mock("server-only", () => ({}))
@@ -39,6 +39,7 @@ vi.mock("lucide-react", () => {
     LockIcon: icon,
     MailCheckIcon: icon,
     ShieldCheckIcon: icon,
+    TriangleAlertIcon: icon,
   }
 })
 vi.mock("next/image", () => ({
@@ -111,13 +112,14 @@ beforeEach(() => {
 })
 
 describe("SignInChoice", () => {
-  it.skip("slice 54: offers Google, then the email and the current password, Forgot your password and Sign in", async () => {
+  it("offers Google, then the email and the current password, Forgot your password and Sign in", async () => {
     const markup = await render(SignInChoice, { next: "/checkout" })
 
     expect(markup).toContain("Continue with Google")
     expect(markup).toContain(">or<")
+    // The email field says username, as password managers read it (ADR 0092, ADR 0134).
     expect(markup).toMatch(
-      /<input[^>]*name="email"[^>]*autoComplete="email"|<input[^>]*autoComplete="email"[^>]*name="email"/
+      /<input[^>]*name="email"[^>]*autoComplete="username"|<input[^>]*autoComplete="username"[^>]*name="email"/
     )
     expect(markup).toContain('autoComplete="current-password"')
     expect(markup).toContain('name="next" value="/checkout"')
@@ -193,7 +195,7 @@ describe("SignInChoice", () => {
     expect(markup).not.toContain('value="asha@example.com"')
   })
 
-  it.skip("slice 54: inside Instagram's browser keeps the email form under the line that names the app", async () => {
+  it("inside Instagram's browser keeps the email form under the line that names the app", async () => {
     userAgent.value = "Mozilla/5.0 Instagram 352.0.0.40.104 Android"
 
     const markup = await render(SignInChoice)
@@ -205,6 +207,16 @@ describe("SignInChoice", () => {
 })
 
 describe("SignInChoice, the store's own", () => {
+  it("after a Google sign-in that didn't finish, the notice describes Continue with Google, which takes the focus", async () => {
+    const markup = await render(SignInChoice, { error: "google" })
+
+    expect(markup).toContain(
+      "We couldn&#x27;t sign you in with Google. Please try again, or use your email and password."
+    )
+    expect(markup).toMatch(/<a[^>]*aria-describedby="sign-in-refusal"[^>]*autofocus=""[^>]*>/i)
+    expect(markup).not.toMatch(/name="password"[^>]*aria-describedby="sign-in-refusal"/)
+  })
+
   it("answers the Admin's email under the email, kept and focused, and nothing under the password", async () => {
     vi.mocked(readTypedEmail).mockResolvedValue("owner@example.com")
 

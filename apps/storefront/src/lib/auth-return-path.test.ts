@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   checkoutPath,
+  googleStartPath,
   registerPath,
   registerRefusedPath,
   recheckSessionPath,
@@ -11,12 +12,10 @@ import {
   signInPath,
   signInRefusedPath,
 } from "./auth-return-path"
-// @ts-expect-error slice 54: there is no Google sign-in yet
-import { googleStartPath } from "./auth-return-path"
 
 // Where Sign in and Register return to, and the paths that carry it (ADR 0088, ADR 0092). The old
 // auth-return-path.test.ts comes whole: safeReturnPath, Register's refused path, Sign in's way
-// back and the checkout's link run, and Google's paths wait for Google (slice 54). The way through
+// back and the checkout's link run, and Google's paths since lesson 119 (ADR 0134). The way through
 // /login/ended is the store's own (ADR 0094).
 
 describe("safeReturnPath", () => {
@@ -49,10 +48,8 @@ describe("safeReturnPath", () => {
 })
 
 describe("signInRefusedPath", () => {
-  it.skip("slice 54: goes back to Sign in with the neutral line, keeping a return path other than the account", () => {
-    // @ts-expect-error slice 54: a refusal's key has no default until Google signs in
+  it("goes back to Sign in with the neutral line, keeping a return path other than the account", () => {
     expect(signInRefusedPath("/account")).toBe("/login?error=google")
-    // @ts-expect-error slice 54: a refusal's key has no default until Google signs in
     expect(signInRefusedPath("/checkout")).toBe("/login?error=google&next=%2Fcheckout")
   })
 })
@@ -69,7 +66,7 @@ describe("registerRefusedPath", () => {
 })
 
 describe("googleStartPath", () => {
-  it.skip("slice 54: starts the sign-in carrying a return path other than the account", () => {
+  it("starts the sign-in carrying a return path other than the account", () => {
     expect(googleStartPath("/account")).toBe("/login/google")
     expect(googleStartPath("/checkout")).toBe("/login/google?next=%2Fcheckout")
     expect(registerPath("/account")).toBe("/register")

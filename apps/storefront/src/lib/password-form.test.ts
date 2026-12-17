@@ -13,7 +13,9 @@ describe("SIGN_IN_REFUSALS", () => {
     expect(refusalOf(SIGN_IN_REFUSALS, "invalid_credentials")).toBe("invalid_credentials")
   })
 
-  it.each([undefined, "", "constructor", "signin", "account_exists"])("knows no %j", (key) => {
+  // Since lesson 119 Sign in knows account_exists too, after a Google sign-in it can't join (ADR
+  // 0134), so Register's names_missing stands in for a key that belongs to another page.
+  it.each([undefined, "", "constructor", "signin", "names_missing"])("knows no %j", (key) => {
     expect(refusalOf(SIGN_IN_REFUSALS, key)).toBeNull()
   })
 })
