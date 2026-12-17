@@ -17,6 +17,12 @@ export const sectionWordsCell = "lg:col-start-5 lg:col-end-13 lg:mt-0"
 /** The capitals over a group of links: the footer's columns and the policy menu's. */
 export const groupLabel = "text-label text-dust uppercase"
 
+// The "or" between Continue with Google and the email form on Sign in and Register (ADR 0134): its
+// words in Small dust, centred between two 1 px jute rules, which keep 24 px each when the words
+// wrap at enlarged text.
+export const orRule =
+  "flex items-center gap-4 text-center text-small text-dust before:min-w-6 before:flex-1 before:border-t-1 before:border-jute after:min-w-6 after:flex-1 after:border-t-1 after:border-jute"
+
 /**
  * The header and the footer under a phone's search start, which covers the screen
  * (search-page.tsx): invisible, so neither the focus nor a screen reader meets them, and in their

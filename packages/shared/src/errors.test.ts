@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest"
 import { ERROR_CODES, customerMessage, errorCodeOf, isErrorCode, type ErrorCode } from "./errors"
 
 // The cases of the old errors.test.ts that the stock refusal's codes meet, at the old file's path,
-// and cases of the store's own. The rest of that file comes with each code's lesson: Register,
-// Sign in, the payment hold, the reasons cash on delivery is refused, the Blog and the reviews.
+// and cases of the store's own. Register's answer by how an account signs in came with Google
+// (lesson 119). The rest of that file comes with each code's lesson: Sign in, the payment hold, the
+// reasons cash on delivery is refused, the Blog and the reviews.
 describe("error codes", () => {
   it("recognises the table's own codes, and not a name every object has", () => {
     expect(isErrorCode("insufficient_inventory")).toBe(true)
@@ -31,6 +32,20 @@ describe("error codes", () => {
     expect(errorCodeOf(400, "Some variant does not have the required inventory")).toBeUndefined()
     // The copy under another status is not that code's answer.
     expect(errorCodeOf(409, customerMessage("insufficient_inventory"))).toBeUndefined()
+  })
+
+  it("answers Register plainly by how the email's account signs in", () => {
+    expect(customerMessage("account_exists", { sign_in: "password" })).toBe(
+      "There's already an account with this email. Sign in, or set a new password."
+    )
+    expect(customerMessage("account_exists")).toBe(
+      "There's already an account with this email. Sign in, or set a new password."
+    )
+    expect(customerMessage("account_exists", { sign_in: "google" })).toBe(
+      "This email signs in with Google."
+    )
+    expect(errorCodeOf(409, "This email signs in with Google.")).toBe("account_exists")
+    expect(errorCodeOf(400, "This email signs in with Google.")).toBeUndefined()
   })
 
   // The store's own case (ADR 0100). The old store answers every reason as cod_not_available, with

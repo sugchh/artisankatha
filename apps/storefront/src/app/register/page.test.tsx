@@ -13,11 +13,13 @@ import RegisterForm from "./page"
 // The old register-page.test.tsx comes whole. It drew the old page's request-time section,
 // RegisterForm, so its import names this page that: the page is that section here. Two of its cases
 // run: an email that has an account answered under the email, filled in again and never the
-// password, and the focus on the refused field. Its other cases wait: Continue with Google, the
-// line inside Instagram's browser and Google's answer (slice 54), and the security check (slice
-// 55). The code step's cases run since lesson 118 (ADR 0130): its page is ConfirmEmail. The store's
-// own cases put the rule's words under the password, the names' under both names, and a failure
-// above the form, and send a shopper Medusa names on, so that read is stubbed (ADR 0133).
+// password, and the focus on the refused field. Since lesson 119 its cases of Continue with Google,
+// the line inside Instagram's browser and Google's answer run (ADR 0134): their lines of the
+// security check moved into slice 55's cases, and the 18+ line is gone, the Terms of sale saying it.
+// The security check waits (slice 55). The code step's cases run since lesson 118 (ADR 0130): its
+// page is ConfirmEmail. The store's own cases put the rule's words under the password, the names'
+// under both names, and a failure above the form, and send a shopper Medusa names on, so that read
+// is stubbed (ADR 0133).
 
 vi.mock("lucide-react", () => {
   const icon = (props: ComponentProps<"svg">) => <svg {...props} />
@@ -30,6 +32,7 @@ vi.mock("lucide-react", () => {
     MailCheckIcon: icon,
     MailIcon: icon,
     ShieldCheckIcon: icon,
+    TriangleAlertIcon: icon,
   }
 })
 vi.mock("next/image", () => ({
@@ -88,20 +91,21 @@ beforeEach(() => {
 })
 
 describe("RegisterForm", () => {
-  it.skip("slice 54: offers Google, then the email form with the shared rule as the password's hint, and one 18+ line beside Create account", async () => {
+  it("offers Google, then the email form with the shared rule as the password's hint, and no 18+ line: the Terms of sale say it", async () => {
     const markup = await render(RegisterForm, { next: "/checkout" })
 
     expect(markup).toContain('href="/login/google?next=%2Fcheckout"')
     expect(markup).toContain(">or with your email<")
-    for (const name of ["first_name", "last_name", "email", "password", "turnstile_token"]) {
+    for (const name of ["first_name", "last_name", "email", "password"]) {
       expect(markup).toContain(`name="${name}"`)
     }
     expect(markup).toContain('autoComplete="new-password"')
     expect(markup).toContain(">8 to 128 characters. Avoid common passwords and your email.<")
     expect(markup).toContain('aria-label="Show password" aria-pressed="false"')
     expect(markup).toContain(`>${EMAIL_CODE.digits}-digit</span> code to confirm the address.`)
-    expect(markup.match(/18 or over/g)).toHaveLength(1)
-    expect(markup.indexOf("Create account")).toBeLessThan(markup.indexOf("18 or over"))
+    // ADR 0134: the owner keeps the age rule in the Terms of sale, so the form has no 18+ line,
+    // where the old page had one beside Create account.
+    expect(markup).not.toContain("18 or over")
     expect(markup).toContain('<input type="hidden" name="next" value="/checkout"/>')
     expect(markup).toContain('href="/login?next=%2Fcheckout"')
   })
@@ -109,12 +113,14 @@ describe("RegisterForm", () => {
   it.skip("slice 55: leaves the security check's row out until the shopper first touches the form (ADR-318)", async () => {
     const markup = await render(RegisterForm)
 
+    // From the case that offers Google (ADR 0134).
+    expect(markup).toContain('name="turnstile_token"')
     expect(markup).toContain('<input type="hidden" name="turnstile_token" value=""/>')
     expect(markup).not.toContain('role="status"')
     expect(markup).not.toContain("security check")
   })
 
-  it.skip("slice 54: puts the line naming the app in Google's place inside Instagram's browser", async () => {
+  it("puts the line naming the app in Google's place inside Instagram's browser", async () => {
     userAgent.value = "Mozilla/5.0 (iPhone) Instagram 312.0"
 
     const markup = await render(RegisterForm)
@@ -145,17 +151,21 @@ describe("RegisterForm", () => {
     expect(markup).not.toMatch(/name="password"[^>]*value=/)
   })
 
-  it.skip("slice 54: says an email signs in with Google, a password the rule refuses under the password, and a refused check above the form", async () => {
+  it("says an email signs in with Google, a password the rule refuses under the password, and a refused check above the form", async () => {
     expect(await render(RegisterForm, { error: "signs_in_with_google" })).toContain(
       "This email signs in with Google."
     )
     expect(await render(RegisterForm, { error: "password_common" })).toMatch(
       /id="register-password-error"[^>]*>.*That password is too common/
     )
-    const refused = await render(RegisterForm, { error: "turnstile_failed" })
-    expect(refused).toMatch(/role="alert".*couldn&#x27;t check that you&#x27;re a person/)
     // A key the page does not know says nothing.
     expect(await render(RegisterForm, { error: "<script>" })).not.toContain('role="alert"')
+  })
+
+  it.skip("slice 55: puts a refused security check above the form", async () => {
+    // From the case that says an email signs in with Google (ADR 0134).
+    const refused = await render(RegisterForm, { error: "turnstile_failed" })
+    expect(refused).toMatch(/role="alert".*couldn&#x27;t check that you&#x27;re a person/)
   })
 
   it("takes the focus to the refused field as the page comes back, the first name missing for the names, and nowhere without a refusal", async () => {

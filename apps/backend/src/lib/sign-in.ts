@@ -15,8 +15,10 @@ import { enforceAccountRateLimits } from "./rate-limit"
  * for any kind of account the path names, read decoded, on GET as well as POST. So
  * /auth/%63ustomer/emailpass, a GET to the shop's path, or /auth/seller/emailpass would check a
  * shopper's password past the store's route and its count. The shop signs in on the store's own
- * route, a POST to /auth/customer/emailpass, which Medusa registers before this pattern. Other
- * routes and providers on the pattern, such as /auth/token/refresh, pass as they came.
+ * route, a POST to /auth/customer/emailpass, which Medusa registers before this pattern. Google
+ * starts for a shopper alone: Medusa lets a kind of account its list doesn't name use every
+ * provider (ADR 0134). Other routes and providers on the pattern, such as /auth/token/refresh,
+ * pass as they came.
  */
 export function refuseOtherSignIns(
   req: MedusaRequest,
@@ -26,6 +28,9 @@ export function refuseOtherSignIns(
   const { actor_type, auth_provider } = req.params
   if (auth_provider === "emailpass" && actor_type !== "user") {
     throw new MedusaError(MedusaError.Types.NOT_FOUND, "Sign in at /auth/customer/emailpass.")
+  }
+  if (auth_provider === "google" && actor_type !== "customer") {
+    throw new MedusaError(MedusaError.Types.NOT_FOUND, "Not found.")
   }
   next()
 }

@@ -7,9 +7,11 @@ import {
 } from "@artisankatha/shared"
 import { CircleAlertIcon } from "lucide-react"
 import type { Metadata } from "next"
+import { headers } from "next/headers"
 import Link from "next/link"
 import { redirect } from "next/navigation"
 
+import { GoogleSignIn } from "@/components/auth/google-sign-in"
 import { PasswordField } from "@/components/auth/password-field"
 import { flushLink, rowButton } from "@/components/ui/button-variants"
 import { FieldError } from "@/components/ui/field-error"
@@ -20,6 +22,7 @@ import { isName } from "@/lib/account"
 import { register } from "@/lib/actions/register"
 import { safeReturnPath, signInPath } from "@/lib/auth-return-path"
 import { isSignedIn } from "@/lib/data/account"
+import { inAppBrowserOf } from "@/lib/in-app-browser"
 import { pageContainer } from "@/lib/layout"
 import { readRegistration } from "@/lib/medusa/cookies"
 import { REGISTER_REFUSALS, firstValue, refusalOf, type RegisterField } from "@/lib/register-form"
@@ -43,11 +46,13 @@ export const instant = false
  * emails a code to confirm the address (ADR 0130). A refusal comes back by its key in the address
  * and sits under the part of the form it is about, or above the form, and that part takes the
  * focus. The names and the email come back from the registration cookie, the password never (ADR
- * 0088). An email that has an account links to a new password (ADR 0131).
+ * 0088). An email that has an account links to a new password (ADR 0131). Continue with Google
+ * comes first, then "or with your email"; inside Instagram's or Facebook's browser a line naming
+ * the app stands in Google's place (ADR 0134).
  */
 export default async function RegisterPage({ searchParams }: Props) {
-  const reads = [searchParams, readRegistration(), isSignedIn()] as const
-  const [query, registration, signedIn] = await Promise.all(reads)
+  const reads = [searchParams, readRegistration(), isSignedIn(), headers()] as const
+  const [query, registration, signedIn, requestHeaders] = await Promise.all(reads)
   const returnTo = safeReturnPath(firstValue(query.next))
   // A shopper Medusa already names goes on to the page asked for, or to the account (ADR 0133).
   if (signedIn) redirect(returnTo)
@@ -67,6 +72,7 @@ export default async function RegisterPage({ searchParams }: Props) {
     email: emailError !== undefined,
     password: passwordError !== undefined,
   }
+  const inAppBrowser = inAppBrowserOf(requestHeaders.get("user-agent"))
   const focus =
     (["first_name", "last_name", "email", "password"] as const).find((name) => invalid[name]) ??
     (failed ? "password" : undefined)
@@ -88,6 +94,7 @@ export default async function RegisterPage({ searchParams }: Props) {
             <p>{failed}</p>
           </Notice>
         ) : null}
+        <GoogleSignIn returnTo={returnTo} inAppBrowser={inAppBrowser} or="or with your email" />
         <form action={register} aria-labelledby="register-heading" className="flex flex-col gap-5">
           <input type="hidden" name="next" value={returnTo} />
           <div>

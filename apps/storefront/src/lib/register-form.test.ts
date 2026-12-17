@@ -12,7 +12,7 @@ import {
 // What Register says back (ADR 0088): a refusal travels in the address by its key alone, and the
 // page reads back only a key it knows. The old register-form.test.ts comes whole. Its cases of the
 // emailed code's step and countdown run since lesson 118 (ADR 0130), and its cases that read the
-// answer for an email that signs in with Google wait for Google (slice 54). The store's
+// answer for an email that signs in with Google since lesson 119 (ADR 0134). The store's
 // own cases read the keys back and keep the registration cookie's flags.
 
 describe("Register's refusals", () => {
@@ -21,18 +21,17 @@ describe("Register's refusals", () => {
     expect(codeStepPath("sent")).toBe("/register/confirm?sent=1")
   })
 
-  it.skip("slice 54: are read back only when the page knows the key", () => {
+  it("are read back only when the page knows the key", () => {
     expect(refusalOf(REGISTER_REFUSALS, "signs_in_with_google")).toBe("signs_in_with_google")
     expect(refusalOf(REGISTER_REFUSALS, ["failed", "code"])).toBe("failed")
     expect(refusalOf(REGISTER_REFUSALS, "toString")).toBeNull()
     expect(refusalOf(CODE_ANSWERS, undefined)).toBeNull()
   })
 
-  it.skip("slice 54: say the plain answer for an email that has an account, by how it signs in", () => {
+  it("say the plain answer for an email that has an account, by how it signs in", () => {
     expect(REGISTER_REFUSALS.account_exists.message).toBe(
       "There's already an account with this email. Sign in, or set a new password."
     )
-    // @ts-expect-error slice 54: no account signs in with Google yet
     expect(REGISTER_REFUSALS.signs_in_with_google.message).toBe("This email signs in with Google.")
   })
 })

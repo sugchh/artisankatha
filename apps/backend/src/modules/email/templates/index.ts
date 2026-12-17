@@ -1,6 +1,7 @@
 import type { z } from "@medusajs/framework/zod"
 
 import { emailCheck } from "./email-check"
+import { googleJoined } from "./google-joined"
 import type { EmailContent } from "./render"
 
 // The templates, by name. The provider renders an email from a notification's `template` and
@@ -19,6 +20,7 @@ export type EmailTemplates = Readonly<Record<string, EmailTemplate<unknown>>>
 
 export const EMAIL_TEMPLATES = {
   "email-check": emailCheck,
+  "google-joined": googleJoined,
 } as const satisfies EmailTemplates
 
 export type EmailTemplateName = keyof typeof EMAIL_TEMPLATES

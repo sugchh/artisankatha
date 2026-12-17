@@ -1,6 +1,7 @@
 "use server"
 
-import { isEmail, normalizeEmail, passwordProblem } from "@artisankatha/shared"
+import { FetchError } from "@medusajs/js-sdk"
+import { customerMessage, isEmail, normalizeEmail, passwordProblem } from "@artisankatha/shared"
 import { redirect } from "next/navigation"
 
 import { field, isName } from "@/lib/account"
@@ -61,9 +62,16 @@ function formRefusal(registration: Registration, password: string): RegisterRefu
 // Its other 401s are failures, reported as such.
 const MEDUSA_EMAIL_TAKEN = "Identity with email already exists"
 
+// The words of account_exists for an email whose account Google made (ADR 0134).
+const SIGNS_IN_WITH_GOOGLE = customerMessage("account_exists", { sign_in: "google" })
+
 /** Register's key for a registration Medusa refused. */
 function registerRefusal(error: unknown): RegisterRefusal {
-  if (refusedAs(error, "account_exists", MEDUSA_EMAIL_TAKEN)) return "account_exists"
+  if (refusedAs(error, "account_exists", MEDUSA_EMAIL_TAKEN)) {
+    return error instanceof FetchError && error.message === SIGNS_IN_WITH_GOOGLE
+      ? "signs_in_with_google"
+      : "account_exists"
+  }
   if (isRateLimited(error)) return "wait"
   reportFailure("register_failed", error)
   return "failed"

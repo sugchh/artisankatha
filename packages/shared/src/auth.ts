@@ -65,3 +65,6 @@ export function passwordProblem(password: string, email: string): PasswordProble
   if (local.length >= 4 && lowered.includes(local)) return "contains_email"
   return null
 }
+
+/** The storefront's route that Google sends a shopper back to: its OAuth client's redirect URI. */
+export const GOOGLE_CALLBACK_PATH = "/login/google/callback"

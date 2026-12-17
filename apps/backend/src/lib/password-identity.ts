@@ -1,13 +1,13 @@
 import { getAuthContextFromJwtToken, type MedusaRequest } from "@medusajs/framework/http"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
-import { EMAIL_CODE } from "@artisankatha/shared"
+import { EMAIL_CODE, normalizeEmail } from "@artisankatha/shared"
 
-// An email's password sign-in, as the account routes weigh it (ADR 0130), and the token a request
-// carries. Emailpass keys its sign-in by the email itself, which every route lowercases first, so
-// one lookup finds it. A sign-in with an account, an Admin user or a confirmed code holds its email
-// for good. One with none of the three is a registration nobody finished, and the next Register of
-// that email replaces it.
+// An email's password sign-in, as the account routes weigh it (ADR 0130), what a Google sign-in
+// holds (ADR 0134), and the token a request carries. Emailpass keys its sign-in by the email
+// itself, which every route lowercases first, so one lookup finds it. A sign-in with an account, an
+// Admin user or a confirmed code holds its email for good. One with none of the three is a
+// registration nobody finished, and the next Register of that email replaces it.
 
 export type PasswordIdentity = Readonly<{
   auth_identity_id: string
@@ -96,4 +96,55 @@ export async function registeredEmailOf(
     .resolve(Modules.AUTH)
     .listProviderIdentities({ provider: "emailpass", auth_identity_id: authIdentityId })
   return login?.entity_id
+}
+
+/**
+ * A sign-in as the account route reads it: a password sign-in's email, or the email Google verified
+ * with the profile's names. A password sign-in's names come from Register's form.
+ */
+export type SignIn =
+  | Readonly<{ provider: "emailpass"; email: string }>
+  | Readonly<{
+      provider: "google"
+      email: string
+      names: Readonly<{ first_name?: string; last_name?: string }>
+    }>
+
+/** A value of a Google profile, trimmed, or undefined for none. */
+const profileValue = (value: unknown) =>
+  typeof value === "string" && value.trim() ? value.trim() : undefined
+
+/**
+ * What a sign-in holds: emailpass's own email, or the email Google verified, lowercased as every
+ * account route has it, with the profile's names. Medusa's Google provider keeps the profile as the
+ * sign-in is first made, and refuses an email Google hasn't verified. Undefined for neither.
+ */
+export async function signInOf(
+  container: MedusaContainer,
+  authIdentityId: string
+): Promise<SignIn | undefined> {
+  const logins = await container
+    .resolve(Modules.AUTH)
+    .listProviderIdentities({ auth_identity_id: authIdentityId })
+  const password = logins.find((login) => login.provider === "emailpass")
+  if (password) return { provider: "emailpass", email: password.entity_id }
+  const profile = logins.find((login) => login.provider === "google")?.user_metadata ?? {}
+  if (typeof profile.email !== "string" || !profile.email.trim()) return undefined
+  return {
+    provider: "google",
+    email: normalizeEmail(profile.email),
+    names: {
+      first_name: profileValue(profile.given_name),
+      last_name: profileValue(profile.family_name),
+    },
+  }
+}
+
+/**
+ * Whether Google vouches for an email: one it hosts, a Gmail address. For any other address,
+ * Google's "verified" says the address was checked once, so someone who held it before could still
+ * sign in to Google with it (ADR 0134).
+ */
+export function googleHosts(email: string): boolean {
+  return /@(gmail|googlemail)\.com$/.test(email)
 }

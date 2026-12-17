@@ -154,6 +154,15 @@ const Shape = z.object({
   SES_SECRET_ACCESS_KEY: z.string().optional(),
   // The tests' fake SES (tests/fakes, ADR 0127). Unset, the store asks SES itself.
   SES_API_BASE_URL: httpUrl.optional(),
+  // Google sign-in: the id and the secret of an OAuth client from Google Cloud (ADR 0134).
+  GOOGLE_CLIENT_ID: z
+    .string()
+    .regex(
+      /^[\w-]+\.apps\.googleusercontent\.com$/,
+      "a Google client id (….apps.googleusercontent.com)"
+    )
+    .optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
 })
 type Values = z.infer<typeof Shape>
 
@@ -183,6 +192,8 @@ type RuntimeConfig = Readonly<{
   s3: S3Settings | undefined
   /** Absent: the store sends no email, and a send fails with Medusa's "no provider" error. */
   email: EmailSettings | undefined
+  /** Absent: Medusa has no Google provider, so Continue with Google goes back to Sign in. */
+  google: GoogleClient | undefined
 }>
 
 /** Razorpay's key and the webhook's secret, and where its calls go: absent, to Razorpay itself. */
@@ -224,14 +235,17 @@ export type EmailSettings = Readonly<{
   apiBaseUrl: string | undefined
 }>
 
+/** The OAuth client that Google sign-in runs under (ADR 0134). */
+type GoogleClient = Readonly<{ clientId: string; clientSecret: string }>
+
 export type BackendConfig = Readonly<{ phase: "build"; appEnv: AppEnv }> | RuntimeConfig
 
 // The store makes these itself: Medusa signs its tokens and cookies with the first two, the
 // storefront asks for the third (ADR 0050), and the emailed code is kept under the fourth (ADR
 // 0130).
 const OWN_SECRETS = ["JWT_SECRET", "COOKIE_SECRET", "REVALIDATE_SECRET", "OTP_HASH_SECRET"] as const
-// Any secret, the store's own, Razorpay's, Shiprocket's, R2's or SES's, is refused when it is a
-// placeholder.
+// Any secret, the store's own, Razorpay's, Shiprocket's, R2's, SES's or Google's, is refused when
+// it is a placeholder.
 const SECRETS = [
   ...OWN_SECRETS,
   "RAZORPAY_KEY_SECRET",
@@ -239,6 +253,7 @@ const SECRETS = [
   "SHIPROCKET_PASSWORD",
   "S3_SECRET_ACCESS_KEY",
   "SES_SECRET_ACCESS_KEY",
+  "GOOGLE_CLIENT_SECRET",
 ] as const
 const PLACEHOLDER = /supersecret|changeme|your_|replace_|generate_/i
 // The web addresses whose pages may call the backend from a browser.
@@ -291,6 +306,7 @@ export function parseBackendEnv(source: EnvSource, phase: Phase): BackendConfig 
     shiprocket: shiprocketUser(values, violations),
     s3: s3Settings(values, appEnv, violations),
     email: sesSettings(values, appEnv, violations),
+    google: googleClient(values, appEnv, violations),
   }
 
   if (violations.length > 0) refuse(source, phase, violations)
@@ -438,6 +454,28 @@ function s3Settings(values: Values, appEnv: AppEnv, violations: string[]): S3Set
     region: values.S3_REGION,
     prefix: values.S3_PREFIX,
   })
+}
+
+// Google's client id and secret, both or none: without them nobody can sign in with Google, which
+// development and the tests allow. Production's Sign in and Register offer Google, so it needs
+// both.
+function googleClient(
+  values: Values,
+  appEnv: AppEnv,
+  violations: string[]
+): GoogleClient | undefined {
+  const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret } = values
+  if (clientId === undefined && clientSecret === undefined) {
+    if (appEnv === "production") {
+      violations.push("GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET: required in production")
+    }
+    return undefined
+  }
+  if (clientId === undefined || clientSecret === undefined) {
+    violations.push("GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET: both or none")
+    return undefined
+  }
+  return Object.freeze({ clientId, clientSecret })
 }
 
 const SES_GROUP = [

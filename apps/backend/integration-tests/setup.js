@@ -23,6 +23,12 @@ process.env.SES_ACCESS_KEY_ID = "AKIAFAKESESTESTKEY00"
 process.env.SES_SECRET_ACCESS_KEY = "not-a-real-secret-access-key"
 process.env.SES_API_BASE_URL ||= "http://127.0.0.1:9/ses"
 
+// A made-up Google client, since a developer's .env may hold a real one. Medusa's Google provider
+// calls Google at fixed addresses, so the suites that sign in with Google send those calls to the
+// fake Google in the process (helpers/google.ts, ADR 0134).
+process.env.GOOGLE_CLIENT_ID = "000000000000-notarealclient.apps.googleusercontent.com"
+process.env.GOOGLE_CLIENT_SECRET = "not-a-real-google-client-secret"
+
 // Each Jest worker on a Redis database of its own, from 2 up, so the courier's answers and the
 // counts of tries that one file leaves never meet another file running at the same time, nor your
 // own backend on database 0, nor the browser tests on database 1.

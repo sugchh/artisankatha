@@ -4,6 +4,7 @@ import { z } from "zod"
 import { isToken, sessionCookie } from "@/lib/account"
 import { cartCookie, isCartId } from "@/lib/bag"
 import { env } from "@/lib/env"
+import { StartedSignIn, googleSignInCookie } from "@/lib/google-sign-in"
 import { resetTokenCookie, typedEmailCookie } from "@/lib/password-form"
 import { registrationCookie } from "@/lib/register-form"
 
@@ -73,6 +74,32 @@ export async function clearSession(): Promise<void> {
     typedEmailCookie(site),
     resetTokenCookie(site)
   )
+}
+
+/**
+ * Keeps a Google sign-in's state and the path to return to until Google sends the shopper back
+ * (ADR 0134). Only a route handler can.
+ */
+export async function writeGoogleSignIn(started: StartedSignIn): Promise<void> {
+  const { name, options } = googleSignInCookie(env().public.siteUrl)
+  const jar = await cookies()
+  jar.set(name, JSON.stringify(started), options)
+}
+
+/**
+ * The Google sign-in this browser started, read once: the cookie goes with the read. Null without
+ * one, or with one this store can't read. Only a route handler can.
+ */
+export async function takeGoogleSignIn(): Promise<StartedSignIn | null> {
+  const cookie = googleSignInCookie(env().public.siteUrl)
+  const value = (await cookies()).get(cookie.name)?.value
+  await drop(cookie)
+  if (!value) return null
+  try {
+    return StartedSignIn.parse(JSON.parse(value))
+  } catch {
+    return null
+  }
 }
 
 /**
