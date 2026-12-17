@@ -6,6 +6,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ### Added
 
+- The account has three pages. Your orders lists ten orders a page, newest first, each opening on its own page with where it stands, its pieces, its sums and how to ask about it. Addresses adds, edits, makes default and deletes the addresses the checkout offers. Your details changes the name and the mobile number, connects Google to the account, and sends a link to change the password. Sign out ends Your details on a phone, and sits in the account's sidebar from 1,440 px.
 - Every photograph Admin uploads is written again before it is kept, with nothing hidden in it: no place it was taken, no phone details. A HEIC from an iPhone is refused with how to send a JPEG instead, and so is a file that isn't a JPEG, PNG or WebP, or is larger than 10 MB. Admin's upload box takes a phone's photograph, up to 10 MB.
 - With R2's settings in the backend's `.env`, Admin's photographs are kept in a Cloudflare R2 bucket and served from its address, and the storefront shows them beside the ones kept before. Once the store has its domain, Cloudflare resizes every photograph there.
 - The backend saves a piece's facts and its variants' SKUs at `POST /admin/products/:id/details`, the route Admin's facts form calls. A SKU that another piece holds is refused with "That SKU is already in use. Take the suggested SKU or type another.", and nothing of that save is kept.
@@ -64,6 +65,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ### Security
 
+- A new password saved through the emailed link signs out the account's Google sign-ins too, as it signs out its password ones.
 - A cart's line can no longer be deleted through another cart's address (Medusa 2.23.1).
 - A made-up shop address no longer makes the backend read every piece from Postgres: the backend works each listing out from one copy of the pieces that it keeps in Redis.
 - Saving a new password through its link signs the account out on every other browser and phone.
