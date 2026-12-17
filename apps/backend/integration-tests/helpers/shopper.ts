@@ -1,8 +1,9 @@
 import { randomInt, randomUUID } from "node:crypto"
 
-import { CLIENT_IP_HEADER, EMAIL_CODE } from "@artisankatha/shared"
+import { CLIENT_IP_HEADER, EMAIL_CODE, TURNSTILE_TOKEN_HEADER } from "@artisankatha/shared"
 
 import { codeIn } from "./ses"
+import { PASSING_TOKEN } from "./turnstile"
 
 /** The booted backend's HTTP client, as the test runner hands it to a suite. */
 type Api = Readonly<{
@@ -48,7 +49,9 @@ export async function accountHolder(
     }
     return answer.data
   }
-  const { token } = await call("/auth/customer/emailpass/register", credentials)
+  const { token } = await call("/auth/customer/emailpass/register", credentials, {
+    [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN,
+  })
   const code = {
     entity_id: email,
     entity_type: EMAIL_CODE.entity_type,

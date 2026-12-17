@@ -3,12 +3,13 @@ import { randomInt } from "node:crypto"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
-import { CLIENT_IP_HEADER, EMAIL_CODE } from "@artisankatha/shared"
+import { CLIENT_IP_HEADER, EMAIL_CODE, TURNSTILE_TOKEN_HEADER } from "@artisankatha/shared"
 
 import { setupStore } from "../../src/scripts/setup-store"
 import { createOperator } from "../helpers/admin"
 import { codeIn, inbox } from "../helpers/ses"
 import { accountHolder } from "../helpers/shopper"
+import { PASSING_TOKEN } from "../helpers/turnstile"
 import {
   googleAccount,
   googleCode,
@@ -273,7 +274,7 @@ medusaIntegrationTestRunner({
         const { data } = await api.post(
           "/auth/customer/emailpass/register",
           { email, password: "quiet-lantern-river" },
-          { headers: { [CLIENT_IP_HEADER]: ip } }
+          { headers: { [CLIENT_IP_HEADER]: ip, [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN } }
         )
         return data.token
       }

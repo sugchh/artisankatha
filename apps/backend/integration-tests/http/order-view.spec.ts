@@ -1,4 +1,9 @@
-import { CLIENT_IP_HEADER, OrderViewResponse, istDate } from "@artisankatha/shared"
+import {
+  CLIENT_IP_HEADER,
+  OrderViewResponse,
+  TURNSTILE_TOKEN_HEADER,
+  istDate,
+} from "@artisankatha/shared"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
@@ -6,6 +11,7 @@ import { signInOperator } from "../helpers/admin"
 import { checkoutSteps } from "../helpers/cart"
 import { standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, clientIp } from "../helpers/shopper"
+import { PASSING_TOKEN } from "../helpers/turnstile"
 
 jest.setTimeout(120 * 1000)
 
@@ -30,7 +36,13 @@ medusaIntegrationTestRunner({
       const asha = { headers: { ...key.headers, ...(await accountHolder(api, key.headers)) } }
       await api.post(`/store/carts/${cart}/customer`, {}, asha)
       const body = { provider: "cod", total_paise: 84_900 }
-      const from = { headers: { ...asha.headers, [CLIENT_IP_HEADER]: clientIp() } }
+      const from = {
+        headers: {
+          ...asha.headers,
+          [CLIENT_IP_HEADER]: clientIp(),
+          [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN,
+        },
+      }
       const { data } = await api.post(`/store/carts/${cart}/payment-attempts`, body, from)
       const bela = { headers: { ...key.headers, ...(await accountHolder(api, key.headers)) } }
       return { id: data.order.id as string, key, asha, bela }

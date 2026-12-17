@@ -22,6 +22,7 @@ import {
   type GoogleFake,
 } from "../helpers/google"
 import { codeIn, eventually, inbox, resetTokenIn } from "../helpers/ses"
+import { PASSING_TOKEN, REFUSED_TOKEN, answerSiteverify } from "../helpers/turnstile"
 import { accountHolder } from "../helpers/shopper"
 
 jest.setTimeout(300_000)
@@ -44,10 +45,9 @@ jest.setTimeout(300_000)
 //
 // The old file comes whole (ADR 0093). Since lesson 118 its cases of the
 // emailed code and the password link run (ADR 0130, ADR 0131), reading the code
-// and the link from the fake SES where they read Mailpit. The case of Forgot's
-// one answer waits for the security check (slice 55); the store's own case
-// below holds it meanwhile, for an account that signs in with Google alone too
-// since lesson 119 (ADR 0134). The cut-off
+// and the link from the fake SES where they read Mailpit, and since lesson 120
+// the case of Forgot's one answer with the security check (ADR 0135). The store's
+// own case below adds a registration nobody finished and the Admin's email. The cut-off
 // is the time emailpass saved the password, so the case of an account update
 // carrying metadata keeps the sign-out rather than refusing the update. A limit's
 // seconds come in Retry-After (ADR 0091).
@@ -100,9 +100,12 @@ medusaIntegrationTestRunner({
       const signIn = (email: string, password: string, ip = freshIp()) =>
         api.post("/auth/customer/emailpass", { email, password }, from(ip))
 
-      // Slice 55 sends the security check's passing token with Register and Forgot.
       const register = (email: string, ip = freshIp()) =>
-        api.post("/auth/customer/emailpass/register", { email, password: PASSWORD }, from(ip))
+        api.post(
+          "/auth/customer/emailpass/register",
+          { email, password: PASSWORD },
+          from(ip, { [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN })
+        )
 
       const requestCode = (token: string, email: string, ip = freshIp()) =>
         api.post(
@@ -122,11 +125,11 @@ medusaIntegrationTestRunner({
           from(freshIp(), bearer(token))
         )
 
-      const requestReset = (email: string, ip = freshIp(), turnstile: string | null = null) =>
+      const requestReset = (email: string, ip = freshIp(), turnstile = PASSING_TOKEN) =>
         api.post(
           "/auth/customer/emailpass/reset-password",
           { identifier: email },
-          from(ip, turnstile === null ? {} : { [TURNSTILE_TOKEN_HEADER]: turnstile })
+          from(ip, { [TURNSTILE_TOKEN_HEADER]: turnstile })
         )
 
       const saveNewPassword = (resetToken: string, password: string, ip = freshIp()) =>
@@ -178,8 +181,7 @@ medusaIntegrationTestRunner({
       beforeAll(async () => {
         container = getContainer()
         google = reachGoogleFake()
-        // Slice 55 answers the security check here.
-        restoreSiteverify = () => {}
+        restoreSiteverify = answerSiteverify()
         const { publishableKey } = await setupStore(container)
         headers = { "x-publishable-api-key": String(publishableKey) }
       })
@@ -314,7 +316,7 @@ medusaIntegrationTestRunner({
         })
       })
 
-      it.skip("slice 55: answers 201 to every reset request and emails the link only to a password account", async () => {
+      it("answers 201 to every reset request and emails the link only to a password account", async () => {
         const member = fresh("forgetful")
         await passwordAccount(member)
         const nobody = fresh("nobody")
@@ -328,7 +330,6 @@ medusaIntegrationTestRunner({
         )
         await makeAccount(signedIn.data.token)
 
-        // @ts-expect-error slice 55: no security check yet
         const refused = await requestReset(member, freshIp(), REFUSED_TOKEN)
         expect(refused.status).toBe(403)
         expect(refused.data).toMatchObject({ code: "turnstile_failed" })
@@ -455,7 +456,12 @@ medusaIntegrationTestRunner({
       const quietly = { validateStatus: () => true }
 
       /** The headers of a request from one address, as the storefront forwards it. */
-      const from = (ip = freshIp()) => ({ headers: { [CLIENT_IP_HEADER]: ip }, ...quietly })
+      // Each request carries the security check's passing token, which the fake Cloudflare vouches
+      // for (ADR 0135).
+      const from = (ip = freshIp()) => ({
+        headers: { [CLIENT_IP_HEADER]: ip, [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN },
+        ...quietly,
+      })
 
       const signIn = (email: string, password: string, ip = freshIp(), path = SIGN_IN) =>
         api.post(path, { email, password }, from(ip))

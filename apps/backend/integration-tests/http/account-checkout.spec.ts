@@ -1,4 +1,4 @@
-import { CLIENT_IP_HEADER } from "@artisankatha/shared"
+import { CLIENT_IP_HEADER, TURNSTILE_TOKEN_HEADER } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
@@ -9,6 +9,7 @@ import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catal
 import { DELIVERIES, orderPlacer, type OrderPlacer } from "../helpers/orders"
 import { standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, clientIp, shopper } from "../helpers/shopper"
+import { PASSING_TOKEN } from "../helpers/turnstile"
 
 jest.setTimeout(600_000)
 
@@ -142,7 +143,6 @@ medusaIntegrationTestRunner({
                 // @ts-expect-error slice 58: the shared package has no cart header yet
                 [CART_ID_HEADER]: cartId,
                 [CLIENT_IP_HEADER]: clientIp(),
-                // @ts-expect-error slice 58: no security check yet
                 [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN,
               },
               validateStatus: () => true,

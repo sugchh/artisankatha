@@ -29,6 +29,13 @@ process.env.SES_API_BASE_URL ||= "http://127.0.0.1:9/ses"
 process.env.GOOGLE_CLIENT_ID = "000000000000-notarealclient.apps.googleusercontent.com"
 process.env.GOOGLE_CLIENT_SECRET = "not-a-real-google-client-secret"
 
+// Cloudflare's always-pass test secret, since a developer's .env may hold their widget's own, and
+// no test may meet it. The security check's calls go to the fake Cloudflare that fakes-start.mjs
+// starts for the HTTP tests, which vouches for any token under this secret (ADR 0135). Where no
+// fake runs, as in the unit tests, they go to a port where nothing answers.
+process.env.TURNSTILE_SECRET_KEY = "1x0000000000000000000000000000000AA"
+process.env.TURNSTILE_API_BASE_URL ||= "http://127.0.0.1:9/cloudflare"
+
 // Each Jest worker on a Redis database of its own, from 2 up, so the courier's answers and the
 // counts of tries that one file leaves never meet another file running at the same time, nor your
 // own backend on database 0, nor the browser tests on database 1.

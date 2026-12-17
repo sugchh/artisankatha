@@ -1,8 +1,9 @@
-import { CLIENT_IP_HEADER, toPaise } from "@artisankatha/shared"
+import { CLIENT_IP_HEADER, TURNSTILE_TOKEN_HEADER, toPaise } from "@artisankatha/shared"
 
 import { checkoutAddress } from "./address"
 import type { CreatedPiece } from "./catalog"
 import { clientIp, shopper } from "./shopper"
+import { PASSING_TOKEN } from "./turnstile"
 
 // Orders as a shopper places them, the way this store's checkout does: a bag moved to the account
 // that signs in, its pieces, its address and its delivery through Medusa's own routes, then the
@@ -64,9 +65,16 @@ export function orderPlacer({ api, headers, regionId }: OrderPlacerDeps) {
         method,
         as
       )
-      // The total the checkout page shows, as Place order sends it, from an address of its own.
+      // The total the checkout page shows, as Place order sends it, from an address of its own,
+      // with the security check's token (ADR 0135).
       const body = { provider: "cod", total_paise: toPaise(delivered.cart.total) }
-      const from = { headers: { ...as.headers, [CLIENT_IP_HEADER]: clientIp() } }
+      const from = {
+        headers: {
+          ...as.headers,
+          [CLIENT_IP_HEADER]: clientIp(),
+          [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN,
+        },
+      }
       const { data: placed } = await api.post(`/store/carts/${cartId}/payment-attempts`, body, from)
       return placed.order.id
     },

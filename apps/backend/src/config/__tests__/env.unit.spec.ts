@@ -605,13 +605,13 @@ describe("parseBackendEnv in the run phase, production", () => {
     expect(refusal(productionValues({ SENTRY_DSN: undefined }))).toContain("SENTRY_DSN")
   })
 
-  it.skip("slice 55: rejects Cloudflare's test Turnstile secret", () => {
+  it("rejects Cloudflare's test Turnstile secret", () => {
     expect(
       refusal(productionValues({ TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA" }))
     ).toContain("TURNSTILE_SECRET_KEY")
   })
 
-  it.skip("slice 55: rejects any value marked not for production", () => {
+  it("rejects any value marked not for production", () => {
     expect(
       refusal(
         productionValues({ TURNSTILE_SECRET_KEY: "turnstile-secret-not-for-production-0123456789" })
@@ -808,6 +808,36 @@ describe("the backend's settings today", () => {
     expect(
       refusal(productionValues({ GOOGLE_CLIENT_ID: undefined, GOOGLE_CLIENT_SECRET: undefined }))
     ).toContain("GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET: required in production")
+  })
+
+  it("runs without the security check until its secret is set, and needs a widget's own secret in production (ADR 0135)", () => {
+    const none = parseBackendEnv(developmentValues(), "run")
+    expect(none.phase === "run" && none.turnstile).toBeUndefined()
+
+    const config = parseBackendEnv(
+      developmentValues({ TURNSTILE_SECRET_KEY: "0x4AAAAAAADevelopmentSecret" }),
+      "run"
+    )
+    expect(config.phase === "run" && config.turnstile).toEqual({
+      secretKey: "0x4AAAAAAADevelopmentSecret",
+      apiBaseUrl: undefined,
+    })
+    // Cloudflare's test secret runs on a developer's machine and in the tests, never in production,
+    // nor in production mode whatever APP_ENV says: it passes any token, as a fake would.
+    const test = { TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA" }
+    expect(parseBackendEnv(developmentValues(test), "run").phase).toBe("run")
+    expect(refusal(developmentValues({ ...test, NODE_ENV: "production" }))).toContain(
+      "TURNSTILE_SECRET_KEY: a Cloudflare test key in production"
+    )
+    expect(refusal(productionValues({ TURNSTILE_SECRET_KEY: undefined }))).toContain(
+      "TURNSTILE_SECRET_KEY: required in production"
+    )
+    expect(refusal(developmentValues({ TURNSTILE_SECRET_KEY: "your_turnstile_secret" }))).toContain(
+      "TURNSTILE_SECRET_KEY: a placeholder"
+    )
+    expect(
+      refusal(productionValues({ TURNSTILE_API_BASE_URL: "http://127.0.0.1:4010/cloudflare" }))
+    ).toContain("TURNSTILE_API_BASE_URL: the tests' fake, never in production")
   })
 
   it("refuses .env.example's values in production, and starts on production's own", () => {

@@ -28,7 +28,8 @@ export type Delivery = Readonly<{ body: string; headers: Record<string, string> 
 
 /**
  * A Razorpay for the tests. It answers the store's requests in place of the network, and it
- * remembers each one. A request for any other address fails the test.
+ * remembers each one. A request for any other address fails the test, but for the security check's
+ * calls, which go on to the fake Cloudflare.
  */
 export function standInRazorpay() {
   const orders: Order[] = []
@@ -65,8 +66,12 @@ export function standInRazorpay() {
     return payment
   }
 
+  // The security check's calls go on to the fake Cloudflare that the HTTP tests start (ADR 0135).
+  const passOn = globalThis.fetch
+  const cloudflare = process.env.TURNSTILE_API_BASE_URL
   globalThis.fetch = async (input, init) => {
     const url = String(input)
+    if (cloudflare && url.startsWith(cloudflare)) return passOn(input, init)
     if (!url.startsWith(API)) throw new Error(`The tests don't expect a request to ${url}`)
     const call = `${init?.method} ${url.slice(API.length)}`
     const body = init?.body ? JSON.parse(String(init.body)) : {}
