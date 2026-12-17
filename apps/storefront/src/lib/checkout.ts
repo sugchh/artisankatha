@@ -68,9 +68,10 @@ export function paymentModeOf(posted: FormDataEntryValue | null): PaymentMode {
   return posted === ("cod" satisfies PaymentProvider) ? "cod" : "prepaid"
 }
 
-/** Place order's answer when the bag comes to another total than the page showed. */
-export function totalChanged(now: Paise) {
-  const message = `Your total is now ${formatINR(now)}. Check it, then press Place order again.`
+/** A press's answer when the bag comes to another total than the page showed: Place order's, or Pay's. */
+export function totalChanged(now: Paise, provider: PaymentProvider = "cod") {
+  const button = provider === "cod" ? "Place order" : "Pay"
+  const message = `Your total is now ${formatINR(now)}. Check it, then press ${button} again.`
   return { code: "total_changed", message } as const
 }
 

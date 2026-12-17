@@ -1,6 +1,7 @@
 import {
   BUSINESS,
   DISPATCH_WEEK,
+  PAYMENT_HOLD_MINUTES,
   formatINR,
   formatISTTime,
   fromISTParts,
@@ -46,8 +47,6 @@ function sameDayDispatch(hour: number): string {
 // part's own rule with it, so the page and the rule stay one.
 /** Slice 68: how long an order email's link opens the order. */
 const ORDER_LINK_DAYS = 7
-/** Slice 58: how long pressing Pay holds the pieces. */
-const PAYMENT_HOLD_MINUTES = 10
 /** Slice 66: how long a refund takes to reach the shopper. */
 const REFUND_TIME = "5 to 7 working days"
 

@@ -68,7 +68,7 @@ const AVAILABILITY: Readonly<Record<AvailabilityState, string>> = {
  * at its variant's address, so every SKU and its stock is listed, prices alike or not (ADR 0114).
  */
 export function productJsonLd(piece: CatalogProductDTO, live: LiveStock, origin: string) {
-  const { product, variants, facts } = piece
+  const { product, variants } = piece
   const [lead] = variants
   if (!lead) throw new Error("a shown piece has at least one variant")
   const several = variants.length > 1
@@ -80,7 +80,7 @@ export function productJsonLd(piece: CatalogProductDTO, live: LiveStock, origin:
     url: url(several ? variant.id : null),
     price: String(toRupees(variant.price_paise)),
     priceCurrency: "INR",
-    availability: AVAILABILITY[liveStateOf(variant, facts, live).state],
+    availability: AVAILABILITY[liveStateOf(variant, live).state],
     itemCondition: NEW_CONDITION,
   })
   const offers = variants.map(offerOf)

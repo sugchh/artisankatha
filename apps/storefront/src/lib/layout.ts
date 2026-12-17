@@ -43,6 +43,14 @@ export const ON_CHECKOUT = "group-has-[[data-checkout]:not([style*=none])]/page:
 export const ON_PHONE_CHECKOUT =
   "max-md:group-has-[[data-checkout]:not([style*=none])]/page:inline-flex"
 
+// The hold bar's place (DESIGN.md, Hold bar; ADR 0137): the root layout draws this slot at the top of
+// every page, above the header, and the checkout's island draws the counting bar into it while a
+// payment hold runs. The slot takes no box of its own, so the bar sticks to the top of the screen
+// for the whole page. When Next keeps the checkout hidden after the shopper leaves, React hides the
+// bar with it, as a portal of the hidden page. A plain string, since a value that a "use client"
+// module exports is a client reference on the server.
+export const HOLD_BAR_SLOT = "hold-bar"
+
 /** An error page is calm, so the announcement bar gives way to it. */
 export const OFF_ERROR_PAGE = "group-has-[[data-route-error]:not([style*=none])]/page:hidden"
 
