@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 
 import { FieldError } from "@/components/ui/field-error"
 import { TextField, idList, type FieldSpec } from "@/components/ui/form-fields"
@@ -109,6 +109,8 @@ export type AddressFieldsProps = Readonly<{
   /** Says which fields the shopper changed, so the island can take their sentences away. */
   onEdit: (...names: AddressFieldName[]) => void
   onPinChange: (value: string) => void
+  /** Fields between the names and the PIN code: the mobile number, on an account address's form. */
+  children?: ReactNode
   /** The fields keep what they hold, while checkout's Pay waits for its answer. */
   readOnly?: boolean
 }>
@@ -124,6 +126,7 @@ export function AddressFields({
   pinError,
   onEdit,
   onPinChange,
+  children,
   readOnly = false,
 }: AddressFieldsProps) {
   const select = useRef<HTMLSelectElement>(null)
@@ -189,6 +192,7 @@ export function AddressFields({
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3">
         {NAMES.map(field)}
       </div>
+      {children}
       <div className={PLACE_ROW}>
         <TextField
           spec={{ ...PIN, help: pinHelp }}

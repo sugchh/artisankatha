@@ -1,0 +1,81 @@
+import { ChevronRightIcon } from "lucide-react"
+import Link from "next/link"
+
+import { StageIcon } from "@/components/order/order-view-page"
+import { Photograph } from "@/components/piece/photograph"
+import { cardLink } from "@/components/ui/button-variants"
+import type { AccountOrder } from "@/lib/data/account"
+import { card, phoneInset5 } from "@/lib/layout"
+import { orderRowWords } from "@/lib/order"
+
+// Your orders as even cards (DESIGN.md "The account's orders"): newest first, each order one
+// jute-edged card on cotton, the same at every stage and width. In one row the photo slot pinned
+// to the card's top, the words in one column, and a chevron centred on the card. The words: "Order
+// 1042" with its pieces and total beside it, the stage's icon with where it stands, and its first
+// piece with how many more and the day it was placed. The order's number is the card's one link,
+// stretched over the card, so the card is one tab stop and one target, its ring round the card.
+// "Download invoice" is the order page's alone. With the text enlarged, as an order page's lines
+// do, the photo slot, the chevron and a phone's side padding keep their px sizes, and the words go
+// under the photo slot when they can't have 8rem beside it, the chevron still at the card's right.
+
+/**
+ * The order's one photograph: its first piece that has one, decorative since the words name the
+ * piece, or an empty well, so every card keeps the slot.
+ */
+function Photo({ order }: Readonly<{ order: AccountOrder["order"] }>) {
+  const image = order.items.find((item) => item.image)?.image
+  return (
+    <span className="block aspect-piece w-[64px] shrink-0 overflow-hidden rounded-thumb bg-khadi md:w-[72px]">
+      {image ? (
+        <Photograph
+          src={image.url}
+          width={72}
+          sizes="(min-width: 48rem) 72px, 64px"
+          fetch="lazy"
+          look="fill"
+        />
+      ) : null}
+    </span>
+  )
+}
+
+export function OrderList({ orders }: Readonly<{ orders: readonly AccountOrder[] }>) {
+  return (
+    <ol className="flex flex-col gap-3">
+      {orders.map(({ id, order }) => {
+        const words = orderRowWords(order)
+        return (
+          <li
+            key={id}
+            className={`${card} ${phoneInset5} relative flex items-center gap-4 md:gap-6`}
+          >
+            <div className="flex min-w-0 grow flex-wrap items-start gap-4 md:gap-6">
+              <Photo order={order} />
+              <div className="flex min-w-0 grow basis-32 flex-col gap-1 break-words">
+                <div className="flex flex-wrap items-baseline gap-x-3">
+                  <h2 className="min-w-0 text-h3 text-kajal">
+                    <Link href={`/account/orders/${id}`} className={cardLink}>
+                      Order {order.display_id}
+                    </Link>
+                  </h2>
+                  <p className="text-small text-dust">{words.count}</p>
+                </div>
+                <p className="flex items-start gap-2 text-body font-medium text-kajal [&_svg]:mt-0.5 [&_svg]:shrink-0">
+                  <StageIcon icon={words.icon} />
+                  <span className="min-w-0">{words.standing}</span>
+                </p>
+                <p className="text-small text-dust">{words.first}</p>
+              </div>
+            </div>
+            <ChevronRightIcon
+              size={20}
+              className="size-[20px] shrink-0 text-dust"
+              aria-hidden="true"
+              focusable="false"
+            />
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
