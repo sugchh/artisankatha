@@ -155,7 +155,6 @@ describe("register", () => {
 
   it.skip("slice 55: sends a refused security check back to the form, and reports a failure it did not expect", async () => {
     vi.mocked(startRegistration).mockRejectedValueOnce(
-      // @ts-expect-error slice 55: the shared package has no turnstile_failed code yet
       refusal(403, customerMessage("turnstile_failed"))
     )
     expect(await redirectOf(register(filled()))).toBe(

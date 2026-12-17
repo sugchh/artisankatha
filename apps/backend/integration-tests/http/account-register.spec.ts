@@ -7,7 +7,6 @@ import {
   CLIENT_IP_HEADER,
   EMAIL_CODE,
   PASSWORD_PROBLEMS,
-  // @ts-expect-error slice 55: the shared package has no security check yet
   TURNSTILE_TOKEN_HEADER,
   customerMessage,
 } from "@artisankatha/shared"

@@ -1,4 +1,3 @@
-// @ts-expect-error slice 55: the shared package has no security check yet
 import { CLIENT_IP_HEADER, TURNSTILE_TOKEN_HEADER } from "@artisankatha/shared"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 

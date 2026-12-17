@@ -42,6 +42,12 @@ export const ERROR_CODES = {
     status: 403,
     message: "This email signs in to Admin. Use another email to shop.",
   },
+  // The security check didn't pass: Cloudflare refused the token, vouched for another form or site,
+  // couldn't be asked, or the request carried none (ADR 0135). The words don't say which.
+  turnstile_failed: {
+    status: 403,
+    message: "We couldn't check that you're a person. Please try again.",
+  },
   // A limit on tries refused it (ADR 0091). Register and Sign in show their own words for how long.
   rate_limited: {
     status: 429,

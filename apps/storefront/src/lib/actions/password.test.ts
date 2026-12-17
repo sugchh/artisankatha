@@ -182,7 +182,6 @@ describe("requestReset", () => {
 
   it.skip("slice 55: says why a request was refused: the security check, the limit, or a failure it reports", async () => {
     vi.mocked(requestPasswordReset).mockRejectedValueOnce(
-      // @ts-expect-error slice 55: there is no security check yet
       refusal(403, customerMessage("turnstile_failed"))
     )
     expect(await redirectOf(requestReset(filled()))).toBe("/forgot-password?error=turnstile_failed")
@@ -230,7 +229,6 @@ describe("changePassword", () => {
 
   it.skip("slice 56: comes back to Details with Forgot's reasons for a refused request", async () => {
     vi.mocked(requestPasswordReset).mockRejectedValueOnce(
-      // @ts-expect-error slice 55: there is no security check yet
       refusal(403, customerMessage("turnstile_failed"))
     )
     expect(await redirectOf(changePassword(form({ turnstile_token: "" })))).toBe(
