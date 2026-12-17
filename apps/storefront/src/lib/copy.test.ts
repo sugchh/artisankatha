@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest"
 
 import {
   capitalise,
+  connectGoogleFor,
   countInWords,
   fullStop,
+  googleOtherEmail,
   listInWords,
   lowerFirst,
   pieces,
@@ -53,5 +55,18 @@ describe("the sentence helpers", () => {
   it("join items with commas and a last and", () => {
     expect(listInWords(["cotton"])).toBe("cotton")
     expect(listInWords(["cotton", "jute", "wool"])).toBe("cotton, jute and wool")
+  })
+})
+
+// The store's own: Connect Google's words on Your details (ADR 0136), which the old file never
+// called.
+describe("Connect Google's words", () => {
+  it("name the account's email as the Google account to choose, and never Google's", () => {
+    expect(connectGoogleFor("priya.sen@example.com")).toBe(
+      "Connect the Google account for priya.sen@example.com."
+    )
+    expect(googleOtherEmail("priya.sen@example.com")).toBe(
+      "That Google account has another email. Connect the Google account for priya.sen@example.com."
+    )
   })
 })

@@ -5,12 +5,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { customerMessage } from "@artisankatha/shared"
 
-// @ts-expect-error slice 56: no account read for Your details yet
 import { readAccount, type Account } from "@/lib/data/account"
 import { readSession } from "@/lib/data/session"
 import { takeGoogleSignIn, writeSessionToken } from "@/lib/medusa/cookies"
-// @ts-expect-error slice 56: the SDK's module is lib/medusa/sdk's medusa()
-import { medusaSdk } from "@/lib/medusa/sdk"
+import { medusa } from "@/lib/medusa/sdk"
 import { reportFailure } from "@/lib/report"
 import { finishGoogleSignIn, moveBagToCustomer } from "@/lib/sign-in"
 
@@ -24,16 +22,22 @@ import { GET } from "./route"
 // is the account's own, the session is never written, and either way the
 // shopper comes back to Your details with no address in the path.
 //
-// The old file comes whole (ADR 0134). Its five cases of a connect run wait for Your details (slice
-// 56, lesson 121), with their stubs of the account and the SDK. Its cookie holds no intent until
-// then, so the sign-in cases keep none. The store's own cases send the Admin's email, and a
-// password account's email that Google can't join, back to Sign in in their own words.
+// The old file comes whole (ADR 0134). Its five cases of a connect run came with Your details
+// (lesson 121, ADR 0136). Two change with the call: the store's own route joins Google, posted with
+// the session and the Google sign-in's token (`client.fetch`), where the old store made the account
+// with the Google token, and the SDK is lib/medusa/sdk's medusa(). The store's own cases send the
+// Admin's email, and a password account's email that Google can't join, back to Sign in in their
+// own words.
 
 // The route reads Medusa's refusals through the request wrapper, which is server-only.
 vi.mock("server-only", () => ({}))
+// The shopper's address, as the edge names it, goes to the backend's limit on tries.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ "x-ak-edge-ip": "203.0.113.7" }),
+}))
 vi.mock("@/lib/medusa/cookies", () => ({ takeGoogleSignIn: vi.fn(), writeSessionToken: vi.fn() }))
 vi.mock("@/lib/report", () => ({ reportFailure: vi.fn() }))
-vi.mock("@/lib/medusa/sdk", () => ({ medusaSdk: vi.fn() }))
+vi.mock("@/lib/medusa/sdk", () => ({ medusa: vi.fn() }))
 vi.mock("@/lib/data/account", () => ({ readAccount: vi.fn() }))
 vi.mock("@/lib/data/session", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/data/session")>()),
@@ -79,18 +83,20 @@ const priya: Account = {
 
 const sdk = {
   auth: { callback: vi.fn(), refresh: vi.fn() },
+  client: { fetch: vi.fn() },
   store: { customer: { create: vi.fn() } },
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
-  taken.mockResolvedValue({ state: STATE, returnTo: "/checkout" })
+  taken.mockResolvedValue({ state: STATE, returnTo: "/checkout", intent: "sign-in" })
   finish.mockResolvedValue("customer-token")
-  vi.mocked(medusaSdk).mockReturnValue(sdk as unknown as Medusa)
+  vi.mocked(medusa).mockReturnValue(sdk as unknown as Medusa)
   vi.mocked(readSession).mockResolvedValue(SESSION)
   vi.mocked(readAccount).mockResolvedValue(priya)
   sdk.store.customer.create.mockResolvedValue({ customer: { id: "cus_priya" } })
   sdk.auth.refresh.mockResolvedValue({ token: "named-token" })
+  sdk.client.fetch.mockResolvedValue({ sign_in_methods: { google: true, password: true } })
 })
 
 describe("GET /login/google/callback", () => {
@@ -154,11 +160,10 @@ describe("GET /login/google/callback", () => {
 
 describe("GET /login/google/callback, a connect run from Your details", () => {
   beforeEach(() => {
-    // @ts-expect-error slice 56: the Google sign-in cookie keeps no intent until Connect Google
     taken.mockResolvedValue({ state: STATE, returnTo: "/account/details", intent: "connect" })
   })
 
-  it.skip("slice 56: joins a Google account with the account's own email to it, keeps the session, and lands on Your details", async () => {
+  it("joins a Google account with the account's own email to it, keeps the session, and lands on Your details", async () => {
     sdk.auth.callback.mockResolvedValue(googleToken("Priya.Sen@Example.com"))
 
     const response = await get(`code=the-code&state=${STATE}`)
@@ -168,12 +173,12 @@ describe("GET /login/google/callback, a connect run from Your details", () => {
       state: STATE,
     })
     expect(readAccount).toHaveBeenCalledWith(SESSION)
-    // The store's account route joins Google to the password account of that email (ADR-226).
-    expect(sdk.store.customer.create).toHaveBeenCalledWith(
-      {},
-      {},
-      { authorization: `Bearer ${googleToken("Priya.Sen@Example.com")}` }
-    )
+    // The store's own route joins Google to the account signed in (ADR 0136).
+    expect(sdk.client.fetch).toHaveBeenCalledWith("/store/customers/me/google", {
+      method: "POST",
+      headers: { "x-ak-client-ip": "203.0.113.7", authorization: "Bearer session-token" },
+      body: { token: googleToken("Priya.Sen@Example.com") },
+    })
     expect(writeSessionToken).not.toHaveBeenCalled()
     expect(moveBagToCustomer).not.toHaveBeenCalled()
     expect(finish).not.toHaveBeenCalled()
@@ -181,12 +186,12 @@ describe("GET /login/google/callback, a connect run from Your details", () => {
     expect(response.headers.get("location")).toBe("/account/details")
   })
 
-  it.skip("slice 56: makes nothing for a Google account with another email: the session stays, and Your details says so with no address in the path", async () => {
+  it("makes nothing for a Google account with another email: the session stays, and Your details says so with no address in the path", async () => {
     sdk.auth.callback.mockResolvedValue(googleToken("work@example.com"))
 
     const response = await get(`code=the-code&state=${STATE}`)
 
-    expect(sdk.store.customer.create).not.toHaveBeenCalled()
+    expect(sdk.client.fetch).not.toHaveBeenCalled()
     expect(sdk.auth.refresh).not.toHaveBeenCalled()
     expect(writeSessionToken).not.toHaveBeenCalled()
     expect(moveBagToCustomer).not.toHaveBeenCalled()
@@ -194,7 +199,7 @@ describe("GET /login/google/callback, a connect run from Your details", () => {
     expect(response.headers.get("location")).toBe("/account/details?google=other_email")
   })
 
-  it.skip("slice 56: exchanges nothing once the session is gone, and lands on Your details, which asks to sign in", async () => {
+  it("exchanges nothing once the session is gone, and lands on Your details, which asks to sign in", async () => {
     vi.mocked(readSession).mockResolvedValue(null)
 
     const response = await get(`code=the-code&state=${STATE}`)
@@ -205,14 +210,14 @@ describe("GET /login/google/callback, a connect run from Your details", () => {
     expect(response.headers.get("location")).toBe("/account/details")
   })
 
-  it.skip("slice 56: refuses a forged state without exchanging anything, back on Your details with its line", async () => {
+  it("refuses a forged state without exchanging anything, back on Your details with its line", async () => {
     const response = await get(`code=the-code&state=${"b".repeat(64)}`)
 
     expect(sdk.auth.callback).not.toHaveBeenCalled()
     expect(response.headers.get("location")).toBe("/account/details?google=failed")
   })
 
-  it.skip("slice 56: goes back to Your details with its line when Medusa refuses quietly, and reports anything else", async () => {
+  it("goes back to Your details with its line when Medusa refuses quietly, and reports anything else", async () => {
     sdk.auth.callback.mockRejectedValueOnce(
       new FetchError("Authentication failed", "Unauthorized", 401)
     )
