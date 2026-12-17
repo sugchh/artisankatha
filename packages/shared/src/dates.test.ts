@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 
 import {
   DISPATCH_WEEK,
-  // @ts-expect-error slice 58: the payment hold's deadline brings the clock
   IST_TIME_ZONE,
   addCalendarDays,
   addDispatchDays,
@@ -28,7 +27,6 @@ import {
   istDate,
   // @ts-expect-error slice 64: a tax document's month
   istMonth,
-  // @ts-expect-error slice 58: as above
   systemClock,
   toISTParts,
   type DeliveryPromiseInput,
@@ -36,8 +34,8 @@ import {
 
 // The old store's dates.test.ts whole. The delivery promise brings its calendar: the dispatch days
 // and the promise, and the promise in words for the checkout. The cases for the rest of the old
-// file wait for the slices that use it: the policy pages (46), the payment hold's clock (58), the
-// order emails (63), the invoices (64) and Admin's order operations (65).
+// file wait for the slices that use it: the policy pages (46), the order emails (63), the invoices
+// (64) and Admin's order operations (65). The payment hold's clock came with slice 58.
 
 describe("toISTParts", () => {
   it("is 05:30 IST at 00:00 UTC, on the next day when UTC is still yesterday", () => {
@@ -64,7 +62,7 @@ describe("toISTParts", () => {
 })
 
 describe("systemClock", () => {
-  it.skip("slice 58: is Asia/Kolkata and reads the current time", () => {
+  it("is Asia/Kolkata and reads the current time", () => {
     expect(IST_TIME_ZONE).toBe("Asia/Kolkata")
     const before = Date.now()
     const now = systemClock().getTime()
