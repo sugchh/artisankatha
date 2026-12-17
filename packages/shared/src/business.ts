@@ -1,3 +1,4 @@
+import { addCalendarDays, type IsoDate } from "./dates"
 import { formatINR, paise, type Paise } from "./money"
 import { SUPPORT_HOURS } from "./support"
 
@@ -161,6 +162,17 @@ export function registeredAddressLines(address: RegisteredAddress): string[] {
     ...(address.line2 ? [address.line2] : []),
     `${address.city}, ${address.state} ${address.postal_code}`,
   ]
+}
+
+/**
+ * The last day a change-of-mind return can be asked for: the record's window, counted in calendar
+ * days from the day the order was delivered, that day still open.
+ */
+export function returnLastDay(
+  delivered: IsoDate,
+  returns: Business["returns"] = BUSINESS.returns
+): IsoDate {
+  return addCalendarDays(delivered, returns.window_days)
 }
 
 /** The link that opens a chat with a number on WhatsApp. WhatsApp takes the digits alone. */
