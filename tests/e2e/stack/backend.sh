@@ -24,6 +24,11 @@ export SHIPROCKET_PASSWORD=fake-password-not-for-production
 # SES is the fake at FAKES too, with a key of its own, whatever your .env holds: no test sends a real
 # email (ADR 0127). Production refuses the address and the marked secret.
 export SES_API_BASE_URL="$FAKES/ses"
+# Google is the fake at FAKES too, with a client of its own, whatever your .env holds: no test
+# reaches Google. Medusa's provider calls Google at fixed addresses, so google.mjs, preloaded into
+# the backend below and nowhere else, sends those two calls to the fake (ADR 0134).
+export GOOGLE_CLIENT_ID=000000000000-fake-not-for-production.apps.googleusercontent.com
+export GOOGLE_CLIENT_SECRET=fake-client-secret-not-for-production
 export SES_REGION=ap-south-1
 export SES_SENDER_EMAIL=orders@artisankatha.test
 export SES_ACCESS_KEY_ID=fake-access-key-id-not-for-production
@@ -52,4 +57,5 @@ docker compose exec -T postgres psql -U postgres -d artisankatha_e2e -At \
 if [ -n "${OPERATOR_EMAIL:-}" ]; then
   npx --no-install medusa user --email "$OPERATOR_EMAIL" --password "$OPERATOR_PASSWORD"
 fi
+export NODE_OPTIONS="${NODE_OPTIONS:-} --import \"$(cd ../../tests/e2e/stack && pwd)/google.mjs\""
 exec npx --no-install medusa start --host 127.0.0.1

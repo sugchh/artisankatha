@@ -15,9 +15,14 @@ import { BACKEND, CLIENT_IP_HEADER, KEY_FILE, STOREFRONT, freshAddress } from ".
 /** A shopper's email and password, made for one run. */
 export type Credentials = Readonly<{ email: string; password: string }>
 
-/** Registers a new shopper named Test, and answers the email and password it signs in with. */
-export async function registerCiShopper(request: APIRequestContext): Promise<Credentials> {
-  const email = `ci-shopper-${randomUUID()}@artisankatha.test`
+/**
+ * Registers a new shopper named Test, at a new address or the one given, and answers the email and
+ * password it signs in with.
+ */
+export async function registerCiShopper(
+  request: APIRequestContext,
+  email = `ci-shopper-${randomUUID()}@artisankatha.test`
+): Promise<Credentials> {
   const credentials = { email, password: randomUUID() }
   // From an address of its own, as Register's limit on tries counts ten an hour from one, and a
   // new code counts against the same row.
