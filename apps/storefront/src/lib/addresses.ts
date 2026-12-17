@@ -1,4 +1,9 @@
-import { indianMobileDigits, type AddressInput, type AddressBody } from "@artisankatha/shared"
+import {
+  indianMobileDigits,
+  type AccountAddressBody,
+  type AddressBody,
+  type AddressInput,
+} from "@artisankatha/shared"
 
 /** An address's fields, in the order the checkout's form shows them and lists what to fix. */
 export const ADDRESS_FIELD_NAMES = [
@@ -76,6 +81,16 @@ export function savedAddresses(addresses: readonly CustomerAddress[]): SavedAddr
   return [...saved.filter(({ isDefault }) => isDefault), ...saved.filter((a) => !a.isDefault)]
 }
 
+/** An address by its first line and its city, as its card's buttons name it: "Flat 4B, Kolkata". */
+export function addressPlace({ fields }: SavedAddress): string {
+  return `${fields.address_1}, ${fields.city}`
+}
+
+/** The name of an address's Delete, which says the address it deletes. */
+export function deleteLabel(address: SavedAddress): string {
+  return `Delete the address at ${addressPlace(address)}`
+}
+
 // Every field but the phone: the number on a parcel is the contact's.
 const PLACE = ADDRESS_FIELD_NAMES.filter((name) => name !== "phone")
 
@@ -106,4 +121,15 @@ export function addressBody(address: DeliveryAddress): AddressBody {
     country_code: "in",
     metadata: { v: 1, landmark: address.landmark },
   }
+}
+
+/**
+ * An address the account keeps, as its write sends it: `addressBody`, and the default when
+ * `asDefault` says so. The account's first address is its default, on the Addresses page and at the
+ * checkout alike; a write that doesn't ask leaves the default where it is, and Medusa keeps one
+ * default an account.
+ */
+export function savedAddressBody(address: DeliveryAddress, asDefault: boolean): AccountAddressBody {
+  const body = addressBody(address)
+  return asDefault ? { ...body, is_default_shipping: true } : body
 }

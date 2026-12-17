@@ -82,6 +82,19 @@ export const cardLink = "card-link text-kajal no-underline hover:underline"
 export const pillLink =
   "inline-flex min-h-11 max-w-full items-center gap-2 rounded-pill border border-sutli bg-cotton px-4 py-2 text-body font-medium text-kajal no-underline transition-colors hover:bg-khadi active:bg-khadi"
 
+/**
+ * A form's main button (DESIGN.md "A form's main button"): across the form on a phone and its own
+ * width from 768 px, as Save changes, Save address and Send the link end the account's forms. A
+ * card's one action takes the same rule: an order's next step and Download invoice. Its own width
+ * is fit-content, so a form laid out as a flex column doesn't stretch it.
+ */
+export function formButton(
+  variant: "primary" | "outline" = "primary",
+  size: "default" | "lg" = "default"
+): string {
+  return `${buttonVariants({ variant, size })} w-full md:w-fit`
+}
+
 /** A large button across its row: Add to bag, Check out, Pay, Place order, Sign in, Register. */
 export function rowButton(variant: "primary" | "outline" = "primary"): string {
   return `${buttonVariants({ variant, size: "lg" })} w-full`

@@ -6,7 +6,6 @@ import {
   customerMessage,
   isIndianPin,
   toPaise,
-  type AccountAddressBody,
   type ErrorCode,
   type Paise,
   type PaymentAttemptAnswer,
@@ -23,6 +22,7 @@ import type { GuardCode } from "@/lib/action-state"
 import {
   addressBody,
   addressValuesOf,
+  savedAddressBody,
   type AddressFieldName,
   type AddressValues,
   type DeliveryAddress,
@@ -60,7 +60,7 @@ import {
 } from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
 import { paymentSession, SESSION_FIELDS } from "@/lib/payment"
-import { readBag, readStoredCart } from "@/lib/data/bag"
+import { readBag, readStoredCart, type CartPath } from "@/lib/data/bag"
 import { bearer, type Bearer } from "@/lib/data/session"
 import { askedClaim, toHandoff, type Handoff } from "@/lib/razorpay"
 import { reportFailure } from "@/lib/report"
@@ -74,8 +74,9 @@ const REFUSALS = {
   },
   saved: {
     code: "saved_address_refused",
+    // The Addresses page edits it since lesson 121 (ADR 0096, ADR 0136).
     message:
-      "That saved address needs a change before we can deliver to it. Add it as a new address.",
+      "That saved address needs a change before we can deliver to it. Edit it in your addresses, or add a new address.",
   },
   delivery: {
     code: "no_delivery",
@@ -189,8 +190,8 @@ async function keepInAccount(
   const auth = bearer({ token })
   const writes: Promise<unknown>[] = []
   if (saveAddress) {
-    const body: AccountAddressBody = { ...addressBody(address), is_default_shipping: isFirst }
-    writes.push(store.createAddress(body, query, auth))
+    // The account's first address becomes its default, as on the Addresses page (ADR 0136).
+    writes.push(store.createAddress(savedAddressBody(address, isFirst), query, auth))
   }
   if (savePhone) writes.push(store.update({ phone: address.phone }, query, auth))
   for (const result of await Promise.allSettled(writes)) {
@@ -203,7 +204,7 @@ async function keepInAccount(
  * deliver's price out: the form sends neither.
  */
 async function deliver(cartId: string, option_id: string, as: Bearer) {
-  const fields = "id,total,payment_collection.id"
+  const fields = (["id", "total", "payment_collection.id"] satisfies CartPath[]).join(",")
   return (await medusa().store.cart.addShippingMethod(cartId, { option_id }, { fields }, as)).cart
 }
 

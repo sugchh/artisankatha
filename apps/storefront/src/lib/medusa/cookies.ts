@@ -77,8 +77,8 @@ export async function clearSession(): Promise<void> {
 }
 
 /**
- * Keeps a Google sign-in's state and the path to return to until Google sends the shopper back
- * (ADR 0134). Only a route handler can.
+ * Keeps a Google sign-in's state, the path to return to and why it started until Google sends the
+ * shopper back (ADR 0134, ADR 0136). Only a route handler can.
  */
 export async function writeGoogleSignIn(started: StartedSignIn): Promise<void> {
   const { name, options } = googleSignInCookie(env().public.siteUrl)

@@ -15,8 +15,9 @@ import { recheckSessionPath } from "@/lib/auth-return-path"
 import { bagCashOffer, waysToPay } from "@/lib/cash"
 import { checkoutChoice, codBeforePin, finishedSections } from "@/lib/checkout"
 import { pieces } from "@/lib/copy"
-import { readBagFacts, readCheckout, readPayments, readSavedPinAnswer } from "@/lib/data/checkout"
+import { readBagFacts, readCheckout, readPayments } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
+import { readSavedPinAnswer } from "@/lib/data/saved-pin"
 import { readPauseNotice } from "@/lib/data/storefront"
 import { formatFee, orderTotal } from "@/lib/delivery"
 import { env } from "@/lib/env"
@@ -47,7 +48,11 @@ export default async function CheckoutPage() {
   const { account, defaults, pincode } = checkoutChoice(address, customer, saved)
   // Two reads that don't wait for each other, each from what the first three answered.
   const [initialLookup, facts] = await Promise.all([
-    readSavedPinAnswer(pincode, bag.id),
+    readSavedPinAnswer(
+      pincode,
+      { kind: "bag", cartId: bag.id, mode: "prepaid" },
+      "checkout_pin_prefill_failed"
+    ),
     readBagFacts(bag),
   ])
 

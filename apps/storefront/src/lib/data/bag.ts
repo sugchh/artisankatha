@@ -1,3 +1,4 @@
+import { STORE_FIELDS } from "@artisankatha/shared"
 import { cache } from "react"
 import { z } from "zod"
 
@@ -9,20 +10,25 @@ import { isNotFound, readStore, storePath } from "@/lib/medusa/request"
 import { StorePaymentCart } from "@/lib/payment"
 import { reportFailure } from "@/lib/report"
 
+/** A cart path the storefront may ask Medusa for: one the shared contract lists (ADR 0136). */
+export type CartPath = (typeof STORE_FIELDS.carts)[number]
+
 /** What a bag reads from a cart. Every read and every write asks Medusa for these fields only. */
-export const CART_FIELDS = [
-  "id",
-  "completed_at",
-  "item_total",
-  "items.id",
-  "items.variant_id",
-  "items.product_handle",
-  "items.product_title",
-  "items.title",
-  "items.quantity",
-  "items.unit_price",
-  "items.total",
-].join(",")
+export const CART_FIELDS = (
+  [
+    "id",
+    "completed_at",
+    "item_total",
+    "items.id",
+    "items.variant_id",
+    "items.product_handle",
+    "items.product_title",
+    "items.title",
+    "items.quantity",
+    "items.unit_price",
+    "items.total",
+  ] satisfies CartPath[]
+).join(",")
 
 /**
  * What the Store API's cart answers, as far as the store reads it: the bag's part, the checkout's

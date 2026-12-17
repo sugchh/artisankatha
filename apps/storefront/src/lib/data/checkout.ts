@@ -1,15 +1,13 @@
-import { isIndianPin } from "@artisankatha/shared"
 import { connection } from "next/server"
 import { z } from "zod"
 
 import type { AddressValues, SavedAddress } from "@/lib/addresses"
 import { toBag, type Bag } from "@/lib/bag"
-import { lookupAnswer, savedAddress, type DeliveryLookupAnswer } from "@/lib/checkout"
+import { savedAddress } from "@/lib/checkout"
 import { readCustomer, readSavedAddresses, type Customer } from "@/lib/data/account"
-import { readCart } from "@/lib/data/bag"
+import { readCart, type CartPath } from "@/lib/data/bag"
 import { handlesOf, readPiecesByHandle } from "@/lib/data/bag-lines"
 import { regionId } from "@/lib/data/pieces"
-import { readPincode } from "@/lib/data/pincode"
 import { readStore, storePath } from "@/lib/medusa/request"
 import { toPayments, type Payment } from "@/lib/payment"
 import type { PieceFacts } from "@/lib/piece"
@@ -19,10 +17,22 @@ import { reportFailure } from "@/lib/report"
 const PaymentProviders = z.object({ payment_providers: z.array(z.object({ id: z.string() })) })
 
 /**
- * What the checkout reads from a cart beside the bag: whose cart it is, and where it goes. The address
- * comes whole: Medusa leaves out its metadata, which holds the landmark, when it is named alone.
+ * What the checkout reads from a cart beside the bag: whose cart it is, and where it goes, with the
+ * landmark in the address's metadata, which Medusa's own cart routes allow only because the backend
+ * allows the shared list on them (ADR 0136).
  */
-const OWNER_AND_ADDRESS = ["customer.id", "*shipping_address"]
+const OWNER_AND_ADDRESS = [
+  "customer.id",
+  "shipping_address.first_name",
+  "shipping_address.last_name",
+  "shipping_address.phone",
+  "shipping_address.address_1",
+  "shipping_address.address_2",
+  "shipping_address.city",
+  "shipping_address.province",
+  "shipping_address.postal_code",
+  "shipping_address.metadata",
+] satisfies CartPath[]
 
 /** What the checkout page shows: who is signed in, their bag, where it goes, and their addresses. */
 export type Checkout = Readonly<{
@@ -57,26 +67,6 @@ export async function readPayments(): Promise<Payment[]> {
   const path = storePath`/store/payment-providers`
   const { payment_providers } = await readStore(PaymentProviders, path, query)
   return toPayments(payment_providers)
-}
-
-/**
- * The answer for the PIN code the checkout opens with, a saved address's or the bag's, read before
- * the first paint, so the dates and cash on delivery stand without the PIN code typed again. It is
- * asked as for paying online, the way chosen as the page opens. A PIN code off the rule has no
- * answer, and a read that fails is reported and leaves the form to ask as the shopper types.
- */
-export async function readSavedPinAnswer(
-  pincode: string,
-  cartId: string
-): Promise<DeliveryLookupAnswer | null> {
-  if (!isIndianPin(pincode)) return null
-  try {
-    const answer = await readPincode(pincode, { kind: "bag", cartId, mode: "prepaid" })
-    return lookupAnswer(pincode, answer)
-  } catch (error) {
-    reportFailure("checkout_pin_prefill_failed", error)
-    return null
-  }
 }
 
 /**

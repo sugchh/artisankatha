@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react"
+import type { ComponentProps, ReactNode } from "react"
 
 import { cn } from "@/lib/utils"
 
@@ -41,6 +41,29 @@ export function SkeletonLine({
   return (
     <div className={cn("flex h-lh items-center", text, className)}>
       <Skeleton className={cn("max-w-full rounded-pill", height, width)} />
+    </div>
+  )
+}
+
+/**
+ * A field to come (DESIGN.md, Inputs): its label's bar in Small over the 52 px box at the 8 px
+ * corner. `children` stand under the box: the bars of its help.
+ */
+export function SkeletonField({
+  width = "w-full",
+  className,
+  children,
+}: {
+  /** The box's width classes: the PIN code's is narrower than its row. */
+  width?: string
+  className?: string
+  children?: ReactNode
+}) {
+  return (
+    <div className={className}>
+      <SkeletonLine text="text-small" width="w-28" />
+      <Skeleton className={cn("mt-2 h-13 rounded-sm", width)} />
+      {children}
     </div>
   )
 }

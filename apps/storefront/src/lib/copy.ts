@@ -104,7 +104,23 @@ export function sortPhrase(sort: CatalogSort): string {
   return sort === "newest" ? "newest first" : `sorted by ${SORT_LABELS[sort].toLowerCase()}`
 }
 
-/** What Register and Forgot say when the security check can't load (ADR 0135). */
+/** Your details' line after a Connect Google run that didn't finish (ADR 0136). */
+export const GOOGLE_CONNECT_FAILED = "We couldn't connect Google. Please try again."
+
+/** What Your details asks of an account that hasn't used Google: the Google account to choose. */
+export function connectGoogleFor(email: string): string {
+  return `Connect the Google account for ${email}.`
+}
+
+/**
+ * Your details' line after a Connect Google run whose Google account had another email. It asks
+ * again for the account's own, and never shows Google's address.
+ */
+export function googleOtherEmail(email: string): string {
+  return `That Google account has another email. ${connectGoogleFor(email)}`
+}
+
+/** What Register, Forgot and Change password say when the security check can't load (ADR 0135). */
 export const SECURITY_CHECK_UNAVAILABLE =
   "The security check couldn't load. Reload the page to try again."
 

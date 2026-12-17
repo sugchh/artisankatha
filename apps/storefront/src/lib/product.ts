@@ -193,8 +193,13 @@ export function dispatchLine(
 
 type PolicyFacts = Pick<ProductFacts, "stock_nature" | "cod_eligible" | "returnable">
 
-/** What follows a return's window while its pickup costs nothing. */
-const FREE_PICKUP = freePickupWithin(BUSINESS.returns) ? " and we'll pick it up free" : ""
+/**
+ * What follows a return's window while its pickup costs nothing: a piece's page and an order's say
+ * it alike.
+ */
+export const FREE_PICKUP_CLAUSE = freePickupWithin(BUSINESS.returns)
+  ? " and we'll pick it up free"
+  : ""
 
 /**
  * A piece's cash-on-delivery fact and its returns fact as sentences, from the piece's own flags and
@@ -206,7 +211,7 @@ export function policySentences(facts: PolicyFacts): Readonly<{ cod: string; ret
   return {
     cod: facts.cod_eligible ? "Cash on delivery available." : `No cash on delivery${because}.`,
     returns: facts.returnable
-      ? `Return it within ${BUSINESS.returns.window_days} days of delivery${FREE_PICKUP}.`
+      ? `Return it within ${BUSINESS.returns.window_days} days of delivery${FREE_PICKUP_CLAUSE}.`
       : `You can't return this piece${because}.`,
   }
 }

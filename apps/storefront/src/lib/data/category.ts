@@ -1,4 +1,4 @@
-import { CACHE_TAGS } from "@artisankatha/shared"
+import { CACHE_TAGS, STORE_FIELDS } from "@artisankatha/shared"
 import { cacheLife, cacheTag } from "next/cache"
 import { connection } from "next/server"
 import { z } from "zod"
@@ -48,7 +48,7 @@ async function categories(): Promise<Category[]> {
   const { product_categories } = await readStore(
     CategoryList,
     storePath`/store/product-categories`,
-    { fields: "name,handle,description", limit: CATEGORY_MAX }
+    { fields: STORE_FIELDS.product_categories.join(","), limit: CATEGORY_MAX }
   )
   return product_categories.map(({ name, handle, description }) => ({
     name,

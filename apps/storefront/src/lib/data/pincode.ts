@@ -17,7 +17,7 @@ import { reportFailure } from "@/lib/report"
 // same ways, written here once.
 
 /** What a lookup asks about: a piece's chosen variant, or none; or the checkout's bag. */
-type PincodeAsk =
+export type PincodeAsk =
   | Readonly<{ kind: "piece"; variantId: string | null }>
   | Readonly<{ kind: "bag"; cartId: string; mode: PaymentMode }>
 

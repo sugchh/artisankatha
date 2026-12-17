@@ -41,6 +41,8 @@ type Props = Readonly<{
   inputRef?: Ref<HTMLInputElement>
   /** A line outside the field that describes it too: the city's and state's "filled in" line. */
   alsoDescribedBy?: string | undefined
+  /** Takes the focus as the page loads: the field a page without a script refused (ADR 0136). */
+  autoFocus?: boolean
 }>
 
 /** A field: its label above it, then the input, then its help and its error, which describe it. */
@@ -53,6 +55,7 @@ export function TextField({
   onChange,
   inputRef,
   alsoDescribedBy,
+  autoFocus,
 }: Props) {
   const describedBy = idList(spec.help && `${id}-help`, error && `${id}-error`, alsoDescribedBy)
   const classes = [
@@ -72,6 +75,7 @@ export function TextField({
       required={!spec.optional}
       defaultValue={value}
       readOnly={readOnly}
+      autoFocus={autoFocus}
       aria-invalid={error ? true : undefined}
       aria-describedby={describedBy}
       className={classes.filter(Boolean).join(" ")}
