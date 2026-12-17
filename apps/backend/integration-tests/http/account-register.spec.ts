@@ -615,9 +615,28 @@ medusaIntegrationTestRunner({
         expect(confirmed.status).toBe(400)
       })
 
-      // ADR 0135: Admin's registration runs no security check, so its token gets no code email.
+      // ADR 0135: Admin's kind of registration runs no security check, so it needs an open
+      // invitation, as Admin's own invitation page has, and its token gets no code email.
+      it("refuses Admin's kind of registration without an open invitation, so the shop's Sign in has nothing to start an account from", async () => {
+        const email = fresh("uninvited")
+        const pair = { email, password: PASSWORD }
+
+        const registered = await api.post("/auth/user/emailpass/register", pair, {
+          headers: { [CLIENT_IP_HEADER]: freshIp() },
+          ...quietly,
+        })
+        expect(registered.status).toBe(400)
+        expect(registered.data.message).toBe("An Admin account needs an open invitation.")
+        expect(await loginOf(email)).toBeUndefined()
+
+        const signedIn = await api.post("/auth/customer/emailpass", pair, from())
+        expect(signedIn.status).toBe(401)
+        expect(await inbox(email)).toEqual([])
+      })
+
       it("sends no code to Admin's kind of registration, which runs no security check", async () => {
         const email = fresh("admin-kind")
+        await container.resolve(Modules.USER).createInvites({ email })
         const { data } = await api.post(
           "/auth/user/emailpass/register",
           { email, password: PASSWORD },

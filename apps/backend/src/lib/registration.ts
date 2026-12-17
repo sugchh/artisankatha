@@ -51,7 +51,8 @@ export function requireOpenRegistration(
 /**
  * The store's check on Medusa's own register route, after the shared RegisterBody has parsed the
  * body (ADR 0089). The try counts first, so a refused one counts too (ADR 0091). A shopper's
- * registration then needs the security check, solved for its email (ADR 0135). An email whose
+ * registration then needs the security check, solved for its email, and Admin's kind an open
+ * invitation for its email (ADR 0135). An email whose
  * sign-in holds it (an account, the Admin's, or a confirmed code) is answered plainly. A sign-in
  * that holds nothing is a registration nobody finished: it is deleted, its code with it, so nobody
  * keeps someone else's email unconfirmed, and Medusa registers the new one (ADR 0130).
@@ -66,8 +67,11 @@ export async function requireRegistration(
   const problem = passwordProblem(password, email)
   if (problem) throw new MedusaError(MedusaError.Types.INVALID_DATA, PASSWORD_PROBLEMS[problem])
   // Admin's invitation registers on this route too, from Admin's own page, which runs no security
-  // check: an Admin sign-in opens nothing until the operator's invitation is accepted.
-  if (req.params.actor_type !== "user") {
+  // check. A sign-in made there could sign in at the shop and make a shopper's account, so Admin's
+  // kind registers only for an invitation the operator sent.
+  if (req.params.actor_type === "user") {
+    await requireOpenInvitation(req.scope, email)
+  } else {
     const refusal = await turnstileRefusal(req, email, REGISTER_TURNSTILE_ACTION)
     if (refusal) throw refusal
   }
@@ -75,6 +79,33 @@ export async function requireRegistration(
   // Medusa's route reads req.body, not req.validatedBody, so the lowered email goes back into it.
   req.body.email = email
   next()
+}
+
+/**
+ * Refuses Admin's kind of registration unless an invitation for the email is open: sent, not yet
+ * accepted and not expired. The operator sends few, so the newest hundred are read and compared in
+ * lower case, as Admin keeps an email as the operator typed it.
+ */
+async function requireOpenInvitation(container: MedusaContainer, email: string): Promise<void> {
+  const invites = await container
+    .resolve(Modules.USER)
+    .listInvites(
+      {},
+      { select: ["email", "accepted", "expires_at"], take: 100, order: { created_at: "DESC" } }
+    )
+  const now = Date.now()
+  const open = invites.some(
+    (invite) =>
+      !invite.accepted &&
+      new Date(invite.expires_at).getTime() > now &&
+      normalizeEmail(invite.email) === email
+  )
+  if (!open) {
+    throw new MedusaError(
+      MedusaError.Types.NOT_ALLOWED,
+      "An Admin account needs an open invitation."
+    )
+  }
 }
 
 /**
