@@ -4,6 +4,7 @@ import { MedusaError, Modules } from "@medusajs/framework/utils"
 import {
   EMAIL_CODE,
   PASSWORD_PROBLEMS,
+  REGISTER_TURNSTILE_ACTION,
   normalizeEmail,
   passwordProblem,
   type RegisterBodyOutput,
@@ -19,6 +20,7 @@ import {
 } from "./password-identity"
 import { enforceAccountRateLimits, enforceRateLimit, redisCounter } from "./rate-limit"
 import { redisClient } from "./redis"
+import { turnstileRefusal } from "./turnstile"
 
 /** Who may register on Medusa's own route: a shopper and an Admin user, each with a password. */
 const OPEN_REGISTRATION = new Map([
@@ -48,7 +50,8 @@ export function requireOpenRegistration(
 
 /**
  * The store's check on Medusa's own register route, after the shared RegisterBody has parsed the
- * body (ADR 0089). The try counts first, so a refused one counts too (ADR 0091). An email whose
+ * body (ADR 0089). The try counts first, so a refused one counts too (ADR 0091). A shopper's
+ * registration then needs the security check, solved for its email (ADR 0135). An email whose
  * sign-in holds it (an account, the Admin's, or a confirmed code) is answered plainly. A sign-in
  * that holds nothing is a registration nobody finished: it is deleted, its code with it, so nobody
  * keeps someone else's email unconfirmed, and Medusa registers the new one (ADR 0130).
@@ -62,6 +65,12 @@ export async function requireRegistration(
   await enforceAccountRateLimits(req, "account_request", email)
   const problem = passwordProblem(password, email)
   if (problem) throw new MedusaError(MedusaError.Types.INVALID_DATA, PASSWORD_PROBLEMS[problem])
+  // Admin's invitation registers on this route too, from Admin's own page, which runs no security
+  // check: an Admin sign-in opens nothing until the operator's invitation is accepted.
+  if (req.params.actor_type !== "user") {
+    const refusal = await turnstileRefusal(req, email, REGISTER_TURNSTILE_ACTION)
+    if (refusal) throw refusal
+  }
   await underEmailLock(req.scope, email, () => replaceUnconfirmed(req.scope, email))
   // Medusa's route reads req.body, not req.validatedBody, so the lowered email goes back into it.
   req.body.email = email
@@ -91,12 +100,20 @@ async function replaceUnconfirmed(container: MedusaContainer, email: string): Pr
  * A new code, on Medusa's own POST /auth/verification/request (ADR 0130): Register's rows of the
  * address and of the email, so registering an email again never buys its code emails a new hour.
  * The email is the raw body's, the one the provider sends to, lowercased as the provider lowers it.
+ * Only a shopper's registration asks for one: Admin's registers without the security check, so
+ * its token gets no code email (ADR 0135).
  */
 export async function limitCodeRequests(
   req: MedusaRequest,
   _res: MedusaResponse,
   next: MedusaNextFunction
 ) {
+  if (!bearerClaims(req)) {
+    throw new MedusaError(
+      MedusaError.Types.UNAUTHORIZED,
+      "Only a shopper's registration gets a code."
+    )
+  }
   const body = req.body as { entity_id?: unknown } | undefined
   const email = normalizeEmail(String(body?.entity_id ?? ""))
   await enforceAccountRateLimits(req, "account_request", email)
