@@ -68,10 +68,11 @@ const ROWS = [
   { path: "/register/confirm", ...ORDER_PAGES, state: "register" },
   { path: "/forgot-password", ...ORDER_PAGES },
   { path: "/reset-password", ...ORDER_PAGES, state: "reset" },
-  { path: "/account", ...ORDER_PAGES, session: true },
-  { path: "/account/addresses", ...ORDER_PAGES, session: true, slice: 56 },
-  { path: "/account/addresses/new", ...ORDER_PAGES, session: true, slice: 56 },
-  { path: "/account/details", ...ORDER_PAGES, session: true, slice: 56 },
+  // The account's pages stream their part in behind a skeleton of it since lesson 121 (ADR 0136).
+  { path: "/account", ...ORDER_PAGES, session: true, streams: true },
+  { path: "/account/addresses", ...ORDER_PAGES, session: true, streams: true },
+  { path: "/account/addresses/new", ...ORDER_PAGES, session: true, streams: true },
+  { path: "/account/details", ...ORDER_PAGES, session: true, streams: true },
   {
     path: "/policies/delivery-and-returns",
     script: 155,

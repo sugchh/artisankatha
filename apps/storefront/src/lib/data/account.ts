@@ -1,12 +1,23 @@
-import { indianMobileDigits } from "@artisankatha/shared"
+import {
+  AccountOrdersResponse,
+  OrderViewResponse,
+  STORE_FIELDS,
+  SignInMethodsResponse,
+  indianMobileDigits,
+  type AccountOrderDTO,
+  type OrderViewDTO,
+  type SignInMethodsDTO,
+} from "@artisankatha/shared"
+import { redirect } from "next/navigation"
 import { cache } from "react"
-import { z, type ZodType } from "zod"
+import { z } from "zod"
 
 import { savedAddresses, type SavedAddress } from "@/lib/addresses"
+import { recheckSessionPath, signInPath } from "@/lib/auth-return-path"
 import { StoreAddress } from "@/lib/checkout"
-import { bearer } from "@/lib/data/session"
+import { bearer, readSession, type Session } from "@/lib/data/session"
 import { readSessionToken } from "@/lib/medusa/cookies"
-import { isUnauthorized, readStore, storePath, type StorePath } from "@/lib/medusa/request"
+import { isNotFound, isUnauthorized, readStore, storePath } from "@/lib/medusa/request"
 import { reportFailure } from "@/lib/report"
 
 /** The signed-in shopper: Medusa's id for them, how a page names them, their names and their number. */
@@ -21,20 +32,20 @@ export type Customer = Readonly<{
 }>
 
 /**
- * Reads a Store API route about the signed-in shopper, with the session's token in this call's own
- * headers: Medusa answers for the token's customer only. Null when the cookie holds no token that
- * Medusa accepts, so nobody is signed in.
+ * The signed-in account as its pages show it: its email, its names and the name they make, its
+ * mobile number as Medusa keeps it, and its saved addresses, the default first.
  */
-async function readMine<T>(schema: ZodType<T>, path: StorePath, fields: string): Promise<T | null> {
-  const token = await readSessionToken()
-  if (!token) return null
-  try {
-    return await readStore(schema, path, { fields }, bearer({ token }))
-  } catch (error) {
-    if (isUnauthorized(error)) return null
-    throw error
-  }
-}
+export type Account = Readonly<{
+  email: string
+  first_name: string
+  last_name: string
+  name: string
+  phone: string | null
+  addresses: readonly SavedAddress[]
+}>
+
+/** An address of the account, as Medusa's customer route answers it. */
+const CustomerAddress = StoreAddress.extend({ id: z.string(), is_default_shipping: z.boolean() })
 
 /** What the Store API answers for the signed-in customer, as far as the store reads it. */
 const CustomerAnswer = z.object({
@@ -44,23 +55,83 @@ const CustomerAnswer = z.object({
     first_name: z.string().nullish(),
     last_name: z.string().nullish(),
     phone: z.string().nullish(),
+    addresses: z.array(CustomerAddress),
   }),
 })
 
+// One read of Medusa's own customer route holds the account and its saved addresses (ADR 0136):
+// the header, the menu's account row, the checkout and every account page in one render share it.
+// React's cache compares its arguments by identity, so the read is kept by the token, a string.
+const accountOf = cache(async (token: string): Promise<Account & Readonly<{ id: string }>> => {
+  const { customer } = await readStore(
+    CustomerAnswer,
+    storePath`/store/customers/me`,
+    { fields: STORE_FIELDS.customers.join(",") },
+    bearer({ token })
+  )
+  const first_name = customer.first_name?.trim() ?? ""
+  const last_name = customer.last_name?.trim() ?? ""
+  return {
+    id: customer.id,
+    email: customer.email,
+    first_name,
+    last_name,
+    name: [first_name, last_name].filter(Boolean).join(" "),
+    phone: customer.phone ?? null,
+    addresses: savedAddresses(customer.addresses),
+  }
+})
+
+/** The signed-in shopper's account, read at request time, once in a render. */
+export const readAccount = (session: Pick<Session, "token">): Promise<Account> =>
+  accountOf(session.token)
+
 /**
- * The signed-in shopper, or null when nobody is signed in. React's cache keeps the answer for the
- * rest of one server render, so the header and the page read once.
+ * A read for the signed-in shopper, made for the page at `here`. Without a session the shopper goes
+ * to Sign in, and comes back to `here` once signed in. A token Medusa refuses goes through
+ * /login/ended, which drops it, then to Sign in and back (ADR 0094).
  */
+export async function readForAccount<T>(
+  here: string,
+  read: (session: Session) => Promise<T>
+): Promise<T> {
+  const session = await readSession()
+  if (!session) redirect(signInPath(here))
+  try {
+    return await read(session)
+  } catch (error) {
+    if (isUnauthorized(error)) redirect(recheckSessionPath(here))
+    throw error
+  }
+}
+
+/**
+ * The account the session cookie's token names, or null when it holds none Medusa accepts, so
+ * nobody is signed in. The read is the one the rest of the render shares.
+ */
+const readOwnAccount = cache(async () => {
+  const token = await readSessionToken()
+  if (!token) return null
+  try {
+    return await accountOf(token)
+  } catch (error) {
+    if (isUnauthorized(error)) return null
+    throw error
+  }
+})
+
+/** The signed-in shopper, or null when nobody is signed in. */
 export const readCustomer = cache(async (): Promise<Customer | null> => {
-  const path = storePath`/store/customers/me`
-  const answer = await readMine(CustomerAnswer, path, "id,email,first_name,last_name,phone")
-  if (!answer) return null
-  const { customer } = answer
-  const name = [customer.first_name, customer.last_name].filter(Boolean).join(" ")
-  const firstName = customer.first_name?.trim() ?? ""
-  const lastName = customer.last_name?.trim() ?? ""
-  const phone = indianMobileDigits(customer.phone ?? "")
-  return { id: customer.id, email: customer.email, name, firstName, lastName, phone }
+  const account = await readOwnAccount()
+  if (!account) return null
+  return {
+    id: account.id,
+    email: account.email,
+    name: account.name,
+    firstName: account.first_name,
+    lastName: account.last_name,
+    phone: indianMobileDigits(account.phone ?? ""),
+  }
 })
 
 /**
@@ -76,19 +147,51 @@ export async function isSignedIn(): Promise<boolean> {
   }
 }
 
-/** An address of the account, as Medusa's customer routes answer it. */
-const CustomerAddress = StoreAddress.extend({ id: z.string(), is_default_shipping: z.boolean() })
+/** The addresses the signed-in shopper's account keeps, the default first, from the shared read. */
+export async function readSavedAddresses(): Promise<readonly SavedAddress[]> {
+  return (await readOwnAccount())?.addresses ?? []
+}
 
-/** What the Store API answers for the signed-in customer's addresses. */
-const AddressesAnswer = z.object({ addresses: z.array(CustomerAddress) })
+/** The ways the signed-in account signs in, for Your details' rows. */
+export async function readSignInMethods(
+  session: Session
+): Promise<SignInMethodsDTO["sign_in_methods"]> {
+  const path = storePath`/store/customers/me/sign-in-methods`
+  return (await readStore(SignInMethodsResponse, path, undefined, bearer(session))).sign_in_methods
+}
 
-/** The addresses the signed-in shopper's account keeps, the default first. Read once in a render. */
-export const readSavedAddresses = cache(async (): Promise<SavedAddress[]> => {
-  const path = storePath`/store/customers/me/addresses`
-  const fields = Object.keys(CustomerAddress.shape).join(",")
-  const answer = await readMine(AddressesAnswer, path, fields)
-  return answer ? savedAddresses(answer.addresses) : []
-})
+/** An order on Your orders: its id, for its page's address, and its view. */
+export type AccountOrder = AccountOrderDTO
+
+/**
+ * A page of the account's orders, newest first, each as its order page shows it, and whether a
+ * later page holds older ones: one read of the store's own route (ADR 0136).
+ */
+export async function readAccountOrders(
+  session: Session,
+  page: number
+): Promise<Readonly<{ orders: readonly AccountOrder[]; hasOlder: boolean }>> {
+  const path = storePath`/store/customers/me/orders`
+  const answer = await readStore(AccountOrdersResponse, path, { page }, bearer(session))
+  return { orders: answer.orders, hasOlder: answer.has_older }
+}
+
+// A Medusa order's id: "order_" and 26 capital letters and digits.
+const ORDER_ID = /^order_[0-9A-Z]{26}$/
+
+/**
+ * One of the account's orders as its page shows it, or null for an id that names none of its own.
+ */
+export async function readAccountOrder(session: Session, id: string): Promise<OrderViewDTO | null> {
+  if (!ORDER_ID.test(id)) return null
+  try {
+    const path = storePath`/store/customers/me/orders/${id}`
+    return await readStore(OrderViewResponse, path, undefined, bearer(session))
+  } catch (error) {
+    if (isNotFound(error)) return null
+    throw error
+  }
+}
 
 /** What the header's account link shows: the initial of the shopper's first name, and the name. */
 export type HeaderAccount = Readonly<{ initial: string | null; firstName: string | null }>

@@ -20,11 +20,12 @@ import { iso } from "./dates"
 // The order view (ADR 0101): one read of the order through Query, shaped into the shared view that
 // the order's page renders. It belongs to no module: it reads the order, its lines and address,
 // its payments with their refunds, and its fulfilments, which Medusa's own Store API routes don't
-// answer in one call. The lines' facts as a piece's listing holds them (what is included, the
-// photograph's words, made to order) come with the piece's facts (slices 28 to 32), the delivery
-// promise with the payment attempt that freezes it on the order (slice 58), the operator's record of
-// the phone call and the parcel with Create shipment (slice 65), and the invoice with slice 64.
-// Until then the view says none.
+// answer in one call. A page of the account's orders is one read too, each order shaped the same
+// way, so its card and its page say the same about it (ADR 0136). The lines' facts as a piece's
+// listing holds them (what is included, the photograph's words, made to order) come with the
+// piece's facts (slices 28 to 32), the delivery promise with the payment attempt that freezes it on
+// the order (slice 58), the operator's record of the phone call and the parcel with Create shipment
+// (slice 65), and the invoice with slice 64. Until then the view says none.
 
 const ORDER_FIELDS = [
   "id",
@@ -63,23 +64,54 @@ const ORDER_FIELDS = [
 
 const isoOrNull = (value: string | Date | null | undefined) => (value ? iso(value) : null)
 
+/** Which orders a read takes: the customer's own, or the one of theirs that the id names. */
+type OrderViewFilters = Readonly<{ customer_id: string; id?: string }>
+
+/** A page of a read: how many orders to pass by, and how many to take after them. */
+type OrderViewPage = Readonly<{ skip: number; take: number }>
+
+/** An order as a read answers it: its id, and its view. */
+type OrderViewRow = Readonly<{ id: string; order: OrderViewDTO }>
+
+/**
+ * The orders these filters name, newest first, each as its view, and how many they name in all.
+ * With a page, the read takes that page alone. Medusa's own order routes leave out a draft the
+ * operator makes in Admin, and so does the view.
+ */
+export async function readOrderViews(
+  scope: MedusaContainer,
+  filters: OrderViewFilters,
+  page?: OrderViewPage
+): Promise<Readonly<{ orders: OrderViewRow[]; count: number }>> {
+  const query = scope.resolve(ContainerRegistrationKeys.QUERY)
+  const { data, metadata } = await query.graph({
+    entity: "order",
+    fields: [...ORDER_FIELDS],
+    filters: { ...filters, is_draft_order: false },
+    // The id after the instant, so two orders of one millisecond keep one order between pages.
+    pagination: { ...page, order: { created_at: "DESC", id: "DESC" } },
+  })
+  const rows = data as OrderRow[]
+  return {
+    orders: rows.map((order) => ({ id: order.id, order: viewOf(order) })),
+    count: metadata?.count ?? rows.length,
+  }
+}
+
 /**
  * The order these filters name, as its view, or null when there is none. The account's route
  * names the order and its customer together, so another customer's order reads as none.
  */
 export async function readOrderView(
   scope: MedusaContainer,
-  filters: Readonly<{ id: string; customer_id: string }>
+  filters: OrderViewFilters & Readonly<{ id: string }>
 ): Promise<OrderViewDTO | null> {
-  const query = scope.resolve(ContainerRegistrationKeys.QUERY)
-  // Medusa's own order routes leave out a draft the operator makes in Admin, and so does the view.
-  const { data } = await query.graph({
-    entity: "order",
-    fields: [...ORDER_FIELDS],
-    filters: { ...filters, is_draft_order: false },
-  })
-  const order = data[0] as OrderRow | undefined
-  if (!order) return null
+  const { orders } = await readOrderViews(scope, filters)
+  return orders[0]?.order ?? null
+}
+
+/** An order as ORDER_FIELDS reads it, shaped into its view. */
+function viewOf(order: OrderRow): OrderViewDTO {
   const { email, shipping_address: address } = order
   // The store's checkout gives every order both, so an order without one is a fault to see.
   if (!email || !address) {

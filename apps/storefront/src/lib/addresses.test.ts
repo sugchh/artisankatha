@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest"
 
 import {
   addressBody,
-  // @ts-expect-error slice 56: the account's Addresses page names no address to delete yet
   deleteLabel,
   sameAddress,
   savedAddresses,
@@ -74,7 +73,7 @@ describe("savedAddresses", () => {
   })
 })
 
-describe.skip("slice 56: deleteLabel, for the Addresses page", () => {
+describe("deleteLabel", () => {
   it("names the address by its first line and its city", () => {
     expect(deleteLabel(priya)).toBe("Delete the address at Flat 4B, Rosewood Apartments, Kolkata")
   })

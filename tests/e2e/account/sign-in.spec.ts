@@ -121,7 +121,7 @@ test("A session Medusa refuses goes through /login/ended to Sign in, which says 
   await main.getByLabel("Password", { exact: true }).fill(shopper.password)
   await main.getByRole("button", { name: "Sign in" }).click()
   await expect(page).toHaveURL("/account")
-  await expectPageHeading(page, "Your account")
+  await expectPageHeading(page, "Your orders")
 })
 
 // Lesson 87's way back failed here: Next.js's router replayed the account's old redirect once Sign
@@ -140,7 +140,7 @@ test("A shopper who opens the account signed out comes back to it once signed in
   await main.getByRole("button", { name: "Sign in" }).click()
 
   await expect(page).toHaveURL("/account")
-  await expectPageHeading(page, "Your account")
+  await expectPageHeading(page, "Your orders")
 })
 
 test("A signed-in shopper never sees Sign in or Create an account: each goes on to the page asked for, or to the account", async ({
@@ -168,7 +168,7 @@ test("A signed-in shopper never sees Sign in or Create an account: each goes on 
   await expect(page).toHaveURL("/account")
   await page.goBack()
   await expect(page).toHaveURL("/account")
-  await expectPageHeading(page, "Your account")
+  await expectPageHeading(page, "Your orders")
 
   const ways = [
     ["/login", "/account"],
@@ -198,7 +198,15 @@ test("After Sign out, Sign in and Create an account show their forms again, thou
   await page.goto("/forgot-password")
   await main.getByRole("link", { name: "Back to sign in" }).click()
   await expect(page).toHaveURL("/account")
-  await main.getByRole("button", { name: "Sign out" }).click()
+  // Below 1,440 px Sign out ends Your details (ADR 0136), reached in the page, as Sign in was.
+  await page
+    .getByRole("navigation", { name: "Your account" })
+    .getByRole("link", { name: "Your details" })
+    .click()
+  await main
+    .getByRole("region", { name: "Sign out" })
+    .getByRole("button", { name: "Sign out" })
+    .click()
   await expect(page).toHaveURL("/")
 
   await page.getByRole("banner").getByRole("link", { name: "Sign in", exact: true }).click()

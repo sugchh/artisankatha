@@ -16,16 +16,11 @@ import {
   saveNewPassword,
   signInWithPassword,
 } from "@/lib/password"
-// @ts-expect-error slice 56: there are no account details yet
-import { readAccount } from "@/lib/data/account"
-// @ts-expect-error slice 56: there are no account details yet
-import { readForAccount } from "@/lib/data/account"
+import { readAccount, readForAccount } from "@/lib/data/account"
 import { reportFailure } from "@/lib/report"
 import { moveBagToCustomer } from "@/lib/sign-in"
 
-import { requestReset, saveResetPassword, signIn } from "./password"
-// @ts-expect-error slice 56: Details has no Change password yet
-import { changePassword } from "./password"
+import { changePassword, requestReset, saveResetPassword, signIn } from "./password"
 
 // Sign in, Forgot and Reset's server actions (04 E.4.10, D.7, TMA.3;
 // ADR-226, ADR-230) with the Medusa calls and the cookies stubbed: the email
@@ -39,9 +34,9 @@ import { changePassword } from "./password"
 // The old file comes whole (ADR 0092). Sign in's cases run, the one for a sign-in that names no
 // account with this store's meaning: a Register that stopped halfway. Since lesson 118 Forgot's
 // and Reset's run (ADR 0131), and since lesson 120 the two that send the security check's token
-// (ADR 0135). Change password waits for the account's Details (slice 56). The store's own cases
-// read Medusa's own words for a wrong password, keep no email longer than any account's, and send
-// an empty token from a Forgot that shows no security check.
+// (ADR 0135), and since lesson 121 Change password's on Your details (ADR 0136). The store's own
+// cases read Medusa's own words for a wrong password, keep no email longer than any account's,
+// and send an empty token from a Forgot that shows no security check.
 
 // The action reads Medusa's refusals through the request wrapper, which is server-only.
 vi.mock("server-only", () => ({}))
@@ -200,7 +195,6 @@ describe("requestReset", () => {
 
 describe("changePassword", () => {
   beforeEach(() => {
-    // @ts-expect-error slice 56: there are no account details yet
     vi.mocked(readForAccount).mockImplementation(async (_here, read) =>
       read({ token: "jwt.customer", customerId: "cus_1" })
     )
@@ -214,7 +208,7 @@ describe("changePassword", () => {
     })
   })
 
-  it.skip("slice 56: asks for the link for the account's own email, never the form's, and says it went", async () => {
+  it("asks for the link for the account's own email, never the form's, and says it went", async () => {
     const path = await redirectOf(
       changePassword(form({ email: "someone@example.com", turnstile_token: "turnstile-token" }))
     )
@@ -227,7 +221,7 @@ describe("changePassword", () => {
     expect(path).toBe("/account/details?password=sent")
   })
 
-  it.skip("slice 56: comes back to Details with Forgot's reasons for a refused request", async () => {
+  it("comes back to Details with Forgot's reasons for a refused request", async () => {
     vi.mocked(requestPasswordReset).mockRejectedValueOnce(
       refusal(403, customerMessage("turnstile_failed"))
     )

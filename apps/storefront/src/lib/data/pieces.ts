@@ -4,6 +4,7 @@ import {
   CATALOG_VALUE_MAX,
   CatalogProductResponse,
   CatalogResult,
+  STORE_FIELDS,
   istDate,
   type AvailabilityState,
   type IsoDate,
@@ -52,7 +53,8 @@ export async function regionId(): Promise<string> {
   "use cache"
   cacheLife("hours")
   cacheTag(CACHE_TAGS.settings)
-  const { regions } = await readStore(RegionList, storePath`/store/regions`, { fields: "id" })
+  const fields = STORE_FIELDS.regions.join(",")
+  const { regions } = await readStore(RegionList, storePath`/store/regions`, { fields })
   const region = regions[0]
   if (!region) {
     throw new Error("The backend has no region. Run setup-store.ts in apps/backend.")

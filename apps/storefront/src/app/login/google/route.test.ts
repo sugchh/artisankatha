@@ -11,9 +11,8 @@ import { GET } from "./route"
 // kept in this browser's cookie beside the safe path back and the run's
 // intent, a sign-in or Your details' Connect Google (ADR-325).
 //
-// The old file comes whole (ADR 0134). Its cookie holds no intent until Connect Google comes with
-// Your details (slice 56, lesson 121), so the sign-in cases expect none, and the two cases of a
-// connect run wait.
+// The old file comes whole (ADR 0134). Since Connect Google came with Your details (lesson 121, ADR
+// 0136) its cases run as the old store wrote them.
 
 vi.mock("@/lib/medusa/cookies", () => ({ writeGoogleSignIn: vi.fn() }))
 vi.mock("@/lib/report", () => ({ reportFailure: vi.fn() }))
@@ -37,6 +36,7 @@ describe("GET /login/google", () => {
     expect(writeGoogleSignIn).toHaveBeenCalledWith({
       state: "s1",
       returnTo: "/checkout",
+      intent: "sign-in",
     })
     expect(response.status).toBe(303)
     expect(response.headers.get("location")).toBe(GOOGLE)
@@ -49,10 +49,11 @@ describe("GET /login/google", () => {
     expect(writeGoogleSignIn).toHaveBeenCalledWith({
       state: "s1",
       returnTo: "/account",
+      intent: "sign-in",
     })
   })
 
-  it.skip("slice 56: starts Connect Google as a connect run that returns to Your details, whatever path it names", async () => {
+  it("starts Connect Google as a connect run that returns to Your details, whatever path it names", async () => {
     const response = await get("?intent=connect&next=%2Fcheckout")
 
     expect(writeGoogleSignIn).toHaveBeenCalledWith({
@@ -74,7 +75,7 @@ describe("GET /login/google", () => {
     expect(response.headers.get("location")).toBe("/login?error=google")
   })
 
-  it.skip("slice 56: goes back to Your details with its line when a connect run cannot start", async () => {
+  it("goes back to Your details with its line when a connect run cannot start", async () => {
     start.mockRejectedValue(new Error("backend down"))
 
     const response = await get("?intent=connect")

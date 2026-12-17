@@ -116,6 +116,32 @@ function generateResetToken(
 /** Medusa's own life for a reset token, which its token row keeps too. */
 const RESET_TOKEN_SECONDS = 15 * 60
 
+/**
+ * When the account's password was last saved, as its password sign-in keeps it: the token's own
+ * sign-in's, or, for a token from another way in, such as Google, the password sign-in of the
+ * account the token names. Undefined for an account without a password.
+ */
+async function passwordSavedAt(
+  container: MedusaContainer,
+  identityId: string,
+  customerId: string
+): Promise<unknown> {
+  const auth = container.resolve(Modules.AUTH)
+  const [own] = await auth.listProviderIdentities(
+    { auth_identity_id: identityId },
+    { select: ["provider", "provider_metadata"] }
+  )
+  if (!own || own.provider === "emailpass") return own?.provider_metadata?.password_updated_at
+  const identities = await auth.listAuthIdentities(
+    { app_metadata: { customer_id: customerId } },
+    { relations: ["provider_identities"] }
+  )
+  const login = identities
+    .flatMap((identity) => identity.provider_identities ?? [])
+    .find((each) => each.provider === "emailpass")
+  return login?.provider_metadata?.password_updated_at
+}
+
 /** A shopper's token as Medusa signed it: whose it is, and when it was issued. */
 type CustomerClaims = Readonly<{
   actor_type?: unknown
@@ -127,9 +153,10 @@ type CustomerClaims = Readonly<{
 /**
  * On every Store route: a shopper's token issued before the account's password was last saved
  * answers 401, so a password link signs the account out everywhere (ADR 0131), and the storefront
- * sends the shopper to Sign in. The token is read here as Medusa reads it, whichever runs first; a
- * request without a shopper's token, or with one that names no account yet, passes untouched.
- * Medusa keeps the time on the sign-in's own row, which no Store route writes.
+ * sends the shopper to Sign in. That holds for a Google sign-in joined to the account too (ADR
+ * 0136). The token is read here as Medusa reads it, whichever runs first; a request without a
+ * shopper's token, or with one that names no account yet, passes untouched. Medusa keeps the time
+ * on the password sign-in's own row, which no Store route writes.
  */
 export async function refuseTokensBeforeReset(
   req: MedusaRequest,
@@ -137,14 +164,9 @@ export async function refuseTokensBeforeReset(
   next: MedusaNextFunction
 ) {
   const claims = bearerClaims(req) as CustomerClaims | null
-  if (!claims?.actor_id || typeof claims.auth_identity_id !== "string") return next()
-  const [login] = await req.scope
-    .resolve(Modules.AUTH)
-    .listProviderIdentities(
-      { provider: "emailpass", auth_identity_id: claims.auth_identity_id },
-      { select: ["provider_metadata"] }
-    )
-  const savedAt = login?.provider_metadata?.password_updated_at
+  if (typeof claims?.actor_id !== "string" || !claims.actor_id) return next()
+  if (typeof claims.auth_identity_id !== "string") return next()
+  const savedAt = await passwordSavedAt(req.scope, claims.auth_identity_id, claims.actor_id)
   if (
     typeof savedAt === "string" &&
     Number(claims.iat ?? 0) < Math.floor(Date.parse(savedAt) / 1000)

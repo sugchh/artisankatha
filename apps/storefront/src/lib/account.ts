@@ -42,10 +42,14 @@ const Claims = z.object({ actor_type: z.string(), actor_id: z.string(), exp: z.n
 
 export type TokenClaims = z.infer<typeof Claims>
 
+/** What a token carries, read and not checked. Throws for a text that isn't a token. */
+export function tokenPayload(token: string): unknown {
+  return JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"))
+}
+
 /** A token's claims, read and not checked. Throws for a text that isn't one of Medusa's tokens. */
 export function claimsOf(token: string): TokenClaims {
-  const payload = Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8")
-  return Claims.parse(JSON.parse(payload))
+  return Claims.parse(tokenPayload(token))
 }
 
 /** The customer a token's claims name, or null when they name none, as before an account exists. */

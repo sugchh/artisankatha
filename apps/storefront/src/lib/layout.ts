@@ -95,3 +95,18 @@ export const summaryColumns = "lg:flex lg:flex-wrap lg:gap-x-[calc(100%/12+1.625
 export const summaryMainColumn =
   "max-w-measure lg:max-w-full lg:min-w-0 lg:flex-[0_1_max(700%/12-0.625rem,(17rem-100%/3)*999)]"
 export const summarySideColumn = "mt-10 max-w-measure lg:mt-0 lg:max-w-none lg:min-w-0 lg:flex-1"
+
+/**
+ * A card on the account's pages (an order, a saved address, a way to sign in): a 1 px jute edge on
+ * cotton.
+ */
+export const card = "rounded-md border-1 border-jute bg-cotton p-5 md:px-6"
+
+/**
+ * A form's end with a Cancel: below 768 px the main button across the form and Cancel centred 12 px
+ * under it; from 768 px Cancel 8 px after it on its row. An address's form and Change password.
+ */
+export const formEnd = "flex flex-col items-center gap-3 md:flex-row md:gap-2"
+
+/** A checkbox with its words, the whole 44 px row the target: an address's default box. */
+export const checkRow = "flex min-h-11 cursor-pointer items-center gap-3 text-body text-kajal"

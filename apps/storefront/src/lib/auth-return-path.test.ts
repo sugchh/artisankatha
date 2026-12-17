@@ -16,7 +16,8 @@ import {
 // Where Sign in and Register return to, and the paths that carry it (ADR 0088, ADR 0092). The old
 // auth-return-path.test.ts comes whole: safeReturnPath, Register's refused path, Sign in's way
 // back and the checkout's link run, and Google's paths since lesson 119 (ADR 0134). The way through
-// /login/ended is the store's own (ADR 0094).
+// /login/ended is the store's own (ADR 0094), and so are Connect Google's paths (ADR 0136), which
+// the old file never called.
 
 describe("safeReturnPath", () => {
   it("keeps a path on this site, with its query and fragment", () => {

@@ -68,23 +68,53 @@ export async function underEmailLock<T>(
 const EMAIL_LOCK_SECONDS = 10
 
 /**
- * The claims of a request's bearer token for a kind of account, its signature and expiry checked as
- * Medusa checks them, or null for none. A middleware reads it here whether or not Medusa's own
- * check on the route has run yet.
+ * The claims of a token for a kind of account, from an Authorization header's value, its signature
+ * and expiry checked as Medusa's own check on a route checks them, or null for none.
  */
-export function bearerClaims(
-  req: Pick<MedusaRequest, "headers" | "scope">,
+export function tokenClaims(
+  container: MedusaContainer,
+  authorization: string | undefined,
   actorType = "customer"
 ): Readonly<Record<string, unknown>> | null {
-  const { http } = req.scope.resolve(ContainerRegistrationKeys.CONFIG_MODULE).projectConfig
+  const { http } = container.resolve(ContainerRegistrationKeys.CONFIG_MODULE).projectConfig
   return getAuthContextFromJwtToken(
-    req.headers.authorization,
+    authorization,
     http.jwtSecret as string,
     ["bearer"],
     [actorType],
     http.jwtPublicKey,
     http.jwtVerifyOptions ?? http.jwtOptions
   ) as Readonly<Record<string, unknown>> | null
+}
+
+/**
+ * The claims of a request's bearer token for a kind of account, or null for none. A middleware
+ * reads it here whether or not Medusa's own check on the route has run yet.
+ */
+export function bearerClaims(
+  req: Pick<MedusaRequest, "headers" | "scope">,
+  actorType = "customer"
+): Readonly<Record<string, unknown>> | null {
+  return tokenClaims(req.scope, req.headers.authorization, actorType)
+}
+
+/**
+ * The providers of every sign-in that names a customer. A password sign-in and a Google sign-in
+ * that joined it are separate sign-ins, each naming the customer (ADR 0134).
+ */
+export async function signInProvidersOf(
+  container: MedusaContainer,
+  customerId: string
+): Promise<string[]> {
+  const identities = await container
+    .resolve(Modules.AUTH)
+    .listAuthIdentities(
+      { app_metadata: { customer_id: customerId } },
+      { relations: ["provider_identities"] }
+    )
+  return identities.flatMap((identity) =>
+    (identity.provider_identities ?? []).map((each) => each.provider)
+  )
 }
 
 /** The email a sign-in registered with: its emailpass login's own, or undefined for none. */

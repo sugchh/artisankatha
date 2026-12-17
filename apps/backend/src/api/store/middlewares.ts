@@ -1,5 +1,13 @@
-import { CatalogQuery, PaymentAttemptBody, PincodeQuery } from "@artisankatha/shared"
 import {
+  AccountOrdersQuery,
+  CatalogQuery,
+  GoogleConnectBody,
+  PaymentAttemptBody,
+  PincodeQuery,
+  STORE_FIELDS,
+} from "@artisankatha/shared"
+import {
+  allowFields,
   validateAndTransformBody,
   validateAndTransformQuery,
   type MiddlewareRoute,
@@ -30,15 +38,29 @@ import { requireCashSessionTurnstile, requireCodTurnstile } from "../../lib/turn
 // id where the route's handler does, the delivery check's in its query alone. A payment doesn't
 // start while ordering is paused (ADR 0126), nor for a bag whose PIN code no courier serves. A
 // shopper's token issued before the account's password was saved is refused on every route (ADR
-// 0131).
+// 0131). Medusa's own cart routes allow every cart path the storefront reads but the delivery
+// address's metadata, which holds the landmark, so they allow the shared list (ADR 0136). The
+// account's page of orders checks its query against the shared schema, and Connect Google its body,
+// after the shopper's address counts the press.
 export const storeMiddlewares: MiddlewareRoute[] = [
   { matcher: "/store", middlewares: [refuseTokensBeforeReset] },
+  { matcher: "/store/carts", middlewares: [allowFields([...STORE_FIELDS.carts])] },
   { matcher: "/store/carts/:id", middlewares: [refuseOthersCarts((req) => req.params.id)] },
   { matcher: "/store/orders/:id", middlewares: [refuseOthersOrders] },
   {
     matcher: "/store/catalog",
     method: ["GET"],
     middlewares: [validateAndTransformQuery(CatalogQuery, {})],
+  },
+  {
+    matcher: "/store/customers/me/orders",
+    method: ["GET"],
+    middlewares: [validateAndTransformQuery(AccountOrdersQuery, {})],
+  },
+  {
+    matcher: "/store/customers/me/google",
+    method: ["POST"],
+    middlewares: [rateLimitByIp("google_connect:ip"), validateAndTransformBody(GoogleConnectBody)],
   },
   {
     matcher: "/store/pincodes/:pincode",

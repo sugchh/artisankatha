@@ -74,7 +74,7 @@ test("a shopper registers, fills the bag and pays in cash", async ({ page }, tes
   await expectPage(page, "Check your email")
   await field(page, "Code").fill(await codeFor(email))
   await page.getByRole("button", { name: "Confirm email" }).click()
-  await expectPage(page, "Your account")
+  await expectPage(page, "Your orders")
   // Signed in, the header shows the first name's initial where Sign in stood.
   const account = page.getByRole("banner").getByRole("link", { name: "Account", exact: true })
   await expect(account).toHaveText("A", { useInnerText: true })

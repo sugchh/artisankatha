@@ -237,6 +237,7 @@ export {
   freeDeliveryFrom,
   freePickupWithin,
   registeredAddressLines,
+  returnLastDay,
   whatsAppHref,
   type Business,
 } from "./business"
@@ -263,6 +264,7 @@ export {
   type PaymentProvider,
 } from "./payment"
 export {
+  DELIVERY_DATE_TO_FOLLOW,
   DISPATCH_WEEK,
   addCalendarDays,
   calendarDaysBetween,
@@ -297,6 +299,20 @@ export {
   type OrderViewItemDTO,
   type OrderViewStepDTO,
 } from "./contracts/order-view"
+export {
+  ACCOUNT_ORDERS_PAGE_SIZE,
+  AccountOrdersQuery,
+  AccountOrdersResponse,
+  GoogleConnectBody,
+  SignInMethodsResponse,
+  toSignInMethodsDto,
+  type AccountOrderDTO,
+  type AccountOrdersDTO,
+  type AccountOrdersQueryInput,
+  type GoogleConnectBodyInput,
+  type SignInMethodsDTO,
+} from "./contracts/customers"
+export { STORE_FIELDS } from "./store-fields"
 export {
   CATALOG_FACET_PHOTOS,
   CATALOG_FACET_VALUES_MAX,

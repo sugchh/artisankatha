@@ -1,22 +1,37 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { readAccount } from "@/lib/data/account"
 import { readCart } from "@/lib/data/bag"
 import { clearCartId } from "@/lib/medusa/cookies"
 
-import { moveBagToCustomer } from "./sign-in"
+import { connectGoogle, moveBagToCustomer } from "./sign-in"
 
-// Moving the bag at sign-in, the store's own cases (ADR 0092, ADR 0098). The cart's read, the
-// cookie and the SDK are stubbed.
+// Moving the bag at sign-in, and Connect Google's check of the email, the store's own cases (ADR
+// 0092, ADR 0098, ADR 0136). The cart's read, the account's read, the cookie and the SDK are
+// stubbed.
 
 const transferCart = vi.fn()
+const callback = vi.fn()
+const fetch = vi.fn()
 
 vi.mock("server-only", () => ({}))
+// The shopper's address, as the edge names it, goes to the backend's limit on tries.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ "x-ak-edge-ip": "203.0.113.7" }),
+}))
+vi.mock("@/lib/data/account", () => ({ readAccount: vi.fn() }))
 vi.mock("@/lib/data/bag", () => ({ readCart: vi.fn() }))
 vi.mock("@/lib/medusa/cookies", () => ({ clearCartId: vi.fn() }))
-vi.mock("@/lib/medusa/sdk", () => ({ medusa: () => ({ store: { cart: { transferCart } } }) }))
+vi.mock("@/lib/medusa/sdk", () => ({
+  medusa: () => ({ auth: { callback }, client: { fetch }, store: { cart: { transferCart } } }),
+}))
 
 const TOKEN = "header.claims.signature"
 const BEARER = { authorization: `Bearer ${TOKEN}` }
+
+/** A token as Medusa signs it, its claims readable; the signature is the backend's to check. */
+const tokenOf = (claims: object) =>
+  `header.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.signature`
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -41,5 +56,51 @@ describe("moveBagToCustomer", () => {
 
     expect(transferCart).not.toHaveBeenCalled()
     expect(clearCartId).toHaveBeenCalled()
+  })
+})
+
+describe("connectGoogle", () => {
+  const session = { token: "session-token", customerId: "cus_priya" }
+
+  beforeEach(() => {
+    vi.mocked(readAccount).mockResolvedValue({
+      email: "Priya.Sen@example.com",
+      first_name: "Priya",
+      last_name: "Sen",
+      name: "Priya Sen",
+      phone: null,
+      addresses: [],
+    })
+  })
+
+  it("sends the Google sign-in's token to the store's route with the session, for the account's own email in any case", async () => {
+    const google = tokenOf({ user_metadata: { email: " PRIYA.SEN@example.com" } })
+    callback.mockResolvedValueOnce(google)
+
+    expect(await connectGoogle("the-code", "the-state", session)).toBe("connected")
+    expect(fetch).toHaveBeenCalledWith("/store/customers/me/google", {
+      method: "POST",
+      headers: { "x-ak-client-ip": "203.0.113.7", authorization: "Bearer session-token" },
+      body: { token: google },
+    })
+  })
+
+  it("throws, making no call, for a token that carries no email or one that isn't a token", async () => {
+    callback.mockResolvedValueOnce(tokenOf({ user_metadata: {} }))
+    await expect(connectGoogle("the-code", "the-state", session)).rejects.toThrow()
+
+    callback.mockResolvedValueOnce("not-a-token")
+    await expect(connectGoogle("the-code", "the-state", session)).rejects.toThrow()
+
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it("throws when Medusa answers the code with no token, so the caller says the run failed", async () => {
+    callback.mockResolvedValueOnce({ location: "https://accounts.google.com/" })
+
+    await expect(connectGoogle("the-code", "the-state", session)).rejects.toThrow(
+      "google_sign_in_answered_without_token"
+    )
+    expect(fetch).not.toHaveBeenCalled()
   })
 })

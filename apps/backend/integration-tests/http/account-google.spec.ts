@@ -7,8 +7,8 @@ import { CLIENT_IP_HEADER, EMAIL_CODE, TURNSTILE_TOKEN_HEADER } from "@artisanka
 
 import { setupStore } from "../../src/scripts/setup-store"
 import { createOperator } from "../helpers/admin"
-import { codeIn, inbox } from "../helpers/ses"
-import { accountHolder } from "../helpers/shopper"
+import { codeIn, eventually, inbox } from "../helpers/ses"
+import { accountHolder, clientIp } from "../helpers/shopper"
 import { PASSING_TOKEN } from "../helpers/turnstile"
 import {
   googleAccount,
@@ -323,6 +323,167 @@ medusaIntegrationTestRunner({
           expect(answer.status).toBeGreaterThanOrEqual(400)
           expect(answer.data.location).toBeUndefined()
         }
+      })
+    })
+
+    // Connect Google on Your details (ADR 0136): the store's own route joins the Google sign-in the
+    // shopper just made to the signed-in account, when Google's verified email is the account's own,
+    // whoever hosts the address. Sign in's own Google path keeps its Gmail rule above.
+    describe("connecting Google to a signed-in account", () => {
+      let container: MedusaContainer
+      let headers: Record<string, string>
+      let google: GoogleFake
+
+      const JOINED = "You can now sign in with Google"
+
+      /** Google's sign-in as the storefront's callback makes it: the token Medusa answers for it. */
+      async function googleToken(account: GoogleClaims): Promise<string> {
+        const started = await api.post("/auth/customer/google", {}, { headers })
+        const state = String(new URL(started.data.location).searchParams.get("state"))
+        const { status, data } = await api.post(
+          `/auth/customer/google/callback?code=${googleCode(account)}&state=${state}`,
+          {},
+          { headers }
+        )
+        expect(status).toBe(200)
+        return data.token
+      }
+
+      /** Connect Google as Your details sends it: the session, the shopper's address, the token. */
+      const connect = (session: Record<string, string>, token: string) =>
+        api.post(
+          "/store/customers/me/google",
+          { token },
+          {
+            headers: { ...headers, ...session, [CLIENT_IP_HEADER]: clientIp() },
+            validateStatus: () => true,
+          }
+        )
+
+      const customerOf = async (session: Record<string, string>) =>
+        (await api.get("/store/customers/me", { headers: { ...headers, ...session } })).data
+          .customer as { id: string; email: string }
+
+      /** The join's notices an address took. */
+      const notices = async (email: string) =>
+        (await inbox(email)).filter(({ subject }) => subject === JOINED)
+
+      const googleSignIns = (account: GoogleClaims) =>
+        container
+          .resolve(Modules.AUTH)
+          .listProviderIdentities(
+            { provider: "google", entity_id: account.sub },
+            { relations: ["auth_identity"] }
+          )
+
+      beforeAll(async () => {
+        container = getContainer()
+        google = reachGoogleFake()
+        const { publishableKey } = await setupStore(container)
+        headers = { "x-publishable-api-key": String(publishableKey) }
+      })
+
+      afterAll(() => google.restore())
+
+      it("joins the Google sign-in to the account when its verified email is the account's, on an address Google doesn't host, and says so by email", async () => {
+        const email = `connect-${Date.now()}@example.com`
+        const session = await accountHolder(api, headers, email)
+        const { id } = await customerOf(session)
+        const account = googleAccount({ email })
+
+        const answer = await connect(session, await googleToken(account))
+
+        expect(answer.status).toBe(200)
+        expect(answer.data).toEqual({ sign_in_methods: { google: true, password: true } })
+        const [joined] = await googleSignIns(account)
+        expect(joined?.auth_identity?.app_metadata).toMatchObject({ customer_id: id })
+        // Google's sign-in now comes back signed in to the account.
+        expect(claimsOf(await googleToken(account)).actor_id).toBe(id)
+        await eventually(async () => (await notices(email)).length === 1)
+        expect(await container.resolve(Modules.CUSTOMER).listCustomers({ email })).toHaveLength(1)
+      })
+
+      it("refuses a Google sign-in whose email isn't the account's, and joins nothing", async () => {
+        const email = `connect-other-${Date.now()}@example.com`
+        const session = await accountHolder(api, headers, email)
+        const account = googleAccount({ email: `someone-else-${Date.now()}@example.com` })
+
+        const answer = await connect(session, await googleToken(account))
+
+        expect(answer.status).toBe(400)
+        expect(answer.data).toMatchObject({ type: "invalid_data" })
+        const [kept] = await googleSignIns(account)
+        expect(kept?.auth_identity?.app_metadata?.customer_id).toBeUndefined()
+        expect(await notices(email)).toEqual([])
+        expect(await notices(account.email)).toEqual([])
+      })
+
+      it("refuses a request without a session, which the same press with the session passes", async () => {
+        const email = `connect-session-${Date.now()}@example.com`
+        const session = await accountHolder(api, headers, email)
+        const account = googleAccount({ email })
+        const token = await googleToken(account)
+
+        const answer = await connect({}, token)
+
+        expect(answer.status).toBe(401)
+        const [kept] = await googleSignIns(account)
+        expect(kept?.auth_identity?.app_metadata?.customer_id).toBeUndefined()
+        expect((await connect(session, token)).status).toBe(200)
+      })
+
+      it("refuses a token that isn't a Google sign-in: the account's own session, or one nobody signed", async () => {
+        const email = `connect-token-${Date.now()}@example.com`
+        const session = await accountHolder(api, headers, email)
+        const own = session.authorization!.replace(/^Bearer /, "")
+        const [head, claims] = own.split(".")
+        const unsigned = `${head}.${claims}.not-medusas-signature`
+
+        const answers = await Promise.all([own, unsigned].map((token) => connect(session, token)))
+
+        expect(answers.map(({ status }) => status)).toEqual([400, 400])
+        const methods = await api.get("/store/customers/me/sign-in-methods", {
+          headers: { ...headers, ...session },
+        })
+        expect(methods.data).toEqual({ sign_in_methods: { google: false, password: true } })
+      })
+
+      it("answers a second press for a sign-in that already names the account the same, with no second email", async () => {
+        const email = `connect-again-${Date.now()}@example.com`
+        const session = await accountHolder(api, headers, email)
+        const token = await googleToken(googleAccount({ email }))
+        expect((await connect(session, token)).status).toBe(200)
+        await eventually(async () => (await notices(email)).length === 1)
+
+        const again = await connect(session, token)
+
+        expect(again.status).toBe(200)
+        expect(again.data).toEqual({ sign_in_methods: { google: true, password: true } })
+        // The notice's send has had its time: still the one.
+        await new Promise((resolve) => setTimeout(resolve, 1_000))
+        expect(await notices(email)).toHaveLength(1)
+      })
+
+      it("signs a joined Google sign-in's session out once the account's password is saved, as it does a password session's (ADR 0131)", async () => {
+        const email = `connect-reset-${Date.now()}@example.com`
+        const session = await accountHolder(api, headers, email)
+        const account = googleAccount({ email })
+        expect((await connect(session, await googleToken(account))).status).toBe(200)
+        const asGoogle = {
+          headers: { ...headers, authorization: `Bearer ${await googleToken(account)}` },
+          validateStatus: () => true,
+        }
+        expect((await api.get("/store/customers/me", asGoogle)).status).toBe(200)
+
+        // Whole seconds: the cut-off is a second after the token was issued. Medusa's own save of a
+        // password, as the reset link's save makes it, records the time.
+        await new Promise((resolve) => setTimeout(resolve, 1_100))
+        await container
+          .resolve(Modules.AUTH)
+          .updateProvider("emailpass", { entity_id: email, password: "brass-kettle-monsoon" })
+
+        expect((await api.get("/store/customers/me", asGoogle)).status).toBe(401)
+        expect((await api.get("/store/customers/me/orders", asGoogle)).status).toBe(401)
       })
     })
   },

@@ -12,6 +12,8 @@ import { redirect } from "next/navigation"
 import { field } from "@/lib/account"
 import type { GuardCode } from "@/lib/action-state"
 import { safeReturnPath, signInRefusedPath } from "@/lib/auth-return-path"
+import { readAccount, readForAccount } from "@/lib/data/account"
+import { DETAILS_PATH, passwordStepPath } from "@/lib/details-form"
 import {
   clearResetToken,
   clearTypedEmail,
@@ -43,9 +45,10 @@ import { moveBagToCustomer } from "@/lib/sign-in"
 // typed in its cookie first, so a refused form and Forgot's answer come back with it. Each refusal
 // goes back to its page by its key; a failure that nobody refused on purpose is reported first. A
 // sign-in keeps the session, moves an open bag to the customer and returns to where it started.
-// Forgot gives one answer whatever the email. Reset checks the shared rule for the link's email
-// before the backend spends the link, saves the password, which signs the account out everywhere,
-// and signs the shopper in on this device with it.
+// Forgot gives one answer whatever the email. Your details' Change password makes the same request
+// for the account's own email, and comes back to Your details (ADR 0136). Reset checks the shared
+// rule for the link's email before the backend spends the link, saves the password, which signs
+// the account out everywhere, and signs the shopper in on this device with it.
 
 /** Sign in's form as read: the email as every call to Medusa has it, the password as typed. */
 type SignInForm = Readonly<{ email: string; password: string; next: string }>
@@ -127,15 +130,20 @@ function forgotRefusal(error: unknown): ForgotRefusal {
   return "failed"
 }
 
-/** Where a request for a link goes: the one answer, or back to Forgot with its refusal. */
-async function pathAfterRequest(email: string, turnstileToken: string): Promise<string> {
-  if (!isEmail(email)) return forgotPath("email_invalid")
+/** Asks the backend for a password link: why it was refused, or `sent` once it went. */
+async function requestLink(email: string, turnstileToken: string): Promise<ForgotRefusal | "sent"> {
   try {
     await requestPasswordReset({ email, turnstileToken })
   } catch (error) {
-    return forgotPath(forgotRefusal(error))
+    return forgotRefusal(error)
   }
-  return forgotPath("sent")
+  return "sent"
+}
+
+/** Where a request for a link goes: the one answer, or back to Forgot with its refusal. */
+async function pathAfterRequest(email: string, turnstileToken: string): Promise<string> {
+  if (!isEmail(email)) return forgotPath("email_invalid")
+  return forgotPath(await requestLink(email, turnstileToken))
 }
 
 /** Send the link: the form on /forgot-password. */
@@ -144,6 +152,15 @@ export async function requestReset(formData: FormData): Promise<void> {
   if (email.length <= EMAIL_MAX) await writeTypedEmail(email)
   // The security check's token, empty where the page shows no check (ADR 0135).
   redirect(await pathAfterRequest(email, field(formData, "turnstile_token")))
+}
+
+/**
+ * Change password: the Password row on Your details posts the security check's token. The link goes
+ * to the account's own email, never one the form names.
+ */
+export async function changePassword(formData: FormData): Promise<void> {
+  const { email } = await readForAccount(DETAILS_PATH, readAccount)
+  redirect(passwordStepPath(await requestLink(email, field(formData, "turnstile_token"))))
 }
 
 /** Where a new password goes: the account signed in on this device, or back to Reset. */
