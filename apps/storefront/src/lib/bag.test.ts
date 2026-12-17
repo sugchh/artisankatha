@@ -2,11 +2,13 @@ import { toPaise } from "@artisankatha/shared"
 import { describe, expect, it } from "vitest"
 
 import type { Delivery } from "@/lib/delivery"
-import type { PieceDetail } from "@/lib/piece"
+import type { LiveAvailability, PieceDetail } from "@/lib/piece"
 
 import {
+  HOLD_NOTE,
   askedQuantity,
   bagChange,
+  bagPromises,
   buyRow,
   cashRefusal,
   cartCookie,
@@ -23,6 +25,18 @@ import {
 
 /** A one-variant piece's one option value, as Medusa names it. */
 const STANDARD = [{ title: "Variant", value: "Standard" }]
+
+/**
+ * A variant as the availability route answers it from a count: in stock while some are left, sold
+ * out at none; no read at all for null, as for a variant nothing caps (ADR 0137).
+ */
+const counted = (available: number | null): LiveAvailability | null =>
+  available === null
+    ? null
+    : { state: available > 0 ? "in_stock" : "sold_out", available_quantity: available }
+
+/** A variant whose last pieces other shoppers are paying for. */
+const RESERVED: LiveAvailability = { state: "temporarily_reserved", available_quantity: 0 }
 
 describe("cartCookie", () => {
   it("is hidden from scripts, stays on this site and lasts 30 days", () => {
@@ -235,38 +249,49 @@ describe("quantityChoice", () => {
   })
 })
 
-// The store's own cases for a piece's buy row (ADR 0114): its quantity, View bag, and none at
-// nought, read from the stall's count at this request.
+// The store's own cases for a piece's buy row (ADR 0114): its quantity, View bag, none at nought,
+// and one turned off while other shoppers hold the last pieces, read from the variant's state at
+// this request (ADR 0137).
 describe("buyRow", () => {
-  const live = (available: number | null) => new Map([["variant_1", available]])
+  const live = (available: number) => new Map([["variant_1", counted(available)!]])
 
   it("offers a batch's quantity, and View bag once the bag holds what is available", () => {
     expect(buyRow(null, "variant_1", "small_batch", live(3))).toEqual({
+      kind: "add",
       holdsAll: false,
       choice: { max: 3, note: null, limit: "No more available" },
       oneAtATime: false,
     })
     const held = bagOf({ variant_id: "variant_1", quantity: 3 })
-    expect(buyRow(held, "variant_1", "small_batch", live(3))?.holdsAll).toBe(true)
+    expect(buyRow(held, "variant_1", "small_batch", live(3))).toMatchObject({ holdsAll: true })
   })
 
   it("takes a made-to-order piece one at a time, and says View bag once the bag holds it", () => {
     expect(buyRow(null, "variant_1", "made_to_order", live(5))).toEqual({
+      kind: "add",
       holdsAll: false,
       choice: null,
       oneAtATime: true,
     })
     const held = bagOf({ variant_id: "variant_1", quantity: 1 })
-    expect(buyRow(held, "variant_1", "made_to_order", live(5))?.holdsAll).toBe(true)
+    expect(buyRow(held, "variant_1", "made_to_order", live(5))).toMatchObject({ holdsAll: true })
   })
 
   it("draws none at nought, and keeps Add to bag, one press at a time, when the count couldn't be read", () => {
     expect(buyRow(null, "variant_1", "small_batch", live(0))).toBeNull()
     expect(buyRow(null, "variant_1", "small_batch", new Map())).toEqual({
+      kind: "add",
       holdsAll: false,
       choice: null,
       oneAtATime: false,
     })
+  })
+
+  it("turns the row off while other shoppers are paying for the last pieces, whatever the bag holds", () => {
+    const reserved = new Map([["variant_1", RESERVED]])
+    expect(buyRow(null, "variant_1", "small_batch", reserved)).toEqual({ kind: "reserved" })
+    const held = bagOf({ variant_id: "variant_1", quantity: 1 })
+    expect(buyRow(held, "variant_1", "one_of_a_kind", reserved)).toEqual({ kind: "reserved" })
   })
 })
 
@@ -421,7 +446,7 @@ describe("drawerView", () => {
 
 // The old store's bagView cases for a line, in this store's fields (ADR 0083), with what Update my
 // bag sets the line to since lesson 83 (ADR 0087), and the facts and the returns since lesson 106
-// (ADR 0114). A reserved piece comes with slice 58.
+// (ADR 0114), and a piece another shopper is paying for (ADR 0137).
 describe("lineView", () => {
   const basket: PieceDetail = {
     handle: "sabai-basket",
@@ -459,7 +484,7 @@ describe("lineView", () => {
   const holding = (quantity: number) => ({ ...two, quantity, total: toPaise(1250 * quantity) })
 
   it("writes a line from its piece: name, way back, photograph, stock line, amount and stepper", () => {
-    expect(lineView(two, basket, 3)).toEqual({
+    expect(lineView(two, basket, counted(3))).toEqual({
       id: "cali_01",
       // Its variant, by which the page finds the line Undo puts back.
       variant: "variant_b",
@@ -487,12 +512,12 @@ describe("lineView", () => {
       // It can be bought as it stands, so Update my bag leaves it.
       fix: null,
     })
-    expect(lineView(holding(1), basket, 3).each).toBeNull()
+    expect(lineView(holding(1), basket, counted(3)).each).toBeNull()
   })
 
   it("stops the stepper at one, at what the stall has and at the ten a line takes", () => {
     const stepper = (quantity: number, available: number | null) =>
-      lineView(holding(quantity), basket, available).stepper
+      lineView(holding(quantity), basket, counted(available)).stepper
     expect(stepper(1, 3)).toEqual({ down: null, up: 2, note: "2 more available" })
     // At the stop the words say why plus has stopped.
     expect(stepper(3, 3)).toEqual({ down: 2, up: null, note: "No more available" })
@@ -509,29 +534,45 @@ describe("lineView", () => {
   })
 
   it("says a piece sold while it waited in the bag instead of dropping the line, and comes out on Update my bag", () => {
-    expect(lineView(two, basket, 0)).toMatchObject({
+    expect(lineView(two, basket, counted(0))).toMatchObject({
       title: "Sabai basket with lid",
       quantity: 2,
       // The notice stands in for the stock line, and the line offers only Remove.
       stock: null,
       stepper: null,
-      notice: "Sold while it waited in your bag.",
+      notice: { kind: "info", lead: "Sold while it waited in your bag.", rest: null },
+      fix: 0,
+      returns: null,
+    })
+  })
+
+  // The old bagView case, in this store's lines (ADR 0137).
+  it("says Temporarily reserved with its explanation, in a warning, offers only Remove, and comes out on Update my bag", () => {
+    expect(lineView(two, basket, RESERVED)).toMatchObject({
+      stepper: null,
+      // The notice leads with the stock line's words, so the line says them once.
+      stock: null,
+      notice: {
+        kind: "warning",
+        lead: "Temporarily reserved.",
+        rest: "Someone is paying for the last one right now. If their payment doesn't go through, it's back within 10 minutes. Update my bag takes it out.",
+      },
       fix: 0,
       returns: null,
     })
   })
 
   it("says how many are left when the bag holds more, and lowers the line to that, by minus or Update my bag", () => {
-    expect(lineView(holding(3), basket, 2)).toMatchObject({
+    expect(lineView(holding(3), basket, counted(2))).toMatchObject({
       stock: null,
       stepper: { down: 2, up: null, note: null },
-      notice: "Only 2 left now.",
+      notice: { kind: "info", lead: "Only 2 left now.", rest: null },
       fix: 2,
     })
     // Medusa refuses any quantity above the stock: three in the bag, one left.
-    expect(lineView(holding(3), basket, 1)).toMatchObject({
+    expect(lineView(holding(3), basket, counted(1))).toMatchObject({
       stepper: { down: 1, up: null, note: null },
-      notice: "Only 1 left now.",
+      notice: { kind: "info", lead: "Only 1 left now.", rest: null },
       fix: 1,
     })
   })
@@ -544,23 +585,23 @@ describe("lineView", () => {
       each: null,
       stock: null,
       stepper: null,
-      notice: "No longer available.",
+      notice: { kind: "info", lead: "No longer available.", rest: null },
       // Update my bag takes it out.
       fix: 0,
     }
-    expect(lineView(two, null, 3)).toMatchObject({
+    expect(lineView(two, null, counted(3))).toMatchObject({
       ...gone,
       title: "Sabai basket",
       price: "₹2,500",
     })
     // The piece is there, but the line's variant is no longer one of its own.
     expect(
-      lineView(two, { ...basket, variants: [{ id: "variant_c", options: STANDARD }] }, 3)
+      lineView(two, { ...basket, variants: [{ id: "variant_c", options: STANDARD }] }, counted(3))
     ).toMatchObject(gone)
   })
 
   it("keeps a line whose piece couldn't be read under the cart's own words, and still steps it", () => {
-    expect(lineView(two, UNREAD, 3)).toEqual({
+    expect(lineView(two, UNREAD, counted(3))).toEqual({
       id: "cali_01",
       variant: "variant_b",
       title: "Sabai basket",
@@ -593,14 +634,14 @@ describe("lineView", () => {
         { id: "variant_b", options: options("With") },
       ],
     }
-    expect(lineView(two, lidded, 3)).toMatchObject({
+    expect(lineView(two, lidded, counted(3))).toMatchObject({
       option: "Lid: With",
       href: "/products/sabai-basket?variant=variant_b",
     })
   })
 
   it("states no count for a piece the stall doesn't count, or whose stock couldn't be read", () => {
-    expect(lineView(two, basket, null)).toMatchObject({
+    expect(lineView(two, basket, counted(null))).toMatchObject({
       stock: null,
       stepper: { down: 1, up: 3, note: null },
       notice: null,
@@ -610,7 +651,7 @@ describe("lineView", () => {
 })
 
 // The old bagView cases of the changed bag's notice, read from the lines this store draws (ADR
-// 0087). A piece another shopper is paying for comes with slice 58.
+// 0087), a piece another shopper is paying for among them (ADR 0137).
 // The store's own cases for a made-to-order line, the old bag page's case in the words of this
 // store's fields (ADR 0114).
 describe("lineView of a made-to-order piece", () => {
@@ -648,7 +689,7 @@ describe("lineView of a made-to-order piece", () => {
   }).lines
 
   it("keeps the quantity it went in at, with its days in a tag and why it can't be returned", () => {
-    expect(lineView(line!, bedspread, null)).toMatchObject({
+    expect(lineView(line!, bedspread, counted(null))).toMatchObject({
       stock: null,
       stepper: null,
       tags: ["Made to order, 21 to 28 days"],
@@ -660,7 +701,7 @@ describe("lineView of a made-to-order piece", () => {
   })
 
   it("names the pieces that take cash off the bag, made to order or not, by the shared rule", () => {
-    const made = lineView(line!, bedspread, null)
+    const made = lineView(line!, bedspread, counted(null))
     const total = toPaise(1450)
     expect(cashRefusal([made], total)).toBe(
       "Kantha bedspread is made to order and can't be paid for on delivery, so this order needs paying online."
@@ -681,13 +722,55 @@ describe("lineView of a made-to-order piece", () => {
     expect(cashRefusal([{ ...made, facts: null }], total)).toBeNull()
   })
 
-  it("leaves a bag past the cash limit to the limit's own card, which comes with slice 58", () => {
+  // The old bagView case of the limit's reason, in a line of the card's own under its title, which
+  // already says cash isn't offered (ADR 0137).
+  it("says a bag past the cash limit is past it, and nothing at the limit", () => {
     const fine = lineView(
       line!,
       { ...bedspread, facts: { ...bedspread.facts, cod_eligible: true } },
       null
     )
-    expect(cashRefusal([fine], toPaise(9000))).toBeNull()
+    expect(cashRefusal([fine], toPaise(9000))).toBe("It's for orders up to ₹5,000.")
+    expect(cashRefusal([fine], toPaise(5000))).toBeNull()
+  })
+})
+
+// The old bagView cases of the ticks under the summary and the note under Checkout (ADR 0137).
+// Free delivery's sum is the one Medusa's way to deliver sets (ADR 0084).
+describe("bagPromises", () => {
+  const standard: Delivery = {
+    id: "so_1",
+    name: "Standard delivery",
+    fee: toPaise(99),
+    freeFrom: toPaise(1500),
+  }
+
+  it("makes the stall's three promises while the bag keeps them, and none of cash on delivery while the card refuses it", () => {
+    expect(bagPromises(standard, true)).toEqual([
+      "Free delivery from ₹1,500",
+      "Cash on delivery on bags up to ₹5,000",
+      "Free pickup if you return within 7 days",
+    ])
+    // No tick promises what the card above it refuses.
+    expect(bagPromises(standard, false)).toEqual([
+      "Free delivery from ₹1,500",
+      "Free pickup if you return within 7 days",
+    ])
+  })
+
+  it("promises no free delivery while Medusa's way to deliver is never free, or there is none", () => {
+    expect(bagPromises({ ...standard, freeFrom: null }, true)).not.toContain(
+      "Free delivery from ₹1,500"
+    )
+    expect(bagPromises(null, true)[0]).toBe("Cash on delivery on bags up to ₹5,000")
+  })
+})
+
+describe("HOLD_NOTE", () => {
+  it("says a bag holds nothing, and that the pieces are held while the shopper pays, for the shared hold length", () => {
+    expect(HOLD_NOTE).toBe(
+      "Adding a piece to your bag doesn't hold it. We hold your pieces for 10 minutes while you pay."
+    )
   })
 })
 
@@ -744,7 +827,10 @@ describe("bagChange", () => {
   const changeOf = (baskets: number, left: readonly [number, number]) => {
     const [basketLine, stoleLine] = bag(baskets).lines
     if (!basketLine || !stoleLine) throw new Error("The fixture's bag holds two lines.")
-    return bagChange([lineView(basketLine, basket, left[0]), lineView(stoleLine, stole, left[1])])
+    return bagChange([
+      lineView(basketLine, basket, counted(left[0])),
+      lineView(stoleLine, stole, counted(left[1])),
+    ])
   }
 
   it("states once that pieces have changed, with every line's fix for Update my bag, and nothing while every line can be bought", () => {
@@ -763,12 +849,24 @@ describe("bagChange", () => {
       rest: "Update your bag to carry on to checkout.",
       fixes: [{ line: "line_2", quantity: 0 }],
     })
+    // A piece another shopper is paying for can't be bought now, so it comes out too.
+    const [basketLine, stoleLine] = bag(1).lines
+    expect(
+      bagChange([lineView(basketLine!, basket, counted(3)), lineView(stoleLine!, stole, RESERVED)])
+    ).toEqual({
+      lead: "One piece has changed.",
+      rest: "Update your bag to carry on to checkout.",
+      fixes: [{ line: "line_2", quantity: 0 }],
+    })
   })
 
   it("comes out of a line whose piece the stall no longer shows", () => {
     const [basketLine, stoleLine] = bag(2).lines
     if (!basketLine || !stoleLine) throw new Error("The fixture's bag holds two lines.")
-    const change = bagChange([lineView(basketLine, basket, 3), lineView(stoleLine, null, 1)])
+    const change = bagChange([
+      lineView(basketLine, basket, counted(3)),
+      lineView(stoleLine, null, counted(1)),
+    ])
     expect(change?.fixes).toEqual([{ line: "line_2", quantity: 0 }])
   })
 })

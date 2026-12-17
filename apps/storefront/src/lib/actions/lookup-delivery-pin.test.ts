@@ -14,7 +14,7 @@ import { lookupDeliveryPin } from "./checkout"
 
 vi.mock("server-only", () => ({}))
 vi.mock("next/cache", () => ({ refresh: vi.fn() }))
-vi.mock("@/lib/data/bag", () => ({ readBag: vi.fn(), readStoredCart: vi.fn() }))
+vi.mock("@/lib/data/bag", () => ({ readBag: vi.fn() }))
 vi.mock("@/lib/data/session", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/data/session")>()),
   sessionHeaders: vi.fn(async () => ({ authorization: "Bearer a-token" })),

@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { sessionHeaders } from "@/lib/data/session"
 import { readCartId } from "@/lib/medusa/cookies"
 import { readStore } from "@/lib/medusa/request"
-import { SESSION_FIELDS } from "@/lib/payment"
 
 import { CART_FIELDS, readBag, readBagOrNone } from "./bag"
 
@@ -115,8 +114,8 @@ describe("readBagOrNone", () => {
 // cart read asks only for paths of the shared list, which the backend's contract test proves
 // Medusa answers. The other reads pick theirs from the list where they are written.
 describe("the paths a cart read asks for", () => {
-  it("are the shared contract's, the bag's and a payment session's alike", () => {
-    for (const path of [...CART_FIELDS.split(","), ...SESSION_FIELDS]) {
+  it("are the shared contract's", () => {
+    for (const path of CART_FIELDS.split(",")) {
       expect(STORE_FIELDS.carts).toContain(path)
     }
   })

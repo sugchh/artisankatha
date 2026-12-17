@@ -1,8 +1,8 @@
-import { paise, type CatalogProductDTO } from "@artisankatha/shared"
+import { paise, type AvailabilityState, type CatalogProductDTO } from "@artisankatha/shared"
 import { describe, expect, it } from "vitest"
 
 import { kantha, product, productImage, variant } from "@/lib/catalogue.fixtures"
-import { stockLine, type LiveStock } from "@/lib/piece"
+import { stockLine, type LiveAvailability, type LiveStock } from "@/lib/piece"
 
 import {
   ASSORTED_CAPTION,
@@ -23,20 +23,34 @@ import {
   selectVariant,
   serviceLine,
   soldNote,
+  variantStockLine,
 } from "./product"
 
 // The old store's lib/product.test.ts: a piece's page's rules, one fixture for each rule. The
 // option picker over the two-variant saree with one value sold out, the stock and dispatch lines
 // for each state, the made-to-order lines, "This piece has found a home", the assorted caption,
-// the facts list and the policy sentences (ADR 0114). The store reads a variant's stock from
-// Medusa's Store API at each request (ADR 0076), so a live answer is a count, not the old
-// availability route's state: its cases say so. Its old availabilityLines is two rules here, the
-// stock line (lib/piece.ts, which the bag reads too) and the dispatch line. Cases wait for their
-// slices: a reserved piece (slice 58) and the returns window from the business record (slice 46).
+// the facts list and the policy sentences (ADR 0114). A variant's state now is the availability
+// route's, read at each request (ADR 0137), so its cases give that state; the route works it out
+// from the stock nature, so the old case of a made-to-order state from a count is the backend's
+// now. Its old availabilityLines is two rules here, the stock line (lib/piece.ts, which the bag
+// reads too, and variantStockLine for a reserved piece) and the dispatch line. A case waits for
+// the returns window from the business record (slice 46).
 // A piece records no confidence in its place (ADR 0112), so its line reads the village or cluster:
 // named, the piece is from there.
 
-const live = (entries: [string, number | null][]): LiveStock => new Map(entries)
+const live = (entries: [string, LiveAvailability][]): LiveStock => new Map(entries)
+
+/** A variant as liveVariants gives it: its state and count now. */
+const variantNow = (availability: AvailabilityState, available_quantity: number | null) => ({
+  availability,
+  available_quantity,
+})
+
+/** A variant's state and count as the availability route answers them. */
+const at = (state: AvailabilityState, available_quantity: number | null): LiveAvailability => ({
+  state,
+  available_quantity,
+})
 
 // The seed's two-variant saree: "Not included" in stock, "Included" sold out.
 const notIncluded = variant({
@@ -88,21 +102,16 @@ describe("selectVariant", () => {
 })
 
 describe("liveStateOf", () => {
-  it("prefers the count read at this request to the cached answer's, by the shared rule", () => {
-    const batch = facts({ stock_nature: "small_batch" })
-    expect(liveStateOf(notIncluded, batch, live([["variant_ni", 0]]))).toEqual({
+  it("prefers the state read at this request to the cached answer's", () => {
+    expect(liveStateOf(notIncluded, live([["variant_ni", at("sold_out", 0)]]))).toEqual({
       state: "sold_out",
       available: 0,
     })
-    expect(liveStateOf(notIncluded, batch, live([]))).toEqual({ state: "in_stock", available: 3 })
-    // A variant nothing caps can always be bought, with no count.
-    expect(liveStateOf(notIncluded, batch, live([["variant_ni", null]]))).toEqual({
-      state: "in_stock",
-      available: null,
-    })
-    expect(
-      liveStateOf(notIncluded, facts({ stock_nature: "made_to_order" }), live([["variant_ni", 2]]))
-    ).toEqual({ state: "made_to_order", available: 2 })
+    expect(liveStateOf(notIncluded, live([]))).toEqual({ state: "in_stock", available: 3 })
+    // Other shoppers' holds take the last one: the route says so, with none left for the viewer.
+    expect(liveStateOf(notIncluded, live([["variant_ni", at("temporarily_reserved", 0)]]))).toEqual(
+      { state: "temporarily_reserved", available: 0 }
+    )
   })
 })
 
@@ -112,8 +121,8 @@ describe("liveVariants", () => {
     const now = liveVariants(
       saree,
       live([
-        ["variant_ni", 0],
-        ["variant_in", 3],
+        ["variant_ni", at("sold_out", 0)],
+        ["variant_in", at("in_stock", 3)],
       ])
     )
     expect(now.map((variant) => [variant.availability, variant.available_quantity])).toEqual([
@@ -127,15 +136,13 @@ describe("liveVariants", () => {
 })
 
 describe("optionGroups", () => {
-  const batch = facts({ stock_nature: "small_batch" })
-
   it("offers no picker for a piece of one variant", () => {
     const only = product()
-    expect(optionGroups(only.variants, only.variants[0]!, batch, live([]))).toEqual([])
+    expect(optionGroups(only.variants, only.variants[0]!, live([]))).toEqual([])
   })
 
   it("lists each option's values, the selected one marked and a sold-out one disabled with its reason", () => {
-    expect(optionGroups(saree.variants, notIncluded, batch, live([]))).toEqual([
+    expect(optionGroups(saree.variants, notIncluded, live([]))).toEqual([
       {
         title: "Blouse piece",
         choices: [
@@ -146,12 +153,10 @@ describe("optionGroups", () => {
     ])
   })
 
-  it.skip("slice 58: reads the live state, so a value the cache had in stock is disabled once it is reserved", () => {
+  it("reads the live state, so a value the cache had in stock is disabled once it is reserved", () => {
     const groups = optionGroups(
       saree.variants,
       included,
-      batch,
-      // @ts-expect-error slice 58 brings the payment holds a live state reads
       live([["variant_ni", { state: "temporarily_reserved", available_quantity: 0 }]])
     )
     expect(groups[0]?.choices).toEqual([
@@ -166,7 +171,7 @@ describe("optionGroups", () => {
   })
 
   it("reads the live count, so a value the cache had in stock is disabled once it has sold", () => {
-    const groups = optionGroups(saree.variants, included, batch, live([["variant_ni", 0]]))
+    const groups = optionGroups(saree.variants, included, live([["variant_ni", at("sold_out", 0)]]))
     expect(groups[0]?.choices.map((choice) => choice.reason)).toEqual(["Sold out", "Sold out"])
   })
 
@@ -185,7 +190,7 @@ describe("optionGroups", () => {
         { title: "Colour", value: "Blue" },
       ],
     })
-    const [size, colour] = optionGroups([small, largeBlue], small, batch, live([]))
+    const [size, colour] = optionGroups([small, largeBlue], small, live([]))
     expect(size?.choices).toEqual([
       { value: "Small", variant_id: "v_s_red", selected: true, reason: null },
       { value: "Large", variant_id: null, selected: false, reason: "Not available" },
@@ -231,6 +236,31 @@ describe("the stock and dispatch lines", () => {
     })
     expect(stockLine(5, "small_batch")?.lead).toBe("5 left in this batch")
     expect(stockLine(6, "small_batch")).toEqual({ mark: "dot", lead: "In stock", rest: null })
+  })
+
+  // The old availabilityLines case, as the stock line of the variant as it stands now, which ends
+  // with when it was read (ADR 0137).
+  it("marks a temporarily reserved piece with the clock and says why and when it was checked, keeping its dispatch line", () => {
+    const batch = facts({ stock_nature: "small_batch" })
+    // 2:34 pm in India.
+    const checkedAt = new Date("2026-12-18T09:04:00.000Z")
+    expect(variantStockLine(variantNow("temporarily_reserved", 0), batch, checkedAt)).toEqual({
+      mark: "clock",
+      lead: "Temporarily reserved",
+      rest: "Someone is paying for the last one right now. If their payment doesn't go through, it's back within 10 minutes. Checked at 2:34 pm.",
+    })
+    expect(dispatchLine(batch, "temporarily_reserved")).toEqual(ready)
+    // Any other state is its count's line, with no time.
+    expect(variantStockLine(variantNow("in_stock", 3), batch, checkedAt)).toEqual(
+      stockLine(3, "small_batch")
+    )
+    expect(
+      variantStockLine(
+        variantNow("sold_out", 0),
+        facts({ stock_nature: "one_of_a_kind" }),
+        checkedAt
+      )
+    ).toEqual(stockLine(0, "one_of_a_kind"))
   })
 
   it("writes the made-to-order lead time on the dispatch line, with no stock line, as a fact and not a warning", () => {

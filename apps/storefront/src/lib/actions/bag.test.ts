@@ -826,16 +826,14 @@ describe("updateBag", () => {
     expect(refresh).toHaveBeenCalledTimes(1)
   })
 
-  it.skip("slice 58: answers any other refusal the backend codes in the shared copy, unreported, and refreshes the page", async () => {
+  it("answers any other refusal the backend codes in the shared copy, unreported, and refreshes the page", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {})
     cart.deleteLineItem.mockRejectedValue(
-      // @ts-expect-error slice 58: the shared package has no code for a held piece yet
       new FetchError(customerMessage("temporarily_reserved"), "Bad Request", 400)
     )
     expect(await updateBag(null, fixes(["line_2", "0"]))).toEqual({
       ok: false,
       code: "temporarily_reserved",
-      // @ts-expect-error slice 58: the shared package has no code for a held piece yet
       message: customerMessage("temporarily_reserved"),
     })
     expect(refresh).toHaveBeenCalledTimes(1)
