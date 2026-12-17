@@ -208,7 +208,7 @@ export async function turnstileRefusal(
 /**
  * The cash order's check, on POST /store/carts/:id/payment-attempts after its body is parsed: a
  * token Cloudflare vouches for, solved for the cart in the path, or the order is refused before
- * anything is held. Paying online starts on the same route from slice 58, and passes untouched.
+ * anything is held. Paying online starts on the same route (ADR 0137), and passes untouched.
  * Without a fetch of its own it reads the global one at each request.
  */
 export function requireCodTurnstile(fetchImpl?: typeof fetch) {
@@ -233,7 +233,8 @@ export function requireCodTurnstile(fetchImpl?: typeof fetch) {
  * The same check on Medusa's own POST /store/payment-collections/:id/payment-sessions, for a
  * session with the cash provider: a cash order placed through Medusa's own routes needs a token
  * Cloudflare vouches for too, solved for the payment collection (ADR 0135). The storefront never
- * opens a cash session there, and slice 58 refuses Medusa's completion without a payment attempt.
+ * opens a cash session there, and the order hook refuses Medusa's completion without a live payment
+ * attempt (ADR 0137).
  */
 export function requireCashSessionTurnstile(fetchImpl?: typeof fetch) {
   return async (

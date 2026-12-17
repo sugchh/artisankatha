@@ -35,6 +35,7 @@ const Order = z.object({
   currency: z.string(),
   receipt: z.string().nullable(),
   status: z.string(),
+  notes: Notes,
 })
 const Payment = z.object({
   id: z.string(),

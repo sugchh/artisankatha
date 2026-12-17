@@ -29,6 +29,7 @@ import {
 } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
 
+import { Refusal } from "../../lib/errors"
 import { paiseOf } from "../../lib/money"
 import {
   RAZORPAY_API,
@@ -52,6 +53,8 @@ const Options = z.object({
 /** The store's Razorpay account: the API on its key, and the two secrets that sign what Razorpay sends. */
 export type RazorpayAccount = Readonly<{
   api: RazorpayApi
+  /** Public: the browser opens Razorpay's window with it. */
+  keyId: string
   keySecret: string
   webhookSecret: string
 }>
@@ -88,6 +91,13 @@ type SessionStore = {
     config: { select: string[] }
   ): Promise<{ provider_id: string; data?: Data | null }[]>
 }
+// What the start of a payment puts in a session's data, beside the session's id that Medusa adds.
+const AttemptSession = z.object({
+  attempt_id: z.string().min(1),
+  cart_id: z.string().min(1),
+  amount_paise: z.int().positive(),
+  session_id: z.string().min(1),
+})
 const Claim = z.object({
   razorpay_payment_id: z.string().max(40),
   razorpay_signature: z.string().max(64),
@@ -113,26 +123,39 @@ export default class RazorpayProvider extends AbstractPaymentProvider {
   /** Medusa gives the options. A test gives an account of its own instead. */
   constructor(container: Data, options: Data, account?: RazorpayAccount) {
     super(container, options)
-    this.account = account ?? accountOf(Options.parse(options))
+    this.account = account ?? accountOf(options)
     // The container resolves a service when it is read, so the store is read at a delivery.
     this.sessions = () => container["paymentSessionService"] as SessionStore
   }
 
-  /** Asks Razorpay for an order of the session's amount, which Medusa worked out from the cart. */
+  /**
+   * Asks Razorpay for one order for the payment attempt that started the session (ADR 0137): the
+   * attempt's amount in paise, never the collection's, whose total may carry half a paise; the
+   * attempt as its receipt; and in its notes the attempt, its cart and the session, which tie a
+   * webhook delivery back to the session. A session no attempt started, through Medusa's own
+   * route, gets no order, and neither does one whose amount isn't the attempt's. While Razorpay
+   * can't or won't make the order, paying online isn't working, and the start holds nothing.
+   */
   async initiatePayment(input: InitiatePaymentInput): Promise<InitiatePaymentOutput> {
-    // The session's id: Razorpay refuses a second order with the same receipt, and a webhook
-    // delivery finds the session again by the order's notes.
-    const sessionId = input.context?.idempotency_key
-    if (!sessionId) {
-      throw new MedusaError(MedusaError.Types.INVALID_DATA, "A Razorpay order needs its session.")
+    const attempt = AttemptSession.safeParse(input.data ?? {})
+    if (!attempt.success) {
+      const why = "A Razorpay order is made only by a payment attempt, for the amount it holds."
+      throw new MedusaError(MedusaError.Types.INVALID_DATA, why)
     }
-    const price = { amount: paiseOf(input.amount), currency: "INR" as const }
-    const notes = { medusa_session_id: sessionId }
-    const { id } = await this.account.api
-      .createOrder({ ...price, receipt: sessionId, notes })
-      .catch(asMedusaError)
-    const data = { key_id: keyIdOf(this.config), razorpay_order_id: id, ...price }
-    return { id, status: PaymentSessionStatus.PENDING, data }
+    const { attempt_id, cart_id, amount_paise, session_id } = attempt.data
+    if (paiseOf(input.amount) !== amount_paise) {
+      const why = "The payment session's amount isn't the amount its payment attempt holds."
+      throw new MedusaError(MedusaError.Types.INVALID_DATA, why)
+    }
+    const notes = { attempt_id, cart_id, medusa_session_id: session_id }
+    const order = await this.account.api
+      .createOrder({ amount: amount_paise, currency: "INR", receipt: attempt_id, notes })
+      .catch((error: unknown) => {
+        if (error instanceof RazorpayError) throw new Refusal("store_not_configured")
+        throw error
+      })
+    const data = { razorpay_order_id: order.id, amount: order.amount, currency: "INR" as const }
+    return { id: order.id, status: PaymentSessionStatus.PENDING, data }
   }
 
   /**
@@ -150,9 +173,10 @@ export default class RazorpayProvider extends AbstractPaymentProvider {
       api.order(orderId),
       api.orderPayments(orderId),
     ]).catch(asMedusaError)
-    // The receipt is the session's id, from Medusa. The session's data can hold what a browser sent.
+    // The order's notes name the session it was made for, and Medusa gives the session's id. The
+    // session's data can hold what a browser sent.
     const sessionId = input.context?.idempotency_key
-    if (!sessionId || order.receipt !== sessionId) {
+    if (!sessionId || order.notes.medusa_session_id !== sessionId) {
       throw new MedusaError(MedusaError.Types.INVALID_DATA, "This order is of another session.")
     }
     const { id: order_id, amount, currency } = order
@@ -249,7 +273,8 @@ export default class RazorpayProvider extends AbstractPaymentProvider {
    * Reads a webhook delivery. One that Razorpay didn't sign is refused before anything in it is
    * read. A paid order, or a payment that Razorpay holds, is told to Medusa as authorized for the
    * session in its notes: Medusa then turns that session's cart into an order, through the same
-   * checks as the browser's press. Everything else is left alone.
+   * checks as the browser's press, the payment attempt's among them (ADR 0137). Medusa moves no
+   * money before those checks pass. Everything else is left alone.
    */
   async getWebhookActionAndData(
     payload: ProviderWebhookPayload["payload"]
@@ -304,17 +329,15 @@ export default class RazorpayProvider extends AbstractPaymentProvider {
   }
 }
 
-/** The account Medusa's options open: the API on Razorpay's own address, or on the tests' fake. */
-function accountOf(options: z.infer<typeof Options>): RazorpayAccount {
-  const { keyId, keySecret, webhookSecret, apiBaseUrl } = options
+/**
+ * The account a set of the provider's options opens: the API on Razorpay's own address, or on the
+ * tests' fake. Medusa gives the provider its options, and the checkout's own read of an attempt's
+ * payments opens the same account from the same settings (account.ts).
+ */
+export function accountOf(options: unknown): RazorpayAccount {
+  const { keyId, keySecret, webhookSecret, apiBaseUrl } = Options.parse(options)
   const api = createRazorpayClient({ baseUrl: apiBaseUrl, keyId, keySecret, logger })
-  return { api, keySecret, webhookSecret }
-}
-
-/** The key's id from the options, which the browser needs to open Razorpay's window. */
-function keyIdOf(options: unknown): string | undefined {
-  const keyId = z.object({ keyId: z.string() }).safeParse(options)
-  return keyId.success ? keyId.data.keyId : undefined
+  return { api, keyId, keySecret, webhookSecret }
 }
 
 /** What a session's data holds. A session that names no Razorpay order was never Razorpay's. */

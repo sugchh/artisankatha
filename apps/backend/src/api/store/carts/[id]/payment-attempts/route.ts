@@ -1,16 +1,39 @@
 import type { MedusaResponse, MedusaStoreRequest } from "@medusajs/framework/http"
-import type { PaymentAttemptAnswer, PaymentAttemptBody } from "@artisankatha/shared"
+import type { PaymentAttemptBody, PaymentAttemptDTO } from "@artisankatha/shared"
 
+import { attemptAnswer } from "../../../../../modules/checkout/attempt"
 import { placeCodOrderWorkflow } from "../../../../../workflows/checkout/place-cod-order"
+import { settlePaymentAttemptWorkflow } from "../../../../../workflows/checkout/settle-payment-attempt"
+import { startPaymentAttemptWorkflow } from "../../../../../workflows/checkout/start-payment-attempt"
 
-// POST /store/carts/:id/payment-attempts: places a cash-on-delivery order in one request (ADR 0100).
-// The middlewares have checked whose cart it is, counted the press, and read the body. Paying
-// online joins this route with the payment hold (slice 58).
+// POST /store/carts/:id/payment-attempts (ADR 0137): starts the bag's payment and its ten-minute
+// hold, or answers the one already live, and for cash on delivery places the order in the same
+// request (ADR 0100). The middlewares have checked whose cart it is, counted the press, read the
+// body and, for cash, asked Cloudflare about the security check. The answer is the attempt, with
+// Razorpay's fields while a payment online is live and the order once there is one. When Razorpay's
+// webhook made the order before the attempt heard of it, settle converts the attempt to it first.
 export async function POST(
   req: MedusaStoreRequest<PaymentAttemptBody>,
-  res: MedusaResponse<PaymentAttemptAnswer>
+  res: MedusaResponse<PaymentAttemptDTO>
 ) {
-  const input = { cart_id: req.params.id, total_paise: req.validatedBody.total_paise }
-  const { result } = await placeCodOrderWorkflow(req.scope).run({ input })
-  res.json({ order: result })
+  const { provider, total_paise } = req.validatedBody
+  const cart_id = req.params.id
+  if (provider === "cod") {
+    const { result } = await placeCodOrderWorkflow(req.scope).run({
+      input: { cart_id, total_paise },
+    })
+    res.json(attemptAnswer(result))
+    return
+  }
+  const { result } = await startPaymentAttemptWorkflow(req.scope).run({
+    input: { cart_id, provider, total_paise },
+  })
+  if (!result.ordered || result.attempt.status === "converted") {
+    res.json(attemptAnswer(result.attempt))
+    return
+  }
+  const { result: settled } = await settlePaymentAttemptWorkflow(req.scope).run({
+    input: { attempt_id: result.attempt.id },
+  })
+  res.json(attemptAnswer(settled.attempt))
 }

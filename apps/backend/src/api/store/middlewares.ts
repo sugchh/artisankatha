@@ -1,8 +1,10 @@
 import {
   AccountOrdersQuery,
+  AvailabilityQuery,
   CatalogQuery,
   GoogleConnectBody,
   PaymentAttemptBody,
+  PaymentAttemptConfirmBody,
   PincodeQuery,
   STORE_FIELDS,
 } from "@artisankatha/shared"
@@ -14,7 +16,12 @@ import {
 } from "@medusajs/framework/http"
 
 import { refuseOddAccountAddresses, refuseOddCartAddresses } from "../../lib/addresses"
-import { refuseGuestCarts, refuseOthersCarts } from "../../lib/carts"
+import {
+  refuseCartMetadata,
+  refuseGuestCarts,
+  refuseOthersAttempts,
+  refuseOthersCarts,
+} from "../../lib/carts"
 import { refusePaymentsWhilePaused } from "../../lib/ordering"
 import { refuseTokensBeforeReset } from "../../lib/password"
 import { refuseOthersOrders } from "../../lib/orders"
@@ -29,16 +36,21 @@ import { requireCashSessionTurnstile, requireCodTurnstile } from "../../lib/turn
 // rule after the cart's owner is checked (ADR 0099). The store's own cash route takes a signed-in
 // account's cart alone, counts each press by the shopper's address and by the cart, reads its body
 // (ADR 0100), then asks Cloudflare about the security check's token, solved for the cart in the
-// path, before anything is held (ADR 0135). A cash session on Medusa's own route needs the token
-// too. An order answers its own customer alone, on its read and its transfer routes, which the
-// store's pages never call (ADR 0101). The catalogue's own route checks its query against
-// the shared schema, and answers 400 for a query outside it (ADR 0110). The delivery check counts
-// each request by the shopper's address before it reads the query, so a malformed request spends
-// the same count, and a bag it asks about must be the caller's own: each rule on a cart reads its
-// id where the route's handler does, the delivery check's in its query alone. A payment doesn't
-// start while ordering is paused (ADR 0126), nor for a bag whose PIN code no courier serves. A
-// shopper's token issued before the account's password was saved is refused on every route (ADR
-// 0131). Medusa's own cart routes allow every cart path the storefront reads but the delivery
+// path, before anything is held (ADR 0135); paying online starts there too (ADR 0137). Confirming a
+// payment counts each call by the shopper's address, answers the customer whose cart the attempt
+// holds alone, and only then counts the call against the attempt and reads its body, so a stranger
+// can't spend an attempt's count. A cart's metadata and a line's reach the order, and the payment
+// attempt's own ride there, so Medusa's cart and line writes take none. A cash session on
+// Medusa's own route needs the token too. An order answers its own customer alone, on its read and its transfer
+// routes, which the store's pages never call (ADR 0101). The catalogue's own route checks its query
+// against the shared schema, and answers 400 for a query outside it (ADR 0110), as the
+// availability route does, whose viewer's cart must be the caller's own (ADR 0137). The delivery
+// check counts each request by the shopper's address before it reads the query, so a malformed
+// request spends the same count, and a bag it asks about must be the caller's own: each rule on a
+// cart reads its id where the route's handler does, the delivery check's in its query alone. A
+// payment doesn't start while ordering is paused (ADR 0126), nor for a bag whose PIN code no
+// courier serves. A shopper's token issued before the account's password was saved is refused on
+// every route (ADR 0131). Medusa's own cart routes allow every cart path the storefront reads but the delivery
 // address's metadata, which holds the landmark, so they allow the shared list (ADR 0136). The
 // account's page of orders checks its query against the shared schema, and Connect Google its body,
 // after the shopper's address counts the press.
@@ -51,6 +63,14 @@ export const storeMiddlewares: MiddlewareRoute[] = [
     matcher: "/store/catalog",
     method: ["GET"],
     middlewares: [validateAndTransformQuery(CatalogQuery, {})],
+  },
+  {
+    matcher: "/store/availability",
+    method: ["GET"],
+    middlewares: [
+      validateAndTransformQuery(AvailabilityQuery, {}),
+      refuseOthersCarts((req) => req.validatedQuery.cart_id),
+    ],
   },
   {
     matcher: "/store/customers/me/orders",
@@ -83,6 +103,16 @@ export const storeMiddlewares: MiddlewareRoute[] = [
     ],
   },
   {
+    matcher: "/store/payment-attempts/:id/confirm",
+    method: ["POST"],
+    middlewares: [
+      rateLimitByIp("payment_attempt_confirm:ip"),
+      refuseOthersAttempts,
+      rateLimitByPathId("payment_attempt_confirm:attempt"),
+      validateAndTransformBody(PaymentAttemptConfirmBody),
+    ],
+  },
+  {
     matcher: "/store/payment-collections",
     method: ["POST"],
     middlewares: [refuseOthersCarts((req) => req.body?.cart_id)],
@@ -92,8 +122,22 @@ export const storeMiddlewares: MiddlewareRoute[] = [
     method: ["POST"],
     middlewares: [refusePaymentsWhilePaused, refuseUnservedPins, requireCashSessionTurnstile()],
   },
-  { matcher: "/store/carts", method: ["POST"], middlewares: [refuseOddCartAddresses] },
-  { matcher: "/store/carts/:id", method: ["POST"], middlewares: [refuseOddCartAddresses] },
+  {
+    matcher: "/store/carts",
+    method: ["POST"],
+    middlewares: [refuseCartMetadata, refuseOddCartAddresses],
+  },
+  {
+    matcher: "/store/carts/:id",
+    method: ["POST"],
+    middlewares: [refuseCartMetadata, refuseOddCartAddresses],
+  },
+  { matcher: "/store/carts/:id/line-items", method: ["POST"], middlewares: [refuseCartMetadata] },
+  {
+    matcher: "/store/carts/:id/line-items/:line_id",
+    method: ["POST"],
+    middlewares: [refuseCartMetadata],
+  },
   {
     matcher: "/store/customers/me/addresses",
     method: ["POST"],

@@ -34,7 +34,7 @@ export const RATE_LIMITS = {
 
 export type RateLimitScope = keyof typeof RATE_LIMITS
 type IpScope = Extract<RateLimitScope, `${string}:ip`>
-type PathIdScope = Extract<RateLimitScope, `${string}:cart`>
+type PathIdScope = Extract<RateLimitScope, `${string}:cart` | `${string}:attempt`>
 
 /**
  * What the limiter needs from its store: count one hit on a key inside a window, and say how many
@@ -233,7 +233,7 @@ export function rateLimitByIp(scope: IpScope, counter?: RateLimitCounter) {
   return rateLimitBy(scope, (req) => ipSubject(clientIp(req)), counter)
 }
 
-/** A middleware for a row that counts the cart in the route's path. */
+/** A middleware for a row that counts the cart, or the payment attempt, in the route's path. */
 export function rateLimitByPathId(scope: PathIdScope, counter?: RateLimitCounter) {
   return rateLimitBy(scope, (req) => req.params.id, counter)
 }

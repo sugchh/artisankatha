@@ -1,0 +1,65 @@
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
+
+import { Refusal } from "../../../lib/errors"
+import { CHECKOUT_MODULE } from "../../../modules/checkout"
+import { now } from "../../../modules/checkout/clock"
+import {
+  holdAllowanceWait,
+  isLiveHold,
+  readAllowanceAttempts,
+} from "../../../modules/checkout/holds"
+import type CheckoutModuleService from "../../../modules/checkout/service"
+
+export type AssertHoldAllowanceInput = Readonly<{ cart_id: string; customer_id: string }>
+
+/** The lock the start takes on an account around its allowance and its hold, so two carts of one account wait in turn. */
+export function allowanceLockKey(customerId: string): string {
+  return `hold-allowance:${customerId}`
+}
+
+// The hold allowance (ADR 0137), counted by the account that holds the bag, which signing in
+// proves: never by the cart's email or the phone typed on its address, which a shopper sets to
+// anyone's. One live hold for each account across its carts, and at most three unpaid holds an
+// hour, this cart's and those of every cart of the account counted together. Both are read in
+// memory from the handful of attempts of the last hour and their carts. A start past either is
+// refused with rate_limited and the seconds until it can go through. The same cart starting again
+// while its hold is live is no second hold. A read and a rule: nothing to undo.
+export const assertHoldAllowanceStep = createStep(
+  "assert-hold-allowance",
+  async ({ cart_id, customer_id }: AssertHoldAllowanceInput, { container }) => {
+    const checkout = container.resolve<CheckoutModuleService>(CHECKOUT_MODULE)
+    const query = container.resolve(ContainerRegistrationKeys.QUERY)
+    const at = now()
+    const recent = await readAllowanceAttempts(checkout, at)
+    const otherCarts = [
+      ...new Set(
+        recent.flatMap((attempt) => (attempt.cart_id === cart_id ? [] : [attempt.cart_id]))
+      ),
+    ]
+    const { data: carts } = otherCarts.length
+      ? await query.graph({
+          entity: "cart",
+          fields: ["id", "customer_id"],
+          filters: { id: otherCarts },
+        })
+      : { data: [] }
+    const accountsCarts = new Set([
+      cart_id,
+      ...carts.flatMap((cart) => (cart.customer_id === customer_id ? [cart.id] : [])),
+    ])
+    const accounts = recent.filter((attempt) => accountsCarts.has(attempt.cart_id))
+
+    // Another cart's live hold lapses at its deadline: then a second start can go through.
+    const clashing = accounts.find(
+      (attempt) => attempt.cart_id !== cart_id && isLiveHold(attempt, at)
+    )
+    if (clashing) {
+      const until = new Date(clashing.expires_at).getTime() - at.getTime()
+      throw new Refusal("rate_limited", { retry_after: Math.max(1, Math.ceil(until / 1000)) })
+    }
+    const wait = holdAllowanceWait(accounts, at)
+    if (wait > 0) throw new Refusal("rate_limited", { retry_after: wait })
+    return new StepResponse(undefined)
+  }
+)

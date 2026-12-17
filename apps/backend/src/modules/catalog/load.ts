@@ -11,6 +11,7 @@ import type Redis from "ioredis"
 import { redisClient } from "../../lib/redis"
 import { findWarehouseId, type Query } from "../../lib/warehouse"
 import { revalidateStorefront } from "../../lib/storefront-revalidate"
+import type { HoldsByItem } from "../checkout/holds"
 import { readListingValues } from "./listing-values"
 import { NOTHING_SOLD, soldLately } from "./sales"
 import {
@@ -102,17 +103,28 @@ export async function loadPieces(query: Query, ids: readonly string[]): Promise<
   return rows.map((row) => toPiece(row, gate))
 }
 
+/** Which pieces a read of the shown pieces takes, and the holds it takes off their stock. */
+type ShownRead = Readonly<{ productIds?: readonly string[]; holds?: HoldsByItem }>
+
 /**
  * Every piece the storefront may show, read from Postgres: the published products the publish
  * gate lets through, each with its prices in the store's region, its facts and its stock in the
  * storefront's sales channel, counted by Medusa's getVariantAvailability at the stock locations
- * linked to that channel. Without the channel or the region no piece has a card to show.
+ * linked to that channel. Without the channel or the region no piece has a card to show. The
+ * availability route reads only the products it is asked about, with other shoppers' live holds
+ * taken off their stock (ADR 0137); the catalogue's copy reads every piece, with none.
  */
-export async function loadShownPieces(query: Query): Promise<ShownPiece[]> {
+export async function loadShownPieces(
+  query: Query,
+  { productIds, holds }: ShownRead = {}
+): Promise<ShownPiece[]> {
   const { regionId, gate } = await readCatalogContext(query)
   const channelId = gate.storefront_sales_channel_id
   if (!channelId || !regionId) return []
-  const rows = await readRows(query, regionId, { status: "published" })
+  const filters = productIds
+    ? { status: "published", id: [...productIds] }
+    : { status: "published" }
+  const rows = await readRows(query, regionId, filters)
   const variantIds = rows.flatMap((row) =>
     (row.variants ?? []).flatMap((variant) => (variant ? [variant.id] : []))
   )
@@ -127,9 +139,22 @@ export async function loadShownPieces(query: Query): Promise<ShownPiece[]> {
     Object.entries(counted).map(([id, { availability }]) => [id, availability])
   )
   return rows.flatMap((row) => {
-    const piece = toShownPiece(toPiece(row, gate), { ...gate, stock })
+    const piece = toShownPiece(toPiece(row, gate), { ...gate, stock, holds })
     return piece ? [piece] : []
   })
+}
+
+/** The products these variants belong to, so the availability route judges a variant by its piece. */
+export async function productIdsOfVariants(
+  query: Query,
+  variantIds: readonly string[]
+): Promise<string[]> {
+  const { data } = await query.graph({
+    entity: "product_variant",
+    fields: ["product_id"],
+    filters: { id: [...variantIds] },
+  })
+  return [...new Set(data.flatMap((variant) => (variant.product_id ? [variant.product_id] : [])))]
 }
 
 /** Warns that a part of the catalogue failed, and why, in words a log may hold. */
