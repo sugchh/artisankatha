@@ -14,7 +14,7 @@ import { redisClient } from "./redis"
 // counter, the first hit starts the window, and every hit past the limit is refused until the
 // window ends. The ceilings are generous on purpose, since many Indian shoppers share one address
 // through their carrier. Register and Sign in count the two account rows; each other row joins
-// with its route: the delivery check and the payment attempts.
+// with its route: the delivery check, the payment attempts and Connect Google.
 export const RATE_LIMITS = {
   "payment_attempt_start:cart": { limit: 10, windowMs: 10 * 60_000 },
   "payment_attempt_start:ip": { limit: 30, windowMs: 10 * 60_000 },
@@ -28,6 +28,8 @@ export const RATE_LIMITS = {
   // Every try at an emailed code, right or wrong, for one email, whichever sign-in it registered
   // (ADR 0130): a new Register makes a new sign-in, and so new tries at its code.
   "code_confirm:email": { limit: 10, windowMs: 60 * 60_000 },
+  // Connect Google on Your details (ADR 0136), counted as Register's address row counts.
+  "google_connect:ip": { limit: 10, windowMs: 60 * 60_000 },
 } as const satisfies Record<string, { limit: number; windowMs: number }>
 
 export type RateLimitScope = keyof typeof RATE_LIMITS
