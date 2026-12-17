@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto"
 import { expect, test } from "@playwright/test"
 
 import { expectAccessible, expectPageHeading } from "../browse/checks"
+import { installTurnstileFake } from "../checkout/fakes"
 import { registerCiShopper } from "../ci-shopper"
 import { newestText } from "../inbox"
 import { EDGE_IP_HEADER, freshAddress } from "../stack/addresses"
@@ -121,6 +122,7 @@ test("Register answers an email whose account Google made, under the email", asy
     baseURL: test.info().project.use.baseURL,
     extraHTTPHeaders: { [EDGE_IP_HEADER]: freshAddress() },
   })
+  await installTurnstileFake(other)
   const register = await other.newPage()
   await register.goto("/register")
   const main = register.getByRole("main")

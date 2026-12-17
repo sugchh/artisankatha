@@ -15,6 +15,12 @@ export const KEY_FILE = path.join(__dirname, "..", "test-results", "publishable-
 export const CLIENT_IP_HEADER = "x-ak-client-ip"
 
 /**
+ * The header the security check's token travels under (ADR 0135). The stack's backend runs under
+ * Cloudflare's always-pass test secret, so the fake Cloudflare vouches for any token.
+ */
+export const TURNSTILE_TOKEN_HEADER = "x-turnstile-token"
+
+/**
  * The header the edge sets with a shopper's address, which the storefront forwards (ADR 0091). A
  * browser that sends one counts against an address of its own, as the edge would count it.
  */

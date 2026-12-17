@@ -4,7 +4,14 @@ import { readFileSync } from "node:fs"
 import { expect, type APIRequestContext, type BrowserContext } from "@playwright/test"
 
 import { codeFor } from "./inbox"
-import { BACKEND, CLIENT_IP_HEADER, KEY_FILE, STOREFRONT, freshAddress } from "./stack/addresses"
+import {
+  BACKEND,
+  CLIENT_IP_HEADER,
+  KEY_FILE,
+  STOREFRONT,
+  TURNSTILE_TOKEN_HEADER,
+  freshAddress,
+} from "./stack/addresses"
 
 // The shopper the journeys sign in as. The old store's CI stack makes one test customer when it
 // starts. This stack's database is made empty at each run (stack/backend.sh), so each call
@@ -28,7 +35,8 @@ export async function registerCiShopper(
   // new code counts against the same row.
   const from = { [CLIENT_IP_HEADER]: freshAddress() }
   const registered = await request.post(`${BACKEND}/auth/customer/emailpass/register`, {
-    headers: from,
+    // Any token passes the stack's test secret at the fake Cloudflare (ADR 0135).
+    headers: { ...from, [TURNSTILE_TOKEN_HEADER]: "XXXX.DUMMY.TOKEN.XXXX" },
     data: credentials,
   })
   expect(registered.ok(), await registered.text()).toBe(true)

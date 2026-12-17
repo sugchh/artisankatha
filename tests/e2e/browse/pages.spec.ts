@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
+import { installTurnstileFake } from "../checkout/fakes"
 import { codeFor } from "../inbox"
 import { expectAccessible, expectNoOverflow } from "./checks"
 
@@ -49,6 +50,9 @@ test("a shopper finds a piece from the home page", async ({ page }) => {
 })
 
 test("a shopper registers, fills the bag and pays in cash", async ({ page }, testInfo) => {
+  // Register and cash on delivery run the security check, played by its fake, which Create account
+  // and Place order wait for (ADR 0135).
+  await installTurnstileFake(page.context())
   await page.goto("/bag")
   await expectPage(page, "Your bag is empty")
   await page.getByRole("banner").getByRole("link", { name: "Sign in" }).click()

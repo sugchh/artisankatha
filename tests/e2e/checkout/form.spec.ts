@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test"
 
 import { expectAccessible, expectPageHeading } from "../browse/checks"
 import { signInCiShopper } from "../ci-shopper"
-import { installCheckoutFakes } from "./fakes"
+import { installCheckoutFakes, installTurnstileFake } from "./fakes"
 
 // The checkout's refusals by field (ADR 0095) and its saved addresses (ADR 0096), the store's own
 // cases. The old checkout.spec.ts reads the hold and the email, and comes with them
@@ -60,6 +60,9 @@ test("an address saved at one order is chosen at the next, which asks for nothin
   page,
 }) => {
   await signInCiShopper(page.context())
+  // Cash on delivery runs the security check, played by its fake, which Place order waits for
+  // (ADR 0135).
+  await installTurnstileFake(page.context())
   const main = page.getByRole("main")
   const checkOut = async () => {
     await page.goto(ORDERED)

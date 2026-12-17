@@ -3,6 +3,7 @@ import { randomInt, randomUUID } from "node:crypto"
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test"
 
 import { expectAccessible, expectNoOverflow, expectPageHeading } from "../browse/checks"
+import { installTurnstileFake, recordCloudflare } from "../checkout/fakes"
 import { codeFor, newestText, resetLinkFor } from "../inbox"
 import { EDGE_IP_HEADER } from "../stack/addresses"
 
@@ -23,10 +24,11 @@ import { EDGE_IP_HEADER } from "../stack/addresses"
 // 360 px, and nothing overflows at 360.
 //
 // The old file comes whole (ADR 0131), reading the emails from the fake SES
-// where it read Mailpit. Its two journeys wait for the security check (slice
-// 55) and for Sign out at the end of Your details (slice 56). The store's own
-// journeys below make the same walk without them: a browser's address is the
-// edge's header, as the edge sets it, where the old store's was Cloudflare's.
+// where it read Mailpit. Its two journeys wait for Sign out at the end of Your
+// details (slice 56). The store's own journeys below make the same walk without
+// it, the security check's fake in each browser since lesson 120 (ADR 0135): a
+// browser's address is the edge's header, as the edge sets it, where the old
+// store's was Cloudflare's.
 
 const PASSWORD = "quiet-lantern-river"
 const NEW_PASSWORD = "brass-kettle-monsoon"
@@ -42,7 +44,6 @@ async function shopper(browser: Browser): Promise<{ context: BrowserContext; pag
   const context = await browser.newContext({
     extraHTTPHeaders: { [EDGE_IP_HEADER]: freshAddress() },
   })
-  // @ts-expect-error slice 55: there is no security check yet
   await installTurnstileFake(context)
   return { context, page: await context.newPage() }
 }
@@ -126,7 +127,6 @@ test.skip("slice 56: a forgotten password: the emailed link, a new password, and
   await expect(other.page).toHaveURL("/account")
 
   const { context, page } = await shopper(browser)
-  // @ts-expect-error slice 55: there is no security check yet
   const cloudflare = recordCloudflare(page)
   const main = page.getByRole("main")
   await page.goto("/login")
@@ -199,14 +199,15 @@ test.skip("slice 56: a forgotten password: the emailed link, a new password, and
   await context.close()
 })
 
-// The store's own journeys, while the security check and Your details wait (ADR 0131). Each
-// browser counts against an address of its own, so no journey spends another's limits.
+// The store's own journeys, while Your details waits (ADR 0131). Each browser counts against an
+// address of its own, so no journey spends another's limits.
 
-/** A browser of its own, at an address of its own. */
+/** A browser of its own, at an address of its own, with the security check's fake (ADR 0135). */
 async function browserOf(browser: Browser): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({
     extraHTTPHeaders: { [EDGE_IP_HEADER]: freshAddress() },
   })
+  await installTurnstileFake(context)
   return { context, page: await context.newPage() }
 }
 

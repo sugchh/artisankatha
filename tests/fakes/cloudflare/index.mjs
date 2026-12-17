@@ -1,12 +1,10 @@
-// The Turnstile siteverify stand-in (04 F.8, F.9, ADR-345), mounted under
-// /cloudflare by server.mjs: POST /cloudflare/turnstile/v0/siteverify is
-// challenges.cloudflare.com's /turnstile/v0/siteverify, which the CI stack's
-// backend reaches on this service by DNS and the fakes' test certificate, so
-// the end-to-end tier never waits on the internet. It answers as Cloudflare's
-// live endpoint answered on 2026-11-01: the always-passing test secret of
-// apps/backend/.env.example vouches for any token as Cloudflare's own test
-// host with no action, and the always-failing one refuses it. Any other
-// secret is refused as unknown, since the stand-in vouches for no real widget.
+// The Turnstile siteverify stand-in (the old store's, ADR 0118), mounted under /cloudflare by
+// server.mjs: POST /cloudflare/turnstile/v0/siteverify plays challenges.cloudflare.com's
+// /turnstile/v0/siteverify. The backend's tests and the browser tests' backend reach it through
+// TURNSTILE_API_BASE_URL (ADR 0135), so no test waits on the internet. It answers as Cloudflare's
+// live endpoint answered on 2026-11-01: Cloudflare's always-passing test secret vouches for any
+// token as Cloudflare's own test host with no action, and the always-failing one refuses it. Any
+// other secret is refused as unknown, since the stand-in vouches for no real widget.
 
 const PASSING_SECRET = "1x0000000000000000000000000000000AA"
 const FAILING_SECRET = "2x0000000000000000000000000000000AA"
