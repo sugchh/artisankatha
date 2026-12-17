@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { useGuardedActionState } from "@/lib/action-state"
 import {
+  checkPayment,
   // @ts-expect-error slice 60: the store confirms no payment of its own yet
   confirmPayment,
   lookupDeliveryPin,
@@ -12,10 +13,6 @@ import {
   type PaymentState,
 } from "@/lib/actions/checkout"
 import {
-  // @ts-expect-error slice 58: the store holds no pieces yet
-  HOLD_BAR,
-  // @ts-expect-error slice 58: the store holds no pieces yet
-  HOLD_WARNINGS,
   // @ts-expect-error slice 60: the online card names no ways to pay online yet
   ONLINE_METHODS,
   type DeliveryLookupAnswer,
@@ -57,6 +54,8 @@ vi.mock("@/lib/actions/checkout", () => ({
   lookupDeliveryPin: vi.fn(),
   startPayment: vi.fn(),
   confirmPayment: vi.fn(),
+  // The store's own: Check payment asks again about a payment its confirm left unsettled.
+  checkPayment: vi.fn(),
 }))
 vi.mock("@/lib/action-state", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/action-state")>()),
@@ -127,7 +126,7 @@ const props: CheckoutFormProps = {
   labels: {
     pay: "Pay ₹1,349",
     place: "Place order",
-    // @ts-expect-error slice 58: the store holds no pieces yet
+    // @ts-expect-error T10: the island says the hold itself, and the page's agreement the terms
     payNote: "When you press Pay, we hold these pieces for you for 10 minutes.",
     placeNote: "By placing this order you agree to the terms of sale and the returns policy.",
     placeUnanswered: "If you pressed Place order, look in Your orders before you try again.",
@@ -142,7 +141,6 @@ const props: CheckoutFormProps = {
     codFee: "No extra fee",
   },
   turnstile: { siteKey: "1x00000000000000000000AA", action: "cod_placement" },
-  hold: { warnings: HOLD_WARNINGS, bar: HOLD_BAR, bagHref: "/bag" },
   returned: null,
   initialLookup: null,
   redirectMode: false,
@@ -175,6 +173,7 @@ function useStubbedActionState(action: unknown, initial: unknown) {
     return [state, press, false]
   }
   if (action === confirmPayment) return [state, () => {}, false]
+  if (action === checkPayment) return [state, () => {}, false]
   throw new Error("an action the form does not have")
 }
 
@@ -265,26 +264,19 @@ const unserviceable = (sent: FormData): PaymentState => ({
 const accepted = (sent: FormData): PaymentState => ({
   ok: true,
   fields: sentFields(sent),
-  // @ts-expect-error slice 58: the store holds no pieces yet
   attempt: {
     id: "pa_1",
     seconds_left: 582,
     hold: "We're holding your pieces until 2:32 pm.",
-    amount: "₹1,349",
-    // slice 58: the store has no hold yet, so nothing says when one ended, and holdEnded isn't
-    // imported.
-    // ended: holdEnded("asha@example.com"),
   },
-  razorpay: {
-    name: "ArtisanKatha",
+  // The store's own name for Razorpay's fields, which the window opens with.
+  handoff: {
     key: "rzp_test_1",
     order_id: "order_1",
     amount: 134900,
     currency: "INR",
     prefill: { name: "Asha Sen", email: "asha@example.com", contact: "+919876543210" },
-  } as never,
-  return_path: "/checkout/razorpay-return?attempt=pa_1",
-  confirming_path: "/order/confirming/pa_1",
+  },
 })
 
 describe("CheckoutForm on a phone: when a finished section folds", () => {

@@ -13,8 +13,9 @@ import {
 } from "@/lib/actions/bag"
 import { StoreCart, toBag } from "@/lib/bag"
 import { readBag } from "@/lib/data/bag"
+import { readAvailability } from "@/lib/data/availability"
 import { readDelivery } from "@/lib/data/delivery"
-import { readNewest, readPiece, readStock } from "@/lib/data/pieces"
+import { readNewest, readPiece } from "@/lib/data/pieces"
 import { readPauseNotice } from "@/lib/data/storefront"
 import { readSession } from "@/lib/data/session"
 import type { Delivery } from "@/lib/delivery"
@@ -31,22 +32,25 @@ const STANDARD = [{ title: "Variant", value: "Standard" }]
 // case by case with slice 49's lessons. Here: its head, whose h1 takes the focus when a toast that
 // held it closes; the amounts muted while a press runs (ADR 0085); the toast after a removal with
 // its Undo, a failure in the toast and under its line, and the status region (ADR 0086); its phone
-// bar, with the classes of this store's bar (ADR 0080); its summary, which waits for the hold's
-// note (slice 58), so a case of the store's own sums the summary from Medusa's delivery (ADR 0081);
-// its lines (ADR 0083); and the changed bag with Update my bag and both Checkouts waiting (ADR
-// 0087). The old case of a line's words waits for the returns window of the business record (slice
-// 46), so a case of the store's own stands in; its stepper, its stops, a sold piece and a gone one
-// come whole. Its case of the read after the request is left out: the cookie's read already waits
-// for the request. Its two empty bag cases come in lesson 80, and Checkout for a shopper who isn't
-// signed in comes in lesson 87 (ADR 0092). Its other cases wait for their slices: the pause (slice
-// 47), and the holder's own payment and the cash card (slice 58). Its case of a streamed h1 over a
-// skeleton is left out while the page blocks until its reads answer (ADR 0048).
+// bar, with the classes of this store's bar (ADR 0080); its summary from Medusa's delivery (ADR
+// 0081), with the hold's note, the cash card and the ticks (ADR 0137); its lines (ADR 0083), a
+// piece another shopper is paying for among them; and the changed bag with Update my bag and both
+// Checkouts waiting (ADR 0087). The old case of a line's words waits for the returns window of the
+// business record (slice 46), so a case of the store's own stands in; its stepper, its stops, a
+// sold piece and a gone one come whole. Its case of the read after the request is left out: the
+// cookie's read already waits for the request. Its two empty bag cases come in lesson 80, and
+// Checkout for a shopper who isn't signed in comes in lesson 87 (ADR 0092). The lines' state is
+// the availability route's, read with the bag's id, so the holder's own payment is the route's to
+// leave out, and no case reads a payment attempt (ADR 0137). Its pause case waits for slice 47.
+// Its case of a streamed h1 over a skeleton is left out while the page blocks until its reads
+// answer (ADR 0048).
 
 vi.mock("lucide-react", () => {
   const icon = (props: ComponentProps<"svg">) => <svg {...props} />
   return {
     ArrowLeftIcon: icon,
     ArrowRightIcon: icon,
+    CheckIcon: icon,
     CircleAlertIcon: icon,
     InfoIcon: icon,
     MinusIcon: icon,
@@ -93,15 +97,15 @@ vi.mock("@/lib/data/session", () => ({
 vi.mock("@/lib/data/pieces", () => ({
   readNewest: vi.fn(),
   readPiece: vi.fn(),
-  readStock: vi.fn(),
 }))
+vi.mock("@/lib/data/availability", () => ({ readAvailability: vi.fn() }))
 vi.mock("@/lib/report", () => ({ reportFailure: vi.fn() }))
 
 const bag = vi.mocked(readBag)
 const pause = vi.mocked(readPauseNotice)
 const delivery = vi.mocked(readDelivery)
 const piece = vi.mocked(readPiece)
-const stock = vi.mocked(readStock)
+const stock = vi.mocked(readAvailability)
 const newest = vi.mocked(readNewest)
 const actionState = vi.mocked(useGuardedActionState)
 
@@ -222,8 +226,8 @@ beforeEach(() => {
   )
   stock.mockResolvedValue(
     new Map([
-      ["variant_b", 3],
-      ["variant_1", 1],
+      ["variant_b", { state: "in_stock", available_quantity: 3 }],
+      ["variant_1", { state: "in_stock", available_quantity: 1 }],
     ])
   )
   newest.mockResolvedValue([])
@@ -249,7 +253,7 @@ describe("the bag page", () => {
 
     expect(markup.match(/<li class="group\/line/g)).toHaveLength(2)
     expect(piece.mock.calls.map(([handle]) => handle)).toEqual(["sabai-basket", "kantha-stole"])
-    expect(stock).toHaveBeenCalledWith(["variant_b", "variant_1"])
+    expect(stock).toHaveBeenCalledWith(["variant_b", "variant_1"], "cart_1")
 
     const line = lineOf(markup, "Sabai basket with lid")
     expect(line).toMatch(
@@ -286,7 +290,7 @@ describe("the bag page", () => {
     expect(markup.match(/<li class="[^"]*\bgroup\/line\b/g)).toHaveLength(2)
     // Each piece from the cached read, and every line's stock from one read at this request.
     expect(piece.mock.calls.map(([handle]) => handle)).toEqual(["sabai-basket", "kantha-stole"])
-    expect(stock).toHaveBeenCalledExactlyOnceWith(["variant_b", "variant_1"])
+    expect(stock).toHaveBeenCalledExactlyOnceWith(["variant_b", "variant_1"], "cart_1")
 
     const line = lineOf(markup, "Sabai basket with lid")
     expect(line).toMatch(
@@ -394,7 +398,8 @@ describe("the bag page", () => {
     } as const
     piece.mockResolvedValue({ ...stole, facts: madeToOrder })
     bag.mockResolvedValue(bagOf(oneStole))
-    stock.mockResolvedValue(new Map([["variant_1", null]]))
+    // The route leaves out a variant whose stock nothing caps.
+    stock.mockResolvedValue(new Map())
     const markup = await render()
     const line = lineOf(markup, "Kantha stole in indigo")
     // A fact tag on cotton in a jute edge, in dust (05 §7.4).
@@ -414,17 +419,17 @@ describe("the bag page", () => {
     )
   })
 
-  it.skip("slice 58: says Temporarily reserved with its explanation, as a warning, at request time, with Remove", async () => {
-    // Slice 58's payment holds: another shopper's payment holds the stole's last piece.
+  it("says Temporarily reserved with its explanation, as a warning, at request time, with Remove", async () => {
+    // Another shopper's payment holds the stole's last piece.
     stock.mockResolvedValue(
       new Map([
-        ["variant_b", 3],
-        ["variant_1", 0],
+        ["variant_b", { state: "in_stock", available_quantity: 3 }],
+        ["variant_1", { state: "temporarily_reserved", available_quantity: 0 }],
       ])
     )
     const line = lineOf(await render(), "Kantha stole in indigo")
     expect(line).toMatch(
-      /<div data-slot="notice" role="status" class="[^"]*\bbg-haldi-soft\b[^"]*"><svg[^>]*><\/svg><p><span class="font-bold">Temporarily reserved\.<\/span> Someone is paying for the last one right now\. If their payment doesn(&#x27;|')t go through, it(&#x27;|')s back within 10 minutes\.<\/p><\/div>/
+      /<div data-slot="notice" role="status" class="[^"]*\bbg-haldi-soft\b[^"]*"><svg[^>]*><\/svg><p><span class="block font-bold">Temporarily reserved\.<\/span> <span class="block text-small">Someone is paying for the last one right now\. If their payment doesn(&#x27;|')t go through, it(&#x27;|')s back within 10 minutes\. Update my bag takes it out\.<\/span><\/p><\/div>/
     )
     // The notice says the stock line's words, once.
     expect(line).not.toContain("One of a kind")
@@ -434,13 +439,13 @@ describe("the bag page", () => {
   it("says a piece sold while it waited in the bag instead of dropping the line, with Remove", async () => {
     stock.mockResolvedValue(
       new Map([
-        ["variant_b", 0],
-        ["variant_1", 1],
+        ["variant_b", { state: "sold_out", available_quantity: 0 }],
+        ["variant_1", { state: "in_stock", available_quantity: 1 }],
       ])
     )
     const line = lineOf(await render(), "Sabai basket with lid")
     expect(line).toMatch(
-      /<div data-slot="notice" class="[^"]*\bbg-khadi\b[^"]*"><svg[^>]*><\/svg><p><span class="font-bold">Sold while it waited in your bag\.<\/span><\/p><\/div>/
+      /<div data-slot="notice" class="[^"]*\bbg-khadi\b[^"]*"><svg[^>]*><\/svg><p><span class="block font-bold">Sold while it waited in your bag\.<\/span><\/p><\/div>/
     )
     expect(line).toContain(">Quantity 2</p>")
     expect(line).not.toContain("Increase quantity")
@@ -460,7 +465,7 @@ describe("the bag page", () => {
 
   it("ties a stopped plus to the notice when the bag holds more than the stall has left", async () => {
     bag.mockResolvedValue(bagOf(baskets(3)))
-    stock.mockResolvedValue(new Map([["variant_b", 2]]))
+    stock.mockResolvedValue(new Map([["variant_b", { state: "in_stock", available_quantity: 2 }]]))
     const line = lineOf(await render(), "Sabai basket with lid")
     const notice = line.match(/<div id="([^"]+)" class="mt-3"><div data-slot="notice"/)?.[1]
     expect(notice).toBeDefined()
@@ -495,7 +500,7 @@ describe("the bag page", () => {
     )
   })
 
-  it.skip("slice 58: sums the order in the summary: subtotal, delivery and a total that adds up, with Checkout, the hold note and the ticks", async () => {
+  it("sums the order in the summary: subtotal, delivery and a total that adds up, with Checkout, the hold note and the ticks", async () => {
     bag.mockResolvedValue(bagOf(baskets(1)))
     const short = await render()
     expect(short).toMatch(/<h2[^>]*>Order summary<\/h2>/)
@@ -540,41 +545,15 @@ describe("the bag page", () => {
     expect(free).not.toContain("more for free delivery")
   })
 
-  it.skip("slice 58: says cash on delivery isn't offered for this bag in a card while the rule refuses it, and no tick promises it", async () => {
+  it("says cash on delivery isn't offered for this bag in a card while the rule refuses it, and no tick promises it", async () => {
     // ₹2,500 and ₹5,190 come to ₹7,690, past the ₹5,000 ceiling.
     const markup = await render()
-    expect(markup).toContain(
-      "Cash on delivery is for orders up to ₹5,000, so please pay online for this one."
+    // The card's title says cash isn't offered, so its line says why alone.
+    expect(markup).toMatch(
+      /<p class="font-bold">Cash on delivery isn(&#x27;|')t offered for this bag<\/p><p class="mt-1 text-small">It(&#x27;|')s for orders up to ₹5,000\.<\/p>/
     )
     expect(markup).not.toContain("Cash on delivery on bags up to ₹5,000")
     expect(markup).toContain("Free pickup if you return within 7 days")
-  })
-
-  // The store's own case until slice 58's hold note lets the old one above run.
-  it("sums the bag in the summary from Medusa's delivery, says what is left to free delivery, and offers Checkout", async () => {
-    bag.mockResolvedValue(bagOf(baskets(1)))
-    const short = await render()
-    expect(short).toMatch(/<h2[^>]*>Order summary<\/h2>/)
-    expect(short).toMatch(/<dt>Subtotal<\/dt><dd[^>]*>₹1,250<\/dd>/)
-    expect(short).toMatch(/<dt>Delivery<\/dt><dd[^>]*>₹99<\/dd>/)
-    expect(short).toMatch(
-      /<div class="[^"]*\bfont-bold\b[^"]*"><dt>Total<\/dt><dd class="[^"]*\btext-price\b[^"]*">₹1,349<\/dd><\/div>/
-    )
-    for (const amount of short.match(/<dd[^>]*>₹[^<]*<\/dd>/g) ?? []) {
-      expect(amount).toMatch(/class="[^"]*\bfont-bold\b[^"]*\btabular-nums\b/)
-    }
-    expect(short).toContain("Add ₹250 more for free delivery.")
-    // The summary's Checkout, large, with its arrow; below 768 px the bar's stands in for it.
-    expect(short).toMatch(
-      /<a href="\/checkout" class="[^"]*\bmin-h-13\b[^"]*\bw-full\b[^"]*\bmax-md:hidden\b[^"]*">Checkout<svg[^>]*><\/svg><\/a>/
-    )
-
-    // Free delivery is said once, in its row.
-    bag.mockResolvedValue(bagOf(baskets(2), oneStole))
-    const free = await render()
-    expect(free).toMatch(/<dt>Delivery<\/dt><dd[^>]*>Free<\/dd>/)
-    expect(free).toMatch(/<dt>Total<\/dt><dd[^>]*>₹7,690<\/dd>/)
-    expect(free).not.toContain("more for free delivery")
   })
 
   it("shows the subtotal alone, with no total and no sentence, while Medusa offers no way to deliver", async () => {
@@ -686,8 +665,8 @@ describe("the bag page", () => {
     bag.mockResolvedValue(bagOf(baskets(3), oneStole))
     stock.mockResolvedValue(
       new Map([
-        ["variant_b", 2],
-        ["variant_1", 0],
+        ["variant_b", { state: "in_stock", available_quantity: 2 }],
+        ["variant_1", { state: "sold_out", available_quantity: 0 }],
       ])
     )
     const markup = await render()
@@ -711,8 +690,8 @@ describe("the bag page", () => {
   it("disables both Checkouts with the changed bag's notice as their reason, and keeps the cart's own sums", async () => {
     stock.mockResolvedValue(
       new Map([
-        ["variant_b", 0],
-        ["variant_1", 1],
+        ["variant_b", { state: "sold_out", available_quantity: 0 }],
+        ["variant_1", { state: "in_stock", available_quantity: 1 }],
       ])
     )
     const markup = await render()
@@ -727,26 +706,26 @@ describe("the bag page", () => {
     expect(markup).toMatch(/<dd class="[^"]*">₹7,690<\/dd>/)
   })
 
-  it.skip("slice 58: reads the lines as the holder of the bag's own payment sees them, so nothing of theirs is to fix", async () => {
-    const held = { ...bagOf(baskets(2), oneStole), attempt_id: "pa_1" }
-    bag.mockResolvedValue(held)
-    // The live read counts the shopper's own hold against them: the stole looks reserved.
+  it("reads the lines as the holder of the bag's own payment sees them, so nothing of theirs is to fix", async () => {
+    // The read names the bag, so the route leaves the shopper's own hold out (ADR 0137): the stole
+    // their payment holds is in stock for them.
     stock.mockResolvedValue(
       new Map([
-        ["variant_b", 2],
-        ["variant_1", 0],
+        ["variant_b", { state: "in_stock", available_quantity: 2 }],
+        ["variant_1", { state: "in_stock", available_quantity: 1 }],
       ])
     )
-    // @ts-expect-error slice 58: the store reads no payment attempt yet
-    vi.mocked(readAttempt).mockResolvedValue({ status: "active" } as never)
     const markup = await render()
-    // @ts-expect-error slice 58: the store reads no payment attempt yet
-    expect(readAttempt).toHaveBeenCalledWith("pa_1", "cart_1")
+    expect(stock).toHaveBeenCalledWith(["variant_b", "variant_1"], "cart_1")
     expect(markup).not.toContain("bag-changed")
     expect(markup).toContain('href="/checkout"')
-    // Once that payment has ended, another shopper's hold is a change like any other.
-    // @ts-expect-error slice 58: the store reads no payment attempt yet
-    vi.mocked(readAttempt).mockResolvedValue({ status: "expired" } as never)
+    // Another shopper's hold is a change like any other.
+    stock.mockResolvedValue(
+      new Map([
+        ["variant_b", { state: "in_stock", available_quantity: 2 }],
+        ["variant_1", { state: "temporarily_reserved", available_quantity: 0 }],
+      ])
+    )
     expect(await render()).toContain(">One piece has changed.</span>")
   })
 
@@ -760,8 +739,8 @@ describe("the bag page", () => {
     bag.mockResolvedValue(bagOf(baskets(3), oneStole))
     stock.mockResolvedValue(
       new Map([
-        ["variant_b", 2],
-        ["variant_1", 1],
+        ["variant_b", { state: "in_stock", available_quantity: 2 }],
+        ["variant_1", { state: "in_stock", available_quantity: 1 }],
       ])
     )
     const markup = await render(null, null, { pending: true })
@@ -780,8 +759,8 @@ describe("the bag page", () => {
   it("shows no answer of Update my bag that no press on this page asked for", async () => {
     stock.mockResolvedValue(
       new Map([
-        ["variant_b", 0],
-        ["variant_1", 1],
+        ["variant_b", { state: "sold_out", available_quantity: 0 }],
+        ["variant_1", { state: "in_stock", available_quantity: 1 }],
       ])
     )
     const message = "Your bag has changed. Check it and try again."
@@ -813,8 +792,8 @@ describe("the bag page", () => {
     pause.mockResolvedValue("Checkout is paused for now.")
     stock.mockResolvedValue(
       new Map([
-        ["variant_b", 0],
-        ["variant_1", 1],
+        ["variant_b", { state: "sold_out", available_quantity: 0 }],
+        ["variant_1", { state: "in_stock", available_quantity: 1 }],
       ])
     )
     const markup = await render()
