@@ -2,6 +2,7 @@
 // A dialog opens over the page, keeps the focus inside it and closes on Escape: Base UI's Dialog
 // does all three, so this module runs in the browser.
 
+import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog"
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 
 import { cn } from "@/lib/utils"
@@ -16,8 +17,16 @@ import { cn } from "@/lib/utils"
 // - The kit's trigger, header, footer, description and floating Close are left out. The control
 //   that opens a dialog is in the page's first load and the dialog is not, so the dialog's owner
 //   names that control with finalFocus. A dialog draws its own top row with its title and Close.
+// - The one dialog that asks before anything else happens, the payment hold running out (ADR 0137),
+//   takes Base UI's alert root over the same parts: it is an alertdialog, always modal, a press on
+//   the scrim leaves it open, and its owner says what Escape does. Its first sentence describes it,
+//   through the kit's description part.
 function Dialog(props: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
+}
+
+function AlertDialog(props: AlertDialogPrimitive.Root.Props) {
+  return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />
 }
 
 function DialogClose(props: DialogPrimitive.Close.Props) {
@@ -71,4 +80,14 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
   )
 }
 
-export { Dialog, DialogClose, DialogContent, DialogTitle }
+function DialogDescription({ className, ...props }: DialogPrimitive.Description.Props) {
+  return (
+    <DialogPrimitive.Description
+      data-slot="dialog-description"
+      className={cn("text-body text-kajal", className)}
+      {...props}
+    />
+  )
+}
+
+export { AlertDialog, Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle }

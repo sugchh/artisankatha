@@ -11,6 +11,16 @@ type Props = Omit<ComponentProps<"button">, "type"> & {
    * (DESIGN.md, Buttons, Loading). Without it the label stays as it is.
    */
   waiting?: string
+  /**
+   * Whether the progressive form shows, for a button whose wait isn't its form's submission, such
+   * as Pay while the store confirms a payment. Given, it alone decides.
+   */
+  busy?: boolean
+  /**
+   * While its form is on its way the button stays focusable, turned off by aria-disabled, so the
+   * focus stays on it. Its form then ignores a press itself.
+   */
+  focusable?: boolean
 }
 
 // The label and its progressive form share one grid cell, the one not shown hidden, so the button
@@ -19,25 +29,34 @@ type Props = Omit<ComponentProps<"button">, "type"> & {
 // holds the spinner's place, so no spinner turns unseen.
 const FORM_CELL = "inline-flex items-center justify-center gap-2 [grid-area:1/1]"
 
-/** A form's submit button that takes one press: while the form is on its way, it is disabled. */
-export function SubmitButton({ disabled, waiting, children, ...button }: Props) {
+/** A form's submit button that takes one press: while the form is on its way, it is turned off. */
+export function SubmitButton({
+  disabled,
+  waiting,
+  busy,
+  focusable = false,
+  children,
+  ...button
+}: Props) {
   // True from the press until the server has answered. Only a browser knows that.
   const { pending } = useFormStatus()
-  // Its classes say how it looks while disabled, as every button's do: never faded.
+  const shown = busy ?? pending
+  // Its classes say how it looks while turned off, as every button's do: never faded.
   return (
     <button
       type="submit"
-      disabled={pending || disabled}
-      aria-busy={(waiting !== undefined && pending) || undefined}
+      disabled={(pending && !focusable) || disabled}
+      aria-disabled={(pending && focusable) || undefined}
+      aria-busy={(waiting !== undefined && shown) || undefined}
       {...button}
     >
       {waiting === undefined ? (
         children
       ) : (
         <span className="inline-grid">
-          <span className={pending ? `${FORM_CELL} invisible` : FORM_CELL}>{children}</span>
-          <span className={pending ? FORM_CELL : `${FORM_CELL} invisible`}>
-            {pending ? <Spinner /> : <span className="size-5 shrink-0" />}
+          <span className={shown ? `${FORM_CELL} invisible` : FORM_CELL}>{children}</span>
+          <span className={shown ? FORM_CELL : `${FORM_CELL} invisible`}>
+            {shown ? <Spinner /> : <span className="size-5 shrink-0" />}
             {waiting}
           </span>
         </span>

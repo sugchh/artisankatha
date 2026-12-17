@@ -14,25 +14,22 @@ import { DispatchLineView } from "@/components/piece/dispatch-line"
 import { OptionPicker } from "@/components/piece/option-picker"
 import { PieceGallery } from "@/components/piece/piece-gallery"
 import { PieceRecord } from "@/components/piece/piece-record"
+import { ReservedRow } from "@/components/piece/reserved-row"
 import { SimilarPieces } from "@/components/piece/similar-pieces"
 import { SoldNoteView } from "@/components/piece/sold-note"
 import { StockLineView } from "@/components/piece/stock-line"
+import { flushLink } from "@/components/ui/button-variants"
 import { buyRow } from "@/lib/bag"
 import { cardPiece } from "@/lib/catalogue"
 import { readCraftContent } from "@/lib/content"
 import { fullStop } from "@/lib/copy"
+import { readViewerAvailability } from "@/lib/data/availability"
 import { readBag } from "@/lib/data/bag"
-import {
-  readAvailable,
-  readCraftCount,
-  readPiece,
-  readProduct,
-  storeToday,
-} from "@/lib/data/pieces"
+import { readCraftCount, readPiece, readProduct, storeToday } from "@/lib/data/pieces"
 import { readPauseNotice } from "@/lib/data/storefront"
 import { env } from "@/lib/env"
 import { pageContainer } from "@/lib/layout"
-import { stockLine } from "@/lib/piece"
+import type { LiveStock } from "@/lib/piece"
 import {
   aboutRows,
   buyBarLine,
@@ -45,6 +42,7 @@ import {
   selectVariant,
   serviceLine,
   soldNote,
+  variantStockLine,
 } from "@/lib/product"
 import { productMetadata } from "@/lib/seo/canonical"
 import { JsonLd, productJsonLd } from "@/lib/seo/json-ld"
@@ -73,6 +71,9 @@ const IN_VIEW = "lg:self-start lg:top-6 lg:[@media(min-height:55.5rem)]:sticky"
 // Nothing of this page shows before its reads answer, so it may block (ADR 0048).
 export const instant = false
 
+/** No variant read, for a piece the store doesn't show. */
+const NO_READ: LiveStock = new Map()
+
 /**
  * What a search engine and a link's preview read: the piece's name, its description's first
  * sentence, its own address and its first photograph as the card. A handle the store doesn't show
@@ -89,12 +90,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
  * name, its craft and place, the price of the variant `?variant=` names, an assorted design's note,
  * the option picker, the stock and dispatch lines, the buy row and its terms, the delivery check,
  * then its story and facts with its delivery and seller rows, then the passage on its craft, then
- * "Similar pieces". The page asks for the piece, the bag, the stock and the store's pause side by
- * side: the bag and the stock at each request, the others from the cache. It reads each variant's
- * stock once, as it stands now (liveVariants), and chooses, picks and states from that. A variant
- * the stall has none of shows no buy row, as in the old store (ADR 0077), and no delivery check.
- * The check is an island that asks the backend when the shopper presses Check, so the page reads
- * nothing more for it.
+ * "Similar pieces". The page asks for the piece, the bag, its variants as they stand now and the
+ * store's pause side by side: the bag and the variants at each request, the others from the cache.
+ * The variants are asked for as soon as the piece names them, as the holder of the bag the cookie
+ * names sees them, so their own payment's hold never counts against them (ADR 0137). It reads
+ * each variant's state once (liveVariants), and chooses, picks and states from that. A variant the
+ * stall has none of shows no buy row, as in the old store (ADR 0077), and no delivery check. One
+ * whose last pieces other shoppers are paying for keeps its row turned off, and Check again under
+ * its stock line, with the delivery check, as in the old store. The check is an island that asks
+ * the backend when the shopper presses Check, so the page reads nothing more for it.
  *
  * Once every variant has sold the page leads with that, over the price in dust, and then with the
  * way on to the craft's other pieces; its story and facts follow in the same column. It has nothing
@@ -102,19 +106,24 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
  */
 export default async function PiecePage({ params, searchParams }: Props) {
   const [{ handle }, search] = await Promise.all([params, searchParams])
+  const asked = readProduct(handle)
   const [piece, bag, stock, pauseNotice] = await Promise.all([
-    readProduct(handle),
+    asked,
     readBag(),
-    readAvailable(handle),
+    // Asked as soon as the piece names its variants, beside the bag's read.
+    asked.then((found) =>
+      found ? readViewerAvailability(found.variants.map((variant) => variant.id)) : NO_READ
+    ),
     readPauseNotice(),
   ])
   if (!piece) notFound()
   const { product, facts, craft } = piece
   const variants = liveVariants(piece, stock)
   const selected = selectVariant(variants, search.variant)
-  const line = stockLine(selected.available_quantity, facts.stock_nature, facts.stock_nature_words)
+  // The variants were read a moment ago: a held one says when.
+  const line = variantStockLine(selected, facts, new Date())
   const dispatch = dispatchLine(facts, selected.availability)
-  const groups = optionGroups(variants, selected, facts, stock)
+  const groups = optionGroups(variants, selected, stock)
   const row = buyRow(bag, selected.id, facts.stock_nature, stock)
   const price = formatINR(selected.price_paise)
   const option = optionLine(piece, selected)
@@ -200,27 +209,45 @@ export default async function PiecePage({ params, searchParams }: Props) {
                 <OptionPicker groups={groups} handle={product.handle} className="mt-6" />
               ) : null}
               {line ? <StockLineView line={line} /> : null}
+              {row?.kind === "reserved" ? (
+                // The piece reads afresh at its own address, outside the stock line the turned-off
+                // buttons name, and the page keeps its place.
+                <Link
+                  href={{
+                    pathname: `/products/${product.handle}`,
+                    ...(piece.variants.length > 1 ? { query: { variant: selected.id } } : {}),
+                  }}
+                  scroll={false}
+                  className={flushLink}
+                >
+                  Check again
+                </Link>
+              ) : null}
               {dispatch ? <DispatchLineView line={dispatch} /> : null}
+              {row?.kind === "add" ? (
+                <AddToBag
+                  holdsAll={row.holdsAll}
+                  choice={row.choice}
+                  oneAtATime={row.oneAtATime}
+                  handle={product.handle}
+                  variantId={selected.id}
+                  price={price}
+                  barLine={buyBarLine(piece, selected)}
+                  terms={serviceLine(facts)}
+                  pauseNotice={pauseNotice}
+                />
+              ) : row?.kind === "reserved" ? (
+                <ReservedRow terms={serviceLine(facts)} pauseNotice={pauseNotice} />
+              ) : null}
               {row ? (
-                <>
-                  <AddToBag
-                    {...row}
+                // Keyed on the variant, so another choice starts with no answer of the last.
+                <div className="mt-6">
+                  <DeliveryCheck
+                    key={selected.id}
                     handle={product.handle}
                     variantId={selected.id}
-                    price={price}
-                    barLine={buyBarLine(piece, selected)}
-                    terms={serviceLine(facts)}
-                    pauseNotice={pauseNotice}
                   />
-                  {/* Keyed on the variant, so another choice starts with no answer of the last. */}
-                  <div className="mt-6">
-                    <DeliveryCheck
-                      key={selected.id}
-                      handle={product.handle}
-                      variantId={selected.id}
-                    />
-                  </div>
-                </>
+                </div>
               ) : null}
             </div>
             <div className={RECORD_CELL}>{record}</div>

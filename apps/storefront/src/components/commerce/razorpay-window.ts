@@ -6,6 +6,8 @@ type Options = Handoff &
   Readonly<{
     name: string
     theme: Readonly<{ color: string }>
+    /** The seconds after which the window closes itself: the hold's (ADR 0137). */
+    timeout: number
     handler: (claim: Claim) => void
     modal: Readonly<{ ondismiss: () => void }>
   }>
@@ -39,9 +41,13 @@ export function loadRazorpay(): Promise<boolean> {
   return loading
 }
 
-/** Opens Razorpay's window over the page. Razorpay calls `paid` after a payment, or `closed`. */
+/**
+ * Opens Razorpay's window over the page, for as long as the payment hold has left, so that nobody
+ * pays after the pieces are let go. Razorpay calls `paid` after a payment, or `closed`.
+ */
 export function openRazorpay(
   handoff: Handoff,
+  secondsLeft: number,
   paid: (claim: Claim) => void,
   closed: () => void
 ): void {
@@ -55,6 +61,8 @@ export function openRazorpay(
     ...handoff,
     name: "ArtisanKatha",
     theme: { color },
+    // Razorpay takes whole seconds, at least one.
+    timeout: Math.max(1, secondsLeft),
     handler: paid,
     modal: { ondismiss: closed },
   }).open()
