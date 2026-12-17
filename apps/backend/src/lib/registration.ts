@@ -68,12 +68,23 @@ export async function requireRegistration(
   next()
 }
 
-/** Answers account_exists for an email held for good, and deletes a registration nobody finished. */
+/**
+ * Answers account_exists for an email held for good, by how it signs in, and deletes a registration
+ * nobody finished. An account that no password sign-in holds was made by Google, the one other way
+ * to make one (ADR 0134).
+ */
 async function replaceUnconfirmed(container: MedusaContainer, email: string): Promise<void> {
   const identity = await passwordIdentityOf(container, email)
-  if (!identity) return
-  if (holdsItsEmail(identity)) throw new Refusal("account_exists", { sign_in: "password" })
-  await container.resolve(Modules.AUTH).deleteAuthIdentities([identity.auth_identity_id])
+  if (identity && holdsItsEmail(identity)) {
+    throw new Refusal("account_exists", { sign_in: "password" })
+  }
+  const [account] = await container
+    .resolve(Modules.CUSTOMER)
+    .listCustomers({ email, has_account: true }, { take: 1, select: ["id"] })
+  if (account) throw new Refusal("account_exists", { sign_in: "google" })
+  if (identity) {
+    await container.resolve(Modules.AUTH).deleteAuthIdentities([identity.auth_identity_id])
+  }
 }
 
 /**

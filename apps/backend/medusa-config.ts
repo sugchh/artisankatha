@@ -1,4 +1,4 @@
-import { CUSTOMER_SESSION_DAYS, EMAIL_CODE } from "@artisankatha/shared"
+import { CUSTOMER_SESSION_DAYS, EMAIL_CODE, GOOGLE_CALLBACK_PATH } from "@artisankatha/shared"
 import { defineConfig } from "@medusajs/framework/utils"
 
 import { config } from "./src/config/env"
@@ -20,6 +20,24 @@ const gst = { resolve: "./src/modules/gst", id: "gst" }
 const razorpay =
   config.phase === "run" && config.razorpay
     ? [{ resolve: "./src/modules/razorpay", id: "razorpay", options: { ...config.razorpay } }]
+    : []
+
+// Google sign-in for shoppers (ADR 0134): Medusa's own provider. It sends the shopper to Google,
+// and Google sends them back to the storefront's callback, which hands Medusa Google's code. A
+// backend without the client has no Google provider.
+const google =
+  config.phase === "run" && config.google
+    ? [
+        {
+          resolve: "@medusajs/medusa/auth-google",
+          id: "google",
+          options: {
+            clientId: config.google.clientId,
+            clientSecret: config.google.clientSecret,
+            callbackUrl: new URL(GOOGLE_CALLBACK_PATH, config.storefrontUrl).href,
+          },
+        },
+      ]
     : []
 
 // Where Admin's photographs are kept: R2 when its settings are set, through Medusa's S3 provider
@@ -114,6 +132,10 @@ module.exports = defineConfig({
             // Admin's route refuses a shopper's password, right or wrong. The shop's sign-in is the
             // store's own route, which answers the Admin's email itself (ADR 0093).
             requireActorAssociation: { emailpass: true },
+            // Shoppers sign in with a password or Google, and Admin users with a password alone, as
+            // Medusa's own default keeps them. Medusa lets a kind of account the list doesn't name
+            // use every provider, which refuseOtherSignIns closes for Google (ADR 0134).
+            authMethodsPerActor: { customer: ["emailpass", "google"], user: ["emailpass"] },
             // A shopper's password sign-in names the account only once the emailed code is
             // confirmed (ADR 0130). An Admin user is never asked for one.
             authVerificationsPerActor: {
@@ -141,6 +163,7 @@ module.exports = defineConfig({
             // Each new password's scrypt hash (ADR 0089).
             options: { hashConfig: { ...PASSWORD_HASH } },
           },
+          ...google,
         ],
         // Register's emailed code, sent straight through SES and never as a notification, so the
         // code is in no row (ADR 0130).

@@ -19,7 +19,7 @@ import {
 export type RefusalDetails = Readonly<{
   retry_after?: number
   reason?: string
-  sign_in?: "password"
+  sign_in?: "password" | "google"
 }>
 
 /**
@@ -33,7 +33,7 @@ export class Refusal extends MedusaError {
     code: ErrorCode,
     readonly details?: RefusalDetails
   ) {
-    super(MedusaError.Types.NOT_ALLOWED, customerMessage(code), code)
+    super(MedusaError.Types.NOT_ALLOWED, customerMessage(code, details), code)
   }
 }
 
@@ -54,7 +54,7 @@ export const handleError: MedusaErrorHandlerFunction = (error, req, res, next) =
   const body: ErrorBody = {
     type: error.type,
     code,
-    message: customerMessage(code),
+    message: customerMessage(code, said),
     details: reasons(said),
   }
   // HTTP's own way to say when to try again (RFC 9110, section 10.2.3).
@@ -79,7 +79,7 @@ function detailsOf(error: unknown): RefusalDetails | undefined {
   return {
     ...(typeof retry_after === "number" && { retry_after }),
     ...(typeof reason === "string" && { reason }),
-    ...(sign_in === "password" && { sign_in }),
+    ...((sign_in === "password" || sign_in === "google") && { sign_in }),
   }
 }
 
