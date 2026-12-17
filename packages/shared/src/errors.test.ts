@@ -34,6 +34,13 @@ describe("error codes", () => {
     expect(errorCodeOf(409, customerMessage("insufficient_inventory"))).toBeUndefined()
   })
 
+  it("asks a shopper whose security check failed to try again (ADR 0135)", () => {
+    expect(customerMessage("turnstile_failed")).toBe(
+      "We couldn't check that you're a person. Please try again."
+    )
+    expect(ERROR_CODES.turnstile_failed.status).toBe(403)
+  })
+
   it("answers Register plainly by how the email's account signs in", () => {
     expect(customerMessage("account_exists", { sign_in: "password" })).toBe(
       "There's already an account with this email. Sign in, or set a new password."

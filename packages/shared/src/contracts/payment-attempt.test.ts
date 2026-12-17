@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { PaymentAttemptBody } from "./payment-attempt"
+import { COD_TURNSTILE_ACTION, PaymentAttemptBody, TURNSTILE_TOKEN_HEADER } from "./payment-attempt"
 
 // The store's own cases for the body of POST /store/carts/:id/payment-attempts (ADR 0100).
 describe("PaymentAttemptBody", () => {
@@ -22,5 +22,13 @@ describe("PaymentAttemptBody", () => {
     ]) {
       expect(PaymentAttemptBody.safeParse(body).success).toBe(false)
     }
+  })
+
+  // The old payment-attempts.test.ts's case for the security check, at this file's path.
+  it("names the header and the action of a cash-on-delivery placement's bot check (04 D.3, F.8)", () => {
+    expect(TURNSTILE_TOKEN_HEADER).toBe("x-turnstile-token")
+    // Siteverify checks the action the widget rendered with: letters,
+    // digits, underscores and dashes, at most 32 characters.
+    expect(COD_TURNSTILE_ACTION).toMatch(/^[A-Za-z0-9_-]{1,32}$/)
   })
 })

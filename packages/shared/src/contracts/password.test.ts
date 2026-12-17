@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest"
 
-// @ts-expect-error slice 55: there is no security check yet
 import { FORGOT_TURNSTILE_ACTION, PasswordResetBody, SignInBody } from "./password"
 
-// The old file comes whole (ADR 0093). Sign in's body runs, and Forgot's since lesson 118 (ADR
-// 0131). The security check's action name waits for slice 55.
+// The old file comes whole (ADR 0093). Sign in's body runs, Forgot's since lesson 118 (ADR 0131),
+// and the security check's action name since lesson 120 (ADR 0135).
 
 describe("SignInBody", () => {
   it("lowercases and trims the email before any auth call, and keeps the password as typed", () => {
@@ -29,7 +28,7 @@ describe("PasswordResetBody", () => {
 })
 
 describe("FORGOT_TURNSTILE_ACTION", () => {
-  it.skip("slice 55: is an action name Cloudflare accepts", () => {
+  it("is an action name Cloudflare accepts", () => {
     expect(FORGOT_TURNSTILE_ACTION).toMatch(/^[A-Za-z0-9_-]{1,32}$/)
   })
 })
