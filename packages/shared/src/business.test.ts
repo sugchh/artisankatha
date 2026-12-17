@@ -7,7 +7,6 @@ import {
   freeDeliveryFrom,
   freePickupWithin,
   registeredAddressLines,
-  // @ts-expect-error slice 66: the order pages say the last day to ask for a return
   returnLastDay,
   whatsAppHref,
 } from "./business"
@@ -110,12 +109,12 @@ describe("freePickupWithin", () => {
 })
 
 describe("returnLastDay", () => {
-  it.skip("slice 66: is the seventh day after delivery, a change-of-mind return still asked for on it", () => {
+  it("is the seventh day after delivery, a change-of-mind return still asked for on it", () => {
     expect(returnLastDay("2026-10-11")).toBe("2026-10-18")
     expect(returnLastDay("2026-10-15")).toBe("2026-10-22")
   })
 
-  it.skip("slice 66: counts calendar days across a month's and a year's end, from the window the record holds", () => {
+  it("counts calendar days across a month's and a year's end, from the window the record holds", () => {
     expect(returnLastDay("2026-10-28")).toBe("2026-11-04")
     expect(returnLastDay("2026-12-29", { ...BUSINESS.returns, window_days: 10 })).toBe("2027-01-08")
   })
