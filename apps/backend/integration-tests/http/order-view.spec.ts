@@ -100,7 +100,13 @@ medusaIntegrationTestRunner({
             delivery_paise: 9_900,
             total_paise: 84_900,
           },
-          promise: null,
+          // The delivery promise the payment attempt froze on the cart (ADR 0137).
+          promise: {
+            dispatch_by: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+            window_start: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+            window_end: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+            computed_at: expect.any(String),
+          },
           parcel: null,
           invoice: null,
           refunds: [],

@@ -1,10 +1,11 @@
-import { CASH_ON_DELIVERY, TURNSTILE_TOKEN_HEADER } from "@artisankatha/shared"
-import { Modules, ProductStatus } from "@medusajs/framework/utils"
+import { CASH_ON_DELIVERY, TURNSTILE_TOKEN_HEADER, toPaise } from "@artisankatha/shared"
+import { ContainerRegistrationKeys, Modules, ProductStatus } from "@medusajs/framework/utils"
 import { createProductsWorkflow } from "@medusajs/medusa/core-flows"
 import type { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { setupStore } from "../../src/scripts/setup-store"
 import { upsertProductDetailsWorkflow } from "../../src/workflows/catalog/upsert-product-details"
+import { startPaymentAttemptWorkflow } from "../../src/workflows/checkout/start-payment-attempt"
 import { checkoutAddress } from "./address"
 import { PASSING_TOKEN } from "./turnstile"
 
@@ -76,7 +77,21 @@ export function checkoutSteps({ api, getContainer }: Pick<Suite, "api" | "getCon
     }
   }
 
-  return { cartToPayFor, cartOf, complete }
+  /**
+   * Holds an account's bag for a cash order through the store's own start, without its order: the
+   * first half of Place order (ADR 0137), after which Medusa's own complete route makes the order.
+   */
+  async function holdForCash(cart: string) {
+    const container = getContainer()
+    const query = container.resolve(ContainerRegistrationKeys.QUERY)
+    const { data } = await query.graph({ entity: "cart", fields: ["total"], filters: { id: cart } })
+    const total_paise = toPaise(Number(data[0]!.total))
+    const input = { cart_id: cart, provider: "cod" as const, total_paise }
+    const { result } = await startPaymentAttemptWorkflow(container).run({ input })
+    return result.attempt
+  }
+
+  return { cartToPayFor, cartOf, complete, holdForCash }
 }
 
 /**

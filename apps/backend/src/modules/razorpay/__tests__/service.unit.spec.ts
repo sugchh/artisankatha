@@ -19,15 +19,14 @@ import RazorpayPaymentProviderService from "../service"
 // the API that records every call; the HTTP path to the fake is proved by
 // integration-tests/http/razorpay.spec.ts.
 //
-// The old file, with what pins the old store's payment attempt changed (ADR 0103). The store has
-// no attempt yet (slice 58), so a session holds what `initiatePayment` writes, and the four cases
-// that create an order for an attempt wait. Lesson 19's rule stays: Razorpay's order counts only
-// when its receipt is the session's id, which Medusa gives as the context, so every authorisation
-// reads the order too. Medusa 2.22.7 keeps what a browser sends under the session's `client`. A
-// refund's notes name no attempt. A delivery counts only for a session that the payment module
-// holds with its Razorpay order, so `provider()` gives the provider a store of sessions. Two cases
-// are the store's own: an order of another session, and a delivery for a session that no longer
-// holds its order.
+// The old file, with what pins the old store's implementation changed (ADR 0103). A session holds
+// what `initiatePayment` writes. Lesson 19's rule stays in the payment attempt's form (ADR 0137):
+// Razorpay's order counts only when its notes name the session, whose id Medusa gives as the
+// context, so every authorisation reads the order too; the receipt is the attempt's. Medusa 2.22.7
+// keeps what a browser sends under the session's `client`. A refund's notes name no attempt. A
+// delivery counts only for a session that the payment module holds with its Razorpay order, so
+// `provider()` gives the provider a store of sessions. Two cases are the store's own: an order of
+// another session, and a delivery for a session that no longer holds its order.
 
 const KEY_SECRET = "test-only-razorpay-key-secret"
 const WEBHOOK_SECRET = "test-only-razorpay-webhook-secret"
@@ -78,7 +77,7 @@ function provider(api: Partial<RazorpayApi> = {}, sessions: StoredSession[] = [H
   const razorpay = new RazorpayPaymentProviderService(
     { paymentSessionService },
     {},
-    { api: client, keySecret: KEY_SECRET, webhookSecret: WEBHOOK_SECRET }
+    { api: client, keyId: "rzp_test_unitKey", keySecret: KEY_SECRET, webhookSecret: WEBHOOK_SECRET }
   )
   return { razorpay, calls }
 }
@@ -89,6 +88,7 @@ const order = (overrides: Partial<RazorpayOrder> = {}): RazorpayOrder => ({
   currency: "INR",
   receipt: ATTEMPT_ID,
   status: "created",
+  notes: {},
   ...overrides,
 })
 
@@ -138,7 +138,7 @@ describe("the razorpay payment provider", () => {
       amount: number | string = 2900
     ) => razorpay.initiatePayment({ amount, currency_code: "inr", data })
 
-    it.skip("slice 58: creates one order per attempt for the attempt's amount, with the attempt as its receipt", async () => {
+    it("creates one order per attempt for the attempt's amount, with the attempt as its receipt", async () => {
       const { razorpay, calls } = provider({ createOrder: async () => order() })
       const session = await initiate(razorpay, {
         attempt_id: ATTEMPT_ID,
@@ -171,7 +171,7 @@ describe("the razorpay payment provider", () => {
       })
     })
 
-    it.skip("slice 58: takes the amount from the attempt, never the collection, whose total may carry half a paise", async () => {
+    it("takes the amount from the attempt, never the collection, whose total may carry half a paise", async () => {
       // A 12.5% promotion on ₹1,499 leaves ₹1,311.625 in Medusa's totals
       // (ADR-13); the attempt holds the paise toPaise made of it.
       const { razorpay, calls } = provider({ createOrder: async () => order({ amount: 131163 }) })
@@ -183,7 +183,7 @@ describe("the razorpay payment provider", () => {
       expect(calls[0]?.args[0]).toMatchObject({ amount: 131163 })
     })
 
-    it.skip("slice 58: creates no order for a session that no attempt started, or whose amount is not the attempt's", async () => {
+    it("creates no order for a session that no attempt started, or whose amount is not the attempt's", async () => {
       const { razorpay, calls } = provider()
       const withoutAttempt = await refusal(initiate(razorpay, { session_id: SESSION_ID }))
       expect(withoutAttempt.type).toBe(MedusaError.Types.INVALID_DATA)
@@ -208,7 +208,7 @@ describe("the razorpay payment provider", () => {
       expect(calls).toEqual([])
     })
 
-    it.skip("slice 58: answers store_not_configured, the retry message, while Razorpay cannot or will not create the order", async () => {
+    it("answers store_not_configured, the retry message, while Razorpay cannot or will not create the order", async () => {
       const attemptData = {
         attempt_id: ATTEMPT_ID,
         cart_id: CART_ID,
@@ -227,7 +227,6 @@ describe("the razorpay payment provider", () => {
         const refused = await refusal(initiate(razorpay, attemptData))
         expect(refused.code).toBe("store_not_configured")
       }
-      // @ts-expect-error slice 58: the store has no store_not_configured code yet
       expect(ERROR_CODES.store_not_configured.message).toMatch(/try again/)
 
       // A fault of the store's own is not dressed up as Razorpay's.
@@ -241,8 +240,8 @@ describe("the razorpay payment provider", () => {
   })
 
   describe("authorising the session from the order's payments", () => {
-    // Razorpay's order of this session: its receipt is the session's id.
-    const ours = async () => order({ receipt: SESSION_ID })
+    // Razorpay's order of this session: its notes name the session.
+    const ours = async () => order({ notes: { medusa_session_id: SESSION_ID } })
     const paidWith = (...payments: RazorpayPayment[]) =>
       provider({ order: ours, orderPayments: async () => payments })
 
@@ -381,7 +380,7 @@ describe("the razorpay payment provider", () => {
   describe("the store's own case", () => {
     it("refuses a Razorpay order that another session made, whatever its payments", async () => {
       const { razorpay } = provider({
-        order: async () => order({ receipt: "payses_01ANOTHERSESSION" }),
+        order: async () => order({ notes: { medusa_session_id: "payses_01ANOTHERSESSION" } }),
         orderPayments: async () => [payment()],
       })
       for (const context of [CONTEXT, undefined]) {

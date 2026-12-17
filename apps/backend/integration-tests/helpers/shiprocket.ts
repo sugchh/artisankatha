@@ -30,6 +30,8 @@ const POSTCODES: Readonly<
   Record<string, { city: string; state: string; etd?: [number, number]; cod?: false }>
 > = {
   "700029": { city: "Kolkata", state: "West Bengal", etd: [2, 4] },
+  "700030": { city: "Kolkata", state: "West Bengal", etd: [2, 4] },
+  "110001": { city: "New Delhi", state: "Delhi", etd: [3, 5] },
   "781001": { city: "Guwahati", state: "Assam", etd: [6, 9], cod: false },
   // Known to the directory, and no courier serves it.
   "794001": { city: "Tura", state: "Meghalaya" },

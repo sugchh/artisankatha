@@ -22,8 +22,9 @@ jest.setTimeout(120 * 1000)
 
 // Pausing ordering (ADR 0126), from the operator's save in Admin to each way a shopper could still
 // order. The old store's checkout.spec.ts has one case for it, "refuses every start while ordering
-// is paused, and the bag still works", which reads the payment hold's record (slice 58). Its claims
-// are here, for this store's two starts. A piece costs ₹750 and delivery ₹99.
+// is paused, and the bag still works", which checkout.spec.ts brings with the payment hold (ADR
+// 0137). Its claims are here too, for the store's own route and Medusa's. A piece costs ₹750 and
+// delivery ₹99.
 const TOTAL_PAISE = 84_900
 const REFUSED = { code: "ordering_paused", message: customerMessage("ordering_paused") }
 
@@ -59,10 +60,11 @@ medusaIntegrationTestRunner({
       return { cart, shopper, variant }
     }
 
-    const placeCash = (cart: string, { headers }: Caller) =>
+    /** Place order's or Pay's press on the store's own route (ADR 0137). */
+    const press = (cart: string, { headers }: Caller, provider: "cod" | "razorpay") =>
       api.post(
         `/store/carts/${cart}/payment-attempts`,
-        { provider: "cod", total_paise: TOTAL_PAISE },
+        { provider, total_paise: TOTAL_PAISE },
         {
           headers: {
             ...headers,
@@ -72,6 +74,7 @@ medusaIntegrationTestRunner({
           ...answered,
         }
       )
+    const placeCash = (cart: string, caller: Caller) => press(cart, caller, "cod")
 
     /** Opens the cart's payment, and asks for a session with one of the store's two providers. */
     async function startPayment(cart: string, shopper: Caller, provider_id: string) {
@@ -158,6 +161,7 @@ medusaIntegrationTestRunner({
 
         const starts = [
           await placeCash(cart, shopper),
+          await press(cart, shopper, "razorpay"),
           await startPayment(cart, shopper, RAZORPAY),
           await startPayment(cart, shopper, CASH_ON_DELIVERY),
         ]
@@ -191,7 +195,7 @@ medusaIntegrationTestRunner({
 
       it("still makes the order of an online payment that began before the pause", async () => {
         const { cart, shopper } = await accountsCart()
-        await startPayment(cart, shopper, RAZORPAY)
+        expect((await press(cart, shopper, "razorpay")).status).toBe(200)
         razorpay.pay()
         await save({ ordering_paused: true, paused_until: null }, await operator())
 

@@ -16,7 +16,11 @@ standInShiprocket()
 
 medusaIntegrationTestRunner({
   testSuite: ({ api, getContainer }) => {
-    const { cartToPayFor, complete } = checkoutSteps({ api, getContainer })
+    const { cartToPayFor, complete, holdForCash } = checkoutSteps({ api, getContainer })
+
+    // An order through Medusa's own complete route needs the store's hold first (ADR 0137): a case
+    // that makes one holds the bag with the store's start, which opens the cash session. A case that
+    // is refused opens the session through Medusa's own route, whose rules come before the hold's.
 
     /** Opens the cart's payment collection, and asks for a session with the cash provider. */
     async function payInCash(cart: string, key: { headers: Record<string, string> }) {
@@ -56,7 +60,7 @@ medusaIntegrationTestRunner({
 
       it("is placed once, for the pieces and their delivery", async () => {
         const { cart, owner } = await ownedCart()
-        await payInCash(cart, owner)
+        await holdForCash(cart)
 
         const first = await complete(cart, owner)
         const second = await complete(cart, owner)
@@ -70,7 +74,7 @@ medusaIntegrationTestRunner({
 
       it("is placed for ₹5,000, the most that may be paid in cash", async () => {
         const { cart, owner } = await ownedCart(5000)
-        await payInCash(cart, owner)
+        await holdForCash(cart)
 
         const { data } = await complete(cart, owner)
 
@@ -102,7 +106,7 @@ medusaIntegrationTestRunner({
 
       it("is authorized and not captured, because the cash comes with the parcel", async () => {
         const { cart, owner } = await ownedCart()
-        await payInCash(cart, owner)
+        await holdForCash(cart)
         const { data } = await complete(cart, owner)
 
         const read = await api.get(`/store/orders/${data.order.id}?fields=payment_status`, owner)
@@ -139,7 +143,7 @@ medusaIntegrationTestRunner({
         const bela = await signedIn("bela@example.com", key)
         await api.post(`/store/carts/${cart}/customer`, {}, asha)
         // Asha's cart now, so only her token pays for it and orders it (ADR 0098).
-        await payInCash(cart, asha)
+        await holdForCash(cart)
         const { id } = (await complete(cart, asha)).data.order
 
         expect(await idsRead(id, asha)).toEqual([id])

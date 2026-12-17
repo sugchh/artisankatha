@@ -87,6 +87,7 @@ describe("the Razorpay client", () => {
       currency: "INR",
       receipt: "pa_01TEST",
       status: "created",
+      notes: { attempt_id: "pa_01TEST" },
     })
     expect(requests).toHaveLength(1)
     expect(requests[0]!.url).toBe(`${BASE_URL}/orders`)

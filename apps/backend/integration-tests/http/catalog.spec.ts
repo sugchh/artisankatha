@@ -1,5 +1,4 @@
 import {
-  // @ts-expect-error slice 58 brings the availability route, with the payment holds
   AvailabilityResponse,
   CatalogProductResponse,
   CatalogResult,
@@ -16,6 +15,9 @@ import {
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { forgetShownPieces } from "../../src/modules/catalog/load"
+import { CHECKOUT_MODULE } from "../../src/modules/checkout"
+import { holdLinesColumn } from "../../src/modules/checkout/holds"
+import type CheckoutModuleService from "../../src/modules/checkout/service"
 import { readProductDetails } from "../../src/modules/catalog/readiness"
 import { runSetupStore } from "../../src/scripts/setup-store"
 import { upsertProductDetailsWorkflow } from "../../src/workflows/catalog/upsert-product-details"
@@ -44,8 +46,8 @@ jest.setTimeout(180_000)
 // pieces (ADR 0110), so each case forgets it first: the suite puts the database back between
 // cases, which no subscriber hears of. The case of a craft page's sold pieces is gone: a craft's
 // page lists only what can be bought, as every listing does (the owner's decision of 15 December
-// 2026), and asks with `in_craft`. A case that also reads the search, the payment holds or a post's
-// pieces waits for its slice. The store's own cases for the listing and a piece's page are in
+// 2026), and asks with `in_craft`. A case that also reads the search or a post's pieces waits for
+// its slice. The store's own cases for the listing and a piece's page are in
 // catalog-route.spec.ts.
 
 medusaIntegrationTestRunner({
@@ -398,7 +400,7 @@ medusaIntegrationTestRunner({
         ])
       })
 
-      it.skip("slice 58: answers availability for the shown variants only", async () => {
+      it("answers availability for the shown variants only", async () => {
         const ids = [shown, dokra, noMaterial, scripted, offChannel, draft].map(
           (piece) => piece.variant_id
         )
@@ -412,6 +414,53 @@ medusaIntegrationTestRunner({
             { variant_id: dokra.variant_id, state: "in_stock", available_quantity: 3 },
           ],
         })
+      })
+
+      // The store's own case: other shoppers' live holds come off the count, and the viewer's own
+      // cart's hold never does (ADR 0137). The holds are written to the checkout module as Pay
+      // writes them; a lapsed one holds nothing.
+      it("takes other shoppers' live holds off the count, and never the viewer's own", async () => {
+        const query = container.resolve(ContainerRegistrationKeys.QUERY)
+        const { data: regions } = await query.graph({ entity: "region", fields: ["id"] })
+        const created = await api.post("/store/carts", { region_id: regions[0]!.id }, headers)
+        const viewer = String(created.data.cart.id)
+        const checkout = container.resolve<CheckoutModuleService>(CHECKOUT_MODULE)
+        const minutes = (count: number) => new Date(Date.now() + count * 60_000)
+        const hold = (cart_id: string, quantity: number, expires_at: Date) => ({
+          cart_id,
+          provider: "razorpay" as const,
+          content_hash: `hash_${cart_id}`,
+          amount_paise: 320000 * quantity,
+          expires_at,
+          hold_lines: holdLinesColumn([{ inventory_item_id: shown.inventory_item_id, quantity }]),
+        })
+        const attempts = await checkout.createPaymentAttempts([
+          hold("cart_other", 2, minutes(10)),
+          hold(viewer, 1, minutes(10)),
+          hold("cart_lapsed", 3, minutes(-1)),
+        ])
+        const answer = async (cart = "") =>
+          AvailabilityResponse.parse(
+            await ok(`/store/availability?variant_id=${shown.variant_id}${cart}`)
+          ).variants
+        try {
+          expect(await answer()).toEqual([
+            { variant_id: shown.variant_id, state: "temporarily_reserved", available_quantity: 0 },
+          ])
+          expect(await answer(`&cart_id=${viewer}`)).toEqual([
+            { variant_id: shown.variant_id, state: "in_stock", available_quantity: 1 },
+          ])
+          // A cart the store doesn't have reads as another shopper's would: not found.
+          const unknown = await get(
+            `/store/availability?variant_id=${shown.variant_id}&cart_id=cart_unknown`
+          )
+          expect(unknown.status).toBe(404)
+          // The listing reads the stock alone.
+          const card = (await catalog()).cards.find((one) => one.id === shown.product_id)
+          expect(card).toMatchObject({ availability: "in_stock", available_quantity: 3 })
+        } finally {
+          await checkout.deletePaymentAttempts(attempts.map((attempt) => attempt.id))
+        }
       })
 
       it("never serves a product a script published without details, nor one outside the storefront channel", async () => {
@@ -483,7 +532,7 @@ medusaIntegrationTestRunner({
         expect(CatalogProductResponse.parse(data).facts.craft_key).toBe("kantha")
       })
 
-      it.skip("slice 58: refuses a malformed query with 400", async () => {
+      it("refuses a malformed query with 400", async () => {
         expect((await get("/store/catalog?sort=popular")).status).toBe(400)
         expect((await get("/store/catalog?page=0")).status).toBe(400)
         expect((await get("/store/availability")).status).toBe(400)

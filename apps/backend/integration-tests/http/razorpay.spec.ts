@@ -1,8 +1,12 @@
 import {
   CASH_ON_DELIVERY,
+  CLIENT_IP_HEADER,
+  PaymentAttemptResponse,
   RAZORPAY,
   TURNSTILE_TOKEN_HEADER,
   customerMessage,
+  readCartMeta,
+  toPaise,
 } from "@artisankatha/shared"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
@@ -12,12 +16,19 @@ import { checkoutAddress } from "../helpers/address"
 import { checkoutSteps } from "../helpers/cart"
 import { standInRazorpay, type Delivery } from "../helpers/razorpay"
 import { standInShiprocket } from "../helpers/shiprocket"
+import { accountHolder, clientIp } from "../helpers/shopper"
 import { PASSING_TOKEN } from "../helpers/turnstile"
 
 jest.setTimeout(60 * 1000)
 
 // Every request to Razorpay goes to this stand-in. The keys in setup.js are nobody's. The start of
 // a payment asks Shiprocket's stand-in about the delivery PIN code, which chooses its answer.
+//
+// Paying online starts on the store's own route since the payment hold (ADR 0137): Pay pressed
+// holds the bag and makes the session and Razorpay's order, and Medusa makes no order for a cart
+// without a live hold. So the cases that pay press Pay on an account's bag, and Medusa's own routes
+// finish them, as Razorpay's window and its webhook do. The cases about a browser that goes around
+// the store's start use Medusa's own session route, with what such a browser would write.
 const razorpay = standInRazorpay()
 beforeEach(() => razorpay.reset())
 standInShiprocket()
@@ -33,7 +44,54 @@ medusaIntegrationTestRunner({
   testSuite: ({ api, getContainer }) => {
     const { cartToPayFor, cartOf, complete } = checkoutSteps({ api, getContainer })
 
-    /** Opens a payment session with Razorpay, and answers what a browser would get. */
+    /** A bag to pay for, moved to an account as the checkout moves it, and that account's caller. */
+    async function accountsCart(price?: number) {
+      const { cart, key, region, variant } = await cartToPayFor(price)
+      const owner = { headers: { ...key.headers, ...(await accountHolder(api, key.headers)) } }
+      await api.post(`/store/carts/${cart}/customer`, {}, owner)
+      return { cart, key, owner, region, variant }
+    }
+
+    /** Pay pressed on the store's own route, with the total the page shows (ADR 0137). */
+    async function pressPay(cart: string, owner: { headers: Record<string, string> }) {
+      const { data: shown } = await api.get(`/store/carts/${cart}?fields=total`, owner)
+      const body = { provider: "razorpay", total_paise: toPaise(Number(shown.cart.total)) }
+      const headers = { ...owner.headers, [CLIENT_IP_HEADER]: clientIp() }
+      const answer = await api.post(`/store/carts/${cart}/payment-attempts`, body, { headers })
+      return PaymentAttemptResponse.parse(answer.data)
+    }
+
+    /** The cart's payment session, as Query reads it, and its path on Medusa's own route. */
+    async function sessionOf(cart: string) {
+      const query = getContainer().resolve(ContainerRegistrationKeys.QUERY)
+      const { data } = await query.graph({
+        entity: "cart",
+        fields: ["payment_collection.id", "payment_collection.payment_sessions.*"],
+        filters: { id: cart },
+      })
+      const collection = data[0]!.payment_collection!
+      const [session] = collection.payment_sessions!
+      const path = `/store/payment-collections/${collection.id}/payment-sessions/${session!.id}`
+      return { session: session!, path }
+    }
+
+    /**
+     * What the store's start writes in a session's data, as a browser that goes around the start
+     * would write it for its bag: an attempt, the bag, and the bag's total in paise.
+     */
+    async function asIfHeld(cart: string, caller: { headers: Record<string, string> }) {
+      const { data: shown } = await api.get(`/store/carts/${cart}?fields=total`, caller)
+      return {
+        attempt_id: "pa_written_by_the_browser",
+        cart_id: cart,
+        amount_paise: toPaise(Number(shown.cart.total)),
+      }
+    }
+
+    /**
+     * Opens a payment session on Medusa's own route, as a browser that goes around the store's start
+     * would, and answers what it gets.
+     */
     async function startToPay(
       cart: string,
       key: { headers: Record<string, string> },
@@ -59,32 +117,52 @@ medusaIntegrationTestRunner({
         expect(ids.sort()).toEqual([CASH_ON_DELIVERY, RAZORPAY].sort())
       })
 
-      it("asks Razorpay for one order of the cart's total, in paise", async () => {
-        const { cart, key } = await cartToPayFor()
+      it("asks Razorpay for one order of the cart's total, in paise, for the payment attempt", async () => {
+        const { cart, owner } = await accountsCart()
 
-        const { session } = await startToPay(cart, key)
+        const { attempt_id } = await pressPay(cart, owner)
 
-        const notes = { medusa_session_id: session.id }
-        const body = { amount: 84900, currency: "INR", receipt: session.id, notes }
+        const { session } = await sessionOf(cart)
+        const notes = { attempt_id, cart_id: cart, medusa_session_id: session.id }
+        const body = { amount: 84900, currency: "INR", receipt: attempt_id, notes }
         expect(razorpay.asked).toEqual([{ call: "POST /orders", body }])
       })
 
       it("tells the browser the order and the key's id, and keeps the secret", async () => {
-        const { cart, key } = await cartToPayFor()
+        const { cart, owner } = await accountsCart()
 
-        const { session } = await startToPay(cart, key)
+        const attempt = await pressPay(cart, owner)
 
-        const order = { razorpay_order_id: "order_Test1", amount: 84900, currency: "INR" }
-        expect(session.data).toEqual({ ...order, key_id: process.env.RAZORPAY_KEY_ID })
-        expect(JSON.stringify(session)).not.toContain(process.env.RAZORPAY_KEY_SECRET)
+        const { session } = await sessionOf(cart)
+        expect(attempt.razorpay).toEqual({
+          key_id: process.env.RAZORPAY_KEY_ID,
+          order_id: "order_Test1",
+          amount: 84900,
+          currency: "INR",
+        })
+        expect(session.data).toMatchObject({ razorpay_order_id: "order_Test1", amount: 84900 })
+        const secret = String(process.env.RAZORPAY_KEY_SECRET)
+        expect(JSON.stringify([attempt, session])).not.toContain(secret)
       })
 
-      it("isn't moved by an order or an amount that the browser sends", async () => {
+      it("makes no Razorpay order on Medusa's own route, whatever the browser sends", async () => {
         const { cart, key } = await cartToPayFor()
 
-        const { session } = await startToPay(cart, key, { razorpay_order_id: "order_2", amount: 1 })
+        const opened = await api.post("/store/payment-collections", { cart_id: cart }, key)
+        const sessions = `/store/payment-collections/${opened.data.payment_collection.id}/payment-sessions`
+        const sent = [undefined, { razorpay_order_id: "order_2", amount: 1 }]
+        const refused = await Promise.all(
+          sent.map((data) =>
+            api.post(
+              sessions,
+              { provider_id: RAZORPAY, data },
+              { ...key, validateStatus: () => true }
+            )
+          )
+        )
 
-        expect(session.data).toMatchObject({ razorpay_order_id: "order_Test1", amount: 84900 })
+        expect(refused.map(({ status }) => status)).toEqual([400, 400])
+        expect(razorpay.asked).toEqual([])
       })
 
       it("is refused with unserviceable_pincode where no courier delivers, before Razorpay is asked", async () => {
@@ -109,13 +187,25 @@ medusaIntegrationTestRunner({
       })
 
       it("goes on while the courier can't be asked, since paying online needs no courier's word", async () => {
-        const { cart, key } = await cartToPayFor()
+        const { cart, owner } = await accountsCart()
         const shipping_address = checkoutAddress({ postal_code: "990503" })
-        await api.post(`/store/carts/${cart}`, { shipping_address }, key)
+        await api.post(`/store/carts/${cart}`, { shipping_address }, owner)
 
-        const { session } = await startToPay(cart, key)
+        const attempt = await pressPay(cart, owner)
 
-        expect(session.data).toMatchObject({ razorpay_order_id: "order_Test1", amount: 84900 })
+        expect(attempt.razorpay).toMatchObject({ order_id: "order_Test1", amount: 84900 })
+        // No courier's estimate, so the order will hold no promise.
+        const query = getContainer().resolve(ContainerRegistrationKeys.QUERY)
+        const { data } = await query.graph({
+          entity: "cart",
+          fields: ["metadata"],
+          filters: { id: cart },
+        })
+        expect(readCartMeta(data[0]!.metadata)).toEqual({
+          v: 1,
+          attempt_id: attempt.attempt_id,
+          promise: null,
+        })
       })
 
       it("needs a test key, so no real money can move", () => {
@@ -133,11 +223,11 @@ medusaIntegrationTestRunner({
         ["the money is in another currency", [{ currency: "USD" }], /currency does not match/],
         ["the payment is for another order", [{ order_id: "order_2" }], /does not belong/],
       ])("makes no order when %s", async (_, payments, why) => {
-        const { cart, key } = await cartToPayFor()
-        await startToPay(cart, key)
+        const { cart, owner } = await accountsCart()
+        await pressPay(cart, owner)
         payments.forEach((payment) => razorpay.pay(payment))
 
-        const { data } = await complete(cart, key)
+        const { data } = await complete(cart, owner)
 
         // Medusa answers the cart and the reason when nothing is paid yet, and refuses when a
         // payment pays for something else (the old provider's INVALID_DATA, ADR 0103).
@@ -147,12 +237,12 @@ medusaIntegrationTestRunner({
       })
 
       it("makes an order that is paid, when Razorpay holds the whole amount", async () => {
-        const { cart, key } = await cartToPayFor()
-        await startToPay(cart, key)
+        const { cart, owner } = await accountsCart()
+        await pressPay(cart, owner)
         razorpay.pay({ status: "failed" })
         razorpay.pay({ id: "pay_2" })
 
-        const { data } = await complete(cart, key)
+        const { data } = await complete(cart, owner)
 
         // Medusa's order route answers an order's own customer alone (ADR 0101), and this cart has
         // none, so the order is read through Query.
@@ -175,11 +265,11 @@ medusaIntegrationTestRunner({
       })
 
       it("makes an order above the limit for cash", async () => {
-        const { cart, key } = await cartToPayFor(6000)
-        await startToPay(cart, key)
+        const { cart, owner } = await accountsCart(6000)
+        await pressPay(cart, owner)
         razorpay.pay()
 
-        const { data } = await complete(cart, key)
+        const { data } = await complete(cart, owner)
 
         expect(data).toMatchObject({ type: "order", order: { total: 6000 } })
       })
@@ -188,13 +278,14 @@ medusaIntegrationTestRunner({
         ["takes", "Razorpay made", SIGNATURE, 200],
         ["refuses", "nobody made", SIGNATURE.replace("2", "3"), 400],
       ])("%s a signature that %s", async (_, __, razorpay_signature, expected) => {
-        const { cart, key } = await cartToPayFor()
-        const { path } = await startToPay(cart, key)
+        const { cart, owner } = await accountsCart()
+        await pressPay(cart, owner)
+        const { path } = await sessionOf(cart)
         razorpay.pay()
         const client_data = { razorpay_payment_id: "pay_Test1", razorpay_signature }
-        await api.post(path, { client_data }, key)
+        await api.post(path, { client_data }, owner)
 
-        const { status } = await complete(cart, key)
+        const { status } = await complete(cart, owner)
 
         expect(status).toBe(expected)
       })
@@ -204,32 +295,34 @@ medusaIntegrationTestRunner({
       ["the same", 1],
       ["a bigger", 3],
     ])("pays for its own bag, and for no other with %s total", async (_, quantity) => {
-      const { cart, key, region, variant } = await cartToPayFor()
-      await startToPay(cart, key)
+      const { cart, owner, region, variant } = await accountsCart()
+      await pressPay(cart, owner)
       razorpay.pay()
-      await complete(cart, key)
-      const another = await cartOf(variant, quantity, region, key)
+      await complete(cart, owner)
+      const another = await cartOf(variant, quantity, region, owner)
       // The browser asks for an order while Razorpay is still making the second bag's payment.
       const statuses: number[] = []
       razorpay.meanwhile(async () => {
-        statuses.push((await complete(another, key)).status)
+        statuses.push((await complete(another, owner)).status)
       })
 
+      // Around the store's start, on Medusa's own route, with the first bag's paid order. The bag
+      // holds no live payment attempt, so the order hook refuses it first (ADR 0137).
       const paidFor = { razorpay_order_id: "order_Test1", amount: 84900, currency: "INR" }
-      await startToPay(another, key, { ...paidFor, key_id: process.env.RAZORPAY_KEY_ID })
+      await startToPay(another, owner, { ...paidFor, ...(await asIfHeld(another, owner)) })
 
-      expect(statuses).toEqual([400])
+      expect(statuses).toEqual([409])
     })
 
     describe("after a Razorpay payment", () => {
       it("needs a new session when the bag changes", async () => {
-        const { cart, key, variant } = await cartToPayFor()
-        await startToPay(cart, key)
+        const { cart, owner, variant } = await accountsCart()
+        await pressPay(cart, owner)
         razorpay.pay()
         const item = { variant_id: variant, quantity: 1 }
-        await api.post(`/store/carts/${cart}/line-items`, item, key)
+        await api.post(`/store/carts/${cart}/line-items`, item, owner)
 
-        const { status, data } = await complete(cart, key)
+        const { status, data } = await complete(cart, owner)
 
         expect(status).toBe(400)
         expect(data.message).toBe("Payment sessions are required to complete cart")
@@ -237,13 +330,14 @@ medusaIntegrationTestRunner({
 
       it("makes no order when Medusa brings back a payment for an older total", async () => {
         const { cart, key, variant } = await cartToPayFor()
-        await startToPay(cart, key)
+        const held = await asIfHeld(cart, key)
+        await startToPay(cart, key, held)
         // The bag grows while Razorpay makes the order of a second start, so that start fails.
         razorpay.meanwhile(async () => {
           const more = { variant_id: variant, quantity: 2 }
           await api.post(`/store/carts/${cart}/line-items`, more, key)
         })
-        await expect(startToPay(cart, key)).rejects.toThrow()
+        await expect(startToPay(cart, key, held)).rejects.toThrow()
         const { amount } = razorpay.pay()
 
         const { status, data } = await complete(cart, key)
@@ -261,7 +355,7 @@ medusaIntegrationTestRunner({
           const more = { variant_id: variant, quantity: 2 }
           await api.post(`/store/carts/${cart}/line-items`, more, key)
         })
-        await expect(startToPay(cart, key)).rejects.toThrow()
+        await expect(startToPay(cart, key, await asIfHeld(cart, key))).rejects.toThrow()
 
         const { status, data } = await complete(cart, key)
 
@@ -270,10 +364,10 @@ medusaIntegrationTestRunner({
       })
 
       it("keeps nothing about the payer but the payment's id", async () => {
-        const { cart, key } = await cartToPayFor()
-        await startToPay(cart, key)
+        const { cart, owner } = await accountsCart()
+        await pressPay(cart, owner)
         razorpay.pay()
-        await complete(cart, key)
+        await complete(cart, owner)
 
         const [payment] = await getContainer().resolve(Modules.PAYMENT).listPayments({})
 
@@ -289,10 +383,10 @@ medusaIntegrationTestRunner({
         ["takes the money once, when Razorpay holds it", "authorized" as const, [capture]],
         ["takes nothing more, when Razorpay took it by itself", "captured" as const, []],
       ])("%s", async (_, later, expected) => {
-        const { cart, key } = await cartToPayFor()
-        await startToPay(cart, key)
+        const { cart, owner } = await accountsCart()
+        await pressPay(cart, owner)
         const held = razorpay.pay({ status: "authorized" })
-        await complete(cart, key)
+        await complete(cart, owner)
         held.status = later
         const payments = getContainer().resolve(Modules.PAYMENT)
         const [payment] = await payments.listPayments({})
@@ -303,10 +397,10 @@ medusaIntegrationTestRunner({
       })
 
       it("gives the money back, in paise", async () => {
-        const { cart, key } = await cartToPayFor()
-        await startToPay(cart, key)
+        const { cart, owner } = await accountsCart()
+        await pressPay(cart, owner)
         razorpay.pay()
-        await complete(cart, key)
+        await complete(cart, owner)
         const payments = getContainer().resolve(Modules.PAYMENT)
         const [payment] = await payments.listPayments({})
 
@@ -357,8 +451,8 @@ medusaIntegrationTestRunner({
       }
 
       it("makes the order of a paid cart whose browser never comes back", async () => {
-        const { cart, key } = await cartToPayFor()
-        await startToPay(cart, key)
+        const { cart, owner } = await accountsCart()
+        await pressPay(cart, owner)
         razorpay.pay()
 
         expect(await send(razorpay.deliver("order.paid"))).toBe(200)
@@ -369,20 +463,20 @@ medusaIntegrationTestRunner({
           expect.objectContaining({ provider_id: RAZORPAY, captured_at: expect.anything() }),
         ])
         // The browser comes back after the delivery: its press gets the order Medusa made.
-        const { data } = await complete(cart, key)
+        const { data } = await complete(cart, owner)
         expect(data).toMatchObject({ type: "order", order: { id: order } })
       })
 
       it("makes one order however often, and in whatever order, the deliveries and the press come", async () => {
-        const { cart, key } = await cartToPayFor()
-        await startToPay(cart, key)
+        const { cart, owner } = await accountsCart()
+        await pressPay(cart, owner)
         razorpay.pay({ id: "pay_Failed", status: "failed" })
         razorpay.pay()
 
         for (const event of ["order.paid", "payment.captured", "payment.failed", "order.paid"]) {
           expect(await send(razorpay.deliver(event))).toBe(200)
         }
-        const { data } = await complete(cart, key)
+        const { data } = await complete(cart, owner)
         await sleep(WEBHOOK_DELAY_MS + 3_000)
 
         expect(await ordersOf(cart)).toEqual([data.order.id])
@@ -392,15 +486,16 @@ medusaIntegrationTestRunner({
 
       it("makes no order, of this cart or another, from a delivery whose session the bag dropped", async () => {
         // Another shopper's paid cart, which Medusa's own workflow would complete in its place.
-        const { cart: another, key, region, variant } = await cartToPayFor()
-        await startToPay(another, key)
+        const { cart: another, key, owner, region, variant } = await accountsCart()
+        await pressPay(another, owner)
         razorpay.pay({ id: "pay_Another" })
-        const cart = await cartOf(variant, 1, region, key)
-        await startToPay(cart, key)
+        const bela = { headers: { ...key.headers, ...(await accountHolder(api, key.headers)) } }
+        const cart = await cartOf(variant, 1, region, bela)
+        await pressPay(cart, bela)
         razorpay.pay({ id: "pay_Dropped" })
         // The bag changes while Razorpay's window is open, so Medusa drops the session.
         const more = { variant_id: variant, quantity: 1 }
-        await api.post(`/store/carts/${cart}/line-items`, more, key)
+        await api.post(`/store/carts/${cart}/line-items`, more, bela)
 
         expect(await send(razorpay.deliver("order.paid"))).toBe(200)
         await sleep(WEBHOOK_DELAY_MS + 3_000)
@@ -410,8 +505,8 @@ medusaIntegrationTestRunner({
       })
 
       it("refuses a delivery that Razorpay didn't sign before Medusa keeps it, and makes nothing", async () => {
-        const { cart, key } = await cartToPayFor()
-        await startToPay(cart, key)
+        const { cart, owner } = await accountsCart()
+        await pressPay(cart, owner)
         razorpay.pay()
         const paid = razorpay.deliver("order.paid")
         const { "x-razorpay-signature": _signature, ...unsigned } = paid.headers

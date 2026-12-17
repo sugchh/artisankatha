@@ -22,8 +22,9 @@ import {
 // and the rows below are the seeded sarees of the CI stack on 2026-09-29.
 
 // The old store's file. The store counts a piece's stock with Medusa's getVariantAvailability
-// (ADR 0110), so the context carries that count, and shown() below reads it from the row's levels.
-// A saved fact is the owner's word (ADR 0112), so the rows' sources are gone.
+// (ADR 0110), so the context carries that count, and shown() below reads it from the row's levels;
+// the cases of other shoppers' holds give it the same way, beside the holds (ADR 0137). A saved
+// fact is the owner's word (ADR 0112), so the rows' sources are gone.
 
 const CHANNEL = "sc_storefront"
 const WAREHOUSE = "sloc_warehouse"
@@ -295,21 +296,25 @@ describe("newest first over shaped pieces", () => {
 
 describe("availability with other shoppers' holds", () => {
   const stole = row("kantha-stole-indigo", new Date("2026-09-29T15:00:00.000Z"), 7)
+  // The stock Medusa counts for a row, and the holds (ADR 0137).
+  const counted = (candidate: ProductRow, holds: Record<string, number>): CatalogContext => ({
+    ...context,
+    stock: stockOf(candidate),
+    holds,
+  })
   const held = (holds: Record<string, number>) => {
-    // @ts-expect-error slice 58 brings the payment holds
-    const piece = toPiece(stole, { ...context, holds })
-    // @ts-expect-error slice 58 brings the payment holds
-    const result = toShownPiece(piece, { ...context, holds })
+    const piece = toPiece(stole, context)
+    const result = toShownPiece(piece, counted(stole, holds))
     if (!result) throw new Error("the stole is not shown")
     return result
   }
 
-  it.skip("slice 58: reads stock alone when no holds are passed, as the cached catalogue does", () => {
+  it("reads stock alone when no holds are passed, as the cached catalogue does", () => {
     const [variant] = shown(stole).variants
     expect(variant).toMatchObject({ availability: "in_stock", available_quantity: 3 })
   })
 
-  it.skip("slice 58: subtracts the units other shoppers hold and is temporarily reserved when they take the last one", () => {
+  it("subtracts the units other shoppers hold and is temporarily reserved when they take the last one", () => {
     const [partly] = held({ "iitem_kantha-stole-indigo": 2 }).variants
     expect(partly).toMatchObject({ availability: "in_stock", available_quantity: 1 })
 
@@ -324,7 +329,7 @@ describe("availability with other shoppers' holds", () => {
     })
   })
 
-  it.skip("slice 58: is sold out, not reserved, when stock itself is gone, and ignores holds on other items", () => {
+  it("is sold out, not reserved, when stock itself is gone, and ignores holds on other items", () => {
     const sold = {
       ...stole,
       variants: [
@@ -345,10 +350,8 @@ describe("availability with other shoppers' holds", () => {
       ],
     } as unknown as ProductRow
     const piece = toShownPiece(
-      // @ts-expect-error slice 58 brings the payment holds
-      toPiece(sold, { ...context, holds: { "iitem_kantha-stole-indigo": 1 } }),
-      // @ts-expect-error slice 58 brings the payment holds
-      { ...context, holds: { "iitem_kantha-stole-indigo": 1 } }
+      toPiece(sold, context),
+      counted(sold, { "iitem_kantha-stole-indigo": 1 })
     )
     expect(piece?.variants[0]).toMatchObject({ availability: "sold_out", available_quantity: 0 })
 

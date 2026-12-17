@@ -2,7 +2,7 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { checkoutAddress } from "../helpers/address"
-import { checkoutSteps, payInCash } from "../helpers/cart"
+import { checkoutSteps } from "../helpers/cart"
 import { standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, type Caller } from "../helpers/shopper"
 
@@ -16,7 +16,7 @@ standInShiprocket()
 medusaIntegrationTestRunner({
   moduleName: "whose-cart",
   testSuite: ({ api, getContainer }) => {
-    const { cartToPayFor } = checkoutSteps({ api, getContainer })
+    const { cartToPayFor, holdForCash } = checkoutSteps({ api, getContainer })
 
     /** A cart with a piece, an address and a way to deliver, tied to Asha's account as Pay ties it. */
     async function ashasCart() {
@@ -86,10 +86,11 @@ medusaIntegrationTestRunner({
         expect((await seenBy(cart, asha)).data.cart).toEqual(before)
       })
 
+      // The store's hold comes first (ADR 0137), then Medusa's own route makes the order.
       it("is paid in cash and ordered by its customer, through the same routes", async () => {
         const { cart, asha } = await ashasCart()
 
-        await payInCash(api, cart, asha)
+        await holdForCash(cart)
         const { data } = await api.post(`/store/carts/${cart}/complete`, {}, asha)
 
         const query = getContainer().resolve(ContainerRegistrationKeys.QUERY)
