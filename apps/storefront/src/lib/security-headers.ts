@@ -36,14 +36,21 @@ export function contentSecurityPolicy({
       // Razorpay's window: its script, and the risk check that script loads into the page.
       "https://checkout.razorpay.com",
       "https://cdn.razorpay.com",
+      // Cloudflare's security check on Register, Forgot and cash on delivery (ADR 0135).
+      "https://challenges.cloudflare.com",
     ],
     // Next.js writes style attributes into the server's HTML: a photograph's color: transparent.
     ["style-src", "'self'", "'unsafe-inline'"],
     ["img-src", "'self'", "data:", "blob:", ...media, "https://*.razorpay.com"],
     ["font-src", "'self'"],
     ["connect-src", "'self'", "https://*.razorpay.com", "https://lumberjack.razorpay.com"],
-    // Razorpay's window is a frame of its own site.
-    ["frame-src", "https://api.razorpay.com", "https://checkout.razorpay.com"],
+    // Razorpay's window is a frame of its own site, and so is the security check's widget.
+    [
+      "frame-src",
+      "https://api.razorpay.com",
+      "https://checkout.razorpay.com",
+      "https://challenges.cloudflare.com",
+    ],
     // Razorpay's redirect mode posts a form to its own site.
     ["form-action", "'self'", "https://api.razorpay.com"],
     ["frame-ancestors", "'none'"],

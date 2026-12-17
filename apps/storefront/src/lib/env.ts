@@ -2,6 +2,7 @@ import {
   APP_ENVS,
   appEnvViolation,
   isPublicHttpsUrl,
+  isTurnstileTestKey,
   runningAppEnv,
   type AppEnv,
 } from "@artisankatha/shared"
@@ -45,11 +46,20 @@ const Shape = z.object({
   REVALIDATE_SECRET: z.string().min(32, "at least 32 characters").optional(),
   NEXT_PUBLIC_SITE_URL: httpUrl.optional(),
   NEXT_PUBLIC_MEDIA_URL: urlList.optional(),
+  NEXT_PUBLIC_TURNSTILE_SITE_KEY: z.string().optional(),
 })
 type Values = z.infer<typeof Shape>
 
 /** The values Next.js writes into the pages at build. A shopper's browser may see them. */
-type PublicEnv = Readonly<{ siteUrl: string; mediaUrl: string }>
+type PublicEnv = Readonly<{
+  siteUrl: string
+  mediaUrl: string
+  /**
+   * The security check's site key (ADR 0135). Absent: Register, Forgot and a cash order show no
+   * check, which development allows, and production refuses.
+   */
+  turnstileSiteKey: string | undefined
+}>
 
 /** The values only the storefront's server reads. */
 type ServerEnv = Readonly<{
@@ -81,6 +91,7 @@ export function parseStorefrontEnv(source: EnvSource, phase: Phase): StorefrontE
   const publicEnv = Object.freeze({
     siteUrl: required("NEXT_PUBLIC_SITE_URL"),
     mediaUrl: required("NEXT_PUBLIC_MEDIA_URL"),
+    turnstileSiteKey: values.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
   })
 
   if (phase === "build") {
@@ -106,6 +117,17 @@ export function parseStorefrontEnv(source: EnvSource, phase: Phase): StorefrontE
     }
     if (!mediaUrls(values.NEXT_PUBLIC_MEDIA_URL).every((url) => isPublicHttpsUrl(url.href))) {
       violations.push("NEXT_PUBLIC_MEDIA_URL: https on a public host in production")
+    }
+  }
+
+  // Production checks every form a robot would abuse, with its widget's own key: Cloudflare's test
+  // keys pass or fail any shopper (ADR 0135). Development may run without the check.
+  if (appEnv === "production") {
+    const siteKey = values.NEXT_PUBLIC_TURNSTILE_SITE_KEY
+    if (siteKey === undefined) {
+      violations.push("NEXT_PUBLIC_TURNSTILE_SITE_KEY: required in production")
+    } else if (isTurnstileTestKey(siteKey)) {
+      violations.push("NEXT_PUBLIC_TURNSTILE_SITE_KEY: a Cloudflare test key in production")
     }
   }
 
@@ -158,6 +180,7 @@ function readProcessEnv(): EnvSource {
     REVALIDATE_SECRET: process.env.REVALIDATE_SECRET,
     NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL,
     NEXT_PUBLIC_MEDIA_URL: process.env.NEXT_PUBLIC_MEDIA_URL,
+    NEXT_PUBLIC_TURNSTILE_SITE_KEY: process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
   }
 }
 

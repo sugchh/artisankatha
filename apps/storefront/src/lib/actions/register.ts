@@ -72,6 +72,7 @@ function registerRefusal(error: unknown): RegisterRefusal {
       ? "signs_in_with_google"
       : "account_exists"
   }
+  if (refusalCode(error) === "turnstile_failed") return "turnstile_failed"
   if (isRateLimited(error)) return "wait"
   reportFailure("register_failed", error)
   return "failed"
@@ -86,14 +87,18 @@ function sendRefusal(error: unknown): CodeRefusal {
 }
 
 /** Where a posted form goes: the code step, or back to Register. */
-async function pathAfterRegister(registration: Registration, password: string): Promise<string> {
+async function pathAfterRegister(
+  registration: Registration,
+  password: string,
+  turnstileToken: string
+): Promise<string> {
   const refusal = formRefusal(registration, password)
   if (refusal) return registerRefusedPath(refusal, registration.next)
 
   const { email, next } = registration
   let token: string
   try {
-    token = await startRegistration({ email, password })
+    token = await startRegistration({ email, password, turnstileToken })
   } catch (error) {
     const refusal = registerRefusal(error)
     // Set a new password opens Forgot with the email in it, as Sign in leaves it (ADR 0131).
@@ -117,7 +122,12 @@ export async function register(formData: FormData): Promise<void> {
   await writeRegistration(registration)
   // A password is read as typed. Its spaces are part of it.
   const password = formData.get("password")
-  const path = await pathAfterRegister(registration, typeof password === "string" ? password : "")
+  const path = await pathAfterRegister(
+    registration,
+    typeof password === "string" ? password : "",
+    // The security check's token, empty where the page shows no check (ADR 0135).
+    field(formData, "turnstile_token")
+  )
   redirect(path)
 }
 

@@ -22,6 +22,7 @@ import {
 import { FoldingSection } from "@/components/commerce/folding-section"
 import { loadRazorpay, openRazorpay } from "@/components/commerce/razorpay-window"
 import { SubmitButton } from "@/components/commerce/submit-button"
+import { TurnstileWidget } from "@/components/commerce/turnstile-widget"
 import { ActionFailure } from "@/components/feedback/action-failure"
 import { ErrorSummary } from "@/components/feedback/error-summary"
 import { PAUSE_NOTICE_ID, PauseNotice } from "@/components/feedback/pause-notice"
@@ -48,6 +49,7 @@ import type {
   FinishedSections,
   SavedChoice,
 } from "@/lib/checkout"
+import { COD_CHECK_UNAVAILABLE } from "@/lib/copy"
 import type { Claim, Handoff } from "@/lib/razorpay"
 
 import { usePinLookup } from "./use-pin-lookup"
@@ -155,6 +157,8 @@ export type CheckoutFormProps = Readonly<{
   pauseNotice: string | null
   /** What a press of the button agrees to, with its links, drawn by the server. */
   agreement: ReactNode
+  /** Cash on delivery's security check: its site key and action, or null without a key (ADR 0135). */
+  turnstile: Readonly<{ siteKey: string; action: string }> | null
   /** What the page adds to the ways to pay: the total it showed, which Place order sends. */
   children?: ReactNode
 }>
@@ -178,6 +182,7 @@ export function CheckoutForm({
   codBeforePin,
   pauseNotice,
   agreement,
+  turnstile,
   children,
 }: CheckoutFormProps) {
   const [payment, payAction, paying] = useGuardedActionState(startPayment, null, failedPay)
@@ -452,6 +457,17 @@ export function CheckoutForm({
               // Cash on delivery has a courier's answer of its own.
               if (provider === "cod") askDelivery(pins.pin, "cod")
             }}
+            codCheck={
+              // While ordering is paused nothing can be placed, so nothing is checked. The widget
+              // loads Cloudflare's script once it is drawn, so only when cash is chosen (ADR 0135).
+              turnstile && !pauseNotice ? (
+                <TurnstileWidget
+                  siteKey={turnstile.siteKey}
+                  action={turnstile.action}
+                  unavailable={COD_CHECK_UNAVAILABLE}
+                />
+              ) : null
+            }
           >
             {children}
           </PaymentSection>

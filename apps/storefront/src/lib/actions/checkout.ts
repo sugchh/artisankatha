@@ -2,6 +2,7 @@
 
 import {
   RAZORPAY,
+  TURNSTILE_TOKEN_HEADER,
   customerMessage,
   isIndianPin,
   toPaise,
@@ -280,13 +281,15 @@ async function complete(cartId: string, as: Bearer): Promise<void> {
 /**
  * Places a cash order in one request to the backend, and opens its page (ADR 0100). The backend
  * refuses it when the bag comes to another total than `shown`, the one the page showed: `due` is
- * the total the bag comes to now. Comes back with what the shopper reads for a refusal.
+ * the total the bag comes to now. It asks Cloudflare about the security check's token first (ADR
+ * 0135). Comes back with what the shopper reads for a refusal.
  */
 async function placeCashOrder(
   cartId: string,
   shown: Paise,
   due: Paise,
-  as: Bearer
+  as: Bearer,
+  turnstileToken: string
 ): Promise<PressRefusal> {
   const body: PaymentAttemptBody = { provider: "cod", total_paise: shown }
   let placed: PaymentAttemptAnswer
@@ -294,7 +297,15 @@ async function placeCashOrder(
     placed = await medusa().client.fetch<PaymentAttemptAnswer>(
       storePath`/store/carts/${cartId}/payment-attempts`,
       // The backend counts presses by the shopper's address, so each one carries it.
-      { method: "POST", body, headers: { ...as, ...(await clientIpHeaders()) } }
+      {
+        method: "POST",
+        body,
+        headers: {
+          ...as,
+          ...(await clientIpHeaders()),
+          [TURNSTILE_TOKEN_HEADER]: turnstileToken,
+        },
+      }
     )
   } catch (error) {
     if (isRateLimited(error)) return REFUSALS.presses
@@ -382,7 +393,9 @@ export async function startPayment(
     const shown = shownTotal(formData)
     // A page left open since before the checkout sent its total: the page reads it again.
     if (shown === null) return refuse(totalChanged(due))
-    return refuse(await placeCashOrder(cart.id, shown, due, as))
+    // The security check's token, empty where the page shows no check (ADR 0135).
+    const turnstileToken = field(formData, "turnstile_token")
+    return refuse(await placeCashOrder(cart.id, shown, due, as, turnstileToken))
   }
   // A form posted before the page's script ran has no window to open.
   if (!(await headers()).has("next-action")) return refuse(REFUSALS.window)

@@ -88,19 +88,23 @@ export function DeliverySection({
 /**
  * The Payment section: the total the page adds, then a card for each way to pay that the store's
  * region offers. Cash on delivery waits for the PIN code's answer, and says why while it isn't
- * offered. A choice says which way the shopper chose; the island keeps it.
+ * offered. A choice says which way the shopper chose; the island keeps it. Once cash on delivery
+ * is chosen and offered, its security check runs inside its card, under its words (ADR 0135).
  */
 export function PaymentSection({
   choices,
   cod,
   way,
   onChoose,
+  codCheck,
   children,
 }: Readonly<{
   choices: PaymentChoices
   cod: CodChoice
   way: PaymentProvider
   onChoose: (provider: PaymentProvider) => void
+  /** Cash on delivery's security check, drawn in its card while it is offered and chosen. */
+  codCheck?: ReactNode
   children?: ReactNode
 }>) {
   return (
@@ -144,6 +148,7 @@ export function PaymentSection({
             onChange={() => {
               if (cod.offered) onChoose("cod")
             }}
+            below={way === "cod" && cod.offered ? codCheck : undefined}
           >
             <span className="min-w-0 grow">
               <span className="flex flex-wrap items-baseline justify-between gap-x-3">

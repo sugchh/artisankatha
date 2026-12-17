@@ -103,3 +103,11 @@ export const SORT_LABELS: Readonly<Record<CatalogSort, string>> = {
 export function sortPhrase(sort: CatalogSort): string {
   return sort === "newest" ? "newest first" : `sorted by ${SORT_LABELS[sort].toLowerCase()}`
 }
+
+/** What Register and Forgot say when the security check can't load (ADR 0135). */
+export const SECURITY_CHECK_UNAVAILABLE =
+  "The security check couldn't load. Reload the page to try again."
+
+/** What cash on delivery says when its security check can't load: paying online needs none. */
+export const COD_CHECK_UNAVAILABLE =
+  "The security check couldn't load. Reload the page to try again, or pay online."

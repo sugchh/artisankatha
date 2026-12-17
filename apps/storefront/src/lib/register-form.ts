@@ -35,6 +35,8 @@ export const REGISTER_REFUSALS = {
     field: "email",
     message: customerMessage("account_exists", { sign_in: "google" }),
   },
+  // The security check didn't pass (ADR 0135).
+  turnstile_failed: { field: null, message: customerMessage("turnstile_failed") },
   // Register's limit counts an hour from the first try (ADR 0091).
   wait: { field: null, message: "That's a lot of tries. Wait up to an hour, then try again." },
   failed: {

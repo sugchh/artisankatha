@@ -1,4 +1,10 @@
-import { CASH_ON_DELIVERY, INDIAN_STATES, RAZORPAY, formatINR } from "@artisankatha/shared"
+import {
+  CASH_ON_DELIVERY,
+  COD_TURNSTILE_ACTION,
+  INDIAN_STATES,
+  RAZORPAY,
+  formatINR,
+} from "@artisankatha/shared"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { redirect } from "next/navigation"
@@ -13,6 +19,7 @@ import { readBagFacts, readCheckout, readPayments, readSavedPinAnswer } from "@/
 import { readDelivery } from "@/lib/data/delivery"
 import { readPauseNotice } from "@/lib/data/storefront"
 import { formatFee, orderTotal } from "@/lib/delivery"
+import { env } from "@/lib/env"
 import { pageContainer, tallSmallLink } from "@/lib/layout"
 
 // A checkout belongs to one shopper, so a search engine is asked to leave this page out.
@@ -50,6 +57,8 @@ export default async function CheckoutPage() {
   // A way to pay this total: cash only while it is within cash's limit.
   const canPay = due !== null && waysToPay(payments, due).length > 0
   const offers = (id: string) => payments.some((payment) => payment.id === id)
+  // Cash on delivery's security check, where the store has a site key (ADR 0135).
+  const siteKey = env().public.turnstileSiteKey
   return (
     // The marker reduces the header and takes the bar and the footer away (lib/layout.ts).
     <div data-checkout className={`${pageContainer} py-12`}>
@@ -101,6 +110,7 @@ export default async function CheckoutPage() {
           codBeforePin={codBeforePin(bagCashOffer(due ?? bag.subtotal, facts))}
           pauseNotice={pauseNotice}
           agreement={<Agreement />}
+          turnstile={siteKey ? { siteKey, action: COD_TURNSTILE_ACTION } : null}
         >
           {/* The total this page shows. Place order sends it, and the store refuses the order when
               the bag comes to another (ADR 0100). */}
