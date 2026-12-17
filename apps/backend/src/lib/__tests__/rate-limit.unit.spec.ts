@@ -72,6 +72,7 @@ describe("RATE_LIMITS", () => {
       "account_request:ip": { limit: 10, windowMs: 3_600_000 },
       "account_request:email": { limit: 10, windowMs: 3_600_000 },
       "code_confirm:email": { limit: 10, windowMs: 3_600_000 },
+      "google_connect:ip": { limit: 10, windowMs: 3_600_000 },
     })
   })
 })
