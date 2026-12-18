@@ -272,7 +272,12 @@ describe("notifyOrderPlaced", () => {
     delete process.env.ORDER_ALERT_EMAIL
     try {
       await jest.isolateModulesAsync(async () => {
-        // A fresh copy reads the settings again, as the backend reads them at start.
+        // A fresh copy reads the settings again, as the backend reads them at start, without
+        // Medusa's loadEnv: it reads the developer's own .env, which may set the alert's address.
+        jest.doMock("@medusajs/framework/utils", () => ({
+          ...jest.requireActual("@medusajs/framework/utils"),
+          loadEnv: () => undefined,
+        }))
         const fresh = require("../order-notifications") as {
           notifyOrderPlaced: typeof notifyOrderPlaced
         }
