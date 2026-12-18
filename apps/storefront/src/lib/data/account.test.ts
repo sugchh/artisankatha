@@ -5,7 +5,7 @@ import { readSessionToken } from "@/lib/medusa/cookies"
 import { readStore } from "@/lib/medusa/request"
 import { reportFailure } from "@/lib/report"
 
-import { isSignedIn, readCustomer, readHeaderAccount } from "./account"
+import { isSignedIn, readAccountEmail, readCustomer, readHeaderAccount } from "./account"
 
 // The header's account (05 §7.22, 04 E.4.9; ADR-252, ADR-323): what the
 // account link and the menu's account row show, read from the session
@@ -124,6 +124,40 @@ describe("readHeaderAccount", () => {
     expect(header).toEqual({ initial: "A", firstName: "Asha" })
     expect(page?.name).toBe("Asha Das")
     expect(store).toHaveBeenCalledTimes(1)
+  })
+})
+
+// The store's own (ADR 0139): an order's page names the account's address from the header's read.
+describe("readAccountEmail", () => {
+  it("answers the account's address from the read the header shares, and none signed out", async () => {
+    expect(await readAccountEmail()).toBeNull()
+    newRender()
+    session.mockResolvedValue(signedIn)
+    store.mockResolvedValue(customer("Asha"))
+    const [header, email] = await Promise.all([readHeaderAccount(), readAccountEmail()])
+    expect(header).toEqual({ initial: "A", firstName: "Asha" })
+    expect(email).toBe("asha@example.in")
+    expect(store).toHaveBeenCalledTimes(1)
+  })
+
+  it("answers none when the read fails, which is reported once in a render whichever asks first", async () => {
+    session.mockResolvedValue(signedIn)
+    const down = new FetchError("Service Unavailable", "Service Unavailable", 503)
+    store.mockRejectedValue(down)
+    expect(await readAccountEmail()).toBeNull()
+    expect(await readHeaderAccount()).toEqual({ initial: null, firstName: null })
+    expect(reportFailure).toHaveBeenCalledExactlyOnceWith("account_read_failed", down)
+  })
+
+  it("lets a render Next.js stops go on, unreported", async () => {
+    session.mockResolvedValue(signedIn)
+    // What cookies() rejects with once a prerender of the static shell is over.
+    const stopped = Object.assign(new Error("prerender complete"), {
+      digest: "HANGING_PROMISE_REJECTION",
+    })
+    store.mockRejectedValue(stopped)
+    await expect(readAccountEmail()).rejects.toBe(stopped)
+    expect(reportFailure).not.toHaveBeenCalled()
   })
 })
 
