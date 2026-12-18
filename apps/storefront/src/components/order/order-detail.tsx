@@ -1,4 +1,6 @@
 import {
+  PAYMENT_METHOD_NAMES,
+  PRICES_INCLUDE_TAXES,
   addressLines,
   formatINR,
   type OrderViewDTO,
@@ -28,19 +30,20 @@ import {
   orderSums,
   type CodCallout,
 } from "@/lib/order"
-import { PAYMENT_NAMES } from "@/lib/payment"
 
 // The order as its page shows it (ADR 0101), from the old store's confirmation. The head: "Order
-// placed", the chalk thanks with no name, the order's number as the page's heading in the display
-// role, and the line naming what was ordered, how it is paid and when it arrives; from 1,024 px up
-// to three of the pieces' photographs lean beside it, the page's one playful moment, still. For
-// cash on delivery, the call's panel under the head, haldi-soft before the operator records the
-// phone confirmation and neem-soft after it. Then the timeline, and the record: the pieces, with
-// Delivery and Payment under them; beside them from 1,024 px, the sums with the total named as the
-// order stands and each refund under it, and the way back to the stall, the page's one haldi
-// button. A cancelled order shows neither "Order placed", the thanks and the photographs nor the
-// timeline and the call: its line says it is cancelled. "We've emailed the details" waits for the order emails
-// (slice 63), and "What happens next", with its ways to write, for the order link (slice 68).
+// placed" naming the email the details went to, the account's (ADR 0139), the chalk thanks with no
+// name, the order's number as the page's heading in the display role, and the line naming what was
+// ordered, how it is paid and when it arrives; from 1,024 px up to three of the pieces' photographs
+// lean beside it, the page's one playful moment, still. For cash on delivery, the call's panel
+// under the head, haldi-soft before the operator records the phone confirmation and neem-soft after
+// it. Then the timeline, and the record: the pieces, with Delivery and Payment under them; beside
+// them from 1,024 px, the sums with the total named as the order stands and each refund under it,
+// and the way back to the stall, the page's one haldi button. A cancelled order shows neither
+// "Order placed", the thanks and the photographs nor the timeline and the call: its line says it is
+// cancelled. The email address, one long word, breaks rather than widen "Order placed"; without one
+// the notice says "Order placed." alone. "What happens next", with its ways to write, waits for the
+// order link (slice 68).
 
 /** The head's photographs turn -5, 3 and -2 degrees, the second a little lower. */
 const TILTS = ["-rotate-5", "translate-y-4 rotate-3", "-rotate-2"] as const
@@ -135,7 +138,7 @@ function DeliveryAndPayment({ order }: { order: OrderViewDTO }) {
       </div>
       <div>
         <h2 className="text-h3 text-kajal">Payment</h2>
-        <p className="mt-3 text-body text-kajal">{PAYMENT_NAMES[order.payment_method]}.</p>
+        <p className="mt-3 text-body text-kajal">{PAYMENT_METHOD_NAMES[order.payment_method]}.</p>
       </div>
     </div>
   )
@@ -150,7 +153,7 @@ function OrderSums({ order }: { order: OrderViewDTO }) {
   return (
     <OrderSummary rows={rows} total={total} refunds={refunds}>
       {owed ? <p className="mt-3 text-small text-dust">{owed}</p> : null}
-      <p className="mt-3 text-small text-dust">Prices include taxes.</p>
+      <p className="mt-3 text-small text-dust">{PRICES_INCLUDE_TAXES}</p>
     </OrderSummary>
   )
 }
@@ -188,7 +191,14 @@ function CodPanel({ callout }: { callout: CodCallout }) {
   )
 }
 
-export function OrderDetail({ order }: { order: OrderViewDTO }) {
+export function OrderDetail({
+  order,
+  email,
+}: {
+  order: OrderViewDTO
+  /** Where the order's confirmation went: the account's email, or null when it can't be read. */
+  email: string | null
+}) {
   const callout = codCallout(order)
   const steps = everySteps(order)
   const cancelled = order.stage === "cancelled"
@@ -202,7 +212,14 @@ export function OrderDetail({ order }: { order: OrderViewDTO }) {
                 <div className="w-fit max-w-full">
                   <Notice kind="success">
                     <CircleCheckIcon size={20} aria-hidden="true" focusable="false" />
-                    <p className="font-bold">Order placed.</p>
+                    {email ? (
+                      <p>
+                        <span className="font-bold">Order placed.</span> We&apos;ve emailed the
+                        details to <span className="wrap-anywhere">{email}</span>.
+                      </p>
+                    ) : (
+                      <p className="font-bold">Order placed.</p>
+                    )}
                   </Notice>
                 </div>
                 <div className="pt-3">

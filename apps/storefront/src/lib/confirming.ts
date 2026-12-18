@@ -18,8 +18,8 @@ import type { TimelineStepView } from "@/lib/order"
 // refused is the operator's to run again, so it is still refunding to the shopper), then
 // refunded; an attempt given up didn't complete; and one that isn't the shopper's, or doesn't
 // exist, is missing. Every word the page and its island show is here, and none says the payment
-// failed. The order's email, and the link it carries, come with the order emails (slice 63) and
-// the order link (slice 68), so nothing here promises them yet.
+// failed. The order's confirmation goes to the email of the shopper's account (ADR 0139), so the
+// words that say where it goes name that address, or say "by email" when the page can't read it.
 
 /** Where an attempt stands for its own shopper: what the page says, and whether the poll goes on. */
 export type AttemptOutcome =
@@ -89,13 +89,24 @@ export function titleOf(outcome: AttemptOutcome): string {
   return outcome.kind === "confirming" ? CONFIRMING_TITLE : headingOf(outcome)
 }
 
-/** The page's opening sentence while the payment is being confirmed: the amount reached the store. */
+/**
+ * The page's opening sentence while the payment is being confirmed: the amount reached the store,
+ * and an email follows either way.
+ */
 export function confirmingLead(attempt: PaymentAttemptDTO): string {
-  return `Your payment of ${formatINR(attempt.amount_paise)} reached us. We're making sure it's complete.`
+  return `Your payment of ${formatINR(attempt.amount_paise)} reached us. We're making sure it's complete, and we'll email you either way.`
 }
 
-/** The phone's three-step tracker while the payment is being confirmed, drawn by the order timeline. */
-export function confirmingSteps(): TimelineStepView[] {
+/** Where the order's email goes, beside the words from 768 px: the account's address. */
+export function emailNote(email: string): Readonly<{ title: string; body: string }> {
+  return { title: `The email goes to ${email}`, body: "It carries a link to your order." }
+}
+
+/**
+ * The phone's three-step tracker while the payment is being confirmed, drawn by the order timeline:
+ * its last step names the address the order's copy goes to, or says "by email" without one.
+ */
+export function confirmingSteps(email: string | null): TimelineStepView[] {
   return [
     {
       key: "paid",
@@ -112,12 +123,23 @@ export function confirmingSteps(): TimelineStepView[] {
       detail: "No need to pay again",
       state: "current",
     },
-    { key: "placed", name: "Order placed", detail: "With its number", state: "upcoming" },
+    {
+      key: "opens",
+      name: "Your order opens",
+      detail: `With its number, and a copy ${email ? `to ${email}` : "by email"}`,
+      state: "upcoming",
+    },
   ]
 }
 
-/** What the page says of an attempt that became an order before the page was read, and its way there. */
-export const PLACED_WORDS = { sentence: "Your order is placed.", link: "See your order" } as const
+/**
+ * What the page says of an attempt that became an order before the page was read, and its way
+ * there: the confirmation email's button opens the order too.
+ */
+export const PLACED_WORDS = {
+  sentence: "Your order is placed. The confirmation email carries its link.",
+  link: "See your order",
+} as const
 
 /** What the page says of an attempt that isn't the signed-in shopper's, or doesn't exist. */
 export const MISSING_SENTENCE = "If you paid from another account, sign in with that one to see it."

@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest"
 
 import type { Paise } from "./money"
-import { ORDER_STAGES, ORDER_STEPS, deliveryAmount, orderTotals, summaryRows } from "./order"
+import {
+  ORDER_STAGES,
+  ORDER_STEPS,
+  deliveryAmount,
+  lineWords,
+  orderTotals,
+  paymentSentence,
+  summaryRows,
+} from "./order"
 
 const paise = (value: number) => value as Paise
 
@@ -9,10 +17,9 @@ const paise = (value: number) => value as Paise
 // order passes, the steps the timeline walks, the two token lifetimes, and
 // the payment sentence the confirmation email writes.
 //
-// The old store's order.test.ts whole. The token lifetimes come with the order link (slice 68) and
-// the payment sentence with the order emails (slice 63), so their cases wait (ADR 0011). The
-// delivery's amount takes paise, as every amount of the store does, so its case hands it paise
-// (ADR 0101).
+// The old store's order.test.ts whole. The token lifetimes come with the order link (slice 68), so
+// their case waits (ADR 0011). The delivery's amount takes paise, as every amount of the store
+// does, so its case hands it paise (ADR 0101).
 
 describe("the order's shared constants", () => {
   it.skip("slice 68: walks the five stages and the five steps in order and keeps the two token lifetimes", () => {
@@ -58,15 +65,33 @@ describe("orderTotals and summaryRows", () => {
 })
 
 describe("paymentSentence", () => {
-  it.skip("slice 63: tells a cash-on-delivery buyer what to pay the courier and that the store will call", () => {
-    // @ts-expect-error slice 63 brings paymentSentence
+  it("tells a cash-on-delivery buyer what to pay the courier and that the store will call", () => {
     expect(paymentSentence("cod", paise(134_900))).toBe(
       "Cash on delivery. Pay ₹1,349 to the courier when your order arrives. We'll call you to confirm your order before it leaves."
     )
   })
 
-  it.skip("slice 63: states an online payment as paid, the amount left to the sums above it", () => {
-    // @ts-expect-error slice 63 brings paymentSentence
+  it("states an online payment as paid, the amount left to the sums above it", () => {
     expect(paymentSentence("razorpay", paise(141_063))).toBe("Paid online.")
+  })
+})
+
+// The store's own (ADR 0139): a line's words, as the confirmation page writes them.
+describe("lineWords", () => {
+  it("writes the option, the count, made to order and what is included, one sentence after another", () => {
+    expect(
+      lineWords({
+        option: "Size: Large",
+        quantity: 2,
+        made_to_order: false,
+        included: ["Two baskets with lids. Cloth not included."],
+      })
+    ).toBe("Size: Large. 2 pieces. Two baskets with lids. Cloth not included.")
+    expect(
+      lineWords({ option: null, quantity: 1, made_to_order: true, included: ["One saree."] })
+    ).toBe("1 piece, made to order. One saree.")
+    expect(lineWords({ option: null, quantity: 1, made_to_order: false, included: [] })).toBe(
+      "1 piece."
+    )
   })
 })

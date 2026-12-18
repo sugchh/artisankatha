@@ -8,6 +8,8 @@ import {
   formatINRTakenOff,
   formatIndianMobile,
   istDate,
+  lineWords,
+  pieces,
   returnLastDay,
   summaryRows,
   whatsAppHref,
@@ -21,7 +23,7 @@ import {
   type PaymentProvider,
 } from "@artisankatha/shared"
 
-import { listInWords, pieces } from "@/lib/copy"
+import { listInWords } from "@/lib/copy"
 import type { SummaryRow } from "@/lib/delivery"
 import { FREE_PICKUP_CLAUSE } from "@/lib/product"
 
@@ -120,23 +122,9 @@ function deliveryWindow(order: OrderViewDTO): string | null {
   return promise ? formatDayRange(promise.window_start, promise.window_end) : null
 }
 
-/**
- * A line's option, how many pieces and whether it is made to order, then the included sentences
- * given.
- */
-function lineWordsWith(item: OrderViewItemDTO, included: readonly string[]): string {
-  const option = item.option ? `${item.option}. ` : ""
-  const made = item.made_to_order ? ", made to order" : ""
-  return [`${option}${pieces(item.quantity)}${made}.`, ...included].join(" ")
-}
-
-/**
- * A line's words under its title on the confirmation: its option, how many pieces, made to order,
- * what is included.
- */
-export function lineWords(item: OrderViewItemDTO): string {
-  return lineWordsWith(item, item.included)
-}
+// A line's words under its title on the confirmation are the shared ones, which the order emails
+// write too: its option, how many pieces, made to order, what is included.
+export { lineWords }
 
 /** A listing's note of what the buyer does not receive: a sentence ending "not included". */
 const NOT_INCLUDED = /not included\.$/i
@@ -151,7 +139,7 @@ export function orderLineWords(item: OrderViewItemDTO): string {
     const sentences = entry.split(/(?<=\.)\s+/).filter((sentence) => !NOT_INCLUDED.test(sentence))
     return sentences.length === 0 ? [] : [sentences.join(" ")]
   })
-  return lineWordsWith(item, kept)
+  return lineWords({ ...item, included: kept })
 }
 
 /** The line under the order's number: what was ordered, how it was paid, and when it arrives. */

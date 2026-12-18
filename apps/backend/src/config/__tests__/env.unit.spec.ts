@@ -75,6 +75,7 @@ function productionValues(overrides: EnvSource = {}): EnvSource {
     SES_SENDER_EMAIL: "orders@artisankatha.com",
     SES_ACCESS_KEY_ID: "AKIAIOSFODNN7EXAMPLE",
     SES_SECRET_ACCESS_KEY: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    ORDER_ALERT_EMAIL: "operator@artisankatha.com",
     TURNSTILE_SECRET_KEY: "0x4AAAAAAAExampleSecretKey",
     GOOGLE_CLIENT_ID: "123456789012-production.apps.googleusercontent.com",
     GOOGLE_CLIENT_SECRET: "GOCSPX-productionClientSecret",
@@ -292,7 +293,7 @@ describe("parseBackendEnv in the run phase, development", () => {
     expect(Object.isFrozen(config)).toBe(true)
   })
 
-  it.skip("slice 76: lists every missing runtime value in one refusal", () => {
+  it.skip("slice 82: lists every missing runtime value in one refusal", () => {
     const message = refusal({})
 
     for (const name of [
@@ -539,14 +540,17 @@ describe("parseBackendEnv in the run phase, production", () => {
     expect(message).toContain("GOOGLE_CLIENT_SECRET")
   })
 
-  it.skip("slice 63: rejects HTTP, localhost and wildcard public URLs and origins", () => {
+  it("rejects HTTP, localhost and wildcard public URLs and origins", () => {
     expect(refusal(productionValues({ STOREFRONT_URL: "http://www.artisankatha.com" }))).toContain(
       "STOREFRONT_URL"
     )
-    expect(refusal(productionValues({ PUBLIC_API_URL: "https://localhost:9000" }))).toContain(
-      "PUBLIC_API_URL"
-    )
     expect(refusal(productionValues({ ADMIN_URL: "https://127.0.0.1" }))).toContain("ADMIN_URL")
+    expect(refusal(productionValues({ ADMIN_URL: "https://*.artisankatha.com/app" }))).toContain(
+      "ADMIN_URL"
+    )
+    expect(
+      refusal(productionValues({ STOREFRONT_URL: "https://u:p@www.artisankatha.com" }))
+    ).toContain("STOREFRONT_URL")
     expect(
       refusal(
         productionValues({ STORE_CORS: "https://www.artisankatha.com,http://localhost:3000" })
@@ -555,6 +559,13 @@ describe("parseBackendEnv in the run phase, production", () => {
     expect(refusal(productionValues({ ADMIN_CORS: "*" }))).toContain("ADMIN_CORS")
     expect(refusal(productionValues({ S3_FILE_URL: "http://media.artisankatha.com" }))).toContain(
       "S3_FILE_URL"
+    )
+  })
+
+  // The old case's line for the public API's address, which the production Compose file brings.
+  it.skip("slice 82: rejects a public API URL on localhost", () => {
+    expect(refusal(productionValues({ PUBLIC_API_URL: "https://localhost:9000" }))).toContain(
+      "PUBLIC_API_URL"
     )
   })
 
@@ -656,9 +667,9 @@ describe("the business record (ADR-53)", () => {
 
 // This store's own cases: the rules the backend has today, whose old cases wait for a slice.
 describe("the backend's settings today", () => {
-  it("lists each of the eleven missing values in one refusal", () => {
+  it("lists each of the twelve missing values in one refusal", () => {
     const message = refusal({})
-    expect(message.match(/: required$/gm)).toHaveLength(11)
+    expect(message.match(/: required$/gm)).toHaveLength(12)
     expect(message).toContain("- DATABASE_URL: required")
   })
 
@@ -838,6 +849,41 @@ describe("the backend's settings today", () => {
     expect(
       refusal(productionValues({ TURNSTILE_API_BASE_URL: "http://127.0.0.1:4010/cloudflare" }))
     ).toContain("TURNSTILE_API_BASE_URL: the tests' fake, never in production")
+  })
+
+  it("sends the new-order alert to an inbox of its own, which production needs, and links it to Admin (ADR 0139)", () => {
+    const none = parseBackendEnv(developmentValues(), "run")
+    expect(none.phase === "run" && none.orderAlertEmail).toBeUndefined()
+    expect(none.phase === "run" && none.adminUrl).toBe("http://localhost:9000/app")
+
+    const config = parseBackendEnv(
+      developmentValues({ ORDER_ALERT_EMAIL: "operator@example.com" }),
+      "run"
+    )
+    expect(config.phase === "run" && config.orderAlertEmail).toBe("operator@example.com")
+    for (const address of ["operator", "operator@example.com\nBcc: someone@example.com"]) {
+      expect(refusal(developmentValues({ ORDER_ALERT_EMAIL: address }))).toContain(
+        "ORDER_ALERT_EMAIL"
+      )
+    }
+    expect(refusal(productionValues({ ORDER_ALERT_EMAIL: undefined }))).toContain(
+      "ORDER_ALERT_EMAIL: required in production"
+    )
+    expect(refusal(developmentValues({ ADMIN_URL: "localhost:9000/app" }))).toContain("ADMIN_URL")
+  })
+
+  it("refuses a user, a password, a query, a fragment or a * host in an address an email links to, in every APP_ENV (ADR 0139)", () => {
+    for (const [name, value] of [
+      ["STOREFRONT_URL", "http://user:secret@localhost:3000"],
+      ["STOREFRONT_URL", "http://localhost:3000/#top"],
+      ["ADMIN_URL", "http://localhost:9000/app?from=email"],
+      ["ADMIN_URL", "http://*.localhost:9000/app"],
+    ] as const) {
+      expect(refusal(developmentValues({ [name]: value }))).toContain(
+        `${name}: a plain address: no user, password, query, fragment or *`
+      )
+      expect(refusal(developmentValues({ [name]: value }), "build")).toContain(name)
+    }
   })
 
   it("refuses .env.example's values in production, and starts on production's own", () => {

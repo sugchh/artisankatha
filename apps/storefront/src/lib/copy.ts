@@ -1,7 +1,8 @@
 // The store's copy rules that more than one page writes. The old store keeps them in the shared
-// package, because its emails write them too; they move there when the emails come.
+// package, because its emails write them too; each moves there when an email writes it, as
+// `pieces` and `pieceNoun` did with the order emails.
 
-import type { CatalogSort } from "@artisankatha/shared"
+import { pieces, type CatalogSort } from "@artisankatha/shared"
 
 const COUNT_WORDS = [
   "",
@@ -20,11 +21,6 @@ const COUNT_WORDS = [
 /** A count as running text writes it: in words up to ten ("two"), in figures past it ("11"). */
 export function countInWords(count: number): string {
   return COUNT_WORDS[count] || String(count)
-}
-
-/** The word a count of pieces takes: "piece" for one, "pieces" for any other number. */
-export function pieceNoun(count: number): string {
-  return count === 1 ? "piece" : "pieces"
 }
 
 /** The word a count of minutes takes: "minute" for one, "minutes" for any other number. */
@@ -63,11 +59,6 @@ export function creditCaption(
   photo: Readonly<{ credit: string | null; requires_attribution: boolean }>
 ): string | null {
   return photo.requires_attribution && photo.credit ? photo.credit : null
-}
-
-/** A count of pieces: "1 piece", "24 pieces". */
-export function pieces(count: number): string {
-  return `${count} ${pieceNoun(count)}`
 }
 
 /**

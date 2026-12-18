@@ -6,6 +6,7 @@ import {
   APP_ENVS,
   appEnvViolation,
   inProductionMode,
+  isPlainUrl,
   isPublicHttpsUrl,
   isTurnstileTestKey,
   runningAppEnv,
@@ -90,6 +91,11 @@ export function seedRefusal(source: EnvSource, argv: readonly string[]): string 
 
 // What each value must look like whenever it is set. Whether it must be set is decided below.
 const httpUrl = z.url({ protocol: /^https?$/ })
+// An address an email links to, in every APP_ENV (ADR 0139).
+const linkUrl = httpUrl.refine(
+  isPlainUrl,
+  "a plain address: no user, password, query, fragment or *"
+)
 const originList = z
   .string()
   .refine(
@@ -112,7 +118,12 @@ const Shape = z.object({
   ADMIN_CORS: originList.optional(),
   AUTH_CORS: originList.optional(),
   // The storefront as a shopper opens it: an email's links and its mark point there.
-  STOREFRONT_URL: httpUrl.optional(),
+  STOREFRONT_URL: linkUrl.optional(),
+  // Admin as the operator opens it: the new-order alert links to the order there.
+  ADMIN_URL: linkUrl.optional(),
+  // The inbox the operator reads the new-order alert in (ADR 0139). z.email refuses a line break,
+  // which would start a header of its own.
+  ORDER_ALERT_EMAIL: z.email().optional(),
   // The storefront on the store's own network, so plain http is allowed in production too.
   STOREFRONT_INTERNAL_URL: httpUrl.optional(),
   REVALIDATE_SECRET: z.string().optional(),
@@ -184,6 +195,10 @@ type RuntimeConfig = Readonly<{
   authCors: string
   /** The storefront's address as a shopper opens it, which an email's links and mark use. */
   storefrontUrl: string
+  /** Admin's address as the operator opens it, which the new-order alert links into. */
+  adminUrl: string
+  /** Absent: no new-order alert goes, and the backend logs that it didn't (ADR 0139). */
+  orderAlertEmail: string | undefined
   /** Where the backend asks the storefront to drop a cache tag (lib/storefront-revalidate.ts). */
   storefrontInternalUrl: string
   /** What the storefront's POST /api/revalidate asks for: the same value in both apps. */
@@ -293,7 +308,7 @@ export function parseBackendEnv(source: EnvSource, phase: Phase): BackendConfig 
   const violations = secretFaults(values)
   const appEnvIssue = appEnvViolation(source)
   if (appEnvIssue) violations.push(appEnvIssue)
-  if (appEnv === "production") violations.push(...corsFaults(values), ...storefrontFaults(values))
+  if (appEnv === "production") violations.push(...corsFaults(values), ...publicUrlFaults(values))
   if (appEnv === "production" || inProductionMode(values.NODE_ENV)) {
     violations.push(...markedFaults(values), ...fakeFaults(values))
   }
@@ -315,6 +330,8 @@ export function parseBackendEnv(source: EnvSource, phase: Phase): BackendConfig 
     adminCors: required("ADMIN_CORS"),
     authCors: required("AUTH_CORS"),
     storefrontUrl: required("STOREFRONT_URL"),
+    adminUrl: required("ADMIN_URL"),
+    orderAlertEmail: orderAlertEmail(values, appEnv, violations),
     storefrontInternalUrl: required("STOREFRONT_INTERNAL_URL"),
     revalidateSecret: required("REVALIDATE_SECRET"),
     otpHashSecret: required("OTP_HASH_SECRET"),
@@ -355,12 +372,25 @@ function corsFaults(values: Values): string[] {
   return faults
 }
 
-// An email's links reach a shopper's browser, so in production they are https on a public host.
-function storefrontFaults(values: Values): string[] {
-  const url = values.STOREFRONT_URL
-  return url === undefined || isPublicHttpsUrl(url)
-    ? []
-    : ["STOREFRONT_URL: https on a public host in production"]
+// The addresses an email links to, the storefront for a shopper and Admin for the operator.
+const PUBLIC_URLS = ["STOREFRONT_URL", "ADMIN_URL"] as const
+
+// An email's links reach a browser, so in production they are https on a public host.
+function publicUrlFaults(values: Values): string[] {
+  return PUBLIC_URLS.filter((name) => {
+    const url = values[name]
+    return url !== undefined && !isPublicHttpsUrl(url)
+  }).map((name) => `${name}: https on a public host in production`)
+}
+
+// The operator learns of each new order from its alert, so production needs an inbox for it.
+// Development and test may leave it out, and then send no alert (ADR 0139).
+function orderAlertEmail(values: Values, appEnv: AppEnv, violations: string[]): string | undefined {
+  const email = values.ORDER_ALERT_EMAIL
+  if (email === undefined && appEnv === "production") {
+    violations.push("ORDER_ALERT_EMAIL: required in production")
+  }
+  return email
 }
 
 // No fake ever stands in for an outside service in production, nor in production mode whatever

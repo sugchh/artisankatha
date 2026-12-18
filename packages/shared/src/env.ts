@@ -33,6 +33,18 @@ export function isPublicHttpsUrl(value: string): boolean {
   }
 }
 
+// An address a page or an email links to: a plain origin and path. A user or a password would
+// travel in every link, a query or a fragment breaks the path added after it, and `*` names no
+// host. It holds in every APP_ENV, since such a value is a mistake anywhere (ADR 0139).
+export function isPlainUrl(value: string): boolean {
+  try {
+    const url = new URL(value)
+    return !url.username && !url.password && !/[?#]/.test(url.href) && !url.hostname.includes("*")
+  } catch {
+    return false
+  }
+}
+
 // Cloudflare's published Turnstile test keys, site keys and secrets alike
 // (1x…AA always passes, 2x…AB always blocks, 3x…FF forces a challenge, and the
 // invisible variants): a digit 1 to 3, an x, a run of zeros and two letters.

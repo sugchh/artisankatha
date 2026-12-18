@@ -15,3 +15,9 @@ export const PAYMENT_PROVIDER_IDS: Readonly<Record<PaymentProvider, string>> = {
   razorpay: RAZORPAY,
   cod: CASH_ON_DELIVERY,
 }
+
+/** How an order names the way it was paid, never by its provider's id: the order emails say so. */
+export const PAYMENT_METHOD_NAMES: Readonly<Record<PaymentProvider, string>> = {
+  razorpay: "Online payment",
+  cod: "Cash on delivery",
+}

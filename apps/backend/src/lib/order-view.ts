@@ -27,7 +27,8 @@ import { iso } from "./dates"
 // piece's facts (slices 28 to 32), the operator's record of the phone call and the parcel with
 // Create shipment (slice 65), and the invoice with slice 64. Until then the view says none. The
 // delivery promise is the one the payment attempt froze on the cart, which Medusa copied onto the
-// order with the attempt's id (ADR 0137).
+// order with the attempt's id (ADR 0137). The backend's own work, such as the order's emails, reads
+// an order by its id alone, with the account that placed it (ADR 0139).
 
 const ORDER_FIELDS = [
   "id",
@@ -111,6 +112,62 @@ export async function readOrderView(
 ): Promise<OrderViewDTO | null> {
   const { orders } = await readOrderViews(scope, filters)
   return orders[0]?.order ?? null
+}
+
+/** An order as the backend's own work reads it. */
+export type OrderRecord = Readonly<{
+  id: string
+  view: OrderViewDTO
+  /** Medusa's switch for an order that gets no email. */
+  no_notification: boolean
+  /** The account that placed the order, or null for an order without one. */
+  account: Readonly<{ email: string; first_name: string }> | null
+}>
+
+/** The order with Medusa's switch for its emails, and its customer. */
+type RecordRow = OrderRow &
+  Readonly<{
+    no_notification?: boolean | null
+    customer?: Readonly<{
+      email?: string | null
+      first_name?: string | null
+      has_account?: boolean | null
+    }> | null
+  }>
+
+/**
+ * The order an id names, for the backend's own work alone: its view, its switch for emails, and the
+ * account that placed it, a customer with an account, never a guest's record. Null when there is no
+ * such order. A route reads an order with readOrderView, which names its customer too.
+ */
+export async function readOrderRecord(
+  scope: MedusaContainer,
+  orderId: string
+): Promise<OrderRecord | null> {
+  const query = scope.resolve(ContainerRegistrationKeys.QUERY)
+  const { data } = await query.graph({
+    entity: "order",
+    fields: [
+      ...ORDER_FIELDS,
+      "no_notification",
+      "customer.email",
+      "customer.first_name",
+      "customer.has_account",
+    ],
+    filters: { id: orderId, is_draft_order: false },
+  })
+  const order = data[0] as RecordRow | undefined
+  if (!order) return null
+  const { customer } = order
+  return {
+    id: order.id,
+    view: viewOf(order),
+    no_notification: order.no_notification === true,
+    account:
+      customer?.has_account && customer.email
+        ? { email: customer.email, first_name: customer.first_name ?? "" }
+        : null,
+  }
 }
 
 /** An order as ORDER_FIELDS reads it, shaped into its view. */

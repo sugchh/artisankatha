@@ -5,6 +5,7 @@ export {
   inProductionMode,
   isGitSha,
   isLocalHost,
+  isPlainUrl,
   isPublicHttpsUrl,
   isTurnstileTestKey,
   runningAppEnv,
@@ -274,6 +275,7 @@ export {
 } from "./business"
 export { pauseNotice, type PauseSwitches } from "./pause"
 export { SUPPORT_HOURS, SUPPORT_HOURS_LINE } from "./support"
+export { pieceNoun, pieces } from "./copy"
 export { EMAIL_MARK_PATH } from "./email-mark"
 export { OrderingBody, type OrderingBodyOutput, type OrderingDTO } from "./contracts/ordering"
 export { StorefrontResponse, type StorefrontDTO } from "./contracts/storefront"
@@ -290,6 +292,7 @@ export {
 export {
   CASH_ON_DELIVERY,
   PAYMENT_PROVIDERS,
+  PAYMENT_METHOD_NAMES,
   PAYMENT_PROVIDER_IDS,
   RAZORPAY,
   type PaymentProvider,
@@ -306,6 +309,7 @@ export {
   formatDayWithWeekday,
   formatFullDate,
   formatISTTime,
+  formatWindowWithWeekdays,
   fromISTParts,
   istDate,
   type CourierEstimate,
@@ -316,8 +320,11 @@ export {
   ORDER_STAGES,
   ORDER_STEPS,
   ORDER_STEP_STATES,
+  PRICES_INCLUDE_TAXES,
   deliveryAmount,
+  lineWords,
   orderTotals,
+  paymentSentence,
   summaryRows,
   type OrderStage,
   type OrderStep,

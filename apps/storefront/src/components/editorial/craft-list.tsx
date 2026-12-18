@@ -1,10 +1,10 @@
+import { pieces } from "@artisankatha/shared"
 import { ArrowRightIcon, MapPinIcon } from "lucide-react"
 import Link from "next/link"
 
 import { craftCrumb } from "@/components/layout/navigation"
 import { PhotoWell } from "@/components/piece/photo-well"
 import { cardLink } from "@/components/ui/button-variants"
-import { pieces } from "@/lib/copy"
 import type { CraftRow } from "@/lib/crafts"
 
 // The crafts index's rows (DESIGN.md, Craft tiles; the canvas "Crafts of India, redesigned" of 16

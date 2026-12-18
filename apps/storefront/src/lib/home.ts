@@ -1,12 +1,12 @@
 import {
   formatDay,
+  pieces,
   type CatalogCardDTO,
   type CatalogImageDTO,
   type CatalogPhotoFacetValueDTO,
   type CatalogResultDTO,
 } from "@artisankatha/shared"
 
-import { pieces } from "@/lib/copy"
 import type { CraftRow } from "@/lib/crafts"
 
 // The home's rules, as pure functions over the catalogue's answers and the rows of crafts, so what

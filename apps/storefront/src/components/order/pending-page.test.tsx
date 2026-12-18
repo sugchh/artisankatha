@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { Bag } from "@/lib/bag"
+import { readAccountEmail } from "@/lib/data/account"
 import { readAttempt } from "@/lib/data/attempt"
 import { readBagOrNone } from "@/lib/data/bag"
 import { readPiecesByHandle } from "@/lib/data/bag-lines"
@@ -30,16 +31,18 @@ import { PendingContent, PendingPage } from "./pending-page"
 // again under it (ADR-340). No outcome says the payment failed.
 //
 // The old store's pending-page.test.tsx. Its changes: the attempt is read with the shopper's
-// session (ADR 0098), so a page without one goes to Sign in, which comes back to it (ADR 0094);
-// the bag is this store's, its pieces read by handle and its delivery from Medusa's option; a
+// session (ADR 0098), so a page without one goes to Sign in, which comes back to it (ADR 0094); the
+// bag is this store's, its pieces read by handle and its delivery from Medusa's option; a
 // photograph is a plain img (ADR 0060); and a converted attempt's order is its id alone, its page
 // /order/confirmed/<order id>, with no number and no view token (ADR 0138), so the placed outcome
-// says the order is placed and links its page. The lead's email clause, the tracker's copy by
-// email and the email note wait for the order emails (slice 63), and the missing outcome's
-// sentence about the order's link for the order link (slice 68): the store's own cases stand in.
-// An attempt given up is headed "This payment didn't complete". The store's own cases also read
-// what DESIGN.md's answers add: no bag beside a payment that ended, the amount that goes back, the
-// dots that stop with the poll, and the skeleton at the confirming page's shape.
+// says the order is placed, that the confirmation email carries its link, and links its page. The
+// address the email goes to is the account's, never the bag's (ADR 0139), so the account read is
+// stubbed where the old file's bag held the address. The missing outcome's sentence about the
+// order's link waits for the order link (slice 68): the store's own case stands in. An attempt
+// given up is headed "This payment didn't complete". The store's own cases also read what
+// DESIGN.md's answers add: no bag beside a payment that ended, the amount that goes back, the dots
+// that stop with the poll, the skeleton at the confirming page's shape, and the address named once
+// at each width, or "by email" without one.
 
 vi.mock("server-only", () => ({}))
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }))
@@ -49,6 +52,7 @@ vi.mock("next/navigation", () => ({
     throw new Error(`NEXT_REDIRECT;${path}`)
   }),
 }))
+vi.mock("@/lib/data/account", () => ({ readAccountEmail: vi.fn() }))
 vi.mock("@/lib/data/attempt", () => ({ readAttempt: vi.fn() }))
 vi.mock("@/lib/data/bag", () => ({ readBagOrNone: vi.fn() }))
 vi.mock("@/lib/data/bag-lines", () => ({
@@ -124,6 +128,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(readAttempt).mockReset()
   vi.mocked(readSession).mockResolvedValue({ token: "a-token", customerId: "cus_1" })
+  vi.mocked(readAccountEmail).mockResolvedValue("asha@example.com")
   vi.mocked(readBagOrNone).mockResolvedValue(bag)
   vi.mocked(readPiecesByHandle).mockResolvedValue(new Map([["kantha-stole", pieceDetail()]]))
   vi.mocked(readDelivery).mockResolvedValue({
@@ -149,15 +154,14 @@ describe("PendingContent", () => {
     expect(readAttempt).toHaveBeenCalledWith("pa_1")
     expect(markup).toContain("Confirming now")
     expect(headings(markup)).toEqual(["We're confirming your payment"])
-    // The store's own until slice 63: the lead without "and we'll email you either way".
     expect(markup).toContain(
-      "Your payment of ₹1,349 reached us. We&#x27;re making sure it&#x27;s complete."
+      "Your payment of ₹1,349 reached us. We&#x27;re making sure it&#x27;s complete, and we&#x27;ll email you either way."
     )
     expect(markup).toContain('data-poll="/api/attempts/pa_1" data-every="3000" data-for="60000"')
     expect(markup).not.toMatch(/fail/i)
   })
 
-  it.skip("slice 63: tracks the payment in three steps on a phone, says where the email goes, and offers help", async () => {
+  it("tracks the payment in three steps on a phone, says where the email goes, and offers help", async () => {
     vi.mocked(readAttempt).mockResolvedValue(attempt())
     const markup = await content({ attempt: "pa_1" })
     expect(markup).toContain('<ol aria-label="Your payment&#x27;s progress"')
@@ -168,15 +172,24 @@ describe("PendingContent", () => {
     expect(markup).toMatch(/Something not right\? <a href="\/help"[^>]*>Help and contact<\/a>/)
   })
 
-  // The store's own until slice 63: the tracker and the help, with no email to name.
-  it("tracks the payment in three steps on a phone, and offers help", async () => {
+  // The store's own: the tracker is a phone's and the note is from 768 px, so each names the
+  // address once at every width; without the account's address the tracker says "by email" and
+  // the note is left out.
+  it("names the address in the phone's tracker and from 768 px in the note, and says by email without it", async () => {
     vi.mocked(readAttempt).mockResolvedValue(attempt())
     const markup = await content({ attempt: "pa_1" })
-    expect(markup).toContain('<ol aria-label="Your payment&#x27;s progress"')
-    expect(markup).toMatch(/<li aria-current="step"[^>]*>.*Confirming it now/)
-    expect(markup).toContain("Order placed")
-    expect(markup).not.toContain("email")
-    expect(markup).toMatch(/Something not right\? <a href="\/help"[^>]*>Help and contact<\/a>/)
+    expect(markup).toMatch(
+      /<div class="mt-8 md:hidden"><ol aria-label="Your payment&#x27;s progress"/
+    )
+    expect(markup).toMatch(
+      /<div class="mt-8 hidden md:block"><div class="[^"]*border-jute[^"]*">.*The email goes to asha@example.com/
+    )
+
+    vi.mocked(readAccountEmail).mockResolvedValue(null)
+    const unread = await content({ attempt: "pa_1" })
+    expect(unread).toContain("With its number, and a copy by email")
+    expect(unread).not.toContain("The email goes to")
+    expect(unread).toContain("we&#x27;ll email you either way.")
   })
 
   it("lists the bag beside the words, with each piece's photograph and the total", async () => {
@@ -209,7 +222,7 @@ describe("PendingContent", () => {
     const markup = await content({ attempt: "pa_1" })
     expect(headings(markup)).toEqual(["Your payment is through"])
     expect(markup).toMatch(
-      /Your order is placed\. <a href="\/order\/confirmed\/order_1"[^>]*>See your order<\/a>/
+      /Your order is placed\. The confirmation email carries its link\. <a href="\/order\/confirmed\/order_1"[^>]*>See your order<\/a>/
     )
     expect(markup).toContain('data-poll="/api/attempts/pa_1"')
     // The island says it is opening the order as soon as it runs.

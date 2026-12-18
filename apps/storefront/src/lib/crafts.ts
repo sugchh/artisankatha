@@ -2,13 +2,14 @@ import {
   CRAFTS,
   craftByHandle,
   findIndianState,
+  pieceNoun,
   type CatalogImageDTO,
   type CatalogPhotoFacetValueDTO,
   type Craft,
 } from "@artisankatha/shared"
 
 import { readCraftContent, type CraftContentDTO } from "@/lib/content"
-import { listInWords, pieceNoun } from "@/lib/copy"
+import { listInWords } from "@/lib/copy"
 import {
   TO_CRAFTS,
   countedType,

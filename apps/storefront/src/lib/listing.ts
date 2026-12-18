@@ -6,6 +6,8 @@ import {
   arrivalLabel,
   hasFilters,
   listingSearch,
+  pieceNoun,
+  pieces,
   type CatalogBatchDTO,
   type CatalogSort,
   type FacetKey,
@@ -14,7 +16,7 @@ import {
 import type { UrlObject } from "node:url"
 
 import type { CatalogFacets, Listing, ListingQuery } from "@/lib/catalogue"
-import { listInWords, pieceNoun, pieces } from "@/lib/copy"
+import { listInWords } from "@/lib/copy"
 
 /** A page's number, or a gap between page numbers. */
 export type PageItem = number | "gap"

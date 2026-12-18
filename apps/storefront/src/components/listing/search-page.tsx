@@ -2,6 +2,7 @@ import {
   BUSINESS,
   hasFilters,
   listingSearch,
+  pieces,
   whatsAppHref,
   type CatalogSort,
   type FacetKey,
@@ -20,7 +21,7 @@ import { ListingForm, type WholeListing } from "@/components/listing/listing-pag
 import { TypeRail } from "@/components/listing/type-rail"
 import type { TileType } from "@/components/listing/type-tile"
 import type { Listing } from "@/lib/catalogue"
-import { SEARCH_THE_STALL, pieces, searchHint } from "@/lib/copy"
+import { SEARCH_THE_STALL, searchHint } from "@/lib/copy"
 import type { CraftRow } from "@/lib/crafts"
 import { pageContainer, tallLink } from "@/lib/layout"
 import { listingView } from "@/lib/listing"

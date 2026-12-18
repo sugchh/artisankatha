@@ -1,3 +1,4 @@
+import { pieces } from "@artisankatha/shared"
 import { ArrowRightIcon } from "lucide-react"
 import Link from "next/link"
 
@@ -6,7 +7,7 @@ import { craftCrumb } from "@/components/layout/navigation"
 import { PhotoWell } from "@/components/piece/photo-well"
 import { flushLink } from "@/components/ui/button-variants"
 import type { CraftContentDTO } from "@/lib/content"
-import { creditCaption, pieces } from "@/lib/copy"
+import { creditCaption } from "@/lib/copy"
 import { phoneInset8 } from "@/lib/layout"
 import { cn } from "@/lib/utils"
 

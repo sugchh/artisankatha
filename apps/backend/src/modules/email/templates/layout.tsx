@@ -16,8 +16,8 @@ import {
 } from "react-email"
 import type { CSSProperties, ReactNode } from "react"
 
-import { linkStyle } from "./parts"
-import { EMAIL_COLOURS, EMAIL_FONTS } from "./theme"
+import { PANEL_CLASS, linkStyle, small, text } from "./parts"
+import { EMAIL_COLOURS } from "./theme"
 
 // The frame every email shares: the store's mark, a PNG on the storefront, beside the wordmark in
 // bold, then the template's heading and body, then a footer that says how to ask, from the
@@ -45,19 +45,18 @@ type EmailLayoutProps = Readonly<{
 
 const FRAME_CLASS = "frame"
 
-// A phone narrows the frame's sides to the store's 16 px gutter, on the one cell that holds the
-// padding. A mail app that drops the rule keeps the wider sides. iOS Mail's own links on a time or
-// a number keep the line's colour.
+// A phone narrows the frame's sides to the store's 16 px gutter, and an order's khadi panel to
+// 16 px all round, each on the one cell that holds its padding. A mail app that drops the rule
+// keeps the wider sides. iOS Mail's own links on a time or a number keep the line's colour.
 const STYLE = [
-  `@media (max-width: 480px) { .${FRAME_CLASS} { padding: 32px 16px !important; } }`,
+  `@media (max-width: 480px) { .${FRAME_CLASS} { padding: 32px 16px !important; } .${PANEL_CLASS} { padding: 16px !important; } }`,
   "a[x-apple-data-detectors] { color: inherit !important; text-decoration: none !important; }",
 ].join(" ")
 
 const body: CSSProperties = {
+  ...text,
   margin: 0,
   backgroundColor: EMAIL_COLOURS.cotton,
-  color: EMAIL_COLOURS.kajal,
-  fontFamily: EMAIL_FONTS.sans,
   fontSize: "16px",
   lineHeight: "25px",
   // A long address or link breaks rather than widen the column on a phone.
@@ -66,21 +65,19 @@ const body: CSSProperties = {
 }
 const container: CSSProperties = { maxWidth: "600px" }
 const frameCell: CSSProperties = { padding: "40px 32px" }
-// The wordmark and the heading name their colour and face, which Outlook doesn't take from the
+// Every text style names its face and colour through `text`, which Outlook doesn't take from the
 // body.
 const wordmark: CSSProperties = {
+  ...text,
   margin: 0,
-  color: EMAIL_COLOURS.kajal,
-  fontFamily: EMAIL_FONTS.sans,
   fontSize: "20px",
   lineHeight: "25px",
   fontWeight: 700,
   letterSpacing: "-0.01em",
 }
 const headingStyle: CSSProperties = {
+  ...text,
   margin: "32px 0 12px",
-  color: EMAIL_COLOURS.kajal,
-  fontFamily: EMAIL_FONTS.sans,
   fontSize: "30px",
   lineHeight: "33px",
   letterSpacing: "-0.02em",
@@ -88,12 +85,6 @@ const headingStyle: CSSProperties = {
 }
 // React Email's Hr draws its own grey top border: the jute one takes its place.
 const rule: CSSProperties = { margin: "40px 0 24px", borderTop: `1px solid ${EMAIL_COLOURS.jute}` }
-const footer: CSSProperties = {
-  margin: 0,
-  color: EMAIL_COLOURS.dust,
-  fontSize: "14px",
-  lineHeight: "20px",
-}
 
 export function EmailLayout({ preheader, heading, frame, children }: EmailLayoutProps) {
   return (
@@ -153,7 +144,7 @@ function Masthead({ name, markUrl }: { name: string; markUrl: string }) {
  */
 function Footer({ support }: { support: EmailBusiness["support"] }) {
   return (
-    <Text style={footer}>
+    <Text style={small}>
       Questions? Reply to this email or WhatsApp us on{" "}
       <Link href={whatsAppHref(support.whatsapp)} style={{ ...linkStyle, whiteSpace: "nowrap" }}>
         {formatIndianMobile(support.whatsapp)}

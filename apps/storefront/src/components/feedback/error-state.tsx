@@ -2,19 +2,23 @@
 // it to the browser. A server page that imported it would fail the build on its useEffect.
 
 import { SUPPORT_HOURS_LINE } from "@artisankatha/shared"
+import { InfoIcon } from "lucide-react"
 import Link from "next/link"
 import { useEffect } from "react"
 
 import { HELP_AND_CONTACT } from "@/components/layout/navigation"
 import { buttonVariants } from "@/components/ui/button-variants"
+import { Notice } from "@/components/ui/notice"
 
 // The page's one haldi button, and the outline one beside it: large, across a phone's column.
 const WIDE = "w-full md:w-auto"
 
 /**
  * What a page shows when it couldn't load (05 §8.17): what happened in plain words, that it was
- * nothing the shopper did, then "Try again", the way home, and when someone answers, with Help. The
- * page's one centred stack. Its marker takes the announcement bar off the page (lib/layout.ts).
+ * nothing the shopper did, then "Try again" and the way home. On a phone, where a payment app hands
+ * back to the browser, an information notice asks "Were you paying?" and points to the email that
+ * follows a payment, before anyone pays twice. Then when someone answers, with Help. The page's one
+ * centred stack. Its marker takes the announcement bar off the page (lib/layout.ts).
  */
 export function ErrorState({ error, retry }: { error: unknown; retry: () => void }) {
   // Next.js gives an error from the server a digest and no message. The digest is in the
@@ -44,6 +48,15 @@ export function ErrorState({ error, retry }: { error: unknown; retry: () => void
         <Link href="/" className={`${buttonVariants({ variant: "outline", size: "lg" })} ${WIDE}`}>
           Go to the home page
         </Link>
+      </div>
+      <div className="mt-8 w-full text-left md:hidden">
+        <Notice kind="info">
+          <InfoIcon size={20} aria-hidden="true" focusable="false" />
+          <p>
+            <span className="font-bold">Were you paying?</span> Check your email before you pay
+            again. If your payment reached us, we&apos;ll email you about it.
+          </p>
+        </Notice>
       </div>
       <p className="mt-8">{SUPPORT_HOURS_LINE}</p>
       <Link href={HELP_AND_CONTACT.href} className={buttonVariants({ variant: "link" })}>

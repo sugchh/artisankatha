@@ -1,7 +1,10 @@
+import { pieces } from "./copy"
 import { formatINR, formatINRTakenOff, paise, type Paise } from "./money"
+import { PAYMENT_METHOD_NAMES, type PaymentProvider } from "./payment"
 
-// The order as its buyer follows it: the stages it passes, the steps its timeline walks, and its
-// sums. The backend's order view answers in these words, and the order's page writes them.
+// The order as its buyer follows it: the stages it passes, the steps its timeline walks, its sums
+// and how it was paid. The backend's order view answers in these words, and the order's page and
+// its emails write them.
 
 // Where the order stands: placed when it exists; packed once Medusa holds its fulfilment, shipped
 // and delivered from that fulfilment's dates; cancelled when the operator cancels it in Admin.
@@ -55,4 +58,38 @@ export function summaryRows(
       : []),
     { label: "Delivery", amount: deliveryAmount(totals.delivery_paise) },
   ]
+}
+
+/** The line under every summary of sums: every price includes its taxes. */
+export const PRICES_INCLUDE_TAXES = "Prices include taxes."
+
+/** What cash on delivery promises before the parcel leaves. */
+const COD_CONFIRMATION_CALL = "We'll call you to confirm your order before it leaves."
+
+/**
+ * How the order is paid, as the confirmation email says it under the sums: the amount once more
+ * only where it is still to pay.
+ */
+export function paymentSentence(method: PaymentProvider, total: Paise): string {
+  return method === "cod"
+    ? `${PAYMENT_METHOD_NAMES.cod}. Pay ${formatINR(total)} to the courier when your order arrives. ${COD_CONFIRMATION_CALL}`
+    : "Paid online."
+}
+
+/** What a line says under its title: its option, its count, made to order, and what comes with it. */
+type LineFacts = Readonly<{
+  option: string | null
+  quantity: number
+  made_to_order: boolean
+  included: readonly string[]
+}>
+
+/**
+ * A line's words under its title, as one sentence after another: "Size: Large. 2 pieces, made to
+ * order. Two baskets with lids."
+ */
+export function lineWords(line: LineFacts): string {
+  const option = line.option ? `${line.option}. ` : ""
+  const made = line.made_to_order ? ", made to order" : ""
+  return [`${option}${pieces(line.quantity)}${made}.`, ...line.included].join(" ")
 }

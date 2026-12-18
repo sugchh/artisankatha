@@ -27,6 +27,19 @@ export async function inbox(address: string): Promise<SentEmail[]> {
   return ((await response.json()) as { messages: SentEmail[] }).messages
 }
 
+/**
+ * The messages to an address that one notification sent, by the tag the store's sender puts on each
+ * (ADR 0127): an inbox of the tests' own, such as the operator's alert's, gathers every test's mail.
+ */
+export async function sentBy(address: string, notificationId: string): Promise<SentEmail[]> {
+  return (await inbox(address)).filter(({ tags }) => tags.notification === notificationId)
+}
+
+/** Every message the fake SES took for an address from one template, by the tag the sender puts on each. */
+export async function sentWith(address: string, template: string): Promise<SentEmail[]> {
+  return (await inbox(address)).filter(({ tags }) => tags.template === template)
+}
+
 /** Waits for a check to hold, asking again every 100 ms, for up to 10 seconds. */
 export async function eventually(check: () => Promise<boolean>, timeoutMs = 10_000): Promise<void> {
   const until = Date.now() + timeoutMs

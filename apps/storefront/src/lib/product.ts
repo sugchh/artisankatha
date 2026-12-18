@@ -2,6 +2,7 @@ import {
   BUSINESS,
   formatISTTime,
   freePickupWithin,
+  pieceNoun,
   whatsAppHref,
   type AvailabilityState,
   type CatalogProductDTO,
@@ -9,7 +10,7 @@ import {
   type ShotType,
 } from "@artisankatha/shared"
 
-import { capitalise, creditCaption, fullStop, listInWords, pieceNoun } from "@/lib/copy"
+import { capitalise, creditCaption, fullStop, listInWords } from "@/lib/copy"
 import {
   RESERVED,
   isMadeToOrder,

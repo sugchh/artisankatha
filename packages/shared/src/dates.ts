@@ -145,9 +145,17 @@ export function formatFullDate(date: IsoDate): string {
 
 const WEEKDAY = new Intl.DateTimeFormat("en-IN", { weekday: "long", timeZone: "UTC" })
 
+const weekday = (date: IsoDate) => WEEKDAY.format(new Date(parseDate(date)))
+
 /** A day with its weekday, "Friday 2 October", as a sentence writes a delivery day. */
 export function formatDayWithWeekday(date: IsoDate): string {
-  return `${WEEKDAY.format(new Date(parseDate(date)))} ${formatDay(date)}`
+  return `${weekday(date)} ${formatDay(date)}`
+}
+
+// The first day of a range: the day alone when the last day shares its month, which the last day
+// then names once.
+function firstDay(from: IsoDate, to: IsoDate): string {
+  return from.slice(0, 7) === to.slice(0, 7) ? String(Number(from.slice(8))) : formatDay(from)
 }
 
 /**
@@ -156,10 +164,17 @@ export function formatDayWithWeekday(date: IsoDate): string {
  */
 export function formatDayRange(from: IsoDate, to: IsoDate): string {
   if (from === to) return formatDay(from)
-  // The first day alone when the last day shares its month, which the last day then names once.
-  const first =
-    from.slice(0, 7) === to.slice(0, 7) ? String(Number(from.slice(8))) : formatDay(from)
-  return `${first} to ${formatDay(to)}`
+  return `${firstDay(from, to)} to ${formatDay(to)}`
+}
+
+/**
+ * A window of days as an order email ends "it should reach you": "between Saturday 24 and Tuesday
+ * 27 October", "between Friday 30 October and Monday 2 November", or "on Saturday 24 October" for
+ * one day. Checkout writes its window with `deliveryWindowSentence`, before the order exists.
+ */
+export function formatWindowWithWeekdays(from: IsoDate, to: IsoDate): string {
+  if (from === to) return `on ${formatDayWithWeekday(to)}`
+  return `between ${weekday(from)} ${firstDay(from, to)} and ${formatDayWithWeekday(to)}`
 }
 
 /**

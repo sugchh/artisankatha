@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { redirect } from "next/navigation"
 
+import { readAccountEmail } from "@/lib/data/account"
 import { readOrderView } from "@/lib/data/order"
 import { codOrderView, orderView } from "@/lib/order.fixtures"
 
@@ -25,9 +26,10 @@ import { ConfirmationContent, ConfirmationPage } from "./confirmation-page"
 // reading its order: the page reads the signed-in account's order by its id, where the old one
 // read the order cookie's, so the last case asks for an account with no such order, and for no
 // session, which goes to Sign in. A photograph is a plain img (ADR 0060), so getImageProps stands
-// in for next/image and an img carries its width and height. The email the head names waits for
-// the order emails (slice 63), and what happens next, with its ways to write and the order's link,
-// for the order link (slice 68).
+// in for next/image and an img carries its width and height. The email the head names is the
+// account's, never the order's own (ADR 0139), so the account read is stubbed beside the order
+// reader. What happens next, with its ways to write and the order's link, waits for the order link
+// (slice 68).
 
 vi.mock("lucide-react", () => {
   const icon = (props: ComponentProps<"svg">) => <svg {...props} />
@@ -63,6 +65,7 @@ vi.mock("next/navigation", () => ({
   }),
 }))
 vi.mock("@/lib/data/order", () => ({ readOrderView: vi.fn(), SIGNED_OUT: "signed-out" }))
+vi.mock("@/lib/data/account", () => ({ readAccountEmail: vi.fn() }))
 
 const order = orderView()
 
@@ -75,6 +78,7 @@ const currentStep = (markup: string) =>
 
 beforeEach(() => {
   vi.mocked(readOrderView).mockResolvedValue(order)
+  vi.mocked(readAccountEmail).mockResolvedValue("asha@example.com")
 })
 
 describe("ConfirmationPage", () => {
@@ -88,7 +92,7 @@ describe("ConfirmationPage", () => {
 })
 
 describe("ConfirmationContent", () => {
-  it.skip("slice 63: heads the order with Order placed, the chalk thanks with no name, its number and what it is", async () => {
+  it("heads the order with Order placed, the chalk thanks with no name, its number and what it is", async () => {
     const markup = await content("1042")
     expect(markup).toContain("Order placed.")
     // The address is one word, which breaks rather than widen the notice (ADR-200).
@@ -96,11 +100,28 @@ describe("ConfirmationContent", () => {
       'emailed the details to <span class="wrap-anywhere">asha@example.com</span>.'
     )
     expect(markup).toContain(
-      '<p lang="hi-Latn" class="font-hand text-chalk text-neem w-fit">Shukriya ji!</p>'
+      '<p lang="hi-Latn" class="font-hand text-chalk text-neem">Shukriya ji!</p>'
     )
     expect(markup).toMatch(/<h1 class="[^"]*text-display[^"]*">Order 1042<\/h1>/)
     expect(markup).toContain("3 pieces, ₹4,912.63, paid online, reaching you 7 to 11 October.")
     expect(markup).not.toContain("One quick call first")
+  })
+
+  // The store's own (ADR 0139): the confirmation goes to the account's email, whatever the order's
+  // own says, and without the account's address the notice leaves it out while the order stands.
+  it("names the account's email, never the order's own, and says Order placed alone without it", async () => {
+    vi.mocked(readOrderView).mockResolvedValue(orderView({ email: "someone-else@example.com" }))
+    const markup = await content("1042")
+    expect(markup).toContain(
+      'emailed the details to <span class="wrap-anywhere">asha@example.com</span>.'
+    )
+    expect(markup).not.toContain("someone-else@example.com")
+
+    vi.mocked(readAccountEmail).mockResolvedValue(null)
+    const unread = await content("1042")
+    expect(unread).toContain('<p class="font-bold">Order placed.</p>')
+    expect(unread).not.toContain("emailed")
+    expect(unread).toMatch(/<h1 class="[^"]*text-display[^"]*">Order 1042<\/h1>/)
   })
 
   it("draws the timeline with the day the order was placed and the days the rest are expected, packing current", async () => {

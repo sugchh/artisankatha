@@ -4,6 +4,7 @@ import {
   INDIAN_STATES,
   RAZORPAY,
   formatINR,
+  pieces,
 } from "@artisankatha/shared"
 import type { Metadata } from "next"
 import Link from "next/link"
@@ -14,7 +15,6 @@ import { POLICY_LINKS } from "@/components/layout/navigation"
 import { recheckSessionPath } from "@/lib/auth-return-path"
 import { bagCashOffer, waysToPay } from "@/lib/cash"
 import { checkoutChoice, codBeforePin, finishedSections } from "@/lib/checkout"
-import { pieces } from "@/lib/copy"
 import { readBagFacts, readCheckout, readPayments } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
 import { readSavedPinAnswer } from "@/lib/data/saved-pin"

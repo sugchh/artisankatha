@@ -21,11 +21,9 @@ import {
 // stops it, each with a sentence of its own on the page.
 //
 // The old store's confirming.test.ts. Its changes: an outcome is a kind, and a placed one carries
-// its order's page, which the poll's answer is made from; an attempt's order is its id alone, and
-// its page is /order/confirmed/<order id> (ADR 0138); the lead's "we'll email you either way" and
-// the tracker's copy of the order by email wait for the order emails (slice 63), and its last step
-// is "Order placed". The cases for the page's address, its headings and titles, and the notices
-// with their amount are the store's.
+// its order's page, which the poll's answer is made from; and an attempt's order is its id alone,
+// and its page is /order/confirmed/<order id> (ADR 0138). The cases for the page's address, its
+// headings and titles, and the notices with their amount are the store's.
 
 describe("attemptOutcome", () => {
   it("reads every status the attempt can have", () => {
@@ -138,21 +136,13 @@ describe("each outcome's heading and title", () => {
 })
 
 describe("the words while the payment is confirmed (05 §8.10; boards 4.15, 6.17)", () => {
-  it.skip("slice 63: says the payment reached the store, that it is being made sure of, and that an email follows either way", () => {
+  it("says the payment reached the store, that it is being made sure of, and that an email follows either way", () => {
     expect(confirmingLead(attempt())).toBe(
       "Your payment of ₹1,349 reached us. We're making sure it's complete, and we'll email you either way."
     )
   })
 
-  // The store's own until slice 63: the same lead without the email.
-  it("says the payment reached the store, and that it is being made sure of", () => {
-    expect(confirmingLead(attempt())).toBe(
-      "Your payment of ₹1,349 reached us. We're making sure it's complete."
-    )
-  })
-
-  it.skip("slice 63: tracks it in three steps on a phone: the payment reached, being confirmed now, the order opening with its email", () => {
-    // @ts-expect-error slice 63: the last step names where the order's email goes
+  it("tracks it in three steps on a phone: the payment reached, being confirmed now, the order opening with its email", () => {
     expect(confirmingSteps("asha@example.com")).toEqual([
       { key: "paid", name: "Payment reached us", detail: "Paid online", state: "done" },
       {
@@ -168,22 +158,6 @@ describe("the words while the payment is confirmed (05 §8.10; boards 4.15, 6.17
         state: "upcoming",
       },
     ])
-    // @ts-expect-error slice 63: as above
     expect(confirmingSteps(null)[2]!.detail).toBe("With its number, and a copy by email")
-  })
-
-  // The store's own until slice 63: the same three steps, the last named as the store names an
-  // order, without the email.
-  it("tracks it in three steps on a phone: the payment reached, being confirmed now, the order placed", () => {
-    expect(confirmingSteps()).toEqual([
-      { key: "paid", name: "Payment reached us", detail: "Paid online", state: "done" },
-      {
-        key: "confirming",
-        name: "Confirming it now",
-        detail: "No need to pay again",
-        state: "current",
-      },
-      { key: "placed", name: "Order placed", detail: "With its number", state: "upcoming" },
-    ])
   })
 })

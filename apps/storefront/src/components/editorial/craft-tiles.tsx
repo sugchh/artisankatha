@@ -1,10 +1,10 @@
+import { pieces } from "@artisankatha/shared"
 import type { CatalogImageDTO } from "@artisankatha/shared"
 import Link from "next/link"
 
 import { CRAFTS_OF_INDIA, craftCrumb } from "@/components/layout/navigation"
 import { PhotoWell } from "@/components/piece/photo-well"
 import { cardLink } from "@/components/ui/button-variants"
-import { pieces } from "@/lib/copy"
 import type { CraftRow } from "@/lib/crafts"
 import { pageContainer, phonePairs } from "@/lib/layout"
 import { cn } from "@/lib/utils"

@@ -21,7 +21,7 @@ import { checkoutAddress } from "../helpers/address"
 import { catalogFixture, createPiece, type CatalogFixture } from "../helpers/catalog"
 import { standInRazorpay } from "../helpers/razorpay"
 import { holdReconciler } from "../helpers/reconciler"
-import { eventually, inbox } from "../helpers/ses"
+import { eventually, sentWith } from "../helpers/ses"
 import { courierCacheKeysOf, standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, clientIp, shopper } from "../helpers/shopper"
 
@@ -45,7 +45,8 @@ jest.setTimeout(300_000)
 // total the page shows. The refund email comes through the fake SES (ADR 0127), beside the
 // account's own code email, so the suite reads the refund's template alone. A failure is a log
 // line with the attempt's id until Sentry's lesson (slice 79), so the cases about a settle that
-// failed and a refund Razorpay refused read the log instead. The order email comes with slice 63.
+// failed and a refund Razorpay refused read the log instead. The order email is read the same way,
+// by its template (ADR 0139).
 // The HTTP tests never run the job on its schedule (setup.js), so the suite holds the job's lock
 // only in the case about the lock.
 
@@ -205,10 +206,9 @@ medusaIntegrationTestRunner({
         )
       const availability = async (variantId: string) =>
         (await api.get(`/store/availability?variant_id=${variantId}`, { headers })).data.variants[0]
-      // The refund emails the fake SES took for an address: the account's code email is the
-      // other one there.
-      const refundEmails = async (email: string) =>
-        (await inbox(email)).filter(({ tags }) => tags.template === REFUND_TEMPLATE)
+      // The refund emails the fake SES took for an address: the account's code email and the order
+      // confirmations are there too.
+      const refundEmails = (email: string) => sentWith(email, REFUND_TEMPLATE)
       // The failure lines the backend logged about an attempt.
       const logged = (attemptId: string) =>
         errors.mock.calls
@@ -221,8 +221,8 @@ medusaIntegrationTestRunner({
         await release()
       })
 
-      it("completes a paid attempt nobody confirmed once it is two minutes old", async () => {
-        const { cartId, attempt, orderId } = await pressedPay("browser-closed")
+      it("completes a paid attempt nobody confirmed once it is two minutes old, and the order email goes out", async () => {
+        const { cartId, email, attempt, orderId } = await pressedPay("browser-closed")
         pay(orderId)
 
         // The shopper's own confirm has two minutes before the reconciler steps in.
@@ -236,7 +236,10 @@ medusaIntegrationTestRunner({
         expect(settled.last_reconciled_at).not.toBeNull()
         const [order] = await ordersOf(cartId)
         expect(order?.order_id).toBe(settled.order_id)
-        // The order email's assertion comes back with slice 63.
+        await eventually(async () => (await sentWith(email, "order-confirmed")).length === 1)
+        expect((await sentWith(email, "order-confirmed"))[0]!.subject).toBe(
+          `We've got your order ${order?.order?.display_id}`
+        )
 
         // A converted attempt is never visited again.
         advance(3 * MINUTE_MS)

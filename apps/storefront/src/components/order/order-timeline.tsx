@@ -7,7 +7,8 @@ import type { TimelineStepView } from "@/lib/order"
 // ring round a 10 px kajal dot, with aria-current="step"; still to come, cotton in a 2 px sutli
 // ring. A screen reader hears each state as a word too, so no state rests on its colour or shape
 // alone. Between markers runs a 2 px dashed jute line, never a filled track. Below 768 px the list
-// stands, a 28 px rail holding each marker and the line under it, the words 16 px beside; from
+// stands, a 28 px rail holding each marker and the line under it, the words 16 px beside, where a
+// long word, such as the email address the payment-confirming tracker names, breaks; from
 // 768 px it runs across a khadi panel, each marker and its line on one row and the words under
 // them. A step there needs 7rem, its widest word (an AWB) and 1rem of padding, so the band is a
 // grid of as many 7rem columns as it holds: with the text enlarged, the steps that can't have a
@@ -67,7 +68,9 @@ export function OrderTimeline({
                 <span className="min-h-5 flex-1 border-l-2 border-dashed border-jute md:min-h-0 md:border-t-2 md:border-l-0" />
               )}
             </span>
-            <span className={`flex flex-col gap-1 ${last ? "" : "pb-4 md:pr-4 md:pb-0"}`}>
+            <span
+              className={`flex min-w-0 flex-col gap-1 wrap-break-word ${last ? "" : "pb-4 md:pr-4 md:pb-0"}`}
+            >
               <span className="text-body font-bold text-kajal">
                 {step.name}
                 <span className="sr-only">, {STATE_WORDS[step.state]}</span>

@@ -3,7 +3,7 @@ import { z } from "@medusajs/framework/zod"
 import { Text } from "react-email"
 import type { CSSProperties } from "react"
 
-import { paragraph } from "./parts"
+import { paragraph, text } from "./parts"
 import { EMAIL_COLOURS, EMAIL_RADII } from "./theme"
 import type { EmailTemplate } from "."
 
@@ -21,6 +21,7 @@ const Data = z.object({
 type Data = z.infer<typeof Data>
 
 const codeBox: CSSProperties = {
+  ...text,
   display: "inline-block",
   margin: "12px 0",
   padding: "16px 24px",
