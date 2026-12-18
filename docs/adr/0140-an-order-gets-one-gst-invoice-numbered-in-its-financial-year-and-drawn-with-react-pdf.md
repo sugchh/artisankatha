@@ -1,0 +1,60 @@
+---
+status: accepted
+---
+
+# An order gets one GST invoice, numbered in its financial year and drawn with React PDF
+
+Slice 64 in round 3. Until now the store charged GST at the checkout (ADR 0117) but wrote no invoice, and the order's page said "Not issued yet." for every order. The old store numbered a GST invoice in a series of its own, kept a snapshot of what the order charged, and drew it as a PDF on demand, with the parcel's Legal Metrology declaration on its second page. This store needs the same before Create shipment (slice 65, lesson 126), which books the courier from the invoice. The owner chose on 18 December 2026: until Create shipment, the operator issues an invoice with a script, and the PDF is drawn with React PDF. The same day, from the design review, they chose every amount with its paise on the PDF, the Invoice card's words before an invoice exists and after a failed download, a DESIGN.md line for the PDF, and the Legal Metrology Rules' "inclusive of all taxes" after an MRP.
+
+## When an order gets its invoice
+
+- `issueInvoiceWorkflow` (`workflows/invoicing/issue-invoice.ts`) wraps one step, `issueInvoiceStep`. In this lesson the operator runs it for one order with `npx medusa exec ./src/scripts/issue-invoice.ts <order number>`, which prints the number and the day it was issued, or why the order was refused.
+- Create shipment runs the same step first in lesson 126, so the invoice exists before the parcel leaves, as GST asks of goods: the invoice is issued at or before their removal. Issuing at the moment an order is placed was the other way; it would number orders that are later cancelled before they leave, and each would need its invoice cancelled (slice 67).
+- An order has one invoice. A second run, or a resumed workflow, returns the one it has and takes no number. A cancelled order and a draft order are refused before a number is taken.
+- The step has no compensation: a number once issued is a legal record, and it is never taken back.
+
+## The numbers
+
+- An invoice is numbered in the series `AK`, one sequence per financial year in IST (1 April to 31 March), written `AK/26-27/000123`, 15 characters, inside the 16 that CGST Rule 46 allows. Credit notes will be numbered `AKCN/26-27/00007` (slice 67); `numbering.ts` already defines both formats and refuses a sequence past the last that fits.
+- The step takes the lock `invoice:AK:<financial year>` with the locking module's `execute` itself (`withNextNumber` in `modules/invoicing/numbering.ts`, which slice 67's credit notes call too), rather than Medusa's `acquireLockStep`, which skips itself when its workflow runs inside another one, as Create shipment's will. Inside the lock it reads the time, checks the year again (a wait across midnight on 31 March numbers in the new year), looks for the order's invoice again, and writes one past the highest sequence of the series and the year. The unique index on (series, financial year, sequence) is the backstop.
+- A `skipped` row, which a restore writes for a number lost with the database (round 4), counts like any other, so the numbers never repeat.
+- This store's locking module runs in memory, so the lock holds within one process, and the script runs in a process of its own. The unique indexes still stop a second invoice or a repeated number; the run that loses fails instead of answering the invoice. Production needs Redis's locking provider (round 4).
+- The step reads the time from the store's one clock, `lib/clock.ts`, which moves there from the checkout module so the checkout (ADR 0137) and the invoices share it.
+
+## What the invoice states
+
+- Only what the order charged, read once from the order and kept in the `tax_document` row (`invoiceSnapshot`, `modules/invoicing/snapshot.ts`): each line's rate and supply type are read back from its own tax lines, never recomputed from the rate table, which could disagree with what was charged. Each line is rounded to paise once and split into CGST and SGST (the odd paisa to SGST) or IGST, and the rounding's residual against the order's total goes on the largest line, so the lines always add up to the paise taken. Delivery is a line at its own rate when it was charged, with the HSN of the piece at delivery's rate.
+- The seller is the business record's legal name, SPECTRA, with its GSTIN, its registered address and its state's GST code. The buyer is the billing address, which the checkout writes the same as the delivery address. The place of supply is the delivery state, by name and GST code.
+- A piece is described by its title and its chosen option, with what is included, its HSN (Medusa's `hs_code`), its item type, its net quantity and its piece code. A piece without an HSN code, an item type or its facts can't be invoiced truthfully, so the issue is refused with a message that names the piece, and no number is taken. The publish gate already keeps such a piece off the shop.
+- The `tax_document` table holds credit notes' columns too, empty until slice 67, so credit notes need no second migration.
+
+## The PDF
+
+- `renderInvoicePdf` (`modules/invoicing/pdf.tsx`) draws the row with React PDF, which the owner chose over the old store's pdfkit so the invoice is written in JSX like the emails, with React PDF's own page breaks. Page one is the tax invoice, marked "Original for recipient" (CGST Rule 48): the number, the date, the order, the payment, the place of supply and "Reverse charge No" as labelled facts, the seller and the buyer, then the lines, each quantity with its unit code (`1 PCS`), each tax with its rate under its own heading (CGST %, SGST % or IGST %). The table head repeats on every page the lines carry over to, and the totals, with the total ruled off and larger, "For SPECTRA, Authorised signatory" and "This is a computer-generated invoice." keep together. Every page says "Page n of N", counted within the invoice and within the declaration. The declaration follows on a page of its own: each piece's generic name, net quantity, MRP inclusive of all taxes, country of origin and piece code, the maker line, consumer care and the grievance officer, in the piece page's words, with the month and year of packing as the invoice's month in IST.
+- React PDF and `unpdf`, which reads a PDF's text back in the tests, ship ES modules only, and the backend is CommonJS. Each is loaded with `await import()`, typed with a `resolution-mode: "import"` import type. TypeScript and Medusa's loader keep that `import()`; Jest's swc compile is told to as well (`module.ignoreDynamic` in `jest.config.js`).
+- One font: the storefront's Bricolage Grotesque made a TrueType file at weight 400 (`apps/backend/fonts/`, with its OFL), its figures tabular, and every amount with its paise (`formatINRWithPaise`, ₹1,549.00), so a column lines up on its decimal point: DESIGN.md's Rupee Rule says so for a tax document, and its line "The tax invoice" gives the PDF's measures. React PDF draws a WOFF2 file blank while its text still extracts, so a test holds the font to TrueType. The renderer reads it from the backend's working folder, which the production image must copy beside the build (round 4). Black ink, labels lighter by opacity, and no colour of the store's: it is a tax document that is printed. Hyphenation is off, except that a word longer than 18 characters may break where it doesn't fit its column, so a long title or address line stays inside it.
+- A PDF is drawn on each download and never stored: the row holds everything it states, and one invoice draws the same file every time, its creation date the time it was issued.
+- The font has Latin letters and `₹`. React PDF draws a character the font lacks in Helvetica, which has no Bengali or Devanagari either, so a name or an address in another script prints as wrong letters; an Issue says so.
+
+## Who sees it
+
+- The shopper, on the account's order page: the Invoice card says the number and the day it was issued, with Download invoice. Before then it says "We'll issue it when we pack your order.", and on an order cancelled before it was packed, "No invoice: the order was cancelled before it was packed." (DESIGN.md's line). The button opens the storefront's `app/account/orders/[id]/invoice`, which asks the backend's `GET /store/customers/me/orders/:id/invoice` with the shopper's token and streams the PDF on, `Cache-Control: private, no-store`, named after its number (`AK-26-27-000123.pdf`). The backend answers the account's own order with an issued invoice; anything else is the same 404. A shopper who isn't signed in goes to Sign in with the way back; a refusal goes back to the order's page as it was. A backend that fails, or doesn't answer in time, is reported, and the order's page comes back with `?invoice=failed`, which shows "We couldn't get your invoice" over "Try again in a minute." in the card. Each download draws the PDF again, so an account may download 20 times in 10 minutes (`invoice_download:customer`, keyed by the account, since the storefront's call carries no shopper's IP); the 21st is refused with 429 and Retry-After.
+- The order view's `invoice` field (number, issue time, status) is filled from the order's invoice, so the order's page and the account's list read it with the order.
+- The operator downloads it from Create shipment's panel in Admin, in lesson 126. The order link's own download comes with the link, in slice 68.
+
+## Shared with the storefront
+
+- The paise arithmetic and reading tax lines back (`gst.ts`), the financial year, the IST month and the month and year of packing (`dates.ts`), each state's GST code (`india.ts`), the Legal Metrology words (`catalogue/declaration.ts`), what's included as sentences (`catalogue/whats-included.ts`), a line's option (`catalogue/options.ts`), consumer care's and the grievance officer's lines (`catalogue/declaration.ts`), a phone number as a page writes it (`phoneText`) and the sentence helpers (`copy.ts`) move to the shared package, since the invoice and the piece's page write them alike. The storefront's own copies go, and Admin's form reads `capitalise` from there too. The MRP's words after its price become the Rules' own, "inclusive of all taxes", on the piece page as on the declaration. The form pages hand the browser each state's code and name alone (`STATE_CHOICES`), not its GST code and slug.
+
+## The old tests
+
+- Brought whole: `numbering.unit.spec.ts`, `snapshot.unit.spec.ts`, `pdf.unit.spec.ts` and `http/invoicing.spec.ts`. The PDF spec reads text through `unpdf` loaded by `import()`, and its sweep of 1 to 30 lines checks each page's lowest line against the bottom margin, since React PDF draws an overflow into the margin where pdfkit started a new page. Its words follow the review: "Order 1042" as the store writes an order, and "Place of supply" and "Reverse charge" as labelled facts. Its cancelled invoice and credit-note cases wait for slice 67, and three cases of the store's own cover the unit code and the headings, the page counts, and long words. The integration spec places its orders with this repo's helpers and adds cases of the store's own: the script by order number, the download's headers and its limit, who is refused it (another account, an order without an invoice, a draft, no session), a draft order refused, and a piece that lost its HSN code.
+- The waiting `slice 64` cases of the shared `gst.test.ts`, `dates.test.ts` and `india.test.ts`, of `account-orders.spec.ts` and of `order-view-page.test.tsx` run.
+- The old storefront `order/view/invoice/route.test.ts` waits for the order link (slice 68); its three cases, adapted to the account's route, are `app/account/orders/[id]/invoice/route.test.ts`.
+- The old store's corrections rule, its credit notes and its GST register come with slice 67 (lesson 128), with their specs.
+
+## Consequences
+
+- Every invoice adds up to what was taken, in a number no other document has, and it can be drawn again at any time from its row.
+- An order is invoiced only when the operator runs the script, until Create shipment does it.
+- Two dependencies join the backend: `@react-pdf/renderer` and, for the tests, `unpdf`.
