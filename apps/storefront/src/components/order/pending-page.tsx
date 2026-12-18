@@ -1,4 +1,9 @@
-import { formatINR, type PaymentAttemptDTO, type SearchParams } from "@artisankatha/shared"
+import {
+  formatINR,
+  pieces as piecesWord,
+  type PaymentAttemptDTO,
+  type SearchParams,
+} from "@artisankatha/shared"
 import { InfoIcon } from "lucide-react"
 import Link from "next/link"
 import { redirect } from "next/navigation"
@@ -32,7 +37,6 @@ import {
   endedNotice,
   headingOf,
 } from "@/lib/confirming"
-import { pieces as piecesWord } from "@/lib/copy"
 import { readAttempt } from "@/lib/data/attempt"
 import { readBagOrNone } from "@/lib/data/bag"
 import { handlesOf, readPiecesByHandle } from "@/lib/data/bag-lines"

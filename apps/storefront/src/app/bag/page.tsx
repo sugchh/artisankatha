@@ -1,3 +1,4 @@
+import { pieces } from "@artisankatha/shared"
 import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, InfoIcon, TriangleAlertIcon } from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
@@ -33,7 +34,6 @@ import {
   type LineNotice,
   type LineView,
 } from "@/lib/bag"
-import { pieces } from "@/lib/copy"
 import { readBag } from "@/lib/data/bag"
 import { readLines } from "@/lib/data/bag-lines"
 import { readDelivery } from "@/lib/data/delivery"

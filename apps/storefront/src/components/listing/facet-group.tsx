@@ -1,7 +1,7 @@
+import { pieceNoun } from "@artisankatha/shared"
 import type { ReactNode } from "react"
 
 import { flushLink } from "@/components/ui/button-variants"
-import { pieceNoun } from "@/lib/copy"
 import type { PanelFacet, PanelValue } from "@/lib/listing"
 
 // A group of the filters (DESIGN.md, Filters), for the panel the server writes (facet-panel.tsx)

@@ -1,3 +1,4 @@
+import { pieces } from "@artisankatha/shared"
 import { CheckIcon, ShoppingBagIcon, UserRoundIcon } from "lucide-react"
 import Link from "next/link"
 import { connection } from "next/server"
@@ -5,7 +6,6 @@ import { Suspense } from "react"
 
 import { readHeaderAccount, type HeaderAccount } from "@/lib/data/account"
 import { readBagOrNone } from "@/lib/data/bag"
-import { pieces } from "@/lib/copy"
 import { headerIcon, headerIconPlace } from "@/lib/layout"
 
 // The header's account link and bag (DESIGN.md, Header icons): icons alone at every width, in

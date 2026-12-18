@@ -1,3 +1,4 @@
+import { pieces } from "@artisankatha/shared"
 import { ArrowRightIcon } from "lucide-react"
 import Link from "next/link"
 import { connection } from "next/server"
@@ -14,7 +15,6 @@ import { PageBreadcrumb } from "@/components/layout/page-breadcrumb"
 import { buttonVariants } from "@/components/ui/button-variants"
 import { aboutPhotographs } from "@/lib/about"
 import { readAboutContent } from "@/lib/content"
-import { pieces } from "@/lib/copy"
 import { readLiveCraftRows } from "@/lib/crafts"
 import { catalogPage } from "@/lib/data/pieces"
 import {

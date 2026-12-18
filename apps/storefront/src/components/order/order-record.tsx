@@ -1,5 +1,6 @@
 import {
   BUSINESS,
+  PRICES_INCLUDE_TAXES,
   addressLines,
   formatINR,
   type OrderViewDTO,
@@ -165,7 +166,7 @@ export function OrderCards({
             </div>
           ))}
         </dl>
-        <p className="mt-3 text-small text-dust">Prices include taxes.</p>
+        <p className="mt-3 text-small text-dust">{PRICES_INCLUDE_TAXES}</p>
       </RecordCard>
       <RecordCard id="order-invoice" title="Invoice">
         <p className="mt-3 text-small text-dust">{invoice.line}</p>

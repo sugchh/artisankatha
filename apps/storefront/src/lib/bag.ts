@@ -6,13 +6,15 @@ import {
   formatINR,
   freeDeliveryFrom,
   freePickupWithin,
+  pieceNoun,
+  pieces,
   toPaise,
   type CodOfferVerdict,
   type Paise,
 } from "@artisankatha/shared"
 import { z } from "zod"
 
-import { capitalise, countInWords, listInWords, minutesNoun, pieceNoun, pieces } from "@/lib/copy"
+import { capitalise, countInWords, listInWords, minutesNoun } from "@/lib/copy"
 import { bagCashOffer, cashNote } from "@/lib/cash"
 import { freeDelivery, orderTotal, type Delivery, type FreeDelivery } from "@/lib/delivery"
 import {

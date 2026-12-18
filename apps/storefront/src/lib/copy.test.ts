@@ -9,11 +9,11 @@ import {
   listInWords,
   lowerFirst,
   minutesNoun,
-  pieces,
   sortPhrase,
 } from "./copy"
 
-// The old repo's cases for countInWords and pieces, from packages/shared/src/copy.test.ts.
+// The old repo's case for countInWords, from packages/shared/src/copy.test.ts. Its case for pieces
+// is the shared package's, where pieces is.
 describe("countInWords", () => {
   it("writes a count in words up to ten, as running text has it, and in figures past it", () => {
     expect(countInWords(1)).toBe("one")
@@ -21,13 +21,6 @@ describe("countInWords", () => {
     expect(countInWords(10)).toBe("ten")
     expect(countInWords(11)).toBe("11")
     expect(countInWords(24)).toBe("24")
-  })
-})
-
-describe("pieces", () => {
-  it("counts pieces with the singular for one", () => {
-    expect(pieces(1)).toBe("1 piece")
-    expect(pieces(24)).toBe("24 pieces")
   })
 })
 

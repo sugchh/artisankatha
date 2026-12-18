@@ -1,6 +1,4 @@
-import { BUILT_IN_VALUES, type CatalogProductDTO } from "@artisankatha/shared"
-
-import { pieces } from "@/lib/copy"
+import { BUILT_IN_VALUES, pieces, type CatalogProductDTO } from "@artisankatha/shared"
 
 // What India's Legal Metrology (Packaged Commodities) Rules, 2011 ask a seller to state beside each
 // piece: the rows of "Seller details" on its page. The invoice states the same facts in the same

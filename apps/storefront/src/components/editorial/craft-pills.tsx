@@ -1,8 +1,8 @@
+import { pieceNoun } from "@artisankatha/shared"
 import Link from "next/link"
 
 import { craftCrumb } from "@/components/layout/navigation"
 import { pillLink } from "@/components/ui/button-variants"
-import { pieceNoun } from "@/lib/copy"
 import type { CraftRow } from "@/lib/crafts"
 import { cn } from "@/lib/utils"
 
