@@ -4,7 +4,7 @@ import {
   type PaymentAttemptDTO,
   type SearchParams,
 } from "@artisankatha/shared"
-import { InfoIcon } from "lucide-react"
+import { InfoIcon, MailIcon } from "lucide-react"
 import Link from "next/link"
 import { redirect } from "next/navigation"
 import { Suspense, type ReactNode } from "react"
@@ -12,6 +12,7 @@ import { Suspense, type ReactNode } from "react"
 import { OrderSummary } from "@/components/commerce/order-summary"
 import { HELP_AND_CONTACT } from "@/components/layout/navigation"
 import { ConfirmingPoll, ConfirmingView, OutcomeHeading } from "@/components/order/confirming-poll"
+import { OrderNote } from "@/components/order/order-note"
 import { OrderTimeline } from "@/components/order/order-timeline"
 import { Photograph } from "@/components/piece/photograph"
 import { buttonVariants } from "@/components/ui/button-variants"
@@ -34,9 +35,11 @@ import {
   confirmingPagePath,
   confirmingPollPath,
   confirmingSteps,
+  emailNote,
   endedNotice,
   headingOf,
 } from "@/lib/confirming"
+import { readAccountEmail } from "@/lib/data/account"
 import { readAttempt } from "@/lib/data/attempt"
 import { readBagOrNone } from "@/lib/data/bag"
 import { handlesOf, readPiecesByHandle } from "@/lib/data/bag-lines"
@@ -54,21 +57,25 @@ import { isUnauthorized } from "@/lib/medusa/request"
 import type { PieceDetail } from "@/lib/piece"
 import { reportFailure } from "@/lib/report"
 
-// The payment-confirming page (ADR 0138), reached as /order/confirmed/pending?attempt=<id> from
-// the checkout while the store confirms a payment. "pending" is no order's id, so this static route
+// The payment-confirming page (ADR 0138), reached as /order/confirmed/pending?attempt=<id> from the
+// checkout while the store confirms a payment. "pending" is no order's id, so this static route
 // stands in front of /order/confirmed/[id], and its heading, "We're confirming your payment",
 // stands in the static shell, over the confirming page's shape, while the request-time section is
 // read. That section needs the shopper: without a session the backend takes, Sign in looks at the
 // session again and comes back here (ADR 0094). It says where the attempt stands for the shopper
 // whose attempt it is (lib/confirming.ts), its one h1 following the outcome. Being confirmed:
 // "Confirming now" with its three neem dots fading in turn, which stop once the poll stops asking,
-// the amount that reached the store, on a phone the three-step tracker, the poll island that moves
-// to the order by itself, and the way to help; and the bag the payment was for, "Your bag", beside
-// the words from 1,024 px and under them below. Placed meanwhile: the island moves at once, and
-// the way to the order stands for a browser without scripts. Ended without an order, being
-// refunded, refunded, or didn't complete: each says so in its heading, and the notice under it
-// says what happens to the money, with the amount, and the way back to the bag. No button but the
-// way back, no countdown, and never that the payment failed. Every word is lib/confirming.ts's.
+// the amount that reached the store and that an email follows either way, on a phone the three-step
+// tracker, the poll island that moves to the order by itself, from 768 px the note naming where the
+// email goes, and the way to help; and the bag the payment was for, "Your bag", beside the words
+// from 1,024 px and under them below. The email goes to the shopper's account (ADR 0139): its
+// address comes from the account read the header makes when the page loads, which React's cache
+// shares in the render, so the page asks Medusa nothing more for it. Without it the tracker says
+// "by email" and the note is left out. Placed meanwhile: the island moves at once, and the way to
+// the order stands for a browser without scripts. Ended without an order, being refunded, refunded,
+// or didn't complete: each says so in its heading, and the notice under it says what happens to the
+// money, with the amount, and the way back to the bag. No button but the way back, no countdown,
+// and never that the payment failed. Every word is lib/confirming.ts's.
 
 /** The dots' turns: each fades out and back over 1.2 s, a third of a turn behind the one before. */
 const DOT_DELAYS = ["[animation-delay:0ms]", "[animation-delay:-800ms]", "[animation-delay:-400ms]"]
@@ -104,8 +111,9 @@ export function PendingPage({ searchParams }: { searchParams: Promise<SearchPara
 
 /**
  * The page's shape while the attempt is read, at the confirming page's sizes: the pill, the
- * heading, which no read decides, the lead (two lines below 768 px), a phone's tracker, the poll's
- * line, the help line, and from 1,024 px the bag's panel.
+ * heading, which no read decides, the lead (three lines below 768 px, two from it), a phone's
+ * tracker, its last step two lines, the poll's line, from 768 px the email's note, the help line,
+ * and from 1,024 px the bag's panel.
  */
 function PendingSkeleton() {
   return (
@@ -115,19 +123,24 @@ function PendingSkeleton() {
         <Skeleton className="mb-6 h-10 w-40 rounded-pill" />
         <h1 className="max-w-measure text-h1 text-kajal">{CONFIRMING_HEADING}</h1>
         <SkeletonLine text="text-lead" width="w-full max-w-measure" className="mt-6" />
+        <SkeletonLine text="text-lead" width="w-full md:w-1/2" />
         <SkeletonLine text="text-lead" width="w-2/3" className="md:hidden" />
         <div className="mt-8 flex flex-col gap-4 md:hidden">
-          {confirmingSteps().map((step) => (
+          {confirmingSteps(null).map((step, index, steps) => (
             <div key={step.key} className="flex gap-4">
               <Skeleton className="size-7 shrink-0 rounded-pill" />
               <div className="grow">
                 <SkeletonLine text="text-body" width="w-40" />
                 <SkeletonLine text="text-small" width="w-28" className="mt-1" />
+                {index === steps.length - 1 ? (
+                  <SkeletonLine text="text-small" width="w-36" />
+                ) : null}
               </div>
             </div>
           ))}
         </div>
         <ConfirmingView phase={null} words={CONFIRMING_WORDS} />
+        <Skeleton className="mt-8 h-20 w-full rounded-md max-md:hidden" />
         <SkeletonLine text="text-body" width="w-64" className="mt-6" />
       </div>
       <div className={`${summarySideColumn} max-lg:hidden`}>
@@ -277,8 +290,12 @@ export async function PendingContent({ searchParams }: { searchParams: Promise<S
   const attemptId = attemptIdOf(await searchParams)
   const here = attemptId ? confirmingPagePath(attemptId) : PENDING_PAGE_PATH
   if (!(await readSession())) redirect(recheckSessionPath(here))
-  // The attempt, and the bag with its pieces, read side by side.
-  const [attempt, bag] = await Promise.all([readOwnAttempt(attemptId, here), readBagAside()])
+  // The attempt, the bag with its pieces, and the account's address, read side by side.
+  const [attempt, bag, email] = await Promise.all([
+    readOwnAttempt(attemptId, here),
+    readBagAside(),
+    readAccountEmail(),
+  ])
   const outcome = attemptOutcome(attempt)
   const heading = headingOf(outcome)
   if (outcome.kind === "missing" || !attempt) {
@@ -300,7 +317,8 @@ export async function PendingContent({ searchParams }: { searchParams: Promise<S
   )
 
   switch (outcome.kind) {
-    case "confirming":
+    case "confirming": {
+      const note = email ? emailNote(email) : null
       return (
         <PendingFrame
           heading={heading}
@@ -309,11 +327,23 @@ export async function PendingContent({ searchParams }: { searchParams: Promise<S
         >
           <p className="mt-6 max-w-measure text-lead text-kajal">{confirmingLead(attempt)}</p>
           <div className="mt-8 md:hidden">
-            <OrderTimeline steps={confirmingSteps()} label="Your payment's progress" />
+            <OrderTimeline steps={confirmingSteps(email)} label="Your payment's progress" />
           </div>
           {poll("waiting")}
+          {/* On a phone the tracker's last step names the address already. */}
+          {note ? (
+            <div className="mt-8 hidden md:block">
+              <OrderNote
+                icon={<MailIcon size={20} aria-hidden="true" focusable="false" />}
+                title={note.title}
+              >
+                {note.body}
+              </OrderNote>
+            </div>
+          ) : null}
         </PendingFrame>
       )
+    }
     case "placed":
       return (
         <PendingFrame heading={heading}>

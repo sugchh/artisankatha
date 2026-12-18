@@ -8,7 +8,7 @@ import {
   type OrderViewDTO,
   type SignInMethodsDTO,
 } from "@artisankatha/shared"
-import { redirect } from "next/navigation"
+import { redirect, unstable_rethrow } from "next/navigation"
 import { cache } from "react"
 import { z } from "zod"
 
@@ -196,20 +196,45 @@ export async function readAccountOrder(session: Session, id: string): Promise<Or
 /** What the header's account link shows: the initial of the shopper's first name, and the name. */
 export type HeaderAccount = Readonly<{ initial: string | null; firstName: string | null }>
 
+/** A read of the signed-in shopper that failed, and was reported. */
+const UNREAD = "unread"
+
+/**
+ * The signed-in shopper for a part of a page that shows without them when Medusa doesn't answer,
+ * such as the header's account and an order page's email: null signed out, or UNREAD for a read
+ * that failed otherwise. Read once in a render, so a failure is reported once, whichever part asks
+ * first.
+ */
+const readCustomerOrUnread = cache(async (): Promise<Customer | null | typeof UNREAD> => {
+  try {
+    return await readCustomer()
+  } catch (error) {
+    // A render Next.js stops, such as the static shell's prerender, isn't a failed read.
+    unstable_rethrow(error)
+    reportFailure("account_read_failed", error)
+    return UNREAD
+  }
+})
+
 /**
  * The header's account: null signed out, or the first name's initial and the name as written. A
- * read that fails otherwise is reported and shows the account without a name, so the header never
- * takes the page down with it. Read once in a render, so a failure is reported once.
+ * read that fails otherwise shows the account without a name, so the header never takes the page
+ * down with it.
  */
 export const readHeaderAccount = cache(async (): Promise<HeaderAccount | null> => {
-  try {
-    const customer = await readCustomer()
-    if (!customer) return null
-    return { initial: initialOf(customer.firstName), firstName: customer.firstName || null }
-  } catch (error) {
-    reportFailure("account_read_failed", error)
-    return { initial: null, firstName: null }
-  }
+  const customer = await readCustomerOrUnread()
+  if (customer === UNREAD) return { initial: null, firstName: null }
+  if (!customer) return null
+  return { initial: initialOf(customer.firstName), firstName: customer.firstName || null }
+})
+
+/**
+ * The address the order's emails go to: the signed-in account's (ADR 0139), from the read the
+ * header shares. Null signed out, or when the read fails, so an order's page names no address.
+ */
+export const readAccountEmail = cache(async (): Promise<string | null> => {
+  const customer = await readCustomerOrUnread()
+  return customer === UNREAD ? null : (customer?.email ?? null)
 })
 
 /** The first letter of a name as a reader sees it, a whole grapheme, capitalised; null for none. */
