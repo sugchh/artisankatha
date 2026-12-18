@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { test } from "node:test"
 
@@ -6,7 +7,16 @@ import budgets from "./budgets.cjs"
 
 // How the speed budget slows each page, from Issue 112: the CPU factor that calibrate.mjs prints,
 // and what each of Lighthouse CI's two passes loads and reads (run.sh).
-const { STOREFRONT_URL, PAGES, slowdownFor, urlOf } = budgets
+const {
+  STOREFRONT_URL,
+  PAGES,
+  lcpFromSlowedLoad,
+  pagesOfPart,
+  secondsOf,
+  slowdownFor,
+  slowedUrlOf,
+  urlOf,
+} = budgets
 const require = createRequire(import.meta.url)
 const HOME = `${STOREFRONT_URL}/`
 const SHOP = `${STOREFRONT_URL}/shop`
@@ -30,9 +40,11 @@ test("no runner gets less than 1x", () => {
 })
 
 /** lighthouserc.cjs as Lighthouse CI reads it in the pass of one throttling method. */
-function configFor(throttling) {
+function configFor(throttling, part) {
   process.env.LHCI_CPU_SLOWDOWN = "4"
   process.env.LHCI_THROTTLING = throttling
+  if (part) process.env.LHCI_PART = part
+  else delete process.env.LHCI_PART
   const file = require.resolve("./lighthouserc.cjs")
   delete require.cache[file]
   return require(file).ci
@@ -118,4 +130,52 @@ test("the piece's blocking time still warns past 200 ms and fails past 250 ms", 
     ["warn", 200],
     ["error", 250],
   ])
+})
+
+// GitHub runs the speed budget as the parts its workflow lists, a job each (ADR 0142).
+const workflow = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8")
+const PARTS = workflow
+  .match(/^ {8}part: \[(.+)\]$/m)[1]
+  .split(", ")
+  .map((part) => part.replace(/"/g, ""))
+const parts = PARTS.map((part) => pagesOfPart(PAGES, part))
+
+test("the workflow's parts load every row once, each in the budget's order", () => {
+  assert.deepEqual(
+    parts.flat().sort((a, b) => PAGES.indexOf(a) - PAGES.indexOf(b)),
+    PAGES
+  )
+  for (const part of parts) {
+    assert.deepEqual(
+      part,
+      PAGES.filter((page) => part.includes(page))
+    )
+  }
+})
+
+// run.sh's second pass loads the part's rows with a photograph or a stream, and Lighthouse CI
+// stops on a pass with no address.
+test("every part has a row to load with Chrome slowed", () => {
+  for (const [i, part] of parts.entries()) assert.ok(part.some(lcpFromSlowedLoad), PARTS[i])
+})
+
+test("a part's passes load its own rows, and its assertions name no other row", () => {
+  const part = pagesOfPart(PAGES, "2/4")
+  assert.deepEqual(configFor("simulate", "2/4").collect.url, part.map(urlOf))
+  assert.deepEqual(
+    configFor("devtools", "2/4").collect.url,
+    part.filter(lcpFromSlowedLoad).map(slowedUrlOf)
+  )
+  const others = PAGES.filter((page) => !part.includes(page)).map(urlOf)
+  for (const { matchingUrlPattern } of configFor("simulate", "2/4").assert.assertMatrix) {
+    if (matchingUrlPattern === ".*") continue
+    assert.ok(!others.some((url) => new RegExp(matchingUrlPattern).test(url)), matchingUrlPattern)
+  }
+})
+
+test("with no part named every row loads, and a part that isn't one of n is refused", () => {
+  assert.equal(pagesOfPart(PAGES, undefined), PAGES)
+  for (const named of ["0/4", "5/4", "2", "two", "1/0"]) {
+    assert.throws(() => pagesOfPart(PAGES, named), /LHCI_PART is/, named)
+  }
 })
