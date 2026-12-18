@@ -7,11 +7,10 @@ import {
   createShippingOptionsWorkflow,
 } from "@medusajs/medusa/core-flows"
 
+import { SHIPROCKET_PROVIDER_ID, STANDARD_DELIVERY } from "../modules/shiprocket"
+
 /** Where the parcels leave from, and the shipping profile that the pieces have. */
 type Input = { stock_location_id: string; shipping_profile_id: string }
-
-// Medusa's own fulfilment provider. It books no courier: the operator sends the parcel.
-const PROVIDER = "manual_manual"
 
 // Where the parcels go: anywhere in India.
 const INDIA = {
@@ -33,7 +32,40 @@ const PRICES = [
   { currency_code: "inr", amount: 0, rules: [FREE_FROM] },
 ]
 
-/** Lets the store deliver in India. When a step fails, Medusa undoes the steps before it. */
+/**
+ * What Standard delivery is on Shiprocket (ADR 0141): the provider and its option, which a store
+ * set up before Shiprocket gets in place of Medusa's manual provider.
+ */
+export const STANDARD_ON_SHIPROCKET = {
+  provider_id: SHIPROCKET_PROVIDER_ID,
+  data: { id: STANDARD_DELIVERY.id },
+}
+
+/**
+ * Standard delivery from a service zone, for a shipping profile: Shiprocket's option, Medusa's two
+ * prices (ADR 0007), and the two rules the Store API lists an option by.
+ */
+export function standardDelivery(serviceZoneId: string, shippingProfileId: string) {
+  return {
+    name: STANDARD_DELIVERY.name,
+    type: { label: STANDARD_DELIVERY.name, code: STANDARD_DELIVERY.id },
+    service_zone_id: serviceZoneId,
+    shipping_profile_id: shippingProfileId,
+    ...STANDARD_ON_SHIPROCKET,
+    price_type: "flat" as const,
+    prices: PRICES,
+    rules: [
+      { attribute: "enabled_in_store", operator: "eq" as const, value: "true" },
+      { attribute: "is_return", operator: "eq" as const, value: "false" },
+    ],
+  }
+}
+
+/**
+ * Lets the store deliver in India through Shiprocket: the zone, the warehouse's link to the
+ * provider, which Medusa asks of an option's provider, and Standard delivery. When a step fails,
+ * Medusa undoes the steps before it.
+ */
 export const setUpDeliveryWorkflow = createWorkflow("set-up-delivery", function (input: Input) {
   const sets = createFulfillmentSets([INDIA])
 
@@ -42,26 +74,14 @@ export const setUpDeliveryWorkflow = createWorkflow("set-up-delivery", function 
       const from = { [Modules.STOCK_LOCATION]: { stock_location_id: input.stock_location_id } }
       return [
         { ...from, [Modules.FULFILLMENT]: { fulfillment_set_id: set.id } },
-        { ...from, [Modules.FULFILLMENT]: { fulfillment_provider_id: PROVIDER } },
+        { ...from, [Modules.FULFILLMENT]: { fulfillment_provider_id: SHIPROCKET_PROVIDER_ID } },
       ]
     })
   )
 
   const options = createShippingOptionsWorkflow.runAsStep({
     input: transform({ input, sets }, ({ input, sets: [set] }) => [
-      {
-        name: "Standard delivery",
-        type: { label: "Standard delivery", code: "standard" },
-        service_zone_id: set.service_zones[0].id,
-        shipping_profile_id: input.shipping_profile_id,
-        provider_id: PROVIDER,
-        price_type: "flat" as const,
-        prices: PRICES,
-        rules: [
-          { attribute: "enabled_in_store", operator: "eq" as const, value: "true" },
-          { attribute: "is_return", operator: "eq" as const, value: "false" },
-        ],
-      },
+      standardDelivery(set.service_zones[0].id, input.shipping_profile_id),
     ]),
   })
   return new WorkflowResponse(options)

@@ -13,8 +13,10 @@ import type { ExecArgs, MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, MedusaError, Modules } from "@medusajs/framework/utils"
 import {
   createApiKeysWorkflow,
+  createLinksWorkflow,
   createPricePreferencesWorkflow,
   createRegionsWorkflow,
+  createShippingOptionsWorkflow,
   createShippingProfilesWorkflow,
   createStockLocationsWorkflow,
   createTaxRegionsWorkflow,
@@ -24,6 +26,7 @@ import {
   updatePricePreferencesWorkflow,
   updateRegionsWorkflow,
   updateSalesChannelsWorkflow,
+  updateShippingOptionsWorkflow,
   updateStoresWorkflow,
   updateTaxRegionsWorkflow,
 } from "@medusajs/medusa/core-flows"
@@ -32,7 +35,14 @@ import { config, scriptArguments } from "../config/env"
 import { storeSwitchesProblem } from "../lib/store-switches"
 import { WAREHOUSE_FIRST } from "../lib/warehouse"
 import { GST_PROVIDER_ID } from "../modules/gst"
-import { setUpDeliveryWorkflow } from "../workflows/set-up-delivery"
+import { SHIPROCKET_PROVIDER_ID, STANDARD_DELIVERY } from "../modules/shiprocket"
+import { shiprocketClient } from "../modules/shiprocket/client"
+import { checkPickupLocation } from "../modules/shiprocket/pickup"
+import {
+  STANDARD_ON_SHIPROCKET,
+  setUpDeliveryWorkflow,
+  standardDelivery,
+} from "../workflows/set-up-delivery"
 
 // Medusa's boot already makes a store, a sales channel and a publishable key under its own names.
 // setup-store takes them as the store's own and renames them, so a fresh database ends with one of
@@ -48,7 +58,9 @@ export type SetupKind =
   | "tax_region"
   | "warehouse"
   | "shipping_profile"
+  | "fulfillment_provider"
   | "shipping_option"
+  | "pickup_location"
 
 export type SetupItem = Readonly<{ kind: SetupKind; description: string }>
 
@@ -143,6 +155,7 @@ export async function runSetupStore(
   await ensurePricePreferences(run, regionId)
   await ensureTaxRegion(run)
   const warehouse = await ensureWarehouse(run, channelId)
+  if (run.check && warehouse) await reportPickupLocation(run, warehouse)
   const profileId = await ensureShippingProfile(run)
   await ensureDelivery(run, warehouse, profileId)
 
@@ -480,23 +493,176 @@ async function ensureShippingProfile(run: Run): Promise<string | undefined> {
   })
 }
 
-/** Delivery anywhere in India from the warehouse. A store that has a shipping option keeps it. */
+const PICKUP_ADDRESSES_PAGE = "the Shiprocket panel (Settings › Pickup Addresses)"
+
+/**
+ * `--check` alone compares the pickup location every parcel names with the warehouse (ADR 0141). A
+ * missing location, each field that differs, or a read that fails is an item, so `--check` fails
+ * until the two agree. No run can fix it: setup-store never writes to Shiprocket.
+ */
+async function reportPickupLocation(run: Run, warehouse: Warehouse): Promise<void> {
+  const location = `Shiprocket pickup location "${BUSINESS.shiprocket_pickup_location}"`
+  const check = await checkPickupLocation(
+    () => shiprocketClient().pickupLocations(),
+    BUSINESS.shiprocket_pickup_location,
+    warehouse.address ?? {}
+  )
+  const again = "then run setup-store --check again."
+  if (check.found === "unread") {
+    report(
+      run,
+      "pickup_location",
+      `The ${location} could not be read (${check.reason}), so it wasn't compared with the warehouse ${warehouse.name}. Run setup-store --check again once Shiprocket answers.`
+    )
+  } else if (check.found === "none") {
+    report(
+      run,
+      "pickup_location",
+      `No ${location} exists. Make it in ${PICKUP_ADDRESSES_PAGE} with the warehouse's address, under the name in BUSINESS.shiprocket_pickup_location, ${again}`
+    )
+  } else if (check.differences.length === 0) {
+    run.logger.info(`ready: ${location} matches the warehouse ${warehouse.name}`)
+  } else {
+    for (const { field, shiprocket, ours } of check.differences) {
+      report(
+        run,
+        "pickup_location",
+        `The ${location} has ${field} ${shiprocket} where the warehouse ${warehouse.name} has ${ours}. Make them agree in ${PICKUP_ADDRESSES_PAGE} or in ${LOCATIONS_PAGE}, ${again}`
+      )
+    }
+  }
+}
+
+/**
+ * Delivery anywhere in India from the warehouse, through Shiprocket (ADR 0141): the zone, the
+ * warehouse's link to the provider and Standard delivery. A store with none gets all three from one
+ * workflow. A store that has the zone gets back a link or an option it lost, and a store set up
+ * before Shiprocket has its Standard delivery moved onto the provider, keeping the option's id, so
+ * its orders are shipped through it too.
+ */
 async function ensureDelivery(
   run: Run,
   warehouse: Warehouse | undefined,
   profileId: string | undefined
 ): Promise<void> {
-  const [option] = await run.container
-    .resolve(Modules.FULFILLMENT)
-    .listShippingOptions({}, { take: 1 })
-  if (option) return
-  await fill(run, "shipping_option", "delivery in India, Standard delivery", async () => {
-    if (!warehouse || !profileId)
-      throw new Error("No warehouse or shipping profile to deliver from")
-    await setUpDeliveryWorkflow(run.container).run({
-      input: { stock_location_id: warehouse.id, shipping_profile_id: profileId },
+  const zoneId = warehouse && (await findIndiaZone(run, warehouse.id))
+  if (!zoneId) {
+    const description = `delivery in India from the warehouse, linked to ${SHIPROCKET_PROVIDER_ID}, with ${STANDARD_DELIVERY.name}`
+    await fill(run, "shipping_option", description, async () => {
+      if (!warehouse || !profileId)
+        throw new Error("No warehouse or shipping profile to deliver from")
+      await setUpDeliveryWorkflow(run.container).run({
+        input: { stock_location_id: warehouse.id, shipping_profile_id: profileId },
+      })
     })
+    return
+  }
+  await ensureShiprocketLink(run, warehouse)
+  await ensureStandardDelivery(run, zoneId, profileId)
+}
+
+/** The service zone of the warehouse's delivery that covers India, when there is one. */
+async function findIndiaZone(run: Run, warehouseId: string): Promise<string | undefined> {
+  const { data } = await run.container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "stock_location",
+    fields: [
+      "fulfillment_sets.type",
+      "fulfillment_sets.service_zones.id",
+      "fulfillment_sets.service_zones.geo_zones.type",
+      "fulfillment_sets.service_zones.geo_zones.country_code",
+    ],
+    filters: { id: warehouseId },
   })
+  type Zone = { id: string; geo_zones?: ({ type: string; country_code: string } | null)[] | null }
+  type FulfillmentSet = { type: string; service_zones?: (Zone | null)[] | null }
+  // Medusa writes this answer's types when its dev server runs, and a fresh clone has none.
+  const sets = (data[0]?.fulfillment_sets ?? []) as (FulfillmentSet | null)[]
+  const zones = sets.flatMap((set) => (set?.type === "shipping" ? (set.service_zones ?? []) : []))
+  const india = zones.find((zone) =>
+    zone?.geo_zones?.some((geo) => geo?.type === "country" && geo.country_code === "in")
+  )
+  return india?.id
+}
+
+/** Medusa offers an option only from a provider its zone's stock location is linked to. */
+async function ensureShiprocketLink(run: Run, warehouse: Warehouse): Promise<void> {
+  const { data } = await run.container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "stock_location",
+    fields: ["fulfillment_providers.id"],
+    filters: { id: warehouse.id },
+  })
+  const providers = (data[0]?.fulfillment_providers ?? []) as ({ id: string } | null)[]
+  if (providers.some((provider) => provider?.id === SHIPROCKET_PROVIDER_ID)) return
+  await fill(
+    run,
+    "fulfillment_provider",
+    `stock location ${warehouse.name} linked to ${SHIPROCKET_PROVIDER_ID}`,
+    () =>
+      createLinksWorkflow(run.container).run({
+        input: [
+          {
+            [Modules.STOCK_LOCATION]: { stock_location_id: warehouse.id },
+            [Modules.FULFILLMENT]: { fulfillment_provider_id: SHIPROCKET_PROVIDER_ID },
+          },
+        ],
+      })
+  )
+}
+
+type ShippingOption = Readonly<{
+  id: string
+  name: string
+  provider_id: string
+  data: Record<string, unknown> | null
+  type?: { code: string } | null
+}>
+
+/**
+ * Standard delivery in the zone, found by its type's code, so a name the operator changed in Admin
+ * stays. One on another provider, such as Medusa's manual one before this store had Shiprocket, is
+ * moved onto Shiprocket in place: Medusa lets an option change its provider, and an order's
+ * shipping method names the option by its id, so the store's earlier orders are shipped through
+ * Shiprocket too.
+ */
+async function ensureStandardDelivery(
+  run: Run,
+  zoneId: string,
+  profileId: string | undefined
+): Promise<void> {
+  const { data } = await run.container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "shipping_option",
+    fields: ["id", "name", "provider_id", "data", "type.code"],
+    filters: { service_zone_id: zoneId },
+  })
+  const option = (data as ShippingOption[]).find(
+    (candidate) => candidate.type?.code === STANDARD_DELIVERY.id
+  )
+  if (!option) {
+    await fill(
+      run,
+      "shipping_option",
+      `shipping option ${STANDARD_DELIVERY.name} on ${SHIPROCKET_PROVIDER_ID}`,
+      async () => {
+        if (!profileId) throw new Error("No shipping profile to deliver for")
+        await createShippingOptionsWorkflow(run.container).run({
+          input: [standardDelivery(zoneId, profileId)],
+        })
+      }
+    )
+    return
+  }
+  const onShiprocket =
+    option.provider_id === SHIPROCKET_PROVIDER_ID && option.data?.["id"] === STANDARD_DELIVERY.id
+  if (onShiprocket) return
+  await fill(
+    run,
+    "shipping_option",
+    `shipping option ${option.name} (${option.id}) moved from ${option.provider_id} to ${SHIPROCKET_PROVIDER_ID}, keeping its id, so its orders are shipped through Shiprocket`,
+    () =>
+      updateShippingOptionsWorkflow(run.container).run({
+        input: [{ id: option.id, ...STANDARD_ON_SHIPROCKET }],
+      })
+  )
 }
 
 /**
