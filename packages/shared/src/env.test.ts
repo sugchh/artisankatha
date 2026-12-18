@@ -5,6 +5,7 @@ import {
   appEnvViolation,
   demoCountsAsMissing,
   isGitSha,
+  isPlainUrl,
   isPublicHttpsUrl,
   isTurnstileTestKey,
   runningAppEnv,
@@ -30,6 +31,28 @@ describe("isPublicHttpsUrl", () => {
     expect(isPublicHttpsUrl("https://shop.localhost")).toBe(false)
     expect(isPublicHttpsUrl("*")).toBe(false)
     expect(isPublicHttpsUrl("not a url")).toBe(false)
+  })
+})
+
+// The store's own (ADR 0139): the addresses an email links to.
+describe("isPlainUrl", () => {
+  it("accepts an origin with a path, on any host", () => {
+    expect(isPlainUrl("https://www.artisankatha.com")).toBe(true)
+    expect(isPlainUrl("http://localhost:9000/app")).toBe(true)
+  })
+
+  it("refuses a user, a password, a query, a fragment, a * host and a non-URL", () => {
+    for (const value of [
+      "https://user@www.artisankatha.com",
+      "https://user:secret@admin.artisankatha.com/app",
+      "https://admin.artisankatha.com/app?from=email",
+      "https://admin.artisankatha.com/app?",
+      "https://www.artisankatha.com/#top",
+      "https://*.artisankatha.com/app",
+      "not a url",
+    ]) {
+      expect(isPlainUrl(value)).toBe(false)
+    }
   })
 })
 

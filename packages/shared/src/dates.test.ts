@@ -9,7 +9,6 @@ import {
   deliveryPromise,
   formatDay,
   formatDayWithWeekday,
-  // @ts-expect-error slice 63: the order emails write a window with weekdays
   formatWindowWithWeekdays,
   formatFullDate,
   // @ts-expect-error slice 64: the invoice's declaration states a month
@@ -342,7 +341,7 @@ describe("fromISTParts", () => {
 })
 
 describe("formatWindowWithWeekdays", () => {
-  it.skip("slice 63: writes a window as 'between' two days with their weekdays, the month once when both share it, or 'on' one day", () => {
+  it("writes a window as 'between' two days with their weekdays, the month once when both share it, or 'on' one day", () => {
     expect(formatWindowWithWeekdays("2026-10-24", "2026-10-27")).toBe(
       "between Saturday 24 and Tuesday 27\u{a0}October"
     )
