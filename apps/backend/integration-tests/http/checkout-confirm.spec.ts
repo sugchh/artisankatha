@@ -1,7 +1,6 @@
 import { createHmac, randomUUID } from "node:crypto"
 
 import {
-  BUSINESS,
   CLIENT_IP_HEADER,
   OrderViewResponse,
   PAYMENT_HOLD_MINUTES,
@@ -18,6 +17,7 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { config } from "../../src/config/env"
+import { notifyOrderPlaced } from "../../src/lib/order-notifications"
 import { RATE_LIMITS } from "../../src/lib/rate-limit"
 import { redisClient } from "../../src/lib/redis"
 import { CHECKOUT_MODULE } from "../../src/modules/checkout"
@@ -33,6 +33,7 @@ import {
   type PieceOptions,
 } from "../helpers/catalog"
 import { standInRazorpay } from "../helpers/razorpay"
+import { eventually, inbox, sentBy, sentWith } from "../helpers/ses"
 import { courierCacheKeysOf, standInShiprocket } from "../helpers/shiprocket"
 import { PASSING_TOKEN, answerSiteverify } from "../helpers/turnstile"
 import { accountHolder, clientIp, shopper } from "../helpers/shopper"
@@ -58,13 +59,26 @@ jest.setTimeout(300_000)
 // the test key's secret, as Razorpay's window signs them. A shopper's own session says whose cart
 // it is (ADR 0098): no cart header, and the confirm route answers the bag's account alone. The
 // attempt's Razorpay fields carry no prefill. The attempt's order is `{ id }`, and the account's
-// order route reads the view that the order's link (slice 68) will. Cases wait for their slices:
-// the return without a cookie (60), the order's link (68) and the order emails (63). The PIN route's case is pincodes.spec.ts's "judges a bag's cash on delivery
-// by the cash offer over its total", so it isn't brought again. The store's own case checks
-// Checkout's signature from the bag's own session.
+// order route reads the view that the order's link (slice 68) will. The order emails come through
+// the fake SES (ADR 0139): the alert goes to the tests' own ORDER_ALERT_EMAIL, the order's number is
+// read from the order, and the shopper's inbox holds their code email too, so the cases read the
+// confirmation's template alone. Cases wait for their slices: the return without a cookie (60) and
+// the order's link (68). The PIN route's case is pincodes.spec.ts's "judges a bag's cash on
+// delivery by the cash offer over its total", so it isn't brought again. The store's own cases
+// check Checkout's signature from the bag's own session, and send the confirmation to the
+// account's own email.
 
 const KOLKATA = "700029"
 const MINUTE_MS = 60_000
+// The booted backend's settings, as the tests' setup gives them: the operator's alert goes to an
+// inbox of the tests' own (setup.js, ADR 0139).
+if (config.phase !== "run" || !config.orderAlertEmail) {
+  throw new Error("the HTTP tests run with the run phase's settings and an ORDER_ALERT_EMAIL")
+}
+const ALERT_INBOX = config.orderAlertEmail
+const STOREFRONT_URL = config.storefrontUrl
+const CONFIRMATION = "order-confirmed"
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 /** The parcel one piece of the catalog helper packs into, as Create shipment's dialog sends it. */
 const PARCEL = { weight_g: 400, length_cm: 30, width_cm: 20, height_cm: 5 } as const
 // Every request to Razorpay goes to this stand-in, and Shiprocket's to the next.
@@ -765,67 +779,84 @@ medusaIntegrationTestRunner({
         ])
       })
 
-      it.skip("slice 63: sends one order-confirmed email per order and alerts the owner once, however often the event is replayed", async () => {
-        const { who, order_id, answer } = await placed([await piece("emails")])
+      it("sends one order-confirmed email per order and alerts the owner once, however often the event is replayed", async () => {
+        const { who, order_id } = await placed([await piece("emails")])
+        const { display_id } = await orderOf(order_id)
         const notifications = container.resolve(Modules.NOTIFICATION)
         const alerts = () =>
           notifications.listNotifications({ resource_id: order_id, template: "owner-new-order" })
 
         // The subscriber sends both on `order.placed`, the alert to the
-        // business record's support email; a replay sends neither again.
-        // @ts-expect-error slice 63: the order emails
-        await eventually(async () => (await inbox(who.email)).length === 1)
-        // @ts-expect-error slice 63: the order emails
+        // tests' own ORDER_ALERT_EMAIL; a replay sends neither again.
+        await eventually(async () => (await sentWith(who.email, CONFIRMATION)).length === 1)
         await eventually(async () => (await alerts()).length === 1)
         const [alert] = await alerts()
-        expect(alert).toMatchObject({ to: BUSINESS.support.email, channel: "email" })
-        // @ts-expect-error slice 63: the order emails
-        await eventually(async () => (await sentBy(BUSINESS.support.email, alert!.id)).length === 1)
-        // @ts-expect-error slice 63: the order emails
+        expect(alert).toMatchObject({ to: ALERT_INBOX, channel: "email" })
+        await eventually(async () => (await sentBy(ALERT_INBOX, alert!.id)).length === 1)
         await notifyOrderPlaced(container, order_id)
-        // @ts-expect-error slice 63: the order emails
         await notifyOrderPlaced(container, order_id)
 
-        // @ts-expect-error slice 63: the order emails
-        const [confirmation] = await inbox(who.email)
-        // @ts-expect-error slice 63: the order emails
-        expect(confirmation!.Subject).toBe(`We've got your order ${answer.order!.display_id}`)
-        // @ts-expect-error slice 63: the order emails
-        const [message] = await sentBy(BUSINESS.support.email, alert!.id)
-        expect(message!.Subject).toMatch(
-          // @ts-expect-error slice 63: the order emails
-          new RegExp(`^New order ${answer.order!.display_id}: ₹1,598 to Kolkata$`)
-        )
-        // @ts-expect-error slice 63: the order emails
+        const [confirmation] = await sentWith(who.email, CONFIRMATION)
+        expect(confirmation!.subject).toBe(`We've got your order ${display_id}`)
+        const [message] = await sentBy(ALERT_INBOX, alert!.id)
+        expect(message!.subject).toMatch(new RegExp(`^New order ${display_id}: ₹1,598 to Kolkata$`))
         await sleep(1_000)
-        // @ts-expect-error slice 63: the order emails
-        expect(await inbox(who.email)).toHaveLength(1)
+        expect(await sentWith(who.email, CONFIRMATION)).toHaveLength(1)
         expect(await alerts()).toHaveLength(1)
-        // @ts-expect-error slice 63: the order emails
-        expect(await sentBy(BUSINESS.support.email, alert!.id)).toHaveLength(1)
+        expect(await sentBy(ALERT_INBOX, alert!.id)).toHaveLength(1)
       })
 
-      it.skip("slice 63: sends nothing for an order placed with notifications off", async () => {
+      it("sends nothing for an order placed with notifications off", async () => {
         const { who, order_id } = await placed([await piece("quiet")])
         const notifications = container.resolve<
           INotificationModuleService & { softDeleteNotifications(ids: string[]): Promise<unknown> }
         >(Modules.NOTIFICATION)
         const sent = () => notifications.listNotifications({ resource_id: order_id })
-        // @ts-expect-error slice 63: the order emails
         await eventually(async () => (await sent()).length === 2)
         await container.resolve(Modules.ORDER).updateOrders(order_id, { no_notification: true })
         // The subscriber has spent both keys; freed, as the send helper frees
         // a failed one, a replay would send both again but for the switch.
         await notifications.softDeleteNotifications((await sent()).map(({ id }) => id))
 
-        // @ts-expect-error slice 63: the order emails
         await notifyOrderPlaced(container, order_id)
 
-        // @ts-expect-error slice 63: the order emails
         await sleep(1_000)
         expect(await sent()).toEqual([])
-        // @ts-expect-error slice 63: the order emails
-        expect(await inbox(who.email)).toHaveLength(1)
+        expect(await sentWith(who.email, CONFIRMATION)).toHaveLength(1)
+      })
+
+      // The store's own case (ADR 0139): the confirmation goes to the account that placed the
+      // order, never to the email the cart was given, which a signed-in shopper can set to anyone's,
+      // and its pill opens the order on the account's page. The alert names the account's email.
+      it("sends the confirmation to the account's own email, with the order's page in the account, whatever email the cart was given", async () => {
+        const who = shopper()
+        const stranger = shopper().email
+        const cartId = await bag([await piece("whose-email")], who)
+        await api.post(`/store/carts/${cartId}`, { email: stranger }, as(cartId))
+        const attempt = await started(cartId)
+        const { razorpay_order_id } = await row(attempt.attempt_id)
+        const fields = payAtStandIn(String(razorpay_order_id))
+        expect((await confirmed(attempt.attempt_id, fields, as(cartId))).status).toBe("converted")
+        const order_id = String((await row(attempt.attempt_id)).order_id)
+
+        await eventually(async () => (await sentWith(who.email, CONFIRMATION)).length === 1)
+        const [confirmation] = await sentWith(who.email, CONFIRMATION)
+        expect(confirmation!.text).toContain(
+          `See your order ${new URL(`/account/orders/${order_id}`, STOREFRONT_URL).href}`
+        )
+        // The two emails go at once, so the confirmation's arrival says nothing of the alert's row.
+        const alerts = () =>
+          container
+            .resolve(Modules.NOTIFICATION)
+            .listNotifications({ resource_id: order_id, template: "owner-new-order" })
+        await eventually(async () => (await alerts()).length === 1)
+        const [alertRow] = await alerts()
+        await eventually(async () => (await sentBy(ALERT_INBOX, alertRow!.id)).length === 1)
+        const [alert] = await sentBy(ALERT_INBOX, alertRow!.id)
+        expect(alert!.text).toContain(who.email)
+        expect(alert!.text).not.toContain(stranger)
+        expect(alert!.text).toContain(`/app/orders/${order_id}`)
+        expect(await inbox(stranger)).toEqual([])
       })
     })
   },

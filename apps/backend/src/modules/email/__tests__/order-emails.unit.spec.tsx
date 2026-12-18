@@ -1,0 +1,524 @@
+import { pretty } from "react-email"
+
+import { EMAIL_TEMPLATES } from "../templates"
+import type { EmailFrame } from "../templates/layout"
+import { orderConfirmed } from "../templates/order-confirmed"
+import { ownerNewOrder } from "../templates/owner-new-order"
+import { renderEmail } from "../templates/render"
+
+// The order emails (04 D.9, 03 §5.4, §5.5; ADR-248): composed from the
+// order's facts as the subscriber stores them, rendered through the shared
+// frame, in the words of the email boards. The confirmation carries the
+// pieces with what is included and the sums in the khadi panel, the delivery
+// window and address, the payment, what happens next, and the 7-day link as
+// its pill; the owner's alert carries the same order with the Admin link and
+// the cash-on-delivery reminder; the shipped email carries the courier's
+// tracking link as its pill and the number, the window, the cash to keep
+// ready, the pieces in the parcel, and the order page with its invoice; the
+// cancelled email carries the pieces that will not be sent and the refund
+// the cancel started, or that there is nothing to pay; the delivered email
+// carries the day the order arrived, the account's order page as its pill
+// to review the pieces, the pieces in the parcel, and the last day to ask
+// for a return of those that can come back. Hostile data renders as text.
+//
+// The old file whole (ADR 0139). The confirmation greets the account's first name, its own field,
+// where the old one greeted the delivery address's, and its pill opens the order on the account's
+// page until the order's signed link (slice 68), so its 7-day line waits with that link. The
+// shipped email waits for the courier's scans (slice 66), the cancelled email for cancellations
+// (slice 67), and the delivered email for reviews (slice 73), whose page its pill opens. The store's
+// own cases at the end keep both emails whole, as the frame's test keeps its own.
+
+const {
+  // @ts-expect-error slice 66: the shipped email comes with the courier's scans
+  "order-shipped": orderShipped,
+  // @ts-expect-error slice 67: the cancelled email comes with cancellations
+  "order-cancelled": orderCancelled,
+  // @ts-expect-error slice 73: the delivered email comes with reviews
+  "order-delivered": orderDelivered,
+} = EMAIL_TEMPLATES
+
+const FRAME: EmailFrame = {
+  business: {
+    trade_name: "ArtisanKatha",
+    support: {
+      email: "help@artisankatha.example",
+      whatsapp: "+919876543210",
+      hours: "8 am to 8 pm IST, every day",
+    },
+  },
+  markUrl: "https://artisankatha.example/email/mark.png",
+}
+
+const order = {
+  display_id: 1042,
+  email: "asha@example.com",
+  items: [
+    {
+      title: "Kantha stole, indigo",
+      option: null,
+      quantity: 1,
+      total_paise: 320_000,
+      image_url: "https://media.example/stole.webp",
+      included: ["One stole.", "You receive one of the designs shown."],
+    },
+    {
+      title: "Sabai basket with lid",
+      option: "Size: Large",
+      quantity: 2,
+      total_paise: 190_000,
+      image_url: null,
+      included: ["Two baskets with lids. Cloth not included."],
+    },
+  ],
+  address: {
+    first_name: "Asha",
+    last_name: "Sen",
+    address_1: "12 Lake Road",
+    address_2: "Southern Avenue",
+    landmark: "Opposite the lake",
+    city: "Kolkata",
+    province: "in-wb",
+    postal_code: "700029",
+    phone: "+919876543210",
+  },
+  payment_method: "razorpay" as const,
+  totals: {
+    subtotal_paise: 510_000,
+    discount_paise: 18_737,
+    delivery_paise: 0,
+    total_paise: 491_263,
+  },
+  promise: { dispatch_by: "2026-10-05", window_start: "2026-10-07", window_end: "2026-10-11" },
+}
+
+/** The khadi panels' cells, where the pieces and the sums sit, each to its own closing tag past the cells nested in it. */
+function panels(html: string): string[] {
+  return [...html.matchAll(/<td class="panel"/g)].map(({ index: start }) => {
+    let depth = 0
+    for (const tag of html.slice(start).matchAll(/<(\/?)td\b/g)) {
+      depth += tag[1] ? -1 : 1
+      if (depth === 0) return html.slice(start, start + tag.index)
+    }
+    throw new Error("a panel without its closing tag")
+  })
+}
+
+/** The haldi pills: React Email's Button links, by their words. */
+function pills(html: string): string[] {
+  return [
+    ...html.matchAll(
+      /<a href="([^"]+)"[^>]*background-color:#F2B035[^>]*>[\s\S]*?<span[^>]*mso-text-raise[^>]*>([^<]+)<\/span>/g
+    ),
+  ].map(([, href, words]) => `${words} ${href}`)
+}
+
+describe("order-confirmed", () => {
+  const data = {
+    ...order,
+    first_name: "Asha",
+    order_url: "https://artisankatha.example/account/orders/order_01",
+  }
+
+  it("thanks the shopper for the order, with its pieces and sums in the panel, delivery, payment, what happens next and the order link as its one pill", async () => {
+    const content = orderConfirmed.compose(orderConfirmed.data.parse(data))
+    const email = await renderEmail(content, FRAME)
+
+    expect(email.subject).toBe("We've got your order 1042")
+    expect(content.preheader).toBe("Order 1042: 3 pieces, arriving by Sunday 11 October.")
+    expect(content.heading).toBe("Thank you, Asha")
+    expect(pills(email.html)).toEqual([
+      "See your order https://artisankatha.example/account/orders/order_01",
+    ])
+    const [panel] = panels(email.html)
+    for (const fact of [
+      "Kantha stole, indigo",
+      "Size: Large",
+      "₹3,200",
+      "Subtotal",
+      "−₹187.37",
+      "₹4,912.63",
+      "Prices include taxes.",
+    ]) {
+      expect(panel).toContain(fact)
+    }
+    expect(panel).toContain('src="https://media.example/stole.webp"')
+    expect(email.text).toMatchSnapshot("text")
+  })
+
+  it("asks a cash-on-delivery shopper to pay the courier, and says the date follows when there is no promise", async () => {
+    const content = orderConfirmed.compose(
+      orderConfirmed.data.parse({ ...data, payment_method: "cod", promise: null })
+    )
+    const email = await renderEmail(content, FRAME)
+
+    expect(content.preheader).toBe("Order 1042: 3 pieces, delivery date to follow.")
+    expect(email.text).toContain(
+      "Cash on delivery. Pay ₹4,912.63 to the courier when your order arrives. We'll call you to confirm your order before it leaves."
+    )
+    expect(email.text).toContain("We'll email you the delivery date once your order is packed.")
+  })
+
+  it("names one piece in the preheader, leaves the discount row out when there is none, and says a one-day window as its day", async () => {
+    const content = orderConfirmed.compose(
+      orderConfirmed.data.parse({
+        ...data,
+        items: [data.items[0]],
+        totals: {
+          subtotal_paise: 320_000,
+          discount_paise: 0,
+          delivery_paise: 9_900,
+          total_paise: 329_900,
+        },
+        promise: {
+          dispatch_by: "2026-10-05",
+          window_start: "2026-10-07",
+          window_end: "2026-10-07",
+        },
+      })
+    )
+    const email = await renderEmail(content, FRAME)
+
+    expect(content.preheader).toBe(
+      "Order 1042: Kantha stole, indigo, arriving by Wednesday 7 October."
+    )
+    expect(email.text).not.toContain("Discount")
+    expect(email.text).toContain("₹99")
+    expect(email.text).toContain(
+      "We'll send it out by Monday 5 October, and it should reach you on Wednesday 7 October."
+    )
+  })
+
+  it("renders hostile values as text", async () => {
+    const hostile = `<script>alert("x")</script>`
+    const email = await renderEmail(
+      orderConfirmed.compose(
+        orderConfirmed.data.parse({
+          ...data,
+          items: [{ ...data.items[0], title: hostile, included: [hostile] }],
+          first_name: hostile,
+          address: { ...data.address, first_name: hostile },
+        })
+      ),
+      FRAME
+    )
+
+    expect(email.html).not.toMatch(/<script/i)
+    expect(email.text).toContain(hostile)
+  })
+
+  it("refuses data off its shape", () => {
+    expect(orderConfirmed.data.safeParse({ ...data, items: [] }).success).toBe(false)
+    expect(orderConfirmed.data.safeParse({ ...data, order_url: "not a url" }).success).toBe(false)
+    expect(
+      orderConfirmed.data.safeParse({ ...data, totals: { ...data.totals, total_paise: 12.5 } })
+        .success
+    ).toBe(false)
+  })
+
+  it("still reads a notification stored before the footer carried the WhatsApp number", () => {
+    expect(
+      orderConfirmed.data.safeParse({ ...data, support_whatsapp: "+91 98765 43210" }).success
+    ).toBe(true)
+  })
+})
+
+describe("owner-new-order", () => {
+  const data = { ...order, admin_url: "https://admin.artisankatha.example/app/orders/order_01" }
+
+  it("alerts the owner with the order, the address, the payment, and the Admin link as its pill", async () => {
+    const content = ownerNewOrder.compose(ownerNewOrder.data.parse(data))
+    const email = await renderEmail(content, FRAME)
+
+    expect(email.subject).toBe("New order 1042: ₹4,912.63 to Kolkata")
+    expect(content.preheader).toBe("3 pieces, online payment.")
+    expect(content.heading).toBe("New order 1042")
+    expect(email.text).toContain("Online payment, ₹4,912.63. The payment is captured.")
+    expect(panels(email.html)[0]).toContain("Kantha stole, indigo")
+    expect(panels(email.html)[0]).toContain("Size: Large")
+    expect(email.text).toContain("Kolkata, West Bengal 700029")
+    expect(email.text).toContain("asha@example.com")
+    expect(pills(email.html)).toEqual([
+      "Open the order in Admin https://admin.artisankatha.example/app/orders/order_01",
+    ])
+  })
+
+  it("reminds the owner to confirm a cash-on-delivery order by phone before the shipment", async () => {
+    const email = await renderEmail(
+      ownerNewOrder.compose(ownerNewOrder.data.parse({ ...data, payment_method: "cod" })),
+      FRAME
+    )
+
+    expect(email.text).toContain(
+      "Cash on delivery, ₹4,912.63. Confirm the order by phone before you create the shipment."
+    )
+  })
+})
+
+describe("order-shipped", () => {
+  const data = {
+    ...order,
+    awb: "700305931972",
+    tracking_url: "https://shiprocket.co/tracking/700305931972",
+    order_url: "https://artisankatha.example/order/tok.sig",
+  }
+
+  it.skip("slice 66: tells the shopper the parcel is with the courier, the tracking link its pill, with the window, the pieces and the order page", async () => {
+    const content = orderShipped.compose(orderShipped.data.parse(data))
+    const email = await renderEmail(content, FRAME)
+
+    expect(email.subject).toBe("Your order 1042 is on its way")
+    expect(content.preheader).toBe(
+      "Order 1042: 3 pieces with the courier, arriving by Sunday 11 October."
+    )
+    expect(content.heading).toBe("On its way, Asha")
+    expect(pills(email.html)).toEqual([
+      "Track your parcel https://shiprocket.co/tracking/700305931972",
+    ])
+    expect(email.html).toContain('href="https://artisankatha.example/order/tok.sig"')
+    expect(panels(email.html)[0]).toContain("Sabai basket with lid")
+    expect(email.text).not.toContain("Pay ₹")
+    expect(email.text).toMatchSnapshot("text")
+  })
+
+  it.skip("slice 66: asks a cash-on-delivery shopper to keep the amount ready, and points to the courier's page when there is no promise", async () => {
+    const content = orderShipped.compose(
+      orderShipped.data.parse({
+        ...data,
+        payment_method: "cod",
+        promise: null,
+        items: [data.items[0]],
+      })
+    )
+    const email = await renderEmail(content, FRAME)
+
+    expect(content.preheader).toBe(
+      "Order 1042: Kantha stole, indigo with the courier, the date is on the tracking page."
+    )
+    expect(email.text).toContain(
+      "Cash on delivery. Please keep ₹4,912.63 ready for the courier when the parcel arrives."
+    )
+    expect(email.text).toContain("The courier's tracking page shows when it should reach you.")
+  })
+
+  it.skip("slice 66: renders hostile values as text, and refuses data off its shape", async () => {
+    const hostile = `<script>alert("x")</script>`
+    const email = await renderEmail(
+      orderShipped.compose(
+        orderShipped.data.parse({
+          ...data,
+          awb: hostile,
+          items: [{ ...data.items[0], title: hostile }],
+        })
+      ),
+      FRAME
+    )
+    expect(email.html).not.toMatch(/<script/i)
+    expect(email.text).toContain(hostile)
+
+    expect(orderShipped.data.safeParse({ ...data, tracking_url: "not a url" }).success).toBe(false)
+    expect(orderShipped.data.safeParse({ ...data, awb: "" }).success).toBe(false)
+  })
+})
+
+describe("order-cancelled", () => {
+  const data = {
+    ...order,
+    refund_paise: 491_263,
+    order_url: "https://artisankatha.example/order/tok.sig",
+  }
+
+  it.skip("slice 67: tells the shopper the order is cancelled, with the pieces, that everything paid is being refunded and when it arrives, and the order link as its pill", async () => {
+    const content = orderCancelled.compose(orderCancelled.data.parse(data))
+    const email = await renderEmail(content, FRAME)
+
+    expect(email.subject).toBe("We've cancelled your order 1042")
+    expect(content.preheader).toBe(
+      "Nothing will be sent. Your ₹4,912.63 goes back to the account you paid from."
+    )
+    expect(content.heading).toBe("Your order is cancelled, Asha")
+    expect(pills(email.html)).toEqual(["See your order https://artisankatha.example/order/tok.sig"])
+    expect(panels(email.html)[0]).toContain("Kantha stole, indigo")
+    expect(email.text).not.toMatch(/instant/i)
+    expect(email.text).toMatchSnapshot("text")
+  })
+
+  it.skip("slice 67: tells a cash-on-delivery shopper there is nothing to pay", async () => {
+    const content = orderCancelled.compose(
+      orderCancelled.data.parse({ ...data, payment_method: "cod", refund_paise: 0 })
+    )
+    const email = await renderEmail(content, FRAME)
+
+    expect(content.preheader).toBe("Nothing will be sent, and there's nothing to pay.")
+    expect(email.text).toContain(
+      "We've cancelled order 1042, so nothing will be sent. There's nothing to pay."
+    )
+    expect(email.text).not.toContain("refund")
+  })
+
+  it.skip("slice 67: renders hostile values as text, and refuses data off its shape", async () => {
+    const hostile = `<script>alert("x")</script>`
+    const email = await renderEmail(
+      orderCancelled.compose(
+        orderCancelled.data.parse({
+          ...data,
+          items: [{ ...data.items[0], title: hostile }],
+          address: { ...data.address, first_name: hostile },
+        })
+      ),
+      FRAME
+    )
+    expect(email.html).not.toMatch(/<script/i)
+    expect(email.text).toContain(hostile)
+
+    expect(orderCancelled.data.safeParse({ ...data, refund_paise: -1 }).success).toBe(false)
+    expect(orderCancelled.data.safeParse({ ...data, order_url: "not a url" }).success).toBe(false)
+  })
+})
+
+describe("order-delivered", () => {
+  const data = {
+    ...order,
+    items: order.items.map((item) => ({ ...item, returnable: true })),
+    delivered_on: "2026-10-15",
+    return_by: "2026-10-22",
+    account_order_url: "https://artisankatha.example/account/orders/order_01",
+  }
+  const [stole, basket] = data.items
+
+  it.skip("slice 73: tells the buyer the order arrived, asks how they find the pieces with the order in the account as its one pill, and gives the last day to ask for a return", async () => {
+    const content = orderDelivered.compose(orderDelivered.data.parse(data))
+    const email = await renderEmail(content, FRAME)
+
+    expect(email.subject).toBe("Your order 1042 has arrived")
+    expect(content.preheader).toBe(
+      "Order 1042: 3 pieces, delivered on Thursday 15\u{a0}October. Tell us how you find them."
+    )
+    expect(content.heading).toBe("It's arrived, Asha")
+    expect(email.text).toContain("Order 1042 reached you on Thursday 15\u{a0}October.")
+    expect(email.text).toContain("How do you find them?")
+    expect(email.text).toContain(
+      "Tell other buyers what you think of your pieces. We read every review before it goes up on the piece's page."
+    )
+    expect(pills(email.html)).toEqual([
+      "Review your pieces https://artisankatha.example/account/orders/order_01",
+    ])
+    const [panel] = panels(email.html)
+    expect(panel).toContain("Kantha stole, indigo")
+    expect(panel).toContain("Sabai basket with lid")
+    expect(email.text).toContain(
+      "You can ask to return any of these pieces until Thursday 22\u{a0}October. Reply to this email to start."
+    )
+    expect(email.text).toMatchSnapshot("text")
+  })
+
+  it.skip("slice 73: names the pieces that can come back, and says nothing of returns when none can", async () => {
+    const some = await renderEmail(
+      orderDelivered.compose(
+        orderDelivered.data.parse({ ...data, items: [{ ...stole!, returnable: false }, basket] })
+      ),
+      FRAME
+    )
+    expect(some.text).toContain(
+      "You can ask to return Sabai basket with lid until Thursday 22\u{a0}October. Reply to this email to start."
+    )
+    expect(some.text).not.toContain("any of these pieces")
+
+    const none = await renderEmail(
+      orderDelivered.compose(
+        orderDelivered.data.parse({
+          ...data,
+          items: data.items.map((item) => ({ ...item, returnable: false })),
+        })
+      ),
+      FRAME
+    )
+    expect(none.text).not.toContain("Returns")
+    expect(none.text).not.toContain("ask to return")
+    expect(none.text).not.toContain("Thursday 22\u{a0}October")
+  })
+
+  it.skip("slice 73: speaks of one piece as it", async () => {
+    const content = orderDelivered.compose(orderDelivered.data.parse({ ...data, items: [stole] }))
+    const email = await renderEmail(content, FRAME)
+
+    expect(content.preheader).toBe(
+      "Order 1042: Kantha stole, indigo, delivered on Thursday 15\u{a0}October. Tell us how you find it."
+    )
+    expect(email.text).toContain("How do you find it?")
+    expect(email.text).toContain("Tell other buyers what you think of your piece.")
+    expect(pills(email.html)).toEqual([
+      "Review your piece https://artisankatha.example/account/orders/order_01",
+    ])
+    expect(email.text).toContain(
+      "You can ask to return it until Thursday 22\u{a0}October. Reply to this email to start."
+    )
+  })
+
+  it.skip("slice 73: renders hostile values as text, and refuses data off its shape", async () => {
+    const hostile = `<script>alert("x")</script>`
+    const email = await renderEmail(
+      orderDelivered.compose(
+        orderDelivered.data.parse({
+          ...data,
+          items: [{ ...stole!, title: hostile }, basket],
+          address: { ...data.address, first_name: hostile },
+        })
+      ),
+      FRAME
+    )
+    expect(email.html).not.toMatch(/<script/i)
+    expect(email.text).toContain(hostile)
+
+    expect(orderDelivered.data.safeParse({ ...data, account_order_url: "not a url" }).success).toBe(
+      false
+    )
+    expect(orderDelivered.data.safeParse({ ...data, delivered_on: "15 October" }).success).toBe(
+      false
+    )
+    expect(orderDelivered.data.safeParse({ ...data, items: order.items }).success).toBe(false)
+  })
+})
+
+// The store's own cases (ADR 0139): the templates the provider sends by their names, a shopper whose
+// account has no first name, and each email whole, as HTML and plain text.
+describe("the order emails the provider sends", () => {
+  const confirmation = {
+    ...order,
+    first_name: "Asha",
+    order_url: "https://artisankatha.example/account/orders/order_01",
+  }
+  const alert = { ...order, admin_url: "https://admin.artisankatha.example/app/orders/order_01" }
+
+  it("sends the confirmation and the alert by their names", () => {
+    expect(EMAIL_TEMPLATES["order-confirmed"]).toBe(orderConfirmed)
+    expect(EMAIL_TEMPLATES["owner-new-order"]).toBe(ownerNewOrder)
+  })
+
+  it("refuses a line's photograph whose address isn't a web address", () => {
+    for (const image_url of ["javascript:alert(1)", "/static/stole.webp"]) {
+      const items = [{ ...confirmation.items[0], image_url }]
+      expect(orderConfirmed.data.safeParse({ ...confirmation, items }).success).toBe(false)
+    }
+  })
+
+  it("thanks a shopper whose account has no first name without one", () => {
+    const content = orderConfirmed.compose(
+      orderConfirmed.data.parse({ ...confirmation, first_name: "" })
+    )
+    expect(content.heading).toBe("Thank you")
+  })
+
+  it("keeps the confirmation whole", async () => {
+    const email = await renderEmail(
+      orderConfirmed.compose(orderConfirmed.data.parse(confirmation)),
+      FRAME
+    )
+    expect(await pretty(email.html)).toMatchSnapshot("html")
+  })
+
+  it("keeps the alert whole", async () => {
+    const email = await renderEmail(ownerNewOrder.compose(ownerNewOrder.data.parse(alert)), FRAME)
+    expect(await pretty(email.html)).toMatchSnapshot("html")
+    expect(email.text).toMatchSnapshot("text")
+  })
+})

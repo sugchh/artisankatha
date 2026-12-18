@@ -22,6 +22,9 @@ process.env.SES_SENDER_EMAIL = "orders@artisankatha.test"
 process.env.SES_ACCESS_KEY_ID = "AKIAFAKESESTESTKEY00"
 process.env.SES_SECRET_ACCESS_KEY = "not-a-real-secret-access-key"
 process.env.SES_API_BASE_URL ||= "http://127.0.0.1:9/ses"
+// The operator's new-order alert goes to an inbox of the tests' own, whatever your .env holds, and
+// the fake SES keeps it (ADR 0139).
+process.env.ORDER_ALERT_EMAIL = "new-orders@artisankatha.test"
 
 // A made-up Google client, since a developer's .env may hold a real one. Medusa's Google provider
 // calls Google at fixed addresses, so the suites that sign in with Google send those calls to the
