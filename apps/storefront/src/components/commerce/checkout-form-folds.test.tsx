@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { useGuardedActionState } from "@/lib/action-state"
 import {
-  checkPayment,
   // @ts-expect-error slice 60: the store confirms no payment of its own yet
   confirmPayment,
   lookupDeliveryPin,
@@ -54,8 +53,6 @@ vi.mock("@/lib/actions/checkout", () => ({
   lookupDeliveryPin: vi.fn(),
   startPayment: vi.fn(),
   confirmPayment: vi.fn(),
-  // The store's own: Check payment asks again about a payment its confirm left unsettled.
-  checkPayment: vi.fn(),
 }))
 vi.mock("@/lib/action-state", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/action-state")>()),
@@ -173,7 +170,6 @@ function useStubbedActionState(action: unknown, initial: unknown) {
     return [state, press, false]
   }
   if (action === confirmPayment) return [state, () => {}, false]
-  if (action === checkPayment) return [state, () => {}, false]
   throw new Error("an action the form does not have")
 }
 
