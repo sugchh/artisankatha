@@ -33,7 +33,7 @@ export async function POST(
     return
   }
   const { result: settled } = await settlePaymentAttemptWorkflow(req.scope).run({
-    input: { attempt_id: result.attempt.id },
+    input: { attempt_id: result.attempt.id, place_cod_order: true },
   })
   res.json(attemptAnswer(settled.attempt))
 }

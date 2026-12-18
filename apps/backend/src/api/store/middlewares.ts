@@ -39,10 +39,12 @@ import { requireCashSessionTurnstile, requireCodTurnstile } from "../../lib/turn
 // path, before anything is held (ADR 0135); paying online starts there too (ADR 0137). Confirming a
 // payment counts each call by the shopper's address, answers the customer whose cart the attempt
 // holds alone, and only then counts the call against the attempt and reads its body, so a stranger
-// can't spend an attempt's count. A cart's metadata and a line's reach the order, and the payment
-// attempt's own ride there, so Medusa's cart and line writes take none. A cash session on
-// Medusa's own route needs the token too. An order answers its own customer alone, on its read and its transfer
-// routes, which the store's pages never call (ADR 0101). The catalogue's own route checks its query
+// can't spend an attempt's count. Reading an attempt, as the page that waits for a payment does,
+// counts by the address alone and answers the same customer alone (ADR 0138). A cart's metadata
+// and a line's reach the order, and the payment attempt's own ride there, so Medusa's cart and
+// line writes take none. A cash session on Medusa's own route needs the token too. An order
+// answers its own customer alone, on its read and its transfer routes, which the store's pages
+// never call (ADR 0101). The catalogue's own route checks its query
 // against the shared schema, and answers 400 for a query outside it (ADR 0110), as the
 // availability route does, whose viewer's cart must be the caller's own (ADR 0137). The delivery
 // check counts each request by the shopper's address before it reads the query, so a malformed
@@ -101,6 +103,11 @@ export const storeMiddlewares: MiddlewareRoute[] = [
       validateAndTransformBody(PaymentAttemptBody),
       requireCodTurnstile(),
     ],
+  },
+  {
+    matcher: "/store/payment-attempts/:id",
+    method: ["GET"],
+    middlewares: [rateLimitByIp("payment_attempt_read:ip"), refuseOthersAttempts],
   },
   {
     matcher: "/store/payment-attempts/:id/confirm",

@@ -9,28 +9,37 @@ import { acquireLockStep, releaseLockStep, updateCartsStep } from "@medusajs/med
 
 import {
   ATTEMPT_LOCK_TIMEOUT_S,
+  ATTEMPT_LOCK_TTL_S,
   attemptLockKey,
   settleOutcome,
 } from "../../modules/checkout/attempt"
 import { now } from "../../modules/checkout/clock"
+import { refundPaymentAttemptWorkflow } from "./refund-payment-attempt"
 import { readAttemptStep, writeAttemptStep } from "./steps/attempt-rows"
 import { completeCartForAttemptStep } from "./steps/complete-cart-for-attempt"
 import { decideSettleStep } from "./steps/decide-settle"
 import { reacquireHoldStep } from "./steps/reacquire-hold"
 
 // Settle (ADR 0137): where a paid attempt becomes an order, whoever asks. The confirm route asks
-// after Razorpay's window, the start when Razorpay's webhook made the order first, and a cash order
-// in the same request as its start; every call ends in one of the same results, under the attempt's
-// lock and Medusa's cart lock. The plan decides what happens: a paid attempt whose deadline passed
-// takes its pieces again first, with a fresh promise for the cart, and a paid attempt is completed
-// by Medusa's own workflow, as a step, which copies the attempt's id and promise from the cart onto
-// the order. What the attempt becomes is then worked out once, by `settleOutcome`, and written
-// once. The answer is the attempt, and the refusal a cash order answers with when it made no
-// order. Nothing after money has moved is undone.
+// after Razorpay's window, the start when Razorpay's webhook made the order first, a cash order in
+// the same request as its start, and the job that finishes late payments every few minutes
+// (ADR 0138); every call ends in one of the same results, under the attempt's lock and Medusa's
+// cart lock. The plan decides what happens: a paid attempt whose deadline passed takes its pieces
+// again first, with a fresh promise for the cart, and a paid attempt is completed by Medusa's own
+// workflow, as a step, which copies the attempt's id and promise from the cart onto the order.
+// What the attempt becomes is then worked out once, by `settleOutcome`, and written once, and a
+// payment online the store can't honour is refunded there and then. The answer is the attempt,
+// and the refusal a cash order answers with when it made no order. Nothing after money has moved
+// is undone.
 
-export type SettlePaymentAttemptInput = Readonly<{ attempt_id: string }>
-
-const LOCK_TTL_S = 120
+export type SettlePaymentAttemptInput = Readonly<{
+  attempt_id: string
+  /**
+   * Whether a cash attempt still holding is placed now: true for the shopper's own requests, false
+   * for the job, which only finds an order that already exists.
+   */
+  place_cod_order: boolean
+}>
 
 export const settlePaymentAttemptWorkflow = createWorkflow(
   "settle-payment-attempt",
@@ -43,10 +52,18 @@ export const settlePaymentAttemptWorkflow = createWorkflow(
     // re-entrant, so a settle that met the cart held by a completion or a bag change would sit on
     // its own attempt's key. Taken in turn, a busy cart is waited for alone, and the attempt's key
     // goes when its step is undone if the cart never frees.
-    acquireLockStep({ key: attemptKey, timeout: ATTEMPT_LOCK_TIMEOUT_S, ttl: LOCK_TTL_S }).config({
+    acquireLockStep({
+      key: attemptKey,
+      timeout: ATTEMPT_LOCK_TIMEOUT_S,
+      ttl: ATTEMPT_LOCK_TTL_S,
+    }).config({
       name: "acquire-attempt-lock",
     })
-    acquireLockStep({ key: cartKey, timeout: ATTEMPT_LOCK_TIMEOUT_S, ttl: LOCK_TTL_S }).config({
+    acquireLockStep({
+      key: cartKey,
+      timeout: ATTEMPT_LOCK_TIMEOUT_S,
+      ttl: ATTEMPT_LOCK_TTL_S,
+    }).config({
       name: "acquire-cart-lock",
     })
 
@@ -85,6 +102,17 @@ export const settlePaymentAttemptWorkflow = createWorkflow(
       ({ plan, reacquired, completion }) => settleOutcome(plan, reacquired, completion, now())
     )
     writeAttemptStep(transform({ outcome }, ({ outcome }) => ({ columns: outcome.columns })))
+
+    // The refund runs as a step under the attempt's lock settle holds, so its own lock steps skip
+    // themselves.
+    when("refund-unhonoured", { outcome }, ({ outcome }) => outcome.refund).then(() => {
+      refundPaymentAttemptWorkflow.runAsStep({
+        input: transform({ plan }, ({ plan }) => ({
+          attempt_id: plan.attempt_id,
+          from: "refund_pending" as const,
+        })),
+      })
+    })
 
     const attempt = readAttemptStep(input).config({ name: "read-settled-attempt" })
     releaseLockStep({

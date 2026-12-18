@@ -20,6 +20,10 @@ export const RATE_LIMITS = {
   "payment_attempt_start:ip": { limit: 30, windowMs: 10 * 60_000 },
   "payment_attempt_confirm:attempt": { limit: 20, windowMs: 10 * 60_000 },
   "payment_attempt_confirm:ip": { limit: 60, windowMs: 10 * 60_000 },
+  // The page that waits for a payment reads its attempt every 3 seconds for a minute, 21 reads
+  // (ADR 0138): the row lets about ten such pages, or one page reloaded ten times, behind one
+  // address in ten minutes.
+  "payment_attempt_read:ip": { limit: 240, windowMs: 10 * 60_000 },
   "pincode_lookup:ip": { limit: 120, windowMs: 60_000 },
   "sign_in:ip": { limit: 5, windowMs: 15 * 60_000 },
   "sign_in:email": { limit: 5, windowMs: 15 * 60_000 },

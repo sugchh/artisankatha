@@ -2,13 +2,14 @@ import type { z } from "@medusajs/framework/zod"
 
 import { emailCheck } from "./email-check"
 import { googleJoined } from "./google-joined"
+import { paymentRefundedUnavailable } from "./payment-refunded-unavailable"
 import type { EmailContent } from "./render"
 
 // The templates, by name. The provider renders an email from a notification's `template` and
 // `data` on every send, so a resend picks up a fixed template. Each template parses that stored
 // data first, and passes it on only as React's text or a plain attribute, which React escapes:
-// never into React Email's Markdown, which writes HTML it doesn't clean. The account and order
-// emails join it in their own lessons.
+// never into React Email's Markdown, which writes HTML it doesn't clean. The order emails join
+// them in their own lessons.
 
 export type EmailTemplate<Data> = Readonly<{
   data: z.ZodType<Data>
@@ -21,6 +22,7 @@ export type EmailTemplates = Readonly<Record<string, EmailTemplate<unknown>>>
 export const EMAIL_TEMPLATES = {
   "email-check": emailCheck,
   "google-joined": googleJoined,
+  "payment-refunded-unavailable": paymentRefundedUnavailable,
 } as const satisfies EmailTemplates
 
 export type EmailTemplateName = keyof typeof EMAIL_TEMPLATES
