@@ -1,4 +1,9 @@
-import type { OrderViewDTO, OrderViewStepDTO } from "@artisankatha/shared"
+import {
+  paise,
+  type OrderViewDTO,
+  type OrderViewStepDTO,
+  type PaymentAttemptDTO,
+} from "@artisankatha/shared"
 
 // An order as the order view answers it (packages/shared/src/contracts/
 // order-view.ts), for the tests of the order's words and of its pages: paid
@@ -158,3 +163,22 @@ export const codOrderView = (confirmedAt: string | null): OrderViewDTO =>
       orderStep("delivered", "upcoming", null, WINDOW),
     ],
   })
+
+/**
+ * A payment attempt as the backend answers it (packages/shared/src/contracts/payment-attempt.ts),
+ * for the tests of the payment-confirming page: a ₹1,349 payment online for the bag cart_1, being
+ * settled, with no order yet. Pass what a case needs to differ.
+ */
+export const attemptAnswer = (over: Partial<PaymentAttemptDTO> = {}): PaymentAttemptDTO => ({
+  attempt_id: "pa_1",
+  cart_id: "cart_1",
+  provider: "razorpay",
+  status: "settling",
+  end_reason: null,
+  expires_at: "2026-10-03T09:12:00.000Z",
+  amount_paise: paise(134_900),
+  late: false,
+  razorpay: null,
+  order: null,
+  ...over,
+})
