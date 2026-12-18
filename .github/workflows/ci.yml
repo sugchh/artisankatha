@@ -1,4 +1,7 @@
-# The one check on every pull request into main. It runs the same command you run on your Mac: npm run check.
+# The check on every pull request into main, as jobs that run at the same time, each on a runner of
+# its own (ADR 0142): the quick check, the backend's tests in two shards, the browser tests in four
+# groups and the speed budget in four parts. A pull request waits for the slowest job, not for the
+# sum. Each job runs the same command you run on your Mac, on its share.
 name: ci
 
 on:
@@ -12,16 +15,21 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # The storefront's build writes the security check's site key into its pages. Here it is
+  # Cloudflare's always-pass test key: the browser tests serve Cloudflare's script from a fake,
+  # and the speed budget touches no form (ADR 0135).
+  NEXT_PUBLIC_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+
 jobs:
-  check:
+  # Which jobs the pull request's files can reach (ADR 0129), and the audit. Every other job waits
+  # for this one.
+  scope:
     runs-on: ubuntu-latest
-    # The owner's limit (ADR 0124): pull request 273's check took 35 min 53 s of the 40 before.
-    timeout-minutes: 60
-    env:
-      # The storefront's build writes the security check's site key into its pages. Here it is
-      # Cloudflare's always-pass test key: the browser tests serve Cloudflare's script from a fake,
-      # and the speed budget touches no form (ADR 0135).
-      NEXT_PUBLIC_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+    timeout-minutes: 5
+    outputs:
+      tests: ${{ steps.scope.outputs.tests }}
+      speed: ${{ steps.scope.outputs.speed }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,51 +45,184 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
 
-      # Which slow steps the pull request's files can reach (ADR 0129): docs alone skip the backend's
-      # tests, the browser tests and the speed budget, and files no page is made from skip the speed
-      # budget. It runs main's copy of the script, before any of the pull request's code, so a change
-      # can't choose its own steps. A step runs unless the scope says false, so a missing output, as
-      # on a main without the script, runs it.
+      # Docs alone skip the backend's tests, the browser tests and the speed budget, and files no
+      # page is made from skip the speed budget. It runs main's copy of the script, before any of
+      # the pull request's code, so a change can't choose its own jobs. A job runs unless the scope
+      # says false, so a missing output, as on a main without the script, runs it.
       - name: Scope
         id: scope
         run: |
           git show HEAD^1:scripts/ci-scope.mjs > "$RUNNER_TEMP/ci-scope.mjs" || exit 0
           node "$RUNNER_TEMP/ci-scope.mjs"
 
-      # Before anything is installed: a high or critical advisory stops the check (ADR 0014).
+      # A high or critical advisory stops the check before any job installs a package (ADR 0014).
       - name: Audit
         run: node scripts/check-audit.mjs
+
+  # The same command you run on your Mac: format, skips, types, lint, unit tests and the build.
+  quick:
+    needs: scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
 
       - name: Install
         run: npm ci
 
-      # The same commands you run on your Mac: npm run check, the backend's tests on Postgres,
-      # the browser tests, then the speed budget.
       - name: Check
         run: npm run check
 
+  # The backend's tests on Postgres, in two shards of the test files: Jest's own --shard splits
+  # them by a hash of each file's path, so a file always runs in the same shard.
+  backend:
+    name: backend (${{ matrix.shard }})
+    needs: scope
+    if: needs.scope.outputs.tests != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      # A failed shard leaves the other running, so a rerun of the failed jobs runs it alone.
+      fail-fast: false
+      matrix:
+        shard: ["1/2", "2/2"]
+    env:
+      JEST_SHARD: ${{ matrix.shard }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Install
+        run: npm ci
+
       - name: Start Postgres and Redis
-        if: steps.scope.outputs.tests != 'false'
         run: docker compose up --wait
 
       - name: Test the backend
-        if: steps.scope.outputs.tests != 'false'
-        run: npm run test:integration
+        run: npm run test:integration --workspace @artisankatha/backend -- --shard="$JEST_SHARD"
 
-      # Chromium for Lighthouse, its headless shell for the browser tests, and the libraries they
-      # need on Ubuntu, by the lockfile's Playwright. Playwright's docs advise against caching
-      # them: restoring takes about as long as a download.
-      - name: Install the browsers
-        if: steps.scope.outputs.tests != 'false'
+  # The browser tests in four groups of Playwright's projects, each group on a stack of its own.
+  # E2E_PROJECTS names a group, and a project waits only for the projects of its own group
+  # (playwright.config.ts). tests/e2e/groups.test.mjs proves the groups hold every test once.
+  browser:
+    name: browser (${{ matrix.projects }})
+    needs: scope
+    if: needs.scope.outputs.tests != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        projects: [phone, laptop, bag revalidate pause, checkout account admin]
+    env:
+      E2E_PROJECTS: ${{ matrix.projects }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Install
+        run: npm ci
+
+      - name: Start Postgres and Redis
+        run: docker compose up --wait
+
+      # Its headless shell, and the libraries it needs on Ubuntu, by the lockfile's Playwright.
+      # Playwright's docs advise against caching it: restoring takes about as long as a download.
+      - name: Install the browser
         run: npx --no-install playwright install --with-deps chromium
 
+      # Builds the storefront, then runs the group's projects.
       - name: Test in the browser
-        if: steps.scope.outputs.tests != 'false'
         run: npm run test:e2e
 
-      # Each page of tests/lhci/budgets.cjs three times on a simulated slow phone, then each page whose
-      # largest paint is a photograph or streams in three times more, with Chrome slowed (ADRs 0044
-      # and 0101). The log lists every load's numbers, and a row over its budget fails.
+  # The speed budget in four parts of tests/lhci/budgets.cjs's rows, balanced by how long their loads
+  # take. LHCI_PART names a part, and the job loads and judges only its rows, three times on a
+  # simulated slow phone, then each with a photograph or a stream three times more with Chrome
+  # slowed (ADRs 0044 and 0101). The log lists every load's numbers.
+  speed:
+    name: speed (${{ matrix.part }})
+    needs: scope
+    if: needs.scope.outputs.speed != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/4", "2/4", "3/4", "4/4"]
+    env:
+      LHCI_PART: ${{ matrix.part }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Install
+        run: npm ci
+
+      - name: Start Postgres and Redis
+        run: docker compose up --wait
+
+      # Lighthouse's Chromium, by the lockfile's Playwright.
+      - name: Install the browser
+        run: npx --no-install playwright install --with-deps chromium
+
+      # Builds the storefront, calibrates this runner's CPU, then loads the part's rows.
       - name: Measure the speed budget
-        if: steps.scope.outputs.speed != 'false'
         run: npm run test:lhci
+
+  # The one result, for a ruleset to require. It runs always, after a cancel too, and reads red
+  # unless the scope and the quick check passed and every other job passed or was skipped: GitHub
+  # counts a skipped job as a pass, so a run cancelled before this job ran must not end skipped.
+  # It holds no step that could hang, which is why GitHub's docs warn against always() elsewhere.
+  check:
+    needs: [scope, quick, backend, browser, speed]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed, or the scope skipped it
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          QUICK: ${{ needs.quick.result }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "scope $SCOPE, quick $QUICK, every job: $RESULTS"
+          [ "$SCOPE" = success ] && [ "$QUICK" = success ] || exit 1
+          for result in $RESULTS; do
+            case "$result" in
+              success | skipped) ;;
+              *) exit 1 ;;
+            esac
+          done
