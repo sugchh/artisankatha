@@ -16,7 +16,7 @@ export type RegisteredAddress = Readonly<{
   line2?: string | undefined
   city: string
   state: string
-  /** The state's ISO 3166-2 code: "IN-WB". The invoice reads it (slice 64). */
+  /** The state's ISO 3166-2 code: "IN-WB". The invoice states the seller's state by it. */
   state_code: string
   postal_code: string
   country: "IN"

@@ -3,8 +3,8 @@
 // travels as `YYYY-MM-DD` text, which sorts and compares as text. The delivery promise is the one
 // function that dates a delivery: the backend answers it for a PIN code, and the checkout writes it
 // out. A rule that reads the time takes a clock, so that a test can fix the time: the old store's
-// rules took `systemClock` in production. The rest of the old store's calendar (the financial year,
-// the operator's clock times) comes with the slices that use it.
+// rules took `systemClock` in production. A tax document reads its IST month and its financial
+// year here. The operator's clock times come with Admin's order operations (slice 65).
 
 const DAY_MS = 86_400_000
 /** IST is five and a half hours ahead of UTC, all year. */
@@ -84,6 +84,29 @@ export function istDate(instant: Date): IsoDate {
   return formatDate(Date.UTC(year, month - 1, day))
 }
 
+/**
+ * The IST calendar month of an instant as `YYYY-MM`, which compares as text: the month whose GST
+ * return reports a tax document.
+ */
+export function istMonth(instant: Date): string {
+  return istDate(instant).slice(0, 7)
+}
+
+/** April, the month India's financial year starts in. */
+const FINANCIAL_YEAR_FIRST_MONTH = 4
+
+/**
+ * The financial year of an instant, 1 April to 31 March in IST, as the tax documents' numbers write
+ * it: "26-27" for 2026-27, and "99-00" for 2099-2100. It turns at 00:00 IST on 1 April, which is
+ * 18:30 UTC on 31 March.
+ */
+export function financialYear(instant: Date): string {
+  const { year, month } = toISTParts(instant)
+  const first = month >= FINANCIAL_YEAR_FIRST_MONTH ? year : year - 1
+  const twoDigits = (value: number) => String(value % 100).padStart(2, "0")
+  return `${twoDigits(first)}-${twoDigits(first + 1)}`
+}
+
 const DAY_AND_MONTH = new Intl.DateTimeFormat("en-IN", {
   day: "numeric",
   month: "long",
@@ -141,6 +164,13 @@ export function formatISTTime(instant: Date): string {
 /** A day with its year, "28 September 2026", the day and the month joined as `formatDay` joins them. */
 export function formatFullDate(date: IsoDate): string {
   return `${formatDay(date)} ${date.slice(0, 4)}`
+}
+
+const MONTH = new Intl.DateTimeFormat("en-IN", { month: "long", timeZone: "UTC" })
+
+/** A day's month with its year, "October 2026": the month of packing the invoice's declaration states. */
+export function formatMonthAndYear(date: IsoDate): string {
+  return `${MONTH.format(new Date(parseDate(date)))} ${date.slice(0, 4)}`
 }
 
 const WEEKDAY = new Intl.DateTimeFormat("en-IN", { weekday: "long", timeZone: "UTC" })

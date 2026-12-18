@@ -23,7 +23,7 @@ export const SELLER_DETAIL_TERMS = {
 export const COUNTRY_OF_ORIGIN = "India"
 
 /** The Rules' own words after an MRP. */
-export const TAX_NOTE = "inclusive of taxes"
+export const TAX_NOTE = "inclusive of all taxes"
 
 type Facts = CatalogProductDTO["facts"]
 

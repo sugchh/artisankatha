@@ -1,7 +1,7 @@
 import {
   CASH_ON_DELIVERY,
   COD_TURNSTILE_ACTION,
-  INDIAN_STATES,
+  STATE_CHOICES,
   RAZORPAY,
   formatINR,
   pieces,
@@ -103,7 +103,7 @@ export default async function CheckoutPage() {
           defaults={defaults}
           finished={finishedSections(address, customer.email)}
           initialLookup={initialLookup}
-          states={INDIAN_STATES}
+          states={STATE_CHOICES}
           account={account}
           labels={canPay ? { pay: `Pay ${total}`, place: "Place order" } : null}
           delivery={delivery ? { name: delivery.name, fee: formatFee(delivery.fee) } : null}
