@@ -16,19 +16,38 @@ import {
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
 
+import { INVOICING_MODULE } from "../modules/invoicing"
+import { readOrderInvoices, type OrderInvoice } from "../modules/invoicing/document"
+import type InvoicingModuleService from "../modules/invoicing/service"
 import { iso } from "./dates"
 
 // The order view (ADR 0101): one read of the order through Query, shaped into the shared view that
 // the order's page renders. It belongs to no module: it reads the order, its lines and address,
 // its payments with their refunds, and its fulfilments, which Medusa's own Store API routes don't
-// answer in one call. A page of the account's orders is one read too, each order shaped the same
+// answer in one call, and then its invoice from the invoicing module (ADR 0140). A page of the
+// account's orders is one read too, and one more for their invoices, each order shaped the same
 // way, so its card and its page say the same about it (ADR 0136). The lines' facts as a piece's
 // listing holds them (what is included, the photograph's words, made to order) come with the
-// piece's facts (slices 28 to 32), the operator's record of the phone call and the parcel with
-// Create shipment (slice 65), and the invoice with slice 64. Until then the view says none. The
-// delivery promise is the one the payment attempt froze on the cart, which Medusa copied onto the
-// order with the attempt's id (ADR 0137). The backend's own work, such as the order's emails, reads
-// an order by its id alone, with the account that placed it (ADR 0139).
+// piece's facts (slices 28 to 32), and the operator's record of the phone call and the parcel with
+// Create shipment (slice 65). Until then the view says none. The delivery promise is the one the
+// payment attempt froze on the cart, which Medusa copied onto the order with the attempt's id (ADR
+// 0137). The backend's own work, such as the order's emails, reads an order by its id alone, with
+// the account that placed it (ADR 0139).
+
+/** What orderAddress reads of one of an order's addresses, for Query. */
+export function addressFields<Prefix extends string>(prefix: Prefix) {
+  return [
+    `${prefix}.first_name`,
+    `${prefix}.last_name`,
+    `${prefix}.address_1`,
+    `${prefix}.address_2`,
+    `${prefix}.city`,
+    `${prefix}.province`,
+    `${prefix}.postal_code`,
+    `${prefix}.phone`,
+    `${prefix}.metadata`,
+  ] as const
+}
 
 const ORDER_FIELDS = [
   "id",
@@ -47,15 +66,7 @@ const ORDER_FIELDS = [
   "items.unit_price",
   "items.total",
   "items.thumbnail",
-  "shipping_address.first_name",
-  "shipping_address.last_name",
-  "shipping_address.address_1",
-  "shipping_address.address_2",
-  "shipping_address.city",
-  "shipping_address.province",
-  "shipping_address.postal_code",
-  "shipping_address.phone",
-  "shipping_address.metadata",
+  ...addressFields("shipping_address"),
   "payment_collections.payments.provider_id",
   "payment_collections.payments.amount",
   "payment_collections.payments.refunds.amount",
@@ -96,8 +107,18 @@ export async function readOrderViews(
     pagination: { ...page, order: { created_at: "DESC", id: "DESC" } },
   })
   const rows = data as OrderRow[]
+  const invoices = await readOrderInvoices(
+    scope.resolve<InvoicingModuleService>(INVOICING_MODULE),
+    rows.map((order) => order.id)
+  )
   return {
-    orders: rows.map((order) => ({ id: order.id, order: viewOf(order) })),
+    orders: rows.map((order) => ({
+      id: order.id,
+      order: viewOf(
+        order,
+        invoices.find((invoice) => invoice.order_id === order.id)
+      ),
+    })),
     count: metadata?.count ?? rows.length,
   }
 }
@@ -159,9 +180,13 @@ export async function readOrderRecord(
   const order = data[0] as RecordRow | undefined
   if (!order) return null
   const { customer } = order
+  const [invoice] = await readOrderInvoices(
+    scope.resolve<InvoicingModuleService>(INVOICING_MODULE),
+    [order.id]
+  )
   return {
     id: order.id,
-    view: viewOf(order),
+    view: viewOf(order, invoice),
     no_notification: order.no_notification === true,
     account:
       customer?.has_account && customer.email
@@ -170,8 +195,8 @@ export async function readOrderRecord(
   }
 }
 
-/** An order as ORDER_FIELDS reads it, shaped into its view. */
-function viewOf(order: OrderRow): OrderViewDTO {
+/** An order as ORDER_FIELDS reads it, with its invoice if it has one, shaped into its view. */
+function viewOf(order: OrderRow, invoice: OrderInvoice | undefined): OrderViewDTO {
   const { email, shipping_address: address } = order
   // The store's checkout gives every order both, so an order without one is a fault to see.
   if (!email || !address) {
@@ -226,7 +251,9 @@ function viewOf(order: OrderRow): OrderViewDTO {
       delivered_at: isoOrNull(fulfilment?.delivered_at),
     }),
     parcel: null,
-    invoice: null,
+    invoice: invoice
+      ? { number: invoice.number, issued_at: iso(invoice.issued_at), status: invoice.status }
+      : null,
     refunds,
   }
 }
@@ -414,7 +441,7 @@ type AddressRow = Readonly<{
 }>
 
 /** An order's address in the shared shape, the landmark from its metadata (ADR 0099). */
-function orderAddress(address: AddressRow): AddressLike {
+export function orderAddress(address: AddressRow): AddressLike {
   const landmark = address.metadata?.["landmark"]
   return {
     first_name: address.first_name ?? "",

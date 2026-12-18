@@ -7,6 +7,7 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { seededRandom } from "../../src/lib/__tests__/seeded-random"
 import { overrideClock } from "../../src/lib/clock"
+import { RATE_LIMITS } from "../../src/lib/rate-limit"
 import { INVOICING_MODULE } from "../../src/modules/invoicing"
 import { printableInvoice, type TaxDocumentRow } from "../../src/modules/invoicing/document"
 import { renderInvoicePdf } from "../../src/modules/invoicing/pdf"
@@ -658,6 +659,23 @@ medusaIntegrationTestRunner({
         expect(drafted.data).toEqual(others.data)
         expect((await download(null, invoiced)).status).toBe(401)
         expect((await download(asha, invoiced)).status).toBe(200)
+      })
+
+      it("refuses an account's 21st download in ten minutes with 429 and the seconds to wait", async () => {
+        const saree = await piece(999)
+        const meera = await accountHolder(api, headers)
+        const order = await placedCod([{ piece: saree }], KOLKATA, meera)
+        await issue(order)
+        const { limit } = RATE_LIMITS["invoice_download:customer"]
+
+        for (let time = 0; time < limit; time += 1) {
+          expect((await download(meera, order)).status).toBe(200)
+        }
+        const refused = await download(meera, order)
+
+        expect(refused.status).toBe(429)
+        expect(Number(refused.headers["retry-after"])).toBeGreaterThan(0)
+        expect((await download(owner, order)).status).toBe(404)
       })
     })
   },

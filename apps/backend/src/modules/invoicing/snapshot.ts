@@ -1,0 +1,336 @@
+import {
+  BUSINESS,
+  addressLines,
+  findIndianState,
+  paise,
+  percentFromRateBp,
+  rateAndSupplyOf,
+  registeredAddressLines,
+  splitGstPaise,
+  toPaise,
+  type AddressLike,
+  type IndianState,
+  type Paise,
+  type PaymentProvider,
+  type RateBp,
+  type SupplyType,
+} from "@artisankatha/shared"
+import { MedusaError } from "@medusajs/framework/utils"
+
+// What an invoice records of its order, fixed when it is issued (ADR 0140): the seller from the
+// business record, the buyer and the delivery address with their state names and GST state codes,
+// the place of supply, and each line's tax-inclusive total in paise, split into its taxable value
+// and its CGST and SGST or IGST, delivery a line of its own at the rate the `gst` provider charged
+// it. Every amount is what the order charged: the rates are the order's own tax lines, never
+// worked out again, and the residual of rounding each line goes on the largest line, so the lines
+// add up to the paise the order's total charged, which are the payment attempt's (ADR 0137). The
+// PDF reads only this.
+
+/** A tax line as the order keeps it: Medusa's code, with its percentage in basis points. */
+export type SourceTaxLine = Readonly<{ code: string; rate_bp: RateBp }>
+
+/** One piece of the order, as the invoice reads it. Amounts are Medusa's rupees, taxes included. */
+export type InvoiceSourceItem = Readonly<{
+  /** The order line's id, which a return names the pieces it brings back by. */
+  item_id: string
+  description: string
+  /** What the buyer receives, a sentence each. */
+  included: readonly string[]
+  sku: string | null
+  hsn: string
+  /** The Legal Metrology generic name: the item type. */
+  generic_name: string
+  net_quantity: string
+  quantity: number
+  /** The list price of one, taxes included: the declaration's MRP. */
+  unit_price: number
+  /** The line after its discount, taxes included. It may carry a fraction of a paise. */
+  total: number
+  tax_lines: readonly SourceTaxLine[]
+}>
+
+export type InvoiceSource = Readonly<{
+  order_id: string
+  display_id: number
+  payment_method: PaymentProvider
+  /** The order's total in rupees: what was charged, before rounding to paise. */
+  total: number
+  items: readonly InvoiceSourceItem[]
+  shipping: Readonly<{ total: number; tax_lines: readonly SourceTaxLine[] }> | null
+  billing_address: AddressLike | null
+  shipping_address: AddressLike
+}>
+
+/** A party as the invoice prints it. */
+export type PartySnapshot = Readonly<{
+  name: string
+  address_lines: readonly string[]
+  phone: string | null
+  state_name: string
+  /** The two-digit GST state code. */
+  state_code: string
+}>
+
+/** The seller as the invoice prints it, from the business record. */
+export type SellerSnapshot = Readonly<{
+  legal_name: string
+  trade_name: string
+  gstin: string
+  address_lines: readonly string[]
+  state_name: string
+  state_code: string
+  /** The Legal Metrology maker line of the declaration page. */
+  maker_line: string
+  support: Readonly<{ email: string; phone: string; hours: string }>
+  grievance_officer: Readonly<{ name: string; designation: string; email: string; phone: string }>
+}>
+
+/** A taxed line in paise: its parts always add up to `line_total_paise`. */
+export type TaxedLine = Readonly<{
+  description: string
+  hsn: string
+  quantity: number
+  line_total_paise: Paise
+  taxable_paise: Paise
+  rate_bp: RateBp
+  cgst_paise: Paise
+  sgst_paise: Paise
+  igst_paise: Paise
+}>
+
+/** A piece's line, with the order line it states and what the parcel's declaration page states of it. */
+export type InvoiceLine = TaxedLine &
+  Readonly<{
+    item_id: string
+    included: readonly string[]
+    sku: string | null
+    generic_name: string
+    net_quantity: string
+    mrp_paise: Paise
+  }>
+
+/** A tax document's sums in paise: an invoice's, or what a credit note takes back. */
+export type DocumentTotals = Readonly<{
+  taxable_paise: Paise
+  cgst_paise: Paise
+  sgst_paise: Paise
+  igst_paise: Paise
+  total_paise: Paise
+}>
+
+export type InvoiceSnapshot = Readonly<{
+  order_display_id: number
+  payment_method: PaymentProvider
+  seller: SellerSnapshot
+  buyer: PartySnapshot
+  /** Only when the goods go somewhere other than the buyer's address. */
+  delivery_address: PartySnapshot | null
+  /** The GST state code of the delivery state. */
+  place_of_supply_code: string
+  supply_type: SupplyType
+  reverse_charge: false
+  lines: readonly InvoiceLine[]
+  shipping: TaxedLine | null
+  totals: DocumentTotals
+}>
+
+const DELIVERY = "Delivery"
+
+export function invoiceSnapshot(source: InvoiceSource): InvoiceSnapshot {
+  const delivery = stateOf(source.shipping_address.province, "the delivery address")
+  const billing = source.billing_address ?? source.shipping_address
+  const buyer = partyOf(billing, stateOf(billing.province, "the billing address"))
+  const sameAddress = source.billing_address === null || sameParty(billing, source.shipping_address)
+
+  // Every line states the rate and supply type its tax lines charged. A line without them, or with
+  // lines no GST supply has, is refused, since the store sells nothing at 0% (rateAndSupplyOf).
+  const taxedItems = source.items.map((item) => ({
+    item,
+    ...rateAndSupplyOf(chargedTaxLines(source.display_id, item.description, item.tax_lines)),
+  }))
+  const shipping = source.shipping && source.shipping.total !== 0 ? source.shipping : null
+  const shippingTax = shipping
+    ? rateAndSupplyOf(chargedTaxLines(source.display_id, "The delivery", shipping.tax_lines))
+    : null
+  const supply = oneSupply([...taxedItems, ...(shippingTax ? [shippingTax] : [])])
+
+  // Each line rounded to paise once. The residual against the order's paise goes on the largest
+  // line, the first of equals.
+  const totals: Paise[] = [
+    ...taxedItems.map(({ item }) => toPaise(item.total)),
+    ...(shipping ? [toPaise(shipping.total)] : []),
+  ]
+  const charged = toPaise(source.total)
+  const residual = charged - totals.reduce((sum, total) => sum + total, 0)
+  // Each rounding moves a line by half a paise at most, and the total by as much again: anything
+  // more is a discount or a charge outside the lines.
+  if (Math.abs(residual) > totals.length) {
+    throw new MedusaError(
+      MedusaError.Types.UNEXPECTED_STATE,
+      `Order ${source.order_id}'s lines do not add up to its total: ${residual} paise apart`
+    )
+  }
+  const largest = totals.indexOf(paise(Math.max(...totals)))
+  totals[largest] = paise(totals[largest]! + residual)
+
+  const lines = taxedItems.map(({ item, rate_bp }, index): InvoiceLine => ({
+    item_id: item.item_id,
+    description: item.description,
+    hsn: item.hsn,
+    quantity: item.quantity,
+    ...splitLine(totals[index]!, rate_bp, supply),
+    included: [...item.included],
+    sku: item.sku,
+    generic_name: item.generic_name,
+    net_quantity: item.net_quantity,
+    mrp_paise: toPaise(item.unit_price),
+  }))
+  const shippingLine: TaxedLine | null =
+    shipping && shippingTax
+      ? {
+          description: DELIVERY,
+          // Delivery follows the goods it carries (a composite supply): the HSN of the piece at
+          // the rate delivery was charged.
+          hsn: principalHsn(taxedItems, shippingTax.rate_bp, source.order_id),
+          quantity: 1,
+          ...splitLine(totals[totals.length - 1]!, shippingTax.rate_bp, supply),
+        }
+      : null
+
+  const all: TaxedLine[] = [...lines, ...(shippingLine ? [shippingLine] : [])]
+  const sum = (key: keyof Omit<DocumentTotals, "total_paise">) =>
+    paise(all.reduce((total, line) => total + line[key], 0))
+
+  return {
+    order_display_id: source.display_id,
+    payment_method: source.payment_method,
+    seller: sellerSnapshot(),
+    buyer,
+    delivery_address: sameAddress ? null : partyOf(source.shipping_address, delivery),
+    place_of_supply_code: delivery.gstCode,
+    supply_type: supply,
+    reverse_charge: false,
+    lines,
+    shipping: shippingLine,
+    totals: {
+      taxable_paise: sum("taxable_paise"),
+      cgst_paise: sum("cgst_paise"),
+      sgst_paise: sum("sgst_paise"),
+      igst_paise: sum("igst_paise"),
+      total_paise: charged,
+    },
+  }
+}
+
+function splitLine(total: Paise, rateBp: RateBp, supply: SupplyType) {
+  const { taxable_paise, cgst_paise, sgst_paise, igst_paise } = splitGstPaise(total, rateBp, supply)
+  return {
+    line_total_paise: total,
+    taxable_paise,
+    rate_bp: rateBp,
+    cgst_paise,
+    sgst_paise,
+    igst_paise,
+  }
+}
+
+/** The one supply type of every line. Lines taxed as two are refused. */
+function oneSupply(lines: readonly Readonly<{ supply: SupplyType }>[]): SupplyType {
+  const [first, ...rest] = lines
+  if (!first || rest.some((line) => line.supply !== first.supply)) {
+    throw new MedusaError(
+      MedusaError.Types.UNEXPECTED_STATE,
+      "The order's lines are taxed under two different supply types"
+    )
+  }
+  return first.supply
+}
+
+/** The HSN of the first piece at delivery's rate. Delivery taxed at no piece's rate is refused. */
+function principalHsn(
+  lines: readonly { item: InvoiceSourceItem; rate_bp: RateBp }[],
+  rateBp: RateBp,
+  orderId: string
+): string {
+  const principal = lines.find((line) => line.rate_bp === rateBp)
+  if (!principal) {
+    throw new MedusaError(
+      MedusaError.Types.UNEXPECTED_STATE,
+      `Order ${orderId}'s delivery was taxed at ${percentFromRateBp(rateBp)}%, the rate of none of its pieces`
+    )
+  }
+  return principal.item.hsn
+}
+
+function stateOf(province: string, where: string): IndianState {
+  const state = findIndianState(province)
+  if (!state)
+    throw new MedusaError(
+      MedusaError.Types.UNEXPECTED_STATE,
+      `The state of ${where} is not an Indian state: ${province}`
+    )
+  return state
+}
+
+/** A party as the shared address lines read it (the recipient, the lines, the phone), with its state's GST code. */
+function partyOf(address: AddressLike, state: IndianState): PartySnapshot {
+  const [name = "", ...rest] = addressLines(address)
+  const phone = rest.pop() ?? ""
+  return {
+    name,
+    address_lines: rest.filter((line) => line !== ""),
+    phone: phone === "" ? null : phone,
+    state_name: state.name,
+    state_code: state.gstCode,
+  }
+}
+
+function sameParty(a: AddressLike, b: AddressLike): boolean {
+  const fields: (keyof AddressLike)[] = [
+    "first_name",
+    "last_name",
+    "address_1",
+    "address_2",
+    "landmark",
+    "city",
+    "province",
+    "postal_code",
+  ]
+  return fields.every((field) => (a[field] ?? "") === (b[field] ?? ""))
+}
+
+function sellerSnapshot(): SellerSnapshot {
+  const address = BUSINESS.registered_address
+  const state = stateOf(address.state_code, "the registered address")
+  return {
+    legal_name: BUSINESS.legal_name,
+    trade_name: BUSINESS.trade_name,
+    gstin: BUSINESS.gstin,
+    address_lines: registeredAddressLines(address),
+    state_name: state.name,
+    state_code: state.gstCode,
+    maker_line: BUSINESS.legal_maker_line,
+    support: {
+      email: BUSINESS.support.email,
+      phone: BUSINESS.support.phone,
+      hours: BUSINESS.support.hours,
+    },
+    grievance_officer: { ...BUSINESS.grievance_officer },
+  }
+}
+
+/**
+ * A line's tax lines, or a refusal the operator can act on when it has none: an order placed
+ * before the store charged GST (ADR 0117) carries no tax lines, and was charged no GST to state.
+ */
+function chargedTaxLines<Line>(
+  displayId: number,
+  what: string,
+  lines: readonly Line[]
+): readonly Line[] {
+  if (lines.length > 0) return lines
+  throw new MedusaError(
+    MedusaError.Types.NOT_ALLOWED,
+    `${what} in order #${displayId} has no tax lines: the order was charged no GST, as one placed before the store charged GST was, so it has no invoice to write`
+  )
+}

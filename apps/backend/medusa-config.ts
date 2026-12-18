@@ -154,6 +154,9 @@ module.exports = defineConfig({
     // The store's own checkout module: the payment attempt and its hold (ADR 0137). It needs no
     // setting either.
     { resolve: "./src/modules/checkout" },
+    // The store's own invoicing module: GST invoices and their numbers (ADR 0140). No setting
+    // either.
+    { resolve: "./src/modules/invoicing" },
     { resolve: "@medusajs/medusa/payment", options: { providers: [cod, ...razorpay] } },
     { resolve: "@medusajs/medusa/tax", options: { providers: [gst] } },
     {
