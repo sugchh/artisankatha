@@ -260,6 +260,9 @@ for (const [width, space] of [
     test.skip(isMobile, "below 768 px the navigation is in the menu")
     await page.setViewportSize({ width, height: 900 })
     await page.goto("/help")
+    // React may swap the row's stand-in links for its streamed ones after the load: a link found
+    // before the swap is gone after it, and its box reads null (lesson 68).
+    await waitForStreamedSections(page)
     const row = (await headerRow(page).boundingBox())!
     const nav = banner(page).getByRole("navigation", { name: "Primary" })
     const cell = (await nav.getByRole("link").first().boundingBox())!
