@@ -28,10 +28,14 @@ const {
   KB,
   PAGES,
   lcpFromSlowedLoad,
+  pagesOfPart,
   slowedUrlOf,
   thirdPartyLine,
   urlOf,
 } = require("./budgets.cjs")
+
+// The part LHCI_PART names, or every row (ADR 0142).
+const pages = pagesOfPart(PAGES, process.env.LHCI_PART)
 
 // The CPU slowdown that makes this host the phone the rows mean, measured by calibrate.mjs just
 // before the runs (the old ADR-128): 4x on the laptop the rows were set on, less on a slower
@@ -44,16 +48,16 @@ if (!(cpuSlowdownMultiplier >= 1)) {
 }
 
 // The pass: simulated unless LHCI_THROTTLING says devtools, and nothing else. The simulated pass
-// loads every row, and the devtools pass each row with `photo` or `streams` at its #slowed
-// address.
+// loads each of the run's rows, and the devtools pass each one with `photo` or `streams` at its
+// #slowed address.
 const throttlingMethod = process.env.LHCI_THROTTLING ?? "simulate"
 if (!["simulate", "devtools"].includes(throttlingMethod)) {
   throw new Error(`LHCI_THROTTLING is ${throttlingMethod}: leave it unset, or set it to devtools`)
 }
 const urls =
   throttlingMethod === "devtools"
-    ? PAGES.filter(lcpFromSlowedLoad).map(slowedUrlOf)
-    : PAGES.map(urlOf)
+    ? pages.filter(lcpFromSlowedLoad).map(slowedUrlOf)
+    : pages.map(urlOf)
 
 const exactly = (url) => `^${url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`
 const median = (maxNumericValue, level = "error") => [
@@ -114,19 +118,19 @@ module.exports = {
             "resource-summary:font:size": median(84 * KB),
           },
         },
-        ...PAGES.map((page) => ({
+        ...pages.map((page) => ({
           matchingUrlPattern: exactly(lcpUrlOf(page)),
           assertions: { "largest-contentful-paint": median(page.lcp ?? 2000, "warn") },
         })),
-        ...PAGES.map((page) => ({
+        ...pages.map((page) => ({
           matchingUrlPattern: exactly(lcpUrlOf(page)),
           assertions: { "largest-contentful-paint": median(past(page.lcp ?? 2000)) },
         })),
-        ...PAGES.map((page) => ({
+        ...pages.map((page) => ({
           matchingUrlPattern: exactly(urlOf(page)),
           assertions: { "total-blocking-time": best(page.tbt ?? 200, "warn") },
         })),
-        ...PAGES.map((page) => ({
+        ...pages.map((page) => ({
           matchingUrlPattern: exactly(urlOf(page)),
           assertions: {
             "total-blocking-time": best(past(page.tbt ?? 200)),

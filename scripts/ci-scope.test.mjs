@@ -125,7 +125,9 @@ test("a page moved out of apps/ counts where it left, so it runs every step", ()
   assert.deepEqual(outputs, { tests: "true", speed: "true" })
 })
 
-test("the workflow reads the two outputs the script writes, and no other", () => {
-  const read = readFileSync(WORKFLOW, "utf8").matchAll(/steps\.scope\.outputs\.(\w+)/g)
-  assert.deepEqual([...new Set([...read].map(([, name]) => name))].sort(), ["speed", "tests"])
+test("the workflow passes on the two outputs the script writes, and its jobs read no other", () => {
+  const workflow = readFileSync(WORKFLOW, "utf8")
+  const names = (pattern) => [...new Set([...workflow.matchAll(pattern)].map(([, name]) => name))]
+  assert.deepEqual(names(/steps\.scope\.outputs\.(\w+)/g).sort(), ["speed", "tests"])
+  assert.deepEqual(names(/needs\.scope\.outputs\.(\w+)/g).sort(), ["speed", "tests"])
 })

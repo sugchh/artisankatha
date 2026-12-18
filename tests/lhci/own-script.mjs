@@ -9,7 +9,7 @@ import budgets from "./budgets.cjs"
 // reports that run.sh's two passes have just written beside it. It also fails a row whose load
 // ended at another address: an account page whose session the backend refused goes to Sign in,
 // and would otherwise pass on that page's numbers.
-const { STOREFRONT_URL, KB, PAGES, urlOf } = budgets
+const { STOREFRONT_URL, KB, PAGES, pagesOfPart, urlOf } = budgets
 const REPORTS = ".lighthouseci"
 
 const kb = (bytes) => `${(bytes / KB).toFixed(1)} KB`
@@ -39,7 +39,7 @@ for (const name of readdirSync(REPORTS).filter((file) => /^lhr-[\d-]+\.json$/.te
 }
 
 let failed = false
-for (const page of PAGES) {
+for (const page of pagesOfPart(PAGES, process.env.LHCI_PART)) {
   const runs = readings.get(urlOf(page))
   if (!runs) throw new Error(`no report for ${page.path}`)
   const elsewhere = endings.get(urlOf(page)).filter((url) => url !== urlOf(page))

@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR 0142
 ---
 
 # The check may run for 60 minutes

@@ -109,6 +109,36 @@ const lcpFromSlowedLoad = (page) => Boolean(page.photo || page.streams)
 /** The address of a page for its load with Chrome slowed. */
 const slowedUrlOf = (page) => `${urlOf(page)}#slowed`
 
+// What a row's loads take on GitHub's runner, from pull request 300's check: its three loads on
+// the estimate about 30 s, and its three with Chrome slowed about 70 s more.
+const SECONDS = { estimate: 30, slowed: 70 }
+
+/** The seconds a row's loads take on GitHub. */
+const secondsOf = (page) => SECONDS.estimate + (lcpFromSlowedLoad(page) ? SECONDS.slowed : 0)
+
+/**
+ * The rows one job loads. GitHub runs the speed budget in parts, each a job with a runner and a
+ * stack of its own, and LHCI_PART names one as "2/4" (ADR 0142). The rows go to the parts one at a
+ * time, the slowest first, each to the part with the fewest seconds so far, so the parts end at
+ * about the same time and a row always lands in the same part. A part keeps the budget's order.
+ * With no part named, every row loads, as on your Mac.
+ */
+function pagesOfPart(pages, named) {
+  if (!named) return pages
+  const [, part, parts] = (/^(\d+)\/(\d+)$/.exec(named) ?? []).map(Number)
+  if (!(part >= 1 && part <= parts)) {
+    throw new Error(`LHCI_PART is ${named}: name one part, such as 2/4, or leave it unset`)
+  }
+  const seconds = Array(parts).fill(0)
+  const partOf = new Map()
+  for (const page of [...pages].sort((a, b) => secondsOf(b) - secondsOf(a))) {
+    const least = seconds.indexOf(Math.min(...seconds))
+    seconds[least] += secondsOf(page)
+    partOf.set(page, least + 1)
+  }
+  return pages.filter((page) => partOf.get(page) === part)
+}
+
 module.exports = {
   STOREFRONT_URL,
   KB,
@@ -120,4 +150,6 @@ module.exports = {
   urlOf,
   lcpFromSlowedLoad,
   slowedUrlOf,
+  secondsOf,
+  pagesOfPart,
 }

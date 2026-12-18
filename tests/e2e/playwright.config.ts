@@ -1,4 +1,4 @@
-import { defineConfig, devices } from "@playwright/test"
+import { defineConfig, devices, type PlaywrightTestProject } from "@playwright/test"
 
 import { OPERATOR } from "./admin-api"
 import { BACKEND, FAKES, KEY_FILE, STOREFRONT } from "./stack/addresses"
@@ -7,6 +7,25 @@ import { BACKEND, FAKES, KEY_FILE, STOREFRONT } from "./stack/addresses"
 // photographs from the backend's /static/ folder only.
 
 const REVALIDATE = "browse/revalidate.spec.ts"
+
+/**
+ * The projects of one run. GitHub runs them in groups, each a job with a stack of its own (ADR
+ * 0142), and E2E_PROJECTS names a job's group, such as "bag revalidate pause". A project then
+ * waits only for the projects of its own group: one in another group runs on another stack, and
+ * changes no catalogue that this one reads. Unset, every project runs, as on your Mac.
+ */
+function projectsOfGroup(projects: PlaywrightTestProject[]) {
+  const names = process.env.E2E_PROJECTS?.split(" ").filter(Boolean) ?? []
+  if (names.length === 0) return projects
+  const unknown = names.filter((name) => !projects.some((project) => project.name === name))
+  if (unknown.length > 0) throw new Error(`E2E_PROJECTS names no project ${unknown.join(", ")}`)
+  return projects
+    .filter((project) => project.name !== undefined && names.includes(project.name))
+    .map((project) => ({
+      ...project,
+      dependencies: project.dependencies?.filter((name) => names.includes(name)),
+    }))
+}
 
 export default defineConfig({
   testDir: ".",
@@ -17,7 +36,7 @@ export default defineConfig({
   reporter: [["list"], ["html", { open: "never" }]],
   use: { trace: "retain-on-failure" },
   // The old store's widths: a phone at 360 px, a laptop at 1,280 px, and Admin at 390 px.
-  projects: [
+  projects: projectsOfGroup([
     {
       name: "phone",
       testMatch: "browse/**/*.spec.ts",
@@ -106,7 +125,7 @@ export default defineConfig({
         viewport: { width: 1280, height: 800 },
       },
     },
-  ],
+  ]),
   // Playwright 1.65.1 starts these in this order, each once the one before answers, and stops
   // all three after the tests. A port that answers already stops the run: close npm run dev first.
   webServer: [
