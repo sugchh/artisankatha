@@ -9,15 +9,16 @@ import { clientIp, shopper } from "./shopper"
 import { PASSING_TOKEN } from "./turnstile"
 
 // Orders as a shopper places them, the way this store's checkout does: a bag moved to the account
-// that signs in, its pieces, its address and its delivery through Medusa's own routes, then a cash
-// order in one request to the store's own route (ADR 0100), or an online payment started on the
-// same route, paid at Razorpay's stand-in and confirmed (ADR 0137). Every call carries the
-// account's token, since Medusa answers a cart that has a customer to that customer alone (ADR
-// 0098).
+// that signs in, its pieces, its address, a promotion code when a suite gives one, and its delivery
+// through Medusa's own routes, then a cash order in one request to the store's own route (ADR
+// 0100), or an online payment started on the same route, paid at Razorpay's stand-in and confirmed
+// (ADR 0137). Every call carries the account's token, since Medusa answers a cart that has a
+// customer to that customer alone (ADR 0098).
 
-/** Where a suite delivers. */
+/** Where a suite delivers: inside the warehouse's state, or across a state line. */
 export const DELIVERIES = {
   "700029": { city: "Kolkata", province: "in-wb" },
+  "400001": { city: "Mumbai", province: "in-mh" },
 } as const
 
 export type DeliveryPin = keyof typeof DELIVERIES
@@ -42,11 +43,15 @@ export type OrderPlacerDeps = Readonly<{
 export type OrderPlacer = ReturnType<typeof orderPlacer>
 
 export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDeps) {
-  /** A bag of the account whose token `owner` carries, delivered to `pin`: its id and total. */
+  /**
+   * A bag of the account whose token `owner` carries, delivered to `pin`, with the promotion `code`
+   * when there is one: its id and total.
+   */
   async function deliveredBag(
     lines: readonly Line[],
     pin: DeliveryPin,
-    owner: Record<string, string>
+    owner: Record<string, string>,
+    code?: string
   ) {
     // A bag from before Sign in, which signing in moves to the account.
     const { data: created } = await api.post("/store/carts", { region_id: regionId }, { headers })
@@ -64,6 +69,18 @@ export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDep
     })
     const addresses = { shipping_address: delivery, billing_address: delivery }
     await api.post(`/store/carts/${cartId}`, addresses, as)
+    if (code) {
+      const applied = await api.post(
+        `/store/carts/${cartId}/promotions`,
+        { promo_codes: [code] },
+        { ...as, validateStatus: () => true }
+      )
+      if (applied.status !== 200) {
+        throw new Error(
+          `The promotion ${code} answered ${applied.status}: ${applied.data?.message}`
+        )
+      }
+    }
     const { data: listing } = await api.get(`/store/shipping-options?cart_id=${cartId}`, as)
     const method = { option_id: listing.shipping_options[0].id }
     const { data: delivered } = await api.post(
@@ -97,17 +114,19 @@ export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDep
     },
 
     /**
-     * An order paid online by the account whose token `owner` carries: Pay pressed on the store's
-     * route, the whole amount paid at the stand-in, and the payment confirmed. Its id, and what
-     * Razorpay charged, in paise.
+     * An order paid online by the account whose token `owner` carries, with the promotion `code`
+     * when there is one: Pay pressed on the store's route, the whole amount paid at the stand-in,
+     * and the payment confirmed. Its id, and in paise what the checkout showed, what the attempt
+     * held and what Razorpay charged.
      */
     async placedPrepaid(
       lines: readonly Line[],
       pin: DeliveryPin,
-      owner: Record<string, string>
-    ): Promise<Readonly<{ order_id: string; charged: number }>> {
+      owner: Record<string, string>,
+      code?: string
+    ): Promise<Readonly<{ order_id: string; shown: number; held: number; charged: number }>> {
       if (!razorpay) throw new Error("orderPlacer pays online only with Razorpay's stand-in")
-      const { cartId, as, total } = await deliveredBag(lines, pin, owner)
+      const { cartId, as, total } = await deliveredBag(lines, pin, owner, code)
       const from = { headers: { ...as.headers, [CLIENT_IP_HEADER]: clientIp() } }
       const body = { provider: "razorpay", total_paise: toPaise(total) }
       const { data: started } = await api.post(
@@ -122,7 +141,12 @@ export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDep
       if (!confirmed.order) {
         throw new Error(`The payment made no order: the attempt is ${confirmed.status}`)
       }
-      return { order_id: confirmed.order.id, charged: paid.amount }
+      return {
+        order_id: confirmed.order.id,
+        shown: toPaise(total),
+        held: Number(started.amount_paise),
+        charged: paid.amount,
+      }
     },
   }
 }

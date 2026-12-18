@@ -2,6 +2,7 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 
 import { config } from "../../config/env"
+import { INVOICING_MODULE } from "../../modules/invoicing"
 import orderNotifications, {
   config as subscriberConfig,
 } from "../../subscribers/order-notifications"
@@ -123,6 +124,8 @@ function standIn({
         data: entity === "order" && order && filters.id === order.id ? [order] : [],
       }),
     },
+    // No order here has an invoice.
+    [INVOICING_MODULE]: { listTaxDocuments: async () => [] },
     [Modules.NOTIFICATION]: {
       createNotifications: async (notification: Record<string, unknown>) => {
         if (failing.includes(String(notification.template))) {

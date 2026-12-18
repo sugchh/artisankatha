@@ -4,6 +4,7 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { setupStore } from "../../src/scripts/setup-store"
+import { issueInvoiceWorkflow } from "../../src/workflows/invoicing/issue-invoice"
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece } from "../helpers/catalog"
 import { reachGoogleFake, signInWithGoogle, type GoogleFake } from "../helpers/google"
@@ -251,10 +252,9 @@ medusaIntegrationTestRunner({
         expect(order.refunds).toEqual([{ amount_paise: 50_000, started_on: today() }])
       })
 
-      it.skip("slice 64: serves an issued invoice to its order's account alone", async () => {
+      it("serves an issued invoice to its order's account alone", async () => {
         const orderId = ashaOrders[2]!
         expect((await view(asha, orderId, "/invoice")).status).toBe(404)
-        // @ts-expect-error slice 64: no invoicing workflow yet
         await issueInvoiceWorkflow(container).run({ input: { order_id: orderId } })
 
         const own = await api.get(`/store/customers/me/orders/${orderId}/invoice`, {

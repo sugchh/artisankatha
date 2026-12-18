@@ -32,6 +32,7 @@ const POSTCODES: Readonly<
   "700029": { city: "Kolkata", state: "West Bengal", etd: [2, 4] },
   "700030": { city: "Kolkata", state: "West Bengal", etd: [2, 4] },
   "110001": { city: "New Delhi", state: "Delhi", etd: [3, 5] },
+  "400001": { city: "Mumbai", state: "Maharashtra", etd: [4, 7] },
   "781001": { city: "Guwahati", state: "Assam", etd: [6, 9], cod: false },
   // Known to the directory, and no courier serves it.
   "794001": { city: "Tura", state: "Meghalaya" },
