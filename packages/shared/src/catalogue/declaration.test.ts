@@ -67,7 +67,7 @@ describe("the declaration's words", () => {
       sku: "Piece code",
     })
     expect(COUNTRY_OF_ORIGIN).toBe("India")
-    expect(TAX_NOTE).toBe("inclusive of taxes")
+    expect(TAX_NOTE).toBe("inclusive of all taxes")
   })
 })
 

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   INDIAN_STATES,
   IndianPin,
+  STATE_CHOICES,
   IsoStateCode,
   findIndianState,
   isIndianPin,
@@ -13,26 +14,30 @@ import {
 } from "./india"
 
 // The old store's india/index.test.ts whole, under the names this store gives the two functions,
-// then the store's own cases. The state table's GST codes and slugs wait for the invoices (slice
-// 64). One line of the old PIN case goes: this store's PIN rule reads the text as it is, and the
-// address rule trims a typed PIN before it asks.
+// then the store's own cases. One line of the old PIN case goes: this store's PIN rule reads the
+// text as it is, and the address rule trims a typed PIN before it asks.
 
 describe("INDIAN_STATES", () => {
-  it.skip("slice 64: lists the 36 states and union territories with unique codes", () => {
+  it("lists the 36 states and union territories with unique codes", () => {
     expect(INDIAN_STATES).toHaveLength(36)
     expect(new Set(INDIAN_STATES.map((s) => s.code)).size).toBe(36)
-    // @ts-expect-error slice 64: the invoices bring each state's GST code
     expect(new Set(INDIAN_STATES.map((s) => s.gstCode)).size).toBe(36)
-    // @ts-expect-error slice 64: as above, with each state's slug
     expect(new Set(INDIAN_STATES.map((s) => s.slug)).size).toBe(36)
   })
 
-  it.skip("slice 64: carries West Bengal as the store's home state", () => {
+  it("carries West Bengal as the store's home state", () => {
     expect(findIndianState("West Bengal")).toMatchObject({
       code: "in-wb",
       gstCode: "19",
       slug: "west-bengal",
     })
+  })
+})
+
+describe("STATE_CHOICES", () => {
+  it("hands a form every state by its code and name alone, in the same order", () => {
+    expect(STATE_CHOICES).toEqual(INDIAN_STATES.map(({ code, name }) => ({ code, name })))
+    expect(Object.keys(STATE_CHOICES[0] ?? {})).toEqual(["code", "name"])
   })
 })
 

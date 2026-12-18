@@ -346,7 +346,7 @@ describe("a piece's page", () => {
     // whose name leads to the policy.
     expect(markup).toContain("<p>Packed and marketed by SPECTRA, ")
     expect(markup).toMatch(
-      /<dt[^>]*>MRP<\/dt><dd[^>]*><span class="[^"]*">₹5,190<\/span> inclusive of taxes<\/dd>/
+      /<dt[^>]*>MRP<\/dt><dd[^>]*><span class="[^"]*">₹5,190<\/span> inclusive of all taxes<\/dd>/
     )
     expect(markup).toMatch(/<a[^>]*href="\/policies\/grievance"[^>]*>/)
     expect(markup).toMatch(/<dt[^>]*>Piece code<\/dt><dd[^>]*>KANTHA-STL-001<\/dd>/)

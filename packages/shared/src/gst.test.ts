@@ -1,31 +1,25 @@
 import { describe, expect, it } from "vitest"
 
 import {
-  // @ts-expect-error slice 64 brings the e-way bill's threshold
   EWAY_BILL_THRESHOLD_PAISE,
   GST_RATE_CLASSES,
   SUPPLY_TYPES,
-  // @ts-expect-error slice 64 brings the e-way bill's threshold
   needsEwayBill,
   gstRateBp,
   gstTaxLines,
   percentFromRateBp,
-  // @ts-expect-error slice 64 brings the invoice's arithmetic
   rateAndSupplyOf,
-  // @ts-expect-error slice 64 brings the invoice's arithmetic
   rateBpFromPercent,
   shippingGstRateBp,
-  // @ts-expect-error slice 64 brings the invoice's arithmetic
   splitGstPaise,
   supplyTypeOf,
   type RateBp,
 } from "./gst"
 import { toPaise, type Paise } from "./money"
 
-// The old store's gst.test.ts (ADR 0117). The rates the table holds are the 56th GST Council's
-// from 22 September 2025: 5% and 18%, no 12% class, and imitation jewellery's 3%, which those
-// changes left alone. The cases of an invoice line's paise, of reading Medusa's tax lines back and
-// of the e-way bill wait for the invoices (slice 64), which bring that arithmetic.
+// The old store's gst.test.ts whole (ADR 0117). The rates the table holds are the 56th GST
+// Council's from 22 September 2025: 5% and 18%, no 12% class, and imitation jewellery's 3%, which
+// those changes left alone.
 const ON_SALE = new Date("2026-10-01T06:30:00Z")
 const bp = (value: number) => value as RateBp
 
@@ -146,7 +140,7 @@ describe("shippingGstRateBp", () => {
 })
 
 describe("splitGstPaise", () => {
-  it.skip("slice 64: rounds a ₹1,499 piece at 5% under a 12.5% promotion as 04 C.8 says", () => {
+  it("rounds a ₹1,499 piece at 5% under a 12.5% promotion as 04 C.8 says", () => {
     // ₹1,499 less 12.5% is ₹1,311.625, charged as 131163 paise (toPaise rounds
     // half up once); the taxable value inside it at 5% is 124917.14, so the
     // tax is 6246 paise, split evenly.
@@ -159,7 +153,7 @@ describe("splitGstPaise", () => {
     })
   })
 
-  it.skip("slice 64: splits a ₹1,299 jewellery set at 3% into 1.5% CGST and 1.5% SGST", () => {
+  it("splits a ₹1,299 jewellery set at 3% into 1.5% CGST and 1.5% SGST", () => {
     // ₹1,299 / 1.03 is ₹1,261.165, so ₹1,261.17 taxable and ₹37.83 tax, which
     // does not halve: SGST takes the odd paisa.
     expect(splitGstPaise(toPaise(1299), bp(300), "intra_state")).toEqual({
@@ -178,7 +172,7 @@ describe("splitGstPaise", () => {
     })
   })
 
-  it.skip("slice 64: puts the whole tax on IGST across a state line", () => {
+  it("puts the whole tax on IGST across a state line", () => {
     expect(splitGstPaise(toPaise("1311.625"), bp(500), "inter_state")).toEqual({
       taxable_paise: 124917,
       tax_paise: 6246,
@@ -188,7 +182,7 @@ describe("splitGstPaise", () => {
     })
   })
 
-  it.skip("slice 64: gives SGST the odd paisa when the tax does not halve", () => {
+  it("gives SGST the odd paisa when the tax does not halve", () => {
     expect(splitGstPaise(toPaise("1.05"), bp(500), "intra_state")).toMatchObject({
       taxable_paise: 100,
       tax_paise: 5,
@@ -204,7 +198,7 @@ describe("splitGstPaise", () => {
     })
   })
 
-  it.skip("slice 64: carries a zero-rated line through untouched", () => {
+  it("carries a zero-rated line through untouched", () => {
     expect(splitGstPaise(toPaise(80), bp(0), "inter_state")).toEqual({
       taxable_paise: 8000,
       tax_paise: 0,
@@ -214,12 +208,12 @@ describe("splitGstPaise", () => {
     })
   })
 
-  it.skip("slice 64: refuses an amount that is not whole, non-negative paise", () => {
+  it("refuses an amount that is not whole, non-negative paise", () => {
     expect(() => splitGstPaise(131162.5 as never, bp(500), "intra_state")).toThrow(/paise/)
     expect(() => splitGstPaise(-100 as never, bp(500), "intra_state")).toThrow(/negative paise/)
   })
 
-  it.skip("slice 64: sums exactly for any line total, rate and supply type", () => {
+  it("sums exactly for any line total, rate and supply type", () => {
     // A seeded generator keeps the run reproducible without a new dependency.
     let seed = 20260926
     const next = (max: number) => {
@@ -247,7 +241,7 @@ describe("splitGstPaise", () => {
 })
 
 describe("rateBpFromPercent and percentFromRateBp", () => {
-  it.skip("slice 64: reads Medusa's percentage as basis points and writes it back, exactly for every half rate", () => {
+  it("reads Medusa's percentage as basis points and writes it back, exactly for every half rate", () => {
     expect(rateBpFromPercent(2.5)).toBe(250)
     expect(rateBpFromPercent(9)).toBe(900)
     expect(rateBpFromPercent(18)).toBe(1800)
@@ -255,13 +249,13 @@ describe("rateBpFromPercent and percentFromRateBp", () => {
     expect(percentFromRateBp(bp(1800))).toBe(18)
   })
 
-  it.skip("slice 64: lands a percentage carrying float noise on its basis points", () => {
+  it("lands a percentage carrying float noise on its basis points", () => {
     expect(rateBpFromPercent(0.1 + 0.2)).toBe(30)
   })
 })
 
 describe("rateAndSupplyOf", () => {
-  it.skip("slice 64: reads back the rate and the supply type every pair of tax lines was written with", () => {
+  it("reads back the rate and the supply type every pair of tax lines was written with", () => {
     for (const rate of [bp(300), bp(500), bp(1800)]) {
       for (const supply of SUPPLY_TYPES) {
         expect(rateAndSupplyOf(gstTaxLines(rate, supply))).toEqual({ rate_bp: rate, supply })
@@ -269,7 +263,7 @@ describe("rateAndSupplyOf", () => {
     }
   })
 
-  it.skip("slice 64: refuses tax lines no GST supply has: none, both kinds, unequal halves or an unknown code", () => {
+  it("refuses tax lines no GST supply has: none, both kinds, unequal halves or an unknown code", () => {
     const line = (code: string, rate: number) => ({ code, rate_bp: bp(rate) })
     expect(() => rateAndSupplyOf([])).toThrow(RangeError)
     expect(() =>
@@ -281,26 +275,10 @@ describe("rateAndSupplyOf", () => {
 })
 
 describe("needsEwayBill", () => {
-  it.skip("slice 64: stops a consignment of ₹50,000 or more, and lets one paisa less through", () => {
+  it("stops a consignment of ₹50,000 or more, and lets one paisa less through", () => {
     expect(EWAY_BILL_THRESHOLD_PAISE).toBe(5_000_000)
     expect(needsEwayBill(5_000_000 as Paise)).toBe(true)
     expect(needsEwayBill(7_500_000 as Paise)).toBe(true)
     expect(needsEwayBill(4_999_999 as Paise)).toBe(false)
-  })
-})
-
-// The store's own cases for what the waiting ones covered and the provider reads now.
-describe("percentFromRateBp", () => {
-  it("writes basis points as the percentage Medusa's tax lines keep", () => {
-    expect(percentFromRateBp(bp(150))).toBe(1.5)
-    expect(percentFromRateBp(bp(250))).toBe(2.5)
-    expect(percentFromRateBp(bp(1800))).toBe(18)
-  })
-})
-
-describe("gstRateBp for a price that isn't whole, non-negative paise", () => {
-  it("refuses it, as no piece is sold so", () => {
-    expect(() => gstRateBp("apparel_threshold", 131162.5 as never, ON_SALE)).toThrow(/paise/)
-    expect(() => gstRateBp("apparel_threshold", -100 as never, ON_SALE)).toThrow(/negative paise/)
   })
 })
