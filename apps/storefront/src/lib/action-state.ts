@@ -96,6 +96,17 @@ export const failedPress = (_payload: unknown, failure: GuardFailure) =>
 
 type FormAction<State, Payload> = (state: Awaited<State>, payload: Payload) => Promise<State>
 
+/**
+ * The guard's code for an error a call of a server function met before any answer: the server no
+ * longer has the function, or the request got no answer. Null for every other error, a redirect's
+ * included.
+ */
+export function guardCodeOf(error: unknown): GuardCode | null {
+  if (unstable_isUnrecognizedActionError(error)) return "stale_action"
+  if (error instanceof TypeError) return "connection_failed"
+  return null
+}
+
 /** The action, answering `onFailure(payload, failure)` when the server no longer has it or the request gets no answer. */
 export function guardAction<State, Payload>(
   action: FormAction<State, Payload>,
@@ -105,16 +116,9 @@ export function guardAction<State, Payload>(
     try {
       return await action(state, payload)
     } catch (error) {
-      if (unstable_isUnrecognizedActionError(error)) {
-        return onFailure(payload, { code: "stale_action", message: STALE_ACTION_MESSAGE })
-      }
-      if (error instanceof TypeError) {
-        return onFailure(payload, {
-          code: "connection_failed",
-          message: GUARD_NOTICES.connection_failed.message,
-        })
-      }
-      throw error
+      const code = guardCodeOf(error)
+      if (code === null) throw error
+      return onFailure(payload, { code, message: GUARD_NOTICES[code].message })
     }
   }
 }

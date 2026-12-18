@@ -1,6 +1,7 @@
 "use server"
 
 import {
+  attemptMaySettle,
   customerMessage,
   isIndianPin,
   toPaise,
@@ -40,6 +41,7 @@ import {
   type AddressChoice,
   type DeliveryLookupAnswer,
 } from "@/lib/checkout"
+import { orderPagePath } from "@/lib/confirming"
 import { confirmAttempt, startAttempt } from "@/lib/data/attempt"
 import { readCheckout } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
@@ -206,7 +208,7 @@ async function deliver(cartId: string, option_id: string, as: Bearer) {
 /** The bag is an order now: this browser forgets the cart, and the order's page opens. */
 async function openOrder(orderId: string): Promise<never> {
   await clearCartId()
-  redirect(`/order/confirmed/${orderId}`)
+  redirect(orderPagePath(orderId))
 }
 
 /** A start of the bag's attempt: the attempt, or what the shopper reads for a refusal. */
@@ -377,28 +379,29 @@ type Unsettled = "changed" | "unconfirmed"
 
 /**
  * Confirms an attempt's payment, which the backend checks with Razorpay before it makes the order,
- * and opens the order. Comes back when there is none: "changed" when the attempt can't take the
- * payment, as when the bag changed or the pieces went to someone else after the hold ran out;
- * "unconfirmed" when it hasn't settled yet.
+ * and opens the order. Comes back when there is none: "unconfirmed" while the payment may still
+ * become an order, which the checkout follows on the payment-confirming page; "changed" when the
+ * attempt can't take it, as when the bag changed or a piece went to another shopper while the
+ * shopper paid, and the payment is refunded (ADR 0138). The page decides by the same shared rule.
  */
 async function confirm(attemptId: string, body: PaymentAttemptConfirmBody): Promise<Unsettled> {
   const token = await readSessionToken()
-  // Without the token the backend answers the shopper's attempt to nobody, as a bag that changed.
-  if (!token) return "changed"
+  // The payment-confirming page asks for the sign-in again, and then follows the attempt.
+  if (!token) return "unconfirmed"
   let confirmed: PaymentAttemptDTO
   try {
     confirmed = await confirmAttempt(attemptId, body, bearer({ token }))
   } catch (error) {
-    // The shopper has paid, so a confirm that fails never reads as a failed payment: Razorpay's
-    // webhook settles a payment that Razorpay holds all the same (ADR 0103).
+    // The shopper has paid, so a confirm that fails never reads as a failed payment: the job that
+    // finishes late payments settles one that Razorpay holds all the same (ADR 0138). A session
+    // Medusa no longer takes is asked for again on the payment-confirming page.
     reportFailure("checkout_confirm_failed", error)
-    return isUnauthorized(error) ? "changed" : "unconfirmed"
+    return "unconfirmed"
   }
   // On time, or late with the pieces still free: the order (ADR 0137).
   if (confirmed.order) await openOrder(confirmed.order.id)
-  const settling = confirmed.status === "active" || confirmed.status === "settling"
-  // Otherwise the attempt can't become an order, and its payment waits for its refund (slice 62).
-  return settling ? "unconfirmed" : "changed"
+  // Holding, settling, or past its deadline with a late payment still able to reach it.
+  return attemptMaySettle(confirmed) ? "unconfirmed" : "changed"
 }
 
 /** After the window: confirms the payment Razorpay handed back, with the fields it signed. */
@@ -407,25 +410,4 @@ export async function finishPayment(attemptId: unknown, sent: unknown): Promise<
   // The browser can send anything, so the id is checked before it goes into a path.
   if (!claim || typeof attemptId !== "string" || !isMedusaId(attemptId, "pa")) return "unconfirmed"
   return confirm(attemptId, claim)
-}
-
-/**
- * What a press of Check payment answers when it opens no order: where the payment stands, or the
- * guard's notice, with the attempt it checked, so the next press checks the same one.
- */
-export type CheckState =
-  | Readonly<{ ok: false; code: Unsettled; attempt: string }>
-  | Readonly<{ ok: false; code: GuardCode; message: string; attempt: string }>
-  | null
-
-/**
- * Check payment: a payment that its confirm left unsettled is asked about again, with no fields,
- * and the backend settles the same attempt on Razorpay's own record of its order, as often as it is
- * asked. A plain form posts the attempt's id alone. Slice 61's payment-confirming page, which
- * follows the attempt by itself, replaces this press.
- */
-export async function checkPayment(_previous: CheckState, formData: FormData): Promise<CheckState> {
-  const attempt = field(formData, "attempt_id")
-  if (!isMedusaId(attempt, "pa")) return { ok: false, code: "unconfirmed", attempt }
-  return { ok: false, code: await confirm(attempt, {}), attempt }
 }
