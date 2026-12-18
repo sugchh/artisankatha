@@ -40,8 +40,8 @@ import {
 //
 // The old store's order.test.ts whole. The order's page came with the account's (ADR 0136), and
 // with it the help section, a line's words there, the placed line, WhatsApp, the stage's word and
-// the invoice's line. The parcel's way waits for Create shipment (65) and the reviews for slice 73,
-// as their cases say (ADR 0011). Before an invoice exists the line says when it comes, where the
+// the invoice's line; the parcel's way came with Create shipment (ADR 0141). The reviews wait for
+// slice 73, as their case says (ADR 0011). Before an invoice exists the line says when it comes, where the
 // old said "Not issued yet.", and a cancelled order with none says why (the owner's words, ADR
 // 0140).
 
@@ -136,7 +136,7 @@ describe("timelineSteps", () => {
 })
 
 describe("timelineSteps on the way", () => {
-  it.skip("slice 65: dates packed and on its way from the fulfilment, and carries the tracking page, the AWB and the courier's last scan on the way", () => {
+  it("dates packed and on its way from the fulfilment, and carries the tracking page, the AWB and the courier's last scan on the way", () => {
     const steps = timelineSteps(shippedOrderView())
     expect(steps.map(({ name, detail, state }) => [name, detail, state])).toEqual([
       ["Placed", `Saturday 3${NBSP}October`, "done"],
@@ -144,7 +144,6 @@ describe("timelineSteps on the way", () => {
       ["On its way", `Monday 5${NBSP}October`, "done"],
       ["At your door", `Expected 7 to 11${NBSP}October`, "current"],
     ])
-    // @ts-expect-error slice 65 brings the parcel's way on a step
     expect(steps.map((step) => step.tracking)).toEqual([
       null,
       null,
@@ -157,18 +156,16 @@ describe("timelineSteps on the way", () => {
     ])
   })
 
-  it.skip("slice 65: carries the tracking page from the moment the parcel is booked, before any scan, and none before that", () => {
-    // @ts-expect-error slice 65 brings the parcel's way on a step
+  it("carries the tracking page from the moment the parcel is booked, before any scan, and none before that", () => {
     expect(timelineSteps(packedOrderView())[2]!.tracking).toEqual({
       url: "https://shiprocket.co/tracking/123456789012",
       awb: "AWB 123456789012",
       courierStatus: null,
     })
-    // @ts-expect-error slice 65 brings the parcel's way on a step
     expect(timelineSteps(prepaid).every((step) => step.tracking === null)).toBe(true)
   })
 
-  it.skip("slice 65: reads a parcel delivered without a courier scan as on its way all the same, undated", () => {
+  it("reads a parcel delivered without a courier scan as on its way all the same, undated", () => {
     const steps = timelineSteps(
       deliveredOrderView({
         steps: deliveredOrderView().steps.map((step) =>
