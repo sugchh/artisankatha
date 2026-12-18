@@ -1,0 +1,159 @@
+import { attemptEnding, reconcileAction, type ReconcileSource } from "../reconcile"
+
+// The seam is the pure rule over one attempt row and the clock (04 D.4
+// `reconcile-payment-attempts`; 03 §3.7): which run visits an attempt (two
+// tiers on `last_reconciled_at`), what the visit does (settle, re-read or
+// re-drive a refund, or only close it), and how a visit ends an attempt the
+// settle left without a payment (lapsed at its deadline, abandoned after 24
+// hours with no payment at all, or after 72 hours).
+
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const now = new Date("2026-10-03T12:00:00.000Z")
+const ago = (ms: number) => new Date(now.getTime() - ms)
+
+function attempt(overrides: Partial<ReconcileSource> = {}): ReconcileSource {
+  return {
+    status: "active",
+    end_reason: null,
+    provider: "razorpay",
+    created_at: ago(5 * MINUTE),
+    expires_at: new Date(now.getTime() + 5 * MINUTE),
+    last_reconciled_at: null,
+    refund_id: null,
+    ...overrides,
+  }
+}
+
+describe("reconcileAction", () => {
+  it("leaves an attempt younger than two minutes to the shopper's own confirm", () => {
+    expect(reconcileAction(attempt({ created_at: ago(119_000) }), now)).toBeNull()
+    expect(reconcileAction(attempt({ created_at: ago(2 * MINUTE) }), now)).toBe("settle")
+  })
+
+  it("settles an active, settling or expired attempt on every run of its first thirty minutes", () => {
+    const recently = { last_reconciled_at: ago(2 * MINUTE) }
+    expect(reconcileAction(attempt(recently), now)).toBe("settle")
+    expect(reconcileAction(attempt({ ...recently, status: "settling" }), now)).toBe("settle")
+    expect(
+      reconcileAction(
+        attempt({ ...recently, status: "expired", end_reason: "superseded", expires_at: ago(1) }),
+        now
+      )
+    ).toBe("settle")
+    expect(
+      reconcileAction(attempt({ ...recently, created_at: ago(29 * MINUTE + 59_000) }), now)
+    ).toBe("settle")
+  })
+
+  it("visits an older attempt once an hour, counted from its last visit", () => {
+    const old = { created_at: ago(3 * HOUR), status: "expired", end_reason: "lapsed" } as const
+    expect(reconcileAction(attempt({ ...old, expires_at: ago(2 * HOUR) }), now)).toBe("settle")
+    expect(
+      reconcileAction(
+        attempt({ ...old, expires_at: ago(2 * HOUR), last_reconciled_at: ago(59 * MINUTE) }),
+        now
+      )
+    ).toBeNull()
+    expect(
+      reconcileAction(
+        attempt({ ...old, expires_at: ago(2 * HOUR), last_reconciled_at: ago(HOUR) }),
+        now
+      )
+    ).toBe("settle")
+  })
+
+  it("only closes an expired attempt whose settle window of 72 hours has passed", () => {
+    const stale = attempt({
+      status: "expired",
+      end_reason: "lapsed",
+      created_at: ago(73 * HOUR),
+      expires_at: ago(72 * HOUR + 1),
+    })
+    expect(reconcileAction(stale, now)).toBe("close")
+    // An active or settling attempt that far behind is the operator's, from
+    // the Sentry errors its 72 hours raised.
+    expect(reconcileAction({ ...stale, status: "settling", end_reason: null }, now)).toBeNull()
+  })
+
+  it("never visits an abandoned, converted, refunded or failed refund attempt again", () => {
+    expect(reconcileAction(attempt({ status: "expired", end_reason: "abandoned" }), now)).toBeNull()
+    for (const status of ["converted", "refunded", "refund_failed"] as const) {
+      expect(reconcileAction(attempt({ status }), now)).toBeNull()
+    }
+  })
+
+  it("re-reads a pending refund Razorpay has answered, and re-drives one it never got, on the same tiers", () => {
+    const pending = { status: "refund_pending", refund_id: "rfnd_1" } as const
+    expect(reconcileAction(attempt(pending), now)).toBe("refresh_refund")
+    expect(reconcileAction(attempt({ ...pending, refund_id: null }), now)).toBe("redrive_refund")
+    // A refund at normal speed takes 5 to 7 working days: it is re-read
+    // hourly past the 72 hours, until Razorpay says processed or failed.
+    const days = { ...pending, created_at: ago(9 * 24 * HOUR), expires_at: ago(9 * 24 * HOUR) }
+    expect(reconcileAction(attempt({ ...days, last_reconciled_at: ago(HOUR) }), now)).toBe(
+      "refresh_refund"
+    )
+    expect(
+      reconcileAction(attempt({ ...days, last_reconciled_at: ago(10 * MINUTE) }), now)
+    ).toBeNull()
+  })
+})
+
+describe("attemptEnding", () => {
+  it("lapses an active attempt whose deadline passed with no payment, and only then", () => {
+    expect(attemptEnding(attempt({ expires_at: ago(1) }), now, true)).toEqual({
+      status: "expired",
+      end_reason: "lapsed",
+    })
+    expect(attemptEnding(attempt({ expires_at: now }), now, true)).toEqual({
+      status: "expired",
+      end_reason: "lapsed",
+    })
+    expect(attemptEnding(attempt(), now, true)).toBeNull()
+    expect(attemptEnding(attempt({ status: "settling", expires_at: ago(1) }), now, true)).toBeNull()
+  })
+
+  it("abandons an expired attempt 24 hours on when its Razorpay order has no payment at all", () => {
+    const lapsed = attempt({ status: "expired", end_reason: "lapsed" })
+    expect(attemptEnding({ ...lapsed, expires_at: ago(24 * HOUR + 1) }, now, false)).toEqual({
+      status: "expired",
+      end_reason: "abandoned",
+    })
+    expect(attemptEnding({ ...lapsed, expires_at: ago(24 * HOUR + 1) }, now, true)).toBeNull()
+    expect(attemptEnding({ ...lapsed, expires_at: ago(23 * HOUR) }, now, false)).toBeNull()
+    // Razorpay could not be asked: nothing is decided on a guess.
+    expect(attemptEnding({ ...lapsed, expires_at: ago(25 * HOUR) }, now, "unavailable")).toBeNull()
+  })
+
+  it("abandons any expired attempt once its 72 hours have passed, whatever Razorpay holds", () => {
+    const superseded = attempt({
+      status: "expired",
+      end_reason: "superseded",
+      expires_at: ago(72 * HOUR + 1),
+    })
+    for (const paid of [true, false, "unavailable"] as const) {
+      expect(attemptEnding(superseded, now, paid)).toEqual({
+        status: "expired",
+        end_reason: "abandoned",
+      })
+    }
+    expect(attemptEnding({ ...superseded, end_reason: "abandoned" }, now, false)).toBeNull()
+  })
+
+  it("gives up a cash-on-delivery attempt still holding, whose placement stopped before its order existed", () => {
+    // No money moved (04 D.5, COD placement): the reconciler never places
+    // an order the shopper did not see go through.
+    for (const status of ["active", "settling"] as const) {
+      expect(attemptEnding(attempt({ provider: "cod", status }), now, false)).toEqual({
+        status: "expired",
+        end_reason: "abandoned",
+      })
+    }
+  })
+
+  it("leaves every other status as it is", () => {
+    for (const status of ["converted", "refund_pending", "refunded", "refund_failed"] as const) {
+      expect(attemptEnding(attempt({ status, expires_at: ago(80 * HOUR) }), now, false)).toBeNull()
+    }
+  })
+})

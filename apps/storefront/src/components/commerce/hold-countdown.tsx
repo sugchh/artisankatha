@@ -19,6 +19,8 @@ import { HOLD_BAR, HOLD_WARNINGS, secondsUntil, type PaymentHold } from "@/lib/p
 // The count starts from the seconds the server answered with, read on its own clock, and runs on
 // the browser's clock from the moment the answer arrived, so a phone whose clock is wrong still
 // counts the hold the backend keeps. Each answer, the same attempt's included, starts it again.
+// Once the window hands back a payment the count stops where it is: the bar stays, so nothing
+// moves under Pay, and no warning comes while the store confirms (ADR 0138).
 
 /** The sentence with the clock time, which Pay names as its description while the hold runs. */
 export const HOLD_SENTENCE_ID = "hold-sentence"
@@ -28,6 +30,8 @@ export type HoldCountdownProps = Readonly<{
   attempt: Pick<PaymentHold, "seconds_left" | "hold">
   /** Called once the count reaches nought, so the form may say the hold has run out. */
   onLapse?: () => void
+  /** The shopper has paid: the count stops where it is. */
+  stopped?: boolean
 }>
 
 /** The seconds left as the bar shows them, in minutes and seconds: "9:42". */
@@ -123,7 +127,7 @@ const findSlot = () => document.getElementById(HOLD_BAR_SLOT)
 const noSlot = () => null
 
 /** The hold's count: the bar in the page's slot, and the words at Pay. */
-export function HoldCountdown({ attempt, onLapse }: HoldCountdownProps) {
+export function HoldCountdown({ attempt, onLapse, stopped = false }: HoldCountdownProps) {
   // The count shown is the server's until the clock is first read, and again for each new answer
   // until its clock is.
   const [clock, setClock] = useState({ attempt, left: attempt.seconds_left })
@@ -137,6 +141,7 @@ export function HoldCountdown({ attempt, onLapse }: HoldCountdownProps) {
   const fixed = useRef<Readonly<{ attempt: typeof attempt; deadline: number }>>(null)
 
   useEffect(() => {
+    if (stopped) return
     if (fixed.current?.attempt !== attempt) {
       fixed.current = { attempt, deadline: Date.now() + attempt.seconds_left * 1000 }
     }
@@ -167,7 +172,7 @@ export function HoldCountdown({ attempt, onLapse }: HoldCountdownProps) {
     const timer = window.setInterval(step, 1000)
     document.addEventListener("visibilitychange", onShown)
     return stop
-  }, [attempt])
+  }, [attempt, stopped])
 
   return (
     <>

@@ -77,10 +77,8 @@ jest.setTimeout(300_000)
 // shopper's own session says whose cart it is (ADR 0098): no cart header, and every call about a
 // bag carries its account's token, so `bag` keeps each bag's caller. The start's body carries the
 // total the page shows. The attempt's order is `{ id }`, and the order's link comes with slice 68.
-// The attempt's read route comes with the payment-confirming page (slice 61), so a case that read
-// it compares the stored attempt's answer instead, and the bare-id case asks the confirm route.
-// The scheduled reconciler (slice 62) isn't there to hold off. A cash refusal answers its own
-// code, as the store's cash rule names it (ADR 0100).
+// The bare-id case asks the confirm route too, which answers the same account alone. A cash
+// refusal answers its own code, as the store's cash rule names it (ADR 0100).
 
 const KOLKATA = "700029"
 const KOLKATA_NEXT_DOOR = "700030"
@@ -263,9 +261,12 @@ medusaIntegrationTestRunner({
         })
         return attemptAnswer(result.attempt)
       }
-      // The attempt as its routes answer it.
-      const answerOf = async (attemptId: string) =>
-        PaymentAttemptResponse.parse(attemptAnswer(await row(attemptId)))
+      // The attempt as its read route answers the bag's own account.
+      const read = (attemptId: string, cartId: string) =>
+        api.get(`/store/payment-attempts/${attemptId}`, {
+          headers: { ...as(cartId).headers, [CLIENT_IP_HEADER]: clientIp() },
+          validateStatus: () => true,
+        })
       const confirm = (attemptId: string, caller: Caller) =>
         api.post(
           `/store/payment-attempts/${attemptId}/confirm`,
@@ -286,8 +287,11 @@ medusaIntegrationTestRunner({
       const row = async (attemptId: string) =>
         (await checkout.listPaymentAttempts({ id: attemptId }))[0]!
       const settle = async (attemptId: string) =>
-        (await settlePaymentAttemptWorkflow(container).run({ input: { attempt_id: attemptId } }))
-          .result.attempt
+        (
+          await settlePaymentAttemptWorkflow(container).run({
+            input: { attempt_id: attemptId, place_cod_order: true },
+          })
+        ).result.attempt
       const cartOf = async (cartId: string) =>
         (
           await container.resolve(ContainerRegistrationKeys.QUERY).graph({
@@ -425,7 +429,9 @@ medusaIntegrationTestRunner({
         })
         expect(reservations).toEqual([])
 
-        expect(await answerOf(attempt.attempt_id)).toEqual(attempt)
+        const { status, data } = await read(attempt.attempt_id, cartId)
+        expect(status).toBe(200)
+        expect(PaymentAttemptResponse.parse(data)).toEqual(attempt)
       })
 
       it("returns the same attempt with the same deadline on a repeated start, and a fresh one once the deadline passed", async () => {
@@ -797,6 +803,17 @@ medusaIntegrationTestRunner({
         expect(await checkout.listPaymentAttempts({ cart_id: cartId })).toEqual([])
 
         const attempt = await started(cartId)
+        expect((await read(attempt.attempt_id, other)).status).toBe(404)
+        expect(
+          (
+            await api.get(`/store/payment-attempts/${attempt.attempt_id}`, {
+              headers,
+              validateStatus: () => true,
+            })
+          ).status
+        ).toBe(404)
+        expect((await read("pa_missing", cartId)).status).toBe(404)
+        expect((await read(attempt.attempt_id, cartId)).status).toBe(200)
         expect((await confirm(attempt.attempt_id, as(other))).status).toBe(404)
         expect((await confirm(attempt.attempt_id, { headers })).status).toBe(404)
         expect((await confirm("pa_missing", as(cartId))).status).toBe(404)
@@ -934,7 +951,8 @@ medusaIntegrationTestRunner({
           status: "converted",
           order_id: settled.order_id,
         })
-        expect(await answerOf(attempt.attempt_id)).toMatchObject({
+        const { data } = await read(attempt.attempt_id, cartId)
+        expect(PaymentAttemptResponse.parse(data)).toMatchObject({
           status: "converted",
           order: { id: order?.order_id },
         })
@@ -1097,7 +1115,8 @@ medusaIntegrationTestRunner({
         expect(await availability([stole.variant_id])).toEqual([
           { variant_id: stole.variant_id, state: "in_stock", available_quantity: 1 },
         ])
-        expect(await answerOf(attempt.attempt_id)).toMatchObject({
+        const { data } = await read(attempt.attempt_id, cartId)
+        expect(PaymentAttemptResponse.parse(data)).toMatchObject({
           status: "expired",
           end_reason: "abandoned",
           order: null,
@@ -1244,7 +1263,8 @@ medusaIntegrationTestRunner({
         expect(await availability([stole.variant_id])).toEqual([
           { variant_id: stole.variant_id, state: "sold_out", available_quantity: 0 },
         ])
-        expect(await answerOf(placement.attempt_id)).toEqual(placement)
+        const { data } = await read(placement.attempt_id, cartId)
+        expect(PaymentAttemptResponse.parse(data)).toEqual(placement)
       })
 
       it("answers a placement pressed twice, at once or again later, with the one order", async () => {

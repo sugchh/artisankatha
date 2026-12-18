@@ -73,6 +73,7 @@ const refusal = (code: ErrorCode) =>
 /** The attempt the backend answers a start of Pay with: ten minutes from 09:02 UTC. */
 const attempt = {
   attempt_id: ATTEMPT_ID,
+  cart_id: CART_ID,
   provider: "razorpay",
   status: "active",
   end_reason: null,

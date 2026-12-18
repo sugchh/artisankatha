@@ -18,18 +18,29 @@ type Refund = {
   id: string
   payment_id: string
   amount: number
-  receipt: string
-  status: "processed"
+  receipt: string | null
+  notes: Record<string, string>
+  speed_requested: string
+  status: "pending" | "processed" | "failed"
   acquirer_data: { arn: string | null }
 }
+/**
+ * What Razorpay does with the refunds of an order's payments: takes each `pending` and has
+ * processed it, with the bank's ARN, by the next read (`processed`, the default) or failed it
+ * (`failed`), or refuses every one (`refused`).
+ */
+export type RefundMode = "processed" | "failed" | "refused"
+type Answer = Readonly<{ status: number; json: object }>
 
 /** What a webhook delivery is: its bytes as Razorpay signed them, and its headers. */
 export type Delivery = Readonly<{ body: string; headers: Record<string, string> }>
 
 /**
  * A Razorpay for the tests. It answers the store's requests in place of the network, and it
- * remembers each one. A request for any other address fails the test, but for the security check's
- * calls and a Google sign-in's, which go on to the fake Cloudflare and the fake Google.
+ * remembers each one. A test can have it fail or refuse an order's refunds, or go down for an
+ * order's payments, as the old store's fake did (ADR 0138). A request for any other address fails
+ * the test, but for the security check's calls and a Google sign-in's, which go on to the fake
+ * Cloudflare and the fake Google.
  */
 export function standInRazorpay() {
   const orders: Order[] = []
@@ -37,6 +48,8 @@ export function standInRazorpay() {
   let refunds: Refund[] = []
   let meanwhile: (() => Promise<void>) | null = null
   const asked: { call: string; body: Record<string, unknown> }[] = []
+  const refundModes = new Map<string, RefundMode>()
+  const outages = new Map<string, { after: number }>()
 
   function newOrder({ amount, receipt, notes }: Record<string, unknown>): Order {
     const id = `order_Test${orders.length + 1}`
@@ -45,30 +58,82 @@ export function standInRazorpay() {
     return orders[orders.length - 1]
   }
 
-  function newRefund(payment_id: string, { amount, receipt }: Record<string, unknown>): Refund {
-    const id = `rfnd_Test${refunds.length + 1}`
-    const refund = { id, payment_id, amount: Number(amount), receipt: String(receipt) }
-    refunds.push({ ...refund, status: "processed", acquirer_data: { arn: null } })
+  function newRefund(payment_id: string, body: Record<string, unknown>): Refund {
+    refunds.push({
+      id: `rfnd_Test${refunds.length + 1}`,
+      payment_id,
+      amount: Number(body.amount),
+      receipt: typeof body.receipt === "string" ? body.receipt : null,
+      notes: (body.notes ?? {}) as Record<string, string>,
+      speed_requested: typeof body.speed === "string" ? body.speed : "normal",
+      status: "pending",
+      acquirer_data: { arn: null },
+    })
     return refunds[refunds.length - 1]
   }
 
-  function answer(call: string, body: Record<string, unknown>): object | null {
-    if (call === "POST /orders") return newOrder(body)
+  const orderOf = (paymentId: string) => payments.find(({ id }) => id === paymentId)?.order_id ?? ""
+
+  // Razorpay processes a refund after answering it pending, or fails it in the order's `failed`
+  // mode, by the time anyone reads it again.
+  function settled(refund: Refund): Refund {
+    if (refund.status !== "pending") return refund
+    if (refundModes.get(orderOf(refund.payment_id)) === "failed") {
+      refund.status = "failed"
+    } else {
+      refund.status = "processed"
+      refund.acquirer_data = { arn: `${Date.now()}`.padStart(14, "7") }
+    }
+    return refund
+  }
+
+  // Whether a read of the order's payments, or of their refunds, meets Razorpay down: answered as
+  // usual while the outage's `after` lasts, then refused with 503 until the order is back up.
+  function down(orderId: string): boolean {
+    const outage = outages.get(orderId)
+    if (!outage) return false
+    if (outage.after === 0) return true
+    outage.after -= 1
+    return false
+  }
+
+  const ok = (json: object): Answer => ({ status: 200, json })
+  const refused = (description?: string): Answer => ({
+    status: 400,
+    json: { error: { code: "BAD_REQUEST_ERROR", ...(description && { description }) } },
+  })
+  const unavailable: Answer = { status: 503, json: { error: { code: "SERVER_ERROR" } } }
+
+  function answer(call: string, body: Record<string, unknown>): Answer {
+    if (call === "POST /orders") return ok(newOrder(body))
     const [method, what, id, detail] = call.split(/ \/|\//)
-    if (what === "orders" && detail === "payments") return { items: payments }
-    if (what === "orders") return orders.find((order) => order.id === id) ?? null
+    if (what === "orders" && detail === "payments") {
+      return down(id) ? unavailable : ok({ items: payments })
+    }
+    if (what === "orders") {
+      const order = orders.find((made) => made.id === id)
+      return order ? ok(order) : refused()
+    }
     const payment = payments.find((made) => made.id === id)
-    if (!payment) return null
-    if (detail === "refunds") return { items: refunds.filter((made) => made.payment_id === id) }
-    if (detail === "refund") return newRefund(payment.id, body)
-    if (method === "POST" && detail === "capture")
-      return Object.assign(payment, { status: "captured" })
-    return payment
+    if (!payment) return refused()
+    if (detail === "refunds") {
+      if (down(payment.order_id ?? "")) return unavailable
+      return ok({ items: refunds.filter((made) => made.payment_id === id).map(settled) })
+    }
+    if (detail === "refund") {
+      return refundModes.get(payment.order_id ?? "") === "refused"
+        ? refused("Refund could not be processed. Please try again later")
+        : ok(newRefund(payment.id, body))
+    }
+    if (method === "POST" && detail === "capture") {
+      return ok(Object.assign(payment, { status: "captured" }))
+    }
+    return ok(payment)
   }
 
   // The security check's calls go on to the fake Cloudflare that the HTTP tests start (ADR 0135),
-  // and a Google sign-in's to the fake Google beside it, where helpers/google.ts sends them (ADR
-  // 0134).
+  // and a Google sign-in's to the fake Google beside it, where helpers/google.ts sends them
+  // (ADR 0134).
   const passOn = globalThis.fetch
   const cloudflare = process.env.TURNSTILE_API_BASE_URL
   const fakes = cloudflare ? [cloudflare, new URL("/google/", cloudflare).href] : []
@@ -84,10 +149,8 @@ export function standInRazorpay() {
       meanwhile = null
       await race()
     }
-    const found = answer(call, body)
-    return Response.json(found ?? { error: { code: "BAD_REQUEST_ERROR" } }, {
-      status: found ? 200 : 400,
-    })
+    const { status, json } = answer(call, body)
+    return Response.json(json, { status })
   }
 
   return {
@@ -145,6 +208,22 @@ export function standInRazorpay() {
     meanwhile(act: () => Promise<void>) {
       meanwhile = act
     },
+    /** What Razorpay does with the refunds of the order's payments from now on. */
+    refundMode(orderId: string, mode: RefundMode) {
+      refundModes.set(orderId, mode)
+    },
+    /**
+     * Razorpay down for the order's payments and their refunds once `after` more of those reads
+     * have been answered, or back up. A read the store asks again after a failure counts too.
+     */
+    outage(orderId: string, reads: "down" | "up", after = 0) {
+      if (reads === "down") outages.set(orderId, { after })
+      else outages.delete(orderId)
+    },
+    /** The refunds of the order's payments, as Razorpay holds them now. */
+    refundsOf(orderId: string): readonly Refund[] {
+      return refunds.filter((refund) => orderOf(refund.payment_id) === orderId)
+    },
     /** A new shopper: no order, no payment, and nothing asked. */
     reset() {
       orders.length = 0
@@ -152,6 +231,8 @@ export function standInRazorpay() {
       refunds = []
       meanwhile = null
       asked.length = 0
+      refundModes.clear()
+      outages.clear()
     },
   }
 }

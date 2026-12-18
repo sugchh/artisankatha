@@ -5,19 +5,21 @@ import {
   type PaymentAttemptConfirmBody,
   type PaymentAttemptDTO,
 } from "@artisankatha/shared"
+import { cache } from "react"
 
-import type { Bearer } from "@/lib/data/session"
-import { clientIpHeaders, storePath } from "@/lib/medusa/request"
+import { sessionHeaders, type Bearer } from "@/lib/data/session"
+import { clientIpHeaders, isMedusaId, isNotFound, readStore, storePath } from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
 
-// The payment attempt's two routes as the storefront server calls them (ADR 0137): the start, which
-// holds the bag's pieces and opens Razorpay's order, or places a cash order in the same request
-// (ADR 0100); and the confirm, which settles a payment Razorpay's window handed back. A cart with a
-// customer answers that customer's token alone (ADR 0098), so each call carries the shopper's
-// session, as every cart call does, and the shopper's address, which the backend's limits on
-// presses count by (ADR 0091). Each answer is read with the shared contract. Neither call takes the
-// reads' deadline: the backend would go on holding or settling while the shopper read that it
-// failed.
+// The payment attempt's three routes as the storefront server calls them (ADR 0137, ADR 0138): the
+// start, which holds the bag's pieces and opens Razorpay's order, or places a cash order in the same
+// request (ADR 0100); the confirm, which settles a payment Razorpay's window handed back; and the
+// read, which the payment-confirming page and its poll make. A cart with a customer answers that
+// customer's token alone (ADR 0098), and so does an attempt, so each call carries the shopper's
+// session, as every cart call does, and the shopper's address, which the backend's limits count by
+// (ADR 0091). Each answer is read with the shared contract. Neither write takes the reads'
+// deadline: the backend would go on holding or settling while the shopper read that it failed. The
+// read goes through readStore, so it does.
 
 /**
  * Starts the bag's attempt, or answers the one that stands for the same bag, address and way to pay,
@@ -54,3 +56,25 @@ export async function confirmAttempt(
   )
   return PaymentAttemptResponse.parse(answer)
 }
+
+/**
+ * The attempt as its own shopper may read it, or null: when it isn't theirs or doesn't exist, when
+ * nobody is signed in, or for an id that can't be an attempt's, which asks the backend nothing.
+ * React's cache keeps one read for a render, by the id, so the payment-confirming page and its
+ * tab's title share it, a failure included; a route handler reads afresh.
+ */
+export const readAttempt = cache(async (attemptId: string): Promise<PaymentAttemptDTO | null> => {
+  if (!isMedusaId(attemptId, "pa")) return null
+  const as = await sessionHeaders()
+  if (!as) return null
+  try {
+    const path = storePath`/store/payment-attempts/${attemptId}`
+    return await readStore(PaymentAttemptResponse, path, undefined, {
+      ...as,
+      ...(await clientIpHeaders()),
+    })
+  } catch (error) {
+    if (isNotFound(error)) return null
+    throw error
+  }
+})

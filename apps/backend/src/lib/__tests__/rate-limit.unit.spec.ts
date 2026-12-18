@@ -66,6 +66,7 @@ describe("RATE_LIMITS", () => {
       "payment_attempt_start:ip": { limit: 30, windowMs: 600_000 },
       "payment_attempt_confirm:attempt": { limit: 20, windowMs: 600_000 },
       "payment_attempt_confirm:ip": { limit: 60, windowMs: 600_000 },
+      "payment_attempt_read:ip": { limit: 240, windowMs: 600_000 },
       "pincode_lookup:ip": { limit: 120, windowMs: 60_000 },
       "sign_in:ip": { limit: 5, windowMs: 900_000 },
       "sign_in:email": { limit: 5, windowMs: 900_000 },

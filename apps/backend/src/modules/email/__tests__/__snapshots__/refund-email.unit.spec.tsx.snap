@@ -1,0 +1,361 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`payment-refunded-unavailable is sent by its name, and keeps its whole email when the reason is bag_changed: html 1`] = `
+"<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en-IN">
+  <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta content="text/html; charset=UTF-8" http-equiv="Content-Type" />
+    <meta name="x-apple-disable-message-reformatting" />
+    <meta
+      name="format-detection"
+      content="telephone=no, date=no, address=no, email=no" />
+    <meta name="color-scheme" content="light" />
+    <meta name="supported-color-schemes" content="light" />
+    <title>
+      Your bag changed while you paid, so we&#x27;re refunding ₹1,349.
+    </title>
+    <style>
+      @media (max-width: 480px) { .frame { padding: 32px 16px !important; } } a[x-apple-data-detectors] { color: inherit !important; text-decoration: none !important; }
+    </style>
+  </head>
+  <body lang="en-IN" dir="ltr" style="background-color:#FFFBF4;margin:0">
+    <!--$--><!--html--><!--head-->
+    <div
+      style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0"
+      data-skip-in-text="true">
+      Your bag changed while you paid, so we&#x27;re refunding ₹1,349.
+      <div>
+         ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿
+      </div>
+    </div>
+    <!--body-->
+    <table
+      border="0"
+      width="100%"
+      cellpadding="0"
+      cellspacing="0"
+      role="presentation"
+      align="center">
+      <tbody>
+        <tr>
+          <td
+            dir="ltr"
+            lang="en-IN"
+            style='margin:0;background-color:#FFFBF4;color:#221C16;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;font-size:16px;line-height:25px;overflow-wrap:anywhere;word-break:break-word'>
+            <table
+              align="center"
+              width="100%"
+              border="0"
+              cellpadding="0"
+              cellspacing="0"
+              role="presentation"
+              style="max-width:600px">
+              <tbody>
+                <tr style="width:100%">
+                  <td>
+                    <table
+                      role="presentation"
+                      width="100%"
+                      border="0"
+                      cellpadding="0"
+                      cellspacing="0">
+                      <tbody>
+                        <tr>
+                          <td class="frame" style="padding:40px 32px">
+                            <table
+                              align="center"
+                              width="100%"
+                              border="0"
+                              cellpadding="0"
+                              cellspacing="0"
+                              role="presentation">
+                              <tbody>
+                                <tr>
+                                  <td>
+                                    <table
+                                      align="center"
+                                      width="100%"
+                                      border="0"
+                                      cellpadding="0"
+                                      cellspacing="0"
+                                      role="presentation">
+                                      <tbody style="width:100%">
+                                        <tr style="width:100%">
+                                          <td
+                                            data-id="__react-email-column"
+                                            style="width:50px;vertical-align:middle">
+                                            <img
+                                              alt=""
+                                              height="40"
+                                              src="https://artisankatha.example/email/mark.png"
+                                              style="display:block;outline:none;border:none;text-decoration:none"
+                                              width="40" />
+                                          </td>
+                                          <td
+                                            data-id="__react-email-column"
+                                            style="vertical-align:middle">
+                                            <p
+                                              style='font-size:20px;line-height:25px;margin:0;color:#221C16;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;font-weight:700;letter-spacing:-0.01em;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0'>
+                                              artisankatha
+                                            </p>
+                                          </td>
+                                        </tr>
+                                      </tbody>
+                                    </table>
+                                  </td>
+                                </tr>
+                              </tbody>
+                            </table>
+                            <h1
+                              style='margin:32px 0 12px;color:#221C16;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;font-size:30px;line-height:33px;letter-spacing:-0.02em;font-weight:700'>
+                              Your bag changed while you paid
+                            </h1>
+                            <p
+                              style="font-size:16px;line-height:25px;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+                              Asha, your bag or its delivery details changed
+                              while you were paying, so the ₹1,349 you paid no
+                              longer matched them. We&#x27;re sorry.
+                            </p>
+                            <p
+                              style="font-size:16px;line-height:25px;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+                              We&#x27;ve started a
+                              <!-- -->₹1,349<!-- -->
+                              refund, back to the account you paid from. It
+                              should reach you within
+                              <!-- -->5 to 7 working days<!-- -->, often sooner.
+                            </p>
+                            <p
+                              style="font-size:16px;line-height:25px;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+                              Your bag is as you left it. To order what&#x27;s
+                              in it now, open it and press Pay again.
+                            </p>
+                            <p
+                              style="font-size:16px;line-height:25px;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+                              <a
+                                href="https://artisankatha.example/bag"
+                                style="color:#2F5D3A;text-decoration-line:none;text-decoration:underline"
+                                target="_blank"
+                                >Open your bag</a
+                              >
+                            </p>
+                            <hr
+                              style="width:100%;border:none;border-color:transparent;border-top:1px solid #E4D5BC;margin:40px 0 24px" />
+                            <p
+                              style="font-size:14px;line-height:20px;margin:0;color:#6B6157;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+                              Questions? Reply to this email or WhatsApp us on<!-- -->
+                              <a
+                                href="https://wa.me/919876543210"
+                                style="color:#2F5D3A;text-decoration-line:none;text-decoration:underline;white-space:nowrap"
+                                target="_blank"
+                                >+91 98765 43210</a
+                              >,
+                              <!-- -->8 am to 8 pm IST, every day<!-- -->.
+                            </p>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <!--/$-->
+  </body>
+</html>
+"
+`;
+
+exports[`payment-refunded-unavailable is sent by its name, and keeps its whole email when the reason is bag_changed: text 1`] = `
+"artisankatha
+
+
+Your bag changed while you paid
+
+Asha, your bag or its delivery details changed while you were paying, so the ₹1,349 you paid no longer matched them. We're sorry.
+
+We've started a ₹1,349 refund, back to the account you paid from. It should reach you within 5 to 7 working days, often sooner.
+
+Your bag is as you left it. To order what's in it now, open it and press Pay again.
+
+Open your bag https://artisankatha.example/bag
+
+----------------------------------------
+
+Questions? Reply to this email or WhatsApp us on +91 98765 43210 https://wa.me/919876543210, 8 am to 8 pm IST, every day."
+`;
+
+exports[`payment-refunded-unavailable is sent by its name, and keeps its whole email when the reason is unavailable: html 1`] = `
+"<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en-IN">
+  <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta content="text/html; charset=UTF-8" http-equiv="Content-Type" />
+    <meta name="x-apple-disable-message-reformatting" />
+    <meta
+      name="format-detection"
+      content="telephone=no, date=no, address=no, email=no" />
+    <meta name="color-scheme" content="light" />
+    <meta name="supported-color-schemes" content="light" />
+    <title>
+      We couldn&#x27;t secure your piece, so we&#x27;re refunding ₹1,349.
+    </title>
+    <style>
+      @media (max-width: 480px) { .frame { padding: 32px 16px !important; } } a[x-apple-data-detectors] { color: inherit !important; text-decoration: none !important; }
+    </style>
+  </head>
+  <body lang="en-IN" dir="ltr" style="background-color:#FFFBF4;margin:0">
+    <!--$--><!--html--><!--head-->
+    <div
+      style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0"
+      data-skip-in-text="true">
+      We couldn&#x27;t secure your piece, so we&#x27;re refunding ₹1,349.
+      <div>
+         ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿
+      </div>
+    </div>
+    <!--body-->
+    <table
+      border="0"
+      width="100%"
+      cellpadding="0"
+      cellspacing="0"
+      role="presentation"
+      align="center">
+      <tbody>
+        <tr>
+          <td
+            dir="ltr"
+            lang="en-IN"
+            style='margin:0;background-color:#FFFBF4;color:#221C16;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;font-size:16px;line-height:25px;overflow-wrap:anywhere;word-break:break-word'>
+            <table
+              align="center"
+              width="100%"
+              border="0"
+              cellpadding="0"
+              cellspacing="0"
+              role="presentation"
+              style="max-width:600px">
+              <tbody>
+                <tr style="width:100%">
+                  <td>
+                    <table
+                      role="presentation"
+                      width="100%"
+                      border="0"
+                      cellpadding="0"
+                      cellspacing="0">
+                      <tbody>
+                        <tr>
+                          <td class="frame" style="padding:40px 32px">
+                            <table
+                              align="center"
+                              width="100%"
+                              border="0"
+                              cellpadding="0"
+                              cellspacing="0"
+                              role="presentation">
+                              <tbody>
+                                <tr>
+                                  <td>
+                                    <table
+                                      align="center"
+                                      width="100%"
+                                      border="0"
+                                      cellpadding="0"
+                                      cellspacing="0"
+                                      role="presentation">
+                                      <tbody style="width:100%">
+                                        <tr style="width:100%">
+                                          <td
+                                            data-id="__react-email-column"
+                                            style="width:50px;vertical-align:middle">
+                                            <img
+                                              alt=""
+                                              height="40"
+                                              src="https://artisankatha.example/email/mark.png"
+                                              style="display:block;outline:none;border:none;text-decoration:none"
+                                              width="40" />
+                                          </td>
+                                          <td
+                                            data-id="__react-email-column"
+                                            style="vertical-align:middle">
+                                            <p
+                                              style='font-size:20px;line-height:25px;margin:0;color:#221C16;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;font-weight:700;letter-spacing:-0.01em;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0'>
+                                              artisankatha
+                                            </p>
+                                          </td>
+                                        </tr>
+                                      </tbody>
+                                    </table>
+                                  </td>
+                                </tr>
+                              </tbody>
+                            </table>
+                            <h1
+                              style='margin:32px 0 12px;color:#221C16;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;font-size:30px;line-height:33px;letter-spacing:-0.02em;font-weight:700'>
+                              We couldn&#x27;t secure your piece
+                            </h1>
+                            <p
+                              style="font-size:16px;line-height:25px;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+                              Asha, your payment of ₹1,349 arrived after the
+                              piece was no longer available, so we couldn&#x27;t
+                              make it an order. We&#x27;re sorry.
+                            </p>
+                            <p
+                              style="font-size:16px;line-height:25px;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+                              We&#x27;ve started a
+                              <!-- -->₹1,349<!-- -->
+                              refund, back to the account you paid from. It
+                              should reach you within
+                              <!-- -->5 to 7 working days<!-- -->, often sooner.
+                            </p>
+                            <hr
+                              style="width:100%;border:none;border-color:transparent;border-top:1px solid #E4D5BC;margin:40px 0 24px" />
+                            <p
+                              style="font-size:14px;line-height:20px;margin:0;color:#6B6157;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+                              Questions? Reply to this email or WhatsApp us on<!-- -->
+                              <a
+                                href="https://wa.me/919876543210"
+                                style="color:#2F5D3A;text-decoration-line:none;text-decoration:underline;white-space:nowrap"
+                                target="_blank"
+                                >+91 98765 43210</a
+                              >,
+                              <!-- -->8 am to 8 pm IST, every day<!-- -->.
+                            </p>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <!--/$-->
+  </body>
+</html>
+"
+`;
+
+exports[`payment-refunded-unavailable is sent by its name, and keeps its whole email when the reason is unavailable: text 1`] = `
+"artisankatha
+
+
+We couldn't secure your piece
+
+Asha, your payment of ₹1,349 arrived after the piece was no longer available, so we couldn't make it an order. We're sorry.
+
+We've started a ₹1,349 refund, back to the account you paid from. It should reach you within 5 to 7 working days, often sooner.
+
+----------------------------------------
+
+Questions? Reply to this email or WhatsApp us on +91 98765 43210 https://wa.me/919876543210, 8 am to 8 pm IST, every day."
+`;

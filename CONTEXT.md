@@ -190,6 +190,30 @@ _Avoid_: COD in copy, pay later
 Whether a bag is offered cash on delivery before the shopper's details are saved: the business record offers it, every piece allows it, the total is within the ceiling and the courier collects cash at the PIN code. The phone is checked when the order is placed, not here, since the delivery check runs while the shopper is still typing it. Before any PIN code is known, the bag's own part of it (the record, the pieces and the ceiling) is what the bag and the checkout say.
 _Avoid_: COD eligibility for the delivery check's answer, COD check
 
+**Payment attempt**:
+One press of Pay, or one cash order, for exact bag contents, amount, delivery address and way to pay. It carries the payment hold and ends as an order, expired, or refunded.
+_Avoid_: Checkout session, payment intent, transaction
+
+**Payment hold**:
+A claim of 10 minutes on the pieces a payment attempt pays for, which other shoppers read as Temporarily reserved until it is paid, runs out or is replaced; a hold for short. A bag alone never holds anything.
+_Avoid_: Reservation, timer, sold stock while a payment is open
+
+**Late payment**:
+A payment that arrives after its hold ran out. It becomes an order if the pieces are still free; otherwise it is refunded.
+_Avoid_: Failed payment, orphan payment
+
+**Unhonoured payment**:
+A payment that reached the store but can't become the order it paid for: the bag, its address or the way to pay changed while the shopper paid, or the pieces were gone when it arrived. It is refunded in full under its attempt's one receipt, and the shopper's account gets an email that says which.
+_Avoid_: Failed payment, rejected payment, late refund (a late payment is only one kind)
+
+**Reconciler**:
+The store's own job, every two minutes, that finishes what the shopper's browser and Razorpay left undone: it turns paid attempts nobody confirmed into orders or refunds, ends holds whose time ran out, and follows each refund until Razorpay has made it.
+_Avoid_: Cron, payment sync, payment scan
+
+**Payment-confirming page**:
+The page that waits while a payment has reached the store but isn't an order yet: it says the payment is being confirmed, opens the order by itself once there is one, and never calls the payment failed. When the payment can't become an order, it says it is being refunded.
+_Avoid_: Processing screen, payment failed
+
 **Customer account**:
 A shopper's registered identity. The checkout needs one, and browsing and the bag don't. Every order belongs to the account that placed it.
 _Avoid_: User, login, profile

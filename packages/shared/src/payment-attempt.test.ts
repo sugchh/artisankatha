@@ -5,12 +5,14 @@ import {
   ATTEMPT_END_REASONS,
   PAYMENT_ATTEMPT_STATUSES,
   PAYMENT_HOLD_MINUTES,
+  REFUND_STATUSES,
+  REFUND_WORKING_DAYS,
   SETTLEABLE_STATUSES,
   attemptMaySettle,
 } from "./payment-attempt"
 
 // The old payment-attempt.test.ts. Its case for the ways of paying's names stays with the
-// storefront's lib/payment.ts, which names them, and its refund window comes with slice 62.
+// storefront's lib/payment.ts, which names them.
 describe("the payment attempt's vocabulary", () => {
   it("holds the pieces for ten minutes (04 binding fact 7)", () => {
     expect(PAYMENT_HOLD_MINUTES).toBe(10)
@@ -45,5 +47,15 @@ describe("which attempts a payment can still settle", () => {
     for (const status of ["converted", "refund_pending", "refunded", "refund_failed"] as const) {
       expect(attemptMaySettle({ status, end_reason: null })).toBe(false)
     }
+  })
+})
+
+describe("how long a refund takes", () => {
+  it("states the banks' window for a refund at normal speed", () => {
+    expect(REFUND_WORKING_DAYS).toBe("5 to 7 working days")
+  })
+
+  it("records a refund in Razorpay's own three statuses", () => {
+    expect([...REFUND_STATUSES]).toEqual(["pending", "processed", "failed"])
   })
 })

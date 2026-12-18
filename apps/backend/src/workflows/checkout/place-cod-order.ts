@@ -50,7 +50,7 @@ const settleCodAttemptStep = createStep(
   "settle-cod-attempt",
   async ({ attempt_id }: Readonly<{ attempt_id: string }>, { container }) => {
     const { result } = await settlePaymentAttemptWorkflow(container).run({
-      input: { attempt_id },
+      input: { attempt_id, place_cod_order: true },
     })
     if (result.attempt.status !== "converted") {
       throw result.refusal

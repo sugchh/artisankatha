@@ -52,3 +52,13 @@ process.env.STOREFRONT_INTERNAL_URL = "http://127.0.0.1:9"
 // writes to a real bucket (ADR 0115). A blank value wouldn't hold: Medusa's loadEnv fills it from
 // .env.
 process.env.FILE_STORAGE = "local"
+
+// The booted backend never runs the job that finishes late payments on its schedule here
+// (ADR 0138): a suite moves the clock, and the job would settle, lapse or refund its attempts
+// between two lines of a test. Medusa loads the job with require, which this stand-in answers: a
+// job of the same name that does nothing. reconcile.spec.ts runs the job's own run itself.
+jest.mock("../src/jobs/reconcile-payment-attempts", () => ({
+  __esModule: true,
+  default: async () => {},
+  config: { name: "reconcile-payment-attempts", schedule: "*/2 * * * *" },
+}))

@@ -2,6 +2,7 @@ import {
   ATTEMPT_END_REASONS,
   PAYMENT_ATTEMPT_STATUSES,
   PAYMENT_PROVIDERS,
+  REFUND_STATUSES,
 } from "@artisankatha/shared"
 import { model } from "@medusajs/framework/utils"
 
@@ -9,7 +10,9 @@ import { model } from "@medusajs/framework/utils"
 // pay (ADR 0137). The hold is the row itself: `hold_lines` names the stock the attempt holds while
 // it is `active` or `settling` and `expires_at` is ahead, and every check of stock subtracts the
 // live rows of other carts. Medusa reserves stock only when the order is made. Money is whole
-// paise. The refund of a payment the store can't honour gets its columns with slice 62.
+// paise. The refund of a payment the store can't honour is four columns, one to one with the
+// attempt: settle writes the refund's receipt when it can't honour a payment, the refund step writes
+// Razorpay's answer, and the job that finishes late payments writes the time of its last visit.
 const PaymentAttempt = model
   .define(
     { name: "PaymentAttempt", tableName: "payment_attempt" },
@@ -34,12 +37,19 @@ const PaymentAttempt = model
       late: model.boolean().default(false),
       last_error: model.text().nullable(),
       settled_at: model.dateTime().nullable(),
+      last_reconciled_at: model.dateTime().nullable(),
+      /** `late_<attempt id>`: the one receipt a refund of this attempt ever carries. */
+      refund_receipt: model.text().nullable(),
+      refund_id: model.text().nullable(),
+      refund_status: model.enum([...REFUND_STATUSES]).nullable(),
+      utr_or_arn: model.text().nullable(),
     }
   )
   .indexes([
     { on: ["status", "expires_at"], where: "deleted_at IS NULL" },
     { on: ["cart_id"], where: "deleted_at IS NULL" },
     { on: ["razorpay_order_id"], unique: true, where: "deleted_at IS NULL" },
+    { on: ["refund_receipt"], unique: true, where: "deleted_at IS NULL" },
   ])
 
 export default PaymentAttempt

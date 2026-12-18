@@ -55,9 +55,12 @@ export type RazorpayCheckoutOptions = z.output<typeof RazorpayCheckoutOptions>
 
 // `expires_at` is the backend's own deadline, which no browser clock, reload or second press moves;
 // `amount_paise` is the one amount charged; `late` marks an attempt whose payment came after its
-// deadline and took its pieces again; `order` is set once the attempt became an order.
+// deadline and took its pieces again; `order` is set once the attempt became an order. `cart_id` names
+// the bag the attempt was for, so the storefront clears its cart cookie only when that bag became the
+// order (ADR 0138).
 export const PaymentAttemptResponse = z.object({
   attempt_id: z.string().min(1),
+  cart_id: z.string().min(1),
   provider: z.enum(PAYMENT_PROVIDERS),
   status: z.enum(PAYMENT_ATTEMPT_STATUSES),
   end_reason: z.enum(ATTEMPT_END_REASONS).nullable(),

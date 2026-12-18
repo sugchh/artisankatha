@@ -50,10 +50,13 @@ export const completeCartForAttemptStep = createStep(
       return new StepResponse<CompletionResult>({ ok: false, unhonoured: true, code })
     }
     const message = typeof failure.message === "string" ? failure.message : "The order wasn't made"
-    // A completion that failed for a reason no refusal names is the operator's to look at.
+    // A completion that failed for a reason no refusal names is the operator's to look at: the
+    // line names the attempt, whose `last_error` holds Medusa's words, which a log line never
+    // carries, since they can quote a stored value (ADR 0138).
     if (!code) {
-      const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
-      logger.error(`settle_failed attempt_id=${plan.attempt_id}: ${message}`)
+      container
+        .resolve(ContainerRegistrationKeys.LOGGER)
+        .error(`settle_failed attempt_id=${plan.attempt_id}`)
     }
     return new StepResponse<CompletionResult>({ ok: false, unhonoured: false, message, code })
   }

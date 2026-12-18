@@ -13,18 +13,24 @@ const AMOUNT =
  * The order summary (DESIGN.md, Order summary): a khadi panel with a transparent edge that forced
  * colours paint, 1 px jute rules between its rows, every amount at the right in Bricolage 700 with
  * tabular figures, and the total, when there is one, in the Price role. An order's refunds follow
- * the total, a row each, so a refund never lowers it (ADR 0101). What follows the sums comes as
- * children.
+ * the total, a row each, so a refund never lowers it (ADR 0101). A page may name the panel its own
+ * way, as the payment-confirming page's "Your bag" (ADR 0138), and list the pieces above the sums.
+ * What follows the sums comes as children.
  */
 export function OrderSummary({
   rows,
   total,
   refunds = [],
+  title = "Order summary",
+  lines,
   children,
 }: {
   rows: readonly SummaryRow[]
   total: SummaryRow | null
   refunds?: readonly SummaryRow[]
+  title?: string
+  /** The pieces, above the sums. */
+  lines?: ReactNode
   children?: ReactNode
 }) {
   return (
@@ -33,8 +39,9 @@ export function OrderSummary({
       className="rounded-md border border-transparent bg-khadi p-6"
     >
       <h2 id="order-summary-heading" className="text-h3">
-        Order summary
+        {title}
       </h2>
+      {lines}
       <dl className="mt-4 divide-y-1 divide-jute">
         {rows.map((row) => (
           <div key={row.label} className={ROW}>

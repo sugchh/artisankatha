@@ -41,7 +41,7 @@ describe("settle's outcome", () => {
           undefined,
           AT
         )
-      ).toEqual({ columns: null, refusal: null })
+      ).toEqual({ columns: null, refusal: null, refund: false })
     }
   })
 
@@ -57,14 +57,16 @@ describe("settle's outcome", () => {
     expect(settleOutcome(own, undefined, undefined, AT)).toEqual({
       columns: { id: "pa_01", status: "converted", order_id: "order_01", settled_at: AT },
       refusal: null,
+      refund: false,
     })
     expect(settleOutcome(plan("cod"), undefined, completed, AT)).toEqual({
       columns: { id: "pa_01", status: "converted", order_id: "order_02", settled_at: AT },
       refusal: null,
+      refund: false,
     })
   })
 
-  it("sends a payment it can't honour to its refund, and gives a cash attempt up, with the reason as the refusal", () => {
+  it("refunds a payment it can't honour, and gives a cash attempt up, with the reason as the refusal", () => {
     const superseded: SettlePlan = {
       outcome: "unhonoured",
       attempt_id: "pa_01",
@@ -75,18 +77,22 @@ describe("settle's outcome", () => {
     const taken: ReacquireResult = { ok: false, reason: "temporarily_reserved" }
     const refusedByHook: CompletionResult = { ok: false, unhonoured: true, code: "attempt_expired" }
 
+    // The refund's obligation is written before any money moves, with its one receipt.
     expect(settleOutcome(superseded, undefined, undefined, AT)).toEqual({
       columns: {
         id: "pa_01",
         status: "refund_pending",
         last_error: "attempt_superseded",
         razorpay_payment_id: "pay_01",
+        refund_receipt: "late_pa_01",
       },
       refusal: "attempt_superseded",
+      refund: true,
     })
     expect(settleOutcome(plan("razorpay", true), taken, undefined, AT)).toMatchObject({
       columns: { status: "refund_pending", last_error: "temporarily_reserved" },
       refusal: "temporarily_reserved",
+      refund: true,
     })
     expect(settleOutcome(plan("cod", true), taken, undefined, AT)).toEqual({
       columns: {
@@ -96,10 +102,12 @@ describe("settle's outcome", () => {
         last_error: "temporarily_reserved",
       },
       refusal: "temporarily_reserved",
+      refund: false,
     })
     expect(settleOutcome(plan("razorpay"), undefined, refusedByHook, AT)).toMatchObject({
       columns: { status: "refund_pending", last_error: "attempt_expired" },
       refusal: "attempt_expired",
+      refund: true,
     })
   })
 
@@ -109,14 +117,17 @@ describe("settle's outcome", () => {
     ).toEqual({
       columns: { id: "pa_01", last_error: "Razorpay is unavailable" },
       refusal: null,
+      refund: false,
     })
     expect(settleOutcome(plan("cod"), undefined, failed("Paused", "ordering_paused"), AT)).toEqual({
       columns: { id: "pa_01", status: "expired", end_reason: "abandoned", last_error: "Paused" },
       refusal: "ordering_paused",
+      refund: false,
     })
     expect(settleOutcome(plan("cod"), undefined, failed("No session"), AT)).toMatchObject({
       columns: { status: "expired", end_reason: "abandoned", last_error: "No session" },
       refusal: null,
+      refund: false,
     })
   })
 })

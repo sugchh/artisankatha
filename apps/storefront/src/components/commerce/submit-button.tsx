@@ -16,11 +16,6 @@ type Props = Omit<ComponentProps<"button">, "type"> & {
    * as Pay while the store confirms a payment. Given, it alone decides.
    */
   busy?: boolean
-  /**
-   * While its form is on its way the button stays focusable, turned off by aria-disabled, so the
-   * focus stays on it. Its form then ignores a press itself.
-   */
-  focusable?: boolean
 }
 
 // The label and its progressive form share one grid cell, the one not shown hidden, so the button
@@ -30,14 +25,7 @@ type Props = Omit<ComponentProps<"button">, "type"> & {
 const FORM_CELL = "inline-flex items-center justify-center gap-2 [grid-area:1/1]"
 
 /** A form's submit button that takes one press: while the form is on its way, it is turned off. */
-export function SubmitButton({
-  disabled,
-  waiting,
-  busy,
-  focusable = false,
-  children,
-  ...button
-}: Props) {
+export function SubmitButton({ disabled, waiting, busy, children, ...button }: Props) {
   // True from the press until the server has answered. Only a browser knows that.
   const { pending } = useFormStatus()
   const shown = busy ?? pending
@@ -45,8 +33,7 @@ export function SubmitButton({
   return (
     <button
       type="submit"
-      disabled={(pending && !focusable) || disabled}
-      aria-disabled={(pending && focusable) || undefined}
+      disabled={pending || disabled}
       aria-busy={(waiting !== undefined && shown) || undefined}
       {...button}
     >

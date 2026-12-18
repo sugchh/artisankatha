@@ -127,6 +127,10 @@
   --default-transition-timing-function: var(--ease-out);
   /* The bag's toast rises 8 px and fades in over 200 ms (DESIGN.md, Toast). */
   --animate-toast-in: toast-in 200ms var(--ease-out);
+  /* Each of the payment-confirming page's three dots fades to a quarter and back over 1.2 s, at an
+     even pace as the spinner turns (DESIGN.md, Confirming now). Opacity only, and the one loop, so
+     reduced motion keeps it. */
+  --animate-confirming-dot: confirming-dot 600ms linear infinite alternate;
 }
 
 /* A keyframe animation, not a transition: the toast's frame is in the page before it shows, so
@@ -142,6 +146,12 @@
     from {
       opacity: 0;
     }
+  }
+}
+
+@keyframes confirming-dot {
+  from {
+    opacity: 0.25;
   }
 }
 

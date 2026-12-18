@@ -83,20 +83,6 @@ describe("the submit button while the page waits for something else", () => {
     expect(markup).toMatch(/<svg data-slot="spinner".*?<\/svg>Confirming payment<\/span>/)
   })
 
-  // Check payment at the checkout keeps the focus while its form is on its way.
-  it("stays focusable while its form is on its way, turned off by aria-disabled", () => {
-    status.pending = true
-    const markup = renderToStaticMarkup(
-      <SubmitButton focusable waiting="Checking payment" className={rowButton()}>
-        Check payment
-      </SubmitButton>
-    )
-    status.pending = false
-
-    expect(markup).toMatch(/^<button type="submit" aria-disabled="true" aria-busy="true"/)
-    expect(markup).toMatch(/<svg data-slot="spinner".*?<\/svg>Checking payment<\/span>/)
-  })
-
   // Pay's progressive form shows while the store confirms, and not while its own form starts.
   it("lets busy alone decide the progressive form when it is given", () => {
     status.pending = true

@@ -7,6 +7,7 @@ import {
   failureKind,
   failureTitle,
   guardAction,
+  guardCodeOf,
   isConnectionFailure,
   isGuardFailure,
   type GuardFailure,
@@ -99,6 +100,20 @@ describe("guardAction", () => {
     await expect(guardAction(action, failed)(null, submitted())).rejects.toMatchObject({
       digest: expect.stringMatching(/^NEXT_REDIRECT;/),
     })
+  })
+})
+
+// The store's own: the checkout's confirm is a server function the form calls itself, and reads
+// the same two errors by their code (ADR 0138).
+describe("guardCodeOf", () => {
+  it("names the guard's code for an error met before any answer, and none for any other", async () => {
+    expect(guardCodeOf(new UnrecognizedActionError("a stale id"))).toBe("stale_action")
+    expect(guardCodeOf(new TypeError("Failed to fetch"))).toBe("connection_failed")
+    expect(guardCodeOf(new Error("An error occurred in the Server Components render."))).toBeNull()
+    const redirected = await Promise.resolve()
+      .then(() => redirect("/bag"))
+      .catch((error: unknown) => error)
+    expect(guardCodeOf(redirected)).toBeNull()
   })
 })
 

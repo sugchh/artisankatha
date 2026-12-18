@@ -1,6 +1,6 @@
 "use client"
 
-import type { PaymentProvider } from "@artisankatha/shared"
+import { REFUND_WORKING_DAYS, type PaymentProvider } from "@artisankatha/shared"
 import {
   useEffect,
   useEffectEvent,
@@ -14,7 +14,6 @@ import {
 } from "react"
 
 import { AddressFields, PIN_PATTERN } from "@/components/commerce/address-fields"
-import { CHECK_WORDS_ID, CheckPaymentPress } from "@/components/commerce/check-payment-press"
 import {
   DeliverySection,
   PaymentSection,
@@ -34,6 +33,7 @@ import { rowButton } from "@/components/ui/button-variants"
 import { Checkbox, ChoiceCard } from "@/components/ui/choice"
 import { TextField, type FieldSpec } from "@/components/ui/form-fields"
 import {
+  guardCodeOf,
   useAnswerOfThisVisit,
   useFocusOnAnswer,
   useGuardedActionState,
@@ -52,6 +52,7 @@ import type {
   FinishedSections,
   SavedChoice,
 } from "@/lib/checkout"
+import { confirmingPagePath } from "@/lib/confirming"
 import { COD_CHECK_UNAVAILABLE } from "@/lib/copy"
 import { PAY_HOLD_NOTE } from "@/lib/payment-hold"
 import type { Claim } from "@/lib/razorpay"
@@ -114,6 +115,10 @@ type Held = Readonly<{ answer: PaymentState; sections: ReadonlySet<Section> }>
 const heldFor = (held: Held, answer: PaymentState): ReadonlySet<Section> =>
   held.answer === answer || answer?.ok === false ? held.sections : NO_SECTIONS
 
+// What the page says while the store confirms a payment the window handed back, and until the
+// payment-confirming page opens, at once or once the browser is online again.
+const CONFIRMING_WORDS = "Confirming your payment. Keep this page open."
+
 // What the page says under the button, by where an online payment stands.
 const WORDS = {
   ready: null,
@@ -122,11 +127,9 @@ const WORDS = {
   closed: "You closed the payment window, so nothing is ordered. Press Pay to open it again.",
   blocked:
     "The payment window didn't open, so nothing is ordered. Try again, or choose cash on delivery.",
-  confirming: "Confirming your payment. Keep this page open.",
-  // Check payment says it, until slice 61's payment-confirming page (check-payment-press.tsx).
-  unconfirmed: null,
-  changed:
-    "Your bag changed while you paid. Keep Razorpay's message, and ask us about this payment before you pay again.",
+  confirming: CONFIRMING_WORDS,
+  unconfirmed: CONFIRMING_WORDS,
+  changed: `Your bag changed while you paid, so we're refunding that payment. It reaches your account within ${REFUND_WORKING_DAYS}. Check your bag, then pay again.`,
 } as const
 type Step = keyof typeof WORDS
 
@@ -137,6 +140,28 @@ const WHILE_HELD: readonly Step[] = ["opening", "paying", "closed"]
 
 /** Pay's progressive form while the store confirms a payment the window handed back. */
 const CONFIRMING = "Confirming payment"
+
+/**
+ * How long the confirm after Razorpay's window may take before the payment-confirming page takes
+ * over (ADR 0138): ten seconds, about as long as a person keeps their attention on a wait, and the
+ * store's deadline for a read.
+ */
+const CONFIRM_WAIT_MS = 10_000
+
+/**
+ * Opens a page of this site in the checkout's place once the browser says it is online, at once
+ * while it is, so Back never comes to a Pay whose payment is already made. The cleanup stops the
+ * wait.
+ */
+function openWhenOnline(path: string): () => void {
+  const open = () => window.location.replace(path)
+  if (navigator.onLine) {
+    open()
+    return () => {}
+  }
+  window.addEventListener("online", open, { once: true })
+  return () => window.removeEventListener("online", open)
+}
 
 /** A press that got no answer, or a page left open across a deploy: every field kept. */
 const failedPay = (formData: FormData, failure: GuardFailure): PaymentState => ({
@@ -184,8 +209,13 @@ export type CheckoutFormProps = Readonly<{
  * the hold bar counts them down at the top of the page while Pay names the deadline as its
  * description (hold-countdown.tsx). A closed window leaves the hold, and the next press of Pay
  * answers the same attempt with the same deadline. Once the window hands back a payment, Pay says
- * "Confirming payment" while the store confirms it. The hold's life, its end and its dialog are
- * use-payment-hold.tsx's.
+ * "Confirming payment" while the store confirms it, and the hold bar stays, its count stopped. A
+ * placed order opens its page. A payment the store hasn't confirmed yet is never a failure: the
+ * attempt's payment-confirming page takes the checkout's place and follows it until it is an
+ * order (ADR 0138), when the confirm says it may still become one, gets no answer, meets a page
+ * left open across a deploy, or is still out after ten seconds; without a connection, once the
+ * browser is online again. A payment the attempt can't take gives Pay back, with what happens to
+ * the money. The hold's life, its end and its dialog are use-payment-hold.tsx's.
  */
 export function CheckoutForm({
   defaults,
@@ -211,8 +241,6 @@ export function CheckoutForm({
   const summary = useRef<HTMLDivElement>(null)
   const form = useRef<HTMLFormElement>(null)
   const [held, setHeld] = useState<Held>({ answer: null, sections: NO_SECTIONS })
-  // Each press of Pay starts Check payment afresh.
-  const [presses, countPress] = useReducer((count: number) => count + 1, 0)
   // The chosen saved address, or null for a new one. Both are the island's, so a refusal keeps them.
   const [picked, setPicked] = useState(account.chosen)
   const [saveAddress, setSaveAddress] = useState(true)
@@ -244,8 +272,11 @@ export function CheckoutForm({
     })
 
   const refused = answer && !answer.ok ? answer : null
+  // From the window's payment until the order's page or the payment-confirming page opens. Pay is
+  // turned off meanwhile, still focusable.
+  const confirming = step === "confirming" || step === "unconfirmed"
   // From a press to its answer, and while the store confirms a payment, the form keeps what was sent.
-  const waiting = paying || step === "confirming"
+  const waiting = paying || confirming
   const fields = answer?.fields ?? defaults
   const problems = ADDRESS_FIELD_NAMES.flatMap((name) => {
     const message = refused?.errors?.[name]
@@ -259,7 +290,6 @@ export function CheckoutForm({
   // A refusal with no field to mark says so under the button.
   const failure = refused && !refused.errors ? refused : null
   const started = answer?.ok ? answer : null
-  const confirming = step === "confirming"
   const paymentHold = usePaymentHold({
     started,
     way,
@@ -268,19 +298,10 @@ export function CheckoutForm({
     form,
     pay: button,
   })
-  // The attempt whose payment the confirm left unsettled: Check payment asks about it, and Pay is
-  // turned off beside it.
-  const unsettled = step === "unconfirmed" ? (started?.attempt.id ?? null) : null
-  // Pay is turned off, still focusable, while the store confirms a payment or one is unsettled.
-  const payOff = confirming || unsettled !== null
-  // Pay's description: the hold's deadline while it runs, and why it is turned off.
-  const payDescribedBy =
-    [
-      paymentHold.holding && !paymentHold.lapsed ? HOLD_SENTENCE_ID : null,
-      unsettled !== null ? CHECK_WORDS_ID : null,
-    ]
-      .filter(Boolean)
-      .join(" ") || undefined
+  // Pay's description: the hold's deadline while it runs.
+  const payDescribedBy = paymentHold.holding && !paymentHold.lapsed ? HOLD_SENTENCE_ID : undefined
+  // The payment-confirming page of the attempt whose payment the window handed back.
+  const confirmingPage = confirming && started ? confirmingPagePath(started.attempt.id) : null
   useFocusOnAnswer(summary, listed)
 
   // A phone folds a section the bag holds as the page opens and when a press of Pay is accepted.
@@ -310,6 +331,21 @@ export function CheckoutForm({
   useEffect(() => {
     if (BACK.includes(step)) button.current?.focus()
   }, [step])
+
+  // The payment-confirming page takes over a payment the store hasn't confirmed: as soon as the
+  // confirm says so, and after the wait while the confirm is still out.
+  useEffect(() => {
+    if (confirmingPage === null) return
+    if (step === "unconfirmed") return openWhenOnline(confirmingPage)
+    let stopWaiting = () => {}
+    const timer = window.setTimeout(() => {
+      stopWaiting = openWhenOnline(confirmingPage)
+    }, CONFIRM_WAIT_MS)
+    return () => {
+      window.clearTimeout(timer)
+      stopWaiting()
+    }
+  }, [step, confirmingPage])
 
   // React resets the form in the commit that lands Pay's answer, which puts every radio and box
   // back as the page first drew it. Drawing the form again before the paint puts back the address,
@@ -347,8 +383,14 @@ export function CheckoutForm({
     paymentHold.paid(paid)
     setStep("confirming")
     startTransition(async () => {
-      // A placed order opens its own page. Without one, the answer says why.
-      setStep(await finishPayment(paid.attempt.id, claim))
+      try {
+        // A placed order opens its own page. Without one, the answer says why.
+        setStep(await finishPayment(paid.attempt.id, claim))
+      } catch (error) {
+        // No answer, or a page left open across a deploy: the payment is Razorpay's either way.
+        if (guardCodeOf(error) === null) throw error
+        setStep("unconfirmed")
+      }
     })
   }
 
@@ -383,7 +425,7 @@ export function CheckoutForm({
    * server works. Pay turned off asks nothing.
    */
   function submit(event: FormEvent<HTMLFormElement>) {
-    if (payOff) {
+    if (confirming) {
       event.preventDefault()
       return
     }
@@ -392,7 +434,6 @@ export function CheckoutForm({
     const online = way === "razorpay"
     if (online) void loadRazorpay()
     setStep(online ? "opening" : "ready")
-    countPress()
   }
 
   const words =
@@ -404,7 +445,7 @@ export function CheckoutForm({
       <span className="group-has-[[data-online]:checked]/checkout:hidden">{labels.place}</span>
     </>
   ) : null
-  const checkoutForm = (
+  return (
     <form
       ref={form}
       action={payAction}
@@ -563,7 +604,7 @@ export function CheckoutForm({
                   ref={button}
                   waiting={CONFIRMING}
                   busy={confirming}
-                  aria-disabled={payOff || undefined}
+                  aria-disabled={confirming || undefined}
                   aria-describedby={payDescribedBy}
                   className={rowButton()}
                 >
@@ -582,6 +623,7 @@ export function CheckoutForm({
               <HoldCountdown
                 key={started.attempt.id}
                 attempt={started.attempt}
+                stopped={confirming}
                 onLapse={paymentHold.onLapse}
               />
             ) : null}
@@ -595,12 +637,6 @@ export function CheckoutForm({
         </div>
       )}
     </form>
-  )
-  return (
-    <>
-      {checkoutForm}
-      <CheckPaymentPress key={presses} attempt={unsettled} onChanged={() => setStep("changed")} />
-    </>
   )
 }
 

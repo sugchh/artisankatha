@@ -7,7 +7,7 @@ export const PAYMENT_HOLD_MINUTES = 10
 // The attempt's seven statuses: `active` holds its pieces until its deadline; `settling` is
 // becoming an order; `converted` has one; `expired` holds nothing any more, for one of the end
 // reasons below; the three refund statuses follow a payment the store couldn't honour, which the
-// job of slice 62 refunds.
+// job that finishes late payments refunds.
 export const PAYMENT_ATTEMPT_STATUSES = [
   "active",
   "settling",
@@ -43,3 +43,12 @@ export function attemptMaySettle(
     attempt.end_reason !== "abandoned"
   )
 }
+
+// Razorpay's own statuses for a refund, as the attempt records them.
+export const REFUND_STATUSES = ["pending", "processed", "failed"] as const
+export type RefundStatus = (typeof REFUND_STATUSES)[number]
+
+// How long a refund takes to reach the account it came from at Razorpay's normal speed, which an
+// optimum-speed refund falls back to: every sentence about money coming back states it, on the
+// storefront and in email.
+export const REFUND_WORKING_DAYS = "5 to 7 working days"

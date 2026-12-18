@@ -5,12 +5,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { clearCartId, readSessionToken } from "@/lib/medusa/cookies"
 import { reportFailure } from "@/lib/report"
 
-import { checkPayment, finishPayment } from "./checkout"
+import { finishPayment } from "./checkout"
 
 // After Razorpay's window: the press that confirms the payment through its attempt (ADR 0137). The
 // backend settles it into the order on time, or late with the pieces still free; a payment it can't
-// honour waits for its refund; and Razorpay's webhook can settle it first (ADR 0103), when the
-// confirm answers the same order. The cookies and the SDK are stubbed: each case says what the
+// honour is refunded (ADR 0138); and Razorpay's webhook can settle it first (ADR 0103), when the
+// confirm answers the same order. A payment not confirmed yet is followed on the payment-confirming
+// page, which the checkout opens. The cookies and the SDK are stubbed: each case says what the
 // backend answers.
 
 const client = { fetch: vi.fn() }
@@ -42,6 +43,7 @@ const CLAIM = {
 }
 const attempt = {
   attempt_id: ATTEMPT_ID,
+  cart_id: "cart_01JDRYAZQ4H5NB6V2W3X4Y5Z6A",
   provider: "razorpay",
   status: "converted",
   end_reason: null,
@@ -82,16 +84,28 @@ describe("finishPayment", () => {
   })
 
   it("says the bag changed when the attempt can't take the payment, and opens no order", async () => {
-    for (const status of ["refund_pending", "expired"]) {
-      client.fetch.mockResolvedValue({ ...attempt, status, order: null })
+    for (const ended of [
+      { status: "refund_pending", end_reason: null },
+      { status: "refund_failed", end_reason: null },
+      { status: "refunded", end_reason: null },
+      { status: "expired", end_reason: "abandoned" },
+    ]) {
+      client.fetch.mockResolvedValue({ ...attempt, ...ended, order: null })
       expect(await finishPayment(ATTEMPT_ID, CLAIM)).toBe("changed")
     }
     expect(redirect).not.toHaveBeenCalled()
   })
 
-  it("says the payment isn't confirmed yet while the attempt settles", async () => {
-    for (const status of ["active", "settling"]) {
-      client.fetch.mockResolvedValue({ ...attempt, status, order: null })
+  // The page that waits for a payment reads an attempt by the same shared rule (ADR 0138): one past
+  // its deadline, or replaced, can still meet a late payment.
+  it("says the payment isn't confirmed yet while it may still become an order", async () => {
+    for (const settling of [
+      { status: "active", end_reason: null },
+      { status: "settling", end_reason: null },
+      { status: "expired", end_reason: "lapsed" },
+      { status: "expired", end_reason: "superseded" },
+    ]) {
+      client.fetch.mockResolvedValue({ ...attempt, ...settling, order: null })
       expect(await finishPayment(ATTEMPT_ID, CLAIM)).toBe("unconfirmed")
     }
   })
@@ -105,12 +119,14 @@ describe("finishPayment", () => {
     expect(reportFailure).toHaveBeenCalledWith("checkout_confirm_failed", expect.any(FetchError))
   })
 
-  it("says the bag changed when the backend no longer takes the session, or there is none", async () => {
+  it("leaves a payment whose session the backend no longer takes, or that has none, not confirmed yet, so the payment-confirming page asks for a sign-in", async () => {
     client.fetch.mockRejectedValue(new FetchError("Unauthorized", "Unauthorized", 401))
-    expect(await finishPayment(ATTEMPT_ID, CLAIM)).toBe("changed")
+    expect(await finishPayment(ATTEMPT_ID, CLAIM)).toBe("unconfirmed")
 
+    client.fetch.mockClear()
     vi.mocked(readSessionToken).mockResolvedValueOnce(null)
-    expect(await finishPayment(ATTEMPT_ID, CLAIM)).toBe("changed")
+    expect(await finishPayment(ATTEMPT_ID, CLAIM)).toBe("unconfirmed")
+    expect(client.fetch).not.toHaveBeenCalled()
   })
 
   it("asks the backend nothing for an attempt id or a claim that can't be one", async () => {
@@ -121,53 +137,6 @@ describe("finishPayment", () => {
     ] as const) {
       expect(await finishPayment(id, claim)).toBe("unconfirmed")
     }
-    expect(client.fetch).not.toHaveBeenCalled()
-  })
-})
-
-// Check payment: the same attempt asked about again with no fields, which the backend settles on
-// Razorpay's own record of its order, as often as it is asked (ADR 0137). Slice 61's
-// payment-confirming page replaces it.
-describe("checkPayment", () => {
-  const press = (attempt: string) => {
-    const data = new FormData()
-    data.set("attempt_id", attempt)
-    return data
-  }
-
-  it("confirms the attempt with no fields, and opens the order once Razorpay's record shows the payment", async () => {
-    client.fetch.mockResolvedValue(attempt)
-
-    await expect(checkPayment(null, press(ATTEMPT_ID))).rejects.toThrow(
-      "NEXT_REDIRECT;/order/confirmed/order_1"
-    )
-    expect(client.fetch).toHaveBeenCalledWith(`/store/payment-attempts/${ATTEMPT_ID}/confirm`, {
-      method: "POST",
-      body: {},
-      headers: { authorization: "Bearer a-token", "x-ak-client-ip": "10.1.2.3" },
-    })
-  })
-
-  it("answers where the payment stands with the attempt it checked, so the next press checks it again", async () => {
-    client.fetch.mockResolvedValue({ ...attempt, status: "active", order: null })
-    expect(await checkPayment(null, press(ATTEMPT_ID))).toEqual({
-      ok: false,
-      code: "unconfirmed",
-      attempt: ATTEMPT_ID,
-    })
-
-    client.fetch.mockResolvedValue({ ...attempt, status: "refund_pending", order: null })
-    expect(await checkPayment(null, press(ATTEMPT_ID))).toEqual({
-      ok: false,
-      code: "changed",
-      attempt: ATTEMPT_ID,
-    })
-  })
-
-  it("asks the backend nothing for an attempt id that can't be one", async () => {
-    expect(await checkPayment(null, press("pa_1/../confirm"))).toMatchObject({
-      code: "unconfirmed",
-    })
     expect(client.fetch).not.toHaveBeenCalled()
   })
 })

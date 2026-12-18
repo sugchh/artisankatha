@@ -33,7 +33,7 @@ export async function POST(
     throw new MedusaError(MedusaError.Types.INVALID_DATA, "Invalid Razorpay payment signature")
   }
   const { result } = await settlePaymentAttemptWorkflow(req.scope).run({
-    input: { attempt_id: attempt.id },
+    input: { attempt_id: attempt.id, place_cod_order: true },
   })
   res.json(attemptAnswer(result.attempt))
 }
