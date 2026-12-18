@@ -1,6 +1,6 @@
+import type { CreditNoteReason } from "@artisankatha/shared"
 import { MedusaError } from "@medusajs/framework/utils"
 
-import type { CreditNoteReason } from "./models/tax-document"
 import type InvoicingModuleService from "./service"
 import type { DocumentTotals, InvoiceLine, InvoiceSnapshot, TaxedLine } from "./snapshot"
 

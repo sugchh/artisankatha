@@ -16,8 +16,9 @@ import {
   type Paise,
   type SupplyType,
 } from "@artisankatha/shared"
+import type { MedusaResponse } from "@medusajs/framework/http"
 
-import type { PrintableInvoice } from "./document"
+import { documentFileName, type PrintableInvoice } from "./document"
 import type { InvoiceLine, InvoiceSnapshot, PartySnapshot, TaxedLine } from "./snapshot"
 
 // The invoice's PDF (ADR 0140), rendered on each request from its snapshot and never stored: the
@@ -63,6 +64,25 @@ const WORD_PARTS = /.{1,12}/gu
 export async function renderInvoicePdf(invoice: PrintableInvoice): Promise<Buffer> {
   const { renderToBuffer, InvoicePdf } = await reactPdf()
   return renderToBuffer(<InvoicePdf invoice={invoice} />)
+}
+
+/**
+ * Answers a request with the invoice's PDF, rendered now: shown in the browser (`inline`) or saved
+ * as a file (`attachment`), named after its number, and kept in no cache.
+ */
+export async function sendInvoicePdf(
+  res: MedusaResponse,
+  invoice: PrintableInvoice,
+  disposition: "inline" | "attachment"
+): Promise<void> {
+  const pdf = await renderInvoicePdf(invoice)
+  res.setHeader("Content-Type", "application/pdf")
+  res.setHeader(
+    "Content-Disposition",
+    `${disposition}; filename="${documentFileName(invoice.number)}"`
+  )
+  res.setHeader("Cache-Control", "private, no-store")
+  res.send(pdf)
 }
 
 let loading: ReturnType<typeof load> | undefined
@@ -476,8 +496,8 @@ function invoiceDocument({ Document, Page, Text, View }: ReactPdf) {
         <Text style={{ marginTop: SMALL_GAP }}>
           {`For tax invoice ${invoice.number}, order ${invoice.order_display_id}, ${issuedOn}`}
         </Text>
-        {/* The invoice is issued as the parcel is packed: by the operator's script until Create
-            shipment issues it (slice 65). */}
+        {/* The invoice is issued as the parcel is packed: Create shipment issues it before it books
+            the courier (ADR 0141). */}
         <Text>{`Month and year of packing: ${formatMonthAndYear(issued)}`}</Text>
         <Text style={{ marginTop: CELL_PADDING, marginBottom: BLOCK_GAP }}>
           {invoice.seller.maker_line}

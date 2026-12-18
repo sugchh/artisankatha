@@ -1,0 +1,169 @@
+import {
+  PAYMENT_PROVIDER_IDS,
+  needsEwayBill,
+  readOrderMeta,
+  toPaise,
+  type OrderOperationsDTO,
+} from "@artisankatha/shared"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+
+import { INVOICING_MODULE } from "../modules/invoicing"
+import { readOrderInvoices } from "../modules/invoicing/document"
+import type InvoicingModuleService from "../modules/invoicing/service"
+import {
+  PARCEL_FULFILMENT_FIELDS,
+  PARCEL_SHIPMENT_FIELDS,
+  awbOf,
+  consignmentPaise,
+  currentParcel,
+  fulfilledOutside,
+  fulfilmentFacts,
+  parcelPreset,
+  type FulfilmentRow,
+  type ParcelShipmentRow,
+  type VariantMeasures,
+} from "../modules/logistics/shipping"
+import { razorpayAccount } from "../modules/razorpay/account"
+import { readRecordedPayment } from "../modules/razorpay/payments"
+import { iso, isoOrNull } from "./dates"
+import { paymentMethodOf, paymentRows } from "./order-view"
+
+// What the Order operations widget shows of an order (ADR 0141), shaped once into the shared DTO
+// that GET and POST /admin/orders/:id/shipments answer: when it was cancelled, how it was paid and
+// refunded, each refund as Razorpay holds it now, the delivery promise, the phone confirmation, the
+// invoice, the current shipment's stage while its steps are unfinished and then its fulfilment's
+// label, AWB and dates, what Create shipment would do, the parcel summed from the variants, and
+// whether the consignment waits for an e-way bill. It belongs to no module, as the order view
+// doesn't: one Query read of the order and one of its shipments, its invoice through the invoicing
+// module (ADR 0140), and one read of Razorpay for each refunded Razorpay payment. Credit notes come
+// with slice 67 and the courier's scans with slice 66: until then it answers none.
+
+const ORDER_FIELDS = [
+  "id",
+  "display_id",
+  "status",
+  "canceled_at",
+  "total",
+  "metadata",
+  "items.quantity",
+  "items.variant.weight",
+  "items.variant.length",
+  "items.variant.width",
+  "items.variant.height",
+  "payment_collections.payments.provider_id",
+  "payment_collections.payments.data",
+  ...PARCEL_FULFILMENT_FIELDS,
+] as const
+
+/** The order as ORDER_FIELDS reads it: Query answers it untyped, so the read names what it reads. */
+type OrderRow = Readonly<{
+  id: string
+  display_id: unknown
+  status: string
+  canceled_at?: string | Date | null
+  total: unknown
+  metadata?: Record<string, unknown> | null
+  items?: readonly ({ quantity: unknown; variant?: VariantMeasures | null } | null)[] | null
+  payment_collections?:
+    | readonly ({
+        payments?: readonly ({ provider_id?: string | null; data?: unknown } | null)[] | null
+      } | null)[]
+    | null
+  fulfillments?: readonly (FulfilmentRow | null)[] | null
+}>
+
+/** The order's operations, or null when there is no such order. */
+export async function readOrderOperations(
+  scope: MedusaContainer,
+  orderId: string
+): Promise<OrderOperationsDTO | null> {
+  const query = scope.resolve(ContainerRegistrationKeys.QUERY)
+  const [{ data: orders }, { data: shipmentRows }, [invoice]] = await Promise.all([
+    query.graph({ entity: "order", fields: [...ORDER_FIELDS], filters: { id: orderId } }),
+    query.graph({
+      entity: "shipment",
+      fields: [...PARCEL_SHIPMENT_FIELDS],
+      filters: { order_id: orderId },
+    }),
+    readOrderInvoices(scope.resolve<InvoicingModuleService>(INVOICING_MODULE), [orderId]),
+  ])
+  const order = orders[0] as OrderRow | undefined
+  if (!order) return null
+  const shipments = shipmentRows as ParcelShipmentRow[]
+
+  const meta = readOrderMeta(order.metadata)
+  const method = paymentMethodOf(order)
+  const payments = paymentRows(order).filter(
+    (payment) => payment.provider_id === PAYMENT_PROVIDER_IDS[method]
+  )
+  // The store's Razorpay account once for every payment, or none while the backend has no keys.
+  const account = razorpayAccount() ?? null
+  const recorded = await Promise.all(
+    payments.map((payment) => readRecordedPayment(payment.data, account))
+  )
+  const fulfilments = (order.fulfillments ?? []).flatMap((fulfilment) =>
+    fulfilment ? [fulfilment] : []
+  )
+  const { current, shipment, fulfilment } = currentParcel(shipments, fulfilments)
+  const label = fulfilment?.labels?.[0]
+
+  return {
+    display_id: Number(order.display_id),
+    cancelled_at: isoOrNull(order.canceled_at),
+    payment: {
+      method,
+      attempt_id: meta?.attempt_id ?? null,
+      razorpay_payment_id:
+        method === "razorpay"
+          ? (recorded.find((payment) => payment.payment_id)?.payment_id ?? null)
+          : null,
+      refunds: recorded.flatMap((payment) => payment.refunds),
+    },
+    promise: meta?.promise ?? null,
+    cod_confirmed_at: meta?.cod_confirmed_at ?? null,
+    cod_confirmation_required: method === "cod" && !meta?.cod_confirmed_at,
+    invoice: invoice
+      ? { number: invoice.number, issued_at: iso(invoice.issued_at), status: invoice.status }
+      : null,
+    credit_notes: [],
+    shipment: shipment
+      ? {
+          stage: shipment.stage,
+          reference: shipment.sr_order_ref,
+          awb: shipment.awb,
+          ewaybill_no: shipment.ewaybill_no,
+          last_error: shipment.last_error,
+          last_status: null,
+        }
+      : null,
+    fulfilment: fulfilment
+      ? {
+          awb: awbOf(fulfilment),
+          tracking_url: label?.tracking_url ?? null,
+          label_url: label?.label_url ?? null,
+          shipped_at: isoOrNull(fulfilment.shipped_at),
+          delivered_at: isoOrNull(fulfilment.delivered_at),
+        }
+      : null,
+    // Nothing for a cancelled or shipped order, one fulfilled in Admin outside Create shipment, or
+    // one returned to origin. A parcel the courier cancelled may be shipped again.
+    action:
+      order.status === "canceled" ||
+      fulfilment ||
+      current.outcome?.stage === "rto" ||
+      fulfilledOutside(shipments, fulfilments.map(fulfilmentFacts))
+        ? null
+        : current.row
+          ? "resume"
+          : "create",
+    parcel: parcelPreset(
+      (order.items ?? []).flatMap((item) =>
+        item ? [{ quantity: Number(item.quantity), variant: item.variant ?? null }] : []
+      )
+    ),
+    ewaybill_required: needsEwayBill(
+      consignmentPaise(invoice ?? null, toPaise(Number(order.total)))
+    ),
+  }
+}

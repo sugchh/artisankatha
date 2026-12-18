@@ -68,8 +68,8 @@ export type PincodeLookupInput = DeliveryInput &
     cod?: CodBag
   }>
 
-// Every bag is asked about at the lightest courier slab until the pieces carry their weights to
-// the courier, with Create shipment (slice 65).
+// Every bag is asked about at the lightest courier slab: the parcel's own weight reaches Shiprocket
+// only when Create shipment books it (ADR 0141).
 export const DEFAULT_WEIGHT_SLAB_KG = 0.5
 
 // A piece ready to ship leaves within 2 dispatch days: the promise's lead time when no piece is
