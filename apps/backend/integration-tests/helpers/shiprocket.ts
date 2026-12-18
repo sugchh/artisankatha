@@ -6,7 +6,8 @@ import {
   serviceabilityCacheKey,
 } from "../../src/modules/shiprocket/client"
 
-// Where setup.js sends the backend's Shiprocket calls in these tests: an address fetch refuses.
+// Where the backend's Shiprocket calls go in these tests: the fake Shiprocket that fakes-start.mjs
+// starts, or where no fake runs, an address fetch refuses (setup.js).
 const API = process.env.SHIPROCKET_API_BASE_URL ?? ""
 if (!API) throw new Error("setup.js sets SHIPROCKET_API_BASE_URL before any suite")
 
@@ -33,6 +34,8 @@ const POSTCODES: Readonly<
   "700030": { city: "Kolkata", state: "West Bengal", etd: [2, 4] },
   "110001": { city: "New Delhi", state: "Delhi", etd: [3, 5] },
   "400001": { city: "Mumbai", state: "Maharashtra", etd: [4, 7] },
+  // The fake Shiprocket fails the first AWB request of every shipment to Pune.
+  "411001": { city: "Pune", state: "Maharashtra", etd: [3, 5] },
   "781001": { city: "Guwahati", state: "Assam", etd: [6, 9], cod: false },
   // Known to the directory, and no courier serves it.
   "794001": { city: "Tura", state: "Meghalaya" },
@@ -43,8 +46,10 @@ const OUTAGES: Readonly<Record<string, number>> = { "990503": 503, "990429": 429
 /** Every delivery PIN code the stand-in answers for. */
 const COURIER_PINS = [...Object.keys(POSTCODES), ...Object.keys(OUTAGES)]
 
+/** The delivery check's two calls, which the stand-in answers itself. */
+const DELIVERY_CHECK = new Set(["/open/postcode/details", "/courier/serviceability"])
+
 function answer(path: string, params: URLSearchParams): { status: number; body: object } {
-  if (path === "/auth/login") return { status: 200, body: { token: "stand-in-token" } }
   const pin = params.get(path === "/open/postcode/details" ? "postcode" : "delivery_postcode")
   const outage = OUTAGES[pin ?? ""]
   if (outage) return { status: outage, body: { message: "Service Unavailable" } }
@@ -70,22 +75,36 @@ function answer(path: string, params: URLSearchParams): { status: number; body: 
 }
 
 /**
- * A Shiprocket for the tests. It answers the store's calls to Shiprocket in place of the network,
- * by the delivery PIN code, and passes any other request on to the fetch it found, so a suite can
- * set it up after Razorpay's stand-in. Redis keeps the courier's answers for hours, so before the
- * suite's first case it forgets those of every PIN code it answers for, and the token.
+ * The delivery check's answers for the tests. The stand-in answers its two calls in place of the
+ * fake Shiprocket, by the delivery PIN code, so the codes these suites deliver to answer as a suite
+ * expects. Every other request goes on to the fetch it found unchanged: the login and a shipment's
+ * calls (ADR 0141) to the fake Shiprocket, which keeps the orders it was sent, so a suite can set it
+ * up after Razorpay's stand-in. Redis keeps the courier's answers for hours, so before the suite's
+ * first case it forgets those of every PIN code it answers for, and the token.
  */
 export function standInShiprocket(): void {
   const passOn = globalThis.fetch
+  const root = new URL(API).pathname
   globalThis.fetch = async (input, init) => {
     const href = input instanceof Request ? input.url : String(input)
-    if (!href.startsWith(API)) return passOn(input, init)
-    const url = new URL(href)
-    const path = url.pathname.slice(new URL(API).pathname.length).replace(/\/$/, "")
+    const url = href.startsWith(API) ? new URL(href) : undefined
+    const path = url?.pathname.slice(root.length).replace(/\/$/, "")
+    if (!url || !path || !DELIVERY_CHECK.has(path)) return passOn(input, init)
     const { status, body } = answer(path, url.searchParams)
     return Response.json(body, { status })
   }
   beforeAll(async () => {
     await redisClient().del(SHIPROCKET_CACHE.token.key, ...COURIER_PINS.flatMap(courierCacheKeysOf))
   })
+}
+
+/** The adhoc order as the fake Shiprocket was sent it, with the ids and the status the fake gave it. */
+export type CourierOrderSent = Readonly<Record<string, unknown>> &
+  Readonly<{ shipment_id: string; status: "NEW" | "CANCELED" }>
+
+/** What a shipment sent Shiprocket, read back from the fake, so a suite checks what Shiprocket received. */
+export async function readCourierOrder(srOrderId: string): Promise<CourierOrderSent> {
+  const response = await fetch(`${API}/_fake/orders/${srOrderId}`)
+  if (!response.ok) throw new Error(`the fake Shiprocket answered ${response.status}`)
+  return (await response.json()) as CourierOrderSent
 }

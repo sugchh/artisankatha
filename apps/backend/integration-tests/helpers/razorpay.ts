@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto"
 
 import type { RazorpayPayment } from "../../src/modules/razorpay/client"
+import { fakesOrigin } from "./fakes"
 
 const API = "https://api.razorpay.com/v1"
 
@@ -39,8 +40,8 @@ export type Delivery = Readonly<{ body: string; headers: Record<string, string> 
  * A Razorpay for the tests. It answers the store's requests in place of the network, and it
  * remembers each one. A test can have it fail or refuse an order's refunds, or go down for an
  * order's payments, as the old store's fake did (ADR 0138). A request for any other address fails
- * the test, but for the security check's calls and a Google sign-in's, which go on to the fake
- * Cloudflare and the fake Google.
+ * the test, but for one to the fakes service, such as the security check's, a Google sign-in's or
+ * Shiprocket's, which goes on to the fake Cloudflare, Google or Shiprocket there.
  */
 export function standInRazorpay() {
   const orders: Order[] = []
@@ -131,15 +132,14 @@ export function standInRazorpay() {
     return ok(payment)
   }
 
-  // The security check's calls go on to the fake Cloudflare that the HTTP tests start (ADR 0135),
-  // and a Google sign-in's to the fake Google beside it, where helpers/google.ts sends them
-  // (ADR 0134).
+  // A call to the fakes service that the HTTP tests start goes on to it: the security check's to the
+  // fake Cloudflare (ADR 0135), a Google sign-in's to the fake Google, where helpers/google.ts sends
+  // them (ADR 0134), and Shiprocket's to the fake Shiprocket (ADR 0141).
   const passOn = globalThis.fetch
-  const cloudflare = process.env.TURNSTILE_API_BASE_URL
-  const fakes = cloudflare ? [cloudflare, new URL("/google/", cloudflare).href] : []
+  const fakes = `${fakesOrigin().origin}/`
   globalThis.fetch = async (input, init) => {
     const url = String(input)
-    if (fakes.some((fake) => url.startsWith(fake))) return passOn(input, init)
+    if (url.startsWith(fakes)) return passOn(input, init)
     if (!url.startsWith(API)) throw new Error(`The tests don't expect a request to ${url}`)
     const call = `${init?.method} ${url.slice(API.length)}`
     const body = init?.body ? JSON.parse(String(init.body)) : {}

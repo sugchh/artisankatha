@@ -31,6 +31,9 @@ jest.setTimeout(180_000)
 // parsing and the exit code, so `medusa exec` and this suite run one path.
 // Every test starts from the database as Medusa's boot defaults leave it (a
 // store, a sales channel and a publishable key, none of them ours yet).
+// `--check` reads the pickup locations from the fake Shiprocket that the
+// HTTP tests start. setup-store-delivery.spec.ts holds the case of a store
+// set up before Shiprocket.
 
 medusaIntegrationTestRunner({
   moduleName: "setup-store",
@@ -312,7 +315,7 @@ medusaIntegrationTestRunner({
         expect(lastPrinted()).toBe(`MEDUSA_PUBLISHABLE_KEY=${replaced.publishableKey}`)
       })
 
-      it.skip("slice 65: in check mode names the delivery option and the warehouse's link to Shiprocket while either is missing, and a run restores them", async () => {
+      it("in check mode names the delivery option and the warehouse's link to Shiprocket while either is missing, and a run restores them", async () => {
         await runSetupStore(container, { appEnv: "test", check: false })
         const query = container.resolve(ContainerRegistrationKeys.QUERY)
         const { data: options } = await query.graph({ entity: "shipping_option", fields: ["id"] })
@@ -349,7 +352,7 @@ medusaIntegrationTestRunner({
         expect(ready.missing).toEqual([])
       })
 
-      it.skip("slice 65: in check mode compares the Shiprocket pickup location the shipments name with the warehouse, and names the field that differs", async () => {
+      it("in check mode compares the Shiprocket pickup location the shipments name with the warehouse, and names the field that differs", async () => {
         await runSetupStore(container, { appEnv: "test", check: false })
         // The fake's location under the committed record's placeholder
         // nickname is the demo warehouse's address.
@@ -771,8 +774,7 @@ medusaIntegrationTestRunner({
         expect((await store()).metadata).toEqual(open)
       })
 
-      // It reads the parcels' provider, which comes with the shipments.
-      it.skip("slice 65: in production, with the warehouse entered in Admin, sets up the rest around it and pauses ordering", async () => {
+      it("in production, with the warehouse entered in Admin, sets up the rest around it and pauses ordering", async () => {
         await createStockLocationsWorkflow(container).run({
           input: {
             locations: [
