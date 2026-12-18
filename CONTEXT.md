@@ -70,6 +70,14 @@ _Avoid_: Email template (a template is one email's own words), email theme
 The email `npx medusa exec ./src/scripts/email-check.ts` sends through SES, to the address SES sends from: proof that the backend's SES settings work, before any order sends one.
 _Avoid_: Test email (a test talks to the fake SES)
 
+**Order confirmation**:
+The email that tells a shopper their order exists, sent once when it is placed, to the email of the account that placed it: the pieces and the sums, when it should arrive and where, how it was paid, what happens next, and a way to the order (ADR 0139).
+_Avoid_: Receipt, invoice (an invoice is a GST record), order notification
+
+**Order alert**:
+The email that tells the operator about a new order, sent once to the address the backend's `ORDER_ALERT_EMAIL` names: how it was paid and its total, the pieces, where they go, and the order in Admin. A cash order's alert says to confirm it by phone first.
+_Avoid_: Owner email, admin notification, new-order notification
+
 ### The catalogue
 
 **Piece**:
