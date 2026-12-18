@@ -25,8 +25,9 @@ export function AboutPiece({
         About this piece
       </h2>
       <div className="mt-3 max-w-measure">
-        {[...paragraphs, COLOUR_NOTE].map((text) => (
-          <p key={text} className="mt-4 first:mt-0">
+        {/* A description may say one thing twice, so paragraphs are told apart by their place. */}
+        {[...paragraphs, COLOUR_NOTE].map((text, index) => (
+          <p key={index} className="mt-4 first:mt-0">
             {text}
           </p>
         ))}

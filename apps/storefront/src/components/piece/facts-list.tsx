@@ -11,8 +11,9 @@ export function FactsList({ rows, className }: { rows: readonly FactRow[]; class
   if (rows.length === 0) return null
   return (
     <dl className={cn("grid gap-y-2 text-small", className)}>
-      {rows.map((row) => (
-        <div key={row.term} className={cn("flex flex-wrap gap-x-3", row.wide && "gap-y-1")}>
+      {/* A set has a length for each of its pieces, so rows are told apart by their place. */}
+      {rows.map((row, index) => (
+        <div key={index} className={cn("flex flex-wrap gap-x-3", row.wide && "gap-y-1")}>
           <dt className="basis-30 wrap-anywhere text-dust">{row.term}</dt>
           <dd
             className={cn(
