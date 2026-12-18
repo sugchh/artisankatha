@@ -1,11 +1,15 @@
 import {
   BUSINESS,
   PAYMENT_HOLD_MINUTES,
+  capitalise,
   codUpTo,
+  countInWords,
   customerMessage,
   formatINR,
   freeDeliveryFrom,
   freePickupWithin,
+  listInWords,
+  optionLine,
   pieceNoun,
   pieces,
   toPaise,
@@ -14,7 +18,7 @@ import {
 } from "@artisankatha/shared"
 import { z } from "zod"
 
-import { capitalise, countInWords, listInWords, minutesNoun } from "@/lib/copy"
+import { minutesNoun } from "@/lib/copy"
 import { bagCashOffer, cashNote } from "@/lib/cash"
 import { freeDelivery, orderTotal, type Delivery, type FreeDelivery } from "@/lib/delivery"
 import {
@@ -29,7 +33,7 @@ import {
   type PieceFacts,
   type StockLine,
 } from "@/lib/piece"
-import { madeToOrderTag, optionLine, policySentences } from "@/lib/product"
+import { madeToOrderTag, policySentences } from "@/lib/product"
 
 /** One line of the bag: a piece, how many of it, and what Medusa charges for them. */
 export type BagLine = Readonly<{

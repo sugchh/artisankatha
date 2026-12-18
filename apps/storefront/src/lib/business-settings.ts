@@ -5,6 +5,7 @@ import {
   formatINR,
   formatISTTime,
   fromISTParts,
+  phoneText,
   whatsAppHref,
 } from "@artisankatha/shared"
 
@@ -13,7 +14,6 @@ import {
   PICKUP_PRICE,
   REGISTERED_ADDRESS,
   mailtoHref,
-  phoneText,
   telHref,
 } from "@/lib/seller"
 

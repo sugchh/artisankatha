@@ -25,6 +25,7 @@ export {
   NAME_MAX,
   addressLines,
   formatIndianMobile,
+  phoneText,
   indianMobileDigits,
   type AddressLike,
 } from "./address"
@@ -228,6 +229,16 @@ export {
   type ListingValuesDTO,
 } from "./contracts/listing-values"
 export { lintClaims, type ClaimFinding } from "./catalogue/claims"
+export { describeWhatsIncluded, includedSentences } from "./catalogue/whats-included"
+export { optionLine } from "./catalogue/options"
+export {
+  COUNTRY_OF_ORIGIN,
+  SELLER_DETAIL_TERMS,
+  TAX_NOTE,
+  consumerCareLine,
+  grievanceOfficerDetails,
+  netQuantity,
+} from "./catalogue/declaration"
 export {
   READINESS_HEADINGS,
   assertPublishable,
@@ -275,7 +286,7 @@ export {
 } from "./business"
 export { pauseNotice, type PauseSwitches } from "./pause"
 export { SUPPORT_HOURS, SUPPORT_HOURS_LINE } from "./support"
-export { pieceNoun, pieces } from "./copy"
+export { capitalise, countInWords, fullStop, listInWords, pieceNoun, pieces } from "./copy"
 export { EMAIL_MARK_PATH } from "./email-mark"
 export { OrderingBody, type OrderingBodyOutput, type OrderingDTO } from "./contracts/ordering"
 export { StorefrontResponse, type StorefrontDTO } from "./contracts/storefront"

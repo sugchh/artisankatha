@@ -1,8 +1,8 @@
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
+import { now } from "../../../lib/clock"
 import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import type { PaymentAttemptRow } from "../../../modules/checkout/attempt"
-import { now } from "../../../modules/checkout/clock"
 import { hasGatewayPayment } from "../../../modules/checkout/gateway"
 import { attemptEnding } from "../../../modules/checkout/reconcile"
 import type CheckoutModuleService from "../../../modules/checkout/service"

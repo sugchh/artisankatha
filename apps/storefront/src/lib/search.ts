@@ -1,7 +1,13 @@
-import { craftByHandle, parseSearchTerm, pieceNoun, pieces, type Craft } from "@artisankatha/shared"
+import {
+  craftByHandle,
+  listInWords,
+  parseSearchTerm,
+  pieceNoun,
+  pieces,
+  type Craft,
+} from "@artisankatha/shared"
 import type { UrlObject } from "node:url"
 
-import { listInWords } from "@/lib/copy"
 import { TO_CRAFTS, outsideFilters, type Counted, type EndPanelCopy } from "@/lib/listing"
 
 // The search page's own rules, as pure functions over the catalogue's answer, the stall's crafts

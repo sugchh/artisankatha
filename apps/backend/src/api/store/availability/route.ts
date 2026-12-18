@@ -2,10 +2,10 @@ import type { AvailabilityDTO, AvailabilityQueryInput } from "@artisankatha/shar
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
+import { now } from "../../../lib/clock"
 import { loadShownPieces, productIdsOfVariants } from "../../../modules/catalog/load"
 import { availabilityDto } from "../../../modules/catalog/resolver"
 import { CHECKOUT_MODULE } from "../../../modules/checkout"
-import { now } from "../../../modules/checkout/clock"
 import { readLiveHolds } from "../../../modules/checkout/holds"
 import type CheckoutModuleService from "../../../modules/checkout/service"
 

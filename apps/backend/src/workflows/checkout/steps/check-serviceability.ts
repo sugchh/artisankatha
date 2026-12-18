@@ -3,9 +3,9 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
 import { refuseUndeliverablePayment } from "../../../lib/cash"
+import { now } from "../../../lib/clock"
 import type { ServiceabilityAnswer } from "../../../lib/cod-offer"
 import { Refusal } from "../../../lib/errors"
-import { now } from "../../../modules/checkout/clock"
 
 export type CheckServiceabilityInput = Readonly<{ cart_id: string; provider: PaymentProvider }>
 

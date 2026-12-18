@@ -3,12 +3,12 @@ import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/util
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
 import { requireDeliveryAddress } from "../../../lib/addresses"
+import { now } from "../../../lib/clock"
 import { Refusal } from "../../../lib/errors"
 import { refuseWhilePaused } from "../../../lib/ordering"
 import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import type { PaymentAttemptRow } from "../../../modules/checkout/attempt"
 import { readAttemptCart, readCartOrder, type AttemptCart } from "../../../modules/checkout/cart"
-import { now } from "../../../modules/checkout/clock"
 import { contentHashOfCart } from "../../../modules/checkout/content-hash"
 import { isLiveHold } from "../../../modules/checkout/holds"
 import type CheckoutModuleService from "../../../modules/checkout/service"

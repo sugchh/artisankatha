@@ -1,18 +1,20 @@
-import { BUSINESS, type CatalogProductDTO } from "@artisankatha/shared"
+import {
+  BUSINESS,
+  COUNTRY_OF_ORIGIN,
+  SELLER_DETAIL_TERMS as TERMS,
+  TAX_NOTE,
+  consumerCareLine,
+  grievanceOfficerDetails,
+  netQuantity,
+  type CatalogProductDTO,
+} from "@artisankatha/shared"
 import Link from "next/link"
 import type { ReactNode } from "react"
 
 import { POLICY_LINKS } from "@/components/layout/navigation"
 import { AccordionSummary } from "@/components/ui/accordion-summary"
-import {
-  COUNTRY_OF_ORIGIN,
-  SELLER_DETAIL_TERMS as TERMS,
-  TAX_NOTE,
-  netQuantity,
-} from "@/lib/declaration"
 import { factRow, factTerm, factValue, tallLink, tallSmallLink } from "@/lib/layout"
 import { policySentences, type ProductVariant } from "@/lib/product"
-import { phoneText } from "@/lib/seller"
 
 // The two closed rows under "About this piece" (DESIGN.md, A piece's page), each a native
 // disclosure between jute rules: "Delivery and returns", from the piece's own facts and the
@@ -74,14 +76,12 @@ export function PieceRecord({
             <span className="font-bold tabular-nums">{price}</span> {TAX_NOTE}
           </Fact>
           <Fact term={TERMS.country_of_origin}>{COUNTRY_OF_ORIGIN}</Fact>
-          <Fact term={TERMS.consumer_care}>
-            {support.email}, {phoneText(support.phone)}, {support.hours}
-          </Fact>
+          <Fact term={TERMS.consumer_care}>{consumerCareLine(support)}</Fact>
           <Fact term={TERMS.grievance_officer}>
             <Link href={POLICY_LINKS.grievance.href} className={tallSmallLink}>
               {officer.name}
             </Link>
-            , {officer.designation}, {officer.email}
+            , {grievanceOfficerDetails(officer)}
           </Fact>
           {variant.sku ? <Fact term={TERMS.sku}>{variant.sku}</Fact> : null}
         </dl>

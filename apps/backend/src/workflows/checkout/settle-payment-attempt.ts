@@ -7,13 +7,13 @@ import {
 } from "@medusajs/framework/workflows-sdk"
 import { acquireLockStep, releaseLockStep, updateCartsStep } from "@medusajs/medusa/core-flows"
 
+import { now } from "../../lib/clock"
 import {
   ATTEMPT_LOCK_TIMEOUT_S,
   ATTEMPT_LOCK_TTL_S,
   attemptLockKey,
   settleOutcome,
 } from "../../modules/checkout/attempt"
-import { now } from "../../modules/checkout/clock"
 import { refundPaymentAttemptWorkflow } from "./refund-payment-attempt"
 import { readAttemptStep, writeAttemptStep } from "./steps/attempt-rows"
 import { completeCartForAttemptStep } from "./steps/complete-cart-for-attempt"

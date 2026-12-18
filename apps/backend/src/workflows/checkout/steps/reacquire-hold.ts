@@ -1,6 +1,7 @@
 import { MedusaError } from "@medusajs/framework/utils"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
+import { now } from "../../../lib/clock"
 import { Refusal } from "../../../lib/errors"
 import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import {
@@ -8,7 +9,6 @@ import {
   type ReacquireResult,
   type SettlePlan,
 } from "../../../modules/checkout/attempt"
-import { now } from "../../../modules/checkout/clock"
 import { claimStock, holdLinesColumn, underInventoryLocks } from "../../../modules/checkout/holds"
 import type CheckoutModuleService from "../../../modules/checkout/service"
 import { freshPromise } from "./check-serviceability"

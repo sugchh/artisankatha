@@ -5,6 +5,7 @@ import {
   METHOD_KINDS,
   NewValueV1,
   STOCK_NATURES,
+  capitalise,
   wordsProblem,
   type MaterialClaim,
   type MethodKind,
@@ -14,7 +15,7 @@ import {
   type ValueField,
 } from "@artisankatha/shared"
 
-import { capitalised, labelOf } from "./listing-form"
+import { labelOf } from "./listing-form"
 
 // What Admin's Listing values page says and posts (ADR 0122): each fact's words, what a value
 // behaves as in the operator's words, and what to fix before a value is sent. The rules are the
@@ -95,7 +96,7 @@ export const CLAIMS: readonly Readonly<{ claim: MaterialClaim; label: string }>[
 
 /** The built-in values of a fact, as one line: "One of a kind, Small batch, Made to order". */
 export const builtInWords = (field: ValueField): string =>
-  [...BUILT_IN_VALUES[field].values()].map((value) => capitalised(value.words)).join(", ")
+  [...BUILT_IN_VALUES[field].values()].map((value) => capitalise(value.words)).join(", ")
 
 /** What a value behaves as, as its row says it. */
 export function behaviourOf(value: OwnValue): string {

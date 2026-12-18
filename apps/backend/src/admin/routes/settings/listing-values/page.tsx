@@ -1,5 +1,6 @@
 import {
   VALUE_FIELDS,
+  capitalise,
   type NewValue,
   type ChangeListingValueInput,
   type ListingValueAnswer,
@@ -16,7 +17,6 @@ import { useState } from "react"
 import { AddValue } from "../../../components/listing-values/add-value"
 import { RenameValue } from "../../../components/listing-values/rename-value"
 import { ValueSection, type ValueAction } from "../../../components/listing-values/value-section"
-import { capitalised } from "../../../lib/listing-form"
 import { useAdminMutation } from "../../../lib/mutation"
 import { sdk } from "../../../lib/sdk"
 
@@ -69,7 +69,7 @@ const ListingValuesPage = () => {
 
   const act = async (value: ListingValueDTO, action: ValueAction) => {
     const { key } = value
-    const words = capitalised(value.words)
+    const words = capitalise(value.words)
     switch (action) {
       case "rename":
         return setOpen({ renaming: value })
@@ -121,7 +121,7 @@ const ListingValuesPage = () => {
           field={open.adding}
           others={values}
           saving={add.isPending}
-          onAdd={(value) => add.mutate({ value, done: `${capitalised(value.words)} is added` })}
+          onAdd={(value) => add.mutate({ value, done: `${capitalise(value.words)} is added` })}
           onClose={() => setOpen(null)}
         />
       ) : null}

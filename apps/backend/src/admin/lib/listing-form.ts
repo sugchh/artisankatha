@@ -2,6 +2,7 @@ import {
   CRAFTS,
   ProductDetailsV1,
   asksForLoom,
+  capitalise,
   findIndianState,
   productDetailsFor,
   resolveFacts,
@@ -244,7 +245,7 @@ type Values = ReadonlyMap<string, ListingValue>
 export function nameOf(values: Values, key: string): string {
   const value = values.get(key)
   if (!value) return key
-  return `${capitalised(value.words)}${value.retired ? " (retired)" : ""}`
+  return `${capitalise(value.words)}${value.retired ? " (retired)" : ""}`
 }
 
 /**
@@ -277,7 +278,4 @@ export function renamedSpec(
 export const stateNameOf = (code: string): string => findIndianState(code)?.name ?? code
 
 /** A vocabulary key as the operator reads it: "hand_block_printed" is "Hand block printed". */
-export const labelOf = (key: string): string => capitalised(key.replace(/_/g, " "))
-
-/** Words with their first letter a capital. */
-export const capitalised = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1)
+export const labelOf = (key: string): string => capitalise(key.replace(/_/g, " "))

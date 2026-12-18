@@ -1,6 +1,7 @@
-import type { CatalogProductDTO, WhatsIncluded } from "@artisankatha/shared"
+import { capitalise, countInWords, fullStop, listInWords } from "../copy"
+import type { ProductDetails, WhatsIncluded } from "./details"
 
-import { capitalise, countInWords, fullStop, listInWords } from "@/lib/copy"
+// What a buyer receives, in one set of words: a piece's page, a bag line and the invoice write it.
 
 /** A clause as a sentence: its first letter a capital, and a full stop after it. */
 const sentence = (text: string) => fullStop(capitalise(text))
@@ -29,7 +30,7 @@ export function includedSentences({
   whats_included,
   is_assorted,
   assorted_note,
-}: Pick<CatalogProductDTO["facts"], "whats_included" | "is_assorted" | "assorted_note">): string[] {
+}: Pick<ProductDetails, "whats_included" | "is_assorted" | "assorted_note">): string[] {
   return [
     describeWhatsIncluded(whats_included),
     is_assorted && assorted_note ? fullStop(assorted_note) : "",

@@ -1,6 +1,9 @@
 import {
   BUSINESS,
+  capitalise,
   customerMessage,
+  fullStop,
+  includedSentences,
   isProductHandle,
   type AvailabilityState,
   type Badge,
@@ -9,9 +12,7 @@ import {
   type StockNature,
 } from "@artisankatha/shared"
 
-import { capitalise, fullStop } from "@/lib/copy"
 import { craftAndDistrict } from "@/lib/place"
-import { includedSentences } from "@/lib/whats-included"
 
 /**
  * What a card shows for one piece: its name, its craft and district, its price, the address of its

@@ -1,28 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import {
-  capitalise,
-  connectGoogleFor,
-  countInWords,
-  fullStop,
-  googleOtherEmail,
-  listInWords,
-  lowerFirst,
-  minutesNoun,
-  sortPhrase,
-} from "./copy"
-
-// The old repo's case for countInWords, from packages/shared/src/copy.test.ts. Its case for pieces
-// is the shared package's, where pieces is.
-describe("countInWords", () => {
-  it("writes a count in words up to ten, as running text has it, and in figures past it", () => {
-    expect(countInWords(1)).toBe("one")
-    expect(countInWords(2)).toBe("two")
-    expect(countInWords(10)).toBe("ten")
-    expect(countInWords(11)).toBe("11")
-    expect(countInWords(24)).toBe("24")
-  })
-})
+import { connectGoogleFor, googleOtherEmail, lowerFirst, minutesNoun, sortPhrase } from "./copy"
 
 // The store's own: a hold of one minute reads "1 minute" (ADR 0137).
 describe("minutesNoun", () => {
@@ -41,22 +19,10 @@ describe("sortPhrase", () => {
   })
 })
 
-// The store's own cases for the helpers a piece's page and the bag share.
-describe("the sentence helpers", () => {
-  it("capitalise and lower a text's first letter alone", () => {
-    expect(capitalise("plant fibre")).toBe("Plant fibre")
+// The store's own.
+describe("lowerFirst", () => {
+  it("lowers a text's first letter alone", () => {
     expect(lowerFirst("Sold out")).toBe("sold out")
-    expect(capitalise("")).toBe("")
-  })
-
-  it("end a clause with one full stop", () => {
-    expect(fullStop("Dry clean")).toBe("Dry clean.")
-    expect(fullStop("Dry clean.")).toBe("Dry clean.")
-  })
-
-  it("join items with commas and a last and", () => {
-    expect(listInWords(["cotton"])).toBe("cotton")
-    expect(listInWords(["cotton", "jute", "wool"])).toBe("cotton, jute and wool")
   })
 })
 

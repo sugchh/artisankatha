@@ -9,6 +9,7 @@ import {
   formatIndianMobile,
   istDate,
   lineWords,
+  listInWords,
   pieces,
   returnLastDay,
   summaryRows,
@@ -23,7 +24,6 @@ import {
   type PaymentProvider,
 } from "@artisankatha/shared"
 
-import { listInWords } from "@/lib/copy"
 import type { SummaryRow } from "@/lib/delivery"
 import { FREE_PICKUP_CLAUSE } from "@/lib/product"
 

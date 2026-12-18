@@ -1,12 +1,20 @@
 import { describe, expect, it } from "vitest"
 
-import type { WhatsIncluded } from "@artisankatha/shared"
+import type { CatalogProductDTO } from "../contracts/catalog"
+import {
+  COUNTRY_OF_ORIGIN,
+  SELLER_DETAIL_TERMS,
+  TAX_NOTE,
+  consumerCareLine,
+  grievanceOfficerDetails,
+  netQuantity,
+} from "./declaration"
+import type { WhatsIncluded } from "./details"
 
-import { COUNTRY_OF_ORIGIN, SELLER_DETAIL_TERMS, TAX_NOTE, netQuantity } from "./declaration"
+// The old store's catalogue/declaration.test.ts whole. The catalogue's answer names a spec by its
+// words (ADR 0122), so a spec here has a term where the old one had a key.
 
-// The old store's declaration.test.ts. The catalogue's answer names a spec by its words (ADR 0122).
-
-type Spec = Readonly<{ term: string; value: string; unit?: string }>
+type Spec = CatalogProductDTO["facts"]["specs"][number]
 
 const ONE_SAREE: WhatsIncluded = { items: [{ quantity: 1, item: "saree" }], excludes: [] }
 
@@ -48,7 +56,7 @@ describe("netQuantity", () => {
 })
 
 describe("the declaration's words", () => {
-  it("names each fact a piece's seller details state", () => {
+  it("names each fact the product page's seller details and the invoice's declaration page state", () => {
     expect(SELLER_DETAIL_TERMS).toEqual({
       generic_name: "Generic name",
       net_quantity: "Net quantity",
@@ -60,5 +68,23 @@ describe("the declaration's words", () => {
     })
     expect(COUNTRY_OF_ORIGIN).toBe("India")
     expect(TAX_NOTE).toBe("inclusive of taxes")
+  })
+})
+
+describe("the declaration's contacts", () => {
+  it("states consumer care with its phone as it is read aloud, kept on one line, and the grievance officer's designation and email", () => {
+    expect(
+      consumerCareLine({
+        email: "help@artisankatha.example",
+        phone: "+917477793196",
+        hours: "8 am to 8 pm IST, every day",
+      })
+    ).toBe("help@artisankatha.example, +91\u00a074777\u00a093196, 8 am to 8 pm IST, every day")
+    expect(
+      grievanceOfficerDetails({
+        designation: "Partner, SPECTRA",
+        email: "grievance@artisankatha.example",
+      })
+    ).toBe("Partner, SPECTRA, grievance@artisankatha.example")
   })
 })

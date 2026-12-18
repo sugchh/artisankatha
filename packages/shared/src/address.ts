@@ -178,6 +178,12 @@ export function formatIndianMobile(phone: string): string {
   return match ? `+91 ${match[1]} ${match[2]}` : phone
 }
 
+/**
+ * A phone number as a page or a document writes it, "+91 74777 93196", with no-break spaces, so a
+ * line never ends inside it and whoever dials it reads it whole.
+ */
+export const phoneText = (number: string) => formatIndianMobile(number).replaceAll(" ", "\u00a0")
+
 /** The address as a parcel's label reads it: the name, the lines, the landmark, the place and the phone. */
 export function addressLines(address: AddressLike): string[] {
   const state = INDIAN_STATES.find(({ code }) => code === address.province)?.name
