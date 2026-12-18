@@ -27,20 +27,32 @@ import {
 import type { SummaryRow } from "@/lib/delivery"
 import { FREE_PICKUP_CLAUSE } from "@/lib/product"
 
-// The order's words as its pages show them (ADR 0101, ADR 0136): the timeline's steps, each with
-// the day it was done or the days it is expected; the line under the order's number on the
-// confirmation and on an order's page; the cash-on-delivery panel before and after the phone
-// confirmation; a line's words; the sums, with the total named as the order stands and each refund
-// under it; where the order stands, its card on Your orders, the next step, the invoice's line and
-// how to ask for a cancellation or a return. The pages render what this module decides. The order
-// view answers each step's state and days, so this module only writes them in the store's words.
+// The order's words as its pages show them (ADR 0101, ADR 0136, ADR 0141): the timeline's steps,
+// each with the day it was done or the days it is expected, and once the parcel is booked, the
+// courier's tracking page, the AWB and the courier's last scan on the way; the line under the
+// order's number on the confirmation and on an order's page; the cash-on-delivery panel before and
+// after the phone confirmation; a line's words; the sums, with the total named as the order stands
+// and each refund under it; where the order stands, its card on Your orders, the next step, the
+// invoice's line and how to ask for a cancellation or a return. The pages render what this module
+// decides. The order view answers each step's state and days, so this module only writes them in
+// the store's words.
 
-/** A step of the timeline, written: its name, the day or days beside it, and its state. */
+/**
+ * The parcel's way, on the step that carries it: the courier's tracking page, the AWB written out,
+ * and the courier's last scan with its day, or null before the first scan.
+ */
+export type TrackingView = Readonly<{ url: string; awb: string; courierStatus: string | null }>
+
+/**
+ * A step of the timeline, written: its name, the day or days beside it, its state, and on the way
+ * the parcel's tracking once it is booked. The payment-confirming tracker's steps carry none.
+ */
 export type TimelineStepView = Readonly<{
   key: string
   name: string
   detail: string | null
   state: OrderStepState
+  tracking?: TrackingView | null
 }>
 
 const STEP_NAMES: Record<OrderStep, string> = {
@@ -81,13 +93,34 @@ function cashAtDoor(order: OrderViewDTO, state: OrderStepState): string {
 }
 
 /**
+ * The courier's last scan as its label words it, in sentence case, with the IST day of the scan:
+ * "In transit, Tuesday 6 October".
+ */
+function courierStatusWords(scan: Readonly<{ label: string; at: string }>): string {
+  const words = scan.label.replace(/_/g, " ").replace(/\s+/g, " ").trim().toLowerCase()
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}, ${formatDayWithWeekday(istDate(new Date(scan.at)))}`
+}
+
+/** The parcel's way from the moment Create shipment books it, or null until then. */
+function trackingOf(order: OrderViewDTO): TrackingView | null {
+  const { parcel } = order
+  if (!parcel) return null
+  return {
+    url: parcel.tracking_url,
+    awb: `AWB ${parcel.awb}`,
+    courierStatus: parcel.last_status ? courierStatusWords(parcel.last_status) : null,
+  }
+}
+
+/**
  * The timeline's steps: a done step shows its day, the phone confirmation how the call comes, and
  * the rest the day or days the promise expects them, or nothing without a promise. A cash order's
  * last step adds the cash for the courier, or once done the cash paid. A made-to-order piece is
- * made before it is packed. The parcel's tracking on the way comes with Create shipment (slice 65).
+ * made before it is packed. On its way carries the parcel's tracking once the parcel is booked.
  */
 export function timelineSteps(order: OrderViewDTO): TimelineStepView[] {
   const madeToOrder = order.items.some((item) => item.made_to_order)
+  const tracking = trackingOf(order)
   return order.steps.map(({ step, state, done_on, expected }) => {
     const when = done_on ? formatDayWithWeekday(done_on) : expectedWords(step, expected)
     const cash =
@@ -97,6 +130,7 @@ export function timelineSteps(order: OrderViewDTO): TimelineStepView[] {
       name: step === "packed" && madeToOrder ? "Made and packed" : STEP_NAMES[step],
       detail: when && cash ? `${when}. ${cash}` : (when ?? cash),
       state,
+      tracking: step === "shipped" ? tracking : null,
     }
   })
 }
