@@ -76,8 +76,7 @@ describe("BUSINESS", () => {
     expect(BUSINESS.privacy_contact_email).toBe("sugamtele111@gmail.com")
   })
 
-  it.skip("slice 65: carries the nickname of the courier's pickup location", () => {
-    // @ts-expect-error slice 65: the shipments bring it
+  it("carries the nickname of the courier's pickup location", () => {
     expect(BUSINESS.shiprocket_pickup_location).toBe("Para, Purulia")
   })
 

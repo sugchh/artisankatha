@@ -17,7 +17,6 @@ import {
   formatDayRange,
   financialYear,
   fromISTParts,
-  // @ts-expect-error slice 65: Admin's order operations write a clock time
   formatISTClock,
   formatISTTime,
   isDispatchDay,
@@ -30,9 +29,8 @@ import {
 
 // The old store's dates.test.ts whole. The delivery promise brings its calendar: the dispatch days
 // and the promise, and the promise in words for the checkout. The invoices bring a tax document's
-// IST month, the financial year its number carries and the declaration's month of packing. The
-// operator's clock time waits for Admin's order operations (65). The payment hold's clock came with
-// slice 58.
+// IST month, the financial year its number carries and the declaration's month of packing, and
+// Admin's Order operations the operator's clock time. The payment hold's clock came with slice 58.
 
 describe("toISTParts", () => {
   it("is 05:30 IST at 00:00 UTC, on the next day when UTC is still yesterday", () => {
@@ -274,7 +272,7 @@ describe("formatMonthAndYear", () => {
 })
 
 describe("formatISTClock", () => {
-  it.skip("slice 65: writes an instant as the operator reads it in IST, on a 24-hour clock", () => {
+  it("writes an instant as the operator reads it in IST, on a 24-hour clock", () => {
     expect(formatISTClock(new Date("2026-10-03T09:02:00.000Z"))).toBe("14:32")
     expect(formatISTClock(new Date("2026-10-03T18:40:00.000Z"))).toBe("00:10")
   })
