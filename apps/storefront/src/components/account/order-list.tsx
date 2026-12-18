@@ -1,7 +1,7 @@
 import { ChevronRightIcon } from "lucide-react"
 import Link from "next/link"
 
-import { StageIcon } from "@/components/order/order-view-page"
+import { StageIcon } from "@/components/order/stage-icon"
 import { Photograph } from "@/components/piece/photograph"
 import { cardLink } from "@/components/ui/button-variants"
 import type { AccountOrder } from "@/lib/data/account"
