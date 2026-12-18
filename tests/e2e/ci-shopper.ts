@@ -1,5 +1,4 @@
 import { randomInt, randomUUID } from "node:crypto"
-import { readFileSync } from "node:fs"
 
 import { expect, type APIRequestContext, type BrowserContext } from "@playwright/test"
 
@@ -7,10 +6,11 @@ import { codeFor } from "./inbox"
 import {
   BACKEND,
   CLIENT_IP_HEADER,
-  KEY_FILE,
   STOREFRONT,
+  TURNSTILE_TEST_TOKEN,
   TURNSTILE_TOKEN_HEADER,
   freshAddress,
+  publishableKey,
 } from "./stack/addresses"
 
 // The shopper the journeys sign in as. The old store's CI stack makes one test customer when it
@@ -45,7 +45,7 @@ export async function registerCiShopper(
   const from = { [CLIENT_IP_HEADER]: freshAddress() }
   const registered = await request.post(`${BACKEND}/auth/customer/emailpass/register`, {
     // Any token passes the stack's test secret at the fake Cloudflare (ADR 0135).
-    headers: { ...from, [TURNSTILE_TOKEN_HEADER]: "XXXX.DUMMY.TOKEN.XXXX" },
+    headers: { ...from, [TURNSTILE_TOKEN_HEADER]: TURNSTILE_TEST_TOKEN },
     data: credentials,
   })
   expect(registered.ok(), await registered.text()).toBe(true)
@@ -62,11 +62,21 @@ export async function registerCiShopper(
   })
   expect(confirmed.ok(), await confirmed.text()).toBe(true)
   const created = await request.post(`${BACKEND}/store/customers`, {
-    headers: { ...bearer, "x-publishable-api-key": readFileSync(KEY_FILE, "utf8").trim() },
+    headers: { ...bearer, "x-publishable-api-key": publishableKey() },
     data: { first_name: "Test", last_name: "Shopper" },
   })
   expect(created.ok(), await created.text()).toBe(true)
   return credentials
+}
+
+/** Signs a shopper in with their email and password, as Sign in does: their Medusa token. */
+export async function signInShopper(
+  request: APIRequestContext,
+  credentials: Credentials
+): Promise<string> {
+  const signedIn = await request.post(`${BACKEND}/auth/customer/emailpass`, { data: credentials })
+  expect(signedIn.ok(), await signedIn.text()).toBe(true)
+  return ((await signedIn.json()) as { token: string }).token
 }
 
 /**
@@ -75,11 +85,7 @@ export async function registerCiShopper(
  */
 export async function signInCiShopper(context: BrowserContext): Promise<Credentials> {
   const credentials = await registerCiShopper(context.request)
-  const signedIn = await context.request.post(`${BACKEND}/auth/customer/emailpass`, {
-    data: credentials,
-  })
-  expect(signedIn.ok(), await signedIn.text()).toBe(true)
-  const { token } = (await signedIn.json()) as { token: string }
+  const token = await signInShopper(context.request, credentials)
   // The storefront's own cookie for a site on http, as lib/account.ts names it.
   await context.addCookies([
     { name: "ak_jwt", value: token, url: STOREFRONT, httpOnly: true, sameSite: "Lax" },

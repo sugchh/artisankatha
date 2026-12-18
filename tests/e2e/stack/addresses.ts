@@ -1,4 +1,5 @@
 import { randomInt } from "node:crypto"
+import { readFileSync } from "node:fs"
 import path from "node:path"
 
 // Where the browser tests' stack answers: the addresses in both apps' .env.example. The config
@@ -11,6 +12,9 @@ export const FAKES = "http://127.0.0.1:4010"
 /** The backend's start writes the publishable key into this file, and the storefront's reads it. */
 export const KEY_FILE = path.join(__dirname, "..", "test-results", "publishable-key")
 
+/** The publishable key, which a call to the Store API sends as the storefront does. */
+export const publishableKey = () => readFileSync(KEY_FILE, "utf8").trim()
+
 /** The header the backend reads a shopper's address from (ADR 0091). The storefront sets it. */
 export const CLIENT_IP_HEADER = "x-ak-client-ip"
 
@@ -19,6 +23,9 @@ export const CLIENT_IP_HEADER = "x-ak-client-ip"
  * Cloudflare's always-pass test secret, so the fake Cloudflare vouches for any token.
  */
 export const TURNSTILE_TOKEN_HEADER = "x-turnstile-token"
+
+/** The token Cloudflare's test widget hands a page, which the fake Cloudflare vouches for. */
+export const TURNSTILE_TEST_TOKEN = "XXXX.DUMMY.TOKEN.XXXX"
 
 /**
  * The header the edge sets with a shopper's address, which the storefront forwards (ADR 0091). A
