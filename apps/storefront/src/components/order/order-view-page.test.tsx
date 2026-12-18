@@ -37,9 +37,11 @@ import { OrderViewPage } from "./order-view-page"
 //
 // The old store's file (ADR 0136). The order link's page comes with slice 68, so until then the
 // cases of an order's page read the same order view on the account's page, and the link's own
-// cases (its skeleton, its note, a visitor without its cookie) wait for slice 68. The parcel's way
-// on the timeline waits for slice 65, the invoice's download for slice 64, and each line's review
-// on the account for slice 73 (ADR 0011). A photograph is a plain img (ADR 0060).
+// cases (its skeleton, its note, a visitor without its cookie) wait for slice 68. For the same
+// reason the invoice case's Download invoice through the order link goes to the account's route
+// (ADR 0140), where the old went to /order/view/invoice. The parcel's way on the timeline waits for
+// slice 65, and each line's review on the account for slice 73 (ADR 0011). A photograph is a plain
+// img (ADR 0060).
 
 vi.mock("lucide-react", () => {
   const icon = (props: ComponentProps<"svg">) => <svg {...props} />
@@ -48,6 +50,7 @@ vi.mock("lucide-react", () => {
     BanIcon: icon,
     CheckIcon: icon,
     ChevronDownIcon: icon,
+    CircleAlertIcon: icon,
     CircleCheckIcon: icon,
     ClockIcon: icon,
     ExternalLinkIcon: icon,
@@ -91,11 +94,20 @@ vi.mock("@/lib/data/account", () => ({
   ),
 }))
 
+/** The account's page for the order the account's order route answers, with the page's query. */
+const accountPage = async (query: Record<string, string> = {}) =>
+  renderToStaticMarkup(
+    await AccountOrder({
+      params: Promise.resolve({ id: "order_03" }),
+      searchParams: Promise.resolve(query),
+    })
+  )
+
 /** An order's page, the account's until the order link's comes (slice 68). */
 const content = async () => {
   const order = await readOrderView("order_03")
   vi.mocked(readAccountOrder).mockResolvedValue(typeof order === "string" ? null : order)
-  return renderToStaticMarkup(await AccountOrder({ params: Promise.resolve({ id: "order_03" }) }))
+  return accountPage()
 }
 
 /** The order link's page for an order. */
@@ -110,7 +122,13 @@ const throughTheLink = async (order: OrderViewDTO) => {
  */
 const onTheAccount = async (order: OrderViewDTO) => {
   vi.mocked(readAccountOrder).mockResolvedValue(order)
-  return renderToStaticMarkup(await AccountOrder({ params: Promise.resolve({ id: "order_03" }) }))
+  return accountPage()
+}
+
+/** The account's page for an order, with a query in its address. */
+const onTheAccountAt = async (order: OrderViewDTO, query: Record<string, string>) => {
+  vi.mocked(readAccountOrder).mockResolvedValue(order)
+  return accountPage(query)
 }
 
 /** Markup's words as a buyer reads them: no tags, the apostrophes as typed. */
@@ -318,10 +336,10 @@ describe("OrderViewContent", () => {
     expect(card(await throughTheLink(orderView()), "Delivery")?.words).not.toContain("We'll email")
   })
 
-  it.skip("slice 64: offers the invoice as a download in its card once it is issued, says when it is cancelled, and says it is not issued yet before", async () => {
+  it("offers the invoice as a download in its card once it is issued, says when it is cancelled, and says it is not issued yet before", async () => {
     expect(card(await throughTheLink(packedOrderView()), "Invoice")).toEqual({
       words: `AK/26-27/000123, issued on 5${NBSP}October. Download invoice`,
-      links: [{ href: "/order/view/invoice", words: "Download invoice" }],
+      links: [{ href: "/account/orders/order_03/invoice", words: "Download invoice" }],
     })
     expect(card(await onTheAccount(packedOrderView()), "Invoice")?.links).toEqual([
       { href: "/account/orders/order_03/invoice", words: "Download invoice" },
@@ -333,8 +351,43 @@ describe("OrderViewContent", () => {
       `AK/26-27/000123, issued on 5${NBSP}October, cancelled. Download invoice`
     )
     for (const placed of [await throughTheLink(orderView()), await onTheAccount(orderView())]) {
-      expect(card(placed, "Invoice")).toEqual({ words: "Not issued yet.", links: [] })
+      expect(card(placed, "Invoice")).toEqual({
+        words: "We'll issue it when we pack your order.",
+        links: [],
+      })
       expect(placed).not.toContain("/invoice")
+    }
+  })
+
+  it("says why a cancelled order has no invoice, and offers no download", async () => {
+    const cancelled = await onTheAccount(orderView({ stage: "cancelled" }))
+    expect(card(cancelled, "Invoice")).toEqual({
+      words: "No invoice: the order was cancelled before it was packed.",
+      links: [],
+    })
+    expect(cancelled).not.toContain("/invoice")
+  })
+
+  it("says over Download invoice that a download failed, announced, only while the address says so and the invoice is issued", async () => {
+    const failed = await onTheAccountAt(packedOrderView(), { invoice: "failed" })
+    expect(card(failed, "Invoice")).toEqual({
+      words: `AK/26-27/000123, issued on 5${NBSP}October. We couldn't get your invoice Try again in a minute. Download invoice`,
+      links: [{ href: "/account/orders/order_03/invoice", words: "Download invoice" }],
+    })
+    // The notice is an alert, and takes the focus as the page lands, so it is heard and in view.
+    expect(failed).toMatch(
+      /<div data-slot="notice" role="alert" class="[^"]*bg-rani-soft[^"]*" tabindex="-1" autofocus="">/
+    )
+    expect(failed.match(/role="alert"/g)).toHaveLength(1)
+
+    for (const quiet of [
+      await onTheAccount(packedOrderView()),
+      await onTheAccountAt(packedOrderView(), { invoice: "other" }),
+      await onTheAccountAt(orderView(), { invoice: "failed" }),
+      await onTheAccountAt(orderView({ stage: "cancelled" }), { invoice: "failed" }),
+    ]) {
+      expect(quiet).not.toContain("We couldn&#x27;t get your invoice")
+      expect(quiet).not.toContain('role="alert"')
     }
   })
 
