@@ -18,9 +18,9 @@ import {
   headerRow,
   scrollPaddingTop,
 } from "../browse/checks"
-import { freshMobile, signInCiShopper } from "../ci-shopper"
 import { BACKEND } from "../stack/addresses"
 import { installCheckoutFakes, openedCheckouts } from "./fakes"
+import { checkoutFrom, fillAddress, holdBar, openedOrders, payButton } from "./journey"
 
 // The payment hold (ADR 0137), from the old store's checkout.spec.ts: its hold journeys at 1,280 px
 // and on a phone, and its two shoppers. Pay holds the pieces for 10 minutes, and the bar at the top
@@ -48,41 +48,8 @@ const CONTESTED_PATH = `/products/${CONTESTED.handle}`
 const ROOT = path.resolve(__dirname, "../../..")
 const run = promisify(execFile)
 
-/**
- * Signs a new shopper in, adds the piece to the bag and opens the checkout, waiting for its load
- * event: until its stylesheet holds, a breakpoint's twin in the header reads as visible.
- */
-async function checkoutFrom(page: Page, piecePath: string) {
-  await signInCiShopper(page.context())
-  const main = page.getByRole("main")
-  await page.goto(piecePath)
-  await main.getByRole("button", { name: "Add to bag", exact: true }).click()
-  await expect(page.getByRole("dialog", { name: "Added to your bag" })).toBeVisible()
-  await page.goto("/checkout")
-  await expectPageHeading(page, "Check out")
-  await page.waitForLoadState("load")
-}
-
-/** Fills the mobile number and a new address at a PIN code the fake Shiprocket serves. */
-async function fillAddress(page: Page) {
-  const main = page.getByRole("main")
-  await main.getByLabel("Mobile number").fill(freshMobile())
-  await main.getByLabel("PIN code").fill("700029")
-  await expect(main.getByRole("status").filter({ hasText: "We deliver to 700029" })).toBeVisible()
-  await main.getByLabel("City or district").fill("Kolkata")
-  await main.getByLabel("State").selectOption("West Bengal")
-  await main.getByLabel("House, flat or building").fill("12 Lake Road")
-  await main.getByLabel("Street, area or locality").fill("Southern Avenue")
-}
-
-/** The one Pay button, named by the amount (ADR 0095). */
-const payButton = (page: Page) => page.getByRole("main").getByRole("button", { name: /^Pay ₹/ })
-
 /** What a closed window leaves under Pay. */
 const CLOSED = "You closed the payment window, so nothing is ordered. Press Pay to open it again."
-
-/** The hold bar at the top of the checkout (DESIGN.md, Hold bar). */
-const holdBar = (page: Page) => page.locator("[data-hold-bar]")
 
 /** The seconds the hold bar's count shows. */
 async function holdSecondsShown(page: Page) {
@@ -120,10 +87,6 @@ async function runHoldOutOnBackend(context: BrowserContext) {
     { cwd: ROOT }
   )
 }
-
-/** The Razorpay order of each window the page opened, in order. */
-const openedOrders = async (page: Page) =>
-  (await openedCheckouts(page)).map((opened) => opened.order_id)
 
 /**
  * No control inside the page's main content stops behind the hold bar when the focus brings it in

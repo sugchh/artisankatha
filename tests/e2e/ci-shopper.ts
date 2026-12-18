@@ -69,8 +69,11 @@ export async function registerCiShopper(
   return credentials
 }
 
-/** Signs a browser context in as a new shopper named Test: the session cookie that Sign in sets. */
-export async function signInCiShopper(context: BrowserContext): Promise<void> {
+/**
+ * Signs a browser context in as a new shopper named Test: the session cookie that Sign in sets.
+ * Answers the shopper's email and password, so a journey can read the shopper's emails.
+ */
+export async function signInCiShopper(context: BrowserContext): Promise<Credentials> {
   const credentials = await registerCiShopper(context.request)
   const signedIn = await context.request.post(`${BACKEND}/auth/customer/emailpass`, {
     data: credentials,
@@ -81,4 +84,5 @@ export async function signInCiShopper(context: BrowserContext): Promise<void> {
   await context.addCookies([
     { name: "ak_jwt", value: token, url: STOREFRONT, httpOnly: true, sameSite: "Lax" },
   ])
+  return credentials
 }
