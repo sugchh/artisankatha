@@ -9,7 +9,7 @@ import { soldLately } from "../../src/modules/catalog/sales"
 import { setupStore } from "../../src/scripts/setup-store"
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
-import { orderPlacer, type OrderPlacer } from "../helpers/orders"
+import { orderPlacer, shipOrder, type OrderPlacer } from "../helpers/orders"
 import { standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder } from "../helpers/shopper"
 
@@ -19,7 +19,8 @@ jest.setTimeout(240_000)
 // the last 90 days, counted from Medusa's own orders. Each order is placed through the checkout's
 // routes and changed through Admin's, as the shopper and the operator do it. The stall holds three
 // Kantha sarees, two Dokra figurines and one Sabai basket, so with nothing sold Kantha comes first
-// and Sabai last. An order asks Shiprocket about its PIN code: the stand-in answers in the process.
+// and Sabai last. An order asks Shiprocket about its PIN code: the stand-in answers in the process,
+// and sends a shipment's calls on to the fake Shiprocket.
 
 standInShiprocket()
 
@@ -97,6 +98,15 @@ medusaIntegrationTestRunner({
       const listing = async (): Promise<CatalogResultDTO> =>
         CatalogResult.parse((await api.get("/store/catalog", { headers: key })).data)
       const keysOf = (values: readonly { key: string }[]) => values.map((value) => value.key)
+      /** Create shipment, the store's one way to fulfil an order: it books the whole order (ADR 0141). */
+      const shipped = async (orderId: string) => {
+        const parcel = { weight_g: 2000, length_cm: 30, width_cm: 20, height_cm: 25 }
+        const response = await shipOrder(api, admin.headers, orderId, {
+          parcel,
+          cod_confirmed: true,
+        })
+        expect(response.status).toBe(200)
+      }
 
       it("puts the craft and the type with the most pieces for sale first while nothing has sold", async () => {
         expect(await soldLately(query())).toEqual({ craft: {}, type: {} })
@@ -148,7 +158,7 @@ medusaIntegrationTestRunner({
       it("takes off the pieces that came back, whole or damaged, and not one only asked back", async () => {
         const orderId = await order(basket, 5)
         const id = await lineOf(orderId)
-        await operator(`/orders/${orderId}/fulfillments`, { items: [{ id, quantity: 5 }] })
+        await shipped(orderId)
 
         const opened = await operator("/returns", { order_id: orderId, location_id: warehouseId })
         const returns = `/returns/${opened.return.id}`

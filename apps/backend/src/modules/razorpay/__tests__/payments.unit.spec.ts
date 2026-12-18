@@ -1,5 +1,4 @@
 import { RazorpayError, type RazorpayApi, type RazorpayRefund } from "../client"
-// @ts-expect-error slice 65: the Order operations widget, the read's one caller, comes with it
 import { readRecordedPayment } from "../payments"
 import type { RazorpayAccount } from "../service"
 
@@ -11,10 +10,9 @@ import type { RazorpayAccount } from "../service"
 // integration-tests/http/shipment.spec.ts.
 //
 // The old file (ADR 0138). The account's type lives beside the provider here, with the key's id.
-// Its one function, the read of a payment's recorded refunds, has one caller in the old store, the
-// Order operations widget that comes with shipments (slice 65), so every case waits for it. The
-// refunds of payments the store can't honour read Razorpay through the checkout's gateway instead
-// (modules/checkout/gateway.ts).
+// The read's one caller is the Order operations read (lib/order-operations.ts, ADR 0141),
+// which hands it the store's account. The refunds of payments the store can't honour read Razorpay
+// through the checkout's gateway instead (modules/checkout/gateway.ts).
 
 const DATA = {
   razorpay_payment_id: "pay_1",
@@ -63,7 +61,7 @@ function razorpay(refunds: () => Promise<readonly RazorpayRefund[]>) {
 }
 
 describe("readRecordedPayment", () => {
-  it.skip("slice 65: reads each recorded refund with the status and UTR or ARN Razorpay holds now, in one read of the payment's refunds", async () => {
+  it("reads each recorded refund with the status and UTR or ARN Razorpay holds now, in one read of the payment's refunds", async () => {
     const { account, reads } = razorpay(async () => [
       atRazorpay({ id: "rfnd_2", amount: 9900, receipt: "r2", status: "failed", utr_or_arn: null }),
       atRazorpay(),
@@ -81,7 +79,7 @@ describe("readRecordedPayment", () => {
     expect(reads).toEqual(["pay_1"])
   })
 
-  it.skip("slice 65: keeps a refund as recorded when Razorpay does not hold it, and every refund while Razorpay cannot be read or the store has no Razorpay account", async () => {
+  it("keeps a refund as recorded when Razorpay does not hold it, and every refund while Razorpay cannot be read or the store has no Razorpay account", async () => {
     expect(await readRecordedPayment(DATA, razorpay(async () => [atRazorpay()]).account)).toEqual({
       payment_id: "pay_1",
       refunds: [
@@ -98,14 +96,14 @@ describe("readRecordedPayment", () => {
     expect(await readRecordedPayment(DATA, null)).toEqual(RECORDED)
   })
 
-  it.skip("slice 65: passes on a failure that is not Razorpay's", async () => {
+  it("passes on a failure that is not Razorpay's", async () => {
     const { account } = razorpay(async () => {
       throw new TypeError("not a Razorpay failure")
     })
     await expect(readRecordedPayment(DATA, account)).rejects.toThrow("not a Razorpay failure")
   })
 
-  it.skip("slice 65: asks Razorpay nothing for a payment without refunds, and reads data it did not write as nothing: a cash-on-delivery payment, or a malformed refund", async () => {
+  it("asks Razorpay nothing for a payment without refunds, and reads data it did not write as nothing: a cash-on-delivery payment, or a malformed refund", async () => {
     const { account, reads } = razorpay(async () => [atRazorpay()])
 
     expect(await readRecordedPayment({ razorpay_payment_id: "pay_1" }, account)).toEqual({

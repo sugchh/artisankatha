@@ -3,14 +3,15 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
+import { LOGISTICS_MODULE } from "../../src/modules/logistics"
+import type LogisticsModuleService from "../../src/modules/logistics/service"
 import { setupStore } from "../../src/scripts/setup-store"
 import { issueInvoiceWorkflow } from "../../src/workflows/invoicing/issue-invoice"
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece } from "../helpers/catalog"
 import { reachGoogleFake, signInWithGoogle, type GoogleFake } from "../helpers/google"
-import { orderPlacer, type OrderPlacer } from "../helpers/orders"
+import { capturedOnDelivery, orderPlacer, shipOrder, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
-import { eventually } from "../helpers/ses"
 import { standInShiprocket } from "../helpers/shiprocket"
 
 jest.setTimeout(600_000)
@@ -31,7 +32,6 @@ type Api = Readonly<{
 }>
 
 const KOLKATA = "700029"
-const PARCEL = { weight_g: 400, length_cm: 30, width_cm: 20, height_cm: 5 } as const
 
 // Every request to Razorpay goes to this stand-in, and an order asks Shiprocket's about its
 // delivery PIN code. Shiprocket's passes every other request on to Razorpay's.
@@ -213,31 +213,21 @@ medusaIntegrationTestRunner({
         ])
       })
 
-      it.skip("slice 65: names the UPI refund the operator records for a delivered cash-on-delivery order, its total the cash paid", async () => {
+      it("names the UPI refund the operator records for a delivered cash-on-delivery order, its total the cash paid", async () => {
         const meera = await signedIn()
         const orderId = await placedCod([{ piece }], KOLKATA, meera)
         const placed = OrderViewResponse.parse((await view(meera, orderId)).data)
-        await operator(`/admin/orders/${orderId}/shipments`, {
-          parcel: PARCEL,
-          cod_confirmed: true,
-        })
+        admin ??= await signInOperator(container, api)
+        expect((await shipOrder(api, admin, orderId, { cod_confirmed: true })).status).toBe(200)
         const [shipment] = await container
-          // @ts-expect-error slice 65: no logistics module yet
           .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
           .listShipments({ order_id: orderId })
         await operator(
           `/admin/orders/${orderId}/fulfillments/${shipment!.fulfillment_id}/mark-as-delivered`
         )
-        // The courier's cash is captured on delivery.
+        // The courier's cash is captured on delivery, after Mark as delivered answers.
         const payment = await paymentOf(orderId)
-        await eventually(async () => {
-          const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
-            entity: "payment",
-            fields: ["captured_at"],
-            filters: { id: payment },
-          })
-          return Boolean(data[0]?.captured_at)
-        })
+        await capturedOnDelivery(container, orderId)
 
         // Runbook item 5: the operator pays ₹500 back by UPI, then records it with the UTR.
         await operator(`/admin/payments/${payment}/refund`, {
