@@ -132,13 +132,15 @@ function EveryStep({ steps }: Readonly<{ steps: readonly TimelineStepView[] }>) 
 }
 
 /**
- * An order as its page shows it, its invoice behind the page's own route. The order link's note
- * (slice 68) and a delivered line's review (slice 73) come with their slices.
+ * An order as its page shows it, its invoice behind the page's own route, which comes back with
+ * `invoiceFailed` when the backend couldn't serve it. The order link's note (slice 68) and a
+ * delivered line's review (slice 73) come with their slices.
  */
 export function OrderView({
   order,
   invoiceHref,
-}: Readonly<{ order: OrderViewDTO; invoiceHref: string }>) {
+  invoiceFailed,
+}: Readonly<{ order: OrderViewDTO; invoiceHref: string; invoiceFailed: boolean }>) {
   const today = istDate(new Date())
   const help = helpWords(order, today)
   const steps = everySteps(order)
@@ -158,7 +160,7 @@ export function OrderView({
           <RecordHeading>What you ordered</RecordHeading>
           <OrderLines items={order.items} />
         </div>
-        <OrderCards order={order} invoiceHref={invoiceHref} />
+        <OrderCards order={order} invoiceHref={invoiceHref} invoiceFailed={invoiceFailed} />
         <div>
           <RecordHeading>Need help with this order?</RecordHeading>
           <div className="mt-3 flex max-w-measure flex-col gap-3 text-body text-kajal">

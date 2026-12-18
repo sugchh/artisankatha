@@ -7,9 +7,10 @@ import type { ComponentProps } from "react"
 // wash but neem's own. The role follows the kind: a success or warning notice is a status region,
 // an error an alert, an information notice none. The old file builds its classes with cva; here
 // they are a table of finished strings, as `button-variants.ts` keeps the buttons' (ADR 0036), so
-// the store adds no package for four strings. It takes no className: a notice looks one way, so an
-// island renders it without the merge engine. The icon's rules reach only the notice's own icon, its
-// child, so a button's spinner inside the notice keeps the button's place (ADR 0087).
+// the store adds no package for four strings. It takes no className: a notice looks its kind's way,
+// at Body or, inside a small card, at Small, so an island renders it without the merge engine. The
+// icon's rules reach only the notice's own icon, its child, so a button's spinner inside the notice
+// keeps the button's place (ADR 0087).
 const BASE =
   "flex max-w-measure gap-3 rounded-sm border border-transparent bg-clip-padding p-4 text-body [&>svg]:mt-0.5 [&>svg]:size-5 [&>svg]:shrink-0"
 
@@ -35,15 +36,20 @@ export function smallNoticeClasses(kind: NoticeKind): string {
   return `${SMALL_NOTICE_BOX} border-transparent ${wash}`
 }
 
+// A Notice at Small inside a small card, such as the Invoice card's failed download: the small
+// box's room, the kind's wash and role, and a 16 px icon on the first line.
+const SMALL = `${SMALL_NOTICE_BOX} border-transparent [&>svg]:mt-0.5 [&>svg]:size-4 [&>svg]:shrink-0`
+
 export function Notice({
   kind = "info",
+  size = "body",
   ...props
-}: Omit<ComponentProps<"div">, "className"> & { kind?: NoticeKind }) {
+}: Omit<ComponentProps<"div">, "className"> & { kind?: NoticeKind; size?: "body" | "small" }) {
   return (
     <div
       data-slot="notice"
       role={KINDS[kind].role}
-      className={`${BASE} ${KINDS[kind].classes}`}
+      className={`${size === "small" ? SMALL : BASE} ${KINDS[kind].classes}`}
       {...props}
     />
   )

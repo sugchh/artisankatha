@@ -7,6 +7,10 @@ export const metadata: Metadata = { title: "Your order", robots: { index: false,
 
 export default function AccountOrderRoute({
   params,
-}: Readonly<{ params: Promise<{ id: string }> }>) {
-  return <AccountOrderPage params={params} />
+  searchParams,
+}: Readonly<{
+  params: Promise<{ id: string }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}>) {
+  return <AccountOrderPage params={params} searchParams={searchParams} />
 }

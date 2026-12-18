@@ -6,10 +6,11 @@ import {
   type OrderViewDTO,
   type OrderViewItemDTO,
 } from "@artisankatha/shared"
-import { MailIcon, MessageCircleIcon } from "lucide-react"
+import { CircleAlertIcon, MailIcon, MessageCircleIcon } from "lucide-react"
 import Link from "next/link"
 import type { ReactNode } from "react"
 
+import { FocusedNotice } from "@/components/feedback/focused-notice"
 import { Photograph } from "@/components/piece/photograph"
 import { buttonVariants, formButton } from "@/components/ui/button-variants"
 import { phoneInset5, phoneInset6 } from "@/lib/layout"
@@ -126,12 +127,15 @@ const SUM_ROW = "flex flex-wrap items-baseline gap-x-4"
  * side from 768 px at the default size, one under another below. Delivery holds the address, under
  * when its days will come while a placed order has no promise; Payment the sums and the total,
  * named as the order stands, with each refund on its own line under it and the tax note; Invoice,
- * once issued, its number and day with Download invoice, and until then that it isn't issued yet.
+ * once issued, its number and day with Download invoice, and until then when it comes, or why a
+ * cancelled order has none. After a download the backend failed to serve, an issued invoice's card
+ * says so over Download invoice, which tries again.
  */
 export function OrderCards({
   order,
   invoiceHref,
-}: Readonly<{ order: OrderViewDTO; invoiceHref: string }>) {
+  invoiceFailed,
+}: Readonly<{ order: OrderViewDTO; invoiceHref: string; invoiceFailed: boolean }>) {
   const invoice = invoiceWords(order)
   const sums = orderSums(order)
   const note = deliveryDateNote(order)
@@ -171,7 +175,8 @@ export function OrderCards({
       <RecordCard id="order-invoice" title="Invoice">
         <p className="mt-3 text-small text-dust">{invoice.line}</p>
         {invoice.issued ? (
-          <div className="mt-4">
+          <div className="mt-4 flex flex-col gap-4">
+            {invoiceFailed ? <InvoiceFailed /> : null}
             <a href={invoiceHref} className={`${formButton("outline")} ${phoneInset6}`}>
               Download invoice
             </a>
@@ -179,6 +184,22 @@ export function OrderCards({
         ) : null}
       </RecordCard>
     </div>
+  )
+}
+
+/**
+ * The Invoice card's error notice after a failed download, at Small: an alert that takes the focus
+ * as the page lands, so it is heard and comes into view below the fold.
+ */
+function InvoiceFailed() {
+  return (
+    <FocusedNotice kind="danger" size="small">
+      <CircleAlertIcon aria-hidden="true" focusable="false" />
+      <p className="min-w-0 grow basis-32">
+        <span className="block font-bold">We couldn&apos;t get your invoice</span>{" "}
+        <span className="block">Try again in a minute.</span>
+      </p>
+    </FocusedNotice>
   )
 }
 

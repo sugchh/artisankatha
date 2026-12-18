@@ -17,7 +17,15 @@ import { recheckSessionPath, signInPath } from "@/lib/auth-return-path"
 import { StoreAddress } from "@/lib/checkout"
 import { bearer, readSession, type Session } from "@/lib/data/session"
 import { readSessionToken } from "@/lib/medusa/cookies"
-import { isNotFound, isUnauthorized, readStore, storePath } from "@/lib/medusa/request"
+import {
+  READ_DEADLINE_MS,
+  isNotFound,
+  isRefusal,
+  isUnauthorized,
+  readStore,
+  storePath,
+} from "@/lib/medusa/request"
+import { medusa } from "@/lib/medusa/sdk"
 import { reportFailure } from "@/lib/report"
 
 /** The signed-in shopper: Medusa's id for them, how a page names them, their names and their number. */
@@ -189,6 +197,27 @@ export async function readAccountOrder(session: Session, id: string): Promise<Or
     return await readStore(OrderViewResponse, path, undefined, bearer(session))
   } catch (error) {
     if (isNotFound(error)) return null
+    throw error
+  }
+}
+
+/**
+ * The invoice's PDF of one of the account's orders, as the backend answers it, its body not yet
+ * read, within the reads' deadline (ADR 0140). Null for whatever the backend refuses: an order with
+ * no invoice yet, another account's, a session Medusa no longer takes. An id that names none of the
+ * account's orders asks nothing. A read that asks for a PDF gets the SDK's raw Response, where one
+ * that asks for JSON gets the parsed body.
+ */
+export async function readAccountInvoice(session: Session, id: string): Promise<Response | null> {
+  if (!ORDER_ID.test(id)) return null
+  try {
+    const path = storePath`/store/customers/me/orders/${id}/invoice`
+    return await medusa().client.fetch<Response>(path, {
+      headers: { ...bearer(session), accept: "application/pdf" },
+      signal: AbortSignal.timeout(READ_DEADLINE_MS),
+    })
+  } catch (error) {
+    if (isRefusal(error)) return null
     throw error
   }
 }
