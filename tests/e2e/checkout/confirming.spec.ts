@@ -11,7 +11,7 @@ import {
 
 import { expectAccessible, expectNoOverflow, expectPageHeading } from "../browse/checks"
 import { newestText } from "../inbox"
-import { BACKEND, CLIENT_IP_HEADER, KEY_FILE, freshAddress } from "../stack/addresses"
+import { BACKEND, CLIENT_IP_HEADER, FAKES, KEY_FILE, freshAddress } from "../stack/addresses"
 import {
   RAZORPAY_FAKE,
   fakeOrder,
@@ -24,20 +24,24 @@ import { checkoutFrom, fillAddress, holdBar, openedOrders, payButton } from "./j
 
 // What happens after the shopper pays (ADR 0138), from the old store's checkout.spec.ts: a payment
 // for a bag that changed in another tab is refunded with the apology email and never becomes an
-// order; once the window hands back a payment and the confirm is slowed, Pay reads "Confirming
-// payment", busy with its spinner, at 1,280 and 360 px; and a confirm past its wait, or one that
-// gets no answer once the browser is online again, lands on the payment-confirming page, which
-// opens the order once the store settles it. Axe at 1,280 and 360 px, nothing overflowing.
+// order, so no confirmation goes; once the window hands back a payment and the confirm is slowed,
+// Pay reads "Confirming payment", busy with its spinner, at 1,280 and 360 px; and a confirm past
+// its wait, or one that gets no answer once the browser is online again, lands on the
+// payment-confirming page, which says where the email goes and opens the order once the store
+// settles it, and the order's one confirmation reaches the shopper's account email (ADR 0139).
+// Axe at 1,280 and 360 px, nothing overflowing.
 //
-// The store's own changes to the old journeys: the checkout has no phone buy bar yet (slice 60),
-// so Pay is read in the form; the hold bar stays while the store confirms (the design review's E3
-// and F3); the confirm is the store's own server function, and the backend confirms only for the
-// attempt's own shopper (ADR 0098), so a journey settles the attempt with the shopper's session;
-// an order's page is its account's, so the move to it drops the cart cookie and no order cookie
-// is set; the order's email waits for the order emails (slice 63); and each journey signs a
-// shopper of its own in, and orders a diary that no other case reads. The old journey through
-// Razorpay's redirect return waits for slice 60. A confirm the backend can't settle yet is the
-// store's own journey: the same page, reached from the window, with Razorpay's reads down.
+// The store's own changes to the old journeys: the checkout has no phone buy bar yet (slice 60), so
+// Pay is read in the form; the hold bar stays while the store confirms (the design review's E3 and
+// F3); the confirm is the store's own server function, and the backend confirms only for the
+// attempt's own shopper (ADR 0098), so a journey settles the attempt with the shopper's session; an
+// order's page is its account's, so the move to it drops the cart cookie and no order cookie is
+// set; the emails are read at the fake SES, where each journey's address also holds its sign-up
+// code, so a journey counts the confirmations alone; the order page's note about the order's link
+// waits for the order link (slice 68); and each journey signs a shopper of its own in, and orders a
+// diary that no other case reads. The old journey through Razorpay's redirect return waits for
+// slice 60. A confirm the backend can't settle yet is the store's own journey: the same page,
+// reached from the window, with Razorpay's reads down.
 
 const PIECE = "/products/forest-green-floral-diary"
 const PHONE_PIECE = "/products/mustard-blue-motif-diary"
@@ -138,14 +142,36 @@ async function expectConfirmingPayment(page: Page) {
   await expect(holdBar(page)).toBeVisible()
 }
 
-/** The order's page, which the payment-confirming page opened, with the cart cookie gone. */
-async function expectConfirmation(page: Page) {
+/**
+ * The order's page, which the payment-confirming page opened, naming the account's email, with the
+ * cart cookie gone; answers the order's number.
+ */
+async function expectConfirmation(page: Page, email: string): Promise<number> {
   await expectPageHeading(page, /^Order \d+$/)
-  await expect(
-    page.getByRole("main").getByText("Online payment.").filter({ visible: true })
-  ).toBeVisible()
+  const main = page.getByRole("main")
+  await expect(main.getByText(`We've emailed the details to ${email}.`)).toBeVisible()
+  await expect(main.getByText("Online payment.").filter({ visible: true })).toBeVisible()
   const cookies = await page.context().cookies()
   expect(cookies.find((cookie) => cookie.name === "ak_cart")).toBeUndefined()
+  const heading = await page.getByRole("heading", { level: 1 }).textContent()
+  return Number(heading?.replace("Order ", ""))
+}
+
+/** The subject every order confirmation carries, before its order's number. */
+const CONFIRMED = "We've got your order"
+
+/** The subjects of the order confirmations the fake SES has sent to an address. */
+async function confirmationsTo(address: string): Promise<string[]> {
+  const answer = await fetch(`${FAKES}/ses/sent?to=${encodeURIComponent(address)}`)
+  const { messages } = (await answer.json()) as { messages: { subject: string }[] }
+  return messages.map(({ subject }) => subject).filter((subject) => subject.startsWith(CONFIRMED))
+}
+
+/** The order's one confirmation, at the shopper's address. */
+async function expectOneEmail(email: string, number: number) {
+  await expect
+    .poll(() => confirmationsTo(email), { timeout: 30_000 })
+    .toEqual([`${CONFIRMED} ${number}`])
 }
 
 test("a payment for a bag that changed in another tab is refunded with an apology, and never becomes an order", async ({
@@ -189,9 +215,10 @@ test("a payment for a bag that changed in another tab is refunded with an apolog
     expect(refunds).toEqual([expect.objectContaining({ amount, speed_requested: "optimum" })])
     expect((refunds[0] as { receipt: string | null }).receipt).toMatch(/^late_pa_/)
 
-    // The apology for the earlier bag.
+    // The apology for the earlier bag, and no order confirmation.
     const apology = await newestText(email, `We've started your ${rupees(amount)} refund`)
     expect(apology).toContain("Your bag changed while you paid")
+    expect(await confirmationsTo(email)).toEqual([])
     // The bag never became an order.
     const cartId = (await context.cookies()).find((cookie) => cookie.name === "ak_cart")?.value
     const read = await context.request.get(`${BACKEND}/store/carts/${cartId}?fields=completed_at`, {
@@ -224,7 +251,7 @@ test.skip("slice 60: a return the backend cannot settle yet lands on the confirm
   })
   const page = await context.newPage()
   try {
-    await checkoutFrom(page, PIECE)
+    const email = await checkoutFrom(page, PIECE)
     await fillAddress(page)
     const returned = page.waitForRequest(
       (request) =>
@@ -239,6 +266,12 @@ test.skip("slice 60: a return the backend cannot settle yet lands on the confirm
     const main = page.getByRole("main")
     await expectPageHeading(page, "We're confirming your payment")
     await expect(main.getByText("Confirming now", { exact: true })).toBeVisible()
+    await expect(
+      main.getByText(
+        /^Your payment of ₹[\d,]+ reached us\. We're making sure it's complete, and we'll email you either way\.$/
+      )
+    ).toBeVisible()
+    await expect(main.getByText(`The email goes to ${email}`)).toBeVisible()
     await expect(main.getByRole("heading", { name: "Your bag" })).toBeVisible()
     await expect(main.getByText(/fail/i)).toHaveCount(0)
     await expectAccessible(page)
@@ -246,7 +279,8 @@ test.skip("slice 60: a return the backend cannot settle yet lands on the confirm
 
     await razorpayReads(orderId, "up")
     await confirmOnBackend(context, attemptId ?? "", fields)
-    await expectConfirmation(page)
+    const number = await expectConfirmation(page, email)
+    await expectOneEmail(email, number)
   } finally {
     await context.close()
   }
@@ -263,7 +297,7 @@ test("a confirm the backend can't settle yet goes to the payment-confirming page
   await installCheckoutFakes(context, "hold")
   const page = await context.newPage()
   try {
-    await checkoutFrom(page, PIECE)
+    const email = await checkoutFrom(page, PIECE)
     await fillAddress(page)
     await payButton(page).click()
     await expect.poll(async () => (await openedOrders(page)).length).toBe(1)
@@ -277,7 +311,7 @@ test("a confirm the backend can't settle yet goes to the payment-confirming page
     const main = page.getByRole("main")
     await expect(
       main.getByText(
-        `Your payment of ${rupees(opened!.amount)} reached us. We're making sure it's complete.`,
+        `Your payment of ${rupees(opened!.amount)} reached us. We're making sure it's complete, and we'll email you either way.`,
         { exact: true }
       )
     ).toBeVisible()
@@ -287,7 +321,9 @@ test("a confirm the backend can't settle yet goes to the payment-confirming page
     await expect(
       main.getByRole("status").getByRole("link", { name: "Your orders" })
     ).toHaveAttribute("href", "/account")
-    // The bag the payment was for, beside the words; the tracker is a phone's.
+    // Where the email goes, and the bag the payment was for beside the words; the tracker is a
+    // phone's.
+    await expect(main.getByText(`The email goes to ${email}`)).toBeVisible()
     await expect(main.getByRole("heading", { name: "Your bag" })).toBeVisible()
     await expect(main.getByRole("list", { name: "Your payment's progress" })).toBeHidden()
     await expect(page).toHaveTitle("Confirming your payment | ArtisanKatha")
@@ -297,7 +333,8 @@ test("a confirm the backend can't settle yet goes to the payment-confirming page
     // Razorpay is back and the attempt settles: the page moves to the order by itself.
     await razorpayReads(orderId, "up")
     await confirmOnBackend(context, attemptId, signedFieldsOf(orderId))
-    await expectConfirmation(page)
+    const number = await expectConfirmation(page, email)
+    await expectOneEmail(email, number)
   } finally {
     await context.close()
   }
@@ -311,7 +348,7 @@ test("once Checkout returns paid Pay says Confirming payment with the hold bar k
   await installCheckoutFakes(context, "hold")
   const page = await context.newPage()
   try {
-    await checkoutFrom(page, PIECE)
+    const email = await checkoutFrom(page, PIECE)
     await fillAddress(page)
     const main = page.getByRole("main")
     const confirm = await holdConfirm(page)
@@ -342,7 +379,8 @@ test("once Checkout returns paid Pay says Confirming payment with the hold bar k
     // order once the store settles the payment.
     const attemptId = await expectConfirmingState(page)
     await confirmOnBackend(context, attemptId, signedFieldsOf(orderId))
-    await expectConfirmation(page)
+    const number = await expectConfirmation(page, email)
+    await expectOneEmail(email, number)
   } finally {
     await context.close()
   }
@@ -363,7 +401,7 @@ test.describe("on a phone", () => {
     const page = await context.newPage()
     await page.clock.install()
     try {
-      await checkoutFrom(page, PHONE_PIECE)
+      const email = await checkoutFrom(page, PHONE_PIECE)
       await fillAddress(page)
       const confirm = await holdConfirm(page)
       await payButton(page).click()
@@ -391,7 +429,8 @@ test.describe("on a phone", () => {
       await expectAccessible(page)
       await expectNoOverflow(page)
       await confirmOnBackend(context, attemptId, signedFieldsOf(orderId))
-      await expectConfirmation(page)
+      const number = await expectConfirmation(page, email)
+      await expectOneEmail(email, number)
     } finally {
       await context.close()
     }
