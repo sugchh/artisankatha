@@ -2,11 +2,8 @@ import { RazorpayError, type RazorpayApi, type RazorpayPayment } from "../../raz
 import type { RazorpayAccount } from "../../razorpay/service"
 import {
   findGatewayPayments,
-  // @ts-expect-error slice 62: the reconciler's reads of Razorpay come with it
   hasGatewayPayment,
-  // @ts-expect-error slice 62: the reconciler's reads of Razorpay come with it
   readGatewayRefund,
-  // @ts-expect-error slice 62: the refund of a payment the store can't honour comes with it
   refundGatewayPayment,
 } from "../gateway"
 
@@ -18,9 +15,8 @@ import {
 // reconciler's use of them against the fake is proved by
 // integration-tests/http/razorpay.spec.ts and reconcile.spec.ts.
 //
-// The old file, with the payment reads that settle uses (ADR 0137). The account's type lives
-// beside the provider here, with the key's id. Settle reads only which payments pay, so the read
-// answers their ids. The refund and the reconciler's two reads wait for slice 62.
+// The old file (ADR 0137, ADR 0138). The account's type lives beside the provider here, with the
+// key's id. Settle reads only which payments pay, so the read answers their ids.
 
 const ORDER_ID = "order_Gateway01"
 
@@ -107,7 +103,7 @@ describe("the gateway reads", () => {
     expect(await findGatewayPayments({ ...attempt, razorpay_order_id: null }, razorpay)).toEqual([])
   })
 
-  it.skip("slice 62: refunds the attempt's payment once, under its receipt, at optimum speed", async () => {
+  it("refunds the attempt's payment once, under its receipt, at optimum speed", async () => {
     const { razorpay, calls } = account({
       paymentRefunds: async () => [],
       refund: async () => ({
@@ -141,7 +137,7 @@ describe("the gateway reads", () => {
     ])
   })
 
-  it.skip("slice 62: finds the refund Razorpay already made under the receipt instead of refunding twice", async () => {
+  it("finds the refund Razorpay already made under the receipt instead of refunding twice", async () => {
     const { razorpay, calls } = account({
       paymentRefunds: async () => [
         {
@@ -162,7 +158,7 @@ describe("the gateway reads", () => {
     expect(calls.map((call) => call.name)).toEqual(["paymentRefunds"])
   })
 
-  it.skip("slice 62: makes a new refund under the receipt when the one Razorpay made under it failed", async () => {
+  it("makes a new refund under the receipt when the one Razorpay made under it failed", async () => {
     const failed = {
       id: "rfnd_Failed01",
       payment_id: "pay_Captured01",
@@ -183,7 +179,7 @@ describe("the gateway reads", () => {
     expect(calls.map((call) => call.name)).toEqual(["paymentRefunds", "refund"])
   })
 
-  it.skip("slice 62: refuses a refund without the payment, the receipt or the account", async () => {
+  it("refuses a refund without the payment, the receipt or the account", async () => {
     const { razorpay, calls } = account({})
     await expect(
       refundGatewayPayment({ ...attempt, razorpay_payment_id: null }, razorpay)
@@ -195,7 +191,7 @@ describe("the gateway reads", () => {
     expect(calls).toEqual([])
   })
 
-  it.skip("slice 62: tells whether the attempt's order has any payment at all, a failed one included", async () => {
+  it("tells whether the attempt's order has any payment at all, a failed one included", async () => {
     const some = account({ orderPayments: async () => [payment({ status: "failed" })] })
     expect(await hasGatewayPayment(attempt, some.razorpay)).toBe(true)
     const none = account({ orderPayments: async () => [] })
@@ -213,7 +209,7 @@ describe("the gateway reads", () => {
     expect(await hasGatewayPayment(attempt, null)).toBe("unavailable")
   })
 
-  it.skip("slice 62: re-reads the attempt's refund by its id, with the UTR or ARN once the bank gave one", async () => {
+  it("re-reads the attempt's refund by its id, with the UTR or ARN once the bank gave one", async () => {
     const refund = {
       id: "rfnd_Late01",
       payment_id: "pay_Captured01",

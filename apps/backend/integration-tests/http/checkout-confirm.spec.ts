@@ -59,8 +59,7 @@ jest.setTimeout(300_000)
 // it is (ADR 0098): no cart header, and the confirm route answers the bag's account alone. The
 // attempt's Razorpay fields carry no prefill. The attempt's order is `{ id }`, and the account's
 // order route reads the view that the order's link (slice 68) will. Cases wait for their slices:
-// the return without a cookie (60), the attempt's read route (61), the order's link (68) and the
-// order emails (63). The PIN route's case is pincodes.spec.ts's "judges a bag's cash on delivery
+// the return without a cookie (60), the order's link (68) and the order emails (63). The PIN route's case is pincodes.spec.ts's "judges a bag's cash on delivery
 // by the cash offer over its total", so it isn't brought again. The store's own case checks
 // Checkout's signature from the bag's own session.
 
@@ -449,11 +448,11 @@ medusaIntegrationTestRunner({
         const answer = await confirmed(attempt.attempt_id, fields, as(cartId))
         expect(answer).toMatchObject({ status: "converted", razorpay: null })
         expect(answer.order).not.toBeNull()
-        // Confirmed again, as a "Check payment" press after an answer that never came: the same order.
+        // Confirmed again, as a second confirm after an answer that never came: the same order.
         expect(await confirmed(attempt.attempt_id, {}, as(cartId))).toEqual(answer)
       })
 
-      it.skip("slice 61: grants nothing to a bare id: another shopper's cart cannot confirm, and the status read carries the token only to the owner", async () => {
+      it("grants nothing to a bare id: another shopper's cart cannot confirm, and the status read carries the token only to the owner", async () => {
         const cartId = await bag([await piece("stranger")])
         const other = await bag([await piece("stranger-other")])
         const attempt = await started(cartId)
@@ -472,7 +471,7 @@ medusaIntegrationTestRunner({
       })
 
       // The store's own cases: settle from the confirm route, for a payment that came after its
-      // deadline, and for one the store can't honour, which waits for the refund of slice 62.
+      // deadline, and for one the store can't honour, which it refunds at once (ADR 0138).
       it("takes a late payment's piece again while it is free, and makes the order, marked late with a fresh deadline", async () => {
         const cartId = await bag([await piece("late-free")])
         const attempt = await started(cartId)
@@ -488,7 +487,7 @@ medusaIntegrationTestRunner({
         )
       })
 
-      it("leaves a payment it can't honour waiting for its refund, ordering and refunding nothing: a bag that changed, or a piece another shopper holds after the deadline", async () => {
+      it("refunds a payment it can't honour at once, once, and orders nothing: a bag that changed, or a piece another shopper holds after the deadline", async () => {
         const changedCart = await bag([await piece("unhonoured-changed")])
         const changed = await started(changedCart)
         const changedFields = payAtStandIn(String(changed.razorpay!.order_id))
@@ -515,17 +514,30 @@ medusaIntegrationTestRunner({
           expect(await row(attempt.attempt_id)).toMatchObject({
             last_error: reason,
             razorpay_payment_id: fields.razorpay_payment_id,
+            refund_receipt: `late_${attempt.attempt_id}`,
+            refund_id: expect.stringMatching(/^rfnd_/),
             order_id: null,
           })
-          // Asked again, it answers the same: the refund is the job's (slice 62).
+          // Asked again, it answers the same, and refunds nothing more.
           expect(await confirmed(attempt.attempt_id, {}, as(cartId))).toEqual(answer)
+          const refunds = `/payments/${fields.razorpay_payment_id}/refund`
+          expect(razorpay.asked.filter(({ call }) => call.endsWith(refunds))).toEqual([
+            {
+              call: `POST ${refunds}`,
+              body: {
+                amount: attempt.amount_paise,
+                receipt: `late_${attempt.attempt_id}`,
+                speed: "optimum",
+                notes: { attempt_id: attempt.attempt_id },
+              },
+            },
+          ])
         }
-        expect(razorpay.asked.filter(({ call }) => call.includes("/refund"))).toEqual([])
       })
 
       // The store's own case: an attempt completes only with its own payment session. A newer start
       // on the same bag replaced its session with one of its own (ADR 0137).
-      it("leaves a late payment to an attempt a newer start replaced waiting for its refund, and orders nothing on the newer attempt's session", async () => {
+      it("refunds a late payment to an attempt a newer start replaced, and orders nothing on the newer attempt's session", async () => {
         const cartId = await bag([await piece("lapsed-then-paid")])
         const first = await started(cartId)
         advance(PAYMENT_HOLD_MINUTES + 1)
@@ -542,6 +554,7 @@ medusaIntegrationTestRunner({
         expect(await row(first.attempt_id)).toMatchObject({
           last_error: "attempt_superseded",
           razorpay_payment_id: fields.razorpay_payment_id,
+          refund_receipt: `late_${first.attempt_id}`,
         })
         expect(await row(second.attempt_id)).toMatchObject({ status: "active", order_id: null })
         const { data: orders } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({

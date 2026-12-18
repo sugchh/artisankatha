@@ -1,0 +1,197 @@
+import { pretty } from "react-email"
+
+import { EMAIL_TEMPLATES } from "../templates"
+import type { EmailFrame } from "../templates/layout"
+import { paymentRefundedUnavailable } from "../templates/payment-refunded-unavailable"
+import { renderEmail } from "../templates/render"
+
+// The refund emails (04 D.4 `payment-notifications`, D.9; 03 §5.3, §5.5;
+// ADR-248). The late-refund email (03 §5.3 steps 4 and 8): sent once when
+// Razorpay has accepted the refund of a payment that could not become an
+// order, in the words of why. A payment for a bag that changed while the
+// shopper paid is refunded, and the bag, still theirs to pay for again, is
+// its pill; a payment whose pieces had gone by the time it arrived could not
+// secure them. Both name the amount, where it goes back and how long it
+// takes, and apologise once. The refund of an order (`refund-initiated`), as
+// its board draws it: sent once per refund, with the amount and the order,
+// how long an online refund takes, for cash on delivery the UPI transfer's
+// reference, and the order link as its pill. Hostile data renders as text.
+//
+// The old file comes whole (ADR 0138). DESIGN.md's emails have links and no pill, so the bag is a
+// link, as the password email's is. The refund of an order waits for slice 67, which brings
+// Admin's refunds and their email. The store's own case at the end keeps each wording's whole
+// email, as the frame's test keeps its own.
+
+// @ts-expect-error slice 67: the refund of an order's email comes with Admin's refunds
+const { "refund-initiated": refundInitiated } = EMAIL_TEMPLATES
+
+const FRAME: EmailFrame = {
+  business: {
+    trade_name: "ArtisanKatha",
+    support: {
+      email: "help@artisankatha.example",
+      whatsapp: "+919876543210",
+      hours: "8 am to 8 pm IST, every day",
+    },
+  },
+  markUrl: "https://artisankatha.example/email/mark.png",
+}
+
+const data = {
+  first_name: "Asha",
+  amount_paise: 134_900,
+  pieces: 1,
+  reason: "unavailable" as const,
+  bag_url: "https://artisankatha.example/bag",
+}
+
+describe("payment-refunded-unavailable", () => {
+  it("says the piece could not be secured and the refund has started, with when it arrives", async () => {
+    const content = paymentRefundedUnavailable.compose(paymentRefundedUnavailable.data.parse(data))
+    const email = await renderEmail(content, FRAME)
+
+    expect(email.subject).toBe("We've started your ₹1,349 refund")
+    expect(content.preheader).toBe("We couldn't secure your piece, so we're refunding ₹1,349.")
+    expect(content.heading).toBe("We couldn't secure your piece")
+    for (const line of [
+      "Asha, your payment of ₹1,349 arrived after the piece was no longer available, so we couldn't make it an order. We're sorry.",
+      "We've started a ₹1,349 refund, back to the account you paid from. It should reach you within 5 to 7 working days, often sooner.",
+    ]) {
+      expect(email.text).toContain(line)
+    }
+    expect(email.text).not.toContain("Open your bag")
+    expect(email.text.match(/sorry/gi)).toHaveLength(1)
+  })
+
+  it("speaks of pieces when the payment held more than one, and to a shopper with no name plainly", async () => {
+    const content = paymentRefundedUnavailable.compose(
+      paymentRefundedUnavailable.data.parse({ ...data, pieces: 3, first_name: "" })
+    )
+    const email = await renderEmail(content, FRAME)
+
+    expect(content.heading).toBe("We couldn't secure your pieces")
+    expect(email.text).toContain(
+      "Your payment of ₹1,349 arrived after the pieces were no longer available"
+    )
+  })
+
+  it("refunds a payment for an earlier version of the bag, with a link to the bag", async () => {
+    const content = paymentRefundedUnavailable.compose(
+      paymentRefundedUnavailable.data.parse({ ...data, reason: "bag_changed" })
+    )
+    const email = await renderEmail(content, FRAME)
+
+    expect(email.subject).toBe("We've started your ₹1,349 refund")
+    expect(content.preheader).toBe("Your bag changed while you paid, so we're refunding ₹1,349.")
+    expect(content.heading).toBe("Your bag changed while you paid")
+    for (const line of [
+      "Asha, your bag or its delivery details changed while you were paying, so the ₹1,349 you paid no longer matched them. We're sorry.",
+      "We've started a ₹1,349 refund, back to the account you paid from. It should reach you within 5 to 7 working days, often sooner.",
+      "Your bag is as you left it. To order what's in it now, open it and press Pay again.",
+      "Open your bag https://artisankatha.example/bag",
+    ]) {
+      expect(email.text).toContain(line)
+    }
+  })
+
+  it("writes a refund of part of a rupee as the exact amount", async () => {
+    const content = paymentRefundedUnavailable.compose(
+      paymentRefundedUnavailable.data.parse({ ...data, amount_paise: 141_063 })
+    )
+    expect(content.subject).toBe("We've started your ₹1,410.63 refund")
+  })
+
+  it("renders hostile values as text", async () => {
+    const hostile = `<script>alert("x")</script>`
+    const email = await renderEmail(
+      paymentRefundedUnavailable.compose(
+        paymentRefundedUnavailable.data.parse({ ...data, first_name: hostile })
+      ),
+      FRAME
+    )
+
+    expect(email.html).not.toMatch(/<script/i)
+    expect(email.text).toContain(hostile)
+  })
+
+  it("refuses data off its shape", () => {
+    const { data: schema } = paymentRefundedUnavailable
+    expect(schema.safeParse({ ...data, amount_paise: 12.5 }).success).toBe(false)
+    expect(schema.safeParse({ ...data, pieces: 0 }).success).toBe(false)
+    expect(schema.safeParse({ ...data, reason: "failed" }).success).toBe(false)
+    expect(schema.safeParse({ ...data, bag_url: "not a url" }).success).toBe(false)
+  })
+
+  // The store's own case (ADR 0138): a template the provider sends by its name, and each wording's
+  // whole email, as HTML and plain text.
+  it.each(["bag_changed", "unavailable"] as const)(
+    "is sent by its name, and keeps its whole email when the reason is %s",
+    async (reason) => {
+      expect(EMAIL_TEMPLATES["payment-refunded-unavailable"]).toBe(paymentRefundedUnavailable)
+      const email = await renderEmail(
+        paymentRefundedUnavailable.compose(
+          paymentRefundedUnavailable.data.parse({ ...data, reason })
+        ),
+        FRAME
+      )
+
+      expect(await pretty(email.html)).toMatchSnapshot("html")
+      expect(email.text).toMatchSnapshot("text")
+    }
+  )
+})
+
+describe("refund-initiated", () => {
+  const refund = {
+    display_id: 1042,
+    first_name: "Asha",
+    amount_paise: 45_000,
+    payment_method: "razorpay" as const,
+    utr: null,
+    order_url: "https://artisankatha.example/order/tok.sig",
+  }
+
+  it.skip("slice 67: says an online refund has started, where it goes and how long it takes, never that it is instant", async () => {
+    const content = refundInitiated.compose(refundInitiated.data.parse(refund))
+    const email = await renderEmail(content, FRAME)
+
+    expect(email.subject).toBe("We've started your ₹450 refund for order 1042")
+    expect(content.preheader).toBe(
+      "₹450 goes back to the account you paid from within 5 to 7 working days."
+    )
+    expect(content.heading).toBe("Your refund has started, Asha")
+    expect(email.text).not.toMatch(/instant/i)
+    expect(email.text).toMatchSnapshot("text")
+  })
+
+  it.skip("slice 67: gives a cash-on-delivery refund's UPI reference, as the transfer is already made", async () => {
+    const content = refundInitiated.compose(
+      refundInitiated.data.parse({ ...refund, payment_method: "cod", utr: "AXIS123456789012" })
+    )
+    const email = await renderEmail(content, FRAME)
+
+    expect(email.subject).toBe("We've sent your ₹450 refund for order 1042")
+    expect(content.preheader).toBe("₹450 sent to you by UPI. Its reference is AXIS123456789012.")
+    expect(content.heading).toBe("We've sent your refund, Asha")
+    expect(email.text).toContain(
+      "We've sent ₹450 for order 1042 to you by UPI. Its reference (UTR) is AXIS123456789012, which your bank can look up."
+    )
+    expect(email.text).toContain("See your order https://artisankatha.example/order/tok.sig")
+    expect(email.text).not.toContain("working days")
+  })
+
+  it.skip("slice 67: renders hostile values as text, and refuses data off its shape", async () => {
+    const hostile = `<script>alert("x")</script>`
+    const email = await renderEmail(
+      refundInitiated.compose(refundInitiated.data.parse({ ...refund, first_name: hostile })),
+      FRAME
+    )
+    expect(email.html).not.toMatch(/<script/i)
+    expect(email.text).toContain(hostile)
+
+    const { data: schema } = refundInitiated
+    expect(schema.safeParse({ ...refund, amount_paise: 0 }).success).toBe(false)
+    expect(schema.safeParse({ ...refund, payment_method: "cod", utr: null }).success).toBe(false)
+    expect(schema.safeParse({ ...refund, order_url: "not a url" }).success).toBe(false)
+  })
+})
