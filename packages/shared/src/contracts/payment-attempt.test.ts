@@ -67,6 +67,7 @@ describe("PaymentAttemptResponse", () => {
   const razorpay = { key_id: "rzp_test_abc", order_id: "order_1", amount: 149_900, currency: "INR" }
   const active = {
     attempt_id: "pa_01",
+    cart_id: "cart_01",
     provider: "razorpay",
     status: "active",
     end_reason: null,
