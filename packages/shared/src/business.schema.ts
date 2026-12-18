@@ -66,4 +66,5 @@ export const BusinessV1 = z.object({
   }),
   announcement: z.array(unclaimed).max(2),
   blurb: unclaimed,
+  shiprocket_pickup_location: line,
 }) satisfies z.ZodType<Business>

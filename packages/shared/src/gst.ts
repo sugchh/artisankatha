@@ -5,8 +5,8 @@ import { paise, type Paise } from "./money"
 // The store's GST rules, in one home for both apps (ADR 0117): the dated rate table, the rate for a
 // class and a per-piece price, the supply type that splits tax into CGST and SGST or IGST, the rate
 // delivery takes, and for the invoice the paise of each line, the rate and supply type read back
-// from Medusa's tax lines, and the e-way bill's threshold. Nothing here reads the clock: a rule that
-// depends on the date takes it as an argument.
+// from Medusa's tax lines, the e-way bill's threshold, and why a credit note corrects its invoice.
+// Nothing here reads the clock: a rule that depends on the date takes it as an argument.
 //
 // The rates are the 56th GST Council's, in force from 22 September 2025: the crafts this store
 // sells moved from 12% to 5% or 18%, so there is no flat_12, while imitation jewellery (HSN 7117)
@@ -219,3 +219,12 @@ export const EWAY_BILL_THRESHOLD_PAISE = paise(5_000_000)
 export function needsEwayBill(consignmentPaise: Paise): boolean {
   return consignmentPaise >= EWAY_BILL_THRESHOLD_PAISE
 }
+
+/**
+ * Why a credit note corrects its invoice: a refund, a received return, a return to origin, or the
+ * order cancelled in a later IST month than its invoice, which that month's GST return may already
+ * report. The tax documents' table and Order operations' answer name them now; credit notes are
+ * issued from slice 67.
+ */
+export const CREDIT_NOTE_REASONS = ["refund", "return", "rto", "cancellation"] as const
+export type CreditNoteReason = (typeof CREDIT_NOTE_REASONS)[number]

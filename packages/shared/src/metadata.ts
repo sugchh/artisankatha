@@ -143,7 +143,8 @@ export function readCartMeta(metadata: unknown): CartMeta | undefined {
 }
 
 // An order's metadata: what the completion copied from the cart, and the time the operator
-// confirmed a cash order by phone, which Create shipment writes once (slice 65).
+// confirmed a cash order by phone, which Create shipment's "Confirmed by phone" writes once, before
+// the invoice is issued (ADR 0141).
 export const OrderMetaV1 = CartMetaV1.extend({
   cod_confirmed_at: z.iso.datetime().optional(),
 })

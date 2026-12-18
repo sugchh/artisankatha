@@ -76,8 +76,8 @@ const OrderViewRefund = z.object({
   started_on: z.iso.date(),
 })
 
-// The parcel, once the shipment is booked (slice 65): its AWB, the courier's tracking page, and
-// the courier's last status, or null before the first scan.
+// The parcel, from the moment the shipment is booked (ADR 0141): its AWB, the courier's tracking
+// page, and the courier's last status, null before the first scan. The scans come with slice 66.
 const OrderViewParcel = z.object({
   awb: z.string().min(1),
   // The page links to it, so only a web address: z.url() also takes javascript: and data:.

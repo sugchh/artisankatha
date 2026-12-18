@@ -7,8 +7,8 @@ import { SUPPORT_HOURS } from "./support"
 // words and the number they state never part. The schema in business.schema.ts holds each value to
 // its shape, such as a GSTIN's 15 characters, and the record's test runs it: the record stays plain
 // data, so a module the browser loads can read it without the schema's code. What the operator
-// changes without a release is in the store switches (metadata.ts). The privacy contact and the
-// courier's pickup name come with the slices that read them (78 and 65).
+// changes without a release is in the store switches (metadata.ts). The privacy contact comes with
+// the slice that reads it (78).
 
 /** Where a body is registered. */
 export type RegisteredAddress = Readonly<{
@@ -72,6 +72,11 @@ export type Business = Readonly<{
   announcement: readonly string[]
   /** What the stall is, in a sentence or two: the footer's. */
   blurb: string
+  /**
+   * The pickup location every parcel is booked from, by its name in Shiprocket's panel. setup-store's
+   * --check compares its address with the warehouse's.
+   */
+  shiprocket_pickup_location: string
 }>
 
 const legal_name = "SPECTRA"
@@ -153,6 +158,9 @@ export const BUSINESS: Business = {
   merchandising: { new_badge_days: 21, small_batch_show_count_max: 5 },
   announcement: announcementFor(cod, shipping),
   blurb: `ArtisanKatha is a project of ${project_of}. It helps artisans from different regions of India earn a decent livelihood by selling their crafts.`,
+  // The nickname of the pickup location in Shiprocket's panel, which holds the warehouse's address
+  // at Para, Purulia.
+  shiprocket_pickup_location: "Para, Purulia",
 }
 
 /** An address as its lines, the last one the city, the state and the PIN code. */
