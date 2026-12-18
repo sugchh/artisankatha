@@ -4,7 +4,7 @@ The bar that every pull request meets before it merges. The owner set it on 26 N
 
 ## Floor
 
-- A pull request merges only after `npm run check`, `npm run test:integration`, `npm run test:e2e` and `npm run test:lhci` passed on GitHub, or the check skipped them because the pull request changes no file they read (ADR 0129).
+- A pull request merges only after `npm run check`, `npm run test:integration`, `npm run test:e2e` and `npm run test:lhci` passed on GitHub, or the check skipped them because the pull request changes no file they read (ADR 0129). Each runs as jobs of its own, and the job named `check` is green only when every one of them passed or was skipped (ADR 0142).
 - A test comes before its code, and fails first.
 - A failing test is fixed, or the code is. Nobody deletes it or skips it.
 - A skipped test waits for a later slice and names it: `it.skip("slice 63: …")`. No test is marked `only`.
@@ -34,14 +34,16 @@ Each rule has a command, and a pull request fails when the command does.
 | No image on a page weighs over 120 KB              | `npm run test:lhci`              | the workflow, and the owner's Mac |
 | LCP and TBT within a quarter; photo pages slowed   | `npm run test:lhci`              | the workflow, and the owner's Mac |
 | No page loads anything from another site           | `npm run test:lhci`              | the workflow, and the owner's Mac |
-| The check on GitHub ends within 60 minutes         | `timeout-minutes: 60` (`ci.yml`) | the workflow                      |
-| A slow step runs unless the files can't reach it   | main's `scripts/ci-scope.mjs`    | the workflow, before the install  |
+| Each job of the check ends within 25 minutes       | `timeout-minutes` of each ci job | the workflow                      |
+| `check` is red unless every job passed or skipped  | the `check` job (`ci.yml`)       | the workflow                      |
+| The jobs run every test once, each part balanced   | `npm test` in root, e2e and lhci | `npm run check`                   |
+| A slow job runs unless the files can't reach it    | main's `scripts/ci-scope.mjs`    | the workflow, before any install  |
 | The scope's places pass their tests (ADR 0129)     | `npm test` in the root           | `npm run check`                   |
 | A commit subject has one of the six types          | `.githooks/commit-msg`           | each commit, on the owner's Mac   |
 | No `.env` file or key-shaped line in a commit      | `.githooks/pre-commit`           | each commit, on the owner's Mac   |
 | The hooks pass their tests, and git can run them   | `npm test` in the root           | `npm run check`                   |
 | No push to `main`, and a pushed branch is checked  | `.githooks/pre-push`             | each push, on the owner's Mac     |
-| No high or critical advisory without an exception  | `node scripts/check-audit.mjs`   | the workflow, before `npm ci`     |
+| No high or critical advisory without an exception  | `node scripts/check-audit.mjs`   | the workflow, before any `npm ci` |
 | No dependency's install script runs unless allowed | `strict-allow-scripts=true`      | every `npm ci` and `npm install`  |
 | npm picks only versions at least 7 days old        | `min-release-age=7` in `.npmrc`  | every `npm install`               |
 | Every install script in the lockfile is denied     | `npm test` in the root           | `npm run check`                   |
@@ -64,9 +66,9 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 | ----- | ------------------------------------------------------------------- | -------------------------- | ------- |
 | Speed | For real visits on phones, LCP 2.5 s, INP 200 ms and CLS 0.1 at p75 | the field data of slice 79 | round 3 |
 
-## Which pull requests run which steps
+## Which pull requests run which jobs
 
-Every pull request runs the audit, the install and `npm run check`. Before them, the Scope step reads its files with `main`'s copy of `scripts/ci-scope.mjs` (ADR 0129):
+Every pull request runs the audit and `npm run check`. Before them, the Scope step reads its files with `main`'s copy of `scripts/ci-scope.mjs` (ADR 0129):
 
 | A pull request whose every file is                                              | Skips                                                    |
 | ------------------------------------------------------------------------------- | -------------------------------------------------------- |

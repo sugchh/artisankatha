@@ -9,6 +9,8 @@ npm ci
 npm run check
 ```
 
+On GitHub the check runs as jobs at the same time (ADR 0142): `npm run check`, the backend's tests in two shards, the browser tests in four groups and the speed budget in four parts. To run one job's share on your Mac, name it as the workflow does: `E2E_PROJECTS="bag revalidate pause" npm run test:e2e`, or `LHCI_PART=2/4 npm run test:lhci`.
+
 ## Run the services
 
 Postgres and Redis run in Docker, and only this machine can reach them.
