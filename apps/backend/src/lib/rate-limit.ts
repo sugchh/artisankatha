@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto"
 import { isIPv6 } from "node:net"
 
-import type { MedusaNextFunction, MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import type {
+  MedusaNextFunction,
+  MedusaRequest,
+  MedusaResponse,
+  MedusaStoreRequest,
+} from "@medusajs/framework/http"
 import { MedusaError } from "@medusajs/framework/utils"
 import type Redis from "ioredis"
 
@@ -14,7 +19,8 @@ import { redisClient } from "./redis"
 // counter, the first hit starts the window, and every hit past the limit is refused until the
 // window ends. The ceilings are generous on purpose, since many Indian shoppers share one address
 // through their carrier. Register and Sign in count the two account rows; each other row joins
-// with its route: the delivery check, the payment attempts and Connect Google.
+// with its route: the delivery check, the payment attempts, Connect Google and the invoice's
+// download.
 export const RATE_LIMITS = {
   "payment_attempt_start:cart": { limit: 10, windowMs: 10 * 60_000 },
   "payment_attempt_start:ip": { limit: 30, windowMs: 10 * 60_000 },
@@ -34,11 +40,15 @@ export const RATE_LIMITS = {
   "code_confirm:email": { limit: 10, windowMs: 60 * 60_000 },
   // Connect Google on Your details (ADR 0136), counted as Register's address row counts.
   "google_connect:ip": { limit: 10, windowMs: 60 * 60_000 },
+  // Each download of an invoice renders its PDF again (ADR 0140), so each signed-in customer's are
+  // counted. The storefront's server forwards no shopper's address on that call.
+  "invoice_download:customer": { limit: 20, windowMs: 10 * 60_000 },
 } as const satisfies Record<string, { limit: number; windowMs: number }>
 
 export type RateLimitScope = keyof typeof RATE_LIMITS
 type IpScope = Extract<RateLimitScope, `${string}:ip`>
 type PathIdScope = Extract<RateLimitScope, `${string}:cart` | `${string}:attempt`>
+type CustomerScope = Extract<RateLimitScope, `${string}:customer`>
 
 /**
  * What the limiter needs from its store: count one hit on a key inside a window, and say how many
@@ -216,12 +226,12 @@ export async function clearSignInLimits(
  * the error handler once the subject's limit is spent. The counter is the shared Redis client
  * unless a test passes one.
  */
-function rateLimitBy(
+function rateLimitBy<Req extends MedusaRequest>(
   scope: RateLimitScope,
-  subjectOf: (req: MedusaRequest) => string,
+  subjectOf: (req: Req) => string,
   counter?: RateLimitCounter
 ) {
-  return async (req: MedusaRequest, _res: MedusaResponse, next: MedusaNextFunction) => {
+  return async (req: Req, _res: MedusaResponse, next: MedusaNextFunction) => {
     try {
       await enforceRateLimit(counter ?? redisCounter(redisClient()), scope, subjectOf(req))
     } catch (error) {
@@ -240,4 +250,20 @@ export function rateLimitByIp(scope: IpScope, counter?: RateLimitCounter) {
 /** A middleware for a row that counts the cart, or the payment attempt, in the route's path. */
 export function rateLimitByPathId(scope: PathIdScope, counter?: RateLimitCounter) {
   return rateLimitBy(scope, (req) => req.params.id, counter)
+}
+
+/**
+ * A middleware for a row that counts the signed-in customer, for a route behind Medusa's own
+ * authenticate("customer"). A request without one is refused as Medusa refuses it.
+ */
+export function rateLimitByCustomer(scope: CustomerScope, counter?: RateLimitCounter) {
+  return rateLimitBy<MedusaStoreRequest>(
+    scope,
+    (req) => {
+      const customer = req.auth_context?.actor_id
+      if (!customer) throw new MedusaError(MedusaError.Types.UNAUTHORIZED, "Unauthorized")
+      return customer
+    },
+    counter
+  )
 }

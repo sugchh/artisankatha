@@ -1,9 +1,9 @@
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
+import { now } from "../../../lib/clock"
 import { Refusal } from "../../../lib/errors"
 import { CHECKOUT_MODULE } from "../../../modules/checkout"
-import { now } from "../../../modules/checkout/clock"
 import {
   holdAllowanceWait,
   isLiveHold,

@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto"
 
-import type { MedusaNextFunction, MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import type {
+  MedusaNextFunction,
+  MedusaRequest,
+  MedusaResponse,
+  MedusaStoreRequest,
+} from "@medusajs/framework/http"
 import { CLIENT_IP_HEADER } from "@artisankatha/shared"
 
 import {
@@ -10,6 +15,7 @@ import {
   enforceRateLimit,
   clearSignInLimits,
   forgetSignIn,
+  rateLimitByCustomer,
   rateLimitByIp,
   rateLimitByPathId,
   rateLimitKey,
@@ -74,6 +80,7 @@ describe("RATE_LIMITS", () => {
       "account_request:email": { limit: 10, windowMs: 3_600_000 },
       "code_confirm:email": { limit: 10, windowMs: 3_600_000 },
       "google_connect:ip": { limit: 10, windowMs: 3_600_000 },
+      "invoice_download:customer": { limit: 20, windowMs: 600_000 },
     })
   })
 })
@@ -267,6 +274,45 @@ describe("rateLimitByPathId", () => {
       rateLimitKey("payment_attempt_start:cart", "cart_01"),
       rateLimitKey("payment_attempt_start:cart", "cart_02"),
     ])
+  })
+})
+
+// The store's own case: an invoice's download counts each signed-in customer apart (ADR 0140).
+describe("rateLimitByCustomer", () => {
+  function call(middleware: ReturnType<typeof rateLimitByCustomer>, customer?: string) {
+    const req = {
+      headers: {},
+      ...(customer === undefined ? {} : { auth_context: { actor_id: customer } }),
+    } as unknown as MedusaStoreRequest
+    const next = jest.fn()
+    return middleware(req, {} as MedusaResponse, next as unknown as MedusaNextFunction).then(
+      () => next.mock.calls[0] ?? []
+    )
+  }
+
+  it("counts each customer in their own bucket and refuses through next(error)", async () => {
+    const counter = new MemoryCounter()
+    const middleware = rateLimitByCustomer("invoice_download:customer", counter)
+    const { limit } = RATE_LIMITS["invoice_download:customer"]
+
+    for (let hit = 0; hit < limit; hit += 1) expect(await call(middleware, "cus_01")).toEqual([])
+    const [refused] = await call(middleware, "cus_01")
+    expect(refused).toMatchObject({ code: "rate_limited", details: { retry_after: 600 } })
+
+    expect(await call(middleware, "cus_02")).toEqual([])
+    expect(counter.keys()).toEqual([
+      rateLimitKey("invoice_download:customer", "cus_01"),
+      rateLimitKey("invoice_download:customer", "cus_02"),
+    ])
+  })
+
+  it("refuses a request without a customer as unauthorized, and counts nothing", async () => {
+    const counter = new MemoryCounter()
+
+    const [refused] = await call(rateLimitByCustomer("invoice_download:customer", counter))
+
+    expect(refused).toMatchObject({ type: "unauthorized" })
+    expect(counter.keys()).toEqual([])
   })
 })
 

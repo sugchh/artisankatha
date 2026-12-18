@@ -1,10 +1,10 @@
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
+import { now } from "../../../lib/clock"
 import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import { settleableAt, type SettlePlan } from "../../../modules/checkout/attempt"
 import { readAttemptCart, readCartOrder } from "../../../modules/checkout/cart"
-import { now } from "../../../modules/checkout/clock"
 import { contentHashOfCart } from "../../../modules/checkout/content-hash"
 import { findGatewayPayments } from "../../../modules/checkout/gateway"
 import { HOLDING_STATUSES } from "../../../modules/checkout/holds"

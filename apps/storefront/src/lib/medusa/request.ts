@@ -101,6 +101,12 @@ export function isUnauthorized(error: unknown): boolean {
   return error instanceof FetchError && error.status === 401
 }
 
+/** Whether Medusa answered a call with a refusal, any 4xx, rather than failing to answer it. */
+export function isRefusal(error: unknown): boolean {
+  const status = error instanceof FetchError ? error.status : undefined
+  return status !== undefined && status >= 400 && status < 500
+}
+
 /**
  * The shared code of a refused request, such as `insufficient_inventory`, or undefined for any
  * other failure (ADR 0075). The SDK's error keeps the answer's status and message and drops its

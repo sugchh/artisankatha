@@ -2,6 +2,7 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 
 import { config } from "../../config/env"
+import { INVOICING_MODULE } from "../../modules/invoicing"
 import orderNotifications, {
   config as subscriberConfig,
 } from "../../subscribers/order-notifications"
@@ -123,6 +124,8 @@ function standIn({
         data: entity === "order" && order && filters.id === order.id ? [order] : [],
       }),
     },
+    // No order here has an invoice.
+    [INVOICING_MODULE]: { listTaxDocuments: async () => [] },
     [Modules.NOTIFICATION]: {
       createNotifications: async (notification: Record<string, unknown>) => {
         if (failing.includes(String(notification.template))) {
@@ -272,7 +275,12 @@ describe("notifyOrderPlaced", () => {
     delete process.env.ORDER_ALERT_EMAIL
     try {
       await jest.isolateModulesAsync(async () => {
-        // A fresh copy reads the settings again, as the backend reads them at start.
+        // A fresh copy reads the settings again, as the backend reads them at start, without
+        // Medusa's loadEnv: it reads the developer's own .env, which may set the alert's address.
+        jest.doMock("@medusajs/framework/utils", () => ({
+          ...jest.requireActual("@medusajs/framework/utils"),
+          loadEnv: () => undefined,
+        }))
         const fresh = require("../order-notifications") as {
           notifyOrderPlaced: typeof notifyOrderPlaced
         }

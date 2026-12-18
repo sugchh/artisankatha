@@ -3,13 +3,13 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 
 import { CHECKOUT_MODULE } from "../modules/checkout"
-import { now } from "../modules/checkout/clock"
 import { reconcileAction, type ReconcileAction } from "../modules/checkout/reconcile"
 import type CheckoutModuleService from "../modules/checkout/service"
 import { markAttemptReconciledWorkflow } from "../workflows/checkout/mark-attempt-reconciled"
 import { refreshAttemptRefundWorkflow } from "../workflows/checkout/refresh-attempt-refund"
 import { refundPaymentAttemptWorkflow } from "../workflows/checkout/refund-payment-attempt"
 import { settlePaymentAttemptWorkflow } from "../workflows/checkout/settle-payment-attempt"
+import { now } from "./clock"
 
 // The job that finishes late payments (ADR 0138): every two minutes it finishes what a closed
 // browser, a lost webhook, a stopped process or a Razorpay outage left behind. It reads the

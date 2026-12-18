@@ -5,6 +5,7 @@ import {
   PaiseAmount,
   formatINR,
   formatINRTakenOff,
+  formatINRWithPaise,
   // @ts-expect-error slice 60: Razorpay's answers in paise have no schema yet
   isPaiseAmount,
   isWholeRupees,
@@ -69,6 +70,15 @@ describe("formatINR", () => {
 
   it("keeps the sign of a negative amount, as a credit note line does", () => {
     expect(formatINR(toPaise(-250.5))).toBe("-₹250.50")
+  })
+})
+
+describe("formatINRWithPaise", () => {
+  it("writes every amount with its paise, so a tax document's columns line up on the decimal point", () => {
+    expect(formatINRWithPaise(toPaise(1549))).toBe("₹1,549.00")
+    expect(formatINRWithPaise(toPaise(1312.71))).toBe("₹1,312.71")
+    expect(formatINRWithPaise(toPaise(125000))).toBe("₹1,25,000.00")
+    expect(formatINRWithPaise(toPaise(-250.5))).toBe("-₹250.50")
   })
 })
 

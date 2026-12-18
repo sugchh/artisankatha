@@ -3,9 +3,10 @@ import { findIndianState } from "./india"
 import { paise, type Paise } from "./money"
 
 // The store's GST rules, in one home for both apps (ADR 0117): the dated rate table, the rate for a
-// class and a per-piece price, the supply type that splits tax into CGST and SGST or IGST, and the
-// rate delivery takes. The paise arithmetic of an invoice line comes with the invoices (slice 64).
-// Nothing here reads the clock: a rule that depends on the date takes it as an argument.
+// class and a per-piece price, the supply type that splits tax into CGST and SGST or IGST, the rate
+// delivery takes, and for the invoice the paise of each line, the rate and supply type read back
+// from Medusa's tax lines, and the e-way bill's threshold. Nothing here reads the clock: a rule that
+// depends on the date takes it as an argument.
 //
 // The rates are the 56th GST Council's, in force from 22 September 2025: the crafts this store
 // sells moved from 12% to 5% or 18%, so there is no flat_12, while imitation jewellery (HSN 7117)
@@ -119,6 +120,42 @@ export function gstTaxLines(rateBp: RateBp, supply: SupplyType): readonly GstTax
   ]
 }
 
+/** A supply's rate and whether it crosses a state line, as its tax lines state them. */
+export type GstSupply = Readonly<{ rate_bp: RateBp; supply: SupplyType }>
+
+/**
+ * The rate and the supply type a supply's tax lines state, the other way round from gstTaxLines:
+ * one IGST line, or CGST and SGST at equal halves. Any other lines (none, both kinds, unequal
+ * halves, another code) are no supply the store makes, so they throw, and no invoice states them.
+ */
+export function rateAndSupplyOf(
+  taxLines: readonly Readonly<{ code: string; rate_bp: RateBp }>[]
+): GstSupply {
+  const [first, second, ...rest] = taxLines
+  if (first && !second && first.code === "IGST") {
+    return { rate_bp: first.rate_bp, supply: "inter_state" }
+  }
+  if (
+    first &&
+    second &&
+    rest.length === 0 &&
+    [first.code, second.code].sort().join() === "CGST,SGST" &&
+    first.rate_bp === second.rate_bp
+  ) {
+    return { rate_bp: (first.rate_bp * 2) as RateBp, supply: "intra_state" }
+  }
+  const stated = taxLines.map(({ code, rate_bp }) => ({ code, rate_bp }))
+  throw new RangeError(`No GST supply has these tax lines: ${JSON.stringify(stated)}`)
+}
+
+/**
+ * The percentage Medusa's tax lines keep as basis points: 2.5 is 250. It rounds to the nearest
+ * basis point, so a percentage that a float sum left as 0.30000000000000004 is still 30.
+ */
+export function rateBpFromPercent(percent: number): RateBp {
+  return Math.round(percent * 100) as RateBp
+}
+
 /** Basis points as the percentage Medusa's tax lines keep: 250 is 2.5. */
 export function percentFromRateBp(rateBp: RateBp): number {
   return rateBp / 100
@@ -130,4 +167,55 @@ export function percentFromRateBp(rateBp: RateBp): number {
  */
 export function shippingGstRateBp(itemRateBps: readonly RateBp[]): RateBp {
   return itemRateBps.reduce<number>((highest, rate) => Math.max(highest, rate), 0) as RateBp
+}
+
+/** One invoice line's tax-inclusive total as its taxable value and its tax, in paise. */
+export type GstSplit = Readonly<{
+  taxable_paise: Paise
+  tax_paise: Paise
+  cgst_paise: Paise
+  sgst_paise: Paise
+  igst_paise: Paise
+}>
+
+/**
+ * A tax-inclusive line total as its taxable value and its tax, and the tax as CGST and SGST (CGST
+ * takes half rounded down, SGST the rest, so the odd paisa) or as IGST. The parts always add back
+ * to the line total, so an invoice's lines add up to the paise that were charged. A total that
+ * isn't whole, non-negative paise throws.
+ */
+export function splitGstPaise(lineTotalPaise: Paise, rateBp: RateBp, supply: SupplyType): GstSplit {
+  const taxable = taxablePaise(lineTotalPaise, rateBp)
+  const tax = paise(lineTotalPaise - taxable)
+  const none = paise(0)
+  if (supply === "inter_state") {
+    return {
+      taxable_paise: taxable,
+      tax_paise: tax,
+      cgst_paise: none,
+      sgst_paise: none,
+      igst_paise: tax,
+    }
+  }
+  const cgst = paise(Math.floor(tax / 2))
+  return {
+    taxable_paise: taxable,
+    tax_paise: tax,
+    cgst_paise: cgst,
+    sgst_paise: paise(tax - cgst),
+    igst_paise: none,
+  }
+}
+
+/**
+ * A consignment of ₹50,000 or more travels with an e-way bill (CGST Rule 138), which the operator
+ * makes from the issued invoice's number and date before booking the courier. The value is the
+ * invoice's total, tax and delivery included, since the rule's consignment value includes the tax
+ * charged.
+ */
+export const EWAY_BILL_THRESHOLD_PAISE = paise(5_000_000)
+
+/** Whether a consignment of this value needs an e-way bill. */
+export function needsEwayBill(consignmentPaise: Paise): boolean {
+  return consignmentPaise >= EWAY_BILL_THRESHOLD_PAISE
 }

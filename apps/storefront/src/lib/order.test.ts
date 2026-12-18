@@ -41,7 +41,9 @@ import {
 // The old store's order.test.ts whole. The order's page came with the account's (ADR 0136), and
 // with it the help section, a line's words there, the placed line, WhatsApp, the stage's word and
 // the invoice's line. The parcel's way waits for Create shipment (65) and the reviews for slice 73,
-// as their cases say (ADR 0011).
+// as their cases say (ADR 0011). Before an invoice exists the line says when it comes, where the
+// old said "Not issued yet.", and a cancelled order with none says why (the owner's words, ADR
+// 0140).
 
 const NBSP = " "
 const prepaid = orderView()
@@ -239,7 +241,17 @@ describe("invoiceWords", () => {
       line: `AK/26-27/000123, issued on 5${NBSP}October, cancelled.`,
       issued: true,
     })
-    expect(invoiceWords(prepaid)).toEqual({ line: "Not issued yet.", issued: false })
+    expect(invoiceWords(prepaid)).toEqual({
+      line: "We'll issue it when we pack your order.",
+      issued: false,
+    })
+  })
+
+  it("says why a cancelled order has no invoice", () => {
+    expect(invoiceWords(orderView({ stage: "cancelled" }))).toEqual({
+      line: "No invoice: the order was cancelled before it was packed.",
+      issued: false,
+    })
   })
 })
 

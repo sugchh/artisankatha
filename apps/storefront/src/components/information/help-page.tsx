@@ -1,4 +1,4 @@
-import { BUSINESS, SUPPORT_HOURS_LINE, whatsAppHref } from "@artisankatha/shared"
+import { BUSINESS, SUPPORT_HOURS_LINE, phoneText, whatsAppHref } from "@artisankatha/shared"
 import {
   ChevronDownIcon,
   ClockIcon,
@@ -29,13 +29,7 @@ import {
   sectionWordsCell,
   tallLink,
 } from "@/lib/layout"
-import {
-  GRIEVANCE_RESPONSE,
-  REGISTERED_ADDRESS,
-  mailtoHref,
-  phoneText,
-  telHref,
-} from "@/lib/seller"
+import { GRIEVANCE_RESPONSE, REGISTERED_ADDRESS, mailtoHref, telHref } from "@/lib/seller"
 import { cn } from "@/lib/utils"
 
 // Help and contact (DESIGN.md, Help and the policies; ADR 0125): the chalk aside over the h1, the

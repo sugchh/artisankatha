@@ -85,8 +85,8 @@ const OrderViewParcel = z.object({
   last_status: z.object({ label: z.string().min(1), at: z.iso.datetime() }).nullable(),
 })
 
-// The invoice, once issued (slice 64): its number and time, and whether it stands or was
-// cancelled with the order.
+// The invoice, once issued (ADR 0140): its number and time, and whether it stands or was
+// cancelled with the order (slice 67).
 const OrderViewInvoice = z.object({
   number: z.string().min(1),
   issued_at: z.iso.datetime(),

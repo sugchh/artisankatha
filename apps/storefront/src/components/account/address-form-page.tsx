@@ -1,4 +1,4 @@
-import { INDIAN_STATES } from "@artisankatha/shared"
+import { STATE_CHOICES } from "@artisankatha/shared"
 import { ArrowLeftIcon } from "lucide-react"
 import Link from "next/link"
 import { notFound } from "next/navigation"
@@ -64,7 +64,7 @@ export async function AddressFormSection({ params }: { params?: Params }) {
       addressId={id}
       defaults={address?.fields ?? EMPTY_ADDRESS_VALUES}
       initialLookup={initialLookup}
-      states={INDIAN_STATES}
+      states={STATE_CHOICES}
       defaultNote={
         addresses.length === 0 ? FIRST_IS_DEFAULT : address?.isDefault ? IS_DEFAULT : null
       }

@@ -25,11 +25,13 @@ export {
   NAME_MAX,
   addressLines,
   formatIndianMobile,
+  phoneText,
   indianMobileDigits,
   type AddressLike,
 } from "./address"
 export {
   INDIAN_STATES,
+  STATE_CHOICES,
   IndianPin,
   IsoStateCode,
   findIndianState,
@@ -39,19 +41,29 @@ export {
   type IndianState,
 } from "./india"
 export {
+  EWAY_BILL_THRESHOLD_PAISE,
   GST_RATE_CLASSES,
+  SUPPLY_TYPES,
   gstRateBp,
   gstTaxLines,
+  needsEwayBill,
   percentFromRateBp,
+  rateAndSupplyOf,
+  rateBpFromPercent,
   shippingGstRateBp,
+  splitGstPaise,
   supplyTypeOf,
   type GstRateClass,
+  type GstSplit,
+  type GstSupply,
   type GstTaxLine,
   type RateBp,
+  type SupplyType,
 } from "./gst"
 export {
   formatINR,
   formatINRTakenOff,
+  formatINRWithPaise,
   isWholeRupees,
   paise,
   toPaise,
@@ -228,6 +240,16 @@ export {
   type ListingValuesDTO,
 } from "./contracts/listing-values"
 export { lintClaims, type ClaimFinding } from "./catalogue/claims"
+export { describeWhatsIncluded, includedSentences } from "./catalogue/whats-included"
+export { optionLine } from "./catalogue/options"
+export {
+  COUNTRY_OF_ORIGIN,
+  SELLER_DETAIL_TERMS,
+  TAX_NOTE,
+  consumerCareLine,
+  grievanceOfficerDetails,
+  netQuantity,
+} from "./catalogue/declaration"
 export {
   READINESS_HEADINGS,
   assertPublishable,
@@ -275,7 +297,7 @@ export {
 } from "./business"
 export { pauseNotice, type PauseSwitches } from "./pause"
 export { SUPPORT_HOURS, SUPPORT_HOURS_LINE } from "./support"
-export { pieceNoun, pieces } from "./copy"
+export { capitalise, countInWords, fullStop, listInWords, pieceNoun, pieces } from "./copy"
 export { EMAIL_MARK_PATH } from "./email-mark"
 export { OrderingBody, type OrderingBodyOutput, type OrderingDTO } from "./contracts/ordering"
 export { StorefrontResponse, type StorefrontDTO } from "./contracts/storefront"
@@ -304,14 +326,17 @@ export {
   calendarDaysBetween,
   deliveryPromise,
   deliveryWindowSentence,
+  financialYear,
   formatDay,
   formatDayRange,
   formatDayWithWeekday,
   formatFullDate,
   formatISTTime,
+  formatMonthAndYear,
   formatWindowWithWeekdays,
   fromISTParts,
   istDate,
+  istMonth,
   type CourierEstimate,
   type DeliveryPromise,
   type IsoDate,

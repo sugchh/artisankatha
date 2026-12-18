@@ -162,3 +162,23 @@ describe("refusalCode", () => {
     expect(refusalCode(undefined)).toBeUndefined()
   })
 })
+
+describe("isRefusal", () => {
+  it("tells Medusa's refusal, any 4xx, from a failure to answer", async () => {
+    const { isRefusal } = wrapper
+    const { FetchError } = await import("@medusajs/js-sdk")
+
+    for (const status of [400, 401, 404, 429, 499]) {
+      expect(isRefusal(new FetchError("Refused", "Refused", status))).toBe(true)
+    }
+    for (const failure of [
+      new FetchError("Bad Gateway", "Bad Gateway", 502),
+      new FetchError("Not Modified", "Not Modified", 304),
+      new FetchError("fetch failed"),
+      new DOMException("The operation timed out.", "TimeoutError"),
+      new TypeError("fetch failed"),
+    ]) {
+      expect(isRefusal(failure)).toBe(false)
+    }
+  })
+})

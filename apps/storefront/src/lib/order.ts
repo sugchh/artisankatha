@@ -9,6 +9,7 @@ import {
   formatIndianMobile,
   istDate,
   lineWords,
+  listInWords,
   pieces,
   returnLastDay,
   summaryRows,
@@ -23,7 +24,6 @@ import {
   type PaymentProvider,
 } from "@artisankatha/shared"
 
-import { listInWords } from "@/lib/copy"
 import type { SummaryRow } from "@/lib/delivery"
 import { FREE_PICKUP_CLAUSE } from "@/lib/product"
 
@@ -312,17 +312,39 @@ export function orderPlacedLine(order: OrderViewDTO): string {
 }
 
 /**
- * The Invoice card's line: once issued, its number, day and standing; until then, that it isn't
- * issued yet.
+ * The Invoice card's line: once issued, its number, day and standing; until then, when it comes,
+ * or why a cancelled order has none (ADR 0140).
  */
 export function invoiceWords(order: OrderViewDTO): Readonly<{ line: string; issued: boolean }> {
   const { invoice } = order
-  if (!invoice) return { line: "Not issued yet.", issued: false }
+  if (!invoice) {
+    const line =
+      order.stage === "cancelled"
+        ? "No invoice: the order was cancelled before it was packed."
+        : "We'll issue it when we pack your order."
+    return { line, issued: false }
+  }
   const issued = `${invoice.number}, issued on ${formatDay(istDate(new Date(invoice.issued_at)))}`
   return {
     line: invoice.status === "cancelled" ? `${issued}, cancelled.` : `${issued}.`,
     issued: true,
   }
+}
+
+// A download the backend failed to serve comes back to the order's page with `invoice=failed` in
+// its address, and the Invoice card says so over Download invoice (ADR 0140). A refusal comes back
+// with no query: the card already says where the invoice stands.
+const INVOICE_FAILED = "failed"
+
+/** The order's page saying its invoice's download failed. */
+export const invoiceFailedPath = (orderPage: string) => `${orderPage}?invoice=${INVOICE_FAILED}`
+
+/** Whether the order page's address says its invoice's download failed. */
+export function invoiceFailedIn(
+  query: Readonly<Record<string, string | string[] | undefined>>
+): boolean {
+  const value = query.invoice
+  return (Array.isArray(value) ? value[0] : value) === INVOICE_FAILED
 }
 
 /**

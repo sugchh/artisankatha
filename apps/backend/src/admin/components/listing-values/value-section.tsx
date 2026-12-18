@@ -1,4 +1,4 @@
-import type { ListingValueDTO, ValueField } from "@artisankatha/shared"
+import { capitalise, type ListingValueDTO, type ValueField } from "@artisankatha/shared"
 import {
   ArchiveBox,
   ArrowUturnLeft,
@@ -8,7 +8,6 @@ import {
 } from "@medusajs/icons"
 import { Badge, Button, Container, DropdownMenu, Heading, IconButton, Text } from "@medusajs/ui"
 
-import { capitalised } from "../../lib/listing-form"
 import { FIELDS, behaviourOf, builtInWords, onPieces } from "../../lib/listing-values"
 
 // One fact's list on the Listing values page (ADR 0122): the built-in values in a line, so the
@@ -144,7 +143,7 @@ export function ValueSection({
                     weight="plus"
                     className="min-w-0 break-words"
                   >
-                    {capitalised(value.words)}
+                    {capitalise(value.words)}
                   </Text>
                   {value.retired ? <Badge size="2xsmall">Retired</Badge> : null}
                 </div>

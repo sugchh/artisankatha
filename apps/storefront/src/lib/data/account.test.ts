@@ -3,15 +3,25 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { readSessionToken } from "@/lib/medusa/cookies"
 import { readStore } from "@/lib/medusa/request"
+import { medusa } from "@/lib/medusa/sdk"
 import { reportFailure } from "@/lib/report"
 
-import { isSignedIn, readAccountEmail, readCustomer, readHeaderAccount } from "./account"
+import {
+  isSignedIn,
+  readAccountEmail,
+  readAccountInvoice,
+  readCustomer,
+  readHeaderAccount,
+} from "./account"
 
 // The header's account (05 §7.22, 04 E.4.9; ADR-252, ADR-323): what the
 // account link and the menu's account row show, read from the session
 // cookie and, once a session is held, from the account's own customer read,
 // which an account page in the same render shares, with the cookie and the
 // Store read stubbed.
+//
+// The cases for the invoice's PDF, read for the order page's Download invoice (ADR 0140), are the
+// store's.
 
 // React's request cache keeps a call's answer for the rest of one server
 // render and only inside one, so it stands here as a memo by the first
@@ -38,6 +48,7 @@ vi.mock("@/lib/medusa/request", async (importOriginal) => ({
   readStore: vi.fn(),
 }))
 vi.mock("@/lib/report", () => ({ reportFailure: vi.fn() }))
+vi.mock("@/lib/medusa/sdk", () => ({ medusa: vi.fn() }))
 
 const session = vi.mocked(readSessionToken)
 const store = vi.mocked(readStore)
@@ -183,5 +194,48 @@ describe("isSignedIn", () => {
     session.mockResolvedValue(signedIn)
     store.mockRejectedValue(new FetchError("Service Unavailable", "Service Unavailable", 503))
     expect(await isSignedIn()).toBe(false)
+  })
+})
+
+describe("readAccountInvoice", () => {
+  const ORDER = "order_01KCQ8ZK4Y3M2N6P7R9S0T1V2W"
+  const as = { token: "customer-token", customerId: "cus_01" }
+  const fetch = vi.fn()
+  beforeEach(() => vi.mocked(medusa).mockReturnValue({ client: { fetch } } as never))
+
+  it("asks for the order's invoice as a PDF with the session's token, within the reads' deadline, and hands the answer on unread", async () => {
+    const pdf = new Response("%PDF-1.7 invoice", { headers: { "content-type": "application/pdf" } })
+    fetch.mockResolvedValue(pdf)
+    expect(await readAccountInvoice(as, ORDER)).toBe(pdf)
+    expect(fetch).toHaveBeenCalledWith(`/store/customers/me/orders/${ORDER}/invoice`, {
+      headers: { authorization: "Bearer customer-token", accept: "application/pdf" },
+      signal: expect.any(AbortSignal),
+    })
+    expect(pdf.bodyUsed).toBe(false)
+  })
+
+  it("reads none for whatever the backend refuses: no invoice yet, another account's order, a session it no longer takes", async () => {
+    for (const status of [404, 401, 403, 429]) {
+      fetch.mockRejectedValueOnce(new FetchError("Refused", "Refused", status))
+      expect(await readAccountInvoice(as, ORDER)).toBeNull()
+    }
+  })
+
+  it("lets a backend that fails, or doesn't answer in time, throw", async () => {
+    const failures = [
+      new FetchError("Bad Gateway", "Bad Gateway", 502),
+      new DOMException("The operation timed out.", "TimeoutError"),
+    ]
+    for (const failure of failures) {
+      fetch.mockRejectedValueOnce(failure)
+      await expect(readAccountInvoice(as, ORDER)).rejects.toBe(failure)
+    }
+  })
+
+  it("asks nothing for an id that names none of the account's orders", async () => {
+    for (const id of ["../../admin", "order_1", "pa_01KCQ8ZK4Y3M2N6P7R9S0T1V2W"]) {
+      expect(await readAccountInvoice(as, id)).toBeNull()
+    }
+    expect(fetch).not.toHaveBeenCalled()
   })
 })

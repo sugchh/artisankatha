@@ -1,4 +1,4 @@
-import { formatINR } from "@artisankatha/shared"
+import { formatINR, fullStop, optionLine } from "@artisankatha/shared"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
@@ -22,7 +22,6 @@ import { flushLink } from "@/components/ui/button-variants"
 import { buyRow } from "@/lib/bag"
 import { cardPiece } from "@/lib/catalogue"
 import { readCraftContent } from "@/lib/content"
-import { fullStop } from "@/lib/copy"
 import { readViewerAvailability } from "@/lib/data/availability"
 import { readBag } from "@/lib/data/bag"
 import { readCraftCount, readPiece, readProduct, storeToday } from "@/lib/data/pieces"
@@ -36,7 +35,6 @@ import {
   dispatchLine,
   galleryPhotos,
   liveVariants,
-  optionLine,
   optionGroups,
   provenance,
   selectVariant,

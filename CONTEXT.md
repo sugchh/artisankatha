@@ -78,6 +78,26 @@ _Avoid_: Receipt, invoice (an invoice is a GST record), order notification
 The email that tells the operator about a new order, sent once to the address the backend's `ORDER_ALERT_EMAIL` names: how it was paid and its total, the pieces, where they go, and the order in Admin. A cash order's alert says to confirm it by phone first.
 _Avoid_: Owner email, admin notification, new-order notification
 
+**Tax invoice**:
+The GST record of what an order charged, one per order, numbered in its financial year (`AK/26-27/000123`) when the operator issues it, and drawn as a PDF on each download: SPECTRA as the seller, the buyer, the place of supply, each line's HSN, taxable value and tax, and the parcel's Legal Metrology declaration on a page of its own (ADR 0140).
+_Avoid_: Receipt, bill, order invoice
+
+**Invoice number**:
+The tax invoice's own number, consecutive in its series and financial year and never reused, as `AK/26-27/000123`; never the order's number, which can skip.
+_Avoid_: Invoice id, order number
+
+**Tax document**:
+A tax invoice or a credit note: one `tax_document` row, numbered in its own series and financial year, holding everything its PDF states.
+_Avoid_: Invoice record, GST document
+
+**Financial year**:
+India's tax year, 1 April to 31 March in IST, written with two-digit years as `26-27`. Each series of tax documents starts again from 1 in each one.
+_Avoid_: Fiscal year, tax year
+
+**Declaration**:
+The parcel's Legal Metrology facts for each piece (its generic name, net quantity, MRP, country of origin and piece code) with who packs it and whom to ask, on a page of its own after the tax invoice, in the words of the piece's page.
+_Avoid_: Legal page, packaging label
+
 ### The catalogue
 
 **Piece**:

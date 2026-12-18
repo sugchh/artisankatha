@@ -50,12 +50,19 @@ export function isWholeRupees(amount: Paise): boolean {
 
 /** A price as rupees with Indian digit grouping, such as ₹1,499 and ₹1,00,000. */
 export function formatINR(amount: Paise): string {
+  const text = formatINRWithPaise(amount)
+  return isWholeRupees(amount) ? text.slice(0, -".00".length) : text
+}
+
+/**
+ * An amount on a tax document: rupees with Indian digit grouping and always their paise, such as
+ * ₹1,549.00 and ₹1,312.71, so a column of amounts lines up on the decimal point.
+ */
+export function formatINRWithPaise(amount: Paise): string {
   assertPaise(amount)
   const size = Math.abs(amount)
   const rupees = groupIndian(String(Math.floor(size / 100)))
-  const rest = size % 100
-  const text = rest === 0 ? rupees : `${rupees}.${String(rest).padStart(2, "0")}`
-  return `${amount < 0 ? "-" : ""}₹${text}`
+  return `${amount < 0 ? "-" : ""}₹${rupees}.${String(size % 100).padStart(2, "0")}`
 }
 
 /** An amount taken off a sum, such as a discount: "−₹100", with the minus sign U+2212. */

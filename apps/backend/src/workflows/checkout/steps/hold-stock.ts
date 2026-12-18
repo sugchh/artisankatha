@@ -1,9 +1,9 @@
 import type { PaymentProvider } from "@artisankatha/shared"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
+import { now } from "../../../lib/clock"
 import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import { holdDeadline, type PaymentAttemptRow } from "../../../modules/checkout/attempt"
-import { now } from "../../../modules/checkout/clock"
 import {
   claimStock,
   holdLinesColumn,

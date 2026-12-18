@@ -1,13 +1,5 @@
 import { istDate, type OrderViewDTO } from "@artisankatha/shared"
-import {
-  BanIcon,
-  CheckIcon,
-  ChevronDownIcon,
-  CircleCheckIcon,
-  ClockIcon,
-  ExternalLinkIcon,
-  TruckIcon,
-} from "lucide-react"
+import { ChevronDownIcon, ExternalLinkIcon } from "lucide-react"
 
 import {
   ContactButtons,
@@ -16,6 +8,7 @@ import {
   RecordHeading,
 } from "@/components/order/order-record"
 import { OrderTimeline } from "@/components/order/order-timeline"
+import { StageIcon } from "@/components/order/stage-icon"
 import { formButton } from "@/components/ui/button-variants"
 import { Skeleton, SkeletonLine } from "@/components/ui/skeleton"
 import { phoneInset5, phoneInset8 } from "@/lib/layout"
@@ -27,7 +20,6 @@ import {
   orderPlacedLine,
   type NextStepAction,
   type NextStepView,
-  type StageView,
   type TimelineStepView,
 } from "@/lib/order"
 
@@ -40,23 +32,6 @@ import {
 // ordered", Delivery, Payment and Invoice as three cards, and last "Need help with this order?",
 // which says how to ask for a cancellation or a return as the order stands, each rule said once on
 // the page, with the two ways to write. Every word is lib/order.ts's.
-
-const STAGE_ICONS: Record<StageView["icon"], typeof ClockIcon> = {
-  clock: ClockIcon,
-  check: CheckIcon,
-  truck: TruckIcon,
-  "circle-check": CircleCheckIcon,
-  ban: BanIcon,
-}
-
-/** A stage's icon: 20 px on Your orders' cards, 24 px in the next step's disc. */
-export function StageIcon({
-  icon,
-  size = 20,
-}: Readonly<{ icon: StageView["icon"]; size?: 20 | 24 }>) {
-  const Icon = STAGE_ICONS[icon]
-  return <Icon size={size} aria-hidden="true" focusable="false" />
-}
 
 // Across the card on a phone and its own width from 768 px, as a form's main button.
 const NEXT_STEP_BUTTON = `${formButton("primary", "lg")} ${phoneInset8}`
@@ -132,13 +107,15 @@ function EveryStep({ steps }: Readonly<{ steps: readonly TimelineStepView[] }>) 
 }
 
 /**
- * An order as its page shows it, its invoice behind the page's own route. The order link's note
- * (slice 68) and a delivered line's review (slice 73) come with their slices.
+ * An order as its page shows it, its invoice behind the page's own route, which comes back with
+ * `invoiceFailed` when the backend couldn't serve it. The order link's note (slice 68) and a
+ * delivered line's review (slice 73) come with their slices.
  */
 export function OrderView({
   order,
   invoiceHref,
-}: Readonly<{ order: OrderViewDTO; invoiceHref: string }>) {
+  invoiceFailed,
+}: Readonly<{ order: OrderViewDTO; invoiceHref: string; invoiceFailed: boolean }>) {
   const today = istDate(new Date())
   const help = helpWords(order, today)
   const steps = everySteps(order)
@@ -158,7 +135,7 @@ export function OrderView({
           <RecordHeading>What you ordered</RecordHeading>
           <OrderLines items={order.items} />
         </div>
-        <OrderCards order={order} invoiceHref={invoiceHref} />
+        <OrderCards order={order} invoiceHref={invoiceHref} invoiceFailed={invoiceFailed} />
         <div>
           <RecordHeading>Need help with this order?</RecordHeading>
           <div className="mt-3 flex max-w-measure flex-col gap-3 text-body text-kajal">

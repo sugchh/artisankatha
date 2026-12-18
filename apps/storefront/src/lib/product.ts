@@ -1,7 +1,12 @@
 import {
   BUSINESS,
+  capitalise,
+  describeWhatsIncluded,
   formatISTTime,
   freePickupWithin,
+  fullStop,
+  listInWords,
+  optionLine,
   pieceNoun,
   whatsAppHref,
   type AvailabilityState,
@@ -10,7 +15,7 @@ import {
   type ShotType,
 } from "@artisankatha/shared"
 
-import { capitalise, creditCaption, fullStop, listInWords } from "@/lib/copy"
+import { creditCaption } from "@/lib/copy"
 import {
   RESERVED,
   isMadeToOrder,
@@ -20,12 +25,12 @@ import {
   type LiveStock,
   type StockLine,
 } from "@/lib/piece"
-import { describeWhatsIncluded } from "@/lib/whats-included"
 
 // A piece's rules: pure functions over the catalogue's product answer, the stock the stall can sell
 // now and the address, so the page reads, then calls these, and every rule is tested without a
-// backend (ADR 0114). The bag reads its option, policy and tag words here too. The words are the
-// old store's, written once here; the copy rules any page writes are in lib/copy.ts.
+// backend (ADR 0114). The bag reads its policy and tag words here too. The words are the old
+// store's, written once here; the copy rules any page writes are in lib/copy.ts, or in the shared
+// package when the backend writes them too, as a line's option and what's included.
 
 export type ProductVariant = CatalogProductDTO["variants"][number]
 type ProductFacts = CatalogProductDTO["facts"]
@@ -170,18 +175,6 @@ export function optionGroups(
       }),
     }
   })
-}
-
-/**
- * The chosen option a piece's page, its phone bar, a bag line and the drawer name: "Blouse piece:
- * Not included", several options parted by commas; null for a piece of one variant.
- */
-export function optionLine(
-  piece: Readonly<{ variants: readonly unknown[] }>,
-  variant: Pick<ProductVariant, "options">
-): string | null {
-  if (piece.variants.length < 2 || variant.options.length === 0) return null
-  return variant.options.map((option) => `${option.title}: ${option.value}`).join(", ")
 }
 
 const day = (count: number) => `${count} ${count === 1 ? "day" : "days"}`

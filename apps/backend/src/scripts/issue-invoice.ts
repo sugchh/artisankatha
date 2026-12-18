@@ -1,0 +1,57 @@
+import { formatFullDate, istDate } from "@artisankatha/shared"
+import type { ExecArgs, MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
+
+import { scriptArguments } from "../config/env"
+import { issueInvoiceWorkflow } from "../workflows/invoicing/issue-invoice"
+
+// The operator's way to issue an order's GST invoice until Create shipment issues it (ADR 0140):
+// the issue workflow, whose step decides what is issued and what is refused, for the order its
+// number names, as the shopper's pages and emails print it without the #. A refusal ends the
+// command in failure with the step's words. Run it from apps/backend:
+//
+//   npx medusa exec ./src/scripts/issue-invoice.ts 1042
+
+const USAGE =
+  "issue-invoice takes one order's number, such as 1042: npx medusa exec ./src/scripts/issue-invoice.ts <order number>"
+
+/** The order's number from the script's arguments: one whole number from 1, or a refusal that says how to run it. */
+export function orderNumberOf(given: readonly string[]): number {
+  const [only] = given
+  if (given.length !== 1 || !only || !/^[1-9]\d*$/.test(only)) {
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, USAGE)
+  }
+  return Number(only)
+}
+
+export default async function issueInvoice({ container, args }: ExecArgs): Promise<void> {
+  const displayId = orderNumberOf([...args, ...scriptArguments(process.argv)])
+  const invoice = await runIssueInvoice(container, displayId)
+  container.resolve(ContainerRegistrationKeys.LOGGER).info(issuedLine(displayId, invoice))
+}
+
+/**
+ * The line the script prints for an issued invoice. The workflow engine hands its result back
+ * through JSON, so the time it was issued comes as text, whatever the step's type says.
+ */
+export function issuedLine(
+  displayId: number,
+  invoice: Readonly<{ number: string; issued_at: Date | string }>
+): string {
+  const day = formatFullDate(istDate(new Date(invoice.issued_at)))
+  return `issue-invoice #${displayId}: ${invoice.number}, issued on ${day}`
+}
+
+/** The issue behind the arguments, so a test runs it with the container. */
+export async function runIssueInvoice(container: MedusaContainer, displayId: number) {
+  const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "order",
+    fields: ["id"],
+    // Query types an order's number as text.
+    filters: { display_id: String(displayId), is_draft_order: false },
+  })
+  const order = data[0]
+  if (!order) throw new MedusaError(MedusaError.Types.NOT_FOUND, `No order #${displayId}`)
+  const { result } = await issueInvoiceWorkflow(container).run({ input: { order_id: order.id } })
+  return result
+}

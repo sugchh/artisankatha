@@ -11,12 +11,10 @@ import {
   formatDayWithWeekday,
   formatWindowWithWeekdays,
   formatFullDate,
-  // @ts-expect-error slice 64: the invoice's declaration states a month
   formatMonthAndYear,
   formatShortDay,
   deliveryWindowSentence,
   formatDayRange,
-  // @ts-expect-error slice 64: the invoices are numbered by financial year
   financialYear,
   fromISTParts,
   // @ts-expect-error slice 65: Admin's order operations write a clock time
@@ -24,7 +22,6 @@ import {
   formatISTTime,
   isDispatchDay,
   istDate,
-  // @ts-expect-error slice 64: a tax document's month
   istMonth,
   systemClock,
   toISTParts,
@@ -32,9 +29,10 @@ import {
 } from "./dates"
 
 // The old store's dates.test.ts whole. The delivery promise brings its calendar: the dispatch days
-// and the promise, and the promise in words for the checkout. The cases for the rest of the old
-// file wait for the slices that use it: the policy pages (46), the order emails (63), the invoices
-// (64) and Admin's order operations (65). The payment hold's clock came with slice 58.
+// and the promise, and the promise in words for the checkout. The invoices bring a tax document's
+// IST month, the financial year its number carries and the declaration's month of packing. The
+// operator's clock time waits for Admin's order operations (65). The payment hold's clock came with
+// slice 58.
 
 describe("toISTParts", () => {
   it("is 05:30 IST at 00:00 UTC, on the next day when UTC is still yesterday", () => {
@@ -79,7 +77,7 @@ describe("istDate", () => {
 })
 
 describe("istMonth", () => {
-  it.skip("slice 64: is the IST calendar month, which turns at 18:30 UTC on the month's last day", () => {
+  it("is the IST calendar month, which turns at 18:30 UTC on the month's last day", () => {
     expect(istMonth(new Date("2026-10-31T18:29:59Z"))).toBe("2026-10")
     expect(istMonth(new Date("2026-10-31T18:30:00Z"))).toBe("2026-11")
     expect(istMonth(new Date("2026-12-31T19:00:00Z"))).toBe("2027-01")
@@ -87,18 +85,18 @@ describe("istMonth", () => {
 })
 
 describe("financialYear", () => {
-  it.skip("slice 64: runs from 1 April to 31 March in IST, written with two-digit years", () => {
+  it("runs from 1 April to 31 March in IST, written with two-digit years", () => {
     expect(financialYear(new Date("2026-10-06T06:00:00Z"))).toBe("26-27")
     expect(financialYear(new Date("2027-01-15T06:00:00Z"))).toBe("26-27")
     expect(financialYear(new Date("2026-03-15T06:00:00Z"))).toBe("25-26")
   })
 
-  it.skip("slice 64: turns at 00:00 IST on 1 April, which is 18:30 UTC on 31 March", () => {
+  it("turns at 00:00 IST on 1 April, which is 18:30 UTC on 31 March", () => {
     expect(financialYear(new Date("2027-03-31T18:29:59Z"))).toBe("26-27")
     expect(financialYear(new Date("2027-03-31T18:30:00Z"))).toBe("27-28")
   })
 
-  it.skip("slice 64: wraps the century: 2099-2100 is 99-00", () => {
+  it("wraps the century: 2099-2100 is 99-00", () => {
     expect(financialYear(new Date("2099-06-01T06:00:00Z"))).toBe("99-00")
   })
 })
@@ -269,7 +267,7 @@ describe("formatFullDate", () => {
 })
 
 describe("formatMonthAndYear", () => {
-  it.skip("slice 64: writes the month and the year of a date, as the declaration page states the month of packing", () => {
+  it("writes the month and the year of a date, as the declaration page states the month of packing", () => {
     expect(formatMonthAndYear("2026-10-01")).toBe("October 2026")
     expect(formatMonthAndYear("2027-03-31")).toBe("March 2027")
   })

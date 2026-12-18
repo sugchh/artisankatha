@@ -1,10 +1,9 @@
-import { BUSINESS, whatsAppHref } from "@artisankatha/shared"
+import { BUSINESS, phoneText, whatsAppHref } from "@artisankatha/shared"
 import type { ComponentProps } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
 
 import { factRow, factTerm, factValue } from "@/lib/layout"
-import { phoneText } from "@/lib/seller"
 
 import { HelpPage } from "./help-page"
 import { PolicyPage, policyMetadata } from "./policy-page"

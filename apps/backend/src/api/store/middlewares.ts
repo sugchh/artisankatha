@@ -25,7 +25,7 @@ import {
 import { refusePaymentsWhilePaused } from "../../lib/ordering"
 import { refuseTokensBeforeReset } from "../../lib/password"
 import { refuseOthersOrders } from "../../lib/orders"
-import { rateLimitByIp, rateLimitByPathId } from "../../lib/rate-limit"
+import { rateLimitByCustomer, rateLimitByIp, rateLimitByPathId } from "../../lib/rate-limit"
 import { refuseUnservedPins } from "../../lib/serviceability"
 import { requireCashSessionTurnstile, requireCodTurnstile } from "../../lib/turnstile"
 
@@ -55,7 +55,8 @@ import { requireCashSessionTurnstile, requireCodTurnstile } from "../../lib/turn
 // every route (ADR 0131). Medusa's own cart routes allow every cart path the storefront reads but the delivery
 // address's metadata, which holds the landmark, so they allow the shared list (ADR 0136). The
 // account's page of orders checks its query against the shared schema, and Connect Google its body,
-// after the shopper's address counts the press.
+// after the shopper's address counts the press. An invoice's download counts each customer's
+// downloads, since each renders the PDF again (ADR 0140).
 export const storeMiddlewares: MiddlewareRoute[] = [
   { matcher: "/store", middlewares: [refuseTokensBeforeReset] },
   { matcher: "/store/carts", middlewares: [allowFields([...STORE_FIELDS.carts])] },
@@ -78,6 +79,11 @@ export const storeMiddlewares: MiddlewareRoute[] = [
     matcher: "/store/customers/me/orders",
     method: ["GET"],
     middlewares: [validateAndTransformQuery(AccountOrdersQuery, {})],
+  },
+  {
+    matcher: "/store/customers/me/orders/:id/invoice",
+    method: ["GET"],
+    middlewares: [rateLimitByCustomer("invoice_download:customer")],
   },
   {
     matcher: "/store/customers/me/google",

@@ -14,6 +14,7 @@ import {
   sellableCount,
   slugify,
   toPaise,
+  type CatalogProductDTO,
   type CatalogShownPieceDTO,
   type CatalogSoldDTO,
   type Craft,
@@ -174,6 +175,20 @@ export type Catalogue = Readonly<{ pieces: readonly ShownPiece[]; sold: CatalogS
 export const typeKeyOf = (type: Readonly<{ value: string }>): string => slugify(type.value)
 
 const present = <T>(value: T | null | undefined): value is T => value != null
+
+/**
+ * A piece's specs as the catalogue's answer and the invoice's declaration name them: by their
+ * words, not their keys (ADR 0122).
+ */
+export function specWords(
+  specs: ReturnType<typeof resolveFacts>["specs"]
+): CatalogProductDTO["facts"]["specs"] {
+  return specs.map(({ spec, value, unit }) => ({
+    term: spec.words,
+    value,
+    ...(unit === undefined ? {} : { unit }),
+  }))
+}
 
 /**
  * The piece's facts: its row, read back through the shared schema. A row the schema no longer
@@ -519,11 +534,7 @@ export function toShownPiece(
       making_method: method && method.key !== "other" ? method.words : null,
       loom_type: details.loom_type,
       materials,
-      specs: details.specs.map(({ spec, value, unit }) => ({
-        term: spec.words,
-        value,
-        ...(unit === undefined ? {} : { unit }),
-      })),
+      specs: specWords(details.specs),
       care_text: details.care_text,
       gst_rate_class: details.gst_rate_class,
     },

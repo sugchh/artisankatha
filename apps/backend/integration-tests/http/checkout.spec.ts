@@ -26,10 +26,10 @@ import {
 } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
+import { overrideClock } from "../../src/lib/clock"
 import { redisClient } from "../../src/lib/redis"
 import { CHECKOUT_MODULE } from "../../src/modules/checkout"
 import { SETTLE_WINDOW_HOURS, attemptAnswer } from "../../src/modules/checkout/attempt"
-import { overrideClock } from "../../src/modules/checkout/clock"
 import type CheckoutModuleService from "../../src/modules/checkout/service"
 import { setupStore } from "../../src/scripts/setup-store"
 import { settlePaymentAttemptWorkflow } from "../../src/workflows/checkout/settle-payment-attempt"

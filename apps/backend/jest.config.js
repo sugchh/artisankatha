@@ -22,8 +22,15 @@ const tests = {
 if (!tests) throw new Error("Set TEST_TYPE to unit or integration:http")
 
 module.exports = {
+  // React PDF and unpdf ship ES modules only: Jest keeps import() as tsc and ts-node do (ADR 0140).
   transform: {
-    "^.+\\.[jt]s$": ["@swc/jest", { jsc: { parser: { syntax: "typescript", decorators: true } } }],
+    "^.+\\.[jt]s$": [
+      "@swc/jest",
+      {
+        jsc: { parser: { syntax: "typescript", decorators: true } },
+        module: { ignoreDynamic: true },
+      },
+    ],
     // An email's templates are React (ADR 0127). JSX is parsed in .tsx files only, since in a .ts
     // file a type in angle brackets would read as an element.
     "^.+\\.tsx$": [
@@ -33,6 +40,7 @@ module.exports = {
           parser: { syntax: "typescript", tsx: true },
           transform: { react: { runtime: "automatic" } },
         },
+        module: { ignoreDynamic: true },
       },
     ],
   },

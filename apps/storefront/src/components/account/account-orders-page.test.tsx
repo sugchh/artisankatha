@@ -276,7 +276,10 @@ describe("one of the account's orders", () => {
   it("shows the order view with its invoice behind the session, and comes back to it after Sign in", async () => {
     vi.mocked(readAccountOrder).mockResolvedValue(packedOrderView())
     const markup = renderToStaticMarkup(
-      await AccountOrder({ params: Promise.resolve({ id: "order_03" }) })
+      await AccountOrder({
+        params: Promise.resolve({ id: "order_03" }),
+        searchParams: Promise.resolve({}),
+      })
     )
 
     expect(readAccountOrder).toHaveBeenCalledWith({ token: "jwt", customerId: "cus_1" }, "order_03")
@@ -286,7 +289,12 @@ describe("one of the account's orders", () => {
 
   it("names the total by where the order stands, as the order link's page does", async () => {
     const page = async () =>
-      renderToStaticMarkup(await AccountOrder({ params: Promise.resolve({ id: "order_03" }) }))
+      renderToStaticMarkup(
+        await AccountOrder({
+          params: Promise.resolve({ id: "order_03" }),
+          searchParams: Promise.resolve({}),
+        })
+      )
     vi.mocked(readAccountOrder).mockResolvedValue({
       ...orderView(),
       payment_method: "cod",
@@ -306,9 +314,12 @@ describe("one of the account's orders", () => {
   it("is not found for an order that is not the account's own", async () => {
     vi.mocked(readAccountOrder).mockResolvedValue(null)
 
-    await expect(AccountOrder({ params: Promise.resolve({ id: "order_99" }) })).rejects.toThrow(
-      "NOT_FOUND"
-    )
+    await expect(
+      AccountOrder({
+        params: Promise.resolve({ id: "order_99" }),
+        searchParams: Promise.resolve({}),
+      })
+    ).rejects.toThrow("NOT_FOUND")
   })
 })
 
@@ -319,7 +330,12 @@ describe("a delivered line's review on the account's order", () => {
   const order = async (lines: Parameters<typeof accountOrderView>[0] = []) => {
     // @ts-expect-error slice 73 brings the review fixtures
     vi.mocked(readAccountOrder).mockResolvedValue(accountOrderView(lines))
-    return renderToStaticMarkup(await AccountOrder({ params: Promise.resolve({ id: "order_03" }) }))
+    return renderToStaticMarkup(
+      await AccountOrder({
+        params: Promise.resolve({ id: "order_03" }),
+        searchParams: Promise.resolve({}),
+      })
+    )
   }
 
   it.skip("slice 73: offers Write a review where the buyer can write one, to the line's write page", async () => {

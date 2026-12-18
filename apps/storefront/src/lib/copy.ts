@@ -1,53 +1,18 @@
-// The store's copy rules that more than one page writes. The old store keeps them in the shared
-// package, because its emails write them too; each moves there when an email writes it, as
-// `pieces` and `pieceNoun` did with the order emails.
+// The copy rules that more than one of the storefront's pages write, and only the storefront. A
+// copy rule the backend also writes, in an email or an invoice, lives in the shared package's
+// copy.ts. `lowerFirst` stays here, apart from its pair `capitalise`, because no email or invoice
+// writes it.
 
 import { pieces, type CatalogSort } from "@artisankatha/shared"
-
-const COUNT_WORDS = [
-  "",
-  "one",
-  "two",
-  "three",
-  "four",
-  "five",
-  "six",
-  "seven",
-  "eight",
-  "nine",
-  "ten",
-]
-
-/** A count as running text writes it: in words up to ten ("two"), in figures past it ("11"). */
-export function countInWords(count: number): string {
-  return COUNT_WORDS[count] || String(count)
-}
 
 /** The word a count of minutes takes: "minute" for one, "minutes" for any other number. */
 export function minutesNoun(count: number): string {
   return count === 1 ? "minute" : "minutes"
 }
 
-/** A text with its first letter a capital: "kantha" becomes "Kantha". */
-export function capitalise(text: string): string {
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`
-}
-
 /** A text with its first letter small, to run on inside a sentence: "Sold out" becomes "sold out". */
 export function lowerFirst(text: string): string {
   return `${text.charAt(0).toLowerCase()}${text.slice(1)}`
-}
-
-/** A clause with one full stop after it: "Dry clean" and "Dry clean." both read "Dry clean.". */
-export function fullStop(text: string): string {
-  return text.endsWith(".") ? text : `${text}.`
-}
-
-const CONJUNCTION = new Intl.ListFormat("en-IN", { type: "conjunction" })
-
-/** "cotton", "cotton and jute", "cotton, jute and wool". */
-export function listInWords(items: readonly string[]): string {
-  return CONJUNCTION.format(items)
 }
 
 /**
