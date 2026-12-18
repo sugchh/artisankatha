@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto"
 import http from "node:http"
 import https from "node:https"
 
+import { fakesOrigin } from "./fakes"
+
 // Google sign-in for the backend's HTTP tests (ADR 0134, after the old store's ADR-227). Medusa's
 // `auth-google` provider calls Google at fixed addresses: the token exchange at
 // oauth2.googleapis.com through `fetch`, and the keys at www.googleapis.com through `jwks-rsa`,
@@ -44,13 +46,6 @@ export const googleAccount = (claims: Partial<GoogleClaims> = {}): GoogleClaims 
 /** The code the fake exchanges for an `id_token` carrying these claims. */
 export const googleCode = (claims: GoogleClaims) =>
   Buffer.from(JSON.stringify(claims)).toString("base64url")
-
-/** The fakes service that the HTTP tests' global setup starts, whose fake SES is under /ses. */
-function fakesOrigin(): URL {
-  const ses = process.env.SES_API_BASE_URL
-  if (!ses) throw new Error("no fakes service: the HTTP tests' global setup starts it")
-  return new URL(new URL(ses).origin)
-}
 
 export type GoogleFake = Readonly<{
   /** The codes the backend exchanged at the token endpoint, in order. */

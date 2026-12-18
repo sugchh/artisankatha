@@ -2,6 +2,7 @@ import {
   ChangeListingValueBody,
   NewValueV1,
   OrderingBody,
+  ShipmentBody,
   productDetailsBodyFor,
 } from "@artisankatha/shared"
 import {
@@ -27,9 +28,10 @@ async function validateFacts(req: MedusaRequest, res: MedusaResponse, next: Medu
 // under /admin before these run. The facts route refuses a NUL, which Postgres can't keep, in its
 // address and in a save's body. A save's body is then checked against the shared schema, and a body
 // outside it answers 400 (ADR 0111). The listing values' routes keep the same two rules, and so
-// does the ordering switch, whose body takes no free text to hold a NUL. Medusa's own upload route,
-// after Medusa has read its files, checks each photograph and keeps only a copy with nothing hidden
-// in it (ADR 0115).
+// does the ordering switch, whose body takes no free text to hold a NUL. Order operations' two
+// routes refuse a NUL in their addresses too, and a press of Create shipment has its body checked
+// (ADR 0141). Medusa's own upload route, after Medusa has read its files, checks each photograph and
+// keeps only a copy with nothing hidden in it (ADR 0115).
 export const adminMiddlewares: MiddlewareRoute[] = [
   { matcher: "/admin/products/:id/details", middlewares: [refuseNul] },
   {
@@ -52,6 +54,13 @@ export const adminMiddlewares: MiddlewareRoute[] = [
     matcher: "/admin/ordering",
     method: ["POST"],
     middlewares: [validateAndTransformBody(OrderingBody)],
+  },
+  { matcher: "/admin/orders/:id/shipments", middlewares: [refuseNul] },
+  { matcher: "/admin/orders/:id/documents", middlewares: [refuseNul] },
+  {
+    matcher: "/admin/orders/:id/shipments",
+    method: ["POST"],
+    middlewares: [validateAndTransformBody(ShipmentBody)],
   },
   { matcher: "/admin/uploads", method: ["POST"], middlewares: [validateUploadedImages] },
 ]

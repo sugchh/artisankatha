@@ -20,6 +20,17 @@ import { upsertProductDetailsWorkflow } from "../../src/workflows/catalog/upsert
 // at the studio that setup-store makes, and its facts are saved through the store's own facts
 // workflow. setup-store must run first.
 
+// Each piece's measures, as Admin keeps them on a variant: 400 g, 30 × 20 × 5 cm.
+const PIECE_MEASURES = { weight: 400, length: 30, width: 20, height: 5 } as const
+
+/** The parcel one piece packs into, as Create shipment's dialog sends it. */
+export const PIECE_PARCEL = {
+  weight_g: PIECE_MEASURES.weight,
+  length_cm: PIECE_MEASURES.length,
+  width_cm: PIECE_MEASURES.width,
+  height_cm: PIECE_MEASURES.height,
+} as const
+
 export type CatalogFixture = Readonly<{
   storefront_channel_id: string
   /** A sales channel that isn't the storefront's, for a piece the storefront may not show. */
@@ -234,10 +245,7 @@ export async function createPiece(
             options: { [option.title]: value },
             manage_inventory: true,
             allow_backorder: false,
-            weight: 400,
-            length: 30,
-            height: 5,
-            width: 20,
+            ...PIECE_MEASURES,
             prices: [{ currency_code: "inr", amount: options.price }],
           })),
         },

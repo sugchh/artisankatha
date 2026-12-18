@@ -16,6 +16,11 @@ const cod = { resolve: "./src/modules/cod", id: "cod" }
 // GST, the store's own tax provider, which needs no setting either (ADR 0117).
 const gst = { resolve: "./src/modules/gst", id: "gst" }
 
+// Delivery through Shiprocket, the store's own fulfilment provider (ADR 0141). Setting the module's
+// providers replaces Medusa's default, its manual provider, which booked no courier (ADR 0007):
+// nothing in the store uses that one any more, and setup-store moves Standard delivery off it.
+const shiprocket = { resolve: "./src/modules/shiprocket", id: "shiprocket" }
+
 // Razorpay as a way to pay. A backend without its keys has none, and takes cash only.
 const razorpay =
   config.phase === "run" && config.razorpay
@@ -157,6 +162,10 @@ module.exports = defineConfig({
     // The store's own invoicing module: GST invoices and their numbers (ADR 0140). No setting
     // either.
     { resolve: "./src/modules/invoicing" },
+    // The store's own logistics module: an order's shipments through Shiprocket (ADR 0141). No
+    // setting either.
+    { resolve: "./src/modules/logistics" },
+    { resolve: "@medusajs/medusa/fulfillment", options: { providers: [shiprocket] } },
     { resolve: "@medusajs/medusa/payment", options: { providers: [cod, ...razorpay] } },
     { resolve: "@medusajs/medusa/tax", options: { providers: [gst] } },
     {

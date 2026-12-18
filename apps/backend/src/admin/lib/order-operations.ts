@@ -1,0 +1,194 @@
+import {
+  EWAY_BILL_THRESHOLD_PAISE,
+  ShipmentBody,
+  formatDay,
+  formatFullDate,
+  formatINR,
+  formatISTClock,
+  istDate,
+  type OrderOperationsDTO,
+  type ShipmentBodyInput,
+  type ShipmentStage,
+} from "@artisankatha/shared"
+import type { HttpTypes } from "@medusajs/framework/types"
+
+// The Order operations widget's words and its Create shipment form (ADR 0141): what each shipment
+// stage reads as, a cancelled order's line, what the widget reads the order again on, the parcel
+// fields the dialog opens with, and the body it posts. The rules stay with the shared
+// `ShipmentBody` and the route: the form reads the schema before a press only to name, in the
+// dialog's words, what the route would refuse.
+
+/** Where a shipment stands, as the operator reads it. */
+export const STAGE_LABELS: Record<ShipmentStage, string> = {
+  draft: "Invoice issued, courier not booked yet",
+  order_created: "Shiprocket order created",
+  awb_assigned: "AWB assigned",
+  pickup_requested: "Pickup requested",
+  label_ready: "Label ready",
+  rto: "Returned to origin",
+  cancelled: "Cancelled by the courier",
+}
+
+/** "₹50,000": the consignment value an e-way bill is needed from. */
+export const EWAY_BILL_THRESHOLD = formatINR(EWAY_BILL_THRESHOLD_PAISE)
+
+/** An instant as the order page holds it: HttpTypes names a Date, and the page's JSON a string. */
+type Instant = string | Date | null | undefined
+
+/** Some of one of Medusa's types, as the page holds it: each one optional, a date as an instant. */
+type AsLoaded<T> = { readonly [K in keyof T]?: T[K] extends Date | null ? Instant : T[K] }
+
+/** The order as Medusa's order page loads it, in the parts a native action on the page changes. */
+type OrderAsLoaded = AsLoaded<Pick<HttpTypes.AdminOrder, "status">> &
+  Readonly<{
+    /** The page loads it, though HttpTypes' AdminOrder leaves it out. */
+    canceled_at?: Instant
+    fulfillments?: readonly (Pick<HttpTypes.AdminOrderFulfillment, "id"> &
+      AsLoaded<
+        Pick<HttpTypes.AdminOrderFulfillment, "shipped_at" | "delivered_at" | "canceled_at">
+      >)[]
+    payment_collections?: readonly Readonly<{
+      payments?: readonly Readonly<{ refunds?: readonly Pick<HttpTypes.AdminRefund, "id">[] }>[]
+    }>[]
+  }>
+
+const instantOf = (at: Instant) => (at ? new Date(at).toISOString() : null)
+
+/**
+ * What the widget reads its order again on: the parts of the order that Medusa's order page loads
+ * and its own actions change, so a native Cancel on a fulfilment, Mark as delivered, Cancel order,
+ * a new fulfilment or a refund reads the widget again when the page reads the order again. The
+ * page never loads the order's updated_at.
+ */
+export function orderStateOf(order: OrderAsLoaded) {
+  return {
+    status: order.status ?? null,
+    canceled_at: instantOf(order.canceled_at),
+    fulfilments: (order.fulfillments ?? []).map((fulfilment) => [
+      fulfilment.id,
+      instantOf(fulfilment.shipped_at),
+      instantOf(fulfilment.delivered_at),
+      instantOf(fulfilment.canceled_at),
+    ]),
+    refunds: (order.payment_collections ?? []).flatMap((collection) =>
+      (collection.payments ?? []).flatMap((payment) =>
+        (payment.refunds ?? []).map((refund) => refund.id)
+      )
+    ),
+  }
+}
+
+/** "6 October 2026, 11:30": an instant as the operator reads it, in IST. */
+export function whenOf(instant: string): string {
+  const at = new Date(instant)
+  return `${formatFullDate(istDate(at))}, ${formatISTClock(at)}`
+}
+
+/**
+ * A cancelled order's line, in place of the delivery promise and the phone confirmation, or null
+ * while the order stands: a cancelled order has nothing to ship.
+ */
+export function cancelledLineOf(dto: OrderOperationsDTO): string | null {
+  return dto.cancelled_at
+    ? `This order was cancelled on ${formatDay(istDate(new Date(dto.cancelled_at)))}, so there's nothing to ship.`
+    : null
+}
+
+export const PARCEL_FIELDS = ["weight_g", "length_cm", "width_cm", "height_cm"] as const
+
+type ParcelField = (typeof PARCEL_FIELDS)[number]
+
+export const PARCEL_LABELS: Record<ParcelField, string> = {
+  weight_g: "Weight (g)",
+  length_cm: "Length (cm)",
+  width_cm: "Width (cm)",
+  height_cm: "Height (cm)",
+}
+
+/** The dialog's fields in the order it shows them: the parcel, the e-way bill number, the tick. */
+export const SHIPMENT_FIELDS = [...PARCEL_FIELDS, "ewaybill_no", "cod_confirmed"] as const
+
+export type ShipmentField = (typeof SHIPMENT_FIELDS)[number]
+
+/** A field's id in the dialog. */
+export const shipmentFieldId = (field: ShipmentField) => `oo-${field}`
+
+export type ShipmentForm = {
+  parcel: Record<ParcelField, string>
+  ewaybill_no: string
+  cod_confirmed: boolean
+}
+
+/**
+ * The dialog as it opens: the parcel summed from the variants, the e-way bill number already
+ * entered, nothing ticked.
+ */
+export function shipmentFormOf(dto: OrderOperationsDTO): ShipmentForm {
+  return {
+    parcel: Object.fromEntries(
+      PARCEL_FIELDS.map((field) => [field, String(dto.parcel[field] ?? "")])
+    ) as Record<ParcelField, string>,
+    ewaybill_no: dto.shipment?.ewaybill_no ?? "",
+    cod_confirmed: false,
+  }
+}
+
+/** Whether the operator changed the dialog since it opened, so closing it asks first. */
+export function shipmentFormChanged(form: ShipmentForm, dto: OrderOperationsDTO): boolean {
+  const opened = shipmentFormOf(dto)
+  return (
+    PARCEL_FIELDS.some((field) => form.parcel[field] !== opened.parcel[field]) ||
+    form.ewaybill_no !== opened.ewaybill_no ||
+    form.cod_confirmed !== opened.cod_confirmed
+  )
+}
+
+/** What to fix before a press, by field. */
+export type ShipmentProblems = Partial<Record<ShipmentField, string>>
+
+export type ShipmentSubmission =
+  | Readonly<{ ok: true; body: ShipmentBodyInput }>
+  | Readonly<{ ok: false; problems: ShipmentProblems }>
+
+const PROBLEM_OF: Record<ShipmentField, string> = {
+  ...(Object.fromEntries(
+    PARCEL_FIELDS.map((field) => [
+      field,
+      `${PARCEL_LABELS[field]} must be a whole number of at least 1`,
+    ])
+  ) as Record<ParcelField, string>),
+  ewaybill_no: "The e-way bill number has 12 digits",
+  cod_confirmed: "Confirm the order with the buyer by phone, then tick Confirmed by phone",
+}
+
+const isShipmentField = (field: unknown): field is ShipmentField =>
+  SHIPMENT_FIELDS.some((known) => known === field)
+
+/**
+ * The body the dialog posts, or what to fix first, by field, in the dialog's own words. The body is
+ * built from the dialog's fields alone, so every refusal of the schema names one of them.
+ */
+export function shipmentBodyOf(form: ShipmentForm, dto: OrderOperationsDTO): ShipmentSubmission {
+  const ewaybill = form.ewaybill_no.trim()
+  const body: ShipmentBodyInput = {
+    parcel: Object.fromEntries(
+      PARCEL_FIELDS.map((field) => {
+        const value = form.parcel[field].trim()
+        return [field, value === "" ? Number.NaN : Number(value)]
+      })
+    ) as ShipmentBodyInput["parcel"],
+    ...(ewaybill === "" ? {} : { ewaybill_no: ewaybill }),
+    ...(dto.cod_confirmation_required ? { cod_confirmed: form.cod_confirmed } : {}),
+  }
+  const problems: ShipmentProblems = {}
+  const parsed = ShipmentBody.safeParse(body)
+  for (const issue of parsed.success ? [] : parsed.error.issues) {
+    // A parcel's measure is at parcel.<field>, the e-way bill number at the top.
+    const field = issue.path.at(-1)
+    if (isShipmentField(field)) problems[field] = PROBLEM_OF[field]
+  }
+  if (dto.cod_confirmation_required && !form.cod_confirmed) {
+    problems.cod_confirmed = PROBLEM_OF.cod_confirmed
+  }
+  return Object.keys(problems).length > 0 ? { ok: false, problems } : { ok: true, body }
+}

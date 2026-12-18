@@ -1,6 +1,7 @@
-import { CheckIcon } from "lucide-react"
+import { CheckIcon, ExternalLinkIcon } from "lucide-react"
 
-import type { TimelineStepView } from "@/lib/order"
+import { tallSmallLink } from "@/lib/layout"
+import type { TimelineStepView, TrackingView } from "@/lib/order"
 
 // The order's timeline (DESIGN.md): a real ordered list of steps, never a drawn bar. Each step has
 // a 28 px marker and its words: done, a neem disc with a cotton check; now, cotton in a 2 px kajal
@@ -12,8 +13,11 @@ import type { TimelineStepView } from "@/lib/order"
 // 768 px it runs across a khadi panel, each marker and its line on one row and the words under
 // them. A step there needs 7rem, its widest word (an AWB) and 1rem of padding, so the band is a
 // grid of as many 7rem columns as it holds: with the text enlarged, the steps that can't have a
-// column go to the next row, 24 px below. Once the parcel is booked, the way will carry "Track the
-// parcel" with the AWB and the courier's last scan (slice 65).
+// column go to the next row, 24 px below. From the moment the parcel is booked, On its way carries
+// "Track the parcel", a neem link to the courier's own tracking page in a new tab with a 16 px
+// external-link, the link's last word and the icon kept together; under it the AWB, one long word
+// that breaks anywhere rather than widen its column, and the courier's last scan with its day, in
+// Small dust (ADR 0141).
 
 const STATE_WORDS: Record<TimelineStepView["state"], string> = {
   done: "done",
@@ -34,6 +38,37 @@ function Marker({ state }: { state: TimelineStepView["state"] }) {
       className={`flex size-7 shrink-0 items-center justify-center rounded-pill border-2 bg-cotton ${state === "current" ? "border-kajal" : "border-sutli"}`}
     >
       {state === "current" ? <span className="size-2.5 rounded-pill bg-kajal" /> : null}
+    </span>
+  )
+}
+
+/**
+ * The parcel's way under On its way. Its link's name for a screen reader is the next step's, so the
+ * page's two links to the courier's page read alike.
+ */
+function Tracking({ tracking }: { tracking: TrackingView }) {
+  return (
+    <span className="mt-1 flex flex-col items-start gap-1 text-small">
+      <a
+        href={tracking.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={`${tallSmallLink} font-bold text-neem underline decoration-1 underline-offset-4 transition-[color,text-decoration-color] hover:text-kajal hover:decoration-2 active:text-kajal active:decoration-2`}
+      >
+        Track the{" "}
+        <span className="whitespace-nowrap">
+          parcel
+          <span className="sr-only">, on the courier&apos;s site</span>
+          <ExternalLinkIcon
+            size={16}
+            className="ml-1 inline align-[-3px]"
+            aria-hidden="true"
+            focusable="false"
+          />
+        </span>
+      </a>
+      <span className="wrap-anywhere text-dust">{tracking.awb}</span>
+      {tracking.courierStatus ? <span className="text-dust">{tracking.courierStatus}</span> : null}
     </span>
   )
 }
@@ -76,6 +111,7 @@ export function OrderTimeline({
                 <span className="sr-only">, {STATE_WORDS[step.state]}</span>
               </span>
               {step.detail ? <span className="text-small text-dust">{step.detail}</span> : null}
+              {step.tracking ? <Tracking tracking={step.tracking} /> : null}
             </span>
           </li>
         )

@@ -8,23 +8,29 @@ import type Redis from "ioredis"
 import { config } from "../../config/env"
 import { redisClient } from "../../lib/redis"
 
-// Shiprocket's API, for the delivery check: the login and its token, the postcode directory and the
-// couriers' serviceability, each answer kept in Redis for a while, as Shiprocket's published API
-// collection shapes them. The shipment calls come with Create shipment (slice 65). Each attempt
-// has 5 seconds; a 408, 429, 5xx or a failed attempt gets one retry, and a 401 a fresh login and
-// one repeat. Calls at the same time share one login, and a refused login isn't repeated for 15
-// minutes, since Shiprocket blocks an API user after too many failed ones. A log line carries a
-// fixed label alone: never the credentials, a PIN code or the address. A 404, in the status or
-// inside a 200's body, or an empty list of couriers, is Shiprocket's no. Any other refusal, a 2xx
-// with nothing to read, or a cache that fails is no answer, so neither a bad day at Shiprocket nor
-// a Redis outage ever says the store doesn't deliver somewhere.
+// Shiprocket's API, as its published API collection shapes it: the login and its token; for the
+// delivery check, the postcode directory and the couriers' serviceability, each answer kept in Redis
+// for a while; for Create shipment (ADR 0141), the adhoc order, the AWB, the pickup, the label, the
+// cancel and the search for an order already booked; and for setup-store --check, the account's
+// pickup locations. Each attempt has 5 seconds; a 408, 429, 5xx or a failed attempt gets one retry,
+// and a 401 a fresh login and one repeat. Calls at the same time share one login, and a refused
+// login isn't repeated for 15 minutes, since Shiprocket blocks an API user after too many failed
+// ones. A log line carries a fixed label alone: never the credentials, a PIN code, an address or
+// Shiprocket's words. A 404, in the status or inside a 200's body, or an empty list of couriers, is
+// Shiprocket's no. Any other refusal of a lookup, a 2xx with nothing to read, or a cache that fails
+// is no answer, so neither a bad day at Shiprocket nor a Redis outage ever says the store doesn't
+// deliver somewhere. A shipment call Shiprocket refuses is `refused`, in Shiprocket's own words,
+// for the operator to read and fix before they resume.
 
 /** Shiprocket's API. The tests give the client another address. */
 export const SHIPROCKET_API = "https://apiv2.shiprocket.in/v1/external"
 
-type ShiprocketErrorKind = "unavailable" | "unauthenticated"
+type ShiprocketErrorKind = "unavailable" | "unauthenticated" | "refused"
 
-/** Shiprocket couldn't be used: it was down after the retry, or it refused the credentials. */
+/**
+ * Shiprocket couldn't be used: it was down after the retry, it refused the credentials, or it
+ * refused a shipment call, whose message is then Shiprocket's own words.
+ */
 export class ShiprocketError extends Error {
   constructor(
     readonly kind: ShiprocketErrorKind,
@@ -80,6 +86,94 @@ export interface ShiprocketLookups {
   serviceability(query: ServiceabilityQuery): Promise<Serviceability>
 }
 
+/** One piece of an adhoc order: per unit, in rupees with GST in them. */
+export type CourierOrderItem = Readonly<{
+  name: string
+  sku: string
+  units: number
+  selling_price: number
+  /** The GST percentage. */
+  tax: number
+  hsn: string
+}>
+
+/**
+ * `POST /orders/create/adhoc`, in the field names of Shiprocket's collection: the delivery address
+ * as the billing one (`shipping_is_billing`), the parcel in centimetres and kilograms, amounts in
+ * rupees.
+ */
+export type CourierOrder = Readonly<{
+  order_id: string
+  /** "2026-10-06 11:30", IST. */
+  order_date: string
+  pickup_location: string
+  billing_customer_name: string
+  billing_last_name: string
+  billing_address: string
+  billing_address_2: string
+  billing_city: string
+  billing_pincode: string
+  billing_state: string
+  billing_country: string
+  billing_email: string
+  billing_phone: string
+  shipping_is_billing: true
+  order_items: readonly CourierOrderItem[]
+  payment_method: "COD" | "Prepaid"
+  shipping_charges: number
+  sub_total: number
+  length: number
+  breadth: number
+  height: number
+  weight: number
+  invoice_number: string
+  ewaybill_no?: string
+}>
+
+/** A pickup location as Shiprocket's panel keeps it, under the nickname every adhoc order names. */
+export type PickupLocation = Readonly<{
+  name: string
+  address: string
+  address_2: string
+  city: string
+  state: string
+  pin_code: string
+}>
+
+/** A live order Shiprocket keeps under the store's reference: what a booking whose answer was lost left there. */
+export type FoundOrder = Readonly<{
+  orderId: string
+  shipmentId: string
+  awb: string | null
+  pickupBooked: boolean
+}>
+
+/** The shipment calls of Create shipment and of the fulfilment provider's cancel. */
+export interface ShiprocketShipments {
+  /** Makes Shiprocket's order and its shipment from an adhoc order. */
+  createOrder(order: CourierOrder): Promise<Readonly<{ orderId: string; shipmentId: string }>>
+  /** Gives the shipment its AWB, with the courier Shiprocket recommends. */
+  assignAwb(shipmentId: string): Promise<Readonly<{ awb: string; courierName: string }>>
+  requestPickup(shipmentId: string): Promise<void>
+  generateLabel(shipmentId: string): Promise<Readonly<{ labelUrl: string }>>
+  /** Cancels Shiprocket's order, and its shipment and AWB with it. */
+  cancelOrder(orderId: string): Promise<void>
+  /** The live order Shiprocket keeps under the store's reference, or none. */
+  findOrder(reference: string): Promise<FoundOrder | null>
+}
+
+/** Every call the store makes to Shiprocket. */
+export type ShiprocketClient = ShiprocketLookups &
+  ShiprocketShipments &
+  Readonly<{
+    /** The account's pickup locations, which setup-store --check compares with the warehouse. */
+    pickupLocations(): Promise<PickupLocation[]>
+  }>
+
+/** Shiprocket's public tracking page for an AWB, which the fulfilment's label links to. */
+export const trackingPageOf = (awb: string) =>
+  `https://shiprocket.co/tracking/${encodeURIComponent(awb)}`
+
 // The token lasts 240 hours. It is kept for nine days, then fetched again, or at once on a 401. A
 // PIN code's place changes rarely, and the couriers' answers within a day. A PIN code the
 // directory doesn't know is kept for a day, so made-up PIN codes don't reach Shiprocket each time.
@@ -114,6 +208,58 @@ const Courier = z.object({
   estimated_delivery_days: z.coerce.string().catch(""),
 })
 
+// An id or a code that Shiprocket sends as a number or as text, read as text.
+const Id = z.union([z.number().transform(String), z.string().trim().min(1)])
+// A text that says something.
+const Words = z.string().trim().min(1)
+
+const CreatedOrder = z.object({ order_id: Id, shipment_id: Id })
+const AssignedAwb = z.object({
+  awb_assign_status: z.literal(1),
+  response: z.object({
+    data: z.object({ awb_code: Id, courier_name: z.string().catch("") }),
+  }),
+})
+// Why no AWB came: Shiprocket's words inside a 200.
+const AwbRefusal = z.object({ response: z.object({ data: z.object({ awb_assign_error: Words }) }) })
+const BookedPickup = z.object({ pickup_status: z.literal(1) })
+const PickupRefusal = z.object({ response: z.object({ data: Words }) })
+const Label = z.object({ label_created: z.literal(1), label_url: Words })
+const LabelRefusal = z.object({ response: Words })
+// "Get all Orders": a list, and in it each order with its shipments. A field that won't read
+// reads as none.
+const Listed = z.object({ data: z.array(z.unknown()) })
+const ListedOrder = z.object({
+  id: Id.optional().catch(undefined),
+  channel_order_id: z.unknown(),
+  status: z.unknown(),
+  shipments: z
+    .array(
+      z.object({
+        id: Id.optional().catch(undefined),
+        awb: Id.nullish().catch(undefined),
+        pickup_scheduled_date: Words.nullish().catch(undefined),
+        pickup_token_number: Words.nullish().catch(undefined),
+      })
+    )
+    .catch([]),
+})
+const PickupLocationList = z.object({ data: z.object({ shipping_address: z.array(z.unknown()) }) })
+const ListedPickupLocation = z.object({
+  pickup_location: z.string().catch(""),
+  address: z.string().catch(""),
+  address_2: z.string().nullish().catch(""),
+  city: z.string().catch(""),
+  state: z.string().catch(""),
+  pin_code: Id.catch(""),
+})
+// Shiprocket's words for a refusal: its message, and the first field error of a 422.
+const NO_REASON = "Shiprocket gave no reason"
+const Refusal = z.object({
+  message: Words.catch(NO_REASON),
+  errors: z.record(z.string(), z.unknown()).catch({}),
+})
+
 // A PIN code no courier serves: the live API answers 200, with the 404 in its body.
 const NoCourier = z.object({ status: z.literal(404) })
 // A PIN code the directory doesn't know: the live API answers 500, and its collection shows a 403.
@@ -123,10 +269,20 @@ const DEFAULT_TIMEOUT_MS = 5_000
 const RETRY_STATUSES = new Set([408, 429])
 const REFUSED_LOGIN_MS = 15 * 60_000
 
-type Call = "login" | "postcode" | "serviceability"
+type Call =
+  | "login"
+  | "postcode"
+  | "serviceability"
+  | "order"
+  | "awb"
+  | "pickup"
+  | "label"
+  | "cancel"
+  | "find_order"
+  | "pickup_locations"
 type Reply = Readonly<{ status: number; body: unknown }>
 
-export function createShiprocketClient(deps: ShiprocketClientDeps): ShiprocketLookups {
+export function createShiprocketClient(deps: ShiprocketClientDeps): ShiprocketClient {
   const doFetch = deps.fetch ?? fetch
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS
   // The login under way, and until when a refused one is left alone. Both stay in this process's
@@ -226,16 +382,17 @@ export function createShiprocketClient(deps: ShiprocketClientDeps): ShiprocketLo
     return loginUnderWay
   }
 
-  /**
-   * A lookup with the kept token, or a fresh login, and on a 401 a fresh login and one repeat. A
-   * 404, or the directory's words for a PIN code it doesn't know, is an answer the caller reads; any
-   * other refusal is `unavailable`.
-   */
-  async function get(call: Call, path: string, params: Record<string, string>): Promise<Reply> {
-    const url = new URL(`${deps.baseUrl}${path}`)
-    for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value)
+  /** A call with the kept token, or a fresh login, and on a 401 a fresh login and one repeat. */
+  async function authenticated(call: Call, url: URL, body?: unknown): Promise<Reply> {
     const request = (token: string) =>
-      send(call, url, { method: "GET", headers: { authorization: `Bearer ${token}` } })
+      send(call, url, {
+        method: body === undefined ? "GET" : "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          ...(body !== undefined && { "content-type": "application/json" }),
+        },
+        ...(body !== undefined && { body: JSON.stringify(body) }),
+      })
 
     const token = (await cached(SHIPROCKET_CACHE.token.key)) ?? (await freshToken())
     let reply = await request(token)
@@ -246,8 +403,32 @@ export function createShiprocketClient(deps: ShiprocketClientDeps): ShiprocketLo
         throw new ShiprocketError("unauthenticated", "the courier API refused the fresh token")
       }
     }
+    return reply
+  }
+
+  /**
+   * A lookup. A 404, or the directory's words for a PIN code it doesn't know, is an answer the
+   * caller reads; any other refusal is `unavailable`.
+   */
+  async function get(call: Call, path: string, params: Record<string, string> = {}) {
+    const url = new URL(`${deps.baseUrl}${path}`)
+    for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value)
+    const reply = await authenticated(call, url)
     if (reply.status < 300 || reply.status === 404 || isUnknownPostcode(call, reply)) return reply
     throw unavailable(call, reply.status)
+  }
+
+  /** A shipment call: any refusal is Shiprocket's word on this shipment, which the operator reads. */
+  async function post(call: Call, path: string, body: unknown): Promise<Reply> {
+    const reply = await authenticated(call, new URL(`${deps.baseUrl}${path}`), body)
+    if (reply.status >= 300) throw refused(call, reply.status, refusalOf(reply.body))
+    return reply
+  }
+
+  /** Shiprocket's words in the error, and only the call and the status in the log. */
+  const refused = (call: Call, status: number | "answer", words: string): ShiprocketError => {
+    warn(call, `refused ${status}`)
+    return new ShiprocketError("refused", words)
   }
 
   return {
@@ -287,7 +468,101 @@ export function createShiprocketClient(deps: ShiprocketClientDeps): ShiprocketLo
       await remember(key, JSON.stringify(answer), SHIPROCKET_CACHE.serviceabilityTtlSeconds)
       return answer
     },
+
+    async createOrder(order) {
+      const { body } = await post("order", "/orders/create/adhoc", order)
+      const answer = CreatedOrder.safeParse(body)
+      if (!answer.success) throw refused("order", "answer", refusalOf(body))
+      return { orderId: answer.data.order_id, shipmentId: answer.data.shipment_id }
+    },
+
+    async assignAwb(shipmentId) {
+      const { body } = await post("awb", "/courier/assign/awb", { shipment_id: Number(shipmentId) })
+      const answer = AssignedAwb.safeParse(body)
+      if (!answer.success) {
+        const why = AwbRefusal.safeParse(body)
+        throw refused(
+          "awb",
+          "answer",
+          why.success ? why.data.response.data.awb_assign_error : refusalOf(body)
+        )
+      }
+      const { awb_code, courier_name } = answer.data.response.data
+      return { awb: awb_code, courierName: courier_name }
+    },
+
+    async requestPickup(shipmentId) {
+      const { body } = await post("pickup", "/courier/generate/pickup", {
+        shipment_id: [Number(shipmentId)],
+      })
+      if (BookedPickup.safeParse(body).success) return
+      const why = PickupRefusal.safeParse(body)
+      throw refused("pickup", "answer", why.success ? why.data.response.data : refusalOf(body))
+    },
+
+    async generateLabel(shipmentId) {
+      const { body } = await post("label", "/courier/generate/label", {
+        shipment_id: [Number(shipmentId)],
+      })
+      const answer = Label.safeParse(body)
+      if (answer.success) return { labelUrl: answer.data.label_url }
+      const why = LabelRefusal.safeParse(body)
+      throw refused("label", "answer", why.success ? why.data.response : refusalOf(body))
+    },
+
+    async cancelOrder(orderId) {
+      await post("cancel", "/orders/cancel", { ids: [Number(orderId)] })
+    },
+
+    // "Get all Orders", searched by the channel's order id, which is the store's reference: the one
+    // order under it that isn't cancelled, with its first shipment's AWB and whether its pickup is
+    // booked. The search matches more than the whole reference, so AK-1042 finds AK-10420 too.
+    async findOrder(reference) {
+      const { body } = await get("find_order", "/orders", { search: reference })
+      const order = rowsOf(Listed.safeParse(body).data?.data, ListedOrder).find(
+        (row) => row.channel_order_id === reference && row.status !== "CANCELED"
+      )
+      const [shipment] = order?.shipments ?? []
+      if (!order?.id || !shipment?.id) return null
+      return {
+        orderId: order.id,
+        shipmentId: shipment.id,
+        awb: shipment.awb ?? null,
+        pickupBooked: Boolean(shipment.pickup_scheduled_date ?? shipment.pickup_token_number),
+      }
+    },
+
+    async pickupLocations() {
+      const { status, body } = await get("pickup_locations", "/settings/company/pickup")
+      const list = status < 300 ? PickupLocationList.safeParse(body) : undefined
+      if (!list?.success) throw unavailable("pickup_locations", status)
+      return rowsOf(list.data.data.shipping_address, ListedPickupLocation).map((row) => ({
+        name: row.pickup_location,
+        address: row.address,
+        address_2: row.address_2 ?? "",
+        city: row.city,
+        state: row.state,
+        pin_code: row.pin_code,
+      }))
+    },
   }
+}
+
+/** Shiprocket's words for a refusal: its message, then the first field error, as its panel shows them. */
+function refusalOf(body: unknown): string {
+  const refusal = Refusal.safeParse(body)
+  if (!refusal.success) return NO_REASON
+  const { message, errors } = refusal.data
+  const [first] = Object.values(errors).flatMap((value) => (Array.isArray(value) ? value : [value]))
+  return typeof first === "string" ? `${message} ${first}` : message
+}
+
+/** The rows of a list that read, leaving out any that don't. */
+function rowsOf<T>(rows: readonly unknown[] | undefined, schema: z.ZodType<T>): T[] {
+  return (rows ?? []).flatMap((row) => {
+    const parsed = schema.safeParse(row)
+    return parsed.success ? [parsed.data] : []
+  })
 }
 
 /** Whether the directory said it doesn't know the PIN code, which it words as a refusal. */
@@ -312,10 +587,7 @@ function readServiceability(status: number, body: unknown): Serviceability | und
   const couriers = list.data.data.available_courier_companies
   if (couriers.length === 0) return { serviceable: false }
 
-  const rows = couriers.flatMap((courier) => {
-    const parsed = Courier.safeParse(courier)
-    return parsed.success ? [parsed.data] : []
-  })
+  const rows = rowsOf(couriers, Courier)
   const days = rows.map((courier) => Number.parseInt(courier.estimated_delivery_days, 10))
   const stated = days.filter((value) => Number.isInteger(value) && value >= 0)
   return {
@@ -344,11 +616,11 @@ function redisTtlCache(redis: Redis): TtlCache {
 }
 
 // One client for the process, on the store's API user, the shared Redis and Medusa's logger, made
-// on first use as the Redis client is. A backend without the API user can't check a PIN code: an
-// error to fix in .env, not a courier outage.
-let instance: ShiprocketLookups | undefined
+// on first use as the Redis client is. A backend without the API user can't check a PIN code or
+// book a parcel: an error to fix in .env, not a courier outage.
+let instance: ShiprocketClient | undefined
 
-export function shiprocketClient(): ShiprocketLookups {
+export function shiprocketClient(): ShiprocketClient {
   if (!instance) {
     if (config.phase !== "run" || !config.shiprocket) {
       throw new MedusaError(

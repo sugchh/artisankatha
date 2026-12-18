@@ -7,8 +7,11 @@ import {
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
+import { setupStore } from "../../src/scripts/setup-store"
 import { signInOperator } from "../helpers/admin"
 import { checkoutSteps } from "../helpers/cart"
+import { catalogFixture, createPiece } from "../helpers/catalog"
+import { capturedOnDelivery, orderPlacer, shipOrder } from "../helpers/orders"
 import { standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, clientIp } from "../helpers/shopper"
 import { PASSING_TOKEN } from "../helpers/turnstile"
@@ -17,11 +20,16 @@ jest.setTimeout(120 * 1000)
 
 // The store's own cases for the order view (ADR 0101): the route that answers an order to its own
 // customer, and Medusa's own order routes, closed to everyone else. A piece costs ₹750 here, and
-// delivery ₹99 below ₹1,500.
+// delivery ₹99 below ₹1,500. The parcel's cases ship a piece of the catalog helper's, which has the
+// HSN code and the facts an invoice needs, through the Order operations widget's route against the
+// fake Shiprocket (ADR 0141): packed, with the phone confirmation, the invoice, the AWB and the
+// courier's tracking page, then delivered on the operator's own Mark as delivered. The courier's
+// scans come with slice 66.
 
 type Caller = { headers: Record<string, string> }
 
-// An order asks Shiprocket about its delivery PIN code: the stand-in answers in the process.
+// An order asks Shiprocket about its delivery PIN code: the stand-in answers in the process, and
+// sends a shipment's calls on to the fake Shiprocket.
 standInShiprocket()
 
 medusaIntegrationTestRunner({
@@ -56,6 +64,45 @@ medusaIntegrationTestRunner({
     /** The operator's headers, signed in to Admin. */
     async function operator() {
       return { headers: await signInOperator(getContainer(), api) }
+    }
+
+    /** A cash order of Asha's for a piece Create shipment can invoice: its id, and Asha. */
+    async function shippableOrder() {
+      const container = getContainer()
+      const { publishableKey } = await setupStore(container)
+      const headers = { "x-publishable-api-key": String(publishableKey) }
+      const piece = await createPiece(container, await catalogFixture(container), {
+        handle: "order-view-stole",
+        title: "Kantha stole",
+        sku: "KANTHA-STO-001",
+        price: 1250,
+      })
+      const query = container.resolve(ContainerRegistrationKeys.QUERY)
+      const { data: regions } = await query.graph({ entity: "region", fields: ["id"] })
+      const owner = await accountHolder(api, headers)
+      const { placedCod } = orderPlacer({ api, headers, regionId: regions[0]!.id })
+      const id = await placedCod([{ piece }], "700029", owner)
+      return { id, asha: { headers: { ...headers, ...owner } } }
+    }
+
+    /** The order's view as its page reads it, each step as its name, state and day. */
+    async function stepsOf(id: string, caller: Caller) {
+      const order = OrderViewResponse.parse((await view(id, caller)).data)
+      return {
+        order,
+        steps: order.steps.map(({ step, state, done_on }) => [step, state, done_on]),
+      }
+    }
+
+    /** The id of the order's one fulfilment. */
+    async function fulfilmentOf(id: string): Promise<string> {
+      const query = getContainer().resolve(ContainerRegistrationKeys.QUERY)
+      const { data } = await query.graph({
+        entity: "order",
+        fields: ["fulfillments.id"],
+        filters: { id },
+      })
+      return data[0]!.fulfillments![0]!.id
     }
 
     /** The id of the order's one payment. */
@@ -159,6 +206,81 @@ medusaIntegrationTestRunner({
         const { data } = await view(id, asha)
         expect(data.stage).toBe("cancelled")
         expect(data.steps.some(({ state }: { state: string }) => state === "current")).toBe(false)
+      })
+    })
+
+    describe("the parcel", () => {
+      it("carries the AWB and the tracking page from the moment Create shipment books it, packed that day with the call done, and delivered on the operator's own Mark as delivered", async () => {
+        const { id, asha } = await shippableOrder()
+        const admin = await operator()
+        const today = istDate(new Date())
+
+        const booked = await shipOrder(api, admin.headers, id, { cod_confirmed: true })
+        expect(booked.status).toBe(200)
+
+        const packed = await stepsOf(id, asha)
+        expect(packed.order).toMatchObject({
+          stage: "packed",
+          cod_confirmed_at: expect.any(String),
+          invoice: { number: expect.stringMatching(/^AK\/\d{2}-\d{2}\/\d{6}$/), status: "issued" },
+        })
+        const awb = packed.order.parcel?.awb
+        expect(packed.order.parcel).toEqual({
+          awb: expect.any(String),
+          tracking_url: `https://shiprocket.co/tracking/${awb}`,
+          last_status: null,
+        })
+        expect(packed.steps).toEqual([
+          ["placed", "done", today],
+          ["confirmed", "done", today],
+          ["packed", "done", today],
+          ["shipped", "current", null],
+          ["delivered", "upcoming", null],
+        ])
+        // The account's list says the same of the order as its page.
+        const { data: list } = await api.get("/store/customers/me/orders", asha)
+        expect(list.orders[0]).toMatchObject({
+          id,
+          order: { stage: "packed", parcel: packed.order.parcel },
+        })
+
+        const marked = await api.post(
+          `/admin/orders/${id}/fulfillments/${await fulfilmentOf(id)}/mark-as-delivered`,
+          {},
+          { ...admin, ...answered }
+        )
+        expect(marked.status).toBe(200)
+
+        // Delivered with no courier scan: the way is done, undated, and the parcel stays.
+        const delivered = await stepsOf(id, asha)
+        expect(delivered.order.stage).toBe("delivered")
+        expect(delivered.order.parcel).toEqual(packed.order.parcel)
+        expect(delivered.steps).toEqual([
+          ["placed", "done", today],
+          ["confirmed", "done", today],
+          ["packed", "done", today],
+          ["shipped", "done", null],
+          ["delivered", "done", today],
+        ])
+        // The courier's cash is captured on delivery, after Mark as delivered answers.
+        await capturedOnDelivery(getContainer(), id)
+      })
+
+      it("has no parcel and nothing packed while a shipment waits for its phone confirmation", async () => {
+        const { id, asha } = await shippableOrder()
+
+        const refused = await shipOrder(api, (await operator()).headers, id)
+        expect(refused.status).toBeGreaterThanOrEqual(400)
+
+        const { order, steps } = await stepsOf(id, asha)
+        expect(order).toMatchObject({ stage: "placed", cod_confirmed_at: null, parcel: null })
+        expect(steps.map(([step, state]) => [step, state])).toEqual([
+          ["placed", "done"],
+          ["confirmed", "current"],
+          ["packed", "upcoming"],
+          ["shipped", "upcoming"],
+          ["delivered", "upcoming"],
+        ])
       })
     })
 

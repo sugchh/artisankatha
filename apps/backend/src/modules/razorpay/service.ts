@@ -39,7 +39,13 @@ import {
   type RazorpayApi,
   type RazorpayPayment,
 } from "./client"
-import { choosePayment, paymentMismatch, refundOnce, type ExpectedPayment } from "./payments"
+import {
+  RecordedRefund,
+  choosePayment,
+  paymentMismatch,
+  refundOnce,
+  type ExpectedPayment,
+} from "./payments"
 import { isSigned, signedBody } from "./signature"
 
 /** What medusa-config.ts gives: Razorpay's key, the webhook's secret, and the tests' fake. */
@@ -59,14 +65,6 @@ export type RazorpayAccount = Readonly<{
   webhookSecret: string
 }>
 
-// A refund as `refundPayment` records it, in paise.
-const RecordedRefund = z.object({
-  refund_id: z.string(),
-  receipt: z.string(),
-  amount: z.number().int(),
-  status: z.string(),
-  utr_or_arn: z.string().nullable(),
-})
 // What the provider keeps of a session's data, which Medusa holds as an object of any shape and
 // passes back with every call. A browser can write to it: the order it names counts only once
 // Razorpay ties that order to the session, and anything else it wrote is dropped here.

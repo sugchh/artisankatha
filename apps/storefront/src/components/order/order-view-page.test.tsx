@@ -39,9 +39,8 @@ import { OrderViewPage } from "./order-view-page"
 // cases of an order's page read the same order view on the account's page, and the link's own
 // cases (its skeleton, its note, a visitor without its cookie) wait for slice 68. For the same
 // reason the invoice case's Download invoice through the order link goes to the account's route
-// (ADR 0140), where the old went to /order/view/invoice. The parcel's way on the timeline waits for
-// slice 65, and each line's review on the account for slice 73 (ADR 0011). A photograph is a plain
-// img (ADR 0060).
+// (ADR 0140), where the old went to /order/view/invoice. Each line's review on the account waits for
+// slice 73 (ADR 0011). A photograph is a plain img (ADR 0060).
 
 vi.mock("lucide-react", () => {
   const icon = (props: ComponentProps<"svg">) => <svg {...props} />
@@ -222,7 +221,7 @@ describe("OrderViewContent", () => {
     )
   })
 
-  it.skip("slice 65: folds the timeline under the next step as Every step, closed, with the fulfilment's days and the parcel's way", async () => {
+  it("folds the timeline under the next step as Every step, closed, with the fulfilment's days and the parcel's way", async () => {
     vi.mocked(readOrderView).mockResolvedValue(shippedOrderView())
     const markup = await content()
     const folded = everyStep(markup)

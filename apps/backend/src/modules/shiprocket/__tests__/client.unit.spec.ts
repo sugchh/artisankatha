@@ -4,6 +4,7 @@ import {
   createShiprocketClient,
   postcodeCacheKey,
   serviceabilityCacheKey,
+  trackingPageOf,
   type ShiprocketClientDeps,
   type TtlCache,
 } from "../client"
@@ -12,10 +13,9 @@ import { lookupPincode } from "../../../lib/serviceability"
 // The old store's client.unit.spec.ts whole. The seams are the network and the cache: `fetch` is a
 // scripted stand-in that records every request, the cache an in-memory map that can be told to
 // fail. Nothing here reaches Redis or Shiprocket; integration-tests/http/pincodes.spec.ts proves
-// the HTTP path. The client makes the delivery check's calls alone: the shipment calls and the
-// pickup locations wait for Create shipment (slice 65), and the tracking read for the courier's
-// scans (slice 66). The case on redirects and the cases under "signing in" are the store's own, and
-// an unknown PIN code is kept for a day, where the old store asked Shiprocket again each time.
+// the HTTP path. The tracking read waits for the courier's scans (slice 66). The case on redirects
+// and the cases under "signing in" are the store's own, and an unknown PIN code is kept for a day,
+// where the old store asked Shiprocket again each time.
 
 const EMAIL = "api-user@example.com"
 const PASSWORD = "s3cret-shiprocket-password"
@@ -645,12 +645,11 @@ const sent = (request: { url: URL; init: RequestInit }) => ({
 })
 
 describe("createOrder", () => {
-  it.skip("slice 65: posts the adhoc order as given and answers Shiprocket's order and shipment ids as text", async () => {
+  it("posts the adhoc order as given and answers Shiprocket's order and shipment ids as text", async () => {
     const { client: c, requests } = await authed([
       { status: 200, body: { order_id: 16161616, shipment_id: 15151515, status: "NEW" } },
     ])
 
-    // @ts-expect-error slice 65: Create shipment brings the client's shipment calls
     expect(await c.createOrder(courierOrder)).toEqual({
       orderId: "16161616",
       shipmentId: "15151515",
@@ -662,7 +661,7 @@ describe("createOrder", () => {
     })
   })
 
-  it.skip("slice 65: is refused with Shiprocket's message and its first field error, and logs only a fixed label", async () => {
+  it("is refused with Shiprocket's message and its first field error, and logs only a fixed label", async () => {
     const { client: c, warnings } = await authed([
       {
         status: 422,
@@ -673,7 +672,6 @@ describe("createOrder", () => {
       },
     ])
 
-    // @ts-expect-error slice 65: Create shipment brings the client's shipment calls
     const error = await c.createOrder(courierOrder).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(ShiprocketError)
     expect(error).toMatchObject({
@@ -683,30 +681,28 @@ describe("createOrder", () => {
     expect(warnings).toEqual(["shiprocket order refused 422"])
   })
 
-  it.skip("slice 65: retries a transient failure once, like every call", async () => {
+  it("retries a transient failure once, like every call", async () => {
     const { client: c, requests } = await authed([
       { status: 502, body: {} },
       { status: 200, body: { order_id: 1, shipment_id: 2 } },
     ])
-    // @ts-expect-error slice 65: Create shipment brings the client's shipment calls
     expect(await c.createOrder(courierOrder)).toEqual({ orderId: "1", shipmentId: "2" })
     expect(requests).toHaveLength(2)
   })
 
-  it.skip("slice 65: refreshes the token on a 401 and repeats the order once", async () => {
+  it("refreshes the token on a 401 and repeats the order once", async () => {
     const { client: c, requests } = await authed([
       { status: 401, body: {} },
       login("tok-2"),
       { status: 200, body: { order_id: 1, shipment_id: 2 } },
     ])
-    // @ts-expect-error slice 65: Create shipment brings the client's shipment calls
     await c.createOrder(courierOrder)
     expect(sent(requests[2]!).authorization).toBe("Bearer tok-2")
   })
 })
 
 describe("assignAwb", () => {
-  it.skip("slice 65: asks for the shipment's AWB with the recommended courier and answers the AWB and courier", async () => {
+  it("asks for the shipment's AWB with the recommended courier and answers the AWB and courier", async () => {
     const { client: c, requests } = await authed([
       {
         status: 200,
@@ -717,7 +713,6 @@ describe("assignAwb", () => {
       },
     ])
 
-    // @ts-expect-error slice 65: Create shipment brings the client's shipment calls
     expect(await c.assignAwb("15151515")).toEqual({
       awb: "321055706540",
       courierName: "Amazon Surface",
@@ -728,7 +723,7 @@ describe("assignAwb", () => {
     })
   })
 
-  it.skip("slice 65: is refused when Shiprocket answers without an AWB, in its own words", async () => {
+  it("is refused when Shiprocket answers without an AWB, in its own words", async () => {
     const { client: c } = await authed([
       {
         status: 200,
@@ -740,12 +735,10 @@ describe("assignAwb", () => {
       { status: 400, body: { message: "Oops! Cannot reassign courier for this shipment." } },
     ])
 
-    // @ts-expect-error slice 65: Create shipment brings the client's shipment calls
     await expect(c.assignAwb("15151515")).rejects.toMatchObject({
       kind: "refused",
       message: "No courier serviceable for this shipment",
     })
-    // @ts-expect-error slice 65: Create shipment brings the client's shipment calls
     await expect(c.assignAwb("15151515")).rejects.toMatchObject({
       kind: "refused",
       message: "Oops! Cannot reassign courier for this shipment.",
@@ -754,14 +747,13 @@ describe("assignAwb", () => {
 })
 
 describe("requestPickup", () => {
-  it.skip("slice 65: requests the pickup of one shipment, passed as a list", async () => {
+  it("requests the pickup of one shipment, passed as a list", async () => {
     const { client: c, requests } = await authed([
       {
         status: 200,
         body: { pickup_status: 1, response: { pickup_scheduled_date: "2026-10-07" } },
       },
     ])
-    // @ts-expect-error slice 65: Create shipment brings the client's shipment calls
     await c.requestPickup("15151515")
     expect(sent(requests[0]!)).toMatchObject({
       call: "POST /shiprocket/courier/generate/pickup",
@@ -769,14 +761,13 @@ describe("requestPickup", () => {
     })
   })
 
-  it.skip("slice 65: is refused when the pickup is not booked", async () => {
+  it("is refused when the pickup is not booked", async () => {
     const { client: c } = await authed([
       {
         status: 200,
         body: { pickup_status: 0, response: { data: "Pickup could not be generated" } },
       },
     ])
-    // @ts-expect-error slice 65: Create shipment brings the client's shipment calls
     await expect(c.requestPickup("15151515")).rejects.toMatchObject({
       kind: "refused",
       message: "Pickup could not be generated",
@@ -785,14 +776,13 @@ describe("requestPickup", () => {
 })
 
 describe("generateLabel", () => {
-  it.skip("slice 65: generates the shipment's label and answers its URL", async () => {
+  it("generates the shipment's label and answers its URL", async () => {
     const { client: c, requests } = await authed([
       {
         status: 200,
         body: { label_created: 1, label_url: "https://labels.example/1.pdf", not_created: [] },
       },
     ])
-    // @ts-expect-error slice 65: Create shipment brings the client's shipment calls
     expect(await c.generateLabel("15151515")).toEqual({ labelUrl: "https://labels.example/1.pdf" })
     expect(sent(requests[0]!)).toMatchObject({
       call: "POST /shiprocket/courier/generate/label",
@@ -800,11 +790,10 @@ describe("generateLabel", () => {
     })
   })
 
-  it.skip("slice 65: is refused when no label was created, in Shiprocket's words", async () => {
+  it("is refused when no label was created, in Shiprocket's words", async () => {
     const { client: c } = await authed([
       { status: 200, body: { label_created: 0, response: "No valid shipment ids to print label" } },
     ])
-    // @ts-expect-error slice 65: Create shipment brings the client's shipment calls
     await expect(c.generateLabel("15151515")).rejects.toMatchObject({
       kind: "refused",
       message: "No valid shipment ids to print label",
@@ -813,9 +802,8 @@ describe("generateLabel", () => {
 })
 
 describe("cancelOrder", () => {
-  it.skip("slice 65: cancels Shiprocket's order by its id, whatever 2xx it answers", async () => {
+  it("cancels Shiprocket's order by its id, whatever 2xx it answers", async () => {
     const { client: c, requests } = await authed([{ status: 204 }])
-    // @ts-expect-error slice 65: Create shipment brings the client's shipment calls
     await c.cancelOrder("16161616")
     expect(sent(requests[0]!)).toMatchObject({
       call: "POST /shiprocket/orders/cancel",
@@ -825,7 +813,7 @@ describe("cancelOrder", () => {
 })
 
 describe("pickupLocations", () => {
-  it.skip("slice 65: reads every pickup location with its nickname, address, state and PIN", async () => {
+  it("reads every pickup location with its nickname, address, state and PIN", async () => {
     const { client: c, requests } = await authed([
       {
         status: 200,
@@ -849,7 +837,6 @@ describe("pickupLocations", () => {
       },
     ])
 
-    // @ts-expect-error slice 65: Create shipment brings the client's shipment calls
     expect(await c.pickupLocations()).toEqual([
       {
         name: "Casa Moderna",
@@ -863,9 +850,8 @@ describe("pickupLocations", () => {
     expect(sent(requests[0]!)).toMatchObject({ call: "GET /shiprocket/settings/company/pickup" })
   })
 
-  it.skip("slice 65: treats an answer without the list as the API being unavailable", async () => {
+  it("treats an answer without the list as the API being unavailable", async () => {
     const { client: c } = await authed([{ status: 404, body: { message: "404 Not Found" } }])
-    // @ts-expect-error slice 65: Create shipment brings the client's shipment calls
     await expect(c.pickupLocations()).rejects.toMatchObject({ kind: "unavailable" })
   })
 })
@@ -880,7 +866,7 @@ describe("findOrder", () => {
     ...more,
   })
 
-  it.skip("slice 65: searches by our reference and answers the order, its shipment, its AWB and whether a pickup is booked", async () => {
+  it("searches by our reference and answers the order, its shipment, its AWB and whether a pickup is booked", async () => {
     const { client: c, requests } = await authed([
       listed([
         order({
@@ -896,7 +882,6 @@ describe("findOrder", () => {
       ]),
     ])
 
-    // @ts-expect-error slice 65: Create shipment brings the client's shipment calls
     expect(await c.findOrder("AK-1042")).toEqual({
       orderId: "16161616",
       shipmentId: "15151515",
@@ -907,9 +892,8 @@ describe("findOrder", () => {
     expect(requests[0]!.url.searchParams.get("search")).toBe("AK-1042")
   })
 
-  it.skip("slice 65: answers an order without an AWB or pickup yet as such", async () => {
+  it("answers an order without an AWB or pickup yet as such", async () => {
     const { client: c } = await authed([listed([order()])])
-    // @ts-expect-error slice 65: Create shipment brings the client's shipment calls
     expect(await c.findOrder("AK-1042")).toEqual({
       orderId: "16161616",
       shipmentId: "15151515",
@@ -918,12 +902,19 @@ describe("findOrder", () => {
     })
   })
 
-  it.skip("slice 65: ignores a cancelled order, and another order the search matched, answering none", async () => {
+  it("ignores a cancelled order, and another order the search matched, answering none", async () => {
     const { client: c } = await authed([
       listed([order({ status: "CANCELED" }), order({ id: 9, channel_order_id: "AK-10420" })]),
     ])
-    // @ts-expect-error slice 65: Create shipment brings the client's shipment calls
     expect(await c.findOrder("AK-1042")).toBeNull()
+  })
+})
+
+// The store's own case: an AWB is Shiprocket's text, so it can't change the tracking page's path.
+describe("trackingPageOf", () => {
+  it("puts the AWB in Shiprocket's tracking page, encoded", () => {
+    expect(trackingPageOf("321055706540")).toBe("https://shiprocket.co/tracking/321055706540")
+    expect(trackingPageOf("1/../x?y#z")).toBe("https://shiprocket.co/tracking/1%2F..%2Fx%3Fy%23z")
   })
 })
 

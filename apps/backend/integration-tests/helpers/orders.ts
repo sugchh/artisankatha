@@ -1,10 +1,18 @@
 import { randomUUID } from "node:crypto"
 
-import { CLIENT_IP_HEADER, TURNSTILE_TOKEN_HEADER, toPaise } from "@artisankatha/shared"
+import {
+  CLIENT_IP_HEADER,
+  TURNSTILE_TOKEN_HEADER,
+  toPaise,
+  type ShipmentBodyInput,
+} from "@artisankatha/shared"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
 import { checkoutAddress } from "./address"
-import type { CreatedPiece } from "./catalog"
+import { PIECE_PARCEL, type CreatedPiece } from "./catalog"
 import type { standInRazorpay } from "./razorpay"
+import { eventually } from "./ses"
 import { clientIp, shopper } from "./shopper"
 import { PASSING_TOKEN } from "./turnstile"
 
@@ -15,10 +23,14 @@ import { PASSING_TOKEN } from "./turnstile"
 // (ADR 0137). Every call carries the account's token, since Medusa answers a cart that has a
 // customer to that customer alone (ADR 0098).
 
-/** Where a suite delivers: inside the warehouse's state, or across a state line. */
+/**
+ * Where a suite delivers: inside the warehouse's state, across a state line, or to the PIN code
+ * whose first AWB request the fake Shiprocket fails for every shipment.
+ */
 export const DELIVERIES = {
   "700029": { city: "Kolkata", province: "in-wb" },
   "400001": { city: "Mumbai", province: "in-mh" },
+  "411001": { city: "Pune", province: "in-mh" },
 } as const
 
 export type DeliveryPin = keyof typeof DELIVERIES
@@ -116,15 +128,23 @@ export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDep
     /**
      * An order paid online by the account whose token `owner` carries, with the promotion `code`
      * when there is one: Pay pressed on the store's route, the whole amount paid at the stand-in,
-     * and the payment confirmed. Its id, and in paise what the checkout showed, what the attempt
-     * held and what Razorpay charged.
+     * and the payment confirmed. Its id, its Razorpay order's, and in paise what the checkout
+     * showed, what the attempt held and what Razorpay charged.
      */
     async placedPrepaid(
       lines: readonly Line[],
       pin: DeliveryPin,
       owner: Record<string, string>,
       code?: string
-    ): Promise<Readonly<{ order_id: string; shown: number; held: number; charged: number }>> {
+    ): Promise<
+      Readonly<{
+        order_id: string
+        razorpay_order_id: string
+        shown: number
+        held: number
+        charged: number
+      }>
+    > {
       if (!razorpay) throw new Error("orderPlacer pays online only with Razorpay's stand-in")
       const { cartId, as, total } = await deliveredBag(lines, pin, owner, code)
       const from = { headers: { ...as.headers, [CLIENT_IP_HEADER]: clientIp() } }
@@ -143,10 +163,51 @@ export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDep
       }
       return {
         order_id: confirmed.order.id,
+        razorpay_order_id: String(paid.order_id),
         shown: toPaise(total),
         held: Number(started.amount_paise),
         charged: paid.amount,
       }
     },
   }
+}
+
+/**
+ * Create shipment or Resume shipment on an order, as Admin's Order operations dialog posts it
+ * (ADR 0141), with the operator's headers: one piece's parcel unless the body names another. The
+ * answer, whatever its status.
+ */
+export function shipOrder(
+  api: Api,
+  admin: Record<string, string>,
+  orderId: string,
+  body: Partial<ShipmentBodyInput> = {}
+) {
+  return api.post(
+    `/admin/orders/${orderId}/shipments`,
+    { parcel: PIECE_PARCEL, ...body },
+    { headers: admin, validateStatus: () => true }
+  )
+}
+
+/**
+ * Waits until a delivered cash order records the capture of its cash, which the store makes after
+ * Mark as delivered answers (ADR 0141), so the capture never meets the next case's database. Medusa
+ * writes the order's transaction after the payment's capture, so this waits for the transaction.
+ */
+export async function capturedOnDelivery(
+  container: MedusaContainer,
+  orderId: string
+): Promise<void> {
+  await eventually(async () => {
+    const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+      entity: "order",
+      fields: ["transactions.reference"],
+      filters: { id: orderId },
+    })
+    // Typed by hand: the check runs without Medusa's generated types too.
+    const order = data[0] as unknown as
+      { transactions?: ({ reference?: string | null } | null)[] | null } | undefined
+    return (order?.transactions ?? []).some((one) => one?.reference === "capture")
+  })
 }

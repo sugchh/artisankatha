@@ -1,0 +1,128 @@
+import { describe, expect, it } from "vitest"
+
+import {
+  OrderDocumentKind,
+  // @ts-expect-error slice 67: a credit note is named by its number, and credit notes come with it
+  OrderDocumentQuery,
+  OrderOperationsResponse,
+  SHIPMENT_STAGES,
+  ShipmentBody,
+} from "./order-operations"
+
+describe("OrderDocumentKind", () => {
+  it("names an order's invoice and its credit notes, and nothing else, such as the courier's label", () => {
+    expect(OrderDocumentKind.options).toEqual(["invoice", "credit_note"])
+    expect(OrderDocumentKind.safeParse("label").success).toBe(false)
+  })
+})
+
+describe("OrderDocumentQuery", () => {
+  it.skip("slice 67: names one of an order's documents by its number, trimmed, or none for the latest", () => {
+    expect(OrderDocumentQuery.parse({ number: " AKCN/26-27/00007 " })).toEqual({
+      number: "AKCN/26-27/00007",
+    })
+    expect(OrderDocumentQuery.parse({})).toEqual({})
+    expect(OrderDocumentQuery.safeParse({ number: "" }).success).toBe(false)
+    expect(OrderDocumentQuery.safeParse({ number: ["a", "b"] }).success).toBe(false)
+  })
+})
+
+const parcel = { weight_g: 450, length_cm: 32, width_cm: 22, height_cm: 6 }
+
+describe("ShipmentBody", () => {
+  it("takes the packed parcel in whole grams and centimetres, and nothing else is required", () => {
+    expect(ShipmentBody.parse({ parcel })).toEqual({ parcel })
+  })
+
+  it("refuses a parcel side or weight Shiprocket would refuse: zero, fractional or missing", () => {
+    for (const broken of [
+      { ...parcel, weight_g: 0 },
+      { ...parcel, length_cm: 0 },
+      { ...parcel, height_cm: 2.5 },
+      { weight_g: 450, length_cm: 32, width_cm: 22 },
+    ]) {
+      expect(ShipmentBody.safeParse({ parcel: broken }).success).toBe(false)
+    }
+  })
+
+  it("takes a 12-digit e-way bill number, trimmed, and refuses any other shape", () => {
+    expect(ShipmentBody.parse({ parcel, ewaybill_no: " 331009876543 " }).ewaybill_no).toBe(
+      "331009876543"
+    )
+    for (const ewaybill_no of ["33100987654", "3310098765431", "K92373490", ""]) {
+      expect(ShipmentBody.safeParse({ parcel, ewaybill_no }).success).toBe(false)
+    }
+  })
+
+  it("carries the operator's Confirmed by phone tick as a boolean", () => {
+    expect(ShipmentBody.parse({ parcel, cod_confirmed: true }).cod_confirmed).toBe(true)
+    expect(ShipmentBody.safeParse({ parcel, cod_confirmed: "yes" }).success).toBe(false)
+  })
+})
+
+describe("OrderOperationsResponse", () => {
+  const answer = {
+    display_id: 1042,
+    payment: {
+      method: "razorpay",
+      attempt_id: "pa_1",
+      razorpay_payment_id: "pay_1",
+      refunds: [{ amount_paise: 49900, status: "processed", utr_or_arn: "ARN123" }],
+    },
+    promise: null,
+    cod_confirmed_at: null,
+    cod_confirmation_required: false,
+    invoice: { number: "AK/26-27/000001", issued_at: "2026-10-06T06:00:00.000Z", status: "issued" },
+    credit_notes: [
+      {
+        number: "AKCN/26-27/00001",
+        issued_at: "2026-10-20T06:00:00.000Z",
+        reason: "rto",
+        total_paise: 159800,
+      },
+    ],
+    shipment: {
+      stage: "label_ready",
+      reference: "AK-1042",
+      awb: "700000000001",
+      ewaybill_no: null,
+      last_error: null,
+      last_status: null,
+    },
+    fulfilment: {
+      awb: "700000000001",
+      tracking_url: "https://shiprocket.co/tracking/700000000001",
+      label_url: "https://labels.example/1.pdf",
+      shipped_at: null,
+      delivered_at: null,
+    },
+    action: null,
+    parcel: { weight_g: 450, length_cm: 32, width_cm: 22, height_cm: null },
+    ewaybill_required: false,
+  }
+
+  it("parses what the widget reads, with a parcel side the variants do not state left empty", () => {
+    expect(OrderOperationsResponse.parse({ ...answer, cancelled_at: null })).toEqual({
+      ...answer,
+      cancelled_at: null,
+    })
+  })
+
+  it("carries when a cancelled order was cancelled, and refuses an answer that leaves it out", () => {
+    const cancelled = { ...answer, cancelled_at: "2026-10-31T06:00:00.000Z" }
+    expect(OrderOperationsResponse.parse(cancelled)).toEqual(cancelled)
+    expect(OrderOperationsResponse.safeParse(answer).success).toBe(false)
+  })
+
+  it("names the stages before the fulfilment exists, pickup among them, and the two courier outcomes", () => {
+    expect(SHIPMENT_STAGES).toEqual([
+      "draft",
+      "order_created",
+      "awb_assigned",
+      "pickup_requested",
+      "label_ready",
+      "rto",
+      "cancelled",
+    ])
+  })
+})

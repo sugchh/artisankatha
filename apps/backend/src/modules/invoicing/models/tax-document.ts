@@ -1,4 +1,4 @@
-import { PAYMENT_PROVIDERS, SUPPLY_TYPES } from "@artisankatha/shared"
+import { CREDIT_NOTE_REASONS, PAYMENT_PROVIDERS, SUPPLY_TYPES } from "@artisankatha/shared"
 import { model } from "@medusajs/framework/utils"
 
 import { TAX_DOCUMENT_KINDS, TAX_DOCUMENT_SERIES } from "../numbering"
@@ -6,13 +6,6 @@ import type { DocumentTotals, PartySnapshot, SellerSnapshot, TaxedLine } from ".
 
 /** A document's standing: a cancelled one keeps its number, and a skipped one is a floor row written after a restore. */
 const TAX_DOCUMENT_STATUSES = ["issued", "cancelled", "skipped"] as const
-
-/**
- * Why a credit note corrects its invoice: a refund, a received return, a return to origin, or the
- * order cancelled in a later IST month than its invoice. Credit notes come with slice 67.
- */
-export const CREDIT_NOTE_REASONS = ["refund", "return", "rto", "cancellation"] as const
-export type CreditNoteReason = (typeof CREDIT_NOTE_REASONS)[number]
 
 // GST invoices and credit notes in one table (ADR 0140). The credit notes' columns are here from the
 // start, so slice 67 adds no migration. A `skipped` row carries a number and nothing else, so the

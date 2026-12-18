@@ -3,11 +3,10 @@ import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/util
 
 import { INVOICING_MODULE } from "../../../../../../../modules/invoicing"
 import {
-  documentFileName,
   printableInvoice,
   readOrderInvoices,
 } from "../../../../../../../modules/invoicing/document"
-import { renderInvoicePdf } from "../../../../../../../modules/invoicing/pdf"
+import { sendInvoicePdf } from "../../../../../../../modules/invoicing/pdf"
 import type InvoicingModuleService from "../../../../../../../modules/invoicing/service"
 
 // GET /store/customers/me/orders/:id/invoice: the GST invoice of an order the signed-in customer
@@ -31,9 +30,5 @@ export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) 
       ])
     : []
   if (!invoice) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Not found")
-  const pdf = await renderInvoicePdf(printableInvoice(invoice))
-  res.setHeader("Content-Type", "application/pdf")
-  res.setHeader("Content-Disposition", `attachment; filename="${documentFileName(invoice.number)}"`)
-  res.setHeader("Cache-Control", "private, no-store")
-  res.send(pdf)
+  await sendInvoicePdf(res, printableInvoice(invoice), "attachment")
 }

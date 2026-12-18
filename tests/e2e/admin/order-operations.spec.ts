@@ -1,0 +1,367 @@
+import {
+  expect,
+  request as newRequest,
+  test,
+  type APIRequestContext,
+  type Page,
+} from "@playwright/test"
+
+import { adminApi, signInToAdmin, stockOf, type AdminApi } from "../admin-api"
+import { BACKEND, FAKES } from "../stack/addresses"
+import { placeCodOrder } from "../store-api"
+
+// The old store's Admin journeys on an order's Order operations (ADR 0141), at 390 px, Admin's
+// width, against the stack and its fake Shiprocket. A new shopper places a cash-on-delivery order
+// for a seeded spectacle case through the store's own routes, as the storefront's server calls
+// them (store-api.ts); the operator opens it in Admin, finds the Order operations widget, is asked
+// for "Confirmed by phone", ticks it and presses Create shipment with no connection: the press
+// fails at once with the offline message, and nothing reaches the backend or the fake Shiprocket,
+// then or once the connection is back (ADR 0113). Pressed again online, Cancel stays enabled while
+// the press waits, then the invoice is issued and the courier booked, and the widget shows the
+// label, the AWB and the invoice download. Medusa's own Cancel on the fulfilment, Mark as delivered
+// and Cancel order are each read in the widget without a reload. The Packer's journey waits for
+// Admin's roles (76). The journeys put the piece's stock back, so the store the later tiers
+// measure is the seeded one.
+
+const HANDLE = "green-white-spectacle-case"
+const SHIPROCKET_FAKE = `${FAKES}/shiprocket`
+const OFFLINE = "You're offline, so nothing was sent. Try again once you're back online."
+
+/** The orders the Shiprocket fake was sent under our order id, AK-<display id>, as its order search answers them. */
+async function shiprocketOrders(displayId: number): Promise<unknown[]> {
+  const login = await fetch(`${SHIPROCKET_FAKE}/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: "e2e@artisankatha.test", password: "fake" }),
+  })
+  const { token } = (await login.json()) as { token: string }
+  const search = await fetch(`${SHIPROCKET_FAKE}/orders?search=AK-${displayId}`, {
+    headers: { authorization: `Bearer ${token}` },
+  })
+  expect(search.ok).toBe(true)
+  return ((await search.json()) as { data: unknown[] }).data
+}
+
+let backend: APIRequestContext
+let api: AdminApi
+let stock: Awaited<ReturnType<typeof stockOf>>
+
+test.beforeAll(async () => {
+  backend = await newRequest.newContext({ baseURL: BACKEND })
+  api = await adminApi(backend)
+  stock = await stockOf(api, HANDLE)
+})
+
+test.afterAll(async () => {
+  await stock.set(stock.stocked)
+  await backend.dispose()
+})
+
+test("the operator confirms a cash-on-delivery order by phone and creates its shipment from Order operations", async ({
+  page,
+}) => {
+  const order = await placeCodOrder(api, backend, HANDLE)
+  const widget = page.getByRole("region", { name: "Order operations" })
+  // A row of the widget's list, by its term.
+  const row = (label: string) =>
+    widget.locator("dl > div").filter({ has: page.locator("dt").getByText(label, { exact: true }) })
+
+  await test.step("signs in at 390 px and finds the widget on the order, waiting for its shipment", async () => {
+    await signInToAdmin(page)
+    await page.goto(`/app/orders/${order.id}`)
+    await expect(widget).toBeVisible()
+    await expect(row("Payment").locator("dd")).toHaveText("Cash on delivery")
+    await expect(row("Confirmed by phone").locator("dd")).toHaveText("Not yet")
+    await expect(widget.getByRole("button", { name: "Create shipment" })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  })
+
+  // The dialog is named by its title, and the order's number describes it, as in Medusa's own
+  // create modals.
+  const dialog = page.getByRole("dialog", { name: "Create shipment", exact: true })
+
+  await test.step("is asked for Confirmed by phone before anything is booked", async () => {
+    await widget.getByRole("button", { name: "Create shipment" }).click()
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toHaveAccessibleDescription(`Order #${order.display_id}`)
+    // The parcel is summed from the piece's measures.
+    for (const field of ["Weight (g)", "Length (cm)", "Width (cm)", "Height (cm)"]) {
+      await expect(dialog.getByLabel(field, { exact: true })).not.toHaveValue("")
+    }
+    await dialog.getByRole("button", { name: "Create shipment" }).click()
+    await expect(
+      dialog.getByText("Confirm the order with the buyer by phone, then tick Confirmed by phone")
+    ).toBeVisible()
+  })
+
+  // Every press of Create shipment the page sends, offline or not.
+  const shipmentPath = `/admin/orders/${order.id}/shipments`
+  const presses: string[] = []
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === shipmentPath) {
+      presses.push(request.url())
+    }
+  })
+
+  await test.step("ticks it and presses Create shipment offline: it fails at once and is never sent", async () => {
+    await dialog.getByRole("checkbox", { name: "Confirmed by phone" }).check()
+    await page.context().setOffline(true)
+    await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false)
+    await dialog.getByRole("button", { name: "Create shipment" }).click()
+    await expect(page.getByText(OFFLINE, { exact: true }).first()).toBeVisible()
+    await expect(dialog).toBeHidden()
+    expect(presses).toEqual([])
+    expect(await shiprocketOrders(order.display_id)).toEqual([])
+
+    // React Query sent a paused press as soon as the connection came back;
+    // a few seconds online show nothing goes.
+    await page.context().setOffline(false)
+    await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true)
+    await page.waitForTimeout(3_000)
+    expect(presses).toEqual([])
+    expect(await shiprocketOrders(order.display_id)).toEqual([])
+    await expect(row("Shiprocket order")).toHaveCount(0)
+    await expect(widget.getByRole("button", { name: "Create shipment" })).toBeVisible()
+  })
+
+  await test.step("presses it online, with Cancel enabled while it waits, and creates the shipment: the invoice, the AWB and the label", async () => {
+    // The press waits until the journey lets it through.
+    let letThrough = () => {}
+    const held = new Promise<void>((resolve) => (letThrough = resolve))
+    await page.route(`**${shipmentPath}`, async (route) => {
+      if (route.request().method() === "POST") await held
+      await route.fallback()
+    })
+
+    await widget.getByRole("button", { name: "Create shipment" }).click()
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole("checkbox", { name: "Confirmed by phone" }).check()
+    await dialog.getByRole("button", { name: "Create shipment" }).click()
+    await expect.poll(() => presses.length).toBe(1)
+    await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeEnabled()
+    letThrough()
+    await expect(dialog).toBeHidden()
+    await page.unroute(`**${shipmentPath}`)
+    await expect(row("Shiprocket order").locator("dd")).toHaveText(`AK-${order.display_id}`)
+    await expect(row("Shipment")).toHaveCount(0)
+    await expect(row("AWB").locator("dd")).toHaveText(/^\d{12}$/)
+    await expect(row("Label").getByRole("link", { name: "Open label" })).toHaveAttribute(
+      "href",
+      /\.pdf$/
+    )
+    await expect(row("Confirmed by phone").locator("dd")).not.toHaveText("Not yet")
+    await expect(widget.getByRole("button", { name: /shipment/ })).toBeHidden()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  })
+
+  await test.step("downloads the invoice as a PDF with the dashboard's own session", async () => {
+    const link = row("Invoice").getByRole("link", { name: "Download invoice" })
+    await expect(row("Invoice").locator("dd")).toContainText(/AK\/\d{2}-\d{2}\/\d{6}/)
+    const response = await page.request.get(String(await link.getAttribute("href")))
+    expect(response.status()).toBe(200)
+    expect(response.headers()["content-type"]).toBe("application/pdf")
+  })
+})
+
+// A Packer (ADR-342) packs a cash-on-delivery order as runbook 6.3 has
+// them do it: invited by the operator with that role alone, they sign in,
+// land on Orders, open the order from the list, tick "Confirmed by phone"
+// once the buyer has confirmed it, create its shipment from Order operations
+// and download its invoice. The operator deletes the Packer's Admin user at
+// the end, whatever happens.
+test.skip("slice 76: a Packer opens a cash-on-delivery order from the orders list, confirms it by phone and creates its shipment from Order operations", async ({
+  page,
+}) => {
+  // The piece's stock as the journey found it, which earlier shipments took from.
+  await stock.set(stock.stocked)
+  const order = await placeCodOrder(api, backend, HANDLE)
+  // @ts-expect-error slice 76: the operator invites an Admin user with a role
+  const { login, remove } = await invitedAdmin(api, backend, ["Packer"])
+  const widget = page.getByRole("region", { name: "Order operations" })
+  const row = (label: string) =>
+    widget.locator("dl > div").filter({ has: page.locator("dt").getByText(label, { exact: true }) })
+  try {
+    await test.step("signs in at 390 px, lands on Orders and opens the order from the list", async () => {
+      await signInToAdmin(page, login)
+      await expect(page).toHaveURL(/\/app\/orders/)
+      await page.getByText(`#${order.display_id}`, { exact: true }).click()
+      await expect(page).toHaveURL(new RegExp(`/app/orders/${order.id}`))
+      await expect(row("Payment").locator("dd")).toHaveText("Cash on delivery")
+      await expect(row("Confirmed by phone").locator("dd")).toHaveText("Not yet")
+    })
+
+    await test.step("ticks Confirmed by phone and creates the shipment: the invoice, the AWB and the label", async () => {
+      await widget.getByRole("button", { name: "Create shipment" }).click()
+      const dialog = page.getByRole("dialog", { name: "Create shipment", exact: true })
+      await expect(dialog).toHaveAccessibleDescription(`Order #${order.display_id}`)
+      await dialog.getByRole("checkbox", { name: "Confirmed by phone" }).check()
+      await dialog.getByRole("button", { name: "Create shipment" }).click()
+      await expect(dialog).toBeHidden()
+      await expect(row("Shiprocket order").locator("dd")).toHaveText(`AK-${order.display_id}`)
+      await expect(row("AWB").locator("dd")).toHaveText(/^\d{12}$/)
+      await expect(row("Label").getByRole("link", { name: "Open label" })).toHaveAttribute(
+        "href",
+        /\.pdf$/
+      )
+      await expect(row("Confirmed by phone").locator("dd")).not.toHaveText("Not yet")
+      await expect(widget.getByRole("button", { name: /shipment/ })).toBeHidden()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        390
+      )
+    })
+
+    await test.step("downloads the invoice as a PDF with the dashboard's own session", async () => {
+      const link = row("Invoice").getByRole("link", { name: "Download invoice" })
+      await expect(row("Invoice").locator("dd")).toContainText(/AK\/\d{2}-\d{2}\/\d{6}/)
+      const response = await page.request.get(String(await link.getAttribute("href")))
+      expect(response.status()).toBe(200)
+      expect(response.headers()["content-type"]).toBe("application/pdf")
+    })
+  } finally {
+    await remove()
+  }
+})
+
+// Medusa's own actions on the order's page (ADR-333): Cancel on a booked
+// shipment's fulfilment, Mark as delivered and Cancel order, each pressed
+// in the dashboard's own cards and read in Order operations without a
+// reload. A mark on the window proves the page was never loaded again.
+
+/** Marks the page, so a reload would lose the mark. */
+const markPage = (page: Page) =>
+  page.evaluate(() => {
+    ;(window as Window & { __notReloaded?: boolean }).__notReloaded = true
+  })
+
+const stillMarked = (page: Page) =>
+  page.evaluate(() => (window as Window & { __notReloaded?: boolean }).__notReloaded === true)
+
+/** The "…" menu beside a heading of Medusa's own order page, and the item pressed in it. */
+async function pressInMenuBeside(page: Page, heading: string, item: string) {
+  await page
+    .getByRole("heading", { name: heading, exact: true })
+    .locator("xpath=ancestor::div[.//button[@aria-haspopup='menu']][1]")
+    .locator("button[aria-haspopup='menu']")
+    .click()
+  await page.getByRole("menuitem", { name: item, exact: true }).click()
+}
+
+/** Medusa's "Are you sure?" prompt, answered Continue. */
+async function confirmPrompt(page: Page) {
+  const prompt = page.getByRole("alertdialog", { name: "Are you sure?" })
+  await prompt.getByRole("button", { name: "Continue" }).click()
+  await expect(prompt).toBeHidden()
+}
+
+test("Order operations follows Medusa's own Cancel on a fulfilment and Mark as delivered without a reload", async ({
+  page,
+}) => {
+  // The piece's stock as the journey found it, which earlier shipments took from.
+  await stock.set(stock.stocked)
+  const order = await placeCodOrder(api, backend, HANDLE)
+  const widget = page.getByRole("region", { name: "Order operations" })
+  const row = (label: string) =>
+    widget.locator("dl > div").filter({ has: page.locator("dt").getByText(label, { exact: true }) })
+
+  await test.step("opens an order whose shipment is booked: the widget shows its AWB and label", async () => {
+    const { parcel } = (await api.get(`/admin/orders/${order.id}/shipments`)) as {
+      parcel: Record<string, number>
+    }
+    await api.post(`/admin/orders/${order.id}/shipments`, { parcel, cod_confirmed: true })
+    await signInToAdmin(page)
+    await page.goto(`/app/orders/${order.id}`)
+    await expect(row("Shiprocket order").locator("dd")).toHaveText(`AK-${order.display_id}`)
+    await expect(row("AWB").locator("dd")).toHaveText(/^\d{12}$/)
+    await expect(row("Label").getByRole("link", { name: "Open label" })).toBeVisible()
+    await expect(widget.getByRole("button", { name: /shipment/ })).toBeHidden()
+    await markPage(page)
+  })
+
+  await test.step("cancels the fulfilment in Medusa's own card: the widget offers Create shipment again, with no AWB, label or tracking", async () => {
+    await pressInMenuBeside(page, "Fulfillment #1", "Cancel")
+    await confirmPrompt(page)
+    await expect(widget.getByRole("button", { name: "Create shipment" })).toBeVisible()
+    for (const label of ["Shiprocket order", "AWB", "Label", "Tracking"]) {
+      await expect(row(label)).toHaveCount(0)
+    }
+    await expect(widget.getByRole("link", { name: "Open label" })).toHaveCount(0)
+    await expect(widget.getByRole("link", { name: "Shiprocket tracking" })).toHaveCount(0)
+    expect(await stillMarked(page)).toBe(true)
+  })
+
+  await test.step("creates the shipment again from the widget, as AK-<order>-2", async () => {
+    await widget.getByRole("button", { name: "Create shipment" }).click()
+    const dialog = page.getByRole("dialog", { name: "Create shipment", exact: true })
+    await expect(dialog).toHaveAccessibleDescription(`Order #${order.display_id}`)
+    await dialog.getByRole("button", { name: "Create shipment" }).click()
+    await expect(dialog).toBeHidden()
+    await expect(row("Shiprocket order").locator("dd")).toHaveText(`AK-${order.display_id}-2`)
+    await expect(row("AWB").locator("dd")).toHaveText(/^\d{12}$/)
+    await expect(row("Delivered")).toHaveCount(0)
+  })
+
+  await test.step("marks it delivered in Medusa's own card: the widget gains its Delivered row", async () => {
+    await page.getByRole("button", { name: "Mark as delivered", exact: true }).click()
+    await confirmPrompt(page)
+    await expect(row("Delivered").locator("dd")).toHaveText(/^\d{1,2}\s\S+ \d{4}, \d{2}:\d{2}$/)
+    expect(await stillMarked(page)).toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  })
+})
+
+test("Order operations says a cash-on-delivery order cancelled on its page has nothing to ship, without a reload", async ({
+  page,
+}) => {
+  // The piece's stock as the journey found it, which earlier shipments took from.
+  await stock.set(stock.stocked)
+  const order = await placeCodOrder(api, backend, HANDLE)
+  const widget = page.getByRole("region", { name: "Order operations" })
+  const row = (label: string) =>
+    widget.locator("dl > div").filter({ has: page.locator("dt").getByText(label, { exact: true }) })
+
+  await test.step("opens the unshipped order: the widget promises dispatch and waits for the phone confirmation", async () => {
+    await signInToAdmin(page)
+    await page.goto(`/app/orders/${order.id}`)
+    await expect(row("Delivery promise").locator("dd")).toHaveText(/^Dispatch by /)
+    await expect(row("Confirmed by phone").locator("dd")).toHaveText("Not yet")
+    await expect(widget.getByRole("button", { name: "Create shipment" })).toBeVisible()
+    await markPage(page)
+  })
+
+  await test.step("cancels the order in Medusa's own header: the widget says so, with no promise, phone row or Create shipment", async () => {
+    await pressInMenuBeside(page, `#${order.display_id}`, "Cancel")
+    await confirmPrompt(page)
+    // The prompt closes as Medusa's cancel is sent, so the order's day of
+    // cancelling is read once the cancel has landed.
+    let canceledAt: string | null = null
+    await expect
+      .poll(async () => {
+        const { order: cancelled } = (await api.get(
+          `/admin/orders/${order.id}?fields=canceled_at`
+        )) as { order: { canceled_at: string | null } }
+        canceledAt = cancelled.canceled_at
+        return canceledAt
+      })
+      .not.toBeNull()
+    // The day it was cancelled, in India.
+    const parts = new Intl.DateTimeFormat("en-IN", {
+      day: "numeric",
+      month: "long",
+      timeZone: "Asia/Kolkata",
+    }).formatToParts(new Date(canceledAt!))
+    const part = (type: string) => parts.find((candidate) => candidate.type === type)!.value
+    await expect(
+      widget.getByText(
+        new RegExp(
+          `^This order was cancelled on ${part("day")}\\s${part("month")}, so there's nothing to ship\\.$`
+        )
+      )
+    ).toBeVisible()
+    await expect(row("Delivery promise")).toHaveCount(0)
+    await expect(row("Confirmed by phone")).toHaveCount(0)
+    await expect(row("Payment").locator("dd")).toHaveText("Cash on delivery")
+    await expect(widget.getByRole("button", { name: /shipment/ })).toBeHidden()
+    expect(await stillMarked(page)).toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  })
+})

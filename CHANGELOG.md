@@ -6,6 +6,9 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ### Added
 
+- Admin's order page has an Order operations section. Create shipment issues the order's GST invoice if it has none, books the parcel with Shiprocket (its order, AWB, pickup and label) and only then marks the order fulfilled. A courier step that fails keeps what succeeded, and Resume shipment carries on from it. A cash order asks for "Confirmed by phone" first, a parcel worth ₹50,000 or more waits for its e-way bill number, and the section links the invoice, the label and Shiprocket's tracking page. Outside production it books only on the fake Shiprocket that `SHIPROCKET_API_BASE_URL` names.
+- The order's page says Packed once the parcel is booked, with Track the parcel and its AWB under On its way, and dates each step from the fulfilment.
+- A cash order's payment is captured once when its parcel is marked delivered.
 - An order can have a GST tax invoice, numbered in its financial year as `AK/26-27/000123`. The operator issues it with `npx medusa exec ./src/scripts/issue-invoice.ts <order number>`, and the account's order page then shows its number and day with Download invoice, a PDF with SPECTRA as the seller, each piece's HSN and tax, the CGST and SGST or IGST split, and the parcel's declaration on its second page. Before an invoice exists the card says "We'll issue it when we pack your order.", and a piece's MRP now reads "inclusive of all taxes".
 - Every order sends two emails once it is placed. The shopper's account gets the confirmation: the pieces and the sums, when the parcel should arrive and where, how it was paid, what happens next, and See your order. The operator gets the new order at the address `ORDER_ALERT_EMAIL` names in the backend's `.env`, with how it was paid, where it goes and a link to it in Admin; a cash order's says to confirm it by phone first. The order's page and the page that waits for a payment name the address the confirmation goes to, and on a phone the error page asks "Were you paying?" before anyone pays twice.
 - When the store can't see a payment yet, the checkout opens a page that says the payment is being confirmed, beside the bag it paid for, and opens the order by itself once it is one. If the payment can't become an order, the page says it is being refunded, with the amount and when it arrives.
@@ -49,6 +52,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ### Changed
 
+- `setup-store` links the warehouse to Shiprocket and moves Standard delivery onto it, keeping the option, so Admin's own Create fulfillment is refused with a sentence that names Create shipment. With `-- --check` it also compares the Shiprocket pickup location "Para, Purulia" with the warehouse and names each field that differs.
 - A piece without a state or a district is hidden from the store, and Admin says which is missing. The seed fills both in, with a ready piece's 1 to 2 dispatch days, for the pieces it knows.
 - Item types and crafts stand most sold first everywhere: pieces ordered in the last 90 days, less the cancelled and returned ones. With no sales, the one with most pieces for sale leads.
 - A cash order, and every payment, is refused for a PIN code no courier serves. When Shiprocket can't be reached, paying online goes on without dates and cash on delivery waits.

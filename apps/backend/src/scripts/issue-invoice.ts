@@ -5,8 +5,9 @@ import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/util
 import { scriptArguments } from "../config/env"
 import { issueInvoiceWorkflow } from "../workflows/invoicing/issue-invoice"
 
-// The operator's way to issue an order's GST invoice until Create shipment issues it (ADR 0140):
-// the issue workflow, whose step decides what is issued and what is refused, for the order its
+// Issues an order's GST invoice without booking a parcel (ADR 0140), for an order that leaves the
+// store outside Create shipment, which issues the invoice itself before it books (ADR 0141). It
+// runs the issue workflow, whose step decides what is issued and what is refused, for the order its
 // number names, as the shopper's pages and emails print it without the #. A refusal ends the
 // command in failure with the step's words. Run it from apps/backend:
 //

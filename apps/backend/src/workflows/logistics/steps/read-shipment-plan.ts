@@ -1,0 +1,155 @@
+import {
+  readOrderMeta,
+  toPaise,
+  type AddressLike,
+  type Paise,
+  type PaymentProvider,
+} from "@artisankatha/shared"
+import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
+import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
+
+import { config } from "../../../config/env"
+import { addressFields, orderAddress, paymentMethodOf } from "../../../lib/order-view"
+import { LOGISTICS_MODULE } from "../../../modules/logistics"
+import type LogisticsModuleService from "../../../modules/logistics/service"
+import type { ShipmentRow } from "../../../modules/logistics/service"
+import {
+  courierBookingRefusal,
+  currentShipment,
+  fulfilledOutside,
+  fulfilmentFacts,
+  shipmentReference,
+} from "../../../modules/logistics/shipping"
+
+export type ReadShipmentPlanInput = { order_id: string }
+
+/** What a press of Create shipment works from: the order, and the shipment it resumes or the reference a new one takes. */
+export type ShipmentPlan = {
+  order_id: string
+  display_id: number
+  placed_at: string
+  email: string
+  /** The order's total: the consignment's value until the invoice states it. */
+  total_paise: Paise
+  payment_method: PaymentProvider
+  /** The order's metadata as it stands, which the phone confirmation is added to. */
+  metadata: Record<string, unknown>
+  cod_confirmed_at: string | null
+  address: AddressLike
+  /** The order's lines with what is still to fulfil. */
+  items: { id: string; quantity: number }[]
+  /** The shipment to resume, or none, when a new one is created. */
+  current: ShipmentRow | null
+  /** The reference a new shipment takes. */
+  reference: string
+  /** The current shipment's fulfilment stands: nothing is left to do. */
+  shipped: boolean
+  /** A standing fulfilment of the current shipment that it never recorded, to record now. */
+  unrecorded_fulfillment_id: string | null
+}
+
+const ORDER_FIELDS = [
+  "id",
+  "display_id",
+  "status",
+  "created_at",
+  "email",
+  "total",
+  "metadata",
+  "items.id",
+  // An item's quantities live on its detail. Asked for beside the detail, the item's own
+  // `quantity` comes back empty.
+  "items.detail.quantity",
+  "items.detail.fulfilled_quantity",
+  ...addressFields("shipping_address"),
+  "payment_collections.payments.provider_id",
+  "fulfillments.id",
+  "fulfillments.canceled_at",
+  "fulfillments.data",
+] as const
+
+// The first step of every press of Create shipment (ADR 0141): the order as the shipment needs it,
+// and which of its shipment rows the press works on (`currentShipment`). Before anything is
+// written, it refuses a press outside production that would book the real Shiprocket, and a
+// cancelled order, which the invoice step would refuse only after the phone confirmation had been
+// kept.
+/** An order's line as the plan reads it, typed by hand for a check without generated types. */
+type PlanItemRow = Readonly<{
+  id: string
+  detail?: { quantity?: unknown; fulfilled_quantity?: unknown } | null
+}>
+
+export const readShipmentPlanStep = createStep(
+  "read-shipment-plan",
+  async ({ order_id }: ReadShipmentPlanInput, { container }) => {
+    const refusal = courierBookingRefusal(
+      config.appEnv,
+      config.phase === "run" ? config.shiprocket?.apiBaseUrl : undefined
+    )
+    if (refusal) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, refusal)
+
+    const { data: orders } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+      entity: "order",
+      fields: [...ORDER_FIELDS],
+      filters: { id: order_id },
+    })
+    const order = orders[0]
+    if (!order) {
+      throw new MedusaError(MedusaError.Types.NOT_FOUND, `Order ${order_id} was not found`)
+    }
+    const displayId = Number(order.display_id)
+    if (order.status === "canceled") {
+      throw new MedusaError(
+        MedusaError.Types.NOT_ALLOWED,
+        `Order #${displayId} is cancelled, and a cancelled order is not shipped`
+      )
+    }
+    // The store's checkout gives every order both, so an order without one is a fault to see.
+    const { email, shipping_address: address } = order
+    if (!email || !address) {
+      throw new MedusaError(
+        MedusaError.Types.UNEXPECTED_STATE,
+        `Order #${displayId} has no email or no delivery address`
+      )
+    }
+
+    const rows = await container
+      .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
+      .listShipments({ order_id })
+    const facts = (order.fulfillments ?? []).flatMap(
+      (fulfilment: Parameters<typeof fulfilmentFacts>[0] | null) =>
+        fulfilment ? [fulfilmentFacts(fulfilment)] : []
+    )
+    if (fulfilledOutside(rows, facts)) {
+      throw new MedusaError(
+        MedusaError.Types.NOT_ALLOWED,
+        `Order #${displayId} was fulfilled in Admin outside Create shipment, so there is nothing to book`
+      )
+    }
+    const current = currentShipment(rows, facts)
+    const metadata = (order.metadata ?? {}) as Record<string, unknown>
+
+    const plan: ShipmentPlan = {
+      order_id,
+      display_id: displayId,
+      placed_at: new Date(order.created_at).toISOString(),
+      email,
+      total_paise: toPaise(Number(order.total)),
+      payment_method: paymentMethodOf(order),
+      metadata,
+      cod_confirmed_at: readOrderMeta(metadata)?.cod_confirmed_at ?? null,
+      address: orderAddress(address),
+      items: (order.items ?? []).flatMap((item: PlanItemRow | null) => {
+        if (!item) return []
+        const left =
+          Number(item.detail?.quantity ?? 0) - Number(item.detail?.fulfilled_quantity ?? 0)
+        return left > 0 ? [{ id: item.id, quantity: left }] : []
+      }),
+      current: current.row,
+      reference: shipmentReference(displayId, rows.length),
+      shipped: current.fulfillment_id !== null,
+      unrecorded_fulfillment_id: current.unrecorded ? current.fulfillment_id : null,
+    }
+    return new StepResponse(plan)
+  }
+)

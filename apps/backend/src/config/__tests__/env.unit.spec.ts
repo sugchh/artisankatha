@@ -30,7 +30,6 @@ const markedRecord = (): Business => ({
   registered_address: { ...BUSINESS.registered_address, line1: marked("registered address line") },
   grievance_officer: { ...BUSINESS.grievance_officer, email: marked("grievance officer email") },
   support: { ...BUSINESS.support, email: marked("support email") },
-  // @ts-expect-error slice 65: the shipments bring the pickup location's name
   shiprocket_pickup_location: marked("Shiprocket pickup location name"),
 })
 

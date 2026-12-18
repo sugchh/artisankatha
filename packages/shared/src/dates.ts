@@ -4,7 +4,7 @@
 // function that dates a delivery: the backend answers it for a PIN code, and the checkout writes it
 // out. A rule that reads the time takes a clock, so that a test can fix the time: the old store's
 // rules took `systemClock` in production. A tax document reads its IST month and its financial
-// year here. The operator's clock times come with Admin's order operations (slice 65).
+// year here, and Admin's Order operations the operator's clock time.
 
 const DAY_MS = 86_400_000
 /** IST is five and a half hours ahead of UTC, all year. */
@@ -152,6 +152,12 @@ export function fromISTParts(parts: ISTDateParts & Readonly<{ second: number }>)
     wall.getUTCMinutes() === minute &&
     wall.getUTCSeconds() === second
   return real ? new Date(wall.getTime() - IST_OFFSET_MS) : null
+}
+
+/** A time in IST as the operator reads it in Admin, on a 24-hour clock: "14:32", "00:10". */
+export function formatISTClock(instant: Date): string {
+  const { hour, minute } = toISTParts(instant)
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`
 }
 
 /** A time in IST as people say it: "2:32 pm", "12:10 am", and "8 pm" on the hour. */

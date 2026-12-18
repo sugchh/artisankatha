@@ -1,0 +1,134 @@
+import type { OrderOperationsDTO, ShipmentBodyInput } from "@artisankatha/shared"
+import { defineWidgetConfig } from "@medusajs/admin-sdk"
+import type { DetailWidgetProps, HttpTypes } from "@medusajs/framework/types"
+import { Spinner } from "@medusajs/icons"
+import { Button, Container, Heading, Text, toast } from "@medusajs/ui"
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useRef, useState } from "react"
+
+import { OperationsSummary } from "../components/order-operations/operations-summary"
+import { ShipmentDialog } from "../components/order-operations/shipment-dialog"
+import { focusOn } from "../lib/leave"
+import { useAdminMutation } from "../lib/mutation"
+import { orderStateOf } from "../lib/order-operations"
+import { sdk } from "../lib/sdk"
+
+// The Order operations widget on Admin's order page (ADR 0141): the payment and its refunds, the
+// delivery promise, the phone confirmation, the invoice and its download, the shipment's stage
+// while its steps are unfinished, then the fulfilment's AWB, label and dates, and Create shipment
+// or Resume shipment, whose dialog carries the parcel, the e-way bill number and, for cash on
+// delivery, "Confirmed by phone". It reads and presses through the one route, GET and POST
+// /admin/orders/:id/shipments, and sends only its own fields. Built from Medusa's own UI
+// components as they are (ADR 0113), usable at 390 px. A press the route refuses shows the refusal
+// and reads the order again, so the step that stopped is shown.
+
+const operationsKey = (orderId: string) => ["order-operations", orderId]
+/** The button that opens the dialog. The focus goes back to it when the dialog closes. */
+const DIALOG_BUTTON = "order-operations-button"
+/** The widget's heading, which takes the focus instead once a press leaves nothing to press. */
+const HEADING = "order-operations-heading"
+
+const OrderOperationsWidget = ({ data: order }: DetailWidgetProps<HttpTypes.AdminOrder>) => {
+  const [dialogOpen, setDialogOpen] = useState(false)
+  // Where the focus goes when the dialog closes: the button, unless the answer to a press has no
+  // action, when the button is about to go and the heading takes it.
+  const afterDialog = useRef(DIALOG_BUTTON)
+  const queryClient = useQueryClient()
+  const path = `/admin/orders/${order.id}/shipments`
+
+  // The widget shows its last answer until the new one lands.
+  const { data, isLoading, isError, isPlaceholderData } = useQuery({
+    queryKey: [...operationsKey(order.id), orderStateOf(order)],
+    queryFn: () => sdk.client.fetch<OrderOperationsDTO>(path),
+    placeholderData: keepPreviousData,
+  })
+
+  const refresh = () => {
+    // The widget, and the dashboard's own order queries, whose fulfilment section shows the
+    // fulfilment a press created. "orders" is the dashboard's key for them in Medusa 2.23.1.
+    void queryClient.invalidateQueries({ queryKey: operationsKey(order.id) })
+    void queryClient.invalidateQueries({ queryKey: ["orders", "detail", order.id] })
+  }
+
+  const ship = useAdminMutation({
+    mutationFn: (body: ShipmentBodyInput) =>
+      sdk.client.fetch<OrderOperationsDTO>(path, { method: "POST", body }),
+    onSuccess: (answer) => {
+      refresh()
+      if (!answer.action) afterDialog.current = HEADING
+      setDialogOpen(false)
+      toast.success(
+        answer.fulfilment
+          ? "Shipment created: the label is ready"
+          : answer.ewaybill_required && !answer.shipment?.ewaybill_no
+            ? "Invoice issued: enter the e-way bill number to book the courier"
+            : "Shipment saved"
+      )
+    },
+    onError: (error) => {
+      refresh()
+      setDialogOpen(false)
+      toast.error(error.message)
+    },
+  })
+
+  const action = data?.action ?? null
+  return (
+    <Container role="region" aria-labelledby={HEADING} className="divide-y p-0">
+      <div className="flex items-center justify-between gap-x-4 px-6 py-4">
+        <Heading level="h2" id={HEADING} tabIndex={-1}>
+          Order operations
+        </Heading>
+        {action ? (
+          <Button
+            id={DIALOG_BUTTON}
+            size="small"
+            variant="secondary"
+            disabled={ship.isPending || isPlaceholderData}
+            onClick={() => {
+              afterDialog.current = DIALOG_BUTTON
+              setDialogOpen(true)
+            }}
+          >
+            {action === "resume" ? "Resume shipment" : "Create shipment"}
+          </Button>
+        ) : null}
+      </div>
+      {isLoading ? (
+        <div role="status" className="flex justify-center px-6 py-4">
+          <Spinner className="animate-spin text-ui-fg-subtle" aria-hidden />
+          <span className="sr-only">Loading order operations</span>
+        </div>
+      ) : isError || !data ? (
+        <div className="px-6 py-4">
+          <Text size="small" leading="compact" className="text-ui-fg-error">
+            The order's operations could not be read. Reload the page to try again.
+          </Text>
+        </div>
+      ) : (
+        <>
+          <OperationsSummary orderId={order.id} dto={data} />
+          {dialogOpen ? (
+            <ShipmentDialog
+              dto={data}
+              saving={ship.isPending}
+              onSubmit={(body) => ship.mutate(body)}
+              onClose={() => setDialogOpen(false)}
+              onCloseAutoFocus={(event) => {
+                focusOn(afterDialog.current)(event)
+                // The button waits while a press is sent, and a waiting button takes no focus.
+                if (document.activeElement?.id !== afterDialog.current) {
+                  document.getElementById(HEADING)?.focus()
+                }
+              }}
+            />
+          ) : null}
+        </>
+      )}
+    </Container>
+  )
+}
+
+export const config = defineWidgetConfig({ zone: "order.details" })
+
+export default OrderOperationsWidget

@@ -1,4 +1,25 @@
-import type { RazorpayApi, RazorpayPayment, RazorpayRefund } from "./client"
+import { paise, type Paise } from "@artisankatha/shared"
+import { z } from "@medusajs/framework/zod"
+
+import {
+  RazorpayError,
+  type RazorpayApi,
+  type RazorpayPayment,
+  type RazorpayRefund,
+} from "./client"
+import type { RazorpayAccount } from "./service"
+
+/** A refund as `refundPayment` records it in the payment's data, in paise. */
+export const RecordedRefund = z.object({
+  refund_id: z.string(),
+  receipt: z.string(),
+  amount: z.number().int(),
+  status: z.string(),
+  utr_or_arn: z.string().nullable(),
+})
+
+/** Every refund a payment's data records, or none when the data holds anything else. */
+const RecordedRefunds = z.array(RecordedRefund).catch([])
 
 /** The Razorpay order a session pays for: its id, and its amount in paise. */
 export type ExpectedPayment = Readonly<{ order_id: string; amount: number; currency: string }>
@@ -70,4 +91,59 @@ export async function refundOnce(
     ({ receipt, status }) => receipt === refund.receipt && status !== "failed"
   )
   return made ?? (await api.refund(paymentId, { ...refund, speed: "optimum" }))
+}
+
+/** A refund as Razorpay holds it, shown in Admin: its amount, Razorpay's word for it, and the bank's reference. */
+type ShownRefund = Readonly<{ amount_paise: Paise; status: string; utr_or_arn: string | null }>
+
+/** What Admin shows of a payment the provider recorded: the Razorpay payment, and each refund of it. */
+export type RecordedPayment = Readonly<{
+  payment_id: string | null
+  refunds: readonly ShownRefund[]
+}>
+
+/**
+ * A payment's data read back for the Order operations widget (ADR 0141): the Razorpay payment's id
+ * and each refund the provider recorded, with the status and UTR or ARN that Razorpay holds now,
+ * from one read of the payment's refunds. A refund Razorpay doesn't hold keeps what was recorded
+ * when it was made, and so does every refund while Razorpay can't be read, which the client's log
+ * line names, or while the store has no Razorpay account. Refunds that don't read as the provider
+ * writes them read as none, and so does a cash payment's data.
+ */
+export async function readRecordedPayment(
+  data: unknown,
+  account: RazorpayAccount | null
+): Promise<RecordedPayment> {
+  const record = typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {}
+  const paymentId = record["razorpay_payment_id"]
+  const payment_id = typeof paymentId === "string" && paymentId !== "" ? paymentId : null
+  const recorded = RecordedRefunds.parse(record["refunds"])
+  const atRazorpay =
+    payment_id && account && recorded.length > 0
+      ? await refundsAtRazorpay(account.api, payment_id)
+      : []
+  return {
+    payment_id,
+    refunds: recorded.map((refund): ShownRefund => {
+      const now = atRazorpay.find(({ id }) => id === refund.refund_id)
+      return {
+        amount_paise: paise(refund.amount),
+        status: now?.status ?? refund.status,
+        utr_or_arn: now ? now.utr_or_arn : refund.utr_or_arn,
+      }
+    }),
+  }
+}
+
+/** The payment's refunds at Razorpay, or none while Razorpay can't be read. Any other failure passes on. */
+async function refundsAtRazorpay(
+  api: RazorpayApi,
+  paymentId: string
+): Promise<readonly RazorpayRefund[]> {
+  try {
+    return await api.paymentRefunds(paymentId)
+  } catch (error) {
+    if (error instanceof RazorpayError) return []
+    throw error
+  }
 }

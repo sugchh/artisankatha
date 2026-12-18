@@ -32,6 +32,7 @@ import {
   type CreatedPiece,
   type PieceOptions,
 } from "../helpers/catalog"
+import { shipOrder } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
 import { eventually, inbox, sentBy, sentWith } from "../helpers/ses"
 import { courierCacheKeysOf, standInShiprocket } from "../helpers/shiprocket"
@@ -79,8 +80,6 @@ const ALERT_INBOX = config.orderAlertEmail
 const STOREFRONT_URL = config.storefrontUrl
 const CONFIRMATION = "order-confirmed"
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-/** The parcel one piece of the catalog helper packs into, as Create shipment's dialog sends it. */
-const PARCEL = { weight_g: 400, length_cm: 30, width_cm: 20, height_cm: 5 } as const
 // Every request to Razorpay goes to this stand-in, and Shiprocket's to the next.
 const razorpay = standInRazorpay()
 standInShiprocket()
@@ -758,11 +757,7 @@ medusaIntegrationTestRunner({
 
         // The operator ticks "Confirmed by phone" in Create shipment's dialog.
         const orderId = String((await row(answer.attempt_id)).order_id)
-        const shipped = await api.post(
-          `/admin/orders/${orderId}/shipments`,
-          { parcel: PARCEL, cod_confirmed: true },
-          { headers: admin, validateStatus: () => true }
-        )
+        const shipped = await shipOrder(api, admin, orderId, { cod_confirmed: true })
         expect(shipped.status).toBe(200)
 
         // Create shipment packed the order as well (ADR-176): packed is done on

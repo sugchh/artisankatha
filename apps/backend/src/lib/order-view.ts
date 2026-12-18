@@ -19,20 +19,32 @@ import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/util
 import { INVOICING_MODULE } from "../modules/invoicing"
 import { readOrderInvoices, type OrderInvoice } from "../modules/invoicing/document"
 import type InvoicingModuleService from "../modules/invoicing/service"
-import { iso } from "./dates"
+import {
+  PARCEL_FULFILMENT_FIELDS,
+  PARCEL_SHIPMENT_FIELDS,
+  awbOf,
+  currentParcel,
+  type FulfilmentRow,
+  type ParcelShipmentRow,
+} from "../modules/logistics/shipping"
+import { iso, isoOrNull } from "./dates"
 
 // The order view (ADR 0101): one read of the order through Query, shaped into the shared view that
-// the order's page renders. It belongs to no module: it reads the order, its lines and address,
-// its payments with their refunds, and its fulfilments, which Medusa's own Store API routes don't
-// answer in one call, and then its invoice from the invoicing module (ADR 0140). A page of the
-// account's orders is one read too, and one more for their invoices, each order shaped the same
-// way, so its card and its page say the same about it (ADR 0136). The lines' facts as a piece's
-// listing holds them (what is included, the photograph's words, made to order) come with the
-// piece's facts (slices 28 to 32), and the operator's record of the phone call and the parcel with
-// Create shipment (slice 65). Until then the view says none. The delivery promise is the one the
-// payment attempt froze on the cart, which Medusa copied onto the order with the attempt's id (ADR
-// 0137). The backend's own work, such as the order's emails, reads an order by its id alone, with
-// the account that placed it (ADR 0139).
+// the order's page renders. It belongs to no module: it reads the order, its lines and address, its
+// payments with their refunds, and its fulfilments, which Medusa's own Store API routes don't
+// answer in one call, and then its invoice from the invoicing module (ADR 0140) and its shipments,
+// the logistics module's rows, through Query (ADR 0141). A page of the account's orders is one read
+// too, and one more each for their invoices and their shipments, each order shaped the same way, so
+// its card and its page say the same about it (ADR 0136). The lines' facts as a piece's listing
+// holds them (what is included, the photograph's words, made to order) come with the piece's facts
+// (slices 28 to 32), and until then the view says none. The phone confirmation is the instant
+// Create shipment's "Confirmed by phone" wrote on the order. The parcel is the one the order's
+// current shipment booked, as the Order operations widget finds it, read from its fulfilment: the
+// AWB and the courier's tracking page from the moment it is booked, and the packed, shipped and
+// delivered days. The courier's last scan comes with the scans (slice 66). The delivery promise is
+// the one the payment attempt froze on the cart, which Medusa copied onto the order with the
+// attempt's id (ADR 0137). The backend's own work, such as the order's emails, reads an order by
+// its id alone, with the account that placed it (ADR 0139).
 
 /** What orderAddress reads of one of an order's addresses, for Query. */
 export function addressFields<Prefix extends string>(prefix: Prefix) {
@@ -71,13 +83,8 @@ const ORDER_FIELDS = [
   "payment_collections.payments.amount",
   "payment_collections.payments.refunds.amount",
   "payment_collections.payments.refunds.created_at",
-  "fulfillments.created_at",
-  "fulfillments.shipped_at",
-  "fulfillments.delivered_at",
-  "fulfillments.canceled_at",
+  ...PARCEL_FULFILMENT_FIELDS,
 ] as const
-
-const isoOrNull = (value: string | Date | null | undefined) => (value ? iso(value) : null)
 
 /** Which orders a read takes: the customer's own, or the one of theirs that the id names. */
 type OrderViewFilters = Readonly<{ customer_id: string; id?: string }>
@@ -107,20 +114,36 @@ export async function readOrderViews(
     pagination: { ...page, order: { created_at: "DESC", id: "DESC" } },
   })
   const rows = data as OrderRow[]
-  const invoices = await readOrderInvoices(
-    scope.resolve<InvoicingModuleService>(INVOICING_MODULE),
-    rows.map((order) => order.id)
-  )
+  const ids = rows.map((order) => order.id)
+  const [invoices, shipments] = await Promise.all([
+    readOrderInvoices(scope.resolve<InvoicingModuleService>(INVOICING_MODULE), ids),
+    readOrderShipments(scope, ids),
+  ])
   return {
     orders: rows.map((order) => ({
       id: order.id,
       order: viewOf(
         order,
-        invoices.find((invoice) => invoice.order_id === order.id)
+        invoices.find((invoice) => invoice.order_id === order.id),
+        shipments.filter((shipment) => shipment.order_id === order.id)
       ),
     })),
     count: metadata?.count ?? rows.length,
   }
+}
+
+/** Every shipment of these orders, in one read. */
+async function readOrderShipments(
+  scope: MedusaContainer,
+  orderIds: readonly string[]
+): Promise<ParcelShipmentRow[]> {
+  if (orderIds.length === 0) return []
+  const { data } = await scope.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "shipment",
+    fields: [...PARCEL_SHIPMENT_FIELDS],
+    filters: { order_id: [...orderIds] },
+  })
+  return data as ParcelShipmentRow[]
 }
 
 /**
@@ -180,13 +203,13 @@ export async function readOrderRecord(
   const order = data[0] as RecordRow | undefined
   if (!order) return null
   const { customer } = order
-  const [invoice] = await readOrderInvoices(
-    scope.resolve<InvoicingModuleService>(INVOICING_MODULE),
-    [order.id]
-  )
+  const [[invoice], shipments] = await Promise.all([
+    readOrderInvoices(scope.resolve<InvoicingModuleService>(INVOICING_MODULE), [order.id]),
+    readOrderShipments(scope, [order.id]),
+  ])
   return {
     id: order.id,
-    view: viewOf(order, invoice),
+    view: viewOf(order, invoice, shipments),
     no_notification: order.no_notification === true,
     account:
       customer?.has_account && customer.email
@@ -195,8 +218,15 @@ export async function readOrderRecord(
   }
 }
 
-/** An order as ORDER_FIELDS reads it, with its invoice if it has one, shaped into its view. */
-function viewOf(order: OrderRow, invoice: OrderInvoice | undefined): OrderViewDTO {
+/**
+ * An order as ORDER_FIELDS reads it, with its invoice if it has one and its shipments, shaped into
+ * its view.
+ */
+function viewOf(
+  order: OrderRow,
+  invoice: OrderInvoice | undefined,
+  shipments: readonly ParcelShipmentRow[]
+): OrderViewDTO {
   const { email, shipping_address: address } = order
   // The store's checkout gives every order both, so an order without one is a fault to see.
   if (!email || !address) {
@@ -207,13 +237,16 @@ function viewOf(order: OrderRow, invoice: OrderInvoice | undefined): OrderViewDT
   }
   const { charged, refunds } = paymentsOf(order)
   const payment_method = paymentMethodOf(order)
-  const fulfilment = liveFulfilment(order.fulfillments ?? [])
+  const meta = readOrderMeta(order.metadata)
+  const fulfilment = parcelOf(shipments, order.fulfillments ?? [])
+  const awb = fulfilment ? awbOf(fulfilment) : null
+  const trackingUrl = fulfilment?.labels?.[0]?.tracking_url ?? null
   const facts: StepFacts = {
     placed_at: iso(order.created_at),
     stage: orderStage(order, fulfilment),
     payment_method,
-    cod_confirmed_at: null,
-    promise: readOrderMeta(order.metadata)?.promise ?? null,
+    cod_confirmed_at: payment_method === "cod" ? (meta?.cod_confirmed_at ?? null) : null,
+    promise: meta?.promise ?? null,
   }
   return {
     display_id: Number(order.display_id),
@@ -250,7 +283,7 @@ function viewOf(order: OrderRow, invoice: OrderInvoice | undefined): OrderViewDT
       shipped_at: isoOrNull(fulfilment?.shipped_at),
       delivered_at: isoOrNull(fulfilment?.delivered_at),
     }),
-    parcel: null,
+    parcel: awb && trackingUrl ? { awb, tracking_url: trackingUrl, last_status: null } : null,
     invoice: invoice
       ? { number: invoice.number, issued_at: iso(invoice.issued_at), status: invoice.status }
       : null,
@@ -282,7 +315,7 @@ type OrderRow = PaymentRows &
     shipping_total: unknown
     items?: readonly (LineRow | null)[] | null
     shipping_address?: AddressRow | null
-    fulfillments?: readonly (FulfilmentDates | null)[] | null
+    fulfillments?: readonly (FulfilmentRow | null)[] | null
   }>
 
 /** A payment as ORDER_FIELDS reads it: its provider, what it took, and each refund of it. */
@@ -292,15 +325,19 @@ type PaymentRow = Readonly<{
   refunds?: readonly ({ amount: unknown; created_at: string | Date } | null)[] | null
 }>
 
-type PaymentRows = Readonly<{
-  /** Medusa's order total, which a refund lowers: read only for an order with no payment. */
-  total: unknown
-  payment_collections?:
-    readonly ({ payments?: readonly (PaymentRow | null)[] | null } | null)[] | null
+/** An order's payments as Query reads them, whatever fields of each it asked for. */
+type PaymentCollections<Payment> = Readonly<{
+  payment_collections?: readonly ({ payments?: readonly (Payment | null)[] | null } | null)[] | null
 }>
 
+type PaymentRows = PaymentCollections<PaymentRow> &
+  Readonly<{
+    /** Medusa's order total, which a refund lowers: read only for an order with no payment. */
+    total: unknown
+  }>
+
 /** The order's payments, from every collection, the gaps Query leaves dropped. */
-function paymentRows(order: PaymentRows): PaymentRow[] {
+export function paymentRows<Payment>(order: PaymentCollections<Payment>): Payment[] {
   return (order.payment_collections ?? []).flatMap((collection) =>
     (collection?.payments ?? []).flatMap((payment) => (payment ? [payment] : []))
   )
@@ -335,34 +372,40 @@ type StepFacts = Pick<
 
 /** The parcel's three instants, from its fulfilment, each null until it happens. */
 type ParcelDates = Readonly<{
-  /** When the operator made the fulfilment in Admin: the parcel is packed. */
+  /** When Create shipment made the fulfilment, the label ready: the parcel is packed. */
   packed_at: string | null
   shipped_at: string | null
   delivered_at: string | null
 }>
 
 /** A fulfilment's instants as Query reads them. */
-type FulfilmentDates = Readonly<{
-  created_at: string | Date
-  shipped_at?: string | Date | null
-  delivered_at?: string | Date | null
-  canceled_at?: string | Date | null
-}>
+type FulfilmentDates = Pick<FulfilmentRow, "created_at" | "shipped_at" | "delivered_at">
 
-/** The parcel the buyer follows: the newest fulfilment the operator hasn't cancelled, or none. */
-function liveFulfilment(fulfilments: readonly (FulfilmentDates | null)[]): FulfilmentDates | null {
-  const live = fulfilments.flatMap((one) => (one && !one.canceled_at ? [one] : []))
-  return live.reduce<FulfilmentDates | null>(
-    (newest, one) =>
-      !newest || new Date(one.created_at) > new Date(newest.created_at) ? one : newest,
-    null
-  )
+/**
+ * The fulfilment of the parcel the buyer follows: the order's current shipment's, as the Order
+ * operations widget finds it, while it stands. An order fulfilled on Medusa's manual provider has
+ * no shipment, and its parcel is its newest fulfilment the operator hasn't cancelled.
+ */
+function parcelOf(
+  shipments: readonly ParcelShipmentRow[],
+  rows: readonly (FulfilmentRow | null)[]
+): FulfilmentRow | null {
+  const fulfilments = rows.flatMap((one) => (one ? [one] : []))
+  if (shipments.length > 0) return currentParcel(shipments, fulfilments).parcelFulfilment
+  return fulfilments
+    .filter((one) => !one.canceled_at)
+    .reduce<FulfilmentRow | null>(
+      (newest, one) =>
+        !newest || new Date(one.created_at) > new Date(newest.created_at) ? one : newest,
+      null
+    )
 }
 
 /**
- * Where the order stands: cancelled once the operator cancels it; placed until a fulfilment
- * exists; packed while Medusa holds one; on its way once it is marked shipped; delivered once it
- * is marked delivered.
+ * Where the order stands: cancelled once the operator cancels it; placed until Create shipment;
+ * packed once Medusa holds the parcel's fulfilment, the label ready by then; on its way from its
+ * shipped instant; delivered from its delivered instant, which the operator's own Mark as
+ * delivered sets.
  */
 export function orderStage(
   order: Readonly<{ status: string }>,
@@ -380,8 +423,8 @@ export function orderStage(
  * phone confirmation, done on the IST day the operator recorded it; then packed, on its way and at
  * your door, each done on the IST day of its fulfilment instant and until then expected by the
  * promise's dispatch day and window. The last step with a day is done and so is every step before
- * it, so a parcel marked delivered without a shipment reads as delivered; the step after is the
- * current one, and a cancelled order has none.
+ * it, so a parcel marked delivered before it was marked shipped reads as delivered, its way
+ * undated; the step after is the current one, and a cancelled order has none.
  */
 export function orderSteps(facts: StepFacts, dates: ParcelDates): OrderViewStepDTO[] {
   const { promise } = facts
@@ -414,7 +457,9 @@ export function orderSteps(facts: StepFacts, dates: ParcelDates): OrderViewStepD
 const SYSTEM_PROVIDER = "pp_system_default"
 
 /** How the order was paid, from its payment's provider. */
-export function paymentMethodOf(order: PaymentRows & Readonly<{ id: string }>): PaymentProvider {
+export function paymentMethodOf(
+  order: Readonly<{ id: string }> & PaymentCollections<Readonly<{ provider_id?: string | null }>>
+): PaymentProvider {
   const providerIds = paymentRows(order).map((payment) => payment.provider_id)
   const method = providerIds.includes(SYSTEM_PROVIDER)
     ? "cod"

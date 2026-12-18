@@ -7,12 +7,14 @@ process.env.RAZORPAY_KEY_ID = "rzp_test_notARealKey"
 process.env.RAZORPAY_KEY_SECRET = "not-a-real-secret"
 process.env.RAZORPAY_WEBHOOK_SECRET = "not-a-real-webhook-secret"
 
-// A made-up Shiprocket API user, at an address that fetch refuses to open, so no test reaches
-// Shiprocket. The suites that ask about a PIN code answer for Shiprocket in the process
-// (helpers/shiprocket.ts).
+// A made-up Shiprocket API user, since a developer's .env may hold a real one, and no test may meet
+// it. Shiprocket's calls go to the fake Shiprocket that fakes-start.mjs starts for the HTTP tests
+// (ADR 0141), and the suites that ask about a PIN code answer the delivery check in the process
+// (helpers/shiprocket.ts). Where no fake runs, as in the unit tests, they go to a port where nothing
+// answers.
 process.env.SHIPROCKET_EMAIL = "api-user@example.com"
 process.env.SHIPROCKET_PASSWORD = "not-a-real-password"
-process.env.SHIPROCKET_API_BASE_URL = "http://127.0.0.1:9/shiprocket"
+process.env.SHIPROCKET_API_BASE_URL ||= "http://127.0.0.1:9/shiprocket"
 
 // Made-up SES settings, since a developer's .env may hold a real SES key, and no test may meet it.
 // SES's calls go to the fake SES that fakes-start.mjs starts for the HTTP tests (ADR 0127). Where

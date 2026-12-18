@@ -32,6 +32,7 @@ import { CHECKOUT_MODULE } from "../../src/modules/checkout"
 import { SETTLE_WINDOW_HOURS, attemptAnswer } from "../../src/modules/checkout/attempt"
 import type CheckoutModuleService from "../../src/modules/checkout/service"
 import { setupStore } from "../../src/scripts/setup-store"
+import captureCodOnDelivery from "../../src/subscribers/capture-cod-on-delivery"
 import { settlePaymentAttemptWorkflow } from "../../src/workflows/checkout/settle-payment-attempt"
 import { startPaymentAttemptWorkflow } from "../../src/workflows/checkout/start-payment-attempt"
 import {
@@ -1341,7 +1342,7 @@ medusaIntegrationTestRunner({
         expect(await checkout.listPaymentAttempts({ cart_id: mine })).toEqual([])
       })
 
-      it.skip("slice 65: captures a cash-on-delivery payment when its order is delivered, once, and no prepaid payment", async () => {
+      it("captures a cash-on-delivery payment when its order is delivered, once, and no prepaid payment", async () => {
         const stole = await oneOfAKind("cod-delivered")
         const placement = await placed(await bag({ lines: [{ piece: stole }] }))
         const orderId = String((await row(placement.attempt_id)).order_id)
@@ -1354,7 +1355,6 @@ medusaIntegrationTestRunner({
         await eventually(async () => (await paymentsOf(orderId))[0]?.captured_at != null)
 
         // Another delivery of the same order captures nothing more.
-        // @ts-expect-error slice 65: the delivery's subscriber comes with the shipments
         await captureCodOnDelivery(deliveryEvent(await delivered(orderId)))
         expect((await paymentsOf(orderId))[0]?.captures).toHaveLength(1)
 
@@ -1369,7 +1369,6 @@ medusaIntegrationTestRunner({
           as(prepaidCart)
         )
         const prepaidOrderId: string = completed.data.order.id
-        // @ts-expect-error slice 65: the delivery's subscriber comes with the shipments
         await captureCodOnDelivery(deliveryEvent(await delivered(prepaidOrderId)))
         expect(await paymentsOf(prepaidOrderId)).toEqual([
           expect.objectContaining({
@@ -1380,16 +1379,14 @@ medusaIntegrationTestRunner({
 
         // A fulfilment of no order is nobody's delivery.
         await expect(
-          // @ts-expect-error slice 65: the delivery's subscriber comes with the shipments
           captureCodOnDelivery(deliveryEvent("ful_without_an_order"))
         ).resolves.toBeUndefined()
       })
 
-      it.skip("slice 65: records the operator's UPI refund of a delivered cash-on-delivery order with its UTR alone, moving no money", async () => {
+      it("records the operator's UPI refund of a delivered cash-on-delivery order with its UTR alone, moving no money", async () => {
         const stole = await oneOfAKind("cod-refund")
         const placement = await placed(await bag({ lines: [{ piece: stole }] }))
         const orderId = String((await row(placement.attempt_id)).order_id)
-        // @ts-expect-error slice 65: the delivery's subscriber comes with the shipments
         await captureCodOnDelivery(deliveryEvent(await delivered(orderId)))
         const [payment] = await paymentsOf(orderId)
         expect(payment?.captured_at).not.toBeNull()
