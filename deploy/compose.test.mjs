@@ -1,0 +1,300 @@
+import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { test } from "node:test"
+
+// The production project and the Mac's layer on it (ADR 0146), as Compose reads them, and the files
+// of the two images they run. No run reads deploy/.env, so a test never sees, nor prints, a real
+// value: --env-file names an empty file or one of the test's own, and the shell's own settings are
+// left out.
+
+const SHA = "0123456789abcdef0123456789abcdef01234567"
+const REPO = path.dirname(import.meta.dirname)
+const PRODUCTION = ["-f", "compose.prod.yml"]
+const MAC = [...PRODUCTION, "-f", "compose.mac.yml"]
+const PROFILES = ["--profile", "migrate", "--profile", "seed"]
+const LONG_RUNNING = ["backend", "caddy", "postgres", "redis", "storefront"]
+/** Where each data store's image keeps its data. */
+const DATA = { postgres: "/var/lib/postgresql/data", redis: "/data" }
+/** The store's own images, whose Dockerfiles hold their healthchecks. */
+const DOCKERFILES = { backend: "apps/backend/Dockerfile", storefront: "apps/storefront/Dockerfile" }
+
+const read = (file) => readFileSync(path.join(REPO, file), "utf8")
+
+/** Docker's own settings and nothing else: no setting of the store from the shell. */
+function dockerEnv(extra = {}) {
+  const kept = Object.entries(process.env).filter(
+    ([name]) => ["PATH", "HOME", "USER", "TMPDIR"].includes(name) || name.startsWith("DOCKER_")
+  )
+  return { ...Object.fromEntries(kept), ...extra }
+}
+
+function compose(files, args, envFile = "/dev/null") {
+  return execFileSync("docker", ["compose", ...files, "--env-file", envFile, ...args], {
+    cwd: import.meta.dirname,
+    env: dockerEnv({ IMAGE_TAG: SHA }),
+    encoding: "utf8",
+  })
+}
+
+/** The project as Compose runs it, every profile's services included. */
+const config = (files, envFile) =>
+  JSON.parse(compose(files, [...PROFILES, "config", "--format", "json"], envFile))
+
+/**
+ * Each service's settings as the files write them: a name with no value is null, and ${…} stays as
+ * written. Compose lists a merged service's settings as NAME=value lines here, so they are read back
+ * into one object.
+ */
+function writtenSettings(files) {
+  const { services } = JSON.parse(
+    compose(files, [...PROFILES, "config", "--no-interpolate", "--format", "json"])
+  )
+  return Object.entries(services).map(([name, { environment = {} }]) => {
+    const lines = Array.isArray(environment)
+      ? environment.map((line) => (line.includes("=") ? line.split(/=(.*)/s) : [line, null]))
+      : Object.entries(environment)
+    return [name, Object.fromEntries(lines)]
+  })
+}
+
+/** The services `up` starts: none behind a profile. */
+const startedByUp = (files) => compose(files, ["config", "--services"]).split("\n").filter(Boolean)
+
+/** The names a module's `const <name> = [ … ]` or `z.object({ … })` lists, read from its source. */
+function namesIn(file, pattern) {
+  const block = read(file).match(pattern)?.[1]
+  assert.ok(block, `${file} no longer has ${pattern}`)
+  return [...block.matchAll(/^ {2}"?([A-Z][A-Z0-9_]*)"?[:,]/gm)].map(([, name]) => name)
+}
+const SHAPE = /\nconst Shape = z\.object\(\{\n([\s\S]*?)\n\}\)/
+const BACKEND_SHAPE = namesIn("apps/backend/src/config/env.ts", SHAPE)
+const FAKES = namesIn(
+  "apps/backend/src/config/env.ts",
+  /\nconst FAKE_ADDRESSES = \[\n([\s\S]*?)\n\]/
+)
+const STOREFRONT_SHAPE = namesIn("apps/storefront/src/lib/env.ts", SHAPE)
+
+// What the backend reads and the file deliberately never passes: the image sets NODE_ENV, PORT and
+// MEDUSA_DISABLE_TELEMETRY, a production-mode process refuses the tests' fakes, and FILE_STORAGE
+// would keep photographs out of R2.
+const BACKEND_NOT_PASSED = [
+  "NODE_ENV",
+  "PORT",
+  "MEDUSA_DISABLE_TELEMETRY",
+  "FILE_STORAGE",
+  ...FAKES,
+]
+// The image sets NODE_ENV, and next build writes the public values into it.
+const STOREFRONT_NOT_PASSED = STOREFRONT_SHAPE.filter(
+  (name) => name === "NODE_ENV" || name.startsWith("NEXT_PUBLIC_")
+)
+const BACKEND_SERVICES = ["backend", "migrate", "seed"]
+
+// The settings the files may write a value for: none of them a secret. Every other name has no
+// value in the file, so Compose reads it from the .env.
+const WRITTEN_SETTINGS = new Set([
+  "LOG_LEVEL",
+  "DATABASE_URL",
+  "REDIS_URL",
+  "STOREFRONT_URL",
+  "ADMIN_URL",
+  "STORE_CORS",
+  "ADMIN_CORS",
+  "AUTH_CORS",
+  "STOREFRONT_INTERNAL_URL",
+  "APP_ENV",
+  "MEDUSA_BACKEND_URL",
+  "POSTGRES_USER",
+  "POSTGRES_DB",
+  "REDISCLI_AUTH",
+  "STOREFRONT_HOST",
+  "STOREFRONT_ORIGIN",
+  "WWW_HOST",
+  "API_HOST",
+  "ADMIN_HOST",
+])
+
+for (const [label, files] of [
+  ["production", PRODUCTION],
+  ["the Mac", MAC],
+]) {
+  test(`${label}: only Caddy publishes a port, on 127.0.0.1:8080`, () => {
+    const published = Object.entries(config(files).services).flatMap(([name, service]) =>
+      (service.ports ?? []).map((port) => `${name} ${port.host_ip}:${port.published}`)
+    )
+    assert.deepEqual(published, ["caddy 127.0.0.1:8080"])
+  })
+
+  test(`${label}: every image is pinned by its digest or named by IMAGE_TAG`, () => {
+    for (const [name, { image }] of Object.entries(config(files).services)) {
+      const pinned = /@sha256:[0-9a-f]{64}$/.test(image)
+      assert.ok(pinned || image.endsWith(SHA), `${name} runs ${image}`)
+    }
+  })
+
+  test(`${label}: no secret has a value in the file`, () => {
+    for (const [name, settings] of writtenSettings(files)) {
+      for (const [setting, value] of Object.entries(settings)) {
+        if (value === null) continue
+        assert.ok(WRITTEN_SETTINGS.has(setting), `${name} is given ${setting} in the file`)
+        assert.doesNotMatch(value, /:\/\/[^:/]*:[^@$]+@/, `${name}'s ${setting} holds a password`)
+      }
+    }
+  })
+
+  test(`${label}: the backend gets every setting it reads but the image's, the fakes and FILE_STORAGE`, () => {
+    const expected = BACKEND_SHAPE.filter((name) => !BACKEND_NOT_PASSED.includes(name)).sort()
+    const { services } = config(files)
+    for (const name of BACKEND_SERVICES.filter((name) => services[name])) {
+      assert.deepEqual(Object.keys(services[name].environment).sort(), expected, name)
+      assert.equal(services[name].environment.LOG_LEVEL, "info", name)
+    }
+  })
+
+  test(`${label}: the storefront gets every setting it reads at run time`, () => {
+    const expected = STOREFRONT_SHAPE.filter((name) => !STOREFRONT_NOT_PASSED.includes(name))
+    const { environment } = config(files).services.storefront
+    assert.deepEqual(Object.keys(environment).sort(), expected.sort())
+  })
+
+  test(`${label}: up never starts a one-shot, and every service it starts has a healthcheck`, () => {
+    assert.deepEqual(startedByUp(files).sort(), LONG_RUNNING)
+    const { services } = config(files)
+    for (const name of LONG_RUNNING) {
+      const { healthcheck } = services[name]
+      assert.ok(healthcheck, `${name} has no healthcheck`)
+      assert.notEqual(healthcheck.disable, true, `${name}'s healthcheck is off`)
+      // Without a test of its own, a healthcheck runs the image's.
+      if (!healthcheck.test) {
+        assert.ok(DOCKERFILES[name], `${name}'s healthcheck has no test`)
+        assert.match(
+          read(DOCKERFILES[name]),
+          /^HEALTHCHECK /m,
+          `${name}'s image has no healthcheck`
+        )
+      }
+    }
+  })
+
+  test(`${label}: the one-shots run the image the backend runs`, () => {
+    const { services } = config(files)
+    for (const name of BACKEND_SERVICES.filter((name) => services[name])) {
+      assert.equal(services[name].image, services.backend.image, name)
+    }
+  })
+
+  test(`${label}: Postgres's and Redis's data are on named volumes, since the next down loses an anonymous volume or the container's own files`, () => {
+    const { services, volumes } = config(files)
+    for (const [name, target] of Object.entries(DATA)) {
+      const mount = services[name].volumes?.find((volume) => volume.target === target)
+      assert.equal(mount?.type, "volume", `${name}'s ${target} is not on a volume`)
+      assert.ok(volumes?.[mount.source], `${name}'s ${target} is not on a named volume`)
+    }
+  })
+
+  test(`${label}: every service runs under an init, gains no privileges and has a memory limit`, () => {
+    for (const [name, service] of Object.entries(config(files).services)) {
+      assert.equal(service.init, true, `${name} runs without an init`)
+      assert.ok(
+        service.security_opt?.some((option) => /^no-new-privileges([:=]true)?$/.test(option)),
+        `${name} may gain privileges`
+      )
+      assert.ok(Number(service.mem_limit) > 0, `${name} has no memory limit`)
+    }
+  })
+
+  test(`${label}: the edge's hosts are the addresses the backend links to`, () => {
+    const { backend, caddy } = config(files).services
+    const storefront = new URL(backend.environment.STOREFRONT_URL)
+    assert.equal(caddy.environment.STOREFRONT_HOST, storefront.hostname)
+    assert.equal(caddy.environment.STOREFRONT_ORIGIN, storefront.origin)
+    assert.equal(caddy.environment.WWW_HOST, `www.${storefront.hostname}`)
+    assert.equal(caddy.environment.API_HOST, `api.${storefront.hostname}`)
+    assert.equal(caddy.environment.ADMIN_HOST, new URL(backend.environment.ADMIN_URL).hostname)
+    assert.equal(backend.environment.STORE_CORS, storefront.origin)
+    assert.equal(backend.environment.ADMIN_CORS, new URL(backend.environment.ADMIN_URL).origin)
+  })
+}
+
+test("production's project name never changes: Compose names its volumes after it", () => {
+  assert.equal(config(PRODUCTION).name, "artisankatha-production")
+})
+
+test("production logs to journald, under each container's name", () => {
+  for (const [service, { logging }] of Object.entries(config(PRODUCTION).services)) {
+    assert.deepEqual(logging, { driver: "journald", options: { tag: "{{.Name}}" } }, service)
+  }
+})
+
+test("the Mac's project name never changes, so its volumes are never production's or the dev stack's", () => {
+  assert.equal(config(MAC).name, "artisankatha-mac")
+})
+
+test("the Mac runs as APP_ENV=test, logging to Docker's local driver", () => {
+  const { services } = config(MAC)
+  for (const [service, { logging }] of Object.entries(services)) {
+    // journald's tag left behind would stop the local driver from starting the container.
+    assert.deepEqual(logging, { driver: "local" }, service)
+  }
+  for (const service of [...BACKEND_SERVICES, "storefront"]) {
+    assert.equal(services[service].environment.APP_ENV, "test", service)
+  }
+})
+
+test("the Mac's seed runs only under its own profile, with the seed's folder read-only", () => {
+  const { seed } = config(MAC).services
+  assert.deepEqual(seed.profiles, ["seed"])
+  assert.deepEqual(
+    seed.volumes.map(({ source, target, read_only }) => [source, target, read_only]),
+    [[path.join(REPO, "apps/backend/seed"), "/app/apps/backend/seed", true]]
+  )
+})
+
+test("the Mac builds its storefront image with every argument its Dockerfile declares, the public values from its .env, and never pulls or pushes it", () => {
+  const folder = mkdtempSync(path.join(tmpdir(), "deploy-env-"))
+  const envFile = path.join(folder, ".env")
+  writeFileSync(
+    envFile,
+    "NEXT_PUBLIC_MEDIA_URL=https://media.example.test\nNEXT_PUBLIC_TURNSTILE_SITE_KEY=0xSITEKEY\n"
+  )
+  try {
+    const { backend, storefront } = config(MAC, envFile).services
+    // With no registry's name in it, a push can send the image nowhere.
+    assert.doesNotMatch(storefront.image, /\//)
+    assert.equal(storefront.pull_policy, "never")
+    const { args } = storefront.build
+    const declared = [...read(DOCKERFILES.storefront).matchAll(/^ARG (\w+)/gm)].map(
+      ([, name]) => name
+    )
+    assert.deepEqual(Object.keys(args).sort(), declared.sort())
+    assert.equal(args.GIT_SHA, SHA)
+    assert.equal(args.NEXT_PUBLIC_SITE_URL, backend.environment.STOREFRONT_URL)
+    assert.equal(args.NEXT_PUBLIC_MEDIA_URL, "https://media.example.test")
+    assert.equal(args.NEXT_PUBLIC_TURNSTILE_SITE_KEY, "0xSITEKEY")
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
+})
+
+test("both images start from one base, the Node release .nvmrc names, pinned by its digest", () => {
+  const [backend, storefront] = Object.values(DOCKERFILES).map(
+    (file) => read(file).match(/^FROM (\S+) AS base$/m)?.[1]
+  )
+  assert.equal(storefront, backend)
+  const release = read(".nvmrc").trim().replaceAll(".", "\\.")
+  assert.match(backend ?? "", new RegExp(`^node:${release}-[\\w.-]+@sha256:[0-9a-f]{64}$`))
+})
+
+test("neither image's build reads an env file: both ignore files leave out every .env", () => {
+  for (const file of Object.values(DOCKERFILES)) {
+    const lines = read(`${file}.dockerignore`)
+      .split("\n")
+      .map((line) => line.trim())
+    assert.ok(lines.includes("**/.env*"), `${file}.dockerignore lets an env file in`)
+    const back = lines.filter((line) => line.startsWith("!") && line.includes(".env"))
+    assert.deepEqual(back, [], `${file}.dockerignore lets an env file back in`)
+  }
+})
