@@ -21,8 +21,11 @@ import {
 
 const KOLKATA = "700029"
 
-/** An order a shopper placed: its id, its number, and the shopper's email. */
-export type PlacedOrder = Readonly<{ id: string; display_id: number; email: string }>
+/**
+ * An order a shopper placed: its id, its number, the shopper's email, and the shopper's token, for
+ * a browser that reads the order on the account's pages.
+ */
+export type PlacedOrder = Readonly<{ id: string; display_id: number; email: string; token: string }>
 
 /** A cash order for one of each piece, placed through the Store API by a new shopper. */
 export async function placeCodOrder(
@@ -90,5 +93,5 @@ export async function placeCodOrder(
   const { order } = (await api.get(`/admin/orders/${placed.order!.id}?fields=id,display_id`)) as {
     order: { id: string; display_id: number }
   }
-  return { id: order.id, display_id: order.display_id, email: credentials.email }
+  return { id: order.id, display_id: order.display_id, email: credentials.email, token }
 }

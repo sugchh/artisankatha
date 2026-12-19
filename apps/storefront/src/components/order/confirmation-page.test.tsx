@@ -7,7 +7,7 @@ import { redirect } from "next/navigation"
 
 import { readAccountEmail } from "@/lib/data/account"
 import { readOrderView } from "@/lib/data/order"
-import { codOrderView, orderView } from "@/lib/order.fixtures"
+import { codOrderView, orderView, packedOrderView } from "@/lib/order.fixtures"
 
 import { ConfirmationContent, ConfirmationPage } from "./confirmation-page"
 
@@ -28,14 +28,14 @@ import { ConfirmationContent, ConfirmationPage } from "./confirmation-page"
 // session, which goes to Sign in. A photograph is a plain img (ADR 0060), so getImageProps stands
 // in for next/image and an img carries its width and height. The email the head names is the
 // account's, never the order's own (ADR 0139), so the account read is stubbed beside the order
-// reader. What happens next, with its ways to write and the order's link, waits for the order link
-// (slice 68).
+// reader. The order note's link is the one in the confirmation email (ADR 0145).
 
 vi.mock("lucide-react", () => {
   const icon = (props: ComponentProps<"svg">) => <svg {...props} />
   return {
     CheckIcon: icon,
     CircleCheckIcon: icon,
+    ExternalLinkIcon: icon,
     LinkIcon: icon,
     MailIcon: icon,
     MessageCircleIcon: icon,
@@ -160,7 +160,7 @@ describe("ConfirmationContent", () => {
     expect(markup).toMatch(/<\/dl><p[^>]*>Prices include taxes\.<\/p><\/section>/)
   })
 
-  it.skip("slice 68: says what happens next, with the two ways to write and the order's link, and the way back to the stall", async () => {
+  it("says what happens next, with the two ways to write and the order's link, and the way back to the stall", async () => {
     const markup = await content("1042")
     expect(markup).toContain(
       "You can cancel until your order is packed, or ask for a return once it arrives. Write to us with order number 1042"
@@ -211,6 +211,28 @@ describe("ConfirmationContent", () => {
     expect(markup).not.toContain("Shukriya ji!")
     expect(markup).not.toContain("<ol")
     expect(markup).not.toContain("One quick call first")
+  })
+
+  // The store's own (ADR 0145): "What happens next" says the order can still be cancelled, so it
+  // shows only while it can. The order note names Your orders, which keeps the order for good.
+  it("says what happens next only while the order can still be cancelled, and names Your orders in the order note", async () => {
+    for (const later of [
+      orderView({ stage: "cancelled" }),
+      { ...codOrderView(null), stage: "cancelled" as const },
+      packedOrderView(),
+    ]) {
+      vi.mocked(readOrderView).mockResolvedValue(later)
+      const markup = await content("1042")
+      expect(markup).not.toContain("What happens next")
+      expect(markup).not.toContain("You can cancel")
+      expect(markup).not.toContain("We pack your order")
+      expect(markup).toContain("Come back to this order any time")
+      expect(markup).toMatch(/<a href="\/shop"[^>]*>Keep browsing the stall<\/a>/)
+    }
+    vi.mocked(readOrderView).mockResolvedValue(order)
+    expect(await content("1042")).toContain(
+      "It&#x27;s always in Your orders. The confirmation email carries a link to this order. It works for 7 days."
+    )
   })
 
   it("keeps a cancelled online order's total at what was charged, with its refund on its own line under it and in the sentence", async () => {

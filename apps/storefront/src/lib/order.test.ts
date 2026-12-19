@@ -13,7 +13,9 @@ import {
   everySteps,
   helpWords,
   invoiceWords,
+  isOrderLinkToken,
   lineWords,
+  orderCookie,
   orderLead,
   orderLineWords,
   orderPlacedLine,
@@ -22,6 +24,7 @@ import {
   stageView,
   timelineSteps,
   totalWords,
+  whatHappensNext,
 } from "./order"
 
 // The confirmation's and the order link's words for an order (05 §7.28,
@@ -535,5 +538,60 @@ describe("orderSums", () => {
 describe("orderWhatsAppHref", () => {
   it("opens the stall's WhatsApp with the order's number written in", () => {
     expect(orderWhatsAppHref(1042)).toBe("https://wa.me/917477793196?text=Order%201042%3A%20")
+  })
+})
+
+// The order link (ADR 0145). The order cookie's case is the old store's lib/medusa/cookies.test.ts
+// case, whole: this store names each cookie beside its own rule. The rest are the store's own.
+describe("orderCookie", () => {
+  it("is __Host-ak_order for 24 hours on HTTPS, and ak_order over plain HTTP", () => {
+    expect(orderCookie("https://artisankatha.com")).toEqual({
+      name: "__Host-ak_order",
+      options: { httpOnly: true, sameSite: "lax", secure: true, path: "/", maxAge: 86_400 },
+    })
+    expect(orderCookie("http://storefront.localhost:8080")).toMatchObject({
+      name: "ak_order",
+      options: { secure: false, maxAge: 86_400 },
+    })
+  })
+
+  it("names no domain, so the cookie stays on the host that set it", () => {
+    expect(orderCookie("https://artisankatha.com").options).not.toHaveProperty("domain")
+  })
+})
+
+describe("isOrderLinkToken", () => {
+  it("takes a payload and a signature in base64url with one dot between, and nothing else", () => {
+    expect(isOrderLinkToken("eyJvIjoib3JkZXJfMDEifQ.Zm9vYmFyLV9zaWduYXR1cmU")).toBe(true)
+    for (const text of [
+      "",
+      "forged",
+      "a.b.c",
+      "body.",
+      ".sig",
+      "body.sig/x",
+      "../admin",
+      "a b.c",
+    ]) {
+      expect(isOrderLinkToken(text)).toBe(false)
+    }
+  })
+})
+
+describe("whatHappensNext", () => {
+  it("says what happens next while the order can still be cancelled, and nothing once it can't", () => {
+    expect(whatHappensNext(prepaid)).toEqual([
+      "We pack your order and email you when it's on its way, with the courier's tracking link.",
+      `You can cancel until your order is packed, or ask for a return once it arrives. Write to us with order number 1042. We're here ${BUSINESS.support.hours}.`,
+    ])
+    expect(whatHappensNext(codOrderView(null))).not.toBeNull()
+    for (const order of [
+      packedOrderView(),
+      shippedOrderView(),
+      deliveredOrderView(),
+      orderView({ stage: "cancelled" }),
+    ]) {
+      expect(whatHappensNext(order)).toBeNull()
+    }
   })
 })

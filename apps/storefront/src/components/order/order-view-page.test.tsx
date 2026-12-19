@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { AccountOrder } from "@/components/account/account-order-page"
 import { readAccountOrder } from "@/lib/data/account"
-import { readOrderView } from "@/lib/data/order"
+import { readOrderViewFromCookie } from "@/lib/data/order"
 import {
   codOrderView,
   deliveredOrderView,
@@ -14,8 +14,7 @@ import {
   shippedOrderView,
 } from "@/lib/order.fixtures"
 
-// @ts-expect-error slice 68 brings the order link's page
-import { OrderViewPage } from "./order-view-page"
+import { OrderViewContent, OrderViewPage } from "./order-link-page"
 
 // An order's page (05 §8.12, §7.28; boards 4.17, 5.13, 6.21; 04 E.4.9;
 // ADR-176, ADR-322), rendered as the server renders it with its reads
@@ -35,12 +34,12 @@ import { OrderViewPage } from "./order-view-page"
 // to write; no way back to the stall. And a visitor without the cookie,
 // whom it points to the newest email.
 //
-// The old store's file (ADR 0136). The order link's page comes with slice 68, so until then the
-// cases of an order's page read the same order view on the account's page, and the link's own
-// cases (its skeleton, its note, a visitor without its cookie) wait for slice 68. For the same
-// reason the invoice case's Download invoice through the order link goes to the account's route
-// (ADR 0140), where the old went to /order/view/invoice. Each line's review on the account waits for
-// slice 73 (ADR 0011). A photograph is a plain img (ADR 0060).
+// The old store's file (ADR 0136, ADR 0145). Its changes: the order link's page is
+// order-link-page.tsx's, beside the account's account-order-page.tsx; the order cookie's read is
+// readOrderViewFromCookie, since readOrderView reads the account's order by its id (ADR 0101); the
+// pages take their address's query, where Download invoice comes back saying the download failed
+// (ADR 0140), so the skeleton's case and the content's calls pass an empty one. Each line's review
+// on the account waits for slice 73 (ADR 0011). A photograph is a plain img (ADR 0060).
 
 vi.mock("lucide-react", () => {
   const icon = (props: ComponentProps<"svg">) => <svg {...props} />
@@ -83,7 +82,7 @@ vi.mock("next/link", () => ({
 }))
 vi.mock("next/navigation", () => ({ notFound: vi.fn() }))
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }))
-vi.mock("@/lib/data/order", () => ({ readOrderView: vi.fn() }))
+vi.mock("@/lib/data/order", () => ({ readOrderViewFromCookie: vi.fn() }))
 // The account's frame posts Sign out, whose module reaches the server-only request wrapper.
 vi.mock("@/lib/actions/account", () => ({ signOut: "/sign-out" }))
 vi.mock("@/lib/data/account", () => ({
@@ -102,16 +101,12 @@ const accountPage = async (query: Record<string, string> = {}) =>
     })
   )
 
-/** An order's page, the account's until the order link's comes (slice 68). */
-const content = async () => {
-  const order = await readOrderView("order_03")
-  vi.mocked(readAccountOrder).mockResolvedValue(typeof order === "string" ? null : order)
-  return accountPage()
-}
+const content = async () =>
+  renderToStaticMarkup(await OrderViewContent({ searchParams: Promise.resolve({}) }))
 
 /** The order link's page for an order. */
 const throughTheLink = async (order: OrderViewDTO) => {
-  vi.mocked(readOrderView).mockResolvedValue(order)
+  vi.mocked(readOrderViewFromCookie).mockResolvedValue(order)
   return content()
 }
 
@@ -197,12 +192,12 @@ const CALLED = "2026-10-04T05:00:00.000Z"
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date("2026-10-06T04:00:00.000Z") })
-  vi.mocked(readOrderView).mockResolvedValue(packedOrderView())
+  vi.mocked(readOrderViewFromCookie).mockResolvedValue(packedOrderView())
 })
 
 describe("OrderViewPage", () => {
-  it.skip("slice 68: streams the order in behind a skeleton the static shell carries", () => {
-    const markup = renderToStaticMarkup(<OrderViewPage />)
+  it("streams the order in behind a skeleton the static shell carries", () => {
+    const markup = renderToStaticMarkup(<OrderViewPage searchParams={Promise.resolve({})} />)
     expect(markup).toContain('aria-busy="true"')
     expect(markup).toContain("Loading your order")
   })
@@ -215,14 +210,14 @@ describe("OrderViewContent", () => {
     expect(markup).toContain("Placed Saturday 3\u{a0}October, paid online. 3 pieces, ₹4,912.63.")
     expect(markup).not.toContain("data-order-status")
     expect(markup).not.toContain('lang="hi-Latn"')
-    vi.mocked(readOrderView).mockResolvedValue(codOrderView(null))
+    vi.mocked(readOrderViewFromCookie).mockResolvedValue(codOrderView(null))
     expect(await content()).toContain(
       "Placed Saturday 3\u{a0}October, cash on delivery. 3 pieces, ₹4,912.63."
     )
   })
 
   it("folds the timeline under the next step as Every step, closed, with the fulfilment's days and the parcel's way", async () => {
-    vi.mocked(readOrderView).mockResolvedValue(shippedOrderView())
+    vi.mocked(readOrderViewFromCookie).mockResolvedValue(shippedOrderView())
     const markup = await content()
     const folded = everyStep(markup)
     expect(folded).toMatch(/^<details(?![^>]* open)[^>]*><summary[^>]*>Every step<svg/)
@@ -338,7 +333,7 @@ describe("OrderViewContent", () => {
   it("offers the invoice as a download in its card once it is issued, says when it is cancelled, and says it is not issued yet before", async () => {
     expect(card(await throughTheLink(packedOrderView()), "Invoice")).toEqual({
       words: `AK/26-27/000123, issued on 5${NBSP}October. Download invoice`,
-      links: [{ href: "/account/orders/order_03/invoice", words: "Download invoice" }],
+      links: [{ href: "/order/view/invoice", words: "Download invoice" }],
     })
     expect(card(await onTheAccount(packedOrderView()), "Invoice")?.links).toEqual([
       { href: "/account/orders/order_03/invoice", words: "Download invoice" },
@@ -390,7 +385,7 @@ describe("OrderViewContent", () => {
     }
   })
 
-  it.skip("slice 68: keeps the note that every email carries a fresh link on the order link's page, ends both pages with the help section, and offers no way back to the stall", async () => {
+  it("keeps the note that every email carries a fresh link on the order link's page, ends both pages with the help section, and offers no way back to the stall", async () => {
     const link = await throughTheLink(packedOrderView())
     expect(link).toContain("This link works for 7 days from your latest email")
     expect(link).toContain("Every email about this order carries a fresh link to this page.")
@@ -445,7 +440,7 @@ describe("OrderViewContent", () => {
   })
 
   it("folds no timeline under a cancelled order's next step", async () => {
-    vi.mocked(readOrderView).mockResolvedValue(orderView({ stage: "cancelled" }))
+    vi.mocked(readOrderViewFromCookie).mockResolvedValue(orderView({ stage: "cancelled" }))
     const markup = await content()
     expect(nextStep(markup)?.title).toBe("Cancelled")
     expect(markup).not.toContain("Every step")
@@ -454,7 +449,10 @@ describe("OrderViewContent", () => {
   })
 
   it("names a cancelled cash-on-delivery order's total as cancelled, with nothing to pay and no cash asked for", async () => {
-    vi.mocked(readOrderView).mockResolvedValue({ ...codOrderView(null), stage: "cancelled" })
+    vi.mocked(readOrderViewFromCookie).mockResolvedValue({
+      ...codOrderView(null),
+      stage: "cancelled",
+    })
     const markup = await content()
     expect(markup).toContain("<dt>Total, cancelled</dt><dd")
     expect(markup).toContain("Nothing to pay.")
@@ -463,7 +461,7 @@ describe("OrderViewContent", () => {
   })
 
   it("names a cancelled online order's total as cancelled, with the refund of all of it", async () => {
-    vi.mocked(readOrderView).mockResolvedValue(orderView({ stage: "cancelled" }))
+    vi.mocked(readOrderViewFromCookie).mockResolvedValue(orderView({ stage: "cancelled" }))
     const markup = await content()
     expect(markup).toContain("<dt>Total, cancelled</dt><dd")
     expect(markup).toContain(
@@ -473,20 +471,37 @@ describe("OrderViewContent", () => {
   })
 
   it("names a delivered cash-on-delivery order's total as paid in cash, as its door step says", async () => {
-    vi.mocked(readOrderView).mockResolvedValue(deliveredOrderView({ payment_method: "cod" }))
+    vi.mocked(readOrderViewFromCookie).mockResolvedValue(
+      deliveredOrderView({ payment_method: "cod" })
+    )
     const markup = await content()
     expect(markup).toContain("<dt>Paid in cash</dt><dd")
     expect(markup).toContain("Sunday 11 October. Paid ₹4,912.63 in cash.")
     expect(markup).not.toMatch(/Pay on delivery|in cash at the door/)
   })
 
-  it.skip("slice 68: points a visitor without the cookie to the newest email, and grants nothing", async () => {
-    vi.mocked(readOrderView).mockResolvedValue(null)
+  it("points a visitor without the cookie to the newest email, and grants nothing", async () => {
+    vi.mocked(readOrderViewFromCookie).mockResolvedValue(null)
     const markup = await content()
     expect(markup).toMatch(/<h1 class="[^"]*">Your order<\/h1>/)
     expect(markup).toContain("This link has run out, or it was opened in another browser.")
     expect(markup).toMatch(/<a href="\/help"[^>]*>Help and contact<\/a>/)
     expect(markup).not.toContain("1042")
+  })
+})
+
+// The store's own (ADR 0145): every order of the account stays in Your orders, so a link that has
+// run out is never a dead end.
+describe("a visitor without the cookie", () => {
+  it("is told to open the newest email's link or sign in to Your orders, with both ways out", async () => {
+    vi.mocked(readOrderViewFromCookie).mockResolvedValue(null)
+    const markup = await content()
+    expect(read(markup)).toContain(
+      "This link has run out, or it was opened in another browser. Open the link in the newest email about your order, or sign in to see it in Your orders."
+    )
+    expect(markup).toMatch(
+      /<a href="\/account"[^>]*>Your orders<\/a><a href="\/help"[^>]*>Help and contact<\/a>/
+    )
   })
 })
 

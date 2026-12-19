@@ -37,12 +37,13 @@ import { PendingContent, PendingPage } from "./pending-page"
 // /order/confirmed/<order id>, with no number and no view token (ADR 0138), so the placed outcome
 // says the order is placed, that the confirmation email carries its link, and links its page. The
 // address the email goes to is the account's, never the bag's (ADR 0139), so the account read is
-// stubbed where the old file's bag held the address. The missing outcome's sentence about the
-// order's link waits for the order link (slice 68): the store's own case stands in. An attempt
-// given up is headed "This payment didn't complete". The store's own cases also read what
-// DESIGN.md's answers add: no bag beside a payment that ended, the amount that goes back, the dots
-// that stop with the poll, the skeleton at the confirming page's shape, and the address named once
-// at each width, or "by email" without one.
+// stubbed where the old file's bag held the address. The old case for an attempt that isn't this
+// cart's, or without a cart, read a guest's cart cookie, which this store doesn't have: the attempt
+// is the account's (ADR 0098), so the store's own case for an attempt that isn't the shopper's
+// stands in its place (ADR 0145). An attempt given up is headed "This payment didn't complete". The
+// store's own cases also read what DESIGN.md's answers add: no bag beside a payment that ended, the
+// amount that goes back, the dots that stop with the poll, the skeleton at the confirming page's
+// shape, and the address named once at each width, or "by email" without one.
 
 vi.mock("server-only", () => ({}))
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }))
@@ -270,22 +271,7 @@ describe("PendingContent", () => {
     expect(markup).not.toMatch(/fail/i)
   })
 
-  it.skip("slice 68: grants nothing to an attempt that is not this cart's, or without a cart", async () => {
-    vi.mocked(readAttempt).mockResolvedValue(null)
-    const other = await content({ attempt: "pa_2" })
-    // The heading says nothing about an attempt that is not the caller's.
-    expect(headings(other)).toEqual(["We're confirming your payment"])
-    expect(other).toContain("Your order&#x27;s link is in the confirmation email.")
-    expect(other).not.toContain("Your bag")
-    vi.mocked(readAttempt).mockClear()
-    expect(await content({ attempt: "pa_1" })).toContain(
-      "Your order&#x27;s link is in the confirmation email."
-    )
-    expect(readAttempt).not.toHaveBeenCalled()
-  })
-
-  // The store's own until slice 68: the heading says what the shopper finds, and the account is
-  // where they look.
+  // The store's own: the heading says what the shopper finds, and the account is where they look.
   it("grants nothing to an attempt that is not this shopper's, or with no attempt named", async () => {
     vi.mocked(readAttempt).mockResolvedValue(null)
     const other = await content({ attempt: "pa_2" })

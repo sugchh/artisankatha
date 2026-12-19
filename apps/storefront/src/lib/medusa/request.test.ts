@@ -142,6 +142,25 @@ describe("pincodePath", () => {
   })
 })
 
+// The store's own (ADR 0145): an order link's token reaches the backend's path as it is, its shape
+// checked, as an id's is.
+describe("orderLinkPath", () => {
+  const token = "eyJvIjoib3JkZXJfMDEiLCJzIjoidmlldyIsImUiOjF9.Zm9vYmFyLV9zaWduYXR1cmU"
+
+  it("puts an order link's token into the order link's route, and its invoice's", () => {
+    const { orderLinkPath } = wrapper
+    expect(orderLinkPath(token)).toBe(`/store/order-links/${token}`)
+    expect(orderLinkPath(token, "invoice")).toBe(`/store/order-links/${token}/invoice`)
+  })
+
+  it("refuses any text that isn't a token, which could change the route that the read asks", () => {
+    const { orderLinkPath } = wrapper
+    for (const text of ["..", "../admin", `${token}/..`, `${token}?x=1`, "a.b.c", "body.", ""]) {
+      expect(() => orderLinkPath(text)).toThrow("an order link's token only")
+    }
+  })
+})
+
 describe("refusalCode", () => {
   it("reads a coded refusal back from the SDK error's status and message, and nothing from any other failure", async () => {
     const { refusalCode } = wrapper

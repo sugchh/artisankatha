@@ -79,10 +79,12 @@ export default defineConfig({
       },
     },
     // The checkout's own cases sign shoppers of their own in and order diaries that no other case
-    // reads, so they run beside the journeys. The old checkout.spec.ts comes in round 4.
+    // reads, so they run beside the journeys. The old checkout.spec.ts comes in round 4. The order
+    // link's journey (ADR 0145) places its orders as shoppers of its own too, of pieces no other
+    // case buys, and ships them through Admin, so it runs with them, before pause.
     {
       name: "checkout",
-      testMatch: "checkout/**/*.spec.ts",
+      testMatch: ["checkout/**/*.spec.ts", "order/**/*.spec.ts"],
       use: {
         ...devices["Desktop Chrome"],
         baseURL: STOREFRONT,

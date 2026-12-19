@@ -36,3 +36,9 @@ export const EDGE_IP_HEADER = "x-ak-edge-ip"
 /** An address no other test uses, so Register's limit on tries counts no test against another. */
 export const freshAddress = () =>
   `10.${randomInt(0, 256)}.${randomInt(0, 256)}.${randomInt(1, 255)}`
+
+/**
+ * The token the courier's webhook carries in `x-api-key`, as stack/backend.sh sets it for the
+ * stack's backend (ADR 0143): a journey posts a courier's scan with it, as Shiprocket would.
+ */
+export const COURIER_WEBHOOK_TOKEN = "fake-shiprocket-courier-token-not-for-production"

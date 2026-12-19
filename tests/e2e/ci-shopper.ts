@@ -79,16 +79,20 @@ export async function signInShopper(
   return ((await signedIn.json()) as { token: string }).token
 }
 
+/** Signs a browser context in with a shopper's Medusa token: the session cookie Sign in sets. */
+export async function addSessionCookie(context: BrowserContext, token: string): Promise<void> {
+  // The storefront's own cookie for a site on http, as lib/account.ts names it.
+  await context.addCookies([
+    { name: "ak_jwt", value: token, url: STOREFRONT, httpOnly: true, sameSite: "Lax" },
+  ])
+}
+
 /**
  * Signs a browser context in as a new shopper named Test: the session cookie that Sign in sets.
  * Answers the shopper's email and password, so a journey can read the shopper's emails.
  */
 export async function signInCiShopper(context: BrowserContext): Promise<Credentials> {
   const credentials = await registerCiShopper(context.request)
-  const token = await signInShopper(context.request, credentials)
-  // The storefront's own cookie for a site on http, as lib/account.ts names it.
-  await context.addCookies([
-    { name: "ak_jwt", value: token, url: STOREFRONT, httpOnly: true, sameSite: "Lax" },
-  ])
+  await addSessionCookie(context, await signInShopper(context.request, credentials))
   return credentials
 }

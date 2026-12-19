@@ -3,8 +3,9 @@ import { expect } from "@playwright/test"
 import { FAKES } from "./stack/addresses"
 
 // The emails the backend sent through the fake SES (tests/fakes, ADR 0127), as a shopper reads
-// them: Register's code (ADR 0130) and the password link (ADR 0131). The fake keeps every message
-// until the run ends, so a journey reads its own addresses' newest.
+// them: Register's code (ADR 0130), the password link (ADR 0131) and the order link in an order's
+// confirmation (ADR 0145). The fake keeps every message until the run ends, so a journey reads its
+// own addresses' newest.
 
 type SentEmail = Readonly<{ to: string; subject: string; text: string | null }>
 
@@ -32,4 +33,10 @@ export async function codeFor(address: string): Promise<string> {
 export async function resetLinkFor(address: string): Promise<string> {
   const text = await newestText(address, "Your link to set a new password")
   return text.match(/https?:\/\/\S+\/reset-password\/[A-Za-z0-9_.-]+/)![0]
+}
+
+/** The order link in the confirmation of the order with this number, sent to an address. */
+export async function orderLinkFor(address: string, displayId: number): Promise<string> {
+  const text = await newestText(address, `We've got your order ${displayId}`)
+  return text.match(/https?:\/\/\S+\/order\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/)![0]
 }
