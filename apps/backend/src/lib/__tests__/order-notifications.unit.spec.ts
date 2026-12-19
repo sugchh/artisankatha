@@ -6,20 +6,30 @@ import { INVOICING_MODULE } from "../../modules/invoicing"
 import orderNotifications, {
   config as subscriberConfig,
 } from "../../subscribers/order-notifications"
+import cancelledSubscriber, { config as cancelledConfig } from "../../subscribers/order-cancelled"
 import shippedSubscriber, { config as shippedConfig } from "../../subscribers/order-shipped"
-import { notifyOrderPlaced, notifyOrderShipped } from "../order-notifications"
+import refundSubscriber, { config as refundConfig } from "../../subscribers/refund-initiated"
+import {
+  notifyOrderCancelled,
+  notifyOrderPlaced,
+  notifyOrderShipped,
+  notifyRefunds,
+} from "../order-notifications"
 
-// The store's own cases (ADR 0139, ADR 0143): the two emails of a new order, the shipped email of a
-// fulfilment, and the subscribers that send them on `order.placed` and `shipment.created`, against
-// a stand-in container whose Query holds the order with its customer and the fulfilment with its
-// label, and Medusa's Notification module, which records each notification it is asked for. The
-// confirmation and the shipped email go to the account's own email, never the order's, which a
-// signed-in shopper can set to any address; the alert goes to ORDER_ALERT_EMAIL, which the tests'
-// setup sets. The sends themselves, their keys keeping each to one, and the emails reaching the
-// fake SES are proved by integration-tests/http/checkout-confirm.spec.ts and courier.spec.ts.
+// The store's own cases (ADR 0139, ADR 0143, ADR 0144): the two emails of a new order, the shipped
+// email of a fulfilment, the cancelled email of an order, the refund email of each refund of its
+// payment, and the subscribers that send them on `order.placed`, `shipment.created`,
+// `order.canceled` and `payment.refunded`, against a stand-in container whose Query holds the order
+// with its customer, the fulfilment with its label and the payment with its refunds, and Medusa's
+// Notification module, which records each notification it is asked for. The shopper's emails go
+// to the account's own email, never the order's, which a signed-in shopper can set to any address;
+// the alert goes to ORDER_ALERT_EMAIL, which the tests' setup sets. The sends themselves, their keys
+// keeping each to one, and the emails reaching the fake SES are proved by
+// integration-tests/http/checkout-confirm.spec.ts, courier.spec.ts and credit-note.spec.ts.
 
 const ORDER_ID = "order_01EMAILS"
 const FULFILMENT_ID = "ful_01SHIPPED"
+const PAYMENT_ID = "pay_01REFUND"
 const AWB = "700305931972"
 const TRACKING_PAGE = `https://shiprocket.co/tracking/${AWB}`
 
@@ -126,18 +136,33 @@ function fulfilmentRow(overrides: Record<string, unknown> = {}) {
   }
 }
 
+/** A refund of the order's payment as Query reads it: Admin's refund, its note and its status. */
+type Refund = Readonly<{ id: string; amount: number; note: string | null; status: string }>
+
+const REFUND: Refund = { id: "ref_01ONLINE", amount: 450, note: null, status: "succeeded" }
+
+/** The order's payment as Query reads it, with its refunds and the order it was paid for. */
+function paymentRow(refunds: readonly Refund[] = [REFUND]) {
+  return { id: PAYMENT_ID, refunds, payment_collection: { order: { id: ORDER_ID } } }
+}
+
 /**
- * A container with the order and its fulfilment, either of which may be gone (null), and a
- * Notification module that may fail templates.
+ * A container with the order, its fulfilment and its payment, any of which may be gone (null), and
+ * a Notification module that may fail templates.
  */
 function standIn({
   order = orderRow() as Record<string, unknown> | null,
   fulfilment = fulfilmentRow() as Record<string, unknown> | null,
+  payment = paymentRow() as Record<string, unknown> | null,
   failing = [] as string[],
 } = {}) {
   const notifications: Record<string, unknown>[] = []
   const warnings: string[] = []
-  const rows: Record<string, Record<string, unknown> | null> = { order, fulfillment: fulfilment }
+  const rows: Record<string, Record<string, unknown> | null> = {
+    order,
+    fulfillment: fulfilment,
+    payment,
+  }
   const services: Record<string, unknown> = {
     [ContainerRegistrationKeys.QUERY]: {
       graph: async ({ entity, filters }: { entity: string; filters: { id?: string } }) => {
@@ -415,6 +440,275 @@ describe("notifyOrderShipped", () => {
   })
 })
 
+/** The order above cancelled, with its refunds: what an earlier refund gave back, and the cancel's. */
+const cancelledRow = (overrides: Record<string, unknown> = {}) =>
+  orderRow({
+    status: "canceled",
+    payment_collections: [
+      {
+        payments: [
+          {
+            provider_id: "pp_razorpay_razorpay",
+            amount: 1598,
+            refunds: [
+              { amount: 500, created_at: "2026-10-04T06:00:00.000Z" },
+              { amount: 1098, created_at: "2026-10-05T06:00:00.000Z" },
+            ],
+          },
+        ],
+      },
+    ],
+    ...overrides,
+  })
+
+/** The shopper's cancelled email of the order above, as the Notification module is asked for it. */
+const cancelledEmail = (refund_paise = 159_800, to = "asha@example.com", first_name = "Asha") => ({
+  to,
+  channel: "email",
+  template: "order-cancelled",
+  data: {
+    ...ORDER_DATA,
+    email: to,
+    first_name,
+    refund_paise,
+    order_url: new URL(`/account/orders/${ORDER_ID}`, settings().storefrontUrl).href,
+  },
+  idempotency_key: `cancelled:${ORDER_ID}`,
+  resource_type: "order",
+  resource_id: ORDER_ID,
+})
+
+describe("notifyOrderCancelled", () => {
+  it("sends the account the cancelled email under the order's key, with everything its refunds gave back and the order on the account's page", async () => {
+    const { container, notifications, warnings } = standIn({ order: cancelledRow() })
+
+    await notifyOrderCancelled(container, ORDER_ID)
+
+    expect(notifications).toEqual([cancelledEmail()])
+    expect(warnings).toEqual([])
+  })
+
+  it("tells a cash order, which nobody paid yet, that nothing comes back", async () => {
+    const { container, notifications } = standIn({
+      order: cancelledRow({
+        payment_collections: [
+          { payments: [{ provider_id: "pp_cod_cod", amount: 1598, refunds: [] }] },
+        ],
+      }),
+    })
+
+    await notifyOrderCancelled(container, ORDER_ID)
+
+    expect(notifications).toEqual([
+      expect.objectContaining({
+        template: "order-cancelled",
+        data: expect.objectContaining({ payment_method: "cod", refund_paise: 0 }),
+      }),
+    ])
+  })
+
+  it("writes to the account's own email and greets its first name, or none, whatever the order's email says", async () => {
+    const priya = standIn({
+      order: cancelledRow({
+        email: "someone-else@example.com",
+        customer: { email: "priya@example.com", first_name: "Priya", has_account: true },
+      }),
+    })
+    await notifyOrderCancelled(priya.container, ORDER_ID)
+    expect(priya.notifications).toEqual([cancelledEmail(159_800, "priya@example.com", "Priya")])
+
+    const nameless = standIn({
+      order: cancelledRow({ customer: { ...ACCOUNT, first_name: null } }),
+    })
+    await notifyOrderCancelled(nameless.container, ORDER_ID)
+    expect(nameless.notifications).toEqual([cancelledEmail(159_800, "asha@example.com", "")])
+  })
+
+  it("sends nothing for an order the event names that isn't cancelled, so its key stays unspent, and says so in a warning", async () => {
+    const { container, notifications, warnings } = standIn()
+
+    await notifyOrderCancelled(container, ORDER_ID)
+
+    expect(notifications).toEqual([])
+    expect(warnings).toEqual([`cancelled email skipped: order not cancelled order_id=${ORDER_ID}`])
+  })
+
+  it("sends nothing for an order with notifications off, and only a warning for an order that has gone or that no account placed", async () => {
+    const quiet = standIn({ order: cancelledRow({ no_notification: true }) })
+    await notifyOrderCancelled(quiet.container, ORDER_ID)
+    expect(quiet.notifications).toEqual([])
+    expect(quiet.warnings).toEqual([])
+
+    const gone = standIn({ order: null })
+    await notifyOrderCancelled(gone.container, ORDER_ID)
+    expect(gone.notifications).toEqual([])
+    expect(gone.warnings).toEqual([`cancelled email skipped: order not found order_id=${ORDER_ID}`])
+
+    for (const customer of [null, { ...ACCOUNT, has_account: false }]) {
+      const guest = standIn({ order: cancelledRow({ customer }) })
+      await notifyOrderCancelled(guest.container, ORDER_ID)
+      expect(guest.notifications).toEqual([])
+      expect(guest.warnings).toEqual([
+        `cancelled email skipped: no account on the order order_id=${ORDER_ID}`,
+      ])
+    }
+  })
+
+  it("throws a failed send", async () => {
+    const { container } = standIn({ order: cancelledRow(), failing: ["order-cancelled"] })
+
+    await expect(notifyOrderCancelled(container, ORDER_ID)).rejects.toThrow(
+      "send_failed template=order-cancelled"
+    )
+  })
+})
+
+/** The refund email of one refund of the order above, as the Notification module is asked for it. */
+const refundEmail = (
+  refund: Refund = REFUND,
+  given: Partial<{ to: string; first_name: string; payment_method: string; utr: string }> = {}
+) => {
+  const { to = "asha@example.com", first_name = "Asha", payment_method = "razorpay" } = given
+  return {
+    to,
+    channel: "email",
+    template: "refund-initiated",
+    data: {
+      display_id: 1042,
+      first_name,
+      amount_paise: refund.amount * 100,
+      payment_method,
+      utr: given.utr ?? null,
+      order_url: new URL(`/account/orders/${ORDER_ID}`, settings().storefrontUrl).href,
+    },
+    idempotency_key: `refund:${refund.id}`,
+    resource_type: "refund",
+    resource_id: refund.id,
+  }
+}
+
+/** The order above, paid in cash on delivery. */
+const cashRow = () =>
+  orderRow({
+    payment_collections: [{ payments: [{ provider_id: "pp_cod_cod", amount: 1598, refunds: [] }] }],
+  })
+
+describe("notifyRefunds", () => {
+  it("sends the account the refund email under the refund's key, with the amount, the order and the order on the account's page", async () => {
+    const { container, notifications, warnings } = standIn()
+
+    await notifyRefunds(container, PAYMENT_ID)
+
+    expect(notifications).toEqual([refundEmail()])
+    expect(warnings).toEqual([])
+  })
+
+  it("sends one email for each refund of the payment that has succeeded, each under its own key", async () => {
+    const later: Refund = { ...REFUND, id: "ref_02ONLINE", amount: 1148.5 }
+    const pending: Refund = { ...REFUND, id: "ref_03PENDING", status: "pending" }
+    const { container, notifications } = standIn({ payment: paymentRow([REFUND, pending, later]) })
+
+    await notifyRefunds(container, PAYMENT_ID)
+
+    expect(notifications).toEqual([refundEmail(), refundEmail(later)])
+  })
+
+  it("gives a cash-on-delivery refund's UTR from its note, trimmed", async () => {
+    const upi: Refund = { ...REFUND, id: "ref_01UPI", note: " AXIS123456789012 " }
+    const { container, notifications } = standIn({
+      payment: paymentRow([upi]),
+      order: cashRow(),
+    })
+
+    await notifyRefunds(container, PAYMENT_ID)
+
+    expect(notifications).toEqual([
+      refundEmail(upi, { payment_method: "cod", utr: "AXIS123456789012" }),
+    ])
+  })
+
+  it("sends nothing for a cash refund still pending, whose note the cash provider hasn't checked", async () => {
+    const pending: Refund = { ...REFUND, id: "ref_01UPI", note: "asha@okaxis", status: "pending" }
+    const { container, notifications, warnings } = standIn({
+      payment: paymentRow([pending]),
+      order: cashRow(),
+    })
+
+    await notifyRefunds(container, PAYMENT_ID)
+
+    expect(notifications).toEqual([])
+    expect(warnings).toEqual([])
+  })
+
+  it("writes to the account's own email and greets its first name, or none, whatever the order's email says", async () => {
+    const priya = standIn({
+      order: orderRow({
+        email: "someone-else@example.com",
+        customer: { email: "priya@example.com", first_name: "Priya", has_account: true },
+      }),
+    })
+    await notifyRefunds(priya.container, PAYMENT_ID)
+    expect(priya.notifications).toEqual([
+      refundEmail(REFUND, { to: "priya@example.com", first_name: "Priya" }),
+    ])
+
+    const nameless = standIn({ order: orderRow({ customer: { ...ACCOUNT, first_name: null } }) })
+    await notifyRefunds(nameless.container, PAYMENT_ID)
+    expect(nameless.notifications).toEqual([refundEmail(REFUND, { first_name: "" })])
+  })
+
+  it("leaves a cancelled order's refunds to the cancelled email, and sends nothing for an order with notifications off or a payment with no refund", async () => {
+    for (const given of [
+      { order: cancelledRow() },
+      { order: orderRow({ no_notification: true }) },
+      { payment: paymentRow([]) },
+    ]) {
+      const { container, notifications, warnings } = standIn(given)
+
+      await notifyRefunds(container, PAYMENT_ID)
+
+      expect(notifications).toEqual([])
+      expect(warnings).toEqual([])
+    }
+  })
+
+  it.each([
+    ["a payment that has gone", { payment: null }],
+    ["a payment of no order", { payment: { ...paymentRow(), payment_collection: null } }],
+    ["an order that has gone", { order: null }],
+  ])("sends nothing for %s, and says so with the payment's id", async (_case, given) => {
+    const { container, notifications, warnings } = standIn(given)
+
+    await notifyRefunds(container, PAYMENT_ID)
+
+    expect(notifications).toEqual([])
+    expect(warnings).toEqual([
+      `refund email skipped: no order for the payment payment_id=${PAYMENT_ID}`,
+    ])
+  })
+
+  it("sends nothing for an order no account placed, and says so in a warning", async () => {
+    for (const customer of [null, { ...ACCOUNT, has_account: false }]) {
+      const { container, notifications, warnings } = standIn({ order: orderRow({ customer }) })
+
+      await notifyRefunds(container, PAYMENT_ID)
+
+      expect(notifications).toEqual([])
+      expect(warnings).toEqual([
+        `refund email skipped: no account on the order order_id=${ORDER_ID} payment_id=${PAYMENT_ID}`,
+      ])
+    }
+  })
+
+  it("throws a failed send", async () => {
+    const { container } = standIn({ failing: ["refund-initiated"] })
+
+    await expect(notifyRefunds(container, PAYMENT_ID)).rejects.toThrow(
+      "send_failed template=refund-initiated"
+    )
+  })
+})
+
 describe("the order notifications subscriber", () => {
   it("sends the order's emails on order.placed, by the id the event carries", async () => {
     const { container, notifications } = standIn()
@@ -447,5 +741,33 @@ describe("the shipped email's subscriber", () => {
 
     await shipped(false)
     expect(notifications).toEqual([shippedEmail()])
+  })
+})
+
+describe("the cancelled email's subscriber", () => {
+  it("sends the cancelled email on order.canceled, by the order's id the event carries", async () => {
+    const { container, notifications } = standIn({ order: cancelledRow() })
+
+    expect(cancelledConfig.event).toBe("order.canceled")
+    await cancelledSubscriber({
+      event: { name: "order.canceled", data: { id: ORDER_ID } },
+      container,
+    } as Parameters<typeof cancelledSubscriber>[0])
+
+    expect(notifications).toEqual([cancelledEmail()])
+  })
+})
+
+describe("the refund email's subscriber", () => {
+  it("sends the refund emails on payment.refunded, by the payment's id the event carries", async () => {
+    const { container, notifications } = standIn()
+
+    expect(refundConfig.event).toBe("payment.refunded")
+    await refundSubscriber({
+      event: { name: "payment.refunded", data: { id: PAYMENT_ID } },
+      container,
+    } as Parameters<typeof refundSubscriber>[0])
+
+    expect(notifications).toEqual([refundEmail()])
   })
 })
