@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 
 import {
   OrderDocumentKind,
-  // @ts-expect-error slice 67: a credit note is named by its number, and credit notes come with it
   OrderDocumentQuery,
   OrderOperationsResponse,
   SHIPMENT_STAGES,
@@ -17,7 +16,7 @@ describe("OrderDocumentKind", () => {
 })
 
 describe("OrderDocumentQuery", () => {
-  it.skip("slice 67: names one of an order's documents by its number, trimmed, or none for the latest", () => {
+  it("names one of an order's documents by its number, trimmed, or none for the latest", () => {
     expect(OrderDocumentQuery.parse({ number: " AKCN/26-27/00007 " })).toEqual({
       number: "AKCN/26-27/00007",
     })
