@@ -7,12 +7,13 @@ import { DeliveryPromise } from "./days"
 import { PaiseAmount } from "./paise"
 
 // The order view: GET /store/customers/me/orders/:id answers it to the order's own customer, and
-// the order's page renders it (ADR 0101). The order link (slice 68) will answer the same view
-// behind its token. It holds what the page shows: the order's number, its pieces, the address, how
-// it was paid and, for cash on delivery, when the operator recorded the buyer's phone confirmation,
-// the sums, the delivery promise frozen on the order, the timeline's steps, the parcel and the
-// invoice once they exist, and each refund with the day it started. The backend answers the
-// promise, the confirmation, the parcel and the invoice as nothing until the slices that make them.
+// the order's page renders it (ADR 0101). GET /store/order-links/:token answers the same view
+// behind an order link's token (ADR 0145). It holds what the page shows: the order's number, its
+// pieces, the address, how it was paid and, for cash on delivery, when the operator recorded the
+// buyer's phone confirmation, the sums, the delivery promise frozen on the order, the timeline's
+// steps, the parcel and the invoice once they exist, and each refund with the day it started. The
+// backend answers the promise, the confirmation, the parcel and the invoice as nothing until the
+// slices that make them.
 
 const OrderViewItem = z.object({
   title: z.string(),
