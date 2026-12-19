@@ -343,3 +343,11 @@ _Avoid_: Build (that is `next build` or `medusa build` inside it), container whe
 **Edge**:
 Caddy, in front of the storefront and the backend: it answers the store's four hostnames, sends each request to the app that serves it or refuses it, drops the headers a caller could forge, and keeps the access log (`deploy/Caddyfile`, ADR 0146). On the server, Cloudflare stands in front of it.
 _Avoid_: Proxy alone, load balancer (there is one of each app), firewall
+
+**Server**:
+The one Ubuntu machine in Mumbai that runs the store, set up from `deploy/host` (ADR 0147). The operator logs in to it as `ops`, and `deploy` runs the store on it.
+_Avoid_: VPS; host, which is the company that rents it to the store; server when the backend is meant
+
+**Tunnel**:
+The connection cloudflared on the server opens to Cloudflare, through which every request for the store's hostnames comes in, so the server opens no web port: `artisankatha-production` (`deploy/host/etc/cloudflared/config.yml`, ADR 0147).
+_Avoid_: Proxy, VPN
