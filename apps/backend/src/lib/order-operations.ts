@@ -24,6 +24,7 @@ import {
   type ParcelShipmentRow,
   type VariantMeasures,
 } from "../modules/logistics/shipping"
+import { lastStatusOf } from "../modules/logistics/tracking"
 import { razorpayAccount } from "../modules/razorpay/account"
 import { readRecordedPayment } from "../modules/razorpay/payments"
 import { iso, isoOrNull } from "./dates"
@@ -33,11 +34,11 @@ import { paymentMethodOf, paymentRows } from "./order-view"
 // that GET and POST /admin/orders/:id/shipments answer: when it was cancelled, how it was paid and
 // refunded, each refund as Razorpay holds it now, the delivery promise, the phone confirmation, the
 // invoice, the current shipment's stage while its steps are unfinished and then its fulfilment's
-// label, AWB and dates, what Create shipment would do, the parcel summed from the variants, and
-// whether the consignment waits for an e-way bill. It belongs to no module, as the order view
-// doesn't: one Query read of the order and one of its shipments, its invoice through the invoicing
-// module (ADR 0140), and one read of Razorpay for each refunded Razorpay payment. Credit notes come
-// with slice 67 and the courier's scans with slice 66: until then it answers none.
+// label, AWB and dates, the courier's last status (ADR 0143), what Create shipment would do, the
+// parcel summed from the variants, and whether the consignment waits for an e-way bill. It belongs
+// to no module, as the order view doesn't: one Query read of the order and one of its shipments,
+// its invoice through the invoicing module (ADR 0140), and one read of Razorpay for each refunded
+// Razorpay payment. Credit notes come with slice 67: until then it answers none.
 
 const ORDER_FIELDS = [
   "id",
@@ -134,7 +135,7 @@ export async function readOrderOperations(
           awb: shipment.awb,
           ewaybill_no: shipment.ewaybill_no,
           last_error: shipment.last_error,
-          last_status: null,
+          last_status: lastStatusOf(shipment),
         }
       : null,
     fulfilment: fulfilment

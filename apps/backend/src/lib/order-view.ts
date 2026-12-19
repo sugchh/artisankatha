@@ -27,6 +27,7 @@ import {
   type FulfilmentRow,
   type ParcelShipmentRow,
 } from "../modules/logistics/shipping"
+import { lastStatusOf } from "../modules/logistics/tracking"
 import { iso, isoOrNull } from "./dates"
 
 // The order view (ADR 0101): one read of the order through Query, shaped into the shared view that
@@ -41,10 +42,10 @@ import { iso, isoOrNull } from "./dates"
 // Create shipment's "Confirmed by phone" wrote on the order. The parcel is the one the order's
 // current shipment booked, as the Order operations widget finds it, read from its fulfilment: the
 // AWB and the courier's tracking page from the moment it is booked, and the packed, shipped and
-// delivered days. The courier's last scan comes with the scans (slice 66). The delivery promise is
-// the one the payment attempt froze on the cart, which Medusa copied onto the order with the
-// attempt's id (ADR 0137). The backend's own work, such as the order's emails, reads an order by
-// its id alone, with the account that placed it (ADR 0139).
+// delivered days; and from the shipment row, the courier's last scan (ADR 0143). The delivery
+// promise is the one the payment attempt froze on the cart, which Medusa copied onto the order
+// with the attempt's id (ADR 0137). The backend's own work, such as the order's emails, reads an
+// order by its id alone, with the account that placed it (ADR 0139).
 
 /** What orderAddress reads of one of an order's addresses, for Query. */
 export function addressFields<Prefix extends string>(prefix: Prefix) {
@@ -238,7 +239,7 @@ function viewOf(
   const { charged, refunds } = paymentsOf(order)
   const payment_method = paymentMethodOf(order)
   const meta = readOrderMeta(order.metadata)
-  const fulfilment = parcelOf(shipments, order.fulfillments ?? [])
+  const { shipment, fulfilment } = parcelOf(shipments, order.fulfillments ?? [])
   const awb = fulfilment ? awbOf(fulfilment) : null
   const trackingUrl = fulfilment?.labels?.[0]?.tracking_url ?? null
   const facts: StepFacts = {
@@ -283,7 +284,14 @@ function viewOf(
       shipped_at: isoOrNull(fulfilment?.shipped_at),
       delivered_at: isoOrNull(fulfilment?.delivered_at),
     }),
-    parcel: awb && trackingUrl ? { awb, tracking_url: trackingUrl, last_status: null } : null,
+    parcel:
+      awb && trackingUrl
+        ? {
+            awb,
+            tracking_url: trackingUrl,
+            last_status: shipment ? lastStatusOf(shipment) : null,
+          }
+        : null,
     invoice: invoice
       ? { number: invoice.number, issued_at: iso(invoice.issued_at), status: invoice.status }
       : null,
@@ -382,23 +390,27 @@ type ParcelDates = Readonly<{
 type FulfilmentDates = Pick<FulfilmentRow, "created_at" | "shipped_at" | "delivered_at">
 
 /**
- * The fulfilment of the parcel the buyer follows: the order's current shipment's, as the Order
- * operations widget finds it, while it stands. An order fulfilled on Medusa's manual provider has
- * no shipment, and its parcel is its newest fulfilment the operator hasn't cancelled.
+ * The parcel the buyer follows: the order's current shipment, as the Order operations widget finds
+ * it, and its fulfilment while it stands. An order fulfilled on Medusa's manual provider has no
+ * shipment, and its parcel is its newest fulfilment the operator hasn't cancelled.
  */
 function parcelOf(
   shipments: readonly ParcelShipmentRow[],
   rows: readonly (FulfilmentRow | null)[]
-): FulfilmentRow | null {
+): Readonly<{ shipment: ParcelShipmentRow | null; fulfilment: FulfilmentRow | null }> {
   const fulfilments = rows.flatMap((one) => (one ? [one] : []))
-  if (shipments.length > 0) return currentParcel(shipments, fulfilments).parcelFulfilment
-  return fulfilments
+  if (shipments.length > 0) {
+    const { shipment, parcelFulfilment } = currentParcel(shipments, fulfilments)
+    return { shipment, fulfilment: parcelFulfilment }
+  }
+  const latest = fulfilments
     .filter((one) => !one.canceled_at)
     .reduce<FulfilmentRow | null>(
       (newest, one) =>
         !newest || new Date(one.created_at) > new Date(newest.created_at) ? one : newest,
       null
     )
+  return { shipment: null, fulfilment: latest }
 }
 
 /**

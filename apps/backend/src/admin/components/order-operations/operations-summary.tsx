@@ -18,10 +18,10 @@ import {
 // What the Order operations widget shows of an order (ADR 0141), as Medusa's own sections list a
 // record: how it was paid and refunded, the delivery promise, the phone confirmation, the invoice
 // with its download, and the shipment: its stage and the step that failed while its steps are
-// unfinished, then its Shiprocket order and the fulfilment's AWB, label, tracking link and dates.
-// Only what the order has is listed. A cancelled order says so first, in place of the promise, the
-// phone confirmation and an e-way bill still needed: there is nothing to ship. The credit notes'
-// rows come with them (slice 67), and the courier's last status with the scans (slice 66).
+// unfinished, then its Shiprocket order and the fulfilment's AWB, label, tracking link and dates,
+// and the courier's last status (ADR 0143). Only what the order has is listed. A cancelled order
+// says so first, in place of the promise, the phone confirmation and an e-way bill still needed:
+// there is nothing to ship. The credit notes' rows come with them (slice 67).
 
 type Row = Readonly<{ label: string; value: ReactNode }>
 
@@ -130,6 +130,21 @@ function rowsOf(orderId: string, dto: OrderOperationsDTO): Row[] {
     fulfilment?.shipped_at ? { label: "Shipped", value: whenOf(fulfilment.shipped_at) } : null,
     fulfilment?.delivered_at
       ? { label: "Delivered", value: whenOf(fulfilment.delivered_at) }
+      : null,
+    shipment?.last_status
+      ? {
+          label: "Courier status",
+          value: (
+            <span className="flex flex-col items-start gap-y-1">
+              <Text size="small" leading="compact">
+                {shipment.last_status.label}
+              </Text>
+              <Text size="small" leading="compact" className="text-ui-fg-subtle">
+                {whenOf(shipment.last_status.at)}
+              </Text>
+            </span>
+          ),
+        }
       : null,
   ]
   return rows.filter((row): row is Row => row !== null)
