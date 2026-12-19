@@ -2,6 +2,10 @@ const { MetadataStorage } = require("@medusajs/framework/mikro-orm/core")
 
 MetadataStorage.clear()
 
+// A made-up key for the order link's token, since a developer's .env may hold their own. A suite
+// mints a link's token in the process, under the same key as the booted backend (ADR 0145).
+process.env.ORDER_LINK_SECRET = "made-up-order-link-secret-not-for-production"
+
 // Made-up Razorpay keys. A developer's .env may hold real test keys, and no test may meet those.
 process.env.RAZORPAY_KEY_ID = "rzp_test_notARealKey"
 process.env.RAZORPAY_KEY_SECRET = "not-a-real-secret"

@@ -5,6 +5,8 @@ import type { z } from "@medusajs/framework/zod"
 
 import { config } from "../config/env"
 import { PhotographUrl, type OrderEmailData } from "../modules/email/templates/order-data"
+import { now } from "./clock"
+import { orderEmailToken } from "./order-link"
 import { readOrderRecord, type OrderRecord } from "./order-view"
 import { sendTransactionalEmail } from "./send-email"
 
@@ -13,10 +15,11 @@ import { sendTransactionalEmail } from "./send-email"
 // `no_notification` switch is on. The confirmation goes to the email of the account that placed the
 // order, which Register confirmed with a code, and greets the account's first name: never the
 // order's own email, since Medusa lets a signed-in shopper set a cart's email to anyone's (as ADR
-// 0138's refund email). Its pill opens the order on the account's page until the order's signed
-// link (slice 68). The alert goes to ORDER_ALERT_EMAIL and links to the order in Admin. The two are
-// sent apart, so one that fails never holds back the other. Once both have been tried a failure
-// throws, and when both failed one error names the two, so Medusa's log shows each.
+// 0138's refund email). Its pill is the order's signed link (ADR 0145), minted as the email goes,
+// which opens the order without signing in for 7 days, so each new email brings a fresh one. The
+// alert goes to ORDER_ALERT_EMAIL and links to the order in Admin. The two are sent apart, so one
+// that fails never holds back the other. Once both have been tried a failure throws, and when both
+// failed one error names the two, so Medusa's log shows each.
 //
 // The shipped email (ADR 0143) goes to the same account, greets it and links to the order as the
 // confirmation does, once per fulfilment under `shipped:<fulfilment id>`, so a second Picked up or
@@ -56,7 +59,7 @@ export async function notifyOrderPlaced(
       data: {
         ...data,
         first_name: order.account.first_name,
-        order_url: orderPageUrl(settings.storefrontUrl, order.id),
+        order_url: orderLinkUrl(settings.storefrontUrl, order.id),
       },
       idempotencyKey: `order-confirmed:${order.id}`,
       resource,
@@ -126,7 +129,7 @@ export async function notifyOrderShipped(
       first_name: order.account.first_name,
       awb: label.tracking_number,
       tracking_url: label.tracking_url,
-      order_url: orderPageUrl(config.storefrontUrl, order.id),
+      order_url: orderLinkUrl(config.storefrontUrl, order.id),
     },
     idempotencyKey: `shipped:${fulfillmentId}`,
     resource: { type: "fulfillment", id: fulfillmentId },
@@ -162,7 +165,7 @@ export async function notifyOrderCancelled(
       ...emailData(order),
       first_name: order.account.first_name,
       refund_paise: order.view.refunds.reduce((sum, refund) => sum + refund.amount_paise, 0),
-      order_url: orderPageUrl(config.storefrontUrl, order.id),
+      order_url: orderLinkUrl(config.storefrontUrl, order.id),
     },
     idempotencyKey: `cancelled:${order.id}`,
     resource: { type: "order", id: order.id },
@@ -227,7 +230,7 @@ export async function notifyRefunds(container: MedusaContainer, paymentId: strin
         amount_paise: toPaise(Number(refund.amount)),
         payment_method: view.payment_method,
         utr: view.payment_method === "cod" ? refund.note?.trim() || null : null,
-        order_url: orderPageUrl(config.storefrontUrl, order.id),
+        order_url: orderLinkUrl(config.storefrontUrl, order.id),
       },
       idempotencyKey: `refund:${refund.id}`,
       resource: { type: "refund", id: refund.id },
@@ -236,11 +239,11 @@ export async function notifyRefunds(container: MedusaContainer, paymentId: strin
 }
 
 /**
- * The order on the account's page, which every order email links to until the order's signed link
- * (slice 68): "<STOREFRONT_URL>/account/orders/<order id>".
+ * The order's signed link that every email to the shopper carries (ADR 0145), with a token minted
+ * now that opens the order for 7 days: "<STOREFRONT_URL>/order/<token>".
  */
-function orderPageUrl(storefrontUrl: string, orderId: string): string {
-  return new URL(`/account/orders/${orderId}`, storefrontUrl).href
+function orderLinkUrl(storefrontUrl: string, orderId: string): string {
+  return new URL(`/order/${orderEmailToken(orderId, now())}`, storefrontUrl).href
 }
 
 /** A page of Admin from its address, which may end in a slash: "<ADMIN_URL>/orders/<order id>". */

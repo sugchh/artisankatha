@@ -5,12 +5,13 @@ import { Text } from "react-email"
 import { UTR } from "../../cod/service"
 import type { EmailTemplate } from "."
 import { WebUrl } from "./order-data"
-import { Action } from "./order-parts"
+import { EmailOrderLink } from "./order-parts"
 import { paragraph } from "./parts"
 
 // The refund email (ADR 0144): one for each refund the operator makes of an order's payment in
 // Admin. It has no panel: a refund may be for some of the order's pieces, and the email names only
-// its amount.
+// its amount. Its pill is the order's signed link, which opens the order without signing in for 7
+// days and says so under it (ADR 0145).
 
 const Refund = {
   display_id: z.number().int().positive(),
@@ -62,7 +63,7 @@ export const refundInitiated: EmailTemplate<Data> = {
       body: (
         <>
           <Text style={paragraph}>{lead}</Text>
-          <Action href={data.order_url}>See your order</Action>
+          <EmailOrderLink href={data.order_url} />
         </>
       ),
     }

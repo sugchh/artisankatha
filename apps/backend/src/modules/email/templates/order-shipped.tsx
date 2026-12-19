@@ -1,6 +1,6 @@
 import { PAYMENT_METHOD_NAMES, formatDayWithWeekday, formatINR } from "@artisankatha/shared"
 import { z } from "@medusajs/framework/zod"
-import { Link, Text } from "react-email"
+import { Text } from "react-email"
 
 import type { EmailTemplate } from "."
 import { ShopperOrderEmailData, WebUrl } from "./order-data"
@@ -8,15 +8,17 @@ import {
   Action,
   EmailAddress,
   EmailItems,
+  EmailOrderLink,
   Panel,
   Subheading,
   orderSummary,
   shouldReachYou,
 } from "./order-parts"
-import { linkStyle, paragraph } from "./parts"
+import { paragraph } from "./parts"
 
-// The shipped email (ADR 0143), laid out as DESIGN.md's order emails are. The signed link that
-// opens the order without signing in comes with slice 68.
+// The shipped email (ADR 0143), laid out as DESIGN.md's order emails are. Its pill is the courier's
+// tracking page, so the order's signed link (ADR 0145), which opens the order without signing in
+// for 7 days, is a neem link at 700 before it, with the days under it.
 
 const Data = ShopperOrderEmailData.extend({ awb: z.string().min(1), tracking_url: WebUrl })
 
@@ -67,11 +69,7 @@ export const orderShipped: EmailTemplate<Data> = {
           Your tax invoice is on your order page, along with how the order is getting on. To return
           something after it arrives, reply to this email.
         </Text>
-        <Text style={paragraph}>
-          <Link href={data.order_url} style={linkStyle}>
-            See your order
-          </Link>
-        </Text>
+        <EmailOrderLink href={data.order_url} pill={false} />
         <Action href={data.tracking_url}>Track your parcel</Action>
       </>
     ),

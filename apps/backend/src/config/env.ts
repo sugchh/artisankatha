@@ -130,6 +130,9 @@ const Shape = z.object({
   // The key the emailed code is kept under as an HMAC, so a copy of the database can't be read
   // for a live code (ADR 0130).
   OTP_HASH_SECRET: z.string().optional(),
+  // The key the order link's token is signed under, so only the store can mint a link that opens
+  // an order (ADR 0145).
+  ORDER_LINK_SECRET: z.string().optional(),
   RAZORPAY_KEY_ID: z
     .string()
     .regex(/^rzp_(test|live)_[A-Za-z0-9]+$/, "a Razorpay key id (rzp_test_… or rzp_live_…)")
@@ -207,6 +210,8 @@ type RuntimeConfig = Readonly<{
   revalidateSecret: string
   /** The key Register's emailed code is kept under, as an HMAC (ADR 0130). */
   otpHashSecret: string
+  /** The key the order link's token is signed under (ADR 0145). */
+  orderLinkSecret: string
   /** Absent: the store takes cash only (ADR 0010). */
   razorpay: RazorpaySettings | undefined
   /**
@@ -282,13 +287,15 @@ export type BackendConfig = Readonly<{ phase: "build"; appEnv: AppEnv }> | Runti
 
 // The store makes these itself: Medusa signs its tokens and cookies with the first two, the
 // storefront asks for the third (ADR 0050), the emailed code is kept under the fourth (ADR 0130),
-// and the courier's webhook carries the fifth, which Shiprocket's group may leave unset (ADR 0143).
+// the courier's webhook carries the fifth, which Shiprocket's group may leave unset (ADR 0143),
+// and the order link's token is signed under the sixth (ADR 0145).
 const OWN_SECRETS = [
   "JWT_SECRET",
   "COOKIE_SECRET",
   "REVALIDATE_SECRET",
   "OTP_HASH_SECRET",
   "SHIPROCKET_WEBHOOK_TOKEN",
+  "ORDER_LINK_SECRET",
 ] as const
 // Any secret, the store's own or an outside service's, is refused when it is a placeholder.
 const SECRETS = [
@@ -351,6 +358,7 @@ export function parseBackendEnv(source: EnvSource, phase: Phase): BackendConfig 
     storefrontInternalUrl: required("STOREFRONT_INTERNAL_URL"),
     revalidateSecret: required("REVALIDATE_SECRET"),
     otpHashSecret: required("OTP_HASH_SECRET"),
+    orderLinkSecret: required("ORDER_LINK_SECRET"),
     razorpay: razorpayKeys(values, appEnv, violations),
     shiprocket: shiprocketUser(values, violations),
     s3: s3Settings(values, appEnv, violations),

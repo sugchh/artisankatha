@@ -4,12 +4,13 @@ import { Text } from "react-email"
 
 import type { EmailTemplate } from "."
 import { ShopperOrderEmailData } from "./order-data"
-import { Action, EmailItems, Panel } from "./order-parts"
+import { EmailItems, EmailOrderLink, Panel } from "./order-parts"
 import { paragraph } from "./parts"
 
 // The cancelled email (ADR 0144), laid out as DESIGN.md's order emails are: what was paid goes
 // back, or there is nothing to pay, and the pieces that won't be sent sit in the khadi panel. Its
-// pill opens the order on the account's page until the order's signed link (slice 68).
+// pill is the order's signed link, which opens the order without signing in for 7 days and says so
+// under it (ADR 0145).
 
 const Data = ShopperOrderEmailData.extend({
   /**
@@ -49,7 +50,7 @@ export const orderCancelled: EmailTemplate<Data> = {
           <Panel>
             <EmailItems items={data.items} />
           </Panel>
-          <Action href={data.order_url}>See your order</Action>
+          <EmailOrderLink href={data.order_url} />
         </>
       ),
     }

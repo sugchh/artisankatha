@@ -1,7 +1,10 @@
 import {
   PAYMENT_PROVIDERS,
   PAYMENT_PROVIDER_IDS,
+  WhatsIncludedV1,
+  includedSentences,
   istDate,
+  optionLine,
   orderTotals,
   paise,
   readOrderMeta,
@@ -9,6 +12,7 @@ import {
   type AddressLike,
   type OrderStage,
   type OrderViewDTO,
+  type OrderViewItemDTO,
   type OrderViewStepDTO,
   type Paise,
   type PaymentProvider,
@@ -36,9 +40,11 @@ import { iso, isoOrNull } from "./dates"
 // answer in one call, and then its invoice from the invoicing module (ADR 0140) and its shipments,
 // the logistics module's rows, through Query (ADR 0141). A page of the account's orders is one read
 // too, and one more each for their invoices and their shipments, each order shaped the same way, so
-// its card and its page say the same about it (ADR 0136). The lines' facts as a piece's listing
-// holds them (what is included, the photograph's words, made to order) come with the piece's facts
-// (slices 28 to 32), and until then the view says none. The phone confirmation is the instant
+// its card and its page say the same about it (ADR 0136). Each line follows its piece and its
+// variant through Medusa's links in the same read, as the invoice does, for what the order's pages
+// and emails say beside its title (ADR 0145): the option the bag named it by, what is included, made
+// to order, and whether it may come back, from the piece's facts as they stand now. A piece whose
+// facts are gone says none of them, and may come back. The phone confirmation is the instant
 // Create shipment's "Confirmed by phone" wrote on the order. The parcel is the one the order's
 // current shipment booked, as the Order operations widget finds it, read from its fulfilment: the
 // AWB and the courier's tracking page from the moment it is booked, and the packed, shipped and
@@ -79,6 +85,14 @@ const ORDER_FIELDS = [
   "items.unit_price",
   "items.total",
   "items.thumbnail",
+  "items.product.variants.id",
+  "items.product.product_details.whats_included",
+  "items.product.product_details.is_assorted",
+  "items.product.product_details.assorted_note",
+  "items.product.product_details.stock_nature",
+  "items.product.product_details.returnable",
+  "items.variant.options.value",
+  "items.variant.options.option.title",
   ...addressFields("shipping_address"),
   "payment_collections.payments.provider_id",
   "payment_collections.payments.amount",
@@ -104,6 +118,27 @@ type OrderViewRow = Readonly<{ id: string; order: OrderViewDTO }>
 export async function readOrderViews(
   scope: MedusaContainer,
   filters: OrderViewFilters,
+  page?: OrderViewPage
+): Promise<Readonly<{ orders: OrderViewRow[]; count: number }>> {
+  return readViews(scope, filters, page)
+}
+
+/**
+ * The order an order link's token names, as its view, or null when there is none (ADR 0145). The
+ * token alone opens the order, so this is the one read of an order by its id without its customer.
+ */
+export async function readLinkedOrderView(
+  scope: MedusaContainer,
+  orderId: string
+): Promise<OrderViewDTO | null> {
+  const { orders } = await readViews(scope, { id: orderId })
+  return orders[0]?.order ?? null
+}
+
+/** The orders these filters name, as readOrderViews answers them, a customer named or not. */
+async function readViews(
+  scope: MedusaContainer,
+  filters: Readonly<{ customer_id?: string; id?: string }>,
   page?: OrderViewPage
 ): Promise<Readonly<{ orders: OrderViewRow[]; count: number }>> {
   const query = scope.resolve(ContainerRegistrationKeys.QUERY)
@@ -183,7 +218,8 @@ type RecordRow = OrderRow &
 /**
  * The order an id names, for the backend's own work alone: its view, its switch for emails, and the
  * account that placed it, a customer with an account, never a guest's record. Null when there is no
- * such order. A route reads an order with readOrderView, which names its customer too.
+ * such order. A route reads an order with readOrderView, or with readLinkedOrderView behind an order
+ * link's token.
  */
 export async function readOrderRecord(
   scope: MedusaContainer,
@@ -257,20 +293,20 @@ function viewOf(
       .flatMap((item) => (item ? [item] : []))
       .map((item) => {
         const title = item.product_title ?? item.title
+        const facts = lineFacts(item)
         return {
           title,
-          option: null,
+          option: facts.option,
           handle: item.product_handle ?? null,
           // Query hands an order line's quantity and amounts as Medusa's BigNumber.
           quantity: Number(item.quantity),
           unit_paise: toPaise(Number(item.unit_price)),
           total_paise: toPaise(Number(item.total)),
-          // The title beside the photograph names the piece, so a screen reader passes it by until
-          // an order's lines read the piece's facts, with the account's orders (slice 56).
+          // The title beside the photograph names the piece, so a screen reader passes it by.
           image: item.thumbnail ? { url: item.thumbnail, alt: "" } : null,
-          included: [],
-          made_to_order: false,
-          returnable: true,
+          included: facts.included,
+          made_to_order: facts.made_to_order,
+          returnable: facts.returnable,
         }
       }),
     address: orderAddress(address),
@@ -299,7 +335,7 @@ function viewOf(
   }
 }
 
-/** An order line as ORDER_FIELDS reads it. */
+/** An order line as ORDER_FIELDS reads it, with its piece and its variant through their links. */
 type LineRow = Readonly<{
   title: string
   product_title?: string | null
@@ -308,7 +344,62 @@ type LineRow = Readonly<{
   unit_price: unknown
   total: unknown
   thumbnail?: string | null
+  product?: Readonly<{
+    variants?: readonly unknown[] | null
+    product_details?: DetailsRow | null
+  }> | null
+  variant?: Readonly<{
+    options?:
+      | readonly (Readonly<{
+          value: string
+          option?: Readonly<{ title: string }> | null
+        }> | null)[]
+      | null
+  }> | null
 }>
+
+/** The facts of a piece that its order lines say, as ORDER_FIELDS reads them. */
+type DetailsRow = Readonly<{
+  whats_included?: unknown
+  is_assorted?: boolean | null
+  assorted_note?: string | null
+  stock_nature?: string | null
+  returnable?: boolean | null
+}>
+
+/**
+ * What a line says beside its title, from its piece's facts and its variant as they stand: the
+ * option, as the bag names a line ("Blouse piece: Included", none for a piece of one variant), what
+ * is included, a sentence each, whether it is made to order, and whether it may come back, which a
+ * made-to-order piece never may. A piece without facts says none of them, and may come back.
+ */
+export function lineFacts(
+  item: Pick<LineRow, "product" | "variant">
+): Pick<OrderViewItemDTO, "option" | "included" | "made_to_order" | "returnable"> {
+  const details = item.product?.product_details ?? null
+  const whatsIncluded = WhatsIncludedV1.safeParse(details?.whats_included)
+  const madeToOrder = details?.stock_nature === "made_to_order"
+  return {
+    option: optionLine(
+      { variants: item.product?.variants ?? [] },
+      {
+        options: (item.variant?.options ?? []).flatMap((value) =>
+          value?.option ? [{ title: value.option.title, value: value.value }] : []
+        ),
+      }
+    ),
+    included:
+      details && whatsIncluded.success
+        ? includedSentences({
+            whats_included: whatsIncluded.data,
+            is_assorted: details.is_assorted === true,
+            assorted_note: details.assorted_note ?? null,
+          })
+        : [],
+    made_to_order: madeToOrder,
+    returnable: !madeToOrder && details?.returnable !== false,
+  }
+}
 
 /** The order as ORDER_FIELDS reads it: Query answers it untyped, so the view names what it reads. */
 type OrderRow = PaymentRows &
