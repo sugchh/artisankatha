@@ -1,0 +1,89 @@
+# The Mac's differences (ADR 0146), layered on the production file, so the Mac runs the same
+# services, images and edge before the VPS does. Run every command from the repo's root with both
+# files; Compose then reads deploy/.env, which holds the Mac's values (deploy/.env.example):
+#   docker compose -f deploy/compose.prod.yml -f deploy/compose.mac.yml run --rm migrate
+#   docker compose -f deploy/compose.prod.yml -f deploy/compose.mac.yml run --rm seed
+#   docker compose -f deploy/compose.prod.yml -f deploy/compose.mac.yml up -d --wait
+# The store then answers on http://localhost:8080, Admin on http://admin.localhost:8080/app. It
+# runs as APP_ENV=test, with your development accounts' keys and no fakes: the same backend image
+# as production, and a storefront image built here with the Mac's public values, which is never
+# pushed.
+name: artisankatha-mac
+
+# The Mac has no journald, so every service logs to Docker's own local driver.
+x-mac: &mac
+  logging:
+    driver: local
+
+# The backend's settings that differ on the Mac: APP_ENV, and the addresses a browser opens, all on
+# port 8080 (Google's callback, http://localhost:8080/login/google/callback, is registered there).
+x-mac-backend: &mac-backend
+  <<: *mac
+  environment:
+    APP_ENV: test
+    STOREFRONT_URL: http://localhost:8080
+    ADMIN_URL: http://admin.localhost:8080/app
+    STORE_CORS: http://localhost:8080
+    ADMIN_CORS: http://admin.localhost:8080
+    AUTH_CORS: http://admin.localhost:8080
+
+services:
+  postgres:
+    <<: *mac
+
+  redis:
+    <<: *mac
+
+  backend:
+    <<: *mac-backend
+
+  migrate:
+    <<: *mac-backend
+
+  # The demo store, as tests/e2e/stack/backend.sh makes it: setup-store, the seed and its preview,
+  # once the migrate one-shot has run. The seed's folder is mounted read-only, since the image never
+  # holds demo data. The profile keeps `up` from ever starting it; !override keeps migrate's own
+  # profile off it, which `extends` would add. setup-store prints the storefront's publishable
+  # key, which goes into deploy/.env as MEDUSA_PUBLISHABLE_KEY.
+  seed:
+    extends:
+      file: compose.prod.yml
+      service: migrate
+    <<: *mac-backend
+    profiles: !override [seed]
+    command:
+      - sh
+      - -c
+      - >-
+        npx --no-install medusa exec ./src/scripts/setup-store.js
+        && npx --no-install medusa exec ./src/scripts/seed.js
+        && npx --no-install medusa exec ./src/scripts/seed-preview.js
+    volumes:
+      - ../apps/backend/seed:/app/apps/backend/seed:ro
+
+  storefront:
+    <<: *mac
+    # Built here from this commit, with the Mac's public values, and tagged with no registry's
+    # name, so it is never pulled or pushed: `up` builds it when this git SHA has none.
+    image: artisankatha-storefront:mac-${IMAGE_TAG:?set IMAGE_TAG to the git SHA to run}
+    pull_policy: never
+    build:
+      context: ..
+      dockerfile: apps/storefront/Dockerfile
+      args:
+        GIT_SHA: ${IMAGE_TAG}
+        NEXT_PUBLIC_SITE_URL: http://localhost:8080
+        # Your R2 bucket's public address, and your Turnstile widget's site key, from deploy/.env.
+        NEXT_PUBLIC_MEDIA_URL:
+        NEXT_PUBLIC_TURNSTILE_SITE_KEY:
+    environment:
+      APP_ENV: test
+
+  caddy:
+    <<: *mac
+    environment:
+      STOREFRONT_HOST: localhost
+      STOREFRONT_ORIGIN: http://localhost:8080
+      WWW_HOST: www.localhost
+      API_HOST: api.localhost
+      ADMIN_HOST: admin.localhost

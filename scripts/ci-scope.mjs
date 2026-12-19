@@ -10,11 +10,20 @@ import { fileURLToPath } from "node:url"
 const isDocs = (file) =>
   file.startsWith("docs/") || /^(\.claude\/.*|\.github\/.*|[^/]*)\.md$/.test(file)
 
+// What only Docker reads: the production project's files and each app's Dockerfile with its ignore
+// file (ADR 0146). No slow step builds an image or starts that project, and the deploy files' own
+// test runs in npm run check. A step that starts them, as slice 81's stack will, moves them out.
+const DOCKER_ONLY = [/^deploy\//, /^apps\/[^/]+\/Dockerfile(\.dockerignore)?$/]
+const isQuickOnly = (file) => isDocs(file) || DOCKER_ONLY.some((place) => place.test(file))
+
 // Not tests/e2e/stack/: the speed budget starts its stack from there (tests/lhci/stack.sh).
 const SPEED_SAFE = [/^tests\/e2e\/(?!stack\/)/, /^tests\/fakes\//, /^scripts\//, /^\.claude\//]
-const isSpeedSafe = (file) => isDocs(file) || SPEED_SAFE.some((place) => place.test(file))
+const isSpeedSafe = (file) => isQuickOnly(file) || SPEED_SAFE.some((place) => place.test(file))
 
-/** The three scopes, each wider than the one before: what it runs, and what the log says. */
+/**
+ * The three scopes, each wider than the one before: what it runs, and what the log says. `docs` is
+ * docs and the files only Docker reads.
+ */
 export const SCOPES = {
   docs: {
     tests: false,
@@ -28,7 +37,7 @@ export const SCOPES = {
 /** The narrowest scope that holds every changed file. No file at all runs every step. */
 export function scopeOf(files) {
   if (files.length === 0) return "every"
-  if (files.every(isDocs)) return "docs"
+  if (files.every(isQuickOnly)) return "docs"
   if (files.every(isSpeedSafe)) return "noPage"
   return "every"
 }
