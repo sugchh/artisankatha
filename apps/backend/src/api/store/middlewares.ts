@@ -25,7 +25,12 @@ import {
 import { refusePaymentsWhilePaused } from "../../lib/ordering"
 import { refuseTokensBeforeReset } from "../../lib/password"
 import { refuseOthersOrders } from "../../lib/orders"
-import { rateLimitByCustomer, rateLimitByIp, rateLimitByPathId } from "../../lib/rate-limit"
+import {
+  rateLimitByCustomer,
+  rateLimitByIp,
+  rateLimitByLinkedOrder,
+  rateLimitByPathId,
+} from "../../lib/rate-limit"
 import { refuseUnservedPins } from "../../lib/serviceability"
 import { requireCashSessionTurnstile, requireCodTurnstile } from "../../lib/turnstile"
 
@@ -56,7 +61,8 @@ import { requireCashSessionTurnstile, requireCodTurnstile } from "../../lib/turn
 // address's metadata, which holds the landmark, so they allow the shared list (ADR 0136). The
 // account's page of orders checks its query against the shared schema, and Connect Google its body,
 // after the shopper's address counts the press. An invoice's download counts each customer's
-// downloads, since each renders the PDF again (ADR 0140).
+// downloads, since each renders the PDF again (ADR 0140), and the order link's counts the order its
+// token names (ADR 0145).
 export const storeMiddlewares: MiddlewareRoute[] = [
   { matcher: "/store", middlewares: [refuseTokensBeforeReset] },
   { matcher: "/store/carts", middlewares: [allowFields([...STORE_FIELDS.carts])] },
@@ -84,6 +90,11 @@ export const storeMiddlewares: MiddlewareRoute[] = [
     matcher: "/store/customers/me/orders/:id/invoice",
     method: ["GET"],
     middlewares: [rateLimitByCustomer("invoice_download:customer")],
+  },
+  {
+    matcher: "/store/order-links/:token/invoice",
+    method: ["GET"],
+    middlewares: [rateLimitByLinkedOrder("invoice_download:order")],
   },
   {
     matcher: "/store/customers/me/google",
