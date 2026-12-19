@@ -16,11 +16,13 @@ export RAZORPAY_API_BASE_URL="$FAKES/razorpay"
 export RAZORPAY_KEY_ID=rzp_test_Fake
 export RAZORPAY_KEY_SECRET=fake-key-secret-not-for-production
 export RAZORPAY_WEBHOOK_SECRET=fake-webhook-secret-not-for-production
-# Shiprocket is the fake at FAKES too, with an API user of its own: no test reaches Shiprocket, and
-# the fake answers by the delivery PIN code. Production refuses the address and the password.
+# Shiprocket is the fake at FAKES too, with an API user and a webhook token of its own: no test
+# reaches Shiprocket, and the fake answers by the delivery PIN code. A courier event a test posts
+# carries the token (ADR 0143). Production refuses the address, the password and the token.
 export SHIPROCKET_API_BASE_URL="$FAKES/shiprocket"
 export SHIPROCKET_EMAIL=api-user@example.com
 export SHIPROCKET_PASSWORD=fake-password-not-for-production
+export SHIPROCKET_WEBHOOK_TOKEN=fake-shiprocket-courier-token-not-for-production
 # SES is the fake at FAKES too, with a key of its own, whatever your .env holds: no test sends a real
 # email (ADR 0127). Production refuses the address and the marked secret.
 export SES_API_BASE_URL="$FAKES/ses"
