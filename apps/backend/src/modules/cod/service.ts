@@ -36,7 +36,7 @@ import {
 // reference, the UTR, and nothing else. There is no webhook.
 
 /** A UPI transfer's reference: 12 to 22 letters and digits. */
-const UTR = /^[A-Za-z0-9]{12,22}$/
+export const UTR = /^[A-Za-z0-9]{12,22}$/
 
 /** The one record the provider reads: a refund's note, through the payment module's refund service. */
 type RefundReader = {

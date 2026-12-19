@@ -1,9 +1,11 @@
 import {
+  CREDIT_NOTE_REASON_NAMES,
   EWAY_BILL_THRESHOLD_PAISE,
   ShipmentBody,
   formatDay,
   formatFullDate,
   formatINR,
+  formatINRWithPaise,
   formatISTClock,
   istDate,
   type OrderOperationsDTO,
@@ -13,10 +15,10 @@ import {
 import type { HttpTypes } from "@medusajs/framework/types"
 
 // The Order operations widget's words and its Create shipment form (ADR 0141): what each shipment
-// stage reads as, a cancelled order's line, what the widget reads the order again on, the parcel
-// fields the dialog opens with, and the body it posts. The rules stay with the shared
-// `ShipmentBody` and the route: the form reads the schema before a press only to name, in the
-// dialog's words, what the route would refuse.
+// stage reads as, a cancelled order's line, a credit note's line and each document's download
+// (ADR 0144), what the widget reads the order again on, the parcel fields the dialog opens with,
+// and the body it posts. The rules stay with the shared `ShipmentBody` and the route: the form
+// reads the schema before a press only to name, in the dialog's words, what the route would refuse.
 
 /** Where a shipment stands, as the operator reads it. */
 export const STAGE_LABELS: Record<ShipmentStage, string> = {
@@ -92,6 +94,28 @@ export function cancelledLineOf(dto: OrderOperationsDTO): string | null {
   return dto.cancelled_at
     ? `This order was cancelled on ${formatDay(istDate(new Date(dto.cancelled_at)))}, so there's nothing to ship.`
     : null
+}
+
+/**
+ * A credit note's line, as the operator reads it: why it was issued, and what it takes back, with
+ * its paise as the note's PDF writes it, so the two match at a glance.
+ */
+export function creditNoteLineOf(note: OrderOperationsDTO["credit_notes"][number]): string {
+  return `${CREDIT_NOTE_REASON_NAMES[note.reason]}, ${formatINRWithPaise(note.total_paise)}`
+}
+
+/**
+ * Where the widget downloads one of the order's documents: its invoice, or a credit note named by
+ * its number, since an order may have several.
+ */
+export function documentHref(
+  orderId: string,
+  document: Readonly<{ kind: "invoice" } | { kind: "credit_note"; number: string }>
+): string {
+  const path = `/admin/orders/${orderId}/documents/${document.kind}`
+  return document.kind === "credit_note"
+    ? `${path}?number=${encodeURIComponent(document.number)}`
+    : path
 }
 
 export const PARCEL_FIELDS = ["weight_g", "length_cm", "width_cm", "height_cm"] as const

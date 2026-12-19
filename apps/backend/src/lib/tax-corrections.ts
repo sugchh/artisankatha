@@ -1,0 +1,281 @@
+import { toPaise } from "@artisankatha/shared"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+
+import { INVOICING_MODULE } from "../modules/invoicing"
+import {
+  taxCorrections,
+  type TaxCorrection,
+  type TaxFacts,
+  type TaxTrigger,
+} from "../modules/invoicing/corrections"
+import { readOrderCreditNotes, readOrderInvoices } from "../modules/invoicing/document"
+import type InvoicingModuleService from "../modules/invoicing/service"
+import { cancelInvoiceWorkflow } from "../workflows/invoicing/cancel-invoice"
+import { issueCreditNoteWorkflow } from "../workflows/invoicing/issue-credit-note"
+import { causeOf } from "./errors"
+import { paymentRows } from "./order-view"
+
+// The invoice-credit-note subscriber's work, and the tax-corrections script's (ADR 0144): the order
+// read as the rule needs it, the rule applied (modules/invoicing/corrections.ts), and each
+// correction it asks for run as its workflow: the invoice cancelled, or a credit note issued for a
+// refund, a return or a cancellation. All of it runs under one lock for the order, so a refund's
+// note and a cancellation of the same order never decide from facts the other is changing. Each
+// workflow finds what an earlier run already did, so an event handled again changes nothing more.
+//
+// A correction that fails is the error log line `tax_correction_failed` with the order, the
+// correction and why, for the operator until Sentry comes (lesson 136); the corrections after it
+// are still tried, and the first failure is thrown again once they have run. Medusa's local event
+// bus logs it and doesn't retry it: the operator's way back is the tax-corrections script.
+
+/** What one correction did. */
+export type CorrectionDone =
+  | Readonly<{ kind: "cancel_invoice"; invoice: string | null }>
+  | Readonly<{ kind: "credit_note"; ref: string; note: string | null; issued: boolean }>
+
+/** How long a correction waits for its order's lock, in seconds. */
+const ORDER_LOCK_TIMEOUT_S = 60
+
+/** The lock every correction of one order runs under. */
+const orderLockKey = (orderId: string) => `tax:${orderId}`
+
+/** Applies the rule to the order for the event; nothing for an order that has gone. */
+export async function correctTaxDocuments(
+  container: MedusaContainer,
+  orderId: string,
+  trigger: TaxTrigger
+): Promise<CorrectionDone[]> {
+  return correctUnderLock(container, orderId, () => [trigger])
+}
+
+/**
+ * Applies the rule to the order for every event it can have had: its cancellation, its refunds and
+ * each received return. What an earlier run did stays done, so this issues only what is missing.
+ */
+export async function correctEveryTaxDocument(
+  container: MedusaContainer,
+  orderId: string
+): Promise<CorrectionDone[]> {
+  return correctUnderLock(container, orderId, (facts) => [
+    ...(facts.canceled_at ? [{ event: "canceled" } as const] : []),
+    { event: "refunded" } as const,
+    ...facts.returns.map(({ id }) => ({ event: "return_received", return_id: id }) as const),
+  ])
+}
+
+/** A correction's log line, which the script prints too. */
+export function correctionLine(done: CorrectionDone): string {
+  if (done.kind === "cancel_invoice") {
+    return done.invoice ? `invoice ${done.invoice} cancelled` : "no issued invoice to cancel"
+  }
+  if (!done.note) return `no credit note for ${done.ref}: nothing left to credit`
+  return `credit note ${done.note} ${done.issued ? "issued" : "already issued"} for ${done.ref}`
+}
+
+async function correctUnderLock(
+  container: MedusaContainer,
+  orderId: string,
+  triggersOf: (facts: TaxFacts) => readonly TaxTrigger[]
+): Promise<CorrectionDone[]> {
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  const failed = (correction: string, cause: unknown) =>
+    logger.error(
+      `tax_correction_failed order_id=${orderId} correction=${correction} cause=${causeOf(cause)}`
+    )
+  let outcome: Readonly<{ done: CorrectionDone[]; failures: unknown[] }>
+  try {
+    outcome = await container.resolve(Modules.LOCKING).execute(
+      orderLockKey(orderId),
+      async () => {
+        const done: CorrectionDone[] = []
+        const failures: unknown[] = []
+        const first = await readTaxFacts(container, orderId)
+        if (!first) {
+          logger.warn(`tax corrections skipped: order not found order_id=${orderId}`)
+          return { done, failures }
+        }
+        for (const [index, trigger] of triggersOf(first).entries()) {
+          // A later event reads the order again: the corrections before it changed what it holds.
+          const facts = index === 0 ? first : ((await readTaxFacts(container, orderId)) ?? first)
+          for (const correction of taxCorrections(facts, trigger)) {
+            try {
+              const result = await correct(container, orderId, correction)
+              logger.info(`${correctionLine(result)} order_id=${orderId}`)
+              done.push(result)
+            } catch (cause) {
+              failed(correction.kind, cause)
+              failures.push(cause)
+            }
+          }
+        }
+        return { done, failures }
+      },
+      { timeout: ORDER_LOCK_TIMEOUT_S }
+    )
+  } catch (cause) {
+    // The order's lock or its facts, before any correction could run.
+    failed("unknown", cause)
+    throw cause
+  }
+  if (outcome.failures.length > 0) throw outcome.failures[0]
+  return outcome.done
+}
+
+/** Runs one correction as its workflow. */
+async function correct(
+  container: MedusaContainer,
+  orderId: string,
+  correction: TaxCorrection
+): Promise<CorrectionDone> {
+  if (correction.kind === "cancel_invoice") {
+    const { result } = await cancelInvoiceWorkflow(container).run({
+      input: { order_id: orderId },
+    })
+    return { kind: "cancel_invoice", invoice: result?.number ?? null }
+  }
+  const { result } = await issueCreditNoteWorkflow(container).run({
+    input: {
+      order_id: orderId,
+      ref: correction.ref,
+      reason: correction.reason,
+      request: correction.request,
+    },
+  })
+  return {
+    kind: "credit_note",
+    ref: correction.ref,
+    note: result.note?.number ?? null,
+    issued: result.issued,
+  }
+}
+
+/** A payment as Query reads it, with its order through the payment collection's link. */
+export type PaymentOrderRow = Readonly<{
+  payment_collection?: Readonly<{ order?: Readonly<{ id: string }> | null }> | null
+}>
+
+/** The order of a payment, or none for a payment of no order. */
+export async function orderOfPayment(
+  container: MedusaContainer,
+  paymentId: string
+): Promise<string | null> {
+  const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "payment",
+    fields: ["payment_collection.order.id"],
+    filters: { id: paymentId },
+  })
+  // Query's answer is typed only where Medusa generated its types, which a fresh clone and the
+  // check don't have, so each read names what it reads.
+  const payment = data[0] as unknown as PaymentOrderRow | undefined
+  return payment?.payment_collection?.order?.id ?? null
+}
+
+type Many<Row> = readonly (Row | null)[] | null | undefined
+
+const present = <Row>(rows: Many<Row>): Row[] =>
+  (rows ?? []).filter((row): row is Row => row !== null && row !== undefined)
+
+/** A payment as the rule reads it: its captures, and its refunds with their standing. */
+type PaymentFacts = Readonly<{
+  captures?: Many<Readonly<{ id: string }>>
+  refunds?: Many<
+    Readonly<{ id: string; amount: unknown; status: string; created_at: Date | string }>
+  >
+}>
+
+/** The order as the rule reads it. */
+type OrderRow = Readonly<{
+  canceled_at?: Date | string | null
+  fulfillments?: Many<Readonly<{ shipped_at?: Date | string | null }>>
+  payment_collections?: Many<Readonly<{ payments?: Many<PaymentFacts> }>>
+}>
+
+/** A return as the rule reads it, with its items' quantities and reasons. */
+type ReturnRow = Readonly<{
+  id: string
+  received_at?: Date | string | null
+  updated_at: Date | string
+  items?: Many<
+    Readonly<{
+      item_id: string
+      received_quantity?: unknown
+      reason?: Readonly<{ value: string }> | null
+    }>
+  >
+}>
+
+/** What the rule reads of the order: when it was cancelled, whether it shipped, its payments' captures and refunds, its received returns and its tax documents. */
+async function readTaxFacts(container: MedusaContainer, orderId: string): Promise<TaxFacts | null> {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const invoicing = container.resolve<InvoicingModuleService>(INVOICING_MODULE)
+  const [{ data: orders }, { data: returns }, [invoice], notes] = await Promise.all([
+    query.graph({
+      entity: "order",
+      fields: [
+        "canceled_at",
+        "fulfillments.shipped_at",
+        "payment_collections.payments.captures.id",
+        "payment_collections.payments.refunds.id",
+        "payment_collections.payments.refunds.amount",
+        "payment_collections.payments.refunds.status",
+        "payment_collections.payments.refunds.created_at",
+      ],
+      filters: { id: orderId },
+    }),
+    // Read on their own: through the order, Query hands a return's items back with nothing but
+    // their `item_id`.
+    query.graph({
+      entity: "return",
+      fields: [
+        "id",
+        "received_at",
+        "updated_at",
+        "items.item_id",
+        "items.received_quantity",
+        "items.reason.value",
+      ],
+      filters: { order_id: orderId },
+    }),
+    readOrderInvoices(invoicing, [orderId]),
+    readOrderCreditNotes(invoicing, orderId),
+  ])
+  const order = orders[0] as unknown as OrderRow | undefined
+  if (!order) return null
+
+  const payments = paymentRows(order)
+  return {
+    order_id: orderId,
+    // Medusa's cancel sets it with the status, and nothing else does.
+    canceled_at: order.canceled_at ? new Date(order.canceled_at) : null,
+    shipped: present(order.fulfillments).some((fulfilment) => Boolean(fulfilment.shipped_at)),
+    invoice: invoice ? { status: invoice.status, issued_at: new Date(invoice.issued_at) } : null,
+    captured: payments.some((payment) => present(payment.captures).length > 0),
+    // A refund counts once its provider has made it: Medusa 2.23.1 keeps one `pending` while the
+    // provider is asked, and soft-deletes one the provider refused, which Query leaves out. The
+    // oldest is answered first, so the notes' numbers follow the refunds.
+    refunds: payments
+      .flatMap((payment) => present(payment.refunds))
+      .filter((refund) => refund.status === "succeeded")
+      .map((refund) => ({
+        id: refund.id,
+        amount_paise: toPaise(Number(refund.amount)),
+        created_at: new Date(refund.created_at),
+      }))
+      .sort((a, b) => a.created_at.getTime() - b.created_at.getTime()),
+    returns: (returns as unknown as readonly ReturnRow[]).flatMap((received) => {
+      // Medusa counts a piece received damaged in its `received_quantity` too, and in its
+      // `damaged_quantity`: restocked and damaged pieces alike came back.
+      const items = present(received.items).flatMap((item) => {
+        const quantity = Number(item.received_quantity ?? 0)
+        return quantity > 0
+          ? [{ item_id: item.item_id, quantity, reason: item.reason?.value ?? null }]
+          : []
+      })
+      // A return is received when its receipt is confirmed, which sets `received_at` once every
+      // piece is in; its last change stands in for one that has none.
+      const receivedAt = new Date(received.received_at ?? received.updated_at)
+      return items.length > 0 ? [{ id: received.id, received_at: receivedAt, items }] : []
+    }),
+    answered: notes.flatMap((note) => (note.refund_ref ? [note.refund_ref] : [])),
+  }
+}

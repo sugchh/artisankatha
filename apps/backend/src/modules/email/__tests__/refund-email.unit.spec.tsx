@@ -3,6 +3,7 @@ import { pretty } from "react-email"
 import { EMAIL_TEMPLATES } from "../templates"
 import type { EmailFrame } from "../templates/layout"
 import { paymentRefundedUnavailable } from "../templates/payment-refunded-unavailable"
+import { refundInitiated } from "../templates/refund-initiated"
 import { renderEmail } from "../templates/render"
 
 // The refund emails (04 D.4 `payment-notifications`, D.9; 03 §5.3, §5.5;
@@ -17,13 +18,11 @@ import { renderEmail } from "../templates/render"
 // how long an online refund takes, for cash on delivery the UPI transfer's
 // reference, and the order link as its pill. Hostile data renders as text.
 //
-// The old file comes whole (ADR 0138). DESIGN.md's emails have links and no pill, so the bag is a
-// link, as the password email's is. The refund of an order waits for slice 67, which brings
-// Admin's refunds and their email. The store's own case at the end keeps each wording's whole
-// email, as the frame's test keeps its own.
-
-// @ts-expect-error slice 67: the refund of an order's email comes with Admin's refunds
-const { "refund-initiated": refundInitiated } = EMAIL_TEMPLATES
+// The old file comes whole (ADR 0138). Only DESIGN.md's order emails have a pill, so the bag is a
+// link, as the password email's is. The refund of an order (ADR 0144) is an order email: it greets
+// the account's first name and ends with its pill, which opens the order on the account's page
+// until the order's signed link (slice 68). The store's own cases at the end keep each wording's
+// whole email, as the frame's test keeps its own.
 
 const FRAME: EmailFrame = {
   business: {
@@ -148,10 +147,10 @@ describe("refund-initiated", () => {
     amount_paise: 45_000,
     payment_method: "razorpay" as const,
     utr: null,
-    order_url: "https://artisankatha.example/order/tok.sig",
+    order_url: "https://artisankatha.example/account/orders/order_01",
   }
 
-  it.skip("slice 67: says an online refund has started, where it goes and how long it takes, never that it is instant", async () => {
+  it("says an online refund has started, where it goes and how long it takes, never that it is instant", async () => {
     const content = refundInitiated.compose(refundInitiated.data.parse(refund))
     const email = await renderEmail(content, FRAME)
 
@@ -164,7 +163,7 @@ describe("refund-initiated", () => {
     expect(email.text).toMatchSnapshot("text")
   })
 
-  it.skip("slice 67: gives a cash-on-delivery refund's UPI reference, as the transfer is already made", async () => {
+  it("gives a cash-on-delivery refund's UPI reference, as the transfer is already made", async () => {
     const content = refundInitiated.compose(
       refundInitiated.data.parse({ ...refund, payment_method: "cod", utr: "AXIS123456789012" })
     )
@@ -176,11 +175,13 @@ describe("refund-initiated", () => {
     expect(email.text).toContain(
       "We've sent ₹450 for order 1042 to you by UPI. Its reference (UTR) is AXIS123456789012, which your bank can look up."
     )
-    expect(email.text).toContain("See your order https://artisankatha.example/order/tok.sig")
+    expect(email.text).toContain(
+      "See your order https://artisankatha.example/account/orders/order_01"
+    )
     expect(email.text).not.toContain("working days")
   })
 
-  it.skip("slice 67: renders hostile values as text, and refuses data off its shape", async () => {
+  it("renders hostile values as text, and refuses data off its shape", async () => {
     const hostile = `<script>alert("x")</script>`
     const email = await renderEmail(
       refundInitiated.compose(refundInitiated.data.parse({ ...refund, first_name: hostile })),
@@ -193,5 +194,48 @@ describe("refund-initiated", () => {
     expect(schema.safeParse({ ...refund, amount_paise: 0 }).success).toBe(false)
     expect(schema.safeParse({ ...refund, payment_method: "cod", utr: null }).success).toBe(false)
     expect(schema.safeParse({ ...refund, order_url: "not a url" }).success).toBe(false)
+  })
+
+  // The store's own cases (ADR 0144): the template the provider sends by its name, a shopper whose
+  // account has no first name, an order link that isn't a web address, and each wording's whole
+  // email, as HTML and plain text.
+  it("is sent by its name, and greets an account with no first name without one", () => {
+    expect(EMAIL_TEMPLATES["refund-initiated"]).toBe(refundInitiated)
+    const online = refundInitiated.compose(
+      refundInitiated.data.parse({ ...refund, first_name: "" })
+    )
+    expect(online.heading).toBe("Your refund has started")
+    const cash = refundInitiated.compose(
+      refundInitiated.data.parse({
+        ...refund,
+        first_name: "",
+        payment_method: "cod",
+        utr: "AXIS123456789012",
+      })
+    )
+    expect(cash.heading).toBe("We've sent your refund")
+  })
+
+  it("refuses an order link that isn't a web address, and a cash refund's note that isn't a UTR as the cash provider takes it", () => {
+    const { data: schema } = refundInitiated
+    for (const order_url of ["javascript:alert(1)", "/account/orders/order_01"]) {
+      expect(schema.safeParse({ ...refund, order_url }).success).toBe(false)
+    }
+    for (const utr of ["", "asha@okaxis", "AXIS 123456789012", "Paid by UPI on Monday"]) {
+      expect(schema.safeParse({ ...refund, payment_method: "cod", utr }).success).toBe(false)
+    }
+  })
+
+  it.each([
+    ["an online refund", {}],
+    ["a cash-on-delivery refund", { payment_method: "cod", utr: "AXIS123456789012" }],
+  ])("keeps its whole email for %s", async (_case, given) => {
+    const email = await renderEmail(
+      refundInitiated.compose(refundInitiated.data.parse({ ...refund, ...given })),
+      FRAME
+    )
+
+    expect(await pretty(email.html)).toMatchSnapshot("html")
+    expect(email.text).toMatchSnapshot("text")
   })
 })

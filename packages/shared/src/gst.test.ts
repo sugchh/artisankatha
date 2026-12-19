@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  CREDIT_NOTE_REASONS,
+  CREDIT_NOTE_REASON_NAMES,
   EWAY_BILL_THRESHOLD_PAISE,
   GST_RATE_CLASSES,
   SUPPLY_TYPES,
@@ -19,7 +21,8 @@ import { toPaise, type Paise } from "./money"
 
 // The old store's gst.test.ts whole (ADR 0117). The rates the table holds are the 56th GST
 // Council's from 22 September 2025: 5% and 18%, no 12% class, and imitation jewellery's 3%, which
-// those changes left alone.
+// those changes left alone. The credit note's reasons in words are a case of the store's own
+// (ADR 0144).
 const ON_SALE = new Date("2026-10-01T06:30:00Z")
 const bp = (value: number) => value as RateBp
 
@@ -280,5 +283,17 @@ describe("needsEwayBill", () => {
     expect(needsEwayBill(5_000_000 as Paise)).toBe(true)
     expect(needsEwayBill(7_500_000 as Paise)).toBe(true)
     expect(needsEwayBill(4_999_999 as Paise)).toBe(false)
+  })
+})
+
+describe("CREDIT_NOTE_REASON_NAMES", () => {
+  it("words every reason a credit note can have, a return to origin in full and never as RTO", () => {
+    expect(Object.keys(CREDIT_NOTE_REASON_NAMES).sort()).toEqual([...CREDIT_NOTE_REASONS].sort())
+    expect(CREDIT_NOTE_REASON_NAMES).toEqual({
+      refund: "Refund",
+      return: "Goods returned",
+      rto: "Return to origin",
+      cancellation: "Order cancelled",
+    })
   })
 })

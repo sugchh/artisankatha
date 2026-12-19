@@ -2,6 +2,7 @@ import { pretty } from "react-email"
 
 import { EMAIL_TEMPLATES } from "../templates"
 import type { EmailFrame } from "../templates/layout"
+import { orderCancelled } from "../templates/order-cancelled"
 import { orderConfirmed } from "../templates/order-confirmed"
 import { orderShipped } from "../templates/order-shipped"
 import { ownerNewOrder } from "../templates/owner-new-order"
@@ -22,19 +23,15 @@ import { renderEmail } from "../templates/render"
 // to review the pieces, the pieces in the parcel, and the last day to ask
 // for a return of those that can come back. Hostile data renders as text.
 //
-// The old file whole (ADR 0139). The confirmation and the shipped email (ADR 0143) greet the
-// account's first name, their own field, where the old ones greeted the delivery address's, and
-// their order link opens the order on the account's page until the order's signed link (slice 68),
-// so the 7-day line waits with that link. The cancelled email waits for cancellations (slice 67),
-// and the delivered email for reviews (slice 73), whose page its pill opens. The store's own cases
-// at the end keep each email whole, as the frame's test keeps its own.
+// The old file whole (ADR 0139). The confirmation, the shipped email (ADR 0143) and the cancelled
+// email (ADR 0144) greet the account's first name, their own field, where the old ones greeted the
+// delivery address's, and their order link opens the order on the account's page until the order's
+// signed link (slice 68), so the 7-day line waits with that link. The delivered email waits for
+// reviews (slice 73), whose page its pill opens. The store's own cases at the end keep each email
+// whole, as the frame's test keeps its own.
 
-const {
-  // @ts-expect-error slice 67: the cancelled email comes with cancellations
-  "order-cancelled": orderCancelled,
-  // @ts-expect-error slice 73: the delivered email comes with reviews
-  "order-delivered": orderDelivered,
-} = EMAIL_TEMPLATES
+// @ts-expect-error slice 73: the delivered email comes with reviews
+const { "order-delivered": orderDelivered } = EMAIL_TEMPLATES
 
 const FRAME: EmailFrame = {
   business: {
@@ -323,11 +320,12 @@ describe("order-shipped", () => {
 describe("order-cancelled", () => {
   const data = {
     ...order,
+    first_name: "Asha",
     refund_paise: 491_263,
-    order_url: "https://artisankatha.example/order/tok.sig",
+    order_url: "https://artisankatha.example/account/orders/order_01",
   }
 
-  it.skip("slice 67: tells the shopper the order is cancelled, with the pieces, that everything paid is being refunded and when it arrives, and the order link as its pill", async () => {
+  it("tells the shopper the order is cancelled, with the pieces, that everything paid is being refunded and when it arrives, and the order link as its pill", async () => {
     const content = orderCancelled.compose(orderCancelled.data.parse(data))
     const email = await renderEmail(content, FRAME)
 
@@ -336,13 +334,15 @@ describe("order-cancelled", () => {
       "Nothing will be sent. Your ₹4,912.63 goes back to the account you paid from."
     )
     expect(content.heading).toBe("Your order is cancelled, Asha")
-    expect(pills(email.html)).toEqual(["See your order https://artisankatha.example/order/tok.sig"])
+    expect(pills(email.html)).toEqual([
+      "See your order https://artisankatha.example/account/orders/order_01",
+    ])
     expect(panels(email.html)[0]).toContain("Kantha stole, indigo")
     expect(email.text).not.toMatch(/instant/i)
     expect(email.text).toMatchSnapshot("text")
   })
 
-  it.skip("slice 67: tells a cash-on-delivery shopper there is nothing to pay", async () => {
+  it("tells a cash-on-delivery shopper there is nothing to pay", async () => {
     const content = orderCancelled.compose(
       orderCancelled.data.parse({ ...data, payment_method: "cod", refund_paise: 0 })
     )
@@ -355,13 +355,14 @@ describe("order-cancelled", () => {
     expect(email.text).not.toContain("refund")
   })
 
-  it.skip("slice 67: renders hostile values as text, and refuses data off its shape", async () => {
+  it("renders hostile values as text, and refuses data off its shape", async () => {
     const hostile = `<script>alert("x")</script>`
     const email = await renderEmail(
       orderCancelled.compose(
         orderCancelled.data.parse({
           ...data,
           items: [{ ...data.items[0], title: hostile }],
+          first_name: hostile,
           address: { ...data.address, first_name: hostile },
         })
       ),
@@ -479,9 +480,9 @@ describe("order-delivered", () => {
   })
 })
 
-// The store's own cases (ADR 0139, ADR 0143): the templates the provider sends by their names, a
-// shopper whose account has no first name, a link that isn't a web address, and each email whole,
-// as HTML and plain text.
+// The store's own cases (ADR 0139, ADR 0143, ADR 0144): the templates the provider sends by their
+// names, a shopper whose account has no first name, a link that isn't a web address, and each email
+// whole, as HTML and plain text.
 describe("the order emails the provider sends", () => {
   const confirmation = {
     ...order,
@@ -494,11 +495,13 @@ describe("the order emails the provider sends", () => {
     awb: "700305931972",
     tracking_url: "https://shiprocket.co/tracking/700305931972",
   }
+  const cancelled = { ...confirmation, refund_paise: 491_263 }
 
-  it("sends the confirmation, the alert and the shipped email by their names", () => {
+  it("sends the confirmation, the alert, the shipped email and the cancelled email by their names", () => {
     expect(EMAIL_TEMPLATES["order-confirmed"]).toBe(orderConfirmed)
     expect(EMAIL_TEMPLATES["owner-new-order"]).toBe(ownerNewOrder)
     expect(EMAIL_TEMPLATES["order-shipped"]).toBe(orderShipped)
+    expect(EMAIL_TEMPLATES["order-cancelled"]).toBe(orderCancelled)
   })
 
   it("refuses a line's photograph whose address isn't a web address", () => {
@@ -520,10 +523,18 @@ describe("the order emails the provider sends", () => {
     expect(content.heading).toBe("On its way")
   })
 
+  it("tells a shopper whose account has no first name the order is cancelled without one", () => {
+    const content = orderCancelled.compose(
+      orderCancelled.data.parse({ ...cancelled, first_name: "" })
+    )
+    expect(content.heading).toBe("Your order is cancelled")
+  })
+
   it("refuses a tracking page or an order link that isn't a web address", () => {
     for (const link of ["javascript:alert(1)", "/account/orders/order_01"]) {
       expect(orderShipped.data.safeParse({ ...shipped, tracking_url: link }).success).toBe(false)
       expect(orderShipped.data.safeParse({ ...shipped, order_url: link }).success).toBe(false)
+      expect(orderCancelled.data.safeParse({ ...cancelled, order_url: link }).success).toBe(false)
     }
   })
 
@@ -547,5 +558,22 @@ describe("the order emails the provider sends", () => {
       FRAME
     )
     expect(await pretty(email.html)).toMatchSnapshot("html")
+  })
+
+  it("keeps the cancelled email whole, a paid order's and a cash-on-delivery order's", async () => {
+    const paid = await renderEmail(
+      orderCancelled.compose(orderCancelled.data.parse(cancelled)),
+      FRAME
+    )
+    expect(await pretty(paid.html)).toMatchSnapshot("html, paid")
+
+    const cash = await renderEmail(
+      orderCancelled.compose(
+        orderCancelled.data.parse({ ...cancelled, payment_method: "cod", refund_paise: 0 })
+      ),
+      FRAME
+    )
+    expect(await pretty(cash.html)).toMatchSnapshot("html, cash on delivery")
+    expect(cash.text).toMatchSnapshot("text, cash on delivery")
   })
 })

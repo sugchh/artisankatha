@@ -19,6 +19,9 @@ node_modules/
 .medusa/
 static/
 
+# The GST registers the gst-register script writes: the store's sales, for the CA alone
+gst-register-*.csv
+
 # Next.js build output and generated types
 .next/
 next-env.d.ts

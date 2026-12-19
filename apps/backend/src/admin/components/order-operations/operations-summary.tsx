@@ -12,16 +12,18 @@ import {
   EWAY_BILL_THRESHOLD,
   STAGE_LABELS,
   cancelledLineOf,
+  creditNoteLineOf,
+  documentHref,
   whenOf,
 } from "../../lib/order-operations"
 
 // What the Order operations widget shows of an order (ADR 0141), as Medusa's own sections list a
 // record: how it was paid and refunded, the delivery promise, the phone confirmation, the invoice
-// with its download, and the shipment: its stage and the step that failed while its steps are
-// unfinished, then its Shiprocket order and the fulfilment's AWB, label, tracking link and dates,
-// and the courier's last status (ADR 0143). Only what the order has is listed. A cancelled order
-// says so first, in place of the promise, the phone confirmation and an e-way bill still needed:
-// there is nothing to ship. The credit notes' rows come with them (slice 67).
+// and its credit notes, oldest first, each with its download (ADR 0144), and the shipment: its
+// stage and the step that failed while its steps are unfinished, then its Shiprocket order and the
+// fulfilment's AWB, label, tracking link and dates, and the courier's last status (ADR 0143). Only
+// what the order has is listed. A cancelled order says so first, in place of the promise, the phone
+// confirmation and an e-way bill still needed: there is nothing to ship.
 
 type Row = Readonly<{ label: string; value: ReactNode }>
 
@@ -38,19 +40,39 @@ function Link({ href, children }: { href: string; children: ReactNode }) {
   )
 }
 
-/** The invoice's row: its number, when it was issued, then its download from the document route. */
-function invoiceValue(invoice: NonNullable<OrderOperationsDTO["invoice"]>, href: string) {
+/**
+ * A tax document's row: what it is, when it was issued, then its download from the document route.
+ * The download's name ends with the document's number, so a screen reader's list of links tells an
+ * order's several credit notes apart.
+ */
+function documentValue({
+  number,
+  lines,
+  issuedAt,
+  href,
+  download,
+}: Readonly<{
+  number: string
+  lines: readonly string[]
+  issuedAt: string
+  href: string
+  download: string
+}>) {
   return (
-    <span className="flex flex-col items-start gap-y-1">
-      <Text size="small" leading="compact">
-        {invoice.number}
-        {invoice.status === "cancelled" ? ", cancelled" : ""}
-      </Text>
+    <div className="flex flex-col items-start gap-y-1">
+      {lines.map((line) => (
+        <Text key={line} size="small" leading="compact">
+          {line}
+        </Text>
+      ))}
       <Text size="small" leading="compact" className="text-ui-fg-subtle">
-        Issued {whenOf(invoice.issued_at)}
+        Issued {whenOf(issuedAt)}
       </Text>
-      <Link href={href}>Download invoice</Link>
-    </span>
+      <Link href={href}>
+        {download}
+        <span className="sr-only"> {number}</span>
+      </Link>
+    </div>
   )
 }
 
@@ -88,9 +110,25 @@ function rowsOf(orderId: string, dto: OrderOperationsDTO): Row[] {
     invoice
       ? {
           label: "Invoice",
-          value: invoiceValue(invoice, `/admin/orders/${orderId}/documents/invoice`),
+          value: documentValue({
+            number: invoice.number,
+            lines: [`${invoice.number}${invoice.status === "cancelled" ? ", cancelled" : ""}`],
+            issuedAt: invoice.issued_at,
+            href: documentHref(orderId, { kind: "invoice" }),
+            download: "Download invoice",
+          }),
         }
       : null,
+    ...dto.credit_notes.map((note) => ({
+      label: "Credit note",
+      value: documentValue({
+        number: note.number,
+        lines: [note.number, creditNoteLineOf(note)],
+        issuedAt: note.issued_at,
+        href: documentHref(orderId, { kind: "credit_note", number: note.number }),
+        download: "Download credit note",
+      }),
+    })),
     shipment && !fulfilment
       ? {
           label: "Shipment",
@@ -135,14 +173,14 @@ function rowsOf(orderId: string, dto: OrderOperationsDTO): Row[] {
       ? {
           label: "Courier status",
           value: (
-            <span className="flex flex-col items-start gap-y-1">
+            <div className="flex flex-col items-start gap-y-1">
               <Text size="small" leading="compact">
                 {shipment.last_status.label}
               </Text>
               <Text size="small" leading="compact" className="text-ui-fg-subtle">
                 {whenOf(shipment.last_status.at)}
               </Text>
-            </span>
+            </div>
           ),
         }
       : null,

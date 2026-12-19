@@ -1,5 +1,6 @@
+import { toPaise } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, RefundStatus } from "@medusajs/framework/utils"
 import type { z } from "@medusajs/framework/zod"
 
 import { config } from "../config/env"
@@ -20,6 +21,12 @@ import { sendTransactionalEmail } from "./send-email"
 // The shipped email (ADR 0143) goes to the same account, greets it and links to the order as the
 // confirmation does, once per fulfilment under `shipped:<fulfilment id>`, so a second Picked up or
 // Shipped label, or a repeated event, sends none.
+//
+// The cancelled email and the refund email (ADR 0144) go to the same account too: the cancelled
+// email once per order under `cancelled:<order id>`, and the refund email once per refund under
+// `refund:<refund id>`. Admin's Refund emits `payment.refunded` with the payment's id; Medusa's
+// cancel raises no refund event of its own, and a cancelled order's refunds are the cancelled
+// email's to tell.
 
 /** Sends the confirmation and the alert of an order. An order that has gone sends nothing. */
 export async function notifyOrderPlaced(
@@ -124,6 +131,108 @@ export async function notifyOrderShipped(
     idempotencyKey: `shipped:${fulfillmentId}`,
     resource: { type: "fulfillment", id: fulfillmentId },
   })
+}
+
+/** Sends the cancelled email of an order, with what its refunds give back. */
+export async function notifyOrderCancelled(
+  container: MedusaContainer,
+  orderId: string
+): Promise<void> {
+  if (config.phase !== "run") throw new Error("no storefront URL in the build phase")
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  const order = await readOrderRecord(container, orderId)
+  if (!order) {
+    logger.warn(`cancelled email skipped: order not found order_id=${orderId}`)
+    return
+  }
+  if (order.no_notification) return
+  if (order.view.stage !== "cancelled") {
+    logger.warn(`cancelled email skipped: order not cancelled order_id=${order.id}`)
+    return
+  }
+  if (!order.account) {
+    logger.warn(`cancelled email skipped: no account on the order order_id=${order.id}`)
+    return
+  }
+
+  await sendTransactionalEmail(container, {
+    template: "order-cancelled",
+    to: order.account.email,
+    data: {
+      ...emailData(order),
+      first_name: order.account.first_name,
+      refund_paise: order.view.refunds.reduce((sum, refund) => sum + refund.amount_paise, 0),
+      order_url: orderPageUrl(config.storefrontUrl, order.id),
+    },
+    idempotencyKey: `cancelled:${order.id}`,
+    resource: { type: "order", id: order.id },
+  })
+}
+
+/** A payment as the refund email reads it: its refunds, and the order it was paid for. */
+type RefundedPayment = Readonly<{
+  refunds?: readonly (Readonly<{
+    id: string
+    amount: unknown
+    note?: string | null
+    status: string
+  }> | null)[]
+  payment_collection?: Readonly<{ order?: Readonly<{ id: string }> | null }> | null
+}>
+
+/**
+ * Sends the refund email for each refund of a payment that has succeeded: Medusa writes a refund
+ * pending before its provider answers. A cash refund names the UTR its note records.
+ */
+export async function notifyRefunds(container: MedusaContainer, paymentId: string): Promise<void> {
+  if (config.phase !== "run") throw new Error("no storefront URL in the build phase")
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  const { data: payments } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "payment",
+    fields: [
+      "refunds.id",
+      "refunds.amount",
+      "refunds.note",
+      "refunds.status",
+      "payment_collection.order.id",
+    ],
+    filters: { id: paymentId },
+  })
+  const payment = payments[0] as RefundedPayment | undefined
+  const orderId = payment?.payment_collection?.order?.id
+  const order = orderId ? await readOrderRecord(container, orderId) : null
+  if (!payment || !order) {
+    logger.warn(`refund email skipped: no order for the payment payment_id=${paymentId}`)
+    return
+  }
+  if (order.no_notification || order.view.stage === "cancelled") return
+  if (!order.account) {
+    logger.warn(
+      `refund email skipped: no account on the order order_id=${order.id} payment_id=${paymentId}`
+    )
+    return
+  }
+  const { account, view } = order
+  const refunds = (payment.refunds ?? []).flatMap((one) =>
+    one?.status === RefundStatus.SUCCEEDED ? [one] : []
+  )
+
+  for (const refund of refunds) {
+    await sendTransactionalEmail(container, {
+      template: "refund-initiated",
+      to: account.email,
+      data: {
+        display_id: view.display_id,
+        first_name: account.first_name,
+        amount_paise: toPaise(Number(refund.amount)),
+        payment_method: view.payment_method,
+        utr: view.payment_method === "cod" ? refund.note?.trim() || null : null,
+        order_url: orderPageUrl(config.storefrontUrl, order.id),
+      },
+      idempotencyKey: `refund:${refund.id}`,
+      resource: { type: "refund", id: refund.id },
+    })
+  }
 }
 
 /**

@@ -1,9 +1,11 @@
-import { SHIPMENT_STAGES, type OrderOperationsDTO } from "@artisankatha/shared"
+import { SHIPMENT_STAGES, type OrderOperationsDTO, type Paise } from "@artisankatha/shared"
 
 import {
   EWAY_BILL_THRESHOLD,
   STAGE_LABELS,
   cancelledLineOf,
+  creditNoteLineOf,
+  documentHref,
   orderStateOf,
   shipmentBodyOf,
   shipmentFormChanged,
@@ -11,9 +13,11 @@ import {
   whenOf,
 } from "../order-operations"
 
-// The old store's test, and one case of the store's own: closing a dialog the operator changed
-// asks first, as Admin's other forms do (ADR 0113, ADR 0141). The dialog shows each problem under
-// its own field, as the facts form does, so the two cases that name problems name them by field.
+// The old store's test, and cases of the store's own: closing a dialog the operator changed asks
+// first, as Admin's other forms do (ADR 0113, ADR 0141), and a credit note's line and each
+// document's download, which the old store wrote in its widget (ADR 0144). The dialog shows each
+// problem under its own field, as the facts form does, so the two cases that name problems name
+// them by field.
 
 const dto = (overrides: Partial<OrderOperationsDTO> = {}): OrderOperationsDTO => ({
   display_id: 1042,
@@ -57,6 +61,28 @@ describe("the Order operations widget's words", () => {
 
   it("say nothing of a cancellation for an order that stands", () => {
     expect(cancelledLineOf(dto())).toBeNull()
+  })
+
+  it("say why a credit note was issued in words, never RTO, and what it takes back with its paise, as its PDF does", () => {
+    const note = {
+      number: "AKCN/26-27/00001",
+      issued_at: "2026-10-20T06:00:00.000Z",
+      reason: "rto",
+      total_paise: 141_063 as Paise,
+    } as const
+    expect(creditNoteLineOf(note)).toBe("Return to origin, ₹1,410.63")
+    expect(
+      creditNoteLineOf({ ...note, reason: "cancellation", total_paise: 159_800 as Paise })
+    ).toBe("Order cancelled, ₹1,598.00")
+  })
+
+  it("download the invoice from the document route, and a credit note by its number", () => {
+    expect(documentHref("order_1", { kind: "invoice" })).toBe(
+      "/admin/orders/order_1/documents/invoice"
+    )
+    expect(documentHref("order_1", { kind: "credit_note", number: "AKCN/26-27/00001" })).toBe(
+      "/admin/orders/order_1/documents/credit_note?number=AKCN%2F26-27%2F00001"
+    )
   })
 })
 

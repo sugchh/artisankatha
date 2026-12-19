@@ -7,7 +7,8 @@ import type InvoicingModuleService from "./service"
 
 // The numbers of tax documents (ADR 0140; CGST Rules 46 and 53): a series for each kind, numbered
 // for each financial year in IST, each number at most 16 characters, and the lock each series and
-// year takes its next number under. Credit notes are numbered in AKCN from slice 67.
+// year takes its next number under. Invoices are numbered in AK, and their credit notes in AKCN,
+// both through withNextNumber (ADR 0144).
 
 /** What a tax document is: an invoice, or a credit note that corrects one. */
 export const TAX_DOCUMENT_KINDS = ["invoice", "credit_note"] as const

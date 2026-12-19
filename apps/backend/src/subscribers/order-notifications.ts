@@ -8,8 +8,9 @@ import { notifyOrderPlaced } from "../lib/order-notifications"
 // its webhook and the job that finishes late payments. The shopper's confirmation and the
 // operator's alert go out once each, under their keys. A send that fails throws: Medusa's event bus
 // logs it, and the notification row stays failed, naming the order. Sentry's report of it comes
-// with slice 79. The shipped email has its own subscriber, order-shipped.ts; the cancelled and
-// delivered emails come with slices 67 and 73.
+// with slice 79. The shipped, cancelled and refund emails have their own subscribers,
+// order-shipped.ts, order-cancelled.ts and refund-initiated.ts; the delivered email comes with
+// slice 73.
 export default async function orderNotifications({
   event,
   container,

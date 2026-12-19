@@ -9,8 +9,8 @@ import { PaiseAmount } from "./paise"
 // resumes the order's shipment with the packed parcel, the e-way bill number once one is needed and,
 // for cash on delivery, the operator's "Confirmed by phone". It and GET /admin/orders/:id/shipments
 // answer what the widget shows. GET /admin/orders/:id/documents/:kind serves a tax document's PDF:
-// the invoice now, and credit notes from slice 67. The backend parses the body and the kind with
-// these schemas and types its answer with the DTO.
+// the invoice, or a credit note named by its number (ADR 0144). The backend parses the body, the
+// kind and the query with these schemas and types its answer with the DTO.
 
 /**
  * Where a shipment stands: the steps before the fulfilment exists, in order, then the two courier
@@ -59,6 +59,14 @@ export type ShipmentBodyOutput = z.output<typeof ShipmentBody>
 
 /** The documents an order's PDFs are served for: its invoice and its credit notes. */
 export const OrderDocumentKind = z.enum(["invoice", "credit_note"])
+
+/**
+ * Which of the order's documents of the kind: the one of this number, or the latest when none is
+ * named, as an order may have several credit notes.
+ */
+export const OrderDocumentQuery = z.object({ number: z.string().trim().min(1).optional() })
+/** What the document route reads, the number trimmed. */
+export type OrderDocumentQueryInput = z.output<typeof OrderDocumentQuery>
 
 const Refund = z.object({
   amount_paise: PaiseAmount,
@@ -127,7 +135,7 @@ export const OrderOperationsResponse = z.object({
   /** Cash on delivery not confirmed by phone yet: Create shipment asks for "Confirmed by phone". */
   cod_confirmation_required: z.boolean(),
   invoice: Invoice.nullable(),
-  /** The credit notes issued against the invoice, oldest first: none until they come (slice 67). */
+  /** The credit notes issued against the invoice, oldest first. */
   credit_notes: z.array(CreditNote),
   /** The order's current shipment, or none before Create shipment. */
   shipment: Shipment.nullable(),

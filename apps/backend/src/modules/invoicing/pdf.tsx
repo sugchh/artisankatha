@@ -2,6 +2,7 @@ import path from "node:path"
 
 import {
   COUNTRY_OF_ORIGIN,
+  CREDIT_NOTE_REASON_NAMES,
   PAYMENT_METHOD_NAMES,
   SELLER_DETAIL_TERMS as TERMS,
   TAX_NOTE,
@@ -18,18 +19,26 @@ import {
 } from "@artisankatha/shared"
 import type { MedusaResponse } from "@medusajs/framework/http"
 
-import { documentFileName, type PrintableInvoice } from "./document"
+import {
+  documentFileName,
+  type PrintableCreditNote,
+  type PrintableDocument,
+  type PrintableInvoice,
+} from "./document"
 import type { InvoiceLine, InvoiceSnapshot, PartySnapshot, TaxedLine } from "./snapshot"
 
-// The invoice's PDF (ADR 0140), rendered on each request from its snapshot and never stored: the
-// tax invoice of CGST Rule 46, carried over to more pages when its lines need them, then the
-// parcel's Legal Metrology declaration on a page of its own, which the operator prints with the
-// invoice and packs in the parcel. It is JSX for React PDF, whose flexbox lays each page out and
-// whose own page breaks carry the lines over, with the table's head repeated on each page. One
-// font at one weight, in tabular figures, every amount with its paise, so a column lines up on the
-// decimal point, and one ink, black, with labels and notes lighter by opacity: a tax document holds
-// none of DESIGN.md's colours. The declaration's words are the piece page's, from the shared
-// package.
+// The tax documents' PDFs (ADR 0140, ADR 0144), rendered on each request from their snapshots and
+// never stored. The invoice: the tax invoice of CGST Rule 46, carried over to more pages when its
+// lines need them, then the parcel's Legal Metrology declaration on a page of its own, which the
+// operator prints with the invoice and packs in the parcel. A cancelled invoice keeps its number
+// and its lines, says it is cancelled on every page and in its title, and has no declaration, as
+// no parcel leaves. The credit note: the same pages for CGST Rule 53, naming the invoice it
+// corrects and why, with no declaration. It is JSX for React PDF, whose flexbox lays
+// each page out and whose own page breaks carry the lines over, with the table's head repeated on
+// each page. One font at one weight, in tabular figures, every amount with its paise, so a column
+// lines up on the decimal point, and one ink, black, with labels and notes lighter by opacity: a
+// tax document holds none of DESIGN.md's colours. The declaration's words are the piece page's,
+// from the shared package.
 
 /**
  * React PDF as the backend loads it. The package is ES modules only and the backend compiles to
@@ -66,28 +75,34 @@ export async function renderInvoicePdf(invoice: PrintableInvoice): Promise<Buffe
   return renderToBuffer(<InvoicePdf invoice={invoice} />)
 }
 
+export async function renderCreditNotePdf(note: PrintableCreditNote): Promise<Buffer> {
+  const { renderToBuffer, CreditNotePdf } = await reactPdf()
+  return renderToBuffer(<CreditNotePdf note={note} />)
+}
+
 /**
- * Answers a request with the invoice's PDF, rendered now: shown in the browser (`inline`) or saved
- * as a file (`attachment`), named after its number, and kept in no cache.
+ * Answers a request with a tax document's PDF, rendered now: shown in the browser (`inline`) or
+ * saved as a file (`attachment`), named after its number, and kept in no cache.
  */
-export async function sendInvoicePdf(
+export async function sendDocumentPdf(
   res: MedusaResponse,
-  invoice: PrintableInvoice,
+  document: PrintableDocument,
   disposition: "inline" | "attachment"
 ): Promise<void> {
-  const pdf = await renderInvoicePdf(invoice)
+  const { number } = document.kind === "invoice" ? document.invoice : document.note
+  const pdf =
+    document.kind === "invoice"
+      ? await renderInvoicePdf(document.invoice)
+      : await renderCreditNotePdf(document.note)
   res.setHeader("Content-Type", "application/pdf")
-  res.setHeader(
-    "Content-Disposition",
-    `${disposition}; filename="${documentFileName(invoice.number)}"`
-  )
+  res.setHeader("Content-Disposition", `${disposition}; filename="${documentFileName(number)}"`)
   res.setHeader("Cache-Control", "private, no-store")
   res.send(pdf)
 }
 
 let loading: ReturnType<typeof load> | undefined
 
-/** React PDF and the invoice drawn with it, loaded once. */
+/** React PDF and the documents drawn with it, loaded once. */
 function reactPdf() {
   loading ??= load()
   return loading
@@ -99,7 +114,7 @@ async function load() {
   pdf.Font.registerHyphenationCallback((word) =>
     word.length > LONGEST_WHOLE_WORD ? (word.match(WORD_PARTS) ?? [word]) : [word]
   )
-  return { renderToBuffer: pdf.renderToBuffer, InvoicePdf: invoiceDocument(pdf) }
+  return { renderToBuffer: pdf.renderToBuffer, ...taxDocuments(pdf) }
 }
 
 // --- the measures --------------------------------------------------------------------------------
@@ -205,7 +220,7 @@ const styles = {
   contacts: { ...rule, paddingTop: BLOCK_GAP },
 } satisfies Record<string, Style>
 
-// --- the tax invoice's table ---------------------------------------------------------------------
+// --- the tax document's table --------------------------------------------------------------------
 
 /** GST's Unique Quantity Code for pieces, the unit every piece's line counts in. */
 const PIECES = "PCS"
@@ -284,6 +299,13 @@ const cellStyle = (table: readonly Column[], index: number): Style => {
   return { width, paddingRight: gutter, textAlign: align }
 }
 
+/** A count of pieces in GST's unit. */
+const pieces = (quantity: number) => `${quantity} ${PIECES}`
+
+/** Delivery's row. Delivery is a service, which has no unit of quantity. */
+const deliveryRows = (shipping: TaxedLine | null): Row[] =>
+  shipping ? [{ line: shipping, notes: [], quantity: "" }] : []
+
 /**
  * A party as the invoice prints it: the name, the address with its state, the state's GST code and
  * the phone.
@@ -297,6 +319,20 @@ const partyLines = (party: PartySnapshot): string[] => [
 
 const stateCode = (party: Readonly<{ state_code: string }>) => `State code ${party.state_code}`
 
+/** The last of a tax document's details: where it is supplied, and the reverse charge. */
+const supplyDetails = (
+  document: Pick<
+    InvoiceSnapshot,
+    "buyer" | "delivery_address" | "place_of_supply_code" | "reverse_charge"
+  >
+): [string, string][] => {
+  const supplied = document.delivery_address ?? document.buyer
+  return [
+    ["Place of supply", `${supplied.state_name} (${document.place_of_supply_code})`],
+    ["Reverse charge", document.reverse_charge ? "Yes" : "No"],
+  ]
+}
+
 /** What the declaration states of one piece, as the piece's page states it. */
 const declaredFacts = (line: InvoiceLine): [string, string][] => [
   [TERMS.generic_name, line.generic_name],
@@ -306,10 +342,91 @@ const declaredFacts = (line: InvoiceLine): [string, string][] => [
   ...(line.sku ? [[TERMS.sku, line.sku] satisfies [string, string]] : []),
 ]
 
+/**
+ * What a tax document's pages print: its title, its details, the parties, its lines and its totals,
+ * and what the signatory's note calls it.
+ */
+type TaxPage = Pick<InvoiceSnapshot, "seller" | "buyer" | "delivery_address" | "supply_type"> &
+  Readonly<{
+    title: string
+    /** Which copy it is, under its title: the recipient's invoice, as CGST Rule 48 marks it. */
+    copy: string | null
+    /** What it is, by its number: the PDF's title, and the head of each page it carries over to. */
+    heading: string
+    /** "This is a computer-generated invoice.", or credit note. */
+    noun: "invoice" | "credit note"
+    details: readonly [string, string][]
+    rows: readonly Row[]
+    totals: Totals
+  }>
+
+/**
+ * The invoice's pages: a cancelled one keeps its number and its lines, and says so first and on
+ * every page, so a page printed alone doesn't read as a live invoice.
+ */
+const invoicePage = (invoice: PrintableInvoice): TaxPage => ({
+  ...invoice,
+  title: "Tax invoice",
+  copy: "Original for recipient",
+  heading: `Tax invoice ${invoice.number}${invoice.status === "cancelled" ? ", cancelled" : ""}`,
+  noun: "invoice",
+  details: [
+    ...(invoice.status === "cancelled" ? [["Status", "Cancelled"] satisfies [string, string]] : []),
+    ["Invoice number", invoice.number],
+    ["Invoice date", formatFullDate(istDate(invoice.issued_at))],
+    ["Order", String(invoice.order_display_id)],
+    ["Payment", PAYMENT_METHOD_NAMES[invoice.payment_method]],
+    ...supplyDetails(invoice),
+  ],
+  rows: [
+    ...invoice.lines.map((line) => ({
+      line,
+      notes: line.included,
+      quantity: pieces(line.quantity),
+    })),
+    ...deliveryRows(invoice.shipping),
+  ],
+})
+
+/**
+ * The credit note's pages, on its invoice's parties: the invoice it corrects and why. A line counts
+ * the pieces that came back, and a refund with none back counts none.
+ */
+const creditNotePage = (note: PrintableCreditNote): TaxPage => ({
+  ...note,
+  title: "Credit note",
+  copy: null,
+  heading: `Credit note ${note.number}`,
+  noun: "credit note",
+  details: [
+    ["Credit note number", note.number],
+    ["Credit note date", formatFullDate(istDate(note.issued_at))],
+    [
+      "Original invoice",
+      `${note.invoice.number} of ${formatFullDate(istDate(note.invoice.issued_at))}`,
+    ],
+    ["Order", String(note.order_display_id)],
+    ["Reason", CREDIT_NOTE_REASON_NAMES[note.reason]],
+    ["Payment", PAYMENT_METHOD_NAMES[note.payment_method]],
+    ...supplyDetails(note),
+  ],
+  rows: [
+    ...note.lines.map((line) => ({
+      line,
+      notes: [],
+      quantity: line.quantity > 0 ? pieces(line.quantity) : "",
+    })),
+    ...deliveryRows(note.shipping),
+  ],
+})
+
 // --- the pages -----------------------------------------------------------------------------------
 
-/** The invoice drawn with React PDF's primitives, which load with it at the first render. */
-function invoiceDocument({ Document, Page, Text, View }: ReactPdf) {
+/**
+ * The invoice and the credit note drawn with React PDF's primitives, which load with them at the
+ * first render.
+ */
+function taxDocuments({ Document, Page, Text, View }: ReactPdf) {
   /** A label and its value on one line, the label lighter. */
   function Labelled({ label, value }: Readonly<{ label: string; value: string }>) {
     return (
@@ -347,8 +464,8 @@ function invoiceDocument({ Document, Page, Text, View }: ReactPdf) {
   }
 
   /**
-   * "Page 1 of 2" in the bottom margin, counted within its section, the invoice or the declaration.
-   * React PDF asks once more before it has split the pages, with no count yet.
+   * "Page 1 of 2" in the bottom margin, counted within its section: the invoice, the declaration or
+   * the credit note. React PDF asks once more before it has split the pages, with no count yet.
    */
   function PageCount() {
     return (
@@ -362,44 +479,25 @@ function invoiceDocument({ Document, Page, Text, View }: ReactPdf) {
     )
   }
 
-  function InvoicePages({ invoice }: Readonly<{ invoice: PrintableInvoice }>) {
-    const layout = LAYOUT[invoice.supply_type]
-    const { seller, totals } = invoice
-    const supplied = invoice.delivery_address ?? invoice.buyer
-    const details: [string, string][] = [
-      ["Invoice number", invoice.number],
-      ["Invoice date", formatFullDate(istDate(invoice.issued_at))],
-      ["Order", String(invoice.order_display_id)],
-      ["Payment", PAYMENT_METHOD_NAMES[invoice.payment_method]],
-      ["Place of supply", `${supplied.state_name} (${invoice.place_of_supply_code})`],
-      ["Reverse charge", invoice.reverse_charge ? "Yes" : "No"],
-    ]
-    const rows: Row[] = [
-      ...invoice.lines.map((line) => ({
-        line,
-        notes: line.included,
-        quantity: `${line.quantity} ${PIECES}`,
-      })),
-      // Delivery is a service, which has no unit of quantity.
-      ...(invoice.shipping ? [{ line: invoice.shipping, notes: [], quantity: "" }] : []),
-    ]
+  function TaxPages({ page }: Readonly<{ page: TaxPage }>) {
+    const layout = LAYOUT[page.supply_type]
+    const { seller, totals } = page
     const sums: [string, Paise][] = [
       ["Taxable value", totals.taxable_paise],
       ...layout.taxes(totals),
     ]
     return (
       <Page size="A4" style={styles.page}>
-        <RunningHead title={`Tax invoice ${invoice.number}`} />
+        <RunningHead title={page.heading} />
         <View style={styles.titleRow}>
           <View>
-            <Text style={styles.title}>Tax invoice</Text>
-            {/* The recipient's copy, as CGST Rule 48 marks it. */}
-            <Text style={[styles.small, styles.muted]}>Original for recipient</Text>
+            <Text style={styles.title}>{page.title}</Text>
+            {page.copy && <Text style={[styles.small, styles.muted]}>{page.copy}</Text>}
           </View>
           <Text style={styles.trade}>{seller.trade_name}</Text>
         </View>
         <View style={styles.block}>
-          {details.map(([label, value]) => (
+          {page.details.map(([label, value]) => (
             <Labelled key={label} label={label} value={value} />
           ))}
         </View>
@@ -416,10 +514,10 @@ function invoiceDocument({ Document, Page, Text, View }: ReactPdf) {
             />
           </View>
           <View style={styles.party}>
-            <Party role="Buyer" lines={partyLines(invoice.buyer)} />
-            {invoice.delivery_address && (
+            <Party role="Buyer" lines={partyLines(page.buyer)} />
+            {page.delivery_address && (
               <View style={{ marginTop: SMALL_GAP }}>
-                <Party role="Delivery address" lines={partyLines(invoice.delivery_address)} />
+                <Party role="Delivery address" lines={partyLines(page.delivery_address)} />
               </View>
             )}
           </View>
@@ -435,7 +533,7 @@ function invoiceDocument({ Document, Page, Text, View }: ReactPdf) {
               </Text>
             ))}
           </View>
-          {rows.map((row, index) => (
+          {page.rows.map((row, index) => (
             <View key={index} wrap={false} style={styles.tableRow}>
               {layout.columns.map((cell, at) =>
                 at === 0 ? (
@@ -474,7 +572,9 @@ function invoiceDocument({ Document, Page, Text, View }: ReactPdf) {
           <View style={styles.signature}>
             <Text>{`For ${seller.legal_name}`}</Text>
             <Text style={styles.signatory}>Authorised signatory</Text>
-            <Text style={[styles.small, styles.muted]}>This is a computer-generated invoice.</Text>
+            <Text style={[styles.small, styles.muted]}>
+              {`This is a computer-generated ${page.noun}.`}
+            </Text>
           </View>
         </View>
         <PageCount />
@@ -523,17 +623,30 @@ function invoiceDocument({ Document, Page, Text, View }: ReactPdf) {
     )
   }
 
-  return function InvoicePdf({ invoice }: Readonly<{ invoice: PrintableInvoice }>) {
-    // The issue time is the file's creation time, so an invoice renders the same file each time.
+  // A document's issue time is the file's creation time, so it renders the same file each time.
+  function InvoicePdf({ invoice }: Readonly<{ invoice: PrintableInvoice }>) {
+    const page = invoicePage(invoice)
     return (
       <Document
-        title={`Tax invoice ${invoice.number}`}
+        title={page.heading}
         author={invoice.seller.legal_name}
         creationDate={invoice.issued_at}
       >
-        <InvoicePages invoice={invoice} />
-        <DeclarationPages invoice={invoice} />
+        <TaxPages page={page} />
+        {/* A cancelled order's parcel never leaves, so it has nothing to declare. */}
+        {invoice.status === "issued" ? <DeclarationPages invoice={invoice} /> : null}
       </Document>
     )
   }
+
+  function CreditNotePdf({ note }: Readonly<{ note: PrintableCreditNote }>) {
+    const page = creditNotePage(note)
+    return (
+      <Document title={page.heading} author={note.seller.legal_name} creationDate={note.issued_at}>
+        <TaxPages page={page} />
+      </Document>
+    )
+  }
+
+  return { InvoicePdf, CreditNotePdf }
 }

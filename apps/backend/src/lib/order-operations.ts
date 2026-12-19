@@ -9,7 +9,11 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
 import { INVOICING_MODULE } from "../modules/invoicing"
-import { readOrderInvoices } from "../modules/invoicing/document"
+import {
+  issuedCreditNote,
+  readOrderCreditNotes,
+  readOrderInvoices,
+} from "../modules/invoicing/document"
 import type InvoicingModuleService from "../modules/invoicing/service"
 import {
   PARCEL_FULFILMENT_FIELDS,
@@ -33,12 +37,12 @@ import { paymentMethodOf, paymentRows } from "./order-view"
 // What the Order operations widget shows of an order (ADR 0141), shaped once into the shared DTO
 // that GET and POST /admin/orders/:id/shipments answer: when it was cancelled, how it was paid and
 // refunded, each refund as Razorpay holds it now, the delivery promise, the phone confirmation, the
-// invoice, the current shipment's stage while its steps are unfinished and then its fulfilment's
-// label, AWB and dates, the courier's last status (ADR 0143), what Create shipment would do, the
-// parcel summed from the variants, and whether the consignment waits for an e-way bill. It belongs
-// to no module, as the order view doesn't: one Query read of the order and one of its shipments,
-// its invoice through the invoicing module (ADR 0140), and one read of Razorpay for each refunded
-// Razorpay payment. Credit notes come with slice 67: until then it answers none.
+// invoice and its credit notes, oldest first (ADR 0144), the current shipment's stage while its
+// steps are unfinished and then its fulfilment's label, AWB and dates, the courier's last status
+// (ADR 0143), what Create shipment would do, the parcel summed from the variants, and whether the
+// consignment waits for an e-way bill. It belongs to no module, as the order view doesn't: one
+// Query read of the order and one of its shipments, its invoice and its credit notes through the
+// invoicing module (ADR 0140), and one read of Razorpay for each refunded Razorpay payment.
 
 const ORDER_FIELDS = [
   "id",
@@ -80,18 +84,29 @@ export async function readOrderOperations(
   orderId: string
 ): Promise<OrderOperationsDTO | null> {
   const query = scope.resolve(ContainerRegistrationKeys.QUERY)
-  const [{ data: orders }, { data: shipmentRows }, [invoice]] = await Promise.all([
+  const invoicing = scope.resolve<InvoicingModuleService>(INVOICING_MODULE)
+  const [{ data: orders }, { data: shipmentRows }, [invoice], creditNoteRows] = await Promise.all([
     query.graph({ entity: "order", fields: [...ORDER_FIELDS], filters: { id: orderId } }),
     query.graph({
       entity: "shipment",
       fields: [...PARCEL_SHIPMENT_FIELDS],
       filters: { order_id: orderId },
     }),
-    readOrderInvoices(scope.resolve<InvoicingModuleService>(INVOICING_MODULE), [orderId]),
+    readOrderInvoices(invoicing, [orderId]),
+    readOrderCreditNotes(invoicing, orderId),
   ])
   const order = orders[0] as OrderRow | undefined
   if (!order) return null
   const shipments = shipmentRows as ParcelShipmentRow[]
+  // A broken note is left out of the list with a line for the operator, so the widget still opens.
+  const creditNotes = creditNoteRows.flatMap((row) => {
+    const note = issuedCreditNote(row)
+    if (note) return [note]
+    scope
+      .resolve(ContainerRegistrationKeys.LOGGER)
+      .warn(`credit note skipped: not an issued note with its snapshot number=${row.number}`)
+    return []
+  })
 
   const meta = readOrderMeta(order.metadata)
   const method = paymentMethodOf(order)
@@ -127,7 +142,12 @@ export async function readOrderOperations(
     invoice: invoice
       ? { number: invoice.number, issued_at: iso(invoice.issued_at), status: invoice.status }
       : null,
-    credit_notes: [],
+    credit_notes: creditNotes.map((note) => ({
+      number: note.number,
+      issued_at: iso(note.issued_at),
+      reason: note.reason,
+      total_paise: note.totals.total_paise,
+    })),
     shipment: shipment
       ? {
           stage: shipment.stage,

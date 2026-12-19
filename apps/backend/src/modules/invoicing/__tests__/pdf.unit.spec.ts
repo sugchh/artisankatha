@@ -2,13 +2,9 @@ import { readFileSync } from "node:fs"
 
 import { BUSINESS, type AddressLike, type RateBp } from "@artisankatha/shared"
 
-import type {
-  CreditNoteSnapshot,
-  EarlierCreditNote,
-  PrintableCreditNote,
-  PrintableInvoice,
-} from "../document"
-import { INVOICE_FONT_FILE, renderInvoicePdf } from "../pdf"
+import { creditNoteSnapshot } from "../credit-note"
+import type { PrintableCreditNote, PrintableInvoice } from "../document"
+import { INVOICE_FONT_FILE, renderCreditNotePdf, renderInvoicePdf } from "../pdf"
 import { invoiceSnapshot, type InvoiceSource, type InvoiceSourceItem } from "../snapshot"
 
 // The tax documents' PDFs, rendered on demand from their snapshots (04 D.2;
@@ -21,18 +17,11 @@ import { invoiceSnapshot, type InvoiceSource, type InvoiceSourceItem } from "../
 // The old file whole (ADR 0140), drawn now with React PDF. unpdf ships ES modules only, so it loads
 // with import(), as the renderer loads React PDF. The page sweep also reads where each line of text
 // sits, since React PDF would draw an overflowing block into the bottom margin where pdfkit
-// started an unheaded page. The cancelled invoice and the credit note wait for slice 67. The
-// owner's review gave the pages the store's words: "Order 1042" without "#", and the place of supply
-// and the reverse charge as labelled facts among the invoice's details, so the cases read those.
-
-// Slice 67 brings the credit note: its snapshot (credit-note.ts) and its PDF, which the waiting
-// cases at the end render.
-declare const creditNoteSnapshot: (
-  invoice: PrintableInvoice,
-  earlier: readonly EarlierCreditNote[],
-  correction: Readonly<{ kind: "unpaid_return"; returned: Readonly<Record<string, number>> }>
-) => CreditNoteSnapshot | null
-declare const renderCreditNotePdf: (note: PrintableCreditNote) => Promise<Buffer>
+// started an unheaded page. The owner's review gave the pages the store's words: "Order 1042"
+// without "#", and the place of supply and the reverse charge as labelled facts among the
+// invoice's details, so the cases read those. The cancelled invoice and the credit note came with
+// ADR 0144, with one case of the store's own: a cancelled invoice says so on every page and in its
+// title, and has no declaration, as no parcel leaves.
 
 const KOLKATA: AddressLike = {
   first_name: "Asha",
@@ -348,12 +337,36 @@ describe("the store's own cases", () => {
 })
 
 describe("the cancelled invoice", () => {
-  it.skip("slice 67: says on its first page that it is cancelled, under its own number", async () => {
+  it("says on its first page that it is cancelled, under its own number", async () => {
     const [first] = await pagesOf(await renderInvoicePdf({ ...invoice(), status: "cancelled" }))
 
     expect(first).toContain("Tax invoice")
     expect(first).toContain("AK/26-27/000001")
     expect(first).toContain("Status Cancelled")
+  })
+
+  it("says it is cancelled on every page it carries over to and in its title, and has no declaration, as no parcel leaves", async () => {
+    const items = Array.from({ length: 30 }, (_, index) => ({
+      ...saree,
+      item_id: `ordli_${index + 1}`,
+      description: `Piece ${index + 1}`,
+      total: 1499,
+    }))
+    const issued = invoice({ items, total: 30 * 1499 + 99 })
+    const pdf = await renderInvoicePdf({ ...issued, status: "cancelled" })
+
+    const pages = await pagesOf(pdf)
+    expect(pages.length).toBeGreaterThan(1)
+    expect(
+      pages
+        .slice(1)
+        .every((page) => page.startsWith("Tax invoice AK/26-27/000001, cancelled, continued"))
+    ).toBe(true)
+    expect(pages.join(" ")).not.toContain("Declaration")
+    const { getMeta } = await import("unpdf")
+    const titleOf = async (rendered: Buffer) => (await getMeta(new Uint8Array(rendered))).info.Title
+    expect(await titleOf(pdf)).toBe("Tax invoice AK/26-27/000001, cancelled")
+    expect(await titleOf(await renderInvoicePdf(issued))).toBe("Tax invoice AK/26-27/000001")
   })
 })
 
@@ -368,7 +381,7 @@ describe("renderCreditNotePdf", () => {
     invoice: { number: issued.number, issued_at: issued.issued_at },
   })
 
-  it.skip("slice 67: renders the credit note on its own pages, with the invoice it corrects, why, the tax split and the reverse charge", async () => {
+  it("renders the credit note on its own pages, with the invoice it corrects, why, the tax split and the reverse charge", async () => {
     const pages = await pagesOf(await renderCreditNotePdf(note()))
 
     expect(pages).toHaveLength(1)
@@ -392,7 +405,7 @@ describe("renderCreditNotePdf", () => {
     expect(first).not.toContain("Declaration")
   })
 
-  it.skip("slice 67: says under the signatory that the credit note is computer-generated", async () => {
+  it("says under the signatory that the credit note is computer-generated", async () => {
     const [first] = await pagesOf(await renderCreditNotePdf(note()))
 
     expect(first).toContain(
