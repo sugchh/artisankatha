@@ -24,7 +24,7 @@ jest.setTimeout(120 * 1000)
 // HSN code and the facts an invoice needs, through the Order operations widget's route against the
 // fake Shiprocket (ADR 0141): packed, with the phone confirmation, the invoice, the AWB and the
 // courier's tracking page, then delivered on the operator's own Mark as delivered. The courier's
-// scans come with slice 66.
+// scans, and the last status they leave on the parcel, are courier.spec.ts's (ADR 0143).
 
 type Caller = { headers: Record<string, string> }
 

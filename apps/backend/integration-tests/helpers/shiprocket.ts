@@ -108,3 +108,22 @@ export async function readCourierOrder(srOrderId: string): Promise<CourierOrderS
   if (!response.ok) throw new Error(`the fake Shiprocket answered ${response.status}`)
   return (await response.json()) as CourierOrderSent
 }
+
+/** The body of Shiprocket's tracking webhook, as the fake Shiprocket writes it for a scan. */
+export type CourierEventSent = Readonly<Record<string, unknown>> &
+  Readonly<{ awb: string; current_status: string; current_timestamp: string }>
+
+/**
+ * The courier scans the parcel with this AWB (ADR 0143): the fake Shiprocket keeps the status,
+ * which its tracking read then answers, and answers the webhook body Shiprocket sends for the scan,
+ * which a suite posts to the store.
+ */
+export async function courierScan(awb: string, status: string): Promise<CourierEventSent> {
+  const response = await fetch(`${API}/_fake/shipments/${awb}/events`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ status }),
+  })
+  if (!response.ok) throw new Error(`the fake Shiprocket answered ${response.status}`)
+  return (await response.json()) as CourierEventSent
+}
