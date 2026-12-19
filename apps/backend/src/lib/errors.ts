@@ -97,3 +97,18 @@ function routePattern(req: MedusaRequest): string {
   const route: unknown = req.route?.path
   return typeof route === "string" ? route : ""
 }
+
+/**
+ * An error in the words a failure's log line gives, for the operator until Sentry (lesson 136). A
+ * MedusaError's message is the store's or Medusa's own sentence. Any other error gives only its
+ * name and code, such as `DriverException 57014`, as a database error's message holds its query
+ * and every value bound to it, a buyer's name and address among them. A workflow rejects with a
+ * plain copy of its error, which keeps the MedusaError's mark.
+ */
+export function causeOf(error: unknown): string {
+  if (typeof error !== "object" || error === null) return "unknown error"
+  const { message, name, code } = error as { message?: unknown; name?: unknown; code?: unknown }
+  if (MedusaError.isMedusaError(error) && typeof message === "string") return message
+  const words = [name, code].filter((word) => typeof word === "string" || typeof word === "number")
+  return words.length > 0 ? words.join(" ") : "unknown error"
+}

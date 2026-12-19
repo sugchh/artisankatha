@@ -2,6 +2,7 @@ import type { CourierEventBodyOutput } from "@artisankatha/shared"
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
+import { causeOf } from "../../../lib/errors"
 import { applyTrackingEventWorkflow } from "../../../workflows/logistics/apply-tracking-event"
 
 // POST /webhooks/courier-events (ADR 0143): Shiprocket's tracking webhook, on a path that names
@@ -28,11 +29,4 @@ export async function POST(req: MedusaRequest<CourierEventBodyOutput>, res: Medu
     }
   }
   res.sendStatus(200)
-}
-
-/** The error's own words. A workflow rejects with a plain object that carries them, not an Error. */
-function causeOf(error: unknown): string {
-  if (error instanceof Error) return error.message
-  const message = (error as { message?: unknown } | null)?.message
-  return typeof message === "string" ? message : String(error)
 }

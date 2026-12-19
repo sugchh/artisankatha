@@ -36,6 +36,7 @@ import { config, scriptArguments } from "../config/env"
 import { storeSwitchesProblem } from "../lib/store-switches"
 import { WAREHOUSE_FIRST } from "../lib/warehouse"
 import { GST_PROVIDER_ID } from "../modules/gst"
+import { RTO_RETURN_REASON } from "../modules/invoicing/corrections"
 import { SHIPROCKET_PROVIDER_ID, STANDARD_DELIVERY } from "../modules/shiprocket"
 import { shiprocketClient } from "../modules/shiprocket/client"
 import { checkPickupLocation } from "../modules/shiprocket/pickup"
@@ -107,11 +108,6 @@ const WAREHOUSE_FIELDS = [
   "phone",
 ] as const
 const LOCATIONS_PAGE = "Admin, Settings › Locations & Shipping"
-/**
- * The return reason of a parcel the courier brought back to the warehouse (ADR 0143): a return
- * received with it is a return to origin, which the credit notes read from lesson 129.
- */
-const RTO_RETURN_REASON = { value: "rto", label: "Returned to origin" } as const
 
 type Run = Readonly<{
   container: MedusaContainer
