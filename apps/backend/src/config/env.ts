@@ -138,9 +138,11 @@ const Shape = z.object({
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
   // The tests' fake Razorpay (tests/fakes, ADR 0118). Unset, the store asks Razorpay itself.
   RAZORPAY_API_BASE_URL: httpUrl.optional(),
-  // Shiprocket's API user, which the delivery check signs in as.
+  // Shiprocket's API user, which the delivery check signs in as, and the token its tracking webhook
+  // sends (ADR 0143).
   SHIPROCKET_EMAIL: z.email().optional(),
   SHIPROCKET_PASSWORD: z.string().optional(),
+  SHIPROCKET_WEBHOOK_TOKEN: z.string().optional(),
   // The tests' fake Shiprocket (tests/fakes, ADR 0118). Unset, the store asks Shiprocket itself.
   SHIPROCKET_API_BASE_URL: httpUrl.optional(),
   // Where Admin's photographs are kept: local, the backend's own folder, whatever R2's settings
@@ -207,7 +209,10 @@ type RuntimeConfig = Readonly<{
   otpHashSecret: string
   /** Absent: the store takes cash only (ADR 0010). */
   razorpay: RazorpaySettings | undefined
-  /** Absent: the store can't ask about a PIN code, so the delivery check and an order stop with an error. */
+  /**
+   * Absent: the store can't ask about a PIN code, so the delivery check and an order stop with an
+   * error, and every courier event is refused.
+   */
   shiprocket: ShiprocketSettings | undefined
   /** Absent: photographs are kept in the backend's own folder and served under /static. */
   s3: S3Settings | undefined
@@ -227,10 +232,15 @@ type RazorpaySettings = Readonly<{
   apiBaseUrl: string | undefined
 }>
 
-/** Shiprocket's API user, and where its calls go: absent, to Shiprocket itself. */
+/**
+ * Shiprocket's API user, the token its tracking webhook carries, and where its calls go: absent, to
+ * Shiprocket itself.
+ */
 type ShiprocketSettings = Readonly<{
   email: string
   password: string
+  /** What POST /webhooks/courier-events asks for in `x-api-key` (ADR 0143). */
+  webhookToken: string
   apiBaseUrl: string | undefined
 }>
 
@@ -271,9 +281,15 @@ export type TurnstileSettings = Readonly<{
 export type BackendConfig = Readonly<{ phase: "build"; appEnv: AppEnv }> | RuntimeConfig
 
 // The store makes these itself: Medusa signs its tokens and cookies with the first two, the
-// storefront asks for the third (ADR 0050), and the emailed code is kept under the fourth (ADR
-// 0130).
-const OWN_SECRETS = ["JWT_SECRET", "COOKIE_SECRET", "REVALIDATE_SECRET", "OTP_HASH_SECRET"] as const
+// storefront asks for the third (ADR 0050), the emailed code is kept under the fourth (ADR 0130),
+// and the courier's webhook carries the fifth, which Shiprocket's group may leave unset (ADR 0143).
+const OWN_SECRETS = [
+  "JWT_SECRET",
+  "COOKIE_SECRET",
+  "REVALIDATE_SECRET",
+  "OTP_HASH_SECRET",
+  "SHIPROCKET_WEBHOOK_TOKEN",
+] as const
 // Any secret, the store's own or an outside service's, is refused when it is a placeholder.
 const SECRETS = [
   ...OWN_SECRETS,
@@ -434,15 +450,29 @@ function razorpayKeys(values: Values, appEnv: AppEnv, violations: string[]) {
   return Object.freeze({ keyId, keySecret, webhookSecret, apiBaseUrl })
 }
 
-// Shiprocket's API user, its email and its password, both or none.
+const SHIPROCKET_GROUP = [
+  "SHIPROCKET_EMAIL",
+  "SHIPROCKET_PASSWORD",
+  "SHIPROCKET_WEBHOOK_TOKEN",
+] as const
+
+// Shiprocket's API user, its email and its password, and the webhook's token, all three or none
+// (ADR 0143): a store that books parcels through Shiprocket takes its scans too.
 function shiprocketUser(values: Values, violations: string[]): ShiprocketSettings | undefined {
-  const { SHIPROCKET_EMAIL: email, SHIPROCKET_PASSWORD: password } = values
-  if (email === undefined && password === undefined) return undefined
-  if (email === undefined || password === undefined) {
-    violations.push("SHIPROCKET_EMAIL, SHIPROCKET_PASSWORD: both or none")
+  const missing = SHIPROCKET_GROUP.filter((name) => values[name] === undefined)
+  if (missing.length === SHIPROCKET_GROUP.length) return undefined
+  if (!hasEvery(values, SHIPROCKET_GROUP)) {
+    violations.push(
+      `${SHIPROCKET_GROUP.join(", ")}: all three or none (missing ${missing.join(", ")})`
+    )
     return undefined
   }
-  return Object.freeze({ email, password, apiBaseUrl: values.SHIPROCKET_API_BASE_URL })
+  return Object.freeze({
+    email: values.SHIPROCKET_EMAIL,
+    password: values.SHIPROCKET_PASSWORD,
+    webhookToken: values.SHIPROCKET_WEBHOOK_TOKEN,
+    apiBaseUrl: values.SHIPROCKET_API_BASE_URL,
+  })
 }
 
 const S3_GROUP = [

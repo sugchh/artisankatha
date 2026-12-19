@@ -107,6 +107,8 @@ export const PARCEL_SHIPMENT_FIELDS = [
   "awb",
   "ewaybill_no",
   "stage",
+  "last_status_label",
+  "last_status_at",
   "last_error",
   "created_at",
 ] as const
@@ -120,6 +122,8 @@ export type ParcelShipmentRow = Readonly<{
   awb: string | null
   ewaybill_no: string | null
   stage: ShipmentStage
+  last_status_label: string | null
+  last_status_at: string | Date | null
   last_error: string | null
   created_at: string | Date
 }>

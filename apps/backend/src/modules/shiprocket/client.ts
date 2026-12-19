@@ -11,16 +11,17 @@ import { redisClient } from "../../lib/redis"
 // Shiprocket's API, as its published API collection shapes it: the login and its token; for the
 // delivery check, the postcode directory and the couriers' serviceability, each answer kept in Redis
 // for a while; for Create shipment (ADR 0141), the adhoc order, the AWB, the pickup, the label, the
-// cancel and the search for an order already booked; and for setup-store --check, the account's
-// pickup locations. Each attempt has 5 seconds; a 408, 429, 5xx or a failed attempt gets one retry,
-// and a 401 a fresh login and one repeat. Calls at the same time share one login, and a refused
-// login isn't repeated for 15 minutes, since Shiprocket blocks an API user after too many failed
-// ones. A log line carries a fixed label alone: never the credentials, a PIN code, an address or
-// Shiprocket's words. A 404, in the status or inside a 200's body, or an empty list of couriers, is
-// Shiprocket's no. Any other refusal of a lookup, a 2xx with nothing to read, or a cache that fails
-// is no answer, so neither a bad day at Shiprocket nor a Redis outage ever says the store doesn't
-// deliver somewhere. A shipment call Shiprocket refuses is `refused`, in Shiprocket's own words,
-// for the operator to read and fix before they resume.
+// cancel and the search for an order already booked; for setup-store --check, the account's
+// pickup locations; and the tracking read that confirms a courier event (ADR 0143). Each attempt
+// has 5 seconds; a 408, 429, 5xx or a failed attempt gets one retry, and a 401 a fresh login and
+// one repeat. Calls at the same time share one login, and a refused login isn't repeated for 15
+// minutes, since Shiprocket blocks an API user after too many failed ones. A log line carries a
+// fixed label alone: never the credentials, a PIN code, an address or Shiprocket's words. A 404, in
+// the status or inside a 200's body, or an empty list of couriers, is Shiprocket's no. Any other
+// refusal of a lookup, a 2xx with nothing to read, or a cache that fails is no answer, so neither a
+// bad day at Shiprocket nor a Redis outage ever says the store doesn't deliver somewhere. A
+// shipment call Shiprocket refuses is `refused`, in Shiprocket's own words, for the operator to
+// read and fix before they resume.
 
 /** Shiprocket's API. The tests give the client another address. */
 export const SHIPROCKET_API = "https://apiv2.shiprocket.in/v1/external"
@@ -168,6 +169,12 @@ export type ShiprocketClient = ShiprocketLookups &
   Readonly<{
     /** The account's pickup locations, which setup-store --check compares with the warehouse. */
     pickupLocations(): Promise<PickupLocation[]>
+    /**
+     * The AWB's current status as the tracking read words it ("Delivered"), or none while
+     * Shiprocket has no scan for it or doesn't know it. A courier event's Delivered is confirmed
+     * by it (ADR 0143).
+     */
+    trackingStatus(awb: string): Promise<string | null>
   }>
 
 /** Shiprocket's public tracking page for an AWB, which the fulfilment's label links to. */
@@ -253,6 +260,18 @@ const ListedPickupLocation = z.object({
   state: z.string().catch(""),
   pin_code: Id.catch(""),
 })
+// "Get Tracking through AWB": the shipments that carry the AWB, or track_status 0 before the first
+// scan. Each shipment's AWB and status read as none when they won't read.
+const Tracking = z.object({
+  tracking_data: z.union([
+    z.object({ shipment_track: z.array(z.unknown()) }),
+    z.object({ track_status: z.literal(0) }),
+  ]),
+})
+const ShipmentTrack = z.object({
+  awb_code: Id.optional().catch(undefined),
+  current_status: Words.optional().catch(undefined),
+})
 // Shiprocket's words for a refusal: its message, and the first field error of a 422.
 const NO_REASON = "Shiprocket gave no reason"
 const Refusal = z.object({
@@ -280,6 +299,7 @@ type Call =
   | "cancel"
   | "find_order"
   | "pickup_locations"
+  | "tracking"
 type Reply = Readonly<{ status: number; body: unknown }>
 
 export function createShiprocketClient(deps: ShiprocketClientDeps): ShiprocketClient {
@@ -545,6 +565,22 @@ export function createShiprocketClient(deps: ShiprocketClientDeps): ShiprocketCl
         pin_code: row.pin_code,
       }))
     },
+
+    // A 2xx with nothing to read is no answer, as for the delivery check, so a page served with a
+    // 200 never reads as "not delivered".
+    async trackingStatus(awb) {
+      const { status, body } = await get(
+        "tracking",
+        `/courier/track/awb/${encodeURIComponent(awb)}`
+      )
+      if (status === 404) return null
+      const answer = Tracking.safeParse(body)
+      if (!answer.success) throw unavailable("tracking", status)
+      const data = answer.data.tracking_data
+      if (!("shipment_track" in data)) return null
+      const track = rowsOf(data.shipment_track, ShipmentTrack).find((row) => row.awb_code === awb)
+      return track?.current_status ?? null
+    },
   }
 }
 
@@ -625,7 +661,7 @@ export function shiprocketClient(): ShiprocketClient {
     if (config.phase !== "run" || !config.shiprocket) {
       throw new MedusaError(
         MedusaError.Types.UNEXPECTED_STATE,
-        "Shiprocket isn't set up: set SHIPROCKET_EMAIL and SHIPROCKET_PASSWORD"
+        "Shiprocket isn't set up: set SHIPROCKET_EMAIL, SHIPROCKET_PASSWORD and SHIPROCKET_WEBHOOK_TOKEN"
       )
     }
     instance = createShiprocketClient({

@@ -6,6 +6,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ### Added
 
+- The courier's scans move an order on by themselves. Picked up or Shipped marks the parcel shipped and emails the shopper's account "Your order 1042 is on its way", with the tracking number, the pieces and Track your parcel. A Delivered that Shiprocket's own tracking confirms marks it delivered, which takes a cash order's payment. The courier's latest word shows as Courier status in Admin's Order operations and under the AWB on the shopper's order page. Shiprocket sends the scans to `POST /webhooks/courier-events`, which answers only a call carrying the token in `SHIPROCKET_WEBHOOK_TOKEN`; a scan that can't be applied is logged as `courier_event_failed`.
 - Admin's order page has an Order operations section. Create shipment issues the order's GST invoice if it has none, books the parcel with Shiprocket (its order, AWB, pickup and label) and only then marks the order fulfilled. A courier step that fails keeps what succeeded, and Resume shipment carries on from it. A cash order asks for "Confirmed by phone" first, a parcel worth ₹50,000 or more waits for its e-way bill number, and the section links the invoice, the label and Shiprocket's tracking page. Outside production it books only on the fake Shiprocket that `SHIPROCKET_API_BASE_URL` names.
 - The order's page says Packed once the parcel is booked, with Track the parcel and its AWB under On its way, and dates each step from the fulfilment.
 - A cash order's payment is captured once when its parcel is marked delivered.
@@ -52,6 +53,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ### Changed
 
+- The backend's Shiprocket settings are three, all or none: `SHIPROCKET_EMAIL`, `SHIPROCKET_PASSWORD` and the webhook's `SHIPROCKET_WEBHOOK_TOKEN`. A placeholder in a third party's secret is refused at start. `setup-store` also makes the return reason "Returned to origin".
 - `setup-store` links the warehouse to Shiprocket and moves Standard delivery onto it, keeping the option, so Admin's own Create fulfillment is refused with a sentence that names Create shipment. With `-- --check` it also compares the Shiprocket pickup location "Para, Purulia" with the warehouse and names each field that differs.
 - A piece without a state or a district is hidden from the store, and Admin says which is missing. The seed fills both in, with a ready piece's 1 to 2 dispatch days, for the pieces it knows.
 - Item types and crafts stand most sold first everywhere: pieces ordered in the last 90 days, less the cancelled and returned ones. With no sales, the one with most pieces for sale leads.

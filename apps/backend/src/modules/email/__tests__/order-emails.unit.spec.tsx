@@ -3,6 +3,7 @@ import { pretty } from "react-email"
 import { EMAIL_TEMPLATES } from "../templates"
 import type { EmailFrame } from "../templates/layout"
 import { orderConfirmed } from "../templates/order-confirmed"
+import { orderShipped } from "../templates/order-shipped"
 import { ownerNewOrder } from "../templates/owner-new-order"
 import { renderEmail } from "../templates/render"
 
@@ -21,16 +22,14 @@ import { renderEmail } from "../templates/render"
 // to review the pieces, the pieces in the parcel, and the last day to ask
 // for a return of those that can come back. Hostile data renders as text.
 //
-// The old file whole (ADR 0139). The confirmation greets the account's first name, its own field,
-// where the old one greeted the delivery address's, and its pill opens the order on the account's
-// page until the order's signed link (slice 68), so its 7-day line waits with that link. The
-// shipped email waits for the courier's scans (slice 66), the cancelled email for cancellations
-// (slice 67), and the delivered email for reviews (slice 73), whose page its pill opens. The store's
-// own cases at the end keep both emails whole, as the frame's test keeps its own.
+// The old file whole (ADR 0139). The confirmation and the shipped email (ADR 0143) greet the
+// account's first name, their own field, where the old ones greeted the delivery address's, and
+// their order link opens the order on the account's page until the order's signed link (slice 68),
+// so the 7-day line waits with that link. The cancelled email waits for cancellations (slice 67),
+// and the delivered email for reviews (slice 73), whose page its pill opens. The store's own cases
+// at the end keep each email whole, as the frame's test keeps its own.
 
 const {
-  // @ts-expect-error slice 66: the shipped email comes with the courier's scans
-  "order-shipped": orderShipped,
   // @ts-expect-error slice 67: the cancelled email comes with cancellations
   "order-cancelled": orderCancelled,
   // @ts-expect-error slice 73: the delivered email comes with reviews
@@ -257,12 +256,13 @@ describe("owner-new-order", () => {
 describe("order-shipped", () => {
   const data = {
     ...order,
+    first_name: "Asha",
     awb: "700305931972",
     tracking_url: "https://shiprocket.co/tracking/700305931972",
-    order_url: "https://artisankatha.example/order/tok.sig",
+    order_url: "https://artisankatha.example/account/orders/order_01",
   }
 
-  it.skip("slice 66: tells the shopper the parcel is with the courier, the tracking link its pill, with the window, the pieces and the order page", async () => {
+  it("tells the shopper the parcel is with the courier, the tracking link its pill, with the window, the pieces and the order page", async () => {
     const content = orderShipped.compose(orderShipped.data.parse(data))
     const email = await renderEmail(content, FRAME)
 
@@ -274,13 +274,13 @@ describe("order-shipped", () => {
     expect(pills(email.html)).toEqual([
       "Track your parcel https://shiprocket.co/tracking/700305931972",
     ])
-    expect(email.html).toContain('href="https://artisankatha.example/order/tok.sig"')
+    expect(email.html).toContain('href="https://artisankatha.example/account/orders/order_01"')
     expect(panels(email.html)[0]).toContain("Sabai basket with lid")
     expect(email.text).not.toContain("Pay ₹")
     expect(email.text).toMatchSnapshot("text")
   })
 
-  it.skip("slice 66: asks a cash-on-delivery shopper to keep the amount ready, and points to the courier's page when there is no promise", async () => {
+  it("asks a cash-on-delivery shopper to keep the amount ready, and points to the courier's page when there is no promise", async () => {
     const content = orderShipped.compose(
       orderShipped.data.parse({
         ...data,
@@ -300,7 +300,7 @@ describe("order-shipped", () => {
     expect(email.text).toContain("The courier's tracking page shows when it should reach you.")
   })
 
-  it.skip("slice 66: renders hostile values as text, and refuses data off its shape", async () => {
+  it("renders hostile values as text, and refuses data off its shape", async () => {
     const hostile = `<script>alert("x")</script>`
     const email = await renderEmail(
       orderShipped.compose(
@@ -479,8 +479,9 @@ describe("order-delivered", () => {
   })
 })
 
-// The store's own cases (ADR 0139): the templates the provider sends by their names, a shopper whose
-// account has no first name, and each email whole, as HTML and plain text.
+// The store's own cases (ADR 0139, ADR 0143): the templates the provider sends by their names, a
+// shopper whose account has no first name, a link that isn't a web address, and each email whole,
+// as HTML and plain text.
 describe("the order emails the provider sends", () => {
   const confirmation = {
     ...order,
@@ -488,10 +489,16 @@ describe("the order emails the provider sends", () => {
     order_url: "https://artisankatha.example/account/orders/order_01",
   }
   const alert = { ...order, admin_url: "https://admin.artisankatha.example/app/orders/order_01" }
+  const shipped = {
+    ...confirmation,
+    awb: "700305931972",
+    tracking_url: "https://shiprocket.co/tracking/700305931972",
+  }
 
-  it("sends the confirmation and the alert by their names", () => {
+  it("sends the confirmation, the alert and the shipped email by their names", () => {
     expect(EMAIL_TEMPLATES["order-confirmed"]).toBe(orderConfirmed)
     expect(EMAIL_TEMPLATES["owner-new-order"]).toBe(ownerNewOrder)
+    expect(EMAIL_TEMPLATES["order-shipped"]).toBe(orderShipped)
   })
 
   it("refuses a line's photograph whose address isn't a web address", () => {
@@ -508,6 +515,18 @@ describe("the order emails the provider sends", () => {
     expect(content.heading).toBe("Thank you")
   })
 
+  it("tells a shopper whose account has no first name the parcel is on its way without one", () => {
+    const content = orderShipped.compose(orderShipped.data.parse({ ...shipped, first_name: "" }))
+    expect(content.heading).toBe("On its way")
+  })
+
+  it("refuses a tracking page or an order link that isn't a web address", () => {
+    for (const link of ["javascript:alert(1)", "/account/orders/order_01"]) {
+      expect(orderShipped.data.safeParse({ ...shipped, tracking_url: link }).success).toBe(false)
+      expect(orderShipped.data.safeParse({ ...shipped, order_url: link }).success).toBe(false)
+    }
+  })
+
   it("keeps the confirmation whole", async () => {
     const email = await renderEmail(
       orderConfirmed.compose(orderConfirmed.data.parse(confirmation)),
@@ -520,5 +539,13 @@ describe("the order emails the provider sends", () => {
     const email = await renderEmail(ownerNewOrder.compose(ownerNewOrder.data.parse(alert)), FRAME)
     expect(await pretty(email.html)).toMatchSnapshot("html")
     expect(email.text).toMatchSnapshot("text")
+  })
+
+  it("keeps the shipped email whole, a cash-on-delivery parcel's", async () => {
+    const email = await renderEmail(
+      orderShipped.compose(orderShipped.data.parse({ ...shipped, payment_method: "cod" })),
+      FRAME
+    )
+    expect(await pretty(email.html)).toMatchSnapshot("html")
   })
 })

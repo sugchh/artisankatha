@@ -22,10 +22,11 @@ type FulfilmentLink = Readonly<{
 // The courier collected the cash (ADR 0141): a delivered fulfilment captures its order's
 // cash-on-delivery payment through Medusa's own capture workflow, which records the order's
 // transaction and emits `payment.captured`. `delivery.created` comes from Medusa's Mark as
-// delivered, which the operator's Admin action runs, and the courier's Delivered scan from slice
-// 66, and it carries the fulfilment's id. A payment already captured or cancelled, or of another
-// provider, is left alone, so a second delivery of the same order, a prepaid order and an event
-// delivered twice capture nothing. A capture that fails throws, and Medusa's event bus logs it.
+// delivered, which the operator's Admin action and the courier's confirmed Delivered scan both
+// run (ADR 0143), and it carries the fulfilment's id. A payment already captured or cancelled,
+// or of another provider, is left alone, so a second delivery of the same order, a prepaid order
+// and an event delivered twice capture nothing. A capture that fails throws, and Medusa's event
+// bus logs it.
 export default async function captureCodOnDelivery({
   event: { data },
   container,

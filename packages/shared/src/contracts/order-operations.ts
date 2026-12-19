@@ -89,7 +89,7 @@ const Shipment = z.object({
   ewaybill_no: z.string().nullable(),
   /** The step that failed and what Shiprocket said, until a resume passes it. */
   last_error: z.string().nullable(),
-  /** The courier's last scan, as it worded it and when: none until the scans come (slice 66). */
+  /** The courier's last scan, as it worded it and when: none before the first (ADR 0143). */
   last_status: z.object({ label: z.string(), at: z.iso.datetime() }).nullable(),
 })
 

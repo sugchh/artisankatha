@@ -16,6 +16,7 @@ import {
   createLinksWorkflow,
   createPricePreferencesWorkflow,
   createRegionsWorkflow,
+  createReturnReasonsWorkflow,
   createShippingOptionsWorkflow,
   createShippingProfilesWorkflow,
   createStockLocationsWorkflow,
@@ -60,6 +61,7 @@ export type SetupKind =
   | "shipping_profile"
   | "fulfillment_provider"
   | "shipping_option"
+  | "return_reason"
   | "pickup_location"
 
 export type SetupItem = Readonly<{ kind: SetupKind; description: string }>
@@ -105,6 +107,11 @@ const WAREHOUSE_FIELDS = [
   "phone",
 ] as const
 const LOCATIONS_PAGE = "Admin, Settings › Locations & Shipping"
+/**
+ * The return reason of a parcel the courier brought back to the warehouse (ADR 0143): a return
+ * received with it is a return to origin, which the credit notes read from lesson 129.
+ */
+const RTO_RETURN_REASON = { value: "rto", label: "Returned to origin" } as const
 
 type Run = Readonly<{
   container: MedusaContainer
@@ -158,6 +165,7 @@ export async function runSetupStore(
   if (run.check && warehouse) await reportPickupLocation(run, warehouse)
   const profileId = await ensureShippingProfile(run)
   await ensureDelivery(run, warehouse, profileId)
+  await ensureReturnReason(run)
 
   const count = run.missing.length
   if (run.check) {
@@ -661,6 +669,25 @@ async function ensureStandardDelivery(
     () =>
       updateShippingOptionsWorkflow(run.container).run({
         input: [{ id: option.id, ...STANDARD_ON_SHIPROCKET }],
+      })
+  )
+}
+
+/** The return reason a return to origin is received with. One the operator relabelled stays. */
+async function ensureReturnReason(run: Run): Promise<void> {
+  const { data } = await run.container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "return_reason",
+    fields: ["id"],
+    filters: { value: RTO_RETURN_REASON.value },
+  })
+  if (data[0]) return
+  await fill(
+    run,
+    "return_reason",
+    `return reason ${RTO_RETURN_REASON.value} (${RTO_RETURN_REASON.label})`,
+    () =>
+      createReturnReasonsWorkflow(run.container).run({
+        input: { data: [RTO_RETURN_REASON] },
       })
   )
 }
