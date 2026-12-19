@@ -8,6 +8,9 @@ import type {
 } from "@medusajs/framework/http"
 import { CLIENT_IP_HEADER } from "@artisankatha/shared"
 
+import { now } from "../clock"
+import { orderEmailToken } from "../order-link"
+
 import {
   RATE_LIMITS,
   checkRateLimit,
@@ -17,6 +20,7 @@ import {
   forgetSignIn,
   rateLimitByCustomer,
   rateLimitByIp,
+  rateLimitByLinkedOrder,
   rateLimitByPathId,
   rateLimitKey,
   type RateLimitCounter,
@@ -81,6 +85,7 @@ describe("RATE_LIMITS", () => {
       "code_confirm:email": { limit: 10, windowMs: 3_600_000 },
       "google_connect:ip": { limit: 10, windowMs: 3_600_000 },
       "invoice_download:customer": { limit: 20, windowMs: 600_000 },
+      "invoice_download:order": { limit: 20, windowMs: 600_000 },
     })
   })
 })
@@ -312,6 +317,50 @@ describe("rateLimitByCustomer", () => {
     const [refused] = await call(rateLimitByCustomer("invoice_download:customer", counter))
 
     expect(refused).toMatchObject({ type: "unauthorized" })
+    expect(counter.keys()).toEqual([])
+  })
+})
+
+// The store's own case: the invoice behind an order link counts the order its token names (ADR
+// 0145).
+describe("rateLimitByLinkedOrder", () => {
+  function call(middleware: ReturnType<typeof rateLimitByLinkedOrder>, token: string) {
+    const req = { headers: {}, params: { token } } as unknown as MedusaRequest
+    const next = jest.fn()
+    return middleware(req, {} as MedusaResponse, next as unknown as MedusaNextFunction).then(
+      () => next.mock.calls[0] ?? []
+    )
+  }
+
+  it("counts each order in its own bucket whichever email's token names it, and refuses through next(error)", async () => {
+    const counter = new MemoryCounter()
+    const middleware = rateLimitByLinkedOrder("invoice_download:order", counter)
+    const { limit } = RATE_LIMITS["invoice_download:order"]
+    const tokens = [
+      orderEmailToken("order_01", now()),
+      orderEmailToken("order_01", new Date(now().getTime() - 3_600_000)),
+    ]
+
+    for (let hit = 0; hit < limit; hit += 1) {
+      expect(await call(middleware, tokens[hit % 2]!)).toEqual([])
+    }
+    const [refused] = await call(middleware, tokens[0]!)
+    expect(refused).toMatchObject({ code: "rate_limited", details: { retry_after: 600 } })
+
+    expect(await call(middleware, orderEmailToken("order_02", now()))).toEqual([])
+    expect(counter.keys()).toEqual([
+      rateLimitKey("invoice_download:order", "order_01"),
+      rateLimitKey("invoice_download:order", "order_02"),
+    ])
+  })
+
+  it("lets a token that isn't the store's through uncounted, for its route to answer 404", async () => {
+    const counter = new MemoryCounter()
+    const [body] = orderEmailToken("order_01", now()).split(".")
+
+    expect(
+      await call(rateLimitByLinkedOrder("invoice_download:order", counter), `${body}.forged`)
+    ).toEqual([])
     expect(counter.keys()).toEqual([])
   })
 })

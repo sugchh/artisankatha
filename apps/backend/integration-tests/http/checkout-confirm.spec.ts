@@ -17,7 +17,8 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { config } from "../../src/config/env"
-import { overrideClock } from "../../src/lib/clock"
+import { now, overrideClock } from "../../src/lib/clock"
+import { orderEmailToken, verifyOrderToken } from "../../src/lib/order-link"
 import { notifyOrderPlaced } from "../../src/lib/order-notifications"
 import { RATE_LIMITS } from "../../src/lib/rate-limit"
 import { redisClient } from "../../src/lib/redis"
@@ -34,7 +35,7 @@ import {
 } from "../helpers/catalog"
 import { shipOrder } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
-import { eventually, inbox, sentBy, sentWith } from "../helpers/ses"
+import { eventually, inbox, orderLinkTokenIn, sentBy, sentWith } from "../helpers/ses"
 import { courierCacheKeysOf, standInShiprocket } from "../helpers/shiprocket"
 import { PASSING_TOKEN, answerSiteverify } from "../helpers/turnstile"
 import { accountHolder, clientIp, shopper } from "../helpers/shopper"
@@ -59,15 +60,16 @@ jest.setTimeout(300_000)
 // Shiprocket are stand-ins in the process (ADR 0118), and Checkout's fields are signed here with
 // the test key's secret, as Razorpay's window signs them. A shopper's own session says whose cart
 // it is (ADR 0098): no cart header, and the confirm route answers the bag's account alone. The
-// attempt's Razorpay fields carry no prefill. The attempt's order is `{ id }`, and the account's
-// order route reads the view that the order's link (slice 68) will. The order emails come through
-// the fake SES (ADR 0139): the alert goes to the tests' own ORDER_ALERT_EMAIL, the order's number is
-// read from the order, and the shopper's inbox holds their code email too, so the cases read the
-// confirmation's template alone. Cases wait for their slices: the return without a cookie (60) and
-// the order's link (68). The PIN route's case is pincodes.spec.ts's "judges a bag's cash on
+// attempt's Razorpay fields carry no prefill. The attempt's order is `{ id }`, with no token (ADR
+// 0145): every order is an account's, so the cases that read the view through the attempt's token
+// read it through one minted for the order as its emails mint it, and the expired one is a week and
+// an hour old. The order's number is read from the order. The order emails come through the fake
+// SES (ADR 0139): the alert goes to the tests' own ORDER_ALERT_EMAIL, and the shopper's inbox holds
+// their code email too, so the cases read the confirmation's template alone. The return without a
+// cookie waits for slice 60. The PIN route's case is pincodes.spec.ts's "judges a bag's cash on
 // delivery by the cash offer over its total", so it isn't brought again. The store's own cases
-// check Checkout's signature from the bag's own session, and send the confirmation to the
-// account's own email.
+// check Checkout's signature from the bag's own session, send the confirmation to the account's
+// own email, and open the order from the link the confirmation carries.
 
 const KOLKATA = "700029"
 const MINUTE_MS = 60_000
@@ -77,7 +79,6 @@ if (config.phase !== "run" || !config.orderAlertEmail) {
   throw new Error("the HTTP tests run with the run phase's settings and an ORDER_ALERT_EMAIL")
 }
 const ALERT_INBOX = config.orderAlertEmail
-const STOREFRONT_URL = config.storefrontUrl
 const CONFIRMATION = "order-confirmed"
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 // Every request to Razorpay goes to this stand-in, and Shiprocket's to the next.
@@ -246,6 +247,12 @@ medusaIntegrationTestRunner({
       // The order's view, as the account's order route answers it (ADR 0136).
       const orderView = (orderId: string, caller: Caller) =>
         api.get(`/store/customers/me/orders/${orderId}`, { ...caller, validateStatus: () => true })
+      // The order's view behind an order link's token, with the storefront's key and nothing of the
+      // shopper's (ADR 0145).
+      const linkView = (token: string) =>
+        api.get(`/store/order-links/${token}`, { headers, validateStatus: () => true })
+      /** A token for the order, as an order email mints one now. */
+      const linkToken = (orderId: string) => orderEmailToken(orderId, now())
       const row = async (attemptId: string) =>
         (await checkout.listPaymentAttempts({ id: attemptId }))[0]!
       const orderOf = async (orderId: string) =>
@@ -591,22 +598,20 @@ medusaIntegrationTestRunner({
         expect(refused.data).toMatchObject({ code: "rate_limited" })
       })
 
-      it.skip("slice 68: reads the order through its view token: the pieces with what is included, the address with its landmark, the payment, the sums, the frozen promise and the steps it is expected on", async () => {
+      it("reads the order through its view token: the pieces with what is included, the address with its landmark, the payment, the sums, the frozen promise and the steps it is expected on", async () => {
         const stole = await piece("view", 3200, {
           details: {
             stock_nature: "one_of_a_kind",
             whats_included: { items: [{ quantity: 1, item: "stole" }], excludes: ["blouse piece"] },
           },
         })
-        const { who, answer, attempt } = await placed([stole])
+        const { who, attempt, order_id } = await placed([stole])
 
-        // @ts-expect-error slice 68: the order's link carries its view token and display id
-        const response = await orderView(answer.order!.view_token)
+        const response = await linkView(linkToken(order_id))
         expect(response.status).toBe(200)
         const view = OrderViewResponse.parse(response.data)
         expect(view).toMatchObject({
-          // @ts-expect-error slice 68: the order's link carries its view token and display id
-          display_id: answer.order!.display_id,
+          display_id: Number((await orderOf(order_id)).display_id),
           email: who.email,
           stage: "placed",
           payment_method: "razorpay",
@@ -681,20 +686,19 @@ medusaIntegrationTestRunner({
         ])
       })
 
-      it.skip("slice 68: marks a made-to-order piece on the order view", async () => {
+      it("marks a made-to-order piece on the order view", async () => {
         const bedspread = await piece("made", 6800, {
           details: { stock_nature: "made_to_order", dispatch_days_min: 21, dispatch_days_max: 28 },
         })
-        const { answer } = await placed([bedspread])
+        const { order_id } = await placed([bedspread])
 
-        // @ts-expect-error slice 68: the order's link carries its view token and display id
-        const view = OrderViewResponse.parse((await orderView(answer.order!.view_token)).data)
+        const view = OrderViewResponse.parse((await linkView(linkToken(order_id))).data)
         expect(view.items).toEqual([
           expect.objectContaining({ handle: "confirm-made", made_to_order: true }),
         ])
       })
 
-      it.skip("slice 68: names the chosen option of a piece of two variants with the option's title, as the bag names it", async () => {
+      it("names the chosen option of a piece of two variants with the option's title, as the bag names it", async () => {
         const saree = await createPiece(container, fixture, {
           handle: "confirm-blouse",
           title: "Piece blouse",
@@ -708,41 +712,37 @@ medusaIntegrationTestRunner({
             ],
           },
         })
-        const { answer } = await placed([{ ...saree, variant_id: saree.variant_ids[1]! }])
+        const { order_id } = await placed([{ ...saree, variant_id: saree.variant_ids[1]! }])
 
-        // @ts-expect-error slice 68: the order's link carries its view token and display id
-        const view = OrderViewResponse.parse((await orderView(answer.order!.view_token)).data)
+        const view = OrderViewResponse.parse((await linkView(linkToken(order_id))).data)
         expect(view.items).toEqual([
           expect.objectContaining({ handle: "confirm-blouse", option: "Blouse piece: Included" }),
         ])
       })
 
-      it.skip("slice 68: answers 404 for a forged token, an expired token and nothing else about the order", async () => {
-        const { answer } = await placed([await piece("tokens")])
-        // @ts-expect-error slice 68: the order's link carries its view token and display id
-        const token = answer.order!.view_token
+      it("answers 404 for a forged token, an expired token and nothing else about the order", async () => {
+        const { order_id } = await placed([await piece("tokens")])
+        const token = linkToken(order_id)
         const [body] = token.split(".")
 
-        // @ts-expect-error slice 68: the order's link carries its view token and display id
-        expect((await orderView(`${body}.forgedsignature`)).status).toBe(404)
-        // @ts-expect-error slice 68: the order's link carries its view token and display id
-        expect((await orderView("not-a-token")).status).toBe(404)
-        // @ts-expect-error slice 68: the order's link carries its view token and display id
-        expect((await orderView(token)).status).toBe(200)
-        advance(25 * 60)
-        // @ts-expect-error slice 68: the order's link carries its view token and display id
-        expect((await orderView(token)).status).toBe(404)
+        expect((await linkView(`${body}.forgedsignature`)).status).toBe(404)
+        expect((await linkView("not-a-token")).status).toBe(404)
+        expect((await linkView(token)).status).toBe(200)
+        advance((7 * 24 + 1) * 60)
+        expect((await linkView(token)).status).toBe(404)
       })
 
-      it.skip("slice 68: carries the view token on a cash-on-delivery placement, whose order view waits on the phone confirmation until the operator records it with Create shipment", async () => {
+      it("answers a cash-on-delivery placement with its order, whose view through the order's link waits on the phone confirmation until the operator records it with Create shipment", async () => {
         const basket = await piece("cod", 950, { details: { stock_nature: "one_of_a_kind" } })
         const cartId = await bag([basket])
 
         const answer = await started(cartId, "cod")
 
         expect(answer).toMatchObject({ status: "converted", provider: "cod", razorpay: null })
-        // @ts-expect-error slice 68: the order's link carries its view token and display id
-        const view = OrderViewResponse.parse((await orderView(answer.order!.view_token)).data)
+        const orderId = String((await row(answer.attempt_id)).order_id)
+        expect(answer.order).toEqual({ id: orderId })
+        const token = linkToken(orderId)
+        const view = OrderViewResponse.parse((await linkView(token)).data)
         expect(view.payment_method).toBe("cod")
         expect(view.totals.total_paise).toBe(answer.amount_paise)
         // Five steps, the call between placed and packed, and current (ADR-140).
@@ -756,15 +756,13 @@ medusaIntegrationTestRunner({
         ])
 
         // The operator ticks "Confirmed by phone" in Create shipment's dialog.
-        const orderId = String((await row(answer.attempt_id)).order_id)
         const shipped = await shipOrder(api, admin, orderId, { cod_confirmed: true })
         expect(shipped.status).toBe(200)
 
         // Create shipment packed the order as well (ADR-176): packed is done on
         // the day Medusa took the fulfilment, the wall clock's, and on its way is
         // where the order stands.
-        // @ts-expect-error slice 68: the order's link carries its view token and display id
-        const after = OrderViewResponse.parse((await orderView(answer.order!.view_token)).data)
+        const after = OrderViewResponse.parse((await linkView(token)).data)
         expect(after.cod_confirmed_at).toBe(current.toISOString())
         expect(after.steps.slice(0, 4)).toEqual([
           view.steps[0],
@@ -822,8 +820,8 @@ medusaIntegrationTestRunner({
 
       // The store's own case (ADR 0139): the confirmation goes to the account that placed the
       // order, never to the email the cart was given, which a signed-in shopper can set to anyone's,
-      // and its pill opens the order on the account's page. The alert names the account's email.
-      it("sends the confirmation to the account's own email, with the order's page in the account, whatever email the cart was given", async () => {
+      // and its pill opens the order's link (ADR 0145). The alert names the account's email.
+      it("sends the confirmation to the account's own email, with the order's link, whatever email the cart was given", async () => {
         const who = shopper()
         const stranger = shopper().email
         const cartId = await bag([await piece("whose-email")], who)
@@ -836,9 +834,10 @@ medusaIntegrationTestRunner({
 
         await eventually(async () => (await sentWith(who.email, CONFIRMATION)).length === 1)
         const [confirmation] = await sentWith(who.email, CONFIRMATION)
-        expect(confirmation!.text).toContain(
-          `See your order ${new URL(`/account/orders/${order_id}`, STOREFRONT_URL).href}`
-        )
+        expect(verifyOrderToken(orderLinkTokenIn(confirmation!.text), now())).toEqual({
+          order_id,
+          scope: "view",
+        })
         // The two emails go at once, so the confirmation's arrival says nothing of the alert's row.
         const alerts = () =>
           container
@@ -852,6 +851,24 @@ medusaIntegrationTestRunner({
         expect(alert!.text).not.toContain(stranger)
         expect(alert!.text).toContain(`/app/orders/${order_id}`)
         expect(await inbox(stranger)).toEqual([])
+      })
+
+      // The store's own case (ADR 0145): the link the confirmation carries is
+      // <STOREFRONT_URL>/order/<token>, and its token opens the same order's view as the account's
+      // page reads it, with nothing of the shopper's but the link, and no cache may keep it.
+      it("opens the order from the link the confirmation email carries, without signing in", async () => {
+        const { who, cartId, order_id } = await placed([await piece("emailed-link")])
+
+        await eventually(async () => (await sentWith(who.email, CONFIRMATION)).length === 1)
+        const [confirmation] = await sentWith(who.email, CONFIRMATION)
+        expect(confirmation!.text).toContain("The link works for 7 days.")
+
+        const response = await linkView(orderLinkTokenIn(confirmation!.text))
+        expect(response.status).toBe(200)
+        expect(response.headers["cache-control"]).toBe("private, no-store")
+        const view = OrderViewResponse.parse(response.data)
+        expect(view.display_id).toBe(Number((await orderOf(order_id)).display_id))
+        expect(view).toEqual(OrderViewResponse.parse((await orderView(order_id, as(cartId))).data))
       })
     })
   },

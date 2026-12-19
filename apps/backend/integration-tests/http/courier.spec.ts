@@ -5,7 +5,9 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { config } from "../../src/config/env"
 import { now } from "../../src/lib/clock"
+import { orderEmailToken, verifyOrderToken } from "../../src/lib/order-link"
 import { notifyOrderShipped } from "../../src/lib/order-notifications"
+import { RATE_LIMITS } from "../../src/lib/rate-limit"
 import { COD_PROVIDER_ID } from "../../src/modules/cod"
 import { LOGISTICS_MODULE } from "../../src/modules/logistics"
 import type LogisticsModuleService from "../../src/modules/logistics/service"
@@ -19,7 +21,7 @@ import {
 } from "../helpers/catalog"
 import { capturedOnDelivery, orderPlacer, shipOrder, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
-import { eventually, sentWith } from "../helpers/ses"
+import { eventually, orderLinkTokenIn, sentWith } from "../helpers/ses"
 import { courierScan, standInShiprocket, type CourierEventSent } from "../helpers/shiprocket"
 import { accountHolder } from "../helpers/shopper"
 
@@ -44,14 +46,14 @@ jest.setTimeout(600_000)
 // invoice's PDF is served behind the token alone.
 //
 // In this store (ADR 0143): each order is placed by an account of its own, as each of the old
-// store's orders had an email of its own, and its buyer follows it on the account's order page
-// until the order's emailed link and its token (slice 68), whose cases wait. A failed event is the
-// route's error log line until Sentry (lesson 136), read from the container's logger, and the
-// shipped email is read from the fake SES, sent to the account's email (ADR 0139).
+// store's orders had an email of its own, and its buyer follows the parcel on the account's order
+// page. The order link's cases open the order's view and its invoice through the emailed link's
+// token, minted here as the emails mint it (ADR 0145). A failed event is the route's error log line
+// until Sentry (lesson 136), read from the container's logger, and the shipped email is read from
+// the fake SES, sent to the account's email (ADR 0139), with the order's link in it.
 
 const KOLKATA = "700029"
 if (config.phase !== "run") throw new Error("the HTTP tests run with the run phase's settings")
-const STOREFRONT_URL = config.storefrontUrl
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // Every request to Razorpay goes to this stand-in, for the prepaid order. An order asks
@@ -121,6 +123,16 @@ medusaIntegrationTestRunner({
       const accountView = async (orderId: string) => {
         const response = await api.get(`/store/customers/me/orders/${orderId}`, {
           headers: { ...storefront, ...buyers.get(orderId) },
+          validateStatus: () => true,
+        })
+        expect(response.status).toBe(200)
+        return OrderViewResponse.parse(response.data)
+      }
+
+      /** The order view as the emailed link opens it: the 7-day token the order emails carry. */
+      const emailedView = async (orderId: string) => {
+        const response = await api.get(`/store/order-links/${orderEmailToken(orderId, now())}`, {
+          headers: storefront,
           validateStatus: () => true,
         })
         expect(response.status).toBe(200)
@@ -478,16 +490,15 @@ medusaIntegrationTestRunner({
         await capturedOnDelivery(container, orderId)
       })
 
-      it.skip("slice 68: names one order to its token and nothing else: order A's token never opens order B, its invoice or a token re-aimed at B", async () => {
+      it("names one order to its token and nothing else: order A's token never opens order B, its invoice or a token re-aimed at B", async () => {
         const [a, b] = await Promise.all([shippedOrder(), shippedOrder()])
-        const viewA = await accountView(a.orderId)
-        const viewB = await accountView(b.orderId)
+        const viewA = await emailedView(a.orderId)
+        const viewB = await emailedView(b.orderId)
         expect(viewA.display_id).not.toBe(viewB.display_id)
         expect(viewA.parcel?.awb).toBe(a.awb)
         expect(viewB.parcel?.awb).toBe(b.awb)
         expect(viewA.invoice?.number).not.toBe(viewB.invoice?.number)
-        // @ts-expect-error slice 68: the order's emailed link carries its token
-        const tokenA: string = orderEmailToken(a.orderId, now())
+        const tokenA = orderEmailToken(a.orderId, now())
         const served = await invoiceBehind(tokenA)
         expect(served.page).toContain(viewA.invoice!.number)
         expect(served.page).not.toContain(viewB.invoice!.number)
@@ -504,7 +515,7 @@ medusaIntegrationTestRunner({
         expect((await invoiceBehind(reaimed)).status).toBe(404)
       })
 
-      it.skip("slice 68: serves the invoice's PDF behind the order's token alone: not before the invoice is issued, and never to a forged or expired token", async () => {
+      it("serves the invoice's PDF behind the order's token alone: not before the invoice is issued, and never to a forged or expired token", async () => {
         const piece = await createPiece(container, fixture, {
           handle: "courier-invoice-piece",
           title: "Dokra lamp",
@@ -513,14 +524,13 @@ medusaIntegrationTestRunner({
           stocked: 3,
         })
         const orderId = await ownOrder(piece)
-        // @ts-expect-error slice 68: the order's emailed link carries its token
-        const token: string = orderEmailToken(orderId, now())
+        const token = orderEmailToken(orderId, now())
         expect((await invoiceBehind(token)).status).toBe(404)
-        expect((await accountView(orderId)).invoice).toBeNull()
+        expect((await emailedView(orderId)).invoice).toBeNull()
 
         const response = await shipOrder(api, admin, orderId, { cod_confirmed: true })
         expect(response.status).toBe(200)
-        const { invoice } = await accountView(orderId)
+        const { invoice } = await emailedView(orderId)
         const served = await invoiceBehind(token)
         expect(served).toMatchObject({
           status: 200,
@@ -532,12 +542,34 @@ medusaIntegrationTestRunner({
 
         const [body] = token.split(".")
         expect((await invoiceBehind(`${body}.forgedsignature`)).status).toBe(404)
-        // @ts-expect-error slice 68: the order's emailed link carries its token
-        const expired: string = orderEmailToken(
-          orderId,
-          new Date(now().getTime() - 8 * 24 * 3_600_000)
-        )
+        const expired = orderEmailToken(orderId, new Date(now().getTime() - 8 * 24 * 3_600_000))
         expect((await invoiceBehind(expired)).status).toBe(404)
+      })
+
+      // The store's own case (ADR 0145): each download draws the PDF again, so an order's are
+      // counted, whichever of its emails' tokens asks, as the account's are (ADR 0140).
+      it("refuses an order's 21st invoice download in ten minutes through its links with 429 and the seconds to wait, and leaves another order's alone", async () => {
+        const [a, b] = await Promise.all([shippedOrder(), shippedOrder()])
+        const tokens = [
+          orderEmailToken(a.orderId, now()),
+          orderEmailToken(a.orderId, new Date(now().getTime() - 3_600_000)),
+        ]
+        const download = (token: string) =>
+          api.get(`/store/order-links/${token}/invoice`, {
+            headers: storefront,
+            responseType: "arraybuffer",
+            validateStatus: () => true,
+          })
+        const { limit } = RATE_LIMITS["invoice_download:order"]
+
+        for (let time = 0; time < limit; time += 1) {
+          expect((await download(tokens[time % 2]!)).status).toBe(200)
+        }
+        const refused = await download(tokens[0]!)
+
+        expect(refused.status).toBe(429)
+        expect(Number(refused.headers["retry-after"])).toBeGreaterThan(0)
+        expect((await download(orderEmailToken(b.orderId, now()))).status).toBe(200)
       })
 
       it("sends one order-shipped email per fulfilment, with the tracking link, however often it is replayed, and none for an order with notifications off", async () => {
@@ -551,9 +583,10 @@ medusaIntegrationTestRunner({
         const text = message!.text
         expect(text).toContain(`The tracking number is ${awb}.`)
         expect(text).toContain(`Track your parcel https://shiprocket.co/tracking/${awb}`)
-        expect(text).toContain(
-          `See your order ${new URL(`/account/orders/${orderId}`, STOREFRONT_URL).href}`
-        )
+        expect(verifyOrderToken(orderLinkTokenIn(text), now())).toEqual({
+          order_id: orderId,
+          scope: "view",
+        })
 
         const [row] = await logistics.listShipments({ order_id: orderId })
         await notifyOrderShipped(container, row!.fulfillment_id!)
