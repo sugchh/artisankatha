@@ -55,8 +55,9 @@ test("every page loads on Lighthouse's estimate", () => {
 })
 
 // The empty bag's largest paint is a photograph since lesson 80 (ADR 0084). The order's page
-// streams its sentence in behind a skeleton since lesson 96 (ADR 0101), and the account's pages
-// stream their part since lesson 121 (ADR 0136).
+// streams its sentence in behind a skeleton since lesson 96 (ADR 0101), the account's pages
+// stream their part since lesson 121 (ADR 0136), and the order link's page since lesson 130
+// (ADR 0145).
 test("the home, the shop, the piece's page, the search, the empty bag, the order's page and the account's pages load again, with Chrome itself slowed (ADR 0044)", () => {
   assert.deepEqual(configFor("devtools").collect.url, [
     `${HOME}#slowed`,
@@ -65,6 +66,7 @@ test("the home, the shop, the piece's page, the search, the empty bag, the order
     `${SEARCH}#slowed`,
     `${BAG}#slowed`,
     `${ORDER}#slowed`,
+    `${STOREFRONT_URL}/order/view#slowed`,
     `${ACCOUNT}#slowed`,
     `${ACCOUNT}/addresses#slowed`,
     `${ACCOUNT}/addresses/new#slowed`,

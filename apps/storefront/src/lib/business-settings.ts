@@ -1,6 +1,7 @@
 import {
   BUSINESS,
   DISPATCH_WEEK,
+  ORDER_EMAIL_LINK_DAYS,
   PAYMENT_HOLD_MINUTES,
   formatINR,
   formatISTTime,
@@ -45,8 +46,6 @@ function sameDayDispatch(hour: number): string {
 
 // What the pages promise for parts of the store that later slices build. Each number moves to that
 // part's own rule with it, so the page and the rule stay one.
-/** Slice 68: how long an order email's link opens the order. */
-const ORDER_LINK_DAYS = 7
 /** Slice 66: how long a refund takes to reach the shopper. */
 const REFUND_TIME = "5 to 7 working days"
 
@@ -85,7 +84,7 @@ const SETTINGS: Readonly<Record<string, Setting>> = {
   "refunds.working_days": { text: REFUND_TIME },
   "dispatch.days": { text: DISPATCH_WEEK },
   "dispatch.same_day": { text: sameDayDispatch(dispatch.cutoff_hour_ist) },
-  "order_link.days": { text: String(ORDER_LINK_DAYS) },
+  "order_link.days": { text: String(ORDER_EMAIL_LINK_DAYS) },
   "payment.hold_minutes": { text: String(PAYMENT_HOLD_MINUTES) },
 }
 

@@ -24,7 +24,7 @@ import {
 import { cn } from "@/lib/utils"
 
 // The record of an order (DESIGN.md "An order's page"; ADR 0136): the parts an order's page sets
-// under its next step, on the account and, from slice 68, through the order link. A heading of the
+// under its next step, on the account and through the order link (ADR 0145). A heading of the
 // record; each piece's 64 by 80 photograph pinned beside its title, the amount at the title's
 // right; Delivery, Payment and Invoice as three small cards; and the two ways to write, WhatsApp
 // and Email, the order's number filled in. With the text enlarged a piece's words go under its

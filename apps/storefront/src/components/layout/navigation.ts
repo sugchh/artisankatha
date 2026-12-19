@@ -65,6 +65,9 @@ export const HELP: NavItem = { label: "Help", href: { pathname: "/help" } }
 
 export const HELP_AND_CONTACT: NavItem = { label: "Help and contact", href: HELP.href }
 
+/** Your orders: the account's first page, where every order of the account stays. */
+export const YOUR_ORDERS: NavItem = { label: "Your orders", href: { pathname: "/account" } }
+
 /** No page looks an order up: Help's first question says where the order's link is. */
 export const WHERES_MY_ORDER: NavItem = {
   label: "Where's my order?",
