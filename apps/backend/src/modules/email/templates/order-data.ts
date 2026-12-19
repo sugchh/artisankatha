@@ -9,8 +9,11 @@ import { z } from "@medusajs/framework/zod"
 const amount = z.number().int().nonnegative().transform(paise)
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 
+/** A web address an email links to or shows, which every recipient's mail app opens. */
+export const WebUrl = z.url({ protocol: /^https?$/ })
+
 /** A line's photograph: a web address, which every recipient's mail app fetches. */
-export const PhotographUrl = z.url({ protocol: /^https?$/ })
+export const PhotographUrl = WebUrl
 
 const OrderEmailItem = z.object({
   title: z.string(),
@@ -55,3 +58,12 @@ export const OrderEmailData = z.object({
 })
 
 export type OrderEmailData = z.infer<typeof OrderEmailData>
+
+/**
+ * What the shopper's order emails add: the account's first name, which may be empty, and the link
+ * to the order.
+ */
+export const ShopperOrderEmailData = OrderEmailData.extend({
+  first_name: z.string(),
+  order_url: WebUrl,
+})

@@ -3,11 +3,11 @@ import {
   formatDayWithWeekday,
   paymentSentence,
 } from "@artisankatha/shared"
-import { z } from "@medusajs/framework/zod"
+import type { z } from "@medusajs/framework/zod"
 import { Text } from "react-email"
 
 import type { EmailTemplate } from "."
-import { OrderEmailData } from "./order-data"
+import { ShopperOrderEmailData } from "./order-data"
 import {
   Action,
   EmailAddress,
@@ -26,11 +26,7 @@ import { paragraph } from "./parts"
 // happens next. Its pill opens the order on the account's page; the signed link that opens it
 // without signing in comes with slice 68.
 
-const Data = OrderEmailData.extend({
-  /** The account's first name, which may be empty. */
-  first_name: z.string(),
-  order_url: z.url({ protocol: /^https?$/ }),
-})
+const Data = ShopperOrderEmailData
 
 type Data = z.infer<typeof Data>
 

@@ -16,6 +16,10 @@ import { sendTransactionalEmail } from "./send-email"
 // link (slice 68). The alert goes to ORDER_ALERT_EMAIL and links to the order in Admin. The two are
 // sent apart, so one that fails never holds back the other. Once both have been tried a failure
 // throws, and when both failed one error names the two, so Medusa's log shows each.
+//
+// The shipped email (ADR 0143) goes to the same account, greets it and links to the order as the
+// confirmation does, once per fulfilment under `shipped:<fulfilment id>`, so a second Picked up or
+// Shipped label, or a repeated event, sends none.
 
 /** Sends the confirmation and the alert of an order. An order that has gone sends nothing. */
 export async function notifyOrderPlaced(
@@ -45,7 +49,7 @@ export async function notifyOrderPlaced(
       data: {
         ...data,
         first_name: order.account.first_name,
-        order_url: new URL(`/account/orders/${order.id}`, settings.storefrontUrl).href,
+        order_url: orderPageUrl(settings.storefrontUrl, order.id),
       },
       idempotencyKey: `order-confirmed:${order.id}`,
       resource,
@@ -80,14 +84,64 @@ export async function notifyOrderPlaced(
   }
 }
 
+/** Sends the shipped email of a fulfilment, with the courier's tracking page from its label. */
+export async function notifyOrderShipped(
+  container: MedusaContainer,
+  fulfillmentId: string
+): Promise<void> {
+  if (config.phase !== "run") throw new Error("no storefront URL in the build phase")
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  const { data: fulfilments } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "fulfillment",
+    fields: ["id", "order.id", "labels.tracking_number", "labels.tracking_url"],
+    filters: { id: fulfillmentId },
+  })
+  const fulfilment = fulfilments[0]
+  const label = fulfilment?.labels?.[0]
+  const order = fulfilment?.order ? await readOrderRecord(container, fulfilment.order.id) : null
+  if (!order || !label?.tracking_number || !label.tracking_url) {
+    logger.warn(`shipped email skipped: no order or tracking label fulfillment_id=${fulfillmentId}`)
+    return
+  }
+  if (order.no_notification) return
+  if (!order.account) {
+    logger.warn(
+      `shipped email skipped: no account on the order order_id=${order.id} fulfillment_id=${fulfillmentId}`
+    )
+    return
+  }
+
+  await sendTransactionalEmail(container, {
+    template: "order-shipped",
+    to: order.account.email,
+    data: {
+      ...emailData(order),
+      first_name: order.account.first_name,
+      awb: label.tracking_number,
+      tracking_url: label.tracking_url,
+      order_url: orderPageUrl(config.storefrontUrl, order.id),
+    },
+    idempotencyKey: `shipped:${fulfillmentId}`,
+    resource: { type: "fulfillment", id: fulfillmentId },
+  })
+}
+
+/**
+ * The order on the account's page, which every order email links to until the order's signed link
+ * (slice 68): "<STOREFRONT_URL>/account/orders/<order id>".
+ */
+function orderPageUrl(storefrontUrl: string, orderId: string): string {
+  return new URL(`/account/orders/${orderId}`, storefrontUrl).href
+}
+
 /** A page of Admin from its address, which may end in a slash: "<ADMIN_URL>/orders/<order id>". */
 function adminPageUrl(adminUrl: string, path: `/${string}`): string {
   return `${adminUrl.replace(/\/$/, "")}${path}`
 }
 
 /**
- * What both emails are written from: the order's view, each line with its photograph's address when
- * it is a web address, so an odd one drops the photograph and never stops the email, and the
+ * What the order emails are written from: the order's view, each line with its photograph's address
+ * when it is a web address, so an odd one drops the photograph and never stops the email, and the
  * shopper's email, the account's, or the order's own for an order with no account.
  */
 function emailData({ view, account }: OrderRecord): z.input<typeof OrderEmailData> {
