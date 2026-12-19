@@ -6,7 +6,7 @@ import {
   printableInvoice,
   readOrderInvoices,
 } from "../../../../../../../modules/invoicing/document"
-import { sendInvoicePdf } from "../../../../../../../modules/invoicing/pdf"
+import { sendDocumentPdf } from "../../../../../../../modules/invoicing/pdf"
 import type InvoicingModuleService from "../../../../../../../modules/invoicing/service"
 
 // GET /store/customers/me/orders/:id/invoice: the GST invoice of an order the signed-in customer
@@ -30,5 +30,5 @@ export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) 
       ])
     : []
   if (!invoice) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Not found")
-  await sendInvoicePdf(res, printableInvoice(invoice), "attachment")
+  await sendDocumentPdf(res, { kind: "invoice", invoice: printableInvoice(invoice) }, "attachment")
 }
