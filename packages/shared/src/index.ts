@@ -42,6 +42,7 @@ export {
 } from "./india"
 export {
   CREDIT_NOTE_REASONS,
+  CREDIT_NOTE_REASON_NAMES,
   EWAY_BILL_THRESHOLD_PAISE,
   GST_RATE_CLASSES,
   SUPPLY_TYPES,
@@ -367,9 +368,11 @@ export {
 } from "./contracts/order-view"
 export {
   OrderDocumentKind,
+  OrderDocumentQuery,
   OrderOperationsResponse,
   SHIPMENT_STAGES,
   ShipmentBody,
+  type OrderDocumentQueryInput,
   type OrderOperationsDTO,
   type ShipmentBodyInput,
   type ShipmentBodyOutput,

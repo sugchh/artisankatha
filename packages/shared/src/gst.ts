@@ -221,10 +221,17 @@ export function needsEwayBill(consignmentPaise: Paise): boolean {
 }
 
 /**
- * Why a credit note corrects its invoice: a refund, a received return, a return to origin, or the
- * order cancelled in a later IST month than its invoice, which that month's GST return may already
- * report. The tax documents' table and Order operations' answer name them now; credit notes are
- * issued from slice 67.
+ * Why a credit note corrects its invoice (ADR 0144): a refund, a received return, a return to
+ * origin, or the order cancelled in a later IST month than its invoice, which that month's GST
+ * return may already report.
  */
 export const CREDIT_NOTE_REASONS = ["refund", "return", "rto", "cancellation"] as const
 export type CreditNoteReason = (typeof CREDIT_NOTE_REASONS)[number]
+
+/** The reasons as the credit note's PDF and Order operations write them: never "RTO". */
+export const CREDIT_NOTE_REASON_NAMES: Readonly<Record<CreditNoteReason, string>> = {
+  refund: "Refund",
+  return: "Goods returned",
+  rto: "Return to origin",
+  cancellation: "Order cancelled",
+}
