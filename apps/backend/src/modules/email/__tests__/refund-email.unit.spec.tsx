@@ -20,9 +20,9 @@ import { renderEmail } from "../templates/render"
 //
 // The old file comes whole (ADR 0138). Only DESIGN.md's order emails have a pill, so the bag is a
 // link, as the password email's is. The refund of an order (ADR 0144) is an order email: it greets
-// the account's first name and ends with its pill, which opens the order on the account's page
-// until the order's signed link (slice 68). The store's own cases at the end keep each wording's
-// whole email, as the frame's test keeps its own.
+// the account's first name and ends with its pill, the order's signed link (ADR 0145), with the
+// 7-day line under it. The store's own cases at the end keep each wording's whole email, as the
+// frame's test keeps its own.
 
 const FRAME: EmailFrame = {
   business: {
@@ -147,7 +147,7 @@ describe("refund-initiated", () => {
     amount_paise: 45_000,
     payment_method: "razorpay" as const,
     utr: null,
-    order_url: "https://artisankatha.example/account/orders/order_01",
+    order_url: "https://artisankatha.example/order/tok.sig",
   }
 
   it("says an online refund has started, where it goes and how long it takes, never that it is instant", async () => {
@@ -175,9 +175,7 @@ describe("refund-initiated", () => {
     expect(email.text).toContain(
       "We've sent ₹450 for order 1042 to you by UPI. Its reference (UTR) is AXIS123456789012, which your bank can look up."
     )
-    expect(email.text).toContain(
-      "See your order https://artisankatha.example/account/orders/order_01"
-    )
+    expect(email.text).toContain("See your order https://artisankatha.example/order/tok.sig")
     expect(email.text).not.toContain("working days")
   })
 
@@ -196,9 +194,9 @@ describe("refund-initiated", () => {
     expect(schema.safeParse({ ...refund, order_url: "not a url" }).success).toBe(false)
   })
 
-  // The store's own cases (ADR 0144): the template the provider sends by its name, a shopper whose
-  // account has no first name, an order link that isn't a web address, and each wording's whole
-  // email, as HTML and plain text.
+  // The store's own cases (ADR 0144, ADR 0145): the template the provider sends by its name, a
+  // shopper whose account has no first name, an order link that isn't a web address, the 7-day line
+  // under the order's link, and each wording's whole email, as HTML and plain text.
   it("is sent by its name, and greets an account with no first name without one", () => {
     expect(EMAIL_TEMPLATES["refund-initiated"]).toBe(refundInitiated)
     const online = refundInitiated.compose(
@@ -218,13 +216,32 @@ describe("refund-initiated", () => {
 
   it("refuses an order link that isn't a web address, and a cash refund's note that isn't a UTR as the cash provider takes it", () => {
     const { data: schema } = refundInitiated
-    for (const order_url of ["javascript:alert(1)", "/account/orders/order_01"]) {
+    for (const order_url of ["javascript:alert(1)", "/order/tok.sig"]) {
       expect(schema.safeParse({ ...refund, order_url }).success).toBe(false)
     }
     for (const utr of ["", "asha@okaxis", "AXIS 123456789012", "Paid by UPI on Monday"]) {
       expect(schema.safeParse({ ...refund, payment_method: "cod", utr }).success).toBe(false)
     }
   })
+
+  it.each([
+    ["an online refund", {}],
+    ["a cash-on-delivery refund", { payment_method: "cod", utr: "AXIS123456789012" }],
+  ])(
+    "says under the order's link that it works for 7 days and that Your orders has the order after that, for %s",
+    async (_case, given) => {
+      const { text } = await renderEmail(
+        refundInitiated.compose(refundInitiated.data.parse({ ...refund, ...given })),
+        FRAME
+      )
+      const link = "See your order https://artisankatha.example/order/tok.sig"
+
+      expect(text).toContain(link)
+      expect(text.slice(text.indexOf(link) + link.length).trimStart()).toMatch(
+        /^The link works for 7 days\. After that, sign in to see it in Your orders\./
+      )
+    }
+  )
 
   it.each([
     ["an online refund", {}],

@@ -25,10 +25,9 @@ import { renderEmail } from "../templates/render"
 //
 // The old file whole (ADR 0139). The confirmation, the shipped email (ADR 0143) and the cancelled
 // email (ADR 0144) greet the account's first name, their own field, where the old ones greeted the
-// delivery address's, and their order link opens the order on the account's page until the order's
-// signed link (slice 68), so the 7-day line waits with that link. The delivered email waits for
-// reviews (slice 73), whose page its pill opens. The store's own cases at the end keep each email
-// whole, as the frame's test keeps its own.
+// delivery address's. Their order link is the order's signed link (ADR 0145), with the 7-day line
+// under it. The delivered email waits for reviews (slice 73), whose page its pill opens. The
+// store's own cases at the end keep each email whole, as the frame's test keeps its own.
 
 // @ts-expect-error slice 73: the delivered email comes with reviews
 const { "order-delivered": orderDelivered } = EMAIL_TEMPLATES
@@ -112,7 +111,7 @@ describe("order-confirmed", () => {
   const data = {
     ...order,
     first_name: "Asha",
-    order_url: "https://artisankatha.example/account/orders/order_01",
+    order_url: "https://artisankatha.example/order/tok.sig",
   }
 
   it("thanks the shopper for the order, with its pieces and sums in the panel, delivery, payment, what happens next and the order link as its one pill", async () => {
@@ -122,9 +121,7 @@ describe("order-confirmed", () => {
     expect(email.subject).toBe("We've got your order 1042")
     expect(content.preheader).toBe("Order 1042: 3 pieces, arriving by Sunday 11 October.")
     expect(content.heading).toBe("Thank you, Asha")
-    expect(pills(email.html)).toEqual([
-      "See your order https://artisankatha.example/account/orders/order_01",
-    ])
+    expect(pills(email.html)).toEqual(["See your order https://artisankatha.example/order/tok.sig"])
     const [panel] = panels(email.html)
     for (const fact of [
       "Kantha stole, indigo",
@@ -256,7 +253,7 @@ describe("order-shipped", () => {
     first_name: "Asha",
     awb: "700305931972",
     tracking_url: "https://shiprocket.co/tracking/700305931972",
-    order_url: "https://artisankatha.example/account/orders/order_01",
+    order_url: "https://artisankatha.example/order/tok.sig",
   }
 
   it("tells the shopper the parcel is with the courier, the tracking link its pill, with the window, the pieces and the order page", async () => {
@@ -271,7 +268,7 @@ describe("order-shipped", () => {
     expect(pills(email.html)).toEqual([
       "Track your parcel https://shiprocket.co/tracking/700305931972",
     ])
-    expect(email.html).toContain('href="https://artisankatha.example/account/orders/order_01"')
+    expect(email.html).toContain('href="https://artisankatha.example/order/tok.sig"')
     expect(panels(email.html)[0]).toContain("Sabai basket with lid")
     expect(email.text).not.toContain("Pay ₹")
     expect(email.text).toMatchSnapshot("text")
@@ -322,7 +319,7 @@ describe("order-cancelled", () => {
     ...order,
     first_name: "Asha",
     refund_paise: 491_263,
-    order_url: "https://artisankatha.example/account/orders/order_01",
+    order_url: "https://artisankatha.example/order/tok.sig",
   }
 
   it("tells the shopper the order is cancelled, with the pieces, that everything paid is being refunded and when it arrives, and the order link as its pill", async () => {
@@ -334,9 +331,7 @@ describe("order-cancelled", () => {
       "Nothing will be sent. Your ₹4,912.63 goes back to the account you paid from."
     )
     expect(content.heading).toBe("Your order is cancelled, Asha")
-    expect(pills(email.html)).toEqual([
-      "See your order https://artisankatha.example/account/orders/order_01",
-    ])
+    expect(pills(email.html)).toEqual(["See your order https://artisankatha.example/order/tok.sig"])
     expect(panels(email.html)[0]).toContain("Kantha stole, indigo")
     expect(email.text).not.toMatch(/instant/i)
     expect(email.text).toMatchSnapshot("text")
@@ -480,14 +475,14 @@ describe("order-delivered", () => {
   })
 })
 
-// The store's own cases (ADR 0139, ADR 0143, ADR 0144): the templates the provider sends by their
-// names, a shopper whose account has no first name, a link that isn't a web address, and each email
-// whole, as HTML and plain text.
+// The store's own cases (ADR 0139, ADR 0143, ADR 0144, ADR 0145): the templates the provider sends
+// by their names, a shopper whose account has no first name, a link that isn't a web address, the
+// 7-day line under the order's link, and each email whole, as HTML and plain text.
 describe("the order emails the provider sends", () => {
   const confirmation = {
     ...order,
     first_name: "Asha",
-    order_url: "https://artisankatha.example/account/orders/order_01",
+    order_url: "https://artisankatha.example/order/tok.sig",
   }
   const alert = { ...order, admin_url: "https://admin.artisankatha.example/app/orders/order_01" }
   const shipped = {
@@ -531,11 +526,33 @@ describe("the order emails the provider sends", () => {
   })
 
   it("refuses a tracking page or an order link that isn't a web address", () => {
-    for (const link of ["javascript:alert(1)", "/account/orders/order_01"]) {
+    for (const link of ["javascript:alert(1)", "/order/tok.sig"]) {
       expect(orderShipped.data.safeParse({ ...shipped, tracking_url: link }).success).toBe(false)
       expect(orderShipped.data.safeParse({ ...shipped, order_url: link }).success).toBe(false)
       expect(orderCancelled.data.safeParse({ ...cancelled, order_url: link }).success).toBe(false)
     }
+  })
+
+  it("says under the order's link that it works for 7 days and that Your orders has the order after that, the shipped email's before its pill", async () => {
+    const link = "See your order https://artisankatha.example/order/tok.sig"
+    const texts = await Promise.all(
+      [
+        orderConfirmed.compose(orderConfirmed.data.parse(confirmation)),
+        orderShipped.compose(orderShipped.data.parse(shipped)),
+        orderCancelled.compose(orderCancelled.data.parse(cancelled)),
+      ].map(async (content) => (await renderEmail(content, FRAME)).text)
+    )
+    for (const text of texts) {
+      const after = text.slice(text.indexOf(link) + link.length)
+      expect(text).toContain(link)
+      expect(after.trimStart()).toMatch(
+        /^The link works for 7 days\. After that, sign in to see it in Your orders\./
+      )
+    }
+    const [, shippedText] = texts
+    expect(shippedText!.indexOf("The link works for 7 days.")).toBeLessThan(
+      shippedText!.indexOf("Track your parcel")
+    )
   })
 
   it("keeps the confirmation whole", async () => {

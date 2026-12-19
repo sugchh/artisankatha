@@ -666,9 +666,9 @@ describe("the business record (ADR-53)", () => {
 
 // This store's own cases: the rules the backend has today, whose old cases wait for a slice.
 describe("the backend's settings today", () => {
-  it("lists each of the twelve missing values in one refusal", () => {
+  it("lists each of the thirteen missing values in one refusal", () => {
     const message = refusal({})
-    expect(message.match(/: required$/gm)).toHaveLength(12)
+    expect(message.match(/: required$/gm)).toHaveLength(13)
     expect(message).toContain("- DATABASE_URL: required")
   })
 
@@ -686,6 +686,30 @@ describe("the backend's settings today", () => {
     )
     expect(refusal(developmentValues({ COOKIE_SECRET: "changeme".repeat(6) }))).toContain(
       "COOKIE_SECRET: a placeholder"
+    )
+  })
+
+  it("signs the order link under a secret of the store's own: required, 32 characters or more, and no placeholder (ADR 0145)", () => {
+    const config = parseBackendEnv(developmentValues(), "run")
+
+    expect(config.phase === "run" && config.orderLinkSecret).toBe(exampleValues.ORDER_LINK_SECRET)
+    expect(refusal(developmentValues({ ORDER_LINK_SECRET: undefined }))).toContain(
+      "- ORDER_LINK_SECRET: required"
+    )
+    expect(refusal(developmentValues({ ORDER_LINK_SECRET: "a".repeat(31) }))).toContain(
+      "ORDER_LINK_SECRET: at least 32 characters"
+    )
+    expect(
+      parseBackendEnv(developmentValues({ ORDER_LINK_SECRET: "a".repeat(32) }), "run")
+    ).toMatchObject({
+      orderLinkSecret: "a".repeat(32),
+    })
+    expect(refusal(developmentValues({ ORDER_LINK_SECRET: "changeme".repeat(6) }))).toContain(
+      "ORDER_LINK_SECRET: a placeholder"
+    )
+    // .env.example's value is a development one, which production refuses.
+    expect(refusal(developmentValues({ APP_ENV: "production", NODE_ENV: "production" }))).toContain(
+      "ORDER_LINK_SECRET: marked not-for-production"
     )
   })
 

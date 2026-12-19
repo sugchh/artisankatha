@@ -1,4 +1,4 @@
-import { paymentMethodOf, paymentsOf } from "../order-view"
+import { lineFacts, paymentMethodOf, paymentsOf } from "../order-view"
 
 // What an order view says the buyer was charged and refunded (CONTEXT.md,
 // "Refund"; ADR-331): the payments' own amounts, never Medusa's order
@@ -64,5 +64,58 @@ describe("paymentMethodOf", () => {
     expect(() => paymentMethodOf(paidThrough("pp_stripe_stripe"))).toThrow(
       "Order order_01 was paid through no provider of the store's"
     )
+  })
+})
+
+// The store's own cases (ADR 0145): what a line says beside its title, from its piece's facts and
+// its variant as they stand.
+describe("lineFacts", () => {
+  const variant = (value: string) => ({ options: [{ value, option: { title: "Blouse piece" } }] })
+
+  it("names the option of a piece of two variants as the bag does, and what is included, a sentence each", () => {
+    expect(
+      lineFacts({
+        product: {
+          variants: [{ id: "variant_01" }, { id: "variant_02" }],
+          product_details: {
+            whats_included: { items: [{ quantity: 1, item: "saree" }], excludes: ["blouse piece"] },
+            is_assorted: true,
+            assorted_note: "Each one's border differs",
+            stock_nature: "one_of_a_kind",
+            returnable: true,
+          },
+        },
+        variant: variant("Included"),
+      })
+    ).toEqual({
+      option: "Blouse piece: Included",
+      included: ["One saree. Blouse piece not included.", "Each one's border differs."],
+      made_to_order: false,
+      returnable: true,
+    })
+  })
+
+  it("never lets a made-to-order piece come back, and keeps a piece the operator marked not returnable", () => {
+    const facts = (details: { stock_nature: string; returnable: boolean }) =>
+      lineFacts({ product: { variants: [{ id: "variant_01" }], product_details: details } })
+
+    expect(facts({ stock_nature: "made_to_order", returnable: true })).toMatchObject({
+      option: null,
+      made_to_order: true,
+      returnable: false,
+    })
+    expect(facts({ stock_nature: "small_batch", returnable: false })).toMatchObject({
+      made_to_order: false,
+      returnable: false,
+    })
+  })
+
+  it("says none of them for a piece whose facts are gone, which may come back", () => {
+    expect(lineFacts({ product: null, variant: null })).toEqual({
+      option: null,
+      included: [],
+      made_to_order: false,
+      returnable: true,
+    })
   })
 })
