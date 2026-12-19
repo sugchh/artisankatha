@@ -1,5 +1,6 @@
 import { istDate, type OrderViewDTO } from "@artisankatha/shared"
 import { ChevronDownIcon, ExternalLinkIcon } from "lucide-react"
+import type { ReactNode } from "react"
 
 import {
   ContactButtons,
@@ -23,15 +24,17 @@ import {
   type TimelineStepView,
 } from "@/lib/order"
 
-// An order's page (DESIGN.md "An order's page"; ADR 0136), the account's in its frame and, from
-// slice 68, the order link's. The head: the order's number in H1, one line in Small dust saying
-// when it was placed, how it is paid, its pieces and its total; then the next step, a khadi card
-// saying where the order stands and the one thing the buyer can do now, if anything. No status
-// pill and no aside. Under it the timeline folds as "Every step", a native disclosure closed by
-// default; a cancelled order has none. The record, one column, its parts 48 px apart: "What you
-// ordered", Delivery, Payment and Invoice as three cards, and last "Need help with this order?",
-// which says how to ask for a cancellation or a return as the order stands, each rule said once on
-// the page, with the two ways to write. Every word is lib/order.ts's.
+// An order's page (DESIGN.md "An order's page"; ADR 0136): the order view the order link's page
+// (order-link-page.tsx) and the account's in its frame (account-order-page.tsx) both draw. The
+// head: the order's number in H1, one line in Small dust saying when it was placed, how it is paid,
+// its pieces and its total; then the next step, a khadi card saying where the order stands and the
+// one thing the buyer can do now, if anything. No status pill and no aside. Under it the timeline
+// folds as "Every step", a native disclosure closed by default; a cancelled order has none. The
+// record, one column, its parts 48 px apart: "What you ordered", Delivery, Payment and Invoice as
+// three cards, on the order link's page the order note saying how long its link works, and last
+// "Need help with this order?", which says how to ask for a cancellation or a return as the order
+// stands, each rule said once on the page, with the two ways to write. No way back to the stall:
+// the next step's action is the page's one haldi button. Every word is lib/order.ts's.
 
 // Across the card on a phone and its own width from 768 px, as a form's main button.
 const NEXT_STEP_BUTTON = `${formButton("primary", "lg")} ${phoneInset8}`
@@ -108,14 +111,20 @@ function EveryStep({ steps }: Readonly<{ steps: readonly TimelineStepView[] }>) 
 
 /**
  * An order as its page shows it, its invoice behind the page's own route, which comes back with
- * `invoiceFailed` when the backend couldn't serve it. The order link's note (slice 68) and a
- * delivered line's review (slice 73) come with their slices.
+ * `invoiceFailed` when the backend couldn't serve it, and the order link's note, if any, between
+ * the cards and the help section. A delivered line's review comes with slice 73.
  */
 export function OrderView({
   order,
   invoiceHref,
   invoiceFailed,
-}: Readonly<{ order: OrderViewDTO; invoiceHref: string; invoiceFailed: boolean }>) {
+  note,
+}: Readonly<{
+  order: OrderViewDTO
+  invoiceHref: string
+  invoiceFailed: boolean
+  note?: ReactNode
+}>) {
   const today = istDate(new Date())
   const help = helpWords(order, today)
   const steps = everySteps(order)
@@ -136,6 +145,7 @@ export function OrderView({
           <OrderLines items={order.items} />
         </div>
         <OrderCards order={order} invoiceHref={invoiceHref} invoiceFailed={invoiceFailed} />
+        {note}
         <div>
           <RecordHeading>Need help with this order?</RecordHeading>
           <div className="mt-3 flex max-w-measure flex-col gap-3 text-body text-kajal">
@@ -153,7 +163,7 @@ export function OrderView({
 
 /**
  * The order view's skeleton: the head's shape (the number, the placed line, the next step and
- * "Every step") and the record's (the pieces and the three cards).
+ * "Every step") and the record's (a piece's photograph and words, and the three cards).
  */
 export function OrderViewSkeleton() {
   return (
@@ -165,7 +175,13 @@ export function OrderViewSkeleton() {
       <SkeletonLine text="text-body" width="w-28" className="mt-4 h-11" />
       <div className="mt-12 max-w-measure">
         <SkeletonLine text="text-h3" width="w-56" />
-        <Skeleton className="mt-4 h-20 w-full" />
+        <div className="mt-4 flex gap-4">
+          <Skeleton className="h-20 w-16 shrink-0 rounded-thumb" />
+          <div className="min-w-0 grow">
+            <SkeletonLine text="text-body" width="w-48 max-w-full" />
+            <SkeletonLine text="text-small" width="w-32" className="mt-1" />
+          </div>
+        </div>
       </div>
       <div className="mt-12 grid gap-4 md:grid-cols-3">
         <Skeleton className="h-40 w-full rounded-md" />

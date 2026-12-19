@@ -1,4 +1,5 @@
 import {
+  ORDER_EMAIL_LINK_DAYS,
   PRICES_INCLUDE_TAXES,
   addressLines,
   formatINR,
@@ -8,19 +9,19 @@ import {
   summaryRows,
   type DeliveryPromise,
 } from "@artisankatha/shared"
-import { Button, Column, Heading, Hr, Img, Row, Section, Text } from "react-email"
+import { Button, Column, Heading, Hr, Img, Link, Row, Section, Text } from "react-email"
 import { Fragment, type CSSProperties, type ReactNode } from "react"
 
 import type { OrderEmailData } from "./order-data"
-import { PANEL_CLASS, paragraph, small, text } from "./parts"
+import { PANEL_CLASS, linkStyle, paragraph, small, text } from "./parts"
 import { EMAIL_COLOURS, EMAIL_RADII } from "./theme"
 
 // The parts the order emails are made of, as the old store's email boards draw them (ADR 0139):
 // bold subheadings, the order's lines and its sums in a khadi panel with a jute hairline before the
 // totals, the delivery address as the parcel's label reads it, the window in the emails' words,
-// and one haldi pill for the email's main action. A line reads as on the order's page: the
-// photograph in a 64 px slot, the title in Body 500 with its words in one Small line under it, and
-// the amount in Body 700 at the right.
+// one haldi pill for the email's main action, and the order's signed link with how long it works
+// (ADR 0145). A line reads as on the order's page: the photograph in a 64 px slot, the title in
+// Body 500 with its words in one Small line under it, and the amount in Body 700 at the right.
 
 type Items = OrderEmailData["items"]
 
@@ -107,6 +108,30 @@ export function Action({ href, children }: { href: string; children: ReactNode }
         {children}
       </Button>
     </Section>
+  )
+}
+
+/**
+ * The order's signed link and how long it opens the order (ADR 0145): the email's pill, or a neem
+ * link at 700 where the pill is another action's, with one Small line under it that says where the
+ * order is once the link has run out. Every order is an account's, so it stays in Your orders.
+ */
+export function EmailOrderLink({ href, pill = true }: { href: string; pill?: boolean }) {
+  return (
+    <>
+      {pill ? (
+        <Action href={href}>See your order</Action>
+      ) : (
+        <Text style={{ ...paragraph, margin: "0 0 4px" }}>
+          <Link href={href} style={{ ...linkStyle, fontWeight: 700 }}>
+            See your order
+          </Link>
+        </Text>
+      )}
+      <Text style={small}>
+        {`The link works for ${ORDER_EMAIL_LINK_DAYS} days. After that, sign in to see it in Your orders.`}
+      </Text>
+    </>
   )
 }
 

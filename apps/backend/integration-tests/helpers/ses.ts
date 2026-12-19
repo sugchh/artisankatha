@@ -1,3 +1,5 @@
+import { config } from "../../src/config/env"
+
 // The fake SES as the backend's HTTP tests read it (ADR 0127): fakes-start.mjs starts it and puts
 // its address in SES_API_BASE_URL, and what it took is what the backend sent. It keeps every
 // message until the run ends, so a test sends to addresses of its own run.
@@ -70,4 +72,16 @@ export async function resetTokenIn(address: string): Promise<string> {
   const link = text?.match(/\/reset-password\/([A-Za-z0-9_.-]+)/)
   if (!link) throw new Error("the password email carried no link")
   return link[1]!
+}
+
+/**
+ * The token in an order email's link to the order, "See your order <STOREFRONT_URL>/order/<token>"
+ * in its text (ADR 0145). Throws for an email without one.
+ */
+export function orderLinkTokenIn(text: string | null): string {
+  if (config.phase !== "run") throw new Error("the HTTP tests run with the run phase's settings")
+  const links = new URL("/order/", config.storefrontUrl).href
+  const link = text?.match(/See your order (\S+)/)?.[1]
+  if (!link?.startsWith(links)) throw new Error(`the email carried no link under ${links}`)
+  return link.slice(links.length)
 }

@@ -77,9 +77,10 @@ jest.setTimeout(300_000)
 // Shiprocket are stand-ins in the process (ADR 0118), and the clock is the checkout module's. A
 // shopper's own session says whose cart it is (ADR 0098): no cart header, and every call about a
 // bag carries its account's token, so `bag` keeps each bag's caller. The start's body carries the
-// total the page shows. The attempt's order is `{ id }`, and the order's link comes with slice 68.
-// The bare-id case asks the confirm route too, which answers the same account alone. A cash
-// refusal answers its own code, as the store's cash rule names it (ADR 0100).
+// total the page shows. The attempt's order is `{ id }`, with no token: only an account checks out,
+// and the order's link is the emails' (ADR 0145). The bare-id case asks the confirm route too,
+// which answers the same account alone. A cash refusal answers its own code, as the store's cash
+// rule names it (ADR 0100).
 
 const KOLKATA = "700029"
 const KOLKATA_NEXT_DOOR = "700030"

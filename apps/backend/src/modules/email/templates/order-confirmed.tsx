@@ -9,9 +9,9 @@ import { Text } from "react-email"
 import type { EmailTemplate } from "."
 import { ShopperOrderEmailData } from "./order-data"
 import {
-  Action,
   EmailAddress,
   EmailItems,
+  EmailOrderLink,
   EmailTotals,
   Panel,
   Subheading,
@@ -23,8 +23,8 @@ import { paragraph } from "./parts"
 // The shopper's confirmation of an order (ADR 0139), sent once on `order.placed` to the account
 // that placed it, and greeting the account's first name: the pieces and the sums in the khadi
 // panel, the delivery window frozen on the order and the address, how it was paid, and what
-// happens next. Its pill opens the order on the account's page; the signed link that opens it
-// without signing in comes with slice 68.
+// happens next. Its pill is the order's signed link, which opens the order without signing in for
+// 7 days and says so under it (ADR 0145).
 
 const Data = ShopperOrderEmailData
 
@@ -52,8 +52,7 @@ export const orderConfirmed: EmailTemplate<Data> = {
     body: (
       <>
         <Text style={paragraph}>
-          We&apos;ve got order {data.display_id}. You can open it any time with the button at the
-          end.
+          We&apos;ve got order {data.display_id}. You can open it with the button at the end.
         </Text>
         <Panel>
           <EmailItems items={data.items} />
@@ -72,7 +71,7 @@ export const orderConfirmed: EmailTemplate<Data> = {
           cancel before it&apos;s packed, or to return something after it arrives, just reply to
           this email.
         </Text>
-        <Action href={data.order_url}>See your order</Action>
+        <EmailOrderLink href={data.order_url} />
       </>
     ),
   }),

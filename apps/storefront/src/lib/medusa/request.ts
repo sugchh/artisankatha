@@ -15,6 +15,7 @@ import { headers } from "next/headers"
 import type { ZodType } from "zod"
 
 import { medusa } from "@/lib/medusa/sdk"
+import { isOrderLinkToken } from "@/lib/order"
 
 /**
  * How long a read waits for Medusa's answer (ADR 0032). A backend that accepts the connection and
@@ -67,6 +68,16 @@ export function pincodePath(pincode: string): StorePath {
 }
 
 /**
+ * The order link's route for a token, or its invoice's (ADR 0145). The token must have the shape
+ * of one, so the text from an email's link or a cookie can't change the route that the read asks.
+ */
+export function orderLinkPath(token: string, part: "order" | "invoice" = "order"): StorePath {
+  if (!isOrderLinkToken(token)) throw new Error("orderLinkPath takes an order link's token only")
+  const path = `/store/order-links/${token}`
+  return (part === "invoice" ? `${path}/invoice` : path) as StorePath
+}
+
+/**
  * GETs a Store API route through the SDK within the deadline, and gives the answer only when it
  * fits the schema. A late answer rejects with a `TimeoutError`, and an answer of another shape
  * with a `ZodError`. Either one reaches the page's error boundary.
@@ -84,6 +95,28 @@ export async function readStore<T>(
     signal: AbortSignal.timeout(READ_DEADLINE_MS),
   })
   return schema.parse(answer)
+}
+
+/**
+ * GETs a Store API route's PDF through the SDK within the deadline, such as an order's invoice
+ * (ADR 0140), and hands the answer on with its body unread, for a route handler to stream on. A
+ * read that asks for a PDF gets the SDK's raw Response, where one that asks for JSON gets the
+ * parsed body. Null for whatever the backend refuses, any 4xx: no such file for this caller. A
+ * backend that fails, or a late answer, rejects.
+ */
+export async function readStorePdf(
+  path: StorePath,
+  headers?: Readonly<Record<string, string>>
+): Promise<Response | null> {
+  try {
+    return await medusa().client.fetch<Response>(path, {
+      headers: { ...headers, accept: "application/pdf" },
+      signal: AbortSignal.timeout(READ_DEADLINE_MS),
+    })
+  } catch (error) {
+    if (isRefusal(error)) return null
+    throw error
+  }
 }
 
 /** Whether a read failed because Medusa has no such thing, such as a cart it no longer keeps. */

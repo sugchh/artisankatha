@@ -11,6 +11,8 @@ import Link from "next/link"
 
 import { OrderSummary } from "@/components/commerce/order-summary"
 import { ChalkAside } from "@/components/editorial/chalk-aside"
+import { OrderLinkNote } from "@/components/order/order-note"
+import { ContactButtons } from "@/components/order/order-record"
 import { OrderTimeline } from "@/components/order/order-timeline"
 import { Photograph } from "@/components/piece/photograph"
 import { rowButton } from "@/components/ui/button-variants"
@@ -28,6 +30,7 @@ import {
   lineWords,
   orderLead,
   orderSums,
+  whatHappensNext,
   type CodCallout,
 } from "@/lib/order"
 
@@ -37,13 +40,15 @@ import {
 // ordered, how it is paid and when it arrives; from 1,024 px up to three of the pieces' photographs
 // lean beside it, the page's one playful moment, still. For cash on delivery, the call's panel
 // under the head, haldi-soft before the operator records the phone confirmation and neem-soft after
-// it. Then the timeline, and the record: the pieces, with Delivery and Payment under them; beside
-// them from 1,024 px, the sums with the total named as the order stands and each refund under it,
-// and the way back to the stall, the page's one haldi button. A cancelled order shows neither
-// "Order placed", the thanks and the photographs nor the timeline and the call: its line says it is
-// cancelled. The email address, one long word, breaks rather than widen "Order placed"; without one
-// the notice says "Order placed." alone. "What happens next", with its ways to write, waits for the
-// order link (slice 68).
+// it. Then the timeline, and the record: the pieces, with Delivery and Payment under them, and
+// while the order can still be cancelled "What happens next", how to ask for a cancellation before
+// packing or a return after delivery, with the two ways to write; beside them from 1,024 px, the
+// sums with the total named as the order stands and each refund under it, the order note naming
+// Your orders and the confirmation email's link (ADR 0145), and the way back to the stall, the
+// page's one haldi button. A cancelled order shows neither "Order placed", the thanks and the
+// photographs nor the timeline and the call: its line says it is cancelled. The email address, one
+// long word, breaks rather than widen "Order placed"; without one the notice says "Order placed."
+// alone.
 
 /** The head's photographs turn -5, 3 and -2 degrees, the second a little lower. */
 const TILTS = ["-rotate-5", "translate-y-4 rotate-3", "-rotate-2"] as const
@@ -158,6 +163,21 @@ function OrderSums({ order }: { order: OrderViewDTO }) {
   )
 }
 
+/** What happens next, its lines from lib/order.ts, and the two ways to write about the order. */
+function WhatHappensNext({ lines, displayId }: { lines: readonly string[]; displayId: number }) {
+  return (
+    <div className="mt-12">
+      <h2 className="text-h3 text-kajal">What happens next</h2>
+      <div className="mt-3 flex max-w-measure flex-col gap-3 text-body text-kajal">
+        {lines.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </div>
+      <ContactButtons displayId={displayId} />
+    </div>
+  )
+}
+
 /** The cash-on-delivery panel: the call to come, or thanks once the operator records it. */
 function CodPanel({ callout }: { callout: CodCallout }) {
   if (callout.confirmed) {
@@ -201,6 +221,7 @@ export function OrderDetail({
 }) {
   const callout = codCallout(order)
   const steps = everySteps(order)
+  const next = whatHappensNext(order)
   const cancelled = order.stage === "cancelled"
   return (
     <>
@@ -241,9 +262,11 @@ export function OrderDetail({
           <h2 className="text-h3 text-kajal">What you ordered</h2>
           <OrderLines items={order.items} />
           <DeliveryAndPayment order={order} />
+          {next ? <WhatHappensNext lines={next} displayId={order.display_id} /> : null}
         </div>
         <div className={`${summarySideColumn} flex flex-col gap-4`}>
           <OrderSums order={order} />
+          <OrderLinkNote on="confirmation" />
           <Link href={{ pathname: "/shop" }} className={`${rowButton("primary")} ${phoneInset8}`}>
             Keep browsing the stall
           </Link>

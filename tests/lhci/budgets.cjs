@@ -62,7 +62,9 @@ const ROWS = [
   // The old page told a visitor without its cookie how to find the order. Ours sends a visitor
   // to Sign in, and tells a signed-in shopper whose account has no such order (ADR 0101).
   { path: "/order/confirmed/1", ...ORDER_PAGES, session: true, streams: true },
-  { path: "/order/view", ...ORDER_PAGES, slice: 68 },
+  // The order link's page loads cold: a visitor without its cookie, whom it points to the newest
+  // email, words that stream in behind the page's skeleton (ADR 0145).
+  { path: "/order/view", ...ORDER_PAGES, streams: true },
   { path: "/login", ...ORDER_PAGES },
   { path: "/register", ...ORDER_PAGES },
   { path: "/register/confirm", ...ORDER_PAGES, state: "register" },

@@ -1,6 +1,8 @@
 import {
   BUSINESS,
   DELIVERY_DATE_TO_FOLLOW,
+  ORDER_EMAIL_LINK_DAYS,
+  ORDER_VIEW_TOKEN_HOURS,
   formatDay,
   formatDayRange,
   formatDayWithWeekday,
@@ -381,6 +383,60 @@ export function invoiceFailedIn(
   return (Array.isArray(value) ? value[0] : value) === INVOICE_FAILED
 }
 
+// The order link (ADR 0145): an order email's link names the order with a token, which its
+// exchange moves into the order cookie for the order link's page to read.
+
+// An order link's token: its payload and its signature in base64url, a dot between.
+const ORDER_LINK_TOKEN = /^[\w-]+\.[\w-]+$/
+
+/** Whether a text can be an order link's token. No "/", "?" or ".." fits in one. */
+export function isOrderLinkToken(text: string): boolean {
+  return ORDER_LINK_TOKEN.test(text)
+}
+
+/**
+ * The order cookie for a site's address: its name, and the flags a browser keeps it under. It holds
+ * the token of the order link the shopper opened, for a day, and httpOnly, so no script reads it.
+ */
+export function orderCookie(siteUrl: string) {
+  const https = new URL(siteUrl).protocol === "https:"
+  return {
+    name: https ? "__Host-ak_order" : "ak_order",
+    options: {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: https,
+      path: "/",
+      maxAge: ORDER_VIEW_TOKEN_HOURS * 60 * 60,
+    },
+  } as const
+}
+
+/** The order link's page. */
+export const ORDER_LINK_PAGE = "/order/view"
+
+/** The order link page's Download invoice. */
+export const ORDER_LINK_INVOICE = `${ORDER_LINK_PAGE}/invoice`
+
+/**
+ * The order notes that name the order's link (DESIGN.md "Order note"): the confirmation's, and the
+ * order link page's.
+ */
+export const ORDER_LINK_NOTES = {
+  confirmation: {
+    title: "Come back to this order any time",
+    body: `It's always in Your orders. The confirmation email carries a link to this order. It works for ${ORDER_EMAIL_LINK_DAYS} days.`,
+  },
+  link: {
+    title: `This link works for ${ORDER_EMAIL_LINK_DAYS} days from your latest email`,
+    body: "Every email about this order carries a fresh link to this page.",
+  },
+} as const
+
+/** What the order link's page says to a visitor without its cookie: where to find the order. */
+export const ORDER_LINK_RUN_OUT =
+  "This link has run out, or it was opened in another browser. Open the link in the newest email about your order, or sign in to see it in Your orders."
+
 /**
  * Over the address, while a placed order has no delivery promise: the email that will bring its
  * days.
@@ -397,12 +453,15 @@ export function orderWhatsAppHref(displayId: number): string {
   return `${whatsAppHref(BUSINESS.support.whatsapp)}?text=${encodeURIComponent(`Order ${displayId}: `)}`
 }
 
+/** The business record's rule for a cancellation, while the order can still be cancelled. */
+const CANCEL_RULE = `You can cancel ${BUSINESS.cancellation_rule}`
+
 /**
  * How to ask for a cancellation, by the stage: the business record's rule until the order is
  * packed.
  */
 const CANCEL_WORDS: Record<Exclude<OrderStage, "cancelled">, string> = {
-  placed: `You can cancel ${BUSINESS.cancellation_rule}.`,
+  placed: `${CANCEL_RULE}.`,
   packed: "It's packed, so you can't cancel it now.",
   shipped: "It's packed and on its way, so you can't cancel it now.",
   delivered: "It's delivered, so you can't cancel it now.",
@@ -442,6 +501,19 @@ function deliveredRule(order: OrderViewDTO, delivered: IsoDate, today: IsoDate):
     ? `You can ask to return a piece until ${formatDayWithWeekday(until)}${FREE_PICKUP_CLAUSE}.`
     : null
   return [open, notReturnableWords(order.items)].filter((part) => part !== null).join(" ")
+}
+
+/**
+ * The confirmation's "What happens next", only while the order can still be cancelled: the email
+ * when it leaves, then the cancellation rule with the return after delivery, and how to write. Null
+ * once it is packed or cancelled, when the page's head and timeline say where it stands.
+ */
+export function whatHappensNext(order: OrderViewDTO): readonly string[] | null {
+  if (order.stage !== "placed") return null
+  return [
+    "We pack your order and email you when it's on its way, with the courier's tracking link.",
+    `${CANCEL_RULE}, or ask for a return once it arrives. Write to us with order number ${order.display_id}. We're here ${BUSINESS.support.hours}.`,
+  ]
 }
 
 /** The help section's words: the rules as the order stands, and how to write. */

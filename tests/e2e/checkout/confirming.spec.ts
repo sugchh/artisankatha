@@ -37,11 +37,11 @@ import { checkoutFrom, fillAddress, holdBar, openedOrders, payButton } from "./j
 // attempt's own shopper (ADR 0098), so a journey settles the attempt with the shopper's session; an
 // order's page is its account's, so the move to it drops the cart cookie and no order cookie is
 // set; the emails are read at the fake SES, where each journey's address also holds its sign-up
-// code, so a journey counts the confirmations alone; the order page's note about the order's link
-// waits for the order link (slice 68); and each journey signs a shopper of its own in, and orders a
-// diary that no other case reads. The old journey through Razorpay's redirect return waits for
-// slice 60. A confirm the backend can't settle yet is the store's own journey: the same page,
-// reached from the window, with Razorpay's reads down.
+// code, so a journey counts the confirmations alone; the order page's note says the confirmation
+// email carries the order's link (ADR 0145); and each journey signs a shopper of its own in, and
+// orders a diary that no other case reads. The old journey through Razorpay's redirect return
+// waits for slice 60. A confirm the backend can't settle yet is the store's own journey: the same
+// page, reached from the window, with Razorpay's reads down.
 
 const PIECE = "/products/forest-green-floral-diary"
 const PHONE_PIECE = "/products/mustard-blue-motif-diary"
@@ -151,6 +151,7 @@ async function expectConfirmation(page: Page, email: string): Promise<number> {
   const main = page.getByRole("main")
   await expect(main.getByText(`We've emailed the details to ${email}.`)).toBeVisible()
   await expect(main.getByText("Online payment.").filter({ visible: true })).toBeVisible()
+  await expect(main.getByText("The confirmation email carries a link to this order.")).toBeVisible()
   const cookies = await page.context().cookies()
   expect(cookies.find((cookie) => cookie.name === "ak_cart")).toBeUndefined()
   const heading = await page.getByRole("heading", { level: 1 }).textContent()

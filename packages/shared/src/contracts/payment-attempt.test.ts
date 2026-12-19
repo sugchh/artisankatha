@@ -10,7 +10,8 @@ import {
 
 // The old payment-attempts.test.ts, at this file's path. The body also carries the total the page
 // showed (ADR 0100); the session, not a cart header, says whose cart it is (ADR 0098); and the
-// order is named by its id, since the order's link comes with slice 68 (ADR 0137).
+// order is named by its id, with no token: only an account checks out, and the order's link is
+// the emails' (ADR 0145).
 describe("PaymentAttemptBody", () => {
   it("takes one of the two providers with the total the page showed, in whole paise, and nothing else", () => {
     for (const provider of ["razorpay", "cod"] as const) {

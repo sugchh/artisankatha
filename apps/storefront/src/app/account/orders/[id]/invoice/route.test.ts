@@ -11,8 +11,8 @@ import { GET } from "./route"
 // order; for an order the backend has no invoice for, a 303 to the order's page, which says where
 // things stand.
 //
-// The old store's app/order/view/invoice/route.test.ts, whose route waits for the order link
-// (slice 68), brought to the account's route the old store also had. Its changes: the read is the
+// The old store's app/order/view/invoice/route.test.ts, brought to the account's route the old
+// store also had; the order link's route has its own copy (ADR 0145). Its changes: the read is the
 // account's, with the session, where the old read behind the order cookie's token; without a
 // session the shopper goes to Sign in and comes back to the order, where the old went to the order
 // link's page; an order with no invoice, or a refusal, goes to the account's order page; and the

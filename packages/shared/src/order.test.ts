@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest"
 
 import type { Paise } from "./money"
 import {
+  ORDER_EMAIL_LINK_DAYS,
   ORDER_STAGES,
   ORDER_STEPS,
+  ORDER_VIEW_TOKEN_HOURS,
   deliveryAmount,
   lineWords,
   orderTotals,
@@ -17,18 +19,16 @@ const paise = (value: number) => value as Paise
 // order passes, the steps the timeline walks, the two token lifetimes, and
 // the payment sentence the confirmation email writes.
 //
-// The old store's order.test.ts whole. The token lifetimes come with the order link (slice 68), so
-// their case waits (ADR 0011). The delivery's amount takes paise, as every amount of the store
-// does, so its case hands it paise (ADR 0101).
+// The old store's order.test.ts whole. The token lifetimes are the order link's (ADR 0145). The
+// delivery's amount takes paise, as every amount of the store does, so its case hands it paise
+// (ADR 0101).
 
 describe("the order's shared constants", () => {
-  it.skip("slice 68: walks the five stages and the five steps in order and keeps the two token lifetimes", () => {
+  it("walks the five stages and the five steps in order and keeps the two token lifetimes", () => {
     expect(ORDER_STAGES).toEqual(["placed", "packed", "shipped", "delivered", "cancelled"])
     // The phone confirmation of cash on delivery comes before anything is packed (ADR-140).
     expect(ORDER_STEPS).toEqual(["placed", "confirmed", "packed", "shipped", "delivered"])
-    // @ts-expect-error slice 68 brings ORDER_VIEW_TOKEN_HOURS
     expect(ORDER_VIEW_TOKEN_HOURS).toBe(24)
-    // @ts-expect-error slice 68 brings ORDER_EMAIL_LINK_DAYS
     expect(ORDER_EMAIL_LINK_DAYS).toBe(7)
   })
 })

@@ -6,6 +6,16 @@ import { PAYMENT_METHOD_NAMES, type PaymentProvider } from "./payment"
 // and how it was paid. The backend's order view answers in these words, and the order's page and
 // its emails write them.
 
+// The order link's two lifetimes (ADR 0145). Every order email links to the order with a token
+// the backend signs at send time, and the storefront keeps that token in its httpOnly order cookie
+// once the link is opened. The backend's token and the storefront's cookie read the numbers here.
+
+/** How long the order cookie keeps the emailed link's token, so its visitor keeps seeing the order. */
+export const ORDER_VIEW_TOKEN_HOURS = 24
+
+/** How long the link in an order email opens the order. */
+export const ORDER_EMAIL_LINK_DAYS = 7
+
 // Where the order stands: placed when it exists; packed once Medusa holds its fulfilment, shipped
 // and delivered from that fulfilment's dates; cancelled when the operator cancels it in Admin.
 export const ORDER_STAGES = ["placed", "packed", "shipped", "delivered", "cancelled"] as const

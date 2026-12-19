@@ -22,7 +22,9 @@ Size: Large. 2 pieces. Two baskets with lids. Cloth not included.
 
 ₹1,900
 
-See your order https://artisankatha.example/account/orders/order_01
+See your order https://artisankatha.example/order/tok.sig
+
+The link works for 7 days. After that, sign in to see it in Your orders.
 
 ----------------------------------------
 
@@ -35,7 +37,7 @@ exports[`order-confirmed thanks the shopper for the order, with its pieces and s
 
 Thank you, Asha
 
-We've got order 1042. You can open it any time with the button at the end.
+We've got order 1042. You can open it with the button at the end.
 
 Kantha stole, indigo
 
@@ -91,7 +93,9 @@ What happens next
 
 We'll email you when it's on its way, with the courier's tracking. To cancel before it's packed, or to return something after it arrives, just reply to this email.
 
-See your order https://artisankatha.example/account/orders/order_01
+See your order https://artisankatha.example/order/tok.sig
+
+The link works for 7 days. After that, sign in to see it in Your orders.
 
 ----------------------------------------
 
@@ -135,7 +139,9 @@ Your order and invoice
 
 Your tax invoice is on your order page, along with how the order is getting on. To return something after it arrives, reply to this email.
 
-See your order https://artisankatha.example/account/orders/order_01
+See your order https://artisankatha.example/order/tok.sig
+
+The link works for 7 days. After that, sign in to see it in Your orders.
 
 Track your parcel https://shiprocket.co/tracking/700305931972
 
@@ -690,7 +696,7 @@ exports[`the order emails the provider sends keeps the cancelled email whole, a 
                                 <tr>
                                   <td>
                                     <a
-                                      href="https://artisankatha.example/account/orders/order_01"
+                                      href="https://artisankatha.example/order/tok.sig"
                                       style='line-height:100%;text-decoration:none;display:inline-block;max-width:100%;mso-padding-alt:0px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;background-color:#F2B035;border-radius:999px;font-size:16px;font-weight:700;padding:14.4px 28px;padding-top:14.4px;padding-right:28px;padding-bottom:14.4px;padding-left:28px'
                                       target="_blank"
                                       ><span
@@ -706,6 +712,11 @@ exports[`the order emails the provider sends keeps the cancelled email whole, a 
                                 </tr>
                               </tbody>
                             </table>
+                            <p
+                              style='font-size:14px;line-height:20px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#6B6157;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0'>
+                              The link works for 7 days. After that, sign in to
+                              see it in Your orders.
+                            </p>
                             <hr
                               style="width:100%;border:none;border-color:transparent;border-top:1px solid #E4D5BC;margin:40px 0 24px" />
                             <p
@@ -971,7 +982,7 @@ exports[`the order emails the provider sends keeps the cancelled email whole, a 
                                 <tr>
                                   <td>
                                     <a
-                                      href="https://artisankatha.example/account/orders/order_01"
+                                      href="https://artisankatha.example/order/tok.sig"
                                       style='line-height:100%;text-decoration:none;display:inline-block;max-width:100%;mso-padding-alt:0px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;background-color:#F2B035;border-radius:999px;font-size:16px;font-weight:700;padding:14.4px 28px;padding-top:14.4px;padding-right:28px;padding-bottom:14.4px;padding-left:28px'
                                       target="_blank"
                                       ><span
@@ -987,6 +998,11 @@ exports[`the order emails the provider sends keeps the cancelled email whole, a 
                                 </tr>
                               </tbody>
                             </table>
+                            <p
+                              style='font-size:14px;line-height:20px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#6B6157;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0'>
+                              The link works for 7 days. After that, sign in to
+                              see it in Your orders.
+                            </p>
                             <hr
                               style="width:100%;border:none;border-color:transparent;border-top:1px solid #E4D5BC;margin:40px 0 24px" />
                             <p
@@ -1038,7 +1054,9 @@ Size: Large. 2 pieces. Two baskets with lids. Cloth not included.
 
 ₹1,900
 
-See your order https://artisankatha.example/account/orders/order_01
+See your order https://artisankatha.example/order/tok.sig
+
+The link works for 7 days. After that, sign in to see it in Your orders.
 
 ----------------------------------------
 
@@ -1157,8 +1175,8 @@ exports[`the order emails the provider sends keeps the confirmation whole: html 
                             <p
                               style='font-size:16px;line-height:25px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0'>
                               We&#x27;ve got order
-                              <!-- -->1042<!-- -->. You can open it any time
-                              with the button at the end.
+                              <!-- -->1042<!-- -->. You can open it with the
+                              button at the end.
                             </p>
                             <table
                               role="presentation"
@@ -1421,7 +1439,7 @@ exports[`the order emails the provider sends keeps the confirmation whole: html 
                                 <tr>
                                   <td>
                                     <a
-                                      href="https://artisankatha.example/account/orders/order_01"
+                                      href="https://artisankatha.example/order/tok.sig"
                                       style='line-height:100%;text-decoration:none;display:inline-block;max-width:100%;mso-padding-alt:0px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;background-color:#F2B035;border-radius:999px;font-size:16px;font-weight:700;padding:14.4px 28px;padding-top:14.4px;padding-right:28px;padding-bottom:14.4px;padding-left:28px'
                                       target="_blank"
                                       ><span
@@ -1437,6 +1455,11 @@ exports[`the order emails the provider sends keeps the confirmation whole: html 
                                 </tr>
                               </tbody>
                             </table>
+                            <p
+                              style='font-size:14px;line-height:20px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#6B6157;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0'>
+                              The link works for 7 days. After that, sign in to
+                              see it in Your orders.
+                            </p>
                             <hr
                               style="width:100%;border:none;border-color:transparent;border-top:1px solid #E4D5BC;margin:40px 0 24px" />
                             <p
@@ -1719,13 +1742,18 @@ exports[`the order emails the provider sends keeps the shipped email whole, a ca
                               after it arrives, reply to this email.
                             </p>
                             <p
-                              style='font-size:16px;line-height:25px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0'>
+                              style='font-size:16px;line-height:25px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:0 0 4px;margin-top:0;margin-right:0;margin-bottom:4px;margin-left:0'>
                               <a
-                                href="https://artisankatha.example/account/orders/order_01"
-                                style="color:#2F5D3A;text-decoration-line:none;text-decoration:underline"
+                                href="https://artisankatha.example/order/tok.sig"
+                                style="color:#2F5D3A;text-decoration-line:none;text-decoration:underline;font-weight:700"
                                 target="_blank"
                                 >See your order</a
                               >
+                            </p>
+                            <p
+                              style='font-size:14px;line-height:20px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#6B6157;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0'>
+                              The link works for 7 days. After that, sign in to
+                              see it in Your orders.
                             </p>
                             <table
                               align="center"

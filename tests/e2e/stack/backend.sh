@@ -43,6 +43,10 @@ export SES_SECRET_ACCESS_KEY=fake-secret-access-key-not-for-production
 # Each new order's alert goes to an inbox of the tests' own at the fake SES, whatever your .env
 # holds (ADR 0139).
 export ORDER_ALERT_EMAIL=new-orders@artisankatha.test
+# The order link's token is signed under a key of the tests' own, whatever your .env holds: the
+# order link's journey (order/order.spec.ts) opens the link an order's confirmation at the fake SES
+# carries (ADR 0145). Production refuses it.
+export ORDER_LINK_SECRET=fake-order-link-secret-not-for-production
 export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5434/artisankatha_e2e
 # Redis's database 1, so the sessions of the tests and of your own backend never meet.
 export REDIS_URL=redis://127.0.0.1:6381/1

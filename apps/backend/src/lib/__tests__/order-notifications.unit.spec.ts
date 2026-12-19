@@ -9,6 +9,8 @@ import orderNotifications, {
 import cancelledSubscriber, { config as cancelledConfig } from "../../subscribers/order-cancelled"
 import shippedSubscriber, { config as shippedConfig } from "../../subscribers/order-shipped"
 import refundSubscriber, { config as refundConfig } from "../../subscribers/refund-initiated"
+import { overrideClock } from "../clock"
+import { orderEmailToken, verifyOrderToken } from "../order-link"
 import {
   notifyOrderCancelled,
   notifyOrderPlaced,
@@ -22,8 +24,10 @@ import {
 // `order.canceled` and `payment.refunded`, against a stand-in container whose Query holds the order
 // with its customer, the fulfilment with its label and the payment with its refunds, and Medusa's
 // Notification module, which records each notification it is asked for. The shopper's emails go
-// to the account's own email, never the order's, which a signed-in shopper can set to any address;
-// the alert goes to ORDER_ALERT_EMAIL, which the tests' setup sets. The sends themselves, their keys
+// to the account's own email, never the order's, which a signed-in shopper can set to any address,
+// and link to the order's signed link (ADR 0145), whose token is minted as the email goes, so the
+// store's clock stands still in each case; the alert goes to ORDER_ALERT_EMAIL, which the tests'
+// setup sets, and links to the order in Admin. The sends themselves, their keys
 // keeping each to one, and the emails reaching the fake SES are proved by
 // integration-tests/http/checkout-confirm.spec.ts, courier.spec.ts and credit-note.spec.ts.
 
@@ -192,6 +196,20 @@ const settings = () => {
   return config
 }
 
+/** The instant the store's clock shows while a case sends its emails. */
+const SENT_AT = new Date("2026-10-03T06:05:00.000Z")
+const DAY_MS = 24 * 3_600_000
+
+let putClockBack = () => {}
+beforeEach(() => {
+  putClockBack = overrideClock(() => SENT_AT)
+})
+afterEach(() => putClockBack())
+
+/** The order's signed link, as an email sent at SENT_AT carries it. */
+const orderLink = () =>
+  new URL(`/order/${orderEmailToken(ORDER_ID, SENT_AT)}`, settings().storefrontUrl).href
+
 /** The shopper's confirmation of the order above, as the Notification module is asked for it. */
 const confirmation = (to = "asha@example.com", first_name = "Asha") => ({
   to,
@@ -201,7 +219,7 @@ const confirmation = (to = "asha@example.com", first_name = "Asha") => ({
     ...ORDER_DATA,
     email: to,
     first_name,
-    order_url: new URL(`/account/orders/${ORDER_ID}`, settings().storefrontUrl).href,
+    order_url: orderLink(),
   },
   idempotency_key: `order-confirmed:${ORDER_ID}`,
   resource_type: "order",
@@ -220,7 +238,7 @@ const alert = (email = "asha@example.com") => ({
 })
 
 describe("notifyOrderPlaced", () => {
-  it("sends the account its confirmation, with the order on the account's page, and the operator the alert, with the order in Admin, each under its key", async () => {
+  it("sends the account its confirmation, with the order's signed link, and the operator the alert, with the order in Admin, each under its key", async () => {
     const { container, notifications, warnings } = standIn()
 
     await notifyOrderPlaced(container, ORDER_ID)
@@ -356,7 +374,7 @@ const shippedEmail = (to = "asha@example.com", first_name = "Asha") => ({
     first_name,
     awb: AWB,
     tracking_url: TRACKING_PAGE,
-    order_url: new URL(`/account/orders/${ORDER_ID}`, settings().storefrontUrl).href,
+    order_url: orderLink(),
   },
   idempotency_key: `shipped:${FULFILMENT_ID}`,
   resource_type: "fulfillment",
@@ -364,7 +382,7 @@ const shippedEmail = (to = "asha@example.com", first_name = "Asha") => ({
 })
 
 describe("notifyOrderShipped", () => {
-  it("sends the account the shipped email under the fulfilment's key, with the AWB, the courier's tracking page and the order on the account's page", async () => {
+  it("sends the account the shipped email under the fulfilment's key, with the AWB, the courier's tracking page and the order's signed link", async () => {
     const { container, notifications, warnings } = standIn()
 
     await notifyOrderShipped(container, FULFILMENT_ID)
@@ -471,7 +489,7 @@ const cancelledEmail = (refund_paise = 159_800, to = "asha@example.com", first_n
     email: to,
     first_name,
     refund_paise,
-    order_url: new URL(`/account/orders/${ORDER_ID}`, settings().storefrontUrl).href,
+    order_url: orderLink(),
   },
   idempotency_key: `cancelled:${ORDER_ID}`,
   resource_type: "order",
@@ -479,7 +497,7 @@ const cancelledEmail = (refund_paise = 159_800, to = "asha@example.com", first_n
 })
 
 describe("notifyOrderCancelled", () => {
-  it("sends the account the cancelled email under the order's key, with everything its refunds gave back and the order on the account's page", async () => {
+  it("sends the account the cancelled email under the order's key, with everything its refunds gave back and the order's signed link", async () => {
     const { container, notifications, warnings } = standIn({ order: cancelledRow() })
 
     await notifyOrderCancelled(container, ORDER_ID)
@@ -579,7 +597,7 @@ const refundEmail = (
       amount_paise: refund.amount * 100,
       payment_method,
       utr: given.utr ?? null,
-      order_url: new URL(`/account/orders/${ORDER_ID}`, settings().storefrontUrl).href,
+      order_url: orderLink(),
     },
     idempotency_key: `refund:${refund.id}`,
     resource_type: "refund",
@@ -594,7 +612,7 @@ const cashRow = () =>
   })
 
 describe("notifyRefunds", () => {
-  it("sends the account the refund email under the refund's key, with the amount, the order and the order on the account's page", async () => {
+  it("sends the account the refund email under the refund's key, with the amount, the order and the order's signed link", async () => {
     const { container, notifications, warnings } = standIn()
 
     await notifyRefunds(container, PAYMENT_ID)
@@ -769,5 +787,67 @@ describe("the refund email's subscriber", () => {
     } as Parameters<typeof refundSubscriber>[0])
 
     expect(notifications).toEqual([refundEmail()])
+  })
+})
+
+// The order's signed link (ADR 0145): every email to the shopper carries a token of its own,
+// minted as it goes, that opens that order alone for 7 days from its send.
+describe("the order's signed link", () => {
+  /** The token in an email's link to the order, after "/order/" on the storefront. */
+  const tokenOf = (notification: Record<string, unknown> | undefined) => {
+    const data = notification?.data as { order_url?: string } | undefined
+    const url = new URL(String(data?.order_url))
+    expect(url.origin).toBe(new URL(settings().storefrontUrl).origin)
+    expect(url.pathname).toMatch(/^\/order\/[^/]+$/)
+    return url.pathname.slice("/order/".length)
+  }
+
+  it("links each email to the shopper to /order/ and a token that opens that order for 7 days from its send, and the alert to Admin alone", async () => {
+    const placed = standIn()
+    await notifyOrderPlaced(placed.container, ORDER_ID)
+    const shipped = standIn()
+    await notifyOrderShipped(shipped.container, FULFILMENT_ID)
+    const cancelled = standIn({ order: cancelledRow() })
+    await notifyOrderCancelled(cancelled.container, ORDER_ID)
+    const refunded = standIn()
+    await notifyRefunds(refunded.container, PAYMENT_ID)
+    const [confirmed, alerted] = placed.notifications
+    const emails = [
+      confirmed,
+      ...shipped.notifications,
+      ...cancelled.notifications,
+      ...refunded.notifications,
+    ]
+
+    expect(alerted?.data).not.toHaveProperty("order_url")
+    expect(emails.map((email) => email?.template)).toEqual([
+      "order-confirmed",
+      "order-shipped",
+      "order-cancelled",
+      "refund-initiated",
+    ])
+    const lastSecond = new Date(SENT_AT.getTime() + 7 * DAY_MS - 1_000)
+    const sevenDaysOn = new Date(SENT_AT.getTime() + 7 * DAY_MS)
+    for (const email of emails) {
+      const token = tokenOf(email)
+      expect(verifyOrderToken(token, lastSecond)).toEqual({ order_id: ORDER_ID, scope: "view" })
+      expect(verifyOrderToken(token, sevenDaysOn)).toBeNull()
+    }
+  })
+
+  it("mints a fresh link for each email, so a later email's link opens the order for 7 days from its own send", async () => {
+    const placed = standIn()
+    await notifyOrderPlaced(placed.container, ORDER_ID)
+    putClockBack()
+    putClockBack = overrideClock(() => new Date(SENT_AT.getTime() + 3 * DAY_MS))
+    const shipped = standIn()
+    await notifyOrderShipped(shipped.container, FULFILMENT_ID)
+
+    const eightDaysOn = new Date(SENT_AT.getTime() + 8 * DAY_MS)
+    expect(verifyOrderToken(tokenOf(placed.notifications[0]), eightDaysOn)).toBeNull()
+    expect(verifyOrderToken(tokenOf(shipped.notifications[0]), eightDaysOn)).toEqual({
+      order_id: ORDER_ID,
+      scope: "view",
+    })
   })
 })

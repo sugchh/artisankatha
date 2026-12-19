@@ -5,6 +5,7 @@ import { isToken, sessionCookie } from "@/lib/account"
 import { cartCookie, isCartId } from "@/lib/bag"
 import { env } from "@/lib/env"
 import { StartedSignIn, googleSignInCookie } from "@/lib/google-sign-in"
+import { isOrderLinkToken, orderCookie } from "@/lib/order"
 import { resetTokenCookie, typedEmailCookie } from "@/lib/password-form"
 import { registrationCookie } from "@/lib/register-form"
 
@@ -39,6 +40,20 @@ export async function writeSessionToken(token: string): Promise<void> {
   jar.set(name, token, options)
 }
 
+/** The token of the order link this browser opened, or undefined when the cookie holds none. */
+export async function readOrderToken(): Promise<string | undefined> {
+  const jar = await cookies()
+  const token = jar.get(orderCookie(env().public.siteUrl).name)?.value
+  return token && isOrderLinkToken(token) ? token : undefined
+}
+
+/** Keeps an order link's token for the order link's page (ADR 0145). Only a route handler can. */
+export async function writeOrderToken(token: string): Promise<void> {
+  const { name, options } = orderCookie(env().public.siteUrl)
+  const jar = await cookies()
+  jar.set(name, token, options)
+}
+
 /** A cookie as this module names it: its name, and the flags a browser keeps it under. */
 type CookieOf = Readonly<{ name: string; options: Readonly<Record<string, unknown>> }>
 
@@ -62,14 +77,23 @@ export async function clearCartId(): Promise<void> {
 }
 
 /**
- * Sign out: drops the session cookie, the cart cookie and what Register and Sign in kept, so the
- * next person on a shared phone finds none of them. Only a Server Function can.
+ * Drops the order cookie: the exchange of a token the backend refused, so the page says where to
+ * find the order rather than show an older one. Only a route handler can.
+ */
+export async function clearOrderToken(): Promise<void> {
+  await drop(orderCookie(env().public.siteUrl))
+}
+
+/**
+ * Sign out: drops the session cookie, the cart cookie, the order cookie and what Register and Sign
+ * in kept, so the next person on a shared phone finds none of them. Only a Server Function can.
  */
 export async function clearSession(): Promise<void> {
   const site = env().public.siteUrl
   await drop(
     sessionCookie(site),
     cartCookie(site),
+    orderCookie(site),
     registrationCookie(site),
     typedEmailCookie(site),
     resetTokenCookie(site)
