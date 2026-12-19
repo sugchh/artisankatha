@@ -47,3 +47,17 @@ npm run dev
 ```
 
 Put the key that `setup-store.ts` prints into `.env.local` first, and start the backend. The store is at http://localhost:3000.
+
+## Run the store in containers
+
+The store runs on a server as two images, the backend's and the storefront's, beside Postgres, Redis and Caddy in one Compose project (`deploy/compose.prod.yml`, ADR 0146). On your Mac, `deploy/compose.mac.yml` layers what differs on top of it, and the store answers on http://localhost:8080 with Admin on http://admin.localhost:8080/app. Copy `deploy/.env.example` to `deploy/.env` and fill it in first; git never sees it. From the repo's root:
+
+```sh
+export IMAGE_TAG=$(git rev-parse HEAD)
+docker build -f apps/backend/Dockerfile --build-arg GIT_SHA=$IMAGE_TAG -t ghcr.io/sugchh/artisankatha-backend:$IMAGE_TAG .
+docker compose -f deploy/compose.prod.yml -f deploy/compose.mac.yml run --rm migrate
+docker compose -f deploy/compose.prod.yml -f deploy/compose.mac.yml run --rm seed
+docker compose -f deploy/compose.prod.yml -f deploy/compose.mac.yml up -d --wait
+```
+
+The seed prints the publishable key: put it into `deploy/.env` before `up`. The first `up` builds the storefront's image with your public values. `down` stops the stack and keeps its data; `down -v` deletes it too.
