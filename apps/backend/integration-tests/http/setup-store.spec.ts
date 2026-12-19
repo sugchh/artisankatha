@@ -35,6 +35,11 @@ jest.setTimeout(180_000)
 // HTTP tests start. setup-store-delivery.spec.ts holds the case of a store
 // set up before Shiprocket.
 
+// The old file, with two lines of its first case changed: the demo warehouse under the name this
+// store gives it, "Studio (demo address)" where the old store's was "Studio warehouse (demo
+// address)", and Standard delivery at Medusa's flat prices (ADR 0141), where the old store's
+// provider calculated them.
+
 medusaIntegrationTestRunner({
   moduleName: "setup-store",
   testSuite: ({ api, getContainer }) => {
@@ -53,7 +58,7 @@ medusaIntegrationTestRunner({
 
       const lastPrinted = () => String(info.mock.calls.at(-1)?.[0])
 
-      it.skip("slice 66: creates the whole store from the business record, and a second run changes nothing", async () => {
+      it("creates the whole store from the business record, and a second run changes nothing", async () => {
         const first = await runSetupStore(container, { appEnv: "test", check: false })
         expect(first.publishableKey).toMatch(/^pk_/)
         expect(first.missing).not.toEqual([])
@@ -185,7 +190,7 @@ medusaIntegrationTestRunner({
         })
         expect(locations).toEqual([
           expect.objectContaining({
-            name: "Studio warehouse (demo address)",
+            name: "Studio (demo address)",
             address: expect.objectContaining({ province: "in-wb", country_code: "in" }),
             sales_channels: [expect.objectContaining({ id: store.default_sales_channel_id })],
             // Medusa refuses a shipping option whose provider the zone's
@@ -232,7 +237,8 @@ medusaIntegrationTestRunner({
         expect(options).toEqual([
           expect.objectContaining({
             name: "Standard delivery",
-            price_type: "calculated",
+            // ADR 0141: Shiprocket prices nothing here, and Medusa's flat prices stay (ADR 0007).
+            price_type: "flat",
             provider_id: "shiprocket_shiprocket",
             data: { id: "standard" },
             service_zone: expect.objectContaining({ name: "India" }),
@@ -841,78 +847,8 @@ medusaIntegrationTestRunner({
         ])
       })
 
-      // The store's own cases (ADR 0108): slice 26's part of the first two cases, which wait for
-      // the slices that add GST, Shiprocket, the switches, the return reason and the roles.
-      it("makes the store from the business record, takes Medusa's defaults as its own, and a second run changes nothing", async () => {
-        const first = await runSetupStore(container, { appEnv: "test", check: false })
-        expect(first.publishableKey).toMatch(/^pk_/)
-        expect(lastPrinted()).toBe(`MEDUSA_PUBLISHABLE_KEY=${first.publishableKey}`)
-
-        const before = await snapshot(container)
-        const second = await runSetupStore(container, { appEnv: "test", check: false })
-        expect(second).toEqual({ publishableKey: first.publishableKey, missing: [] })
-        expect(await snapshot(container)).toEqual(before)
-
-        const query = container.resolve(ContainerRegistrationKeys.QUERY)
-        const { data: stores } = await query.graph({
-          entity: "store",
-          fields: ["name", "default_sales_channel_id", "supported_currencies.*"],
-        })
-        const [store] = stores
-        expect(store.name).toBe("ArtisanKatha")
-        expect(store.supported_currencies).toEqual([
-          expect.objectContaining({ currency_code: "inr", is_default: true }),
-        ])
-        const channel = expect.objectContaining({ id: store.default_sales_channel_id })
-        const { data: channels } = await query.graph({
-          entity: "sales_channel",
-          fields: ["id", "name"],
-        })
-        expect(channels).toEqual([
-          expect.objectContaining({
-            id: store.default_sales_channel_id,
-            name: "ArtisanKatha Storefront",
-          }),
-        ])
-        const { data: keys } = await query.graph({
-          entity: "api_key",
-          fields: ["token", "title", "revoked_at", "sales_channels.id"],
-          filters: { type: "publishable" },
-        })
-        expect(keys).toEqual([
-          expect.objectContaining({
-            token: first.publishableKey,
-            title: "ArtisanKatha Storefront",
-            revoked_at: null,
-            sales_channels: [channel],
-          }),
-        ])
-        const { data: regions } = await query.graph({
-          entity: "region",
-          fields: ["name", "currency_code", "countries.iso_2"],
-        })
-        expect(regions).toEqual([
-          expect.objectContaining({
-            name: "India",
-            currency_code: "inr",
-            countries: [expect.objectContaining({ iso_2: "in" })],
-          }),
-        ])
-        const { data: locations } = await query.graph({
-          entity: "stock_location",
-          fields: ["name", "sales_channels.id", "fulfillment_sets.name"],
-        })
-        expect(locations).toEqual([
-          expect.objectContaining({
-            name: "Studio (demo address)",
-            sales_channels: [channel],
-            fulfillment_sets: [expect.objectContaining({ name: "India delivery" })],
-          }),
-        ])
-        const { data: options } = await query.graph({ entity: "shipping_option", fields: ["name"] })
-        expect(options).toEqual([expect.objectContaining({ name: "Standard delivery" })])
-      })
-
+      // The store's own case (ADR 0108): the check mode case above, but for the roles, which wait
+      // for slice 76.
       it("in check mode reports what a fresh database is missing without changing it, and a run replaces a revoked key", async () => {
         const before = await snapshot(container)
         const fresh = await runSetupStore(container, { appEnv: "test", check: true })
@@ -928,6 +864,7 @@ medusaIntegrationTestRunner({
             "warehouse",
             "shipping_profile",
             "shipping_option",
+            "return_reason",
           ])
         )
         // Medusa's boot already linked its key to its channel, so a fresh database prints it too.

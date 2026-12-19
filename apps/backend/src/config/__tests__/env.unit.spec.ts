@@ -69,7 +69,7 @@ function productionValues(overrides: EnvSource = {}): EnvSource {
     S3_PREFIX: "store",
     SHIPROCKET_EMAIL: "api@artisankatha.com",
     SHIPROCKET_PASSWORD: "shiprocket-api-user-password",
-    SHIPROCKET_WEBHOOK_TOKEN: "shiprocket-webhook-token",
+    SHIPROCKET_WEBHOOK_TOKEN: "f0a1d9e8b74c6f3a5e7d9b1c4f6a8e2d0b3c5f7a9e1d3b5c7f9a1e3d5b7c9f2c",
     SES_REGION: "ap-south-1",
     SES_SENDER_EMAIL: "orders@artisankatha.com",
     SES_ACCESS_KEY_ID: "AKIAIOSFODNN7EXAMPLE",
@@ -341,7 +341,7 @@ describe("parseBackendEnv in the run phase, development", () => {
     )
   })
 
-  it.skip("slice 66: rejects a placeholder in a third party's secret too", () => {
+  it("rejects a placeholder in a third party's secret too", () => {
     expect(refusal(developmentValues({ RAZORPAY_KEY_SECRET: "your_razorpay_secret" }))).toContain(
       "RAZORPAY_KEY_SECRET"
     )
@@ -516,7 +516,7 @@ describe("parseBackendEnv in the run phase, production", () => {
     expect(config.shiprocket).toEqual({
       email: "api@artisankatha.com",
       password: "shiprocket-api-user-password",
-      webhookToken: "shiprocket-webhook-token",
+      webhookToken: "f0a1d9e8b74c6f3a5e7d9b1c4f6a8e2d0b3c5f7a9e1d3b5c7f9a1e3d5b7c9f2c",
     })
     // ADR 0127: no mock stands in for SES, so production carries the group itself.
     expect(config.email).toMatchObject({ region: "ap-south-1", apiBaseUrl: undefined })
@@ -730,30 +730,58 @@ describe("the backend's settings today", () => {
     )
   })
 
-  it("takes Shiprocket's API user, its email and its password, both or none", () => {
-    const user = { SHIPROCKET_EMAIL: "api-user@example.com", SHIPROCKET_PASSWORD: "a-password" }
+  it("takes Shiprocket's API user, its email and its password, and the webhook's token, all three or none", () => {
+    const user = {
+      SHIPROCKET_EMAIL: "api-user@example.com",
+      SHIPROCKET_PASSWORD: "a-password",
+      SHIPROCKET_WEBHOOK_TOKEN: "9f2c4e7a1b3d5f8e0a6c2d4b7e9f1a3c",
+    }
     const config = parseBackendEnv(developmentValues(user), "run")
 
     expect(config.phase === "run" && config.shiprocket).toEqual({
       email: user.SHIPROCKET_EMAIL,
       password: user.SHIPROCKET_PASSWORD,
+      webhookToken: user.SHIPROCKET_WEBHOOK_TOKEN,
     })
+    const { SHIPROCKET_WEBHOOK_TOKEN: _token, ...userAlone } = user
     for (const part of [
       { SHIPROCKET_EMAIL: user.SHIPROCKET_EMAIL },
-      { SHIPROCKET_PASSWORD: "x" },
+      { SHIPROCKET_WEBHOOK_TOKEN: "x" },
+      userAlone,
     ]) {
-      expect(refusal(developmentValues(part))).toContain("both or none")
+      expect(refusal(developmentValues(part))).toContain("all three or none")
     }
+    expect(refusal(developmentValues(userAlone))).toContain("missing SHIPROCKET_WEBHOOK_TOKEN")
     expect(refusal(developmentValues({ ...user, SHIPROCKET_EMAIL: "api-user" }))).toContain(
       "SHIPROCKET_EMAIL"
     )
     expect(refusal(developmentValues({ ...user, SHIPROCKET_PASSWORD: "your_password" }))).toContain(
       "SHIPROCKET_PASSWORD: a placeholder"
     )
+    expect(
+      refusal(developmentValues({ ...user, SHIPROCKET_WEBHOOK_TOKEN: "generate_a_token" }))
+    ).toContain("SHIPROCKET_WEBHOOK_TOKEN: a placeholder")
+  })
+
+  it("holds the webhook's token to 32 characters, as the store's own secrets, and asks for none without Shiprocket", () => {
+    const user = { SHIPROCKET_EMAIL: "api-user@example.com", SHIPROCKET_PASSWORD: "a-password" }
+    const token = (length: number) => ({ ...user, SHIPROCKET_WEBHOOK_TOKEN: "a".repeat(length) })
+
+    expect(refusal(developmentValues(token(31)))).toContain(
+      "SHIPROCKET_WEBHOOK_TOKEN: at least 32 characters"
+    )
+    const config = parseBackendEnv(developmentValues(token(32)), "run")
+    expect(config.phase === "run" && config.shiprocket?.webhookToken).toBe("a".repeat(32))
+    const without = parseBackendEnv(developmentValues(), "run")
+    expect(without.phase === "run" && without.shiprocket).toBeUndefined()
   })
 
   it("sends Shiprocket's calls to the tests' fake outside production, and refuses the fake in production mode", () => {
-    const user = { SHIPROCKET_EMAIL: "api-user@example.com", SHIPROCKET_PASSWORD: "a-password" }
+    const user = {
+      SHIPROCKET_EMAIL: "api-user@example.com",
+      SHIPROCKET_PASSWORD: "a-password",
+      SHIPROCKET_WEBHOOK_TOKEN: "9f2c4e7a1b3d5f8e0a6c2d4b7e9f1a3c",
+    }
     const fake = { SHIPROCKET_API_BASE_URL: "http://127.0.0.1:4010/shiprocket" }
 
     const config = parseBackendEnv(developmentValues({ ...user, ...fake }), "run")

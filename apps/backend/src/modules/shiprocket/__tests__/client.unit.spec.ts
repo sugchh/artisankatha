@@ -13,9 +13,9 @@ import { lookupPincode } from "../../../lib/serviceability"
 // The old store's client.unit.spec.ts whole. The seams are the network and the cache: `fetch` is a
 // scripted stand-in that records every request, the cache an in-memory map that can be told to
 // fail. Nothing here reaches Redis or Shiprocket; integration-tests/http/pincodes.spec.ts proves
-// the HTTP path. The tracking read waits for the courier's scans (slice 66). The case on redirects
-// and the cases under "signing in" are the store's own, and an unknown PIN code is kept for a day,
-// where the old store asked Shiprocket again each time.
+// the HTTP path. The case on redirects, the cases under "signing in" and the tracking read's case of
+// a 2xx with nothing to read are the store's own, and an unknown PIN code is kept for a day, where
+// the old store asked Shiprocket again each time.
 
 const EMAIL = "api-user@example.com"
 const PASSWORD = "s3cret-shiprocket-password"
@@ -932,17 +932,16 @@ describe("trackingStatus", () => {
     },
   })
 
-  it.skip("slice 66: reads the AWB's current status as the tracking API words it", async () => {
+  it("reads the AWB's current status as the tracking API words it", async () => {
     const { client: c, requests } = await authed([
       tracked([{ awb_code: "321055706540", current_status: "Delivered", shipment_id: 1 }]),
     ])
 
-    // @ts-expect-error slice 66: the courier's scans bring the tracking read
     expect(await c.trackingStatus("321055706540")).toBe("Delivered")
     expect(sent(requests[0]!).call).toBe("GET /shiprocket/courier/track/awb/321055706540")
   })
 
-  it.skip("slice 66: answers none when Shiprocket has no activity for the AWB yet, or does not know it", async () => {
+  it("answers none when Shiprocket has no activity for the AWB yet, or does not know it", async () => {
     const { client: c } = await authed([
       {
         status: 200,
@@ -958,22 +957,32 @@ describe("trackingStatus", () => {
       tracked([{ awb_code: "999999999999", current_status: "Delivered" }]),
     ])
 
-    // @ts-expect-error slice 66: the courier's scans bring the tracking read
     expect(await c.trackingStatus("321055706540")).toBeNull()
-    // @ts-expect-error slice 66: the courier's scans bring the tracking read
     expect(await c.trackingStatus("321055706540")).toBeNull()
-    // @ts-expect-error slice 66: the courier's scans bring the tracking read
     expect(await c.trackingStatus("321055706540")).toBeNull()
   })
 
-  it.skip("slice 66: treats any other refusal as the API being unavailable, after the one retry", async () => {
+  it("treats any other refusal as the API being unavailable, after the one retry", async () => {
     const { client: c, warnings } = await authed([{ status: 503 }, { status: 503 }])
 
-    // @ts-expect-error slice 66: the courier's scans bring the tracking read
     await expect(c.trackingStatus("321055706540")).rejects.toMatchObject({ kind: "unavailable" })
     expect(warnings).toEqual([
       "shiprocket tracking retry after 503",
       "shiprocket tracking unavailable 503",
     ])
+  })
+
+  it("treats a 2xx with nothing to read as the API being unavailable, without a retry", async () => {
+    for (const reply of [
+      { status: 200, text: "<html>Back soon</html>" },
+      { status: 200, body: {} },
+      { status: 200, body: { tracking_data: { track_status: 1 } } },
+      { status: 204 },
+    ]) {
+      const { client: c, requests, warnings } = await authed([reply])
+      await expect(c.trackingStatus("321055706540")).rejects.toMatchObject({ kind: "unavailable" })
+      expect(requests).toHaveLength(1)
+      expect(warnings).toEqual([`shiprocket tracking unavailable ${reply.status}`])
+    }
   })
 })
