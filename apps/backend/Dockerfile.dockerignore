@@ -1,0 +1,64 @@
+# What the backend image never needs (ADR 0146). The build's context is the repo's root
+# (docker build -f apps/backend/Dockerfile .), and BuildKit reads this file, beside the Dockerfile,
+# in place of a .dockerignore at the root.
+
+# Secrets and private files: every env file, .env.example included, a private key, and the GST
+# registers the gst-register script writes
+**/.env*
+**/*.pem
+**/gst-register-*.csv
+
+# Version control, agents' and editors' state, documents (the root's Markdown only: the
+# storefront's content is Markdown too)
+.git
+.github
+.githooks
+.claude
+.impeccable
+.scratch
+docs
+*.md
+**/AGENTS.md
+**/CLAUDE.md
+
+# Installed and built output: the image installs and builds its own
+**/node_modules
+**/.turbo
+**/dist
+**/.medusa
+**/.next
+**/coverage
+**/*.tsbuildinfo
+**/*.map
+**/*.tgz
+
+# This Dockerfile and this file, which BuildKit reads on their own: in the context, an edit to
+# either would build the backend again
+apps/backend/Dockerfile
+apps/backend/Dockerfile.dockerignore
+
+# Data that never ships: the seed's photographs and catalogue (a seed run mounts the folder), and
+# photographs uploaded on the Mac without R2
+apps/backend/seed
+apps/backend/static
+
+# Tests, in every workspace
+**/__tests__
+**/*.test.ts
+**/*.test.tsx
+**/*.spec.ts
+**/vitest.config.ts
+apps/backend/integration-tests
+apps/backend/jest.config.js
+tests/**
+!tests/e2e/package.json
+!tests/lhci/package.json
+
+# The other app: only its manifest takes part in the lockfile's install
+apps/storefront/*
+!apps/storefront/package.json
+
+# The deploy files and the root's scripts, but the lockfile check the runtime stage mounts
+deploy
+scripts
+!scripts/check-image-tree.mjs

@@ -1,0 +1,58 @@
+# What the storefront image never needs (ADR 0146). The build's context is the repo's root
+# (docker build -f apps/storefront/Dockerfile .), and BuildKit reads this file, beside the
+# Dockerfile, in place of a .dockerignore at the root.
+
+# Secrets and private files: every env file, .env.example and .env.local included, a private key,
+# and the GST registers the gst-register script writes
+**/.env*
+**/*.pem
+**/gst-register-*.csv
+
+# Version control, agents' and editors' state, documents (the root's Markdown only: the
+# storefront's content is Markdown too)
+.git
+.github
+.githooks
+.claude
+.impeccable
+.scratch
+docs
+*.md
+**/AGENTS.md
+**/CLAUDE.md
+
+# Installed and built output: the image installs and builds its own
+**/node_modules
+**/.turbo
+**/dist
+**/.medusa
+**/.next
+**/coverage
+**/*.tsbuildinfo
+**/*.map
+**/*.tgz
+apps/storefront/next-env.d.ts
+
+# This Dockerfile and this file, which BuildKit reads on their own: in the context, an edit to
+# either would build the storefront again
+apps/storefront/Dockerfile
+apps/storefront/Dockerfile.dockerignore
+
+# Tests, in every workspace
+**/__tests__
+**/*.test.ts
+**/*.test.tsx
+**/*.spec.ts
+**/vitest.config.ts
+**/.lighthouseci
+tests/**
+!tests/e2e/package.json
+!tests/lhci/package.json
+
+# The other app: only its manifest takes part in the lockfile's install
+apps/backend/*
+!apps/backend/package.json
+
+# The deploy files and the root's scripts
+deploy
+scripts
