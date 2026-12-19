@@ -6,17 +6,22 @@ import { INVOICING_MODULE } from "../../modules/invoicing"
 import orderNotifications, {
   config as subscriberConfig,
 } from "../../subscribers/order-notifications"
-import { notifyOrderPlaced } from "../order-notifications"
+import shippedSubscriber, { config as shippedConfig } from "../../subscribers/order-shipped"
+import { notifyOrderPlaced, notifyOrderShipped } from "../order-notifications"
 
-// The store's own cases (ADR 0139): the two emails of a new order, and the subscriber that sends
-// them on `order.placed`, against a stand-in container whose Query holds the order with its
-// customer, and Medusa's Notification module, which records each notification it is asked for.
-// The confirmation goes to the account's own email, never the order's, which a signed-in shopper
-// can set to any address; the alert goes to ORDER_ALERT_EMAIL, which the tests' setup sets. The
-// sends themselves, their keys keeping each to one, and the emails reaching the fake SES are
-// proved by integration-tests/http/checkout-confirm.spec.ts.
+// The store's own cases (ADR 0139, ADR 0143): the two emails of a new order, the shipped email of a
+// fulfilment, and the subscribers that send them on `order.placed` and `shipment.created`, against
+// a stand-in container whose Query holds the order with its customer and the fulfilment with its
+// label, and Medusa's Notification module, which records each notification it is asked for. The
+// confirmation and the shipped email go to the account's own email, never the order's, which a
+// signed-in shopper can set to any address; the alert goes to ORDER_ALERT_EMAIL, which the tests'
+// setup sets. The sends themselves, their keys keeping each to one, and the emails reaching the
+// fake SES are proved by integration-tests/http/checkout-confirm.spec.ts and courier.spec.ts.
 
 const ORDER_ID = "order_01EMAILS"
+const FULFILMENT_ID = "ful_01SHIPPED"
+const AWB = "700305931972"
+const TRACKING_PAGE = `https://shiprocket.co/tracking/${AWB}`
 
 type Customer = Readonly<{ email: string; first_name: string | null; has_account: boolean }>
 
@@ -111,18 +116,34 @@ const ORDER_DATA = {
   promise: { dispatch_by: "2026-10-05", window_start: "2026-10-07", window_end: "2026-10-11" },
 }
 
-/** A container with the order, which may be gone (null), and a Notification module that may fail templates. */
+/** The order's fulfilment as Query reads it, with its order and the label Create shipment gave it. */
+function fulfilmentRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: FULFILMENT_ID,
+    order: { id: ORDER_ID },
+    labels: [{ tracking_number: AWB, tracking_url: TRACKING_PAGE }],
+    ...overrides,
+  }
+}
+
+/**
+ * A container with the order and its fulfilment, either of which may be gone (null), and a
+ * Notification module that may fail templates.
+ */
 function standIn({
   order = orderRow() as Record<string, unknown> | null,
+  fulfilment = fulfilmentRow() as Record<string, unknown> | null,
   failing = [] as string[],
 } = {}) {
   const notifications: Record<string, unknown>[] = []
   const warnings: string[] = []
+  const rows: Record<string, Record<string, unknown> | null> = { order, fulfillment: fulfilment }
   const services: Record<string, unknown> = {
     [ContainerRegistrationKeys.QUERY]: {
-      graph: async ({ entity, filters }: { entity: string; filters: { id: string } }) => ({
-        data: entity === "order" && order && filters.id === order.id ? [order] : [],
-      }),
+      graph: async ({ entity, filters }: { entity: string; filters: { id?: string } }) => {
+        const row = rows[entity]
+        return { data: row && filters.id === row.id ? [row] : [] }
+      },
     },
     // No order here has an invoice.
     [INVOICING_MODULE]: { listTaxDocuments: async () => [] },
@@ -299,6 +320,101 @@ describe("notifyOrderPlaced", () => {
   })
 })
 
+/** The shopper's shipped email of the fulfilment above, as the Notification module is asked for it. */
+const shippedEmail = (to = "asha@example.com", first_name = "Asha") => ({
+  to,
+  channel: "email",
+  template: "order-shipped",
+  data: {
+    ...ORDER_DATA,
+    email: to,
+    first_name,
+    awb: AWB,
+    tracking_url: TRACKING_PAGE,
+    order_url: new URL(`/account/orders/${ORDER_ID}`, settings().storefrontUrl).href,
+  },
+  idempotency_key: `shipped:${FULFILMENT_ID}`,
+  resource_type: "fulfillment",
+  resource_id: FULFILMENT_ID,
+})
+
+describe("notifyOrderShipped", () => {
+  it("sends the account the shipped email under the fulfilment's key, with the AWB, the courier's tracking page and the order on the account's page", async () => {
+    const { container, notifications, warnings } = standIn()
+
+    await notifyOrderShipped(container, FULFILMENT_ID)
+
+    expect(notifications).toEqual([shippedEmail()])
+    expect(warnings).toEqual([])
+  })
+
+  it("writes to the account's own email and greets its first name, whatever the order's email says", async () => {
+    const { container, notifications } = standIn({
+      order: orderRow({
+        email: "someone-else@example.com",
+        customer: { email: "priya@example.com", first_name: "Priya", has_account: true },
+      }),
+    })
+
+    await notifyOrderShipped(container, FULFILMENT_ID)
+
+    expect(notifications).toEqual([shippedEmail("priya@example.com", "Priya")])
+  })
+
+  it("sends nothing for an order with notifications off", async () => {
+    const { container, notifications, warnings } = standIn({
+      order: orderRow({ no_notification: true }),
+    })
+
+    await notifyOrderShipped(container, FULFILMENT_ID)
+
+    expect(notifications).toEqual([])
+    expect(warnings).toEqual([])
+  })
+
+  it("sends nothing for a fulfilment with no order or no tracking label, and says so in a warning", async () => {
+    const [label] = fulfilmentRow().labels
+    for (const scene of [
+      { fulfilment: null },
+      { fulfilment: fulfilmentRow({ order: null }) },
+      { order: null },
+      { fulfilment: fulfilmentRow({ labels: [] }) },
+      { fulfilment: fulfilmentRow({ labels: [{ ...label, tracking_number: null }] }) },
+      { fulfilment: fulfilmentRow({ labels: [{ ...label, tracking_url: "" }] }) },
+    ]) {
+      const { container, notifications, warnings } = standIn(scene)
+
+      await notifyOrderShipped(container, FULFILMENT_ID)
+
+      expect(notifications).toEqual([])
+      expect(warnings).toEqual([
+        `shipped email skipped: no order or tracking label fulfillment_id=${FULFILMENT_ID}`,
+      ])
+    }
+  })
+
+  it("sends nothing for an order no account placed, and says so in a warning", async () => {
+    for (const customer of [null, { ...ACCOUNT, has_account: false }]) {
+      const { container, notifications, warnings } = standIn({ order: orderRow({ customer }) })
+
+      await notifyOrderShipped(container, FULFILMENT_ID)
+
+      expect(notifications).toEqual([])
+      expect(warnings).toEqual([
+        `shipped email skipped: no account on the order order_id=${ORDER_ID} fulfillment_id=${FULFILMENT_ID}`,
+      ])
+    }
+  })
+
+  it("throws a failed send", async () => {
+    const { container } = standIn({ failing: ["order-shipped"] })
+
+    await expect(notifyOrderShipped(container, FULFILMENT_ID)).rejects.toThrow(
+      "send_failed template=order-shipped"
+    )
+  })
+})
+
 describe("the order notifications subscriber", () => {
   it("sends the order's emails on order.placed, by the id the event carries", async () => {
     const { container, notifications } = standIn()
@@ -313,5 +429,23 @@ describe("the order notifications subscriber", () => {
       "order-confirmed",
       "owner-new-order",
     ])
+  })
+})
+
+describe("the shipped email's subscriber", () => {
+  it("sends the shipped email on shipment.created, by the fulfilment's id the event carries, and none for a shipment that asked for no notification", async () => {
+    const { container, notifications } = standIn()
+    const shipped = (no_notification?: boolean) =>
+      shippedSubscriber({
+        event: { name: "shipment.created", data: { id: FULFILMENT_ID, no_notification } },
+        container,
+      } as Parameters<typeof shippedSubscriber>[0])
+
+    expect(shippedConfig.event).toBe("shipment.created")
+    await shipped(true)
+    expect(notifications).toEqual([])
+
+    await shipped(false)
+    expect(notifications).toEqual([shippedEmail()])
   })
 })

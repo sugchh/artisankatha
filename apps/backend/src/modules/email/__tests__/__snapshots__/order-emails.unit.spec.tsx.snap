@@ -69,6 +69,52 @@ See your order https://artisankatha.example/account/orders/order_01
 Questions? Reply to this email or WhatsApp us on +91 98765 43210 https://wa.me/919876543210, 8 am to 8 pm IST, every day."
 `;
 
+exports[`order-shipped tells the shopper the parcel is with the courier, the tracking link its pill, with the window, the pieces and the order page: text 1`] = `
+"artisankatha
+
+
+On its way, Asha
+
+Order 1042 is with the courier. The tracking number is 700305931972. You can follow the parcel any time with the button at the end.
+
+Kantha stole, indigo
+
+1 piece. One stole. You receive one of the designs shown.
+
+₹3,200
+
+Sabai basket with lid
+
+Size: Large. 2 pieces. Two baskets with lids. Cloth not included.
+
+₹1,900
+
+
+Delivery
+
+It should reach you between Wednesday 7 and Sunday 11 October.
+
+Asha Sen
+12 Lake Road
+Southern Avenue
+Opposite the lake
+Kolkata, West Bengal 700029
++91 98765 43210
+
+
+Your order and invoice
+
+Your tax invoice is on your order page, along with how the order is getting on. To return something after it arrives, reply to this email.
+
+See your order https://artisankatha.example/account/orders/order_01
+
+Track your parcel https://shiprocket.co/tracking/700305931972
+
+----------------------------------------
+
+Questions? Reply to this email or WhatsApp us on +91 98765 43210 https://wa.me/919876543210, 8 am to 8 pm IST, every day."
+`;
+
 exports[`the order emails the provider sends keeps the alert whole: html 1`] = `
 "<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
 <html dir="ltr" lang="en-IN">
@@ -776,6 +822,324 @@ exports[`the order emails the provider sends keeps the confirmation whole: html 
                                       ><span
                                         style="max-width:100%;display:inline-block;line-height:120%;mso-padding-alt:0px;mso-text-raise:10.8px"
                                         >See your order</span
+                                      ><span
+                                        ><!--[if mso]><i style="mso-font-width:466.6666666666667%" hidden>&#8202;&#8202;&#8202;&#8203;</i><![endif]--></span
+                                      ></a
+                                    >
+                                  </td>
+                                </tr>
+                              </tbody>
+                            </table>
+                            <hr
+                              style="width:100%;border:none;border-color:transparent;border-top:1px solid #E4D5BC;margin:40px 0 24px" />
+                            <p
+                              style='font-size:14px;line-height:20px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#6B6157;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0'>
+                              Questions? Reply to this email or WhatsApp us on<!-- -->
+                              <a
+                                href="https://wa.me/919876543210"
+                                style="color:#2F5D3A;text-decoration-line:none;text-decoration:underline;white-space:nowrap"
+                                target="_blank"
+                                >+91 98765 43210</a
+                              >,
+                              <!-- -->8 am to 8 pm IST, every day<!-- -->.
+                            </p>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <!--/$-->
+  </body>
+</html>
+"
+`;
+
+exports[`the order emails the provider sends keeps the shipped email whole, a cash-on-delivery parcel's: html 1`] = `
+"<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en-IN">
+  <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta content="text/html; charset=UTF-8" http-equiv="Content-Type" />
+    <meta name="x-apple-disable-message-reformatting" />
+    <meta
+      name="format-detection"
+      content="telephone=no, date=no, address=no, email=no" />
+    <meta name="color-scheme" content="light" />
+    <meta name="supported-color-schemes" content="light" />
+    <title>
+      Order 1042: 3 pieces with the courier, arriving by Sunday 11 October.
+    </title>
+    <style>
+      @media (max-width: 480px) { .frame { padding: 32px 16px !important; } .panel { padding: 16px !important; } } a[x-apple-data-detectors] { color: inherit !important; text-decoration: none !important; }
+    </style>
+  </head>
+  <body lang="en-IN" dir="ltr" style="background-color:#FFFBF4;margin:0">
+    <!--$--><!--html--><!--head-->
+    <div
+      style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0"
+      data-skip-in-text="true">
+      Order 1042: 3 pieces with the courier, arriving by Sunday 11 October.
+      <div>
+         ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿
+      </div>
+    </div>
+    <!--body-->
+    <table
+      border="0"
+      width="100%"
+      cellpadding="0"
+      cellspacing="0"
+      role="presentation"
+      align="center">
+      <tbody>
+        <tr>
+          <td
+            dir="ltr"
+            lang="en-IN"
+            style='font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:0;background-color:#FFFBF4;font-size:16px;line-height:25px;overflow-wrap:anywhere;word-break:break-word'>
+            <table
+              align="center"
+              width="100%"
+              border="0"
+              cellpadding="0"
+              cellspacing="0"
+              role="presentation"
+              style="max-width:600px">
+              <tbody>
+                <tr style="width:100%">
+                  <td>
+                    <table
+                      role="presentation"
+                      width="100%"
+                      border="0"
+                      cellpadding="0"
+                      cellspacing="0">
+                      <tbody>
+                        <tr>
+                          <td class="frame" style="padding:40px 32px">
+                            <table
+                              align="center"
+                              width="100%"
+                              border="0"
+                              cellpadding="0"
+                              cellspacing="0"
+                              role="presentation">
+                              <tbody>
+                                <tr>
+                                  <td>
+                                    <table
+                                      align="center"
+                                      width="100%"
+                                      border="0"
+                                      cellpadding="0"
+                                      cellspacing="0"
+                                      role="presentation">
+                                      <tbody style="width:100%">
+                                        <tr style="width:100%">
+                                          <td
+                                            data-id="__react-email-column"
+                                            style="width:50px;vertical-align:middle">
+                                            <img
+                                              alt=""
+                                              height="40"
+                                              src="https://artisankatha.example/email/mark.png"
+                                              style="display:block;outline:none;border:none;text-decoration:none"
+                                              width="40" />
+                                          </td>
+                                          <td
+                                            data-id="__react-email-column"
+                                            style="vertical-align:middle">
+                                            <p
+                                              style='font-size:20px;line-height:25px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:0;font-weight:700;letter-spacing:-0.01em;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0'>
+                                              artisankatha
+                                            </p>
+                                          </td>
+                                        </tr>
+                                      </tbody>
+                                    </table>
+                                  </td>
+                                </tr>
+                              </tbody>
+                            </table>
+                            <h1
+                              style='font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:32px 0 12px;font-size:30px;line-height:33px;letter-spacing:-0.02em;font-weight:700'>
+                              On its way, Asha
+                            </h1>
+                            <p
+                              style='font-size:16px;line-height:25px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0'>
+                              Order
+                              <!-- -->1042<!-- -->
+                              is with the courier. The tracking number is
+                              <!-- -->700305931972<!-- -->. You can follow the
+                              parcel any time with the button at the end.
+                            </p>
+                            <table
+                              role="presentation"
+                              width="100%"
+                              cellpadding="0"
+                              cellspacing="0"
+                              border="0"
+                              style="margin:24px 0 12px;border-collapse:separate">
+                              <tbody>
+                                <tr>
+                                  <td
+                                    class="panel"
+                                    style="background-color:#F4E9D6;border-radius:16px;padding:20px 24px">
+                                    <table
+                                      align="center"
+                                      width="100%"
+                                      border="0"
+                                      cellpadding="0"
+                                      cellspacing="0"
+                                      role="presentation">
+                                      <tbody style="width:100%">
+                                        <tr style="width:100%">
+                                          <td
+                                            width="64"
+                                            data-id="__react-email-column"
+                                            style="vertical-align:top;padding-top:0;width:64px">
+                                            <img
+                                              alt=""
+                                              src="https://media.example/stole.webp"
+                                              style="display:block;outline:none;border:none;text-decoration:none;border-radius:12px"
+                                              width="64" />
+                                          </td>
+                                          <td
+                                            data-id="__react-email-column"
+                                            style="vertical-align:top;padding-top:0;padding-left:16px">
+                                            <p
+                                              style='font-size:16px;line-height:25px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:0;font-weight:500;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0'>
+                                              Kantha stole, indigo
+                                            </p>
+                                            <p
+                                              style='font-size:14px;line-height:20px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#6B6157;margin:4px 0 0;margin-top:4px;margin-right:0;margin-bottom:0;margin-left:0'>
+                                              1 piece. One stole. You receive
+                                              one of the designs shown.
+                                            </p>
+                                          </td>
+                                          <td
+                                            data-id="__react-email-column"
+                                            style="vertical-align:top;padding-top:0;width:1%;white-space:nowrap;padding-left:16px">
+                                            <p
+                                              style='font-size:16px;line-height:25px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:0;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;overflow-wrap:normal;word-break:normal;font-weight:700;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0'>
+                                              ₹3,200
+                                            </p>
+                                          </td>
+                                        </tr>
+                                      </tbody>
+                                    </table>
+                                    <table
+                                      align="center"
+                                      width="100%"
+                                      border="0"
+                                      cellpadding="0"
+                                      cellspacing="0"
+                                      role="presentation">
+                                      <tbody style="width:100%">
+                                        <tr style="width:100%">
+                                          <td
+                                            width="64"
+                                            data-id="__react-email-column"
+                                            style="vertical-align:top;padding-top:16px;width:64px"></td>
+                                          <td
+                                            data-id="__react-email-column"
+                                            style="vertical-align:top;padding-top:16px;padding-left:16px">
+                                            <p
+                                              style='font-size:16px;line-height:25px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:0;font-weight:500;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0'>
+                                              Sabai basket with lid
+                                            </p>
+                                            <p
+                                              style='font-size:14px;line-height:20px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#6B6157;margin:4px 0 0;margin-top:4px;margin-right:0;margin-bottom:0;margin-left:0'>
+                                              Size: Large. 2 pieces. Two baskets
+                                              with lids. Cloth not included.
+                                            </p>
+                                          </td>
+                                          <td
+                                            data-id="__react-email-column"
+                                            style="vertical-align:top;padding-top:16px;width:1%;white-space:nowrap;padding-left:16px">
+                                            <p
+                                              style='font-size:16px;line-height:25px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:0;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;overflow-wrap:normal;word-break:normal;font-weight:700;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0'>
+                                              ₹1,900
+                                            </p>
+                                          </td>
+                                        </tr>
+                                      </tbody>
+                                    </table>
+                                  </td>
+                                </tr>
+                              </tbody>
+                            </table>
+                            <h2
+                              style='font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:28px 0 8px;font-size:18px;line-height:26px;letter-spacing:-0.01em;font-weight:700'>
+                              Delivery
+                            </h2>
+                            <p
+                              style='font-size:16px;line-height:25px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0'>
+                              It should reach you between Wednesday 7 and Sunday
+                              11 October.
+                            </p>
+                            <p
+                              style='font-size:16px;line-height:25px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0'>
+                              Asha Sen<br />12 Lake Road<br />Southern Avenue<br />Opposite
+                              the lake<br />Kolkata, West Bengal 700029<br />+91
+                              98765 43210
+                            </p>
+                            <h2
+                              style='font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:28px 0 8px;font-size:18px;line-height:26px;letter-spacing:-0.01em;font-weight:700'>
+                              Payment
+                            </h2>
+                            <p
+                              style='font-size:16px;line-height:25px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0'>
+                              Cash on delivery<!-- -->. Please keep
+                              <!-- -->₹4,912.63<!-- -->
+                              ready for the courier when the parcel arrives.
+                            </p>
+                            <h2
+                              style='font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:28px 0 8px;font-size:18px;line-height:26px;letter-spacing:-0.01em;font-weight:700'>
+                              Your order and invoice
+                            </h2>
+                            <p
+                              style='font-size:16px;line-height:25px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0'>
+                              Your tax invoice is on your order page, along with
+                              how the order is getting on. To return something
+                              after it arrives, reply to this email.
+                            </p>
+                            <p
+                              style='font-size:16px;line-height:25px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0'>
+                              <a
+                                href="https://artisankatha.example/account/orders/order_01"
+                                style="color:#2F5D3A;text-decoration-line:none;text-decoration:underline"
+                                target="_blank"
+                                >See your order</a
+                              >
+                            </p>
+                            <table
+                              align="center"
+                              width="100%"
+                              border="0"
+                              cellpadding="0"
+                              cellspacing="0"
+                              role="presentation"
+                              style="margin:24px 0 8px">
+                              <tbody>
+                                <tr>
+                                  <td>
+                                    <a
+                                      href="https://shiprocket.co/tracking/700305931972"
+                                      style='line-height:100%;text-decoration:none;display:inline-block;max-width:100%;mso-padding-alt:0px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;background-color:#F2B035;border-radius:999px;font-size:16px;font-weight:700;padding:14.4px 28px;padding-top:14.4px;padding-right:28px;padding-bottom:14.4px;padding-left:28px'
+                                      target="_blank"
+                                      ><span
+                                        ><!--[if mso]><i style="mso-font-width:466.6666666666667%;mso-text-raise:21.6px" hidden>&#8202;&#8202;&#8202;</i><![endif]--></span
+                                      ><span
+                                        style="max-width:100%;display:inline-block;line-height:120%;mso-padding-alt:0px;mso-text-raise:10.8px"
+                                        >Track your parcel</span
                                       ><span
                                         ><!--[if mso]><i style="mso-font-width:466.6666666666667%" hidden>&#8202;&#8202;&#8202;&#8203;</i><![endif]--></span
                                       ></a
