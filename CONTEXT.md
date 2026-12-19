@@ -90,6 +90,18 @@ _Avoid_: Invoice id, order number
 A tax invoice or a credit note: one `tax_document` row, numbered in its own series and financial year, holding everything its PDF states.
 _Avoid_: Invoice record, GST document
 
+**Credit note**:
+The GST document that takes back part or all of an issued tax invoice, numbered in its own series (`AKCN/26-27/00007`) and naming the invoice it corrects: one for each refund, for each return of an order nobody paid for yet, and for an order cancelled once its invoice can no longer be cancelled. What it takes back is laid over the invoice's own lines (ADR 0144).
+_Avoid_: Refund note, refund receipt, debit note
+
+**Cancelled invoice**:
+A tax invoice whose order was cancelled before its goods left, in the invoice's own IST month and before any credit note answered it. It keeps its number and its lines, says Cancelled, and is listed so in the GST register (ADR 0144).
+_Avoid_: Deleted invoice, void invoice, credit note when the invoice itself is cancelled
+
+**GST register**:
+The CSV the operator sends the accountant each month: one row per line of every tax document issued in the period, cancelled ones and skipped numbers included, written by `gst-register` from the documents themselves (ADR 0144).
+_Avoid_: Sales report, GST return (the accountant files that), invoice export
+
 **Financial year**:
 India's tax year, 1 April to 31 March in IST, written with two-digit years as `26-27`. Each series of tax documents starts again from 1 in each one.
 _Avoid_: Fiscal year, tax year
