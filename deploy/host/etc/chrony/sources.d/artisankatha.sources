@@ -1,0 +1,6 @@
+# India's own time servers: the National Informatics Centre's two and the National Physical
+# Laboratory's, which CERT-In's directions of 28 April 2022 ask a business's clocks to follow.
+# Ubuntu's, which are signed, stay beside them, and chrony drops any server that disagrees with those.
+server samay1.nic.in iburst prefer
+server samay2.nic.in iburst prefer
+server time.nplindia.org iburst prefer

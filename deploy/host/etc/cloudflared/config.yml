@@ -1,0 +1,27 @@
+# The Cloudflare Tunnel: the store's four hostnames, as compose.prod.yml gives them to Caddy, each to
+# the one port Caddy publishes, with the visitor's Host kept. Any other hostname gets 404 here.
+# `cloudflared tunnel create` writes the credentials file, the Tunnel's key: root's alone, never in git.
+tunnel: artisankatha-production
+credentials-file: /etc/cloudflared/artisankatha-production.json
+# Where check.sh asks whether the Tunnel is connected, on the server itself only.
+metrics: 127.0.0.1:20241
+
+ingress:
+  # Cloudflare Access asks for a sign-in before a request for Admin reaches the Tunnel. cloudflared
+  # checks Access's token again here, so a request that skipped Access never reaches Caddy. The team
+  # and the application's tag aren't secret: Access puts both in its sign-in page's address.
+  - hostname: admin.artisankatha.com
+    service: http://127.0.0.1:8080
+    originRequest:
+      access:
+        required: true
+        teamName: divine-night-ee2f
+        audTag:
+          - af4a8706a658141b5739d046c470e82087bc002cab66382461221657aa2484aa
+  - hostname: artisankatha.com
+    service: http://127.0.0.1:8080
+  - hostname: www.artisankatha.com
+    service: http://127.0.0.1:8080
+  - hostname: api.artisankatha.com
+    service: http://127.0.0.1:8080
+  - service: http_status:404

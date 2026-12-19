@@ -1,0 +1,12 @@
+// Security updates install themselves every night, and Docker and cloudflared update from their own
+// repositories. apt reads these files in name order, so this one adds to Ubuntu's 50unattended-upgrades.
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+Unattended-Upgrade::Origins-Pattern {
+        "origin=Docker,archive=${distro_codename},label=Docker CE";
+        "origin=cloudflared,codename=any";
+};
+// An update that needs a restart, such as a new kernel, gets it at 04:30 by the server's clock,
+// which is India's. No other update restarts the server.
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "04:30";

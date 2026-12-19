@@ -1,0 +1,6 @@
+# Docker Engine from Docker's own repository, as its install page for Ubuntu gives it.
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: resolute
+Components: stable
+Signed-By: /etc/apt/keyrings/docker.asc
