@@ -34,6 +34,17 @@ const urlList = z
     (value) => value.split(",").every((url) => httpUrl.safeParse(url.trim()).success),
     "a comma-separated list of http(s) addresses"
   )
+// The key Next.js encrypts what a Server Action carries to the browser with: base64 of an AES key
+// of 16, 24 or 32 bytes, as Next.js takes it (openssl rand -base64 32).
+const aesKey = z
+  .string()
+  .refine(
+    (value) =>
+      /^[A-Za-z0-9+/]+={0,2}$/.test(value) &&
+      value.length % 4 === 0 &&
+      [16, 24, 32].includes(Buffer.from(value, "base64").length),
+    "base64 of a 16, 24 or 32-byte key"
+  )
 
 const Shape = z.object({
   APP_ENV: z.enum(APP_ENVS).default("development"),
@@ -44,6 +55,7 @@ const Shape = z.object({
     .regex(/^pk_[A-Za-z0-9]+$/, "a publishable key (pk_…)")
     .optional(),
   REVALIDATE_SECRET: z.string().min(32, "at least 32 characters").optional(),
+  NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: aesKey.optional(),
   NEXT_PUBLIC_SITE_URL: httpUrl.optional(),
   NEXT_PUBLIC_MEDIA_URL: urlList.optional(),
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: z.string().optional(),
@@ -107,6 +119,12 @@ export function parseStorefrontEnv(source: EnvSource, phase: Phase): StorefrontE
     medusaPublishableKey: required("MEDUSA_PUBLISHABLE_KEY"),
     revalidateSecret: required("REVALIDATE_SECRET"),
   })
+  // Next.js reads the Server Actions key itself at each start, in place of the one next build
+  // writes into the image, which anyone who can read the image holds (ADR 0146). So production
+  // needs one of its own.
+  if (appEnv === "production" && values.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY === undefined) {
+    violations.push("NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: required in production")
+  }
 
   // The addresses a shopper's browser opens: https on a public host in production. The backend's
   // address is on the store's own network, and stays plain.
@@ -178,6 +196,7 @@ function readProcessEnv(): EnvSource {
     MEDUSA_BACKEND_URL: process.env.MEDUSA_BACKEND_URL,
     MEDUSA_PUBLISHABLE_KEY: process.env.MEDUSA_PUBLISHABLE_KEY,
     REVALIDATE_SECRET: process.env.REVALIDATE_SECRET,
+    NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: process.env.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY,
     NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL,
     NEXT_PUBLIC_MEDIA_URL: process.env.NEXT_PUBLIC_MEDIA_URL,
     NEXT_PUBLIC_TURNSTILE_SITE_KEY: process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
