@@ -335,3 +335,11 @@ _Avoid_: Shipment status, tracking status, order status when the courier's word 
 **Return to origin**:
 A parcel the courier brings back to the store undelivered, for example after a refused cash-on-delivery order. The shipment ends there, and the order offers no Create shipment.
 _Avoid_: RTO in customer copy, failed delivery
+
+**Image**:
+One app packed with everything it needs to run, built from one commit by its Dockerfile: the backend's (`ghcr.io/sugchh/artisankatha-backend:<sha>`), the same everywhere, and the storefront's, built for one set of public values. A container is an image running (ADR 0146).
+_Avoid_: Build (that is `next build` or `medusa build` inside it), container when the file is meant
+
+**Edge**:
+Caddy, in front of the storefront and the backend: it answers the store's four hostnames, sends each request to the app that serves it or refuses it, drops the headers a caller could forge, and keeps the access log (`deploy/Caddyfile`, ADR 0146). On the server, Cloudflare stands in front of it.
+_Avoid_: Proxy alone, load balancer (there is one of each app), firewall

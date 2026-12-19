@@ -191,7 +191,7 @@ describe("parseStorefrontEnv in the run phase, development", () => {
     expect(env.public.cfBeaconToken).toBeUndefined()
   })
 
-  it.skip("slice 82: checks the shape of the server-action key wherever it is set", () => {
+  it("checks the shape of the server-action key wherever it is set", () => {
     expect(
       refusal(
         developmentValues({
@@ -212,20 +212,18 @@ describe("parseStorefrontEnv in the run phase, development", () => {
 })
 
 describe("parseStorefrontEnv in the run phase, production", () => {
-  it.skip("slice 82: accepts a complete production environment", () => {
+  it.skip("slice 79: accepts a complete production environment", () => {
     const env = parseStorefrontEnv(productionValues(), "run")
 
     expect(env.phase).toBe("run")
     if (env.phase !== "run") return
     expect(env.appEnv).toBe("production")
     expect(env.server.medusaBackendUrl).toBe("http://backend:9000")
-    // @ts-expect-error slice 82: the server values have no server-action key yet
-    expect(env.server.serverActionsEncryptionKey).toBe(Buffer.alloc(32, 7).toString("base64"))
     // @ts-expect-error slice 79: the public values have no beacon token yet
     expect(env.public.cfBeaconToken).toBe("0123456789abcdef0123456789abcdef")
   })
 
-  it.skip("slice 82: rejects the development values of .env.example wholesale", () => {
+  it.skip("slice 79: rejects the development values of .env.example wholesale", () => {
     const message = refusal(developmentValues({ APP_ENV: "production", NODE_ENV: "production" }))
 
     expect(message).toContain("NEXT_PUBLIC_SITE_URL")
@@ -270,7 +268,7 @@ describe("parseStorefrontEnv in the run phase, production", () => {
     expect(env.phase === "run" && env.server.medusaBackendUrl).toBe("http://backend:9000")
   })
 
-  it.skip("slice 82: requires a base64 AES key of 16, 24 or 32 bytes for server actions", () => {
+  it("requires a base64 AES key of 16, 24 or 32 bytes for server actions", () => {
     expect(refusal(productionValues({ NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: undefined }))).toContain(
       "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY"
     )

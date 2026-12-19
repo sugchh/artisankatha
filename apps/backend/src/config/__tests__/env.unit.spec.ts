@@ -292,7 +292,7 @@ describe("parseBackendEnv in the run phase, development", () => {
     expect(Object.isFrozen(config)).toBe(true)
   })
 
-  it.skip("slice 82: lists every missing runtime value in one refusal", () => {
+  it("lists every missing runtime value in one refusal", () => {
     const message = refusal({})
 
     for (const name of [
@@ -301,18 +301,13 @@ describe("parseBackendEnv in the run phase, development", () => {
       "JWT_SECRET",
       "COOKIE_SECRET",
       "ORDER_LINK_SECRET",
-      "AUTH_MFA_ENCRYPTION_KEY",
       "OTP_HASH_SECRET",
       "STOREFRONT_INTERNAL_URL",
       "STOREFRONT_URL",
-      "PUBLIC_API_URL",
       "ADMIN_URL",
       "STORE_CORS",
       "ADMIN_CORS",
       "AUTH_CORS",
-      "TURNSTILE_SECRET_KEY",
-      "GOOGLE_CLIENT_ID",
-      "GOOGLE_CLIENT_SECRET",
     ]) {
       expect(message).toContain(name)
     }
@@ -558,13 +553,6 @@ describe("parseBackendEnv in the run phase, production", () => {
     expect(refusal(productionValues({ ADMIN_CORS: "*" }))).toContain("ADMIN_CORS")
     expect(refusal(productionValues({ S3_FILE_URL: "http://media.artisankatha.com" }))).toContain(
       "S3_FILE_URL"
-    )
-  })
-
-  // The old case's line for the public API's address, which the production Compose file brings.
-  it.skip("slice 82: rejects a public API URL on localhost", () => {
-    expect(refusal(productionValues({ PUBLIC_API_URL: "https://localhost:9000" }))).toContain(
-      "PUBLIC_API_URL"
     )
   })
 

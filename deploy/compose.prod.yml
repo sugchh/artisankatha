@@ -1,0 +1,216 @@
+# The production project (ADR 0146): everything the VPS runs, as one Compose project, from a
+# folder that holds a copy of this file, the Caddyfile and one .env (mode 600, never in git). The
+# .env holds IMAGE_TAG (the git SHA to run), APP_ENV, and the secrets and outside keys below,
+# each passed only to the service that reads it; .env.example beside this file lists them and says
+# where each comes from. The file requires nothing but IMAGE_TAG and sets no default: each app
+# refuses to start and names every value it misses, Redis refuses to start without its password,
+# and Postgres to set up an empty volume without its own. The two passwords are written into the
+# addresses below, so they are hex (openssl rand -hex 32).
+#
+# The public hostnames are written here, not in the .env, so a change to them is a reviewed commit.
+# Only Caddy publishes a port, on the host's loopback. `docker compose up -d` never migrates:
+# `docker compose run --rm migrate` does, before new images start. compose.mac.yml layers the
+# Mac's differences on this file. Check it with
+#   IMAGE_TAG=<git SHA> docker compose -f deploy/compose.prod.yml config --quiet
+name: artisankatha-production
+
+# What every service shares: it restarts unless stopped, runs under an init, gains no privileges,
+# and logs to journald under its container's name (journalctl -t artisankatha-production-backend-1).
+x-service: &service
+  restart: unless-stopped
+  init: true
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: journald
+    options:
+      tag: "{{.Name}}"
+
+# The backend image as the server and the migrate one-shot both run it, with the same settings
+# (the migrate loads the same config), limit and dependencies. A name with no value is read from
+# the .env. The image is the one pushed to GitHub's registry for this git SHA, never latest.
+x-backend: &backend
+  image: ghcr.io/sugchh/artisankatha-backend:${IMAGE_TAG:?set IMAGE_TAG to the git SHA to run}
+  environment:
+    APP_ENV:
+    # At Medusa's default level, http, Medusa writes each request's whole address, query string
+    # included, so an Admin invite's token and an order link's token would sit in the log. At info
+    # it writes none, and its errors, warnings and info lines still reach the log. Caddy's access
+    # log, which drops query strings and tokens, is the one access log.
+    LOG_LEVEL: info
+    # Postgres is reached on the project's own network and speaks no TLS. Medusa asks for TLS of
+    # any database host but localhost, unless the address says sslmode=disable.
+    DATABASE_URL: postgres://artisankatha:${POSTGRES_PASSWORD:-}@postgres:5432/artisankatha?sslmode=disable
+    REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379
+    JWT_SECRET:
+    COOKIE_SECRET:
+    REVALIDATE_SECRET:
+    OTP_HASH_SECRET:
+    ORDER_LINK_SECRET:
+    # The storefront and Admin as a browser opens them, which the emails link to, and the origins
+    # whose pages may call the backend from a browser. No storefront page signs in from the
+    # browser: its server does (ADR 0003), so AUTH_CORS names Admin alone.
+    STOREFRONT_URL: &storefront-origin https://artisankatha.com
+    ADMIN_URL: https://admin.artisankatha.com/app
+    STORE_CORS: *storefront-origin
+    ADMIN_CORS: &admin-origin https://admin.artisankatha.com
+    AUTH_CORS: *admin-origin
+    # The storefront on the project's own network, which the backend asks to drop a cached read
+    # (ADR 0050).
+    STOREFRONT_INTERNAL_URL: http://storefront:3000
+    ORDER_ALERT_EMAIL:
+    RAZORPAY_KEY_ID:
+    RAZORPAY_KEY_SECRET:
+    RAZORPAY_WEBHOOK_SECRET:
+    SHIPROCKET_EMAIL:
+    SHIPROCKET_PASSWORD:
+    SHIPROCKET_WEBHOOK_TOKEN:
+    S3_ENDPOINT:
+    S3_BUCKET:
+    S3_ACCESS_KEY_ID:
+    S3_SECRET_ACCESS_KEY:
+    S3_FILE_URL:
+    S3_REGION:
+    S3_PREFIX:
+    SES_REGION:
+    SES_SENDER_EMAIL:
+    SES_ACCESS_KEY_ID:
+    SES_SECRET_ACCESS_KEY:
+    GOOGLE_CLIENT_ID:
+    GOOGLE_CLIENT_SECRET:
+    TURNSTILE_SECRET_KEY:
+    # Never here: the tests' fakes (the four *_API_BASE_URL names) and FILE_STORAGE, which a
+    # production-mode process refuses or which would keep photographs out of R2.
+  mem_limit: 2g
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  postgres:
+    <<: *service
+    # Pinned by the digest of the official image's multi-platform index (PostgreSQL 16.16), so a
+    # `docker compose pull` never moves the database on its own. Move it on purpose, with a dump
+    # first.
+    image: postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    environment:
+      POSTGRES_USER: artisankatha
+      POSTGRES_DB: artisankatha
+      POSTGRES_PASSWORD:
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    shm_size: 256mb
+    mem_limit: 1g
+    # The image stops on SIGINT, a fast shutdown; the minute lets it finish its checkpoint before
+    # Docker kills it.
+    stop_grace_period: 1m
+    # Over TCP: on an empty volume the image first runs a server for its setup that listens on the
+    # socket alone, which a check over the socket would count as up.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U artisankatha -d artisankatha"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  redis:
+    <<: *service
+    # Pinned like Postgres (Redis 7.4.12).
+    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    # AOF on, nothing evicted, and a password. maxmemory is half the container's limit, leaving room
+    # for the fork of an AOF rewrite. redis-cli reads the password from REDISCLI_AUTH, so the
+    # healthcheck needs none on its command line. The image's entrypoint gives /data to the redis
+    # user and drops to it only for a command that starts with redis-server, so the shell hands the
+    # server to it once the password is checked.
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:-}
+    command:
+      - sh
+      - -c
+      - >-
+        test -n "$$REDISCLI_AUTH" || { echo "REDIS_PASSWORD is not set in the .env" >&2; exit 1; };
+        exec docker-entrypoint.sh redis-server --appendonly yes --maxmemory-policy noeviction
+        --maxmemory 256mb --requirepass "$$REDISCLI_AUTH"
+    volumes:
+      - redis-data:/data
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  backend:
+    <<: [*service, *backend]
+    # The image's own check (GET /health) and timings, with two minutes for Medusa to start on the
+    # VPS's two cores before a failed check counts.
+    healthcheck:
+      start_period: 120s
+
+  # The migrations: the backend image running `medusa db:migrate` once, its exit code the
+  # caller's to check. The profile keeps `up` from ever starting it, so a start never migrates.
+  migrate:
+    <<: [*service, *backend]
+    profiles: [migrate]
+    restart: "no"
+    command: ["npx", "--no-install", "medusa", "db:migrate"]
+    healthcheck:
+      disable: true
+
+  storefront:
+    <<: *service
+    # The storefront image of the same git SHA, built with production's public values.
+    image: ghcr.io/sugchh/artisankatha-storefront:${IMAGE_TAG:?set IMAGE_TAG to the git SHA to run}
+    # Its public values are in the image. NODE_ENV, PORT and HOSTNAME are the image's.
+    environment:
+      APP_ENV:
+      MEDUSA_BACKEND_URL: http://backend:9000
+      MEDUSA_PUBLISHABLE_KEY:
+      REVALIDATE_SECRET:
+      # Next.js reads it at each start in place of the key next build wrote into the image, which
+      # anyone who can read the image holds (ADR 0146).
+      NEXT_SERVER_ACTIONS_ENCRYPTION_KEY:
+    mem_limit: 1536m
+    depends_on:
+      backend:
+        condition: service_healthy
+    # The image's own check (GET /health) and timings, with a minute to start on the VPS.
+    healthcheck:
+      start_period: 60s
+
+  caddy:
+    <<: *service
+    # The edge, with the Caddyfile beside this file, published only on the host's loopback. Pinned
+    # like Postgres (Caddy 2.11.9). The deploy copies a new Caddyfile over the old one in place,
+    # keeping the inode the single-file mount follows, then `caddy reload` reads it through the
+    # admin endpoint on the container's own loopback.
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    environment:
+      STOREFRONT_HOST: artisankatha.com
+      STOREFRONT_ORIGIN: *storefront-origin
+      WWW_HOST: www.artisankatha.com
+      API_HOST: api.artisankatha.com
+      ADMIN_HOST: admin.artisankatha.com
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+    mem_limit: 256m
+    depends_on:
+      storefront:
+        condition: service_healthy
+    # The storefront's health route through the storefront's host: the whole chain answers.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'wget -qO- --header="Host: $$STOREFRONT_HOST" http://127.0.0.1:8080/health'
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 5s
+      retries: 3
+
+volumes:
+  postgres-data:
+  redis-data:

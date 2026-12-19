@@ -34,6 +34,32 @@ test("Markdown in apps/ is a page, so it runs every step", () => {
   assert.equal(scopeOf(["apps/storefront/content/help.md"]), "every")
 })
 
+test("the production project's files and the images' Dockerfiles run the quick steps alone", () => {
+  const files = [
+    "deploy/compose.prod.yml",
+    "deploy/compose.mac.yml",
+    "deploy/Caddyfile",
+    "deploy/.env.example",
+    "deploy/compose.test.mjs",
+    "apps/backend/Dockerfile",
+    "apps/backend/Dockerfile.dockerignore",
+    "apps/storefront/Dockerfile",
+    "apps/storefront/Dockerfile.dockerignore",
+  ]
+  assert.equal(scopeOf(files), "docs")
+  assert.equal(scopeOf(["deploy/Caddyfile", "tests/e2e/caddy.spec.ts"]), "noPage")
+})
+
+test("a file beside a Dockerfile is the app's, so it runs every step", () => {
+  for (const file of [
+    "apps/storefront/next.config.ts",
+    "apps/storefront/Dockerfile.dev",
+    "apps/backend/src/Dockerfile",
+  ]) {
+    assert.equal(scopeOf([file]), "every", file)
+  }
+})
+
 test("the browser tests, the fakes, scripts and .claude/ skip only the speed budget", () => {
   const files = [
     "tests/e2e/browse/home.spec.ts",

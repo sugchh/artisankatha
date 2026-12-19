@@ -1,3 +1,5 @@
+import path from "node:path"
+
 import { runningAppEnv } from "@artisankatha/shared"
 import type { NextConfig } from "next"
 import { PHASE_DEVELOPMENT_SERVER } from "next/constants"
@@ -18,6 +20,13 @@ const nextConfig: NextConfig = {
   // Prefetching goes with it: a link prefetches its page's static shell, once for each page.
   cacheComponents: true,
   partialPrefetching: true,
+  // The image runs the standalone server: next build copies into .next/standalone the server and
+  // only the files it reads, traced from the repo's root, so the workspace's packages keep the
+  // places they have under npm ci. The image copies .next/static, public and content beside it
+  // (ADR 0146). next start still serves the build, with a warning, for the browser tests and the
+  // speed run.
+  output: "standalone",
+  outputFileTracingRoot: path.join(__dirname, "../.."),
   poweredByHeader: false,
   // Next.js 16.5's next dev writes AGENTS.md, notes for coding agents, and its upgrade reminders
   // stop an agent's next dev or next build. The repo has its own guidance and takes upgrades from

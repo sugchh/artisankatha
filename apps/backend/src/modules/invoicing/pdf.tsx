@@ -52,9 +52,8 @@ type Style = Parameters<ReactPdf["StyleSheet"]["create"]>[0][string]
  * The one font: the storefront's Bricolage Grotesque subset (Latin and ₹) at weight 400, made into
  * TrueType, since a WOFF2 file prints blank while its text still extracts. It is read from the
  * working directory, as the seed folder is: Medusa runs from the backend's folder in development,
- * tests and scripts. `medusa build` copies only compiled code, so the production image, which the
- * store doesn't have yet, must copy `fonts/` into its working directory beside `seed/`. Its test
- * reads it too.
+ * tests, scripts and the image. `medusa build` copies only compiled code, so the backend's
+ * Dockerfile copies `fonts/` into the image's working directory (ADR 0146). Its test reads it too.
  */
 export const INVOICE_FONT_FILE = path.join(
   process.cwd(),

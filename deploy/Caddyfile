@@ -1,0 +1,210 @@
+# The edge (ADR 0146): plain http site blocks, one for each of the store's hostnames, in front of
+# the storefront and the backend. TLS ends at Cloudflare, so auto_https is off and Caddy holds no
+# certificate. The hostnames come from the caddy service's environment in compose.prod.yml
+# (artisankatha.com, www, api and admin). Each defaults to the Mac's name (localhost, www.localhost,
+# api.localhost and admin.localhost, which a browser on the Mac reaches without a hosts file), so
+# the file validates on its own:
+#   docker run --rm -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.11.9 \
+#     caddy validate --config /etc/caddy/Caddyfile
+{
+	auto_https off
+	# The admin endpoint stays at its default, localhost:2019 inside the container, which nothing
+	# outside it reaches. `caddy reload` goes through it.
+	http_port 8080
+	servers {
+		# Cloudflare's connection reaches Caddy from a private address, the host's side of the
+		# project's network, so that peer's CF-Connecting-IP names the visitor.
+		trusted_proxies static private_ranges
+		client_ip_headers CF-Connecting-IP
+	}
+	# One log for every line Caddy writes, as JSON in the container's log: each host's access log
+	# (the bare `log` in each site block below) and the lines of a request Caddy fails itself, such
+	# as a 502 while an app restarts, which carry the whole request too. The filter keeps the
+	# visitor's address and drops what can carry a shopper's words or a credential: every query
+	# string, in the request, its Referer and a redirect's Location; the token of an order link
+	# (ADR 0145) and of a password link (ADR 0131); the courier webhook's token (ADR 0143); and the
+	# token and email Cloudflare Access adds to Admin's requests. Caddy redacts cookies and
+	# Authorization itself. A site's log given a format or an output of its own would skip this
+	# filter, so none has one.
+	log default {
+		format filter {
+			request>uri regexp ^/order/[^/?]*\.[^/?]* /order/[token]
+			request>uri regexp ^/reset-password/[^/?]+ /reset-password/[token]
+			request>uri regexp \?.* ""
+			request>headers>Referer regexp /order/[^/?]*\.[^/?]* /order/[token]
+			request>headers>Referer regexp /reset-password/[^/?]+ /reset-password/[token]
+			request>headers>Referer regexp \?.* ""
+			resp_headers>Location regexp /order/[^/?]*\.[^/?]* /order/[token]
+			resp_headers>Location regexp /reset-password/[^/?]+ /reset-password/[token]
+			resp_headers>Location regexp \?.* ""
+			request>headers>X-Api-Key replace REDACTED
+			request>headers>Cf-Access-Jwt-Assertion replace REDACTED
+			request>headers>Cf-Access-Authenticated-User-Email delete
+		}
+	}
+}
+
+# On every host that proxies: the inbound copies of the edge's headers are dropped, so a caller can
+# never choose the address the store counts a shopper by (ADR 0091). X-Forwarded-Host goes too:
+# Caddy passes on a trusted peer's copy, which behind Cloudflare is whatever the visitor wrote, and
+# without one it sends the host the request matched. A path with a dot segment or an empty one
+# (/../, /./, //) is refused before any route: Caddy's path matchers read the path cleaned, but the
+# proxy sends it as it came, so /app/../health would pass the API host's /health rule and reach the
+# backend as /app/../health. No page or route of the store has such a path. The proxy's Via and
+# Express's X-Powered-By name the software behind the edge, so they go.
+(edge) {
+	request_header -X-AK-*
+	request_header -X-Forwarded-For
+	request_header -CF-Connecting-IP
+	request_header -X-Forwarded-Host
+	@dotted expression `{http.request.uri.path}.matches(r"(^|/)\.\.?(/|$)|//")`
+	handle @dotted {
+		respond 400
+	}
+	header {
+		-Via
+		-X-Powered-By
+	}
+}
+
+# The API and Admin hosts' own response headers, as the storefront sends its own (ADR 0105): https
+# only, never sniffed or framed, and no Referer, so an Admin invite's token in the address goes
+# nowhere.
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+	}
+}
+
+# A proxied request carries the address Caddy resolved as X-AK-Edge-IP (ADR 0091).
+(backend) {
+	reverse_proxy backend:9000 {
+		header_up X-AK-Edge-IP {client_ip}
+	}
+}
+
+# Admin's proxied requests also say https, as Cloudflare serves every host: in production mode
+# Medusa sets the dashboard's session cookie, which is Secure, only on a request it reads as https,
+# and the hop to Caddy is plain http.
+(admin) {
+	reverse_proxy backend:9000 {
+		header_up X-AK-Edge-IP {client_ip}
+		header_up X-Forwarded-Proto https
+	}
+}
+
+# The storefront host: everything to the storefront, except the private revalidation route, which
+# only the backend calls, over the project's own network (ADR 0050). Pages keep Next.js's own cache
+# headers; the pages that hold a shopper's account, bag, checkout, order or sign-in, the storefront's
+# routes under /api and its health check are never kept by any cache.
+http://{$STOREFRONT_HOST:localhost} {
+	log
+	import edge
+	@private path /api/revalidate /api/revalidate/*
+	respond @private 404
+	@personal path /account /account/* /bag /bag/* /checkout /checkout/* /order /order/* /login /login/* /register /register/* /forgot-password /forgot-password/* /reset-password /reset-password/* /api /api/* /health
+	header @personal {
+		Cache-Control no-store
+		defer
+	}
+	reverse_proxy storefront:3000 {
+		header_up X-AK-Edge-IP {client_ip}
+	}
+}
+
+# www goes to the apex, permanently.
+http://{$WWW_HOST:www.localhost} {
+	log
+	redir {$STOREFRONT_ORIGIN:http://localhost:8080}{uri} 308
+}
+
+# The API host: exactly the health check, Razorpay's webhook and the courier's webhook, none of
+# which sends a query string; everything else is 404, /store/* and /auth/* included, since the
+# storefront calls the backend over the project's own network. The backend's body parser takes
+# 100 KiB at most (Express's default, which Medusa keeps), and a webhook's body is a few KB, so a
+# larger body is refused here with 413 before the backend reads any of it.
+http://{$API_HOST:api.localhost} {
+	log
+	import edge
+	import security_headers
+	request_body {
+		max_size 100KiB
+	}
+	@query expression `{http.request.uri}.contains("?")`
+	@health {
+		method GET
+		path /health
+	}
+	@razorpay {
+		method POST
+		path /hooks/payment/razorpay_razorpay
+	}
+	@courier {
+		method POST
+		path /webhooks/courier-events
+	}
+	handle @query {
+		respond 404
+	}
+	handle @health {
+		import backend
+	}
+	handle @razorpay {
+		import backend
+	}
+	handle @courier {
+		import backend
+	}
+	handle {
+		respond 404
+	}
+}
+
+# The Admin host: the dashboard, the Admin API and the sign-in routes the dashboard calls, with room
+# for a batch of photographs: 50 MiB of files (apps/backend/src/lib/upload-limits.ts) and the
+# form's own bytes. Everything else is 404.
+http://{$ADMIN_HOST:admin.localhost} {
+	log
+	import edge
+	import security_headers
+	request_body {
+		max_size 51MiB
+	}
+	# A query with an array index of four digits or more, its brackets or digits written plainly or
+	# percent-encoded: neither Admin nor any page of the store ever sends such an index.
+	@long_index expression `{http.request.uri.query}.matches(r"(?i)(\[|%5b)(\d|%3\d){4,}(\]|%5d)")`
+	@dashboard path /app /app/* /admin/* /auth/user/* /auth/mfa/*
+	@session {
+		method POST DELETE
+		path /auth/session
+	}
+	# The dashboard asks whether Medusa Cloud's sign-in is on before it draws its own form.
+	@cloud {
+		method GET
+		path /cloud/auth
+	}
+	handle @long_index {
+		respond 400
+	}
+	handle @dashboard {
+		import admin
+	}
+	handle @session {
+		import admin
+	}
+	handle @cloud {
+		import admin
+	}
+	handle {
+		respond 404
+	}
+}
+
+# Any other host: 404, where Caddy would answer a request no site names with an empty 200.
+http:// {
+	log
+	respond 404
+}
