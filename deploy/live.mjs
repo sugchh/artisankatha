@@ -13,6 +13,10 @@ const WWW = `www.${SHOP}`
 const API = `api.${SHOP}`
 const ADMIN = `admin.${SHOP}`
 const MEDIA = `https://media.${SHOP}`
+/** Cloudflare's script for the visitor count, 10,260 bytes on 21 December 2026, and the most it may be. */
+const COUNT = "static.cloudflareinsights.com"
+const COUNT_PATH = "/beacon.min.js"
+const COUNT_MOST = 12 * 1024
 const HSTS = "max-age=63072000; includeSubDomains; preload"
 /** A photograph that isn't there: Cloudflare's resizer still says whether it would have resized it. */
 const NO_PHOTOGRAPH = "no-such-photograph.webp"
@@ -22,7 +26,8 @@ const resized = (origin) =>
 
 /**
  * One request, its path sent as written: fetch would tidy /app/../health into /health first.
- * @returns {Promise<{status: number, headers: http.IncomingHttpHeaders, body: string}>}
+ * `bytes` is the body's size as it was sent, zipped or not.
+ * @returns {Promise<{status: number, headers: http.IncomingHttpHeaders, body: string, bytes: number}>}
  */
 function ask(host, path, { method = "GET", headers = {}, body, plain = false } = {}) {
   return new Promise((resolve, reject) => {
@@ -38,13 +43,15 @@ function ask(host, path, { method = "GET", headers = {}, body, plain = false } =
         const parts = []
         answer.on("data", (part) => parts.push(part))
         answer.on("error", reject)
-        answer.on("end", () =>
+        answer.on("end", () => {
+          const body = Buffer.concat(parts)
           resolve({
             status: answer.statusCode,
             headers: answer.headers,
-            body: Buffer.concat(parts).toString("utf8"),
+            body: body.toString("utf8"),
+            bytes: body.length,
           })
-        )
+        })
       }
     )
     request.on("error", (problem) =>
@@ -129,6 +136,18 @@ const RULES = {
     },
     "the route that drops the catalogue's cache is closed": async () =>
       want((await ask(SHOP, "/api/revalidate", { method: "POST" })).status, 404),
+    // The count's loader is on every page, and adds Cloudflare's script only where a page counts
+    // (ADR 0151). Cloudflare can change its script at any time, so its weight is read here.
+    "the visitor count is on the page, and its script is small": async () => {
+      const { status, body } = await home
+      want(status, 200)
+      if (!new RegExp(`https://${COUNT}${COUNT_PATH}.*[0-9a-f]{32}`).test(body))
+        throw new Error("the page has no visitor count")
+      const script = await ask(COUNT, COUNT_PATH, { headers: { "accept-encoding": "gzip" } })
+      want(script.status, 200, "Cloudflare's script")
+      if (script.bytes > COUNT_MOST)
+        throw new Error(`Cloudflare's script is ${script.bytes} bytes, over ${COUNT_MOST}`)
+    },
     "Cloudflare adds nothing to a page": async () => {
       const { status, body } = await home
       want(status, 200)

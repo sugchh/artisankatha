@@ -40,7 +40,12 @@ COPY apps/storefront apps/storefront
 ARG NEXT_PUBLIC_SITE_URL
 ARG NEXT_PUBLIC_MEDIA_URL
 ARG NEXT_PUBLIC_TURNSTILE_SITE_KEY
+ARG NEXT_PUBLIC_CF_BEACON_TOKEN
 RUN --network=none npm -w apps/storefront run build
+# The server's source maps, which the standalone output leaves behind: with them an error report
+# names a file and a line of the store's own code (ADR 0150). No page serves them.
+RUN cd apps/storefront/.next/server && find . -name '*.js.map' \
+    -exec cp --parents -t ../standalone/apps/storefront/.next/server {} +
 
 # The standalone output mirrors the workspace, since its trace starts at the repo's root: the
 # server and the packages it reads land in /app, and the build's static files, public/ (the emails'
@@ -55,10 +60,11 @@ COPY --from=build --chown=node:node /app/apps/storefront/public ./apps/storefron
 COPY --from=build --chown=node:node /app/apps/storefront/content ./apps/storefront/content
 USER node
 EXPOSE 3000
-# The commit the image is built from, when the build is given GIT_SHA, and the repository that
-# GitHub's registry links the image to on its first push. Declared last, so a new commit reuses
-# every layer above.
+# The commit the image is built from, when the build is given GIT_SHA: the release in an error
+# report, and a label beside the repository that GitHub's registry links the image to on its first
+# push. Declared last, so a new commit reuses every layer above.
 ARG GIT_SHA
+ENV GIT_SHA=${GIT_SHA}
 LABEL org.opencontainers.image.revision=${GIT_SHA} \
       org.opencontainers.image.source="https://github.com/sugchh/artisankatha"
 # The slim image has no curl, so Node's fetch reads the storefront's own /health.

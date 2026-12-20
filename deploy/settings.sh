@@ -56,6 +56,8 @@ TURNSTILE_SECRET_KEY|secret|^0x[0-9A-Za-z_-]{20,}$|Turnstile: the Secret key of 
 SHIPROCKET_EMAIL|ask|^[^ ]+@[^ ]+\.[^ ]+$|Shiprocket: the API user's email
 SHIPROCKET_PASSWORD|secret|^.{6,}$|the same API user's password
 SHIPROCKET_WEBHOOK_TOKEN|hex
+SENTRY_DSN_BACKEND|secret|^https://[0-9a-f]{32}@o[0-9]+\.ingest\.([a-z]+\.)?sentry\.io/[0-9]+$|Sentry: the DSN of the project named backend
+SENTRY_DSN_STOREFRONT|secret|^https://[0-9a-f]{32}@o[0-9]+\.ingest\.([a-z]+\.)?sentry\.io/[0-9]+$|Sentry: the DSN of the project named storefront
 BACKUP_R2_BUCKET|is|artisankatha-backups
 BACKUP_R2_ACCESS_KEY_ID|secret|^[0-9a-f]{32}$|R2's token for the backups: its Access Key ID, 32 characters
 BACKUP_R2_SECRET_ACCESS_KEY|secret|^[0-9a-f]{64}$|the same token's Secret Access Key, 64 characters

@@ -76,6 +76,8 @@ services:
         # Your R2 bucket's public address, and your Turnstile widget's site key, from deploy/.env.
         NEXT_PUBLIC_MEDIA_URL:
         NEXT_PUBLIC_TURNSTILE_SITE_KEY:
+        # No token, so the Mac's pages count no visitors (ADR 0151).
+        NEXT_PUBLIC_CF_BEACON_TOKEN: ""
     environment:
       APP_ENV: test
 

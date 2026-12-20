@@ -77,19 +77,20 @@ const FAKES = namesIn(
 )
 const STOREFRONT_SHAPE = namesIn("apps/storefront/src/lib/env.ts", SHAPE)
 
-// What the backend reads and the file deliberately never passes: the image sets NODE_ENV, PORT and
-// MEDUSA_DISABLE_TELEMETRY, a production-mode process refuses the tests' fakes, and FILE_STORAGE
-// would keep photographs out of R2.
+// What the backend reads and the file deliberately never passes: the image sets NODE_ENV, PORT,
+// MEDUSA_DISABLE_TELEMETRY and GIT_SHA, a production-mode process refuses the tests' fakes, and
+// FILE_STORAGE would keep photographs out of R2.
 const BACKEND_NOT_PASSED = [
   "NODE_ENV",
   "PORT",
   "MEDUSA_DISABLE_TELEMETRY",
+  "GIT_SHA",
   "FILE_STORAGE",
   ...FAKES,
 ]
-// The image sets NODE_ENV, and next build writes the public values into it.
+// The image sets NODE_ENV and GIT_SHA, and next build writes the public values into it.
 const STOREFRONT_NOT_PASSED = STOREFRONT_SHAPE.filter(
-  (name) => name === "NODE_ENV" || name.startsWith("NEXT_PUBLIC_")
+  (name) => ["NODE_ENV", "GIT_SHA"].includes(name) || name.startsWith("NEXT_PUBLIC_")
 )
 const BACKEND_SERVICES = ["backend", "migrate", "seed"]
 
@@ -110,6 +111,8 @@ const WRITTEN_SETTINGS = new Set([
   "POSTGRES_USER",
   "POSTGRES_DB",
   "REDISCLI_AUTH",
+  // Each app's own of the .env's two.
+  "SENTRY_DSN",
   "STOREFRONT_HOST",
   "STOREFRONT_ORIGIN",
   "WWW_HOST",
@@ -274,6 +277,8 @@ test("the Mac builds its storefront image with every argument its Dockerfile dec
     assert.equal(args.NEXT_PUBLIC_SITE_URL, backend.environment.STOREFRONT_URL)
     assert.equal(args.NEXT_PUBLIC_MEDIA_URL, "https://media.example.test")
     assert.equal(args.NEXT_PUBLIC_TURNSTILE_SITE_KEY, "0xSITEKEY")
+    // Nobody who opens the Mac's store is a visitor of the live one.
+    assert.equal(args.NEXT_PUBLIC_CF_BEACON_TOKEN, "")
   } finally {
     rmSync(folder, { recursive: true, force: true })
   }
