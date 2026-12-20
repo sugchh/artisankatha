@@ -56,6 +56,13 @@ TURNSTILE_SECRET_KEY|secret|^0x[0-9A-Za-z_-]{20,}$|Turnstile: the Secret key of 
 SHIPROCKET_EMAIL|ask|^[^ ]+@[^ ]+\.[^ ]+$|Shiprocket: the API user's email
 SHIPROCKET_PASSWORD|secret|^.{6,}$|the same API user's password
 SHIPROCKET_WEBHOOK_TOKEN|hex
+BACKUP_R2_BUCKET|is|artisankatha-backups
+BACKUP_R2_ACCESS_KEY_ID|secret|^[0-9a-f]{32}$|R2's token for the backups: its Access Key ID, 32 characters
+BACKUP_R2_SECRET_ACCESS_KEY|secret|^[0-9a-f]{64}$|the same token's Secret Access Key, 64 characters
+BACKUP_S3_BUCKET|is|artisankatha-backups-mumbai
+BACKUP_S3_ACCESS_KEY_ID|secret|^AKIA[A-Z0-9]{16}$|Amazon S3: the Access key of the user that can only add backups, 20 characters
+BACKUP_S3_SECRET_ACCESS_KEY|secret|^[A-Za-z0-9/+]{40}$|the same key's Secret access key, 40 characters
+BACKUP_HEARTBEAT_URL|secret|^https://[^ ]+$|HetrixTools: the address of the monitor "ArtisanKatha backups"
 RAZORPAY_KEY_ID|later
 RAZORPAY_KEY_SECRET|later
 RAZORPAY_WEBHOOK_SECRET|later
@@ -67,7 +74,7 @@ has() { grep -q "^$1='[^']" .env; }
 # put <NAME> <value>: in single quotes, where Compose reads a $ as a $. The new file takes the old
 # one's place whole, so a stop in the middle leaves the old one.
 put() {
-  case "$2" in *"'"* | *\\) refuse "$1 has a ' in it or ends in \\, which Compose's .env can't hold: make another" ;; esac
+  case "$2" in *"'"* | *\\ | *$'\n'*) refuse "$1 has a ' or a line break in it, or ends in \\, which Compose's .env can't hold: make another" ;; esac
   name="$1=" line="$1='$2'" awk '
     index($0, ENVIRON["name"]) == 1 { $0 = ENVIRON["line"]; found = 1 }
     { print }

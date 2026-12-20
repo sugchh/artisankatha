@@ -1,0 +1,12 @@
+# Every night at 02:30 by the server's clock, which is India's: before the updates at 03:00 and the
+# restart one of them may bring at 04:30. A server that was off at that time runs it as it starts.
+# switch.sh turns this on at the first deploy.
+[Unit]
+Description=The store's backup, every night
+
+[Timer]
+OnCalendar=*-*-* 02:30
+Persistent=true
+
+[Install]
+WantedBy=timers.target

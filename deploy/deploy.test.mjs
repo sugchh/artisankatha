@@ -51,6 +51,11 @@ const ANSWERS = {
   TURNSTILE_SECRET_KEY: `0x${"4A".repeat(16)}`,
   SHIPROCKET_EMAIL: "api@example.test",
   SHIPROCKET_PASSWORD: 'pa$HOME "#\\ \\1&x',
+  BACKUP_R2_ACCESS_KEY_ID: "1".repeat(32),
+  BACKUP_R2_SECRET_ACCESS_KEY: "2".repeat(64),
+  BACKUP_S3_ACCESS_KEY_ID: `AKIA${"F".repeat(16)}`,
+  BACKUP_S3_SECRET_ACCESS_KEY: "g/+G".repeat(10),
+  BACKUP_HEARTBEAT_URL: "https://heartbeat.example.test/made-up",
 }
 const ALL_ANSWERS = `${Object.values(ANSWERS).join("\n")}\n`
 
@@ -227,24 +232,29 @@ test("settings.sh refuses a value that would make Compose read the file wrong", 
   const before = envOf(store)
   for (const value of ["it's one", "ends in \\"])
     assert.match(settings(store, ["SHIPROCKET_PASSWORD"], `${value}\n`).stderr, /make another/)
+  assert.match(settings(store, ["IMAGE_TAG", "one\nJWT_SECRET=known"]).stderr, /make another/)
   assert.deepEqual(envOf(store), before)
 })
 
 /**
  * Runs switch.sh in a stand-in for the server's folder, as deploy would. `docker` is the lines its
- * stand-in runs, "$*" being what it was asked.
+ * stand-in runs, "$*" being what it was asked, and `backup` the lines of the backup's. `run` takes
+ * a second word, "dump", for a commit that came from the Mac, as root gives it.
  */
-function switchTo(t, { set = {}, docker = "" }) {
+function switchTo(t, { set = {}, docker = "", backup = "" }) {
   const store = folder(t)
   settings(store, [], ALL_ANSWERS)
   for (const [name, value] of Object.entries(set)) settings(store, [name, value])
+  // The backup has its own test. Here it only says that it ran, or fails when a case asks it to.
+  mkdirSync(path.join(store, "backup"))
+  writeFileSync(path.join(store, "backup/backup.sh"), `docker a whole backup\n${backup}\n`)
   const script = path.join(store, "switch.sh")
   writeFileSync(script, read("switch.sh").replaceAll("/srv/artisankatha/production", store))
   const bin = path.join(store, "bin")
   // A one-shot that kept the terminal's input would take the operator's next answer.
   standIn(bin, "docker", `case "$*" in *" run "*) [ -z "$(cat)" ] || exit 9 ;; esac\n${docker}`)
-  const run = (sha) =>
-    spawnSync("bash", [script, sha], {
+  const run = (...words) =>
+    spawnSync("bash", [script, ...words], {
       input: "not for a container\n",
       env: shell({ PATH: `${bin}:${process.env.PATH}` }),
       encoding: "utf8",
@@ -255,6 +265,7 @@ function switchTo(t, { set = {}, docker = "" }) {
   return { store, run, ran, calls: () => calls(bin) }
 }
 const PARTS = {
+  "back up": / a whole backup$/,
   prune: / image prune /,
   pull: / pull /,
   "check Caddy's rules": / run .*caddy validate/,
@@ -288,6 +299,41 @@ test("switch.sh pulls, checks, migrates and starts the new commit, and names it 
   assert.match(done.stdout, new RegExp(`runs ${NEW}, and ran ${OLD} before`))
   // Run again, as after a stop: the commit it names as the one before is never the one it runs.
   assert.doesNotMatch(run(NEW).stdout, /before/)
+})
+
+/** A server that has the store's database already: Docker lists its volume. */
+const HAS_DATABASE =
+  'case "$*" in "volume ls "*) echo artisankatha-production_postgres-data ;; esac'
+
+test("a commit from the Mac gets a whole backup before anything changes", (t) => {
+  const { run, ran } = switchTo(t, { set: RUNNING, docker: HAS_DATABASE })
+  assert.equal(run(NEW, "dump").status, 0)
+  assert.deepEqual(ran().slice(0, 2), ["back up", "prune"])
+  // Root's half runs on the server alone: the word goes on only for files that came from the Mac.
+  const script = read("switch.sh")
+  assert.match(script, /if \[ "\$here" != "\$STORE" \]; then\n(?: {4}.*\n)* {4}dump=dump\n {2}fi\n/)
+  assert.match(script, /bash "\$STORE\/switch\.sh" "\$sha" \$dump\n/)
+})
+
+test("with no whole backup nothing changes, and the way round it is said", (t) => {
+  const { store, run, ran } = switchTo(t, { set: RUNNING, docker: HAS_DATABASE, backup: "exit 1" })
+  const stopped = run(NEW, "dump")
+  assert.notEqual(stopped.status, 0)
+  assert.match(stopped.stderr, new RegExp(`without one: sudo bash \\S+/switch\\.sh ${NEW}`))
+  assert.deepEqual(ran(), ["back up"])
+  assert.equal(envOf(store).IMAGE_TAG, OLD)
+})
+
+test("going back takes no backup, so a broken store can always go back", (t) => {
+  const { run, ran } = switchTo(t, { set: RUNNING, docker: HAS_DATABASE, backup: "exit 1" })
+  assert.equal(run(NEW).status, 0)
+  assert.ok(!ran().includes("back up"))
+})
+
+test("the first deploy has no database to back up", (t) => {
+  const { run, ran } = switchTo(t, { set: RUNNING, backup: "exit 1" })
+  assert.equal(run(NEW, "dump").status, 0)
+  assert.ok(!ran().includes("back up"))
 })
 
 for (const [what, part, failing] of [
@@ -392,7 +438,7 @@ test("deploy.sh builds only GitHub's newest main, from a folder that holds nothi
   for (const [name, value] of Object.entries(production))
     assert.ok(storefront.includes(`--build-arg=${name}=${value}`), name)
   const [sent] = ran.filter((call) => call.includes(" scp "))
-  for (const file of ["compose.prod.yml", "Caddyfile", "settings.sh", "switch.sh"])
+  for (const file of ["compose.prod.yml", "Caddyfile", "settings.sh", "switch.sh", "backup"])
     assert.ok(sent.includes(`deploy/${file} `), `${file} isn't sent`)
   assert.match(ran.at(-2), new RegExp(`ssh -t artisankatha sudo bash store/switch\\.sh ${sha}$`))
   assert.match(ran.at(-1), /node deploy\/live\.mjs$/)

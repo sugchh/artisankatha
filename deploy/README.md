@@ -11,7 +11,7 @@ git switch main && git pull
 bash deploy/deploy.sh
 ```
 
-It builds the commit's two images and pushes them, switches the server to them, and ends with `All good` from outside. The server asks for `ops`'s password, and for any setting the commit needs that it doesn't have. After a stop, put right what it names and run the same command again.
+It builds the commit's two images and pushes them, backs the store up, switches the server to the commit, and ends with `All good` from outside. The server asks for `ops`'s password, and for any setting the commit needs that it doesn't have. After a stop, put right what it names and run the same command again.
 
 ## Go back to the commit before
 
@@ -23,6 +23,80 @@ node deploy/live.mjs
 ```
 
 Its images, its `compose.prod.yml` and its `Caddyfile` come back. The database keeps the newer commit's changes, so a migration only ever adds what the commit before can live with.
+
+## Backups
+
+Every night at 02:30, and before each deploy, the server puts an encrypted dump of the database in Cloudflare R2 and in Amazon S3 in Mumbai, and copies the new photographs to Mumbai (ADR 0149). A dump is locked for 30 days and goes a day or two later. The month's first is kept for eight years as well, under `monthly/`. The time in a dump's name is UTC: add 5:30 for India's. Nothing the server holds can delete one sooner. A dump opens with either of two keys, and the server has neither: each is in a password manager of its own.
+
+HetrixTools emails you that "ArtisanKatha backups" is down when a night passes without a whole backup. Read why, put it right, and take one by hand:
+
+```sh
+ssh -t artisankatha sudo journalctl -u artisankatha-backup -n 30
+ssh -t artisankatha sudo systemctl start artisankatha-backup
+```
+
+### Open a dump, once a month
+
+A dump nobody has opened may not be a backup. Use each key in turn, one this month and the other the next.
+
+1. Download the newest file of `dumps/`, from Cloudflare's dashboard (R2 › `artisankatha-backups`) one month and from Amazon's (S3 › `artisankatha-backups-mumbai`) the next.
+2. Open it on your Mac, with the file of a key. Paste it from its password manager into a file first, and delete that file after.
+
+   ```sh
+   bash deploy/backup/open.sh <dump>.dump.age <key>
+   ```
+
+It says what the dump holds, and leaves nothing behind. Compare it with Admin: the pieces, the orders, and the time of the last change.
+
+### Bring the store back from a dump
+
+Whatever the store got after the dump is gone from it after this, so take the newest dump from before things went wrong. Open it as above first, and read what it holds. Then, from the Mac, send it to the server opened, and let the server put it in the database's place:
+
+```sh
+age --decrypt --identity <key> <dump>.dump.age | ssh artisankatha 'umask 077; cat >opened.dump'
+ssh -t artisankatha sudo bash /srv/artisankatha/production/backup/restore.sh opened.dump
+```
+
+The second command loads the dump beside the store's database while the shop stays open, shows what each holds, and waits for you to type `restore`. The shop is then away for about half a minute. Either way, it deletes the opened dump from the server at the end.
+
+Look at Admin's users after it. A dump brings back every Admin user, password and account as it was, the ones you removed since too.
+
+What the store had before waits beside it. To bring that back:
+
+```sh
+ssh -t artisankatha sudo bash /srv/artisankatha/production/backup/restore.sh back
+```
+
+It holds customers' details, so once you are sure, delete it, as `deploy` in the project's folder. The second line deletes what `back` replaced:
+
+```sh
+docker compose exec -T postgres dropdb -U artisankatha --if-exists artisankatha_before </dev/null
+docker compose exec -T postgres dropdb -U artisankatha --if-exists artisankatha_restored </dev/null
+```
+
+`restore.sh` refuses a second dump while the first one is there. If a restore stops halfway, its last line says what state the store is in and how to go on.
+
+**After a stolen server**, trust no file by its name. A thief has the keys that add files, so one of `dumps/` may be theirs, with any time in its name. Delete both keys at the providers and make new ones. Then take a dump whose upload time, as the provider shows it, is from before the theft, and at Amazon the oldest version of it (**Show versions**). Open it with `open.sh` before anything else.
+
+**On a new server**, set the server up ([host/README.md](host/README.md)), then run the first deploy below until it stops for the warehouse. Restore the dump in place of steps 2 and 3: it brings the warehouse, the Admin users and everything else. Then deploy again.
+
+### Where the backups go, made once
+
+| Where                                                 | What                                                                                                                                                                                                                                                   |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Cloudflare › R2                                       | A bucket `artisankatha-backups`, location Asia-Pacific, not public. Under its settings, two lock rules: prefix `dumps/` for 30 days, and `monthly/` for 2922 days. Two lifecycle rules that delete: `dumps/` after 31 days, and `monthly/` after 2923. |
+| Cloudflare › R2 › API tokens                          | An Account API token with Object Read & Write on that bucket alone, with no end date.                                                                                                                                                                  |
+| Amazon › CloudFormation, region Mumbai (`ap-south-1`) | A stack `artisankatha-backups` from the file `deploy/backup/aws.yml`: BucketName `artisankatha-backups-mumbai`, LockDays 30. It makes the bucket and the user `artisankatha-backups-mumbai-add`.                                                       |
+| Amazon › IAM › that user                              | An access key.                                                                                                                                                                                                                                         |
+| HetrixTools                                           | A cron job monitor "ArtisanKatha backups": schedule `30 2 * * *` in Asia/Kolkata, with 60 minutes of grace.                                                                                                                                            |
+
+`settings.sh` asks for the two keys and the monitor's address at the next deploy. Your development accounts have the same, with one day in place of every number of days, as `store-dev-backups` and `artisankatha-dev-backups-mumbai`. Their names and keys go into `deploy/.env` (`.env.example`), and the Mac's store is then backed up with this, in a terminal where `IMAGE_TAG` is the commit that store runs (`docker ps` shows it):
+
+```sh
+(cd deploy && COMPOSE_FILE=compose.prod.yml:compose.mac.yml bash backup/backup.sh)
+```
+
+**A lost key**: the other one still opens everything. Make a new pair (`age-keygen -pq=false -o <file>`, the kind that Ubuntu's `age` knows), put its public half in `backup/keys.txt` in the lost one's place, and deploy. Keep the old one that is left until the last dump made for it has gone.
 
 ## Read the live store from outside
 
@@ -52,7 +126,7 @@ docker compose up -d --wait
 
 ## The first deploy
 
-1. Run the deploy. It asks for each setting only you have, and where each comes from is in `.env.example`. It then opens Admin alone and stops, because the store has no warehouse. The shop answers 502 until step 4.
+1. Make the places for the backups ("Where the backups go" above), then run the deploy. It asks for each setting only you have, and where each comes from is in `.env.example`. It then opens Admin alone and stops, because the store has no warehouse. The shop answers 502 until step 4.
 
 2. Make your Admin user. Become `deploy`:
 
@@ -79,10 +153,13 @@ docker compose up -d --wait
    docker compose run --rm -T migrate npx --no-install medusa exec ./src/scripts/email-check.js -- <your email> </dev/null
    ```
 
+6. Step 4 has taken the first backup. Open it on your Mac ("Open a dump" above).
+
 ## When something is wrong
 
 As `deploy`, in `/srv/artisankatha/production`:
 
+- **The deploy stops at the dump**: it says which provider refused it, and nothing has changed. To deploy an urgent fix without a dump, run the command its last line gives.
 - **The deploy stops at the database's changes, with a list of settings**: the backend refuses a value. `bash settings.sh <NAME>` asks for it again.
 - **A container isn't healthy**: `docker compose ps` names it, and `docker compose logs --tail 50 <name>` says why.
 - **The whole log**: as `ops`, `sudo journalctl -t artisankatha-production-backend-1 --since today`, the same for each container.

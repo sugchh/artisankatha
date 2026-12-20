@@ -19,6 +19,9 @@ node_modules/
 .medusa/
 static/
 
+# The name of the Mac's last whole backup, which deploy/backup/backup.sh notes
+deploy/last-backup
+
 # The GST registers the gst-register script writes: the store's sales, for the CA alone
 gst-register-*.csv
 

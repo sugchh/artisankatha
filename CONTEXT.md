@@ -355,3 +355,15 @@ _Avoid_: Proxy, VPN
 **Deploy**:
 Putting one commit of `main` on the server: its two images, the project's files, the database's changes, then the containers (`deploy/deploy.sh`, ADR 0148). To go back is to switch the server to a commit it ran before (`deploy/switch.sh`).
 _Avoid_: Release, which is a version with a tag; push, which only sends an image or a branch to GitHub
+
+**Dump**:
+The store's whole database as it was at one moment, in one file, encrypted so that only the operator's two private keys open it. `<time>.dump.age` under `dumps/` stays 30 days, and the month's first is kept again under `monthly/` for eight years (ADR 0149).
+_Avoid_: Export, which is a file Admin makes; snapshot, which is the host's copy of the whole server
+
+**Backup**:
+One run of `deploy/backup/backup.sh`: a dump with both providers, Cloudflare R2 and Amazon S3 in Mumbai, and a copy of every new photograph in Mumbai. The server makes one every night and before each deploy (ADR 0149).
+_Avoid_: Dump, when the photographs are meant too
+
+**Restore**:
+Putting an opened dump in the place of the store's database (`deploy/backup/restore.sh`, ADR 0149). It takes away whatever the store got after the dump, so it is never a way to undo a deploy: that is going back.
+_Avoid_: Rollback, recovery

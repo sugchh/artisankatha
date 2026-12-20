@@ -81,6 +81,9 @@ store_starts() { systemctl is-enabled artisankatha-production && systemctl is-ac
 store_healthy() {
   [ "$(docker ps -q -f label=com.docker.compose.project=artisankatha-production -f health=healthy | wc -l)" = 5 ]
 }
+backup_runs() { systemctl is-enabled artisankatha-backup.timer && systemctl is-active artisankatha-backup.timer; }
+# 26 hours: a night's run, and time for a slow one.
+backup_fresh() { [ -n "$(find /srv/artisankatha/production/last-backup -mmin -1560)" ]; }
 tunnel_key() { stat -c '%U %a' /etc/cloudflared/artisankatha-production.json | grep -qE '^root [46]00$'; }
 no_certificate() { [ -z "$(find /root/.cloudflared /home/*/.cloudflared /etc/cloudflared -name cert.pem 2>/dev/null)" ]; }
 tunnel_up() { systemctl is-enabled cloudflared && curl -fsS -m 5 http://127.0.0.1:20241/ready; }
@@ -102,10 +105,12 @@ echo "Ready for the store"
 rule "Docker 28 or later, started with the server" docker_ready
 rule "the store's folder is deploy's" store_folder
 rule "deploy's sign-in to GitHub's registry is saved, for deploy alone" registry
-echo "The store (these three fail until the first deploy)"
+echo "The store (its rules fail until the first deploy)"
 rule "its settings are deploy's alone" settings_private
 rule "it starts with the server" store_starts
 rule "its five containers are healthy" store_healthy
+rule "its backup runs every night" backup_runs
+rule "its last whole backup is less than 26 hours old" backup_fresh
 echo "The Tunnel"
 rule "its key is root's alone" tunnel_key
 rule "the sign-in that can change every Tunnel is gone" no_certificate

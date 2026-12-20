@@ -22,18 +22,23 @@ sha="${1:-}"
 if [ "$(id -u)" = 0 ]; then
   here="$(cd "$(dirname "$0")" && pwd)"
   files="$STORE/commits/$sha"
+  dump=""
   if [ "$here" != "$STORE" ]; then
     mkdir -p "$files"
     cp "$here/compose.prod.yml" "$here/Caddyfile" "$files/"
     cp "$here/settings.sh" "$here/switch.sh" "$STORE/"
+    install -d -o deploy -g deploy "$STORE/backup"
+    cp "$here"/backup/* "$STORE/backup/"
+    # A commit that came from the Mac may change the database. One that is here already has.
+    dump=dump
   fi
   # Each commit runs with its own two files, so going back brings back the old ones.
   [ -d "$files" ] || refuse "this server has no files of that commit: ls -t $STORE/commits lists the ones it has"
   cp "$files/compose.prod.yml" "$files/Caddyfile" "$STORE/"
   # setpriv keeps the terminal, so settings.sh can ask and Ctrl-C reaches what runs.
   setpriv --reuid=deploy --regid=deploy --init-groups \
-    env -i HOME=/home/deploy USER=deploy PATH="$PATH" TERM="${TERM:-dumb}" bash "$STORE/switch.sh" "$sha"
-  systemctl enable --quiet --now artisankatha-production
+    env -i HOME=/home/deploy USER=deploy PATH="$PATH" TERM="${TERM:-dumb}" bash "$STORE/switch.sh" "$sha" $dump
+  systemctl enable --quiet --now artisankatha-production artisankatha-backup.timer
   exit
 fi
 
@@ -57,6 +62,15 @@ before="$(sed -n "s/^IMAGE_TAG='\(.*\)'$/\1/p" .env)"
 [ "$before" != "$sha" ] || before=""
 # Compose takes this over the .env's own until the store runs.
 export IMAGE_TAG="$sha"
+
+# Before the first deploy there is no database. Its volume says so, and not its container, which a
+# stopped store may not have.
+database="$(docker volume ls --quiet --filter name=artisankatha-production_postgres-data)"
+if [ "${2:-}" = dump ] && [ -n "$database" ]; then
+  step "A dump of the database, before anything changes"
+  bash backup/backup.sh ||
+    refuse "no whole backup, so nothing has changed. To deploy without one: sudo bash $STORE/switch.sh $sha"
+fi
 
 step "The images of $sha"
 # The images of the last two weeks stay, and so do the running ones, so going back pulls nothing.

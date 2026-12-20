@@ -1,0 +1,13 @@
+# One backup of the store (ADR 0149), which artisankatha-backup.timer runs every night. To take one
+# by hand: sudo systemctl start artisankatha-backup. Its words: sudo journalctl -u artisankatha-backup
+[Unit]
+Description=The store's backup: a dump with two providers, and the photographs
+After=artisankatha-production.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=deploy
+WorkingDirectory=/srv/artisankatha/production
+ExecStart=/usr/bin/bash backup/backup.sh
+TimeoutStartSec=1800
