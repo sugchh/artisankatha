@@ -13,9 +13,8 @@ import { codeFor } from "../inbox"
 import { BACKEND, CLIENT_IP_HEADER, EDGE_IP_HEADER, freshAddress } from "../stack/addresses"
 
 // Register's refusals by field (ADR 0088), its emailed code (ADR 0130), its limit on tries (ADR
-// 0091) and its security check (ADR 0135), the store's own cases: the old register.spec.ts reads
-// the account's pages (slice 56) and the visitor count (slice 79) too, and comes with them. Each
-// browser serves Cloudflare's script from the checkout journeys' fake, whose token the stack's
+// 0091) and its security check (ADR 0135), the store's own cases. The visitor count's absence from
+// this page is read in browse/analytics.spec.ts (ADR 0151). Each browser serves Cloudflare's script from the checkout journeys' fake, whose token the stack's
 // test secret vouches for. A password the rule refuses comes back under the password; the right one
 // goes to the code step, where a wrong code is refused under the field and the emailed one makes
 // the account; then an email that has an account comes back under the email, with a link to set a

@@ -1,17 +1,18 @@
 // The fake services that the automated tests talk to in place of Razorpay, Shiprocket, Google's
-// sign-in, Cloudflare's Turnstile check (ADR 0118) and Amazon SES (ADR 0127). Playwright starts it
-// before the backend (tests/e2e/playwright.config.ts), and the backend's HTTP tests start it in
-// their global setup. Each fake answers under its own first path segment: /razorpay, /shiprocket,
-// /google, /cloudflare and /ses.
+// sign-in, Cloudflare's Turnstile check (ADR 0118), Amazon SES (ADR 0127) and Sentry (ADR 0150).
+// Playwright starts it before the backend (tests/e2e/playwright.config.ts), and the backend's HTTP
+// tests start it in their global setup. Each fake answers under its own first path segment:
+// /razorpay, /shiprocket, /google, /cloudflare, /ses and /sentry.
 import { createServer } from "node:http"
 
 import { cloudflare } from "./cloudflare/index.mjs"
 import { google } from "./google/index.mjs"
 import { razorpay } from "./razorpay/index.mjs"
+import { sentry } from "./sentry/index.mjs"
 import { ses } from "./ses/index.mjs"
 import { shiprocket } from "./shiprocket/index.mjs"
 
-const FAKES = new Map(Object.entries({ razorpay, shiprocket, google, cloudflare, ses }))
+const FAKES = new Map(Object.entries({ razorpay, shiprocket, google, cloudflare, ses, sentry }))
 
 function json(response, status, body) {
   response.writeHead(status, { "content-type": "application/json" })

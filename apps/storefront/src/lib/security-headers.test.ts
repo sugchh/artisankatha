@@ -5,7 +5,8 @@ import { assetHeaders, contentSecurityPolicy, securityHeaders } from "./security
 // The old store's policy and headers, which next.config.ts sends on every answer that can be a
 // document: the exact policy with the build's media origin, React's eval on the development
 // server alone (Next.js's guide), and HSTS, nosniff, the referrer policy and the permissions
-// policy beside it. The build's own files take HSTS and nosniff alone.
+// policy beside it. The build's own files take HSTS and nosniff alone. Since the visitor count came
+// (ADR 0151) the policy is the old one whole.
 
 const PRODUCTION_CSP =
   "default-src 'self'; " +
@@ -21,14 +22,6 @@ const PRODUCTION_CSP =
 // Each call names the site's address, since the policy reads its scheme (ADR 0105).
 const SITE = "https://artisankatha.com"
 
-// The old policy less the visitor count's Cloudflare hosts (slice 79). Each slice takes its lines
-// out of here, and then this is the old policy (ADR 0105). The security check's came with lesson
-// 120 (ADR 0135).
-const TODAYS_CSP = PRODUCTION_CSP.replace(" https://static.cloudflareinsights.com", "").replace(
-  " https://cloudflareinsights.com",
-  ""
-)
-
 describe("contentSecurityPolicy", () => {
   it("is the E.1 policy with the media URL's origin, path and all, for a built server", () => {
     expect(
@@ -37,7 +30,7 @@ describe("contentSecurityPolicy", () => {
         mediaUrl: "https://media.artisankatha.com/products/",
         development: false,
       })
-    ).toBe(TODAYS_CSP)
+    ).toBe(PRODUCTION_CSP)
   })
 
   it("names the local file store of development and CI by its origin, port included", () => {
@@ -70,7 +63,7 @@ describe("contentSecurityPolicy", () => {
         development: true,
       })
     ).toBe(
-      TODAYS_CSP.replace(
+      PRODUCTION_CSP.replace(
         "script-src 'self' 'unsafe-inline'",
         "script-src 'self' 'unsafe-inline' 'unsafe-eval'"
       )
@@ -84,7 +77,7 @@ describe("contentSecurityPolicy", () => {
         mediaUrl: "https://media.artisankatha.com",
         development: false,
       })
-    ).toBe(TODAYS_CSP.replace("; upgrade-insecure-requests", ""))
+    ).toBe(PRODUCTION_CSP.replace("; upgrade-insecure-requests", ""))
   })
 
   it("names no media origin when the build has none", () => {
@@ -112,7 +105,7 @@ describe("securityHeaders", () => {
         development: false,
       })
     ).toEqual([
-      { key: "Content-Security-Policy", value: TODAYS_CSP },
+      { key: "Content-Security-Policy", value: PRODUCTION_CSP },
       { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
       { key: "X-Content-Type-Options", value: "nosniff" },
       { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },

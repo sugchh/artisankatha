@@ -3,8 +3,8 @@ import { defineConfig, devices, type PlaywrightTestProject } from "@playwright/t
 import { OPERATOR } from "./admin-api"
 import { BACKEND, FAKES, KEY_FILE, STOREFRONT } from "./stack/addresses"
 
-// The storefront is the build that npm run check made, and next.config.ts lets it resize
-// photographs from the backend's /static/ folder only.
+// The storefront is a build of npm run test:e2e's own, with a visitor count's token of zeros (ADR
+// 0151), and next.config.ts lets it resize photographs from the backend's /static/ folder only.
 
 const REVALIDATE = "browse/revalidate.spec.ts"
 
@@ -34,7 +34,14 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 15_000 },
   reporter: [["list"], ["html", { open: "never" }]],
-  use: { trace: "retain-on-failure" },
+  use: {
+    trace: "retain-on-failure",
+    // No test reaches Cloudflare: to this browser the visitor count's host has no address. A case
+    // about the count serves a stand-in for its script, before any name is looked up (ADR 0151).
+    launchOptions: {
+      args: ["--host-resolver-rules=MAP static.cloudflareinsights.com ~NOTFOUND"],
+    },
+  },
   // The old store's widths: a phone at 360 px, a laptop at 1,280 px, and Admin at 390 px.
   projects: projectsOfGroup([
     {
@@ -154,7 +161,7 @@ export default defineConfig({
     {
       command: "sh stack/storefront.sh",
       url: STOREFRONT,
-      env: { KEY_FILE, PORT: new URL(STOREFRONT).port, MEDUSA_BACKEND_URL: BACKEND },
+      env: { KEY_FILE, PORT: new URL(STOREFRONT).port, MEDUSA_BACKEND_URL: BACKEND, FAKES },
       reuseExistingServer: false,
       timeout: 180_000,
     },

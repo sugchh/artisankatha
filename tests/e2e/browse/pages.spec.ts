@@ -95,6 +95,8 @@ test("a shopper registers, fills the bag and pays in cash", async ({ page }, tes
   await expect(page.locator('[role="dialog"][data-open]')).toHaveCount(0)
   await page.getByRole("link", { name: "Checkout" }).click()
   await expectPage(page, "Check out")
+  // Checkout is a page load of its own (ADR 0151): the form's scripts come with it.
+  await page.waitForLoadState("load")
 
   await field(page, "Mobile number").fill(freshMobile())
   await field(page, "First name").fill("Asha")
