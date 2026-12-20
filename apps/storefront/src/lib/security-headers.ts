@@ -38,12 +38,20 @@ export function contentSecurityPolicy({
       "https://cdn.razorpay.com",
       // Cloudflare's security check on Register, Forgot and cash on delivery (ADR 0135).
       "https://challenges.cloudflare.com",
+      // Cloudflare's visitor count (ADR 0151), which reports to the address in connect-src.
+      "https://static.cloudflareinsights.com",
     ],
     // Next.js writes style attributes into the server's HTML: a photograph's color: transparent.
     ["style-src", "'self'", "'unsafe-inline'"],
     ["img-src", "'self'", "data:", "blob:", ...media, "https://*.razorpay.com"],
     ["font-src", "'self'"],
-    ["connect-src", "'self'", "https://*.razorpay.com", "https://lumberjack.razorpay.com"],
+    [
+      "connect-src",
+      "'self'",
+      "https://*.razorpay.com",
+      "https://lumberjack.razorpay.com",
+      "https://cloudflareinsights.com",
+    ],
     // Razorpay's window is a frame of its own site, and so is the security check's widget.
     [
       "frame-src",

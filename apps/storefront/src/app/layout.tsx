@@ -8,6 +8,7 @@ import { AnnouncementBar } from "@/components/layout/announcement-bar"
 import { SiteFooter } from "@/components/layout/site-footer"
 import { SiteHeader } from "@/components/layout/site-header"
 import { SkipLink } from "@/components/layout/skip-link"
+import { beaconLoader } from "@/lib/analytics"
 import { env } from "@/lib/env"
 import { HOLD_BAR_SLOT } from "@/lib/layout"
 
@@ -20,6 +21,7 @@ export const metadata: Metadata = {
 }
 
 export default function RootLayout({ children }: { children: ReactNode }) {
+  const beaconToken = env().public.cfBeaconToken
   return (
     <html lang="en-IN" className={`${ui.variable} ${chalk.variable}`}>
       {/* The bar, the header and the footer read from here which page is shown: the checkout, an
@@ -36,6 +38,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           {children}
         </main>
         <SiteFooter />
+        {/* The visitor count, in a build that has its token (lib/analytics.ts). */}
+        {beaconToken && <script>{beaconLoader(beaconToken)}</script>}
       </body>
     </html>
   )
