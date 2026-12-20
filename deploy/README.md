@@ -155,6 +155,44 @@ docker compose up -d --wait
 
 6. Step 4 has taken the first backup. Open it on your Mac ("Open a dump" above).
 
+## When Sentry emails you
+
+Each email is one kind of failure, from the project `backend` or `storefront`. Open it, read the `label` and the ids beside it, then press Resolve once it is dealt with: the same failure later emails you again.
+
+| `label`                             | What to do                                                                                                                                                                                                                                                                                                             |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `razorpay_start_failed`             | Once can be one slow answer. Again and again, nobody can pay online: Razorpay is down (its status page says so), or refuses the key (`bash settings.sh RAZORPAY_KEY_SECRET`).                                                                                                                                          |
+| `settle_failed`, `reconcile_failed` | A paid order isn't made yet. The store tries again every two minutes for half an hour, then every hour for three days: act if the same `attempt_id` still fails the next day. A cash order is never tried again, and its shopper has read that it wasn't placed; a second email about the same minute names the route. |
+| `refund_failed`                     | Put right what Razorpay says, such as a low balance, then as `deploy` in the store's folder: `docker compose run --rm -T migrate npx --no-install medusa exec ./src/scripts/refund-attempt.js <attempt_id> </dev/null`                                                                                                 |
+| `refund_blocked`                    | The store was about to refund a payment whose order exists, and stopped. Look at both before you do anything: the order in Admin, the payment in Razorpay.                                                                                                                                                             |
+| `razorpay_extra_payment`            | The shopper paid twice. Refund the payments named in `payments` in Razorpay's dashboard.                                                                                                                                                                                                                               |
+| `cod_capture_failed`                | The courier holds the cash and the order reads unpaid. Open `/app/orders/<order_id>` in Admin and press Capture payment.                                                                                                                                                                                               |
+| `courier_event_failed`              | Compare the parcel (`awb`) in Shiprocket with its order in Admin, and use Mark as delivered if a scan was lost.                                                                                                                                                                                                        |
+| `tax_correction_failed`             | A credit note is missing. `/app/orders/<order_id>` in Admin shows the order's number. Run `tax-corrections.js -- --order <number>` the same way as `refund-attempt.js`.                                                                                                                                                |
+| `email_not_sent`                    | Nothing sends that email later. SES's dashboard says why; write to the shopper yourself if it mattered. Many with `email-code` mean nobody can register.                                                                                                                                                               |
+| none, with a `route` or a page      | A fault in the store. Read its stack, and the log at that minute. With neither, the backend survived a crash: read the stack, and restart it (`docker compose restart backend`), since only a process's first is reported.                                                                                             |
+| any other, from `storefront`        | A page told a shopper less than it should. Many at once mean the backend was away.                                                                                                                                                                                                                                     |
+
+Each server sends at most 12 of one kind in an hour, and 60 a day with no label. The log has them all.
+
+### Check that the emails come, once after a new DSN
+
+As `deploy`, in the store's folder. The backend sends one error on purpose:
+
+```sh
+docker compose run --rm -T migrate npx --no-install medusa exec ./src/scripts/error-check.js </dev/null
+```
+
+The storefront reports when the backend doesn't answer for ten seconds, so hold the backend still that long and open a search. A visitor's page comes meanwhile with parts of it ten seconds late:
+
+```sh
+docker compose pause backend
+curl -s -o /dev/null "https://artisankatha.com/search?q=check"
+docker compose unpause backend
+```
+
+You get an email for `error_check` in `backend`, and one or more from `storefront`, such as `storefront_read_failed`, all with a `TimeoutError`. The first says `[email], [phone]` where the script wrote an address and a number. Then press Resolve on each. The backend reads `unhealthy` in `docker compose ps` for up to half a minute.
+
 ## When something is wrong
 
 As `deploy`, in `/srv/artisankatha/production`:

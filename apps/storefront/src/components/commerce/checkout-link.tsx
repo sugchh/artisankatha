@@ -1,9 +1,9 @@
 import { ArrowRightIcon } from "lucide-react"
-import Link from "next/link"
 
 /**
  * Checkout with its arrow: a link to the checkout, or to Sign in for a shopper who isn't signed in
- * (ADR 0092). While something stops it, a button turned off stands in its place, focusable and
+ * (ADR 0092). It is the browser's own link, so the checkout is a page load of its own, which the
+ * visitor count's script from the page before never reaches (ADR 0151). While something stops it, a button turned off stands in its place, focusable and
  * tied to the words that say why (ADR 0087).
  */
 export function CheckoutLink({
@@ -33,8 +33,8 @@ export function CheckoutLink({
       {label}
     </button>
   ) : (
-    <Link href={href} prefetch={false} className={className}>
+    <a href={href} className={className}>
       {label}
-    </Link>
+    </a>
   )
 }

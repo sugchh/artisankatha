@@ -1,5 +1,6 @@
 import {
   errorHandler,
+  getHttpResponseFromError,
   type MedusaErrorHandlerFunction,
   type MedusaRequest,
 } from "@medusajs/framework/http"
@@ -11,6 +12,8 @@ import {
   type ErrorBody,
   type ErrorCode,
 } from "@artisankatha/shared"
+
+import { captureError } from "./sentry"
 
 /**
  * What a refusal may carry beside its code: the seconds until a limit lets the caller try again,
@@ -41,9 +44,16 @@ export class Refusal extends MedusaError {
 // codes, such as Medusa's own stock check, gets the shared status, the code and the shared words.
 // Medusa's own handler would send Medusa's wording, and it picks the status from the error's type
 // alone. So this handler runs first, and hands every other error to Medusa's handler unchanged.
-// The old store's handler also reports a 5xx to Sentry, which comes in its own lesson.
+// An error that Medusa answers with a 5xx is one nobody refused on purpose, so it goes to Sentry
+// first, under the method, the route's pattern and the status (ADR 0150). A shared code is a refusal
+// the store chose, whatever its status, and a 4xx is the caller's: neither goes.
 export const handleError: MedusaErrorHandlerFunction = (error, req, res, next) => {
   if (!MedusaError.isMedusaError(error) || !isErrorCode(error.code)) {
+    const { statusCode } = getHttpResponseFromError(error)
+    if (statusCode >= 500) {
+      const { method } = req
+      captureError(error, { method, route: routePattern(req), status: String(statusCode) })
+    }
     errorHandler()(error, req, res, next)
     return
   }
@@ -99,11 +109,11 @@ function routePattern(req: MedusaRequest): string {
 }
 
 /**
- * An error in the words a failure's log line gives, for the operator until Sentry (lesson 136). A
- * MedusaError's message is the store's or Medusa's own sentence. Any other error gives only its
- * name and code, such as `DriverException 57014`, as a database error's message holds its query
- * and every value bound to it, a buyer's name and address among them. A workflow rejects with a
- * plain copy of its error, which keeps the MedusaError's mark.
+ * An error in the words a failure's log line gives (lib/report.ts). A MedusaError's message is the
+ * store's or Medusa's own sentence. Any other error gives only its name and code, such as
+ * `DriverException 57014`, as a database error's message holds its query and every value bound to
+ * it, a buyer's name and address among them. A workflow rejects with a plain copy of its error,
+ * which keeps the MedusaError's mark.
  */
 export function causeOf(error: unknown): string {
   if (typeof error !== "object" || error === null) return "unknown error"

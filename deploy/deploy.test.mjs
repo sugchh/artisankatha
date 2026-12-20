@@ -51,6 +51,8 @@ const ANSWERS = {
   TURNSTILE_SECRET_KEY: `0x${"4A".repeat(16)}`,
   SHIPROCKET_EMAIL: "api@example.test",
   SHIPROCKET_PASSWORD: 'pa$HOME "#\\ \\1&x',
+  SENTRY_DSN_BACKEND: `https://${"3".repeat(32)}@o4511.ingest.de.sentry.io/1`,
+  SENTRY_DSN_STOREFRONT: `https://${"4".repeat(32)}@o4511.ingest.sentry.io/2`,
   BACKUP_R2_ACCESS_KEY_ID: "1".repeat(32),
   BACKUP_R2_SECRET_ACCESS_KEY: "2".repeat(64),
   BACKUP_S3_ACCESS_KEY_ID: `AKIA${"F".repeat(16)}`,
@@ -124,6 +126,8 @@ test("production's storefront is built with every public value its Dockerfile ta
   assert.equal(production.NEXT_PUBLIC_MEDIA_URL, media)
   // Cloudflare's published test keys pass or fail every shopper.
   assert.doesNotMatch(production.NEXT_PUBLIC_TURNSTILE_SITE_KEY, /^[123]x0{10}/)
+  // The tests build with a token of zeros, which counts for no site.
+  assert.match(production.NEXT_PUBLIC_CF_BEACON_TOKEN, /^(?!0+$)[0-9a-f]{32}$/)
 })
 
 test("settings.sh knows every setting of .env.example but the Mac's own two", () => {

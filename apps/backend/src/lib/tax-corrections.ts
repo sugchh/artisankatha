@@ -13,8 +13,8 @@ import { readOrderCreditNotes, readOrderInvoices } from "../modules/invoicing/do
 import type InvoicingModuleService from "../modules/invoicing/service"
 import { cancelInvoiceWorkflow } from "../workflows/invoicing/cancel-invoice"
 import { issueCreditNoteWorkflow } from "../workflows/invoicing/issue-credit-note"
-import { causeOf } from "./errors"
 import { paymentRows } from "./order-view"
+import { reportFailure } from "./report"
 
 // The invoice-credit-note subscriber's work, and the tax-corrections script's (ADR 0144): the order
 // read as the rule needs it, the rule applied (modules/invoicing/corrections.ts), and each
@@ -23,8 +23,8 @@ import { paymentRows } from "./order-view"
 // note and a cancellation of the same order never decide from facts the other is changing. Each
 // workflow finds what an earlier run already did, so an event handled again changes nothing more.
 //
-// A correction that fails is the error log line `tax_correction_failed` with the order, the
-// correction and why, for the operator until Sentry comes (lesson 136); the corrections after it
+// A correction that fails is reported as `tax_correction_failed` with the order and the correction,
+// since a refund without its credit note is a gap in the GST register; the corrections after it
 // are still tried, and the first failure is thrown again once they have run. Medusa's local event
 // bus logs it and doesn't retry it: the operator's way back is the tax-corrections script.
 
@@ -79,9 +79,7 @@ async function correctUnderLock(
 ): Promise<CorrectionDone[]> {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const failed = (correction: string, cause: unknown) =>
-    logger.error(
-      `tax_correction_failed order_id=${orderId} correction=${correction} cause=${causeOf(cause)}`
-    )
+    reportFailure(logger, "tax_correction_failed", { order_id: orderId, correction }, cause)
   let outcome: Readonly<{ done: CorrectionDone[]; failures: unknown[] }>
   try {
     outcome = await container.resolve(Modules.LOCKING).execute(

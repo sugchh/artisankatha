@@ -56,8 +56,8 @@ export function isTurnstileTestKey(value: string): boolean {
   return TURNSTILE_TEST_KEY.test(value)
 }
 
-// The git SHA an image is built from, which its Dockerfile sets as GIT_SHA
-// from the build argument of the same name: both apps' Sentry release (ADR-128).
+// The commit an image is built from, which its Dockerfile sets as GIT_SHA from the build argument of
+// the same name: the release in each app's error reports (ADR 0150).
 export function isGitSha(value: string): boolean {
   return /^[0-9a-f]{40}$/.test(value)
 }

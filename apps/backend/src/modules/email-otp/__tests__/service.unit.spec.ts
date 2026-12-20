@@ -5,6 +5,7 @@ import { EMAIL_CODE } from "@artisankatha/shared"
 import type { Context } from "@medusajs/framework/types"
 
 import type { EmailSettings } from "../../../config/env"
+import { captureError } from "../../../lib/sentry"
 import type { SesClient } from "../../email/ses"
 import EmailOtpProviderService from "../service"
 
@@ -15,6 +16,7 @@ import EmailOtpProviderService from "../service"
 // old file comes whole, with SES's client where its email transport was and Date.now where its
 // clock was (ADR 0127 dropped the transport).
 
+jest.mock("../../../lib/sentry", () => ({ captureError: jest.fn() }))
 jest.mock("../../email/ses", () => ({
   ...jest.requireActual("../../email/ses"),
   createSesClient: () => ses.client,
@@ -309,6 +311,11 @@ describe("the email-otp verification provider", () => {
     })
 
     expect(h.rows()).toEqual([])
+    // Nobody can register while this lasts, so the operator hears of it (ADR 0150).
+    expect(captureError).toHaveBeenCalledWith(expect.any(Error), {
+      label: "email_not_sent",
+      template: "email-code",
+    })
   })
 
   it("gives up on a send after 5 seconds, rolling the code back", async () => {

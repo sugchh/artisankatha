@@ -90,15 +90,15 @@ const ROWS = [
 /** The rows whose pages load on every run. */
 const PAGES = ROWS.filter((row) => row.slice === undefined)
 
-// The analytics beacon's line: 3 requests and 12 KB on a page that loads it, and none on a page
-// with `beacon: false`. Slice 79 brings the beacon and sets BEACON_LOADS. Until then no page
-// may load anything from another site.
-const BEACON_LOADS = false
-const BEACON = { requests: 3, size: 12 }
-const NONE = { requests: 0, size: 0 }
+// What a page may ask of another site. A page that counts its visitors asks Cloudflare for the
+// visitor count's script, once, after its load (ADR 0151). The run's browser finds no address for
+// Cloudflare, so the request fails and weighs nothing: the row holds the store to that one request,
+// and deploy/live.mjs weighs Cloudflare's script on the live store. A page with `beacon: false`
+// asks nothing of anyone.
+const BEACON_REQUESTS = 1
 
-/** A row's third-party requests and their KB: the beacon's, or none. */
-const thirdPartyLine = (page) => (BEACON_LOADS && page.beacon !== false ? BEACON : NONE)
+/** How many requests to another site a row's page may make. */
+const thirdPartyRequests = (page) => (page.beacon === false ? 0 : BEACON_REQUESTS)
 
 const urlOf = (page) => `${STOREFRONT_URL}${page.path}`
 
@@ -148,7 +148,7 @@ module.exports = {
   ROWS,
   PAGES,
   slowdownFor,
-  thirdPartyLine,
+  thirdPartyRequests,
   urlOf,
   lcpFromSlowedLoad,
   slowedUrlOf,

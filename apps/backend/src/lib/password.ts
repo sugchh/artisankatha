@@ -17,6 +17,7 @@ import { RESET_LINK_PATH } from "@artisankatha/shared"
 import { config } from "../config/env"
 import { createAccountEmailSender, type AccountEmailSender } from "../modules/email/account"
 import { bearerClaims, passwordIdentityOf } from "./password-identity"
+import { captureError } from "./sentry"
 
 // The store's rules on the password routes and on every Store route a shopper's token reaches
 // (ADR 0131): the password link sent straight through SES, the link read without spending it, and a
@@ -67,7 +68,7 @@ function accountEmails(container: MedusaContainer): AccountEmailSender {
  * single-use token, which lives 15 minutes and replaces any earlier one, and SES takes the email.
  * Nothing goes to an email without a shopper's account (an unknown email, a registration nobody
  * finished) or to the Admin's, whose password the shop never changes (ADR 0093). A failure is
- * logged by its kind alone.
+ * logged by its kind alone, and goes to Sentry: the shopper is never told that no link went.
  */
 export async function sendPasswordLink(container: MedusaContainer, email: string): Promise<void> {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
@@ -89,6 +90,7 @@ export async function sendPasswordLink(container: MedusaContainer, email: string
     })
   } catch (error) {
     logger.warn(`password link not sent kind=${error instanceof Error ? error.name : "unknown"}`)
+    captureError(error, { label: "email_not_sent", template: "password-reset" })
   }
 }
 

@@ -12,6 +12,7 @@ import { MedusaError } from "@medusajs/framework/utils"
 
 import type { EmailSettings } from "../../config/env"
 import { Refusal } from "../../lib/errors"
+import { captureError } from "../../lib/sentry"
 import { createAccountEmailSender, type AccountEmailSender } from "../email/account"
 
 // The `email-otp` verification provider (ADR 0130): the code that proves a new shopper holds the
@@ -262,8 +263,10 @@ export default class EmailOtpProviderService implements IAuthVerificationProvide
             data: { code, minutes: EMAIL_CODE.minutes },
           })
         )
-      } catch {
+      } catch (error) {
+        // Nobody can register while no code goes out, and the shopper is told only to try later.
         this.logger.warn(`email code not sent verification=${verification.id}`)
+        captureError(error, { label: "email_not_sent", template: "email-code" })
         throw new Refusal("security_email_unavailable")
       }
       return sanitized(verification, new Date(at + TTL_MS))

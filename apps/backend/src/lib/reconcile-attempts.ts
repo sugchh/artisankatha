@@ -10,6 +10,7 @@ import { refreshAttemptRefundWorkflow } from "../workflows/checkout/refresh-atte
 import { refundPaymentAttemptWorkflow } from "../workflows/checkout/refund-payment-attempt"
 import { settlePaymentAttemptWorkflow } from "../workflows/checkout/settle-payment-attempt"
 import { now } from "./clock"
+import { reportFailure } from "./report"
 
 // The job that finishes late payments (ADR 0138): every two minutes it finishes what a closed
 // browser, a lost webhook, a stopped process or a Razorpay outage left behind. It reads the
@@ -17,7 +18,7 @@ import { now } from "./clock"
 // one of its tiers and what the visit does (modules/checkout/reconcile.ts), and acts through the
 // workflows: settle; a pending refund read again; a refund Razorpay has no answer for made under
 // its receipt; then the end of the visit (lapsed, given up, or as it is). Each visit can run twice
-// and does nothing twice. A visit that fails is a log line with the attempt's id and never stops
+// and does nothing twice. A visit that fails is reported with the attempt's id and never stops
 // the run; it ends nothing, but its time is still written, so a failing attempt keeps to its tier.
 // One run at a time, under a lock that a second run, finding it held, leaves rather than waits
 // for.
@@ -66,12 +67,13 @@ export async function reconcilePaymentAttempts(
     const action = reconcileAction(attempt, at)
     if (!action) continue
     visits.push({ attempt_id: attempt.id, action })
-    const failed = () => logger.error(`reconcile_failed attempt_id=${attempt.id}`)
+    const failed = (cause: unknown) =>
+      reportFailure(logger, "reconcile_failed", { attempt_id: attempt.id }, cause)
     const input = { attempt_id: attempt.id }
     const done = await visit(container, action, input).then(
       () => true,
-      () => {
-        failed()
+      (cause: unknown) => {
+        failed(cause)
         return false
       }
     )

@@ -1,10 +1,12 @@
 import {
   APP_ENVS,
   appEnvViolation,
+  isGitSha,
   isPublicHttpsUrl,
   isTurnstileTestKey,
   runningAppEnv,
   type AppEnv,
+  type SentryRuntime,
 } from "@artisankatha/shared"
 import { PHASE_PRODUCTION_BUILD } from "next/constants"
 import { z } from "zod"
@@ -56,9 +58,19 @@ const Shape = z.object({
     .optional(),
   REVALIDATE_SECRET: z.string().min(32, "at least 32 characters").optional(),
   NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: aesKey.optional(),
+  // Sentry's address for this app's error reports, its project's DSN (ADR 0150).
+  SENTRY_DSN: httpUrl.optional(),
+  // The commit the image is built from, which its Dockerfile sets: the release in an error report.
+  GIT_SHA: z.string().refine(isGitSha, "a whole git SHA, 40 characters").optional(),
   NEXT_PUBLIC_SITE_URL: httpUrl.optional(),
   NEXT_PUBLIC_MEDIA_URL: urlList.optional(),
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: z.string().optional(),
+  // The visitor count's token, which the root layout writes into a script (lib/analytics.ts): held
+  // to its form, so the script can carry nothing else.
+  NEXT_PUBLIC_CF_BEACON_TOKEN: z
+    .string()
+    .regex(/^[0-9a-f]{32}$/, "a Web Analytics token, 32 characters of 0-9 and a-f")
+    .optional(),
 })
 type Values = z.infer<typeof Shape>
 
@@ -71,6 +83,8 @@ type PublicEnv = Readonly<{
    * check, which development allows, and production refuses.
    */
   turnstileSiteKey: string | undefined
+  /** The visitor count's token. Absent: no page counts its visitors (ADR 0151). */
+  cfBeaconToken: string | undefined
 }>
 
 /** The values only the storefront's server reads. */
@@ -79,6 +93,10 @@ type ServerEnv = Readonly<{
   medusaPublishableKey: string
   /** What the backend sends to drop a cached read (app/api/revalidate/route.ts). */
   revalidateSecret: string
+  /** Absent: a failure is a log line alone, and nothing goes to Sentry (ADR 0150). */
+  sentryDsn: string | undefined
+  /** The commit the image is built from. Absent outside an image. */
+  release: string | undefined
 }>
 
 export type StorefrontEnv =
@@ -104,6 +122,7 @@ export function parseStorefrontEnv(source: EnvSource, phase: Phase): StorefrontE
     siteUrl: required("NEXT_PUBLIC_SITE_URL"),
     mediaUrl: required("NEXT_PUBLIC_MEDIA_URL"),
     turnstileSiteKey: values.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
+    cfBeaconToken: values.NEXT_PUBLIC_CF_BEACON_TOKEN,
   })
 
   if (phase === "build") {
@@ -118,6 +137,8 @@ export function parseStorefrontEnv(source: EnvSource, phase: Phase): StorefrontE
     medusaBackendUrl: required("MEDUSA_BACKEND_URL"),
     medusaPublishableKey: required("MEDUSA_PUBLISHABLE_KEY"),
     revalidateSecret: required("REVALIDATE_SECRET"),
+    sentryDsn: values.SENTRY_DSN,
+    release: values.GIT_SHA,
   })
   // Next.js reads the Server Actions key itself at each start, in place of the one next build
   // writes into the image, which anyone who can read the image holds (ADR 0146). So production
@@ -135,6 +156,15 @@ export function parseStorefrontEnv(source: EnvSource, phase: Phase): StorefrontE
     }
     if (!mediaUrls(values.NEXT_PUBLIC_MEDIA_URL).every((url) => isPublicHttpsUrl(url.href))) {
       violations.push("NEXT_PUBLIC_MEDIA_URL: https on a public host in production")
+    }
+  }
+
+  // Nobody watches the server's log, so production reports its failures to Sentry (ADR 0150).
+  if (appEnv === "production") {
+    const dsn = values.SENTRY_DSN
+    if (dsn === undefined) violations.push("SENTRY_DSN: required in production")
+    else if (!isPublicHttpsUrl(dsn)) {
+      violations.push("SENTRY_DSN: https on a public host in production")
     }
   }
 
@@ -197,9 +227,12 @@ function readProcessEnv(): EnvSource {
     MEDUSA_PUBLISHABLE_KEY: process.env.MEDUSA_PUBLISHABLE_KEY,
     REVALIDATE_SECRET: process.env.REVALIDATE_SECRET,
     NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: process.env.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY,
+    SENTRY_DSN: process.env.SENTRY_DSN,
+    GIT_SHA: process.env.GIT_SHA,
     NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL,
     NEXT_PUBLIC_MEDIA_URL: process.env.NEXT_PUBLIC_MEDIA_URL,
     NEXT_PUBLIC_TURNSTILE_SITE_KEY: process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
+    NEXT_PUBLIC_CF_BEACON_TOKEN: process.env.NEXT_PUBLIC_CF_BEACON_TOKEN,
   }
 }
 
@@ -223,4 +256,12 @@ export function serverEnv(): ServerEnv {
     )
   }
   return current.server
+}
+
+/** What the server's Sentry starts with, or nothing without a DSN and while next build runs. */
+export function sentryRuntime(): SentryRuntime | undefined {
+  const current = env()
+  if (current.phase !== "run" || !current.server.sentryDsn) return undefined
+  const { sentryDsn: dsn, release } = current.server
+  return { dsn, environment: current.appEnv, release }
 }

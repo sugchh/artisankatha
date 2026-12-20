@@ -2,6 +2,7 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
 import { now } from "../../../lib/clock"
+import { reportFailure } from "../../../lib/report"
 import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import { settleableAt, type SettlePlan } from "../../../modules/checkout/attempt"
 import { readAttemptCart, readCartOrder } from "../../../modules/checkout/cart"
@@ -66,8 +67,12 @@ export const decideSettleStep = createStep(
       const [paid, ...extra] = payments
       if (!paid) return new StepResponse<SettlePlan>({ ...base, outcome: "unpaid" })
       if (extra.length > 0) {
-        const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
-        logger.error(`razorpay_extra_payment attempt_id=${attempt_id} payments=${extra.join(", ")}`)
+        reportFailure(
+          container.resolve(ContainerRegistrationKeys.LOGGER),
+          "razorpay_extra_payment",
+          { attempt_id, payments: extra.join(", ") },
+          "Razorpay took more than one payment: refund these in its dashboard"
+        )
       }
       paymentId = paid
     }

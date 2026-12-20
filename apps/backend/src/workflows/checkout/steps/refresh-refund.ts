@@ -2,6 +2,7 @@ import type { PaymentAttemptStatus, RefundStatus } from "@artisankatha/shared"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
+import { reportFailure } from "../../../lib/report"
 import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import type { PaymentAttemptRow } from "../../../modules/checkout/attempt"
 import { readGatewayRefund } from "../../../modules/checkout/gateway"
@@ -18,8 +19,7 @@ const ATTEMPT_STATUS_OF: Readonly<Record<RefundStatus, PaymentAttemptStatus>> = 
 
 // The job's read of a pending refund (ADR 0138): the attempt is `refunded` only once Razorpay says
 // the refund is processed, with the UTR or ARN the bank gave it, which a shopper's bank can trace.
-// A refund Razorpay failed is `refund_failed` and a log line with the attempt's id, for the
-// operator. One still pending, or a Razorpay that can't be read, leaves the attempt for the next
+// A refund Razorpay failed is `refund_failed`, and reported to the operator with the attempt's id. One still pending, or a Razorpay that can't be read, leaves the attempt for the next
 // tier. Never undone: the columns record what Razorpay said.
 export const refreshRefundStep = createStep(
   "refresh-refund",
@@ -31,9 +31,8 @@ export const refreshRefundStep = createStep(
       return new StepResponse<PaymentAttemptRow>(attempt)
     }
     if (refund.status === "failed") {
-      container
-        .resolve(ContainerRegistrationKeys.LOGGER)
-        .error(`refund_failed attempt_id=${attempt_id} cause=razorpay_failed`)
+      const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+      reportFailure(logger, "refund_failed", { attempt_id }, "razorpay_failed")
     }
     const updated = await checkout.updatePaymentAttempts({
       id: attempt_id,

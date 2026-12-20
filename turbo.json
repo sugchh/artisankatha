@@ -43,7 +43,7 @@
     },
     "build": {
       "dependsOn": ["^typecheck"],
-      "env": ["APP_ENV", "NEXT_PUBLIC_TURNSTILE_SITE_KEY"],
+      "env": ["APP_ENV", "NEXT_PUBLIC_CF_BEACON_TOKEN", "NEXT_PUBLIC_TURNSTILE_SITE_KEY"],
       "inputs": ["$TURBO_DEFAULT$", ".env.local"],
       "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"]
     },

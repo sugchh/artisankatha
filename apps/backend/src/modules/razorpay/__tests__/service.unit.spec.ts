@@ -1,7 +1,9 @@
 import { createHmac } from "node:crypto"
 
 import { ERROR_CODES, RAZORPAY } from "@artisankatha/shared"
+import { logger } from "@medusajs/framework/logger"
 import { MedusaError, PaymentActions, PaymentSessionStatus } from "@medusajs/framework/utils"
+import * as Sentry from "@sentry/node"
 
 import {
   RazorpayError,
@@ -236,6 +238,48 @@ describe("the razorpay payment provider", () => {
         },
       })
       await expect(initiate(razorpay, attemptData)).rejects.toThrow(TypeError)
+    })
+
+    // The store's own (the old store's Issue 361, ADR 0150): the shopper's answer is the same, and
+    // nothing else would tell the operator that nobody can pay online.
+    it("reports a refused start to the operator once, with the attempt's id, and the store's own fault never", async () => {
+      const events: Sentry.ErrorEvent[] = []
+      Sentry.initWithoutDefaultIntegrations({
+        dsn: "https://public@sentry.invalid/1",
+        transport: (options) => Sentry.createTransport(options, async () => ({})),
+        beforeSend: (event) => (events.push(event), null),
+      })
+      const logged = jest.spyOn(logger, "error").mockImplementation(() => {})
+      const start = (thrown: Error) =>
+        initiate(provider({ createOrder: () => Promise.reject(thrown) }).razorpay, {
+          attempt_id: ATTEMPT_ID,
+          cart_id: CART_ID,
+          amount_paise: 290000,
+          session_id: SESSION_ID,
+        }).catch(() => undefined)
+      try {
+        await start(new RazorpayError("unavailable", "Razorpay is unavailable (createOrder)"))
+        await start(new RazorpayError("refused", "Razorpay refused the request (createOrder): 401"))
+        await start(new TypeError("Cannot read properties of undefined"))
+        await Sentry.flush(2_000)
+        expect(logged.mock.calls.map(([line]) => line)).toEqual([
+          `razorpay_start_failed attempt_id=${ATTEMPT_ID} cause=unavailable`,
+          `razorpay_start_failed attempt_id=${ATTEMPT_ID} cause=refused`,
+        ])
+      } finally {
+        logged.mockRestore()
+        await Sentry.close()
+      }
+      expect(events.map(({ tags, exception }) => [tags, exception?.values?.[0]?.value])).toEqual([
+        [
+          { label: "razorpay_start_failed", attempt_id: ATTEMPT_ID },
+          "Razorpay is unavailable (createOrder)",
+        ],
+        [
+          { label: "razorpay_start_failed", attempt_id: ATTEMPT_ID },
+          "Razorpay refused the request (createOrder): 401",
+        ],
+      ])
     })
   })
 

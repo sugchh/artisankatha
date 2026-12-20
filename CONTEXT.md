@@ -58,6 +58,14 @@ _Avoid_: Maintenance message, closed banner
 A small server of the tests' own that answers in place of an outside service: Razorpay, Shiprocket, Google's sign-in, Cloudflare's Turnstile check or Amazon SES. Only tests talk to a fake. The store that the owner runs talks to the real service, and production refuses a fake.
 _Avoid_: Mock server, stub, demo mode, sandbox
 
+**Error report**:
+What each app sends Sentry when something fails that nobody refused on purpose: a fixed **label**, such as `refund_failed`, the record's ids, the error and the line of code it came from, and nothing about the shopper. Sentry emails the operator. In code it is `reportFailure` in each app (ADR 0150).
+_Avoid_: Crash log, exception in what the operator reads
+
+**Visitor count**:
+Cloudflare's count of page views, where visitors come from and how fast the pages are for them, with no cookie. It never starts on a page load that opens on the checkout, an order, the account or sign-in. In code it is `beaconLoader` (ADR 0151).
+_Avoid_: Analytics or tracking in copy, beacon
+
 **Security check**:
 Cloudflare's check (Turnstile) that a person, not a robot, sends Register, Forgot or a cash order. The storefront's widget hands the shopper's browser a token, usually without asking anything, and the backend asks Cloudflare whether the token is good for that form before it does anything. A shopper reads "a quick security check". In code it is `turnstile` (ADR 0135).
 _Avoid_: Captcha, bot check, Turnstile in shopper copy

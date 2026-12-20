@@ -42,3 +42,6 @@ export const freshAddress = () =>
  * stack's backend (ADR 0143): a journey posts a courier's scan with it, as Shiprocket would.
  */
 export const COURIER_WEBHOOK_TOKEN = "fake-shiprocket-courier-token-not-for-production"
+
+/** The key the stack's backend signs an order link under, as stack/backend.sh sets it (ADR 0145). */
+export const ORDER_LINK_SECRET = "fake-order-link-secret-not-for-production"

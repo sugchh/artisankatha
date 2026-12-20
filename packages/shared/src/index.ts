@@ -304,6 +304,7 @@ export { capitalise, countInWords, fullStop, listInWords, pieceNoun, pieces } fr
 export { EMAIL_MARK_PATH } from "./email-mark"
 export { OrderingBody, type OrderingBodyOutput, type OrderingDTO } from "./contracts/ordering"
 export { StorefrontResponse, type StorefrontDTO } from "./contracts/storefront"
+export { scrubForSentry, sentryServerOptions, type SentryRuntime } from "./sentry"
 export { cashAllowed, codBagOffer, type CodBag, type CodOfferVerdict } from "./cod"
 export { CLIENT_IP_HEADER, UNKNOWN_CLIENT_IP } from "./client-ip"
 export {

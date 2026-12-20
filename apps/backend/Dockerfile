@@ -74,10 +74,11 @@ RUN --mount=type=bind,source=scripts/check-image-tree.mjs,target=/tmp/check-imag
     node /tmp/check-image-tree.mjs /app
 USER node
 EXPOSE 9000
-# The commit the image is built from, when the build is given GIT_SHA, and the repository that
-# GitHub's registry links the image to on its first push. Declared last, so a new commit reuses
-# every layer above.
+# The commit the image is built from, when the build is given GIT_SHA: the release in an error
+# report, and a label beside the repository that GitHub's registry links the image to on its first
+# push. Declared last, so a new commit reuses every layer above.
 ARG GIT_SHA
+ENV GIT_SHA=${GIT_SHA}
 LABEL org.opencontainers.image.revision=${GIT_SHA} \
       org.opencontainers.image.source="https://github.com/sugchh/artisankatha"
 # The slim image has no curl, so Node's fetch reads Medusa's /health. The start period covers

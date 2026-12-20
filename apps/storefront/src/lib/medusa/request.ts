@@ -14,6 +14,7 @@ import { FetchError } from "@medusajs/js-sdk"
 import { headers } from "next/headers"
 import type { ZodType } from "zod"
 
+import { keepError } from "@/lib/hidden-errors"
 import { medusa } from "@/lib/medusa/sdk"
 import { isOrderLinkToken } from "@/lib/order"
 
@@ -80,7 +81,8 @@ export function orderLinkPath(token: string, part: "order" | "invoice" = "order"
 /**
  * GETs a Store API route through the SDK within the deadline, and gives the answer only when it
  * fits the schema. A late answer rejects with a `TimeoutError`, and an answer of another shape
- * with a `ZodError`. Either one reaches the page's error boundary.
+ * with a `ZodError`. Either one reaches the page's error boundary. Each is kept for its report,
+ * since Next.js hides an error from a caller outside the cache (lib/hidden-errors.ts).
  */
 export async function readStore<T>(
   schema: ZodType<T>,
@@ -88,13 +90,17 @@ export async function readStore<T>(
   query?: StoreQuery,
   headers?: Readonly<Record<string, string>>
 ): Promise<T> {
-  // The SDK's own methods, such as store.product.list, call this same fetch, but take no signal.
-  const answer: unknown = await medusa().client.fetch(path, {
-    query,
-    headers: headers && { ...headers },
-    signal: AbortSignal.timeout(READ_DEADLINE_MS),
-  })
-  return schema.parse(answer)
+  try {
+    // The SDK's own methods, such as store.product.list, call this same fetch, but take no signal.
+    const answer: unknown = await medusa().client.fetch(path, {
+      query,
+      headers: headers && { ...headers },
+      signal: AbortSignal.timeout(READ_DEADLINE_MS),
+    })
+    return schema.parse(answer)
+  } catch (error) {
+    throw keepError(error)
+  }
 }
 
 /**

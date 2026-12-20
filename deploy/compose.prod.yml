@@ -79,6 +79,9 @@ x-backend: &backend
     GOOGLE_CLIENT_ID:
     GOOGLE_CLIENT_SECRET:
     TURNSTILE_SECRET_KEY:
+    # Sentry has a project for each app, so the .env holds a DSN for each, and each app reads its own
+    # as SENTRY_DSN (ADR 0150).
+    SENTRY_DSN: ${SENTRY_DSN_BACKEND:-}
     # Never here: the tests' fakes (the four *_API_BASE_URL names) and FILE_STORAGE, which a
     # production-mode process refuses or which would keep photographs out of R2.
   mem_limit: 2g
@@ -173,6 +176,7 @@ services:
       # Next.js reads it at each start in place of the key next build wrote into the image, which
       # anyone who can read the image holds (ADR 0146).
       NEXT_SERVER_ACTIONS_ENCRYPTION_KEY:
+      SENTRY_DSN: ${SENTRY_DSN_STOREFRONT:-}
     mem_limit: 1536m
     depends_on:
       backend:

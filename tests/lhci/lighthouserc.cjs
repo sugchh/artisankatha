@@ -30,7 +30,7 @@ const {
   lcpFromSlowedLoad,
   pagesOfPart,
   slowedUrlOf,
-  thirdPartyLine,
+  thirdPartyRequests,
   urlOf,
 } = require("./budgets.cjs")
 
@@ -99,7 +99,11 @@ module.exports = {
       // Lighthouse CI requires the script relative to the working directory, and drives the
       // browser with the puppeteer-core that package.json names: its docs ask for Puppeteer.
       puppeteerScript: path.relative(process.cwd(), path.join(__dirname, "session.cjs")),
-      puppeteerLaunchOptions: { args: ["--no-sandbox"] },
+      // To this browser the visitor count's host has no address, so a load never reaches Cloudflare
+      // (ADR 0151).
+      puppeteerLaunchOptions: {
+        args: ["--no-sandbox", "--host-resolver-rules=MAP static.cloudflareinsights.com ~NOTFOUND"],
+      },
       settings: {
         onlyCategories: ["performance"],
         throttlingMethod,
@@ -134,8 +138,8 @@ module.exports = {
           matchingUrlPattern: exactly(urlOf(page)),
           assertions: {
             "total-blocking-time": best(past(page.tbt ?? 200)),
-            "resource-summary:third-party:count": median(thirdPartyLine(page).requests),
-            "resource-summary:third-party:size": median(thirdPartyLine(page).size * KB),
+            "resource-summary:third-party:count": median(thirdPartyRequests(page)),
+            "resource-summary:third-party:size": median(0),
             "resource-summary:total:size": median(page.transfer * KB),
           },
         })),
