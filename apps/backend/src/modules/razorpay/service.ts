@@ -31,6 +31,7 @@ import { z } from "@medusajs/framework/zod"
 
 import { Refusal } from "../../lib/errors"
 import { paiseOf } from "../../lib/money"
+import { reportFailure } from "../../lib/report"
 import {
   RAZORPAY_API,
   RazorpayError,
@@ -132,7 +133,9 @@ export default class RazorpayProvider extends AbstractPaymentProvider {
    * attempt as its receipt; and in its notes the attempt, its cart and the session, which tie a
    * webhook delivery back to the session. A session no attempt started, through Medusa's own
    * route, gets no order, and neither does one whose amount isn't the attempt's. While Razorpay
-   * can't or won't make the order, paying online isn't working, and the start holds nothing.
+   * can't or won't make the order, paying online isn't working, and the start holds nothing. The
+   * shopper is asked to try later, and the operator hears of it, since nothing else would say that
+   * nobody can pay (the old store's Issue 361).
    */
   async initiatePayment(input: InitiatePaymentInput): Promise<InitiatePaymentOutput> {
     const attempt = AttemptSession.safeParse(input.data ?? {})
@@ -149,8 +152,9 @@ export default class RazorpayProvider extends AbstractPaymentProvider {
     const order = await this.account.api
       .createOrder({ amount: amount_paise, currency: "INR", receipt: attempt_id, notes })
       .catch((error: unknown) => {
-        if (error instanceof RazorpayError) throw new Refusal("store_not_configured")
-        throw error
+        if (!(error instanceof RazorpayError)) throw error
+        reportFailure(logger, "razorpay_start_failed", { attempt_id }, error, error.kind)
+        throw new Refusal("store_not_configured")
       })
     const data = { razorpay_order_id: order.id, amount: order.amount, currency: "INR" as const }
     return { id: order.id, status: PaymentSessionStatus.PENDING, data }

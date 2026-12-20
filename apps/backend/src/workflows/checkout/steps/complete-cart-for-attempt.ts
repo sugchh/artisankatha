@@ -3,6 +3,7 @@ import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/util
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 import { completeCartWorkflow } from "@medusajs/medusa/core-flows"
 
+import { reportFailure } from "../../../lib/report"
 import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import type { CompletionResult, SettlePlan } from "../../../modules/checkout/attempt"
 import type CheckoutModuleService from "../../../modules/checkout/service"
@@ -50,13 +51,10 @@ export const completeCartForAttemptStep = createStep(
       return new StepResponse<CompletionResult>({ ok: false, unhonoured: true, code })
     }
     const message = typeof failure.message === "string" ? failure.message : "The order wasn't made"
-    // A completion that failed for a reason no refusal names is the operator's to look at: the
-    // line names the attempt, whose `last_error` holds Medusa's words, which a log line never
-    // carries, since they can quote a stored value (ADR 0138).
+    // A completion that failed for a reason no refusal names is the operator's to look at.
     if (!code) {
-      container
-        .resolve(ContainerRegistrationKeys.LOGGER)
-        .error(`settle_failed attempt_id=${plan.attempt_id}`)
+      const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+      reportFailure(logger, "settle_failed", { attempt_id: plan.attempt_id }, failure)
     }
     return new StepResponse<CompletionResult>({ ok: false, unhonoured: false, message, code })
   }

@@ -6,6 +6,7 @@ import {
   APP_ENVS,
   appEnvViolation,
   inProductionMode,
+  isGitSha,
   isPlainUrl,
   isPublicHttpsUrl,
   isTurnstileTestKey,
@@ -185,6 +186,10 @@ const Shape = z.object({
   TURNSTILE_SECRET_KEY: z.string().optional(),
   // The tests' fake Cloudflare (tests/fakes). Unset, the store asks Cloudflare itself.
   TURNSTILE_API_BASE_URL: httpUrl.optional(),
+  // Sentry's address for this app's error reports, its project's DSN (ADR 0150).
+  SENTRY_DSN: httpUrl.optional(),
+  // The commit the image is built from, which its Dockerfile sets: the release in an error report.
+  GIT_SHA: z.string().refine(isGitSha, "a whole git SHA, 40 characters").optional(),
 })
 type Values = z.infer<typeof Shape>
 
@@ -227,6 +232,10 @@ type RuntimeConfig = Readonly<{
   google: GoogleClient | undefined
   /** Absent: Register, Forgot and a cash order run without the security check (ADR 0135). */
   turnstile: TurnstileSettings | undefined
+  /** Absent: a failure is a log line alone, and nothing goes to Sentry (ADR 0150). */
+  sentryDsn: string | undefined
+  /** The commit the image is built from. Absent outside an image. */
+  release: string | undefined
 }>
 
 /** Razorpay's key and the webhook's secret, and where its calls go: absent, to Razorpay itself. */
@@ -332,6 +341,10 @@ export function parseBackendEnv(source: EnvSource, phase: Phase): BackendConfig 
   const appEnvIssue = appEnvViolation(source)
   if (appEnvIssue) violations.push(appEnvIssue)
   if (appEnv === "production") violations.push(...corsFaults(values), ...publicUrlFaults(values))
+  // Nobody watches the server's log, so production reports its failures to Sentry (ADR 0150).
+  if (appEnv === "production" && values.SENTRY_DSN === undefined) {
+    violations.push("SENTRY_DSN: required in production")
+  }
   if (appEnv === "production" || inProductionMode(values.NODE_ENV)) {
     violations.push(...markedFaults(values), ...fakeFaults(values))
   }
@@ -365,6 +378,8 @@ export function parseBackendEnv(source: EnvSource, phase: Phase): BackendConfig 
     email: sesSettings(values, appEnv, violations),
     google: googleClient(values, appEnv, violations),
     turnstile: turnstileSettings(values, appEnv, violations),
+    sentryDsn: values.SENTRY_DSN,
+    release: values.GIT_SHA,
   }
 
   if (violations.length > 0) refuse(source, phase, violations)
@@ -396,10 +411,12 @@ function corsFaults(values: Values): string[] {
   return faults
 }
 
-// The addresses an email links to, the storefront for a shopper and Admin for the operator.
-const PUBLIC_URLS = ["STOREFRONT_URL", "ADMIN_URL"] as const
+// The addresses an email links to, the storefront for a shopper and Admin for the operator, and
+// Sentry's own.
+const PUBLIC_URLS = ["STOREFRONT_URL", "ADMIN_URL", "SENTRY_DSN"] as const
 
-// An email's links reach a browser, so in production they are https on a public host.
+// An email's links reach a browser, and an error report crosses the internet, so in production they
+// are https on a public host.
 function publicUrlFaults(values: Values): string[] {
   return PUBLIC_URLS.filter((name) => {
     const url = values[name]
