@@ -62,6 +62,10 @@ docker compose -f deploy/compose.prod.yml -f deploy/compose.mac.yml up -d --wait
 
 The seed prints the publishable key: put it into `deploy/.env` before `up`. The first `up` builds the storefront's image with your public values. `down` stops the stack and keeps its data; `down -v` deletes it too.
 
+## Deploy the store
+
+With the pull request merged, `bash deploy/deploy.sh` puts `main`'s newest commit on https://artisankatha.com from your Mac (ADR 0148), and `node deploy/live.mjs` reads the live store from outside at any time. [deploy/README.md](deploy/README.md) has the first deploy, the way back to the commit before, and what to do when something is wrong.
+
 ## Set up the server
 
 The store's server is one Ubuntu 26.04 machine behind a Cloudflare Tunnel, set up from `deploy/host` (ADR 0147). [deploy/host/README.md](deploy/host/README.md) has the commands for a new server, for a change to its settings, and for when something is wrong.

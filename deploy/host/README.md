@@ -40,7 +40,7 @@ Host artisankatha
    ssh -t root@artisankatha passwd ops
    ```
 
-3. Run the three commands of "After a change in this folder". That run comes from `ops`, so it closes root's login and password logins. `check.sh` still fails three rules: the registry's sign-in, the Tunnel's key and the Tunnel's connection. Steps 4 and 5 put them right.
+3. Run the three commands of "After a change in this folder". That run comes from `ops`, so it closes root's login and password logins. `check.sh` still fails six rules. Steps 4 and 5 put right the registry's sign-in, the Tunnel's key and the Tunnel's connection, and the first deploy the store's three.
 
 4. Make the Tunnel. On the server, after `sudo -i`:
 
@@ -64,7 +64,7 @@ Host artisankatha
    ssh -t artisankatha sudo -iu deploy docker login ghcr.io -u sugchh
    ```
 
-6. Restart the server, then run `check.sh`: every rule says ok.
+6. Restart the server, then run `check.sh`: every rule says ok but the store's three, which wait for the first deploy ([../README.md](../README.md)).
 
 ## A new key for ops
 
@@ -73,7 +73,7 @@ Add the new public key as a second line of `/home/ops/.ssh/authorized_keys`, log
 ## When something is wrong
 
 - **Cloudflare's error 1033**: no Tunnel is connected. `sudo systemctl status cloudflared`, then `sudo journalctl -u cloudflared -n 50`.
-- **Cloudflare's error 502**: the Tunnel is connected, and nothing answers on `127.0.0.1:8080`.
+- **Cloudflare's error 502**: the Tunnel is connected, and the store isn't running, or is starting. `sudo systemctl status artisankatha-production`, then `sudo docker ps`.
 - **A pull is refused**: the token has expired. Make a new one and repeat step 5.
 - **You can't log in**: use the host's panel. Hostinger's has an emergency mode, which starts the server from another system with its disk attached.
 - **The logs**: `sudo journalctl -t artisankatha-production-backend-1 --since today`, the same for each container.

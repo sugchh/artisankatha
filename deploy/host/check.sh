@@ -76,6 +76,11 @@ registry() {
   [ "$(stat -c '%U %a' /home/deploy/.docker/config.json)" = "deploy 600" ] &&
     grep -q '"ghcr.io"' /home/deploy/.docker/config.json
 }
+settings_private() { [ "$(stat -c '%U %a' /srv/artisankatha/production/.env)" = "deploy 600" ]; }
+store_starts() { systemctl is-enabled artisankatha-production && systemctl is-active artisankatha-production; }
+store_healthy() {
+  [ "$(docker ps -q -f label=com.docker.compose.project=artisankatha-production -f health=healthy | wc -l)" = 5 ]
+}
 tunnel_key() { stat -c '%U %a' /etc/cloudflared/artisankatha-production.json | grep -qE '^root [46]00$'; }
 no_certificate() { [ -z "$(find /root/.cloudflared /home/*/.cloudflared /etc/cloudflared -name cert.pem 2>/dev/null)" ]; }
 tunnel_up() { systemctl is-enabled cloudflared && curl -fsS -m 5 http://127.0.0.1:20241/ready; }
@@ -97,6 +102,10 @@ echo "Ready for the store"
 rule "Docker 28 or later, started with the server" docker_ready
 rule "the store's folder is deploy's" store_folder
 rule "deploy's sign-in to GitHub's registry is saved, for deploy alone" registry
+echo "The store (these three fail until the first deploy)"
+rule "its settings are deploy's alone" settings_private
+rule "it starts with the server" store_starts
+rule "its five containers are healthy" store_healthy
 echo "The Tunnel"
 rule "its key is root's alone" tunnel_key
 rule "the sign-in that can change every Tunnel is gone" no_certificate

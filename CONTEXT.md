@@ -351,3 +351,7 @@ _Avoid_: VPS; host, which is the company that rents it to the store; server when
 **Tunnel**:
 The connection cloudflared on the server opens to Cloudflare, through which every request for the store's hostnames comes in, so the server opens no web port: `artisankatha-production` (`deploy/host/etc/cloudflared/config.yml`, ADR 0147).
 _Avoid_: Proxy, VPN
+
+**Deploy**:
+Putting one commit of `main` on the server: its two images, the project's files, the database's changes, then the containers (`deploy/deploy.sh`, ADR 0148). To go back is to switch the server to a commit it ran before (`deploy/switch.sh`).
+_Avoid_: Release, which is a version with a tag; push, which only sends an image or a branch to GitHub
