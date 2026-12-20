@@ -1,0 +1,6 @@
+# cloudflared from Cloudflare's own repository, which has one suite for every release.
+Types: deb
+URIs: https://pkg.cloudflare.com/cloudflared
+Suites: any
+Components: main
+Signed-By: /etc/apt/keyrings/cloudflare.gpg

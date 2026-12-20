@@ -61,3 +61,7 @@ docker compose -f deploy/compose.prod.yml -f deploy/compose.mac.yml up -d --wait
 ```
 
 The seed prints the publishable key: put it into `deploy/.env` before `up`. The first `up` builds the storefront's image with your public values. `down` stops the stack and keeps its data; `down -v` deletes it too.
+
+## Set up the server
+
+The store's server is one Ubuntu 26.04 machine behind a Cloudflare Tunnel, set up from `deploy/host` (ADR 0147). [deploy/host/README.md](deploy/host/README.md) has the commands for a new server, for a change to its settings, and for when something is wrong.
