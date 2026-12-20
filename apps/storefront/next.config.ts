@@ -32,7 +32,10 @@ const nextConfig: NextConfig = {
   // stop an agent's next dev or next build. The repo has its own guidance and takes upgrades from
   // Dependabot, so both stay off, and next dev removes the file it wrote before.
   agentRules: false,
-  experimental: { agentUpgrade: false },
+  // serverSourceMaps writes a map beside each of the server's files, which next build shortens to
+  // one line each. With it an error report names a file and a line (ADR 0150). A browser never gets
+  // one.
+  experimental: { agentUpgrade: false, serverSourceMaps: true },
   // Who resizes the photographs, and from where (lib/media.ts, ADR 0115).
   images: imageConfig(mediaUrls(site.mediaUrl)),
 }
