@@ -12,6 +12,8 @@ import { detectPhase, parseStorefrontEnv, type EnvSource, type Phase } from "./e
 // Since lesson 120 the security check's cases run (ADR 0135). A development store needs no site
 // key, so .env.example holds none: the build's case reads it as unset, and the two cases of
 // missing values leave its name out. Production still needs one, never Cloudflare's test key.
+// Since lesson 135 the last waiting cases run too: Sentry's DSN, the release and the visitor count's
+// token (ADR 0150, ADR 0151).
 
 const exampleValues = parseExample(readFileSync(path.join(process.cwd(), ".env.example"), "utf8"))
 const PUBLISHABLE_KEY = "pk_01HXYZ0123456789ABCDEFGHJK"
@@ -174,7 +176,7 @@ describe("parseStorefrontEnv in the run phase, development", () => {
     )
   })
 
-  it.skip("slice 79: rejects a beacon token that is not a Web Analytics site's 32 hex characters", () => {
+  it("rejects a beacon token that is not a Web Analytics site's 32 hex characters", () => {
     for (const token of ["0123456789abcdef", '0123456789abcdef0123456789abcde"']) {
       expect(refusal(developmentValues({ NEXT_PUBLIC_CF_BEACON_TOKEN: token }))).toContain(
         "NEXT_PUBLIC_CF_BEACON_TOKEN"
@@ -182,12 +184,11 @@ describe("parseStorefrontEnv in the run phase, development", () => {
     }
   })
 
-  it.skip("slice 79: treats a blank value as unset", () => {
+  it("treats a blank value as unset", () => {
     const env = parseStorefrontEnv(
       developmentValues({ NEXT_PUBLIC_CF_BEACON_TOKEN: "", SENTRY_DSN: "" }),
       "run"
     )
-    // @ts-expect-error slice 79: the public values have no beacon token yet
     expect(env.public.cfBeaconToken).toBeUndefined()
   })
 
@@ -201,29 +202,27 @@ describe("parseStorefrontEnv in the run phase, development", () => {
     ).toContain("NEXT_SERVER_ACTIONS_ENCRYPTION_KEY")
   })
 
-  it.skip("slice 79: carries the image's git SHA as the release Sentry reports, and none outside an image", () => {
+  it("carries the image's git SHA as the release Sentry reports, and none outside an image", () => {
     const sha = "1ad7ef9c3a7819ce159f8b3281d04e1ba0dbd439"
     const inImage = parseStorefrontEnv(developmentValues({ GIT_SHA: sha }), "run")
 
-    // @ts-expect-error slice 79: the server values have no release yet
     expect(inImage.phase === "run" && inImage.server.release).toBe(sha)
     expect(refusal(developmentValues({ GIT_SHA: "1ad7ef9" }))).toContain("GIT_SHA")
   })
 })
 
 describe("parseStorefrontEnv in the run phase, production", () => {
-  it.skip("slice 79: accepts a complete production environment", () => {
+  it("accepts a complete production environment", () => {
     const env = parseStorefrontEnv(productionValues(), "run")
 
     expect(env.phase).toBe("run")
     if (env.phase !== "run") return
     expect(env.appEnv).toBe("production")
     expect(env.server.medusaBackendUrl).toBe("http://backend:9000")
-    // @ts-expect-error slice 79: the public values have no beacon token yet
     expect(env.public.cfBeaconToken).toBe("0123456789abcdef0123456789abcdef")
   })
 
-  it.skip("slice 79: rejects the development values of .env.example wholesale", () => {
+  it("rejects the development values of .env.example wholesale", () => {
     const message = refusal(developmentValues({ APP_ENV: "production", NODE_ENV: "production" }))
 
     expect(message).toContain("NEXT_PUBLIC_SITE_URL")
@@ -232,7 +231,7 @@ describe("parseStorefrontEnv in the run phase, production", () => {
     expect(message).toContain("SENTRY_DSN")
   })
 
-  it.skip("slice 79: rejects HTTP and local public URLs", () => {
+  it("rejects HTTP and local public URLs", () => {
     expect(
       refusal(productionValues({ NEXT_PUBLIC_SITE_URL: "http://www.artisankatha.com" }))
     ).toContain("NEXT_PUBLIC_SITE_URL")
