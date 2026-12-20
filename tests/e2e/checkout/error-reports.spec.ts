@@ -83,8 +83,9 @@ test("a payment the backend can't finish reaches Sentry with its attempt, while 
   })
   expect(report!.exception?.values?.at(-1)?.value).toBe("Razorpay is unavailable (orderPayments)")
   expectNothingPersonal(report!, [email, mobile, "12 Lake Road"])
-  // The line that gave up, though the failure crossed two workflows on its way.
-  expect(filesOf(report!).some((file) => file.endsWith("modules/razorpay/client.ts"))).toBe(true)
+  // The store's own line that called Razorpay, though the failure crossed two workflows on its way.
+  // The provider passes Razorpay's failure on as Medusa's error, so the stack starts there.
+  expect(filesOf(report!)).toContainEqual(expect.stringMatching(/modules\/razorpay\/service\.ts$/))
   await outage("up")
 })
 
