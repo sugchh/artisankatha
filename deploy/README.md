@@ -90,7 +90,7 @@ docker compose exec -T postgres dropdb -U artisankatha --if-exists artisankatha_
 | Amazon › IAM › that user                              | An access key.                                                                                                                                                                                                                                         |
 | HetrixTools                                           | A cron job monitor "ArtisanKatha backups": schedule `30 2 * * *` in Asia/Kolkata, with 60 minutes of grace.                                                                                                                                            |
 
-`settings.sh` asks for the two keys and the monitor's address at the next deploy. Your development accounts have the same, with one day in place of every number of days, as `store-dev-backups` and `artisankatha-dev-backups-mumbai`. Their names and keys go into `deploy/.env` (`.env.example`), and the Mac's store is then backed up with:
+`settings.sh` asks for the two keys and the monitor's address at the next deploy. Your development accounts have the same, with one day in place of every number of days, as `store-dev-backups` and `artisankatha-dev-backups-mumbai`. Their names and keys go into `deploy/.env` (`.env.example`), and the Mac's store is then backed up with this, in a terminal where `IMAGE_TAG` is the commit that store runs (`docker ps` shows it):
 
 ```sh
 (cd deploy && COMPOSE_FILE=compose.prod.yml:compose.mac.yml bash backup/backup.sh)
