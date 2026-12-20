@@ -1,0 +1,4 @@
+# The public halves of the two keys that open a dump (ADR 0149). Either one is enough. The private
+# halves are the operator's, in two different places, and never on the server.
+age1qvy8g5q0kama4zsmm9rgdludf75hs4r6y7t0a9trc82675xq4gwqztysah
+age1nqn2z5knyk82cd4k692wygvzet9agsl8a98n20c7xay6jrcj7q5qxfll3z

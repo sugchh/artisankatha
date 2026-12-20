@@ -1,0 +1,77 @@
+# The second provider's side of the backups (ADR 0149), for AWS CloudFormation in Mumbai
+# (ap-south-1): the bucket, and the one user whose key the server holds. README.md has the clicks.
+#
+# Object Lock in compliance mode: for LockDays, nobody can delete a file or shorten its time, the
+# account's owner and AWS included. So production's 30 days is also the longest a mistake can last.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: The store's backups in Mumbai, and a key that can only add to them
+
+Parameters:
+  BucketName:
+    Type: String
+  LockDays:
+    Type: Number
+    Default: 30
+    MinValue: 1
+    MaxValue: 30
+
+Resources:
+  Bucket:
+    Type: AWS::S3::Bucket
+    # Deleting the stack leaves the backups.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Ref BucketName
+      ObjectLockEnabled: true
+      ObjectLockConfiguration:
+        ObjectLockEnabled: Enabled
+        Rule:
+          DefaultRetention:
+            Mode: COMPLIANCE
+            Days: !Ref LockDays
+      # A file put under a name that exists becomes a new version, and the old one stays.
+      VersioningConfiguration:
+        Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: each dump goes when its lock ends
+            Status: Enabled
+            Prefix: dumps/
+            ExpirationInDays: !Ref LockDays
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 1
+          # Seven years, then one more as an older version: 2,922 days. If a stolen key puts a file
+          # over one, that year is the time to notice. The photographs have no rule: a copy stays
+          # until you delete it.
+          - Id: each month's first dump stays eight years
+            Status: Enabled
+            Prefix: monthly/
+            ExpirationInDays: 2557
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 365
+          - Id: an upload that stopped halfway goes
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
+  Server:
+    Type: AWS::IAM::User
+    Properties:
+      UserName: !Sub "${BucketName}-add"
+      Policies:
+        - PolicyName: add-and-list
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub "${Bucket.Arn}/*"
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt Bucket.Arn
