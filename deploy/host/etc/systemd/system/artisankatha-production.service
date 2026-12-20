@@ -1,0 +1,22 @@
+# Starts the store with the server, and stops it in order before the server or Docker stops (ADR
+# 0148). Docker alone would start the five containers at once, before Postgres answers. The store
+# comes back as the commit its .env names, and a start never migrates the database. switch.sh turns
+# this on at the first deploy.
+[Unit]
+Description=The store: the Compose project in /srv/artisankatha/production
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=deploy
+WorkingDirectory=/srv/artisankatha/production
+ExecStart=/usr/bin/docker compose up -d --wait
+ExecStop=/usr/bin/docker compose stop
+TimeoutStartSec=600
+TimeoutStopSec=180
+
+[Install]
+WantedBy=multi-user.target

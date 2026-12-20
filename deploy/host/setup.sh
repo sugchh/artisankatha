@@ -84,6 +84,9 @@ fi
 install -d -m 755 /srv/artisankatha
 install -d -m 750 -o deploy -g deploy /srv/artisankatha/production
 
+step "The store's service, which the first deploy turns on"
+if put etc/systemd/system/artisankatha-production.service; then systemctl daemon-reload; fi
+
 step "The firewall: SSH in, everything out"
 ufw default deny incoming
 ufw default allow outgoing

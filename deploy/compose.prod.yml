@@ -1,11 +1,11 @@
 # The production project (ADR 0146): everything the VPS runs, as one Compose project, from a
-# folder that holds a copy of this file, the Caddyfile and one .env (mode 600, never in git). The
-# .env holds IMAGE_TAG (the git SHA to run), APP_ENV, and the secrets and outside keys below,
-# each passed only to the service that reads it; .env.example beside this file lists them and says
-# where each comes from. The file requires nothing but IMAGE_TAG and sets no default: each app
-# refuses to start and names every value it misses, Redis refuses to start without its password,
-# and Postgres to set up an empty volume without its own. The two passwords are written into the
-# addresses below, so they are hex (openssl rand -hex 32).
+# folder that holds a copy of this file, the Caddyfile and one .env (mode 600, never in git), which
+# settings.sh writes there (ADR 0148). The .env holds IMAGE_TAG (the git SHA to run), APP_ENV, and
+# the secrets and outside keys below, each passed only to the service that reads it; .env.example
+# beside this file lists them and says where each comes from. The file requires nothing but IMAGE_TAG
+# and sets no default: each app refuses to start and names every value it misses, Redis refuses to
+# start without its password, and Postgres to set up an empty volume without its own. The two
+# passwords are written into the addresses below, so they are hex (openssl rand -hex 32).
 #
 # The public hostnames are written here, not in the .env, so a change to them is a reviewed commit.
 # Only Caddy publishes a port, on the host's loopback. `docker compose up -d` never migrates:
@@ -149,12 +149,14 @@ services:
       start_period: 120s
 
   # The migrations: the backend image running `medusa db:migrate` once, its exit code the
-  # caller's to check. The profile keeps `up` from ever starting it, so a start never migrates.
+  # caller's to check. The profile keeps `up` from ever starting it, so a start never migrates. It
+  # makes a new module link's table and never deletes one: with no terminal to ask, Medusa would stop
+  # on a link this commit doesn't have, as when going back over the commit that added it (ADR 0148).
   migrate:
     <<: [*service, *backend]
     profiles: [migrate]
     restart: "no"
-    command: ["npx", "--no-install", "medusa", "db:migrate"]
+    command: ["npx", "--no-install", "medusa", "db:migrate", "--execute-safe-links"]
     healthcheck:
       disable: true
 
@@ -182,9 +184,8 @@ services:
   caddy:
     <<: *service
     # The edge, with the Caddyfile beside this file, published only on the host's loopback. Pinned
-    # like Postgres (Caddy 2.11.9). The deploy copies a new Caddyfile over the old one in place,
-    # keeping the inode the single-file mount follows, then `caddy reload` reads it through the
-    # admin endpoint on the container's own loopback.
+    # like Postgres (Caddy 2.11.9). Each deploy checks the new Caddyfile, then starts a new Caddy,
+    # which reads it (switch.sh, ADR 0148).
     image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     environment:
       STOREFRONT_HOST: artisankatha.com

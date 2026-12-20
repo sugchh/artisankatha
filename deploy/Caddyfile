@@ -9,7 +9,7 @@
 {
 	auto_https off
 	# The admin endpoint stays at its default, localhost:2019 inside the container, which nothing
-	# outside it reaches. `caddy reload` goes through it.
+	# outside it reaches.
 	http_port 8080
 	servers {
 		# Cloudflare's connection reaches Caddy from a private address, the host's side of the
@@ -69,9 +69,11 @@
 
 # The API and Admin hosts' own response headers, as the storefront sends its own (ADR 0105): https
 # only, never sniffed or framed, and no Referer, so an Admin invite's token in the address goes
-# nowhere.
+# nowhere. Deferred, so each takes the place of the backend's own: Medusa sends nosniff too, and two
+# of one header is a mistake.
 (security_headers) {
 	header {
+		defer
 		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY

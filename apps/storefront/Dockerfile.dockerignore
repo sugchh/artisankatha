@@ -20,6 +20,7 @@ docs
 *.md
 **/AGENTS.md
 **/CLAUDE.md
+**/.DS_Store
 
 # Installed and built output: the image installs and builds its own
 **/node_modules
