@@ -21,6 +21,7 @@ import { checkoutAddress } from "../helpers/address"
 import { catalogFixture, createPiece, type CatalogFixture } from "../helpers/catalog"
 import { standInRazorpay } from "../helpers/razorpay"
 import { holdReconciler } from "../helpers/reconciler"
+import { recordSentry } from "../helpers/sentry"
 import { eventually, sentWith } from "../helpers/ses"
 import { courierCacheKeysOf, standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, clientIp, shopper } from "../helpers/shopper"
@@ -43,10 +44,9 @@ jest.setTimeout(300_000)
 // checkout module's. A shopper's own session says whose cart it is (ADR 0098): every bag is an
 // account's, and every call about it carries the account's token. The start's body carries the
 // total the page shows. The refund email comes through the fake SES (ADR 0127), beside the
-// account's own code email, so the suite reads the refund's template alone. A failure is a log
-// line with the attempt's id until Sentry's lesson (slice 79), so the cases about a settle that
-// failed and a refund Razorpay refused read the log instead. The order email is read the same way,
-// by its template (ADR 0139).
+// account's own code email, so the suite reads the refund's template alone. A failure's log line is
+// read beside Sentry's report of it (ADR 0150). The order email is read the same way as the
+// refund's, by its template (ADR 0139).
 // The HTTP tests never run the job on its schedule (setup.js), so the suite holds the job's lock
 // only in the case about the lock.
 
@@ -75,6 +75,7 @@ medusaIntegrationTestRunner({
       let offset = 0
       let restoreClock: () => void = () => {}
       let errors: jest.SpyInstance
+      let sentry: ReturnType<typeof recordSentry>
 
       const advance = (ms: number) => {
         offset += ms
@@ -85,6 +86,7 @@ medusaIntegrationTestRunner({
         checkout = container.resolve<CheckoutModuleService>(CHECKOUT_MODULE)
         restoreClock = overrideClock(() => new Date(Date.now() + offset))
         errors = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), "error")
+        sentry = recordSentry()
         await redisClient().del(...courierCacheKeysOf(KOLKATA))
         const { publishableKey } = await setupStore(container)
         headers = { "x-publishable-api-key": String(publishableKey) }
@@ -105,6 +107,7 @@ medusaIntegrationTestRunner({
       afterAll(async () => {
         restoreClock()
         errors.mockRestore()
+        await sentry.close()
       })
 
       const oneOfAKind = (suffix: string, price = 1499) =>
@@ -383,7 +386,7 @@ medusaIntegrationTestRunner({
         expect(await row(attempt.id)).toMatchObject({ status: "expired", end_reason: "abandoned" })
       })
 
-      it("logs a settle failure with the attempt id, and the next tier completes it once Razorpay is back", async () => {
+      it("raises a settle failure in Sentry with the attempt id, and the next tier completes it once Razorpay is back", async () => {
         const { cartId, attempt, orderId } = await pressedPay("settle-failure")
         pay(orderId)
         // Razorpay goes down after settle has seen the payment, before
@@ -396,8 +399,12 @@ medusaIntegrationTestRunner({
         expect(failed).toMatchObject({ status: "settling", order_id: null })
         expect(failed.last_error).toBe("Razorpay is unavailable (orderPayments)")
         expect(await ordersOf(cartId)).toEqual([])
-        // Sentry's report of it comes with slice 79.
-        expect(logged(attempt.id)).toEqual([`settle_failed attempt_id=${attempt.id}`])
+        expect(await sentry.reported(attempt.id)).toEqual([
+          { label: "settle_failed", value: "Razorpay is unavailable (orderPayments)" },
+        ])
+        expect(logged(attempt.id)).toEqual([
+          `settle_failed attempt_id=${attempt.id} cause=Razorpay is unavailable (orderPayments)`,
+        ])
 
         // Still down: the next tier finds nothing to complete and keeps the attempt.
         advance(3 * MINUTE_MS)
@@ -412,7 +419,7 @@ medusaIntegrationTestRunner({
         expect(await ordersOf(cartId)).toHaveLength(1)
       })
 
-      it("logs a refused refund with the attempt id, never retries it, and refund-attempt re-drives it under the same receipt", async () => {
+      it("raises a refused refund in Sentry, never retries it, and refund-attempt re-drives it under the same receipt", async () => {
         const { cartId, email, attempt, orderId } = await pressedPay("refund-refused")
         pay(orderId)
         razorpay.refundMode(orderId, "refused")
@@ -426,7 +433,10 @@ medusaIntegrationTestRunner({
           refund_id: null,
           last_error: "attempt_superseded",
         })
-        // Sentry's report of it, with Razorpay's words, comes with slice 79.
+        // Razorpay's own words go to Sentry alone.
+        expect(await sentry.reported(attempt.id)).toEqual([
+          { label: "refund_failed", value: expect.stringMatching(/Razorpay refused the request/) },
+        ])
         expect(logged(attempt.id)).toEqual([
           `refund_failed attempt_id=${attempt.id} cause=razorpay_refused`,
         ])
@@ -524,7 +534,7 @@ medusaIntegrationTestRunner({
         await eventually(async () => (await refundEmails(email)).length === 1)
       })
 
-      it("never refunds a payment whose attempt became an order, and logs refund_blocked", async () => {
+      it("never refunds a payment whose attempt became an order, and reports refund_blocked", async () => {
         const { attempt, orderId } = await pressedPay("refund-blocked")
         const { payments } = pay(orderId)
         advance(3 * MINUTE_MS)
@@ -545,7 +555,9 @@ medusaIntegrationTestRunner({
         ])
         expect(await row(attempt.id)).toMatchObject({ status: "refund_pending", refund_id: null })
         expect(razorpay.refundsOf(orderId)).toEqual([])
-        expect(logged(attempt.id)).toEqual([`refund_blocked attempt_id=${attempt.id}`])
+        const why = "the attempt's order exists"
+        expect(logged(attempt.id)).toEqual([`refund_blocked attempt_id=${attempt.id} cause=${why}`])
+        expect(await sentry.reported(attempt.id)).toEqual([{ label: "refund_blocked", value: why }])
       })
 
       it("gives up nothing on a visit whose settle failed, and writes only the visit's time", async () => {
@@ -564,7 +576,12 @@ medusaIntegrationTestRunner({
         const visitedRow = await row(attempt.id)
         expect(visitedRow).toMatchObject({ status: "active", end_reason: null })
         expect(visitedRow.last_reconciled_at).not.toBeNull()
-        expect(logged(attempt.id)).toEqual([`reconcile_failed attempt_id=${attempt.id}`])
+        expect(logged(attempt.id)).toEqual([
+          expect.stringMatching(new RegExp(`^reconcile_failed attempt_id=${attempt.id} cause=`)),
+        ])
+        expect(await sentry.reported(attempt.id)).toEqual([
+          { label: "reconcile_failed", value: expect.stringMatching(/acquire lock/) },
+        ])
       })
     })
   },

@@ -262,7 +262,7 @@ describe("parseBackendEnv in the build phase", () => {
 })
 
 describe("parseBackendEnv in the run phase, development", () => {
-  it.skip("slice 79: accepts the values of .env.example, so a fresh clone boots", () => {
+  it("accepts the values of .env.example, so a fresh clone boots", () => {
     const config = parseBackendEnv(developmentValues(), "run")
 
     expect(config.phase).toBe("run")
@@ -276,18 +276,12 @@ describe("parseBackendEnv in the run phase, development", () => {
     expect(config.storeCors).toBe(exampleValues.STORE_CORS)
     expect(config.storefrontInternalUrl).toBe(exampleValues.STOREFRONT_INTERNAL_URL)
     expect(config.s3).toBeUndefined()
-    expect(config.razorpay).toMatchObject({
-      keyId: exampleValues.RAZORPAY_KEY_ID,
-      apiBaseUrl: exampleValues.RAZORPAY_API_BASE_URL,
-    })
-    expect(config.shiprocket).toMatchObject({ apiBaseUrl: exampleValues.SHIPROCKET_API_BASE_URL })
-    // ADR 0127: no mock stands in for SES, and .env.example holds no SES key.
+    // No fake stands in for an outside service here, and .env.example holds no key of one (ADR
+    // 0118, ADR 0127), where the old example sent each of these to its fake.
+    expect(config.razorpay).toBeUndefined()
+    expect(config.shiprocket).toBeUndefined()
     expect(config.email).toBeUndefined()
-    expect(config.google).toEqual({
-      clientId: exampleValues.GOOGLE_CLIENT_ID,
-      clientSecret: exampleValues.GOOGLE_CLIENT_SECRET,
-    })
-    // @ts-expect-error slice 79: the config has no Sentry DSN yet
+    expect(config.google).toBeUndefined()
     expect(config.sentryDsn).toBeUndefined()
     expect(Object.isFrozen(config)).toBe(true)
   })
@@ -455,14 +449,12 @@ describe("parseBackendEnv in the run phase, development", () => {
     )
   })
 
-  it.skip("slice 79: carries the image's git SHA as the release Sentry reports, and none outside an image", () => {
+  it("carries the image's git SHA as the release Sentry reports, and none outside an image", () => {
     const sha = "1ad7ef9c3a7819ce159f8b3281d04e1ba0dbd439"
     const inImage = parseBackendEnv(developmentValues({ GIT_SHA: sha }), "run")
     const outside = parseBackendEnv(developmentValues(), "run")
 
-    // @ts-expect-error slice 79: the config has no release yet
     expect(inImage.phase === "run" && inImage.release).toBe(sha)
-    // @ts-expect-error slice 79: the config has no release yet
     expect(outside.phase === "run" && outside.release).toBeUndefined()
     expect(refusal(developmentValues({ GIT_SHA: "1ad7ef9" }))).toContain("GIT_SHA")
   })
@@ -492,7 +484,7 @@ describe("parseBackendEnv in the run phase, production", () => {
     expect(refusal(productionValues(none))).toContain("required in production")
   })
 
-  it.skip("slice 79: accepts a complete production environment", () => {
+  it("accepts a complete production environment", () => {
     const config = parseBackendEnv(productionValues(), "run")
 
     expect(config.phase).toBe("run")
@@ -515,7 +507,6 @@ describe("parseBackendEnv in the run phase, production", () => {
     })
     // ADR 0127: no mock stands in for SES, so production carries the group itself.
     expect(config.email).toMatchObject({ region: "ap-south-1", apiBaseUrl: undefined })
-    // @ts-expect-error slice 79: the config has no Sentry DSN yet
     expect(config.sentryDsn).toBe("https://examplePublicKey@o0.ingest.sentry.io/0")
   })
 
@@ -594,7 +585,7 @@ describe("parseBackendEnv in the run phase, production", () => {
     }
   })
 
-  it.skip("slice 79: requires the media, courier and email groups and the error reporting DSN", () => {
+  it("requires the media, courier and email groups and the error reporting DSN", () => {
     expect(refusal(productionValues({ S3_ENDPOINT: undefined }))).toContain("S3_ENDPOINT")
     expect(refusal(productionValues({ SHIPROCKET_EMAIL: undefined }))).toContain("SHIPROCKET_EMAIL")
     expect(refusal(productionValues({ SES_ACCESS_KEY_ID: undefined }))).toContain(

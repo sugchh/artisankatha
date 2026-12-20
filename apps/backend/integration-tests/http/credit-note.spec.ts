@@ -47,6 +47,7 @@ import {
   type OrderPlacer,
 } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
+import { recordSentry } from "../helpers/sentry"
 import { eventually, sentWith } from "../helpers/ses"
 import { courierScan, standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder } from "../helpers/shopper"
@@ -72,9 +73,9 @@ jest.setTimeout(600_000)
 // In this store (ADR 0144): each order is placed by an account of its own, as each of the old
 // store's orders had an email of its own, and its emails are read from the fake SES by their
 // template, sent to the account's email (ADR 0139). Razorpay's stand-in takes the online refunds,
-// and the courier's scans come from the fake Shiprocket. A correction that fails is the error log
-// line `tax_correction_failed` until Sentry (lesson 136), read from the container's logger. Cases
-// of the store's own cover that line, a piece received damaged, an order cancelled after a refund's
+// and the courier's scans come from the fake Shiprocket. A correction that fails is read from the
+// container's logger, as the line `tax_correction_failed`, and from Sentry (ADR 0150). Cases of the
+// store's own cover that line, a piece received damaged, an order cancelled after a refund's
 // note, the tax-corrections script after a failure, and Order operations' list of notes.
 
 const KOLKATA = "700029"
@@ -115,6 +116,7 @@ medusaIntegrationTestRunner({
       let fixture: CatalogFixture
       let place: OrderPlacer
       let errors: jest.SpyInstance
+      let sentry: ReturnType<typeof recordSentry>
       let pieces = 0
 
       /** A piece of its own for each order, at the price given. */
@@ -324,6 +326,7 @@ medusaIntegrationTestRunner({
         invoicing = container.resolve<InvoicingModuleService>(INVOICING_MODULE)
         logistics = container.resolve<LogisticsModuleService>(LOGISTICS_MODULE)
         errors = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), "error")
+        sentry = recordSentry()
         const { publishableKey } = await runSetupStore(container, { appEnv: "test", check: false })
         admin = await signInOperator(container, api)
         const { data: regions } = await container
@@ -339,8 +342,9 @@ medusaIntegrationTestRunner({
         rtoReasonId = reasons[0]!.id
       })
 
-      afterAll(() => {
+      afterAll(async () => {
         errors.mockRestore()
+        await sentry.close()
       })
 
       it("issues exactly one credit note for a refund, reason refund, however often its event is handled", async () => {
@@ -815,8 +819,7 @@ medusaIntegrationTestRunner({
       })
 
       // The store's own case (ADR 0144): a correction that fails is the error log line with the
-      // order, the correction and the error's own words, until Sentry (lesson 136), and nothing is
-      // written for it.
+      // order, the correction and the error's own words, and nothing is written for it.
       it("logs a correction that fails as tax_correction_failed with the order, the correction and why, and issues nothing for it", async () => {
         const { order_id: orderId } = await placedPrepaid([{ piece: await piece() }], KOLKATA)
         await issueInvoiceWorkflow(container).run({ input: { order_id: orderId } })
@@ -906,6 +909,13 @@ medusaIntegrationTestRunner({
         }
         expect(correctionFailures(orderId)).toEqual([
           `tax_correction_failed order_id=${orderId} correction=credit_note cause=DriverException 57014`,
+        ])
+        // The query holds the buyer's name, which reaches neither the log nor Sentry (ADR 0150).
+        expect(await sentry.reported(orderId, "order_id")).toEqual([
+          {
+            label: "tax_correction_failed",
+            value: "[query] - canceling statement due to statement timeout",
+          },
         ])
         expect(await documentsOf(orderId, "credit_note")).toEqual([])
 

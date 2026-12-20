@@ -21,6 +21,7 @@ import {
 } from "../helpers/catalog"
 import { capturedOnDelivery, orderPlacer, shipOrder, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
+import { recordSentry } from "../helpers/sentry"
 import { eventually, orderLinkTokenIn, sentWith } from "../helpers/ses"
 import { courierScan, standInShiprocket, type CourierEventSent } from "../helpers/shiprocket"
 import { accountHolder } from "../helpers/shopper"
@@ -48,9 +49,8 @@ jest.setTimeout(600_000)
 // In this store (ADR 0143): each order is placed by an account of its own, as each of the old
 // store's orders had an email of its own, and its buyer follows the parcel on the account's order
 // page. The order link's cases open the order's view and its invoice through the emailed link's
-// token, minted here as the emails mint it (ADR 0145). A failed event is the route's error log line
-// until Sentry (lesson 136), read from the container's logger, and the shipped email is read from
-// the fake SES, sent to the account's email (ADR 0139), with the order's link in it.
+// token, minted here as the emails mint it (ADR 0145). A failed event is read from the container's
+// logger and from Sentry (ADR 0150), and the shipped email from the fake SES, sent to the account's email (ADR 0139), with the order's link in it.
 
 const KOLKATA = "700029"
 if (config.phase !== "run") throw new Error("the HTTP tests run with the run phase's settings")
@@ -73,6 +73,7 @@ medusaIntegrationTestRunner({
       let placer: OrderPlacer
       let storefront: Record<string, string>
       let errors: jest.SpyInstance
+      let sentry: ReturnType<typeof recordSentry>
       let pieces = 0
       /** The token header of the account that placed each order. */
       const buyers = new Map<string, Record<string, string>>()
@@ -204,7 +205,7 @@ medusaIntegrationTestRunner({
       const failures = (awb: string | null) =>
         errors.mock.calls
           .map(([line]) => String(line))
-          .filter((line) => line.startsWith(`courier_event_failed awb=${awb} `))
+          .filter((line) => line.startsWith(`courier_event_failed awb=${awb ?? "none"} `))
 
       /** Posts a webhook body as Shiprocket does, with the token unless another is given. */
       const deliver = (body: unknown, apiKey: string | null = token()) =>
@@ -225,6 +226,7 @@ medusaIntegrationTestRunner({
         container = getContainer()
         logistics = container.resolve<LogisticsModuleService>(LOGISTICS_MODULE)
         errors = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), "error")
+        sentry = recordSentry()
         const { publishableKey } = await runSetupStore(container, { appEnv: "test", check: false })
         admin = await signInOperator(container, api)
         const { data: regions } = await container
@@ -235,8 +237,9 @@ medusaIntegrationTestRunner({
         fixture = await catalogFixture(container)
       })
 
-      afterAll(() => {
+      afterAll(async () => {
         errors.mockRestore()
+        await sentry.close()
       })
 
       it("moves the order to shipped once on Picked up, keeping the AWB and tracking link; Shipped after it and a repeated label change nothing more", async () => {
@@ -296,7 +299,7 @@ medusaIntegrationTestRunner({
         expect(failures(awb)).toEqual([])
       })
 
-      it("does not deliver on a Delivered the tracking read does not confirm: the event is logged with its AWB and label, and still answered 200", async () => {
+      it("does not deliver on a Delivered the tracking read does not confirm: the event is logged and reported to Sentry with its AWB and label, and still answered 200", async () => {
         const { orderId, awb } = await shippedOrder()
         const picked = await scanned(awb, "PICKED UP")
 
@@ -312,7 +315,14 @@ medusaIntegrationTestRunner({
         expect(after.shipment?.last_status?.label).toBe("PICKED UP")
         expect(await codPayments(orderId)).toEqual([{ captured: false }])
         expect(failures(awb)).toEqual([
-          `courier_event_failed awb=${awb} label=DELIVERED cause=Shiprocket's tracking does not confirm DELIVERED for AWB ${awb}: it reads Picked Up`,
+          `courier_event_failed awb=${awb} courier_status=DELIVERED cause=Shiprocket's tracking does not confirm DELIVERED for AWB ${awb}: it reads Picked Up`,
+        ])
+        expect(await sentry.reported(awb, "awb")).toEqual([
+          {
+            label: "courier_event_failed",
+            courier_status: "DELIVERED",
+            value: `Shiprocket's tracking does not confirm DELIVERED for AWB ${awb}: it reads Picked Up`,
+          },
         ])
 
         // The courier's own Delivered, which the tracking read confirms, covers it.
@@ -322,7 +332,7 @@ medusaIntegrationTestRunner({
         await eventually(async () => (await codPayments(orderId))[0]?.captured === true)
       })
 
-      it("answers 200 and logs an event that has no fulfilment to move, and marks the shipment Shiprocket cancelled", async () => {
+      it("answers 200 and reports an event that has no fulfilment to move, and marks the shipment Shiprocket cancelled", async () => {
         const { orderId, awb } = await shippedOrder()
         const [row] = await logistics.listShipments({ order_id: orderId })
         const cancelled = await api.post(
@@ -335,7 +345,14 @@ medusaIntegrationTestRunner({
         // A pickup scanned after the operator cancelled the fulfilment.
         await scanned(awb, "PICKED UP")
         expect(failures(awb)).toEqual([
-          `courier_event_failed awb=${awb} label=PICKED UP cause=Shiprocket reports PICKED UP for AWB ${awb}, whose shipment ${row!.sr_order_ref} has no live fulfilment to move`,
+          `courier_event_failed awb=${awb} courier_status=PICKED UP cause=Shiprocket reports PICKED UP for AWB ${awb}, whose shipment ${row!.sr_order_ref} has no live fulfilment to move`,
+        ])
+        expect(await sentry.reported(awb, "awb")).toEqual([
+          {
+            label: "courier_event_failed",
+            courier_status: "PICKED UP",
+            value: `Shiprocket reports PICKED UP for AWB ${awb}, whose shipment ${row!.sr_order_ref} has no live fulfilment to move`,
+          },
         ])
         expect((await logistics.listShipments({ order_id: orderId }))[0]).toMatchObject({
           stage: "label_ready",
@@ -413,7 +430,7 @@ medusaIntegrationTestRunner({
         expect(await logistics.listShipments({ order_id: orderId })).toHaveLength(1)
       })
 
-      it("changes nothing for an AWB the store never booked and logs nothing, and refuses a call without the webhook token", async () => {
+      it("changes nothing for an AWB the store never booked and reports nothing, and refuses a call without the webhook token", async () => {
         const { orderId, awb } = await shippedOrder()
         const picked = await courierScan(awb, "PICKED UP")
         expect((await deliver(picked, null)).status).toBe(401)
@@ -423,11 +440,19 @@ medusaIntegrationTestRunner({
         const stranger = "799999999999"
         expect((await deliver({ ...picked, awb: stranger })).status).toBe(200)
         expect(failures(stranger)).toEqual([])
+        expect(await sentry.reported(stranger, "awb")).toEqual([])
 
         // An event that names no parcel, such as a test of the webhook URL.
         expect((await deliver({})).status).toBe(200)
         expect(failures(null)).toEqual([
-          "courier_event_failed awb=null label=null cause=The courier event names no AWB",
+          "courier_event_failed awb=none courier_status=none cause=The courier event names no AWB",
+        ])
+        expect(await sentry.reported("none", "awb")).toEqual([
+          {
+            label: "courier_event_failed",
+            courier_status: "none",
+            value: "The courier event names no AWB",
+          },
         ])
       })
 
