@@ -42,7 +42,7 @@ Each rule has a command, and a pull request fails when the command does.
 | A commit subject has one of the six types          | `.githooks/commit-msg`           | each commit, on the owner's Mac   |
 | No `.env` file or key-shaped line in a commit      | `.githooks/pre-commit`           | each commit, on the owner's Mac   |
 | The hooks pass their tests, and git can run them   | `npm test` in the root           | `npm run check`                   |
-| No push to `main`, and a pushed branch is checked  | `.githooks/pre-push`             | each push, on the owner's Mac     |
+| No push to `main`                                  | `.githooks/pre-push`             | each push, on the owner's Mac     |
 | No high or critical advisory without an exception  | `node scripts/check-audit.mjs`   | the workflow, before any `npm ci` |
 | No dependency's install script runs unless allowed | `strict-allow-scripts=true`      | every `npm ci` and `npm install`  |
 | npm picks only versions at least 7 days old        | `min-release-age=7` in `.npmrc`  | every `npm install`               |

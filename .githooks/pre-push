@@ -1,14 +1,12 @@
 #!/bin/sh
 # Refuses a push that updates or deletes main, master or develop, before any
 # check: main changes only through a pull request (ADR 0013). Each v* tag
-# pushed, a release, passes the release-tag check (ADR 0106) and never
-# check:clean, so a tag that names no release is refused before it leaves.
-# Each other branch pushed passes npm run check:clean, the check from a fresh
-# clone, so a push that would fail on GitHub stops here. The tags go first,
-# the quick check before the slow one. --no-verify skips it all.
+# pushed, a release, passes the release-tag check (ADR 0106), so a tag that
+# names no release is refused before it leaves. Every other branch goes with
+# no check, and GitHub checks its pull request (ADR 0152). --no-verify skips
+# it all.
 set -eu
 
-heads=
 tags=
 while read -r _local_ref local_sha remote_ref _remote_sha; do
   case "$remote_ref" in
@@ -17,10 +15,9 @@ while read -r _local_ref local_sha remote_ref _remote_sha; do
       exit 1
       ;;
   esac
-  # A deleted branch or tag comes with an object name of zeros: nothing to check.
+  # A deleted tag comes with an object name of zeros: nothing to check.
   case "$local_sha" in *[!0]*) ;; *) continue ;; esac
   case "$remote_ref" in
-    refs/heads/*) heads="$heads $local_sha" ;;
     # A ref name holds no colon, so one separates the tag from its object.
     refs/tags/v*) tags="$tags ${remote_ref#refs/tags/}:$local_sha" ;;
   esac
@@ -29,9 +26,4 @@ done
 for entry in $tags; do
   echo "pre-push: the release-tag check of ${entry%:*} (git push --no-verify skips it)"
   sh scripts/check-release-tag.sh "${entry%:*}" "${entry##*:}"
-done
-
-for sha in $heads; do
-  echo "pre-push: npm run check:clean $sha (git push --no-verify skips it)"
-  npm run check:clean -- "$sha"
 done
