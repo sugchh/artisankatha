@@ -48,9 +48,9 @@ step "Every update Ubuntu has (minutes the first time)"
 packages update
 packages full-upgrade
 
-step "Docker and cloudflared, from their own repositories (a minute the first time)"
+step "Docker and cloudflared, from their own repositories, and what a backup needs (a minute the first time)"
 # needrestart restarts a service after an update replaces its program. cloudflared's package doesn't.
-packages install ca-certificates curl ufw unattended-upgrades needrestart chrony
+packages install ca-certificates curl ufw unattended-upgrades needrestart chrony age rclone
 install -d -m 755 /etc/apt/keyrings
 curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
 curl -fsSL https://pkg.cloudflare.com/cloudflare-public-v2.gpg -o /etc/apt/keyrings/cloudflare.gpg
@@ -84,8 +84,12 @@ fi
 install -d -m 755 /srv/artisankatha
 install -d -m 750 -o deploy -g deploy /srv/artisankatha/production
 
-step "The store's service, which the first deploy turns on"
-if put etc/systemd/system/artisankatha-production.service; then systemctl daemon-reload; fi
+step "The store's service and its nightly backup, which the first deploy turns on"
+put etc/systemd/system/artisankatha-production.service || true
+put etc/systemd/system/artisankatha-backup.service || true
+put etc/systemd/system/artisankatha-backup.timer || true
+systemctl daemon-reload
+systemctl try-restart artisankatha-backup.timer
 
 step "The firewall: SSH in, everything out"
 ufw default deny incoming

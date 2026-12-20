@@ -48,7 +48,7 @@ image storefront linux/amd64 $(sed -n 's/^NEXT_PUBLIC_/--build-arg=&/p' deploy/b
 
 step "The server"
 ssh artisankatha mkdir -p store
-scp -q deploy/compose.prod.yml deploy/Caddyfile deploy/settings.sh deploy/switch.sh artisankatha:store/
+scp -q -r deploy/compose.prod.yml deploy/Caddyfile deploy/settings.sh deploy/switch.sh deploy/backup artisankatha:store/
 ssh -t artisankatha sudo bash store/switch.sh "$sha"
 
 step "The store, from outside"
