@@ -5,7 +5,7 @@
 # (apps/storefront/.env.local, apps/backend/.medusa/types, the Turborepo
 # cache) can make the check pass here and fail there, and on the Node version
 # of .nvmrc, the one ci.yml installs. The clone holds committed work only:
-# commit first. The pre-push hook runs it for every branch pushed (ADR 0013).
+# commit first. The owner runs it by hand; no hook runs it (ADR 0152).
 set -eu
 # git exports GIT_DIR to a hook, and in a linked worktree it is that
 # worktree's absolute git dir: inherited, it would make the clone's checkout

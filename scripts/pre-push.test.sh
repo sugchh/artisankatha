@@ -1,13 +1,13 @@
 #!/bin/sh
 # npm run test:scripts: proves the pre-push hook refuses a push that updates
 # or deletes main, master or develop before it checks anything, however the
-# push was written, runs check:clean for every other branch head pushed
-# (ADR 0013), and runs the release-tag check for every v* tag, never
-# check:clean, stopping the push when the check refuses the tag (ADR 0106).
-# Each case feeds the hook the lines git writes to its stdin, from a
-# directory standing for the repository's root; a stub npm on PATH and a stub
-# tag check in that directory's scripts/ record the hook's calls, so no check
-# runs. The old cases that run the real tag check with the release preflight
+# push was written (ADR 0013), lets every other branch through with no check
+# (ADR 0152), and runs the release-tag check for every v* tag, stopping the
+# push when the check refuses the tag (ADR 0106). Each case feeds the hook
+# the lines git writes to its stdin, from a directory standing for the
+# repository's root; a stub npm on PATH and a stub tag check in that
+# directory's scripts/ record the hook's calls, so no check runs, and a call
+# to npm shows up. The old cases that run the real tag check with the release preflight
 # wait for slice 83, the release workflow: search for "slice 83:".
 set -eu
 # The fixture's own git commands must not follow an inherited GIT_DIR.
@@ -63,27 +63,28 @@ refuses "(delete) $zero refs/heads/develop $sha"
 # A protected ref anywhere in the push refuses the whole push.
 refuses "refs/heads/feature/x $sha refs/heads/feature/x $zero" "HEAD $sha refs/heads/main $sha"
 
-# A branch named after a protected one is an ordinary branch.
+# A branch named after a protected one is an ordinary branch, and goes with
+# no check (ADR 0152).
 run_hook "refs/heads/fix/main-menu $sha refs/heads/fix/main-menu $zero" ||
   fail "the hook refused an ordinary branch whose name contains main"
-[ "$(calls)" = "run check:clean -- $sha" ] ||
-  fail "the hook ran '$(calls)'; it must run check:clean on the pushed head"
+[ -z "$(calls)" ] ||
+  fail "the hook ran '$(calls)'; a branch push must run no check"
 
-# Two branches in one push: each head is checked. A deleted branch is not.
+# Two branches and a deletion in one push: all go, with no check.
 other=3333333333333333333333333333333333333333
 run_hook "refs/heads/a $sha refs/heads/a $zero" "refs/heads/b $other refs/heads/b $zero" \
   "(delete) $zero refs/heads/c $sha" || fail "the hook refused two branches and a deletion"
-[ "$(calls)" = "$(printf 'run check:clean -- %s\nrun check:clean -- %s' "$sha" "$other")" ] ||
-  fail "the hook ran '$(calls)'; it must check both heads, and no deletion"
+[ -z "$(calls)" ] ||
+  fail "the hook ran '$(calls)'; a push of branches must run no check"
 
 # A release tag runs the release-tag check on the object git pushes, and
-# never check:clean (ADR 0106).
+# nothing else (ADR 0106).
 run_hook "refs/tags/v1.0.0 $tag refs/tags/v1.0.0 $zero" ||
   fail "the hook refused a release tag the check takes"
 [ "$(calls)" = "check-release-tag v1.0.0 $tag" ] ||
   fail "the hook ran '$(calls)'; it must run the tag check alone on the pushed tag"
 
-# A tag the check refuses stops the push, before any branch head's check.
+# A tag the check refuses stops the whole push, the branch with it.
 echo v1.0.1 >"$tmp/refused"
 if run_hook "refs/heads/feature/x $sha refs/heads/feature/x $zero" "refs/tags/v1.0.1 $tag refs/tags/v1.0.1 $zero"; then
   fail "the hook let through a tag the check refused"
@@ -91,11 +92,11 @@ fi
 [ "$(calls)" = "check-release-tag v1.0.1 $tag" ] ||
   fail "the hook ran '$(calls)'; it must stop at the refused tag's check"
 
-# A branch head pushed with a release tag still runs check:clean.
+# A branch head pushed with a release tag runs the tag check alone.
 run_hook "refs/heads/feature/x $sha refs/heads/feature/x $zero" "refs/tags/v1.0.0 $tag refs/tags/v1.0.0 $zero" ||
   fail "the hook refused a branch head pushed with a release tag"
-[ "$(calls)" = "$(printf 'check-release-tag v1.0.0 %s\nrun check:clean -- %s' "$tag" "$sha")" ] ||
-  fail "the hook ran '$(calls)'; it must check the tag, then run check:clean on the head"
+[ "$(calls)" = "check-release-tag v1.0.0 $tag" ] ||
+  fail "the hook ran '$(calls)'; it must check the tag and nothing for the head"
 
 # Deleting a tag, and pushing a tag outside v*, which starts no release: no
 # check.
@@ -150,5 +151,5 @@ push_release || fail "the hook refused a tag whose commit passed the release pre
 [ -z "$(calls)" ] || fail "the hook ran '$(calls)' for a release tag"
 fi
 
-[ "$status" -eq 0 ] && echo "pre-push.test: main, master and develop are refused before any check, other branch heads are checked, and v* tags pass the release-tag check; 2 cases wait for slice 83"
+[ "$status" -eq 0 ] && echo "pre-push.test: main, master and develop are refused before any check, other branches go with no check, and v* tags pass the release-tag check; 2 cases wait for slice 83"
 exit "$status"
