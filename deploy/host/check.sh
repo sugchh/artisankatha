@@ -25,11 +25,12 @@ rule() {
   fi
 }
 
-# The files of etc that the server has differently, or not at all.
+# The files of etc that the server has differently, or not at all. Finder leaves a .DS_Store in a
+# folder you open on the Mac, and scp brings it along: it is no setting.
 different=""
 while read -r file; do
   cmp -s "$file" "/$file" || different+=" /$file"
-done < <(find etc -type f | sort)
+done < <(find etc -type f ! -name .DS_Store | sort)
 same_files() { [ -d etc ] && [ -z "$different" ]; }
 
 updates() {

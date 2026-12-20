@@ -14,10 +14,10 @@ const read = (file) => readFileSync(path.join(HOST, file), "utf8")
 const TUNNEL = "etc/cloudflared/config.yml"
 const SSH = "etc/ssh/sshd_config.d/10-artisankatha.conf"
 
-/** Every file of the folder, as a path from it. */
+/** Every file of the folder, as a path from it, but the .DS_Store Finder leaves in one you open. */
 const files = () =>
   readdirSync(HOST, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
+    .filter((entry) => entry.isFile() && entry.name !== ".DS_Store")
     .map((entry) => path.relative(HOST, path.join(entry.parentPath, entry.name)))
 
 /** The Tunnel's rules in order: the hostname, or undefined for the last one, and the rule's text. */
