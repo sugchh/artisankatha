@@ -33,7 +33,7 @@ Each rule has a command, and a pull request fails when the command does.
 | Each page keeps to its row's bytes, script, fonts  | `npm run test:lhci`              | the workflow, and the owner's Mac |
 | No image on a page weighs over 120 KB              | `npm run test:lhci`              | the workflow, and the owner's Mac |
 | LCP and TBT within a quarter; photo pages slowed   | `npm run test:lhci`              | the workflow, and the owner's Mac |
-| No page loads anything from another site           | `npm run test:lhci`              | the workflow, and the owner's Mac |
+| Another site gets one request a page, the count's  | `npm run test:lhci`              | the workflow, and the owner's Mac |
 | Each job of the check ends within 25 minutes       | `timeout-minutes` of each ci job | the workflow                      |
 | `check` is red unless every job passed or skipped  | the `check` job (`ci.yml`)       | the workflow                      |
 | The jobs run every test once, each part balanced   | `npm test` in root, e2e and lhci | `npm run check`                   |
@@ -62,9 +62,9 @@ Each rule has a command, and a pull request fails when the command does.
 
 The owner chose the old repo's four: security, accessibility, speed and coverage. A rule without a command is a wish. So each rule below joins the table above in the lesson that brings its tool. Accessibility joined it in lesson 31, the old speed rows in lesson 32, and coverage in lesson 34.
 
-| What  | Rule                                                                | Tool                       | Lesson  |
-| ----- | ------------------------------------------------------------------- | -------------------------- | ------- |
-| Speed | For real visits on phones, LCP 2.5 s, INP 200 ms and CLS 0.1 at p75 | the field data of slice 79 | round 3 |
+| What  | Rule                                                                | Tool                                       | Lesson                      |
+| ----- | ------------------------------------------------------------------- | ------------------------------------------ | --------------------------- |
+| Speed | For real visits on phones, LCP 2.5 s, INP 200 ms and CLS 0.1 at p75 | the visitor count (ADR 0151), read by hand | once the store has visitors |
 
 ## Which pull requests run which jobs
 
