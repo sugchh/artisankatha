@@ -40,7 +40,7 @@ Host artisankatha
    ssh -t root@artisankatha passwd ops
    ```
 
-3. Run the three commands of "After a change in this folder". That run comes from `ops`, so it closes root's login and password logins. `check.sh` still fails six rules. Steps 4 and 5 put right the registry's sign-in, the Tunnel's key and the Tunnel's connection, and the first deploy the store's three.
+3. Run the three commands of "After a change in this folder". That run comes from `ops`, so it closes root's login and password logins. `check.sh` still fails the rules of the registry's sign-in and of the Tunnel, which steps 4 and 5 put right, and the rules under "The store", which wait for the first deploy.
 
 4. Make the Tunnel. On the server, after `sudo -i`:
 
@@ -64,7 +64,7 @@ Host artisankatha
    ssh -t artisankatha sudo -iu deploy docker login ghcr.io -u sugchh
    ```
 
-6. Restart the server, then run `check.sh`: every rule says ok but the store's three, which wait for the first deploy ([../README.md](../README.md)).
+6. Restart the server, then run `check.sh`: every rule says ok but the ones under "The store", which wait for the first deploy ([../README.md](../README.md)).
 
 ## A new key for ops
 

@@ -64,7 +64,7 @@ The seed prints the publishable key: put it into `deploy/.env` before `up`. The 
 
 ## Deploy the store
 
-With the pull request merged, `bash deploy/deploy.sh` puts `main`'s newest commit on https://artisankatha.com from your Mac (ADR 0148), and `node deploy/live.mjs` reads the live store from outside at any time. [deploy/README.md](deploy/README.md) has the first deploy, the way back to the commit before, and what to do when something is wrong.
+With the pull request merged, `bash deploy/deploy.sh` puts `main`'s newest commit on https://artisankatha.com from your Mac (ADR 0148), and `node deploy/live.mjs` reads the live store from outside at any time. [deploy/README.md](deploy/README.md) has the first deploy, the backups, the way back to the commit before, and what to do when something is wrong.
 
 ## Set up the server
 
