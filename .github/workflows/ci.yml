@@ -68,6 +68,8 @@ jobs:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Two commits deep, as in the scope job, so the release pull request's step can read main.
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Set up Node
@@ -75,6 +77,15 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
+
+      # A release pull request holds the cut and nothing else (ADR 0153): one that adds a version to
+      # the changelog and changes any other file fails here, so a feature can't deploy through a
+      # stray cut. It runs main's copy of the rule, before any package is installed, so a pull
+      # request can't loosen its own check. On a main without the rule, the step passes.
+      - name: Release pull request
+        run: |
+          git show HEAD^1:scripts/ci-release-pr.mjs > "$RUNNER_TEMP/ci-release-pr.mjs" || exit 0
+          node "$RUNNER_TEMP/ci-release-pr.mjs"
 
       - name: Install
         run: npm ci
