@@ -61,6 +61,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ### Changed
 
+- A search from the header, the search page or the "Page not found" page changes the page in place, without loading the store again, and its results open at the top. The header's field says "Search pieces, crafts or districts", with no number, and empties once the results show.
 - The backend's Shiprocket settings are three, all or none: `SHIPROCKET_EMAIL`, `SHIPROCKET_PASSWORD` and the webhook's `SHIPROCKET_WEBHOOK_TOKEN`. A placeholder in a third party's secret is refused at start. `setup-store` also makes the return reason "Returned to origin".
 - `setup-store` links the warehouse to Shiprocket and moves Standard delivery onto it, keeping the option, so Admin's own Create fulfillment is refused with a sentence that names Create shipment. With `-- --check` it also compares the Shiprocket pickup location "Para, Purulia" with the warehouse and names each field that differs.
 - A piece without a state or a district is hidden from the store, and Admin says which is missing. The seed fills both in, with a ready piece's 1 to 2 dispatch days, for the pieces it knows.

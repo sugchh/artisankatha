@@ -410,7 +410,8 @@ test("a long word wraps inside the page, and a term with markup is only text", a
  * The three forms a shopper searches from: a page each stands on, and that page's heading. The
  * not-found page is a missing piece's. At an address no page of the store has, such as
  * /no-such-page, Next.js 16.5.1 loads the next page whole, after a link too (its render-tree.js,
- * NOT_FOUND_SEGMENT_KEY), so that address has a case of its own.
+ * NOT_FOUND_SEGMENT_KEY), so that address has a case of its own. Without scripts it is the other way
+ * round: a missing piece's page is drawn in the browser, and that address's comes whole.
  */
 const FORMS = [
   { form: "header", from: "/shop", heading: "All pieces", field: headerField },
@@ -446,6 +447,7 @@ for (const { form, from, heading, field } of FORMS) {
     await field(page).press("Enter")
     await expect(page).toHaveURL(/\/search\?q=Dhokra$/)
     await expectPageHeading(page.getByRole("main"), /^\d+ pieces? for Dhokra$/)
+    await expect(page.locator("input:focus")).toHaveCount(0)
     await page.goBack()
     await expect(page).toHaveURL(from)
     await expectPageHeading(page.getByRole("main"), heading)
@@ -471,6 +473,7 @@ for (const { form, from, heading, field } of FORMS) {
     }
   })
 
+  const plain = form === "not-found page" ? "/no-such-page" : from
   for (const without of ["the store's own scripts", "any script"]) {
     test(`without ${without}, a search from the ${form} loads its results`, async ({
       browser,
@@ -487,13 +490,13 @@ for (const { form, from, heading, field } of FORMS) {
       const page = await context.newPage()
       await page.route("**/_next/static/**/*.js*", (route) => route.abort())
       const documents = documentsOf(page)
-      await page.goto(from)
+      await page.goto(plain)
       await field(page).fill("Dhokra")
       await field(page).press("Enter")
       await expect(page).toHaveURL(/\/search\?q=Dhokra$/)
       await expectPageHeading(page.getByRole("main"), /^\d+ pieces? for Dhokra$/)
       await expect(pageField(page)).toHaveValue("Dhokra")
-      expect(documents).toEqual([from, "/search?q=Dhokra"])
+      expect(documents).toEqual([plain, "/search?q=Dhokra"])
       await context.close()
     })
   }

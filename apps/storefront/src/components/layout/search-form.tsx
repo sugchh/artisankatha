@@ -3,7 +3,7 @@ import Form from "next/form"
 import Link from "next/link"
 
 import { SearchField, stallHint } from "@/components/layout/search-field"
-import { headerIcon } from "@/lib/layout"
+import { HEADER_SEARCH, headerIcon } from "@/lib/layout"
 import { SEARCH_PATH } from "@/lib/search"
 
 // Search in the header (DESIGN.md, Header). From 1,024 px the field stands in the row between the
@@ -16,7 +16,7 @@ export function HeaderSearch() {
   return (
     <search>
       <Form action={SEARCH_PATH}>
-        <SearchField id="site-search" height="header" placeholder={stallHint(null)} />
+        <SearchField id={HEADER_SEARCH} height="header" placeholder={stallHint(null)} />
       </Form>
     </search>
   )

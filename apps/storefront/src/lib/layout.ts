@@ -51,6 +51,9 @@ export const ON_PHONE_CHECKOUT =
 // module exports is a client reference on the server.
 export const HOLD_BAR_SLOT = "hold-bar"
 
+/** The header's search field, by its id: the search page empties it once a search has landed. */
+export const HEADER_SEARCH = "site-search"
+
 /** An error page is calm, so the announcement bar gives way to it. */
 export const OFF_ERROR_PAGE = "group-has-[[data-route-error]:not([style*=none])]/page:hidden"
 

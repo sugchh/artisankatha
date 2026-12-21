@@ -14,7 +14,7 @@ import SearchPage from "./page"
 // The old store's search-page.test.tsx and the search cases of its listing-page.test.tsx, over the
 // store's own page: the reads stubbed, and each state drawn whole. The old craft rail is the Shop
 // by type rail here, and the start has it too (Issue 262). The old field's button and its action
-// are next/form's; here they are a plain form's (ADR 0057).
+// are next/form's; here the action is too, and the field has no button (ADR 0155).
 
 vi.mock("next/link", () => ({
   default: ({

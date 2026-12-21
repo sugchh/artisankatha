@@ -55,6 +55,10 @@ export default async function SearchPage({ searchParams }: Props) {
   const whole = hasFilters(state) ? await readCatalog(scopeQuery(scope)) : catalogue
   return (
     <>
+      {/* A search opens at the top of the page. Next.js leaves the scroll alone while the new
+          page's first element is on the screen, and under the header it still is for a shopper a
+          little way down. This one stands at the document's top. */}
+      <span className="absolute top-0" />
       {/* Each tile leads to the whole shop's listing of its type, so none is this page. */}
       <TypeRail types={stall.facets.type} marked={null} />
       {whole.total === 0 ? (

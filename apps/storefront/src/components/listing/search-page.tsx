@@ -9,7 +9,6 @@ import {
   type ListingState,
 } from "@artisankatha/shared"
 import { randomUUID } from "node:crypto"
-import Form from "next/form"
 import Link from "next/link"
 import type { ReactNode } from "react"
 import type { UrlObject } from "node:url"
@@ -19,6 +18,7 @@ import { CraftPills } from "@/components/editorial/craft-pills"
 import { CraftTiles } from "@/components/editorial/craft-tiles"
 import { SearchField } from "@/components/layout/search-field"
 import { ListingForm, type WholeListing } from "@/components/listing/listing-page"
+import { SearchLandingForm } from "@/components/listing/search-landing-form"
 import { TypeRail } from "@/components/listing/type-rail"
 import type { TileType } from "@/components/listing/type-tile"
 import type { Listing } from "@/lib/catalogue"
@@ -62,7 +62,7 @@ function SearchPageForm({
     <search aria-label={SEARCH_THE_STALL}>
       {/* With the text enlarged on a phone, Cancel goes under the field, which keeps room for a
           word. */}
-      <Form action={SEARCH_PATH} className="flex flex-wrap items-center gap-2">
+      <SearchLandingForm action={SEARCH_PATH} className="flex flex-wrap items-center gap-2">
         <SearchField
           // A search changes the term with no new document, and so does "Did you mean", so the
           // field is drawn afresh for it.
@@ -75,7 +75,7 @@ function SearchPageForm({
           autoFocus={term === null}
         />
         {children}
-      </Form>
+      </SearchLandingForm>
     </search>
   )
 }
