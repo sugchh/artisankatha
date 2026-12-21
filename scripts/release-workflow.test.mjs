@@ -616,7 +616,7 @@ test("the deploy sends the release's commit and its three digests to the server 
   assert.equal(words.at(-1), [BUILT, DIGESTS.backend, DIGESTS.storefront, DIGESTS.deploy].join(" "))
   assert.equal(words.at(-2), `release@${ADDRESS}`)
   // Its options are these alone: nothing on its input (-n), no settings file that could add to what
-  // it sends (-F none), the key, and four settings.
+  // it sends (-F none), the key, and six settings.
   const options = optionsOf(words.slice(0, -2))
   const said = Object.fromEntries(
     options.filter(([option]) => option === "-o").map(([, value]) => value.split(/=(.*)/s))
@@ -626,13 +626,18 @@ test("the deploy sends the release's commit and its three digests to the server 
   assert.equal(others["-F"], "none")
   assert.deepEqual(Object.keys(said).sort(), [
     "BatchMode",
+    "GlobalKnownHostsFile",
+    "IdentitiesOnly",
     "ServerAliveInterval",
     "StrictHostKeyChecking",
     "UserKnownHostsFile",
   ])
-  // It never waits for an answer, and talks only to the server whose host key the repository holds.
+  // It never waits for an answer, and talks only to the server whose host key the repository holds:
+  // it reads no host key of the runner's own, and offers no key but release's.
   assert.equal(said.BatchMode, "yes")
   assert.equal(said.StrictHostKeyChecking, "yes")
+  assert.equal(said.GlobalKnownHostsFile, "/dev/null")
+  assert.equal(said.IdentitiesOnly, "yes")
   assert.equal(readFileSync(path.join(sent.bin, "known_hosts"), "utf8"), `${ADDRESS} ${HOST_KEY}\n`)
   // The key, in a file only the runner's user can read.
   assert.equal(

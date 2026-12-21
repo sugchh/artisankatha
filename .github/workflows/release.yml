@@ -375,12 +375,14 @@ jobs:
             [ -z "$line" ] || printf '%s %s\n' "$SERVER_ADDRESS" "$line"
           done <<<"$SERVER_HOST_KEY" >"$files/known_hosts"
           # The four words are all the server is sent: -n sends nothing on ssh's input, and -F none
-          # reads no settings file that could send more. ssh never waits for an answer, talks only to
-          # the server whose host key the repository holds, and asks the server for an answer after
-          # each quiet half minute, so no network on the way drops a deploy that is quiet for long.
+          # reads no settings file that could send more. ssh never waits for an answer, and talks only
+          # to the server whose host key the repository holds: it reads no host key the runner has, and
+          # offers no key but release's. It asks the server for an answer after each quiet half
+          # minute, so no network on the way drops a deploy that is quiet for long.
           status=0
-          ssh -n -F none -i "$files/key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$files/known_hosts" -o ServerAliveInterval=30 \
+          ssh -n -F none -i "$files/key" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$files/known_hosts" \
+            -o GlobalKnownHostsFile=/dev/null -o ServerAliveInterval=30 \
             "release@$SERVER_ADDRESS" "$COMMIT $BACKEND_DIGEST $STOREFRONT_DIGEST $DEPLOY_DIGEST" ||
             status=$?
           case "$status" in
