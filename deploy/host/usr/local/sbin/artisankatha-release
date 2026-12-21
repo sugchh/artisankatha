@@ -6,8 +6,8 @@
 #
 # As release, it reads the words SSH was given and runs itself under sudo with them as arguments,
 # since sudo empties the environment. As root, it checks them again, pulls the commit's deploy image
-# by its digest, and runs the switch script from it. setup.sh installs it at this path, as root's,
-# so no deploy can change it.
+# by its digest, and starts the switch script from it as a service of its own, whose lines it then
+# follows. setup.sh installs it at this path, as root's, so no deploy can change it.
 set -euo pipefail
 # Neither half takes its PATH or its language from the environment.
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
@@ -44,7 +44,8 @@ docker() { command docker --config /home/deploy/.docker "$@"; }
 
 printf '\n== %s\n' "The files of $sha, from its deploy image"
 docker pull --quiet "$deploy_image"
-# The image's files go into a fresh folder, which goes once the switch is over, whatever happened.
+# The image's files go into a fresh folder, which goes once the switch is over, whatever happened:
+# with this program until the switch starts, then with the switch's own service.
 files="$(mktemp -d /tmp/artisankatha-release.XXXXXX)" container=""
 trap 'rm -rf "$files"; [ -z "$container" ] || docker rm --force "$container" >/dev/null || true' EXIT
 # An image from scratch has no command, and its container never starts: the word only lets Docker
@@ -54,5 +55,33 @@ docker cp --quiet "$container:/deploy/." "$files"
 docker rm "$container" >/dev/null
 container=""
 
-# Its exit status is the switch script's.
-bash "$files/switch.sh" "$sha" "$backend" "$storefront"
+# The switch runs as a service of its own, with nothing on its input, and its lines go to the
+# journal. This program only follows them, so a run on GitHub that is cancelled, times out or loses
+# its connection stops the following, never the switch: a switch that wrote to the connection would
+# die at its next line, maybe halfway, with the new commit's files in place and nothing gone back.
+# The unit is named after the folder, so a deploy that comes while a switch runs starts its own,
+# which waits for the first: switch.sh lets one switch run at a time.
+unit="artisankatha-switch-${files##*.}" follow="$(mktemp -d /tmp/artisankatha-follow.XXXXXX)"
+systemd-run --wait --collect --quiet --unit="$unit" --property=SyslogIdentifier=artisankatha-release \
+  --property=ExecStopPost="/bin/rm -rf $files" --setenv=PATH="$PATH" --setenv=LC_ALL=C \
+  /bin/bash "$files/switch.sh" "$sha" "$backend" "$storefront" &
+switch=$!
+trap 'rm -rf "$follow"' EXIT
+# The switch's own lines, from its start: none it keeps in the journal alone, which switch.sh writes
+# under another name, since a run's log on GitHub is public.
+lines() {
+  journalctl --quiet --no-pager --output=cat --cursor-file="$follow/cursor" \
+    _SYSTEMD_UNIT="$unit.service" SYSLOG_IDENTIFIER=artisankatha-release
+}
+while kill -0 "$switch" 2>/dev/null; do
+  lines
+  sleep 1
+done
+status=0
+wait "$switch" || status=$?
+journalctl --sync
+lines
+# Its exit status is the switch script's. systemd-run gives 255 for a switch a signal ended, and the
+# run reads 255 as ssh's own.
+[ "$status" != 255 ] || status=1
+exit "$status"

@@ -49,6 +49,16 @@ if [ "$(id -u)" = 0 ]; then
       ;;
     *) refuse "$usage" ;;
   esac
+  # One switch at a time, whoever starts it: a deploy, or you by hand. One that comes while another
+  # runs, as a deploy tried again after its connection dropped would, waits for it, a quarter of an
+  # hour at most, before it changes anything. The lock goes with the last process of the switch that
+  # holds it, even one that stops halfway.
+  exec 9>>"$STORE/switch.lock"
+  if ! flock --nonblock 9; then
+    printf '\n== %s\n' "Another switch runs on this server: this one waits up to 15 minutes for it to end"
+    flock --timeout 900 9 ||
+      refuse "another switch still runs on this server after 15 minutes, so this one has changed nothing. A deploy's lines are in the server's journal: sudo journalctl -t artisankatha-release -e"
+  fi
   here="$(cd "$(dirname "$0")" && pwd)"
   files="$STORE/commits/$sha"
   # Root writes into the store's folder, which is deploy's, and follows what deploy left there, a
@@ -138,11 +148,13 @@ name_commit() {
 }
 
 # check_digest <service> <digest>: the image Docker has for the service is the one its release
-# pushed.
+# pushed. Compose names the images of the services it depends on too, in no fixed order, so only
+# the service's own is asked about.
 check_digest() {
-  local digests
-  digests="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' \
-    "$(docker compose config --images "$1")")" || true
+  local image digests
+  image="$(docker compose config --images "$1" | grep -F "/artisankatha-$1:")" || true
+  digests="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image")" ||
+    true
   grep -qx ".*@$2" <<<"$digests" || refuse "the $1's image isn't $2, the one its release pushed, so nothing has changed"
 }
 
