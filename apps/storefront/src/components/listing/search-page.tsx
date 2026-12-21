@@ -21,7 +21,7 @@ import { ListingForm, type WholeListing } from "@/components/listing/listing-pag
 import { TypeRail } from "@/components/listing/type-rail"
 import type { TileType } from "@/components/listing/type-tile"
 import type { Listing } from "@/lib/catalogue"
-import { SEARCH_THE_STALL, searchHint } from "@/lib/copy"
+import { SEARCH_THE_STALL } from "@/lib/copy"
 import type { CraftRow } from "@/lib/crafts"
 import { pageContainer, tallLink } from "@/lib/layout"
 import { listingView } from "@/lib/listing"
@@ -37,7 +37,7 @@ import {
 // The search page's three states (DESIGN.md, Search page): the start, before a search; the results,
 // a listing scoped to the term; and a search with no match. Each has the page's own field, so a
 // shopper corrects a term without typing it again. The page file reads the catalogue and hands it
-// over, so nothing here reads. `count` is everywhere the whole stall's, for the field's hint.
+// over, so nothing here reads.
 
 const pageFrame = `${pageContainer} pt-4 pb-12 lg:pt-6`
 
@@ -49,11 +49,9 @@ const pageFrame = `${pageContainer} pt-4 pb-12 lg:pt-6`
  */
 function SearchPageForm({
   term,
-  count,
   children,
 }: {
   term: string | null
-  count: number
   /** What follows the field in its row: a phone's Cancel. */
   children?: ReactNode
 }) {
@@ -69,7 +67,7 @@ function SearchPageForm({
           id="search-page-field"
           height="page"
           className="min-w-0 grow basis-48 md:max-w-measure"
-          placeholder={searchHint(count)}
+          placeholder="Search pieces"
           defaultValue={term ?? undefined}
           autoFocus={term === null}
         />
@@ -120,12 +118,10 @@ function BrowseByCraft({
 export function SearchStart({
   types,
   crafts,
-  count,
   cancel,
 }: {
   types: readonly TileType[]
   crafts: readonly CraftRow[]
-  count: number
   /** Where Cancel leads: the page the shopper came from. */
   cancel: UrlObject
 }) {
@@ -139,7 +135,7 @@ export function SearchStart({
       <div className={`${pageContainer} pt-3 md:pt-4 md:pb-12 lg:pt-6`}>
         <h1 className="text-h1 max-md:sr-only">{SEARCH_THE_STALL}</h1>
         <div className="md:mt-6">
-          <SearchPageForm term={null} count={count}>
+          <SearchPageForm term={null}>
             <Link
               href={cancel}
               className="-mr-2 inline-flex min-h-11 items-center rounded-pill px-2 font-bold text-kajal no-underline hover:underline md:hidden"
@@ -175,7 +171,6 @@ export function SearchResults({
   sort,
   catalogue,
   whole,
-  count,
 }: {
   term: string
   /** The values the address filters by, and its batch. */
@@ -184,7 +179,6 @@ export function SearchResults({
   catalogue: Listing
   /** What the search finds with no filter. */
   whole: WholeListing
-  count: number
 }) {
   const scope = { kind: "search", term } as const
   const view = listingView({ path: SEARCH_PATH, scope, filters, sort, catalogue })
@@ -192,7 +186,7 @@ export function SearchResults({
   const found = pieces(catalogue.total)
   return (
     <div className={pageFrame}>
-      <SearchPageForm term={term} count={count} />
+      <SearchPageForm term={term} />
       <h1 className="mt-8 text-h1 wrap-anywhere">
         {found} for <Term term={term} />
       </h1>
@@ -224,17 +218,15 @@ export function SearchNoMatch({
   term,
   suggestion,
   crafts,
-  count,
 }: {
   term: string
   /** The craft the shopper probably meant, by its name. */
   suggestion: string | null
   crafts: readonly CraftRow[]
-  count: number
 }) {
   return (
     <div className={pageFrame}>
-      <SearchPageForm term={term} count={count} />
+      <SearchPageForm term={term} />
       <div className="mt-8 lg:mt-12">
         <ChalkAside state="searchNoMatch" />
         <h1 className="mt-2 text-h1 wrap-anywhere">

@@ -14,7 +14,6 @@ import {
   readMenuCrafts,
   readNewest,
   readPiece,
-  readPieceCount,
   readProduct,
   regionId,
 } from "./pieces"
@@ -243,16 +242,6 @@ describe("readCraftCount", () => {
   })
 })
 
-describe("readPieceCount", () => {
-  it("counts the stall's pieces for a search field's hint, from the same first page", async () => {
-    answers["/store/catalog"] = answer([card("kantha-stole")], { total: 73 })
-    expect(await readPieceCount()).toBe(73)
-    expect(store.mock.calls.map(([, path, query]) => [path, query])).toEqual([
-      ["/store/catalog", {}],
-    ])
-  })
-})
-
 describe("readListedPieces", () => {
   it("walks the shop's pages, asked as the shop asks them, and gives each piece's handle and stock", async () => {
     const pages: Record<number, unknown> = {
@@ -371,7 +360,6 @@ describe("a part read from the stall", () => {
   const PARTS = [
     { label: "newest_pieces_unavailable", without: [], read: () => readNewest(4) },
     { label: "craft_count_unavailable", without: null, read: () => readCraftCount("dokra") },
-    { label: "piece_count_unavailable", without: null, read: () => readPieceCount() },
     { label: "item_types_unavailable", without: [], read: () => readItemTypes() },
     { label: "menu_crafts_unavailable", without: [], read: () => readMenuCrafts() },
   ]

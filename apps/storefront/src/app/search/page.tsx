@@ -28,8 +28,7 @@ export const instant = false
 /**
  * Search: the start before a term, and then a listing scoped to it, under the Shop by type rail, in
  * the sort order and with the filters its address asks for, 24 to a page. The whole stall's answer
- * is read beside the search's own: the rail's types, the crafts to browse and the field's count are
- * its.
+ * is read beside the search's own: the rail's types and the crafts to browse are its.
  */
 export default async function SearchPage({ searchParams }: Props) {
   const params = await searchParams
@@ -40,7 +39,6 @@ export default async function SearchPage({ searchParams }: Props) {
       <SearchStart
         types={stall.facets.type}
         crafts={await readLiveCraftRows(stall)}
-        count={stall.total}
         cancel={cancelSearchHref(request.get("referer"), request.get("host"))}
       />
     )
@@ -62,7 +60,6 @@ export default async function SearchPage({ searchParams }: Props) {
           term={term}
           suggestion={whole.did_you_mean}
           crafts={await readLiveCraftRows(stall)}
-          count={stall.total}
         />
       ) : (
         <SearchResults
@@ -71,7 +68,6 @@ export default async function SearchPage({ searchParams }: Props) {
           sort={state.sort}
           catalogue={catalogue}
           whole={whole}
-          count={stall.total}
         />
       )}
     </>
