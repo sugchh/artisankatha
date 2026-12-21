@@ -165,18 +165,41 @@ refuses v1.0.0 "v1.0.0 is a lightweight tag" "git tag -d v1.0.0" "git tag -a"
 
 tag v1.0 "$released"
 refuses v1.0 "v1.0 is not named vMAJOR.MINOR.PATCH" "git tag -d v1.0"
+# A release's next step is its release pull request, whose run makes the tag
+# (ADR 0153), and never a tag made by hand.
+grep -qF "a release's run names its tag after the version its release pull request cuts" "$tmp/out" ||
+  fail "the check's refusal of a name off the form doesn't say where a release's tag comes from: $(cat "$tmp/out")"
 
 # v1.0.0 and v1.0.1 of 2026-10-28: a commit of main before the release pull
 # request had cut the version's section.
 tag v1.0.0 "$before"
 refuses v1.0.0 "the changelog at $before has no [1.0.0]" "merge the release pull request"
+grep -qF "merge the release pull request that cuts it, and the release's run makes the tag" "$tmp/out" ||
+  fail "the check's refusal of a changelog without the version sends the operator to tag by hand: $(cat "$tmp/out")"
 
 tag v1.0.0 "$unformed"
 refuses v1.0.0 '"## [0.9] - 2026-10-01" is neither' "the changelog at $unformed is out of form"
+# The one of these the release's run can meet: a red pull request merged.
+(cd "$repo" && GITHUB_ACTIONS=true PATH="$tmp/bin:$PATH" sh "$check" v1.0.0 >"$tmp/out" 2>&1) &&
+  fail "the check took a changelog out of form under Actions"
+grep -qx "::error::the changelog at $unformed is out of form (above): fix it in a pull request of its own, then cut the release again in a release pull request" "$tmp/out" ||
+  fail "the check's refusal of a changelog out of form under Actions doesn't send the operator to a pull request: $(cat "$tmp/out")"
+
+# A commit with no CHANGELOG.md is no release's.
+git -C "$repo" switch -q -c no-changelog "$released"
+git -C "$repo" rm -q CHANGELOG.md
+git -C "$repo" commit -q -m "chore: no changelog"
+nothing="$(git -C "$repo" rev-parse HEAD)"
+git -C "$repo" switch -q feature
+tag v1.0.0 "$nothing"
+refuses v1.0.0 "v1.0.0 names $nothing, which has no CHANGELOG.md" \
+  "a release is the merge of its release pull request into main, whose run makes the tag"
 
 # A commit of a branch, its changelog cut as a release's would be.
 tag v1.0.0 "$branch"
 refuses v1.0.0 "v1.0.0 names $branch, which main on GitHub does not contain (diverged)" "tag a commit of main"
+grep -qF "only the merge of a release pull request may tag a commit of main" "$tmp/out" ||
+  fail "the check's refusal of a commit off main sends the operator to tag by hand: $(cat "$tmp/out")"
 
 tag v1.0.0 "$released"
 # A commit since the release before that came from no merged pull request:

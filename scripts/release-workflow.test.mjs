@@ -133,8 +133,9 @@ function outputsIn(text) {
 
 /**
  * Runs a job's steps in `cwd` as GitHub's runner does with `shell: bash`, skipping the actions,
- * which the case stands in for: a checkout is the folder. Each step sees the job's env and its own,
- * with their expressions read from `context`, and the outputs of the steps before it. The job stops
+ * which the case stands in for: a checkout is the folder. Each step sees the workflow's env, the
+ * job's and its own, with their expressions read from `context`, and the outputs of the steps
+ * before it. The job stops
  * at the first step that fails. Gives how it exited, what it said, and the job's outputs.
  */
 function runJob(id, { cwd, bin, context = {}, env = {} }) {
@@ -152,7 +153,7 @@ function runJob(id, { cwd, bin, context = {}, env = {} }) {
     RUNNER_TEMP: scratch,
     ...env,
   }
-  const jobEnv = mapping(jobs.get(id), "env", 4)
+  const jobEnv = { ...mapping(workflow, "env", 0), ...mapping(jobs.get(id), "env", 4) }
   let said = ""
   try {
     for (const [index, step] of stepsOf(id).entries()) {
@@ -290,6 +291,37 @@ test("a push to main releases the changelog's newest version only when it has no
   assert.match(later.said, /^::notice::.*v0\.3\.0 .*re-run/m)
 })
 
+// A version is in one form wherever the workflow reads one, the changelog's: no part starts with a
+// zero but 0 itself. The three packages are named in one place too.
+test("the workflow's env alone gives a version's form and the three packages, and every job reads a version as the changelog writes one", (t) => {
+  for (const id of jobs.keys())
+    for (const step of stepsOf(id)) {
+      assert.doesNotMatch(step.run ?? "", /\[0-9\]\+|\[1-9\]\[0-9\]\*/, `${id}: ${step.name}`)
+      assert.doesNotMatch(step.run ?? "", /backend storefront deploy/, `${id}: ${step.name}`)
+    }
+
+  // The question: 0.03.0 is no version, so 0.2.0 is the newest, and it has its tag.
+  const { made, checkout, sha } = main(t, changelog("0.2.0"), changelog("0.03.0", "0.2.0"))
+  const bin = path.join(made, "bin")
+  github(bin, ["v0.2.0"])
+  const asked = runJob("question", { cwd: checkout, bin, env: { GITHUB_SHA: sha } })
+  assert.equal(asked.status, 0, asked.said)
+  assert.equal(asked.outputs.version, "", asked.said)
+
+  // The tidying: v01.0.0 is no release's tag, so the version that holds it alone stays, and so do
+  // the 30 releases.
+  const tidied = tidy(t, {
+    backend: [versions(99, "v01.0.0"), ...releases(100, 1, 30)],
+    storefront: [],
+    deploy: [],
+  })
+  assert.equal(tidied.status, 0, tidied.said)
+  assert.deepEqual(
+    callsIn(tidied.bin).filter((call) => call.startsWith("gh api --method DELETE ")),
+    []
+  )
+})
+
 /** What the question hands on for a push that releases 0.3.0, after 0.2.0. */
 const RELEASING = {
   "needs.question.outputs.version": "0.3.0",
@@ -360,23 +392,25 @@ const PRODUCTION = readFileSync(path.join(ROOT, "deploy/build/production.env"), 
   .filter((line) => line && !line.startsWith("#"))
   .map((line) => line.split(/=(.*)/s).slice(0, 2))
 /**
- * The image job, run in a checkout that holds production's public values. Docker writes down what
- * it was asked, and the registry it reads gives each image its digest once pushed, or `registry`'s
+ * The image job, run in a checkout that holds production's public values, or the `production` given.
+ * Docker writes down what it was asked, and the storefront's build each of its words on a line of
+ * storefront-words. The registry it reads gives each image its digest once pushed, or `registry`'s
  * answer; curl answers as GitHub's registry does a stranger, 401 unless `strangers` says otherwise.
  */
-function buildImages(t, { registry = DIGESTS, strangers = {} } = {}) {
+function buildImages(t, { registry = DIGESTS, strangers = {}, production } = {}) {
   const made = folder(t)
   const bin = path.join(made, "bin")
   mkdirSync(path.join(made, "deploy/build"), { recursive: true })
   writeFileSync(
     path.join(made, "deploy/build/production.env"),
-    readFileSync(path.join(ROOT, "deploy/build/production.env"))
+    production ?? readFileSync(path.join(ROOT, "deploy/build/production.env"))
   )
   standIn(
     bin,
     "docker",
     `case "$*" in
   login*) cat >"${bin}/login" ;;
+  "buildx build "*" apps/storefront/Dockerfile "*) printf '%s\\n' "$@" >"${bin}/storefront-words" ;;
 ${Object.entries(registry)
   .map(
     ([name, digest]) =>
@@ -464,6 +498,21 @@ test("one job builds the three images for amd64, each one manifest under the com
   const lost = buildImages(t, { registry: { ...DIGESTS, storefront: "" } })
   assert.notEqual(lost.status, 0)
   assert.match(lost.said, /storefront/)
+})
+
+test("each of production's public values reaches the storefront's build as one word, as it is written", (t) => {
+  const built = buildImages(t, {
+    production:
+      "# A comment\nNEXT_PUBLIC_SITE_URL=https://artisankatha.com\nNEXT_PUBLIC_NOTE=two words *\n",
+  })
+  assert.equal(built.status, 0, built.said)
+  const words = readFileSync(path.join(built.bin, "storefront-words"), "utf8").split("\n")
+  for (const word of [
+    "--build-arg=NEXT_PUBLIC_SITE_URL=https://artisankatha.com",
+    "--build-arg=NEXT_PUBLIC_NOTE=two words *",
+  ])
+    assert.ok(words.includes(word), words.join("\n"))
+  assert.ok(!words.some((word) => word.includes("comment")))
 })
 
 test("the image job's last step stops the run unless a stranger gets a 401 for each of the three packages", (t) => {
@@ -575,9 +624,10 @@ const PRESSED = {
 }
 /**
  * The deploy job, with an ssh that writes down each word it was given, keeps a copy of the key and
- * the known hosts it was pointed at, and exits as the server would: 0 once the switch is done.
+ * the known hosts it was pointed at, prints the lines `says` gives as the server's, and exits as the
+ * server would: 0 once the switch is done.
  */
-function deploy(t, { context = {}, exit = 0 } = {}) {
+function deploy(t, { context = {}, exit = 0, says = "" } = {}) {
   const made = folder(t)
   const bin = path.join(made, "bin")
   standIn(
@@ -589,8 +639,10 @@ for word; do
   case "$word" in UserKnownHostsFile=*) cp "\${word#*=}" "${bin}/known_hosts" ;; esac
   last="$word"
 done
+[ ! -e "${bin}/says" ] || cat "${bin}/says"
 exit ${exit}`
   )
+  if (says) writeFileSync(path.join(bin, "says"), `${says}\n`)
   const all = { ...SECRETS, ...RELEASED, ...context }
   const words = () => readFileSync(path.join(bin, "words"), "utf8").trimEnd().split("\n")
   return { bin, words, ...runJob("deploy", { cwd: made, bin, context: all }) }
@@ -616,7 +668,7 @@ test("the deploy sends the release's commit and its three digests to the server 
   assert.equal(words.at(-1), [BUILT, DIGESTS.backend, DIGESTS.storefront, DIGESTS.deploy].join(" "))
   assert.equal(words.at(-2), `release@${ADDRESS}`)
   // Its options are these alone: nothing on its input (-n), no settings file that could add to what
-  // it sends (-F none), the key, and four settings.
+  // it sends (-F none), the key, and six settings.
   const options = optionsOf(words.slice(0, -2))
   const said = Object.fromEntries(
     options.filter(([option]) => option === "-o").map(([, value]) => value.split(/=(.*)/s))
@@ -626,13 +678,18 @@ test("the deploy sends the release's commit and its three digests to the server 
   assert.equal(others["-F"], "none")
   assert.deepEqual(Object.keys(said).sort(), [
     "BatchMode",
+    "GlobalKnownHostsFile",
+    "IdentitiesOnly",
     "ServerAliveInterval",
     "StrictHostKeyChecking",
     "UserKnownHostsFile",
   ])
-  // It never waits for an answer, and talks only to the server whose host key the repository holds.
+  // It never waits for an answer, and talks only to the server whose host key the repository holds:
+  // it reads no host key of the runner's own, and offers no key but release's.
   assert.equal(said.BatchMode, "yes")
   assert.equal(said.StrictHostKeyChecking, "yes")
+  assert.equal(said.GlobalKnownHostsFile, "/dev/null")
+  assert.equal(said.IdentitiesOnly, "yes")
   assert.equal(readFileSync(path.join(sent.bin, "known_hosts"), "utf8"), `${ADDRESS} ${HOST_KEY}\n`)
   // The key, in a file only the runner's user can read.
   assert.equal(
@@ -676,6 +733,29 @@ test("a deploy that can't reach the server, or that the server stops, fails the 
   assert.notEqual(stopped.status, 0)
   assert.match(stopped.said, new RegExp(`^::error::.*doesn't run ${BUILT}.*button`, "m"))
   assert.deepEqual(stopped.outputs, {})
+})
+
+test("no line the server sends runs as a workflow command: the deploy stops GitHub reading them, with a token the server never sees", (t) => {
+  const says = "::error::a line of the server's\n::add-mask::a line of the server's"
+  const runs = [deploy(t, { says }), deploy(t, { says, exit: 1 })]
+  const tokens = runs.map(({ said, words }) => {
+    const lines = said.split("\n")
+    const [, token] = said.match(/^::stop-commands::(.*)$/m) ?? []
+    assert.match(token ?? "", /^[0-9a-f]{32}$/, said)
+    const stopped = lines.indexOf(`::stop-commands::${token}`)
+    const resumed = lines.indexOf(`::${token}::`)
+    for (const line of says.split("\n")) {
+      const at = lines.indexOf(line)
+      assert.ok(stopped < at && at < resumed, said)
+    }
+    assert.ok(!words().join(" ").includes(token), "the server was sent the token")
+    return token
+  })
+  assert.notEqual(tokens[0], tokens[1], "two deploys had one token")
+  // The job's own error comes once GitHub reads the log again.
+  const lines = runs[1].said.split("\n")
+  const error = lines.findIndex((line) => /^::error::the server doesn't run/.test(line))
+  assert.ok(error > lines.indexOf(`::${tokens[1]}::`), runs[1].said)
 })
 
 // The key can switch the store to any release in the registry. Somebody else's code never runs

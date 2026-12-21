@@ -9,9 +9,11 @@
 # tag fails stops the check with what to do next.
 #
 # Run it inside the repository. The tag is read from the local repository:
-# <object> is what its ref holds, and defaults to refs/tags/<tag>. GitHub is
-# read through gh alone, with the runner's token or the operator's own
-# sign-in.
+# <object> is what its ref holds, and defaults to refs/tags/<tag>. The
+# release's run gives none, and the pre-push hook no longer runs this: it
+# stays while a case of check-release-tag.test.sh reads a tag through it.
+# GitHub is read through gh alone, with the runner's token or the operator's
+# own sign-in.
 set -eu
 tag="$1"
 object="${2:-refs/tags/$tag}"
@@ -39,7 +41,7 @@ type="$(git cat-file -t "$object" 2>/dev/null)" ||
 
 # vMAJOR.MINOR.PATCH, the only form CHANGELOG.md's release headings take.
 echo "$tag" | grep -Eqx 'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' ||
-  refuse "$tag is not named vMAJOR.MINOR.PATCH, and names no version: delete it (git tag -d $tag) and tag the version"
+  refuse "$tag is not named vMAJOR.MINOR.PATCH, and names no version: delete it (git tag -d $tag); a release's run names its tag after the version its release pull request cuts"
 version="${tag#v}"
 
 commit="$(git rev-parse "$object^{commit}")"
@@ -51,11 +53,11 @@ changelog="$(mktemp)"
 changelog_script="$(dirname "$0")/changelog.mjs"
 trap 'rm -f "$changelog"' EXIT
 git show "$commit:CHANGELOG.md" >"$changelog" 2>/dev/null ||
-  refuse "$tag names $commit, which has no CHANGELOG.md: tag a commit of main"
+  refuse "$tag names $commit, which has no CHANGELOG.md, so it is no release: a release is the merge of its release pull request into main, whose run makes the tag"
 node "$changelog_script" check --file "$changelog" >/dev/null ||
-  refuse "the changelog at $commit is out of form (above): fix it on a branch and merge it into main, then tag main's commit"
+  refuse "the changelog at $commit is out of form (above): fix it in a pull request of its own, then cut the release again in a release pull request"
 node "$changelog_script" notes "$version" --file "$changelog" >/dev/null 2>&1 ||
-  refuse "the changelog at $commit has no [$version]: merge the release pull request that cuts it first, then tag its commit of main"
+  refuse "the changelog at $commit has no [$version]: merge the release pull request that cuts it, and the release's run makes the tag"
 
 # main on GitHub contains the commit, read from GitHub rather than from a
 # local main or origin/main that may be stale. compare/<commit>...main is
@@ -64,7 +66,7 @@ compare_status="$(gh api "repos/{owner}/{repo}/compare/$commit...main" --jq .sta
   refuse "GitHub did not say whether main contains $commit (gh's answer above): check gh auth status, then $again"
 case "$compare_status" in
   identical | ahead) ;;
-  *) refuse "$tag names $commit, which main on GitHub does not contain ($compare_status): tag a commit of main" ;;
+  *) refuse "$tag names $commit, which main on GitHub does not contain ($compare_status): only the merge of a release pull request may tag a commit of main" ;;
 esac
 
 # Every commit since the release before came from a merged pull request

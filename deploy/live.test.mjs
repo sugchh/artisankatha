@@ -6,95 +6,68 @@ import path from "node:path"
 import { test } from "node:test"
 import { pathToFileURL } from "node:url"
 
-// The live check (ADR 0153), run as you run it on your Mac and as the release's run does on GitHub:
-// node deploy/live.mjs. No request leaves this machine. A file Node loads first answers every web
-// request as a site that isn't there, and writes down each of the server's ports the check tries,
-// none of them open. ssh only says what your ~/.ssh/config would. So a case sees what the operator
-// would: whether the server's ports were tried, and at which address.
+// Where the live check (ADR 0153) tries the server's own ports: at SERVER_ADDRESS when it is given
+// one, as the release's run on GitHub gives it, and otherwise at the address your ~/.ssh/config
+// gives artisankatha. Its rules read the live store, so no case runs them: a case asks the check's
+// own function, in a node of its own, with an ssh that only says what your ~/.ssh/config would and
+// writes down that it was asked. So a case sees which address the ports would be tried at.
 
-const LIVE = path.join(import.meta.dirname, "live.mjs")
+const HERE = import.meta.dirname
+const ASK = `import { serverAddress } from ${JSON.stringify(
+  pathToFileURL(path.join(HERE, "server-address.mjs")).href
+)}
+console.log(serverAddress() ?? "none")`
 // Addresses kept for documentation (RFC 5737), which no server has.
 const GIVEN = "203.0.113.7"
 const CONFIGURED = "198.51.100.4"
 
-const NOWHERE = `import { EventEmitter } from "node:events"
-import { appendFileSync } from "node:fs"
-import http from "node:http"
-import https from "node:https"
-import net from "node:net"
-
-const nowhere = () => {
-  const request = new EventEmitter()
-  request.end = () => process.nextTick(() => request.emit("error", new Error("no site in a test")))
-  return request
-}
-http.request = nowhere
-https.request = nowhere
-net.connect = ({ host, port }) => {
-  appendFileSync(process.env.TRIED, \`\${host} \${port}\\n\`)
-  const socket = new EventEmitter()
-  socket.destroy = () => {}
-  process.nextTick(() => socket.emit("error", new Error("closed")))
-  return socket
-}
-`
-
 /**
- * node deploy/live.mjs with the environment given, and an ssh whose -G gives `hostname` for
- * artisankatha, as ~/.ssh/config would. Gives what it said, the ports it tried, and ssh's calls.
+ * The address the live check takes, with the environment given and an ssh whose -G gives
+ * `hostname` for artisankatha, as ~/.ssh/config would, or no ssh at all. Gives it, or "none", and
+ * ssh's calls.
  */
-function live(t, { env = {}, hostname = "artisankatha" } = {}) {
+function addressOf(t, { env = {}, hostname = "artisankatha", ssh = true } = {}) {
   const made = mkdtempSync(path.join(tmpdir(), "live-"))
   t.after(() => rmSync(made, { recursive: true, force: true }))
   const bin = path.join(made, "bin")
   mkdirSync(bin)
-  writeFileSync(
-    path.join(bin, "ssh"),
-    `#!/bin/sh\necho "ssh $*" >>"${bin}/calls.txt"\nprintf 'user ops\\nhostname %s\\nport 22\\n' "${hostname}"\n`
-  )
-  chmodSync(path.join(bin, "ssh"), 0o755)
-  const nowhere = path.join(made, "nowhere.mjs")
-  writeFileSync(nowhere, NOWHERE)
-  const tried = path.join(made, "tried")
-  writeFileSync(tried, "")
-  const ran = spawnSync(process.execPath, ["--import", pathToFileURL(nowhere).href, LIVE], {
-    env: { PATH: `${bin}:/usr/bin:/bin`, HOME: made, TRIED: tried, ...env },
+  if (ssh) {
+    writeFileSync(
+      path.join(bin, "ssh"),
+      `#!/bin/sh\necho "ssh $*" >>"${bin}/calls.txt"\nprintf 'user ops\\nhostname %s\\nport 22\\n' "${hostname}"\n`
+    )
+    chmodSync(path.join(bin, "ssh"), 0o755)
+  }
+  const ran = spawnSync(process.execPath, ["--input-type=module", "--eval", ASK], {
+    env: { PATH: bin, HOME: made, ...env },
     encoding: "utf8",
   })
-  const lines = (file) => {
-    try {
-      return readFileSync(file, "utf8").trim().split("\n").filter(Boolean)
-    } catch {
-      return []
-    }
-  }
-  return {
-    said: ran.stdout + ran.stderr,
-    tried: lines(tried),
-    asked: lines(path.join(bin, "calls.txt")),
-  }
+  assert.equal(ran.status, 0, ran.stderr)
+  let asked = []
+  try {
+    asked = readFileSync(path.join(bin, "calls.txt"), "utf8").trim().split("\n")
+  } catch {}
+  return { address: ran.stdout.trim(), asked }
 }
-const PORTS = (address) => [80, 443, 8080].map((port) => `${address} ${port}`)
 
 test("the live check tries the server's ports at SERVER_ADDRESS when it is given one, and asks ssh for none", (t) => {
-  const run = live(t, { env: { SERVER_ADDRESS: GIVEN }, hostname: CONFIGURED })
-  assert.match(run.said, /^The server\nok {4}it opens no web port of its own$/m)
-  assert.deepEqual(run.tried.sort(), PORTS(GIVEN).sort())
-  assert.deepEqual(run.asked, [])
+  const run = addressOf(t, { env: { SERVER_ADDRESS: GIVEN }, hostname: CONFIGURED })
+  assert.deepEqual(run, { address: GIVEN, asked: [] })
+  // The check takes the address from here.
+  const live = readFileSync(path.join(HERE, "live.mjs"), "utf8")
+  assert.match(live, /^import \{ serverAddress \} from "\.\/server-address\.mjs"$/m)
+  assert.match(live, /^const address = serverAddress\(\)$/m)
 })
 
 test("with no SERVER_ADDRESS, the live check tries the address your SSH settings give artisankatha", (t) => {
   // GitHub gives a secret the repository lacks as an empty value.
-  for (const env of [{}, { SERVER_ADDRESS: "" }]) {
-    const run = live(t, { env, hostname: CONFIGURED })
-    assert.match(run.said, /^The server\nok {4}it opens no web port of its own$/m)
-    assert.deepEqual(run.tried.sort(), PORTS(CONFIGURED).sort())
-    assert.deepEqual(run.asked, ["ssh -G artisankatha"])
-  }
+  for (const env of [{}, { SERVER_ADDRESS: "" }])
+    assert.deepEqual(addressOf(t, { env, hostname: CONFIGURED }), {
+      address: CONFIGURED,
+      asked: ["ssh -G artisankatha"],
+    })
 
-  // ssh names a host it knows nothing of by its own name.
-  const none = live(t)
-  assert.doesNotMatch(none.said, /^The server$/m)
-  assert.deepEqual(none.tried, [])
-  assert.match(none.said, /^The server's ports weren't tried: .*SERVER_ADDRESS.*$/m)
+  // ssh names a host it knows nothing of by its own name, and a machine may have no ssh.
+  assert.equal(addressOf(t).address, "none")
+  assert.equal(addressOf(t, { ssh: false }).address, "none")
 })

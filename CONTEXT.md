@@ -345,8 +345,12 @@ A parcel the courier brings back to the store undelivered, for example after a r
 _Avoid_: RTO in customer copy, failed delivery
 
 **Image**:
-One app packed with everything it needs to run, built from one commit by its Dockerfile: the backend's, and the storefront's for one set of public values. A release builds both for the server (`ghcr.io/sugchh/artisankatha-backend:<sha>`), and the server pulls each by its digest. The Mac builds its own of each (`artisankatha-backend:mac-<sha>`), and pulls and pushes neither. A container is an image running (ADRs 0146 and 0153).
+One app packed with everything it needs to run, built from one commit by its Dockerfile: the backend's, and the storefront's for one set of public values. A release builds the two for the server (`ghcr.io/sugchh/artisankatha-backend:<sha>`), with its deploy image beside them, and the server pulls each by its digest. The Mac builds its own of each (`artisankatha-backend:mac-<sha>`), and pulls and pushes neither. A container is an image running (ADRs 0146 and 0153).
 _Avoid_: Build (that is `next build` or `medusa build` inside it), container when the file is meant
+
+**Deploy image**:
+The files one commit's deploy needs on the server, and nothing else: its `compose.prod.yml`, its `Caddyfile`, `settings.sh`, `switch.sh` and the backup's files, in an image built from nothing (`deploy/Dockerfile`, `ghcr.io/sugchh/artisankatha-deploy`). A release builds it with the two images, and release's program on the server pulls it by its digest, copies its files out and runs that `switch.sh`. It runs no app, and no container of it ever starts (ADR 0153).
+_Avoid_: Image alone, which is one of the store's two apps; artifact
 
 **Edge**:
 Caddy, in front of the storefront and the backend: it answers the store's four hostnames, sends each request to the app that serves it or refuses it, drops the headers a caller could forge, and keeps the access log (`deploy/Caddyfile`, ADR 0146). On the server, Cloudflare stands in front of it.

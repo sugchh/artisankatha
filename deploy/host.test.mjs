@@ -103,7 +103,9 @@ test("setup.sh puts exactly the files of etc on the server, and both scripts are
 /**
  * setup.sh run as root on a fresh Ubuntu 26.04 whose ops already has a key, in a folder of its own,
  * with these arguments and these files beside it. It runs as far as its first change to the server,
- * the updates, where a stand-in apt-get writes down that it was called and fails.
+ * the updates, where a stand-in apt-get writes down that it was called and fails. install, useradd,
+ * systemctl and visudo stand in too, and fail the same way, so the case changes nothing on the
+ * machine that runs it, whatever setup.sh does first.
  */
 function setUp(t, args, given = {}) {
   const made = mkdtempSync(path.join(tmpdir(), "setup-"))
@@ -111,8 +113,10 @@ function setUp(t, args, given = {}) {
   const bin = path.join(made, "bin")
   mkdirSync(bin)
   writeFileSync(path.join(bin, "id"), "#!/bin/sh\necho 0\n", { mode: 0o755 })
-  const aptGet = `#!/bin/sh\necho "apt-get $*" >>"${bin}/calls"\nexit 1\n`
-  writeFileSync(path.join(bin, "apt-get"), aptGet, { mode: 0o755 })
+  for (const name of ["apt-get", "install", "useradd", "systemctl", "visudo"]) {
+    const failing = `#!/bin/sh\necho "${name} $*" >>"${bin}/calls"\nexit 1\n`
+    writeFileSync(path.join(bin, name), failing, { mode: 0o755 })
+  }
   const ubuntu = path.join(made, "os-release")
   writeFileSync(ubuntu, 'ID=ubuntu\nVERSION_ID="26.04"\nPRETTY_NAME="Ubuntu 26.04 LTS"\n')
   mkdirSync(path.join(made, "home/ops/.ssh"), { recursive: true })
@@ -178,6 +182,56 @@ test("release's key comes as --release <file>.pub, anything but an ed25519 publi
 
   const key = /AAAA[0-9A-Za-z+/]{60}/
   for (const file of files()) assert.doesNotMatch(read(file), key, `${file} holds a key`)
+})
+
+test("ops's key passes the same check as release's, and a word setup.sh doesn't know, or a second key, is refused before the server changes", (t) => {
+  for (const [what, given] of [
+    ["a key of another kind", `ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ${"C".repeat(40)} ops\n`],
+    ["options ahead of the key", `command="/bin/sh" ${OTHER}\n`],
+    ["two keys", `${OTHER}\n${KEY}\n`],
+    ["a key cut short", `${OTHER.slice(0, 60)}\n`],
+  ]) {
+    const refused = setUp(t, ["ops.pub"], { "ops.pub": given })
+    assert.equal(refused.status, 1, what)
+    assert.match(refused.stderr, /^setup: ops's key, .*ed25519 public key/m, what)
+    assert.ok(!refused.updated, `${what}: setup.sh went on to the updates`)
+  }
+  const keys = { "ops.pub": `${OTHER}\n`, "release.pub": `${KEY}\n` }
+  for (const [what, args, why] of [
+    ["a word it doesn't know", ["--relase", "release.pub"], /--relase/],
+    ["a second key for ops", ["ops.pub", "release.pub"], /ops one key/],
+    [
+      "a second key for release",
+      ["--release", "release.pub", "--release", "ops.pub"],
+      /release one key/,
+    ],
+  ]) {
+    const refused = setUp(t, args, keys)
+    assert.equal(refused.status, 1, what)
+    assert.match(refused.stderr, new RegExp(`^setup: .*${why.source}`, "m"), what)
+    assert.ok(!refused.updated, `${what}: setup.sh went on to the updates`)
+  }
+  // Both keys as ssh-keygen writes them.
+  const taken = setUp(t, ["ops.pub", "--release", "release.pub"], keys)
+  assert.ok(taken.updated, taken.stderr)
+})
+
+test("a run without --release keeps the key release has: setup.sh writes release's key only when it is given one", () => {
+  const setup = read("setup.sh")
+  const given = [...setup.matchAll(/^if \[ -n "\$release" \]; then\n([\s\S]*?)^fi$/gm)].map(
+    ([, block]) => block
+  )
+  const writes = setup
+    .split("\n")
+    .filter((line) => line.includes("/home/release/.ssh/authorized_keys"))
+  assert.notDeepEqual(writes, [])
+  for (const line of writes)
+    assert.ok(
+      given.some((block) => block.includes(`${line}\n`)),
+      `${line.trim()} is outside an if of release's own`
+    )
+  // release names a key only once --release gives one.
+  assert.match(setup, /^key="" release=""$/m)
 })
 
 test("setup.sh installs release's program and its sudo file as root's, so no deploy can change them, and puts the sudo file only once visudo passes it", () => {

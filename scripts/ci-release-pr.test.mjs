@@ -109,6 +109,33 @@ test("a pull request that cuts a version and changes other files fails, and name
   assert.match(output, /split the change from its release/i)
 })
 
+test("on GitHub's runner the refusal is one error on the run's page, and the files are plain lines under it", () => {
+  const branch = (write) => {
+    write("CHANGELOG.md", CUT)
+    write("apps/backend/src/maker.ts", "changed")
+    write("docs/maker.md")
+  }
+  const on = (actions) => (home, repo, env) => {
+    const { GITHUB_ACTIONS, ...rest } = env
+    return rule(home, repo, actions ? { ...rest, GITHUB_ACTIONS: "true" } : rest)
+  }
+  const runner = pullRequest({ branch, run: on(true) })
+  assert.notEqual(runner.status, 0, runner.output)
+  const errors = runner.output.match(/^::error::.*$/gm) ?? []
+  assert.equal(errors.length, 1, runner.output)
+  assert.match(
+    errors[0],
+    /cuts 0\.3\.0 and changes 2 other files.*split the change from its release/i
+  )
+  assert.doesNotMatch(errors[0], /maker/)
+  assert.match(runner.output, /^ {2}"apps\/backend\/src\/maker\.ts"$/m)
+  assert.match(runner.output, /^ {2}"docs\/maker\.md"$/m)
+
+  const mac = pullRequest({ branch, run: on(false) })
+  assert.notEqual(mac.status, 0, mac.output)
+  assert.doesNotMatch(mac.output, /::error::/)
+})
+
 test("a pull request that adds no version passes, whatever it changes, [Unreleased] included", () => {
   const { status, output } = pullRequest({
     branch: (write) => {

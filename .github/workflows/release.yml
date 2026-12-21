@@ -33,6 +33,13 @@ defaults:
   run:
     shell: bash
 
+env:
+  # The release's three images, by their packages' names after artisankatha-.
+  PACKAGES: backend storefront deploy
+  # A version, as CHANGELOG.md's release headings and a release's tag write it: no part starts with
+  # a zero but 0 itself. An extended regex, with [.] for a dot, which sed, awk and bash read alike.
+  VERSION_FORM: (0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)
+
 jobs:
   # Whether this push releases: the changelog's newest version has no tag on GitHub, and this
   # commit is the one that adds it, so the version's notes list every change it carries.
@@ -60,7 +67,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           # versions: the release headings of the changelog on stdin, newest first.
-          versions() { sed -nE 's/^## \[([0-9]+\.[0-9]+\.[0-9]+)\] - .*/\1/p'; }
+          versions() { sed -nE "s/^## \\[($VERSION_FORM)\\] - .*/\\1/p"; }
           all="$(versions <CHANGELOG.md)"
           version="$(sed -n 1p <<<"$all")"
           if [ -z "$version" ]; then
@@ -189,9 +196,12 @@ jobs:
             echo "$name-digest=$digest" >>"$GITHUB_OUTPUT"
           }
           image backend apps/backend/Dockerfile . --build-arg "GIT_SHA=$GITHUB_SHA"
-          # shellcheck disable=SC2046 # one word for each value, and none holds a space
-          image storefront apps/storefront/Dockerfile . --build-arg "GIT_SHA=$GITHUB_SHA" \
-            $(sed -n 's/^NEXT_PUBLIC_/--build-arg=&/p' deploy/build/production.env)
+          # One word for each of production's public values, each as it is written.
+          public_values=()
+          while IFS= read -r value; do
+            public_values+=("--build-arg=$value")
+          done < <(grep '^NEXT_PUBLIC_' deploy/build/production.env)
+          image storefront apps/storefront/Dockerfile . --build-arg "GIT_SHA=$GITHUB_SHA" "${public_values[@]}"
           image deploy deploy/Dockerfile deploy
 
       # GitHub's registry answers 401 to a stranger who asks for a private package, and 200 for a
@@ -200,7 +210,7 @@ jobs:
       - name: A stranger can pull none of the images
         run: |
           public=0
-          for name in backend storefront deploy; do
+          for name in $PACKAGES; do
             answer="$(curl -s -o /dev/null -w '%{http_code}' "https://ghcr.io/token?scope=repository:sugchh/artisankatha-$name:pull")" || true
             if [ "$answer" != 401 ]; then
               echo "::error::a stranger must get 401 for artisankatha-$name and got $answer: make the package private in its settings on GitHub, then re-run this run's failed jobs"
@@ -283,7 +293,7 @@ jobs:
             exit 1
           }
           # The only form a release's tag takes. A refusal doesn't repeat what was typed.
-          release='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          release="^v$VERSION_FORM\$"
           [[ "$TAG" =~ $release ]] ||
             refuse "the button takes a release's tag, vMAJOR.MINOR.PATCH, such as v0.3.0, and nothing else: the releases page lists them"
           # An annotated tag's ref names its tag object, and that names the commit.
@@ -315,7 +325,7 @@ jobs:
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           lacking="" digests=()
-          for name in backend storefront deploy; do
+          for name in $PACKAGES; do
             digest="$(docker buildx imagetools inspect "ghcr.io/sugchh/artisankatha-$name:$TAG" --format '{{.Manifest.Digest}}')" ||
               digest=""
             if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
@@ -375,14 +385,22 @@ jobs:
             [ -z "$line" ] || printf '%s %s\n' "$SERVER_ADDRESS" "$line"
           done <<<"$SERVER_HOST_KEY" >"$files/known_hosts"
           # The four words are all the server is sent: -n sends nothing on ssh's input, and -F none
-          # reads no settings file that could send more. ssh never waits for an answer, talks only to
-          # the server whose host key the repository holds, and asks the server for an answer after
-          # each quiet half minute, so no network on the way drops a deploy that is quiet for long.
+          # reads no settings file that could send more. ssh never waits for an answer, and talks only
+          # to the server whose host key the repository holds: it reads no host key the runner has, and
+          # offers no key but release's. It asks the server for an answer after each quiet half
+          # minute, so no network on the way drops a deploy that is quiet for long.
+          # The server's lines come into this log as they are. GitHub reads none of them as a workflow
+          # command, from the line that stops it to the one with a token the server never sees.
+          token="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+          echo "::stop-commands::$token"
           status=0
-          ssh -n -F none -i "$files/key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$files/known_hosts" -o ServerAliveInterval=30 \
+          ssh -n -F none -i "$files/key" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$files/known_hosts" \
+            -o GlobalKnownHostsFile=/dev/null -o ServerAliveInterval=30 \
             "release@$SERVER_ADDRESS" "$COMMIT $BACKEND_DIGEST $STOREFRONT_DIGEST $DEPLOY_DIGEST" ||
             status=$?
+          # On a line of its own, whether or not the server's last line ended.
+          printf '\n::%s::\n' "$token"
           case "$status" in
             0) echo "commit=$COMMIT" >>"$GITHUB_OUTPUT" ;;
             # ssh's own failure, before the server's program ran.
@@ -451,7 +469,7 @@ jobs:
             echo "::error::GitHub didn't $1 (gh's answer above): in the package's settings, under Manage Actions access, give this repository the Admin role, then re-run this run's failed jobs"
             exit 1
           }
-          for name in backend storefront deploy; do
+          for name in $PACKAGES; do
             versions="users/sugchh/packages/container/artisankatha-$name/versions"
             # One line for each version: its id, then its tags.
             listed="$(gh api --paginate "$versions?per_page=100" --jq '.[] | "\(.id) \(.metadata.container.tags | join(" "))"')" ||
@@ -459,10 +477,10 @@ jobs:
             # Each version with a release's tag, as new as its newest one, newest first, after the
             # 30 that stay.
             old="$(
-              awk '{
+              awk -v release="^v$VERSION_FORM\$" '{
                 newest = ""
                 for (i = 2; i <= NF; i++)
-                  if ($i ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/) {
+                  if ($i ~ release) {
                     split(substr($i, 2), part, ".")
                     at = sprintf("%09d %09d %09d", part[1], part[2], part[3])
                     if (at > newest) { newest = at; tag = $i }
