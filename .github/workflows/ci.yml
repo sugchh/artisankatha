@@ -60,7 +60,7 @@ jobs:
         run: node scripts/check-audit.mjs
 
   # The same command you run on your Mac: format, skips, types, lint, unit tests and the build. Before
-  # it, shellcheck and actionlint, which npm run check doesn't run (ADR 0155).
+  # it, shellcheck and actionlint, which npm run check doesn't run (ADR 0157).
   quick:
     needs: scope
     runs-on: ubuntu-latest
@@ -89,7 +89,7 @@ jobs:
           node "$RUNNER_TEMP/ci-release-pr.mjs"
 
       # Every shell script, read by the shellcheck that GitHub's Ubuntu image holds, for every finding
-      # but style (ADR 0155). scripts/ci-lint.test.mjs holds the list to every shell script in the repo.
+      # but style (ADR 0157). scripts/ci-lint.test.mjs holds the list to every shell script in the repo.
       - name: Shellcheck
         env:
           SHELLCHECK_OPTS: --severity=info

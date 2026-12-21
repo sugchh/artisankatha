@@ -2,7 +2,7 @@
 
 The store runs on the server as one Compose project (`compose.prod.yml`, ADR 0146). Merging a release pull request releases the store, and GitHub then deploys the release to the server (ADR 0153). Nothing else reaches it, and your Mac builds no image for it. [host/README.md](host/README.md) sets up the server itself.
 
-An agent runs this guide's commands when the owner asks, git's and GitHub's too. A step on the server runs from the owner's Mac, which holds `ops`'s key. The owner types every secret: the password `sudo` asks for, each value `settings.sh` asks for, a dump's key and the repository's secrets, since a key an agent types stays in its transcript (ADR 0154).
+An agent runs this guide's commands when the owner asks, git's and GitHub's too. A step on the server runs from the owner's Mac, which holds `ops`'s key. The owner types every secret: the password `sudo` asks for, each value `settings.sh` asks for, a dump's key and the repository's secrets, since a key an agent types stays in its transcript (ADR 0156).
 
 ## Release the store
 

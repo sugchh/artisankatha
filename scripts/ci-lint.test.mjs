@@ -17,7 +17,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
 
-// The check's lint of the shell scripts and the workflows (ADR 0155), in its quick job. The workflow
+// The check's lint of the shell scripts and the workflows (ADR 0157), in its quick job. The workflow
 // is read as text, as scripts/ci-jobs.test.mjs reads it: each job starts on a line with two spaces
 // and its id, each step on a line with six spaces and a dash, and a step's script sits ten spaces in.
 

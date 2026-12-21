@@ -22,7 +22,7 @@ A Medusa backend (`apps/backend`), a Next.js storefront (`apps/storefront`) and 
 - You run every command the owner asks for, git and GitHub included: commit, push, merge, a pull request, an issue, a release. The owner runs none by hand. Then say what you changed, what you left alone and what worries you.
 - A change reaches `main` through a pull request, and a `v*` tag comes from GitHub's release run: the hooks refuse a push to `main` and every `v*` tag (ADRs 0152 and 0153).
 - The owner types every secret: into `apps/backend/.env`, `apps/storefront/.env.local` and `deploy/.env`, into `settings.sh` and `sudo`'s prompt on the server, and into GitHub's secrets. A key you type stays in your transcript. A setting's name is in the `.env.example` beside it.
-- A step on the server runs from the owner's Mac, which holds `ops`'s key, when the owner asks for it (ADR 0154).
+- A step on the server runs from the owner's Mac, which holds `ops`'s key, when the owner asks for it (ADR 0156).
 - Ask the owner first, in one line with your recommendation, when a change alters what a shopper sees, adds a dependency or sets an architecture decision. Each of those gets an ADR.
 
 ## Checks
