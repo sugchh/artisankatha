@@ -874,9 +874,10 @@ async function whileOneRuns(t, by, words) {
     () => "the first switch never reached its migrations"
   )
   const second = starting(by, ...words)
+  // It says it waits before it asks for the lock, so the count starts once it has asked.
   await until(
-    () => /waits/.test(second.said()),
-    () => `the second switch never said it waits: ${second.said()}`
+    () => asked().some((call) => / flock --timeout /.test(call)),
+    () => `the second switch never waited for the lock: ${second.said()}`
   )
   // The second does nothing while the first runs.
   const [done, told] = [calls().length, asked().length]
