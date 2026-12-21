@@ -1,7 +1,7 @@
-import { execFileSync } from "node:child_process"
 import http from "node:http"
 import https from "node:https"
 import net from "node:net"
+import { serverAddress } from "./server-address.mjs"
 
 // node deploy/live.mjs
 // Reads the live store from outside, as a visitor's browser reaches it: through Cloudflare, the
@@ -68,25 +68,6 @@ function want(read, wanted, what = "the status") {
 }
 function wantHeaders(answer, wanted) {
   for (const [name, value] of Object.entries(wanted)) want(answer.headers[name], value, name)
-}
-
-/**
- * The server's address: SERVER_ADDRESS when it is given one, as the release's run on GitHub is, and
- * otherwise the address ssh reaches artisankatha at from your ~/.ssh/config, or undefined where
- * neither names one.
- */
-function serverAddress() {
-  if (process.env.SERVER_ADDRESS) return process.env.SERVER_ADDRESS
-  try {
-    const config = execFileSync("ssh", ["-G", "artisankatha"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    })
-    const [, address] = config.match(/^hostname (.+)$/m) ?? []
-    return address === "artisankatha" ? undefined : address
-  } catch {
-    return undefined
-  }
 }
 
 const opens = (host, port) =>
