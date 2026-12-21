@@ -64,6 +64,8 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ### Changed
 
+- The server's setup script is stricter with `ops`'s key, as with `release`'s: its file holds one ed25519 public key, on one line, or the script stops and says so.
+- With no terminal, as when GitHub deploys, the lines of the backup before a deploy stay out of the run's log, which is public. When it fails, the end of its log goes to the server's journal, and the run names the command that shows it: `sudo journalctl -t artisankatha-switch -e`.
 - A release pull request holds the cut and nothing else: the check refuses one that also changes another file. The Mac pushes and deletes no `v*` tag: the pre-push hook refuses one, and says that merging the release pull request makes it.
 - On the Mac, `deploy/compose.mac.yml` builds the backend's image of the commit as it builds the storefront's, as `artisankatha-backend:mac-<sha>`, and pulls and pushes neither.
 - The backend's Shiprocket settings are three, all or none: `SHIPROCKET_EMAIL`, `SHIPROCKET_PASSWORD` and the webhook's `SHIPROCKET_WEBHOOK_TOKEN`. A placeholder in a third party's secret is refused at start. `setup-store` also makes the return reason "Returned to origin".

@@ -157,14 +157,21 @@ refuses() {
 
 # A tag the repository does not hold: a typo, or the check run before the
 # tag was made. Nothing to delete, so not a lightweight tag's refusal.
-refuses v1.0.9 "v1.0.9 is no tag in this repository" "git tag -a"
+refuses v1.0.9 "v1.0.9 is no tag in this repository" \
+  "cut its version on a branch and merge the release pull request, whose run makes the tag"
 grep -q "lightweight" "$tmp/out" && fail "the check called a missing tag lightweight: $(cat "$tmp/out")"
+# Only a release's run makes a release tag (ADR 0153), so no next step makes,
+# deletes or pushes one by hand.
+grep -qF "git tag" "$tmp/out" && fail "the check's refusal of a missing tag sends the operator to tag by hand: $(cat "$tmp/out")"
 
 tag v1.0.0 "$released" lightweight
-refuses v1.0.0 "v1.0.0 is a lightweight tag" "git tag -d v1.0.0" "git tag -a"
+refuses v1.0.0 "v1.0.0 is a lightweight tag" "re-run that run" \
+  "cut its version on a branch and merge the release pull request"
+grep -qF "git tag" "$tmp/out" && fail "the check's refusal of a lightweight tag sends the operator to tag by hand: $(cat "$tmp/out")"
 
 tag v1.0 "$released"
-refuses v1.0 "v1.0 is not named vMAJOR.MINOR.PATCH" "git tag -d v1.0"
+refuses v1.0 "v1.0 is not named vMAJOR.MINOR.PATCH" "check its name"
+grep -qF "git tag" "$tmp/out" && fail "the check's refusal of a name off the form sends the operator to tag by hand: $(cat "$tmp/out")"
 # A release's next step is its release pull request, whose run makes the tag
 # (ADR 0153), and never a tag made by hand.
 grep -qF "a release's run names its tag after the version its release pull request cuts" "$tmp/out" ||
@@ -197,8 +204,8 @@ refuses v1.0.0 "v1.0.0 names $nothing, which has no CHANGELOG.md" \
 
 # A commit of a branch, its changelog cut as a release's would be.
 tag v1.0.0 "$branch"
-refuses v1.0.0 "v1.0.0 names $branch, which main on GitHub does not contain (diverged)" "tag a commit of main"
-grep -qF "only the merge of a release pull request may tag a commit of main" "$tmp/out" ||
+refuses v1.0.0 "v1.0.0 names $branch, which main on GitHub does not contain (diverged)" "merge its release pull request into main"
+grep -qF "merge its release pull request into main, whose run makes the tag" "$tmp/out" ||
   fail "the check's refusal of a commit off main sends the operator to tag by hand: $(cat "$tmp/out")"
 
 tag v1.0.0 "$released"

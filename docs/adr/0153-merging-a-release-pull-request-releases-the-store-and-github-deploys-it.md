@@ -60,11 +60,12 @@ Slices 83 and 91 in round 4, brought forward for the launch. Until now a release
 - When `live.mjs` fails after a healthy switch, the run fails and GitHub emails the owner, and nothing goes back: the cause may be Cloudflare's and not the commit's. The owner decides, with the button.
 - Going back by hand needs nothing from GitHub: `ssh -t artisankatha sudo bash /srv/artisankatha/production/switch.sh <sha>`, as `ops`, with what the server holds. `switch.sh` keeps each commit's digests beside its `compose.prod.yml` and `Caddyfile`, and reads them back here. The commits `deploy.sh` put on the server have none, and run by their tag.
 - `switch.sh` takes a whole backup before a commit that is new to the server, in the place of one that came from the Mac (ADR 0149). New means that the commit has never run healthy there, not that its files are missing: a deploy that stopped after its files arrived still backs up when it is tried again. Going back to a commit that ran takes no backup, so a broken store can always go back.
+- An urgent fix may go out without that backup while the backups are broken. Only the operator can deploy it so, on the server, by hand, for a commit whose files the server has: `sudo bash /srv/artisankatha/production/switch.sh <sha> no-backup`. GitHub can't, since the forced command passes `switch.sh` only a SHA and two digests. A failed backup's refusal prints that command. Without `no-backup`, a commit new to the server always gets its backup.
 
 ## The Mac
 
 - `deploy/deploy.sh` is deleted, so there is one way to the server. The Mac builds and pushes no image, and the owner revokes the token that may write packages. `node deploy/live.mjs` still runs on the Mac.
-- A new server is set up with `setup.sh` as before, then `settings.sh` as `deploy` in a terminal, then the button. The first deploy still opens Admin alone until the warehouse is entered (ADR 0148), and the button again opens the shop.
+- A new server is set up with `setup.sh` as before, then the button, which stops before anything changes and names every setting the server lacks, then `settings.sh` as `deploy` in a terminal, then the button again. `settings.sh` reaches a new server only with its first deploy. The first deploy still opens Admin alone until the warehouse is entered (ADR 0148), and the button again opens the shop.
 
 ## A release restarts the store
 

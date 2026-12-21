@@ -33,15 +33,15 @@ again="run this check again"
 
 # In this repository: a typo, or the check run before the tag was made.
 type="$(git cat-file -t "$object" 2>/dev/null)" ||
-  refuse "$tag is no tag in this repository: check its name, or make it first with git tag -a"
+  refuse "$tag is no tag in this repository: check its name, or cut its version on a branch and merge the release pull request, whose run makes the tag"
 
 # Annotated, so the tag carries the release's notes.
 [ "$type" = tag ] ||
-  refuse "$tag is a lightweight tag, and a release tag is annotated: delete it (git tag -d $tag) and tag again with git tag -a"
+  refuse "$tag is a lightweight tag, and a release tag is annotated, made by the release's own run: re-run that run, or cut its version on a branch and merge the release pull request"
 
 # vMAJOR.MINOR.PATCH, the only form CHANGELOG.md's release headings take.
 echo "$tag" | grep -Eqx 'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' ||
-  refuse "$tag is not named vMAJOR.MINOR.PATCH, and names no version: delete it (git tag -d $tag); a release's run names its tag after the version its release pull request cuts"
+  refuse "$tag is not named vMAJOR.MINOR.PATCH, and names no version: check its name; a release's run names its tag after the version its release pull request cuts"
 version="${tag#v}"
 
 commit="$(git rev-parse "$object^{commit}")"
@@ -66,7 +66,7 @@ compare_status="$(gh api "repos/{owner}/{repo}/compare/$commit...main" --jq .sta
   refuse "GitHub did not say whether main contains $commit (gh's answer above): check gh auth status, then $again"
 case "$compare_status" in
   identical | ahead) ;;
-  *) refuse "$tag names $commit, which main on GitHub does not contain ($compare_status): only the merge of a release pull request may tag a commit of main" ;;
+  *) refuse "$tag names $commit, which main on GitHub does not contain ($compare_status): merge its release pull request into main, whose run makes the tag" ;;
 esac
 
 # Every commit since the release before came from a merged pull request
