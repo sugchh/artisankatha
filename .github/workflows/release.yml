@@ -430,9 +430,9 @@ jobs:
           }
 
   # Each package keeps its newest 30 releases, so the button can go back a long way and the registry
-  # doesn't grow for ever. Only a version with a release's tag is ever deleted: the images deploy.sh
-  # pushed have none, and the server may run one of them still. After a release's deploy, whatever
-  # it did, and never on the button's run, which pushes no image.
+  # doesn't grow for ever. Only a version with a release's tag is ever deleted: the images the Mac's
+  # deploy command pushed have none, and the server may run one of them still. After a release's
+  # deploy, whatever it did, and never on the button's run, which pushes no image.
   tidy:
     needs: [tag, deploy]
     if: ${{ !cancelled() && needs.tag.result == 'success' }}

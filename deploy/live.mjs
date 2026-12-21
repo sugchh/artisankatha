@@ -6,8 +6,8 @@ import net from "node:net"
 // node deploy/live.mjs
 // Reads the live store from outside, as a visitor's browser reaches it: through Cloudflare, the
 // Tunnel and Caddy (ADR 0148). It says ok or FAIL for each rule, changes nothing on the store, and
-// exits 1 if a rule fails. deploy.sh ends with it, the release's run on GitHub ends with it, and you
-// may run it at any time.
+// exits 1 if a rule fails. The release's run on GitHub ends with it, and you may run it at any
+// time.
 
 const SHOP = "artisankatha.com"
 const WWW = `www.${SHOP}`
