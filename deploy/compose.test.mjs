@@ -247,6 +247,29 @@ test("production's project name never changes: Compose names its volumes after i
   assert.equal(config(PRODUCTION).name, "artisankatha-production")
 })
 
+test("production: Compose names the images of the services one depends on with its own, and switch.sh's check of a digest keeps the service's own alone", () => {
+  // The filter check_digest puts Compose's list through, as switch.sh writes it.
+  const filter = read("deploy/switch.sh").match(/config --images "\$1" \| (grep [^)]*)\)/)?.[1]
+  assert.ok(filter, "switch.sh no longer filters the images Compose names")
+  const { services } = config(PRODUCTION, undefined, DIGESTS)
+  // What deploy.test.mjs's stand-in for Docker names: each service's own image, and the images of
+  // the services it depends on.
+  const NAMED = { backend: ["postgres", "redis"], storefront: ["backend", "postgres", "redis"] }
+  for (const [service, others] of Object.entries(NAMED)) {
+    const named = compose(PRODUCTION, ["config", "--images", service], undefined, DIGESTS)
+    assert.deepEqual(
+      named.trim().split("\n").sort(),
+      [service, ...others].map((name) => services[name].image).sort(),
+      service
+    )
+    const kept = execFileSync("bash", ["-c", filter, "check_digest", service], {
+      input: named,
+      encoding: "utf8",
+    })
+    assert.equal(kept, `${OURS.production(service, DIGESTS)}\n`, service)
+  }
+})
+
 test("production logs to journald, under each container's name", () => {
   for (const [service, { logging }] of Object.entries(config(PRODUCTION).services)) {
     assert.deepEqual(logging, { driver: "journald", options: { tag: "{{.Name}}" } }, service)

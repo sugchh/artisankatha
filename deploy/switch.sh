@@ -138,11 +138,13 @@ name_commit() {
 }
 
 # check_digest <service> <digest>: the image Docker has for the service is the one its release
-# pushed.
+# pushed. Compose names the images of the services it depends on too, in no fixed order, so only
+# the service's own is asked about.
 check_digest() {
-  local digests
-  digests="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' \
-    "$(docker compose config --images "$1")")" || true
+  local image digests
+  image="$(docker compose config --images "$1" | grep -F "/artisankatha-$1:")" || true
+  digests="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image")" ||
+    true
   grep -qx ".*@$2" <<<"$digests" || refuse "the $1's image isn't $2, the one its release pushed, so nothing has changed"
 }
 

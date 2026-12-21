@@ -356,13 +356,24 @@ const RUNNING = { IMAGE_TAG: OLD, MEDUSA_PUBLISHABLE_KEY: "pk_made_up" }
 
 /**
  * Docker after the pull: asked which image Compose runs for each of the store's services, then that
- * image's digests, it gives these two.
+ * image's digests, it gives these two. As the real Compose does (compose.test.mjs), it names the
+ * images of the services the one asked for depends on too, in no fixed order, and Docker knows an
+ * image by one name alone.
  */
-const PULLED = (backend, storefront) => `case "$*" in
-  *" config --images backend") echo backend-image ;;
-  *" config --images storefront") echo storefront-image ;;
-  *" inspect "*" backend-image") echo "ghcr.io/sugchh/artisankatha-backend@${backend}" ;;
-  *" inspect "*" storefront-image") echo "ghcr.io/sugchh/artisankatha-storefront@${storefront}" ;;
+const PULLED = (backend, storefront) => `
+ours() { echo "ghcr.io/sugchh/artisankatha-$1:$IMAGE_TAG@$2"; }
+postgres="postgres:16-alpine@sha256:${"e".repeat(64)}" redis="redis:7-alpine@sha256:${"7".repeat(64)}"
+case "$*" in
+  *" config --images backend") printf '%s\\n' "$postgres" "$(ours backend "$BACKEND_DIGEST")" "$redis" ;;
+  *" config --images storefront")
+    printf '%s\\n' "$(ours storefront "$STOREFRONT_DIGEST")" "$postgres" "$redis" "$(ours backend "$BACKEND_DIGEST")" ;;
+  "image inspect "*)
+    for image; do :; done
+    case "$image" in
+      "$(ours backend "$BACKEND_DIGEST")") echo "ghcr.io/sugchh/artisankatha-backend@${backend}" ;;
+      "$(ours storefront "$STOREFRONT_DIGEST")") echo "ghcr.io/sugchh/artisankatha-storefront@${storefront}" ;;
+      *) echo "Error response from daemon: No such image: $image" >&2; exit 1 ;;
+    esac ;;
 esac`
 /** OLD as its release left it: the .env names it and the digests of its two images. */
 const OLD_RELEASE = {
