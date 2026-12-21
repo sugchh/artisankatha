@@ -1,14 +1,14 @@
 #!/bin/sh
 # npm run test:scripts: proves the pre-push hook refuses a push that updates
-# or deletes main, master or develop before it checks anything, however the
-# push was written (ADR 0013), lets every other branch through with no check
-# (ADR 0152), and runs the release-tag check for every v* tag, stopping the
-# push when the check refuses the tag (ADR 0106). Each case feeds the hook
-# the lines git writes to its stdin, from a directory standing for the
-# repository's root; a stub npm on PATH and a stub tag check in that
-# directory's scripts/ record the hook's calls, so no check runs, and a call
-# to npm shows up. The old cases that run the real tag check with the release preflight
-# wait for slice 83, the release workflow: search for "slice 83:".
+# or deletes main, master or develop, however the push was written (ADR 0013),
+# and a push that holds a v* tag, pushed or deleted, since merging the release
+# pull request makes a release's tag on GitHub (ADR 0153). Either refuses the
+# whole push before anything runs. Every other branch and tag goes with no
+# check (ADR 0152). Each case feeds the hook the lines git writes to its stdin,
+# from a directory standing for the repository's root; a stub npm on PATH and
+# a stub tag check in that directory's scripts/ record any call, so a check
+# the hook runs shows up. The last cases push with git itself, to a bare
+# repository standing for GitHub.
 set -eu
 # The fixture's own git commands must not follow an inherited GIT_DIR.
 # shellcheck disable=SC2046
@@ -25,10 +25,9 @@ cat >"$tmp/bin/npm" <<EOF
 echo "\$*" >>"$tmp/calls"
 EOF
 chmod +x "$tmp/bin/npm"
-# Refuses the tags listed in $tmp/refused.
+# Takes every tag, so a hook that ran it would let the tag through.
 cat >"$tmp/root/scripts/check-release-tag.sh" <<EOF
 echo "check-release-tag \$*" >>"$tmp/calls"
-! grep -qx "\$1" "$tmp/refused" 2>/dev/null
 EOF
 
 sha=1111111111111111111111111111111111111111
@@ -77,79 +76,64 @@ run_hook "refs/heads/a $sha refs/heads/a $zero" "refs/heads/b $other refs/heads/
 [ -z "$(calls)" ] ||
   fail "the hook ran '$(calls)'; a push of branches must run no check"
 
-# A release tag runs the release-tag check on the object git pushes, and
-# nothing else (ADR 0106).
-run_hook "refs/tags/v1.0.0 $tag refs/tags/v1.0.0 $zero" ||
-  fail "the hook refused a release tag the check takes"
-[ "$(calls)" = "check-release-tag v1.0.0 $tag" ] ||
-  fail "the hook ran '$(calls)'; it must run the tag check alone on the pushed tag"
+# A v* tag is a release, and merging its release pull request makes it on
+# GitHub: the hook refuses it before anything runs (ADR 0153).
+refuses "refs/tags/v1.0.0 $tag refs/tags/v1.0.0 $zero"
 
-# A tag the check refuses stops the whole push, the branch with it.
-echo v1.0.1 >"$tmp/refused"
-if run_hook "refs/heads/feature/x $sha refs/heads/feature/x $zero" "refs/tags/v1.0.1 $tag refs/tags/v1.0.1 $zero"; then
-  fail "the hook let through a tag the check refused"
-fi
-[ "$(calls)" = "check-release-tag v1.0.1 $tag" ] ||
-  fail "the hook ran '$(calls)'; it must stop at the refused tag's check"
+# A v* tag refuses the whole push, the branch with it.
+refuses "refs/heads/feature/x $sha refs/heads/feature/x $zero" "refs/tags/v1.0.1 $tag refs/tags/v1.0.1 $zero"
 
-# A branch head pushed with a release tag runs the tag check alone.
-run_hook "refs/heads/feature/x $sha refs/heads/feature/x $zero" "refs/tags/v1.0.0 $tag refs/tags/v1.0.0 $zero" ||
-  fail "the hook refused a branch head pushed with a release tag"
-[ "$(calls)" = "check-release-tag v1.0.0 $tag" ] ||
-  fail "the hook ran '$(calls)'; it must check the tag and nothing for the head"
+# The same when the tag comes before the branch's head.
+refuses "refs/tags/v1.0.0 $tag refs/tags/v1.0.0 $zero" "refs/heads/feature/x $sha refs/heads/feature/x $zero"
 
-# Deleting a tag, and pushing a tag outside v*, which starts no release: no
-# check.
-run_hook "(delete) $zero refs/tags/v1.0.1 $tag" || fail "the hook refused a tag's deletion"
+# Deleting a v* tag is refused too: GitHub keeps a release's tag. A tag
+# outside v* starts no release, and goes with no check, pushed or deleted.
+refuses "(delete) $zero refs/tags/v1.0.1 $tag"
 run_hook "refs/tags/scratch $tag refs/tags/scratch $zero" || fail "the hook refused a tag outside v*"
+run_hook "(delete) $zero refs/tags/scratch $tag" || fail "the hook refused deleting a tag outside v*"
 [ -z "$(calls)" ] || fail "the hook ran '$(calls)' for a tag outside v*"
 
-if false; then # slice 83: the real release-tag check, two cases
-# The real tag check: a repository whose main holds the release pull
-# request's merge, its changelog cut for 1.0.0 and tagged v1.0.0, with the
-# check and its changelog script in its scripts/. The stub gh says main
-# contains every commit, and gives the release-preflight state written in
-# $tmp/preflight, none until then.
+# git itself pushes, to a bare repository standing for GitHub, through the
+# hook as core.hooksPath. The repository's main holds a release pull
+# request's merge, tagged v1.0.0, and its scripts/ the stub tag check.
 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
 GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
 export GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
 repo="$tmp/repo"
+github="$tmp/github.git"
 git -c init.defaultBranch=main init -q "$repo"
+git init -q --bare "$github"
+mkdir "$repo/scripts"
+cp "$tmp/root/scripts/check-release-tag.sh" "$repo/scripts/"
 printf '# Changelog\n\n## [Unreleased]\n\n## [1.0.0] - 2026-10-29\n\n### Added\n\n- The store.\n' >"$repo/CHANGELOG.md"
-git -C "$repo" add CHANGELOG.md
+git -C "$repo" add CHANGELOG.md scripts
 git -C "$repo" commit -q -m "chore: release 1.0.0"
 git -C "$repo" tag -a -m "Release 1.0.0" v1.0.0
-mkdir "$repo/scripts"
-cp "$scripts/check-release-tag.sh" "$scripts/changelog.mjs" "$repo/scripts/"
-cat >"$tmp/bin/gh" <<EOF
-#!/bin/sh
-case "\$2" in
-  */compare/*) echo ahead ;;
-  */status) cat "$tmp/preflight" 2>/dev/null || true ;;
-  *) exit 1 ;;
-esac
-EOF
-chmod +x "$tmp/bin/gh"
-release_tag="$(git -C "$repo" rev-parse refs/tags/v1.0.0)"
-released="$(git -C "$repo" rev-parse HEAD)"
-push_release() {
+git -C "$repo" remote add origin "$github"
+git -C "$repo" push -q origin main
+# Pushes or deletes with the hook; its exit status is git's.
+push() {
   rm -f "$tmp/calls"
-  echo "refs/tags/v1.0.0 $release_tag refs/tags/v1.0.0 $zero" |
-    (cd "$repo" && PATH="$tmp/bin:$PATH" sh "$hook" >"$tmp/out" 2>&1)
+  (cd "$repo" && PATH="$tmp/bin:$PATH" git -c core.hooksPath="$(dirname "$hook")" push origin "$@" >"$tmp/out" 2>&1)
 }
+on_github() { git -C "$github" rev-parse -q --verify "refs/tags/$1" >/dev/null; }
 
-if push_release; then
-  fail "the hook let through a tag whose commit the release preflight has not passed"
-fi
-grep -qF "$released has no release-preflight success on GitHub (no status): run npm run release:preflight $released" "$tmp/out" ||
-  fail "the hook's refusal does not send the operator to the preflight: $(cat "$tmp/out")"
-[ -z "$(calls)" ] || fail "the hook ran '$(calls)' for a refused tag"
-
-echo success >"$tmp/preflight"
-push_release || fail "the hook refused a tag whose commit passed the release preflight: $(cat "$tmp/out")"
+# A release tag pushed from the Mac is refused, with the way a release's tag
+# is made, and GitHub gets no tag.
+push v1.0.0 && fail "git pushed a release tag through the hook"
+grep -qF "the tag v1.0.0 is refused, pushed or deleted; merging the release pull request makes a release's tag, on GitHub" "$tmp/out" ||
+  fail "the hook's refusal of a release tag does not say how a release's tag is made: $(cat "$tmp/out")"
+on_github v1.0.0 && fail "GitHub got the release tag the hook refused"
 [ -z "$(calls)" ] || fail "the hook ran '$(calls)' for a release tag"
-fi
 
-[ "$status" -eq 0 ] && echo "pre-push.test: main, master and develop are refused before any check, other branches go with no check, and v* tags pass the release-tag check; 2 cases wait for slice 83"
+# A release tag GitHub made can't be deleted from the Mac.
+git -C "$repo" push -q origin v1.0.0
+push --delete v1.0.0 && fail "git deleted a release tag through the hook"
+grep -qF "the tag v1.0.0 is refused, pushed or deleted" "$tmp/out" ||
+  fail "the hook's refusal of a deletion does not name the tag: $(cat "$tmp/out")"
+on_github v1.0.0 || fail "the release tag left GitHub through the hook"
+[ -z "$(calls)" ] || fail "the hook ran '$(calls)' for a release tag's deletion"
+
+[ "$status" -eq 0 ] && echo "pre-push.test: main, master and develop are refused before any check, v* tags are refused, pushed or deleted, before anything runs, and every other branch and tag goes with no check"
 exit "$status"
