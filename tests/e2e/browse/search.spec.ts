@@ -311,21 +311,18 @@ test("the start's field has the focus on every visit, and the shell comes back b
   }
 })
 
-test("a word typed before the stall's count comes stays in the not-found page's field", async ({
+test("a word typed before the whole page comes stays in the not-found page's field", async ({
   page,
 }) => {
-  // The count streams in after the field. The field the shopper types in must be the one that
-  // stays.
+  // The newest pieces stream in after the field. The field the shopper types in must be the one
+  // that stays.
   await page.goto("/no-such-page", { waitUntil: "commit" })
   const field = pageField(page)
   await field.pressSequentially("kan")
-  const hint = page.getByRole("main").getByText(/^Search \d+ pieces, crafts or districts$/)
-  await expect(hint).toHaveCount(1)
+  await page.waitForLoadState("load")
   await expect(field).toHaveValue("kan")
   await expect(field).toBeFocused()
-  await expect(hint).toBeHidden()
-  await field.fill("")
-  await expect(hint).toBeVisible()
+  await expect(field).toHaveAttribute("placeholder", "Search pieces, crafts or districts")
 })
 
 test("the header's field is 44 px tall and says what a search finds, with no number", async ({

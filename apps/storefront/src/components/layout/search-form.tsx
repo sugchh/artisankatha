@@ -2,6 +2,7 @@ import { SearchIcon } from "lucide-react"
 import Link from "next/link"
 
 import { SearchField } from "@/components/layout/search-field"
+import { SEARCH_HINT } from "@/lib/copy"
 import { headerIcon } from "@/lib/layout"
 import { SEARCH_PATH } from "@/lib/search"
 
@@ -10,19 +11,12 @@ import { SEARCH_PATH } from "@/lib/search"
 // focus as it opens. There is no search dialog and no list that opens as the shopper types: each
 // search is a page, so Back goes where a shopper expects.
 
-/**
- * The header's field. Its words give no count of the stall (ADR 0155). Enter searches, so the form
- * has no button.
- */
+/** The header's field. Enter searches, so the form has no button. */
 export function HeaderSearch() {
   return (
     <search>
       <form action={SEARCH_PATH}>
-        <SearchField
-          id="site-search"
-          height="header"
-          placeholder="Search pieces, crafts or districts"
-        />
+        <SearchField id="site-search" height="header" placeholder={SEARCH_HINT} />
       </form>
     </search>
   )

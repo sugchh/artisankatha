@@ -6,7 +6,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ### Changed
 
-- The header's search field says "Search pieces, crafts or districts", with no number.
+- No search field gives the number of pieces any more: the header's and the "Page not found" page's say "Search pieces, crafts or districts", and the search page's says "Search pieces".
 
 ## [0.3.0] - 2026-12-22
 
