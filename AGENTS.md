@@ -17,6 +17,8 @@ A Medusa backend (`apps/backend`), a Next.js storefront (`apps/storefront`) and 
 - `.claude/skills/` holds the store's own `artisan-product-intake` and five skills from their authors, added with `npx skills add` and kept as they write them, so Prettier skips them: `building-with-medusa`, `building-admin-dashboard-customizations`, `building-storefronts`, `vercel-react-best-practices` and `shadcn`.
 - Where a skill and an ADR disagree, the ADR wins. `building-storefronts`' React Query patterns don't apply here: every call to Medusa runs on the Next.js server (ADR 0003).
 - Don't run shadcn's `apply` or `init`: they overwrite components, fonts and `theme.css`. A component's look comes from `DESIGN.md`.
+- Issues live in this repo's GitHub Issues, read and written with `gh`.
+- The glossary is `CONTEXT.md`. A skill that looks for `GLOSSARY.md` uses it, and none creates a `GLOSSARY.md`.
 
 ## Who does what
 
