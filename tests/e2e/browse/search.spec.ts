@@ -423,11 +423,12 @@ const FORMS = [
   },
 ] as const
 
-/** The path of each page the browser loads as a document. A page changed in place adds none. */
+/** The path of each page the browser asks for as a document. A page changed in place asks for none. */
 function documentsOf(page: Page): string[] {
   const paths: string[] = []
-  page.on("domcontentloaded", () => {
-    const { pathname, search } = new URL(page.url())
+  page.on("request", (request) => {
+    if (!request.isNavigationRequest() || request.frame() !== page.mainFrame()) return
+    const { pathname, search } = new URL(request.url())
     paths.push(`${pathname}${search}`)
   })
   return paths
