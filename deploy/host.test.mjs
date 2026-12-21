@@ -1,18 +1,27 @@
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
-import { readdirSync, readFileSync } from "node:fs"
+import { execFileSync, spawnSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
 
 // The server's own setup (ADR 0147): the settings under deploy/host/etc, each at the path it has on
 // the server, and the two scripts that put them there and check them. What a script does on a real
 // server, only check.sh on that server can say: these cases hold the files to each other and to
-// compose.prod.yml.
+// compose.prod.yml. One case runs setup.sh as far as its first change to the server, to see which
+// keys it refuses.
 
 const HOST = path.join(import.meta.dirname, "host")
 const read = (file) => readFileSync(path.join(HOST, file), "utf8")
 const TUNNEL = "etc/cloudflared/config.yml"
 const SSH = "etc/ssh/sshd_config.d/10-artisankatha.conf"
+/** release's forced command, at the path it has on the server (ADR 0153), and its one line of sudo. */
+const PROGRAM = "/usr/local/sbin/artisankatha-release"
+const SUDO = "etc/sudoers.d/artisankatha-release"
+// Two ed25519 public keys, as ssh-keygen writes them. Their private halves were never kept.
+const KEY =
+  "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIWAVnqNKroQnz3DwHehprwUk8Qt1lg5Q7nJfDTS0bwD release"
+const OTHER = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM+wADQu9xqi3nGOcTvCuhPWYCXjjDFSF7Zbl5GlbINL ops"
 
 /** Every file of the folder, as a path from it, but the .DS_Store Finder leaves in one you open. */
 const files = () =>
@@ -58,7 +67,7 @@ test("cloudflared checks Cloudflare Access's token for Admin, and for Admin alon
   assert.match(guarded[0].text, /^ {10}- [0-9a-f]{64}$/m)
 })
 
-test("SSH refuses root and passwords and lets only ops in, ahead of a cloud image's own file", () => {
+test("SSH refuses root and passwords and lets in ops and release alone, ahead of a cloud image's own file", () => {
   const settings = read(SSH)
     .split("\n")
     .filter((line) => line && !line.startsWith("#"))
@@ -66,10 +75,18 @@ test("SSH refuses root and passwords and lets only ops in, ahead of a cloud imag
     "PermitRootLogin no",
     "PasswordAuthentication no",
     "KbdInteractiveAuthentication no",
-    "AllowUsers ops",
+    "AllowUsers ops release",
   ])
   // sshd keeps the first value it reads, and reads the folder in name order.
   assert.ok(path.basename(SSH) < "50-cloud-init.conf")
+})
+
+test("release's sudo file is one line, for its one program, with no password, under a name sudo reads", () => {
+  assert.equal(read(SUDO), `release ALL=(root) NOPASSWD: ${PROGRAM}\n`)
+  // sudo skips a file of sudoers.d whose name holds a dot or ends in ~.
+  assert.doesNotMatch(path.basename(SUDO), /\.|~$/)
+  // The program is this folder's, and runs itself under sudo from that path.
+  assert.match(read(PROGRAM.slice(1)), new RegExp(`^SELF=${PROGRAM}$`, "m"))
 })
 
 test("setup.sh puts exactly the files of etc on the server, and both scripts are valid Bash", () => {
@@ -80,6 +97,146 @@ test("setup.sh puts exactly the files of etc on the server, and both scripts are
   assert.deepEqual(put.sort(), settings.sort())
   for (const script of ["setup.sh", "check.sh"]) {
     execFileSync("bash", ["-n", path.join(HOST, script)])
+  }
+})
+
+/**
+ * setup.sh run as root on a fresh Ubuntu 26.04 whose ops already has a key, in a folder of its own,
+ * with these arguments and these files beside it. It runs as far as its first change to the server,
+ * the updates, where a stand-in apt-get writes down that it was called and fails.
+ */
+function setUp(t, args, given = {}) {
+  const made = mkdtempSync(path.join(tmpdir(), "setup-"))
+  t.after(() => rmSync(made, { recursive: true, force: true }))
+  const bin = path.join(made, "bin")
+  mkdirSync(bin)
+  writeFileSync(path.join(bin, "id"), "#!/bin/sh\necho 0\n", { mode: 0o755 })
+  const aptGet = `#!/bin/sh\necho "apt-get $*" >>"${bin}/calls"\nexit 1\n`
+  writeFileSync(path.join(bin, "apt-get"), aptGet, { mode: 0o755 })
+  const ubuntu = path.join(made, "os-release")
+  writeFileSync(ubuntu, 'ID=ubuntu\nVERSION_ID="26.04"\nPRETTY_NAME="Ubuntu 26.04 LTS"\n')
+  mkdirSync(path.join(made, "home/ops/.ssh"), { recursive: true })
+  writeFileSync(path.join(made, "home/ops/.ssh/authorized_keys"), `${OTHER}\n`)
+  for (const [name, text] of Object.entries(given)) writeFileSync(path.join(made, name), text)
+  const script = path.join(made, "setup.sh")
+  writeFileSync(
+    script,
+    read("setup.sh").replaceAll("/etc/os-release", ubuntu).replaceAll("/home/", `${made}/home/`)
+  )
+  const ran = spawnSync("bash", [script, ...args], {
+    cwd: made,
+    env: { PATH: `${bin}:/usr/bin:/bin`, HOME: made },
+    encoding: "utf8",
+  })
+  let calls = ""
+  try {
+    calls = readFileSync(path.join(bin, "calls"), "utf8")
+  } catch {}
+  return { ...ran, updated: calls.startsWith("apt-get ") }
+}
+
+test("release's key comes as --release <file>.pub, anything but an ed25519 public key is refused before the server changes, and no file in the folder holds one", (t) => {
+  for (const [what, args, given] of [
+    [
+      "a key of another kind",
+      ["--release", "rsa.pub"],
+      { "rsa.pub": `ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ${"C".repeat(40)} release\n` },
+    ],
+    [
+      "the private half",
+      ["--release", "release"],
+      {
+        release: `${["-----BEGIN", "OPENSSH", "PRIVATE", "KEY-----"].join(" ")}\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ\n`,
+      },
+    ],
+    [
+      "options ahead of the key",
+      ["--release", "release.pub"],
+      { "release.pub": `command="/bin/sh" ${KEY}\n` },
+    ],
+    ["two keys", ["--release", "release.pub"], { "release.pub": `${KEY}\n${OTHER}\n` }],
+    ["a key cut short", ["--release", "release.pub"], { "release.pub": `${KEY.slice(0, 60)}\n` }],
+    ["an empty file", ["--release", "release.pub"], { "release.pub": "" }],
+    ["a file that isn't there", ["--release", "release.pub"], {}],
+    ["no file at all", ["--release"], {}],
+  ]) {
+    const refused = setUp(t, args, given)
+    assert.equal(refused.status, 1, what)
+    assert.match(refused.stderr, /^setup: .*release.*ed25519 public key/m, what)
+    assert.ok(!refused.updated, `${what}: setup.sh went on to the updates`)
+  }
+
+  for (const [what, line] of [
+    ["as ssh-keygen writes it", `${KEY}\n`],
+    ["with no name after it", KEY.split(" ").slice(0, 2).join(" ")],
+  ]) {
+    const taken = setUp(t, ["--release", "release.pub"], { "release.pub": line })
+    assert.ok(taken.updated, `${what}: ${taken.stderr}`)
+  }
+  // A run without it goes on to the updates too.
+  assert.ok(setUp(t, []).updated)
+
+  const key = /AAAA[0-9A-Za-z+/]{60}/
+  for (const file of files()) assert.doesNotMatch(read(file), key, `${file} holds a key`)
+})
+
+test("setup.sh installs release's program and its sudo file as root's, so no deploy can change them, and puts the sudo file only once visudo passes it", () => {
+  const setup = read("setup.sh")
+  // put <file> [<mode>] installs a file of this folder as root's, with mode 644 or the one given.
+  const modes = Object.fromEntries(
+    [...setup.matchAll(/^ *(?:if )?put ([^\s;]+)(?: (\d+))?/gm)].map(([, file, mode]) => [
+      file,
+      mode ?? "644",
+    ])
+  )
+  assert.match(setup, /^ {2}install -D -m "\$mode" -o root -g root "\$1" "\/\$1" /m)
+  assert.equal(modes[PROGRAM.slice(1)], "755")
+  assert.equal(modes[SUDO], "440")
+  // Every file of the folder but its scripts and guide goes on the server.
+  const own = ["setup.sh", "check.sh", "README.md"]
+  assert.deepEqual(
+    files().filter((file) => !own.includes(file) && !(file in modes)),
+    []
+  )
+  // A sudo file that sudo refuses stops every sudo, ops's too, and root can't log in over SSH.
+  const tested = setup.search(new RegExp(`^visudo -c -f ${SUDO} \\|\\| refuse `, "m"))
+  assert.ok(tested >= 0, "setup.sh doesn't test the sudo file, and stop if visudo refuses it")
+  assert.ok(tested < setup.search(new RegExp(`^ *put ${SUDO} `, "m")), "it puts it first")
+})
+
+/** What each of check.sh's rules runs: its function's text, then its arguments. */
+function rules() {
+  const [functions, said] = read("check.sh").split(/^echo "The server"$/m)
+  const bodies = Object.fromEntries(
+    functions
+      .split(/^(?=\w+\(\) \{)/m)
+      .slice(1)
+      .map((text) => [text.match(/^\w+/)[0], text])
+  )
+  return [...said.matchAll(/^rule "[^"]+" (\w+)(.*)$/gm)].map(
+    ([, name, args]) => `${bodies[name]}${args}`
+  )
+}
+
+test("check.sh has a rule for each part of release's login, held to what this folder puts on the server", () => {
+  const forced = `restrict,command="${PROGRAM}"`
+  assert.ok(read("setup.sh").includes(`'${forced}'`), "setup.sh writes release's key line")
+  // sudo -l lists the sudo file's line without its user and hosts.
+  const [, listed] = read(SUDO).trim().split(" ALL=")
+  const [, users] = read(SSH).match(/^AllowUsers (.+)$/m)
+  for (const [part, text] of [
+    ["release's one key is restricted to its program", `'^${forced} ssh-ed25519 '`],
+    ["the program is root's", `${PROGRAM})" = "root 755"`],
+    ["the program is this folder's", `cmp -s ${PROGRAM.slice(1)} ${PROGRAM}`],
+    ["sudo lets release run that program alone", `sudo -l -U release`],
+    ["sudo lets release run that program alone", listed],
+    ["release is in no other group", `[ "$(id -nG release)" = release ]`],
+    ["SSH lets in the users of its file alone", ` ${users}`],
+  ]) {
+    assert.ok(
+      rules().some((runs) => runs.includes(text)),
+      `no rule of check.sh says ${part}`
+    )
   }
 })
 
