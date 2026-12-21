@@ -29,7 +29,7 @@
     "test:lhci": "APP_ENV=development NEXT_PUBLIC_CF_BEACON_TOKEN=00000000000000000000000000000000 turbo run build --filter=@artisankatha/storefront && npm run test:lhci --workspace @artisankatha/lhci"
   },
   "devDependencies": {
-    "prettier": "3.10.2",
+    "prettier": "3.10.3",
     "turbo": "2.11.14"
   },
   "allowScripts": {

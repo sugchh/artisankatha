@@ -8,9 +8,9 @@
     "test:lhci": "sh run.sh"
   },
   "devDependencies": {
-    "@lhci/cli": "0.16.1",
-    "@playwright/test": "1.65.2",
-    "lighthouse": "13.7.0",
+    "@lhci/cli": "0.17.0",
+    "@playwright/test": "1.66.0",
+    "lighthouse": "13.8.0",
     "puppeteer-core": "25.19.0"
   }
 }
