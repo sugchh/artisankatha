@@ -1,0 +1,239 @@
+# The release (ADR 0153): merging a release pull request into main releases the version it cuts.
+# The run asks whether this push adds a version that has no tag, checks the tag before anything is
+# built, builds and pushes the three images, and only then pushes the tag and makes the GitHub
+# release. Any other push ends after the first job. scripts/release-workflow.test.mjs holds this
+# file to its rules.
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Every run waits in this one line, so two releases never change the server at once, and none
+# cancels a run in progress. GitHub keeps one run waiting and drops an older one that waits: a
+# release dropped that way is run again by hand.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Whether this push releases: the changelog's newest version has no tag on GitHub, and this
+  # commit is the one that adds it, so the version's notes list every change it carries.
+  question:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.question.outputs.version }}
+      previous: ${{ steps.question.outputs.previous }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Two commits deep: this push's and the one before it, whose changelog the question reads.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Does this push release a version?
+        id: question
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # versions: the release headings of the changelog on stdin, newest first.
+          versions() { sed -nE 's/^## \[([0-9]+\.[0-9]+\.[0-9]+)\] - .*/\1/p'; }
+          all="$(versions <CHANGELOG.md)"
+          version="$(sed -n 1p <<<"$all")"
+          if [ -z "$version" ]; then
+            echo "The changelog names no version yet, so this push releases nothing."
+            exit 0
+          fi
+          tags="$(gh api "repos/{owner}/{repo}/git/matching-refs/tags/v$version" --jq '.[].ref')"
+          if grep -qxF "refs/tags/v$version" <<<"$tags"; then
+            echo "v$version has its tag, so this push releases nothing: it waits on main for the next release."
+            exit 0
+          fi
+          before="$(git show HEAD^1:CHANGELOG.md | versions)"
+          if grep -qxF "$version" <<<"$before"; then
+            echo "::notice::v$version has no tag, but an earlier push added it, and its notes don't list this one. To release v$version, re-run the release's own run: the run of the push that added it."
+            exit 0
+          fi
+          echo "This push adds v$version, which has no tag: it releases v$version."
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "previous=$(sed -n 2p <<<"$all")" >>"$GITHUB_OUTPUT"
+
+  # The release's annotated tag, made in this runner from the version's notes and checked before
+  # anything is built (ADR 0106). The tag job pushes this very tag once the images are in.
+  tag-check:
+    needs: question
+    if: needs.question.outputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # The check asks GitHub which pull request brought each commit, and whether its check passed.
+      pull-requests: read
+      checks: read
+    outputs:
+      tag: ${{ steps.tag.outputs.object }}
+    env:
+      VERSION: ${{ needs.question.outputs.version }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      # The version's notes, then a last line that says why the store will be away. git's default
+      # cleanup would drop the notes' ### headings as comments.
+      - name: Make the tag
+        run: |
+          {
+            node scripts/changelog.mjs notes "$VERSION"
+            printf '\n%s\n' "Deploying this release restarts the store, which is away while its new backend starts."
+          } | git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            tag -a "v$VERSION" --cleanup=whitespace -F - HEAD
+
+      - name: Check the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: sh scripts/check-release-tag.sh "v$VERSION"
+
+      # The tag object itself, as text. No line of it can be END_OF_TAG: the changelog's form allows
+      # none in the notes.
+      - name: Hand the tag on
+        id: tag
+        run: |
+          {
+            echo "object<<END_OF_TAG"
+            git cat-file tag "v$VERSION"
+            echo "END_OF_TAG"
+          } >>"$GITHUB_OUTPUT"
+
+  # The release's three images, one after another, from a fresh checkout of its commit: the
+  # backend's, the storefront's with production's public values, and the deploy image with the files
+  # the server needs for the commit. The later jobs take their digests.
+  images:
+    needs: [question, tag-check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      backend-digest: ${{ steps.images.outputs.backend-digest }}
+      storefront-digest: ${{ steps.images.outputs.storefront-digest }}
+      deploy-digest: ${{ steps.images.outputs.deploy-digest }}
+    env:
+      VERSION: ${{ needs.question.outputs.version }}
+      PREVIOUS: ${{ needs.question.outputs.previous }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Sign in to the registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      # For the server's chip alone. Each image is one manifest, with no provenance or SBOM, so it has
+      # one digest to compare and one package version to keep, and is tagged with the commit and the
+      # version. It carries its own cache, so the next release reuses its layers, as this one reuses
+      # the layers of the release before.
+      - name: Build and push the images
+        id: images
+        run: |
+          # image <name> <Dockerfile> <context> [<build argument>…]: builds one image, pushes it, and
+          # hands on its digest as the registry holds it.
+          image() {
+            local name="$1" file="$2" context="$3" ref="ghcr.io/sugchh/artisankatha-$1" digest
+            shift 3
+            echo "::group::The $name image"
+            docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
+              --cache-from "type=registry,ref=$ref:v$PREVIOUS" --cache-to type=inline \
+              -f "$file" "$@" -t "$ref:$GITHUB_SHA" -t "$ref:v$VERSION" --push "$context"
+            echo "::endgroup::"
+            digest="$(docker buildx imagetools inspect "$ref:$GITHUB_SHA" --format '{{.Manifest.Digest}}')"
+            if ! grep -qxE 'sha256:[0-9a-f]{64}' <<<"$digest"; then
+              echo "::error::the registry gave no digest for $ref:$GITHUB_SHA: re-run this run's failed jobs"
+              exit 1
+            fi
+            echo "$name-digest=$digest" >>"$GITHUB_OUTPUT"
+          }
+          image backend apps/backend/Dockerfile . --build-arg "GIT_SHA=$GITHUB_SHA"
+          # shellcheck disable=SC2046 # one word for each value, and none holds a space
+          image storefront apps/storefront/Dockerfile . --build-arg "GIT_SHA=$GITHUB_SHA" \
+            $(sed -n 's/^NEXT_PUBLIC_/--build-arg=&/p' deploy/build/production.env)
+          image deploy deploy/Dockerfile deploy
+
+      # GitHub's registry answers 401 to a stranger who asks for a private package, and 200 for a
+      # public one. The storefront's image holds keys that next build wrote into it (ADR 0146), so the
+      # run stops here, before the tag, unless all three are private.
+      - name: A stranger can pull none of the images
+        run: |
+          public=0
+          for name in backend storefront deploy; do
+            answer="$(curl -s -o /dev/null -w '%{http_code}' "https://ghcr.io/token?scope=repository:sugchh/artisankatha-$name:pull")" || true
+            if [ "$answer" != 401 ]; then
+              echo "::error::a stranger must get 401 for artisankatha-$name and got $answer: make the package private in its settings on GitHub, then re-run this run's failed jobs"
+              public=1
+            fi
+          done
+          exit "$public"
+
+  # The tag goes up only once the three images are in the registry, so a build that fails uses up no
+  # version. Then the GitHub release, whose notes are the tag's (ADR 0106).
+  tag:
+    needs: [question, tag-check, images]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.question.outputs.version }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # git mktag makes the tag that the tag check passed again from its text, the same object to the
+      # byte, so a re-run of this job pushes the same tag again. git takes the token from a helper, so
+      # it is never on a command line.
+      - name: Push the tag
+        env:
+          TAG: ${{ needs.tag-check.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          object="$(printf '%s\n' "$TAG" | git mktag)"
+          git update-ref "refs/tags/v$VERSION" "$object"
+          git -c credential.helper= \
+            -c credential.helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' \
+            push origin "refs/tags/v$VERSION"
+
+      # A pre-release while the version is below 1.0.0.
+      - name: Make the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          prerelease=""
+          case "$VERSION" in 0.*) prerelease=--prerelease ;; esac
+          gh release create "v$VERSION" --verify-tag --notes-from-tag --title "v$VERSION" $prerelease
