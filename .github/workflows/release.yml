@@ -173,8 +173,9 @@ jobs:
 
       # For the server's chip alone. Each image is one manifest, with no provenance or SBOM, so it has
       # one digest to compare and one package version to keep, and is tagged with the commit and the
-      # version. It carries its own cache, so the next release reuses its layers, as this one reuses
-      # the layers of the release before.
+      # version. Its cache is inline, and saves little: an inline cache holds only the final stage, so
+      # npm ci and the builds, in the stages before it, run again every release, about 16 minutes.
+      # The owner times the first two releases before choosing a registry cache, which holds them all.
       - name: Build and push the images
         id: images
         run: |

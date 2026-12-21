@@ -17,7 +17,7 @@ git push -u origin release/<version>
 
 `next` names the version that `[Unreleased]` calls for. Open the pull request on GitHub, and merge it once its check is green. A release pull request holds the cut and nothing else: the check refuses one that changes another file too, so a fix that must go out quickly is two pull requests, the fix and then its release.
 
-The merge starts a run of **release**, under the repository's Actions. It checks the tag it makes, builds the three images, pushes the tag and makes the GitHub release, deploys the release, and reads the live store from outside, which ends with `All good`. The images take about 16 minutes from nothing, and less with the layers of the release before. The store is away while its new backend starts.
+The merge starts a run of **release**, under the repository's Actions. It checks the tag it makes, builds the three images, pushes the tag and makes the GitHub release, deploys the release, and reads the live store from outside, which ends with `All good`. The images take about 16 minutes every release: their cache holds only each image's final stage, so `npm ci` and the builds run again each time. The store is away while its new backend starts.
 
 A run that fails says why on its page ("When a run fails" below). One that stopped before its tag is tried again from its own page, with **Re-run failed jobs**: a later merge never releases that version, since its notes wouldn't list the merge. Two runs wait for each other, and GitHub keeps one waiting and drops an older one that waits. Run a release dropped that way again from its page.
 
