@@ -37,9 +37,9 @@ import { BACKEND as BACKEND_URL } from "./stack/addresses"
 // that stops Checkout, and Update my bag at both widths (ADR 0087). Since lesson 111 the delivery
 // check's cases: a page left open across a deploy, and offline at 360 px. Since lesson 122 the bag
 // page's journey and the made-to-order line, which read the summary's hold note and ticks (ADR
-// 0137). The rest wait for their slice: the toast cases that read the footer's Legal links for
-// slice 70, the checkout for slice 57, and the first add, which opens over the header's pinned row,
-// for slice 23; and the quantity buttons and Remove posted with the page's scripts blocked for
+// 0137). Since ADR 0158 the first add, which opens over the header's row. The rest wait for their
+// slice: the toast cases that read the footer's Legal links for slice 70, the checkout for slice 57,
+// and the quantity buttons and Remove posted with the page's scripts blocked for
 // slice 84, since this store's steppers need a script. Since lesson 106 a piece's page reads its
 // facts from the catalogue's product route (ADR 0114). Every case opens its piece by the stock
 // line, which states the count the availability route reads at each request (ADR 0077, ADR 0137).
@@ -397,9 +397,7 @@ async function fixAChangedBag(page: Page, checkout: (state: "button" | "link") =
   }
 }
 
-// It opens the drawer over the header's pinned row (slice 23), so it waits; product.spec.ts's own
-// drawer case stands in (ADR 0079).
-test.skip("slice 23: Add to bag puts the piece in a cookie cart, opens the drawer and turns the button to View bag", async ({
+test("Add to bag puts the piece in a cookie cart, opens the drawer and turns the button to View bag", async ({
   page,
   context,
 }) => {
@@ -420,7 +418,8 @@ test.skip("slice 23: Add to bag puts the piece in a cookie cart, opens the drawe
   await expect(drawer).toContainText("Bird Motif Lidded Basket")
   await expect(drawer).toContainText("Sabai, Jhargram")
   await expect(drawer).toContainText("Quantity 1")
-  await expect(drawer.getByRole("img")).toHaveAttribute("alt", /.+/)
+  // The photograph's alt is empty, since the name beside it says what it shows (ADR 0083).
+  await expect(drawer.locator("img")).toHaveAttribute("alt", "")
   await expect(drawer.locator("dl")).toHaveText("Bag subtotal, 1 piece₹1,250")
   await expect(drawer.getByText("Add ₹250 more for free delivery.")).toBeVisible()
   // ₹1,250 of a small batch, within ₹5,000 and every piece allowing it.

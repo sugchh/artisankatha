@@ -59,10 +59,10 @@ export const metadata: Metadata = { title: "Your bag", robots: { index: false, f
 // them and nothing boxes them. The list is a container, so a line can give way to the room the
 // list has (LINE).
 const LINES = "@container divide-y-1 divide-jute border-y-1 border-jute"
-// From 1,024 px the summary stays in view while a long bag's lines scroll, 24 px under the top of
-// the screen, on a screen tall enough to hold it (40rem). Slice 23, which pins the header's row,
-// moves the 24 px under the row.
-const SUMMARY = `${summarySideColumn} lg:self-start lg:top-6 lg:[@media(min-height:40rem)]:sticky`
+// From 1,024 px the summary stays in view while a long bag's lines scroll, 24 px under the
+// header's pinned row, on a screen tall enough to hold it (40rem). It keeps that place while the row
+// is out of view (ADR 0158).
+const SUMMARY = `${summarySideColumn} lg:self-start lg:top-[calc(var(--header-row-height)+--spacing(6))] lg:[@media(min-height:40rem)]:sticky`
 // A line (DESIGN.md, Bag line): the photograph in a column of its own, 64 px wide, 144 px from
 // 1,024 px, and the words beside it. Below 768 px the form takes the line's whole width under
 // both; from 768 px it sits under the words, the photograph spanning both rows, and the words'

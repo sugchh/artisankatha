@@ -194,9 +194,10 @@ export async function expectFormButton(page: Page, button: Locator) {
 /**
  * The header's top row (05 §7.22, ADR-253): the bar across the screen the
  * header draws first, pinned to the top of the screen while the page
- * scrolls. The header itself takes no box (`display: contents`).
+ * scrolls. The header itself takes no box (`display: contents`), and the
+ * row sticks inside a taller one (pinned-row.tsx, ADR 0158).
  */
-const HEADER_ROW = "body > header > div"
+const HEADER_ROW = "body > header > div > div"
 export const headerRow = (page: Page) => page.locator(HEADER_ROW)
 
 /** The phone's pinned row at the default size: 56px and its 1px rule. */
@@ -219,7 +220,8 @@ export async function openOverPinnedRow(page: Page, control: Locator, overlay: L
     const bar = document.querySelector(selector)!
     if (bar.contains(element)) return
     const under = bar.getBoundingClientRect().height + 16
-    window.scrollBy(0, element.getBoundingClientRect().top - under)
+    // To a place, not by a distance: a page scrolled down by a distance hides the row (ADR 0158).
+    window.scrollTo(0, window.scrollY + element.getBoundingClientRect().top - under)
   }, HEADER_ROW)
   const before = (await row.boundingBox())!
   expect(before.y).toBe(0)

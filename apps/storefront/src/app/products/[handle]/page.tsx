@@ -58,13 +58,14 @@ const RECORD_CELL = "mt-8 lg:col-span-6 lg:row-start-2"
 // Below 1,024 px the page is one column.
 const BUY_COLUMN =
   "mt-8 max-w-measure lg:col-span-6 lg:col-start-7 lg:row-span-2 lg:row-start-1 lg:mt-15"
-// The buy column stays in view while the gallery and the record scroll, 24 px under the top of
-// the screen, on a screen tall enough to hold it (55.5rem). When the header's row is pinned
-// (slice 23), the column stops 24 px under the row. A sold piece's column holds its record too, so
-// it scrolls with the page. "Similar pieces" comes after the grid, never inside it: a sticky box
+// The buy column stays in view while the gallery and the record scroll, 24 px under the header's
+// pinned row, on a screen tall enough to hold it (55.5rem). It keeps that place while the row is
+// out of view, so it never moves as the row comes and goes (ADR 0158). A sold piece's column holds
+// its record too, so it scrolls with the page. "Similar pieces" comes after the grid, never inside it: a sticky box
 // stays in view only while the box that holds it is on screen, so inside the grid the column would
 // stand over the row's cards.
-const IN_VIEW = "lg:self-start lg:top-6 lg:[@media(min-height:55.5rem)]:sticky"
+const IN_VIEW =
+  "lg:self-start lg:top-[calc(var(--header-row-height)+--spacing(6))] lg:[@media(min-height:55.5rem)]:sticky"
 
 // Nothing of this page shows before its reads answer, so it may block (ADR 0048).
 export const instant = false

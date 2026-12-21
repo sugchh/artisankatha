@@ -7,6 +7,7 @@ import { MenuAccount, MenuHelp } from "@/components/layout/menu-sections"
 import { MobileNav } from "@/components/layout/mobile-nav"
 import { NavLinks } from "@/components/layout/nav-links"
 import { HELP, MENU_NAV, PRIMARY_NAV } from "@/components/layout/navigation"
+import { PinnedRow } from "@/components/layout/pinned-row"
 import { HeaderSearch, SearchLink } from "@/components/layout/search-form"
 import { SessionLinks } from "@/components/layout/session-links"
 import { readMenuCrafts } from "@/lib/data/pieces"
@@ -25,6 +26,9 @@ import { OFF_CHECKOUT, UNDER_SEARCH_START, headerIcon, pageContainer } from "@/l
 //   take a line of their own, and then the field one too. On the checkout the row holds the lockup,
 //   "Secure checkout", Help in words and the way back to the bag, and the navigation is gone, so
 //   nothing leads away from paying by accident.
+// The row is pinned, leaves on the way down and comes back alone on the way up (pinned-row.tsx),
+// while the announcement bar and the navigation scroll with the page. A box that sticks stops at
+// its parent's end, so the header takes no box of its own, and the row sticks for the whole page.
 const ROW =
   "mx-auto box-content flex min-h-14 max-w-page flex-wrap items-center gap-x-1 pr-3 pl-2 md:min-h-0 md:gap-x-2 md:gap-y-3 md:px-8 md:py-3 lg:gap-x-10 lg:px-10 xl:px-16"
 // Until 1,024 px the strip reaches over the page's 32 px margins to the screen's edges and scrolls
@@ -35,8 +39,8 @@ const STRIP =
 
 export function SiteHeader() {
   return (
-    <header className={UNDER_SEARCH_START}>
-      <div className="border-b-1 border-jute">
+    <header className={`contents ${UNDER_SEARCH_START}`}>
+      <PinnedRow>
         <div className={ROW}>
           <div className={`flex lg:hidden ${OFF_CHECKOUT}`}>
             <MobileNav
@@ -67,7 +71,7 @@ export function SiteHeader() {
           </div>
           <CheckoutLinks />
         </div>
-      </div>
+      </PinnedRow>
       <nav
         aria-label="Primary"
         className={`hidden border-b-1 border-jute md:block ${OFF_CHECKOUT}`}

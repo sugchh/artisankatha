@@ -86,7 +86,7 @@ describe("theme.css, compiled", () => {
   // island writes it in pixels, and only its registration is read (ADR-219).
   // The header's pinned row is a room at the top too, and its tests of the
   // screen's size are em, so enlarged text raises them (ADR-253).
-  it.skip("slice 23: writes the root's scroll padding and the bar heights it reads without rem", async () => {
+  it("writes the root's scroll padding and the bar heights it reads without rem", async () => {
     const css = await built([])
     const bars = ["--hold-bar-height", "--header-row-height", "--buy-bar-height", "--toast-height"]
     for (const name of ["scroll-padding-block", ...bars]) {
@@ -111,7 +111,20 @@ describe("theme.css, compiled", () => {
     expect(css).toMatch(
       /@property --hold-bar-height\s*\{\s*syntax: "<length>";\s*inherits: true;\s*initial-value: 0px;?\s*\}/
     )
-    expect(css).toMatch(/scroll-padding-block:\s*calc\(var\(--hold-bar-height\) \+ 1em\)/)
+    expect(css).toMatch(
+      /scroll-padding-block:\s*calc\(var\(--hold-bar-height\) \+ var\(--header-row-height\) \+ 1em\)/
+    )
+  })
+
+  // The store's own (ADR 0158): the header's row leaves on the way down with no script, where the
+  // browser answers which way the page scrolled, and with the attribute the island sets elsewhere.
+  it("draws the header's row away by the page's own scroll state, or by the island's mark", async () => {
+    const css = await built(["header-away:-translate-y-full"])
+    expect(css).toMatch(/html\s*\{[^}]*container:\s*page \/ scroll-state;/)
+    expect(css).toMatch(
+      /@container page scroll-state\(\(scrolled: bottom\) and \(scrollable: top\)\)\s*\{\s*@container header scroll-state\(stuck: top\)/
+    )
+    expect(css).toMatch(/\[data-away\] > /)
   })
 
   it("writes the primary colour on :root with no utility asking for it", async () => {
