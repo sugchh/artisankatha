@@ -2,10 +2,12 @@
 # bash settings.sh                 fills in what the store's settings lack, and asks for what only you have
 # bash settings.sh <NAME>          asks for one again, such as a new key, or makes a new secret
 # bash settings.sh <NAME> <value>  writes one, as switch.sh does
+# bash settings.sh --lacking       names what only you have that it lacks, and writes nothing
 # Writes the .env beside it, which Compose reads, for deploy alone (ADR 0148). It makes the store's
 # own secrets here, so nobody ever sees one, never prints a value, and leaves a secret that is set as
 # it is unless you name it. The values that are the same on every server it puts back each time.
-# switch.sh runs it before each deploy, so a setting a later commit needs is asked for then.
+# switch.sh runs it before each deploy, so a setting a later commit needs is asked for then, or
+# named, with --lacking, when nobody is at a terminal to answer.
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")"
@@ -73,7 +75,7 @@ RAZORPAY_WEBHOOK_SECRET|later
 TABLE
 }
 
-has() { grep -q "^$1='[^']" .env; }
+has() { grep -qs "^$1='[^']" .env; }
 
 # put <NAME> <value>: in single quotes, where Compose reads a $ as a $. The new file takes the old
 # one's place whole, so a stop in the middle leaves the old one.
@@ -106,6 +108,15 @@ ask() {
   put "$1" "$answer"
   echo "  Saved."
 }
+
+# --lacking names each setting only you have that the .env lacks, one a line, and writes nothing.
+# switch.sh asks it first when nobody is at a terminal to answer.
+if [ "${1:-}" = --lacking ]; then
+  table | while IFS='|' read -r name how _; do
+    case "$how" in ask | secret) has "$name" || echo "$name" ;; esac
+  done
+  exit
+fi
 
 [ -e .env ] || : >.env
 chmod 600 .env
