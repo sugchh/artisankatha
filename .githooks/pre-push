@@ -1,29 +1,22 @@
 #!/bin/sh
-# Refuses a push that updates or deletes main, master or develop, before any
-# check: main changes only through a pull request (ADR 0013). Each v* tag
-# pushed, a release, passes the release-tag check (ADR 0106), so a tag that
-# names no release is refused before it leaves. Every other branch goes with
-# no check, and GitHub checks its pull request (ADR 0152). --no-verify skips
-# it all.
+# Refuses a push that updates or deletes main, master or develop: main
+# changes only through a pull request (ADR 0013). Refuses a push that holds a
+# v* tag, pushed or deleted: a v* tag is a release, and merging its release
+# pull request makes it on GitHub, so a tag from here would be a version that
+# never deploys (ADR 0153). Either refuses the whole push before anything
+# runs. Every other branch and tag goes with no check, and GitHub checks a
+# branch's pull request (ADR 0152). --no-verify skips it all.
 set -eu
 
-tags=
-while read -r _local_ref local_sha remote_ref _remote_sha; do
+while read -r _local_ref _local_sha remote_ref _remote_sha; do
   case "$remote_ref" in
     refs/heads/main | refs/heads/master | refs/heads/develop)
       echo "pre-push: a push to ${remote_ref#refs/heads/} is refused; push your own branch and open a pull request (ADR 0013)" >&2
       exit 1
       ;;
+    refs/tags/v*)
+      echo "pre-push: the tag ${remote_ref#refs/tags/} is refused, pushed or deleted; merging the release pull request makes a release's tag, on GitHub (ADR 0153)" >&2
+      exit 1
+      ;;
   esac
-  # A deleted tag comes with an object name of zeros: nothing to check.
-  case "$local_sha" in *[!0]*) ;; *) continue ;; esac
-  case "$remote_ref" in
-    # A ref name holds no colon, so one separates the tag from its object.
-    refs/tags/v*) tags="$tags ${remote_ref#refs/tags/}:$local_sha" ;;
-  esac
-done
-
-for entry in $tags; do
-  echo "pre-push: the release-tag check of ${entry%:*} (git push --no-verify skips it)"
-  sh scripts/check-release-tag.sh "${entry%:*}" "${entry##*:}"
 done

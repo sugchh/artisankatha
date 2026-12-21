@@ -1,5 +1,5 @@
 # Dependabot proposes updates in a few grouped pull requests (ADR 0014). Each one runs the same
-# check as any other pull request, and the owner reads it and merges it.
+# check as any other pull request. The owner reads it, and an agent merges it when the owner asks.
 version: 2
 updates:
   # npm, for every workspace through the one lockfile. Medusa's packages move together. A major

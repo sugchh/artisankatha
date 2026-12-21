@@ -5,7 +5,7 @@ The bar that every pull request meets before it merges. The owner set it on 26 N
 ## Floor
 
 - A pull request merges only after `npm run check`, `npm run test:integration`, `npm run test:e2e` and `npm run test:lhci` passed on GitHub, or the check skipped them because the pull request changes no file they read (ADR 0129). Each runs as jobs of its own, and the job named `check` is green only when every one of them passed or was skipped (ADR 0142).
-- A test comes before its code, and fails first.
+- A test comes before its code, and fails first. A case for code that already works goes red on a deliberately broken copy of it, then green on the real one.
 - A failing test is fixed, or the code is. Nobody deletes it or skips it.
 - A skipped test waits for a later slice and names it: `it.skip("slice 63: …")`. No test is marked `only`.
 - No secret, key or `.env` file is committed.
@@ -39,10 +39,16 @@ Each rule has a command, and a pull request fails when the command does.
 | The jobs run every test once, each part balanced   | `npm test` in root, e2e and lhci | `npm run check`                   |
 | A slow job runs unless the files can't reach it    | main's `scripts/ci-scope.mjs`    | the workflow, before any install  |
 | The scope's places pass their tests (ADR 0129)     | `npm test` in the root           | `npm run check`                   |
-| A commit subject has one of the six types          | `.githooks/commit-msg`           | each commit, on the owner's Mac   |
-| No `.env` file or key-shaped line in a commit      | `.githooks/pre-commit`           | each commit, on the owner's Mac   |
+| A release pull request changes only the changelog  | main's `ci-release-pr.mjs`       | the workflow, before any install  |
+| shellcheck finds nothing but style in a script     | `shellcheck`, in the quick job   | the workflow, before any install  |
+| actionlint finds nothing in a workflow             | `actionlint`, pinned by SHA-256  | the workflow, before any install  |
+| Every shell script is on shellcheck's list         | `npm test` in the root           | `npm run check`                   |
+| A commit subject has one of the six types          | `.githooks/commit-msg`           | each commit, wherever it's made   |
+| No `.env` file or key-shaped line in a commit      | `.githooks/pre-commit`           | each commit, wherever it's made   |
 | The hooks pass their tests, and git can run them   | `npm test` in the root           | `npm run check`                   |
-| No push to `main`                                  | `.githooks/pre-push`             | each push, on the owner's Mac     |
+| No push to `main`; no `v*` tag, pushed or deleted  | `.githooks/pre-push`             | each push, wherever it's made     |
+| A release's commits came from green pull requests  | `scripts/check-release-tag.sh`   | the release's run, before a build |
+| Release jobs keep their pins, secrets and rights   | `npm test` in the root           | `npm run check`                   |
 | No high or critical advisory without an exception  | `node scripts/check-audit.mjs`   | the workflow, before any `npm ci` |
 | No dependency's install script runs unless allowed | `strict-allow-scripts=true`      | every `npm ci` and `npm install`  |
 | npm picks only versions at least 7 days old        | `min-release-age=7` in `.npmrc`  | every `npm install`               |
@@ -78,17 +84,19 @@ Every pull request runs the audit and `npm run check`. Before them, the Scope st
 
 ## Measured on 28 November 2026
 
-| What                        | Today                                                                                               | Direction                   |
-| --------------------------- | --------------------------------------------------------------------------------------------------- | --------------------------- |
-| Unit tests                  | 56 shared, 493 storefront, 14 backend, 18 in the repo root                                          | may not fall                |
-| Backend tests on Postgres   | 37                                                                                                  | may not fall                |
-| Browser tests               | 7: three cases at two widths, and Admin's page                                                      | may not fall                |
-| Test scripts of the hooks   | 4, with 59 cases                                                                                    | may not fall                |
-| Cases that wait for a slice | 316 on 15 December 2026: 310 JavaScript cases, six shell cases for slice 83, plus the 14 speed rows | back to 0 when round 4 ends |
-| The check on GitHub         | 12 min 56 s with the speed budget (pull request 125)                                                | stays under 20 min          |
-| `npm audit`                 | 87 on 12 December 2026: 86 moderate and one high under the exception below                          | may not reach high          |
-| Install scripts             | 6 denied, none allowed                                                                              | an ADR for each one allowed |
-| Simulated LCP of the pages  | 0.76 s for text pages, 2.37 to 2.43 s for the shop and a piece (Issue 18)                           | falls to the old rows       |
+| What                        | Today                                                                               | Direction                   |
+| --------------------------- | ----------------------------------------------------------------------------------- | --------------------------- |
+| Unit tests                  | 56 shared, 493 storefront, 14 backend, 18 in the repo root                          | may not fall                |
+| Backend tests on Postgres   | 37                                                                                  | may not fall                |
+| Browser tests               | 7: three cases at two widths, and Admin's page                                      | may not fall                |
+| Test scripts of the hooks   | 5, with 82 cases on 21 December 2026, counted as the line under this table says     | may not fall                |
+| Cases that wait for a slice | 114 JavaScript cases on 21 December 2026, and no shell case, plus the 14 speed rows | back to 0 when round 4 ends |
+| The check on GitHub         | 12 min 56 s with the speed budget (pull request 125)                                | stays under 20 min          |
+| `npm audit`                 | 87 on 12 December 2026: 86 moderate and one high under the exception below          | may not reach high          |
+| Install scripts             | 6 denied, none allowed                                                              | an ADR for each one allowed |
+| Simulated LCP of the pages  | 0.76 s for text pages, 2.37 to 2.43 s for the shop and a piece (Issue 18)           | falls to the old rows       |
+
+A case of the hooks' test scripts, the five shell scripts that `npm run test:scripts` runs, is one run of the hook or script under test whose result the case checks, such as each `takes`, `refuses` or `run_hook` line and each `git push` through the hook. A `fail` line is no case, and neither is a run in a block that waits for a slice. The 59 before were counted this way, in the four scripts there were then.
 
 ## Exceptions
 

@@ -1,34 +1,50 @@
 # The store's deploy
 
-The store runs on the server as one Compose project (`compose.prod.yml`, ADR 0146), and one command puts a commit there (ADR 0148). [host/README.md](host/README.md) sets up the server itself.
+The store runs on the server as one Compose project (`compose.prod.yml`, ADR 0146). Merging a release pull request releases the store, and GitHub then deploys the release to the server (ADR 0153). Nothing else reaches it, and your Mac builds no image for it. [host/README.md](host/README.md) sets up the server itself.
 
-## Deploy a commit
+An agent runs this guide's commands when the owner asks, git's and GitHub's too. A step on the server runs from the owner's Mac, which holds `ops`'s key. The owner types every secret: the password `sudo` asks for, each value `settings.sh` asks for, a dump's key and the repository's secrets, since a key an agent types stays in its transcript (ADR 0156).
 
-On your Mac, from the repo's root, with the pull request merged:
+## Release the store
+
+A release carries every merge since the one before. A merge that cuts no version deploys nothing: it waits on `main` for the next release. From the repo's root, cut the version on a branch, commit, and push:
 
 ```sh
 git switch main && git pull
-bash deploy/deploy.sh
+node scripts/changelog.mjs next
+git switch -c release/<version>
+node scripts/changelog.mjs cut <version>
+git commit -am "chore: release <version>"
+git push -u origin release/<version>
 ```
 
-It builds the commit's two images and pushes them, backs the store up, switches the server to the commit, and ends with `All good` from outside. The server asks for `ops`'s password, and for any setting the commit needs that it doesn't have. After a stop, put right what it names and run the same command again.
+`next` names the version that `[Unreleased]` calls for. Open the pull request, and merge it once its check is green: `gh pr create --fill`, `gh pr checks --watch`, then `gh pr merge --squash`. A release pull request holds the cut and nothing else: the check refuses one that changes another file too, so a fix that must go out quickly is two pull requests, the fix and then its release.
 
-## Go back to the commit before
+The merge starts a run of **release**, under the repository's Actions. It checks the tag it makes, builds the three images, pushes the tag and makes the GitHub release, deploys the release, and reads the live store from outside, which ends with `All good`. The images take about 16 minutes every release: their cache holds only each image's final stage, so `npm ci` and the builds run again each time. The store is away while its new backend starts.
 
-The server's last line names the commit it ran before. `ls -t /srv/artisankatha/production/commits`, as `deploy`, lists every one it has run. Give one to the server:
+A run that fails says why on its page ("When a run fails" below). One that stopped before its tag is tried again from its own page, with **Re-run failed jobs**: a later merge never releases that version, since its notes wouldn't list the merge. Two runs wait for each other, and GitHub keeps one waiting and drops an older one that waits. Run a release dropped that way again from its page.
+
+## The button
+
+**Actions › release › Run workflow**, from `main`, with a release's tag, such as `v0.3.0`. The releases page lists them. It builds nothing: it reads the release's three images from the registry, deploys them as the release's own run did, and reads the live store from outside. The same button goes back to an earlier release, goes forward again, and finishes a release whose deploy stopped for a setting. The registry keeps each package's newest 30 releases, and holds no images of v0.1.0 or v0.2.0. From a terminal, `gh workflow run release.yml --ref main -f tag=<tag>` presses it.
+
+## Go back
+
+When a container isn't healthy after a deploy, the server starts the commit before again by itself, and the run fails and names both commits and the container. To go back for any other reason, press the button with the earlier release's tag.
+
+When GitHub is down, go back from the Mac with what the server holds. `git fetch --tags && git rev-parse '<tag>^{commit}'` gives a release's commit, `ssh -t artisankatha sudo cat /srv/artisankatha/production/ran` lists the commits that have run healthy there, oldest first, and `ssh -t artisankatha sudo ls -t /srv/artisankatha/production/commits` every one whose files it has. Give one to the server:
 
 ```sh
 ssh -t artisankatha sudo bash /srv/artisankatha/production/switch.sh <the commit's whole SHA>
 node deploy/live.mjs
 ```
 
-Its images, its `compose.prod.yml` and its `Caddyfile` come back. The database keeps the newer commit's changes, so a migration only ever adds what the commit before can live with.
+Its images, by the digests its release left, its `compose.prod.yml` and its `Caddyfile` come back, and a commit that has run healthy takes no backup. A commit the Mac's deploy command put on the server has no digests, and runs by its tag. The database keeps the newer commit's changes, so a migration only ever adds what the commit before can live with. Once GitHub is back, the button goes forward again.
 
 ## Backups
 
-Every night at 02:30, and before each deploy, the server puts an encrypted dump of the database in Cloudflare R2 and in Amazon S3 in Mumbai, and copies the new photographs to Mumbai (ADR 0149). A dump is locked for 30 days and goes a day or two later. The month's first is kept for eight years as well, under `monthly/`. The time in a dump's name is UTC: add 5:30 for India's. Nothing the server holds can delete one sooner. A dump opens with either of two keys, and the server has neither: each is in a password manager of its own.
+Every night at 02:30, and before it deploys a commit that has never run healthy there, the server puts an encrypted dump of the database in Cloudflare R2 and in Amazon S3 in Mumbai, and copies the new photographs to Mumbai (ADR 0149). A dump is locked for 30 days and goes a day or two later. The month's first is kept for eight years as well, under `monthly/`. The time in a dump's name is UTC: add 5:30 for India's. Nothing the server holds can delete one sooner. A dump opens with either of two keys, and the server has neither: each is in a password manager of its own.
 
-HetrixTools emails you that "ArtisanKatha backups" is down when a night passes without a whole backup. Read why, put it right, and take one by hand:
+HetrixTools emails you that "ArtisanKatha backups" is down when a night passes without a whole backup. Read why, put it right, and start one:
 
 ```sh
 ssh -t artisankatha sudo journalctl -u artisankatha-backup -n 30
@@ -78,7 +94,7 @@ docker compose exec -T postgres dropdb -U artisankatha --if-exists artisankatha_
 
 **After a stolen server**, trust no file by its name. A thief has the keys that add files, so one of `dumps/` may be theirs, with any time in its name. Delete both keys at the providers and make new ones. Then take a dump whose upload time, as the provider shows it, is from before the theft, and at Amazon the oldest version of it (**Show versions**). Open it with `open.sh` before anything else.
 
-**On a new server**, set the server up ([host/README.md](host/README.md)), then run the first deploy below until it stops for the warehouse. Restore the dump in place of steps 2 and 3: it brings the warehouse, the Admin users and everything else. Then deploy again.
+**On a new server**, set the server up ([host/README.md](host/README.md)), then follow the first deploy below until it stops for the warehouse. Restore the dump in place of steps 3 and 4: it brings the warehouse, the Admin users and everything else. Then press the button again.
 
 ### Where the backups go, made once
 
@@ -90,13 +106,13 @@ docker compose exec -T postgres dropdb -U artisankatha --if-exists artisankatha_
 | Amazon › IAM › that user                              | An access key.                                                                                                                                                                                                                                         |
 | HetrixTools                                           | A cron job monitor "ArtisanKatha backups": schedule `30 2 * * *` in Asia/Kolkata, with 60 minutes of grace.                                                                                                                                            |
 
-`settings.sh` asks for the two keys and the monitor's address at the next deploy. Your development accounts have the same, with one day in place of every number of days, as `store-dev-backups` and `artisankatha-dev-backups-mumbai`. Their names and keys go into `deploy/.env` (`.env.example`), and the Mac's store is then backed up with this, in a terminal where `IMAGE_TAG` is the commit that store runs (`docker ps` shows it):
+The next deploy names the two keys and the monitor's address among the settings the server lacks, and `settings.sh` takes them ("Change a setting" below). Your development accounts have the same, with one day in place of every number of days, as `store-dev-backups` and `artisankatha-dev-backups-mumbai`. Their names and keys go into `deploy/.env` (`.env.example`), and the Mac's store is then backed up with this, in a terminal where `IMAGE_TAG` is the commit that store runs (`docker ps` shows it):
 
 ```sh
 (cd deploy && COMPOSE_FILE=compose.prod.yml:compose.mac.yml bash backup/backup.sh)
 ```
 
-**A lost key**: the other one still opens everything. Make a new pair (`age-keygen -pq=false -o <file>`, the kind that Ubuntu's `age` knows), put its public half in `backup/keys.txt` in the lost one's place, and deploy. Keep the old one that is left until the last dump made for it has gone.
+**A lost key**: the other one still opens everything. Make a new pair (`age-keygen -pq=false -o <file>`, the kind that Ubuntu's `age` knows), put its public half in `backup/keys.txt` in the lost one's place, and release it. Keep the old one that is left until the last dump made for it has gone.
 
 ## Read the live store from outside
 
@@ -104,11 +120,19 @@ docker compose exec -T postgres dropdb -U artisankatha --if-exists artisankatha_
 node deploy/live.mjs
 ```
 
-It changes nothing, so run it whenever you want to know.
+It changes nothing, so run it whenever you want to know. It also tries the server's own ports, which must be closed, at `SERVER_ADDRESS` when your shell sets it, and otherwise at the address `~/.ssh/config` gives `artisankatha`.
 
 ## Change a setting
 
-`settings.sh` is the one program that writes the server's `.env`. Become `deploy` first:
+`settings.sh` is the one program that writes the server's `.env`, and no deploy asks for anything. When the server lacks a setting only you have, such as a key a new commit needs, the deploy stops before anything changes and names each one with the command that sets it, to run as `ops`. Without a name, the command asks for every one the server lacks, one after another:
+
+```sh
+ssh -t artisankatha sudo -u deploy bash /srv/artisankatha/production/settings.sh <NAME>
+```
+
+Then press the button with the release's tag, or re-run the run's failed jobs.
+
+To change a setting the store already has, become `deploy` first:
 
 ```sh
 ssh -t artisankatha sudo -iu deploy
@@ -126,9 +150,17 @@ docker compose up -d --wait
 
 ## The first deploy
 
-1. Make the places for the backups ("Where the backups go" above), then run the deploy. It asks for each setting only you have, and where each comes from is in `.env.example`. It then opens Admin alone and stops, because the store has no warehouse. The shop answers 502 until step 4.
+On a new server, once it is set up ([host/README.md](host/README.md)):
 
-2. Make your Admin user. Become `deploy`:
+1. Make the places for the backups ("Where the backups go" above), then press the button with the newest release's tag. The deploy stops before anything changes, and names every setting only you have. Give them all; where each comes from is in `.env.example`:
+
+   ```sh
+   ssh -t artisankatha sudo -u deploy bash /srv/artisankatha/production/settings.sh
+   ```
+
+2. Press the button again. The deploy opens Admin alone and stops, because the store has no warehouse. The shop answers 502 until step 5.
+
+3. Make your Admin user. Become `deploy`:
 
    ```sh
    ssh -t artisankatha sudo -iu deploy
@@ -142,18 +174,22 @@ docker compose up -d --wait
      grep -o 'invite?token=[A-Za-z0-9._-]*' | sed 's|^|https://admin.artisankatha.com/app/|' | head -1
    ```
 
-3. In Admin, under Settings > Locations & Shipping, create the warehouse: the address parcels are picked up from, the same as Shiprocket's pickup location, with the state as `in-wb` and the phone with `+91`.
+4. In Admin, under Settings > Locations & Shipping, create the warehouse: the address parcels are picked up from, the same as Shiprocket's pickup location, with the state as `in-wb` and the phone with `+91`.
 
-4. Run the deploy again. It sets the store up with ordering paused, opens the shop, and ends with `All good`.
+5. Press the button again. The deploy sets the store up with ordering paused and opens the shop, and the run ends with `All good`.
 
-5. Ask the store what it still lacks, then send yourself its test email, both as `deploy` in the same folder:
+6. Ask the store what it still lacks, then send yourself its test email, both as `deploy` in the same folder:
 
    ```sh
    docker compose run --rm -T migrate npx --no-install medusa exec ./src/scripts/setup-store.js -- --check </dev/null
    docker compose run --rm -T migrate npx --no-install medusa exec ./src/scripts/email-check.js -- <your email> </dev/null
    ```
 
-6. Step 4 has taken the first backup. Open it on your Mac ("Open a dump" above).
+7. Step 2's deploy takes no backup, since the store has no database yet. Step 5's takes one, before it sets the store up. Take one of the store as it is now, then open it on your Mac ("Open a dump" above):
+
+   ```sh
+   ssh -t artisankatha sudo systemctl start artisankatha-backup
+   ```
 
 ## When Sentry emails you
 
@@ -193,12 +229,33 @@ docker compose unpause backend
 
 You get an email for `error_check` in `backend`, and one or more from `storefront`, such as `storefront_read_failed`, all with a `TimeoutError`. The first says `[email], [phone]` where the script wrote an address and a number. Then press Resolve on each. The backend reads `unhealthy` in `docker compose ps` for up to half a minute.
 
-## When something is wrong
+## When a run fails
+
+Each failure is an error on the run's page, with the lines that say more above it. Once it is put right, **Re-run failed jobs** (`gh run rerun <run> --failed`) goes on from where the run stopped.
+
+- **The check refuses the release pull request**: it cuts a version and changes another file too. Split it: the change in a pull request of its own, then the cut.
+- **A merge ends with a notice that the version has no tag**: an earlier push added it, and that push's run stopped. Re-run that one, the release's own run.
+- **The tag check refuses the release**: its line says why, and what to do next. A commit that came from no merged pull request, or from one whose head has no successful `check`, is named, with its pull request.
+- **A stranger must get 401**: a package is public, and the storefront's image holds keys. Make it private in the package's settings on GitHub. The deploy image's package may start public at the first release.
+- **The repository lacks secrets**: it names each one. Add them as [host/README.md](host/README.md) says.
+- **ssh failed**: it never reached `release` on the server, or its connection dropped partway. With no line from the server above it, `SERVER_ADDRESS`, `SERVER_HOST_KEY` or `RELEASE_SSH_KEY` is wrong, or the server is away. With some, the server may still be switching, as below.
+- **The run was cancelled, timed out, or lost its connection**: the switch runs on the server apart from the run, and goes on to its end, going back by itself when a container isn't healthy. Follow it there as `ops`: `ssh -t artisankatha sudo journalctl -t artisankatha-release -f`. The server runs one switch at a time: a re-run or the button waits for one that still runs, 15 minutes at most, and so does one started from the Mac.
+- **The server doesn't run the commit**: the server's own lines above it say why, and whether anything changed.
+  - _It lacks settings only you have_: set each with the command it gives ("Change a setting" above), then press the button with the release's tag.
+  - _No whole backup_: the end of the backup's log says which provider refused it, and stays in the server's journal, since a run's log on GitHub is public: `ssh -t artisankatha sudo journalctl -t artisankatha-switch -e`. Put that right and re-run. To deploy an urgent fix without a backup, run the command its last line gives, from the Mac: `ssh -t artisankatha sudo bash /srv/artisankatha/production/switch.sh <the commit's whole SHA> no-backup`, then `node deploy/live.mjs`.
+  - _An image isn't the one its release pushed_: nothing has changed, and the commit before runs on. Find out why before you deploy again.
+  - _A container isn't healthy, so the server runs the commit before again_: the store is back on the release before, and the line gives the command that shows the container's log. When the commit before didn't come back healthy either, the store is down: `docker compose ps` names what isn't healthy.
+  - _Caddy refuses the Caddyfile, the database's changes stopped, or the store's setup stopped_: the end of its log stays in the server's journal, since a run's log on GitHub is public: `ssh -t artisankatha sudo journalctl -t artisankatha-switch -e`. A list of settings there means the backend refuses a value: `settings.sh <NAME>` asks for it again.
+  - _Admin is open, and the shop is not yet_: a first deploy, which waits for the warehouse ("The first deploy" above).
+  - _release: give the commit's whole SHA…_: the server refused the words it was sent, before it did anything.
+- **The live store fails a rule from outside**: a `FAIL` line says which. The server still runs the release, since the fault may be Cloudflare's. If the release is at fault, press the button with the release before.
+- **GitHub didn't list or delete a package's versions**: the job that keeps each package's newest 30 releases needs the Admin role in that package ([host/README.md](host/README.md)). It runs last, and the release's tag and deploy don't wait for it.
+- **The button refuses the tag**: it takes a release's tag alone, `vMAJOR.MINOR.PATCH`, annotated, on a commit of `main`, whose three images the registry still holds. When GitHub didn't answer, re-run.
+
+## When something is wrong on the server
 
 As `deploy`, in `/srv/artisankatha/production`:
 
-- **The deploy stops at the dump**: it says which provider refused it, and nothing has changed. To deploy an urgent fix without a dump, run the command its last line gives.
-- **The deploy stops at the database's changes, with a list of settings**: the backend refuses a value. `bash settings.sh <NAME>` asks for it again.
 - **A container isn't healthy**: `docker compose ps` names it, and `docker compose logs --tail 50 <name>` says why.
 - **The whole log**: as `ops`, `sudo journalctl -t artisankatha-production-backend-1 --since today`, the same for each container.
 - **Start or stop the store**: as `ops`, `sudo systemctl start artisankatha-production`, or `stop`. Its data stays. Never `docker compose down -v`: it deletes the database.
