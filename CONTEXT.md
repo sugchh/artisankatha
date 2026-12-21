@@ -353,15 +353,19 @@ Caddy, in front of the storefront and the backend: it answers the store's four h
 _Avoid_: Proxy alone, load balancer (there is one of each app), firewall
 
 **Server**:
-The one Ubuntu machine in Mumbai that runs the store, set up from `deploy/host` (ADR 0147). The operator logs in to it as `ops`, and `deploy` runs the store on it.
+The one Ubuntu machine in Mumbai that runs the store, set up from `deploy/host` (ADR 0147). The operator logs in to it as `ops`, GitHub logs in as `release`, which can only switch it to a release (ADR 0153), and `deploy` runs the store on it.
 _Avoid_: VPS; host, which is the company that rents it to the store; server when the backend is meant
 
 **Tunnel**:
 The connection cloudflared on the server opens to Cloudflare, through which every request for the store's hostnames comes in, so the server opens no web port: `artisankatha-production` (`deploy/host/etc/cloudflared/config.yml`, ADR 0147).
 _Avoid_: Proxy, VPN
 
+**Release**:
+A version of the store, `vMAJOR.MINOR.PATCH`: an annotated tag on one commit of `main`, whose notes are that version's section of `CHANGELOG.md` (ADR 0106). Merging its release pull request makes it, and GitHub then builds its images and deploys it (ADR 0153): nothing but a release reaches the server.
+_Avoid_: Deploy, which is putting a commit on the server; version alone, when the tag is meant; ship
+
 **Deploy**:
-Putting one commit of `main` on the server: its two images, the project's files, the database's changes, then the containers (`deploy/deploy.sh`, ADR 0148). To go back is to switch the server to a commit it ran before (`deploy/switch.sh`).
+Putting one release's commit on the server, from GitHub: its images by digest, the project's files, the database's changes, then the containers (`.github/workflows/release.yml` and `deploy/switch.sh`, ADRs 0148 and 0153). To go back is to deploy an earlier release, with the workflow's button, or to switch the server by hand to a commit it ran before.
 _Avoid_: Release, which is a version with a tag; push, which only sends an image or a branch to GitHub
 
 **Dump**:
