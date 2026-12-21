@@ -1,0 +1,54 @@
+#!/bin/bash
+# ssh release@<server> <commit's SHA> <backend's digest> <storefront's digest> <deploy image's digest>
+# release's forced command (ADR 0153), and the only program GitHub's key can run on the server. It
+# runs as root, so what it refuses matters more than what it does: anything but the four words is
+# refused before Docker is called, and nothing it was given is ever run.
+#
+# As release, it reads the words SSH was given and runs itself under sudo with them as arguments,
+# since sudo empties the environment. As root, it checks them again, pulls the commit's deploy image
+# by its digest, and runs the switch script from it. setup.sh installs it at this path, as root's,
+# so no deploy can change it.
+set -euo pipefail
+# Neither half takes its PATH or its language from the environment.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+SELF=/usr/local/sbin/artisankatha-release
+
+refuse() {
+  echo "release: $1" >&2
+  exit 1
+}
+# check <word>…: the four words, or a refusal that says what they must be.
+check() {
+  local sha='^[0-9a-f]{40}$' digest='^sha256:[0-9a-f]{64}$'
+  [ $# = 4 ] && [[ $1 =~ $sha && $2 =~ $digest && $3 =~ $digest && $4 =~ $digest ]] ||
+    refuse "give the commit's whole SHA, 40 characters, then the digests of its backend, storefront and deploy images, sha256:… each, and nothing else"
+}
+
+if [ "$(id -u)" != 0 ]; then
+  # sshd keeps the words it was sent in SSH_ORIGINAL_COMMAND, as one string. read cuts it at spaces
+  # and line breaks, and runs none of it.
+  read -r -d '' sha backend storefront deploy more <<<"${SSH_ORIGINAL_COMMAND:-}" || true
+  check "$sha" "$backend" "$storefront" "$deploy" ${more:+"$more"}
+  exec sudo -n "$SELF" "$sha" "$backend" "$storefront" "$deploy"
+fi
+
+# As root: the words are the arguments, checked again, and nothing else is read.
+check "$@"
+sha="$1" backend="$2" storefront="$3" image="ghcr.io/sugchh/artisankatha-deploy@$4"
+# Docker signs in to the registry as deploy, whose token may only read packages (ADR 0147).
+docker() { command docker --config /home/deploy/.docker "$@"; }
+
+printf '\n== %s\n' "The files of $sha, from its deploy image"
+docker pull --quiet "$image"
+# The image's files go into a fresh folder, which goes once the switch is over, whatever happened.
+files="$(mktemp -d /tmp/artisankatha-release.XXXXXX)" container=""
+trap 'rm -rf "$files"; [ -z "$container" ] || docker rm --force "$container" >/dev/null || true' EXIT
+# An image from scratch has no command, and its container never starts: the word only lets Docker
+# make one to copy from.
+container="$(docker create "$image" none)"
+docker cp --quiet "$container:/deploy/." "$files"
+docker rm "$container" >/dev/null
+container=""
+
+# Its exit status is the switch script's.
+bash "$files/switch.sh" "$sha" "$backend" "$storefront"
