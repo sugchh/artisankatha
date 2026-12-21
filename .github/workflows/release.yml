@@ -1,13 +1,23 @@
 # The release (ADR 0153): merging a release pull request into main releases the version it cuts.
 # The run asks whether this push adds a version that has no tag, checks the tag before anything is
 # built, builds and pushes the three images, and only then pushes the tag and makes the GitHub
-# release. Any other push ends after the first job. scripts/release-workflow.test.mjs holds this
-# file to its rules.
+# release. Then it deploys the release to the server and reads the live store from outside, and the
+# registry keeps each package's newest 30 releases. Any other push ends after the first job. The
+# button deploys a release by its tag, through the same deploy and outside check.
+# scripts/release-workflow.test.mjs holds this file to its rules.
 name: release
 
 on:
   push:
     branches: [main]
+  # The button: it deploys a release by its tag, to go back, to go forward again, or to finish a
+  # release whose deploy stopped for a setting. It builds nothing.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release to deploy, by its tag, such as v0.3.0"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -27,6 +37,7 @@ jobs:
   # Whether this push releases: the changelog's newest version has no tag on GitHub, and this
   # commit is the one that adds it, so the version's notes list every change it carries.
   question:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -206,6 +217,8 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+    outputs:
+      commit: ${{ steps.push.outputs.commit }}
     env:
       VERSION: ${{ needs.question.outputs.version }}
     steps:
@@ -216,8 +229,9 @@ jobs:
 
       # git mktag makes the tag that the tag check passed again from its text, the same object to the
       # byte, so a re-run of this job pushes the same tag again. git takes the token from a helper, so
-      # it is never on a command line.
+      # it is never on a command line. The deploy takes the commit the tag names.
       - name: Push the tag
+        id: push
         env:
           TAG: ${{ needs.tag-check.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
@@ -227,6 +241,7 @@ jobs:
           git -c credential.helper= \
             -c credential.helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' \
             push origin "refs/tags/v$VERSION"
+          echo "commit=$(git rev-parse "refs/tags/v$VERSION^{commit}")" >>"$GITHUB_OUTPUT"
 
       # A pre-release while the version is below 1.0.0.
       - name: Make the GitHub release
@@ -237,3 +252,227 @@ jobs:
           prerelease=""
           case "$VERSION" in 0.*) prerelease=--prerelease ;; esac
           gh release create "v$VERSION" --verify-tag --notes-from-tag --title "v$VERSION" $prerelease
+
+  # The button's release: an annotated tag of main whose three images the registry still holds. It
+  # hands the deploy the commit the tag names and the digests the registry gives the tag's images.
+  button:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # To read the images of a private package.
+      packages: read
+    outputs:
+      commit: ${{ steps.release.outputs.commit }}
+      backend-digest: ${{ steps.images.outputs.backend-digest }}
+      storefront-digest: ${{ steps.images.outputs.storefront-digest }}
+      deploy-digest: ${{ steps.images.outputs.deploy-digest }}
+    env:
+      # The tag as it was typed, which no command is given until it has a release's form.
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Is it a release of main?
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          refuse() {
+            echo "::error::$1"
+            exit 1
+          }
+          # The only form a release's tag takes. A refusal doesn't repeat what was typed.
+          release='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          [[ "$TAG" =~ $release ]] ||
+            refuse "the button takes a release's tag, vMAJOR.MINOR.PATCH, such as v0.3.0, and nothing else: the releases page lists them"
+          # An annotated tag's ref names its tag object, and that names the commit.
+          ref="$(gh api "repos/{owner}/{repo}/git/ref/tags/$TAG" --jq '.object.type + " " + .object.sha')" ||
+            refuse "GitHub holds no tag $TAG (gh's answer above): the releases page lists the ones it holds"
+          [ "${ref% *}" = tag ] ||
+            refuse "$TAG is a lightweight tag, and a release's tag is annotated: it names no release"
+          commit="$(gh api "repos/{owner}/{repo}/git/tags/${ref#* }" --jq 'select(.object.type == "commit") | .object.sha')" ||
+            refuse "GitHub didn't give the commit $TAG names (gh's answer above): re-run this run's failed jobs"
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || refuse "$TAG names no commit, so it names no release"
+          # compare/<commit>...main is main's side of the comparison: identical or ahead when main
+          # contains the commit.
+          status="$(gh api "repos/{owner}/{repo}/compare/$commit...main" --jq .status)" ||
+            refuse "GitHub didn't say whether main contains $commit (gh's answer above): re-run this run's failed jobs"
+          case "$status" in
+            identical | ahead) ;;
+            *) refuse "$TAG names $commit, which main doesn't contain ($status): only a release of main is deployed" ;;
+          esac
+          echo "$TAG is a release of main, at $commit."
+          echo "commit=$commit" >>"$GITHUB_OUTPUT"
+
+      # The digests the registry gives the release's images, which the image job tagged with the
+      # version. Whoever can write to the registry could change them (ADR 0153), and the server
+      # checks each image it pulls against them.
+      - name: Does the registry hold its three images?
+        id: images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          lacking="" digests=()
+          for name in backend storefront deploy; do
+            digest="$(docker buildx imagetools inspect "ghcr.io/sugchh/artisankatha-$name:$TAG" --format '{{.Manifest.Digest}}')" ||
+              digest=""
+            if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              digests+=("$name-digest=$digest")
+            else
+              lacking="$lacking artisankatha-$name"
+            fi
+          done
+          if [ -n "$lacking" ]; then
+            echo "::error::the registry lacks $TAG's image in$lacking: each package keeps its newest 30 releases, and a release from before GitHub built them has none. Deploy a release the registry holds"
+            exit 1
+          fi
+          printf '%s\n' "${digests[@]}" >>"$GITHUB_OUTPUT"
+
+  # The deploy (ADR 0153): the release's commit and the digests of its three images, sent to the
+  # server as release, whose key runs one program there, which takes these four words and nothing
+  # else. This job alone holds the key, so it runs no action, checks nothing out, and its token may
+  # do nothing.
+  deploy:
+    needs: [images, tag, button]
+    # A release's run deploys once its tag and GitHub release are made, and the button's once it has
+    # read the release. Each run skips the other's jobs, and gives the outputs of a skipped job empty.
+    if: ${{ !cancelled() && (needs.tag.result == 'success' || needs.button.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: {}
+    outputs:
+      commit: ${{ steps.deploy.outputs.commit }}
+    steps:
+      - name: Deploy the release
+        id: deploy
+        env:
+          COMMIT: ${{ needs.tag.outputs.commit || needs.button.outputs.commit }}
+          BACKEND_DIGEST: ${{ needs.images.outputs.backend-digest || needs.button.outputs.backend-digest }}
+          STOREFRONT_DIGEST: ${{ needs.images.outputs.storefront-digest || needs.button.outputs.storefront-digest }}
+          DEPLOY_DIGEST: ${{ needs.images.outputs.deploy-digest || needs.button.outputs.deploy-digest }}
+          RELEASE_SSH_KEY: ${{ secrets.RELEASE_SSH_KEY }}
+          SERVER_ADDRESS: ${{ secrets.SERVER_ADDRESS }}
+          SERVER_HOST_KEY: ${{ secrets.SERVER_HOST_KEY }}
+        run: |
+          # GitHub gives a secret the repository lacks as an empty value.
+          lacking=""
+          for name in RELEASE_SSH_KEY SERVER_ADDRESS SERVER_HOST_KEY; do
+            [ -n "${!name}" ] || lacking="$lacking $name"
+          done
+          if [ -n "$lacking" ]; then
+            echo "::error::the repository lacks the secrets$lacking: add each in its settings, under Secrets and variables, Actions, then re-run this run's failed jobs"
+            exit 1
+          fi
+          # The key, and the server's host key under its address, in files only this runner's user
+          # can read, gone when the job ends.
+          umask 077
+          files="$(mktemp -d "$RUNNER_TEMP/ssh.XXXXXX")"
+          trap 'rm -rf "$files"' EXIT
+          printf '%s\n' "$RELEASE_SSH_KEY" >"$files/key"
+          while read -r line; do
+            [ -z "$line" ] || printf '%s %s\n' "$SERVER_ADDRESS" "$line"
+          done <<<"$SERVER_HOST_KEY" >"$files/known_hosts"
+          # The four words are all the server is sent: -n sends nothing on ssh's input, and -F none
+          # reads no settings file that could send more. ssh never waits for an answer, talks only to
+          # the server whose host key the repository holds, and asks the server for an answer after
+          # each quiet half minute, so no network on the way drops a deploy that is quiet for long.
+          status=0
+          ssh -n -F none -i "$files/key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$files/known_hosts" -o ServerAliveInterval=30 \
+            "release@$SERVER_ADDRESS" "$COMMIT $BACKEND_DIGEST $STOREFRONT_DIGEST $DEPLOY_DIGEST" ||
+            status=$?
+          case "$status" in
+            0) echo "commit=$COMMIT" >>"$GITHUB_OUTPUT" ;;
+            # ssh's own failure, before the server's program ran.
+            255)
+              echo "::error::ssh didn't reach release on the server (its answer above): check the secrets SERVER_ADDRESS, SERVER_HOST_KEY and RELEASE_SSH_KEY, then re-run this run's failed jobs"
+              exit 1
+              ;;
+            *)
+              echo "::error::the server doesn't run $COMMIT: its lines above say why, and what to do first. Then deploy this release again with the button, or re-run this run's failed jobs"
+              exit 1
+              ;;
+          esac
+
+  # The live store, read from outside as a visitor reaches it (deploy/live.mjs), by the check of the
+  # commit the server now runs. This job never holds the key. When a rule fails, the run fails and
+  # nothing goes back: the cause may be Cloudflare's and not the release's, and the owner decides.
+  live:
+    needs: deploy
+    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.deploy.outputs.commit }}
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      # The server's address, so the check also tries the server's own ports, which must be closed.
+      - name: Read the live store from outside
+        env:
+          SERVER_ADDRESS: ${{ secrets.SERVER_ADDRESS }}
+        run: |
+          node deploy/live.mjs || {
+            echo "::error::the live store fails a rule from outside (FAIL above), and the server still runs the release: if the release is at fault, deploy the one before with the button"
+            exit 1
+          }
+
+  # Each package keeps its newest 30 releases, so the button can go back a long way and the registry
+  # doesn't grow for ever. Only a version with a release's tag is ever deleted: the images deploy.sh
+  # pushed have none, and the server may run one of them still. After a release's deploy, whatever
+  # it did, and never on the button's run, which pushes no image.
+  tidy:
+    needs: [tag, deploy]
+    if: ${{ !cancelled() && needs.tag.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - name: Keep each package's newest 30 releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # GitHub lets this run list and delete a package's versions once the package gives the
+          # repository the Admin role.
+          refuse() {
+            echo "::error::GitHub didn't $1 (gh's answer above): in the package's settings, under Manage Actions access, give this repository the Admin role, then re-run this run's failed jobs"
+            exit 1
+          }
+          for name in backend storefront deploy; do
+            versions="users/sugchh/packages/container/artisankatha-$name/versions"
+            # One line for each version: its id, then its tags.
+            listed="$(gh api --paginate "$versions?per_page=100" --jq '.[] | "\(.id) \(.metadata.container.tags | join(" "))"')" ||
+              refuse "list artisankatha-$name's versions"
+            # Each version with a release's tag, as new as its newest one, newest first, after the
+            # 30 that stay.
+            old="$(
+              awk '{
+                newest = ""
+                for (i = 2; i <= NF; i++)
+                  if ($i ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/) {
+                    split(substr($i, 2), part, ".")
+                    at = sprintf("%09d %09d %09d", part[1], part[2], part[3])
+                    if (at > newest) { newest = at; tag = $i }
+                  }
+                if (newest != "") print newest, tag, $1
+              }' <<<"$listed" | sort -r | tail -n +31
+            )"
+            while read -r _ _ _ tag id; do
+              [ -n "$id" ] || continue
+              gh api --method DELETE "$versions/$id" --silent || refuse "delete artisankatha-$name's $tag"
+              echo "artisankatha-$name: deleted $tag, older than the newest 30 releases"
+            done <<<"$old"
+          done
