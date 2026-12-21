@@ -5,9 +5,9 @@
 #   docker compose -f deploy/compose.prod.yml -f deploy/compose.mac.yml run --rm seed
 #   docker compose -f deploy/compose.prod.yml -f deploy/compose.mac.yml up -d --wait
 # The store then answers on http://localhost:8080, Admin on http://admin.localhost:8080/app. It
-# runs as APP_ENV=test, with your development accounts' keys and no fakes: the same backend image
-# as production, and a storefront image built here with the Mac's public values, which is never
-# pushed.
+# runs as APP_ENV=test, with your development accounts' keys and no fakes, and with both images
+# built here from this commit, the storefront's with the Mac's public values. Neither is ever pulled
+# or pushed, and no digest is set: production's images come from a release (ADR 0153).
 name: artisankatha-mac
 
 # The Mac has no journald, so every service logs to Docker's own local driver.
@@ -15,10 +15,20 @@ x-mac: &mac
   logging:
     driver: local
 
-# The backend's settings that differ on the Mac: APP_ENV, and the addresses a browser opens, all on
-# port 8080 (Google's callback, http://localhost:8080/login/google/callback, is registered there).
+# The backend's settings that differ on the Mac: its image, APP_ENV, and the addresses a browser
+# opens, all on port 8080 (Google's callback, http://localhost:8080/login/google/callback, is
+# registered there). The image is built here from this commit, and tagged with no registry's name,
+# so it is never pulled or pushed: the first command that needs it builds it when this git SHA has
+# none, a one-shot too.
 x-mac-backend: &mac-backend
   <<: *mac
+  image: artisankatha-backend:mac-${IMAGE_TAG:?set IMAGE_TAG to the git SHA to run}
+  pull_policy: never
+  build:
+    context: ..
+    dockerfile: apps/backend/Dockerfile
+    args:
+      GIT_SHA: ${IMAGE_TAG}
   environment:
     APP_ENV: test
     STOREFRONT_URL: http://localhost:8080

@@ -23,6 +23,9 @@ const HERE = import.meta.dirname
 const read = (file) => readFileSync(path.join(HERE, file), "utf8")
 const OLD = "1".repeat(40)
 const NEW = "2".repeat(40)
+// The digests of NEW's two images, as its release pushed them.
+const BACKEND = `sha256:${"b".repeat(64)}`
+const STOREFRONT = `sha256:${"5".repeat(64)}`
 
 const compose = read("compose.prod.yml")
 const production = Object.fromEntries(
@@ -69,18 +72,22 @@ function folder(t) {
 }
 
 /**
- * A command that writes down each call in calls.txt, with the commit Compose would run, then runs
- * the lines given.
+ * A command that writes down each call in calls.txt, with the commit Compose would run and, once
+ * they are given, the digests of its two images, then runs the lines given.
  */
 function standIn(bin, name, lines = "") {
   mkdirSync(bin, { recursive: true })
   const file = path.join(bin, name)
+  const digests = "${BACKEND_DIGEST+ ${BACKEND_DIGEST:-by tag} ${STOREFRONT_DIGEST:-by tag}}"
   writeFileSync(
     file,
-    `#!/bin/sh\necho "\${IMAGE_TAG:-no commit}: ${name} $*" >>"${bin}/calls.txt"\n${lines}\n`
+    `#!/bin/sh\necho "\${IMAGE_TAG:-no commit}${digests}: ${name} $*" >>"${bin}/calls.txt"\n${lines}\n`
   )
   chmodSync(file, 0o755)
 }
+/** How a stand-in writes down the images Compose runs: a commit's, by its digests or by its tag. */
+const images = (sha, [backend, storefront] = ["by tag", "by tag"]) =>
+  `${sha} ${backend} ${storefront}: `
 /** The shell's own few settings, so no setting or key of yours reaches a script or a test's output. */
 const shell = (extra = {}) => ({
   ...Object.fromEntries(
@@ -243,7 +250,8 @@ test("settings.sh refuses a value that would make Compose read the file wrong", 
 /**
  * Runs switch.sh in a stand-in for the server's folder, as deploy would. `docker` is the lines its
  * stand-in runs, "$*" being what it was asked, and `backup` the lines of the backup's. `run` takes
- * a second word, "dump", for a commit that came from the Mac, as root gives it.
+ * a SHA, then a release's two digests, or a second word, "dump", for a commit that came from the
+ * Mac, as root gives it.
  */
 function switchTo(t, { set = {}, docker = "", backup = "" }) {
   const store = folder(t)
@@ -272,6 +280,7 @@ const PARTS = {
   "back up": / a whole backup$/,
   prune: / image prune /,
   pull: / pull /,
+  "check a digest": / image inspect /,
   "check Caddy's rules": / run .*caddy validate/,
   migrate: / run .*-T migrate$/,
   "set the store up": / run .*setup-store\.js/,
@@ -281,28 +290,109 @@ const PARTS = {
 }
 const RUNNING = { IMAGE_TAG: OLD, MEDUSA_PUBLISHABLE_KEY: "pk_made_up" }
 
-test("switch.sh pulls, checks, migrates and starts the new commit, and names it in the .env last", (t) => {
+/**
+ * Docker after the pull: asked which image Compose runs for each of the store's services, then that
+ * image's digests, it gives these two.
+ */
+const PULLED = (backend, storefront) => `case "$*" in
+  *" config --images backend") echo backend-image ;;
+  *" config --images storefront") echo storefront-image ;;
+  *" inspect "*" backend-image") echo "ghcr.io/sugchh/artisankatha-backend@${backend}" ;;
+  *" inspect "*" storefront-image") echo "ghcr.io/sugchh/artisankatha-storefront@${storefront}" ;;
+esac`
+/** OLD as its release left it: the .env names it and the digests of its two images. */
+const OLD_RELEASE = {
+  IMAGE_TAG: OLD,
+  BACKEND_DIGEST: `sha256:${"a".repeat(64)}`,
+  STOREFRONT_DIGEST: `sha256:${"4".repeat(64)}`,
+}
+/** The commit the .env names, and its digests. */
+const named = (store) => {
+  const { IMAGE_TAG, BACKEND_DIGEST, STOREFRONT_DIGEST } = envOf(store)
+  return { IMAGE_TAG, BACKEND_DIGEST, STOREFRONT_DIGEST }
+}
+
+test("switch.sh pulls the new commit's images by their digests, checks them, migrates and starts it, and names it and its digests in the .env last", (t) => {
   const { store, run, ran, calls } = switchTo(t, {
-    set: RUNNING,
-    docker: `case "$*" in *"--no-deps caddy") grep IMAGE_TAG "$(dirname "$0")/../.env" >&2 ;; esac`,
+    set: { ...RUNNING, ...OLD_RELEASE },
+    docker: `${PULLED(BACKEND, STOREFRONT)}
+      case "$*" in *"--no-deps caddy") grep -e IMAGE_TAG -e _DIGEST "$(dirname "$0")/../.env" >&2 ;; esac`,
   })
-  const done = run(NEW)
+  const done = run(NEW, BACKEND, STOREFRONT)
   assert.equal(done.status, 0, done.stderr)
   assert.deepEqual(ran(), [
     "prune",
     "pull",
+    "check a digest",
+    "check a digest",
     "check Caddy's rules",
     "migrate",
     "start the shop",
     "start Caddy",
   ])
-  // Compose takes the commit from here: without it, the old one would go on under the new name.
-  for (const call of calls().slice(1)) assert.ok(call.startsWith(`${NEW}: `), call)
-  assert.match(done.stderr, new RegExp(OLD), "the .env named the new commit before the store ran")
-  assert.equal(envOf(store).IMAGE_TAG, NEW)
+  // Compose takes the commit and its digests from here: without them, the old one would go on under
+  // the new name.
+  for (const call of calls().slice(1))
+    assert.ok(call.startsWith(images(NEW, [BACKEND, STOREFRONT])), call)
+  for (const value of Object.values(OLD_RELEASE))
+    assert.match(
+      done.stderr,
+      new RegExp(value),
+      "the .env named the new commit before the store ran"
+    )
+  assert.deepEqual(named(store), {
+    IMAGE_TAG: NEW,
+    BACKEND_DIGEST: BACKEND,
+    STOREFRONT_DIGEST: STOREFRONT,
+  })
   assert.match(done.stdout, new RegExp(`runs ${NEW}, and ran ${OLD} before`))
   // Run again, as after a stop: the commit it names as the one before is never the one it runs.
-  assert.doesNotMatch(run(NEW).stdout, /before/)
+  assert.doesNotMatch(run(NEW, BACKEND, STOREFRONT).stdout, /before/)
+})
+
+test("an image with another digest than its release's is refused, and the old commit runs on, named in the .env", (t) => {
+  const { store, run, ran } = switchTo(t, {
+    set: { ...RUNNING, ...OLD_RELEASE },
+    docker: PULLED(BACKEND, `sha256:${"6".repeat(64)}`),
+  })
+  const stopped = run(NEW, BACKEND, STOREFRONT)
+  assert.notEqual(stopped.status, 0)
+  assert.match(
+    stopped.stderr,
+    new RegExp(`storefront's image isn't ${STOREFRONT}.*nothing has changed`)
+  )
+  assert.deepEqual(ran(), ["prune", "pull", "check a digest", "check a digest"])
+  assert.deepEqual(named(store), OLD_RELEASE)
+})
+
+test("given the SHA alone, as when going back by hand, it runs the digests kept beside that commit's files", (t) => {
+  const { store, run, ran, calls } = switchTo(t, {
+    set: { ...RUNNING, ...OLD_RELEASE },
+    docker: PULLED(BACKEND, STOREFRONT),
+  })
+  // Root keeps a release's two digests there, in the order it was given them.
+  mkdirSync(path.join(store, "commits", NEW), { recursive: true })
+  writeFileSync(path.join(store, "commits", NEW, "digests"), `${BACKEND} ${STOREFRONT}\n`)
+  const done = run(NEW)
+  assert.equal(done.status, 0, done.stderr)
+  assert.deepEqual(ran().slice(0, 4), ["prune", "pull", "check a digest", "check a digest"])
+  for (const call of calls().slice(1))
+    assert.ok(call.startsWith(images(NEW, [BACKEND, STOREFRONT])), call)
+  assert.deepEqual(named(store), {
+    IMAGE_TAG: NEW,
+    BACKEND_DIGEST: BACKEND,
+    STOREFRONT_DIGEST: STOREFRONT,
+  })
+})
+
+test("a commit with no digests kept, as the Mac's deploy command left it, runs by its tag, whatever the one before ran", (t) => {
+  const { store, run, ran, calls } = switchTo(t, { set: { ...RUNNING, ...OLD_RELEASE } })
+  const done = run(NEW)
+  assert.equal(done.status, 0, done.stderr)
+  assert.ok(!ran().includes("check a digest"))
+  // The .env's digests are OLD's: Compose would put them on NEW's tag, and run OLD's images.
+  for (const call of calls().slice(1)) assert.ok(call.startsWith(images(NEW)), call)
+  assert.deepEqual(named(store), { IMAGE_TAG: NEW, BACKEND_DIGEST: "", STOREFRONT_DIGEST: "" })
 })
 
 /** A server that has the store's database already: Docker lists its volume. */
@@ -389,10 +479,20 @@ test("the first deploy opens Admin alone until the warehouse is there, then the 
   assert.deepEqual(ran().slice(-3), ["set the store up", "start the shop", "start Caddy"])
 })
 
-test("switch.sh refuses anything but a whole SHA before it does anything", (t) => {
+test("switch.sh refuses anything but a whole SHA and two digests, or the SHA alone, before it does anything", (t) => {
   const { run, ran } = switchTo(t, { set: RUNNING })
-  for (const sha of ["", "main", NEW.slice(0, 7), `${NEW}; reboot`])
-    assert.match(run(sha).stderr, /whole SHA/)
+  for (const words of [
+    [""],
+    ["main"],
+    [NEW.slice(0, 7)],
+    [`${NEW}; reboot`],
+    [NEW, BACKEND],
+    [NEW, BACKEND, "latest"],
+    [NEW, BACKEND, STOREFRONT.slice(0, -1)],
+    [NEW, BACKEND, `${STOREFRONT}; reboot`],
+    [NEW, BACKEND, STOREFRONT, "dump"],
+  ])
+    assert.match(run(...words).stderr, /whole SHA, .*digests/, words.join(" "))
   assert.deepEqual(ran(), [])
 })
 
