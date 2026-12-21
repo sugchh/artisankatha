@@ -26,28 +26,35 @@ while [ $# -gt 0 ]; do
   case "$1" in
   --release)
     [ -n "${2:-}" ] || refuse "--release takes release's ed25519 public key: give the file that ends in .pub"
+    [ -z "$release" ] || refuse "give release one key: $release and $2 are two"
     release="$2"
     shift 2
     ;;
+  -*) refuse "setup.sh takes ops's key file and --release <release's key file>, and no $1" ;;
   *)
+    [ -z "$key" ] || refuse "give ops one key: $key and $1 are two"
     key="$1"
     shift
     ;;
   esac
 done
+# ed25519_key <user> <file>: the file holds the user's public key alone, on one line: its kind, then
+# 68 characters of base64 whose first 25 say ssh-ed25519 again, then any name. On the server, what
+# the key may do goes in front of it.
+ed25519_key() {
+  [ -f "$2" ] && [ "$(grep -c '' "$2")" = 1 ] &&
+    LC_ALL=C grep -qE '^ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}( [^[:cntrl:]]*)?$' "$2" ||
+    refuse "$1's key, $2, is not an ed25519 public key alone on one line: give the file that ends in .pub"
+}
 if [ -n "$key" ]; then
-  grep -q '^ssh-ed25519 ' "$key" || refuse "$key is not an ed25519 public key: give the file that ends in .pub"
+  ed25519_key ops "$key"
   [ ! -e "/$SSH_FILE" ] || refuse "ops's key is the only way in now, so this script won't replace it: README.md says how to change it"
   key="$(realpath "$key")"
 elif [ ! -s /home/ops/.ssh/authorized_keys ]; then
   refuse "ops has no key yet: give your public key's file, bash setup.sh <key>.pub"
 fi
-# release's key alone, on one line: its kind, then 68 characters of base64 whose first 25 say
-# ssh-ed25519 again, then any name. On the server, what the key may do goes in front of it.
 if [ -n "$release" ]; then
-  [ -f "$release" ] && [ "$(grep -c '' "$release")" = 1 ] &&
-    LC_ALL=C grep -qE '^ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}( [^[:cntrl:]]*)?$' "$release" ||
-    refuse "release's key, $release, is not an ed25519 public key alone on one line: give the file that ends in .pub"
+  ed25519_key release "$release"
   release="$(realpath "$release")"
 fi
 cd "$(dirname "$0")"
@@ -110,11 +117,9 @@ if [ -n "$key" ]; then
 fi
 if [ -n "$release" ]; then
   # restrict shuts every door a key can open, and command= runs release's program whatever was sent.
-  line="$(mktemp)"
-  printf '%s %s\n' 'restrict,command="/usr/local/sbin/artisankatha-release"' "$(cat "$release")" >"$line"
   install -d -m 700 -o release -g release /home/release/.ssh
-  install -m 600 -o release -g release "$line" /home/release/.ssh/authorized_keys
-  rm "$line"
+  printf '%s %s\n' 'restrict,command="/usr/local/sbin/artisankatha-release"' "$(cat "$release")" |
+    install -m 600 -o release -g release /dev/stdin /home/release/.ssh/authorized_keys
 fi
 install -d -m 755 /srv/artisankatha
 install -d -m 750 -o deploy -g deploy /srv/artisankatha/production
