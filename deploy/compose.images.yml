@@ -1,0 +1,106 @@
+# The image check's differences (ADR 0162), layered on the production file, so a mistake in that file
+# fails the check of the pull request that makes it. `npm run test:images` runs it, on GitHub and on
+# the Mac: tests/e2e/images/run.mjs builds the images, starts the store, runs the Caddy cases
+# (tests/e2e/caddy.spec.ts) against it and removes it all again. Don't start this project by hand:
+# the command makes a fresh value for each secret at each run, and deletes them at the end.
+#
+# The containers run as the images are made, NODE_ENV=production, with APP_ENV=test, as on the Mac.
+# Production mode refuses the tests' fakes, so no outside service has an address or a key here, but
+# Shiprocket: the courier's webhook needs its token, and the backend takes its three values or none,
+# so the command makes all three up.
+name: artisankatha-images
+
+# The Mac has no journald, so every service logs to Docker's own local driver, on GitHub too.
+x-images: &images
+  logging:
+    driver: local
+
+# The backend's settings that differ: its image, APP_ENV, and the addresses a browser opens, all on
+# port 8080. The image is built here from the working tree, and tagged with no registry's name, so it
+# is never pulled or pushed.
+x-images-backend: &images-backend
+  <<: *images
+  image: artisankatha-backend:images-${IMAGE_TAG:?set IMAGE_TAG to the git SHA to run}
+  pull_policy: never
+  build:
+    context: ..
+    dockerfile: apps/backend/Dockerfile
+    args:
+      GIT_SHA: ${IMAGE_TAG}
+  environment:
+    APP_ENV: test
+    STOREFRONT_URL: http://storefront.localhost:8080
+    ADMIN_URL: http://admin.localhost:8080/app
+    STORE_CORS: http://storefront.localhost:8080
+    ADMIN_CORS: http://admin.localhost:8080
+    AUTH_CORS: http://admin.localhost:8080
+
+services:
+  postgres:
+    <<: *images
+
+  redis:
+    <<: *images
+
+  backend:
+    <<: *images-backend
+
+  migrate:
+    <<: *images-backend
+
+  # The demo store, as compose.mac.yml's seed makes it, once the migrate one-shot has run: the
+  # seed's folder is mounted read-only, since the image never holds demo data, the profile keeps
+  # `up` from starting it, and !override keeps migrate's own profile off it. It runs before the
+  # storefront is up, so its warnings that the storefront couldn't be told are expected.
+  seed:
+    extends:
+      file: compose.prod.yml
+      service: migrate
+    <<: *images-backend
+    profiles: !override [seed]
+    command:
+      - sh
+      - -c
+      - >-
+        npx --no-install medusa exec ./src/scripts/setup-store.js
+        && npx --no-install medusa exec ./src/scripts/seed.js
+        && npx --no-install medusa exec ./src/scripts/seed-preview.js
+    volumes:
+      - ../apps/backend/seed:/app/apps/backend/seed:ro
+
+  storefront:
+    <<: *images
+    image: artisankatha-storefront:images-${IMAGE_TAG:?set IMAGE_TAG to the git SHA to run}
+    pull_policy: never
+    build:
+      context: ..
+      dockerfile: apps/storefront/Dockerfile
+      args:
+        GIT_SHA: ${IMAGE_TAG}
+        NEXT_PUBLIC_SITE_URL: http://storefront.localhost:8080
+        # Nothing answers there: the store has no R2, and no case looks at a photograph.
+        NEXT_PUBLIC_MEDIA_URL: http://media.localhost:9000
+        # Cloudflare's always-pass test key, as the check's other builds have it (ADR 0135).
+        NEXT_PUBLIC_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+        # No token, so no page counts a visitor (ADR 0151).
+        NEXT_PUBLIC_CF_BEACON_TOKEN: ""
+    environment:
+      APP_ENV: test
+
+  # The one container that is also on `edge`, since Docker publishes no port from a closed network.
+  caddy:
+    <<: *images
+    environment:
+      STOREFRONT_HOST: storefront.localhost
+      STOREFRONT_ORIGIN: http://storefront.localhost:8080
+      WWW_HOST: www.localhost
+      API_HOST: api.localhost
+      ADMIN_HOST: admin.localhost
+    networks: [default, edge]
+
+# No test reaches an outside service (ADR 0118): `internal` gives the network that every container is
+# on no way out.
+networks:
+  default:
+    internal: true
+  edge:
