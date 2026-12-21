@@ -40,12 +40,19 @@ if (added.length === 0) {
   console.log(`ci-release-pr: ${added.join(", ")} cut in CHANGELOG.md, and nothing else changed`)
 } else {
   const count = `${others.length} other ${others.length === 1 ? "file" : "files"}`
-  console.error(`ci-release-pr: this pull request cuts ${added.join(", ")} and changes ${count}:`)
+  const cuts = `this pull request cuts ${added.join(", ")} and changes ${count}`
+  const split =
+    "a release pull request holds the cut and nothing else. Split the change from its release: " +
+    "the change in a pull request of its own, then the cut in another once it's merged."
   // Quoted, so no file's name can start a line the runner reads as a command.
-  for (const file of others) console.error(`  ${JSON.stringify(file)}`)
-  console.error(
-    "ci-release-pr: a release pull request holds the cut and nothing else. Split the change from " +
-      "its release: the change in a pull request of its own, then the cut in another once it's merged."
-  )
+  const files = others.map((file) => `  ${JSON.stringify(file)}`)
+  if (process.env.GITHUB_ACTIONS === "true") {
+    // On GitHub's runner: one error on the run's page, which names no file, and the files under it.
+    console.log(`::error::${cuts}: ${split}`)
+    console.log(`ci-release-pr: the ${count}:\n${files.join("\n")}`)
+  } else {
+    console.error(`ci-release-pr: ${cuts}:\n${files.join("\n")}`)
+    console.error(`ci-release-pr: ${split}`)
+  }
   process.exit(1)
 }
