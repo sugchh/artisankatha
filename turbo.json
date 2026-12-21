@@ -20,7 +20,9 @@
     },
     "//#test": {
       "inputs": [
-        "CHANGELOG.md",
+        "*.md",
+        "docs/**",
+        "!docs/adr/**",
         "compose.yaml",
         "compose.test.mjs",
         "deploy/**",
@@ -38,7 +40,7 @@
         ".npmrc",
         "package-lock.json",
         "apps/storefront/package.json",
-        ".github/workflows/**"
+        ".github/**"
       ]
     },
     "build": {

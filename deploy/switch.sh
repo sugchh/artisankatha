@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # sudo bash switch.sh <git SHA> [<backend's digest> <storefront's digest> | no-backup]
-# Switches this server to one commit of the store, a newer one or one it ran before (ADR 0148). On
-# your Mac, deploy.sh copies it here with the project's files and runs it. Each part runs only when
-# the one before it worked, and it is safe to run again after a stop.
+# Switches this server to one commit of the store, a newer one or one it ran before (ADR 0148). A
+# release's deploy runs it from the commit's deploy image, through release's program
+# (host/usr/local/sbin/artisankatha-release), and you run it by hand to go back. Each part runs only
+# when the one before it worked, and it is safe to run again after a stop.
 #
 # A release gives the digests of its two images, and the server pulls each image by its digest
 # (ADR 0153). They stay beside the commit's files, so the SHA alone, as when going back by hand,
-# runs the same images. A commit with none, as deploy.sh left it, runs by its tag.
+# runs the same images. A commit with none, as the Mac's deploy command left it, runs by its tag.
 #
 # The .env names the commit that runs, with its digests, and takes the new one last: until then a
 # restart of the server brings the old one back.

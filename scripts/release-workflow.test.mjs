@@ -954,7 +954,8 @@ test("after the deploy, a job that reads no secret keeps each package's newest 3
 
   const tidied = tidy(t, {
     // 35 releases, listed in no order, and two versions without a release's tag: one untagged, and
-    // one that deploy.sh pushed under its commit alone, which the server may still run.
+    // one that the Mac's deploy command pushed under its commit alone, which the server may still
+    // run.
     backend: [
       versions(1),
       versions(2, "a".repeat(40)),

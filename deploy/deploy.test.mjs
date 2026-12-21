@@ -5,6 +5,7 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -14,10 +15,10 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
 
-// The deploy (ADR 0148): deploy.sh on the Mac, settings.sh and switch.sh on the server, and
-// production's public values. Each script runs here in a folder of its own, with a docker that only
-// writes down what it was asked, so a case sees what the operator would: what ran, in what order,
-// what was said, and what the .env holds after.
+// The deploy (ADRs 0148 and 0153): settings.sh and switch.sh on the server, and production's public
+// values. Each script runs here in a folder of its own, with a docker that only writes down what it
+// was asked, so a case sees what the operator would: what ran, in what order, what was said, and
+// what the .env holds after.
 
 const HERE = import.meta.dirname
 const read = (file) => readFileSync(path.join(HERE, file), "utf8")
@@ -612,74 +613,33 @@ test("switch.sh refuses anything but a whole SHA and two digests, or the SHA alo
   assert.deepEqual(ran(), [])
 })
 
-test("deploy.sh builds only GitHub's newest main, from a folder that holds nothing else, then switches the server to it", (t) => {
-  const made = folder(t)
-  const [github, mac] = [path.join(made, "github"), path.join(made, "mac")]
-  const bin = path.join(made, "bin")
-  // The registry has neither image yet, and refuses a stranger.
-  standIn(bin, "docker", 'case "$*" in *"imagetools inspect"*) exit 1 ;; esac')
-  standIn(bin, "curl", "printf 401")
-  for (const name of ["ssh", "scp", "node"]) standIn(bin, name)
-  // No GIT_DIR from a git hook, which would send these commits into the repo that runs the test, and
-  // none of your own git settings.
-  const env = shell({ PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: "/dev/null" })
-  const git = (...args) =>
-    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", ...args], {
-      cwd: args[0] === "clone" || args[0] === "init" ? made : mac,
-      env,
-      stdio: "pipe",
-      encoding: "utf8",
-    })
-  git("init", "--quiet", "--bare", "--initial-branch=main", github)
-  git("clone", "--quiet", github, mac)
-  mkdirSync(path.join(mac, "deploy/build"), { recursive: true })
-  for (const file of ["deploy.sh", "build/production.env"])
-    copyFileSync(path.join(HERE, file), path.join(mac, "deploy", file))
-  git("add", ".")
-  git("commit", "--quiet", "-m", "one")
-  const deploy = () => spawnSync("bash", ["deploy/deploy.sh"], { cwd: mac, env, encoding: "utf8" })
-  git("push", "--quiet", "origin", "HEAD:main")
-  git("commit", "--quiet", "--allow-empty", "-m", "two")
-  assert.match(deploy().stderr, /isn't GitHub's newest main/)
-  git("push", "--quiet", "origin", "HEAD:main")
-  writeFileSync(path.join(mac, "stray.ts"), "")
-  assert.match(deploy().stderr, /git status isn't empty/)
-  assert.deepEqual(calls(bin), [])
-
-  rmSync(path.join(mac, "stray.ts"))
-  const done = deploy()
-  assert.equal(done.status, 0, done.stderr)
-  const ran = calls(bin)
-  const sha = git("rev-parse", "HEAD").trim()
-  const [backend, storefront] = ran.filter((call) => call.includes(" buildx build "))
-  assert.match(backend, /--platform linux\/amd64,linux\/arm64 .*artisankatha-backend:/)
-  assert.match(storefront, /--platform linux\/amd64 .*artisankatha-storefront:/)
-  for (const call of [backend, storefront]) assert.ok(call.includes(`:${sha} --push`), call)
-  for (const [name, value] of Object.entries(production))
-    assert.ok(storefront.includes(`--build-arg=${name}=${value}`), name)
-  const [sent] = ran.filter((call) => call.includes(" scp "))
-  for (const file of ["compose.prod.yml", "Caddyfile", "settings.sh", "switch.sh", "backup"])
-    assert.ok(sent.includes(`deploy/${file} `), `${file} isn't sent`)
-  assert.match(ran.at(-2), new RegExp(`ssh -t artisankatha sudo bash store/switch\\.sh ${sha}$`))
-  assert.match(ran.at(-1), /node deploy\/live\.mjs$/)
-})
-
-test("deploy.sh stops before the server when a stranger could pull an image", (t) => {
-  const made = folder(t)
-  const mac = path.join(made, "mac")
-  const bin = path.join(made, "bin")
-  standIn(bin, "docker")
-  standIn(bin, "curl", "printf 200")
-  standIn(bin, "ssh")
-  // git says what deploy.sh wants to hear: a clean folder on GitHub's newest main.
-  standIn(bin, "git", `case "$*" in rev-parse*) echo ${NEW} ;; esac`)
-  mkdirSync(path.join(mac, "deploy"), { recursive: true })
-  copyFileSync(path.join(HERE, "deploy.sh"), path.join(mac, "deploy/deploy.sh"))
-  const stopped = spawnSync("bash", ["deploy/deploy.sh"], {
-    cwd: mac,
-    env: shell({ PATH: `${bin}:${process.env.PATH}` }),
-    encoding: "utf8",
-  })
-  assert.match(stopped.stderr, /make the package private/)
-  assert.ok(!calls(bin).some((call) => call.includes(" ssh ")))
+test("the Mac has no deploy command, and only the records of the past name it", () => {
+  // GitHub deploys a release, and nothing else reaches the server (ADR 0153). The ADRs and the
+  // changelog's released sections tell how it was before, and every other guide, script and
+  // workflow says how it is now.
+  const root = path.join(HERE, "..")
+  const named = /\bdeploy\.sh\b/
+  /** Every file under these folders of the repo, as a path from its root, but a settings file. */
+  const under = (...folders) =>
+    folders
+      .flatMap((folder) =>
+        readdirSync(path.join(root, folder), { recursive: true, withFileTypes: true })
+      )
+      .filter((entry) => entry.isFile() && !entry.name.startsWith(".env"))
+      .map((entry) => path.relative(root, path.join(entry.parentPath, entry.name)))
+  const files = [
+    ...readdirSync(root).filter((file) => file.endsWith(".md") && file !== "CHANGELOG.md"),
+    ...under("deploy", "scripts", ".githooks", ".github", "docs").filter(
+      (file) => !file.startsWith("docs/adr/")
+    ),
+  ]
+  assert.deepEqual(
+    files.filter(
+      (file) => named.test(file) || named.test(readFileSync(path.join(root, file), "utf8"))
+    ),
+    []
+  )
+  // The changelog's header and [Unreleased], before its first release.
+  const [unreleased] = readFileSync(path.join(root, "CHANGELOG.md"), "utf8").split(/^## \[\d/m)
+  assert.doesNotMatch(unreleased, named)
 })
