@@ -196,9 +196,12 @@ jobs:
             echo "$name-digest=$digest" >>"$GITHUB_OUTPUT"
           }
           image backend apps/backend/Dockerfile . --build-arg "GIT_SHA=$GITHUB_SHA"
-          # shellcheck disable=SC2046 # one word for each value, and none holds a space
-          image storefront apps/storefront/Dockerfile . --build-arg "GIT_SHA=$GITHUB_SHA" \
-            $(sed -n 's/^NEXT_PUBLIC_/--build-arg=&/p' deploy/build/production.env)
+          # One word for each of production's public values, each as it is written.
+          public_values=()
+          while IFS= read -r value; do
+            public_values+=("--build-arg=$value")
+          done < <(grep '^NEXT_PUBLIC_' deploy/build/production.env)
+          image storefront apps/storefront/Dockerfile . --build-arg "GIT_SHA=$GITHUB_SHA" "${public_values[@]}"
           image deploy deploy/Dockerfile deploy
 
       # GitHub's registry answers 401 to a stranger who asks for a private package, and 200 for a

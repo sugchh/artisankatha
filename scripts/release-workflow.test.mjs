@@ -392,23 +392,25 @@ const PRODUCTION = readFileSync(path.join(ROOT, "deploy/build/production.env"), 
   .filter((line) => line && !line.startsWith("#"))
   .map((line) => line.split(/=(.*)/s).slice(0, 2))
 /**
- * The image job, run in a checkout that holds production's public values. Docker writes down what
- * it was asked, and the registry it reads gives each image its digest once pushed, or `registry`'s
+ * The image job, run in a checkout that holds production's public values, or the `production` given.
+ * Docker writes down what it was asked, and the storefront's build each of its words on a line of
+ * storefront-words. The registry it reads gives each image its digest once pushed, or `registry`'s
  * answer; curl answers as GitHub's registry does a stranger, 401 unless `strangers` says otherwise.
  */
-function buildImages(t, { registry = DIGESTS, strangers = {} } = {}) {
+function buildImages(t, { registry = DIGESTS, strangers = {}, production } = {}) {
   const made = folder(t)
   const bin = path.join(made, "bin")
   mkdirSync(path.join(made, "deploy/build"), { recursive: true })
   writeFileSync(
     path.join(made, "deploy/build/production.env"),
-    readFileSync(path.join(ROOT, "deploy/build/production.env"))
+    production ?? readFileSync(path.join(ROOT, "deploy/build/production.env"))
   )
   standIn(
     bin,
     "docker",
     `case "$*" in
   login*) cat >"${bin}/login" ;;
+  "buildx build "*" apps/storefront/Dockerfile "*) printf '%s\\n' "$@" >"${bin}/storefront-words" ;;
 ${Object.entries(registry)
   .map(
     ([name, digest]) =>
@@ -496,6 +498,21 @@ test("one job builds the three images for amd64, each one manifest under the com
   const lost = buildImages(t, { registry: { ...DIGESTS, storefront: "" } })
   assert.notEqual(lost.status, 0)
   assert.match(lost.said, /storefront/)
+})
+
+test("each of production's public values reaches the storefront's build as one word, as it is written", (t) => {
+  const built = buildImages(t, {
+    production:
+      "# A comment\nNEXT_PUBLIC_SITE_URL=https://artisankatha.com\nNEXT_PUBLIC_NOTE=two words *\n",
+  })
+  assert.equal(built.status, 0, built.said)
+  const words = readFileSync(path.join(built.bin, "storefront-words"), "utf8").split("\n")
+  for (const word of [
+    "--build-arg=NEXT_PUBLIC_SITE_URL=https://artisankatha.com",
+    "--build-arg=NEXT_PUBLIC_NOTE=two words *",
+  ])
+    assert.ok(words.includes(word), words.join("\n"))
+  assert.ok(!words.some((word) => word.includes("comment")))
 })
 
 test("the image job's last step stops the run unless a stranger gets a 401 for each of the three packages", (t) => {
