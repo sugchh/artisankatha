@@ -1,7 +1,8 @@
 import { SearchIcon } from "lucide-react"
+import Form from "next/form"
 import Link from "next/link"
 
-import { CountedSearchField } from "@/components/layout/search-field"
+import { SearchField, stallHint } from "@/components/layout/search-field"
 import { headerIcon } from "@/lib/layout"
 import { SEARCH_PATH } from "@/lib/search"
 
@@ -14,9 +15,9 @@ import { SEARCH_PATH } from "@/lib/search"
 export function HeaderSearch() {
   return (
     <search>
-      <form action={SEARCH_PATH}>
-        <CountedSearchField id="site-search" height="header" />
-      </form>
+      <Form action={SEARCH_PATH}>
+        <SearchField id="site-search" height="header" placeholder={stallHint(null)} />
+      </Form>
     </search>
   )
 }

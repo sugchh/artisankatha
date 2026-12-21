@@ -9,6 +9,7 @@ import {
   type ListingState,
 } from "@artisankatha/shared"
 import { randomUUID } from "node:crypto"
+import Form from "next/form"
 import Link from "next/link"
 import type { ReactNode } from "react"
 import type { UrlObject } from "node:url"
@@ -61,10 +62,10 @@ function SearchPageForm({
     <search aria-label={SEARCH_THE_STALL}>
       {/* With the text enlarged on a phone, Cancel goes under the field, which keeps room for a
           word. */}
-      <form action={SEARCH_PATH} className="flex flex-wrap items-center gap-2">
+      <Form action={SEARCH_PATH} className="flex flex-wrap items-center gap-2">
         <SearchField
-          // "Did you mean" changes the term with no new document, so the field is drawn afresh for
-          // it.
+          // A search changes the term with no new document, and so does "Did you mean", so the
+          // field is drawn afresh for it.
           key={term}
           id="search-page-field"
           height="page"
@@ -74,7 +75,7 @@ function SearchPageForm({
           autoFocus={term === null}
         />
         {children}
-      </form>
+      </Form>
     </search>
   )
 }

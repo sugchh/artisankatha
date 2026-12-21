@@ -33,8 +33,9 @@ type FieldProps = Readonly<{
 /**
  * The search field (DESIGN.md, Header and Search page): a cotton pill in a sutli edge with a 20 px
  * dust icon 12 px before its words, named "Search the stall" for a screen reader. It is a native
- * input named q for a plain GET form, so a search works with no script and is an address like any
- * listing's.
+ * input named q. Its form is Next.js's, a plain GET form until the store's scripts run and one that
+ * changes the page in place from then on (ADR 0155), so a search works with no script and is an
+ * address like any listing's.
  */
 export function SearchField({
   id,
@@ -67,10 +68,17 @@ export function SearchField({
 }
 
 /**
- * The header's and the not-found page's field, whose hint counts the stall: "Search 73 pieces,
- * crafts or districts". The count streams in after the field, and a shopper can be typing by then.
- * A placeholder would draw the input again and lose the word, so the hint is a text of its own over
- * an empty field. Until the count comes it has no number.
+ * What a search finds, for a field with the room to say it: "Search 73 pieces, crafts or
+ * districts", with no number while none is known. The header's field never gives one (ADR 0155).
+ */
+export function stallHint(count: number | null): string {
+  return `${searchHint(count)}, crafts or districts`
+}
+
+/**
+ * The not-found page's field, whose hint counts the stall. The count streams in after the field,
+ * and a shopper can be typing by then. A placeholder would draw the input again and lose the word,
+ * so the hint is a text of its own over an empty field. Until the count comes it has no number.
  */
 export function CountedSearchField(props: FieldProps) {
   return (
@@ -81,7 +89,7 @@ export function CountedSearchField(props: FieldProps) {
         className="pointer-events-none absolute inset-y-0 right-5 left-13 hidden items-center text-dust peer-placeholder-shown:flex"
       >
         <span className="truncate">
-          <Suspense fallback={hint(null)}>
+          <Suspense fallback={stallHint(null)}>
             <CountedHint />
           </Suspense>
         </span>
@@ -90,9 +98,7 @@ export function CountedSearchField(props: FieldProps) {
   )
 }
 
-const hint = (count: number | null) => `${searchHint(count)}, crafts or districts`
-
 /** The hint with the stall's count. Exported for the test, which calls it as the server does. */
 export async function CountedHint() {
-  return hint(await readPieceCount())
+  return stallHint(await readPieceCount())
 }
