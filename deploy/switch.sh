@@ -9,8 +9,9 @@
 # (ADR 0153). They stay beside the commit's files, so the SHA alone, as when going back by hand,
 # runs the same images. A commit with none, as the Mac's deploy command left it, runs by its tag.
 #
-# The .env names the commit that runs, with its digests, and takes the new one last: until then a
-# restart of the server brings the old one back.
+# The .env names the commit that runs, with its digests, and takes the new one last, and the folder
+# holds that commit's compose.prod.yml and Caddyfile until the new one's containers start: until
+# then a restart of the server brings the old one back as it was.
 #
 # A deploy looks after itself (ADR 0153). A commit that has never run healthy here gets a whole
 # backup first. When a container isn't healthy, the commit before starts again by itself. With no
@@ -57,9 +58,9 @@ if [ "$(id -u)" = 0 ]; then
     install -d -o deploy -g deploy "$STORE/backup"
     cp "$here"/backup/* "$STORE/backup/"
   fi
-  # Each commit runs with its own two files, so going back brings back the old ones.
+  # Each commit runs with its own two files, which deploy's half puts in place, so going back brings
+  # back the old ones.
   [ -d "$files" ] || refuse "this server has no files of that commit: ls -t $STORE/commits lists the ones it has"
-  cp "$files/compose.prod.yml" "$files/Caddyfile" "$STORE/"
   # A release's digests stay beside its files, where deploy's half reads them.
   [ -z "$backend" ] || echo "$backend $storefront" >"$files/digests"
   # With no terminal nobody can answer, as when GitHub deploys a release (ADR 0153): deploy's half
@@ -94,8 +95,19 @@ digests_of() {
 # The commit runs by the digests its release left, or by its tag with none.
 kept="$(digests_of "$sha")" || exit
 read -r backend storefront <<<"$kept"
+# put_in_place <commit>: the store runs from the commit's own compose.prod.yml and Caddyfile. -f
+# replaces the copies root's half once put there.
+put_in_place() { cp -f "commits/$1/compose.prod.yml" "commits/$1/Caddyfile" .; }
+# Until a container of the new commit starts, a stop puts back the files of the commit that runs,
+# so the server is as it was, and a restart of it brings that commit back.
+restore=""
 log="$(mktemp)"
-trap 'rm -f "$log"' EXIT
+leave() {
+  rm -f "$log"
+  [ -z "$restore" ] || put_in_place "$restore" ||
+    echo "switch: $restore's files are not back in place: copy them from $STORE/commits/$restore" >&2
+}
+trap leave EXIT
 # one_shot <service> [<command>…]: runs a container once, with nothing on its input. What it says
 # goes to the log, whose end shows when it fails. With no terminal it goes to the server's journal
 # instead: a run's log on GitHub is public, and a database's error can hold its password.
@@ -143,6 +155,7 @@ new=""
 # The first deploy has no commit to go back to, and Compose runs no command here without a name.
 [ -n "$before" ] || name_commit
 [ "$before" != "$sha" ] || before=""
+[ -z "$before" ] || [ ! -e "commits/$before/compose.prod.yml" ] || restore="$before"
 # Compose takes these over the .env's own until the store runs. An empty digest keeps the one before
 # off this commit's tag.
 export IMAGE_TAG="$sha" BACKEND_DIGEST="$backend" STOREFRONT_DIGEST="$storefront"
@@ -157,6 +170,7 @@ if [ -n "$dump" ] && [ -n "$new" ] && [ -n "$database" ]; then
 fi
 
 step "The images of $sha"
+put_in_place "$sha"
 # The images of the last two weeks stay, and so do the running ones, so going back pulls nothing.
 docker image prune --all --force --filter until=336h >/dev/null
 docker compose --profile migrate pull --quiet --policy missing
@@ -176,6 +190,7 @@ if ! grep -q "^MEDUSA_PUBLISHABLE_KEY='pk_" .env; then
   step "The store's first setup"
   if ! one_shot migrate npx --no-install medusa exec ./src/scripts/setup-store.js; then
     # Admin alone: the shop stays closed until the store is set up, with ordering paused.
+    restore=""
     docker compose up -d --wait backend
     docker compose up -d --no-deps caddy
     grep -o 'Production has no warehouse[^"\\]*\|The warehouse [^"\\]* has [^"\\]*' "$log" | head -1 ||
@@ -203,8 +218,7 @@ go_back() {
   container="$(docker compose ps --all --format '{{.Name}} {{.Health}}' "$@" |
     awk '$2 != "healthy" { print $1; exit }')" || true
   step "Back to $before"
-  # Root's copies, which deploy may replace and not write in.
-  cp -f "commits/$before/compose.prod.yml" "commits/$before/Caddyfile" .
+  put_in_place "$before"
   kept="$(digests_of "$before")" || exit
   IMAGE_TAG="$before"
   read -r BACKEND_DIGEST STOREFRONT_DIGEST <<<"$kept"
@@ -213,6 +227,7 @@ go_back() {
 }
 
 step "The store"
+restore=""
 shop || go_back "a container isn't healthy: docker compose ps names it, and its log says why." backend storefront
 edge || go_back "Caddy isn't healthy: docker compose logs caddy says why." caddy
 name_commit

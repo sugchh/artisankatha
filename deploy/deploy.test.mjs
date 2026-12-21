@@ -256,6 +256,9 @@ test("settings.sh refuses a value that would make Compose read the file wrong", 
  * before a commit new to the server, as root gives it. With `terminal: false` it runs as root runs
  * it when nobody is at a terminal, and the server's journal is the file `journal`.
  *
+ * Root's half has kept the commit's own two files in its folder before it runs deploy's half, and
+ * `run` keeps a stand-in of each where the case has none.
+ *
  * `asRoot` runs it as root does on the server, from a folder of the commit's files, as release's
  * program copies them out of the deploy image (`files`). Root's half then runs deploy's half in the
  * server's folder, with nobody at a terminal, as when GitHub deploys a release. `keep` keeps a
@@ -276,12 +279,22 @@ function switchTo(t, { set = {}, docker = "", backup = "", terminal = true }) {
   // A one-shot that kept the terminal's input would take the operator's next answer.
   standIn(bin, "docker", `case "$*" in *" run "*) [ -z "$(cat)" ] || exit 9 ;; esac\n${docker}`)
   standIn(bin, "systemd-cat", `cat >>"${store}/journal"`)
-  const run = (...words) =>
-    spawnSync("bash", [script, ...words], {
+  const run = (...words) => {
+    // Root's half has kept the commit's own two files beside its digests before it runs this half.
+    const [sha] = words
+    if (/^[0-9a-f]{40}$/.test(sha ?? "")) {
+      mkdirSync(path.join(store, "commits", sha), { recursive: true })
+      for (const file of ["compose.prod.yml", "Caddyfile"]) {
+        const kept = path.join(store, "commits", sha, file)
+        if (!existsSync(kept)) writeFileSync(kept, `${sha}'s ${file}\n`)
+      }
+    }
+    return spawnSync("bash", [script, ...words], {
       input: "not for a container\n",
       env: shell({ PATH: `${bin}:${process.env.PATH}`, ...(terminal ? {} : { NO_TERMINAL: "1" }) }),
       encoding: "utf8",
     })
+  }
 
   // What only the server has, for root's half. id says root until setpriv and env -i make the user
   // deploy. setpriv runs what follows as this same user, and install and systemctl only write down
@@ -427,8 +440,10 @@ test("root's half keeps a release's two digests beside its commit's files, and d
   assert.equal(done.status, 0, done.stderr)
   const files = path.join(store, "commits", NEW)
   assert.equal(readFileSync(path.join(files, "digests"), "utf8"), `${BACKEND} ${STOREFRONT}\n`)
+  // The commit's own files, kept beside its digests, are the ones the store runs from now on.
   for (const file of ["compose.prod.yml", "Caddyfile"])
-    assert.equal(readFileSync(path.join(files, file), "utf8"), `the release's ${file}\n`)
+    for (const kept of [path.join(files, file), path.join(store, file)])
+      assert.equal(readFileSync(kept, "utf8"), `the release's ${file}\n`, kept)
   assert.deepEqual(ran(), [
     "prune",
     "pull",
@@ -618,6 +633,50 @@ test("with no terminal, a failed step's log stays in the server's journal, and t
   assert.match(stopped.stderr, /sudo journalctl -t artisankatha-switch\b/)
   assert.equal(envOf(store).IMAGE_TAG, OLD)
 })
+
+/** The two files of a commit that the store runs from its folder. */
+const FILES = ["compose.prod.yml", "Caddyfile"]
+for (const [what, { docker = PULLED(BACKEND, STOREFRONT), backup = "", lacking = [] }] of [
+  ["a setting the server lacks", { lacking: ["S3_ENDPOINT"] }],
+  ["an image with another digest", { docker: PULLED(BACKEND, `sha256:${"6".repeat(64)}`) }],
+  [
+    "a backup that fails",
+    { docker: `${PULLED(BACKEND, STOREFRONT)}\n${HAS_DATABASE}`, backup: "exit 1" },
+  ],
+  // Caddy checks the release's Caddyfile, so the release's files are in place by then.
+  [
+    "a Caddyfile that Caddy refuses",
+    {
+      docker: `${PULLED(BACKEND, STOREFRONT)}
+        case "$*" in *"caddy validate"*) ! grep -q "the release's" "$(dirname "$0")/../Caddyfile" ;; esac`,
+    },
+  ],
+  [
+    "a migration that fails",
+    { docker: `${PULLED(BACKEND, STOREFRONT)}\ncase "$*" in *"-T migrate") exit 1 ;; esac` },
+  ],
+]) {
+  test(`${what} leaves the server's folder with the files of the commit that runs, so a restart brings it back as it was`, (t) => {
+    const { store, asRoot, keep } = switchTo(t, {
+      set: { ...RUNNING, ...OLD_RELEASE },
+      docker,
+      backup,
+    })
+    // OLD runs, from its own files, which root's half kept beside its digests.
+    keep(OLD, [OLD_RELEASE.BACKEND_DIGEST, OLD_RELEASE.STOREFRONT_DIGEST])
+    for (const file of FILES) {
+      writeFileSync(path.join(store, "commits", OLD, file), `OLD's ${file}\n`)
+      writeFileSync(path.join(store, file), `OLD's ${file}\n`)
+    }
+    without(store, lacking)
+    const stopped = asRoot(NEW, BACKEND, STOREFRONT)
+    assert.notEqual(stopped.status, 0)
+    assert.match(stopped.stderr, /nothing has changed|still runs as it did/)
+    for (const file of FILES)
+      assert.equal(readFileSync(path.join(store, file), "utf8"), `OLD's ${file}\n`, file)
+    assert.deepEqual(named(store), OLD_RELEASE)
+  })
+}
 
 for (const [what, failing, container, before, kept] of [
   [
