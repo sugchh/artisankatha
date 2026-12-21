@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { execFileSync, spawnSync } from "node:child_process"
+import { execFileSync, spawn, spawnSync } from "node:child_process"
 import {
   chmodSync,
   copyFileSync,
@@ -262,9 +262,11 @@ test("settings.sh refuses a value that would make Compose read the file wrong", 
  * `asRoot` runs it as root does on the server, from a folder of the commit's files, as release's
  * program copies them out of the deploy image (`files`). Root's half then runs deploy's half in the
  * server's folder, with nobody at a terminal, as when GitHub deploys a release. `keep` keeps a
- * release's two digests beside its commit's files, as root's half keeps them.
+ * release's two digests beside its commit's files, as root's half keeps them. `starting` starts root's
+ * half and lets the case watch it as it runs: from release's folder, or by hand from the server's own
+ * copy, as the operator runs it. With `locked`, another switch holds the server's lock for good.
  */
-function switchTo(t, { set = {}, docker = "", backup = "", terminal = true }) {
+function switchTo(t, { set = {}, docker = "", backup = "", terminal = true, locked = false }) {
   const store = folder(t)
   settings(store, [], ALL_ANSWERS)
   for (const [name, value] of Object.entries(set)) settings(store, [name, value])
@@ -298,7 +300,8 @@ function switchTo(t, { set = {}, docker = "", backup = "", terminal = true }) {
 
   // What only the server has, for root's half. id says root until setpriv and env -i make the user
   // deploy. setpriv runs what follows as this same user, and install and systemctl only write down
-  // what they were asked, but for the folder install makes.
+  // what they were asked, but for the folder install makes. flock locks the file a descriptor holds
+  // open, as flock(1) does with flock(2), so the lock goes with the last process that holds it.
   const rootBin = path.join(store, "root-bin")
   mkdirSync(rootBin)
   writeFileSync(
@@ -309,6 +312,8 @@ function switchTo(t, { set = {}, docker = "", backup = "", terminal = true }) {
   standIn(rootBin, "setpriv", 'while [ "${1#--}" != "$1" ]; do shift; done\nexec "$@"')
   standIn(rootBin, "install", 'for last; do :; done\nmkdir -p "$last"')
   standIn(rootBin, "systemctl")
+  writeFileSync(path.join(rootBin, "flock.pl"), FLOCK)
+  standIn(rootBin, "flock", locked ? "exit 1" : `exec perl "${rootBin}/flock.pl" "$@"`)
   const files = path.join(folder(t), "deploy")
   mkdirSync(path.join(files, "backup"), { recursive: true })
   for (const file of ["compose.prod.yml", "Caddyfile"])
@@ -316,12 +321,25 @@ function switchTo(t, { set = {}, docker = "", backup = "", terminal = true }) {
   copyFileSync(path.join(HERE, "settings.sh"), path.join(files, "settings.sh"))
   writeFileSync(path.join(files, "switch.sh"), switchScript)
   writeFileSync(path.join(files, "backup/backup.sh"), backupScript)
+  const rootShell = shell({ PATH: `${rootBin}:${bin}:${process.env.PATH}` })
   const asRoot = (...words) =>
     spawnSync("bash", [path.join(files, "switch.sh"), ...words], {
       input: "",
-      env: shell({ PATH: `${rootBin}:${bin}:${process.env.PATH}` }),
+      env: rootShell,
       encoding: "utf8",
     })
+  const starting = (by, ...words) => {
+    const from = { release: path.join(files, "switch.sh"), hand: script }[by]
+    const running = spawn("bash", [from, ...words], {
+      env: rootShell,
+      stdio: ["ignore", "pipe", "pipe"],
+    })
+    let said = ""
+    for (const output of [running.stdout, running.stderr])
+      output.setEncoding("utf8").on("data", (data) => (said += data))
+    const ended = new Promise((resolve) => running.on("close", resolve))
+    return { said: () => said, ended }
+  }
   const keep = (sha, digests) => {
     mkdirSync(path.join(store, "commits", sha), { recursive: true })
     writeFileSync(path.join(store, "commits", sha, "digests"), `${digests.join(" ")}\n`)
@@ -334,11 +352,29 @@ function switchTo(t, { set = {}, docker = "", backup = "", terminal = true }) {
     store,
     run,
     asRoot,
+    starting,
     keep,
     ran,
     calls: () => calls(bin),
     asked: () => calls(rootBin),
   }
+}
+/** flock(1)'s `flock [--nonblock | --timeout <seconds>] <descriptor>`, in Perl, which a Mac has too. */
+const FLOCK = `use Fcntl qw(:flock);
+my $fd = pop @ARGV;
+my $wait = @ARGV ? ($ARGV[0] eq "--nonblock" ? 0 : $ARGV[1]) : -1;
+open(my $held, ">&=", $fd) or exit 64;
+exit(flock($held, LOCK_EX) ? 0 : 1) if $wait < 0;
+my $until = time + $wait;
+until (flock($held, LOCK_EX | LOCK_NB)) {
+  exit 1 if time >= $until;
+  select(undef, undef, undef, 0.05);
+}
+`
+/** Waits until `holds()` does, or fails the case with what `what()` says then. */
+async function until(holds, what, ms = 15_000) {
+  for (const start = Date.now(); !holds(); await new Promise((go) => setTimeout(go, 20)))
+    if (Date.now() - start > ms) assert.fail(`${what()}, after ${ms} ms`)
 }
 const PARTS = {
   "back up": / a whole backup$/,
@@ -809,6 +845,106 @@ test("the first deploy opens Admin alone until the warehouse is there, then the 
   assert.equal(second.status, 0, second.stderr)
   assert.equal(envOf(store).MEDUSA_PUBLISHABLE_KEY, "pk_0123abc")
   assert.deepEqual(ran().slice(-3), ["set the store up", "start the shop", "start Caddy"])
+})
+
+/**
+ * A deploy of NEW runs, and holds at its migrations until the case lets them end. Meanwhile a second
+ * switch starts, as `by` starts it with these words. Each one's stand-ins write down their calls in
+ * one list, so the order says whether the two ever ran together.
+ */
+async function whileOneRuns(t, by, words) {
+  const server = switchTo(t, {
+    set: { ...RUNNING, ...OLD_RELEASE },
+    docker: `${PULLED(BACKEND, STOREFRONT)}
+      gate="$(dirname "$0")/../gate" n=0
+      case "$*" in *"-T migrate") while [ ! -e "$gate" ] && [ $n -lt 400 ]; do sleep 0.05; n=$((n + 1)); done ;; esac`,
+  })
+  const { store, starting, ran, calls, asked } = server
+  // The server has OLD's files, as the deploy that put it there left them.
+  mkdirSync(path.join(store, "commits", OLD), { recursive: true })
+  for (const file of ["compose.prod.yml", "Caddyfile"])
+    writeFileSync(path.join(store, "commits", OLD, file), `OLD's ${file}\n`)
+  const first = starting("release", NEW, BACKEND, STOREFRONT)
+  await until(
+    () => ran().includes("migrate"),
+    () => "the first switch never reached its migrations"
+  )
+  const second = starting(by, ...words)
+  await until(
+    () => /waits/.test(second.said()),
+    () => `the second switch never said it waits: ${second.said()}`
+  )
+  // The second does nothing while the first runs.
+  const [done, told] = [calls().length, asked().length]
+  await new Promise((go) => setTimeout(go, 300))
+  assert.deepEqual(
+    [calls().length, asked().length],
+    [done, told],
+    "the second switch ran beside the first"
+  )
+  writeFileSync(path.join(store, "gate"), "")
+  return { ...server, first: await first.ended, second: await second.ended, said: second.said() }
+}
+/** What one whole switch of NEW asks Docker for, the server having its two images by digest. */
+const SWITCHED = [
+  "prune",
+  "pull",
+  "check a digest",
+  "check a digest",
+  "check Caddy's rules",
+  "migrate",
+  "start the shop",
+  "start Caddy",
+]
+
+test("a switch that starts while another runs, as a deploy tried again would, waits for it to end and says so: two never run at once", async (t) => {
+  const { first, second, said, ran, store } = await whileOneRuns(t, "release", [
+    NEW,
+    BACKEND,
+    STOREFRONT,
+  ])
+  assert.deepEqual([first, second], [0, 0], said)
+  assert.match(said, /another switch runs on this server.*waits up to 15 minutes/i)
+  assert.deepEqual(ran(), [...SWITCHED, ...SWITCHED])
+  assert.deepEqual(named(store), {
+    IMAGE_TAG: NEW,
+    BACKEND_DIGEST: BACKEND,
+    STOREFRONT_DIGEST: STOREFRONT,
+  })
+})
+
+test("going back by hand while a deploy runs waits for the deploy to end too", async (t) => {
+  // OLD came from the Mac: the server has its files, and no digests.
+  const { first, second, said, ran, store } = await whileOneRuns(t, "hand", [OLD])
+  assert.deepEqual([first, second], [0, 0], said)
+  assert.match(said, /another switch runs on this server/i)
+  assert.deepEqual(ran(), [
+    ...SWITCHED,
+    "prune",
+    "pull",
+    "check Caddy's rules",
+    "migrate",
+    "start the shop",
+    "start Caddy",
+  ])
+  assert.equal(named(store).IMAGE_TAG, OLD)
+})
+
+test("a switch waits a quarter of an hour at most for another, then changes nothing and says what it waited for", (t) => {
+  const { store, asRoot, ran, asked } = switchTo(t, {
+    set: { ...RUNNING, ...OLD_RELEASE },
+    docker: PULLED(BACKEND, STOREFRONT),
+    locked: true,
+  })
+  const stopped = asRoot(NEW, BACKEND, STOREFRONT)
+  assert.notEqual(stopped.status, 0)
+  assert.match(stopped.stdout, /another switch runs on this server/i)
+  assert.match(stopped.stderr, /still runs .*15 minutes.*changed nothing.*journalctl/)
+  assert.match(asked().at(-1), / flock --timeout 900 9$/)
+  assert.ok(!asked().some((call) => / (setpriv|install|systemctl) /.test(call)), asked().join("\n"))
+  assert.deepEqual(ran(), [])
+  assert.ok(!existsSync(path.join(store, "commits", NEW)), "it made the commit's folder")
+  assert.deepEqual(named(store), OLD_RELEASE)
 })
 
 test("switch.sh refuses anything but a whole SHA and two digests, or the SHA alone with or without no-backup, before it does anything", (t) => {
