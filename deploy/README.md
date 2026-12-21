@@ -2,9 +2,11 @@
 
 The store runs on the server as one Compose project (`compose.prod.yml`, ADR 0146). Merging a release pull request releases the store, and GitHub then deploys the release to the server (ADR 0153). Nothing else reaches it, and your Mac builds no image for it. [host/README.md](host/README.md) sets up the server itself.
 
+An agent runs this guide's commands when the owner asks, git's and GitHub's too. A step on the server runs from the owner's Mac, which holds `ops`'s key. The owner types every secret: the password `sudo` asks for, each value `settings.sh` asks for, a dump's key and the repository's secrets, since a key an agent types stays in its transcript (ADR 0154).
+
 ## Release the store
 
-A release carries every merge since the one before. A merge that cuts no version deploys nothing: it waits on `main` for the next release. On your Mac, from the repo's root, cut the version on a branch, commit, and push:
+A release carries every merge since the one before. A merge that cuts no version deploys nothing: it waits on `main` for the next release. From the repo's root, cut the version on a branch, commit, and push:
 
 ```sh
 git switch main && git pull
@@ -15,7 +17,7 @@ git commit -am "chore: release <version>"
 git push -u origin release/<version>
 ```
 
-`next` names the version that `[Unreleased]` calls for. Open the pull request on GitHub, and merge it once its check is green. A release pull request holds the cut and nothing else: the check refuses one that changes another file too, so a fix that must go out quickly is two pull requests, the fix and then its release.
+`next` names the version that `[Unreleased]` calls for. Open the pull request, and merge it once its check is green: `gh pr create --fill`, `gh pr checks --watch`, then `gh pr merge --squash`. A release pull request holds the cut and nothing else: the check refuses one that changes another file too, so a fix that must go out quickly is two pull requests, the fix and then its release.
 
 The merge starts a run of **release**, under the repository's Actions. It checks the tag it makes, builds the three images, pushes the tag and makes the GitHub release, deploys the release, and reads the live store from outside, which ends with `All good`. The images take about 16 minutes every release: their cache holds only each image's final stage, so `npm ci` and the builds run again each time. The store is away while its new backend starts.
 
@@ -23,13 +25,13 @@ A run that fails says why on its page ("When a run fails" below). One that stopp
 
 ## The button
 
-**Actions › release › Run workflow**, from `main`, with a release's tag, such as `v0.3.0`. The releases page lists them. It builds nothing: it reads the release's three images from the registry, deploys them as the release's own run did, and reads the live store from outside. The same button goes back to an earlier release, goes forward again, and finishes a release whose deploy stopped for a setting. The registry keeps each package's newest 30 releases, and holds no images of v0.1.0 or v0.2.0.
+**Actions › release › Run workflow**, from `main`, with a release's tag, such as `v0.3.0`. The releases page lists them. It builds nothing: it reads the release's three images from the registry, deploys them as the release's own run did, and reads the live store from outside. The same button goes back to an earlier release, goes forward again, and finishes a release whose deploy stopped for a setting. The registry keeps each package's newest 30 releases, and holds no images of v0.1.0 or v0.2.0. From a terminal, `gh workflow run release.yml --ref main -f tag=<tag>` presses it.
 
 ## Go back
 
 When a container isn't healthy after a deploy, the server starts the commit before again by itself, and the run fails and names both commits and the container. To go back for any other reason, press the button with the earlier release's tag.
 
-When GitHub is down, go back by hand with what the server holds. `git fetch --tags && git rev-parse '<tag>^{commit}'` gives a release's commit, `ssh -t artisankatha sudo cat /srv/artisankatha/production/ran` lists the commits that have run healthy there, oldest first, and `ssh -t artisankatha sudo ls -t /srv/artisankatha/production/commits` every one whose files it has. Give one to the server:
+When GitHub is down, go back from the Mac with what the server holds. `git fetch --tags && git rev-parse '<tag>^{commit}'` gives a release's commit, `ssh -t artisankatha sudo cat /srv/artisankatha/production/ran` lists the commits that have run healthy there, oldest first, and `ssh -t artisankatha sudo ls -t /srv/artisankatha/production/commits` every one whose files it has. Give one to the server:
 
 ```sh
 ssh -t artisankatha sudo bash /srv/artisankatha/production/switch.sh <the commit's whole SHA>
@@ -42,7 +44,7 @@ Its images, by the digests its release left, its `compose.prod.yml` and its `Cad
 
 Every night at 02:30, and before it deploys a commit that has never run healthy there, the server puts an encrypted dump of the database in Cloudflare R2 and in Amazon S3 in Mumbai, and copies the new photographs to Mumbai (ADR 0149). A dump is locked for 30 days and goes a day or two later. The month's first is kept for eight years as well, under `monthly/`. The time in a dump's name is UTC: add 5:30 for India's. Nothing the server holds can delete one sooner. A dump opens with either of two keys, and the server has neither: each is in a password manager of its own.
 
-HetrixTools emails you that "ArtisanKatha backups" is down when a night passes without a whole backup. Read why, put it right, and take one by hand:
+HetrixTools emails you that "ArtisanKatha backups" is down when a night passes without a whole backup. Read why, put it right, and start one:
 
 ```sh
 ssh -t artisankatha sudo journalctl -u artisankatha-backup -n 30
@@ -229,7 +231,7 @@ You get an email for `error_check` in `backend`, and one or more from `storefron
 
 ## When a run fails
 
-Each failure is an error on the run's page, with the lines that say more above it. Once it is put right, **Re-run failed jobs** goes on from where the run stopped.
+Each failure is an error on the run's page, with the lines that say more above it. Once it is put right, **Re-run failed jobs** (`gh run rerun <run> --failed`) goes on from where the run stopped.
 
 - **The check refuses the release pull request**: it cuts a version and changes another file too. Split it: the change in a pull request of its own, then the cut.
 - **A merge ends with a notice that the version has no tag**: an earlier push added it, and that push's run stopped. Re-run that one, the release's own run.
@@ -237,10 +239,10 @@ Each failure is an error on the run's page, with the lines that say more above i
 - **A stranger must get 401**: a package is public, and the storefront's image holds keys. Make it private in the package's settings on GitHub. The deploy image's package may start public at the first release.
 - **The repository lacks secrets**: it names each one. Add them as [host/README.md](host/README.md) says.
 - **ssh failed**: it never reached `release` on the server, or its connection dropped partway. With no line from the server above it, `SERVER_ADDRESS`, `SERVER_HOST_KEY` or `RELEASE_SSH_KEY` is wrong, or the server is away. With some, the server may still be switching, as below.
-- **The run was cancelled, timed out, or lost its connection**: the switch runs on the server apart from the run, and goes on to its end, going back by itself when a container isn't healthy. Follow it there as `ops`: `ssh -t artisankatha sudo journalctl -t artisankatha-release -f`. The server runs one switch at a time: a re-run or the button waits for one that still runs, 15 minutes at most, and so does a switch by hand.
+- **The run was cancelled, timed out, or lost its connection**: the switch runs on the server apart from the run, and goes on to its end, going back by itself when a container isn't healthy. Follow it there as `ops`: `ssh -t artisankatha sudo journalctl -t artisankatha-release -f`. The server runs one switch at a time: a re-run or the button waits for one that still runs, 15 minutes at most, and so does one started from the Mac.
 - **The server doesn't run the commit**: the server's own lines above it say why, and whether anything changed.
   - _It lacks settings only you have_: set each with the command it gives ("Change a setting" above), then press the button with the release's tag.
-  - _No whole backup_: the end of the backup's log says which provider refused it, and stays in the server's journal, since a run's log on GitHub is public: `ssh -t artisankatha sudo journalctl -t artisankatha-switch -e`. Put that right and re-run. To deploy an urgent fix without a backup, run the command its last line gives, by hand on the server: `ssh -t artisankatha sudo bash /srv/artisankatha/production/switch.sh <the commit's whole SHA> no-backup`, then `node deploy/live.mjs`.
+  - _No whole backup_: the end of the backup's log says which provider refused it, and stays in the server's journal, since a run's log on GitHub is public: `ssh -t artisankatha sudo journalctl -t artisankatha-switch -e`. Put that right and re-run. To deploy an urgent fix without a backup, run the command its last line gives, from the Mac: `ssh -t artisankatha sudo bash /srv/artisankatha/production/switch.sh <the commit's whole SHA> no-backup`, then `node deploy/live.mjs`.
   - _An image isn't the one its release pushed_: nothing has changed, and the commit before runs on. Find out why before you deploy again.
   - _A container isn't healthy, so the server runs the commit before again_: the store is back on the release before, and the line gives the command that shows the container's log. When the commit before didn't come back healthy either, the store is down: `docker compose ps` names what isn't healthy.
   - _Caddy refuses the Caddyfile, the database's changes stopped, or the store's setup stopped_: the end of its log stays in the server's journal, since a run's log on GitHub is public: `ssh -t artisankatha sudo journalctl -t artisankatha-switch -e`. A list of settings there means the backend refuses a value: `settings.sh <NAME>` asks for it again.

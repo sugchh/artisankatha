@@ -369,7 +369,7 @@ A version of the store, `vMAJOR.MINOR.PATCH`: an annotated tag on one commit of 
 _Avoid_: Deploy, which is putting a commit on the server; version alone, when the tag is meant; ship
 
 **Deploy**:
-Putting one release's commit on the server, from GitHub: its images by digest, the project's files, the database's changes, then the containers (`.github/workflows/release.yml` and `deploy/switch.sh`, ADRs 0148 and 0153). To go back is to deploy an earlier release, with the workflow's button, or to switch the server by hand to a commit it ran before.
+Putting one release's commit on the server, from GitHub: its images by digest, the project's files, the database's changes, then the containers (`.github/workflows/release.yml` and `deploy/switch.sh`, ADRs 0148 and 0153). To go back is to deploy an earlier release, with the workflow's button, or, from the Mac, to switch the server to a commit it ran before.
 _Avoid_: Release, which is a version with a tag; push, which only sends an image or a branch to GitHub
 
 **Dump**:
