@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import {
+  NOT_FOUND_HEADING,
   chooseSort,
   expectAccessible,
   expectCardsPerRow,
@@ -9,6 +10,7 @@ import {
   filterSheet,
   filtersButton,
   sortButton,
+  waitForHydration,
 } from "./checks"
 
 // The old store's search.spec.ts: /search over the seeded catalogue, at a laptop's width and a
@@ -30,6 +32,12 @@ function cards(page: Page): Locator {
 function pageField(page: Page): Locator {
   return page.getByRole("main").getByRole("search").getByRole("searchbox")
 }
+
+// The header's field, which shows from 1,024 px. Below that an icon stands for it.
+function headerField(page: Page): Locator {
+  return page.getByRole("banner").getByRole("searchbox", { name: "Search the stall" })
+}
+const NO_HEADER_FIELD = "below 1,024 px the header's search is an icon"
 
 // The count the h1 shows, which the toolbar's status repeats for a screen
 // reader.
@@ -311,24 +319,34 @@ test("the start's field has the focus on every visit, and the shell comes back b
   }
 })
 
-test("a word typed before the stall's count comes stays in the header's field", async ({
+test("a word typed before the stall's count comes stays in the not-found page's field", async ({
   page,
-  isMobile,
 }) => {
-  test.skip(isMobile, "below 1,024 px the header's search is an icon")
   // The count streams in after the field. The field the shopper types in must be the one that
   // stays.
-  await page.goto("/shop", { waitUntil: "commit" })
-  const field = page.getByRole("banner").getByRole("searchbox", { name: "Search the stall" })
+  await page.goto("/no-such-page", { waitUntil: "commit" })
+  const field = pageField(page)
   await field.pressSequentially("kan")
-  const hint = page.getByRole("banner").getByText(/^Search \d+ pieces, crafts or districts$/)
+  const hint = page.getByRole("main").getByText(/^Search \d+ pieces, crafts or districts$/)
   await expect(hint).toHaveCount(1)
   await expect(field).toHaveValue("kan")
   await expect(field).toBeFocused()
-  expect((await field.boundingBox())!.height).toBe(44)
   await expect(hint).toBeHidden()
   await field.fill("")
   await expect(hint).toBeVisible()
+})
+
+test("the header's field is 44 px tall and says what a search finds, with no number", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, NO_HEADER_FIELD)
+  await page.goto("/shop")
+  await expect(headerField(page)).toHaveAttribute(
+    "placeholder",
+    "Search pieces, crafts or districts"
+  )
+  expect((await headerField(page).boundingBox())!.height).toBe(44)
 })
 
 test("a search finds a piece by its kind, its material and its state, and a craft by its own script", async ({
@@ -384,3 +402,70 @@ test("a long word wraps inside the page, and a term with markup is only text", a
   await page.goto(`/search?q=${"a".repeat(119)}${encodeURIComponent("😀")}`)
   await expectPageHeading(main, `Nothing in the stall matches ${"a".repeat(119)}`)
 })
+
+// A search changes the page in place, as every other step of browsing does, and is a plain GET form
+// until the store's scripts run (ADR 0155).
+
+/** The three forms a shopper searches from: a page each stands on, and that page's heading. */
+const FORMS = [
+  { form: "header", from: "/shop", heading: "All pieces", field: headerField },
+  { form: "search page", from: "/search", heading: "Search the stall", field: pageField },
+  { form: "not-found page", from: "/no-such-page", heading: NOT_FOUND_HEADING, field: pageField },
+] as const
+
+/** The path of each page the browser loads as a document. A page changed in place adds none. */
+function documentsOf(page: Page): string[] {
+  const paths: string[] = []
+  page.on("domcontentloaded", () => {
+    const { pathname, search } = new URL(page.url())
+    paths.push(`${pathname}${search}`)
+  })
+  return paths
+}
+
+for (const { form, from, heading, field } of FORMS) {
+  test(`a search from the ${form} changes the page in place, and Back returns`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile && form === "header", NO_HEADER_FIELD)
+    const documents = documentsOf(page)
+    await page.goto(from)
+    await waitForHydration(field(page))
+    await field(page).fill("Dhokra")
+    await field(page).press("Enter")
+    await expect(page).toHaveURL(/\/search\?q=Dhokra$/)
+    await expectPageHeading(page.getByRole("main"), /^\d+ pieces? for Dhokra$/)
+    await page.goBack()
+    await expect(page).toHaveURL(from)
+    await expectPageHeading(page.getByRole("main"), heading)
+    expect(documents).toEqual([from])
+  })
+
+  for (const without of ["the store's own scripts", "any script"]) {
+    test(`without ${without}, a search from the ${form} loads its results`, async ({
+      browser,
+      baseURL,
+      viewport,
+      isMobile,
+    }) => {
+      test.skip(isMobile && form === "header", NO_HEADER_FIELD)
+      const context = await browser.newContext({
+        baseURL,
+        viewport,
+        javaScriptEnabled: without !== "any script",
+      })
+      const page = await context.newPage()
+      await page.route("**/_next/static/**/*.js*", (route) => route.abort())
+      const documents = documentsOf(page)
+      await page.goto(from)
+      await field(page).fill("Dhokra")
+      await field(page).press("Enter")
+      await expect(page).toHaveURL(/\/search\?q=Dhokra$/)
+      await expectPageHeading(page.getByRole("main"), /^\d+ pieces? for Dhokra$/)
+      await expect(pageField(page)).toHaveValue("Dhokra")
+      expect(documents).toEqual([from, "/search?q=Dhokra"])
+      await context.close()
+    })
+  }
+}
