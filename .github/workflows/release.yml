@@ -404,9 +404,11 @@ jobs:
           printf '\n::%s::\n' "$token"
           case "$status" in
             0) echo "commit=$COMMIT" >>"$GITHUB_OUTPUT" ;;
-            # ssh's own failure, before the server's program ran.
+            # ssh's own failure: it never reached the server, or the connection dropped partway,
+            # and the server's switch may still be running, apart from the connection. ssh can't say
+            # which, so the one message says both.
             255)
-              echo "::error::ssh didn't reach release on the server (its answer above): check the secrets SERVER_ADDRESS, SERVER_HOST_KEY and RELEASE_SSH_KEY, then re-run this run's failed jobs"
+              echo "::error::ssh failed (its answer above): it didn't reach release on the server, or the connection dropped partway and the server may still be switching. The server's lines above say whether it began: with none, check the secrets SERVER_ADDRESS, SERVER_HOST_KEY and RELEASE_SSH_KEY. ssh -t artisankatha sudo journalctl -t artisankatha-release -f follows a switch there to its end. Re-running this run's failed jobs, or the button, waits for a switch that still runs"
               exit 1
               ;;
             *)

@@ -722,9 +722,16 @@ test("a deploy that can't reach the server, or that the server stops, fails the 
   assert.doesNotMatch(error, /SERVER_ADDRESS/)
 
   // ssh's own failure: no answer, a key the server refuses, or a host key that isn't the server's.
+  // Or the connection dropped partway, and the server may still be switching: the error says how to
+  // see which, and that the run tried again, or the button, waits for a switch that still runs.
   const unreached = deploy(t, { exit: 255 })
   assert.notEqual(unreached.status, 0)
-  assert.match(unreached.said, /^::error::.*SERVER_ADDRESS.*SERVER_HOST_KEY.*RELEASE_SSH_KEY.*$/m)
+  const [sshError] = unreached.said.match(/^::error::.*$/m) ?? [""]
+  assert.match(sshError, /SERVER_ADDRESS.*SERVER_HOST_KEY.*RELEASE_SSH_KEY/)
+  assert.match(sshError, /connection dropped.*may still be switching/)
+  assert.match(sshError, /lines above/)
+  assert.match(sshError, /ssh -t artisankatha sudo journalctl -t artisankatha-release -f/)
+  assert.match(sshError, /waits? for a switch that still runs/)
   assert.deepEqual(unreached.outputs, {})
 
   // The server's own refusal, which it explains above: a setting it lacks, or a container that
