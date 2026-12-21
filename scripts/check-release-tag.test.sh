@@ -1,21 +1,23 @@
 #!/bin/sh
-# npm run test:scripts: proves the release-tag check (ADR 0106) refuses a tag
-# the repository does not hold, a lightweight tag, a name off
+# npm run test:scripts: proves the release-tag check (ADRs 0106 and 0153)
+# refuses a tag the repository does not hold, a lightweight tag, a name off
 # vMAJOR.MINOR.PATCH, a changelog out of form or without the version's
-# section, and a commit main on GitHub does not contain, each with its next
-# step, and takes a tag that meets them all. Each case tags a commit of a
-# throwaway repository and runs the check there, as the pre-push hook does; a
-# stub gh on PATH answers GitHub's compare of a commit with main from the list
-# of main's commits. The old cases for the release preflight's success and for
-# a refusal on GitHub's runner wait for slice 83, the release workflow: search
-# for "slice 83:".
+# section, a commit main on GitHub does not contain, and a release with a
+# commit since the release before that came from no merged pull request, or
+# from one whose head has no successful check, each with its next step, and
+# takes a tag that meets them all. On GitHub's runner a refusal is one
+# ::error:: line. Each case tags a commit of a throwaway repository and runs
+# the check there; a stub gh on PATH answers for GitHub from the fixture's
+# files: main's commits, GitHub's release tags, each commit's pull request
+# and each head's check.
 set -eu
 # The fixture's own git commands must not follow an inherited GIT_DIR either:
 # `git init` and `git commit` would write into that repository.
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
-# From slice 83 the check marks its refusals for GitHub's run page under
-# Actions; the cases read its plain lines, wherever test:scripts runs.
+# On GitHub's runner the check marks its refusals for the run's page; the
+# cases read its plain lines, wherever test:scripts runs, and set
+# GITHUB_ACTIONS where they read the marks.
 unset GITHUB_ACTIONS
 check="$(cd "$(dirname "$0")" && pwd)/check-release-tag.sh"
 tmp="$(mktemp -d)"
@@ -41,6 +43,15 @@ release() {
   git -C "$repo" commit -q --allow-empty -m "chore: $*"
   git -C "$repo" rev-parse HEAD
 }
+# GitHub's v0.8.0, then more commits than a page of GitHub's compare holds,
+# then GitHub's v0.9.0, the release before v1.0.0.
+shipped="$(release)"
+pages=0
+while [ "$pages" -lt 100 ]; do
+  git -C "$repo" commit -q --allow-empty -m "fix: change $pages"
+  pages=$((pages + 1))
+done
+previous="$(release)"
 before="$(release)"
 released="$(release "## [1.0.0] - 2026-10-28")"
 unformed="$(release "## [1.0.0] - 2026-10-28" "## [0.9] - 2026-10-01")"
@@ -48,29 +59,69 @@ git -C "$repo" switch -q -c feature "$released"
 branch="$(release "## [1.0.0] - 2026-10-28")"
 # main on GitHub: every commit made on the fixture's main.
 git -C "$repo" rev-list main >"$tmp/main"
+# GitHub's release tags, "<tag> <commit>" a line.
+printf 'v0.8.0 %s\nv0.9.0 %s\n' "$shipped" "$previous" >"$tmp/github-tags"
+# Every commit of main came from a merged pull request whose head passed
+# check: "<commit> <number> <head>" a line in $tmp/pulls, and
+# "<head> <conclusions>" a line in $tmp/checks.
+reviewed() {
+  awk '{ printf "%s %d %040d\n", $1, NR + 100, NR + 100 }' "$tmp/main" >"$tmp/pulls"
+  awk '{ print $3, "success" }' "$tmp/pulls" >"$tmp/checks"
+}
+reviewed
 
 mkdir "$tmp/bin"
-cat >"$tmp/bin/gh" <<EOF
-#!/bin/sh
-# gh api repos/{owner}/{repo}/compare/<commit>...main: identical or ahead
-# when main contains the commit, diverged when it does not.
-# gh api repos/{owner}/{repo}/commits/<commit>/status with the --jq that
-# picks release-preflight: the commit's state, or nothing.
-echo "\$*" >>"$tmp/gh-calls"
-case "\$2" in
-  */compare/*)
-    commit="\${2##*/compare/}"
-    commit="\${commit%...main}"
-    if grep -qx "\$commit" "$tmp/main"; then echo ahead; else echo diverged; fi
+{
+  printf "#!/bin/sh\ntmp='%s'\nrepo='%s'\n" "$tmp" "$repo"
+  cat <<'EOF'
+# gh api <path> [--paginate] --jq <filter>: what the filter the check gives
+# prints, from the fixture's files. A page of GitHub's compare holds per_page
+# commits, and gh reads the pages after the first only with --paginate.
+echo "$*" >>"$tmp/gh-calls"
+path="$2"
+case "$path" in
+  */git/matching-refs/tags/v)
+    # .[].ref: GitHub's v* tags.
+    sed 's|^\([^ ]*\) .*|refs/tags/\1|' "$tmp/github-tags"
     ;;
-  */status)
-    commit="\${2##*/commits/}"
-    commit="\${commit%/status}"
-    sed -n "s/^\$commit //p" "$tmp/statuses"
+  */compare/*...main)
+    # .status: identical or ahead when main contains the commit, diverged
+    # when it does not.
+    commit="${path##*/compare/}"
+    commit="${commit%...main}"
+    if grep -qx "$commit" "$tmp/main"; then echo ahead; else echo diverged; fi
+    ;;
+  */compare/*)
+    # .commits[].sha: the commits from a tag on GitHub to a commit, oldest
+    # first.
+    range="${path##*/compare/}"
+    range="${range%%\?*}"
+    base="$(sed -n "s/^${range%%...*} //p" "$tmp/github-tags")"
+    [ -n "$base" ] || exit 1
+    page=250
+    case "$path" in
+      *per_page=*)
+        page="${path##*per_page=}"
+        page="${page%%&*}"
+        ;;
+    esac
+    case " $* " in *" --paginate "*) page=1000000 ;; esac
+    git -C "$repo" rev-list --reverse "$base..${range#*...}" | head -n "$page"
+    ;;
+  */commits/*/pulls)
+    # "<number> <head>" of the merged pull request the commit came from.
+    commit="${path##*/commits/}"
+    sed -n "s/^${commit%/pulls} //p" "$tmp/pulls"
+    ;;
+  */commits/*/check-runs\?check_name=check)
+    # The conclusions of the head's check runs named check, joined by ", ".
+    head="${path##*/commits/}"
+    sed -n "s/^${head%/check-runs*} //p" "$tmp/checks"
     ;;
   *) exit 1 ;;
 esac
 EOF
+} >"$tmp/bin/gh"
 chmod +x "$tmp/bin/gh"
 
 status=0
@@ -128,45 +179,68 @@ tag v1.0.0 "$branch"
 refuses v1.0.0 "v1.0.0 names $branch, which main on GitHub does not contain (diverged)" "tag a commit of main"
 
 tag v1.0.0 "$released"
-if false; then # slice 83: the release preflight's success, three cases
-# The release-preflight state of each commit that has one, "<commit> <state>"
-# a line, as the combined status gives each context's newest state.
-: >"$tmp/statuses"
-# The release pull request's merge on main, tagged before the release
-# preflight passed on it: no status yet, then a failure, the newest state
-# GitHub's combined status gives for the context.
-refuses v1.0.0 "$released has no release-preflight success on GitHub (no status)" \
-  "run npm run release:preflight $released" "push the tag again once it passes"
-grep -q "^api repos/{owner}/{repo}/commits/$released/status " "$tmp/gh-calls" ||
-  fail "the check did not read $released's release-preflight status from GitHub's combined status: $(cat "$tmp/gh-calls")"
-echo "$released failure" >"$tmp/statuses"
-refuses v1.0.0 "$released has no release-preflight success on GitHub (failure)" "run npm run release:preflight $released"
+# A commit since the release before that came from no merged pull request:
+# pushed to main past review.
+grep -v "^$before " "$tmp/pulls" >"$tmp/pulls.next" && mv "$tmp/pulls.next" "$tmp/pulls"
+refuses v1.0.0 "$before came from no merged pull request on GitHub" "find how it reached main"
+grep -q "^api repos/{owner}/{repo}/compare/v0.9.0\.\.\.$released" "$tmp/gh-calls" ||
+  fail "the check did not ask GitHub for the commits since v0.9.0, the release before: $(cat "$tmp/gh-calls")"
+grep -q "^api repos/{owner}/{repo}/commits/$before/pulls " "$tmp/gh-calls" ||
+  fail "the check did not ask GitHub which pull request $before came from: $(cat "$tmp/gh-calls")"
+reviewed
 
-# On GitHub's runner the tag is already pushed, so the next step after the
-# preflight is the run's own re-run.
+# A commit whose pull request's head has no successful check: merged before
+# check had run, then with check failed, the newest conclusion GitHub gives.
+pull="$(sed -n "s/^$before //p" "$tmp/pulls")"
+number="${pull% *}"
+head="${pull#* }"
+grep -v "^$head " "$tmp/checks" >"$tmp/checks.next" && mv "$tmp/checks.next" "$tmp/checks"
+refuses v1.0.0 "$before came from pull request #$number, whose head $head has no successful check on GitHub (no check run)" \
+  "re-run the check on pull request #$number, then run this check again"
+grep -q "^api repos/{owner}/{repo}/commits/$head/check-runs?check_name=check " "$tmp/gh-calls" ||
+  fail "the check did not read the check runs named check of $head, the head of #$number: $(cat "$tmp/gh-calls")"
+echo "$head failure" >>"$tmp/checks"
+refuses v1.0.0 "$before came from pull request #$number, whose head $head has no successful check on GitHub (failure)"
+
+# On GitHub's runner the release's own run checks the tag, so the next step
+# after the check is that run's re-run.
 (cd "$repo" && GITHUB_ACTIONS=true PATH="$tmp/bin:$PATH" sh "$check" v1.0.0 >"$tmp/out" 2>&1) &&
-  fail "the check took a commit without the preflight's success under Actions"
-grep -q "^::error::$released has no release-preflight success on GitHub (failure): run npm run release:preflight $released on the Mac, then re-run this run's failed jobs" "$tmp/out" ||
-  fail "the check's refusal under Actions does not send the operator to the preflight and a re-run: $(cat "$tmp/out")"
-echo "$released success" >"$tmp/statuses"
-fi
+  fail "the check took a commit whose pull request failed check under Actions"
+grep -qx "::error::$before came from pull request #$number, whose head $head has no successful check on GitHub (failure): re-run the check on pull request #$number, then re-run this run's failed jobs" "$tmp/out" ||
+  fail "the check's refusal under Actions does not send the operator to the pull request's check and a re-run: $(cat "$tmp/out")"
+reviewed
+
+# A release that brings more commits than a page of GitHub's compare holds,
+# since v0.8.0, its unreviewed commit on the second page. GitHub holds
+# v1.0.0 too, as when the release's run checks its tag again after pushing
+# it: the release before is the newest below it.
+printf 'v0.8.0 %s\nv1.0.0 %s\n' "$shipped" "$released" >"$tmp/github-tags"
+grep -v "^$before " "$tmp/pulls" >"$tmp/pulls.next" && mv "$tmp/pulls.next" "$tmp/pulls"
+refuses v1.0.0 "$before came from no merged pull request on GitHub"
+printf 'v0.8.0 %s\nv0.9.0 %s\n' "$shipped" "$previous" >"$tmp/github-tags"
+reviewed
+
+# No release before it on GitHub: nothing says which commits v1.0.0 brings.
+: >"$tmp/github-tags"
+refuses v1.0.0 "GitHub holds no release before v1.0.0, so nothing says which commits it brings" "check the tags on GitHub"
+printf 'v0.8.0 %s\nv0.9.0 %s\n' "$shipped" "$previous" >"$tmp/github-tags"
 
 # The release pull request's merge on main, tagged: read from its ref, and
-# from the object the pre-push hook is given.
+# from the object its ref holds.
 run_check v1.0.0 || fail "the check refused a release tag: $(cat "$tmp/out")"
 run_check v1.0.0 "$(git -C "$repo" rev-parse refs/tags/v1.0.0)" ||
   fail "the check refused a release tag's object: $(cat "$tmp/out")"
 grep -q "^api repos/{owner}/{repo}/compare/$released\.\.\.main " "$tmp/gh-calls" ||
   fail "the check did not ask GitHub whether main contains $released: $(cat "$tmp/gh-calls")"
+grep -qF "every commit since v0.9.0 came from a merged pull request whose head passed check" "$tmp/out" ||
+  fail "the check took a release tag without saying its commits since v0.9.0 were reviewed and checked: $(cat "$tmp/out")"
 
-if false; then # slice 83: a refusal on GitHub's runner, one case
-# On GitHub's runner a refusal is an error on the run's page.
+# On GitHub's runner a refusal is one error line on the run's page.
 tag v1.0.0 "$released" lightweight
 (cd "$repo" && GITHUB_ACTIONS=true PATH="$tmp/bin:$PATH" sh "$check" v1.0.0 >"$tmp/out" 2>&1) &&
   fail "the check took a lightweight tag under Actions"
-grep -q "^::error::v1.0.0 is a lightweight tag" "$tmp/out" ||
-  fail "the check's refusal under Actions is not an ::error:: line: $(cat "$tmp/out")"
-fi
+[ "$(grep -c . "$tmp/out")" -eq 1 ] && grep -q "^::error::v1.0.0 is a lightweight tag" "$tmp/out" ||
+  fail "the check's refusal under Actions is not one ::error:: line: $(cat "$tmp/out")"
 
-[ "$status" -eq 0 ] && echo "check-release-tag.test: missing tags, lightweight tags, names off the form, changelogs without the version's section and commits off main are refused; a release tag is taken; 4 cases wait for slice 83"
+[ "$status" -eq 0 ] && echo "check-release-tag.test: missing tags, lightweight tags, names off the form, changelogs without the version's section, commits off main and commits since the release before that no pull request with a successful check brought are refused, as one ::error:: line on GitHub's runner; a release tag is taken"
 exit "$status"
