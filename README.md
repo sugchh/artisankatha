@@ -63,7 +63,7 @@ Your Mac builds both images of the commit: the first command builds the backend'
 
 ## Release the store
 
-Merging a release pull request releases the store, and GitHub then builds its images and deploys it to https://artisankatha.com (ADR 0153). A merge that cuts no version deploys nothing. A button on GitHub deploys any release by its tag, to go back or forward again, and `node deploy/live.mjs` reads the live store from outside at any time. [deploy/README.md](deploy/README.md) has how to release, the button, going back by hand, changing a setting, the first deploy, the backups, and what each failure means.
+Merging a release pull request releases the store, and GitHub then builds its images and deploys it to https://artisankatha.com (ADR 0153). A merge that cuts no version deploys nothing. A button on GitHub deploys any release by its tag, to go back or forward again, and `node deploy/live.mjs` reads the live store from outside at any time. [deploy/README.md](deploy/README.md) has how to release, the button, going back without GitHub, changing a setting, the first deploy, the backups, and what each failure means.
 
 ## Set up the server
 
