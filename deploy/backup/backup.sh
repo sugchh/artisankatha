@@ -2,8 +2,8 @@
 # bash backup/backup.sh
 # Puts an encrypted dump of the store's database with two providers, Cloudflare R2 and Amazon S3 in
 # Mumbai, and copies the new photographs from R2 to Mumbai (ADR 0149). The server runs it every
-# night, and before each deploy. On the Mac, run it from deploy/ with COMPOSE_FILE naming both
-# Compose files (README.md).
+# night, and before it deploys a commit that has never run healthy there (ADR 0153). On the Mac, run
+# it from deploy/ with COMPOSE_FILE naming both Compose files (README.md).
 #
 # Nothing here can open a dump again: it is encrypted to the two public keys of keys.txt, whose
 # private halves are never on the server. And nothing here can take one away: R2's lock rules and S3's

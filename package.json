@@ -4,6 +4,11 @@
   "private": true,
   "packageManager": "npm@11.19.1",
   "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "^24.22.0",
+      "onFail": "error"
+    },
     "packageManager": {
       "name": "npm",
       "version": "^11.19.0"

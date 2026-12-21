@@ -1,0 +1,1 @@
+release ALL=(root) NOPASSWD: /usr/local/sbin/artisankatha-release

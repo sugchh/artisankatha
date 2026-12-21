@@ -54,18 +54,17 @@ The store runs on a server as two images, the backend's and the storefront's, be
 
 ```sh
 export IMAGE_TAG=$(git rev-parse HEAD)
-docker build -f apps/backend/Dockerfile --build-arg GIT_SHA=$IMAGE_TAG -t ghcr.io/sugchh/artisankatha-backend:$IMAGE_TAG .
 docker compose -f deploy/compose.prod.yml -f deploy/compose.mac.yml run --rm migrate
 docker compose -f deploy/compose.prod.yml -f deploy/compose.mac.yml run --rm seed
 docker compose -f deploy/compose.prod.yml -f deploy/compose.mac.yml up -d --wait
 ```
 
-The seed prints the publishable key: put it into `deploy/.env` before `up`. The first `up` builds the storefront's image with your public values. `down` stops the stack and keeps its data; `down -v` deletes it too.
+Your Mac builds both images of the commit: the first command builds the backend's, as `artisankatha-backend:mac-<sha>`, and the first `up` the storefront's, with your public values. It pulls and pushes neither, since production's images come from a release (ADR 0153). The seed prints the publishable key: put it into `deploy/.env` before `up`. `down` stops the stack and keeps its data; `down -v` deletes it too.
 
-## Deploy the store
+## Release the store
 
-With the pull request merged, `bash deploy/deploy.sh` puts `main`'s newest commit on https://artisankatha.com from your Mac (ADR 0148), and `node deploy/live.mjs` reads the live store from outside at any time. [deploy/README.md](deploy/README.md) has the first deploy, the backups, the way back to the commit before, and what to do when something is wrong.
+Merging a release pull request releases the store, and GitHub then builds its images and deploys it to https://artisankatha.com (ADR 0153). A merge that cuts no version deploys nothing. A button on GitHub deploys any release by its tag, to go back or forward again, and `node deploy/live.mjs` reads the live store from outside at any time. [deploy/README.md](deploy/README.md) has how to release, the button, going back without GitHub, changing a setting, the first deploy, the backups, and what each failure means.
 
 ## Set up the server
 
-The store's server is one Ubuntu 26.04 machine behind a Cloudflare Tunnel, set up from `deploy/host` (ADR 0147). [deploy/host/README.md](deploy/host/README.md) has the commands for a new server, for a change to its settings, and for when something is wrong.
+The store's server is one Ubuntu 26.04 machine behind a Cloudflare Tunnel, set up from `deploy/host` (ADR 0147). [deploy/host/README.md](deploy/host/README.md) has the commands for a new server, for GitHub's way in, for a change to its settings, and for when something is wrong.

@@ -49,7 +49,8 @@ export ORDER_ALERT_EMAIL=new-orders@artisankatha.test
 export ORDER_LINK_SECRET=fake-order-link-secret-not-for-production
 # Sentry is the fake at FAKES too, whatever your .env holds: no test sends an error to Sentry, and
 # the error reports' case reads there what the backend sent (ADR 0150). Production refuses it.
-export SENTRY_DSN="$(printf '%s' "$FAKES" | sed 's|//|//public@|')/sentry/1"
+SENTRY_DSN="$(printf '%s' "$FAKES" | sed 's|//|//public@|')/sentry/1"
+export SENTRY_DSN
 export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5434/artisankatha_e2e
 # Redis's database 1, so the sessions of the tests and of your own backend never meet.
 export REDIS_URL=redis://127.0.0.1:6381/1
@@ -74,5 +75,6 @@ docker compose exec -T postgres psql -U postgres -d artisankatha_e2e -At \
 if [ -n "${OPERATOR_EMAIL:-}" ]; then
   npx --no-install medusa user --email "$OPERATOR_EMAIL" --password "$OPERATOR_PASSWORD"
 fi
-export NODE_OPTIONS="${NODE_OPTIONS:-} --import \"$(cd ../../tests/e2e/stack && pwd)/google.mjs\""
+stack="$(cd ../../tests/e2e/stack && pwd)"
+export NODE_OPTIONS="${NODE_OPTIONS:-} --import \"$stack/google.mjs\""
 exec npx --no-install medusa start --host 127.0.0.1

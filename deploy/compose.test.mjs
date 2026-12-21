@@ -31,17 +31,17 @@ function dockerEnv(extra = {}) {
   return { ...Object.fromEntries(kept), ...extra }
 }
 
-function compose(files, args, envFile = "/dev/null") {
+function compose(files, args, envFile = "/dev/null", digests = {}) {
   return execFileSync("docker", ["compose", ...files, "--env-file", envFile, ...args], {
     cwd: import.meta.dirname,
-    env: dockerEnv({ IMAGE_TAG: SHA }),
+    env: dockerEnv({ IMAGE_TAG: SHA, ...digests }),
     encoding: "utf8",
   })
 }
 
 /** The project as Compose runs it, every profile's services included. */
-const config = (files, envFile) =>
-  JSON.parse(compose(files, [...PROFILES, "config", "--format", "json"], envFile))
+const config = (files, envFile, digests) =>
+  JSON.parse(compose(files, [...PROFILES, "config", "--format", "json"], envFile, digests))
 
 /**
  * Each service's settings as the files write them: a name with no value is null, and ${…} stays as
@@ -93,6 +93,24 @@ const STOREFRONT_NOT_PASSED = STOREFRONT_SHAPE.filter(
   (name) => ["NODE_ENV", "GIT_SHA"].includes(name) || name.startsWith("NEXT_PUBLIC_")
 )
 const BACKEND_SERVICES = ["backend", "migrate", "seed"]
+/** The app whose image each of the store's own services runs. */
+const APPS = { backend: "backend", migrate: "backend", seed: "backend", storefront: "storefront" }
+/** The digests a release gives for the store's two images, as the server's .env holds them. */
+const DIGESTS = {
+  BACKEND_DIGEST: `sha256:${"b".repeat(64)}`,
+  STOREFRONT_DIGEST: `sha256:${"5".repeat(64)}`,
+}
+/**
+ * The store's own image of an app, given a release's digests or none: production's from GitHub's
+ * registry, and the Mac's built there.
+ */
+const OURS = {
+  production: (app, digests) => {
+    const digest = digests[`${app.toUpperCase()}_DIGEST`]
+    return `ghcr.io/sugchh/artisankatha-${app}:${SHA}${digest ? `@${digest}` : ""}`
+  },
+  "the Mac": (app) => `artisankatha-${app}:mac-${SHA}`,
+}
 
 // The settings the files may write a value for: none of them a secret. Every other name has no
 // value in the file, so Compose reads it from the .env.
@@ -131,10 +149,12 @@ for (const [label, files] of [
     assert.deepEqual(published, ["caddy 127.0.0.1:8080"])
   })
 
-  test(`${label}: every image is pinned by its digest or named by IMAGE_TAG`, () => {
-    for (const [name, { image }] of Object.entries(config(files).services)) {
-      const pinned = /@sha256:[0-9a-f]{64}$/.test(image)
-      assert.ok(pinned || image.endsWith(SHA), `${name} runs ${image}`)
+  test(`${label}: the store's images are IMAGE_TAG's, by the digests given if any, and every other is pinned by its digest`, () => {
+    for (const digests of [DIGESTS, {}]) {
+      for (const [name, { image }] of Object.entries(config(files, undefined, digests).services)) {
+        if (APPS[name]) assert.equal(image, OURS[label](APPS[name], digests), name)
+        else assert.match(image, /@sha256:[0-9a-f]{64}$/, `${name} runs ${image}`)
+      }
     }
   })
 
@@ -182,10 +202,11 @@ for (const [label, files] of [
     }
   })
 
-  test(`${label}: the one-shots run the image the backend runs`, () => {
-    const { services } = config(files)
+  test(`${label}: the one-shots run the image the backend runs, by its digest, or built as the backend's is`, () => {
+    const { services } = config(files, undefined, DIGESTS)
+    const image = ({ image, pull_policy, build }) => ({ image, pull_policy, build })
     for (const name of BACKEND_SERVICES.filter((name) => services[name])) {
-      assert.equal(services[name].image, services.backend.image, name)
+      assert.deepEqual(image(services[name]), image(services.backend), name)
     }
   })
 
@@ -226,6 +247,29 @@ test("production's project name never changes: Compose names its volumes after i
   assert.equal(config(PRODUCTION).name, "artisankatha-production")
 })
 
+test("production: Compose names the images of the services one depends on with its own, and switch.sh's check of a digest keeps the service's own alone", () => {
+  // The filter check_digest puts Compose's list through, as switch.sh writes it.
+  const filter = read("deploy/switch.sh").match(/config --images "\$1" \| (grep [^)]*)\)/)?.[1]
+  assert.ok(filter, "switch.sh no longer filters the images Compose names")
+  const { services } = config(PRODUCTION, undefined, DIGESTS)
+  // What deploy.test.mjs's stand-in for Docker names: each service's own image, and the images of
+  // the services it depends on.
+  const NAMED = { backend: ["postgres", "redis"], storefront: ["backend", "postgres", "redis"] }
+  for (const [service, others] of Object.entries(NAMED)) {
+    const named = compose(PRODUCTION, ["config", "--images", service], undefined, DIGESTS)
+    assert.deepEqual(
+      named.trim().split("\n").sort(),
+      [service, ...others].map((name) => services[name].image).sort(),
+      service
+    )
+    const kept = execFileSync("bash", ["-c", filter, "check_digest", service], {
+      input: named,
+      encoding: "utf8",
+    })
+    assert.equal(kept, `${OURS.production(service, DIGESTS)}\n`, service)
+  }
+})
+
 test("production logs to journald, under each container's name", () => {
   for (const [service, { logging }] of Object.entries(config(PRODUCTION).services)) {
     assert.deepEqual(logging, { driver: "journald", options: { tag: "{{.Name}}" } }, service)
@@ -256,7 +300,7 @@ test("the Mac's seed runs only under its own profile, with the seed's folder rea
   )
 })
 
-test("the Mac builds its storefront image with every argument its Dockerfile declares, the public values from its .env, and never pulls or pushes it", () => {
+test("the Mac builds both of the store's images from this commit, with every argument each Dockerfile declares and the storefront's public values from its .env, and never pulls or pushes either", () => {
   const folder = mkdtempSync(path.join(tmpdir(), "deploy-env-"))
   const envFile = path.join(folder, ".env")
   writeFileSync(
@@ -264,16 +308,20 @@ test("the Mac builds its storefront image with every argument its Dockerfile dec
     "NEXT_PUBLIC_MEDIA_URL=https://media.example.test\nNEXT_PUBLIC_TURNSTILE_SITE_KEY=0xSITEKEY\n"
   )
   try {
-    const { backend, storefront } = config(MAC, envFile).services
-    // With no registry's name in it, a push can send the image nowhere.
-    assert.doesNotMatch(storefront.image, /\//)
-    assert.equal(storefront.pull_policy, "never")
+    const { services } = config(MAC, envFile)
+    for (const [name, app] of Object.entries(APPS)) {
+      const { image, pull_policy, build } = services[name]
+      // With no registry's name in it, a push can send the image nowhere.
+      assert.doesNotMatch(image, /\//, name)
+      assert.equal(pull_policy, "never", name)
+      assert.equal(build?.context, REPO, name)
+      assert.equal(build.dockerfile, DOCKERFILES[app], name)
+      const declared = [...read(DOCKERFILES[app]).matchAll(/^ARG (\w+)/gm)].map(([, arg]) => arg)
+      assert.deepEqual(Object.keys(build.args).sort(), declared.sort(), name)
+      assert.equal(build.args.GIT_SHA, SHA, name)
+    }
+    const { backend, storefront } = services
     const { args } = storefront.build
-    const declared = [...read(DOCKERFILES.storefront).matchAll(/^ARG (\w+)/gm)].map(
-      ([, name]) => name
-    )
-    assert.deepEqual(Object.keys(args).sort(), declared.sort())
-    assert.equal(args.GIT_SHA, SHA)
     assert.equal(args.NEXT_PUBLIC_SITE_URL, backend.environment.STOREFRONT_URL)
     assert.equal(args.NEXT_PUBLIC_MEDIA_URL, "https://media.example.test")
     assert.equal(args.NEXT_PUBLIC_TURNSTILE_SITE_KEY, "0xSITEKEY")

@@ -53,9 +53,29 @@ sshd_says() {
     [ "$(grep "^${setting%% *} " <<<"$config")" = "$setting" ] || return 1
   done
 }
+# ssh_lets_in <user…>: sshd lets in these users and nobody else, whichever of its files names them.
+ssh_lets_in() {
+  [ "$(sshd -T -C user=ops | awk '$1 == "allowusers" { for (i = 2; i <= NF; i++) print $i }' | sort | paste -sd' ' -)" = "$*" ]
+}
 in_group() { id -nG "$1" | tr ' ' '\n' | grep -qx "$2"; }
 ops_by_password() { in_group ops sudo && ! in_group ops docker && ! sudo -l -U ops | grep NOPASSWD; }
 deploy_only_docker() { in_group deploy docker && ! in_group deploy sudo; }
+# release's one key, the one file of its .ssh, runs release's program whatever it is sent (ADR 0153).
+release_key() {
+  [ "$(ls -A /home/release/.ssh)" = authorized_keys ] &&
+    [ "$(grep -c '' /home/release/.ssh/authorized_keys)" = 1 ] &&
+    grep -q '^restrict,command="/usr/local/sbin/artisankatha-release" ssh-ed25519 ' /home/release/.ssh/authorized_keys
+}
+release_program() {
+  [ "$(stat -c '%U %a' /usr/local/sbin/artisankatha-release)" = "root 755" ] &&
+    cmp -s usr/local/sbin/artisankatha-release /usr/local/sbin/artisankatha-release
+}
+# sudo -l lists every line that lets release run something, whichever file holds it.
+release_sudo() {
+  [ "$(LC_ALL=C sudo -l -U release | awk 'listed { sub(/^[ \t]+/, ""); print } /may run the following commands/ { listed = 1 }')" = \
+    "(root) NOPASSWD: /usr/local/sbin/artisankatha-release" ]
+}
+release_alone() { [ "$(id -nG release)" = release ]; }
 firewall() {
   ufw status verbose | grep -q '^Default: deny (incoming), allow (outgoing)' &&
     [ "$(ufw status | awk '/ALLOW|LIMIT/ { print $1 }' | sort -u)" = 22/tcp ]
@@ -95,9 +115,13 @@ rule "the clock is India's, and in step" clock
 echo "Who gets in"
 rule "SSH refuses root" sshd_says "permitrootlogin no"
 rule "SSH refuses passwords" sshd_says "passwordauthentication no" "kbdinteractiveauthentication no"
-rule "SSH lets only ops in" sshd_says "allowusers ops"
+rule "SSH lets in ops and release alone" ssh_lets_in ops release
 rule "ops has sudo, which always asks for a password" ops_by_password
 rule "deploy has Docker and no sudo" deploy_only_docker
+rule "release's one key runs release's program and nothing else" release_key
+rule "release's program is root's, and the same as this folder's" release_program
+rule "sudo lets release run that program, with no password, and nothing else" release_sudo
+rule "release is in no group but its own" release_alone
 rule "the firewall lets in SSH alone" firewall
 rule "no TCP port but SSH's is open to the network" only_ssh_listens
 rule "no container's port is open to the network" containers_closed

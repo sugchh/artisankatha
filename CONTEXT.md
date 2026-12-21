@@ -349,8 +349,12 @@ A parcel the courier brings back to the store undelivered, for example after a r
 _Avoid_: RTO in customer copy, failed delivery
 
 **Image**:
-One app packed with everything it needs to run, built from one commit by its Dockerfile: the backend's (`ghcr.io/sugchh/artisankatha-backend:<sha>`), the same everywhere, and the storefront's, built for one set of public values. A container is an image running (ADR 0146).
+One app packed with everything it needs to run, built from one commit by its Dockerfile: the backend's, and the storefront's for one set of public values. A release builds the two for the server (`ghcr.io/sugchh/artisankatha-backend:<sha>`), with its deploy image beside them, and the server pulls each by its digest. The Mac builds its own of each (`artisankatha-backend:mac-<sha>`), and pulls and pushes neither. A container is an image running (ADRs 0146 and 0153).
 _Avoid_: Build (that is `next build` or `medusa build` inside it), container when the file is meant
+
+**Deploy image**:
+The files one commit's deploy needs on the server, and nothing else: its `compose.prod.yml`, its `Caddyfile`, `settings.sh`, `switch.sh` and the backup's files, in an image built from nothing (`deploy/Dockerfile`, `ghcr.io/sugchh/artisankatha-deploy`). A release builds it with the two images, and release's program on the server pulls it by its digest, copies its files out and runs that `switch.sh`. It runs no app, and no container of it ever starts (ADR 0153).
+_Avoid_: Image alone, which is one of the store's two apps; artifact
 
 **Edge**:
 Caddy, in front of the storefront and the backend: it answers the store's four hostnames, sends each request to the app that serves it or refuses it, drops the headers a caller could forge, and keeps the access log (`deploy/Caddyfile`, ADR 0146). On the server, Cloudflare stands in front of it.
@@ -369,7 +373,7 @@ A version of the store, `vMAJOR.MINOR.PATCH`: an annotated tag on one commit of 
 _Avoid_: Deploy, which is putting a commit on the server; version alone, when the tag is meant; ship
 
 **Deploy**:
-Putting one release's commit on the server, from GitHub: its images by digest, the project's files, the database's changes, then the containers (`.github/workflows/release.yml` and `deploy/switch.sh`, ADRs 0148 and 0153). To go back is to deploy an earlier release, with the workflow's button, or to switch the server by hand to a commit it ran before.
+Putting one release's commit on the server, from GitHub: its images by digest, the project's files, the database's changes, then the containers (`.github/workflows/release.yml` and `deploy/switch.sh`, ADRs 0148 and 0153). To go back is to deploy an earlier release, with the workflow's button, or, from the Mac, to switch the server to a commit it ran before.
 _Avoid_: Release, which is a version with a tag; push, which only sends an image or a branch to GitHub
 
 **Dump**:
@@ -377,7 +381,7 @@ The store's whole database as it was at one moment, in one file, encrypted so th
 _Avoid_: Export, which is a file Admin makes; snapshot, which is the host's copy of the whole server
 
 **Backup**:
-One run of `deploy/backup/backup.sh`: a dump with both providers, Cloudflare R2 and Amazon S3 in Mumbai, and a copy of every new photograph in Mumbai. The server makes one every night and before each deploy (ADR 0149).
+One run of `deploy/backup/backup.sh`: a dump with both providers, Cloudflare R2 and Amazon S3 in Mumbai, and a copy of every new photograph in Mumbai. The server makes one every night, and before it deploys a commit that has never run healthy there (ADRs 0149 and 0153).
 _Avoid_: Dump, when the photographs are meant too
 
 **Restore**:

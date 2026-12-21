@@ -16,5 +16,6 @@ MEDUSA_PUBLISHABLE_KEY=$(cat "$KEY_FILE")
 export APP_ENV=development MEDUSA_PUBLISHABLE_KEY
 # Sentry is the fake at FAKES, whatever your .env.local holds (ADR 0150).
 : "${FAKES:?storefront.sh needs FAKES, the address of the fakes}"
-export SENTRY_DSN="$(printf '%s' "$FAKES" | sed 's|//|//public@|')/sentry/2"
+SENTRY_DSN="$(printf '%s' "$FAKES" | sed 's|//|//public@|')/sentry/2"
+export SENTRY_DSN
 exec npx --no-install next start --hostname 127.0.0.1

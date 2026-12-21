@@ -1,0 +1,87 @@
+#!/bin/bash
+# ssh release@<server> <commit's SHA> <backend's digest> <storefront's digest> <deploy image's digest>
+# release's forced command (ADR 0153), and the only program GitHub's key can run on the server. It
+# runs as root, so what it refuses matters more than what it does: anything but the four words is
+# refused before Docker is called, and nothing it was given is ever run.
+#
+# As release, it reads the words SSH was given and runs itself under sudo with them as arguments,
+# since sudo empties the environment. As root, it checks them again, pulls the commit's deploy image
+# by its digest, and starts the switch script from it as a service of its own, whose lines it then
+# follows. setup.sh installs it at this path, as root's, so no deploy can change it.
+set -euo pipefail
+# Neither half takes its PATH or its language from the environment.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+SELF=/usr/local/sbin/artisankatha-release
+
+refuse() {
+  echo "release: $1" >&2
+  exit 1
+}
+# check <word>…: the four words, or a refusal that says what they must be.
+check() {
+  local sha='^[0-9a-f]{40}$' digest='^sha256:[0-9a-f]{64}$'
+  [ $# = 4 ] && [[ $1 =~ $sha && $2 =~ $digest && $3 =~ $digest && $4 =~ $digest ]] ||
+    refuse "give the commit's whole SHA, 40 characters, then the digests of its backend, storefront and deploy images, sha256:… each, and nothing else"
+}
+
+if [ "$(id -u)" != 0 ]; then
+  # sshd keeps the words it was sent in SSH_ORIGINAL_COMMAND, as one string. read cuts it at spaces
+  # and line breaks, and runs none of it.
+  read -r -d '' sha backend storefront deploy_digest more <<<"${SSH_ORIGINAL_COMMAND:-}" || true
+  check "$sha" "$backend" "$storefront" "$deploy_digest" ${more:+"$more"}
+  exec sudo -n "$SELF" "$sha" "$backend" "$storefront" "$deploy_digest"
+fi
+
+# As root: the words are the arguments, checked again, and nothing else is read.
+check "$@"
+sha="$1" backend="$2" storefront="$3" deploy_digest="$4"
+deploy_image="ghcr.io/sugchh/artisankatha-deploy@$deploy_digest"
+# Docker signs in to the registry as deploy, whose token may only read packages (ADR 0147). Root's
+# Docker then follows deploy's settings, which deploy may change. It trusts deploy no further than
+# the server does already: deploy is in the docker group, which is as good as root. Narrow what
+# deploy may do, and this must change too.
+docker() { command docker --config /home/deploy/.docker "$@"; }
+
+printf '\n== %s\n' "The files of $sha, from its deploy image"
+docker pull --quiet "$deploy_image"
+# The image's files go into a fresh folder, which goes once the switch is over, whatever happened:
+# with this program until the switch starts, then with the switch's own service.
+files="$(mktemp -d /tmp/artisankatha-release.XXXXXX)" container=""
+trap 'rm -rf "$files"; [ -z "$container" ] || docker rm --force "$container" >/dev/null || true' EXIT
+# An image from scratch has no command, and its container never starts: the word only lets Docker
+# make one to copy from.
+container="$(docker create "$deploy_image" none)"
+docker cp --quiet "$container:/deploy/." "$files"
+docker rm "$container" >/dev/null
+container=""
+
+# The switch runs as a service of its own, with nothing on its input, and its lines go to the
+# journal. This program only follows them, so a run on GitHub that is cancelled, times out or loses
+# its connection stops the following, never the switch: a switch that wrote to the connection would
+# die at its next line, maybe halfway, with the new commit's files in place and nothing gone back.
+# The unit is named after the folder, so a deploy that comes while a switch runs starts its own,
+# which waits for the first: switch.sh lets one switch run at a time.
+unit="artisankatha-switch-${files##*.}" follow="$(mktemp -d /tmp/artisankatha-follow.XXXXXX)"
+systemd-run --wait --collect --quiet --unit="$unit" --property=SyslogIdentifier=artisankatha-release \
+  --property=ExecStopPost="/bin/rm -rf $files" --setenv=PATH="$PATH" --setenv=LC_ALL=C \
+  /bin/bash "$files/switch.sh" "$sha" "$backend" "$storefront" &
+switch=$!
+trap 'rm -rf "$follow"' EXIT
+# The switch's own lines, from its start: none it keeps in the journal alone, which switch.sh writes
+# under another name, since a run's log on GitHub is public.
+lines() {
+  journalctl --quiet --no-pager --output=cat --cursor-file="$follow/cursor" \
+    _SYSTEMD_UNIT="$unit.service" SYSLOG_IDENTIFIER=artisankatha-release
+}
+while kill -0 "$switch" 2>/dev/null; do
+  lines
+  sleep 1
+done
+status=0
+wait "$switch" || status=$?
+journalctl --sync
+lines
+# Its exit status is the switch script's. systemd-run gives 255 for a switch a signal ended, and the
+# run reads 255 as ssh's own.
+[ "$status" != 255 ] || status=1
+exit "$status"
