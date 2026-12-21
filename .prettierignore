@@ -9,5 +9,13 @@ apps/storefront/content/
 .claude/skills/building-admin-dashboard-customizations/
 .claude/skills/building-storefronts/
 .claude/skills/building-with-medusa/
+.claude/skills/code-review/
+.claude/skills/codebase-design/
+.claude/skills/implement/
+.claude/skills/implement-spec/
+.claude/skills/pr/
+.claude/skills/retro/
 .claude/skills/shadcn/
+.claude/skills/tdd/
 .claude/skills/vercel-react-best-practices/
+.claude/skills/writing-for-agents/
