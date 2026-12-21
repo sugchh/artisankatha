@@ -2,7 +2,7 @@
 
 One Ubuntu 26.04 server runs the store (ADR 0147). This folder sets it up: `etc/` holds its settings, each file at the path it has on the server, `setup.sh` puts them there with everything else the store needs, and `check.sh` says whether the server still is as this folder has it. `check.sh` changes nothing, so run it at any time. `setup.sh` is safe to run again, but it installs every waiting update first, and one to Docker stops the store for about a minute.
 
-You log in as `ops`, with your key, and `sudo` asks for its password. `deploy` runs the store, in `/srv/artisankatha/production`. No key logs in as `deploy`, since whoever can use Docker can do anything on the server. Root can't log in over SSH.
+You log in as `ops`, with your key, and `sudo` asks for its password. `deploy` runs the store, in `/srv/artisankatha/production`. No key logs in as `deploy`, since whoever can use Docker can do anything on the server. Root can't log in over SSH. GitHub logs in as `release`, with a key that runs one program and nothing else: `/usr/local/sbin/artisankatha-release`, from `usr/` here, which takes a commit and its three images' digests and deploys that release (ADR 0153).
 
 ## After a change in this folder
 
@@ -14,7 +14,7 @@ ssh -t artisankatha sudo bash host/setup.sh
 ssh -t artisankatha sudo bash host/check.sh
 ```
 
-A file you delete here stays on the server: delete it there too.
+A file you delete here stays on the server: delete it there too. No deploy changes these files, so a change to `release`'s program or its line of `sudo` reaches the server only this way. A run without `--release` keeps the key `release` has.
 
 ## A new server
 
@@ -40,7 +40,7 @@ Host artisankatha
    ssh -t root@artisankatha passwd ops
    ```
 
-3. Run the three commands of "After a change in this folder". That run comes from `ops`, so it closes root's login and password logins. `check.sh` still fails the rules of the registry's sign-in and of the Tunnel, which steps 4 and 5 put right, and the rules under "The store", which wait for the first deploy.
+3. Run the three commands of "After a change in this folder". That run comes from `ops`, so it closes root's login and password logins. `check.sh` still fails the rules of the registry's sign-in, of the Tunnel and of `release`'s key, which steps 4 to 6 put right, and the rules under "The store", which wait for the first deploy.
 
 4. Make the Tunnel. On the server, after `sudo -i`:
 
@@ -64,11 +64,56 @@ Host artisankatha
    ssh -t artisankatha sudo -iu deploy docker login ghcr.io -u sugchh
    ```
 
-6. Restart the server, then run `check.sh`: every rule says ok but the ones under "The store", which wait for the first deploy ([../README.md](../README.md)).
+6. Give GitHub its way in, as below. A new server has a new address and host key, and gets a new key for `release` too.
+
+7. Restart the server, then run `check.sh`: every rule says ok but the ones under "The store", which wait for the first deploy ([../README.md](../README.md)).
+
+## GitHub's way in
+
+GitHub deploys a release by logging in as `release`, with a key that only the release's run holds. The repository holds three secrets for it, and nothing of the store's.
+
+1. Make `release`'s key on your Mac. GitHub can't type a passphrase, so it has none:
+
+   ```sh
+   ssh-keygen -t ed25519 -N '' -C release -f ~/.ssh/artisankatha-release
+   ```
+
+2. Give the server its public half, then check the server:
+
+   ```sh
+   scp -r deploy/host ~/.ssh/artisankatha-release.pub artisankatha:
+   ssh -t artisankatha sudo bash host/setup.sh --release artisankatha-release.pub
+   ssh -t artisankatha sudo bash host/check.sh
+   ```
+
+   The four rules for `release` say ok, and "SSH lets in ops and release alone".
+
+3. Read the server's host keys on the server itself, as `ops`, through the login whose fingerprint you checked in step 1 of "A new server". Never take them from `ssh-keyscan`, which believes whatever machine answers:
+
+   ```sh
+   ssh artisankatha 'cat /etc/ssh/ssh_host_*_key.pub'
+   ```
+
+4. On GitHub, under the repository's Settings › Secrets and variables › Actions, add three repository secrets:
+   - `RELEASE_SSH_KEY`: the whole of the file `~/.ssh/artisankatha-release`, its first and last lines too.
+   - `SERVER_ADDRESS`: the server's address, the `HostName` in your `~/.ssh/config`. SSH reaches it on port 22.
+   - `SERVER_HOST_KEY`: the lines step 3 printed, as they are, with no address in front.
+
+   Then delete the private half from your Mac: `rm ~/.ssh/artisankatha-release`.
+
+5. Give the repository the store's packages. On GitHub, in the settings of each package, `artisankatha-backend`, `artisankatha-storefront` and `artisankatha-deploy`, under Manage Actions access, add this repository with the Admin role: the release pushes each image, and deletes the ones past the newest 30 releases. Without it, the first push gets a 403. Keep each package private. The deploy image's package appears with the first release, and may start public: the run then stops before the tag, and says so. Make it private, give it the repository, and re-run the run's failed jobs.
+
+6. Under the repository's Settings › Actions › General, turn on "Require actions to be pinned to a full-length commit SHA".
+
+Once a second release from GitHub has gone from merge to `All good` with no help, revoke the token your Mac pushed images with, the one that may write packages, under your GitHub account's Settings › Developer settings. Then `docker logout ghcr.io` on your Mac, which builds its own images and pulls none of the store's. Until then, keep it, in case the first releases fail.
 
 ## A new key for ops
 
 Add the new public key as a second line of `/home/ops/.ssh/authorized_keys`, log in with it, then delete the old line. `setup.sh` takes a key only while root can still log in, so it never replaces the one way in.
+
+## A new key for release
+
+Make a new pair as in step 1 of "GitHub's way in", and give the server its public half as in step 2: `setup.sh --release` puts it in the old one's place. Then put its private half into `RELEASE_SSH_KEY`, and delete it from your Mac.
 
 ## When something is wrong
 

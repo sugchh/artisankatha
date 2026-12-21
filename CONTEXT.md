@@ -345,7 +345,7 @@ A parcel the courier brings back to the store undelivered, for example after a r
 _Avoid_: RTO in customer copy, failed delivery
 
 **Image**:
-One app packed with everything it needs to run, built from one commit by its Dockerfile: the backend's (`ghcr.io/sugchh/artisankatha-backend:<sha>`), the same everywhere, and the storefront's, built for one set of public values. A container is an image running (ADR 0146).
+One app packed with everything it needs to run, built from one commit by its Dockerfile: the backend's, and the storefront's for one set of public values. A release builds both for the server (`ghcr.io/sugchh/artisankatha-backend:<sha>`), and the server pulls each by its digest. The Mac builds its own of each (`artisankatha-backend:mac-<sha>`), and pulls and pushes neither. A container is an image running (ADRs 0146 and 0153).
 _Avoid_: Build (that is `next build` or `medusa build` inside it), container when the file is meant
 
 **Edge**:
@@ -373,7 +373,7 @@ The store's whole database as it was at one moment, in one file, encrypted so th
 _Avoid_: Export, which is a file Admin makes; snapshot, which is the host's copy of the whole server
 
 **Backup**:
-One run of `deploy/backup/backup.sh`: a dump with both providers, Cloudflare R2 and Amazon S3 in Mumbai, and a copy of every new photograph in Mumbai. The server makes one every night and before each deploy (ADR 0149).
+One run of `deploy/backup/backup.sh`: a dump with both providers, Cloudflare R2 and Amazon S3 in Mumbai, and a copy of every new photograph in Mumbai. The server makes one every night, and before it deploys a commit that has never run healthy there (ADRs 0149 and 0153).
 _Avoid_: Dump, when the photographs are meant too
 
 **Restore**:
