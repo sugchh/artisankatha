@@ -250,10 +250,11 @@ test("settings.sh refuses a value that would make Compose read the file wrong", 
 /**
  * Runs switch.sh in a stand-in for the server's folder, as deploy would. `docker` is the lines its
  * stand-in runs, "$*" being what it was asked, and `backup` the lines of the backup's. `run` takes
- * a SHA, then a release's two digests, or a second word, "dump", for a commit that came from the
- * Mac, as root gives it.
+ * a SHA, then a release's two digests, or a second word, "dump", which asks for a whole backup
+ * before a commit new to the server, as root gives it. With `terminal: false` it runs as root runs
+ * it when nobody is at a terminal, and the server's journal is the file `journal`.
  */
-function switchTo(t, { set = {}, docker = "", backup = "" }) {
+function switchTo(t, { set = {}, docker = "", backup = "", terminal = true }) {
   const store = folder(t)
   settings(store, [], ALL_ANSWERS)
   for (const [name, value] of Object.entries(set)) settings(store, [name, value])
@@ -265,10 +266,11 @@ function switchTo(t, { set = {}, docker = "", backup = "" }) {
   const bin = path.join(store, "bin")
   // A one-shot that kept the terminal's input would take the operator's next answer.
   standIn(bin, "docker", `case "$*" in *" run "*) [ -z "$(cat)" ] || exit 9 ;; esac\n${docker}`)
+  standIn(bin, "systemd-cat", `cat >>"${store}/journal"`)
   const run = (...words) =>
     spawnSync("bash", [script, ...words], {
       input: "not for a container\n",
-      env: shell({ PATH: `${bin}:${process.env.PATH}` }),
+      env: shell({ PATH: `${bin}:${process.env.PATH}`, ...(terminal ? {} : { NO_TERMINAL: "1" }) }),
       encoding: "utf8",
     })
   /** What docker was asked, in order, each call by the words that name it. */
@@ -399,29 +401,65 @@ test("a commit with no digests kept, as the Mac's deploy command left it, runs b
 const HAS_DATABASE =
   'case "$*" in "volume ls "*) echo artisankatha-production_postgres-data ;; esac'
 
-test("a commit from the Mac gets a whole backup before anything changes", (t) => {
-  const { run, ran } = switchTo(t, { set: RUNNING, docker: HAS_DATABASE })
-  assert.equal(run(NEW, "dump").status, 0)
-  assert.deepEqual(ran().slice(0, 2), ["back up", "prune"])
-  // Root's half runs on the server alone: the word goes on only for files that came from the Mac.
-  const script = read("switch.sh")
-  assert.match(script, /if \[ "\$here" != "\$STORE" \]; then\n(?: {4}.*\n)* {4}dump=dump\n {2}fi\n/)
-  assert.match(script, /bash "\$STORE\/switch\.sh" "\$sha" \$dump\n/)
+test("a commit that never ran healthy here gets a whole backup before anything changes, and again when a stopped deploy is tried again", (t) => {
+  const { run, ran } = switchTo(t, {
+    set: RUNNING,
+    docker: `${HAS_DATABASE}\ncase "$*" in *"-T migrate") exit 1 ;; esac`,
+  })
+  assert.notEqual(run(NEW, "dump").status, 0)
+  assert.deepEqual(ran(), ["back up", "prune", "pull", "check Caddy's rules", "migrate"])
+  // Its files are on the server now, and it has still never run healthy.
+  assert.notEqual(run(NEW, "dump").status, 0)
+  assert.equal(ran().filter((part) => part === "back up").length, 2)
 })
 
-test("with no whole backup nothing changes, and the way round it is said", (t) => {
+test("root's half, which runs on the server alone, asks for the backup unless told no-backup, and says when nobody is at a terminal", () => {
+  const root = read("switch.sh").match(/^if \[ "\$\(id -u\)" = 0 \]; then\n([\s\S]*?)^fi$/m)[1]
+  // On every switch, whether or not the commit's files came from outside.
+  assert.match(root, /^ {2}dump=dump\n {2}\[ "\$\{2:-\}" != no-backup \] \|\| dump=""$/m)
+  assert.match(root, /^ {2}\[ -t 0 \] \|\| no_terminal=1$/m)
+  assert.match(root, / NO_TERMINAL="\$no_terminal" /)
+  assert.match(root, /bash "\$STORE\/switch\.sh" "\$sha" \$dump$/m)
+})
+
+test("a backup that fails changes nothing, and the command that deploys an urgent fix without one is said", (t) => {
   const { store, run, ran } = switchTo(t, { set: RUNNING, docker: HAS_DATABASE, backup: "exit 1" })
+  const env = () => readFileSync(path.join(store, ".env"))
+  const before = env()
   const stopped = run(NEW, "dump")
   assert.notEqual(stopped.status, 0)
-  assert.match(stopped.stderr, new RegExp(`without one: sudo bash \\S+/switch\\.sh ${NEW}`))
+  assert.match(
+    stopped.stderr,
+    new RegExp(`without one: sudo bash \\S+/switch\\.sh ${NEW} no-backup\\n`)
+  )
   assert.deepEqual(ran(), ["back up"])
-  assert.equal(envOf(store).IMAGE_TAG, OLD)
+  assert.deepEqual(env(), before)
+  // Given no-backup, root leaves the word dump out, and the commit is deployed with no backup.
+  assert.equal(run(NEW).status, 0)
+  assert.equal(ran().filter((part) => part === "back up").length, 1)
 })
 
-test("going back takes no backup, so a broken store can always go back", (t) => {
-  const { run, ran } = switchTo(t, { set: RUNNING, docker: HAS_DATABASE, backup: "exit 1" })
-  assert.equal(run(NEW).status, 0)
-  assert.ok(!ran().includes("back up"))
+test("going back to a commit that ran takes no backup, so a broken store can always go back", (t) => {
+  // The backup fails while the file broken is there.
+  const { store, run, ran } = switchTo(t, {
+    set: RUNNING,
+    docker: HAS_DATABASE,
+    backup: "[ ! -e broken ] || exit 1",
+  })
+  const broken = path.join(store, "broken")
+  const backups = () => ran().filter((part) => part === "back up").length
+  // OLD came from the Mac's deploy command, which kept no record: the .env naming it is enough.
+  writeFileSync(broken, "")
+  assert.equal(run(OLD, "dump").status, 0)
+  assert.equal(backups(), 0)
+  rmSync(broken)
+  assert.equal(run(NEW, "dump").status, 0)
+  assert.equal(backups(), 1)
+  // Back to OLD, and forward to NEW again: each has run here.
+  writeFileSync(broken, "")
+  assert.equal(run(OLD, "dump").status, 0)
+  assert.equal(run(NEW, "dump").status, 0)
+  assert.equal(backups(), 1)
 })
 
 test("the first deploy has no database to back up", (t) => {
@@ -447,15 +485,93 @@ for (const [what, part, failing] of [
   })
 }
 
-test("a container that stays unhealthy is said, with the command that goes back", (t) => {
-  const { store, run } = switchTo(t, {
+/** Takes these settings out of the .env, as a later commit's new ones would be missing. */
+const without = (store, names) => {
+  const env = path.join(store, ".env")
+  const kept = readFileSync(env, "utf8")
+    .split("\n")
+    .filter((line) => !names.some((name) => line.startsWith(`${name}=`)))
+  writeFileSync(env, kept.join("\n"))
+}
+
+test("with no terminal, every setting only the operator has that the server lacks is named with the command that sets it, and nothing changes", (t) => {
+  const { store, run, calls } = switchTo(t, { set: RUNNING, docker: HAS_DATABASE, terminal: false })
+  const lacking = ["S3_ENDPOINT", "GOOGLE_CLIENT_ID"]
+  without(store, lacking)
+  const before = readFileSync(path.join(store, ".env"))
+  const stopped = run(NEW, "dump")
+  assert.notEqual(stopped.status, 0)
+  for (const name of lacking)
+    assert.match(stopped.stderr, new RegExp(`sudo -u deploy bash \\S+/settings\\.sh ${name}\\n`))
+  // No backup, no pull, no question: Docker is never asked anything.
+  assert.deepEqual(calls(), [])
+  assert.deepEqual(readFileSync(path.join(store, ".env")), before)
+})
+
+test("with no terminal, a failed step's log stays in the server's journal, and the output says how to read it", (t) => {
+  const { store, run, ran } = switchTo(t, {
     set: RUNNING,
-    docker: `case "$*" in *"--wait storefront"*) exit 1 ;; esac`,
+    docker: `case "$*" in *"-T migrate") echo "postgres://artisankatha:the-password@postgres refused"; exit 1 ;; esac`,
+    terminal: false,
+  })
+  const stopped = run(NEW, "dump")
+  assert.notEqual(stopped.status, 0)
+  assert.equal(ran().at(-1), "migrate")
+  assert.doesNotMatch(`${stopped.stdout}${stopped.stderr}`, /the-password/)
+  assert.match(readFileSync(path.join(store, "journal"), "utf8"), /the-password@postgres refused/)
+  assert.match(stopped.stderr, /sudo journalctl -t artisankatha-switch\b/)
+  assert.equal(envOf(store).IMAGE_TAG, OLD)
+})
+
+for (const [what, failing, container, before, kept] of [
+  [
+    "the storefront",
+    "--wait storefront",
+    "artisankatha-production-storefront-1",
+    OLD_RELEASE,
+    [OLD_RELEASE.BACKEND_DIGEST, OLD_RELEASE.STOREFRONT_DIGEST],
+  ],
+  ["the edge", "--no-deps caddy", "artisankatha-production-caddy-1", {}, undefined],
+]) {
+  const old = kept ? "a release, by its kept digests" : "from the Mac, by its tag"
+  test(`when ${what} isn't healthy, the commit before (${old}) starts again with its own files, and the switch fails, naming both commits and the container`, (t) => {
+    const { store, run, ran, calls } = switchTo(t, {
+      set: { ...RUNNING, ...before },
+      docker: `${PULLED(BACKEND, STOREFRONT)}
+        case "$*" in
+          *"${failing}") [ "$IMAGE_TAG" != ${NEW} ] || exit 1 ;;
+          *" ps "*) echo "artisankatha-production-backend-1 healthy"; echo "${container} unhealthy" ;;
+        esac`,
+    })
+    // OLD's own files, and its digests if its release gave them, where root keeps them.
+    const files = path.join(store, "commits", OLD)
+    mkdirSync(files, { recursive: true })
+    for (const file of ["compose.prod.yml", "Caddyfile"])
+      writeFileSync(path.join(files, file), `OLD's ${file}\n`)
+    if (kept) writeFileSync(path.join(files, "digests"), `${kept.join(" ")}\n`)
+    const stopped = run(NEW, BACKEND, STOREFRONT)
+    assert.notEqual(stopped.status, 0)
+    assert.match(stopped.stderr, new RegExp(`${container} isn't healthy on ${NEW}.* runs ${OLD}`))
+    assert.deepEqual(ran().slice(-2), ["start the shop", "start Caddy"])
+    for (const call of calls().slice(-2)) assert.ok(call.startsWith(images(OLD, kept)), call)
+    for (const file of ["compose.prod.yml", "Caddyfile"])
+      assert.equal(readFileSync(path.join(store, file), "utf8"), `OLD's ${file}\n`)
+    // The .env still names OLD, with its digests if it has any.
+    const env = envOf(store)
+    for (const [name, value] of Object.entries({ ...RUNNING, ...before }))
+      assert.equal(env[name], value, name)
+  })
+}
+
+test("on a first deploy a container that isn't healthy has nothing to go back to, and is said", (t) => {
+  const { run, ran } = switchTo(t, {
+    set: { MEDUSA_PUBLISHABLE_KEY: "pk_made_up" },
+    docker: `case "$*" in *"--wait storefront") exit 1 ;; esac`,
   })
   const stopped = run(NEW)
   assert.notEqual(stopped.status, 0)
-  assert.match(stopped.stderr, new RegExp(`switch\\.sh ${OLD}`))
-  assert.equal(envOf(store).IMAGE_TAG, OLD)
+  assert.match(stopped.stderr, /a container isn't healthy: docker compose ps names it/)
+  assert.equal(ran().filter((part) => part === "start the shop").length, 1)
 })
 
 test("the first deploy opens Admin alone until the warehouse is there, then the shop", (t) => {
