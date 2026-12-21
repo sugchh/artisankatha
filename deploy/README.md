@@ -183,7 +183,7 @@ On a new server, once it is set up ([host/README.md](host/README.md)):
    docker compose run --rm -T migrate npx --no-install medusa exec ./src/scripts/email-check.js -- <your email> </dev/null
    ```
 
-7. The first deploy takes no backup. Take one, then open it on your Mac ("Open a dump" above):
+7. Step 2's deploy takes no backup, since the store has no database yet. Step 5's takes one, before it sets the store up. Take one of the store as it is now, then open it on your Mac ("Open a dump" above):
 
    ```sh
    ssh -t artisankatha sudo systemctl start artisankatha-backup
