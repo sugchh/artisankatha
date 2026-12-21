@@ -1,6 +1,15 @@
 import assert from "node:assert/strict"
 import { execFileSync, spawnSync } from "node:child_process"
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
@@ -91,14 +100,18 @@ const callsIn = (bin) => {
 
 /**
  * A value with its expressions read from the context. A step's output it never wrote is empty, as on
- * GitHub, and any other expression the context lacks is refused.
+ * GitHub, and any other expression the context lacks is refused. `a || b` is the first of them that
+ * isn't empty, as GitHub reads it.
  */
 const resolve = (raw, context, steps = []) =>
   raw.replace(/\$\{\{\s*(.+?)\s*\}\}/g, (_, expression) => {
-    const [, step] = expression.match(/^steps\.([\w-]+)\.outputs\.[\w-]+$/) ?? []
-    if (steps.includes(step)) return context[expression] ?? ""
-    assert.ok(expression in context, `nothing gives ${expression}`)
-    return context[expression]
+    const values = expression.split(/\s*\|\|\s*/).map((operand) => {
+      const [, step] = operand.match(/^steps\.([\w-]+)\.outputs\.[\w-]+$/) ?? []
+      if (steps.includes(step)) return context[operand] ?? ""
+      assert.ok(operand in context, `nothing gives ${operand}`)
+      return context[operand]
+    })
+    return values.find((value) => value !== "") ?? ""
   })
 /** The outputs a step wrote to GITHUB_OUTPUT, in either of GitHub's two forms. */
 function outputsIn(text) {
@@ -526,6 +539,469 @@ test("the tag goes up only once the images are in, the very tag that was checked
   )
 })
 
+// The secrets the deploy job reads, as the repository holds them: the private half of release's key,
+// the server's address, and the server's own host key, as /etc/ssh/ssh_host_ed25519_key.pub has it.
+const ADDRESS = "203.0.113.7"
+const HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOnlyTheServerHoldsThisKey root@artisankatha"
+const SECRETS = {
+  "secrets.RELEASE_SSH_KEY": "the private half of release's key\non two lines",
+  "secrets.SERVER_ADDRESS": ADDRESS,
+  "secrets.SERVER_HOST_KEY": HOST_KEY,
+}
+/** What a release's run hands the deploy. The button's job was skipped, so its outputs are empty. */
+const RELEASED = {
+  "needs.tag.outputs.commit": BUILT,
+  "needs.images.outputs.backend-digest": DIGESTS.backend,
+  "needs.images.outputs.storefront-digest": DIGESTS.storefront,
+  "needs.images.outputs.deploy-digest": DIGESTS.deploy,
+  "needs.button.outputs.commit": "",
+  "needs.button.outputs.backend-digest": "",
+  "needs.button.outputs.storefront-digest": "",
+  "needs.button.outputs.deploy-digest": "",
+}
+/** What the button's run hands the deploy, for an earlier release. The release's jobs were skipped. */
+const EARLIER = "4".repeat(40)
+const EARLIER_DIGESTS = [
+  `sha256:${"1".repeat(64)}`,
+  `sha256:${"2".repeat(64)}`,
+  `sha256:${"3".repeat(64)}`,
+]
+const PRESSED = {
+  ...Object.fromEntries(Object.keys(RELEASED).map((name) => [name, ""])),
+  "needs.button.outputs.commit": EARLIER,
+  "needs.button.outputs.backend-digest": EARLIER_DIGESTS[0],
+  "needs.button.outputs.storefront-digest": EARLIER_DIGESTS[1],
+  "needs.button.outputs.deploy-digest": EARLIER_DIGESTS[2],
+}
+/**
+ * The deploy job, with an ssh that writes down each word it was given, keeps a copy of the key and
+ * the known hosts it was pointed at, and exits as the server would: 0 once the switch is done.
+ */
+function deploy(t, { context = {}, exit = 0 } = {}) {
+  const made = folder(t)
+  const bin = path.join(made, "bin")
+  standIn(
+    bin,
+    "ssh",
+    `printf '%s\\n' "$@" >"${bin}/words"
+for word; do
+  case "$last" in -i) cp -p "$word" "${bin}/key" ;; esac
+  case "$word" in UserKnownHostsFile=*) cp "\${word#*=}" "${bin}/known_hosts" ;; esac
+  last="$word"
+done
+exit ${exit}`
+  )
+  const all = { ...SECRETS, ...RELEASED, ...context }
+  const words = () => readFileSync(path.join(bin, "words"), "utf8").trimEnd().split("\n")
+  return { bin, words, ...runJob("deploy", { cwd: made, bin, context: all }) }
+}
+/** ssh's options, from the words before its destination, as [option, value] pairs. */
+function optionsOf(words) {
+  const options = []
+  for (let i = 0; i < words.length; i++)
+    options.push(["-F", "-i", "-o"].includes(words[i]) ? [words[i], words[++i]] : [words[i]])
+  return options
+}
+
+test("the deploy sends the release's commit and its three digests to the server as release, and nothing else", (t) => {
+  assert.equal(key("deploy", "needs"), "[images, tag, button]")
+  // The commit is the one the release's tag names, which the tag job hands on.
+  const checked = checkTag(t, "0.3.0")
+  assert.equal(pushTag(t, checked, "0.3.0").outputs.commit, checked.sha)
+
+  const sent = deploy(t)
+  assert.equal(sent.status, 0, sent.said)
+  assert.equal(callsIn(sent.bin).length, 1, "ssh runs once")
+  const words = sent.words()
+  assert.equal(words.at(-1), [BUILT, DIGESTS.backend, DIGESTS.storefront, DIGESTS.deploy].join(" "))
+  assert.equal(words.at(-2), `release@${ADDRESS}`)
+  // Its options are these alone: nothing on its input (-n), no settings file that could add to what
+  // it sends (-F none), the key, and four settings.
+  const options = optionsOf(words.slice(0, -2))
+  const said = Object.fromEntries(
+    options.filter(([option]) => option === "-o").map(([, value]) => value.split(/=(.*)/s))
+  )
+  const others = Object.fromEntries(options.filter(([option]) => option !== "-o"))
+  assert.deepEqual(Object.keys(others).sort(), ["-F", "-i", "-n"])
+  assert.equal(others["-F"], "none")
+  assert.deepEqual(Object.keys(said).sort(), [
+    "BatchMode",
+    "ServerAliveInterval",
+    "StrictHostKeyChecking",
+    "UserKnownHostsFile",
+  ])
+  // It never waits for an answer, and talks only to the server whose host key the repository holds.
+  assert.equal(said.BatchMode, "yes")
+  assert.equal(said.StrictHostKeyChecking, "yes")
+  assert.equal(readFileSync(path.join(sent.bin, "known_hosts"), "utf8"), `${ADDRESS} ${HOST_KEY}\n`)
+  // The key, in a file only the runner's user can read.
+  assert.equal(
+    readFileSync(path.join(sent.bin, "key"), "utf8"),
+    `${SECRETS["secrets.RELEASE_SSH_KEY"]}\n`
+  )
+  assert.equal(statSync(path.join(sent.bin, "key")).mode & 0o777, 0o600)
+  // A deploy can be quiet for minutes. ssh asks the server for an answer after each quiet while, so
+  // no network on the way drops the connection.
+  assert.ok(Number(said.ServerAliveInterval) > 0 && Number(said.ServerAliveInterval) <= 60)
+  assert.deepEqual(sent.outputs, { commit: BUILT })
+
+  // The button's run sends the release it read.
+  const pressed = deploy(t, { context: PRESSED })
+  assert.equal(pressed.status, 0, pressed.said)
+  assert.equal(pressed.words().at(-1), [EARLIER, ...EARLIER_DIGESTS].join(" "))
+  assert.deepEqual(pressed.outputs, { commit: EARLIER })
+})
+
+test("a deploy that can't reach the server, or that the server stops, fails the run and says why", (t) => {
+  // A secret the repository lacks is empty. Each one lacking is named, and nothing is sent.
+  const lacking = deploy(t, {
+    context: { "secrets.RELEASE_SSH_KEY": "", "secrets.SERVER_HOST_KEY": "" },
+  })
+  assert.notEqual(lacking.status, 0)
+  assert.deepEqual(callsIn(lacking.bin), [])
+  const [error, ...more] = lacking.said.match(/^::error::.*$/gm)
+  assert.deepEqual(more, [])
+  assert.match(error, /RELEASE_SSH_KEY\b.*SERVER_HOST_KEY\b/)
+  assert.doesNotMatch(error, /SERVER_ADDRESS/)
+
+  // ssh's own failure: no answer, a key the server refuses, or a host key that isn't the server's.
+  const unreached = deploy(t, { exit: 255 })
+  assert.notEqual(unreached.status, 0)
+  assert.match(unreached.said, /^::error::.*SERVER_ADDRESS.*SERVER_HOST_KEY.*RELEASE_SSH_KEY.*$/m)
+  assert.deepEqual(unreached.outputs, {})
+
+  // The server's own refusal, which it explains above: a setting it lacks, or a container that
+  // wasn't healthy, so it went back.
+  const stopped = deploy(t, { exit: 1 })
+  assert.notEqual(stopped.status, 0)
+  assert.match(stopped.said, new RegExp(`^::error::.*doesn't run ${BUILT}.*button`, "m"))
+  assert.deepEqual(stopped.outputs, {})
+})
+
+// The key can switch the store to any release in the registry. Somebody else's code never runs
+// beside it, and no other job can read it.
+test("only the deploy job holds the key, and it runs no action, checks nothing out, has no permissions and reads exactly three secrets", () => {
+  const deploying = jobs.get("deploy")
+  assert.equal(key("deploy", "permissions"), "{}")
+  assert.doesNotMatch(deploying, /\buses:|checkout/)
+  const secretsOf = (id) => [...new Set(jobs.get(id).match(/\bsecrets\.\w+/g))].sort()
+  assert.deepEqual(secretsOf("deploy"), [
+    "secrets.RELEASE_SSH_KEY",
+    "secrets.SERVER_ADDRESS",
+    "secrets.SERVER_HOST_KEY",
+  ])
+  for (const id of jobs.keys())
+    if (id !== "deploy") assert.doesNotMatch(jobs.get(id), /RELEASE_SSH_KEY|SERVER_HOST_KEY/, id)
+  // The release's run deploys once its tag and GitHub release are made, the button's once it has
+  // read the release, and neither once the run is cancelled.
+  assert.equal(
+    key("deploy", "if"),
+    "${{ !cancelled() && (needs.tag.result == 'success' || needs.button.result == 'success') }}"
+  )
+})
+
+/**
+ * The outside check's job, in a checkout whose deploy/live.mjs only writes down the server's address
+ * it was given, and then passes, or fails as the live store would with one rule failing.
+ */
+function readLive(t, { fails = false } = {}) {
+  const made = folder(t)
+  const bin = path.join(made, "bin")
+  mkdirSync(bin)
+  mkdirSync(path.join(made, "deploy"))
+  writeFileSync(
+    path.join(made, "deploy/live.mjs"),
+    `import { appendFileSync } from "node:fs"
+appendFileSync(${JSON.stringify(path.join(bin, "calls.txt"))}, \`live.mjs \${process.env.SERVER_ADDRESS ?? "unset"}\\n\`)
+console.log(${JSON.stringify(fails ? "FAIL  it answers its health check: the status is 502, not 200\n1 failed" : "All good")})
+process.exitCode = ${fails ? 1 : 0}
+`
+  )
+  const context = { "secrets.SERVER_ADDRESS": ADDRESS }
+  return { bin, ...runJob("live", { cwd: made, bin, context }) }
+}
+
+test("the live store is read from outside in a later job without the key, and when it fails the run fails and nothing goes back", (t) => {
+  assert.equal(key("live", "needs"), "deploy")
+  assert.equal(key("live", "if"), "${{ !cancelled() && needs.deploy.result == 'success' }}")
+  // The check of the commit the server now runs, so going back reads the store as that release made it.
+  assert.match(jobs.get("live"), /^ {10}ref: \$\{\{ needs\.deploy\.outputs\.commit \}\}$/m)
+  // The server's address, for the check of its ports, and no other secret.
+  assert.deepEqual(
+    [...new Set(jobs.get("live").match(/\bsecrets\.\w+/g))],
+    ["secrets.SERVER_ADDRESS"]
+  )
+  assert.doesNotMatch(jobs.get("live"), /\bssh\b/)
+
+  const read = readLive(t)
+  assert.equal(read.status, 0, read.said)
+  assert.deepEqual(callsIn(read.bin), [`live.mjs ${ADDRESS}`])
+  assert.match(read.said, /^All good$/m)
+
+  // A fault at Cloudflare would fail it as surely as the release: the new version keeps running, the
+  // run fails, and GitHub emails the owner, who decides with the button.
+  const failed = readLive(t, { fails: true })
+  assert.notEqual(failed.status, 0)
+  assert.match(failed.said, /^FAIL {2}it answers its health check/m)
+  assert.match(failed.said, /^::error::.*button/m)
+  // No job comes after it.
+  for (const id of jobs.keys()) assert.doesNotMatch(key(id, "needs") ?? "", /\blive\b/, id)
+})
+
+// What GitHub holds, by tag: its ref's type and object, the commit an annotated tag names, and how
+// main compares to that commit. v0.3.0 is a release of main.
+const TAG_OBJECT = "7".repeat(40)
+const OFF_MAIN = "9".repeat(40)
+const GITHUB_TAGS = {
+  "v0.3.0": { ref: `tag ${TAG_OBJECT}`, object: TAG_OBJECT, commit: EARLIER, main: "ahead" },
+  // A tag made with plain git tag, which names the commit itself.
+  "v0.2.1": { ref: `commit ${EARLIER}` },
+  // An annotated tag of a commit main doesn't contain, as on a branch.
+  "v0.2.2": {
+    ref: `tag ${"8".repeat(40)}`,
+    object: "8".repeat(40),
+    commit: OFF_MAIN,
+    main: "diverged",
+  },
+}
+/** The registry's three images of v0.3.0, by their digests. */
+const V030 = {
+  backend: EARLIER_DIGESTS[0],
+  storefront: EARLIER_DIGESTS[1],
+  deploy: EARLIER_DIGESTS[2],
+}
+/**
+ * The button's job, pressed with the tag typed. gh answers as GitHub does with the tags it holds,
+ * and Not Found for any other, and docker as the registry does with v0.3.0's images.
+ */
+function press(t, typed, { registry = V030 } = {}) {
+  const made = folder(t)
+  const bin = path.join(made, "bin")
+  const api = "repos/{owner}/{repo}"
+  standIn(
+    bin,
+    "gh",
+    `case "$2" in
+${Object.entries(GITHUB_TAGS)
+  .flatMap(([tag, { ref, object, commit, main }]) => [
+    `  "${api}/git/ref/tags/${tag}") echo "${ref}" ;;`,
+    ...(object ? [`  "${api}/git/tags/${object}") echo "${commit}" ;;`] : []),
+    ...(commit ? [`  "${api}/compare/${commit}...main") echo "${main}" ;;`] : []),
+  ])
+  .join("\n")}
+  *) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+esac`
+  )
+  standIn(
+    bin,
+    "docker",
+    `case "$*" in
+  login*) cat >"${bin}/login" ;;
+${Object.entries(registry)
+  .map(
+    ([name, digest]) =>
+      `  "buildx imagetools inspect ghcr.io/sugchh/artisankatha-${name}:v0.3.0 "*) echo "${digest}" ;;`
+  )
+  .join("\n")}
+  "buildx imagetools inspect "*) echo "ERROR: not found" >&2; exit 1 ;;
+esac`
+  )
+  const context = { "inputs.tag": typed }
+  return { made, bin, ...runJob("button", { cwd: made, bin, context }) }
+}
+
+test("the button takes a release's tag, and refuses one that isn't an annotated vMAJOR.MINOR.PATCH on main", (t) => {
+  assert.match(
+    workflow,
+    /^ {2}workflow_dispatch:\n {4}inputs:\n {6}tag:\n(?: {8}.*\n)* {8}required: true\n/m
+  )
+  // A push runs the release's jobs, and the button runs its own.
+  assert.equal(key("question", "if"), "github.event_name == 'push'")
+  assert.equal(key("button", "if"), "github.event_name == 'workflow_dispatch'")
+
+  const pressed = press(t, "v0.3.0")
+  assert.equal(pressed.status, 0, pressed.said)
+  assert.equal(pressed.outputs.commit, EARLIER)
+
+  // What is typed reaches the job through env alone, and no command is given it until it has the
+  // form of a release's tag. A refusal doesn't repeat it, so none of it runs or reaches the page.
+  assert.equal(workflow.match(/inputs\.tag/g).length, 1)
+  assert.equal(key("button", "env"), undefined)
+  assert.equal(mapping(jobs.get("button"), "env", 4).TAG, "${{ inputs.tag }}")
+  for (const typed of [
+    "",
+    "main",
+    "0.3.0",
+    "v0.3",
+    "v0.3.0.1",
+    "v03.0.0",
+    "v0.3.0-rc",
+    " v0.3.0",
+    "v0.3.0 ",
+    "v0.3.0\nv0.2.0",
+    "-v0.3.0",
+    "*",
+    "v0.3.0 $(touch hacked)",
+    "$(touch hacked)",
+    "`touch hacked`",
+    "v0.3.0;touch hacked",
+    "v0.3.0\n::warning::hacked",
+    EARLIER,
+  ]) {
+    const refused = press(t, typed)
+    assert.notEqual(refused.status, 0, JSON.stringify(typed))
+    assert.match(refused.said, /^::error::.*vMAJOR\.MINOR\.PATCH/m)
+    assert.doesNotMatch(refused.said, /hacked/)
+    assert.deepEqual(callsIn(refused.bin), [], JSON.stringify(typed))
+    assert.deepEqual(refused.outputs, {})
+    assert.ok(!existsSync(path.join(refused.made, "hacked")), JSON.stringify(typed))
+  }
+
+  // A tag GitHub lacks, a lightweight tag, and an annotated tag off main: each is named, and the
+  // registry isn't asked.
+  for (const [typed, why] of [
+    ["v0.4.0", /v0\.4\.0/],
+    ["v0.2.1", /v0\.2\.1 .*lightweight/],
+    ["v0.2.2", new RegExp(`v0\\.2\\.2 .*${OFF_MAIN}.*main`)],
+  ]) {
+    const refused = press(t, typed)
+    assert.notEqual(refused.status, 0, typed)
+    assert.match(refused.said.match(/^::error::.*$/m)?.[0] ?? "", why)
+    assert.ok(
+      callsIn(refused.bin).every((call) => !call.startsWith("docker ")),
+      typed
+    )
+    assert.deepEqual(refused.outputs, {})
+  }
+})
+
+test("the button builds nothing: it reads the release's three digests from the registry, and refuses a release whose images it lacks", (t) => {
+  const pressed = press(t, "v0.3.0")
+  assert.equal(pressed.status, 0, pressed.said)
+  assert.deepEqual(pressed.outputs, {
+    commit: EARLIER,
+    "backend-digest": V030.backend,
+    "storefront-digest": V030.storefront,
+    "deploy-digest": V030.deploy,
+  })
+  // Docker signs in with the run's token on stdin, and only reads the registry, by the tag.
+  const docker = callsIn(pressed.bin).filter((call) => call.startsWith("docker "))
+  assert.deepEqual(docker, [
+    "docker login ghcr.io --username sugchh --password-stdin",
+    ...["backend", "storefront", "deploy"].map(
+      (name) =>
+        `docker buildx imagetools inspect ghcr.io/sugchh/artisankatha-${name}:v0.3.0 --format {{.Manifest.Digest}}`
+    ),
+  ])
+  assert.equal(readFileSync(path.join(pressed.bin, "login"), "utf8").trim(), TOKEN)
+  // The same deploy follows, and the outside check after it.
+  assert.match(key("deploy", "needs"), /\bbutton\b/)
+
+  // The tidying keeps each package's newest 30 releases, so an older one's images are gone. Each
+  // image the registry lacks is named, and nothing is handed on.
+  const gone = press(t, "v0.3.0", { registry: { backend: V030.backend } })
+  assert.notEqual(gone.status, 0)
+  const errors = gone.said.match(/^::error::.*$/gm)
+  assert.equal(errors.length, 1, gone.said)
+  assert.match(errors[0], /artisankatha-storefront\b.*artisankatha-deploy\b/)
+  assert.doesNotMatch(errors[0], /artisankatha-backend/)
+  assert.deepEqual(gone.outputs, {})
+})
+
+// GitHub keeps one waiting run in a group, whatever started it.
+test("the button and the releases wait in the same line", () => {
+  assert.match(workflow, /^on:\n {2}push:\n(?: {4}.*\n| *#.*\n)* {2}workflow_dispatch:\n/m)
+  assert.deepEqual(mapping(workflow, "concurrency", 0).group, "release")
+  assert.equal(workflow.match(/^\s*concurrency:/gm).length, 1)
+})
+
+/** A package's versions as GitHub lists them: each one's id, then its tags. */
+const versions = (id, ...tags) => [id, ...tags].join(" ")
+/** Releases, one version each, tagged with a commit and its release: ids from `id`, v1.0.<from>… */
+const releases = (id, from, count) =>
+  Array.from({ length: count }, (_, i) =>
+    versions(id + i, (id + i).toString(16).padStart(40, "0"), `v1.0.${from + i}`)
+  )
+/**
+ * The tidying job, with a gh that lists each package's versions as given and writes down each
+ * version it is asked to delete.
+ */
+function tidy(t, packages) {
+  const made = folder(t)
+  const bin = path.join(made, "bin")
+  const list = "api --paginate users/sugchh/packages/container/artisankatha-"
+  standIn(
+    bin,
+    "gh",
+    `case "$*" in
+${Object.entries(packages)
+  .map(
+    ([name, lines]) => `  "${list}${name}/versions"*) cat <<'END'\n${lines.join("\n")}\nEND\n  ;;`
+  )
+  .join("\n")}
+  "api --method DELETE "*) ;;
+  *) exit 1 ;;
+esac`
+  )
+  return { bin, ...runJob("tidy", { cwd: made, bin }) }
+}
+
+test("after the deploy, a job that reads no secret keeps each package's newest 30 releases, and deletes only versions with a release's tag", (t) => {
+  assert.equal(key("tidy", "needs"), "[tag, deploy]")
+  // A release's run, whatever the deploy did. The button's run pushes no image.
+  assert.equal(key("tidy", "if"), "${{ !cancelled() && needs.tag.result == 'success' }}")
+  assert.doesNotMatch(jobs.get("tidy"), /\bsecrets\b|\buses:/)
+
+  const tidied = tidy(t, {
+    // 35 releases, listed in no order, and two versions without a release's tag: one untagged, and
+    // one that deploy.sh pushed under its commit alone, which the server may still run.
+    backend: [
+      versions(1),
+      versions(2, "a".repeat(40)),
+      ...releases(100, 0, 35).reverse().slice(10),
+      ...releases(100, 0, 35).reverse().slice(0, 10),
+    ],
+    storefront: releases(200, 0, 3),
+    // 31 releases, one image of which two releases share: it is as new as the newer of them.
+    deploy: [versions(299, "v1.0.31", "v1.0.0"), ...releases(301, 1, 30)],
+  })
+  assert.equal(tidied.status, 0, tidied.said)
+  const calls = callsIn(tidied.bin)
+  // GitHub lists 30 versions a page, as many as are kept, so every page is read.
+  for (const name of ["backend", "storefront", "deploy"])
+    assert.ok(
+      calls.some((call) =>
+        call.startsWith(
+          `gh api --paginate users/sugchh/packages/container/artisankatha-${name}/versions`
+        )
+      ),
+      name
+    )
+  const deleted = calls
+    .filter((call) => call.startsWith("gh api --method DELETE "))
+    .map((call) =>
+      call
+        .match(/artisankatha-([\w-]+)\/versions\/(\d+)\b/)
+        .slice(1)
+        .join(" ")
+    )
+  // The oldest five by version, v1.0.0 to v1.0.4, and not by the order of their digits.
+  assert.deepEqual(deleted.sort(), [
+    "backend 100",
+    "backend 101",
+    "backend 102",
+    "backend 103",
+    "backend 104",
+    "deploy 301",
+  ])
+  assert.match(tidied.said, /artisankatha-backend.*v1\.0\.0\b/)
+
+  // A list GitHub refuses, as before the repository has the package's Admin role, stops the job.
+  const refused = tidy(t, { backend: [], storefront: [] })
+  assert.notEqual(refused.status, 0)
+  assert.match(refused.said, /^::error::.*artisankatha-deploy.*Admin/m)
+})
+
 // A job asks for no more than it uses: GitHub gives a job that names its permissions nothing else.
 test("the workflow's token only reads by default, and each job asks for what it uses", () => {
   assert.deepEqual(mapping(workflow, "permissions", 0), { contents: "read" })
@@ -536,10 +1012,21 @@ test("the workflow's token only reads by default, and each job asks for what it 
     question: { contents: "read" },
     // The tag check reads each commit's pull request and that pull request's check.
     "tag-check": { contents: "read", "pull-requests": "read", checks: "read" },
-    // Only the image job writes packages, and only the tag job writes the repository.
+    // Only the image and tidying jobs write packages, and only the tag job writes the repository.
     images: { contents: "read", packages: "write" },
     tag: { contents: "write" },
+    // The button reads the release's tag and its images.
+    button: { contents: "read", packages: "read" },
+    // The deploy's token may do nothing: its permissions are {}.
+    deploy: {},
+    live: { contents: "read" },
+    tidy: { packages: "write" },
   })
+  assert.deepEqual(
+    Object.keys(asked).filter((id) => asked[id].packages === "write"),
+    ["images", "tidy"]
+  )
+  assert.equal(key("deploy", "permissions"), "{}")
   // Every line that sets permissions, at any level and in any spelling, is one of those.
   assert.equal(workflow.match(/^\s*["']?permissions["']?\s*:/gm).length, jobs.size + 1)
 })

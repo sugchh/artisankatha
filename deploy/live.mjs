@@ -6,7 +6,8 @@ import net from "node:net"
 // node deploy/live.mjs
 // Reads the live store from outside, as a visitor's browser reaches it: through Cloudflare, the
 // Tunnel and Caddy (ADR 0148). It says ok or FAIL for each rule, changes nothing on the store, and
-// exits 1 if a rule fails. deploy.sh ends with it, and you may run it at any time.
+// exits 1 if a rule fails. deploy.sh ends with it, the release's run on GitHub ends with it, and you
+// may run it at any time.
 
 const SHOP = "artisankatha.com"
 const WWW = `www.${SHOP}`
@@ -69,8 +70,13 @@ function wantHeaders(answer, wanted) {
   for (const [name, value] of Object.entries(wanted)) want(answer.headers[name], value, name)
 }
 
-/** The address ssh reaches the server at, from your ~/.ssh/config, or undefined where it names none. */
+/**
+ * The server's address: SERVER_ADDRESS when it is given one, as the release's run on GitHub is, and
+ * otherwise the address ssh reaches artisankatha at from your ~/.ssh/config, or undefined where
+ * neither names one.
+ */
 function serverAddress() {
+  if (process.env.SERVER_ADDRESS) return process.env.SERVER_ADDRESS
   try {
     const config = execFileSync("ssh", ["-G", "artisankatha"], {
       encoding: "utf8",
@@ -240,7 +246,11 @@ for (const { part, answers } of asked) {
     console.log(problem ? `FAIL  ${says}: ${problem}` : `ok    ${says}`)
   }
 }
-if (!address) console.log("The server's ports weren't tried: ~/.ssh/config has no artisankatha")
+if (!address) {
+  console.log(
+    "The server's ports weren't tried: SERVER_ADDRESS is unset, and ~/.ssh/config has no artisankatha"
+  )
+}
 if (failed > 0) {
   console.log(`${failed} failed`)
   process.exitCode = 1
