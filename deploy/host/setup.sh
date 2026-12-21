@@ -117,9 +117,12 @@ if [ -n "$key" ]; then
 fi
 if [ -n "$release" ]; then
   # restrict shuts every door a key can open, and command= runs release's program whatever was sent.
+  # The line goes through a file of its own: Ubuntu 26.04's install can't replace a file from a pipe.
+  line="$(mktemp)"
+  trap 'rm -f "$line"' EXIT
+  printf '%s %s\n' 'restrict,command="/usr/local/sbin/artisankatha-release"' "$(cat "$release")" >"$line"
   install -d -m 700 -o release -g release /home/release/.ssh
-  printf '%s %s\n' 'restrict,command="/usr/local/sbin/artisankatha-release"' "$(cat "$release")" |
-    install -m 600 -o release -g release /dev/stdin /home/release/.ssh/authorized_keys
+  install -m 600 -o release -g release "$line" /home/release/.ssh/authorized_keys
 fi
 install -d -m 755 /srv/artisankatha
 install -d -m 750 -o deploy -g deploy /srv/artisankatha/production

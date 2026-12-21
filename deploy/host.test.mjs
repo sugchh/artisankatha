@@ -234,6 +234,65 @@ test("a run without --release keeps the key release has: setup.sh writes release
   assert.match(setup, /^key="" release=""$/m)
 })
 
+// Ubuntu 26.04's install is uutils' 0.10.0, which can't replace a file from a pipe: given /dev/stdin
+// and a file that is there, it says "No such file or directory", fails, and leaves the old file as
+// it was (uutils/coreutils#12407, seen with 0.10.0's own release). The stand-in answers the same.
+test("a new key for release replaces the one it has, through a file that is gone afterwards, as Ubuntu 26.04's install can", (t) => {
+  const made = mkdtempSync(path.join(tmpdir(), "setup-"))
+  t.after(() => rmSync(made, { recursive: true, force: true }))
+  const bin = path.join(made, "bin")
+  const temporary = path.join(made, "tmp")
+  mkdirSync(bin)
+  mkdirSync(temporary)
+  const install = `#!/bin/sh
+echo "install $*" >>"${bin}/calls"
+mode=755 to="" from=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+  -d) shift; exit 0 ;;
+  -m) mode="$2"; shift 2 ;;
+  -o | -g) shift 2 ;;
+  *) from="$to" to="$1"; shift ;;
+  esac
+done
+if [ ! -f "$from" ] && [ -e "$to" ]; then echo "install: No such file or directory" >&2; exit 1; fi
+cat "$from" >"$to.new" && chmod "$mode" "$to.new" && mv "$to.new" "$to"
+`
+  writeFileSync(path.join(bin, "install"), install, { mode: 0o755 })
+  // The block of setup.sh that writes release's key, with /home/ in this case's folder.
+  const [block] = [...read("setup.sh").matchAll(/^if \[ -n "\$release" \]; then\n[\s\S]*?^fi$/gm)]
+    .map(([text]) => text)
+    .filter((text) => text.includes("/home/release/.ssh/authorized_keys"))
+  assert.ok(block, "setup.sh has no block that writes release's key")
+  mkdirSync(path.join(made, "home/release/.ssh"), { recursive: true })
+  const keys = path.join(made, "home/release/.ssh/authorized_keys")
+  const forced = `restrict,command="${PROGRAM}"`
+  for (const key of [KEY, OTHER]) {
+    writeFileSync(path.join(made, "release.pub"), `${key}\n`)
+    const ran = spawnSync(
+      "bash",
+      [
+        "--noprofile",
+        "--norc",
+        "-euo",
+        "pipefail",
+        "-c",
+        `release=release.pub\n${block.replaceAll("/home/", `${made}/home/`)}`,
+      ],
+      {
+        cwd: made,
+        env: { PATH: `${bin}:/usr/bin:/bin`, HOME: made, TMPDIR: temporary },
+        encoding: "utf8",
+      }
+    )
+    assert.equal(ran.status, 0, ran.stderr)
+    assert.equal(readFileSync(keys, "utf8"), `${forced} ${key}\n`)
+    assert.deepEqual(readdirSync(temporary), [], "the key's line is left in a file")
+  }
+  const calls = readFileSync(path.join(bin, "calls"), "utf8").trim().split("\n")
+  assert.match(calls.at(-1), /^install -m 600 -o release -g release \S+ \S+\/authorized_keys$/)
+})
+
 test("setup.sh installs release's program and its sudo file as root's, so no deploy can change them, and puts the sudo file only once visudo passes it", () => {
   const setup = read("setup.sh")
   // put <file> [<mode>] installs a file of this folder as root's, with mode 644 or the one given.
