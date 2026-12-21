@@ -4,6 +4,8 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
 ### Added
 
 - The operator gets an email from Sentry when something fails: a payment that isn't finished, a refund Razorpay refuses, Razorpay being down at Pay, a cash payment that isn't captured, a courier's scan, a credit note or an email that fails, and any fault in either app. Each one names the attempt, the order or the parcel and the line of code, and holds nothing about the shopper. `deploy/README.md` says what to do for each. Production needs two new settings, `SENTRY_DSN_BACKEND` and `SENTRY_DSN_STOREFRONT`, which the next deploy names before anything changes.
