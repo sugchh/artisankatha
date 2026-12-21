@@ -551,6 +551,23 @@ test("a commit with no digests kept, as the Mac's deploy command left it, runs b
 /** A server that has the store's database already: Docker lists its volume. */
 const HAS_DATABASE =
   'case "$*" in "volume ls "*) echo artisankatha-production_postgres-data ;; esac'
+/**
+ * The database's volume, a folder beside the stand-in, as on a new server. Compose makes it, empty,
+ * for the first one-shot, and Postgres sets it up, PG_VERSION first, when it starts for the
+ * migrations. A one-shot of postgres runs its own command on the folder.
+ */
+const VOLUME = `
+volume="$(dirname "$0")/postgres-data"
+case "$*" in *" run "*) mkdir -p "$volume" ;; esac
+case "$*" in
+  "volume ls "*) [ ! -d "$volume" ] || echo artisankatha-production_postgres-data ;;
+  *" run "*"-T migrate") echo 16 >"$volume/PG_VERSION" ;;
+  *" run "*" postgres "*)
+    while [ "$1" != postgres ]; do [ "$1" != --entrypoint ] || entry="$2"; shift; done
+    shift
+    for word; do shift; set -- "$@" "$(printf '%s' "$word" | sed "s|/var/lib/postgresql/data|$volume|g")"; done
+    "$entry" "$@" ;;
+esac`
 
 test("a commit that never ran healthy here gets a whole backup before anything changes, and again when a stopped deploy is tried again", (t) => {
   const { run, ran } = switchTo(t, {
@@ -566,10 +583,10 @@ test("a commit that never ran healthy here gets a whole backup before anything c
 
 test("a first deploy that stopped takes a whole backup when it is tried again, since its database is there by then", (t) => {
   const { store, run, ran } = switchTo(t, {
-    // The first migration makes the database, and setup-store waits for the warehouse.
-    docker: `case "$*" in
-      *"-T migrate") : >"$(dirname "$0")/database" ;;
-      "volume ls "*) [ ! -e "$(dirname "$0")/database" ] || echo artisankatha-production_postgres-data ;;
+    // Postgres sets the database up for the first migration, and setup-store waits for the
+    // warehouse.
+    docker: `${VOLUME}
+    case "$*" in
       *setup-store*)
         if [ -e "$(dirname "$0")/warehouse" ]; then echo '{"message":"MEDUSA_PUBLISHABLE_KEY=pk_0123abc"}'
         else echo '{"message":"Production has no warehouse, and setup-store never invents one."}'; exit 1; fi ;;
@@ -588,6 +605,24 @@ test("a first deploy that stopped takes a whole backup when it is tried again, s
   // It has run healthy now.
   assert.equal(run(NEW, "dump").status, 0)
   assert.equal(backups(), 2)
+})
+
+test("a first deploy that stopped before its migrations takes no backup when it is tried again: Compose made the database's volume, and Postgres never set it up", (t) => {
+  const { store, run, ran } = switchTo(t, {
+    docker: `${VOLUME}
+    case "$*" in
+      *"caddy validate"*) [ ! -e "$(dirname "$0")/refused" ] || exit 1 ;;
+      *setup-store*) echo '{"message":"MEDUSA_PUBLISHABLE_KEY=pk_0123abc"}' ;;
+    esac`,
+  })
+  const refused = path.join(store, "bin/refused")
+  writeFileSync(refused, "")
+  assert.notEqual(run(NEW, "dump").status, 0)
+  assert.deepEqual(ran(), ["prune", "pull", "check Caddy's rules"])
+  rmSync(refused)
+  const done = run(NEW, "dump")
+  assert.equal(done.status, 0, done.stderr)
+  assert.ok(!ran().includes("back up"), "a backup with no database")
 })
 
 test("root's half asks deploy's half for the backup unless told no-backup, and says when nobody is at a terminal", (t) => {

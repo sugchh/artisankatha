@@ -186,9 +186,14 @@ fi
 export IMAGE_TAG="$sha" BACKEND_DIGEST="$backend" STOREFRONT_DIGEST="$storefront"
 
 # Before the first deploy there is no database. Its volume says so, and not its container, which a
-# stopped store may not have.
+# stopped store may not have. Compose makes the volume, empty, for the first one-shot, and it holds
+# none until Postgres writes its PG_VERSION there: only Postgres's image saying so skips the backup.
 database="$(docker volume ls --quiet --filter name=artisankatha-production_postgres-data)"
-if [ -n "$dump" ] && [ -n "$new" ] && [ -n "$database" ]; then
+never_set_up() {
+  one_shot --no-deps --entrypoint sh postgres -c '[ -e /var/lib/postgresql/data/PG_VERSION ] || echo empty' &&
+    grep -qx empty "$log"
+}
+if [ -n "$dump" ] && [ -n "$new" ] && [ -n "$database" ] && ! never_set_up; then
   step "A dump of the database, before anything changes"
   urgent="To deploy an urgent fix without one: sudo bash $STORE/switch.sh $sha no-backup"
   # In a terminal you watch it as it goes. With none its lines stay on the server, like a failed
