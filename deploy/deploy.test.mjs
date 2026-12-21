@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process"
 import {
   chmodSync,
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -691,21 +692,82 @@ test("the first deploy opens Admin alone until the warehouse is there, then the 
   assert.deepEqual(ran().slice(-3), ["set the store up", "start the shop", "start Caddy"])
 })
 
-test("switch.sh refuses anything but a whole SHA and two digests, or the SHA alone, before it does anything", (t) => {
-  const { run, ran } = switchTo(t, { set: RUNNING })
+test("switch.sh refuses anything but a whole SHA and two digests, or the SHA alone with or without no-backup, before it does anything", (t) => {
+  const { store, asRoot, ran, asked } = switchTo(t, { set: RUNNING })
   for (const words of [
     [""],
     ["main"],
     [NEW.slice(0, 7)],
     [`${NEW}; reboot`],
     [NEW, BACKEND],
+    [NEW, "no_backup"],
+    [NEW, "dump"],
     [NEW, BACKEND, "latest"],
     [NEW, BACKEND, STOREFRONT.slice(0, -1)],
     [NEW, BACKEND, `${STOREFRONT}; reboot`],
-    [NEW, BACKEND, STOREFRONT, "dump"],
-  ])
-    assert.match(run(...words).stderr, /whole SHA, .*digests/, words.join(" "))
+    [NEW, BACKEND, STOREFRONT, "no-backup"],
+  ]) {
+    const refused = asRoot(...words)
+    assert.notEqual(refused.status, 0, words.join(" "))
+    assert.match(refused.stderr, /whole SHA, .*digests.* no-backup /, words.join(" "))
+  }
   assert.deepEqual(ran(), [])
+  assert.deepEqual(asked(), [])
+  assert.ok(!existsSync(path.join(store, "commits")), "it made the commit's folder")
+})
+
+test("deploy's half takes only what root's half gives it, the SHA and dump, and refuses the rest before it does anything", (t) => {
+  const { run, ran } = switchTo(t, { set: RUNNING })
+  for (const words of [
+    [],
+    ["main", "dump"],
+    [NEW, "no-backup"],
+    [NEW, "dump", "dump"],
+    [NEW, BACKEND, STOREFRONT],
+  ]) {
+    const refused = run(...words)
+    assert.notEqual(refused.status, 0, words.join(" "))
+    assert.match(refused.stderr, /deploy's half takes .*from root's half/, words.join(" "))
+  }
+  assert.deepEqual(ran(), [])
+})
+
+test("digests kept beside a commit's files in any other form are refused before anything changes", (t) => {
+  const { store, run, keep, ran } = switchTo(t, {
+    set: { ...RUNNING, ...OLD_RELEASE },
+    docker: PULLED(BACKEND, STOREFRONT),
+  })
+  for (const digests of [
+    [BACKEND],
+    [BACKEND, "latest"],
+    [BACKEND, STOREFRONT, BACKEND],
+    [`${BACKEND};reboot`, STOREFRONT],
+  ]) {
+    keep(NEW, digests)
+    const refused = run(NEW, "dump")
+    assert.notEqual(refused.status, 0, digests.join(" "))
+    assert.match(refused.stderr, new RegExp(`commits/${NEW}/digests holds `), digests.join(" "))
+  }
+  assert.deepEqual(ran(), [])
+  assert.deepEqual(named(store), OLD_RELEASE)
+})
+
+test("going back refuses the commit before's digests in any other form, and starts nothing with them", (t) => {
+  const { store, run, keep, ran } = switchTo(t, {
+    set: { ...RUNNING, ...OLD_RELEASE },
+    docker: `${PULLED(BACKEND, STOREFRONT)}
+      case "$*" in *"--wait storefront") [ "$IMAGE_TAG" != ${NEW} ] || exit 1 ;; esac`,
+  })
+  const files = path.join(store, "commits", OLD)
+  mkdirSync(files, { recursive: true })
+  for (const file of ["compose.prod.yml", "Caddyfile"])
+    writeFileSync(path.join(files, file), `OLD's ${file}\n`)
+  keep(OLD, [OLD_RELEASE.BACKEND_DIGEST, "latest"])
+  keep(NEW, [BACKEND, STOREFRONT])
+  const stopped = run(NEW, "dump")
+  assert.notEqual(stopped.status, 0)
+  assert.match(stopped.stderr, new RegExp(`commits/${OLD}/digests holds `))
+  assert.equal(ran().filter((part) => part === "start the shop").length, 1)
 })
 
 test("the Mac has no deploy command, and only the records of the past name it", () => {

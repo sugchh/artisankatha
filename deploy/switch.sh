@@ -25,25 +25,29 @@ refuse() {
   exit 1
 }
 
-# The commit's whole SHA, then the digests of its backend's and its storefront's images, or the SHA
-# alone. By hand, the SHA and no-backup deploy an urgent fix when the backup fails. Root gives
-# deploy's half a second word, dump, for the backup.
+# The commit, and its release's two digests, each taken only in its one form.
 sha="${1:-}" backend="" storefront=""
-digest='^sha256:[0-9a-f]{64}$'
-words="give the commit's whole SHA, 40 characters, then its backend's and its storefront's digests, sha256:… each, or the SHA alone for a commit this server has"
-[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || refuse "$words"
-case $# in
-  1) ;;
-  2) if [ "$(id -u)" = 0 ]; then [ "$2" = no-backup ]; else [ "$2" = dump ]; fi || refuse "$words" ;;
-  3)
-    [[ "$2" =~ $digest && "$3" =~ $digest ]] || refuse "$words"
-    backend="$2" storefront="$3"
-    ;;
-  *) refuse "$words" ;;
-esac
+whole_sha='^[0-9a-f]{40}$' digest='^sha256:[0-9a-f]{64}$'
 
 # Root puts the files in place and has the server start the store. Everything else is deploy's.
 if [ "$(id -u)" = 0 ]; then
+  # Root's words, which release's program gives or you type: the commit's whole SHA, then the
+  # digests of its backend's and its storefront's images, or the SHA alone. By hand, the SHA and
+  # no-backup deploy an urgent fix when the backup fails.
+  usage="give the commit's whole SHA, 40 characters, then its backend's and its storefront's digests, sha256:… each; or the SHA alone for a commit this server has, with no-backup after it to deploy an urgent fix without a backup"
+  [[ "$sha" =~ $whole_sha ]] || refuse "$usage"
+  # Deploy's half backs up a commit new to the server first, even when its files are here from a
+  # deploy that stopped. Only an urgent fix by hand goes without.
+  dump=dump
+  case $# in
+    1) ;;
+    2) if [ "$2" = no-backup ]; then dump=""; else refuse "$usage"; fi ;;
+    3)
+      [[ "$2" =~ $digest && "$3" =~ $digest ]] || refuse "$usage"
+      backend="$2" storefront="$3"
+      ;;
+    *) refuse "$usage" ;;
+  esac
   here="$(cd "$(dirname "$0")" && pwd)"
   files="$STORE/commits/$sha"
   if [ "$here" != "$STORE" ]; then
@@ -58,10 +62,6 @@ if [ "$(id -u)" = 0 ]; then
   cp "$files/compose.prod.yml" "$files/Caddyfile" "$STORE/"
   # A release's digests stay beside its files, where deploy's half reads them.
   [ -z "$backend" ] || echo "$backend $storefront" >"$files/digests"
-  # Deploy's half backs up a commit new to the server first, even when its files are here from a
-  # deploy that stopped. Only an urgent fix by hand goes without.
-  dump=dump
-  [ "${2:-}" != no-backup ] || dump=""
   # With no terminal nobody can answer, as when GitHub deploys a release (ADR 0153): deploy's half
   # then asks for nothing, and keeps a failed step's log on the server.
   no_terminal=""
@@ -74,11 +74,26 @@ if [ "$(id -u)" = 0 ]; then
   exit
 fi
 
+# Deploy's words, which root's half alone gives: the SHA, and dump to back up a commit new to the
+# server.
+[[ "$sha" =~ $whole_sha ]] && { [ $# = 1 ] || { [ $# = 2 ] && [ "$2" = dump ]; }; } ||
+  refuse "deploy's half takes the commit's whole SHA, and dump after it for a backup, from root's half alone"
+dump="${2:-}"
+
 cd "$STORE"
-# Given the SHA alone, the commit runs by the digests its release left, or by its tag with none.
-if [ -z "$backend" ] && [ -e "commits/$sha/digests" ]; then
-  read -r backend storefront <"commits/$sha/digests"
-fi
+# digests_of <commit>: the digests of its two images, "<backend> <storefront>", as its release left
+# them beside its files, or nothing for a commit that runs by its tag. Anything else is refused.
+digests_of() {
+  local file="commits/$1/digests" backend storefront more
+  [ -e "$file" ] || return 0
+  read -r backend storefront more <"$file" || true
+  [[ "$backend" =~ $digest && "$storefront" =~ $digest && -z "$more" ]] ||
+    refuse "$STORE/$file holds something other than its release's two digests, sha256:… each"
+  echo "$backend $storefront"
+}
+# The commit runs by the digests its release left, or by its tag with none.
+kept="$(digests_of "$sha")" || exit
+read -r backend storefront <<<"$kept"
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
 # one_shot <service> [<command>…]: runs a container once, with nothing on its input. What it says
@@ -135,7 +150,7 @@ export IMAGE_TAG="$sha" BACKEND_DIGEST="$backend" STOREFRONT_DIGEST="$storefront
 # Before the first deploy there is no database. Its volume says so, and not its container, which a
 # stopped store may not have.
 database="$(docker volume ls --quiet --filter name=artisankatha-production_postgres-data)"
-if [ "${2:-}" = dump ] && [ -n "$new" ] && [ -n "$database" ]; then
+if [ -n "$dump" ] && [ -n "$new" ] && [ -n "$database" ]; then
   step "A dump of the database, before anything changes"
   bash backup/backup.sh ||
     refuse "no whole backup, so nothing has changed. To deploy an urgent fix without one: sudo bash $STORE/switch.sh $sha no-backup"
@@ -190,10 +205,9 @@ go_back() {
   step "Back to $before"
   # Root's copies, which deploy may replace and not write in.
   cp -f "commits/$before/compose.prod.yml" "commits/$before/Caddyfile" .
-  IMAGE_TAG="$before" BACKEND_DIGEST="" STOREFRONT_DIGEST=""
-  if [ -e "commits/$before/digests" ]; then
-    read -r BACKEND_DIGEST STOREFRONT_DIGEST <"commits/$before/digests"
-  fi
+  kept="$(digests_of "$before")" || exit
+  IMAGE_TAG="$before"
+  read -r BACKEND_DIGEST STOREFRONT_DIGEST <<<"$kept"
   shop && edge || refuse "${container:-a container} isn't healthy on $sha, and $before, the commit before, didn't come back healthy either: docker compose ps names what isn't"
   refuse "${container:-a container} isn't healthy on $sha, so this server runs $before again, the commit before.${container:+ Its log says why: sudo journalctl -t $container -e}"
 }
