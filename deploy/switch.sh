@@ -51,6 +51,9 @@ if [ "$(id -u)" = 0 ]; then
   esac
   here="$(cd "$(dirname "$0")" && pwd)"
   files="$STORE/commits/$sha"
+  # Root writes into the store's folder, which is deploy's, and follows what deploy left there, a
+  # link too. It trusts deploy no further than the server does already: deploy is in the docker
+  # group, which is as good as root (ADR 0147). Narrow what deploy may do, and this must change too.
   if [ "$here" != "$STORE" ]; then
     mkdir -p "$files"
     cp "$here/compose.prod.yml" "$here/Caddyfile" "$files/"

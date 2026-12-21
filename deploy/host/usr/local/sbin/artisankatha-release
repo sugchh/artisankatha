@@ -36,7 +36,10 @@ fi
 check "$@"
 sha="$1" backend="$2" storefront="$3" deploy_digest="$4"
 deploy_image="ghcr.io/sugchh/artisankatha-deploy@$deploy_digest"
-# Docker signs in to the registry as deploy, whose token may only read packages (ADR 0147).
+# Docker signs in to the registry as deploy, whose token may only read packages (ADR 0147). Root's
+# Docker then follows deploy's settings, which deploy may change. It trusts deploy no further than
+# the server does already: deploy is in the docker group, which is as good as root. Narrow what
+# deploy may do, and this must change too.
 docker() { command docker --config /home/deploy/.docker "$@"; }
 
 printf '\n== %s\n' "The files of $sha, from its deploy image"
