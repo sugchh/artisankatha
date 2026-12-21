@@ -37,6 +37,8 @@
         "scripts/**",
         "tests/fakes/**",
         ".githooks/**",
+        "**/*.sh",
+        ".gitignore",
         ".npmrc",
         "package-lock.json",
         "apps/storefront/package.json",
