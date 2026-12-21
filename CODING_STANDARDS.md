@@ -1,6 +1,6 @@
 # Coding standards
 
-The judgement rules a review applies, beside `CONSTRAINTS.md`, the ADRs and `CONTEXT.md`. A rule that a check can hold belongs in the check, as a lint rule, a hook or a test, and not here.
+The judgement rules that code keeps to and a review applies, beside `CONSTRAINTS.md`, the ADRs and `CONTEXT.md`. A rule that a check can hold belongs in the check, as a lint rule, a hook or a test, and not here.
 
 ## Stand-ins answer as the real tool does
 
