@@ -575,9 +575,10 @@ const PRESSED = {
 }
 /**
  * The deploy job, with an ssh that writes down each word it was given, keeps a copy of the key and
- * the known hosts it was pointed at, and exits as the server would: 0 once the switch is done.
+ * the known hosts it was pointed at, prints the lines `says` gives as the server's, and exits as the
+ * server would: 0 once the switch is done.
  */
-function deploy(t, { context = {}, exit = 0 } = {}) {
+function deploy(t, { context = {}, exit = 0, says = "" } = {}) {
   const made = folder(t)
   const bin = path.join(made, "bin")
   standIn(
@@ -589,8 +590,10 @@ for word; do
   case "$word" in UserKnownHostsFile=*) cp "\${word#*=}" "${bin}/known_hosts" ;; esac
   last="$word"
 done
+[ ! -e "${bin}/says" ] || cat "${bin}/says"
 exit ${exit}`
   )
+  if (says) writeFileSync(path.join(bin, "says"), `${says}\n`)
   const all = { ...SECRETS, ...RELEASED, ...context }
   const words = () => readFileSync(path.join(bin, "words"), "utf8").trimEnd().split("\n")
   return { bin, words, ...runJob("deploy", { cwd: made, bin, context: all }) }
@@ -681,6 +684,29 @@ test("a deploy that can't reach the server, or that the server stops, fails the 
   assert.notEqual(stopped.status, 0)
   assert.match(stopped.said, new RegExp(`^::error::.*doesn't run ${BUILT}.*button`, "m"))
   assert.deepEqual(stopped.outputs, {})
+})
+
+test("no line the server sends runs as a workflow command: the deploy stops GitHub reading them, with a token the server never sees", (t) => {
+  const says = "::error::a line of the server's\n::add-mask::a line of the server's"
+  const runs = [deploy(t, { says }), deploy(t, { says, exit: 1 })]
+  const tokens = runs.map(({ said, words }) => {
+    const lines = said.split("\n")
+    const [, token] = said.match(/^::stop-commands::(.*)$/m) ?? []
+    assert.match(token ?? "", /^[0-9a-f]{32}$/, said)
+    const stopped = lines.indexOf(`::stop-commands::${token}`)
+    const resumed = lines.indexOf(`::${token}::`)
+    for (const line of says.split("\n")) {
+      const at = lines.indexOf(line)
+      assert.ok(stopped < at && at < resumed, said)
+    }
+    assert.ok(!words().join(" ").includes(token), "the server was sent the token")
+    return token
+  })
+  assert.notEqual(tokens[0], tokens[1], "two deploys had one token")
+  // The job's own error comes once GitHub reads the log again.
+  const lines = runs[1].said.split("\n")
+  const error = lines.findIndex((line) => /^::error::the server doesn't run/.test(line))
+  assert.ok(error > lines.indexOf(`::${tokens[1]}::`), runs[1].said)
 })
 
 // The key can switch the store to any release in the registry. Somebody else's code never runs

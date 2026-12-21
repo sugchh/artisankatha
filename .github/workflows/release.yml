@@ -379,12 +379,18 @@ jobs:
           # to the server whose host key the repository holds: it reads no host key the runner has, and
           # offers no key but release's. It asks the server for an answer after each quiet half
           # minute, so no network on the way drops a deploy that is quiet for long.
+          # The server's lines come into this log as they are. GitHub reads none of them as a workflow
+          # command, from the line that stops it to the one with a token the server never sees.
+          token="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+          echo "::stop-commands::$token"
           status=0
           ssh -n -F none -i "$files/key" -o IdentitiesOnly=yes -o BatchMode=yes \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$files/known_hosts" \
             -o GlobalKnownHostsFile=/dev/null -o ServerAliveInterval=30 \
             "release@$SERVER_ADDRESS" "$COMMIT $BACKEND_DIGEST $STOREFRONT_DIGEST $DEPLOY_DIGEST" ||
             status=$?
+          # On a line of its own, whether or not the server's last line ended.
+          printf '\n::%s::\n' "$token"
           case "$status" in
             0) echo "commit=$COMMIT" >>"$GITHUB_OUTPUT" ;;
             # ssh's own failure, before the server's program ran.
