@@ -57,12 +57,10 @@ describe("the self-hosted fonts", () => {
     expect(preloaded.length).toBeLessThanOrEqual(BUDGET.preloaded)
   })
 
-  it("swap in Kalam, and keep Bricolage optional (ADR-181)", () => {
-    // A lead at weight 500 wraps to more lines in Bricolage than in its
-    // fallback, sized at 400, so a late swap would move the page under it.
+  it("wait for both faces, so a page that paints first still takes them (ADR 0160)", () => {
     expect(Object.fromEntries(loads.map((load) => [fileOf(load), load.display]))).toEqual({
-      "bricolage-grotesque-400-700-latin-inr.woff2": "optional",
-      "kalam-700-latin-inr.woff2": "swap",
+      "bricolage-grotesque-400-700-latin-inr.woff2": "block",
+      "kalam-700-latin-inr.woff2": "block",
     })
   })
 
