@@ -86,7 +86,7 @@ Every pull request runs the audit and `npm run check`. Before them, the Scope st
 | Unit tests                  | 56 shared, 493 storefront, 14 backend, 18 in the repo root                          | may not fall                |
 | Backend tests on Postgres   | 37                                                                                  | may not fall                |
 | Browser tests               | 7: three cases at two widths, and Admin's page                                      | may not fall                |
-| Test scripts of the hooks   | 5, with 80 cases on 21 December 2026, counted as the line under this table says     | may not fall                |
+| Test scripts of the hooks   | 5, with 82 cases on 21 December 2026, counted as the line under this table says     | may not fall                |
 | Cases that wait for a slice | 114 JavaScript cases on 21 December 2026, and no shell case, plus the 14 speed rows | back to 0 when round 4 ends |
 | The check on GitHub         | 12 min 56 s with the speed budget (pull request 125)                                | stays under 20 min          |
 | `npm audit`                 | 87 on 12 December 2026: 86 moderate and one high under the exception below          | may not reach high          |
