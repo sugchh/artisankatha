@@ -1,0 +1,14 @@
+# What the deploy image's build may read (ADR 0153). The build's context is the deploy folder
+# (docker build -f deploy/Dockerfile deploy), and BuildKit reads this file, beside the Dockerfile, in
+# place of a .dockerignore there.
+
+# Everything, but the files switch.sh puts in place
+*
+!compose.prod.yml
+!Caddyfile
+!settings.sh
+!switch.sh
+!backup
+
+# Never a settings file: the Mac keeps its own in deploy/.env. Last, so nothing above lets one back in.
+**/.env*
