@@ -1,11 +1,12 @@
 # The production project (ADR 0146): everything the VPS runs, as one Compose project, from a
 # folder that holds a copy of this file, the Caddyfile and one .env (mode 600, never in git), which
-# settings.sh writes there (ADR 0148). The .env holds IMAGE_TAG (the git SHA to run), APP_ENV, and
-# the secrets and outside keys below, each passed only to the service that reads it; .env.example
-# beside this file lists them and says where each comes from. The file requires nothing but IMAGE_TAG
-# and sets no default: each app refuses to start and names every value it misses, Redis refuses to
-# start without its password, and Postgres to set up an empty volume without its own. The two
-# passwords are written into the addresses below, so they are hex (openssl rand -hex 32).
+# settings.sh writes there (ADR 0148). The .env holds IMAGE_TAG (the git SHA to run), the digests of
+# its two images, APP_ENV, and the secrets and outside keys below, each passed only to the service
+# that reads it; .env.example beside this file lists them and says where each comes from. The file
+# requires nothing but IMAGE_TAG and sets no default: each app refuses to start and names every
+# value it misses, Redis refuses to start without its password, and Postgres to set up an empty
+# volume without its own. The two passwords are written into the addresses below, so they are hex
+# (openssl rand -hex 32).
 #
 # The public hostnames are written here, not in the .env, so a change to them is a reviewed commit.
 # Only Caddy publishes a port, on the host's loopback. `docker compose up -d` never migrates:
@@ -28,9 +29,10 @@ x-service: &service
 
 # The backend image as the server and the migrate one-shot both run it, with the same settings
 # (the migrate loads the same config), limit and dependencies. A name with no value is read from
-# the .env. The image is the one pushed to GitHub's registry for this git SHA, never latest.
+# the .env. The image is the one pushed to GitHub's registry for this git SHA, never latest, pulled
+# by the digest its release pushed (ADR 0153). A commit that has none runs by its tag.
 x-backend: &backend
-  image: ghcr.io/sugchh/artisankatha-backend:${IMAGE_TAG:?set IMAGE_TAG to the git SHA to run}
+  image: ghcr.io/sugchh/artisankatha-backend:${IMAGE_TAG:?set IMAGE_TAG to the git SHA to run}${BACKEND_DIGEST:+@${BACKEND_DIGEST}}
   environment:
     APP_ENV:
     # At Medusa's default level, http, Medusa writes each request's whole address, query string
@@ -165,8 +167,9 @@ services:
 
   storefront:
     <<: *service
-    # The storefront image of the same git SHA, built with production's public values.
-    image: ghcr.io/sugchh/artisankatha-storefront:${IMAGE_TAG:?set IMAGE_TAG to the git SHA to run}
+    # The storefront image of the same git SHA, built with production's public values, and pulled
+    # by its digest like the backend's.
+    image: ghcr.io/sugchh/artisankatha-storefront:${IMAGE_TAG:?set IMAGE_TAG to the git SHA to run}${STOREFRONT_DIGEST:+@${STOREFRONT_DIGEST}}
     # Its public values are in the image. NODE_ENV, PORT and HOSTNAME are the image's.
     environment:
       APP_ENV:

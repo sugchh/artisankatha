@@ -28,6 +28,8 @@ table() {
   cat <<'TABLE'
 COMPOSE_FILE|is|compose.prod.yml
 IMAGE_TAG|switch
+BACKEND_DIGEST|switch
+STOREFRONT_DIGEST|switch
 APP_ENV|is|production
 POSTGRES_PASSWORD|hex
 REDIS_PASSWORD|hex
