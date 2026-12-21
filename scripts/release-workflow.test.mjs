@@ -133,8 +133,9 @@ function outputsIn(text) {
 
 /**
  * Runs a job's steps in `cwd` as GitHub's runner does with `shell: bash`, skipping the actions,
- * which the case stands in for: a checkout is the folder. Each step sees the job's env and its own,
- * with their expressions read from `context`, and the outputs of the steps before it. The job stops
+ * which the case stands in for: a checkout is the folder. Each step sees the workflow's env, the
+ * job's and its own, with their expressions read from `context`, and the outputs of the steps
+ * before it. The job stops
  * at the first step that fails. Gives how it exited, what it said, and the job's outputs.
  */
 function runJob(id, { cwd, bin, context = {}, env = {} }) {
@@ -152,7 +153,7 @@ function runJob(id, { cwd, bin, context = {}, env = {} }) {
     RUNNER_TEMP: scratch,
     ...env,
   }
-  const jobEnv = mapping(jobs.get(id), "env", 4)
+  const jobEnv = { ...mapping(workflow, "env", 0), ...mapping(jobs.get(id), "env", 4) }
   let said = ""
   try {
     for (const [index, step] of stepsOf(id).entries()) {
@@ -288,6 +289,37 @@ test("a push to main releases the changelog's newest version only when it has no
   assert.equal(later.status, 0, later.said)
   assert.equal(later.outputs.version, "")
   assert.match(later.said, /^::notice::.*v0\.3\.0 .*re-run/m)
+})
+
+// A version is in one form wherever the workflow reads one, the changelog's: no part starts with a
+// zero but 0 itself. The three packages are named in one place too.
+test("the workflow's env alone gives a version's form and the three packages, and every job reads a version as the changelog writes one", (t) => {
+  for (const id of jobs.keys())
+    for (const step of stepsOf(id)) {
+      assert.doesNotMatch(step.run ?? "", /\[0-9\]\+|\[1-9\]\[0-9\]\*/, `${id}: ${step.name}`)
+      assert.doesNotMatch(step.run ?? "", /backend storefront deploy/, `${id}: ${step.name}`)
+    }
+
+  // The question: 0.03.0 is no version, so 0.2.0 is the newest, and it has its tag.
+  const { made, checkout, sha } = main(t, changelog("0.2.0"), changelog("0.03.0", "0.2.0"))
+  const bin = path.join(made, "bin")
+  github(bin, ["v0.2.0"])
+  const asked = runJob("question", { cwd: checkout, bin, env: { GITHUB_SHA: sha } })
+  assert.equal(asked.status, 0, asked.said)
+  assert.equal(asked.outputs.version, "", asked.said)
+
+  // The tidying: v01.0.0 is no release's tag, so the version that holds it alone stays, and so do
+  // the 30 releases.
+  const tidied = tidy(t, {
+    backend: [versions(99, "v01.0.0"), ...releases(100, 1, 30)],
+    storefront: [],
+    deploy: [],
+  })
+  assert.equal(tidied.status, 0, tidied.said)
+  assert.deepEqual(
+    callsIn(tidied.bin).filter((call) => call.startsWith("gh api --method DELETE ")),
+    []
+  )
 })
 
 /** What the question hands on for a push that releases 0.3.0, after 0.2.0. */

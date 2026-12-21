@@ -33,6 +33,13 @@ defaults:
   run:
     shell: bash
 
+env:
+  # The release's three images, by their packages' names after artisankatha-.
+  PACKAGES: backend storefront deploy
+  # A version, as CHANGELOG.md's release headings and a release's tag write it: no part starts with
+  # a zero but 0 itself. An extended regex, with [.] for a dot, which sed, awk and bash read alike.
+  VERSION_FORM: (0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)
+
 jobs:
   # Whether this push releases: the changelog's newest version has no tag on GitHub, and this
   # commit is the one that adds it, so the version's notes list every change it carries.
@@ -60,7 +67,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           # versions: the release headings of the changelog on stdin, newest first.
-          versions() { sed -nE 's/^## \[([0-9]+\.[0-9]+\.[0-9]+)\] - .*/\1/p'; }
+          versions() { sed -nE "s/^## \\[($VERSION_FORM)\\] - .*/\\1/p"; }
           all="$(versions <CHANGELOG.md)"
           version="$(sed -n 1p <<<"$all")"
           if [ -z "$version" ]; then
@@ -200,7 +207,7 @@ jobs:
       - name: A stranger can pull none of the images
         run: |
           public=0
-          for name in backend storefront deploy; do
+          for name in $PACKAGES; do
             answer="$(curl -s -o /dev/null -w '%{http_code}' "https://ghcr.io/token?scope=repository:sugchh/artisankatha-$name:pull")" || true
             if [ "$answer" != 401 ]; then
               echo "::error::a stranger must get 401 for artisankatha-$name and got $answer: make the package private in its settings on GitHub, then re-run this run's failed jobs"
@@ -283,7 +290,7 @@ jobs:
             exit 1
           }
           # The only form a release's tag takes. A refusal doesn't repeat what was typed.
-          release='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          release="^v$VERSION_FORM\$"
           [[ "$TAG" =~ $release ]] ||
             refuse "the button takes a release's tag, vMAJOR.MINOR.PATCH, such as v0.3.0, and nothing else: the releases page lists them"
           # An annotated tag's ref names its tag object, and that names the commit.
@@ -315,7 +322,7 @@ jobs:
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           lacking="" digests=()
-          for name in backend storefront deploy; do
+          for name in $PACKAGES; do
             digest="$(docker buildx imagetools inspect "ghcr.io/sugchh/artisankatha-$name:$TAG" --format '{{.Manifest.Digest}}')" ||
               digest=""
             if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
@@ -459,7 +466,7 @@ jobs:
             echo "::error::GitHub didn't $1 (gh's answer above): in the package's settings, under Manage Actions access, give this repository the Admin role, then re-run this run's failed jobs"
             exit 1
           }
-          for name in backend storefront deploy; do
+          for name in $PACKAGES; do
             versions="users/sugchh/packages/container/artisankatha-$name/versions"
             # One line for each version: its id, then its tags.
             listed="$(gh api --paginate "$versions?per_page=100" --jq '.[] | "\(.id) \(.metadata.container.tags | join(" "))"')" ||
@@ -467,10 +474,10 @@ jobs:
             # Each version with a release's tag, as new as its newest one, newest first, after the
             # 30 that stay.
             old="$(
-              awk '{
+              awk -v release="^v$VERSION_FORM\$" '{
                 newest = ""
                 for (i = 2; i <= NF; i++)
-                  if ($i ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/) {
+                  if ($i ~ release) {
                     split(substr($i, 2), part, ".")
                     at = sprintf("%09d %09d %09d", part[1], part[2], part[3])
                     if (at > newest) { newest = at; tag = $i }
