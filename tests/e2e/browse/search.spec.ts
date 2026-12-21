@@ -406,11 +406,21 @@ test("a long word wraps inside the page, and a term with markup is only text", a
 // A search changes the page in place, as every other step of browsing does, and is a plain GET form
 // until the store's scripts run (ADR 0155).
 
-/** The three forms a shopper searches from: a page each stands on, and that page's heading. */
+/**
+ * The three forms a shopper searches from: a page each stands on, and that page's heading. The
+ * not-found page is a missing piece's. At an address no page of the store has, such as
+ * /no-such-page, Next.js 16.5.1 loads the next page whole, after a link too (its render-tree.js,
+ * NOT_FOUND_SEGMENT_KEY), so that address has a case of its own.
+ */
 const FORMS = [
   { form: "header", from: "/shop", heading: "All pieces", field: headerField },
   { form: "search page", from: "/search", heading: "Search the stall", field: pageField },
-  { form: "not-found page", from: "/no-such-page", heading: NOT_FOUND_HEADING, field: pageField },
+  {
+    form: "not-found page",
+    from: "/products/no-such-piece",
+    heading: NOT_FOUND_HEADING,
+    field: pageField,
+  },
 ] as const
 
 /** The path of each page the browser loads as a document. A page changed in place adds none. */
@@ -442,6 +452,25 @@ for (const { form, from, heading, field } of FORMS) {
     expect(documents).toEqual([from])
   })
 
+  test(`a search from the ${form} opens its results at the top, from a page scrolled down`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile && form === "header", NO_HEADER_FIELD)
+    const scrolled = () => page.evaluate(() => window.scrollY)
+    // A little way, with the page's start still on the screen, and past it.
+    for (const depth of [48, 600]) {
+      await page.goto(from)
+      await waitForHydration(field(page))
+      await field(page).fill("Dhokra")
+      await page.evaluate((y) => window.scrollTo(0, y), depth)
+      expect(await scrolled()).toBeGreaterThan(0)
+      await page.keyboard.press("Enter")
+      await expectPageHeading(page.getByRole("main"), /^\d+ pieces? for Dhokra$/)
+      await expect.poll(scrolled, `from ${depth} px down`).toBe(0)
+    }
+  })
+
   for (const without of ["the store's own scripts", "any script"]) {
     test(`without ${without}, a search from the ${form} loads its results`, async ({
       browser,
@@ -469,3 +498,66 @@ for (const { form, from, heading, field } of FORMS) {
     })
   }
 }
+
+test("a search from an address the store has no page for shows its results at the top", async ({
+  page,
+}) => {
+  await page.goto("/no-such-page")
+  await waitForHydration(pageField(page))
+  await pageField(page).fill("Dhokra")
+  await page.evaluate(() => window.scrollTo(0, 48))
+  await page.keyboard.press("Enter")
+  await expect(page).toHaveURL(/\/search\?q=Dhokra$/)
+  await expectPageHeading(page.getByRole("main"), /^\d+ pieces? for Dhokra$/)
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
+  await page.goBack()
+  await expectPageHeading(page.getByRole("main"), NOT_FOUND_HEADING)
+})
+
+test("after each search the header's field is empty, the page's own holds the term, and the next Tab reaches the skip link", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, NO_HEADER_FIELD)
+  await page.goto("/shop")
+  await waitForHydration(headerField(page))
+  // The last word is searched twice: its results are on the page already, and its field empties all
+  // the same.
+  for (const term of ["Dhokra", "kantha", "kantha"]) {
+    await headerField(page).fill(term)
+    await headerField(page).press("Enter")
+    await expectPageHeading(page.getByRole("main"), new RegExp(`^\\d+ pieces? for ${term}$`))
+    await expect(headerField(page)).toHaveValue("")
+    await expect(pageField(page)).toHaveValue(term)
+    await page.keyboard.press("Tab")
+    await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused()
+  }
+})
+
+test("a word typed in the header's field over results, and not searched yet, stays", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, NO_HEADER_FIELD)
+  await page.goto("/search?q=kantha", { waitUntil: "commit" })
+  await headerField(page).pressSequentially("diary")
+  await waitForHydration(headerField(page))
+  await expect(headerField(page)).toHaveValue("diary")
+  await expect(headerField(page)).toBeFocused()
+  await chooseSort(page, "Price, low to high")
+  await expect(page).toHaveURL(/\/search\?q=kantha&sort=price_asc$/)
+  await expect(headerField(page)).toHaveValue("diary")
+})
+
+test("on a phone the keyboard closes after each search", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "a laptop has no keyboard on its screen")
+  await page.goto("/search")
+  await waitForHydration(pageField(page))
+  // A phone shows its keyboard while a field has the focus. The last word is searched twice.
+  for (const [index, term] of ["Dhokra", "kantha", "kantha"].entries()) {
+    await pageField(page).fill(term)
+    await pageField(page).press("Enter")
+    await expectPageHeading(page.getByRole("main"), new RegExp(`^\\d+ pieces? for ${term}$`))
+    await expect(page.locator("input:focus"), `search ${index + 1}, ${term}`).toHaveCount(0)
+  }
+})
