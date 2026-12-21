@@ -513,6 +513,32 @@ test("a commit that never ran healthy here gets a whole backup before anything c
   assert.equal(ran().filter((part) => part === "back up").length, 2)
 })
 
+test("a first deploy that stopped takes a whole backup when it is tried again, since its database is there by then", (t) => {
+  const { store, run, ran } = switchTo(t, {
+    // The first migration makes the database, and setup-store waits for the warehouse.
+    docker: `case "$*" in
+      *"-T migrate") : >"$(dirname "$0")/database" ;;
+      "volume ls "*) [ ! -e "$(dirname "$0")/database" ] || echo artisankatha-production_postgres-data ;;
+      *setup-store*)
+        if [ -e "$(dirname "$0")/warehouse" ]; then echo '{"message":"MEDUSA_PUBLISHABLE_KEY=pk_0123abc"}'
+        else echo '{"message":"Production has no warehouse, and setup-store never invents one."}'; exit 1; fi ;;
+    esac`,
+  })
+  const backups = () => ran().filter((part) => part === "back up").length
+  assert.notEqual(run(NEW, "dump").status, 0)
+  assert.equal(backups(), 0, "a backup with no database")
+  // The .env names NEW since the first try, and NEW has never run healthy.
+  assert.notEqual(run(NEW, "dump").status, 0)
+  assert.equal(backups(), 1)
+  writeFileSync(path.join(store, "bin/warehouse"), "")
+  const done = run(NEW, "dump")
+  assert.equal(done.status, 0, done.stderr)
+  assert.equal(backups(), 2)
+  // It has run healthy now.
+  assert.equal(run(NEW, "dump").status, 0)
+  assert.equal(backups(), 2)
+})
+
 test("root's half asks deploy's half for the backup unless told no-backup, and says when nobody is at a terminal", (t) => {
   const { store, asRoot, ran } = switchTo(t, {
     set: RUNNING,

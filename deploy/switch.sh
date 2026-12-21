@@ -151,12 +151,18 @@ $(sed "s|^|  sudo -u deploy bash $STORE/settings.sh |" <<<"$lacking")"
 fi
 bash settings.sh
 before="$(sed -n "s/^IMAGE_TAG='\(.*\)'$/\1/p" .env)"
+# The first deploy names its commit early, and first-deploy stays until a deploy runs healthy: till
+# then the commit the .env names has never run.
+[ ! -e first-deploy ] || before=""
 # A commit new to the server has never run healthy here: ran lists each one that has, and the one
 # the .env names counts too, since the Mac's deploy command kept no list.
 new=""
 [ "$sha" = "$before" ] || grep -sqxF "$sha" ran || new=yes
 # The first deploy has no commit to go back to, and Compose runs no command here without a name.
-[ -n "$before" ] || name_commit
+if [ -z "$before" ]; then
+  : >first-deploy
+  name_commit
+fi
 [ "$before" != "$sha" ] || before=""
 [ -z "$before" ] || [ ! -e "commits/$before/compose.prod.yml" ] || restore="$before"
 # Compose takes these over the .env's own until the store runs. An empty digest keeps the one before
@@ -240,6 +246,7 @@ restore=""
 shop || go_back "a container isn't healthy: docker compose ps names it, and its log says why." backend storefront
 edge || go_back "Caddy isn't healthy: docker compose logs caddy says why." caddy
 name_commit
+rm -f first-deploy
 # Each ran here, so going back to either takes no backup.
 for commit in $before "$sha"; do grep -sqxF "$commit" ran || echo "$commit" >>ran; done
 echo "This server runs $sha${before:+, and ran $before before}."
