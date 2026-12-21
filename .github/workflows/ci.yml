@@ -59,7 +59,8 @@ jobs:
       - name: Audit
         run: node scripts/check-audit.mjs
 
-  # The same command you run on your Mac: format, skips, types, lint, unit tests and the build.
+  # The same command you run on your Mac: format, skips, types, lint, unit tests and the build. Before
+  # it, shellcheck and actionlint, which npm run check doesn't run (ADR 0155).
   quick:
     needs: scope
     runs-on: ubuntu-latest
