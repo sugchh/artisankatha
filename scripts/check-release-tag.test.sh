@@ -269,6 +269,7 @@ grep -qF "every commit since v0.9.0 came from a merged pull request whose head p
 tag v1.0.0 "$released" lightweight
 (cd "$repo" && GITHUB_ACTIONS=true PATH="$tmp/bin:$PATH" sh "$check" v1.0.0 >"$tmp/out" 2>&1) &&
   fail "the check took a lightweight tag under Actions"
+# shellcheck disable=SC2015 # Either that fails fails the case.
 [ "$(grep -c . "$tmp/out")" -eq 1 ] && grep -q "^::error::v1.0.0 is a lightweight tag" "$tmp/out" ||
   fail "the check's refusal under Actions is not one ::error:: line: $(cat "$tmp/out")"
 

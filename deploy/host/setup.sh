@@ -42,6 +42,7 @@ done
 # 68 characters of base64 whose first 25 say ssh-ed25519 again, then any name. On the server, what
 # the key may do goes in front of it.
 ed25519_key() {
+  # shellcheck disable=SC2015 # Any of the three that fails refuses the key.
   [ -f "$2" ] && [ "$(grep -c '' "$2")" = 1 ] &&
     LC_ALL=C grep -qE '^ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}( [^[:cntrl:]]*)?$' "$2" ||
     refuse "$1's key, $2, is not an ed25519 public key alone on one line: give the file that ends in .pub"

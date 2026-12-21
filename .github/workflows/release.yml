@@ -249,6 +249,7 @@ jobs:
         run: |
           object="$(printf '%s\n' "$TAG" | git mktag)"
           git update-ref "refs/tags/v$VERSION" "$object"
+          # shellcheck disable=SC2016 # The helper's own shell reads GH_TOKEN, not this one.
           git -c credential.helper= \
             -c credential.helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' \
             push origin "refs/tags/v$VERSION"
