@@ -37,7 +37,6 @@ function pageField(page: Page): Locator {
 function headerField(page: Page): Locator {
   return page.getByRole("banner").getByRole("searchbox", { name: "Search the stall" })
 }
-const NO_HEADER_FIELD = "below 1,024 px the header's search is an icon"
 
 // The count the h1 shows, which the toolbar's status repeats for a screen
 // reader.
@@ -340,7 +339,7 @@ test("the header's field is 44 px tall and says what a search finds, with no num
   page,
   isMobile,
 }) => {
-  test.skip(isMobile, NO_HEADER_FIELD)
+  test.skip(isMobile, "below 1,024 px the header's search is an icon")
   await page.goto("/shop")
   await expect(headerField(page)).toHaveAttribute(
     "placeholder",
@@ -439,7 +438,7 @@ for (const { form, from, heading, field } of FORMS) {
     page,
     isMobile,
   }) => {
-    test.skip(isMobile && form === "header", NO_HEADER_FIELD)
+    if (form === "header") test.skip(isMobile, "below 1,024 px the header's search is an icon")
     const documents = documentsOf(page)
     await page.goto(from)
     await waitForHydration(field(page))
@@ -458,7 +457,7 @@ for (const { form, from, heading, field } of FORMS) {
     page,
     isMobile,
   }) => {
-    test.skip(isMobile && form === "header", NO_HEADER_FIELD)
+    if (form === "header") test.skip(isMobile, "below 1,024 px the header's search is an icon")
     const scrolled = () => page.evaluate(() => window.scrollY)
     // A little way, with the page's start still on the screen, and past it.
     for (const depth of [48, 600]) {
@@ -481,7 +480,7 @@ for (const { form, from, heading, field } of FORMS) {
       viewport,
       isMobile,
     }) => {
-      test.skip(isMobile && form === "header", NO_HEADER_FIELD)
+      if (form === "header") test.skip(isMobile, "below 1,024 px the header's search is an icon")
       const context = await browser.newContext({
         baseURL,
         viewport,
@@ -521,7 +520,7 @@ test("after each search the header's field is empty, the page's own holds the te
   page,
   isMobile,
 }) => {
-  test.skip(isMobile, NO_HEADER_FIELD)
+  test.skip(isMobile, "below 1,024 px the header's search is an icon")
   await page.goto("/shop")
   await waitForHydration(headerField(page))
   // The last word is searched twice: its results are on the page already, and its field empties all
@@ -541,7 +540,7 @@ test("a word typed in the header's field over results, and not searched yet, sta
   page,
   isMobile,
 }) => {
-  test.skip(isMobile, NO_HEADER_FIELD)
+  test.skip(isMobile, "below 1,024 px the header's search is an icon")
   await page.goto("/search?q=kantha", { waitUntil: "commit" })
   await headerField(page).pressSequentially("diary")
   await waitForHydration(headerField(page))
