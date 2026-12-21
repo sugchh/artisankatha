@@ -550,6 +550,29 @@ test("a backup that fails changes nothing, and the command that deploys an urgen
   assert.equal(ran().filter((part) => part === "back up").length, 1)
 })
 
+test("with no terminal, a backup that fails keeps its lines in the server's journal, and the output says how to read them and how to deploy without one", (t) => {
+  const { store, run, ran } = switchTo(t, {
+    set: RUNNING,
+    docker: HAS_DATABASE,
+    backup:
+      'echo "rclone: https://made-up.r2.cloudflarestorage.com/artisankatha-backups refused"; exit 1',
+    terminal: false,
+  })
+  const stopped = run(NEW, "dump")
+  assert.notEqual(stopped.status, 0)
+  assert.deepEqual(ran(), ["back up"])
+  assert.doesNotMatch(
+    `${stopped.stdout}${stopped.stderr}`,
+    /cloudflarestorage|artisankatha-backups/
+  )
+  assert.match(readFileSync(path.join(store, "journal"), "utf8"), /artisankatha-backups refused/)
+  assert.match(stopped.stderr, /no whole backup.*sudo journalctl -t artisankatha-switch\b/)
+  assert.match(
+    stopped.stderr,
+    new RegExp(`without one: sudo bash \\S+/switch\\.sh ${NEW} no-backup\\n`)
+  )
+})
+
 test("going back to a commit that ran takes no backup, so a broken store can always go back", (t) => {
   // The backup fails while the file broken is there.
   const { store, run, ran } = switchTo(t, {

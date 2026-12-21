@@ -112,15 +112,18 @@ trap leave EXIT
 # goes to the log, whose end shows when it fails. With no terminal it goes to the server's journal
 # instead: a run's log on GitHub is public, and a database's error can hold its password.
 one_shot() { docker compose run --rm -T "$@" </dev/null >"$log" 2>&1; }
+# failed <what stopped> [<what to do>]: the end of the log, then the refusal, with what to do last.
 failed() {
+  local next="${2:+
+$2}"
   # Medusa writes one JSON line for each message, with its line breaks written out.
   if [ -z "${NO_TERMINAL:-}" ]; then
     tail -20 "$log" | sed 's/\\n/\n/g' >&2
-    refuse "$1"
+    refuse "$1$next"
   fi
   # The refusal comes whatever the journal does.
   tail -20 "$log" | sed 's/\\n/\n/g' | systemd-cat -t artisankatha-switch || true
-  refuse "$1. The end of its log is in the server's journal: sudo journalctl -t artisankatha-switch -e"
+  refuse "$1. The end of its log is in the server's journal: sudo journalctl -t artisankatha-switch -e$next"
 }
 
 # name_commit: the .env names the commit, with its digests, or with none for one that runs by its
@@ -165,8 +168,14 @@ export IMAGE_TAG="$sha" BACKEND_DIGEST="$backend" STOREFRONT_DIGEST="$storefront
 database="$(docker volume ls --quiet --filter name=artisankatha-production_postgres-data)"
 if [ -n "$dump" ] && [ -n "$new" ] && [ -n "$database" ]; then
   step "A dump of the database, before anything changes"
-  bash backup/backup.sh ||
-    refuse "no whole backup, so nothing has changed. To deploy an urgent fix without one: sudo bash $STORE/switch.sh $sha no-backup"
+  urgent="To deploy an urgent fix without one: sudo bash $STORE/switch.sh $sha no-backup"
+  # In a terminal you watch it as it goes. With none its lines stay on the server, like a failed
+  # step's: a provider's refusal can name its bucket and the account's address.
+  if [ -z "${NO_TERMINAL:-}" ]; then
+    bash backup/backup.sh || refuse "no whole backup, so nothing has changed. $urgent"
+  else
+    bash backup/backup.sh >"$log" 2>&1 || failed "no whole backup, so nothing has changed" "$urgent"
+  fi
 fi
 
 step "The images of $sha"
