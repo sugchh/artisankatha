@@ -27,25 +27,26 @@ check() {
 if [ "$(id -u)" != 0 ]; then
   # sshd keeps the words it was sent in SSH_ORIGINAL_COMMAND, as one string. read cuts it at spaces
   # and line breaks, and runs none of it.
-  read -r -d '' sha backend storefront deploy more <<<"${SSH_ORIGINAL_COMMAND:-}" || true
-  check "$sha" "$backend" "$storefront" "$deploy" ${more:+"$more"}
-  exec sudo -n "$SELF" "$sha" "$backend" "$storefront" "$deploy"
+  read -r -d '' sha backend storefront deploy_digest more <<<"${SSH_ORIGINAL_COMMAND:-}" || true
+  check "$sha" "$backend" "$storefront" "$deploy_digest" ${more:+"$more"}
+  exec sudo -n "$SELF" "$sha" "$backend" "$storefront" "$deploy_digest"
 fi
 
 # As root: the words are the arguments, checked again, and nothing else is read.
 check "$@"
-sha="$1" backend="$2" storefront="$3" image="ghcr.io/sugchh/artisankatha-deploy@$4"
+sha="$1" backend="$2" storefront="$3" deploy_digest="$4"
+deploy_image="ghcr.io/sugchh/artisankatha-deploy@$deploy_digest"
 # Docker signs in to the registry as deploy, whose token may only read packages (ADR 0147).
 docker() { command docker --config /home/deploy/.docker "$@"; }
 
 printf '\n== %s\n' "The files of $sha, from its deploy image"
-docker pull --quiet "$image"
+docker pull --quiet "$deploy_image"
 # The image's files go into a fresh folder, which goes once the switch is over, whatever happened.
 files="$(mktemp -d /tmp/artisankatha-release.XXXXXX)" container=""
 trap 'rm -rf "$files"; [ -z "$container" ] || docker rm --force "$container" >/dev/null || true' EXIT
 # An image from scratch has no command, and its container never starts: the word only lets Docker
 # make one to copy from.
-container="$(docker create "$image" none)"
+container="$(docker create "$deploy_image" none)"
 docker cp --quiet "$container:/deploy/." "$files"
 docker rm "$container" >/dev/null
 container=""

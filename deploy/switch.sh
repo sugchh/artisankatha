@@ -134,8 +134,9 @@ name_commit() {
   bash settings.sh IMAGE_TAG "$sha"
 }
 
-# same <service> <digest>: the image Docker has for the service is the one its release pushed.
-same() {
+# check_digest <service> <digest>: the image Docker has for the service is the one its release
+# pushed.
+check_digest() {
   local digests
   digests="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' \
     "$(docker compose config --images "$1")")" || true
@@ -192,8 +193,8 @@ docker compose --profile migrate pull --quiet --policy missing
 # Pulled by their digests, so a tag moved since the release changes nothing. The migrations run the
 # backend's image.
 if [ -n "$backend" ]; then
-  same backend "$backend"
-  same storefront "$storefront"
+  check_digest backend "$backend"
+  check_digest storefront "$storefront"
 fi
 one_shot --no-deps caddy caddy validate --config /etc/caddy/Caddyfile ||
   failed "Caddy refuses the Caddyfile, so nothing has changed"
