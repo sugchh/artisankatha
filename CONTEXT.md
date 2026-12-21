@@ -23,8 +23,12 @@ The warm name that copy gives the whole shop, as in "73 pieces in the stall". It
 _Avoid_: The marketplace, the website, the platform
 
 **Shell**:
-The frame round every page: the header with the lockup, then the page, then the footer.
+The frame round every page: the header with the lockup, then the page, then the footer. What Next.js draws of a page ahead of the request is another thing, always written in full: "the static shell".
 _Avoid_: Layout, chrome, template
+
+**Skeleton**:
+The khadi shapes a page draws in place of what it hasn't read yet, at the real size of what is coming and with no motion. In code they are `Skeleton`, `SkeletonLine` and `SkeletonField` in `components/ui/skeleton.tsx` (ADR 0154).
+_Avoid_: Loader, placeholder, shimmer
 
 **Operator**:
 The one person with full access to Admin, who runs the store day to day. Today the operator is the owner.
