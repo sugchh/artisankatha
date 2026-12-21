@@ -32,11 +32,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/data/account", () => ({ readHeaderAccount: vi.fn() }))
 vi.mock("@/lib/data/bag", () => ({ readBagOrNone: vi.fn() }))
 // The menu's crafts are read at request time too, and the drawer that shows them is closed here.
-// So is the count in the search field's hint.
-vi.mock("@/lib/data/pieces", () => ({
-  readMenuCrafts: vi.fn(async () => []),
-  readPieceCount: () => new Promise(() => {}),
-}))
+vi.mock("@/lib/data/pieces", () => ({ readMenuCrafts: vi.fn(async () => []) }))
 // The footer's last line keeps its year for a day. The test reads which lifetime it asks for.
 const { cacheLife } = vi.hoisted(() => ({ cacheLife: vi.fn() }))
 vi.mock("next/cache", () => ({ cacheLife }))

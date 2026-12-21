@@ -311,24 +311,34 @@ test("the start's field has the focus on every visit, and the shell comes back b
   }
 })
 
-test("a word typed before the stall's count comes stays in the header's field", async ({
+test("a word typed before the stall's count comes stays in the not-found page's field", async ({
+  page,
+}) => {
+  // The count streams in after the field. The field the shopper types in must be the one that
+  // stays.
+  await page.goto("/no-such-page", { waitUntil: "commit" })
+  const field = pageField(page)
+  await field.pressSequentially("kan")
+  const hint = page.getByRole("main").getByText(/^Search \d+ pieces, crafts or districts$/)
+  await expect(hint).toHaveCount(1)
+  await expect(field).toHaveValue("kan")
+  await expect(field).toBeFocused()
+  await expect(hint).toBeHidden()
+  await field.fill("")
+  await expect(hint).toBeVisible()
+})
+
+test("the header's field is 44 px tall and says what a search finds, with no number", async ({
   page,
   isMobile,
 }) => {
   test.skip(isMobile, "below 1,024 px the header's search is an icon")
-  // The count streams in after the field. The field the shopper types in must be the one that
-  // stays.
-  await page.goto("/shop", { waitUntil: "commit" })
+  await page.goto("/shop")
   const field = page.getByRole("banner").getByRole("searchbox", { name: "Search the stall" })
-  await field.pressSequentially("kan")
-  const hint = page.getByRole("banner").getByText(/^Search \d+ pieces, crafts or districts$/)
-  await expect(hint).toHaveCount(1)
-  await expect(field).toHaveValue("kan")
-  await expect(field).toBeFocused()
+  await expect(field).toHaveAttribute("placeholder", "Search pieces, crafts or districts")
+  // With the text enlarged the words can outgrow the field, and then end in "…".
+  await expect(field).toHaveCSS("text-overflow", "ellipsis")
   expect((await field.boundingBox())!.height).toBe(44)
-  await expect(hint).toBeHidden()
-  await field.fill("")
-  await expect(hint).toBeVisible()
 })
 
 test("a search finds a piece by its kind, its material and its state, and a craft by its own script", async ({

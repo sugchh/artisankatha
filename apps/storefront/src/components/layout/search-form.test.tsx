@@ -4,13 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { readPieceCount } from "@/lib/data/pieces"
 
-import { CountedHint } from "./search-field"
+import { CountedHint, CountedSearchField } from "./search-field"
 import { HeaderSearch, SearchLink } from "./search-form"
 
-// The old store's search-form.test.tsx over the store's own field. The old count was the input's
-// placeholder, so the input was drawn again when the count came, and a word typed by then was lost.
-// Here the count is a text over the empty input (ADR 0123), and the cases read that text. The
-// browser test measures the field's height, and searches with it.
+// The old store's search-form.test.tsx over the store's own fields. The old header's field counted
+// the stall in its placeholder, so the input was drawn again when the count came, and a word typed
+// by then was lost. The header's field gives no count (ADR 0155). The not-found page's keeps it, as
+// a text over the empty input (ADR 0123), and the cases of the count read that text. The browser
+// test measures the header's field, and searches with it.
 
 vi.mock("next/link", () => ({
   default: ({
@@ -27,10 +28,10 @@ vi.mock("@/lib/data/pieces", () => ({ readPieceCount: vi.fn() }))
 
 const count = vi.mocked(readPieceCount)
 const hint = async () => renderToStaticMarkup(await CountedHint())
-/** The header's form as the page's static shell holds it, before the count comes. */
+/** The not-found page's field as the page's static shell holds it, before the count comes. */
 const shell = () => {
   count.mockReturnValue(new Promise(() => {}))
-  return renderToStaticMarkup(<HeaderSearch />)
+  return renderToStaticMarkup(<CountedSearchField id="not-found-search" height="tall" />)
 }
 const input = (markup: string) => markup.match(/<input [^>]*>/)?.[0] ?? ""
 
@@ -39,6 +40,27 @@ beforeEach(() => {
 })
 
 describe("the header's search field", () => {
+  it("says what a search finds in its placeholder, with no number and no read of the stall", () => {
+    const markup = renderToStaticMarkup(<HeaderSearch />)
+    expect(input(markup)).toContain('placeholder="Search pieces, crafts or districts"')
+    expect(count).not.toHaveBeenCalled()
+  })
+
+  it("is a search landmark that sends q to the search page, labelled for a screen reader", () => {
+    const markup = renderToStaticMarkup(<HeaderSearch />)
+    expect(markup).toMatch(/^<search><form action="\/search">/)
+    expect(markup).not.toContain("method=")
+    expect(markup).toContain('<label for="site-search" class="sr-only">Search the stall</label>')
+    expect(input(markup)).toContain('id="site-search"')
+    expect(input(markup)).toContain('type="search"')
+    expect(input(markup)).toContain('name="q"')
+    expect(input(markup)).toContain('maxLength="120"')
+    // A phone leaves a craft's name as it is typed.
+    expect(input(markup)).toMatch(/autoCorrect="off" autoCapitalize="none" spellCheck="false"/)
+  })
+})
+
+describe("the not-found page's search field", () => {
   it("counts the pieces the stall has for sale in its hint", async () => {
     count.mockResolvedValue(73)
     expect(await hint()).toBe("Search 73 pieces, crafts or districts")
@@ -59,19 +81,6 @@ describe("the header's search field", () => {
     expect(markup.indexOf("<input ")).toBeLessThan(markup.indexOf("Search pieces,"))
     expect(input(markup)).toMatch(/placeholder=" "/)
     expect(markup).toMatch(/<span aria-hidden="true" class="[^"]*peer-placeholder-shown:flex"/)
-  })
-
-  it("is a search landmark that sends q to the search page, labelled for a screen reader", () => {
-    const markup = shell()
-    expect(markup).toMatch(/^<search><form action="\/search">/)
-    expect(markup).not.toContain("method=")
-    expect(markup).toContain('<label for="site-search" class="sr-only">Search the stall</label>')
-    expect(input(markup)).toContain('id="site-search"')
-    expect(input(markup)).toContain('type="search"')
-    expect(input(markup)).toContain('name="q"')
-    expect(input(markup)).toContain('maxLength="120"')
-    // A phone leaves a craft's name as it is typed.
-    expect(input(markup)).toMatch(/autoCorrect="off" autoCapitalize="none" spellCheck="false"/)
   })
 })
 

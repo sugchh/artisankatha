@@ -21,7 +21,7 @@ import { OFF_CHECKOUT, UNDER_SEARCH_START, headerIcon, pageContainer } from "@/l
 //   row's rule the navigation is a strip, 12 px from each rule, and the menu's button stays.
 // - From 1,024 px the search is a field across the middle, 40 px from the lockup and the icons, the
 //   navigation is a centred row, 8 px from each rule, and the menu's button is gone. The field asks
-//   for 240 px, room for "Search 73 pieces", so with the text enlarged the row wraps: the icons
+//   for 240 px, room for "Search pieces", so with the text enlarged the row wraps: the icons
 //   take a line of their own, and then the field one too. On the checkout the row holds the lockup,
 //   "Secure checkout", Help in words and the way back to the bag, and the navigation is gone, so
 //   nothing leads away from paying by accident.

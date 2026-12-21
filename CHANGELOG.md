@@ -4,6 +4,10 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ## [Unreleased]
 
+### Changed
+
+- The header's search field says "Search pieces, crafts or districts", with no number.
+
 ## [0.3.0] - 2026-12-22
 
 ### Added

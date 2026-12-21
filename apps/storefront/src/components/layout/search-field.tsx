@@ -59,7 +59,7 @@ export function SearchField({
         id={id}
         {...INPUT}
         {...input}
-        className={`peer ${HEIGHTS[height]} w-full min-w-0 rounded-pill border border-sutli bg-cotton py-2 pr-5 pl-13 text-body text-kajal transition-[border-color] focus-field placeholder:text-dust hover:border-dust`}
+        className={`peer ${HEIGHTS[height]} w-full min-w-0 rounded-pill border border-sutli bg-cotton py-2 pr-5 pl-13 text-body text-kajal transition-[border-color] focus-field placeholder:text-dust placeholder-shown:text-ellipsis hover:border-dust`}
       />
       {children}
     </div>
@@ -67,9 +67,9 @@ export function SearchField({
 }
 
 /**
- * The header's and the not-found page's field, whose hint counts the stall: "Search 73 pieces,
- * crafts or districts". The count streams in after the field, and a shopper can be typing by then.
- * A placeholder would draw the input again and lose the word, so the hint is a text of its own over
+ * The not-found page's field, whose hint counts the stall: "Search 73 pieces, crafts or
+ * districts". The count streams in after the field, and a shopper can be typing by then. A
+ * placeholder would draw the input again and lose the word, so the hint is a text of its own over
  * an empty field. Until the count comes it has no number.
  */
 export function CountedSearchField(props: FieldProps) {
