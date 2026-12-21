@@ -8,6 +8,10 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 - No search field gives the number of pieces any more: the header's and the "Page not found" page's say "Search pieces, crafts or districts", and the search page's says "Search pieces".
 
+### Fixed
+
+- A slow first load no longer leaves the whole visit in Arial. The words wait for the store's own fonts, blank for about 3 seconds at most, and take them whenever they come.
+
 ## [0.3.0] - 2026-12-22
 
 ### Added
