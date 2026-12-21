@@ -277,6 +277,9 @@ function restore(t, word, { answer = "restore", docker = "", key = "pk_ofthedump
   cpSync(path.join(HERE, "backup"), path.join(at, "backup"), { recursive: true })
   writeFileSync(path.join(at, "opened.dump"), "a dump")
   writeFileSync(path.join(at, "settings.sh"), 'echo "settings $*" >>"$(dirname "$0")/calls.txt"')
+  // id says the operator on the Mac, whoever runs the case, root too.
+  writeFileSync(path.join(bin, "id"), "#!/bin/sh\necho 501\n")
+  chmodSync(path.join(bin, "id"), 0o755)
   // What psql is given on its input is the part worth reading, so it is written down too.
   writeFileSync(
     path.join(bin, "docker"),
