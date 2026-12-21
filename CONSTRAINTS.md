@@ -40,6 +40,9 @@ Each rule has a command, and a pull request fails when the command does.
 | A slow job runs unless the files can't reach it    | main's `scripts/ci-scope.mjs`    | the workflow, before any install  |
 | The scope's places pass their tests (ADR 0129)     | `npm test` in the root           | `npm run check`                   |
 | A release pull request changes only the changelog  | main's `ci-release-pr.mjs`       | the workflow, before any install  |
+| shellcheck finds nothing but style in a script     | `shellcheck`, in the quick job   | the workflow, before any install  |
+| actionlint finds nothing in a workflow             | `actionlint`, pinned by SHA-256  | the workflow, before any install  |
+| Every shell script is on shellcheck's list         | `npm test` in the root           | `npm run check`                   |
 | A commit subject has one of the six types          | `.githooks/commit-msg`           | each commit, wherever it's made   |
 | No `.env` file or key-shaped line in a commit      | `.githooks/pre-commit`           | each commit, wherever it's made   |
 | The hooks pass their tests, and git can run them   | `npm test` in the root           | `npm run check`                   |

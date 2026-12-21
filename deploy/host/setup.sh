@@ -42,6 +42,7 @@ done
 # 68 characters of base64 whose first 25 say ssh-ed25519 again, then any name. On the server, what
 # the key may do goes in front of it.
 ed25519_key() {
+  # shellcheck disable=SC2015 # Any of the three that fails refuses the key.
   [ -f "$2" ] && [ "$(grep -c '' "$2")" = 1 ] &&
     LC_ALL=C grep -qE '^ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}( [^[:cntrl:]]*)?$' "$2" ||
     refuse "$1's key, $2, is not an ed25519 public key alone on one line: give the file that ends in .pub"
@@ -117,9 +118,12 @@ if [ -n "$key" ]; then
 fi
 if [ -n "$release" ]; then
   # restrict shuts every door a key can open, and command= runs release's program whatever was sent.
+  # The line goes through a file of its own: Ubuntu 26.04's install can't replace a file from a pipe.
+  line="$(mktemp)"
+  trap 'rm -f "$line"' EXIT
+  printf '%s %s\n' 'restrict,command="/usr/local/sbin/artisankatha-release"' "$(cat "$release")" >"$line"
   install -d -m 700 -o release -g release /home/release/.ssh
-  printf '%s %s\n' 'restrict,command="/usr/local/sbin/artisankatha-release"' "$(cat "$release")" |
-    install -m 600 -o release -g release /dev/stdin /home/release/.ssh/authorized_keys
+  install -m 600 -o release -g release "$line" /home/release/.ssh/authorized_keys
 fi
 install -d -m 755 /srv/artisankatha
 install -d -m 750 -o deploy -g deploy /srv/artisankatha/production

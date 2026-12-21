@@ -59,7 +59,8 @@ jobs:
       - name: Audit
         run: node scripts/check-audit.mjs
 
-  # The same command you run on your Mac: format, skips, types, lint, unit tests and the build.
+  # The same command you run on your Mac: format, skips, types, lint, unit tests and the build. Before
+  # it, shellcheck and actionlint, which npm run check doesn't run (ADR 0155).
   quick:
     needs: scope
     runs-on: ubuntu-latest
@@ -86,6 +87,32 @@ jobs:
         run: |
           git show HEAD^1:scripts/ci-release-pr.mjs > "$RUNNER_TEMP/ci-release-pr.mjs" || exit 0
           node "$RUNNER_TEMP/ci-release-pr.mjs"
+
+      # Every shell script, read by the shellcheck that GitHub's Ubuntu image holds, for every finding
+      # but style (ADR 0155). scripts/ci-lint.test.mjs holds the list to every shell script in the repo.
+      - name: Shellcheck
+        env:
+          SHELLCHECK_OPTS: --severity=info
+        run: |
+          shellcheck --version
+          shellcheck .githooks/* deploy/*.sh deploy/backup/*.sh deploy/host/*.sh \
+            deploy/host/usr/local/sbin/artisankatha-release scripts/*.sh tests/e2e/stack/*.sh \
+            tests/lhci/*.sh
+
+      # The workflows, read by actionlint, which hands each step's script to the shellcheck above with
+      # the same settings. Its release is pinned by version, and checked by its SHA-256 before it runs.
+      - name: Actionlint
+        env:
+          ACTIONLINT: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          SHELLCHECK_OPTS: --severity=info
+        run: |
+          tarball="actionlint_${ACTIONLINT}_linux_amd64.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$tarball" \
+            "https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT/$tarball"
+          echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/$tarball" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color
 
       - name: Install
         run: npm ci

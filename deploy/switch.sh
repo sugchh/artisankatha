@@ -90,6 +90,7 @@ fi
 
 # Deploy's words, which root's half alone gives: the SHA, and dump to back up a commit new to the
 # server.
+# shellcheck disable=SC2015 # Either that fails refuses.
 [[ "$sha" =~ $whole_sha ]] && { [ $# = 1 ] || { [ $# = 2 ] && [ "$2" = dump ]; }; } ||
   refuse "deploy's half takes the commit's whole SHA, and dump after it for a backup, from root's half alone"
 dump="${2:-}"
@@ -258,6 +259,7 @@ go_back() {
   kept="$(digests_of "$before")" || exit
   IMAGE_TAG="$before"
   read -r BACKEND_DIGEST STOREFRONT_DIGEST <<<"$kept"
+  # shellcheck disable=SC2015 # Either that fails refuses.
   shop && edge || refuse "${container:-a container} isn't healthy on $sha, and $before, the commit before, didn't come back healthy either: docker compose ps names what isn't"
   refuse "${container:-a container} isn't healthy on $sha, so this server runs $before again, the commit before.${container:+ Its log says why: sudo journalctl -t $container -e}"
 }

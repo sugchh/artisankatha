@@ -64,6 +64,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ### Changed
 
+- The check reads every shell script with shellcheck and every workflow with actionlint, and fails on any finding but style. A new script goes on shellcheck's list in `.github/workflows/ci.yml`, or the root tests fail.
 - The server's setup script is stricter with `ops`'s key, as with `release`'s: its file holds one ed25519 public key, on one line, or the script stops and says so.
 - With no terminal, as when GitHub deploys, the lines of the backup before a deploy stay out of the run's log, which is public. When it fails, the end of its log goes to the server's journal, and the run names the command that shows it: `sudo journalctl -t artisankatha-switch -e`.
 - A deploy's switch runs on the server apart from GitHub's run, which only follows its lines, so a run that is cancelled, times out or loses its connection leaves it to finish, going back by itself when it must: `ssh -t artisankatha sudo journalctl -t artisankatha-release -f` follows it. The server runs one switch at a time, and a re-run, the button and a switch by hand each wait for one that runs, 15 minutes at most.
