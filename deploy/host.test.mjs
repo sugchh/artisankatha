@@ -103,7 +103,9 @@ test("setup.sh puts exactly the files of etc on the server, and both scripts are
 /**
  * setup.sh run as root on a fresh Ubuntu 26.04 whose ops already has a key, in a folder of its own,
  * with these arguments and these files beside it. It runs as far as its first change to the server,
- * the updates, where a stand-in apt-get writes down that it was called and fails.
+ * the updates, where a stand-in apt-get writes down that it was called and fails. install, useradd,
+ * systemctl and visudo stand in too, and fail the same way, so the case changes nothing on the
+ * machine that runs it, whatever setup.sh does first.
  */
 function setUp(t, args, given = {}) {
   const made = mkdtempSync(path.join(tmpdir(), "setup-"))
@@ -111,8 +113,10 @@ function setUp(t, args, given = {}) {
   const bin = path.join(made, "bin")
   mkdirSync(bin)
   writeFileSync(path.join(bin, "id"), "#!/bin/sh\necho 0\n", { mode: 0o755 })
-  const aptGet = `#!/bin/sh\necho "apt-get $*" >>"${bin}/calls"\nexit 1\n`
-  writeFileSync(path.join(bin, "apt-get"), aptGet, { mode: 0o755 })
+  for (const name of ["apt-get", "install", "useradd", "systemctl", "visudo"]) {
+    const failing = `#!/bin/sh\necho "${name} $*" >>"${bin}/calls"\nexit 1\n`
+    writeFileSync(path.join(bin, name), failing, { mode: 0o755 })
+  }
   const ubuntu = path.join(made, "os-release")
   writeFileSync(ubuntu, 'ID=ubuntu\nVERSION_ID="26.04"\nPRETTY_NAME="Ubuntu 26.04 LTS"\n')
   mkdirSync(path.join(made, "home/ops/.ssh"), { recursive: true })
