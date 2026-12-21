@@ -278,6 +278,10 @@ function switchTo(t, { set = {}, docker = "", backup = "", terminal = true, lock
   const script = path.join(store, "switch.sh")
   writeFileSync(script, switchScript)
   const bin = path.join(store, "bin")
+  // id says deploy, whoever runs the case, so this is deploy's half as on the server, root too.
+  mkdirSync(bin)
+  writeFileSync(path.join(bin, "id"), "#!/bin/sh\necho 1000\n")
+  chmodSync(path.join(bin, "id"), 0o755)
   // A one-shot that kept the terminal's input would take the operator's next answer.
   standIn(bin, "docker", `case "$*" in *" run "*) [ -z "$(cat)" ] || exit 9 ;; esac\n${docker}`)
   standIn(bin, "systemd-cat", `cat >>"${store}/journal"`)
