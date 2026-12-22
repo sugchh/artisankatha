@@ -496,7 +496,11 @@ describe("the bag page", () => {
   it("keeps the summary in view beside the lines from 1,024 px, on a screen tall enough to hold it", async () => {
     const summary = (await render()).match(/<div class="([^"]*)"><section aria-labelledby/)?.[1]
     expect(summary?.split(" ")).toEqual(
-      expect.arrayContaining(["lg:self-start", "lg:top-6", "lg:[@media(min-height:40rem)]:sticky"])
+      expect.arrayContaining([
+        "lg:self-start",
+        "lg:top-[calc(var(--header-row-height)+--spacing(6))]",
+        "lg:[@media(min-height:40rem)]:sticky",
+      ])
     )
   })
 

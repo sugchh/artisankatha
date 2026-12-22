@@ -89,12 +89,12 @@ async function runHoldOutOnBackend(context: BrowserContext) {
 }
 
 /**
- * No control inside the page's main content stops behind the hold bar when the focus brings it in
- * at the top of the screen: the root's scroll padding keeps the bar's room and 16 px more. The walk
- * goes back up from the page's end, so each control comes in at the top.
+ * No control inside the page's main content stops behind the hold bar, or the header's row under it,
+ * when the focus brings it in at the top of the screen: the root's scroll padding keeps their room
+ * and 16 px more. The walk goes back up from the page's end, so each control comes in at the top.
  */
 async function expectFocusClearOfHoldBar(page: Page) {
-  const foot = await holdBar(page).evaluate((bar) => bar.getBoundingClientRect().bottom)
+  const foot = await headerRow(page).evaluate((row) => row.getBoundingClientRect().bottom)
   await page.evaluate(() => {
     window.scrollTo(0, document.documentElement.scrollHeight)
     const end = document.createElement("span")
@@ -176,18 +176,20 @@ test("the hold counts down from Pay: a closed window keeps it, Pay reopens the s
   await page.evaluate(() => window.scrollTo(0, 0))
   await expect.poll(async () => (await bar.boundingBox())?.y).toBe(0)
   expect((await headerRow(page).boundingBox())!.y).toBeGreaterThanOrEqual(56)
-  // Scrolled at 1,440 px, the bar stays at the top of the screen, 56 px tall, and the root keeps
-  // its room and 16 px more free, so a keyboard walk up the page leaves no control behind it.
+  // Scrolled at 1,440 px, the bar stays at the top of the screen, 56 px tall, the header's 69 px row
+  // stays under it, and the root keeps their room and 16 px more free, so a keyboard walk up the page
+  // leaves no control behind them.
   const viewport = page.viewportSize()!
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.evaluate(() => window.scrollTo(0, 600))
   await expect.poll(async () => (await bar.boundingBox())?.y).toBe(0)
   expect((await bar.boundingBox())!.height).toBe(56)
-  expect(await scrollPaddingTop(page)).toBe("72px")
+  expect(await headerRow(page).boundingBox()).toMatchObject({ y: 56, height: 69 })
+  expect(await scrollPaddingTop(page)).toBe("141px")
   await expectFocusClearOfHoldBar(page)
   await page.setViewportSize(viewport)
 
-  // Leaving for the bag shows no bar and keeps no room for it at the top of the bag. The bar lives
+  // Leaving for the bag shows no bar and keeps no room for it at the top of the bag, only the row's. The bar lives
   // in the layout's slot, outside the page it belongs to: Next keeps the checkout hidden, the bar
   // hidden with it, or lets it go.
   await page
@@ -197,7 +199,7 @@ test("the hold counts down from Pay: a closed window keeps it, Pay reopens the s
     .click()
   await expectPageHeading(page, "Your bag")
   await expect(bar).toBeHidden()
-  expect(await scrollPaddingTop(page)).toBe("16px")
+  expect(await scrollPaddingTop(page)).toBe("85px")
   await page.goBack()
   await expectPageHeading(page, "Check out")
 
@@ -344,7 +346,8 @@ test.describe("on a phone", () => {
     await expect(payButton(page)).toBeFocused()
 
     // The hold bar on a phone: two lines in its 72 px room, sticky at the top of the screen as the
-    // page scrolls, and the root keeps its room and 16 px more free. At 390 px the same.
+    // page scrolls, with the header's 57 px row under it, which stays on the way down the checkout, and
+    // the root keeps their room and 16 px more free. At 390 px the same.
     const hold = holdBar(page)
     await expect(hold).toHaveText(
       /^Holding your pieces for (9:\d\d|10:00)\s+Nobody else can buy them while you pay\.$/,
@@ -353,7 +356,8 @@ test.describe("on a phone", () => {
     await page.mouse.wheel(0, 400)
     await expect.poll(async () => (await hold.boundingBox())?.y).toBe(0)
     expect((await hold.boundingBox())!.height).toBe(72)
-    expect(await scrollPaddingTop(page)).toBe("88px")
+    expect(await headerRow(page).boundingBox()).toMatchObject({ y: 72, height: 57 })
+    expect(await scrollPaddingTop(page)).toBe("145px")
     await expectNoOverflow(page)
     await expectFocusClearOfHoldBar(page)
     const phone = page.viewportSize()!

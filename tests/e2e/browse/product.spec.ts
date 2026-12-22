@@ -28,12 +28,13 @@ import {
 // button is in the buy row's form (ADR 0080). Since lesson 111 the delivery check runs, and since
 // lesson 112 the first case, with the piece's craft and place, and the sold turtle's page, with its
 // way on to its craft. Their lines on the returns window and the record's two last rows, which read
-// the business record, are a case of their own that waits for slice 46; the buy column under the
-// pinned row waits for slice 23. The store's own cases of the row of similar pieces and of the
+// the business record, are a case of their own that waits for slice 46. The buy column under the
+// header's row runs since ADR 0158. The store's own cases of the row of similar pieces and of the
 // gallery's dots and column stay for what the first case doesn't read. The old bag.spec.ts's
 // quantity case runs since lesson 80 (ADR 0084), and the store's own quantity cases stay for the
-// words beside the stepper once the bag holds some (ADR 0078). Its first drawer case opens over the
-// header's pinned row, so the store's own drawer case stands in until slice 23 (ADR 0079).
+// words beside the stepper once the bag holds some (ADR 0078). Its first drawer case, which opens over
+// the header's row, runs since ADR 0158, and the store's own drawer case stays for the phone's sheet
+// (ADR 0079).
 //
 // The product journey (04 T4.5, E.4.4, E.3, E.7, E.9): the seeded pieces
 // this stack publishes, in the four demo states the
@@ -558,7 +559,7 @@ test("the delivery check answers a served PIN with a dated window, a PIN nobody 
 // pinned row on a screen tall enough to hold it under the row, 55.5 rem (05
 // §7.11; ADR-166, ADR-253): at 1440 × 900 it sticks there as the gallery
 // scrolls; at 1280 × 800 it scrolls with the page.
-test.skip("slice 23: from 1024 px the buy column stays 24 px under the pinned row at 1440 × 900 and scrolls with the page at 1280 × 800", async ({
+test("from 1024 px the buy column stays 24 px under the pinned row at 1440 × 900 and scrolls with the page at 1280 × 800", async ({
   page,
   isMobile,
 }) => {
@@ -1116,13 +1117,13 @@ test("a piece with one photograph opens it larger from View larger and from the 
   await expect(photo).toBeFocused()
 })
 
-test("from 1024 px the buy column stands beside the gallery, 24 px under the screen's top at 1440 × 900, and scrolls with the page at 1280 × 800", async ({
+test("from 1024 px the buy column stands beside the gallery, 24 px under the header's row at 1440 × 900, and scrolls with the page at 1280 × 800", async ({
   page,
   isMobile,
 }) => {
   test.skip(isMobile, "the buy column is beside the gallery from 1024 px")
-  // The old case above holds it 24 px under the header's pinned row, which slice 23 brings.
-  // Until then the column stops 24 px under the top of the screen.
+  // The old case above holds the saree's column 24 px under the row. This one holds the diary's
+  // place beside its gallery, and that the column keeps its place while the row is away.
   const main = page.getByRole("main")
   const title = main.getByRole("heading", { level: 1 })
   const stuck = () =>
@@ -1151,8 +1152,11 @@ test("from 1024 px the buy column stands beside the gallery, 24 px under the scr
       expect(row.width).toBeCloseTo(558, 0)
       expect(row.height).toBeCloseTo(558, 0)
     }
-    await page.evaluate(() => window.scrollTo(0, 400))
-    if (sticks) await expect.poll(stuck).toBeCloseTo(24, 0)
+    const header = (await headerRow(page).boundingBox())!
+    await page.mouse.move(width / 2, height / 2)
+    await page.mouse.wheel(0, 400)
+    await expect.poll(async () => (await headerRow(page).boundingBox())!.y).toBe(-header.height)
+    if (sticks) await expect.poll(stuck).toBeCloseTo(header.height + 24, 0)
     else expect(await stuck()).toBeNull()
   }
 })

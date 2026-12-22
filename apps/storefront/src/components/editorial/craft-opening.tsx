@@ -15,10 +15,11 @@ import { cn } from "@/lib/utils"
 // columns 8 to 12 hold the craft's photograph or, while its content file names none, its story, so
 // the head is never half empty.
 
-// The words stay in view while the story beside them scrolls, 24 px under the top of the screen, as
-// a piece's buy column does, on a screen tall enough to hold them: the tallest of the five crafts
-// need 241 px. When the header's row is pinned (slice 23), they stop 24 px under the row.
-const IN_VIEW = "lg:top-6 lg:[@media(min-height:20rem)]:sticky"
+// The words stay in view while the story beside them scrolls, 24 px under the header's pinned row,
+// as a piece's buy column does, on a screen tall enough to hold them: the tallest of the five crafts
+// need 241 px, and the row is pinned from 30rem.
+const IN_VIEW =
+  "lg:top-[calc(var(--header-row-height)+--spacing(6))] lg:[@media(min-height:20rem)]:sticky"
 
 /** The place beside the words from 1,024 px. Below it, what stands there follows the words. */
 export const BESIDE_WORDS = "lg:col-start-8 lg:col-end-13 lg:row-start-1"

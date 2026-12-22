@@ -180,6 +180,27 @@
 /* While a sheet or a dialog is open: the phone's buy bar fades out under it (buy-bar.tsx). */
 @custom-variant overlay-open (html:has([data-slot=sheet-content][data-open], [data-slot=dialog-content][data-open]) &);
 
+/* The header's top row out of view: the page last scrolled down, the header's end has left the
+   screen, and no control in the row has the keyboard's focus (pinned-row.tsx; ADR 0158). Chrome and
+   Edge answer the first two themselves, the root the page's way and the row's pin whether it sticks.
+   At the page's top the pin doesn't, so a jump there shows the row again. The root isn't asked
+   whether it can scroll: a sheet locks the page, and Chrome from 160 then answers no. Safari and
+   Firefox can't answer yet, so there the row's island marks the pin. The checkout's row stays, and
+   a checkout that Next keeps hidden after the shopper leaves it counts for nothing. */
+@custom-variant header-away {
+  @container page scroll-state(scrolled: bottom) {
+    @container header scroll-state(stuck: top) {
+      &:not(:has(:focus-visible), body:has([data-checkout]:not([style*="display: none"])) *) {
+        @slot;
+      }
+    }
+  }
+  [data-away]
+    > &:not(:has(:focus-visible), body:has([data-checkout]:not([style*="display: none"])) *) {
+    @slot;
+  }
+}
+
 /* The phone's buy bar's height, which the root's scroll padding counts, 0 where no bar shows. A
    length the root computes from em, since WebKit reads rem in the root's own properties at 16 px
    whatever the root's font size. */
@@ -205,6 +226,14 @@
   initial-value: 0px;
 }
 
+/* The header's top row's height while it is pinned under the hold bar, and 0 while it scrolls away
+   with the page. The root computes it below. */
+@property --header-row-height {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 :root {
   color-scheme: light;
   /* The focus ring's two parts: a 2 px kajal line, and a haldi-soft halo outside it. */
@@ -220,10 +249,56 @@
     caret-color: var(--color-kajal);
     scrollbar-color: var(--color-sutli) var(--color-cotton);
     /* The room the browser keeps free when it scrolls a focused control into view: at the top the
-       pinned hold bar and 16 px more, and at the foot the phone's buy bar, the toast's room and
-       16 px more. */
-    scroll-padding-block: calc(var(--hold-bar-height) + 1em)
+       pinned hold bar, the header's pinned row and 16 px more, and at the foot the phone's buy bar,
+       the toast's room and 16 px more. The row's room is kept while it is out of view too: it comes
+       back on the way up. */
+    scroll-padding-block: calc(var(--hold-bar-height) + var(--header-row-height) + 1em)
       calc(var(--buy-bar-height) + var(--toast-height) + 1em);
+    /* The header's row asks the page which way it last scrolled (header-away). */
+    container: page / scroll-state;
+    /* The header's row is pinned while it keeps the lines it is drawn with and the screen is at least
+       30em tall. Its height is then the one it is drawn at, and otherwise 0: the screen's width or
+       height less what the row needs, times 99999, takes a shortfall to 0. The needs are the old
+       store's, measured with about an em to spare, and in em, so enlarged text raises them. The
+       checkout's from 768 px is measured on Linux, where each letter takes whole pixels and its row
+       needs 37.6em. The hold bar and the row under it need 20.75em together below 768 px. */
+    --header-row-needs: 17em;
+    --header-row-drawn: calc(3.5em + 1px);
+    --header-row-height: clamp(
+      0px,
+      min(100svh - 30em, 100vw - var(--header-row-needs)) * 99999,
+      var(--header-row-drawn)
+    );
+  }
+  @media (width < 48rem) {
+    html:has([data-hold-bar]:not([style*="display: none"], [style*="display: none"] *)) {
+      --header-row-needs: 20.75em;
+    }
+  }
+  @media (width >= 48rem) {
+    html {
+      --header-row-needs: 31.5em;
+      --header-row-drawn: calc(4.25em + 1px);
+    }
+    html:has([data-checkout]:not([style*="display: none"])) {
+      --header-row-needs: 39em;
+    }
+  }
+  @media (width >= 64rem) {
+    html {
+      --header-row-needs: 46em;
+    }
+    html:has([data-checkout]:not([style*="display: none"])) {
+      --header-row-needs: 41em;
+    }
+  }
+  @media (width >= 90rem) {
+    html {
+      --header-row-needs: 49em;
+    }
+    html:has([data-checkout]:not([style*="display: none"])) {
+      --header-row-needs: 44em;
+    }
   }
   /* A toast never covers the end of the page: the body keeps its room while it shows. */
   body {

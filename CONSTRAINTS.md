@@ -88,17 +88,17 @@ A mix skips only what each of its files would skip alone. The image check runs f
 
 ## Measured on 28 November 2026
 
-| What                        | Today                                                                               | Direction                   |
-| --------------------------- | ----------------------------------------------------------------------------------- | --------------------------- |
-| Unit tests                  | 56 shared, 493 storefront, 14 backend, 18 in the repo root                          | may not fall                |
-| Backend tests on Postgres   | 37                                                                                  | may not fall                |
-| Browser tests               | 7: three cases at two widths, and Admin's page                                      | may not fall                |
-| Test scripts of the hooks   | 5, with 82 cases on 21 December 2026, counted as the line under this table says     | may not fall                |
-| Cases that wait for a slice | 102 JavaScript cases on 22 December 2026, and no shell case, plus the 14 speed rows | back to 0 when round 4 ends |
-| The check on GitHub         | 12 min 56 s with the speed budget (pull request 125)                                | stays under 20 min          |
-| `npm audit`                 | 87 on 12 December 2026: 86 moderate and one high under the exception below          | may not reach high          |
-| Install scripts             | 6 denied, none allowed                                                              | an ADR for each one allowed |
-| Simulated LCP of the pages  | 0.76 s for text pages, 2.37 to 2.43 s for the shop and a piece (Issue 18)           | falls to the old rows       |
+| What                        | Today                                                                              | Direction                   |
+| --------------------------- | ---------------------------------------------------------------------------------- | --------------------------- |
+| Unit tests                  | 56 shared, 493 storefront, 14 backend, 18 in the repo root                         | may not fall                |
+| Backend tests on Postgres   | 37                                                                                 | may not fall                |
+| Browser tests               | 7: three cases at two widths, and Admin's page                                     | may not fall                |
+| Test scripts of the hooks   | 5, with 82 cases on 21 December 2026, counted as the line under this table says    | may not fall                |
+| Cases that wait for a slice | 94 JavaScript cases on 22 December 2026, and no shell case, plus the 14 speed rows | back to 0 when round 4 ends |
+| The check on GitHub         | 12 min 56 s with the speed budget (pull request 125)                               | stays under 20 min          |
+| `npm audit`                 | 87 on 12 December 2026: 86 moderate and one high under the exception below         | may not reach high          |
+| Install scripts             | 6 denied, none allowed                                                             | an ADR for each one allowed |
+| Simulated LCP of the pages  | 0.76 s for text pages, 2.37 to 2.43 s for the shop and a piece (Issue 18)          | falls to the old rows       |
 
 A case of the hooks' test scripts, the five shell scripts that `npm run test:scripts` runs, is one run of the hook or script under test whose result the case checks, such as each `takes`, `refuses` or `run_hook` line and each `git push` through the hook. A `fail` line is no case, and neither is a run in a block that waits for a slice. The 59 before were counted this way, in the four scripts there were then.
 

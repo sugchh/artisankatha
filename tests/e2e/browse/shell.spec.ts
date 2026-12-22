@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
+import { checkoutFrom } from "../checkout/journey"
 import { signInCiShopper } from "../ci-shopper"
 import {
   NOT_FOUND_HEADING,
@@ -574,7 +575,7 @@ async function scrollHalfway(page: Page) {
   )
 }
 
-test.skip("slice 23: the header's top row is pinned to the top of the screen as a listing, a piece and the account's orders scroll", async ({
+test("the header's top row is pinned to the top of the screen as a listing, a piece and the account's orders scroll", async ({
   page,
   isMobile,
 }) => {
@@ -626,7 +627,7 @@ test.skip("slice 23: the header's top row is pinned to the top of the screen as 
 // keeps its 1 em alone at the top. At 125 % on a 390 × 844 phone the row
 // keeps its one line and stays pinned, its room grown with the text (its
 // need below 768 px is 17 em with the account in it, ADR-323).
-test.skip("slice 23: the header scrolls with the page where its row cannot keep its lines or the screen is short", async ({
+test("the header scrolls with the page where its row cannot keep its lines or the screen is short", async ({
   page,
   isMobile,
 }) => {
@@ -658,25 +659,43 @@ test.skip("slice 23: the header scrolls with the page where its row cannot keep 
   }
 })
 
+/** The row's room and the width of each of its words, for the message of a row that breaks. */
+const rowWords = (row: Locator) =>
+  row.evaluate((element) => {
+    const line = element.firstElementChild!
+    const texts = document.createTreeWalker(line, NodeFilter.SHOW_TEXT)
+    const words: string[] = []
+    while (texts.nextNode()) {
+      const range = document.createRange()
+      range.selectNodeContents(texts.currentNode)
+      const { width } = range.getBoundingClientRect()
+      if (width > 1) words.push(`${texts.currentNode.textContent} ${width.toFixed(1)}`)
+    }
+    const { paddingLeft, paddingRight } = getComputedStyle(line)
+    const room = line.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)
+    return `the row's ${room.toFixed(1)} px hold: ${words.join(", ")}`
+  })
+
 // The gate's widths are the row's measured needs with about an em to spare
 // (05 §6.1, ADR-253), so at the largest text size each still pins, the row
 // keeps the lines it is drawn with: pinned, its height is the room the root
 // keeps for it. A part added to the row without its need raised fails here,
 // on the full row and on the checkout's reduced one, each just inside its
 // need on a screen tall enough.
-test.skip("slice 23: at the largest text size the gate pins it at, the row keeps the lines it is drawn with", async ({
+test("at the largest text size the gate pins it at, the row keeps the lines it is drawn with", async ({
   page,
   isMobile,
 }) => {
   test.skip(isMobile, "the desktop run sets each screen itself")
-  await signInCiShopper(page.context())
+  // This store's checkout sends a shopper with an empty bag to the bag, so a piece is in it (ADR 0158).
+  await checkoutFrom(page, "/products/sky-blue-floral-diary")
   const row = headerRow(page)
   for (const { path, width, needs } of [
     { path: "/shop", width: 360, needs: 17 },
     { path: "/shop", width: 768, needs: 31.5 },
     { path: "/shop", width: 1024, needs: 46 },
     { path: "/shop", width: 1440, needs: 49 },
-    { path: "/checkout", width: 768, needs: 37.5 },
+    { path: "/checkout", width: 768, needs: 39 },
     { path: "/checkout", width: 1024, needs: 41 },
     { path: "/checkout", width: 1440, needs: 44 },
   ]) {
@@ -691,7 +710,9 @@ test.skip("slice 23: at the largest text size the gate pins it at, the row keeps
       const box = (await row.boundingBox())!
       expect(box.y).toBe(0)
       const em = (16 * percent) / 100
-      expect(parseFloat(await scrollPaddingTop(page))).toBeCloseTo(box.height + em, 0)
+      expect
+        .soft(parseFloat(await scrollPaddingTop(page)), await rowWords(row))
+        .toBeCloseTo(box.height + em, 0)
     })
   }
 })
@@ -700,7 +721,7 @@ test.skip("slice 23: at the largest text size the gate pins it at, the row keeps
 // the filter and sort sheets and the lightbox's dialog open over a scrolled
 // page with the row drawn in its place under their scrim. The bag journey
 // reads the bag drawer the same way.
-test.skip("slice 23: opening the menu, the filter and sort sheets or the lightbox leaves the pinned row where it was", async ({
+test("opening the menu, the filter and sort sheets or the lightbox leaves the pinned row where it was", async ({
   page,
   isMobile,
 }) => {
@@ -737,7 +758,7 @@ test.skip("slice 23: opening the menu, the filter and sort sheets or the lightbo
 // view under the row, at the default size and with the text enlarged, on the
 // desktop and on a phone, where a piece's buy bar covers the foot too. The
 // bag and the checkout are the bag journey's walks.
-test.skip("slice 23: no focused control is entirely behind the pinned row on a listing, a piece's page and the account's orders", async ({
+test("no focused control is entirely behind the pinned row on a listing, a piece's page and the account's orders", async ({
   page,
   isMobile,
 }) => {

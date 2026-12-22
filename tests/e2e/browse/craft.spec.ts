@@ -411,8 +411,8 @@ test("from 1,024 px a craft's words stay in view while its story scrolls", async
     const start = await top()
     const down = Math.round(start) + 200
     await page.evaluate((y) => window.scrollTo(0, y), down)
-    // Held 24 px under the screen's top, or gone with the page.
-    await expect.poll(top).toBeCloseTo(stays ? 24 : start - down, 0)
+    // Held 24 px under the header's 69 px row, or gone with the page.
+    await expect.poll(top).toBeCloseTo(stays ? 93 : start - down, 0)
   }
 })
 
