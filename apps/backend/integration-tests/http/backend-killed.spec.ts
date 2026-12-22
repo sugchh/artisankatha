@@ -1,0 +1,166 @@
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+
+import { redisClient } from "../../src/lib/redis"
+import { setupStore } from "../../src/scripts/setup-store"
+import { killBackends, startBackend } from "../helpers/backend"
+import { catalogFixture, createPiece } from "../helpers/catalog"
+import { EVENTS_QUEUE, eventsHaveRun, eventsInRedis } from "../helpers/events"
+import { orderPlacer } from "../helpers/orders"
+import { eventually, holdEmailsTo, sentBy } from "../helpers/ses"
+import { accountHolder, shopper } from "../helpers/shopper"
+import { emptyWorkerRedis } from "../helpers/worker-redis"
+
+jest.setTimeout(300_000)
+
+// An order's emails when the backend that sends them stops or dies (ADR 0164). A real second
+// backend sends them, in a process of its own (helpers/backend.ts), and the test stops it as a
+// release does or kills it as a crash does, starts another, and counts what the fake SES took. The
+// fake holds its answer to the shopper, so the confirmation is under way for as long as it takes.
+//
+// The backend that the test runner boots takes the orders and announces them, and runs no event
+// itself: Medusa's `server` mode, set before the runner reads the config.
+process.env.MEDUSA_WORKER_MODE = "server"
+
+const KOLKATA = "700029"
+/** How long a busy runner gets for what takes a second or less. */
+const SLOW_MS = 60_000
+/**
+ * How long an order's emails may take once a backend is back. An event whose backend died runs again
+ * within a minute, and once more a minute later when it meets the dead backend's lock on an email.
+ */
+const BACK_MS = 180_000
+
+/**
+ * Lets the next backend look for a dead one's events as soon as it starts, which saves 30 seconds.
+ * BullMQ allows one look in every 30 seconds, whichever backend makes it, and the second look to
+ * find an event without its backend gives it out again. The dead backend's own last look would hold
+ * the new one's first back. A backend that comes back after 30 seconds finds it forgotten too.
+ */
+const forgetLastLook = () => redisClient().del(`${EVENTS_QUEUE}:stalled-check`)
+
+medusaIntegrationTestRunner({
+  moduleName: "backend-killed",
+  testSuite: ({ api, getContainer, dbConfig, dbConnection }) => {
+    describe("an order's emails, when the backend that sends them", () => {
+      let container: MedusaContainer
+      /** A new account, ready to order: its email's code has come already. */
+      let buyer: () => Promise<Readonly<{ email: string; place: () => Promise<string> }>>
+
+      const start = () => startBackend(dbConfig.clientUrl)
+
+      /** An order's emails by template: how Medusa's row says each went, and how many came. */
+      async function emailsOf(orderId: string) {
+        const rows = await container
+          .resolve(Modules.NOTIFICATION)
+          .listNotifications({ resource_id: orderId })
+        const emails = rows.map(async ({ id, to, template, status }) => {
+          const came = (await sentBy(to, id)).length
+          return [template, { status, came }] as const
+        })
+        return Object.fromEntries(await Promise.all(emails))
+      }
+      const SENT = { status: "success", came: 1 }
+
+      /** Waits until both emails of an order have gone, and holds that each came once, for good. */
+      async function bothCameOnce(orderId: string) {
+        const over = async () => {
+          const statuses = Object.values(await emailsOf(orderId)).map(({ status }) => status)
+          const { ready, taken } = await eventsInRedis()
+          return statuses.join() === "success,success" && ready + taken === 0
+        }
+        // Out of time, the comparison says what is missing.
+        await eventually(over, BACK_MS).catch(() => {})
+        expect({ emails: await emailsOf(orderId), events: await eventsInRedis() }).toEqual({
+          emails: { "order-confirmed": SENT, "owner-new-order": SENT },
+          events: { ready: 0, taken: 0, later: 0 },
+        })
+      }
+
+      beforeAll(async () => {
+        container = getContainer()
+        const { publishableKey } = await setupStore(container)
+        const headers = { "x-publishable-api-key": publishableKey }
+        const { data: regions } = await container
+          .resolve(ContainerRegistrationKeys.QUERY)
+          .graph({ entity: "region", fields: ["id"] })
+        const piece = await createPiece(container, await catalogFixture(container), {
+          handle: "backend-killed",
+          title: "Kantha Stole",
+          sku: "KANTHA-STO-001",
+          price: 1499,
+          stocked: 1,
+        })
+        const placer = orderPlacer({ api, headers, regionId: regions[0]!.id })
+        buyer = async () => {
+          const { email } = shopper()
+          const owner = await accountHolder(api, headers, email)
+          return { email, place: () => placer.placedCod([{ piece }], KOLKATA, owner) }
+        }
+      })
+
+      beforeEach(() => emptyWorkerRedis(process.env.REDIS_URL))
+      afterEach(async () => {
+        await killBackends()
+        // One may have died in the middle of a scheduled job. That run never ends, and the test
+        // runner would wait for it. Each case gets a new database.
+        await dbConnection.raw("delete from workflow_execution")
+      })
+
+      it("is stopped in the middle of one as a release stops it, sends it and then exits", async () => {
+        const [backend, { email, place }] = await Promise.all([start(), buyer()])
+        const hold = await holdEmailsTo(email)
+        const orderId = await place()
+        await hold.untilUnderWay(1)
+
+        backend.signal("SIGTERM")
+        await eventually(async () => !(await backend.answers()), SLOW_MS)
+        await hold.end()
+
+        expect(await backend.gone()).toEqual({ code: 0, signal: null })
+        await bothCameOnce(orderId)
+      })
+
+      it("is killed in the middle of one, sends it again once it is back, and not the one that went", async () => {
+        const [backend, { email, place }] = await Promise.all([start(), buyer()])
+        const hold = await holdEmailsTo(email)
+        const orderId = await place()
+        await hold.untilUnderWay(1)
+        const alertWent = async () =>
+          (await emailsOf(orderId))["owner-new-order"]?.status === "success"
+        await eventually(alertWent, SLOW_MS)
+
+        backend.signal("SIGKILL")
+        await backend.gone()
+        await hold.untilUnderWay(0)
+        await hold.end()
+        expect(await emailsOf(orderId)).toEqual({
+          "order-confirmed": { status: "pending", came: 0 },
+          "owner-new-order": SENT,
+        })
+
+        await forgetLastLook()
+        await start()
+        await bothCameOnce(orderId)
+      })
+
+      it("is killed with an order's event waiting, sends its emails once it is back", async () => {
+        const [backend, { place }] = await Promise.all([start(), buyer()])
+        await eventsHaveRun()
+        // Frozen while it has nothing to do, it takes no event more, so the order's waits in Redis.
+        backend.signal("SIGSTOP")
+        const orderId = await place()
+        const { ready, taken } = await eventsInRedis()
+        expect({ waits: ready > 0, taken }).toEqual({ waits: true, taken: 0 })
+
+        backend.signal("SIGKILL")
+        await backend.gone()
+        expect(await emailsOf(orderId)).toEqual({})
+
+        await start()
+        await bothCameOnce(orderId)
+      })
+    })
+  },
+})

@@ -86,7 +86,10 @@ function standIn({
         data: rows[entity]?.(filters) ?? [],
       }),
     },
+    // No other run holds the email's lock, and it has no row yet.
+    [Modules.LOCKING]: { execute: (_key: string, job: () => Promise<unknown>) => job() },
     [Modules.NOTIFICATION]: {
+      listNotifications: async () => [],
       createNotifications: async (notification: unknown) => {
         if (failing === "the send") throw new Error("send_failed")
         notifications.push(notification)
