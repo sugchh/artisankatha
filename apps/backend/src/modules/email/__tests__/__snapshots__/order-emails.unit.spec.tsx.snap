@@ -6,7 +6,7 @@ exports[`order-cancelled tells the shopper the order is cancelled, with the piec
 
 Your order is cancelled, Asha
 
-We've cancelled order 1042, so nothing will be sent.
+We've cancelled order AK-1042, so nothing will be sent.
 
 We've started a refund of everything you paid, ₹4,912.63, back to the account you paid from. It should reach you within 5 to 7 working days, often sooner.
 
@@ -37,7 +37,7 @@ exports[`order-confirmed thanks the shopper for the order, with its pieces and s
 
 Thank you, Asha
 
-We've got order 1042. You can open it with the button at the end.
+We've got order AK-1042. You can open it with the button at the end.
 
 Kantha stole, indigo
 
@@ -108,7 +108,7 @@ exports[`order-shipped tells the shopper the parcel is with the courier, the tra
 
 On its way, Asha
 
-Order 1042 is with the courier. The tracking number is 700305931972. You can follow the parcel any time with the button at the end.
+Order AK-1042 is with the courier. The tracking number is 700305931972. You can follow the parcel any time with the button at the end.
 
 Kantha stole, indigo
 
@@ -257,7 +257,7 @@ exports[`the order emails the provider sends keeps the alert whole: html 1`] = `
                             </table>
                             <h1
                               style='font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:32px 0 12px;font-size:30px;line-height:33px;letter-spacing:-0.02em;font-weight:700'>
-                              New order 1042
+                              New order AK-1042
                             </h1>
                             <p
                               style='font-size:16px;line-height:25px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0'>
@@ -438,7 +438,7 @@ exports[`the order emails the provider sends keeps the alert whole: text 1`] = `
 "artisankatha
 
 
-New order 1042
+New order AK-1042
 
 Online payment, ₹4,912.63. The payment is captured.
 
@@ -585,7 +585,7 @@ exports[`the order emails the provider sends keeps the cancelled email whole, a 
                             <p
                               style='font-size:16px;line-height:25px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0'>
                               We&#x27;ve cancelled order
-                              <!-- -->1042<!-- -->, so nothing will be sent.<!-- -->
+                              <!-- -->AK-1042<!-- -->, so nothing will be sent.<!-- -->
                               There&#x27;s nothing to pay.
                             </p>
                             <table
@@ -864,7 +864,7 @@ exports[`the order emails the provider sends keeps the cancelled email whole, a 
                             <p
                               style='font-size:16px;line-height:25px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0'>
                               We&#x27;ve cancelled order
-                              <!-- -->1042<!-- -->, so nothing will be sent.
+                              <!-- -->AK-1042<!-- -->, so nothing will be sent.
                             </p>
                             <p
                               style='font-size:16px;line-height:25px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0'>
@@ -1040,7 +1040,7 @@ exports[`the order emails the provider sends keeps the cancelled email whole, a 
 
 Your order is cancelled, Asha
 
-We've cancelled order 1042, so nothing will be sent. There's nothing to pay.
+We've cancelled order AK-1042, so nothing will be sent. There's nothing to pay.
 
 Kantha stole, indigo
 
@@ -1075,7 +1075,7 @@ exports[`the order emails the provider sends keeps the confirmation whole: html 
       content="telephone=no, date=no, address=no, email=no" />
     <meta name="color-scheme" content="light" />
     <meta name="supported-color-schemes" content="light" />
-    <title>Order 1042: 3 pieces, arriving by Sunday 11 October.</title>
+    <title>Order AK-1042: 3 pieces, arriving by Sunday 11 October.</title>
     <style>
       @media (max-width: 480px) { .frame { padding: 32px 16px !important; } .panel { padding: 16px !important; } } a[x-apple-data-detectors] { color: inherit !important; text-decoration: none !important; }
     </style>
@@ -1085,9 +1085,9 @@ exports[`the order emails the provider sends keeps the confirmation whole: html 
     <div
       style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0"
       data-skip-in-text="true">
-      Order 1042: 3 pieces, arriving by Sunday 11 October.
+      Order AK-1042: 3 pieces, arriving by Sunday 11 October.
       <div>
-         ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿
+         ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿
       </div>
     </div>
     <!--body-->
@@ -1175,7 +1175,7 @@ exports[`the order emails the provider sends keeps the confirmation whole: html 
                             <p
                               style='font-size:16px;line-height:25px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0'>
                               We&#x27;ve got order
-                              <!-- -->1042<!-- -->. You can open it with the
+                              <!-- -->AK-1042<!-- -->. You can open it with the
                               button at the end.
                             </p>
                             <table
@@ -1504,7 +1504,7 @@ exports[`the order emails the provider sends keeps the shipped email whole, a ca
     <meta name="color-scheme" content="light" />
     <meta name="supported-color-schemes" content="light" />
     <title>
-      Order 1042: 3 pieces with the courier, arriving by Sunday 11 October.
+      Order AK-1042: 3 pieces with the courier, arriving by Sunday 11 October.
     </title>
     <style>
       @media (max-width: 480px) { .frame { padding: 32px 16px !important; } .panel { padding: 16px !important; } } a[x-apple-data-detectors] { color: inherit !important; text-decoration: none !important; }
@@ -1515,9 +1515,9 @@ exports[`the order emails the provider sends keeps the shipped email whole, a ca
     <div
       style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0"
       data-skip-in-text="true">
-      Order 1042: 3 pieces with the courier, arriving by Sunday 11 October.
+      Order AK-1042: 3 pieces with the courier, arriving by Sunday 11 October.
       <div>
-         ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿
+         ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿ ‌​‍﻿
       </div>
     </div>
     <!--body-->
@@ -1605,8 +1605,8 @@ exports[`the order emails the provider sends keeps the shipped email whole, a ca
                             <p
                               style='font-size:16px;line-height:25px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0'>
                               Order
-                              <!-- -->1042<!-- -->
-                              is with the courier. The tracking number is
+                              <!-- -->AK-1042<!-- -->
+                              is with the courier. The tracking number is<!-- -->
                               <!-- -->700305931972<!-- -->. You can follow the
                               parcel any time with the button at the end.
                             </p>

@@ -206,7 +206,7 @@ describe("OrderViewPage", () => {
 describe("OrderViewContent", () => {
   it("heads the order with its number and the placed line, with no status pill and no aside", async () => {
     const markup = await content()
-    expect(markup).toMatch(/<h1[^>]*>Order 1042<\/h1>/)
+    expect(markup).toMatch(/<h1[^>]*>Order AK-1042<\/h1>/)
     expect(markup).toContain("Placed Saturday 3\u{a0}October, paid online. 3 pieces, ₹4,912.63.")
     expect(markup).not.toContain("data-order-status")
     expect(markup).not.toContain('lang="hi-Latn"')
@@ -411,11 +411,11 @@ describe("OrderViewContent", () => {
       "After delivery, you can return a piece within 7 days and we&#x27;ll pick it up free."
     )
     expect(markup).toContain(
-      `Message us with order number 1042. We&#x27;re here ${BUSINESS.support.hours}.`
+      `Message us with order number AK-1042. We&#x27;re here ${BUSINESS.support.hours}.`
     )
-    expect(markup).toMatch(/<a href="mailto:[^"]+\?subject=Order%201042"[^>]*>.*Email us<\/a>/)
+    expect(markup).toMatch(/<a href="mailto:[^"]+\?subject=Order%20AK-1042"[^>]*>.*Email us<\/a>/)
     expect(markup).toMatch(
-      /<a href="https:\/\/wa.me\/\d*\?text=Order%201042%3A%20"[^>]*>.*WhatsApp us<\/a>/
+      /<a href="https:\/\/wa.me\/\d*\?text=Order%20AK-1042%3A%20"[^>]*>.*WhatsApp us<\/a>/
     )
   })
 
@@ -428,7 +428,7 @@ describe("OrderViewContent", () => {
     expect(nextStep(markup)?.body).toBe(window)
     expect(read(markup).split(window)).toHaveLength(2)
     expect(read(markup)).toContain(
-      `Need help with this order?Message us with order number 1042. We're here ${BUSINESS.support.hours}.`
+      `Need help with this order?Message us with order number AK-1042. We're here ${BUSINESS.support.hours}.`
     )
     // Where the next step asks for reviews instead, the help section says it.
     // @ts-expect-error slice 73 brings each line's review
@@ -518,7 +518,7 @@ describe("the next step", () => {
       orderView({ stage: "cancelled" }),
       {
         title: "Cancelled",
-        body: "We've started a refund of everything you paid, ₹4,912.63, back to the account you paid from. It should reach you within 5 to 7 working days of the cancellation. If you didn't ask for this, message us with order number 1042.",
+        body: "We've started a refund of everything you paid, ₹4,912.63, back to the account you paid from. It should reach you within 5 to 7 working days of the cancellation. If you didn't ask for this, message us with order number AK-1042.",
         action: null,
       },
     ],
@@ -527,7 +527,7 @@ describe("the next step", () => {
       { ...codOrderView(null), stage: "cancelled" },
       {
         title: "Cancelled",
-        body: "Nothing to pay. If you didn't ask for this, message us with order number 1042.",
+        body: "Nothing to pay. If you didn't ask for this, message us with order number AK-1042.",
         action: null,
       },
     ],

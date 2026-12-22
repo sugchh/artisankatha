@@ -383,9 +383,9 @@ medusaIntegrationTestRunner({
         const refundEmails = () => emailsTo(email, "refund-initiated")
         await eventually(async () => (await refundEmails()).length === 1)
         const [message] = await refundEmails()
-        expect(message!.subject).toBe(`We've started your ₹500 refund for order ${display_id}`)
+        expect(message!.subject).toBe(`We've started your ₹500 refund for order AK-${display_id}`)
         expect(message!.text).toContain(
-          `We've started a ₹500 refund for order ${display_id}, back to the account you paid from. It should reach you within 5 to 7 working days, often sooner.`
+          `We've started a ₹500 refund for order AK-${display_id}, back to the account you paid from. It should reach you within 5 to 7 working days, often sooner.`
         )
 
         // Medusa's bus may hand the event over again: the refund keeps its
@@ -520,7 +520,7 @@ medusaIntegrationTestRunner({
         const cancelledEmails = () => emailsTo(email, "order-cancelled")
         await eventually(async () => (await cancelledEmails()).length === 1)
         const [message] = await cancelledEmails()
-        expect(message!.subject).toBe(`We've cancelled your order ${display_id}`)
+        expect(message!.subject).toBe(`We've cancelled your order AK-${display_id}`)
         // ₹1,499 and ₹99 of delivery, all refunded by the cancel.
         expect(message!.text).toContain(
           "We've started a refund of everything you paid, ₹1,598, back to the account you paid from."
@@ -692,7 +692,7 @@ medusaIntegrationTestRunner({
         const { email, display_id } = await shopperOf(orderId)
         await eventually(async () => (await emailsTo(email, "refund-initiated")).length === 1)
         const [message] = await emailsTo(email, "refund-initiated")
-        expect(message!.subject).toBe(`We've sent your ₹1,450 refund for order ${display_id}`)
+        expect(message!.subject).toBe(`We've sent your ₹1,450 refund for order AK-${display_id}`)
         expect(message!.text).toContain(
           "Its reference (UTR) is AXIS123456789012, which your bank can look up."
         )

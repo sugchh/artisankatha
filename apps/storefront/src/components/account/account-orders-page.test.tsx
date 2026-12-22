@@ -131,7 +131,7 @@ describe("the account's orders", () => {
     const markup = await orders()
 
     expect(readAccountOrders).toHaveBeenCalledWith({ token: "jwt", customerId: "cus_1" }, 1)
-    expect(markup).toContain("Order 1042")
+    expect(markup).toContain("Order AK-1042")
     expect(markup).toContain('href="/account/orders/order_01"')
     expect(markup).toMatch(/<a href="\/account\?page=2"[^>]*>Show older orders<\/a>/)
   })
@@ -192,12 +192,12 @@ describe("the account's orders", () => {
     expect(cards(markup)).toEqual([
       {
         words: [
-          "Order 1042",
+          "Order AK-1042",
           "3 pieces, ₹4,912.63",
           `On its way, reaching you 7 to 11${NBSP}October.`,
           `Kantha stole, indigo and 2 more, placed Saturday 3${NBSP}October.`,
         ],
-        links: [{ href: "/account/orders/order_01", words: "Order 1042" }],
+        links: [{ href: "/account/orders/order_01", words: "Order AK-1042" }],
       },
     ])
   })
@@ -240,8 +240,8 @@ describe("the account's orders", () => {
     )
 
     expect(cards(markup).map(({ links }) => links)).toEqual([
-      [{ href: "/account/orders/order_01", words: "Order 1042" }],
-      [{ href: "/account/orders/order_02", words: "Order 1042" }],
+      [{ href: "/account/orders/order_01", words: "Order AK-1042" }],
+      [{ href: "/account/orders/order_02", words: "Order AK-1042" }],
     ])
     expect(markup).not.toContain("Download invoice")
     expect(markup).not.toContain("/invoice")
@@ -424,7 +424,7 @@ describe("a delivered line's review on the account's order", () => {
 
   it.skip("slice 73: says once, under the pieces, that a sent review can be changed or taken down on WhatsApp", async () => {
     const ask =
-      /<p[^>]*>To change a review or take it down, <a href="https:\/\/wa.me\/917477793196\?text=Order%201042%3A%20">ask us on WhatsApp<\/a>\.<\/p>/g
+      /<p[^>]*>To change a review or take it down, <a href="https:\/\/wa.me\/917477793196\?text=Order%20AK-1042%3A%20">ask us on WhatsApp<\/a>\.<\/p>/g
 
     for (const sent of [
       // @ts-expect-error slice 73 brings the review fixtures

@@ -37,6 +37,6 @@ export async function resetLinkFor(address: string): Promise<string> {
 
 /** The order link in the confirmation of the order with this number, sent to an address. */
 export async function orderLinkFor(address: string, displayId: number): Promise<string> {
-  const text = await newestText(address, `We've got your order ${displayId}`)
+  const text = await newestText(address, `We've got your order AK-${displayId}`)
   return text.match(/https?:\/\/\S+\/order\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/)![0]
 }

@@ -3,6 +3,7 @@ import {
   PRICES_INCLUDE_TAXES,
   addressLines,
   formatINR,
+  orderNumber,
   type OrderViewDTO,
   type OrderViewItemDTO,
 } from "@artisankatha/shared"
@@ -248,7 +249,7 @@ export function OrderDetail({
                 </div>
               </>
             )}
-            <h1 className="text-display text-kajal">Order {order.display_id}</h1>
+            <h1 className="text-display text-kajal">Order {orderNumber(order.display_id)}</h1>
             <p className="max-w-measure text-lead text-kajal">{orderLead(order)}</p>
           </div>
           {cancelled ? null : <Collage items={order.items} />}

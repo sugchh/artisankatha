@@ -111,7 +111,7 @@ test("a shopper registers, fills the bag and pays in cash", async ({ page }, tes
   // The fake Razorpay adds "Pay online" (ADR 0118), which comes first, so the case chooses cash.
   await page.getByRole("radio", { name: /^Cash on delivery/ }).check()
   await page.getByRole("button", { name: "Place order" }).click()
-  await expectPage(page, /^Order \d+$/)
+  await expectPage(page, /^Order AK-\d+$/)
   // The address keeps the landmark, and the order's page shows it under the street.
   await expect(page.getByRole("main").getByText("Opposite the lake")).toBeVisible()
   // The order took the bag's pieces, so the header counts none.

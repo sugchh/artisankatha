@@ -241,7 +241,7 @@ medusaIntegrationTestRunner({
         expect(order?.order_id).toBe(settled.order_id)
         await eventually(async () => (await sentWith(email, "order-confirmed")).length === 1)
         expect((await sentWith(email, "order-confirmed"))[0]!.subject).toBe(
-          `We've got your order ${order?.order?.display_id}`
+          `We've got your order AK-${order?.order?.display_id}`
         )
 
         // A converted attempt is never visited again.

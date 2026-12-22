@@ -1,3 +1,4 @@
+import { displayIdOf } from "@artisankatha/shared"
 import type { ExecArgs, MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
 
@@ -18,15 +19,16 @@ import {
 //   npx medusa exec ./src/scripts/tax-corrections.ts -- --order 1042
 
 const USAGE =
-  "tax-corrections takes one order's number, such as 1042: npx medusa exec ./src/scripts/tax-corrections.ts -- --order <order number>"
+  "tax-corrections takes one order's number, such as 1042 or AK-1042: npx medusa exec ./src/scripts/tax-corrections.ts -- --order <order number>"
 
-/** The order's number from the script's arguments, or a refusal that says how to run it. */
+/** Medusa's number from the script's arguments, or a refusal that says how to run it. */
 export function orderNumberOf(given: readonly string[]): number {
   const [flag, value, ...rest] = given
-  if (flag !== "--order" || !value || rest.length > 0 || !/^[1-9]\d*$/.test(value)) {
+  const displayId = displayIdOf(value ?? "")
+  if (flag !== "--order" || displayId === null || rest.length > 0) {
     throw new MedusaError(MedusaError.Types.INVALID_DATA, USAGE)
   }
-  return Number(value)
+  return displayId
 }
 
 export default async function taxCorrections({ container, args }: ExecArgs): Promise<void> {

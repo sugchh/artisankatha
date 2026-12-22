@@ -3,6 +3,7 @@ import {
   fromISTParts,
   istDate,
   istMonth,
+  orderNumber,
   percentFromRateBp,
   type IsoDate,
 } from "@artisankatha/shared"
@@ -83,7 +84,7 @@ export function registerRows(
     ]
     return lines.map((line): RegisterRow => ({
       ...head,
-      order: document.order_display_id === null ? "" : String(document.order_display_id),
+      order: document.order_display_id === null ? "" : orderNumber(document.order_display_id),
       invoice: document.invoice_id ? (invoiceNumbers.get(document.invoice_id) ?? "") : "",
       reason: document.reason ?? "",
       place_of_supply: document.place_of_supply_code ?? "",
@@ -103,7 +104,6 @@ export function registerRows(
 
 /** The columns that hold numbers: written as they are, a minus sign included. */
 const NUMBER_COLUMNS: ReadonlySet<string> = new Set([
-  "order",
   "quantity",
   "rate",
   "taxable_value",

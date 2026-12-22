@@ -102,7 +102,7 @@ describe("ConfirmationContent", () => {
     expect(markup).toContain(
       '<p lang="hi-Latn" class="font-hand text-chalk text-neem">Shukriya ji!</p>'
     )
-    expect(markup).toMatch(/<h1 class="[^"]*text-display[^"]*">Order 1042<\/h1>/)
+    expect(markup).toMatch(/<h1 class="[^"]*text-display[^"]*">Order AK-1042<\/h1>/)
     expect(markup).toContain("3 pieces, ₹4,912.63, paid online, reaching you 7 to 11 October.")
     expect(markup).not.toContain("One quick call first")
   })
@@ -121,7 +121,7 @@ describe("ConfirmationContent", () => {
     const unread = await content("1042")
     expect(unread).toContain('<p class="font-bold">Order placed.</p>')
     expect(unread).not.toContain("emailed")
-    expect(unread).toMatch(/<h1 class="[^"]*text-display[^"]*">Order 1042<\/h1>/)
+    expect(unread).toMatch(/<h1 class="[^"]*text-display[^"]*">Order AK-1042<\/h1>/)
   })
 
   it("draws the timeline with the day the order was placed and the days the rest are expected, packing current", async () => {
@@ -163,12 +163,12 @@ describe("ConfirmationContent", () => {
   it("says what happens next, with the two ways to write and the order's link, and the way back to the stall", async () => {
     const markup = await content("1042")
     expect(markup).toContain(
-      "You can cancel until your order is packed, or ask for a return once it arrives. Write to us with order number 1042"
+      "You can cancel until your order is packed, or ask for a return once it arrives. Write to us with order number AK-1042"
     )
     expect(markup).toContain(BUSINESS.support.hours)
-    expect(markup).toMatch(/<a href="mailto:[^"]+\?subject=Order%201042"[^>]*>.*Email us<\/a>/)
+    expect(markup).toMatch(/<a href="mailto:[^"]+\?subject=Order%20AK-1042"[^>]*>.*Email us<\/a>/)
     expect(markup).toMatch(
-      /<a href="https:\/\/wa.me\/917477793196\?text=Order%201042%3A%20"[^>]*>.*WhatsApp us<\/a>/
+      /<a href="https:\/\/wa.me\/917477793196\?text=Order%20AK-1042%3A%20"[^>]*>.*WhatsApp us<\/a>/
     )
     expect(markup).toContain("Come back to this order any time")
     expect(markup).toContain(

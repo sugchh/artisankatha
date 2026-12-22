@@ -2,13 +2,18 @@ import { formatFullDate } from "@artisankatha/shared"
 
 import { issuedLine, orderNumberOf } from "../issue-invoice"
 
-// The operator names the order as the shopper's pages print its number, without the #. Anything
-// else is refused with how to run the script, before the store is read.
+// The operator names the order as Admin has its number, without the #, or as the shopper's pages and
+// emails print it, AK-1042 (ADR 0163). Anything else is refused with how to run the script, before
+// the store is read.
 
 describe("orderNumberOf", () => {
   it("takes one order's number", () => {
     expect(orderNumberOf(["1042"])).toBe(1042)
     expect(orderNumberOf(["1"])).toBe(1)
+  })
+
+  it("takes the number as an email prints it", () => {
+    expect(orderNumberOf(["AK-1042"])).toBe(1042)
   })
 
   it("refuses no number, two numbers, a #, an order's id, a zero or a fraction, and says how to run it", () => {
@@ -20,9 +25,10 @@ describe("orderNumberOf", () => {
       ["0"],
       ["0042"],
       ["10.5"],
+      ["AK/26-27/000123"],
     ]) {
       expect(() => orderNumberOf(given)).toThrow(
-        /issue-invoice takes one order's number, such as 1042: npx medusa exec \.\/src\/scripts\/issue-invoice\.ts <order number>/
+        /issue-invoice takes one order's number, such as 1042 or AK-1042: npx medusa exec \.\/src\/scripts\/issue-invoice\.ts <order number>/
       )
     }
   })

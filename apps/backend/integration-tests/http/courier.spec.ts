@@ -604,7 +604,7 @@ medusaIntegrationTestRunner({
         await eventually(async () => (await shippedEmails(to)).length === 1)
         const [message] = await shippedEmails(to)
         const { display_id } = await operations(orderId)
-        expect(message!.subject).toBe(`Your order ${display_id} is on its way`)
+        expect(message!.subject).toBe(`Your order AK-${display_id} is on its way`)
         const text = message!.text
         expect(text).toContain(`The tracking number is ${awb}.`)
         expect(text).toContain(`Track your parcel https://shiprocket.co/tracking/${awb}`)

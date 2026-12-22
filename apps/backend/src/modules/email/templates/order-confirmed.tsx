@@ -1,6 +1,7 @@
 import {
   DELIVERY_DATE_TO_FOLLOW,
   formatDayWithWeekday,
+  orderNumber,
   paymentSentence,
 } from "@artisankatha/shared"
 import type { z } from "@medusajs/framework/zod"
@@ -34,7 +35,7 @@ function preheader(data: Data): string {
   const arrival = data.promise
     ? `arriving by ${formatDayWithWeekday(data.promise.window_end)}`
     : "delivery date to follow"
-  return `Order ${data.display_id}: ${orderSummary(data.items)}, ${arrival}.`
+  return `Order ${orderNumber(data.display_id)}: ${orderSummary(data.items)}, ${arrival}.`
 }
 
 function delivery(promise: Data["promise"]): string {
@@ -46,13 +47,14 @@ function delivery(promise: Data["promise"]): string {
 export const orderConfirmed: EmailTemplate<Data> = {
   data: Data,
   compose: (data) => ({
-    subject: `We've got your order ${data.display_id}`,
+    subject: `We've got your order ${orderNumber(data.display_id)}`,
     preheader: preheader(data),
     heading: data.first_name ? `Thank you, ${data.first_name}` : "Thank you",
     body: (
       <>
         <Text style={paragraph}>
-          We&apos;ve got order {data.display_id}. You can open it with the button at the end.
+          We&apos;ve got order {orderNumber(data.display_id)}. You can open it with the button at
+          the end.
         </Text>
         <Panel>
           <EmailItems items={data.items} />

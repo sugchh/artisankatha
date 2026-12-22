@@ -4,6 +4,7 @@ import {
   formatISTClock,
   indianMobileDigits,
   istDate,
+  orderNumber,
   percentFromRateBp,
   toRupees,
   type AddressLike,
@@ -90,11 +91,11 @@ export function parcelPreset(lines: readonly ParcelLine[]): ParcelPreset {
 }
 
 /**
- * The order id Shiprocket is sent: AK-<display id>, then -2, -3 for each shipment created again,
- * because Shiprocket refuses an order id it has had.
+ * The order id Shiprocket is sent: the order's number, AK-1042, then with -2, -3 for each shipment
+ * created again, because Shiprocket refuses an order id it has had.
  */
 export function shipmentReference(displayId: number, earlierShipments: number): string {
-  const reference = `AK-${displayId}`
+  const reference = orderNumber(displayId)
   return earlierShipments === 0 ? reference : `${reference}-${earlierShipments + 1}`
 }
 

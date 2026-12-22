@@ -1,4 +1,4 @@
-import { PAYMENT_METHOD_NAMES, formatINR } from "@artisankatha/shared"
+import { PAYMENT_METHOD_NAMES, formatINR, orderNumber } from "@artisankatha/shared"
 import { z } from "@medusajs/framework/zod"
 import { Text } from "react-email"
 
@@ -23,9 +23,9 @@ export const ownerNewOrder: EmailTemplate<Data> = {
     const total = formatINR(data.totals.total_paise)
     const method = PAYMENT_METHOD_NAMES[data.payment_method]
     return {
-      subject: `New order ${data.display_id}: ${total} to ${data.address.city}`,
+      subject: `New order ${orderNumber(data.display_id)}: ${total} to ${data.address.city}`,
       preheader: `${orderPieces(data.items)}, ${method.toLowerCase()}.`,
-      heading: `New order ${data.display_id}`,
+      heading: `New order ${orderNumber(data.display_id)}`,
       body: (
         <>
           <Text style={paragraph}>

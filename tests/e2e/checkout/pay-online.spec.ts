@@ -51,7 +51,7 @@ test("a shopper pays online through the fake Razorpay, and the order is placed",
   expect(timeout).toBeLessThanOrEqual(600)
 
   await payHeldCheckout(page)
-  await expectPageHeading(page, /^Order \d+$/)
+  await expectPageHeading(page, /^Order AK-\d+$/)
   // The hold ended with the payment, and its bar went with the checkout.
   await expect(page.locator("[data-hold-bar]").filter({ visible: true })).toHaveCount(0)
   await expect(main.getByText("Online payment.").filter({ visible: true })).toBeVisible()

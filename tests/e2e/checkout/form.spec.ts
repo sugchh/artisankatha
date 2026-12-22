@@ -75,7 +75,7 @@ test("an address saved at one order is chosen at the next, which asks for nothin
     // The fake Razorpay adds "Pay online" (ADR 0118), which comes first, so the case chooses cash.
     await main.getByRole("radio", { name: /^Cash on delivery/ }).check()
     await main.getByRole("button", { name: "Place order" }).click()
-    await expectPageHeading(page, /^Order \d+$/)
+    await expectPageHeading(page, /^Order AK-\d+$/)
   }
 
   // The first order: no address is saved, so a new one's fields show, with the box ticked.

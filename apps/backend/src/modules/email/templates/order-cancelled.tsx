@@ -1,4 +1,4 @@
-import { REFUND_WORKING_DAYS, formatINR, paise } from "@artisankatha/shared"
+import { REFUND_WORKING_DAYS, formatINR, orderNumber, paise } from "@artisankatha/shared"
 import { z } from "@medusajs/framework/zod"
 import { Text } from "react-email"
 
@@ -28,7 +28,7 @@ export const orderCancelled: EmailTemplate<Data> = {
     const refund = formatINR(data.refund_paise)
     const refunded = data.refund_paise > 0
     return {
-      subject: `We've cancelled your order ${data.display_id}`,
+      subject: `We've cancelled your order ${orderNumber(data.display_id)}`,
       preheader: refunded
         ? `Nothing will be sent. Your ${refund} goes back to the account you paid from.`
         : "Nothing will be sent, and there's nothing to pay.",
@@ -38,7 +38,7 @@ export const orderCancelled: EmailTemplate<Data> = {
       body: (
         <>
           <Text style={paragraph}>
-            We&apos;ve cancelled order {data.display_id}, so nothing will be sent.
+            We&apos;ve cancelled order {orderNumber(data.display_id)}, so nothing will be sent.
             {refunded ? null : " There's nothing to pay."}
           </Text>
           {refunded ? (
