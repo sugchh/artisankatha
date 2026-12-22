@@ -81,7 +81,7 @@ export function isLockHeld(error: unknown): boolean {
 /** A run that may wait less for a lock than its follow-up does by itself, in seconds. */
 export type LockedRun = Run & Readonly<{ wait?: number }>
 
-/** What a follow-up does under a lock, in the words of a report, and the ids of what it does it for. */
+/** What a follow-up does under a lock, by name, and the ids of the records it does it for. */
 type Work = Readonly<{ name: string; ids: Readonly<Record<string, string>> }>
 
 /**
