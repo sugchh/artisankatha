@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest"
 import { ErrorState } from "./error-state"
 
 // Something went wrong (05 §8.17; boards 4.22, 6.26), rendered as a route's error page. No journey
-// can make a route fail on the CI stack, so the page's words and ways are read here.
+// can make a route fail on the browser tests' stack, so the page's words and ways are read here.
 
 // A test has no Next.js router, so a plain link stands in for next/link.
 vi.mock("next/link", () => ({

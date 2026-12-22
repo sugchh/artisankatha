@@ -6,9 +6,9 @@ import path from "node:path"
 import { test } from "node:test"
 
 // The production project, the Mac's layer on it (ADR 0146) and the image check's (ADR 0162), as
-// Compose reads them, and the files of the two images they run. No run reads deploy/.env, so a test never sees, nor prints, a real
-// value: --env-file names an empty file or one of the test's own, and the shell's own settings are
-// left out.
+// Compose reads them, and the files of the two images they run. No run reads deploy/.env, so a test
+// never sees, nor prints, a real value: --env-file names an empty file or one of the test's own, and
+// the shell's own settings are left out.
 
 const SHA = "0123456789abcdef0123456789abcdef01234567"
 const REPO = path.dirname(import.meta.dirname)

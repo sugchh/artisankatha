@@ -7,11 +7,11 @@ import { STOREFRONT } from "../stack/addresses"
 // Google's side of Continue with Google for the end-to-end tier (04 F.7;
 // ADR-226, ADR-227): a new Google account's code, and a route that plays
 // Google's sign-in page, sending the browser back to the storefront's
-// callback with the code and the state Google was given; the CI stack's
-// network answers the backend's exchange with the Google fake.
+// callback with the code and the state Google was given; the Google fake
+// answers the backend's exchange.
 //
-// The old file comes whole (ADR 0134), on this stack's storefront. Until round 4's Docker stack,
-// the backend reaches the fake Google through stack/google.mjs, which backend.sh preloads.
+// The old file comes whole (ADR 0134), on this stack's storefront. The backend reaches the fake
+// Google through stack/google.mjs, which backend.sh preloads.
 
 export const STOREFRONT_URL = STOREFRONT
 const START = /\/login\/google(?:\?.*)?$/

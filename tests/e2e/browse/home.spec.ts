@@ -12,7 +12,7 @@ import {
 // The home journey (05 §8.1, boards 4.01, 5.01, 6.01; ADR-148): the type
 // rail, the plate on the newest arrival batch, "Just in at the stall", the
 // craft tiles and "How the stall works", rendered on the server from the
-// seeded catalogue the CI stack publishes (03 §10.2), at 1280 and 360 px;
+// seeded catalogue this stack publishes (03 §10.2), at 1280 and 360 px;
 // axe passes and nothing overflows the viewport. The seed's newest batch is
 // Kantha's, and no seeded origin is confirmed, so the plate names the craft
 // and its day and no place.
