@@ -18,7 +18,7 @@ import {
   type OwedEmail,
 } from "./follow-ups"
 import { readHalfMadeReports, reportHalfMade } from "./half-made-reports"
-import { runUnderLock, type LockTimes } from "./locks"
+import { isUnderWay, runUnderLock, type LockTimes } from "./locks"
 import {
   notifyOrderCancelled,
   notifyOrderPlaced,
@@ -27,7 +27,7 @@ import {
 } from "./order-notifications"
 import { notifyLateRefund } from "./payment-notifications"
 import { reportFailure } from "./report"
-import { isEmailUnderWay, readEmailRows } from "./send-email"
+import { readEmailRows } from "./send-email"
 import { correctEveryTaxDocument, readOrderTaxes } from "./tax-corrections"
 
 // The follow-up job (ADR 0164, ADR 0167): every five minutes it does what the orders of the last 3
@@ -154,7 +154,7 @@ async function recordAndCorrect(
 function tried(key: string, job: Promise<unknown>): Promise<FollowUpTry> {
   return job.then(
     () => ({ key, outcome: "done" }),
-    (error: unknown) => ({ key, outcome: isEmailUnderWay(error) ? "under_way" : "failed" })
+    (error: unknown) => ({ key, outcome: isUnderWay(error) ? "under_way" : "failed" })
   )
 }
 

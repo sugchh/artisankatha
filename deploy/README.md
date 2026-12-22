@@ -215,7 +215,7 @@ The store tries an order's emails, its credit notes and a delivered order's cash
 
 A job then looks after them, every five minutes (ADR 0167), until 3 days after the order, the parcel, the delivery, the cancellation, the return or the refund they are about. An email that nothing ever sent, as after a crash, goes within about 15 minutes. An email that failed, a missing credit note and cash that isn't recorded are tried from 3 hours on, once an hour, and Sentry hears of each try that fails. It also hears of each half-made order, once an hour.
 
-What comes every hour sends you one email, at its first. Press Resolve only once it has stopped: the next hour's would email you again.
+What comes every hour sends you one email, at its first. Press Resolve only once it has stopped: the next hour's would email you again. An issue that is open can gather a second order without an email, so look at the ids of its latest events too.
 
 Each server sends at most 12 of one kind in an hour, and 60 a day with no label. The log has them all.
 
@@ -236,7 +236,7 @@ The backend died in the moment between saving an order and recording its payment
    SQL
    ```
 
-2. Open `/app/orders/<order_id>` and press **Check status** under Payments. The store asks Razorpay and writes down what it finds: an order paid online then reads Captured, and a cash order Authorized. If it says that the payment wasn't authorized, stop, and look for the order's payment in Razorpay's dashboard.
+2. Open `/app/orders/<order_id>` and press **Check status** under Payments. The store asks Razorpay and writes down what it finds: an order paid online then reads Captured, and a cash order Authorized. If it shows an error, stop, and look for the order's payment in Razorpay's dashboard.
 
 3. The confirmation and your alert go within five minutes, if the order is under 3 days old. To cancel the order after all, do it now as you would any other: its refund goes out.
 

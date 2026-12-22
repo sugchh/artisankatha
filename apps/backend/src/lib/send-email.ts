@@ -65,15 +65,6 @@ export async function sendTransactionalEmail<Name extends EmailTemplateName>(
 }
 
 /**
- * Whether what a send threw says only that another run has the email in hand. An order's two emails
- * throw one error for both (lib/order-notifications.ts): true when it holds for each of them.
- */
-export function isEmailUnderWay(error: unknown): boolean {
-  if (error instanceof AggregateError) return error.errors.every(isEmailUnderWay)
-  return error instanceof UnderWay
-}
-
-/**
  * Medusa's Notification module as it runs. Its type leaves out that it finds a row by its key, and
  * that it updates one (Medusa 2.23.1).
  */

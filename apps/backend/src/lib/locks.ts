@@ -70,3 +70,12 @@ export class UnderWay extends Error {
     this.name = "UnderWay"
   }
 }
+
+/**
+ * Whether what a follow-up threw says only that another run has its work in hand. An order's two
+ * emails throw one error for both (lib/order-notifications.ts): true when it holds for each of them.
+ */
+export function isUnderWay(error: unknown): boolean {
+  if (error instanceof AggregateError) return error.errors.every(isUnderWay)
+  return error instanceof UnderWay
+}

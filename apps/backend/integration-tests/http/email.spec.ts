@@ -7,7 +7,8 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { BUSINESS, EMAIL_MARK_PATH, formatIndianMobile } from "@artisankatha/shared"
 
 import { config } from "../../src/config/env"
-import { isEmailUnderWay, sendTransactionalEmail } from "../../src/lib/send-email"
+import { isUnderWay as isEmailUnderWay } from "../../src/lib/locks"
+import { sendTransactionalEmail } from "../../src/lib/send-email"
 import emailCheck from "../../src/scripts/email-check"
 import { holdEmailsTo, inbox } from "../helpers/ses"
 
