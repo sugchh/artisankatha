@@ -222,6 +222,10 @@ for (const [label, files] of [
     }
   })
 
+  test(`${label}: the backend gets a minute to stop, so the event it runs can finish`, () => {
+    assert.equal(config(files).services.backend.stop_grace_period, "1m0s")
+  })
+
   test(`${label}: every service runs under an init, gains no privileges and has a memory limit`, () => {
     for (const [name, service] of Object.entries(config(files).services)) {
       assert.equal(service.init, true, `${name} runs without an init`)

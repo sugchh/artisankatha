@@ -117,6 +117,53 @@ const email =
       ]
     : []
 
+// Events, workflows and locks, in the Redis the store already runs (ADR 0164): Medusa's own modules,
+// which replace the ones it keeps in the backend's memory. An event that waits as the backend stops
+// runs once it starts again, and a script waits for a lock the server holds.
+const inRedis =
+  config.phase === "run"
+    ? [
+        {
+          resolve: "@medusajs/medusa/event-bus-redis",
+          options: {
+            redisUrl: config.redisUrl,
+            // Medusa's default is one event at a time, and an email that waits for Amazon would
+            // hold up a payment's webhook behind it.
+            workerOptions: { concurrency: 10 },
+            // Medusa's default keeps an event that failed for good for ever, and a delivery from
+            // Razorpay can hold a buyer's email and phone. It goes with the first failure after a
+            // week, or once 1,000 newer ones have failed.
+            jobOptions: { removeOnFail: { age: 7 * 24 * 60 * 60, count: 1000 } },
+          },
+        },
+        {
+          resolve: "@medusajs/medusa/workflow-engine-redis",
+          options: {
+            redis: {
+              redisUrl: config.redisUrl,
+              // Medusa's default runs every scheduled job of the store one after the other, so a long
+              // one would hold back the job that finishes late payments. Two run side by side, and
+              // each job takes a lock of its own against itself.
+              jobWorkerOptions: { concurrency: 2 },
+            },
+          },
+        },
+        {
+          resolve: "@medusajs/medusa/locking",
+          options: {
+            providers: [
+              {
+                resolve: "@medusajs/medusa/locking-redis",
+                id: "locking-redis",
+                is_default: true,
+                options: { redisUrl: config.redisUrl },
+              },
+            ],
+          },
+        },
+      ]
+    : []
+
 module.exports = defineConfig({
   projectConfig:
     config.phase === "run"
@@ -199,6 +246,7 @@ module.exports = defineConfig({
         }),
       },
     },
+    ...inRedis,
     ...s3Files,
     ...email,
   ],

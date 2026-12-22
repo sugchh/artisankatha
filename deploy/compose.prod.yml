@@ -152,6 +152,9 @@ services:
     # VPS's two cores before a failed check counts.
     healthcheck:
       start_period: 120s
+    # On SIGTERM Medusa finishes the events it runs before it exits (ADR 0164), and one email can
+    # take about 35 seconds.
+    stop_grace_period: 1m
 
   # The migrations: the backend image running `medusa db:migrate` once, its exit code the
   # caller's to check. The profile keeps `up` from ever starting it, so a start never migrates. It
