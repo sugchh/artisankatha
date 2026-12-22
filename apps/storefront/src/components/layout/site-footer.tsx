@@ -5,7 +5,13 @@ import Link from "next/link"
 import { ChalkAside } from "@/components/editorial/chalk-aside"
 import { Lockup } from "@/components/layout/lockup"
 import { FOOTER_GROUPS, LEGAL_LINKS } from "@/components/layout/navigation"
-import { OFF_CHECKOUT, UNDER_SEARCH_START, groupLabel, pageContainer } from "@/lib/layout"
+import {
+  OFF_CHECKOUT,
+  UNDER_SEARCH_LOADER,
+  UNDER_SEARCH_START,
+  groupLabel,
+  pageContainer,
+} from "@/lib/layout"
 
 // The footer (DESIGN.md, Footer): the brand column with the lockup, what the stall is and the chalk
 // sign-off, beside two columns of links from 1,024 px and over them below it. With the text
@@ -21,7 +27,7 @@ const LEGAL_LINK =
 export function SiteFooter() {
   return (
     <footer
-      className={`bg-khadi pt-10 pb-9 md:pt-16 md:pb-10 ${OFF_CHECKOUT} ${UNDER_SEARCH_START}`}
+      className={`bg-khadi pt-10 pb-9 md:pt-16 md:pb-10 ${OFF_CHECKOUT} ${UNDER_SEARCH_START} ${UNDER_SEARCH_LOADER}`}
     >
       <div className={pageContainer}>
         <div className="flex flex-col gap-8 lg:flex-row lg:flex-wrap lg:gap-x-16">

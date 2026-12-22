@@ -17,6 +17,7 @@ import { ChalkAside } from "@/components/editorial/chalk-aside"
 import { CraftPills } from "@/components/editorial/craft-pills"
 import { CraftTiles } from "@/components/editorial/craft-tiles"
 import { SearchField } from "@/components/layout/search-field"
+import { SearchForm } from "@/components/layout/shell-islands"
 import { ListingForm, type WholeListing } from "@/components/listing/listing-page"
 import { TypeRail } from "@/components/listing/type-rail"
 import type { TileType } from "@/components/listing/type-tile"
@@ -59,10 +60,10 @@ function SearchPageForm({
     <search aria-label={SEARCH_THE_STALL}>
       {/* With the text enlarged on a phone, Cancel goes under the field, which keeps room for a
           word. */}
-      <form action={SEARCH_PATH} className="flex flex-wrap items-center gap-2">
+      <SearchForm action={SEARCH_PATH} className="flex flex-wrap items-center gap-2">
         <SearchField
-          // "Did you mean" changes the term with no new document, so the field is drawn afresh for
-          // it.
+          // A search and "Did you mean" change the term with no new document, so the field is drawn
+          // afresh for it.
           key={term}
           id="search-page-field"
           height="page"
@@ -72,7 +73,7 @@ function SearchPageForm({
           autoFocus={term === null}
         />
         {children}
-      </form>
+      </SearchForm>
     </search>
   )
 }

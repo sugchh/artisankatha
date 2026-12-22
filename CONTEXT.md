@@ -27,7 +27,7 @@ The frame round every page: the header with the lockup, then the page, then the 
 _Avoid_: Layout, chrome, template
 
 **Loader**:
-The mark with its ring of stitches sewing itself round, alone in the middle of the screen, which every page shows until all of it is ready. In code it is `PageLoader` in `components/feedback/page-loader.tsx` (ADR 0159). A button that waits shows a spinner, which is another thing.
+The mark with its ring of stitches sewing itself round, alone in the middle of the screen, which every page shows until all of it is ready, and every search until its results come. In code it is `PageLoader` in `components/feedback/page-loader.tsx` (ADR 0159), and `SearchLoader` beside it on the search page (ADR 0165). A button that waits shows a spinner, which is another thing.
 _Avoid_: Skeleton, placeholder, splash screen
 
 **Operator**:

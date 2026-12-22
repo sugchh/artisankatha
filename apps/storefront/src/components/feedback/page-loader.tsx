@@ -1,5 +1,5 @@
 import { Mark } from "@/components/layout/mark"
-import { StartAtTop } from "@/components/layout/pinned-row"
+import { StartAtTop } from "@/components/layout/shell-islands"
 
 // The loader (DESIGN.md, "The loader and empty states"; ADR 0159): what every page shows until all
 // of it is ready, drawn by the loading.tsx files under app/. The mark at 72 px, its ring sewing
@@ -26,9 +26,35 @@ export function PageLoader({ checkout = false }: { checkout?: boolean }) {
       data-checkout={checkout || undefined}
       className={`flex items-center justify-center ${PLACE} ${HIDE_THE_PAGE_LEFT}`}
     >
-      <span className="sr-only">Loading</span>
-      <Mark sewing className="size-18" />
+      <Loading />
       <StartAtTop />
     </div>
+  )
+}
+
+/**
+ * The loader of a search made on the search page itself (ADR 0165). That page is there already, so
+ * Next.js draws no loader for it. This one stands first in the page, hidden, and shows while a search
+ * form is marked (shell-islands.tsx), wherever the page is scrolled to. The page under it is invisible
+ * and keeps its height, so Back returns to the place the shopper searched from.
+ */
+export function SearchLoader() {
+  return (
+    <div
+      role="status"
+      data-search-loader=""
+      className={`fixed inset-x-0 bottom-0 hidden items-center justify-center group-has-[[data-searching]]/page:flex group-has-[[data-searching]]/page:[&~*]:invisible ${PLACE}`}
+    >
+      <Loading />
+    </div>
+  )
+}
+
+function Loading() {
+  return (
+    <>
+      <span className="sr-only">Loading</span>
+      <Mark sewing className="size-18" />
+    </>
   )
 }

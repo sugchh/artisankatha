@@ -197,7 +197,7 @@ export async function expectFormButton(page: Page, button: Locator) {
  * The header's top row (05 §7.22, ADR-253): the bar across the screen the
  * header draws first, pinned to the top of the screen while the page
  * scrolls. The header itself takes no box (`display: contents`), and the
- * row sticks inside a taller one (pinned-row.tsx, ADR 0158).
+ * row sticks inside a taller one (shell-islands.tsx, ADR 0158).
  */
 const HEADER_ROW = "body > header > div > div"
 export const headerRow = (page: Page) => page.locator(HEADER_ROW)
@@ -531,4 +531,15 @@ export function filtersButton(scope: Page | Locator): Locator {
 
 export function filterSheet(page: Page): Locator {
   return page.getByRole("dialog", { name: "Filters" })
+}
+
+/**
+ * Waits until React owns an element. Until the page has hydrated, a press on a form's button posts
+ * the form as a plain one, with no waiting state. React keeps an element's props under a key of
+ * its own once it has hydrated the element.
+ */
+export async function waitForHydration(element: Locator) {
+  const owned = () =>
+    element.evaluate((node) => Object.keys(node).some((key) => key.startsWith("__reactProps$")))
+  await expect.poll(owned).toBe(true)
 }

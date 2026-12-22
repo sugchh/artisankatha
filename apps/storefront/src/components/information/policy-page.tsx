@@ -4,6 +4,7 @@ import type { Metadata } from "next"
 import { Markdown } from "@/components/editorial/markdown"
 import { Lead } from "@/components/information/lead"
 import { PolicyMenu } from "@/components/information/policy-menu"
+import { LandOnPart } from "@/components/layout/land-on-part"
 import { CRUMBS, POLICY_LINKS } from "@/components/layout/navigation"
 import { PageBreadcrumb } from "@/components/layout/page-breadcrumb"
 import { readPolicyContent, type PolicyKind } from "@/lib/content"
@@ -40,6 +41,7 @@ export async function PolicyPage({ kind }: { kind: PolicyKind }) {
           <div className="mt-10">
             <Markdown body={body} />
           </div>
+          <LandOnPart />
         </article>
       </div>
     </div>
