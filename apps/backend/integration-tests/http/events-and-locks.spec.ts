@@ -349,14 +349,17 @@ medusaIntegrationTestRunner({
         const letGoOfB = await heldElsewhere(locking, b)
         try {
           const ran = jest.fn(async () => {})
-          const askedAt = performance.now()
-          const asking = locking.execute([a, b], ran, { timeout: 1 }).catch((error) => error)
+          const gaveUpAt = async (keys: string | string[]) => {
+            const asking = locking.execute(keys, ran, { timeout: 1 })
+            await expect(asking).rejects.toThrow("Timed-out acquiring lock.")
+            return performance.now()
+          }
+          const waits = Promise.all([gaveUpAt(b), gaveUpAt([a, b])])
           await sleep(400)
           await letGoOfA()
-          expect(await asking).toMatchObject({ message: "Timed-out acquiring lock." })
-          // It got the first key after 0.4 seconds or more: a second wait would end after 1.4.
-          expect(performance.now() - askedAt).toBeLessThan(1_350)
-          expect(performance.now() - askedAt).toBeGreaterThan(950)
+          const [forOne, forBoth] = await waits
+          // It got the first key after 0.4 seconds: a wait of its own for the second ends that later.
+          expect(Math.abs(forBoth - forOne)).toBeLessThan(300)
           expect(await locking.execute(a, async () => "free", { timeout: 2 })).toBe("free")
           expect(ran).not.toHaveBeenCalled()
         } finally {

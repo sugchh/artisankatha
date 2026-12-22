@@ -654,6 +654,7 @@ medusaIntegrationTestRunner({
         const statuses = answers.map(({ data }) => PaymentAttemptResponse.parse(data).status)
         return { statuses, orders: ordersIn(answers).size }
       }
+
       it("makes an order of every payment confirmed at once for the same two pieces, while there are enough", async () => {
         const both = [await oneOfAKind("paid-first", 4), await oneOfAKind("paid-second", 4)]
         expect(await confirmedAtOnce([both, both, both, both])).toEqual({
