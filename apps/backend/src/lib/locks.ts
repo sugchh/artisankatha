@@ -1,5 +1,5 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { Modules } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 
 import type { Run } from "./tries"
 
@@ -48,6 +48,26 @@ export async function runUnderLock<Answer>(
     if (!started && isLockHeld(error)) return { held: true }
     throw error
   }
+}
+
+/** A second run leaves after a second. A process that dies frees the lock within 2 minutes. */
+const JOB_LOCK: LockTimes = { timeout: 1, expire: 120 }
+
+/**
+ * One run of a scheduled job, under a lock of the job's name: Medusa may start a run while another
+ * goes on. Answers what the run did, or null when it left the work to the run that holds the lock.
+ */
+export async function runJob<Answer>(
+  container: MedusaContainer,
+  name: string,
+  job: () => Promise<Answer>
+): Promise<Answer | null> {
+  const run = await runUnderLock(container, name, JOB_LOCK, job)
+  if (!run.held) return run.answer
+  container
+    .resolve(ContainerRegistrationKeys.LOGGER)
+    .info(`${name} skipped: another run holds the lock`)
+  return null
 }
 
 /** Whether an error, or a workflow's plain copy of one, says that a lock was held past the wait. */

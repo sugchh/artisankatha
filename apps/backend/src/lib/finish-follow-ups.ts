@@ -19,7 +19,7 @@ import {
   type OwedEmail,
 } from "./follow-ups"
 import { readHalfMadeReports, reportHalfMade } from "./half-made-reports"
-import { isUnderWay, runUnderLock, type LockTimes } from "./locks"
+import { isUnderWay, runJob } from "./locks"
 import {
   notifyOrderCancelled,
   notifyOrderPlaced,
@@ -43,9 +43,6 @@ import { correctEveryTaxDocument, readOrderTaxes } from "./tax-corrections"
 
 /** The lock one run of the job holds. */
 export const FOLLOW_UP_LOCK_KEY = "finish-follow-ups"
-
-/** A second run leaves after a second. A process that dies frees the lock within 2 minutes. */
-const FOLLOW_UP_LOCK: LockTimes = { timeout: 1, expire: 120 }
 
 /** How long the run waits for an order's cash or tax documents that another run has in hand. */
 const LOCK_WAIT_S = 1
@@ -279,13 +276,6 @@ async function readOwed(container: MedusaContainer, at: Date) {
  * The scheduled run: the lock, then the run, or nothing while another run holds the lock. Answers
  * what it took up, or null when it left the run to the one holding the lock.
  */
-export async function runFollowUpJob(container: MedusaContainer): Promise<FollowUpTry[] | null> {
-  const run = await runUnderLock(container, FOLLOW_UP_LOCK_KEY, FOLLOW_UP_LOCK, () =>
-    finishFollowUps(container)
-  )
-  if (!run.held) return run.answer
-  container
-    .resolve(ContainerRegistrationKeys.LOGGER)
-    .info("finish-follow-ups skipped: another run holds the lock")
-  return null
+export function runFollowUpJob(container: MedusaContainer): Promise<FollowUpTry[] | null> {
+  return runJob(container, FOLLOW_UP_LOCK_KEY, () => finishFollowUps(container))
 }
