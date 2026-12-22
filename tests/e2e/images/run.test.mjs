@@ -100,6 +100,7 @@ if [ "$1" = compose ]; then
 fi
 
 list() {
+  ${steps.list ?? ":"}
   folder=$1 project='*' reference='*' publisher='*'
   for word; do
     case $word in
@@ -390,6 +391,18 @@ describe("npm run test:images", { concurrency: true, timeout: 30_000 }, () => {
     t.after(() => clearInterval(again))
     assert.equal(await run.ended, 130, run.said())
     assert.match(run.said(), /\ntest:images: interrupted by SIGINT\n$/)
+    assert.deepEqual(check.left(), [])
+  })
+
+  // A command joins its own process group a moment after it starts. Until then a Ctrl-C reaches it too.
+  test("a Ctrl-C that stops one of the cleaning's own commands doesn't stop the cleaning", async (t) => {
+    const once = "[ ! -e reached ] || [ -e stopped ] || { : >stopped; kill -INT $$; }"
+    const check = await imageCheck(t, { steps: { seed: WAITS, list: once } })
+    const run = check.start()
+    await until(() => existsSync(path.join(check.state, "reached")), run.said)
+    run.send("SIGINT")
+    assert.equal(await run.ended, 130, run.said())
+    assert.ok(existsSync(path.join(check.state, "stopped")))
     assert.deepEqual(check.left(), [])
   })
 

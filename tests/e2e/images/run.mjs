@@ -128,23 +128,32 @@ async function whatIsMade() {
   return made
 }
 
-/**
- * Removes all that the project has, and returns the names of any that stay. An interrupted command
- * may leave Docker making its last one, so it looks again until a whole look finds nothing.
- */
-async function removeAll() {
-  let found = []
-  for (let look = 0; look < 10; look += 1) {
-    if (look > 0) await sleep(1_000)
-    found = []
-    for (const { list, remove } of MADE) {
-      const made = await names(list)
-      found.push(...made)
-      if (made.length > 0) await docker("read", ...remove.split(" "), ...made).catch(() => {})
-    }
-    if (found.length === 0) break
+/** Removes what a look at each list finds, and returns the names it found. */
+async function removeWhatIsMade() {
+  const found = []
+  for (const { list, remove } of MADE) {
+    const made = await names(list)
+    found.push(...made)
+    if (made.length > 0) await docker("read", ...remove.split(" "), ...made).catch(() => {})
   }
   return found
+}
+
+/**
+ * Removes all that the project has, and returns the names of any that stay. An interrupted command
+ * may leave Docker making its last one, so it looks again until a whole look finds nothing. It looks
+ * again after a list that failed too: a command joins its own process group a moment after it starts,
+ * and until then a Ctrl-C stops it.
+ */
+async function removeAll() {
+  let stay = []
+  for (let look = 0; look < 10; look += 1) {
+    if (look > 0) await sleep(1_000)
+    stopIfInterrupted()
+    stay = await removeWhatIsMade().catch((error) => [error.message])
+    if (stay.length === 0) break
+  }
+  return stay
 }
 
 /** Stops the run when anything answers on Caddy's port, by either of localhost's addresses. */
@@ -269,7 +278,7 @@ if (making) {
   if (failure && !interrupted) await printLogs().catch((error) => console.error(error.message))
   say("Removing the containers, volumes, networks and images")
   rmSync(FOLDER, { recursive: true, force: true })
-  left = await removeAll().catch((error) => [error.message])
+  left = await removeAll()
 }
 if (left.length > 0) console.error(`\ntest:images: these are left behind: ${left.join(", ")}`)
 if (failure) console.error(`\ntest:images: ${failure.message}`)
