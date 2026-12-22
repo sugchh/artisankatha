@@ -14,6 +14,7 @@ import { ChalkAside } from "@/components/editorial/chalk-aside"
 import { Markdown } from "@/components/editorial/markdown"
 import { Lead } from "@/components/information/lead"
 import { QuestionList } from "@/components/information/question-list"
+import { LandOnPart } from "@/components/layout/land-on-part"
 import { CRUMBS, HELP_AND_CONTACT, POLICY_LINKS } from "@/components/layout/navigation"
 import { PageBreadcrumb } from "@/components/layout/page-breadcrumb"
 import { buttonVariants, flushLink } from "@/components/ui/button-variants"
@@ -202,6 +203,7 @@ export async function HelpPage() {
             <Question key={question.anchor} question={question} open={index === 0} />
           ))}
         </QuestionList>
+        <LandOnPart />
       </section>
 
       <section aria-labelledby="seller-heading" className={`${SECTION} ${headedSection}`}>

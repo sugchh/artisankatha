@@ -6,6 +6,7 @@ import { Suspense } from "react"
 import { JUST_IN_ROW, JustInRow } from "@/components/editorial/just-in"
 import { CRAFTS_OF_INDIA, HELP_AND_CONTACT, KINDS, NEW_IN } from "@/components/layout/navigation"
 import { SearchField } from "@/components/layout/search-field"
+import { SearchForm } from "@/components/layout/shell-islands"
 import { FLUSH, buttonVariants, pillLink } from "@/components/ui/button-variants"
 import { SEARCH_HINT, SEARCH_THE_STALL } from "@/lib/copy"
 import { readNewest } from "@/lib/data/pieces"
@@ -36,7 +37,7 @@ export default function NotFound() {
         {/* From 1,024 px the header's form is on the page too, so this one has a name of its
             own. */}
         <search aria-label={SEARCH_THE_STALL}>
-          <form action={SEARCH_PATH} className="mt-8 flex gap-3">
+          <SearchForm action={SEARCH_PATH} className="mt-8 flex gap-3">
             <SearchField
               id="not-found-search"
               height="tall"
@@ -50,7 +51,7 @@ export default function NotFound() {
             >
               Search
             </button>
-          </form>
+          </SearchForm>
         </search>
         <ul role="list" className={`mt-6 flex flex-wrap gap-x-4 ${FLUSH}`}>
           {WAYS_ON.map((way) => (
