@@ -3,7 +3,7 @@
 // copy.ts. `lowerFirst` stays here, apart from its pair `capitalise`, because no email or invoice
 // writes it.
 
-import { pieces, type CatalogSort } from "@artisankatha/shared"
+import type { CatalogSort } from "@artisankatha/shared"
 
 /** The word a count of minutes takes: "minute" for one, "minutes" for any other number. */
 export function minutesNoun(count: number): string {
@@ -32,10 +32,8 @@ export function creditCaption(
  */
 export const SEARCH_THE_STALL = "Search the stall"
 
-/** A search field's hint: "Search 73 pieces", with no number while none is known or for sale. */
-export function searchHint(count: number | null): string {
-  return `Search ${count ? pieces(count) : "pieces"}`
-}
+/** What a search finds: the placeholder of the header's and the not-found page's search field. */
+export const SEARCH_HINT = "Search pieces, crafts or districts"
 
 /**
  * A search's title: "Pieces matching kantha". Its h1 counts the pieces too, which a title doesn't

@@ -5,9 +5,9 @@ import { Suspense } from "react"
 
 import { JUST_IN_ROW, JustInRow } from "@/components/editorial/just-in"
 import { CRAFTS_OF_INDIA, HELP_AND_CONTACT, KINDS, NEW_IN } from "@/components/layout/navigation"
-import { CountedSearchField } from "@/components/layout/search-field"
+import { SearchField } from "@/components/layout/search-field"
 import { FLUSH, buttonVariants, pillLink } from "@/components/ui/button-variants"
-import { SEARCH_THE_STALL } from "@/lib/copy"
+import { SEARCH_HINT, SEARCH_THE_STALL } from "@/lib/copy"
 import { readNewest } from "@/lib/data/pieces"
 import { pageContainer } from "@/lib/layout"
 import { SEARCH_PATH } from "@/lib/search"
@@ -37,9 +37,10 @@ export default function NotFound() {
             own. */}
         <search aria-label={SEARCH_THE_STALL}>
           <form action={SEARCH_PATH} className="mt-8 flex gap-3">
-            <CountedSearchField
+            <SearchField
               id="not-found-search"
               height="tall"
+              placeholder={SEARCH_HINT}
               className="min-w-0 flex-1 md:max-w-measure"
             />
             {/* On a phone the keyboard's Search sends it. */}

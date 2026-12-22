@@ -145,11 +145,6 @@ export function readNewest(count: number): Promise<readonly Piece[]> {
   })
 }
 
-/** How many pieces the stall has for sale, for a search field's hint. A failed read gives none. */
-export function readPieceCount(): Promise<number | null> {
-  return fromStall<number | null>("piece_count_unavailable", null, (stall) => stall.total)
-}
-
 /**
  * How many of a craft's pieces are for sale, for a piece's page: the craft passage's count, and a
  * sold piece's way on. A failed read gives none.

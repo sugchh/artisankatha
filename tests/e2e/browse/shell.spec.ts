@@ -180,11 +180,11 @@ async function expectShell(page: Page, isMobile: boolean) {
     await expectTargets(header.getByRole("navigation", { name: "Primary" }).getByRole("link"), NAV)
     await expect(header.getByRole("link", { name: "Help" })).toHaveAttribute("href", "/help")
     await expectIconAlone(header.getByRole("link", { name: "Help" }))
-    // From 1024 px the header's own field searches, its placeholder counting
-    // the pieces it covers (ADR-149).
+    // From 1024 px the header's own field searches. Its placeholder says what
+    // a search finds, with no count of the pieces (ADR 0161).
     await expect(header.getByRole("searchbox", { name: "Search the stall" })).toHaveAttribute(
       "placeholder",
-      /^Search \d+ pieces?, crafts or districts$/
+      "Search pieces, crafts or districts"
     )
     await expect(header.getByRole("link", { name: "Search", exact: true })).toBeHidden()
     await expect(header.getByRole("button", { name: "Open menu" })).toBeHidden()
@@ -1037,7 +1037,7 @@ test.skip("slice 70: a missing path shows the not-found page inside the shell, w
 
   const search = main.getByRole("search", { name: "Search the stall" })
   const field = search.getByRole("searchbox", { name: "Search the stall" })
-  await expect(field).toHaveAttribute("placeholder", /^Search \d+ pieces, crafts or districts$/)
+  await expect(field).toHaveAttribute("placeholder", "Search pieces, crafts or districts")
   await expect(search.getByRole("button", { name: "Search" })).toBeVisible({ visible: !isMobile })
   await expectTargets(main.getByRole("list").first().getByRole("link"), [
     ["New in", "/shop"],

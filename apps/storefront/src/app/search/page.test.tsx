@@ -94,7 +94,7 @@ describe("the search's start", () => {
       expect(markup).toMatch(/<search aria-label="Search the stall"><form [^>]*action="\/search"/)
       expect(field(markup)).toContain('name="q"')
       expect(field(markup)).toContain('autofocus=""')
-      expect(field(markup)).toContain('placeholder="Search 24 pieces"')
+      expect(field(markup)).toContain('placeholder="Search pieces"')
       expect(field(markup)).not.toContain("value=")
       expect(markup).toMatch(/<h2[^>]*>Browse by craft<\/h2>/)
       expect(markup).toMatch(
@@ -171,8 +171,8 @@ describe("a search's results", () => {
     })
     const markup = await search({ q: "kantha", craft: "kantha" })
     expect(markup).toMatch(/<h1[^>]*>30 pieces for <span[^>]*>kantha<\/span><\/h1>/)
-    // The field counts the stall's pieces, from the stall's own answer.
-    expect(field(markup)).toContain('placeholder="Search 24 pieces"')
+    // The h1 counts, and the field gives no number (ADR 0161).
+    expect(field(markup)).toContain('placeholder="Search pieces"')
     const form = markup.slice(markup.indexOf("<h1")).match(/<form.*<\/form>/)?.[0] ?? ""
     expect(form).toContain('<input type="hidden" name="q" value="kantha"/>')
     expect(form).toMatch(/href="\/search\?q=kantha"[^>]*aria-label="Remove filter: Kantha"/)
