@@ -1,6 +1,6 @@
 import { toPaise } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
 import { INVOICING_MODULE } from "../modules/invoicing"
 import {
@@ -22,6 +22,7 @@ import {
 import type InvoicingModuleService from "../modules/invoicing/service"
 import { cancelInvoiceWorkflow } from "../workflows/invoicing/cancel-invoice"
 import { issueCreditNoteWorkflow } from "../workflows/invoicing/issue-credit-note"
+import { UnderWay, isLockHeld, runUnderLock, type LockedRun } from "./locks"
 import { paymentRows } from "./order-view"
 import { reportFollowUp } from "./report"
 import type { Run } from "./tries"
@@ -36,16 +37,17 @@ import type { Run } from "./tries"
 // A correction that fails is `tax_correction_failed` with the order and the correction; the
 // corrections after it are still tried, and the first failure is thrown again once they have run, so
 // Medusa's event bus tries the subscriber again (ADR 0164). Each failure is logged, and reported once
-// no try is left, since a refund without its credit note is a gap in the GST register. The operator's
-// way back is then the tax-corrections script.
+// no try is left, since a refund without its credit note is a gap in the GST register. An order that
+// another run has in hand is no failure, though it throws too. The follow-up job comes back to both
+// (ADR 0167), and the operator's own way back is the tax-corrections script.
 
 /** What one correction did. */
 export type CorrectionDone =
   | Readonly<{ kind: "cancel_invoice"; invoice: string | null }>
   | Readonly<{ kind: "credit_note"; ref: string; note: string | null; issued: boolean }>
 
-/** How long a correction waits for its order's lock, in seconds. */
-const ORDER_LOCK_TIMEOUT_S = 60
+/** How long a correction waits for its order's lock, and how long a dead run's lasts. */
+const ORDER_LOCK = { timeout: 60, expire: 60 } as const
 
 /** The lock every correction of one order runs under. */
 const orderLockKey = (orderId: string) => `tax:${orderId}`
@@ -84,9 +86,10 @@ export async function correctRefundedPayment(
  */
 export async function correctEveryTaxDocument(
   container: MedusaContainer,
-  orderId: string
+  orderId: string,
+  run?: LockedRun
 ): Promise<CorrectionDone[]> {
-  return correctUnderLock(container, orderId, taxTriggers)
+  return correctUnderLock(container, orderId, taxTriggers, run)
 }
 
 /** A correction's log line, which the script prints too. */
@@ -102,49 +105,51 @@ async function correctUnderLock(
   container: MedusaContainer,
   orderId: string,
   triggersOf: (facts: TaxFacts) => readonly TaxTrigger[],
-  run?: Run
+  run?: LockedRun
 ): Promise<CorrectionDone[]> {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const failed = (correction: string, cause: unknown) =>
     reportFollowUp(logger, "tax_correction_failed", { order_id: orderId, correction }, cause, run)
-  let outcome: Readonly<{ done: CorrectionDone[]; failures: unknown[] }>
-  try {
-    outcome = await container.resolve(Modules.LOCKING).execute(
-      orderLockKey(orderId),
-      async () => {
-        const done: CorrectionDone[] = []
-        const failures: unknown[] = []
-        const [first] = await readOrderTaxes(container, [orderId])
-        if (!first) {
-          logger.warn(`tax corrections skipped: order not found order_id=${orderId}`)
-          return { done, failures }
+
+  const correctAll = async () => {
+    const done: CorrectionDone[] = []
+    const failures: unknown[] = []
+    const [first] = await readOrderTaxes(container, [orderId])
+    if (!first) {
+      logger.warn(`tax corrections skipped: order not found order_id=${orderId}`)
+      return { done, failures }
+    }
+    for (const [index, trigger] of triggersOf(first).entries()) {
+      // A later event reads the order again: the corrections before it changed what it holds.
+      const [again] = index === 0 ? [first] : await readOrderTaxes(container, [orderId])
+      for (const correction of taxCorrections(again ?? first, trigger)) {
+        try {
+          const result = await correct(container, orderId, correction)
+          logger.info(`${correctionLine(result)} order_id=${orderId}`)
+          done.push(result)
+        } catch (cause) {
+          failed(correction.kind, cause)
+          failures.push(cause)
+          // The others number their notes under the same lock, and would each wait as long for it.
+          if (isLockHeld(cause)) return { done, failures }
         }
-        for (const [index, trigger] of triggersOf(first).entries()) {
-          // A later event reads the order again: the corrections before it changed what it holds.
-          const [again] = index === 0 ? [first] : await readOrderTaxes(container, [orderId])
-          const facts = again ?? first
-          for (const correction of taxCorrections(facts, trigger)) {
-            try {
-              const result = await correct(container, orderId, correction)
-              logger.info(`${correctionLine(result)} order_id=${orderId}`)
-              done.push(result)
-            } catch (cause) {
-              failed(correction.kind, cause)
-              failures.push(cause)
-            }
-          }
-        }
-        return { done, failures }
-      },
-      { timeout: ORDER_LOCK_TIMEOUT_S }
-    )
-  } catch (cause) {
-    // The order's lock or its facts, before any correction could run.
-    failed("unknown", cause)
-    throw cause
+      }
+    }
+    return { done, failures }
   }
-  if (outcome.failures.length > 0) throw outcome.failures[0]
-  return outcome.done
+
+  const times = { ...ORDER_LOCK, timeout: run?.wait ?? ORDER_LOCK.timeout }
+  const outcome = await runUnderLock(container, orderLockKey(orderId), times, correctAll).catch(
+    (cause: unknown) => {
+      // The order's lock or its facts, before any correction could run.
+      failed("unknown", cause)
+      throw cause
+    }
+  )
+  if (outcome.held) throw new UnderWay("tax corrections", { order_id: orderId })
+  const { done, failures } = outcome.answer
+  if (failures.length > 0) throw failures[0]
+  return done
 }
 
 /** Runs one correction as its workflow. */

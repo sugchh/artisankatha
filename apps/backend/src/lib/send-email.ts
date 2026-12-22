@@ -6,7 +6,7 @@ import type {
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 
 import type { EmailData, EmailTemplateName } from "../modules/email/templates"
-import { runUnderLock, type LockTimes } from "./locks"
+import { UnderWay, runUnderLock, type LockTimes } from "./locks"
 import { reportFollowUp } from "./report"
 import { captureError } from "./sentry"
 import type { Run } from "./tries"
@@ -45,7 +45,7 @@ export type TransactionalEmail<Name extends EmailTemplateName> = Readonly<{
 /**
  * Sends one email. Returns its new notification row, or nothing when its key has a row already:
  * one that was sent, or one that failed or was left `pending` and was sent again just now (Medusa
- * 2.23.1 answers a resend with nothing, though it updates the row). Throws `EmailUnderWay` when
+ * 2.23.1 answers a resend with nothing, though it updates the row). Throws `UnderWay` when
  * another run is sending it.
  */
 export async function sendTransactionalEmail<Name extends EmailTemplateName>(
@@ -60,21 +60,8 @@ export async function sendTransactionalEmail<Name extends EmailTemplateName>(
     if (lastTry) captureError(error, { label: "email_not_sent", ...namesOf(email) })
     throw error
   })
-  if (run.held) throw new EmailUnderWay(namesOf(email))
+  if (run.held) throw new UnderWay("email", namesOf(email))
   return run.answer
-}
-
-/**
- * An email this run left alone, since another held its lock past the wait: one that is sending it,
- * and reports its own failure, or one that died sending it in the last 30 seconds. The email hasn't
- * failed, so Sentry hears nothing. It throws all the same, so the event bus tries again.
- */
-class EmailUnderWay extends Error {
-  constructor(names: Readonly<Record<string, string>>) {
-    const facts = Object.entries(names).map(([name, value]) => `${name}=${value}`)
-    super(["email under way in another run", ...facts].join(" "))
-    this.name = "EmailUnderWay"
-  }
 }
 
 /**
@@ -83,7 +70,7 @@ class EmailUnderWay extends Error {
  */
 export function isEmailUnderWay(error: unknown): boolean {
   if (error instanceof AggregateError) return error.errors.every(isEmailUnderWay)
-  return error instanceof EmailUnderWay
+  return error instanceof UnderWay
 }
 
 /**

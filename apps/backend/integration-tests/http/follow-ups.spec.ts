@@ -2,6 +2,7 @@ import type { INotificationModuleService, MedusaContainer } from "@medusajs/fram
 import {
   ContainerRegistrationKeys,
   FulfillmentWorkflowEvents,
+  MedusaError,
   Modules,
   OrderWorkflowEvents,
   PaymentEvents,
@@ -618,6 +619,95 @@ medusaIntegrationTestRunner({
 
         advance(HOUR)
         expect(await run()).toEqual([])
+      })
+
+      it("reports a credit note and a cash payment that fail with their orders, does the rest, and tries both again an hour later", async () => {
+        const refundedUnannounced = async () => {
+          const { order_id } = await placer.placedPrepaid([{ piece }], KOLKATA, await owner())
+          await invoiced(order_id)
+          await losing([PaymentEvents.REFUNDED], () => refunded(order_id, 100))
+          return order_id
+        }
+        const refusedNote = await refundedUnannounced()
+        const { order: refusedCash } = await deliveredUnannounced()
+        const fine = await refundedUnannounced()
+        advance(11 * MINUTE)
+        // The refunds' emails, which the same events lost.
+        expect((await run())!.map(({ outcome }) => outcome)).toEqual(["done", "done"])
+        const gone = new Error("Connection terminated unexpectedly")
+        const invoicing = container.resolve<InvoicingModuleService>(INVOICING_MODULE)
+        const refusals = [
+          jest.spyOn(invoicing, "createTaxDocuments").mockRejectedValueOnce(gone),
+          jest
+            .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
+            .mockRejectedValueOnce(gone),
+        ]
+
+        advance(3 * HOUR)
+        expect(await run()).toEqual([
+          ...tried("failed", ...taxOf(refusedNote), ...cashOf(refusedCash)),
+          ...done(...taxOf(fine)),
+        ])
+        for (const refusal of refusals) refusal.mockRestore()
+        const report = (label: string) => [{ label, value: gone.message }]
+        expect(await sentry.reported(refusedNote, "order_id")).toEqual(
+          report("tax_correction_failed")
+        )
+        expect(await sentry.reported(refusedCash, "order_id")).toEqual(report("cod_capture_failed"))
+        expect(await sentry.reported(fine, "order_id")).toEqual([])
+
+        advance(55 * MINUTE)
+        expect(await run()).toEqual([])
+        advance(5 * MINUTE)
+        expect(await run()).toEqual(done(...taxOf(refusedNote), ...cashOf(refusedCash)))
+        expect(await documentsOf(refusedNote)).toHaveLength(2)
+        expect(await recordedCaptures(container, refusedCash)).toEqual([1598])
+      })
+
+      it("leaves a credit note and a cash payment that another run has in hand to that run, waits no minute for it, and looks again at the next one", async () => {
+        const { order: cash } = await deliveredUnannounced()
+        const { order_id: tax } = await placer.placedPrepaid([{ piece }], KOLKATA, await owner())
+        await invoiced(tax)
+        await losing([PaymentEvents.REFUNDED], async () => {
+          await refunded(tax, 100)
+          await refunded(tax, 200)
+        })
+        advance(11 * MINUTE)
+        expect(await run()).toHaveLength(2)
+        const releases = [
+          await holdLock(container, `cod-capture:${cash}`),
+          await holdLock(container, `tax:${tax}`),
+        ]
+
+        advance(3 * HOUR)
+        const started = Date.now()
+        expect(await run()).toEqual(tried("under_way", ...cashOf(cash), ...taxOf(tax)))
+        expect(Date.now() - started).toBeLessThan(10_000)
+        for (const order of [cash, tax]) {
+          expect(await sentry.reported(order, "order_id")).toEqual([])
+        }
+        for (const release of releases) await release()
+
+        // Another order's note holds the numbers for the whole wait, which is half a minute, and the
+        // order's second note would only wait as long again.
+        const locking = container.resolve(Modules.LOCKING)
+        const execute = locking.execute.bind(locking)
+        const numbers = jest
+          .spyOn(locking, "execute")
+          .mockImplementation(async (key, job, times) => {
+            if (String(key).startsWith("invoice:AKCN:")) {
+              throw new MedusaError(MedusaError.Types.CONFLICT, "Timed-out acquiring lock.")
+            }
+            return execute(key, job, times)
+          })
+        advance(5 * MINUTE)
+        expect(await run()).toEqual([...done(...cashOf(cash)), ...tried("failed", ...taxOf(tax))])
+        numbers.mockRestore()
+        expect(await sentry.reported(tax, "order_id")).toHaveLength(1)
+
+        advance(HOUR)
+        expect(await run()).toEqual(done(...taxOf(tax)))
+        expect(await documentsOf(tax)).toHaveLength(3)
       })
 
       it("starts on no other order once it has gone on for 15 seconds, and the next run goes on", async () => {

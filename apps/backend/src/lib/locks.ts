@@ -1,6 +1,8 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { Modules } from "@medusajs/framework/utils"
 
+import type { Run } from "./tries"
+
 // A job under a lock that another run may hold, where "held" is an answer and no failure: the
 // reconciler leaves its run to the one holding the lock (ADR 0138), and an email is left to the run
 // that is sending it (ADR 0164). Medusa's locking module says "held" with an error alone, which is
@@ -43,7 +45,28 @@ export async function runUnderLock<Answer>(
     return { held: false, answer }
   } catch (error) {
     // Once the job has started, the same words are of a lock the job itself waited for.
-    if (!started && error instanceof Error && error.message === LOCK_HELD) return { held: true }
+    if (!started && isLockHeld(error)) return { held: true }
     throw error
+  }
+}
+
+/** Whether an error, or a workflow's plain copy of one, says that a lock was held past the wait. */
+export function isLockHeld(error: unknown): boolean {
+  return (error as { message?: unknown } | null)?.message === LOCK_HELD
+}
+
+/** A run that may wait less for a lock than its follow-up does by itself, in seconds. */
+export type LockedRun = Run & Readonly<{ wait?: number }>
+
+/**
+ * What a follow-up throws that left its work alone, since another run held its lock past the wait:
+ * one that has the work in hand, and reports its own failure, or one that died a moment ago. Nothing
+ * has failed, so Sentry hears nothing. It throws all the same, so the event bus tries again.
+ */
+export class UnderWay extends Error {
+  constructor(what: string, names: Readonly<Record<string, string>>) {
+    const facts = Object.entries(names).map(([name, value]) => `${name}=${value}`)
+    super([`${what} under way in another run`, ...facts].join(" "))
+    this.name = "UnderWay"
   }
 }

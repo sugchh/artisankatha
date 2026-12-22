@@ -1,10 +1,10 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
 
 import { cashNotRecorded, type CashOrder } from "./cash-owed"
+import { UnderWay, runUnderLock, type LockedRun } from "./locks"
 import { reportFollowUp } from "./report"
-import type { Run } from "./tries"
 
 type CodPayment = Readonly<{
   id: string
@@ -27,21 +27,26 @@ type FulfilmentLink = Readonly<{
 // Medusa stops two that finish the same half-made capture from recording the cash twice.
 //
 // A capture that fails throws, and is reported once no try is left, since the courier holds the cash
-// and the order would read unpaid until someone looks (the old store's Issue 366).
+// and the order would read unpaid until someone looks (the old store's Issue 366). One that another
+// run has in hand throws too, and is no failure. The follow-up job comes back to both (ADR 0167).
+
+/** How long a run waits for another's capture of the same order, and how long a dead one's lasts. */
+const CAPTURE_LOCK = { timeout: 5, expire: 60 } as const
 
 /** Records the cash of a delivered fulfilment's order as paid. */
 export async function captureDeliveredCash(
   container: MedusaContainer,
   fulfilmentId: string,
-  run?: Run
+  run?: LockedRun
 ): Promise<void> {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   let orderId: string | undefined
   try {
     const link = await readFulfilmentLink(container, fulfilmentId)
     orderId = link?.order_id
-    if (cashNotRecorded(link?.order ?? {}).length === 0) return
-    await container.resolve(Modules.LOCKING).execute(`cod-capture:${orderId}`, async () => {
+    if (!orderId || cashNotRecorded(link?.order ?? {}).length === 0) return
+    const times = { ...CAPTURE_LOCK, timeout: run?.wait ?? CAPTURE_LOCK.timeout }
+    const { held } = await runUnderLock(container, `cod-capture:${orderId}`, times, async () => {
       // Read again: a run that held the lock may have recorded it.
       const again = await readFulfilmentLink(container, fulfilmentId)
       for (const { id } of cashNotRecorded(again?.order ?? {})) {
@@ -49,7 +54,9 @@ export async function captureDeliveredCash(
         logger.info(`cod captured on delivery order_id=${orderId} payment_id=${id}`)
       }
     })
+    if (held) throw new UnderWay("cash capture", { order_id: orderId })
   } catch (error) {
+    if (error instanceof UnderWay) throw error
     const ids = { order_id: orderId, fulfillment_id: fulfilmentId }
     reportFollowUp(logger, "cod_capture_failed", ids, error, run)
     throw error

@@ -45,6 +45,9 @@ export const FOLLOW_UP_LOCK_KEY = "finish-follow-ups"
 /** A second run leaves after a second. A process that dies frees the lock within 2 minutes. */
 const FOLLOW_UP_LOCK: LockTimes = { timeout: 1, expire: 120 }
 
+/** How long the run waits for an order's cash or tax documents that another run has in hand. */
+const LOCK_WAIT_S = 1
+
 /**
  * How long a run goes on to one more order. A release waits a minute for a run to end, and an order's
  * emails take 40 seconds at most: 5 for a lock, and 35 for an Amazon that doesn't answer. The next
@@ -135,8 +138,13 @@ async function recordAndCorrect(
 ): Promise<FollowUpTry[]> {
   if (!order_id) return []
   const tries: FollowUpTry[] = []
-  if (cash) tries.push(await tried(`cash:${order_id}`, captureDeliveredCash(container, cash)))
-  if (tax) tries.push(await tried(`tax:${order_id}`, correctEveryTaxDocument(container, order_id)))
+  const run = { wait: LOCK_WAIT_S }
+  if (cash) {
+    tries.push(await tried(`cash:${order_id}`, captureDeliveredCash(container, cash, run)))
+  }
+  if (tax) {
+    tries.push(await tried(`tax:${order_id}`, correctEveryTaxDocument(container, order_id, run)))
+  }
   return tries
 }
 
