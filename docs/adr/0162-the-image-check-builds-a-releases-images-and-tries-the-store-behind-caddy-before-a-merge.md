@@ -18,7 +18,7 @@ The owner chose on 22 December 2026 what follows.
 ## When it runs
 
 - On every pull request that changes a file an image or the edge could be made from. It skips a pull request only when every file it changes is in a safe place: docs, browser tests outside `tests/e2e/stack/`, fakes, `scripts/` or `.claude/`. These are the places that skip the speed budget (ADR 0129).
-- Three things in those places start it all the same: `caddy.spec.ts`, the image check's own files, and `scripts/check-image-tree.mjs`, which the backend's image runs as it is built.
+- Four things in those places start it all the same: `caddy.spec.ts`, the image check's own files, the browser tests' `package.json`, which both apps' Dockerfiles copy, and `scripts/check-image-tree.mjs`, which the backend's image runs as it is built.
 - Everything in `deploy/` and both apps' Dockerfiles start it. They still skip the backend's tests, the browser tests and the speed budget, which read none of them.
 - `scripts/ci-scope.mjs` says so in a third output, `images`. As with the other two, the job runs unless the output says `false`.
 - It stays so when the repository goes private. ADR 0146 and Issue 312 had it for Docker's files alone, to save Actions minutes. Of the 13 pull requests looked at on 22 December 2026, that rule would have run it on 6 and this one on 10. The four between them changed the lockfile, the shared package or an app, and any of those can break an image.
@@ -35,7 +35,7 @@ The owner chose on 22 December 2026 what follows.
 - `deploy/compose.images.yml` is layered on `deploy/compose.prod.yml`, as the Mac's file is, so a mistake in the production file fails the image check too. It holds what differs: the project `artisankatha-images`, the images built here, `APP_ENV=test`, the hosts `storefront.localhost`, `www.localhost`, `api.localhost` and `admin.localhost` on port 8080, the closed network, Docker's `local` log driver, and the seed.
 - The storefront's image is built for those hosts, with Cloudflare's test site key and no visitor count's token.
 - The cases have a Playwright config of their own, since the browser tests' config starts the stack that runs without Docker (ADR 0024).
-- The command stops with a message when port 8080 is taken, and never stops a container it didn't start. When it ends, passed or failed, it removes its containers, volumes, networks and images. Docker's build cache stays, so the next run builds faster.
+- The command stops with a message when port 8080 is taken, and never stops a container it didn't start. It holds port 18080 on 127.0.0.1 until it ends, and stops when that one is taken, so two runs never share the project. When it ends, passed or failed, it removes its containers, volumes, networks and images. Docker's build cache stays, so the next run builds faster.
 - When it fails, it prints the containers' logs first. They hold no secret that outlives the run.
 
 ## Tests

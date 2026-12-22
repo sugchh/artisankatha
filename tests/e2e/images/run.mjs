@@ -24,6 +24,11 @@ const PORT = 8080
  */
 const LOCK_PORT = 18080
 /**
+ * How long any command but a build may take. None took half a minute on the owner's Mac, and one that
+ * hangs on GitHub still ends within the job's limit, with time to print the logs.
+ */
+const STEP_MINUTES = 5
+/**
  * Holds the secrets' file and what Playwright writes. It is the same folder at every run, whatever
  * TMPDIR says, so a run finds and deletes what a killed one left.
  */
@@ -45,14 +50,14 @@ const stopIfInterrupted = () => {
 }
 
 /**
- * Runs a command to its end. "show" prints its words without the run's secrets, "build" gives it the
- * terminal, for its moving lines, and "read" returns what it wrote. It leads a process group of its
- * own, so a Ctrl-C reaches this script alone, which stops the command itself (below): a second
- * Ctrl-C would otherwise stop the cleaning.
+ * Runs a command to its end. "show" prints its words without the run's secrets, and "read" returns
+ * what it wrote. "terminal" is for a build: it has the terminal, for its moving lines, and all the
+ * time it needs. The command leads a process group of its own, so a Ctrl-C reaches this script alone,
+ * which stops the command itself (below): a second Ctrl-C would otherwise stop the cleaning.
  */
 async function run(how, command, args, { cwd = ROOT, env = process.env } = {}) {
   stopIfInterrupted()
-  const output = how === "build" ? "inherit" : "pipe"
+  const output = how === "terminal" ? "inherit" : "pipe"
   const child = spawn(command, args, {
     cwd,
     env,
@@ -63,15 +68,39 @@ async function run(how, command, args, { cwd = ROOT, env = process.env } = {}) {
   const print = (stream, to) => createInterface(stream).on("line", (line) => to(hide(line)))
   if (how === "read") child.stdout.on("data", (chunk) => (written += chunk))
   if (how === "show") print(child.stdout, console.log)
-  if (how !== "build") print(child.stderr, console.error)
+  if (how !== "terminal") print(child.stderr, console.error)
   running = child
+  let late = false
+  const stopLate = () => {
+    late = true
+    stop()
+  }
+  const limit = how !== "terminal" && setTimeout(stopLate, STEP_MINUTES * 60_000)
   const ended = await new Promise((resolve, reject) => {
     child.on("error", reject)
     child.on("close", (code, signal) => resolve(code ?? signal))
-  }).finally(() => (running = undefined))
+  }).finally(() => {
+    running = undefined
+    clearTimeout(limit)
+  })
   stopIfInterrupted()
-  if (ended !== 0) throw new Error(`\`${[command, ...args].join(" ")}\` ended with ${ended}`)
+  const words = `\`${[command, ...args].join(" ")}\``
+  if (late) throw new Error(`${words} didn't end within ${STEP_MINUTES} minutes`)
+  if (ended !== 0) throw new Error(`${words} ended with ${ended}`)
   return written
+}
+
+/**
+ * Stops the command that runs now, if one does. Docker and Playwright each stop in their own time on
+ * a Ctrl-C, and by force after 15 seconds.
+ */
+function stop() {
+  const child = running
+  const send = (name) => {
+    if (running && running === child) process.kill(-child.pid, name)
+  }
+  send("SIGINT")
+  setTimeout(() => send("SIGKILL"), 15_000).unref()
 }
 
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
@@ -80,13 +109,7 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
     if (interrupted) return
     interrupted = signal
     say(`${signal}: stopping`)
-    // Docker and Playwright each stop in their own time on a Ctrl-C, and by force after 15 seconds.
-    const child = running
-    const send = (name) => {
-      if (running && running === child) process.kill(-child.pid, name)
-    }
-    send("SIGINT")
-    setTimeout(() => send("SIGKILL"), 15_000).unref()
+    stop()
   })
 }
 // A closed terminal takes the words away, and the cleaning goes on without them.
@@ -107,19 +130,27 @@ const compose = (how, ...args) => {
   return docker(how, "compose", ...files, "--env-file", ENV_FILE, ...args)
 }
 
-const OURS = `--filter label=com.docker.compose.project=${PROJECT} --format`
+/** What picks this project's own, in any of Docker's lists. */
+const OURS = ["--filter", `label=com.docker.compose.project=${PROJECT}`]
+const CONTAINERS = {
+  list: ["ps", "--all", ...OURS, "--format", "{{.Names}}"],
+  remove: ["rm", "--force", "--volumes"],
+}
 /** What a run makes, in the order Docker lets it go: how to list its names, and how to remove them. */
 const MADE = [
-  { list: `ps --all ${OURS} {{.Names}}`, remove: "rm --force --volumes" },
-  { list: `volume ls ${OURS} {{.Name}}`, remove: "volume rm" },
-  { list: `network ls ${OURS} {{.Name}}`, remove: "network rm" },
-  // By their tag, so the Mac's own images stay, and one that has another name as well keeps it.
+  CONTAINERS,
+  { list: ["volume", "ls", ...OURS, "--format", "{{.Name}}"], remove: ["volume", "rm"] },
+  { list: ["network", "ls", ...OURS, "--format", "{{.Name}}"], remove: ["network", "rm"] },
   {
-    list: "images --filter reference=artisankatha-*:images-* --format {{.Repository}}:{{.Tag}}",
-    remove: "rmi",
+    // By their tag, so the Mac's own images stay, and one that has another name as well keeps it.
+    list: [
+      ...["images", "--filter", "reference=artisankatha-*:images-*"],
+      ...["--format", "{{.Repository}}:{{.Tag}}"],
+    ],
+    remove: ["rmi"],
   },
 ]
-const names = async (list) => (await docker("read", ...list.split(" "))).split("\n").filter(Boolean)
+const names = async (list) => (await docker("read", ...list)).split("\n").filter(Boolean)
 
 /** The names of all that the project has: its containers, volumes, networks and images. */
 async function whatIsMade() {
@@ -128,23 +159,32 @@ async function whatIsMade() {
   return made
 }
 
-/**
- * Removes all that the project has, and returns the names of any that stay. An interrupted command
- * may leave Docker making its last one, so it looks again until a whole look finds nothing.
- */
-async function removeAll() {
-  let found = []
-  for (let look = 0; look < 10; look += 1) {
-    if (look > 0) await sleep(1_000)
-    found = []
-    for (const { list, remove } of MADE) {
-      const made = await names(list)
-      found.push(...made)
-      if (made.length > 0) await docker("read", ...remove.split(" "), ...made).catch(() => {})
-    }
-    if (found.length === 0) break
+/** Removes what a look at each list finds, and returns the names it found. */
+async function removeWhatIsMade() {
+  const found = []
+  for (const { list, remove } of MADE) {
+    const made = await names(list)
+    found.push(...made)
+    if (made.length > 0) await docker("read", ...remove, ...made).catch(() => {})
   }
   return found
+}
+
+/**
+ * Removes all that the project has, and returns the names of any that stay. An interrupted command
+ * may leave Docker making its last one, so it looks again until a whole look finds nothing. It looks
+ * again after a list that failed too: a command joins its own process group a moment after it starts,
+ * and until then a Ctrl-C stops it.
+ */
+async function removeAll() {
+  let stay = []
+  for (let look = 0; look < 10; look += 1) {
+    if (look > 0) await sleep(1_000)
+    stopIfInterrupted()
+    stay = await removeWhatIsMade().catch((error) => [error.message])
+    if (stay.length === 0) break
+  }
+  return stay
 }
 
 /** Stops the run when anything answers on Caddy's port, by either of localhost's addresses. */
@@ -169,7 +209,7 @@ async function needPort() {
 
 /** Listens on LOCK_PORT for as long as this process lasts, and stops the run when another does. */
 function takeTurn() {
-  const taken = `port ${LOCK_PORT} is taken, which an image check holds while it runs: wait for the other one to end`
+  const taken = `port ${LOCK_PORT} is taken, and each run holds it so that two never share a store: wait for the image check that is running, or, if none is running, stop the program that uses the port`
   return new Promise((resolve, reject) => {
     const turn = net.createServer((socket) => socket.destroy()).unref()
     turn.on("error", (error) => reject(error.code === "EADDRINUSE" ? new Error(taken) : error))
@@ -200,7 +240,7 @@ function makeSettings(sha) {
 }
 
 async function printLogs() {
-  if ((await names(MADE[0].list)).length === 0) return
+  if ((await names(CONTAINERS.list)).length === 0) return
   say("The containers' logs")
   await compose("show", "logs", "--no-color")
 }
@@ -214,7 +254,8 @@ async function check() {
   rmSync(FOLDER, { recursive: true, force: true })
   const sha = (await run("read", "git", ["rev-parse", "HEAD"])).trim()
   // Whatever the project has is a killed run's too, and its Caddy may be what holds the port.
-  const caddy = await names(`ps ${OURS} {{.Names}} --filter publish=${PORT}`)
+  const publish = ["--filter", `publish=${PORT}`]
+  const caddy = await names(["ps", ...OURS, ...publish, "--format", "{{.Names}}"])
   if (caddy.length === 0) await needPort()
   making = true
   const killed = await whatIsMade()
@@ -227,14 +268,13 @@ async function check() {
   makeSettings(sha)
 
   say("Building the backend's image and the storefront's")
-  await compose("build", "build", "backend", "storefront")
+  await compose("terminal", "build", "backend", "storefront")
   say("Building the deploy image")
   const deploy = ["--file", "deploy/Dockerfile", "--tag", `artisankatha-deploy:images-${sha}`]
-  await docker("build", "build", ...deploy, "deploy")
+  await docker("terminal", "build", ...deploy, "deploy")
 
   say("Starting Postgres and Redis")
-  const up = ["up", "--detach", "--wait", "--wait-timeout"]
-  await compose("show", ...up, "120", "postgres", "redis")
+  await compose("show", "up", "--detach", "--wait", "postgres", "redis")
   say("Migrating the database")
   await compose("show", "run", "--rm", "--no-TTY", "migrate")
   say("Making the demo store")
@@ -248,7 +288,7 @@ async function check() {
   appendFileSync(ENV_FILE, `MEDUSA_PUBLISHABLE_KEY=${key.trim()}\n`)
   say("Starting the store")
   await needPort()
-  await compose("show", ...up, "300")
+  await compose("show", "up", "--detach", "--wait")
 
   say("Running the Caddy cases")
   const cases = ["playwright", "test", "--config", "images/playwright.config.ts"]
@@ -269,7 +309,7 @@ if (making) {
   if (failure && !interrupted) await printLogs().catch((error) => console.error(error.message))
   say("Removing the containers, volumes, networks and images")
   rmSync(FOLDER, { recursive: true, force: true })
-  left = await removeAll().catch((error) => [error.message])
+  left = await removeAll()
 }
 if (left.length > 0) console.error(`\ntest:images: these are left behind: ${left.join(", ")}`)
 if (failure) console.error(`\ntest:images: ${failure.message}`)
