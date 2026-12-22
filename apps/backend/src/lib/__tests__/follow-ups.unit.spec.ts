@@ -199,6 +199,24 @@ describe("what an order is still owed", () => {
     ])
   })
 
+  it("is no refund email of a payment refunded before the order was made, and one for each refund since", () => {
+    const refund = (id: string, age: number) => ({
+      id,
+      status: "succeeded",
+      created_at: ago(age),
+    })
+    const emails = (...payments: { id: string; refunds: ReturnType<typeof refund>[] }[]) =>
+      owed(rows(placed(DAY, { payment_collections: [{ payments }] }))).slice(PLACED.length)
+    const first = { id: "pay_1", refunds: [refund("ref_1", DAY + 1)] }
+    expect(emails(first)).toEqual([])
+    expect(emails(first, { id: "pay_2", refunds: [refund("ref_2", HOUR)] })).toEqual([
+      "refund:ref_2",
+    ])
+    // Admin's Check status can cancel a payment of an order that stands, whose refund is its own.
+    const cancelled = { id: "pay_1", canceled_at: ago(DAY), refunds: [refund("ref_1", DAY)] }
+    expect(emails(cancelled)).toEqual(["refund:ref_1"])
+  })
+
   it("is the cancelled email alone once the order is cancelled: no confirmation, no alert", () => {
     const cancelled = (age: number) =>
       owed(rows(placed(HOUR, { status: "canceled", canceled_at: ago(age) })))
@@ -423,6 +441,21 @@ describe("a payment online that its order doesn't record", () => {
     expect(owes([online({ canceled_at: ago(HOUR) })])).toBe(true)
   })
 
+  it("is none for a payment refunded before the order was made, whether the shopper then paid online or in cash", () => {
+    const refunded = (age: number) => ({
+      canceled_at: ago(2 * DAY),
+      refunds: [{ id: "ref_1", status: "succeeded", created_at: ago(age) }],
+    })
+    const first = online(refunded(2 * DAY + 1))
+    expect(owes([first])).toBe(false)
+    expect(owes([first, online({ id: "pay_2", provider_id: "pp_cod_cod" })])).toBe(false)
+    expect(owes([first, online({ id: "pay_2" })])).toBe(true)
+    const order = { created_at: ago(2 * DAY), payment_collections: [{ payments: [first] }] }
+    expect(onlineNotRecorded(order)).toEqual([])
+    // Refunded since: the order's own, which Admin shows as outstanding all the same.
+    expect(owes([online(refunded(2 * DAY))])).toBe(true)
+  })
+
   it("is none for a payment that isn't captured, or in part alone, which Medusa gives no time, nor for cash", () => {
     expect(owes([online({ captured_at: null })])).toBe(false)
     expect(owes([online({ provider_id: "pp_cod_cod" })])).toBe(false)
@@ -585,6 +618,20 @@ describe("a half-made order", () => {
     expect(halfMade(noPayment(3 * DAY))).toEqual([["order_1", "no_payment"]])
     expect(halfMade(noPayment(3 * DAY + 1))).toEqual([])
     expect(halfMade(rows(placed(HOUR)))).toEqual([])
+  })
+
+  it("is one whose only payment was refunded before it was made", () => {
+    const refunded = (age: number) => ({
+      payment_collections: [
+        {
+          payments: [
+            { id: "pay_1", refunds: [{ id: "ref_1", status: "succeeded", created_at: ago(age) }] },
+          ],
+        },
+      ],
+    })
+    expect(halfMade(noPayment(HOUR, refunded(HOUR + 1)))).toEqual([["order_1", "no_payment"]])
+    expect(halfMade(noPayment(HOUR, refunded(HOUR)))).toEqual([])
   })
 
   it("is a leftover copy too, which its payment attempt doesn't name, with a payment or with none", () => {

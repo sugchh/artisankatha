@@ -8,7 +8,7 @@ import { PhotographUrl, type OrderEmailData } from "../modules/email/templates/o
 import { now } from "./clock"
 import { emailKey } from "./email-keys"
 import { orderEmailToken } from "./order-link"
-import { readOrderRecord, type OrderRecord } from "./order-view"
+import { paidForOrder, readOrderRecord, type OrderRecord } from "./order-view"
 import { composeEmail, sendTransactionalEmail, type TransactionalEmail } from "./send-email"
 import type { Run } from "./tries"
 
@@ -220,7 +220,7 @@ export async function notifyOrderCancelled(
         data: {
           ...emailData(order),
           first_name: order.account.first_name,
-          refund_paise: order.view.refunds.reduce((sum, refund) => sum + refund.amount_paise, 0),
+          refund_paise: order.refund_paise,
           order_url: orderLinkUrl(storefrontUrl, orderId),
         },
         idempotencyKey: emailKey("order-cancelled", orderId),
@@ -238,8 +238,11 @@ type RefundedPayment = Readonly<{
     amount: unknown
     note?: string | null
     status: string
+    created_at?: Date | string
   }> | null)[]
-  payment_collection?: Readonly<{ order?: Readonly<{ id: string }> | null }> | null
+  payment_collection?: Readonly<{
+    order?: Readonly<{ id: string; created_at?: Date | string }> | null
+  }> | null
 }>
 
 /**
@@ -271,7 +274,9 @@ export async function notifyRefunds(
           "refunds.amount",
           "refunds.note",
           "refunds.status",
+          "refunds.created_at",
           "payment_collection.order.id",
+          "payment_collection.order.created_at",
         ],
         filters: { id: paymentId },
       })
@@ -290,6 +295,8 @@ export async function notifyRefunds(
         )
         return []
       }
+      // The refund of a payment whose order was never made is none of this one's.
+      if (!paidForOrder(payment, payment.payment_collection?.order?.created_at)) return []
       const { account, view } = order
       return (payment.refunds ?? []).flatMap((refund) => {
         if (refund?.status !== RefundStatus.SUCCEEDED) return []

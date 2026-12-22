@@ -1,4 +1,4 @@
-import { lineFacts, paymentMethodOf, paymentsOf } from "../order-view"
+import { lineFacts, paidForOrder, paymentMethodOf, paymentsOf } from "../order-view"
 
 // What an order view says the buyer was charged and refunded (CONTEXT.md,
 // "Refund"; ADR-331): the payments' own amounts, never Medusa's order
@@ -42,6 +42,41 @@ describe("paymentsOf", () => {
         refunds: [],
       })
     }
+  })
+})
+
+// The store's own cases (ADR 0168): a payment that was refunded before the order was made is left from
+// an earlier making of the same bag, and never paid for the order.
+describe("paidForOrder", () => {
+  const madeAt = "2026-12-22T06:00:00.000Z"
+  const [before, after] = ["2026-12-22T05:59:59.999Z", new Date("2026-12-22T06:00:00.001Z")]
+  const refund = (created_at: string | Date | null, status = "succeeded") => ({
+    status,
+    created_at,
+  })
+
+  it("is no for a payment with a refund made before the order was, whatever came after", () => {
+    expect(paidForOrder({ refunds: [refund(before)] }, madeAt)).toBe(false)
+    expect(paidForOrder({ refunds: [refund(before)] }, new Date(madeAt))).toBe(false)
+    expect(paidForOrder({ refunds: [null, refund(after), refund(before)] }, madeAt)).toBe(false)
+  })
+
+  it("is yes for one refunded at the order's own time or later, or not at all", () => {
+    for (const at of [madeAt, new Date(madeAt), after]) {
+      expect(paidForOrder({ refunds: [refund(at)] }, madeAt)).toBe(true)
+    }
+    for (const refunds of [[], [null], null, undefined]) {
+      expect(paidForOrder({ refunds }, madeAt)).toBe(true)
+    }
+  })
+
+  it("is yes when a date is missing, or the refund never succeeded", () => {
+    expect(paidForOrder({ refunds: [refund(null)] }, madeAt)).toBe(true)
+    for (const unknown of [null, undefined]) {
+      expect(paidForOrder({ refunds: [refund(before)] }, unknown)).toBe(true)
+    }
+    // A crash left it pending, and Razorpay may never have heard of it.
+    expect(paidForOrder({ refunds: [refund(before, "pending")] }, madeAt)).toBe(true)
   })
 })
 

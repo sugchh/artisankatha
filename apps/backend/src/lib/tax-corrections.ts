@@ -23,7 +23,7 @@ import type InvoicingModuleService from "../modules/invoicing/service"
 import { cancelInvoiceWorkflow } from "../workflows/invoicing/cancel-invoice"
 import { issueCreditNoteWorkflow } from "../workflows/invoicing/issue-credit-note"
 import { isLockHeld, workUnderLock, type LockedRun } from "./locks"
-import { paymentRows } from "./order-view"
+import { paidForOrder, paymentRows } from "./order-view"
 import { reportFollowUp } from "./report"
 import type { Run } from "./tries"
 
@@ -216,6 +216,7 @@ type PaymentFacts = Readonly<{
 /** The order as the rule reads it. */
 type OrderRow = Readonly<{
   id: string
+  created_at: Date | string
   canceled_at?: Date | string | null
   fulfillments?: Many<Readonly<{ shipped_at?: Date | string | null }>>
   payment_collections?: Many<Readonly<{ payments?: Many<PaymentFacts> }>>
@@ -253,6 +254,7 @@ export async function readOrderTaxes(
       entity: "order",
       fields: [
         "id",
+        "created_at",
         "canceled_at",
         "fulfillments.shipped_at",
         "payment_collections.payments.captures.id",
@@ -298,7 +300,9 @@ function taxesOf(
   invoice: OrderInvoice | undefined,
   notes: readonly TaxDocumentRow[]
 ): OrderTaxes {
-  const payments = paymentRows(order)
+  // A payment whose order was never made has a refund that asks for no note, and its capture paid for
+  // nothing here: an order then placed in cash is unpaid, so its return gets a note of its own.
+  const payments = paymentRows(order).filter((payment) => paidForOrder(payment, order.created_at))
   return {
     order_id: order.id,
     // Medusa's cancel sets it with the status, and nothing else does.

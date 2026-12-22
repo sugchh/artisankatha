@@ -1,11 +1,17 @@
 import { CASH_ON_DELIVERY, RAZORPAY } from "@artisankatha/shared"
 
-import { paymentRows, type PaymentCollections } from "./order-view"
+import {
+  paidForOrder,
+  paymentRows,
+  type PaymentCollections,
+  type RefundedPayment,
+} from "./order-view"
 
 /** An order's status, payments and transactions, as the read of its cash needs them. */
 export type CashOrder<Payment> = PaymentCollections<Payment> &
   Readonly<{
     status?: string | null
+    created_at?: Date | string
     transactions?: readonly (Readonly<{ reference?: string | null }> | null)[] | null
   }>
 
@@ -15,7 +21,8 @@ export type CashPayment = Readonly<{
   provider_id?: string | null
   captured_at?: unknown
   canceled_at?: unknown
-}>
+}> &
+  RefundedPayment
 
 /** Whether an order's transactions say that a payment of it was captured. */
 export const recordsCapture = ({ transactions }: Pick<CashOrder<unknown>, "transactions">) =>
@@ -51,13 +58,16 @@ export function cashNotRecorded<Payment extends CashPayment>(order: CashOrder<Pa
  *
  * One that Medusa cancelled after its capture stands here too, as when Admin's Check status fails at
  * the transaction and Razorpay has the money all the same. No try records it, and the operator hears
- * so.
+ * so. One that was refunded before the order was made never paid for it, and has nothing to record.
  */
 export function onlineNotRecorded<Payment extends CashPayment>(
   order: CashOrder<Payment>
 ): Payment[] {
   if (order.status === "canceled" || recordsCapture(order)) return []
   return paymentRows(order).filter(
-    ({ provider_id, captured_at }) => provider_id === RAZORPAY && Boolean(captured_at)
+    (payment) =>
+      payment.provider_id === RAZORPAY &&
+      Boolean(payment.captured_at) &&
+      paidForOrder(payment, order.created_at)
   )
 }

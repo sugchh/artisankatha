@@ -5,7 +5,7 @@ import type { PaymentAttemptRow } from "../modules/checkout/attempt"
 import { correctionsMissing, type OrderTaxes } from "../modules/invoicing/corrections"
 import { cashNotRecorded, onlineNotRecorded, type CashOrder, type CashPayment } from "./cash-owed"
 import { emailKey, type FollowUpEmail } from "./email-keys"
-import { hasAccount, paymentRows } from "./order-view"
+import { hasAccount, paidForOrder, paymentRows } from "./order-view"
 import type { EmailRow } from "./send-email"
 
 // The rule of the follow-up job (ADR 0164, ADR 0168): what the orders of the last 3 days are still
@@ -64,7 +64,7 @@ type Rows<Row> = readonly (Row | null)[] | null
 type Customer = Readonly<{ email?: string | null; has_account?: boolean | null }> | null
 
 /** A payment as the rule reads it. */
-type FollowUpPayment = CashPayment &
+type FollowUpPayment = Omit<CashPayment, "refunds"> &
   Readonly<{ refunds?: Rows<Readonly<{ id: string; status: string; created_at: Instant }>> }>
 
 /** An order as the rule reads it. */
@@ -299,6 +299,11 @@ function expectedBy(
   return [...byOrder, ...byRefund]
 }
 
+/** The payments that paid for an order: not one whose own order was never made. */
+function paidWith(order: FollowUpOrder): FollowUpPayment[] {
+  return paymentRows(order).filter((payment) => paidForOrder(payment, order.created_at))
+}
+
 /** Which of the two half-made orders this is, or null for a whole one. */
 function halfMade(
   order: FollowUpOrder,
@@ -306,7 +311,7 @@ function halfMade(
 ): (HalfMade & Readonly<{ since: Instant }>) | null {
   const made = { attempt_order: attempt?.order_id ?? null, since: order.created_at }
   if (attempt?.order_id !== order.id) return { kind: "leftover_copy", ...made }
-  return paymentRows(order).length === 0 ? { kind: "no_payment", ...made } : null
+  return paidWith(order).length === 0 ? { kind: "no_payment", ...made } : null
 }
 
 /** The delivered parcels of an order whose cash it doesn't record as paid. Recording one does all. */
@@ -325,7 +330,7 @@ function onlineOfOrder(order: FollowUpOrder): Readonly<{ since: Instant }>[] {
 /** The emails that an order's own rows owe, each once, however long ago. */
 function emailsOfOrder(order: FollowUpOrder, alerts: boolean): Expected[] {
   if (order.no_notification) return []
-  const payments = paymentRows(order)
+  const payments = paidWith(order)
 
   const ofOrder = (email: FollowUpEmail, since: Instant) => expected(email, order.id, since)
   const buyer = hasAccount(order.customer)

@@ -42,9 +42,9 @@ export type TaxFacts = Readonly<{
   /** Some fulfilment of the order has left with the courier (Medusa's `shipped_at`). */
   shipped: boolean
   invoice: Readonly<{ status: "issued" | "cancelled"; issued_at: Date }> | null
-  /** Some payment of the order was captured. */
+  /** Some payment that paid for the order was captured. */
   captured: boolean
-  /** The refunds of the order's payments, with when each was made. */
+  /** The refunds of the payments that paid for the order, with when each was made. */
   refunds: readonly Readonly<{ id: string; amount_paise: Paise; created_at: Date }>[]
   /** The order's returns with pieces received (restocked or damaged), when each was received and each piece's return reason. */
   returns: readonly Readonly<{

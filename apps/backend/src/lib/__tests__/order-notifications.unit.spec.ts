@@ -540,6 +540,32 @@ describe("notifyOrderCancelled", () => {
     expect(warnings).toEqual([])
   })
 
+  it("counts no refund made before the order was, and each one since, though Medusa cancelled the payment", async () => {
+    const refunded = (amount: number, created_at: string) => ({
+      provider_id: "pp_razorpay_razorpay",
+      amount: 1598,
+      canceled_at: created_at,
+      refunds: [{ amount, created_at, status: "succeeded" }],
+    })
+    // The order was made at 06:00: the first payment's order never was, and the shopper paid again.
+    const before = refunded(1598, "2026-10-03T05:59:59.999Z")
+    for (const [payments, refund_paise] of [
+      [[before, refunded(1098, "2026-10-05T06:00:00.000Z")], 109_800],
+      [[refunded(1598, "2026-10-03T06:00:00.000Z")], 159_800],
+      [[before, { provider_id: "pp_cod_cod", amount: 1598, refunds: [] }], 0],
+    ] as const) {
+      const { container, notifications } = standIn({
+        order: cancelledRow({ payment_collections: [{ payments }] }),
+      })
+
+      await notifyOrderCancelled(container, ORDER_ID)
+
+      expect(notifications).toEqual([
+        expect.objectContaining({ data: expect.objectContaining({ refund_paise }) }),
+      ])
+    }
+  })
+
   it("tells a cash order, which nobody paid yet, that nothing comes back", async () => {
     const { container, notifications } = standIn({
       order: cancelledRow({
@@ -663,6 +689,27 @@ describe("notifyRefunds", () => {
     await notifyRefunds(container, PAYMENT_ID)
 
     expect(notifications).toEqual([refundEmail(), refundEmail(later)])
+  })
+
+  it("sends nothing for a payment refunded before its order was made, and an email for a refund since, though Medusa cancelled the payment", async () => {
+    const [madeAt, before] = ["2026-10-03T06:00:00.000Z", "2026-10-03T05:59:59.999Z"]
+    for (const [created_at, emails] of [
+      [before, []],
+      [madeAt, [refundEmail()]],
+    ] as const) {
+      const { container, notifications, warnings } = standIn({
+        payment: {
+          ...paymentRow([{ ...REFUND, created_at } as Refund]),
+          canceled_at: before,
+          payment_collection: { order: { id: ORDER_ID, created_at: madeAt } },
+        },
+      })
+
+      await notifyRefunds(container, PAYMENT_ID)
+
+      expect(notifications).toEqual(emails)
+      expect(warnings).toEqual([])
+    }
   })
 
   it("gives a cash-on-delivery refund's UTR from its note, trimmed", async () => {
