@@ -128,7 +128,7 @@ export default class InTurnLockingProvider implements ILockingProvider {
     return this.locks.shutdown()
   }
 
-  /** The keys an owner holds. A caller that names no owner is nobody's twin, so it holds none. */
+  /** The keys an owner holds already. A caller that names no owner can't take a key again, so none. */
   private async heldBy(ownerId: string | null | undefined, keys: string[]): Promise<string[]> {
     if (!ownerId || ownerId === "*") return []
     const { redisClient, prefix } = this.container
