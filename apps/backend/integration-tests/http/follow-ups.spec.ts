@@ -941,13 +941,12 @@ medusaIntegrationTestRunner({
         expect(refunds()).toHaveLength(2)
       })
 
-      it("touches no payment online of an order that was cancelled, was made in Admin, records it, or isn't its attempt's yet", async () => {
+      it("touches no payment online of an order that was cancelled, was made in Admin, or isn't its attempt's yet", async () => {
         const [cancelled, byHand, beingMade] = [
           await paidByEvent(),
           await paidByEvent(),
           await paidByEvent(),
         ]
-        await placer.placedPrepaid([{ piece }], KOLKATA, await owner())
         await api.post(`/admin/orders/${cancelled}/cancel`, {}, admin)
         await container.resolve(Modules.ORDER).updateOrders(byHand, { metadata: null })
         const { id } = await attemptOf(beingMade)

@@ -1,6 +1,7 @@
 import { rateBpFromPercent, type Paise } from "@artisankatha/shared"
 
 import type { OrderTaxes } from "../../modules/invoicing/corrections"
+import { onlineNotRecorded } from "../cash-owed"
 import {
   followUpsOwed,
   type FollowUpAttempt,
@@ -427,6 +428,12 @@ describe("a payment online that its order doesn't record", () => {
     expect(owes([online({ provider_id: "pp_cod_cod" })])).toBe(false)
     expect(owes([online({ provider_id: "pp_system_default" })])).toBe(false)
     expect(owes([])).toBe(false)
+  })
+
+  it("is never a payment that isn't captured beside one that is, which recording would capture", () => {
+    const authorized = online({ id: "pay_2", captured_at: null })
+    const order = { payment_collections: [{ payments: [online(), authorized] }] }
+    expect(onlineNotRecorded(order).map(({ id }) => id)).toEqual(["pay_1"])
   })
 
   it("is none for an order that its payment attempt doesn't name, as while it is being made, or that was made in Admin", () => {
