@@ -17,7 +17,7 @@ import {
 } from "./checks"
 
 // The craft journey (05 §8.2, §8.3; 04 E.4.4a, E.3, E.7): Crafts of India and a
-// craft page from the seeded catalogue the CI stack publishes. The index draws
+// craft page from the seeded catalogue this stack publishes. The index draws
 // every craft with pieces for sale as a card, each with its English name alone,
 // its place, its count and its summary; a craft page opens with its trail, its
 // chalk aside, its name with the native-script name beside it, the one page

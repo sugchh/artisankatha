@@ -49,7 +49,7 @@ import { BACKEND as BACKEND_URL } from "./stack/addresses"
 // after the phone's and the laptop's and before the revalidation journey, as in the old store.
 //
 // The bag journey (04 T5.2, T5.3, E.4.6, E.1; 03 §5.1): a shopper presses
-// "Add to bag" on a product page, through Caddy, and the piece goes into a
+// "Add to bag" on a product page, and the piece goes into a
 // cart held by the `ak_cart` cookie while the drawer confirms it. The piece
 // is a Sabai basket no other journey reads, a batch of three in the seed;
 // the journey leaves one in stock through Admin's inventory routes while it

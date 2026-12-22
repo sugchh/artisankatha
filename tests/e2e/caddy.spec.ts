@@ -1,16 +1,13 @@
 import { execFile } from "node:child_process"
 import { createHash, randomInt } from "node:crypto"
 import http from "node:http"
-import net from "node:net"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
 import { expect, test, type APIRequestContext } from "@playwright/test"
 
-import { COURIER_WEBHOOK_TOKEN } from "./stack/addresses"
-
-// The edge's route and header matrix (ADR 0146), through Caddy
-// with the production Caddyfile on the CI hostnames. Every storefront
+// The edge's route and header matrix (ADR 0146), through Caddy with the
+// production Caddyfile on the image check's hostnames (ADR 0162). Every storefront
 // response that can be a document carries the exact policy, written out
 // here rather than read from the storefront's source, and the four security
 // headers; the build's static files carry two of them. The private
@@ -21,9 +18,9 @@ import { COURIER_WEBHOOK_TOKEN } from "./stack/addresses"
 // rate-limit bucket. On the VPS the tunnel's peer is cloudflared and
 // CF-Connecting-IP is Cloudflare's own header, written over whatever a
 // visitor sent; in this stack the runner stands where cloudflared stands, so
-// the header it sends is the edge's. The bucket is read in Redis,
-// on the stack's loopback port, under the key
-// `rl:<scope>:<sha256(subject)>`. The access log Caddy writes is read from
+// the header it sends is the edge's. The bucket is read in Redis, inside its
+// container, since the production project publishes none of its ports, under the
+// key `rl:<scope>:<sha256(subject)>`. The access log Caddy writes is read from
 // its container's own log, as journald keeps it on the VPS, and so is
 // the backend's, which writes no request line of its own (ADR 0146).
 
@@ -33,6 +30,17 @@ const ADMIN = "http://admin.localhost:8080"
 const WWW = "http://www.localhost:8080"
 const SAREE = "/products/yellow-floral-stripe-saree"
 
+const execFileAsync = promisify(execFile)
+
+// The store's containers, by the names Compose gives the one container of each
+// service of the artisankatha-images project (deploy/compose.images.yml).
+const CADDY_CONTAINER = "artisankatha-images-caddy-1"
+const BACKEND_CONTAINER = "artisankatha-images-backend-1"
+const STOREFRONT_CONTAINER = "artisankatha-images-storefront-1"
+const REDIS_CONTAINER = "artisankatha-images-redis-1"
+
+// An http site has no https to upgrade to, so the policy asks for no upgrade
+// here (ADR 0105).
 const CSP =
   "default-src 'self'; " +
   "script-src 'self' 'unsafe-inline' https://checkout.razorpay.com https://cdn.razorpay.com https://challenges.cloudflare.com https://static.cloudflareinsights.com; " +
@@ -42,7 +50,7 @@ const CSP =
   "connect-src 'self' https://*.razorpay.com https://lumberjack.razorpay.com https://cloudflareinsights.com; " +
   "frame-src https://api.razorpay.com https://checkout.razorpay.com https://challenges.cloudflare.com; " +
   "form-action 'self' https://api.razorpay.com; " +
-  "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; upgrade-insecure-requests"
+  "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
 
 const SECURITY_HEADERS = {
   "content-security-policy": CSP,
@@ -62,9 +70,7 @@ test.describe("every storefront response", () => {
     ["/health", 200],
     ["/no-such-page", 404],
   ] as const) {
-    test.skip(`slice 81: ${path} carries the exact policy and the security headers`, async ({
-      request,
-    }) => {
+    test(`${path} carries the exact policy and the security headers`, async ({ request }) => {
       const response = await request.get(`${STOREFRONT}${path}`)
       expect(response.status()).toBe(status)
       expect(response.headers()).toMatchObject(SECURITY_HEADERS)
@@ -74,9 +80,7 @@ test.describe("every storefront response", () => {
   // The build's own static files are never a document, so they carry HSTS
   // and nosniff alone: the policy and the two headers a browser applies to a
   // document would be about a kilobyte on each first-view response.
-  test.skip("slice 81: a static file carries HSTS and nosniff, and no document policy", async ({
-    request,
-  }) => {
+  test("a static file carries HSTS and nosniff, and no document policy", async ({ request }) => {
     const home = await (await request.get(`${STOREFRONT}/`)).text()
     const script = home.match(/\/_next\/static\/chunks\/[^"]+\.js/)?.[0]
     expect(script).toBeDefined()
@@ -95,7 +99,7 @@ test.describe("every storefront response", () => {
   // The personal and operational paths are never cached anywhere, whatever
   // the storefront answers.
   for (const path of ["/health", "/bag", "/checkout", "/order/view", "/api/health"]) {
-    test.skip(`slice 81: ${path} is never cached anywhere`, async ({ request }) => {
+    test(`${path} is never cached anywhere`, async ({ request }) => {
       const response = await request.get(`${STOREFRONT}${path}`)
       expect(response.headers()["cache-control"]).toBe("no-store")
     })
@@ -142,14 +146,12 @@ test.describe("the public hosts", () => {
 
   for (const probe of notFound) {
     const [origin, method, path] = probe
-    test.skip(`slice 81: ${new URL(origin).hostname} answers ${method} ${path} with 404`, async ({
-      request,
-    }) => {
+    test(`${new URL(origin).hostname} answers ${method} ${path} with 404`, async ({ request }) => {
       expect(await statusOf(request, probe)).toBe(404)
     })
   }
 
-  test.skip("slice 81: each host still serves its own routes", async ({ request }) => {
+  test("each host still serves its own routes", async ({ request }) => {
     expect(await statusOf(request, [STOREFRONT, "GET", "/health"])).toBe(200)
     expect(await statusOf(request, [API, "GET", "/health"])).toBe(200)
     expect(await statusOf(request, [ADMIN, "GET", "/app"])).toBe(200)
@@ -158,15 +160,13 @@ test.describe("the public hosts", () => {
   // Caddy answers a request no site matches with an empty 200. The tunnel
   // routes only the public hosts, so only a request that reached Caddy some
   // other way names another host, and the edge answers it 404.
-  test.skip("slice 81: any other host answers 404", async ({ request }) => {
+  test("any other host answers 404", async ({ request }) => {
     for (const path of ["/", "/health"]) {
       expect(await statusOf(request, ["http://elsewhere.localhost:8080", "GET", path])).toBe(404)
     }
   })
 
-  test.skip("slice 81: www goes to the apex, permanently, keeping the path", async ({
-    request,
-  }) => {
+  test("www goes to the apex, permanently, keeping the path", async ({ request }) => {
     const response = await request.get(`${WWW}${SAREE}?variant=v1`, { maxRedirects: 0 })
     expect(response.status()).toBe(308)
     expect(response.headers().location).toBe(`${STOREFRONT}${SAREE}?variant=v1`)
@@ -187,12 +187,12 @@ test.describe("the public hosts", () => {
     [STOREFRONT, "/x/../api/revalidate"],
     [STOREFRONT, "/shop/../shop"],
   ] as const) {
-    test.skip(`slice 81: ${new URL(origin).hostname} refuses the raw path ${path} with 400`, async () => {
+    test(`${new URL(origin).hostname} refuses the raw path ${path} with 400`, async () => {
       expect(await rawStatusOf(origin, path)).toBe(400)
     })
   }
 
-  test.skip("slice 81: the API and Admin hosts send their own security headers, and no host names its software", async ({
+  test("the API and Admin hosts send their own security headers, and no host names its software", async ({
     request,
   }) => {
     for (const url of [`${API}/health`, `${ADMIN}/app`]) {
@@ -234,28 +234,21 @@ function bucketKey(address: string): string {
   return `rl:pincode_lookup:ip:${createHash("sha256").update(address).digest("hex")}`
 }
 
-/** Whether Redis holds the key: one EXISTS in the protocol's own words, so the tier needs no client library. */
-function redisHas(key: string): Promise<boolean> {
-  return new Promise((resolve, reject) => {
-    const socket = net.connect(6379, "127.0.0.1")
-    let reply = ""
-    socket.setEncoding("utf8")
-    socket.setTimeout(5_000, () => socket.destroy(new Error("Redis did not answer")))
-    socket.on("connect", () => {
-      socket.write(`*2\r\n$6\r\nEXISTS\r\n$${Buffer.byteLength(key)}\r\n${key}\r\n`)
-    })
-    socket.on("data", (chunk) => {
-      reply += chunk
-      if (!reply.endsWith("\r\n")) return
-      socket.end()
-      if (reply.startsWith(":")) resolve(reply === ":1\r\n")
-      else reject(new Error(`Redis answered ${reply.trim()}`))
-    })
-    socket.on("error", reject)
-  })
+/** Whether Redis holds the key. redis-cli finds the run's password in its container's settings. */
+async function redisHas(key: string): Promise<boolean> {
+  const { stdout } = await execFileAsync("docker", [
+    "exec",
+    REDIS_CONTAINER,
+    "redis-cli",
+    "EXISTS",
+    key,
+  ])
+  const reply = stdout.trim()
+  if (!/^[01]$/.test(reply)) throw new Error(`Redis answered ${reply}`)
+  return reply === "1"
 }
 
-test.skip("slice 81: forged client-IP headers never choose the rate-limit bucket; the edge's address does", async ({
+test("forged client-IP headers never choose the rate-limit bucket; the edge's address does", async ({
   browser,
 }) => {
   const edge = freshAddress()
@@ -278,7 +271,7 @@ test.skip("slice 81: forged client-IP headers never choose the rate-limit bucket
     await main.getByLabel("PIN code").fill("700029")
     await main.getByRole("button", { name: "Check" }).click()
     await expect(main.locator("form:has([name='pincode']) [role='status']")).toHaveText(
-      /^Reaches 700029 by .+\./
+      /^We deliver to 700029\./
     )
   } finally {
     await context.close()
@@ -289,14 +282,6 @@ test.skip("slice 81: forged client-IP headers never choose the rate-limit bucket
   expect(await redisHas(bucketKey(forged.clientIp))).toBe(false)
   expect(await redisHas(bucketKey(forged.forwardedFor))).toBe(false)
 })
-
-const execFileAsync = promisify(execFile)
-
-// The stack's Caddy and backend containers, by the names Compose gives the
-// one caddy and one backend service of the artisankatha-ci project
-// (deploy/compose.ci.yml).
-const CADDY_CONTAINER = "artisankatha-ci-caddy-1"
-const BACKEND_CONTAINER = "artisankatha-ci-backend-1"
 
 /** A container's log lines since a moment, in seconds, its standard output and error together. */
 async function logOf(container: string, since: number): Promise<string[]> {
@@ -317,15 +302,16 @@ type AccessEntry = {
   resp_headers: Record<string, string[]>
 }
 
-/** Caddy's access log entries for one visitor address, oldest first. */
-async function accessLogOf(address: string, since: number): Promise<AccessEntry[]> {
+/** Caddy's log entries about one visitor address, of one of its logs, oldest first. */
+async function entriesOf(log: string, address: string, since: number): Promise<AccessEntry[]> {
   return (await logOf(CADDY_CONTAINER, since))
     .filter((line) => line.startsWith("{"))
     .map((line) => JSON.parse(line) as AccessEntry)
-    .filter(
-      (entry) => entry.logger?.startsWith("http.log.access") && entry.request.client_ip === address
-    )
+    .filter((entry) => entry.logger?.startsWith(log) && entry.request.client_ip === address)
 }
+
+/** Caddy's access log entries for one visitor address, oldest first. */
+const accessLogOf = (address: string, since: number) => entriesOf("http.log.access", address, since)
 
 // The access log is JSON lines that keep the visitor's address,
 // which the CERT-In Directions expect, and drop what can carry a shopper's
@@ -334,7 +320,7 @@ async function accessLogOf(address: string, since: number): Promise<AccessEntry[
 // which the log writes as /order/[token] and /reset-password/[token]; and the courier
 // webhook's x-api-key token, beside the cookies and authorisation headers
 // Caddy redacts by default.
-test.skip("slice 81: the access log keeps the edge's address and drops query strings and tokens", async ({
+test("the access log keeps the edge's address and drops query strings and tokens", async ({
   request,
 }) => {
   const edge = freshAddress()
@@ -397,16 +383,16 @@ async function productionLogLevels() {
   }
 }
 
-/** The LOG_LEVEL the stack's backend container runs with, from its compose values or its image. */
-async function stackLogLevel() {
+/** A setting the store's backend container runs with, from its compose values or its image. */
+async function backendSetting(name: string): Promise<string> {
   const { stdout } = await execFileAsync("docker", [
     "inspect",
     "--format",
     "{{json .Config.Env}}",
     BACKEND_CONTAINER,
   ])
-  const variable = (JSON.parse(stdout) as string[]).find((entry) => entry.startsWith("LOG_LEVEL="))
-  return variable?.slice("LOG_LEVEL=".length)
+  const variable = (JSON.parse(stdout) as string[]).find((entry) => entry.startsWith(`${name}=`))
+  return variable?.slice(`${name}=`.length) ?? ""
 }
 
 // Medusa's own request log writes each request the backend serves as a JSON
@@ -420,12 +406,12 @@ async function stackLogLevel() {
 // logged as an error, so its line shows that the backend's log
 // was read after the requests and that errors still reach it, and so do
 // warnings, which rank between errors and "info".
-test.skip("slice 81: the backend's own log writes no request line, so an invite's request reaches only Caddy's log, without its token", async ({
+test("the backend's own log writes no request line, so an invite's request reaches only Caddy's log, without its token", async ({
   request,
 }) => {
   const levels = await productionLogLevels()
   expect(levels).toEqual({ backend: "info", migrate: "info" })
-  expect(await stackLogLevel()).toBe(levels.backend)
+  expect(await backendSetting("LOG_LEVEL")).toBe(levels.backend)
 
   const edge = freshAddress()
   const since = Math.floor(Date.now() / 1000) - 5
@@ -444,7 +430,7 @@ test.skip("slice 81: the backend's own log writes no request line, so an invite'
   })
   expect(accept.status()).toBe(401)
   const event = await request.post(`${API}/webhooks/courier-events`, {
-    headers: { ...headers, "x-api-key": COURIER_WEBHOOK_TOKEN },
+    headers: { ...headers, "x-api-key": await backendSetting("SHIPROCKET_WEBHOOK_TOKEN") },
     data: { awb },
   })
   expect(event.status()).toBe(200)
@@ -453,13 +439,61 @@ test.skip("slice 81: the backend's own log writes no request line, so an invite'
     .poll(async () => (await accessLogOf(edge, since)).map((entry) => entry.request.uri))
     .toEqual(["/app/invite", "/admin/invites/accept", "/webhooks/courier-events"])
   expect(JSON.stringify(await accessLogOf(edge, since))).not.toContain(token)
+  // The courier's status and the cause follow the AWB in the line.
   const refused = `courier_event_failed awb=${awb}`
   await expect
     .poll(async () => {
       const line = (await logOf(BACKEND_CONTAINER, since)).find((entry) => entry.includes(refused))
       return line && JSON.parse(line)
     })
-    .toMatchObject({ level: "error", message: refused })
+    .toMatchObject({
+      level: "error",
+      message: expect.stringMatching(new RegExp(`^${refused}( |$)`)),
+    })
   const backendLog = await logOf(BACKEND_CONTAINER, since)
   expect(backendLog.filter((line) => line.includes("token=") || line.includes(token))).toEqual([])
+})
+
+// A request that Caddy can't pass on, because an app is down, gets 502, and Caddy writes an error
+// line about it beside the access log's: the whole request again, an order link's token (ADR 0145)
+// in its address. Both go through the one filter (ADR 0146). The hooks stop the storefront and
+// start it again, so it is healthy for the next case after a failure or a timeout too, and the
+// config's one worker runs no other case meanwhile.
+test.describe("while the storefront is stopped", () => {
+  test.beforeAll(async () => {
+    await execFileAsync("docker", ["stop", STOREFRONT_CONTAINER])
+  })
+
+  test.afterAll(async () => {
+    await execFileAsync("docker", ["start", STOREFRONT_CONTAINER])
+    const health = ["inspect", "--format", "{{.State.Health.Status}}", STOREFRONT_CONTAINER]
+    await expect
+      .poll(async () => (await execFileAsync("docker", health)).stdout.trim(), { timeout: 50_000 })
+      .toBe("healthy")
+  })
+
+  test("an order link gets 502, and no line Caddy writes holds its token or its query", async ({
+    request,
+  }) => {
+    const edge = freshAddress()
+    const since = Math.floor(Date.now() / 1000) - 5
+    const token = "eyJvcmRlciI6Im9yZGVyXzAyIn0.c2lnbmF0dXJlLXdoaWxlLXN0b3BwZWQ"
+    const link = `${STOREFRONT}/order/${token}?step=words-of-the-link`
+
+    const response = await request.get(link, {
+      headers: { "CF-Connecting-IP": edge, Referer: link },
+      maxRedirects: 0,
+    })
+    expect(response.status()).toBe(502)
+
+    for (const log of ["http.log.access", "http.log.error"]) {
+      await expect
+        .poll(async () => (await entriesOf(log, edge, since)).map((entry) => entry.request.uri))
+        .toEqual(["/order/[token]"])
+    }
+    const whole = await logOf(CADDY_CONTAINER, 0)
+    expect(
+      whole.filter((line) => line.includes(token) || line.includes("words-of-the-link"))
+    ).toEqual([])
+  })
 })

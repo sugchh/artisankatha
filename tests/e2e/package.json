@@ -4,7 +4,7 @@
   "private": true,
   "description": "The store's browser tests: Playwright opens every page at phone and laptop widths, and axe reads each one.",
   "scripts": {
-    "test": "node --test groups.test.mjs",
+    "test": "node --test groups.test.mjs images/run.test.mjs",
     "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit"
   },

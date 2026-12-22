@@ -5,15 +5,16 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
 
-// The production project and the Mac's layer on it (ADR 0146), as Compose reads them, and the files
-// of the two images they run. No run reads deploy/.env, so a test never sees, nor prints, a real
-// value: --env-file names an empty file or one of the test's own, and the shell's own settings are
-// left out.
+// The production project, the Mac's layer on it (ADR 0146) and the image check's (ADR 0162), as
+// Compose reads them, and the files of the two images they run. No run reads deploy/.env, so a test
+// never sees, nor prints, a real value: --env-file names an empty file or one of the test's own, and
+// the shell's own settings are left out.
 
 const SHA = "0123456789abcdef0123456789abcdef01234567"
 const REPO = path.dirname(import.meta.dirname)
 const PRODUCTION = ["-f", "compose.prod.yml"]
 const MAC = [...PRODUCTION, "-f", "compose.mac.yml"]
+const IMAGE_CHECK = [...PRODUCTION, "-f", "compose.images.yml"]
 const PROFILES = ["--profile", "migrate", "--profile", "seed"]
 const LONG_RUNNING = ["backend", "caddy", "postgres", "redis", "storefront"]
 /** Where each data store's image keeps its data. */
@@ -102,7 +103,7 @@ const DIGESTS = {
 }
 /**
  * The store's own image of an app, given a release's digests or none: production's from GitHub's
- * registry, and the Mac's built there.
+ * registry, and the Mac's and the image check's built there.
  */
 const OURS = {
   production: (app, digests) => {
@@ -110,6 +111,7 @@ const OURS = {
     return `ghcr.io/sugchh/artisankatha-${app}:${SHA}${digest ? `@${digest}` : ""}`
   },
   "the Mac": (app) => `artisankatha-${app}:mac-${SHA}`,
+  "the image check": (app) => `artisankatha-${app}:images-${SHA}`,
 }
 
 // The settings the files may write a value for: none of them a secret. Every other name has no
@@ -141,6 +143,7 @@ const WRITTEN_SETTINGS = new Set([
 for (const [label, files] of [
   ["production", PRODUCTION],
   ["the Mac", MAC],
+  ["the image check", IMAGE_CHECK],
 ]) {
   test(`${label}: only Caddy publishes a port, on 127.0.0.1:8080`, () => {
     const published = Object.entries(config(files).services).flatMap(([name, service]) =>
@@ -229,7 +232,12 @@ for (const [label, files] of [
       assert.ok(Number(service.mem_limit) > 0, `${name} has no memory limit`)
     }
   })
+}
 
+for (const [label, files] of [
+  ["production", PRODUCTION],
+  ["the Mac", MAC],
+]) {
   test(`${label}: the edge's hosts are the addresses the backend links to`, () => {
     const { backend, caddy } = config(files).services
     const storefront = new URL(backend.environment.STOREFRONT_URL)
@@ -330,6 +338,83 @@ test("the Mac builds both of the store's images from this commit, with every arg
   } finally {
     rmSync(folder, { recursive: true, force: true })
   }
+})
+
+test("the image check's project name is its own, so it can never meet production's or the Mac's containers and volumes", () => {
+  assert.equal(config(IMAGE_CHECK).name, "artisankatha-images")
+})
+
+test("the image check: every container is on a network with no way out, and Caddy alone is on a second one, which its port is published from", () => {
+  const { services, networks } = config(IMAGE_CHECK)
+  const open = Object.keys(networks).filter((name) => !networks[name].internal)
+  const joined = (service) => Object.keys(services[service].networks).sort()
+  assert.deepEqual(open, ["edge"])
+  for (const service of Object.keys(services)) {
+    assert.deepEqual(
+      joined(service),
+      service === "caddy" ? ["default", "edge"] : ["default"],
+      service
+    )
+  }
+})
+
+test("the image check runs as APP_ENV=test, logging to Docker's local driver", () => {
+  const { services } = config(IMAGE_CHECK)
+  for (const [service, { logging }] of Object.entries(services)) {
+    assert.deepEqual(logging, { driver: "local" }, service)
+  }
+  for (const service of [...BACKEND_SERVICES, "storefront"]) {
+    assert.equal(services[service].environment.APP_ENV, "test", service)
+  }
+})
+
+test("the image check's seed runs only under its own profile, with the seed's folder read-only", () => {
+  const { seed } = config(IMAGE_CHECK).services
+  assert.deepEqual(seed.profiles, ["seed"])
+  assert.deepEqual(
+    seed.volumes.map(({ source, target, read_only }) => [source, target, read_only]),
+    [[path.join(REPO, "apps/backend/seed"), "/app/apps/backend/seed", true]]
+  )
+})
+
+test("the image check's hosts are four names under localhost, on port 8080, and the backend links to them", () => {
+  const { backend, caddy } = config(IMAGE_CHECK).services
+  assert.deepEqual(caddy.environment, {
+    STOREFRONT_HOST: "storefront.localhost",
+    STOREFRONT_ORIGIN: "http://storefront.localhost:8080",
+    WWW_HOST: "www.localhost",
+    API_HOST: "api.localhost",
+    ADMIN_HOST: "admin.localhost",
+  })
+  const { STOREFRONT_URL, ADMIN_URL, STORE_CORS, ADMIN_CORS, AUTH_CORS } = backend.environment
+  assert.equal(STOREFRONT_URL, "http://storefront.localhost:8080")
+  assert.equal(ADMIN_URL, "http://admin.localhost:8080/app")
+  assert.equal(STORE_CORS, "http://storefront.localhost:8080")
+  assert.equal(ADMIN_CORS, "http://admin.localhost:8080")
+  assert.equal(AUTH_CORS, "http://admin.localhost:8080")
+})
+
+test("the image check builds both of the store's images from this commit, with every argument each Dockerfile declares and public values of its own, and never pulls or pushes either", () => {
+  const { services } = config(IMAGE_CHECK)
+  for (const [name, app] of Object.entries(APPS)) {
+    const { image, pull_policy, build } = services[name]
+    // With no registry's name in it, a push can send the image nowhere.
+    assert.doesNotMatch(image, /\//, name)
+    assert.equal(pull_policy, "never", name)
+    assert.equal(build?.context, REPO, name)
+    assert.equal(build.dockerfile, DOCKERFILES[app], name)
+    const declared = [...read(DOCKERFILES[app]).matchAll(/^ARG (\w+)/gm)].map(([, arg]) => arg)
+    assert.deepEqual(Object.keys(build.args).sort(), declared.sort(), name)
+  }
+  assert.deepEqual(services.storefront.build.args, {
+    GIT_SHA: SHA,
+    NEXT_PUBLIC_SITE_URL: "http://storefront.localhost:8080",
+    NEXT_PUBLIC_MEDIA_URL: "http://media.localhost:9000",
+    // Cloudflare's test key, and no visitor count's token.
+    NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
+    NEXT_PUBLIC_CF_BEACON_TOKEN: "",
+  })
+  assert.deepEqual(services.backend.build.args, { GIT_SHA: SHA })
 })
 
 test("both images start from one base, the Node release .nvmrc names, pinned by its digest", () => {

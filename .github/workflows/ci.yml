@@ -1,7 +1,7 @@
 # The check on every pull request into main, as jobs that run at the same time, each on a runner of
 # its own (ADR 0142): the quick check, the backend's tests in two shards, the browser tests in four
-# groups and the speed budget in four parts. A pull request waits for the slowest job, not for the
-# sum. Each job runs the same command you run on your Mac, on its share.
+# groups, the speed budget in four parts and the image check. A pull request waits for the slowest
+# job, not for the sum. Each job runs the same command you run on your Mac, on its share.
 name: ci
 
 on:
@@ -22,14 +22,15 @@ env:
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
 
 jobs:
-  # Which jobs the pull request's files can reach (ADR 0129), and the audit. Every other job waits
-  # for this one.
+  # Which jobs the pull request's files can reach (ADRs 0129 and 0162), and the audit. Every other
+  # job waits for this one.
   scope:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       tests: ${{ steps.scope.outputs.tests }}
       speed: ${{ steps.scope.outputs.speed }}
+      images: ${{ steps.scope.outputs.images }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,10 +46,12 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
 
-      # Docs alone skip the backend's tests, the browser tests and the speed budget, and files no
-      # page is made from skip the speed budget. It runs main's copy of the script, before any of
-      # the pull request's code, so a change can't choose its own jobs. A job runs unless the scope
-      # says false, so a missing output, as on a main without the script, runs it.
+      # Docs, and the files only Docker reads, skip the backend's tests, the browser tests and the
+      # speed budget. Files no page is made from skip the speed budget. Files that can break no image
+      # and no rule of the edge skip the image check. It runs main's copy of the script, before any
+      # of the pull request's code, so a change can't choose its own jobs. A job runs unless the
+      # scope says false, so a missing output, as on a main whose script doesn't write it yet, runs
+      # it.
       - name: Scope
         id: scope
         run: |
@@ -240,12 +243,45 @@ jobs:
       - name: Measure the speed budget
         run: npm run test:lhci
 
+  # The image check (ADR 0162): one command builds the three images a release builds, starts the
+  # store from them behind Caddy, and runs the Caddy cases against it. It starts its own Postgres
+  # and Redis, makes a value for each secret as it runs, and pushes no image, so the job signs in to
+  # no registry.
+  images:
+    needs: scope
+    if: needs.scope.outputs.images != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Install
+        run: npm ci
+
+      # The Caddy cases' Chromium, by the lockfile's Playwright.
+      - name: Install the browser
+        run: npx --no-install playwright install --with-deps chromium
+
+      # Builds the images, starts the store, runs the cases, and prints the containers' logs when
+      # anything fails.
+      - name: Test the images
+        run: npm run test:images
+
   # The one result, for a ruleset to require. It runs always, after a cancel too, and reads red
   # unless the scope and the quick check passed and every other job passed or was skipped: GitHub
   # counts a skipped job as a pass, so a run cancelled before this job ran must not end skipped.
   # It holds no step that could hang, which is why GitHub's docs warn against always() elsewhere.
   check:
-    needs: [scope, quick, backend, browser, speed]
+    needs: [scope, quick, backend, browser, speed, images]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

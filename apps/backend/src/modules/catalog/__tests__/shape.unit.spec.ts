@@ -19,7 +19,8 @@ import {
 // Date: the shown piece keeps it as ISO 8601 to the millisecond, so `newest`
 // is creation order within one arrival day, in the listings and in the
 // similar pieces (ADR-88). The seed creates several pieces within one second,
-// and the rows below are the seeded sarees of the CI stack on 2026-09-29.
+// and the rows below are the seeded sarees of the old store's CI stack on
+// 2026-09-29.
 
 // The old store's file. The store counts a piece's stock with Medusa's getVariantAvailability
 // (ADR 0110), so the context carries that count, and shown() below reads it from the row's levels;
