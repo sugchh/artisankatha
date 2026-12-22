@@ -1,4 +1,4 @@
-import { istDate, type OrderViewDTO } from "@artisankatha/shared"
+import { istDate, orderNumber, type OrderViewDTO } from "@artisankatha/shared"
 import { ChevronDownIcon, ExternalLinkIcon } from "lucide-react"
 import type { ReactNode } from "react"
 
@@ -131,7 +131,7 @@ export function OrderView({
     <>
       <div className="flex flex-col gap-4 lg:pt-6">
         <div className="flex flex-col gap-1">
-          <h1 className="text-h1 text-kajal">Order {order.display_id}</h1>
+          <h1 className="text-h1 text-kajal">Order {orderNumber(order.display_id)}</h1>
           <p className="max-w-measure text-small text-dust">{orderPlacedLine(order)}</p>
         </div>
         <NextStep step={nextStep(order, today)} />

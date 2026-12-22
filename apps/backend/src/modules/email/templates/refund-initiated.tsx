@@ -1,4 +1,10 @@
-import { PAYMENT_PROVIDERS, REFUND_WORKING_DAYS, formatINR, paise } from "@artisankatha/shared"
+import {
+  PAYMENT_PROVIDERS,
+  REFUND_WORKING_DAYS,
+  formatINR,
+  orderNumber,
+  paise,
+} from "@artisankatha/shared"
 import { z } from "@medusajs/framework/zod"
 import { Text } from "react-email"
 
@@ -36,19 +42,20 @@ type Data = z.infer<typeof Data>
 
 function words(data: Data) {
   const amount = formatINR(data.amount_paise)
+  const order = `order ${orderNumber(data.display_id)}`
   const name = (heading: string) => (data.first_name ? `${heading}, ${data.first_name}` : heading)
   return data.payment_method === "cod"
     ? {
-        subject: `We've sent your ${amount} refund for order ${data.display_id}`,
+        subject: `We've sent your ${amount} refund for ${order}`,
         preheader: `${amount} sent to you by UPI. Its reference is ${data.utr}.`,
         heading: name("We've sent your refund"),
-        lead: `We've sent ${amount} for order ${data.display_id} to you by UPI. Its reference (UTR) is ${data.utr}, which your bank can look up.`,
+        lead: `We've sent ${amount} for ${order} to you by UPI. Its reference (UTR) is ${data.utr}, which your bank can look up.`,
       }
     : {
-        subject: `We've started your ${amount} refund for order ${data.display_id}`,
+        subject: `We've started your ${amount} refund for ${order}`,
         preheader: `${amount} goes back to the account you paid from within ${REFUND_WORKING_DAYS}.`,
         heading: name("Your refund has started"),
-        lead: `We've started a ${amount} refund for order ${data.display_id}, back to the account you paid from. It should reach you within ${REFUND_WORKING_DAYS}, often sooner.`,
+        lead: `We've started a ${amount} refund for ${order}, back to the account you paid from. It should reach you within ${REFUND_WORKING_DAYS}, often sooner.`,
       }
 }
 

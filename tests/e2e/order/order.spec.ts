@@ -164,7 +164,7 @@ async function expectOrderPagesFitEnlarged(link: Page, browser: Browser, order: 
         await page.setViewportSize({ width, height: 800 })
         await page.goto(path)
         await waitForStreamedSections(page)
-        await expectPageHeading(page, `Order ${order.display_id}`)
+        await expectPageHeading(page, `Order AK-${order.display_id}`)
         // The order link's page folds its timeline: open, its steps are measured too.
         if (path === "/order/view") await openEveryStep(page)
         for (const percent of [100, 150, 200]) {
@@ -233,6 +233,8 @@ test("opens the order from the emailed link, the token gone from the address bar
   baseURL,
 }) => {
   const order = await placeCodOrder(api, backend, HANDLE)
+  // The stack's `medusa db:migrate` ran the script that starts the count at 1001 (ADR 0163).
+  expect(order.display_id).toBeGreaterThanOrEqual(1001)
   const link = await orderLinkFor(order.email, order.display_id)
   const main = page.getByRole("main")
 
@@ -243,7 +245,7 @@ test("opens the order from the emailed link, the token gone from the address bar
       (candidate) => candidate.name === "ak_order"
     )
     expect(cookie).toMatchObject({ httpOnly: true, sameSite: "Lax" })
-    await expectPageHeading(page, `Order ${order.display_id}`)
+    await expectPageHeading(page, `Order AK-${order.display_id}`)
     await expect(main.locator("[data-order-status]")).toHaveCount(0)
     await expect(
       main.getByText(/^Placed \w+day \d{1,2}\s\w+, cash on delivery\. 1 piece, ₹[\d,.]+\.$/)
@@ -360,7 +362,7 @@ test("opens the order from the emailed link, the token gone from the address bar
     await expect(currentStep(page)).toHaveCount(0)
     await expect(main.getByRole("link", { name: "WhatsApp us" })).toHaveAttribute(
       "href",
-      new RegExp(`\\?text=Order%20${order.display_id}%3A%20$`)
+      new RegExp(`\\?text=Order%20AK-${order.display_id}%3A%20$`)
     )
     await expectAccessible(page)
     await expectNoOverflow(page)

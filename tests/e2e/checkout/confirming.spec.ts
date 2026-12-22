@@ -144,10 +144,10 @@ async function expectConfirmingPayment(page: Page) {
 
 /**
  * The order's page, which the payment-confirming page opened, naming the account's email, with the
- * cart cookie gone; answers the order's number.
+ * cart cookie gone; answers the order's number as it reads there, "AK-1042".
  */
-async function expectConfirmation(page: Page, email: string): Promise<number> {
-  await expectPageHeading(page, /^Order \d+$/)
+async function expectConfirmation(page: Page, email: string): Promise<string> {
+  await expectPageHeading(page, /^Order AK-\d+$/)
   const main = page.getByRole("main")
   await expect(main.getByText(`We've emailed the details to ${email}.`)).toBeVisible()
   await expect(main.getByText("Online payment.").filter({ visible: true })).toBeVisible()
@@ -155,7 +155,7 @@ async function expectConfirmation(page: Page, email: string): Promise<number> {
   const cookies = await page.context().cookies()
   expect(cookies.find((cookie) => cookie.name === "ak_cart")).toBeUndefined()
   const heading = await page.getByRole("heading", { level: 1 }).textContent()
-  return Number(heading?.replace("Order ", ""))
+  return heading!.replace("Order ", "")
 }
 
 /** The subject every order confirmation carries, before its order's number. */
@@ -169,7 +169,7 @@ async function confirmationsTo(address: string): Promise<string[]> {
 }
 
 /** The order's one confirmation, at the shopper's address. */
-async function expectOneEmail(email: string, number: number) {
+async function expectOneEmail(email: string, number: string) {
   await expect
     .poll(() => confirmationsTo(email), { timeout: 30_000 })
     .toEqual([`${CONFIRMED} ${number}`])

@@ -1,11 +1,16 @@
 import { correctedLine, orderNumberOf } from "../tax-corrections"
 
-// The operator names the order with --order and its number, as the shopper's pages print it
-// without the #. Anything else is refused with how to run the script, before the store is read.
+// The operator names the order with --order and its number, as Admin has it, without the #, or as the
+// shopper's pages and emails print it, AK-1042 (ADR 0163). Anything else is refused with how to run
+// the script, before the store is read.
 
 describe("orderNumberOf", () => {
   it("takes one order's number after --order", () => {
     expect(orderNumberOf(["--order", "1042"])).toBe(1042)
+  })
+
+  it("takes the number as an email prints it", () => {
+    expect(orderNumberOf(["--order", "AK-1042"])).toBe(1042)
   })
 
   it("refuses no flag, no number, a second word, a #, an order's id, a zero or a fraction, and says how to run it", () => {
@@ -18,10 +23,11 @@ describe("orderNumberOf", () => {
       ["--order", "order_01K"],
       ["--order", "0"],
       ["--order", "10.5"],
+      ["--order", "AKCN/26-27/00007"],
       ["--number", "1042"],
     ]) {
       expect(() => orderNumberOf(given)).toThrow(
-        /tax-corrections takes one order's number, such as 1042: npx medusa exec \.\/src\/scripts\/tax-corrections\.ts -- --order <order number>/
+        /tax-corrections takes one order's number, such as 1042 or AK-1042: npx medusa exec \.\/src\/scripts\/tax-corrections\.ts -- --order <order number>/
       )
     }
   })

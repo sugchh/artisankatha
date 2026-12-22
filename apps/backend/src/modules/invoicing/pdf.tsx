@@ -12,6 +12,7 @@ import {
   formatMonthAndYear,
   grievanceOfficerDetails,
   istDate,
+  orderNumber,
   percentFromRateBp,
   phoneText,
   type Paise,
@@ -373,7 +374,7 @@ const invoicePage = (invoice: PrintableInvoice): TaxPage => ({
     ...(invoice.status === "cancelled" ? [["Status", "Cancelled"] satisfies [string, string]] : []),
     ["Invoice number", invoice.number],
     ["Invoice date", formatFullDate(istDate(invoice.issued_at))],
-    ["Order", String(invoice.order_display_id)],
+    ["Order", orderNumber(invoice.order_display_id)],
     ["Payment", PAYMENT_METHOD_NAMES[invoice.payment_method]],
     ...supplyDetails(invoice),
   ],
@@ -404,7 +405,7 @@ const creditNotePage = (note: PrintableCreditNote): TaxPage => ({
       "Original invoice",
       `${note.invoice.number} of ${formatFullDate(istDate(note.invoice.issued_at))}`,
     ],
-    ["Order", String(note.order_display_id)],
+    ["Order", orderNumber(note.order_display_id)],
     ["Reason", CREDIT_NOTE_REASON_NAMES[note.reason]],
     ["Payment", PAYMENT_METHOD_NAMES[note.payment_method]],
     ...supplyDetails(note),
@@ -593,7 +594,7 @@ function taxDocuments({ Document, Page, Text, View }: ReactPdf) {
           Legal Metrology (Packaged Commodities) Rules, 2011
         </Text>
         <Text style={{ marginTop: SMALL_GAP }}>
-          {`For tax invoice ${invoice.number}, order ${invoice.order_display_id}, ${issuedOn}`}
+          {`For tax invoice ${invoice.number}, order ${orderNumber(invoice.order_display_id)}, ${issuedOn}`}
         </Text>
         {/* The invoice is issued as the parcel is packed: Create shipment issues it before it books
             the courier (ADR 0141). */}

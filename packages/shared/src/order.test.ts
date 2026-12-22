@@ -7,7 +7,9 @@ import {
   ORDER_STEPS,
   ORDER_VIEW_TOKEN_HOURS,
   deliveryAmount,
+  displayIdOf,
   lineWords,
+  orderNumber,
   orderTotals,
   paymentSentence,
   summaryRows,
@@ -30,6 +32,35 @@ describe("the order's shared constants", () => {
     expect(ORDER_STEPS).toEqual(["placed", "confirmed", "packed", "shipped", "delivered"])
     expect(ORDER_VIEW_TOKEN_HOURS).toBe(24)
     expect(ORDER_EMAIL_LINK_DAYS).toBe(7)
+  })
+})
+
+// The order number a buyer reads (ADR 0163): Medusa's number stays 1042, and the store writes AK-1042.
+describe("orderNumber", () => {
+  it("writes the number Medusa gave the order as AK-1042", () => {
+    expect(orderNumber(1001)).toBe("AK-1001")
+    expect(orderNumber(1042)).toBe("AK-1042")
+  })
+})
+
+describe("displayIdOf", () => {
+  it("reads the number back from either form the operator copies", () => {
+    expect(displayIdOf("AK-1042")).toBe(1042)
+    expect(displayIdOf("1042")).toBe(1042)
+  })
+
+  it.each([
+    ["nothing", ""],
+    ["nought", "0"],
+    ["a leading nought", "AK-01042"],
+    ["Admin's own form", "#1042"],
+    ["the prefix alone", "AK-"],
+    ["Shiprocket's second reference", "AK-1042-2"],
+    ["an invoice's number", "AK/26-27/000123"],
+    ["a decimal", "10.5"],
+    ["a space round it", " 1042"],
+  ])("answers null for %s", (_, text) => {
+    expect(displayIdOf(text)).toBeNull()
   })
 })
 

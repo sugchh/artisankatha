@@ -1,4 +1,9 @@
-import { PAYMENT_METHOD_NAMES, formatDayWithWeekday, formatINR } from "@artisankatha/shared"
+import {
+  PAYMENT_METHOD_NAMES,
+  formatDayWithWeekday,
+  formatINR,
+  orderNumber,
+} from "@artisankatha/shared"
 import { z } from "@medusajs/framework/zod"
 import { Text } from "react-email"
 
@@ -28,7 +33,7 @@ function preheader(data: Data): string {
   const arrival = data.promise
     ? `arriving by ${formatDayWithWeekday(data.promise.window_end)}`
     : "the date is on the tracking page"
-  return `Order ${data.display_id}: ${orderSummary(data.items)} with the courier, ${arrival}.`
+  return `Order ${orderNumber(data.display_id)}: ${orderSummary(data.items)} with the courier, ${arrival}.`
 }
 
 function delivery(promise: Data["promise"]): string {
@@ -40,14 +45,14 @@ function delivery(promise: Data["promise"]): string {
 export const orderShipped: EmailTemplate<Data> = {
   data: Data,
   compose: (data) => ({
-    subject: `Your order ${data.display_id} is on its way`,
+    subject: `Your order ${orderNumber(data.display_id)} is on its way`,
     preheader: preheader(data),
     heading: data.first_name ? `On its way, ${data.first_name}` : "On its way",
     body: (
       <>
         <Text style={paragraph}>
-          Order {data.display_id} is with the courier. The tracking number is {data.awb}. You can
-          follow the parcel any time with the button at the end.
+          Order {orderNumber(data.display_id)} is with the courier. The tracking number is{" "}
+          {data.awb}. You can follow the parcel any time with the button at the end.
         </Text>
         <Panel>
           <EmailItems items={data.items} />

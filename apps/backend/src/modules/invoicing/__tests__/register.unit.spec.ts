@@ -65,7 +65,7 @@ describe("registerRows", () => {
         date: "2026-10-07",
         kind: "invoice",
         status: "issued",
-        order: "1042",
+        order: "AK-1042",
         invoice: "",
         reason: "",
         place_of_supply: "19",
@@ -215,7 +215,7 @@ describe("registerCsv", () => {
 
     expect(csv.split("\r\n")).toEqual([
       REGISTER_COLUMNS.join(","),
-      'AK/26-27/000001,2026-10-07,invoice,issued,1042,,,19,intra_state,"Sabai basket, ""large""",5208,1,5,1249.17,31.23,31.23,0.00,1311.63',
+      'AK/26-27/000001,2026-10-07,invoice,issued,AK-1042,,,19,intra_state,"Sabai basket, ""large""",5208,1,5,1249.17,31.23,31.23,0.00,1311.63',
       "",
     ])
   })

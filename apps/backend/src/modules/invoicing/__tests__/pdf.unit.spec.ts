@@ -17,7 +17,7 @@ import { invoiceSnapshot, type InvoiceSource, type InvoiceSourceItem } from "../
 // The old file whole (ADR 0140), drawn now with React PDF. unpdf ships ES modules only, so it loads
 // with import(), as the renderer loads React PDF. The page sweep also reads where each line of text
 // sits, since React PDF would draw an overflowing block into the bottom margin where pdfkit
-// started an unheaded page. The owner's review gave the pages the store's words: "Order 1042"
+// started an unheaded page. The owner's review gave the pages the store's words: "Order AK-1042"
 // without "#", and the place of supply and the reverse charge as labelled facts among the
 // invoice's details, so the cases read those. The cancelled invoice and the credit note came with
 // ADR 0144, with one case of the store's own: a cancelled invoice says so on every page and in its
@@ -116,7 +116,7 @@ describe("renderInvoicePdf", () => {
     expect(first).toContain("Tax invoice")
     expect(first).toContain("AK/26-27/000001")
     expect(first).toContain("6 October 2026")
-    expect(first).toContain("Order 1042")
+    expect(first).toContain("Order AK-1042")
     expect(first).toContain("Cash on delivery")
     expect(first).toContain(`GSTIN ${BUSINESS.gstin}`)
     expect(first).toContain(BUSINESS.legal_name)
@@ -173,7 +173,7 @@ describe("renderInvoicePdf", () => {
     )
 
     expect(pages[1]).toContain(
-      "For tax invoice AK/26-27/000001, order 1042, 1 October 2026 Month and year of packing: October 2026"
+      "For tax invoice AK/26-27/000001, order AK-1042, 1 October 2026 Month and year of packing: October 2026"
     )
   })
 
@@ -391,7 +391,7 @@ describe("renderCreditNotePdf", () => {
     expect(first).toContain("Credit note date 20 October 2026")
     expect(first).toContain("Original invoice AK/26-27/000001 of 6 October 2026")
     expect(first).toContain("Reason Return to origin")
-    expect(first).toContain("Order 1042")
+    expect(first).toContain("Order AK-1042")
     expect(first).toContain(`GSTIN ${BUSINESS.gstin}`)
     expect(first).toContain("Place of supply West Bengal (19)")
     expect(first).toContain("Reverse charge No")

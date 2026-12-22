@@ -264,7 +264,7 @@ describe("helpWords", () => {
         "You can cancel until your order is packed.",
         "After delivery, you can return a piece within 7 days and we'll pick it up free.",
       ],
-      write: `Message us with order number 1042. We're here ${BUSINESS.support.hours}.`,
+      write: `Message us with order number AK-1042. We're here ${BUSINESS.support.hours}.`,
     })
   })
 
@@ -305,14 +305,14 @@ describe("helpWords", () => {
   it("leaves a delivered order's return rule to the next step while it asks for no review, so the page says it once", () => {
     expect(helpWords(deliveredOrderView(), "2026-10-12")).toEqual({
       rules: [],
-      write: `Message us with order number 1042. We're here ${BUSINESS.support.hours}.`,
+      write: `Message us with order number AK-1042. We're here ${BUSINESS.support.hours}.`,
     })
   })
 
   it("leaves a cancelled order's rules to the line under its number, which says it is cancelled", () => {
     expect(helpWords(orderView({ stage: "cancelled" }), today)).toEqual({
       rules: [],
-      write: `Message us with order number 1042 if anything is unclear. We're here ${BUSINESS.support.hours}.`,
+      write: `Message us with order number AK-1042 if anything is unclear. We're here ${BUSINESS.support.hours}.`,
     })
   })
 })
@@ -537,7 +537,7 @@ describe("orderSums", () => {
 
 describe("orderWhatsAppHref", () => {
   it("opens the stall's WhatsApp with the order's number written in", () => {
-    expect(orderWhatsAppHref(1042)).toBe("https://wa.me/917477793196?text=Order%201042%3A%20")
+    expect(orderWhatsAppHref(1042)).toBe("https://wa.me/917477793196?text=Order%20AK-1042%3A%20")
   })
 })
 
@@ -582,7 +582,7 @@ describe("whatHappensNext", () => {
   it("says what happens next while the order can still be cancelled, and nothing once it can't", () => {
     expect(whatHappensNext(prepaid)).toEqual([
       "We pack your order and email you when it's on its way, with the courier's tracking link.",
-      `You can cancel until your order is packed, or ask for a return once it arrives. Write to us with order number 1042. We're here ${BUSINESS.support.hours}.`,
+      `You can cancel until your order is packed, or ask for a return once it arrives. Write to us with order number AK-1042. We're here ${BUSINESS.support.hours}.`,
     ])
     expect(whatHappensNext(codOrderView(null))).not.toBeNull()
     for (const order of [

@@ -118,8 +118,8 @@ describe("order-confirmed", () => {
     const content = orderConfirmed.compose(orderConfirmed.data.parse(data))
     const email = await renderEmail(content, FRAME)
 
-    expect(email.subject).toBe("We've got your order 1042")
-    expect(content.preheader).toBe("Order 1042: 3 pieces, arriving by Sunday 11 October.")
+    expect(email.subject).toBe("We've got your order AK-1042")
+    expect(content.preheader).toBe("Order AK-1042: 3 pieces, arriving by Sunday 11 October.")
     expect(content.heading).toBe("Thank you, Asha")
     expect(pills(email.html)).toEqual(["See your order https://artisankatha.example/order/tok.sig"])
     const [panel] = panels(email.html)
@@ -144,7 +144,7 @@ describe("order-confirmed", () => {
     )
     const email = await renderEmail(content, FRAME)
 
-    expect(content.preheader).toBe("Order 1042: 3 pieces, delivery date to follow.")
+    expect(content.preheader).toBe("Order AK-1042: 3 pieces, delivery date to follow.")
     expect(email.text).toContain(
       "Cash on delivery. Pay ₹4,912.63 to the courier when your order arrives. We'll call you to confirm your order before it leaves."
     )
@@ -172,7 +172,7 @@ describe("order-confirmed", () => {
     const email = await renderEmail(content, FRAME)
 
     expect(content.preheader).toBe(
-      "Order 1042: Kantha stole, indigo, arriving by Wednesday 7 October."
+      "Order AK-1042: Kantha stole, indigo, arriving by Wednesday 7 October."
     )
     expect(email.text).not.toContain("Discount")
     expect(email.text).toContain("₹99")
@@ -222,9 +222,9 @@ describe("owner-new-order", () => {
     const content = ownerNewOrder.compose(ownerNewOrder.data.parse(data))
     const email = await renderEmail(content, FRAME)
 
-    expect(email.subject).toBe("New order 1042: ₹4,912.63 to Kolkata")
+    expect(email.subject).toBe("New order AK-1042: ₹4,912.63 to Kolkata")
     expect(content.preheader).toBe("3 pieces, online payment.")
-    expect(content.heading).toBe("New order 1042")
+    expect(content.heading).toBe("New order AK-1042")
     expect(email.text).toContain("Online payment, ₹4,912.63. The payment is captured.")
     expect(panels(email.html)[0]).toContain("Kantha stole, indigo")
     expect(panels(email.html)[0]).toContain("Size: Large")
@@ -260,9 +260,9 @@ describe("order-shipped", () => {
     const content = orderShipped.compose(orderShipped.data.parse(data))
     const email = await renderEmail(content, FRAME)
 
-    expect(email.subject).toBe("Your order 1042 is on its way")
+    expect(email.subject).toBe("Your order AK-1042 is on its way")
     expect(content.preheader).toBe(
-      "Order 1042: 3 pieces with the courier, arriving by Sunday 11 October."
+      "Order AK-1042: 3 pieces with the courier, arriving by Sunday 11 October."
     )
     expect(content.heading).toBe("On its way, Asha")
     expect(pills(email.html)).toEqual([
@@ -286,7 +286,7 @@ describe("order-shipped", () => {
     const email = await renderEmail(content, FRAME)
 
     expect(content.preheader).toBe(
-      "Order 1042: Kantha stole, indigo with the courier, the date is on the tracking page."
+      "Order AK-1042: Kantha stole, indigo with the courier, the date is on the tracking page."
     )
     expect(email.text).toContain(
       "Cash on delivery. Please keep ₹4,912.63 ready for the courier when the parcel arrives."
@@ -326,7 +326,7 @@ describe("order-cancelled", () => {
     const content = orderCancelled.compose(orderCancelled.data.parse(data))
     const email = await renderEmail(content, FRAME)
 
-    expect(email.subject).toBe("We've cancelled your order 1042")
+    expect(email.subject).toBe("We've cancelled your order AK-1042")
     expect(content.preheader).toBe(
       "Nothing will be sent. Your ₹4,912.63 goes back to the account you paid from."
     )
@@ -345,7 +345,7 @@ describe("order-cancelled", () => {
 
     expect(content.preheader).toBe("Nothing will be sent, and there's nothing to pay.")
     expect(email.text).toContain(
-      "We've cancelled order 1042, so nothing will be sent. There's nothing to pay."
+      "We've cancelled order AK-1042, so nothing will be sent. There's nothing to pay."
     )
     expect(email.text).not.toContain("refund")
   })
@@ -385,12 +385,12 @@ describe("order-delivered", () => {
     const content = orderDelivered.compose(orderDelivered.data.parse(data))
     const email = await renderEmail(content, FRAME)
 
-    expect(email.subject).toBe("Your order 1042 has arrived")
+    expect(email.subject).toBe("Your order AK-1042 has arrived")
     expect(content.preheader).toBe(
-      "Order 1042: 3 pieces, delivered on Thursday 15\u{a0}October. Tell us how you find them."
+      "Order AK-1042: 3 pieces, delivered on Thursday 15\u{a0}October. Tell us how you find them."
     )
     expect(content.heading).toBe("It's arrived, Asha")
-    expect(email.text).toContain("Order 1042 reached you on Thursday 15\u{a0}October.")
+    expect(email.text).toContain("Order AK-1042 reached you on Thursday 15\u{a0}October.")
     expect(email.text).toContain("How do you find them?")
     expect(email.text).toContain(
       "Tell other buyers what you think of your pieces. We read every review before it goes up on the piece's page."
@@ -438,7 +438,7 @@ describe("order-delivered", () => {
     const email = await renderEmail(content, FRAME)
 
     expect(content.preheader).toBe(
-      "Order 1042: Kantha stole, indigo, delivered on Thursday 15\u{a0}October. Tell us how you find it."
+      "Order AK-1042: Kantha stole, indigo, delivered on Thursday 15\u{a0}October. Tell us how you find it."
     )
     expect(email.text).toContain("How do you find it?")
     expect(email.text).toContain("Tell other buyers what you think of your piece.")

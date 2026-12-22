@@ -6,6 +6,20 @@ import { PAYMENT_METHOD_NAMES, type PaymentProvider } from "./payment"
 // and how it was paid. The backend's order view answers in these words, and the order's page and
 // its emails write them.
 
+/**
+ * The order's number as its buyer reads it: "AK-1042" (ADR 0163). The database, the contracts and
+ * Admin keep Medusa's own number, 1042.
+ */
+export function orderNumber(displayId: number): string {
+  return `AK-${displayId}`
+}
+
+/** Medusa's number from what the operator types: "1042", or "AK-1042" as an email has it. */
+export function displayIdOf(text: string): number | null {
+  const digits = /^(?:AK-)?([1-9]\d*)$/.exec(text)?.[1]
+  return digits ? Number(digits) : null
+}
+
 // The order link's two lifetimes (ADR 0145). Every order email links to the order with a token
 // the backend signs at send time, and the storefront keeps that token in its httpOnly order cookie
 // once the link is opened. The backend's token and the storefront's cookie read the numbers here.

@@ -154,7 +154,7 @@ describe("refund-initiated", () => {
     const content = refundInitiated.compose(refundInitiated.data.parse(refund))
     const email = await renderEmail(content, FRAME)
 
-    expect(email.subject).toBe("We've started your ₹450 refund for order 1042")
+    expect(email.subject).toBe("We've started your ₹450 refund for order AK-1042")
     expect(content.preheader).toBe(
       "₹450 goes back to the account you paid from within 5 to 7 working days."
     )
@@ -169,11 +169,11 @@ describe("refund-initiated", () => {
     )
     const email = await renderEmail(content, FRAME)
 
-    expect(email.subject).toBe("We've sent your ₹450 refund for order 1042")
+    expect(email.subject).toBe("We've sent your ₹450 refund for order AK-1042")
     expect(content.preheader).toBe("₹450 sent to you by UPI. Its reference is AXIS123456789012.")
     expect(content.heading).toBe("We've sent your refund, Asha")
     expect(email.text).toContain(
-      "We've sent ₹450 for order 1042 to you by UPI. Its reference (UTR) is AXIS123456789012, which your bank can look up."
+      "We've sent ₹450 for order AK-1042 to you by UPI. Its reference (UTR) is AXIS123456789012, which your bank can look up."
     )
     expect(email.text).toContain("See your order https://artisankatha.example/order/tok.sig")
     expect(email.text).not.toContain("working days")

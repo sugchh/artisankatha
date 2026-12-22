@@ -3,6 +3,7 @@ import {
   PRICES_INCLUDE_TAXES,
   addressLines,
   formatINR,
+  orderNumber,
   type OrderViewDTO,
   type OrderViewItemDTO,
 } from "@artisankatha/shared"
@@ -211,7 +212,8 @@ const CONTACT_BUTTON = cn(
 
 /** The two ways to write about the order, its number filled in: WhatsApp, then Email. */
 export function ContactButtons({ displayId }: Readonly<{ displayId: number }>) {
-  const mail = `mailto:${BUSINESS.support.email}?subject=${encodeURIComponent(`Order ${displayId}`)}`
+  const subject = encodeURIComponent(`Order ${orderNumber(displayId)}`)
+  const mail = `mailto:${BUSINESS.support.email}?subject=${subject}`
   return (
     <div className="mt-6 flex flex-wrap gap-3">
       <a href={orderWhatsAppHref(displayId)} className={CONTACT_BUTTON}>

@@ -12,6 +12,7 @@ import {
   istDate,
   lineWords,
   listInWords,
+  orderNumber,
   pieces,
   returnLastDay,
   summaryRows,
@@ -450,7 +451,7 @@ export function deliveryDateNote(order: OrderViewDTO): string | null {
  * opens it.
  */
 export function orderWhatsAppHref(displayId: number): string {
-  return `${whatsAppHref(BUSINESS.support.whatsapp)}?text=${encodeURIComponent(`Order ${displayId}: `)}`
+  return `${whatsAppHref(BUSINESS.support.whatsapp)}?text=${encodeURIComponent(`Order ${orderNumber(displayId)}: `)}`
 }
 
 /** The business record's rule for a cancellation, while the order can still be cancelled. */
@@ -512,7 +513,7 @@ export function whatHappensNext(order: OrderViewDTO): readonly string[] | null {
   if (order.stage !== "placed") return null
   return [
     "We pack your order and email you when it's on its way, with the courier's tracking link.",
-    `${CANCEL_RULE}, or ask for a return once it arrives. Write to us with order number ${order.display_id}. We're here ${BUSINESS.support.hours}.`,
+    `${CANCEL_RULE}, or ask for a return once it arrives. Write to us with order number ${orderNumber(order.display_id)}. We're here ${BUSINESS.support.hours}.`,
   ]
 }
 
@@ -528,7 +529,7 @@ type HelpWords = Readonly<{ rules: readonly string[]; write: string }>
  */
 export function helpWords(order: OrderViewDTO, today: IsoDate, toReview = 0): HelpWords {
   const { support, returns } = BUSINESS
-  const number = order.display_id
+  const number = orderNumber(order.display_id)
   if (order.stage === "cancelled") {
     return {
       rules: [],
@@ -595,7 +596,7 @@ export function nextStep(order: OrderViewDTO, today: IsoDate, toReview = 0): Nex
   if (order.stage === "cancelled") {
     return step("Cancelled", [
       totalWords(order).owed,
-      `If you didn't ask for this, message us with order number ${order.display_id}.`,
+      `If you didn't ask for this, message us with order number ${orderNumber(order.display_id)}.`,
     ])
   }
   const delivered = dayDone(order, "delivered")

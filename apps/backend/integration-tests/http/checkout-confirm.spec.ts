@@ -790,9 +790,11 @@ medusaIntegrationTestRunner({
         await notifyOrderPlaced(container, order_id)
 
         const [confirmation] = await sentWith(who.email, CONFIRMATION)
-        expect(confirmation!.subject).toBe(`We've got your order ${display_id}`)
+        expect(confirmation!.subject).toBe(`We've got your order AK-${display_id}`)
         const [message] = await sentBy(ALERT_INBOX, alert!.id)
-        expect(message!.subject).toMatch(new RegExp(`^New order ${display_id}: ₹1,598 to Kolkata$`))
+        expect(message!.subject).toMatch(
+          new RegExp(`^New order AK-${display_id}: ₹1,598 to Kolkata$`)
+        )
         await sleep(1_000)
         expect(await sentWith(who.email, CONFIRMATION)).toHaveLength(1)
         expect(await alerts()).toHaveLength(1)

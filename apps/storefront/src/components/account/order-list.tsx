@@ -1,3 +1,4 @@
+import { orderNumber } from "@artisankatha/shared"
 import { ChevronRightIcon } from "lucide-react"
 import Link from "next/link"
 
@@ -55,7 +56,7 @@ export function OrderList({ orders }: Readonly<{ orders: readonly AccountOrder[]
                 <div className="flex flex-wrap items-baseline gap-x-3">
                   <h2 className="min-w-0 text-h3 text-kajal">
                     <Link href={`/account/orders/${id}`} className={cardLink}>
-                      Order {order.display_id}
+                      Order {orderNumber(order.display_id)}
                     </Link>
                   </h2>
                   <p className="text-small text-dust">{words.count}</p>
