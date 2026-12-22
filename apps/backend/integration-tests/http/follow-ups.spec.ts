@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises"
 
+import { toPaise } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import {
   ContainerRegistrationKeys,
@@ -1000,6 +1001,64 @@ medusaIntegrationTestRunner({
         for (const order of [refused, fine, held]) {
           expect(await recordedCaptures(container, order)).toEqual([1598])
         }
+      })
+
+      it("records the payment online of an order paid again after Medusa cancelled and refunded its first one, and reports the first, once", async () => {
+        const orders = container.resolve(Modules.ORDER)
+        const gone = new Error("Connection terminated unexpectedly")
+        /**
+         * An order whose first making failed just after its payment was captured, so Medusa cancelled
+         * and refunded that payment. The shopper paid again, and the backend died before the order
+         * had that payment's transaction: its id, and the capture the transaction was of.
+         */
+        const paidAgain = async () => {
+          const { cartId, as, total, pay } = await placer.pressedPay(
+            [{ piece }],
+            KOLKATA,
+            await owner()
+          )
+          const write = jest.spyOn(orders, "addOrderTransactions").mockRejectedValueOnce(gone)
+          expect((await pay()).confirmed).toMatchObject({ status: "settling", order: null })
+          write.mockRestore()
+          const body = { provider: "razorpay", total_paise: toPaise(total) }
+          const { data: again } = await api.post(
+            `/store/carts/${cartId}/payment-attempts`,
+            body,
+            as
+          )
+          razorpay.pay({ id: `pay_Again${cartId.slice(-9)}` })
+          const confirm = `/store/payment-attempts/${again.attempt_id}/confirm`
+          const order: string = (await api.post(confirm, {}, as)).data.order.id
+          await eventsHaveRun()
+          const [paid] = await orders.listOrderTransactions({ order_id: order })
+          await orders.deleteOrderTransactions(paid!.id)
+          expect(await moneyOf(order)).toMatchObject({ outstanding: 1598 })
+          return { order, capture: paid!.reference_id }
+        }
+        const [byHand, byJob] = [await paidAgain(), await paidAgain()]
+        const cancelled = expect.stringMatching(/^The payment: pay_\w+ has been canceled\.$/)
+        // The run sends the email of the first payment's refund too.
+        const recording = async () =>
+          (await run())?.filter(({ key }) => key.startsWith("payment:")) ?? null
+
+        await expect(runFinishCapture(container, byHand.order)).rejects.toMatchObject({
+          message: cancelled,
+        })
+        advance(11 * MINUTE)
+        expect(await recording()).toEqual(tried("failed", ...paymentOf(byJob.order)))
+        for (const { order, capture } of [byHand, byJob]) {
+          const recorded = await orders.listOrderTransactions({ order_id: order })
+          expect(recorded).toMatchObject([
+            { amount: 1598, reference: "capture", reference_id: capture },
+          ])
+          expect(await moneyOf(order)).toMatchObject({ outstanding: 0 })
+        }
+
+        advance(HOUR)
+        expect(await recording()).toEqual([])
+        expect(await sentry.reported(byJob.order, "order_id")).toEqual([
+          { label: "capture_not_recorded", value: cancelled },
+        ])
       })
 
       it("records nothing more and reports nothing when finish-capture recorded a payment online since the job read its order", async () => {

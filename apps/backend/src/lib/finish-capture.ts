@@ -60,7 +60,11 @@ export async function recordOnlinePayment(
   }
 }
 
-/** Records on an order, under its lock, those of its payments that `missing` names. Their ids. */
+/**
+ * Records on an order, under its lock, those of its payments that `missing` names. Their ids. One
+ * that can't be recorded never holds back the next, as when Medusa cancelled and refunded the first
+ * payment and the shopper paid again: the rest are recorded, and then the first failure is thrown.
+ */
 function recordCaptured(
   container: MedusaContainer,
   orderId: string,
@@ -69,9 +73,13 @@ function recordCaptured(
 ): Promise<string[]> {
   return underCaptureLock(container, orderId, run, async () => {
     const payments = missing(await readOrder(container, orderId)).map(({ id }) => id)
+    const failures: unknown[] = []
     for (const payment_id of payments) {
-      await capturePaymentWorkflow(container).run({ input: { payment_id } })
+      await capturePaymentWorkflow(container)
+        .run({ input: { payment_id } })
+        .catch((error: unknown) => failures.push(error))
     }
+    if (failures.length > 0) throw failures[0]
     return payments
   })
 }
