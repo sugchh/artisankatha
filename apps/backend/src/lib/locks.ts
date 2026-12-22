@@ -78,15 +78,19 @@ export function isLockHeld(error: unknown): boolean {
 /** A run that may wait less for a lock than its follow-up does by itself, in seconds. */
 export type LockedRun = Run & Readonly<{ wait?: number }>
 
+/** What a follow-up does under a lock, in the words of a report, and the ids of what it does it for. */
+type Work = Readonly<{ name: string; ids: Readonly<Record<string, string>> }>
+
 /**
  * What a follow-up throws that left its work alone, since another run held its lock past the wait:
  * one that has the work in hand, and reports its own failure, or one that died a moment ago. Nothing
- * has failed, so Sentry hears nothing. It throws all the same, so the event bus tries again.
+ * has failed, so nothing is reported (lib/report.ts). It throws all the same, so the event bus tries
+ * again.
  */
-export class UnderWay extends Error {
-  constructor(what: string, names: Readonly<Record<string, string>>) {
-    const facts = Object.entries(names).map(([name, value]) => `${name}=${value}`)
-    super([`${what} under way in another run`, ...facts].join(" "))
+class UnderWay extends Error {
+  constructor({ name, ids }: Work) {
+    const facts = Object.entries(ids).map(([of, id]) => `${of}=${id}`)
+    super([`${name} under way in another run`, ...facts].join(" "))
     this.name = "UnderWay"
   }
 }
@@ -98,4 +102,18 @@ export class UnderWay extends Error {
 export function isUnderWay(error: unknown): boolean {
   if (error instanceof AggregateError) return error.errors.every(isUnderWay)
   return error instanceof UnderWay
+}
+
+/** Does a follow-up's work under its lock, or throws when another run has it in hand (`isUnderWay`). */
+export async function workUnderLock<Answer>(
+  container: MedusaContainer,
+  { key, timeout, expire }: LockTimes & Readonly<{ key: string }>,
+  work: Work,
+  run: LockedRun | undefined,
+  job: () => Promise<Answer>
+): Promise<Answer> {
+  const times = { timeout: run?.wait ?? timeout, expire }
+  const done = await runUnderLock(container, key, times, job)
+  if (done.held) throw new UnderWay(work)
+  return done.answer
 }

@@ -6,7 +6,7 @@ import type {
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 
 import type { EmailData, EmailTemplateName } from "../modules/email/templates"
-import { UnderWay, runUnderLock, type LockTimes } from "./locks"
+import { workUnderLock, type LockTimes } from "./locks"
 import { reportFollowUp } from "./report"
 import type { Run } from "./tries"
 
@@ -45,24 +45,24 @@ export type TransactionalEmail<Name extends EmailTemplateName> = Readonly<{
 /**
  * Sends one email. Returns its new notification row, or nothing when its key has a row already:
  * one that was sent, or one that failed or was left `pending` and was sent again just now (Medusa
- * 2.23.1 answers a resend with nothing, though it updates the row). Throws `UnderWay` when
- * another run is sending it.
+ * 2.23.1 answers a resend with nothing, though it updates the row). What it throws when another
+ * run is sending it is no failure (`isUnderWay`).
  */
 export async function sendTransactionalEmail<Name extends EmailTemplateName>(
   container: MedusaContainer,
   email: TransactionalEmail<Name>,
   run?: Run
 ): Promise<NotificationDTO | undefined> {
-  const lock = `email:${email.idempotencyKey}`
-  const send = () => sendOnce(container, email)
-  const sent = await runUnderLock(container, lock, EMAIL_LOCK, send).catch((error: unknown) => {
+  const lock = { key: `email:${email.idempotencyKey}`, ...EMAIL_LOCK }
+  const work = { name: "email", ids: namesOf(email) }
+  try {
+    return await workUnderLock(container, lock, work, run, () => sendOnce(container, email))
+  } catch (error) {
     // The provider's own line says why SES didn't take one (modules/email/sender.ts). This one says
     // whose email it was, and a lock or a row that failed before the provider was asked has no other.
     notSent(container, email, error, run)
     throw error
-  })
-  if (sent.held) throw new UnderWay("email", namesOf(email))
-  return sent.answer
+  }
 }
 
 /**

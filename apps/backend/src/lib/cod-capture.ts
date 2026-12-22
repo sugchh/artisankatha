@@ -3,7 +3,7 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
 
 import { cashNotRecorded, type CashOrder } from "./cash-owed"
-import { UnderWay, runUnderLock, type LockedRun } from "./locks"
+import { workUnderLock, type LockedRun } from "./locks"
 import { reportFollowUp } from "./report"
 
 type CodPayment = Readonly<{
@@ -47,8 +47,9 @@ export async function captureDeliveredCash(
     const link = await readFulfilmentLink(container, fulfilmentId)
     orderId = link?.order_id
     if (!orderId || cashNotRecorded(link?.order ?? {}).length === 0) return
-    const times = { ...CAPTURE_LOCK, timeout: run?.wait ?? CAPTURE_LOCK.timeout }
-    const { held } = await runUnderLock(container, `cod-capture:${orderId}`, times, async () => {
+    const lock = { key: `cod-capture:${orderId}`, ...CAPTURE_LOCK }
+    const work = { name: "cash capture", ids: { order_id: orderId } }
+    await workUnderLock(container, lock, work, run, async () => {
       // Read again: a run that held the lock may have recorded it.
       const again = await readFulfilmentLink(container, fulfilmentId)
       for (const { id } of cashNotRecorded(again?.order ?? {})) {
@@ -56,9 +57,7 @@ export async function captureDeliveredCash(
         logger.info(`cod captured on delivery order_id=${orderId} payment_id=${id}`)
       }
     })
-    if (held) throw new UnderWay("cash capture", { order_id: orderId })
   } catch (error) {
-    if (error instanceof UnderWay) throw error
     const ids = { order_id: orderId, fulfillment_id: fulfilmentId }
     reportFollowUp(logger, "cod_capture_failed", ids, error, run)
     throw error
