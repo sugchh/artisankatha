@@ -106,6 +106,7 @@ http://{$STOREFRONT_HOST:localhost} {
 	log
 	import edge
 	@private path /api/revalidate /api/revalidate/*
+	respond @private 404
 	@personal path /account /account/* /bag /bag/* /checkout /checkout/* /order /order/* /login /login/* /register /register/* /forgot-password /forgot-password/* /reset-password /reset-password/* /api /api/* /health
 	header @personal {
 		Cache-Control no-store
