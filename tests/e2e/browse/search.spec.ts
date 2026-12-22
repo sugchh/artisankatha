@@ -34,8 +34,10 @@ function pageField(page: Page): Locator {
 // The count the h1 shows, which the toolbar's status repeats for a screen
 // reader.
 async function pieceCount(page: Page): Promise<number> {
-  const text = await page.getByRole("main").getByRole("status").textContent()
-  return Number(text?.match(/\d+/)?.[0])
+  const status = page.getByRole("main").getByRole("status")
+  // Until the listing is ready the one status is the loader's (ADR 0159).
+  await expect(status).toHaveText(/\d/)
+  return Number((await status.textContent())?.match(/\d+/)?.[0])
 }
 
 async function cardHrefs(page: Page): Promise<string[]> {
@@ -113,6 +115,7 @@ test("on a phone the search icon opens the full-screen search, and Cancel and Ba
 }) => {
   test.skip(!isMobile, "from 1024 px the header's own field searches")
   await page.goto("/shop")
+  await expectPageHeading(page.getByRole("main"), "All pieces")
   const searchLink = page.getByRole("banner").getByRole("link", { name: "Search", exact: true })
   await searchLink.click()
   await expect(page).toHaveURL(/\/search$/)
@@ -142,6 +145,7 @@ test("the header reaches the search page, and a craft's alias finds the craft's 
   isMobile,
 }) => {
   await page.goto("/")
+  await expectPageHeading(page.getByRole("main"), /\S/)
   if (isMobile) {
     // Below 1024px the header's search is a link to the page, and
     // the field takes focus after the client navigation too.

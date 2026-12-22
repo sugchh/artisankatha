@@ -16,7 +16,7 @@ import PiecePage from "./page"
 
 // The old product-page.test.tsx, case by case (ADR 0114): a piece's page as the server draws it,
 // with its reads stubbed. The old store's page streamed its buy block apart, and its gallery was a
-// figure (ADR 0068); this store's page blocks until its reads answer (ADR 0048), so its cases read
+// figure (ADR 0068); this store's page waits whole behind the loader (ADR 0159), so its cases read
 // one render, and the gallery's own markup is piece-gallery.test.tsx's. Add to bag is a stub: its
 // states are add-to-bag.test.tsx's. The old cases read a variant's state from the cached answer;
 // here the buy row reads the variant's state at this request, from the availability route (ADR

@@ -8,6 +8,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 - A pull request that breaks an image or a rule of the edge can't merge. When it changes a file that either could be made from, the check builds the three images a release builds, starts the store from them behind Caddy, and tries the edge's rules on it. `npm run test:images` does the same on the Mac: it needs port 8080 free, and removes all it made but Docker's build cache.
 - No search field gives the number of pieces any more: the header's and the "Page not found" page's say "Search pieces, crafts or districts", and the search page's says "Search pieces".
+- Every page shows the store's mark, its ring of stitches sewing itself round, until the page is ready. Until now some pages showed pale shapes in place of their words and the others showed nothing after a press. A browser with JavaScript turned off now sees only the mark.
 
 ### Fixed
 

@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR 0159
 ---
 
 # A page streams behind a skeleton only where it waits on Medusa at every visit

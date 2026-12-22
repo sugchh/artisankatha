@@ -22,9 +22,6 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   return searchMetadata(parseSearchTerm(await searchParams))
 }
 
-// Nothing of this page shows before its reads answer, so it may block (ADR 0048).
-export const instant = false
-
 /**
  * Search: the start before a term, and then a listing scoped to it, under the Shop by type rail, in
  * the sort order and with the filters its address asks for, 24 to a page. The whole stall's answer

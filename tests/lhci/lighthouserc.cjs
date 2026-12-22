@@ -13,7 +13,7 @@ const { chromium } = require("@playwright/test")
 // full speed and works out what that phone would paint, in about 10 s a run. That estimate counts
 // every script that ran before the largest paint, so it read the shop at 2.4 s where Chrome
 // slowed paints it at 1.5 s. So the second pass loads each page whose largest paint is a
-// photograph, or streams in behind a skeleton, again at its #slowed address, with the throttling
+// photograph, or streams in behind the loader, again at its #slowed address, with the throttling
 // applied as the old repo applied it (its ADR-112): Chrome itself is slowed while the page loads,
 // in about 22 s a run. That page's LCP comes from the second pass, and every other number from the
 // first (ADR 0044, ADR 0101).

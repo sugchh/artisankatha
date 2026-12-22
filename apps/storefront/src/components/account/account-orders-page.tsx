@@ -1,21 +1,18 @@
 import { AccountOrdersQuery, BUSINESS, whatsAppHref } from "@artisankatha/shared"
 import Link from "next/link"
-import { Suspense } from "react"
 
 import { AccountShell } from "@/components/account/account-shell"
 import { OrderList } from "@/components/account/order-list"
 import { EmptyState } from "@/components/feedback/empty-state"
 import { buttonVariants } from "@/components/ui/button-variants"
-import { Skeleton } from "@/components/ui/skeleton"
 import { readAccountOrders, readForAccount } from "@/lib/data/account"
 import { firstValue } from "@/lib/register-form"
 
-// Your orders (DESIGN.md "The account's orders"; ADR 0136): "Your orders" in the static shell,
-// then, at request time, the account's orders ten at a time, newest first, with "Show older
-// orders", a plain link to the next ten, and how to ask about one. That line comes with the orders,
-// so nothing waits under a list whose length the shell can't know. A visitor who isn't signed in,
-// or whose session the backend no longer takes, goes to Sign in and comes back here. An account
-// with no orders yet is pointed at the stall.
+// Your orders (DESIGN.md "The account's orders"; ADR 0136): "Your orders", then the account's
+// orders ten at a time, newest first, with "Show older orders", a plain link to the next ten, and
+// how to ask about one. A visitor who isn't signed in, or whose session the backend no longer
+// takes, goes to Sign in and comes back here. An account with no orders yet is pointed at the
+// stall.
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>
 
@@ -33,9 +30,7 @@ export function AccountOrdersPage({ searchParams }: Readonly<{ searchParams: Sea
     <AccountShell current="orders">
       <div className="flex flex-col gap-8 xl:pt-6">
         <h1 className="text-h1 text-kajal">Your orders</h1>
-        <Suspense fallback={<OrdersSkeleton />}>
-          <AccountOrders searchParams={searchParams} />
-        </Suspense>
+        <AccountOrders searchParams={searchParams} />
       </div>
     </AccountShell>
   )
@@ -96,15 +91,5 @@ export async function AccountOrders({ searchParams }: Readonly<{ searchParams: S
       </div>
       <OrderQuestions />
     </>
-  )
-}
-
-function OrdersSkeleton() {
-  return (
-    <div aria-busy="true" className="flex flex-col gap-3">
-      <span className="sr-only">Loading your orders</span>
-      <Skeleton className="h-56 w-full rounded-md md:h-36" />
-      <Skeleton className="h-56 w-full rounded-md md:h-36" />
-    </div>
   )
 }

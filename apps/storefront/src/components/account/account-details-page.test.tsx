@@ -2,6 +2,7 @@ import type { ComponentProps } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { LOADER, onceReady, whileItWaits } from "@/components/feedback/page-loader.fixtures"
 import { readAccount, readForAccount, readSignInMethods, type Account } from "@/lib/data/account"
 
 import { AccountDetails, AccountDetailsPage, SignedInAs } from "./account-details-page"
@@ -73,8 +74,7 @@ const priya: Account = {
 const render = async (query: Record<string, string> = {}) =>
   renderToStaticMarkup(await AccountDetails({ searchParams: Promise.resolve(query) }))
 
-/** The static shell, its request-time sections at their fallbacks. */
-const shell = () => renderToStaticMarkup(<AccountDetailsPage searchParams={Promise.resolve({})} />)
+const page = <AccountDetailsPage searchParams={Promise.resolve({})} />
 
 /** The h2 headings in the order a screen reader meets them. */
 const headings = (markup: string) =>
@@ -91,8 +91,13 @@ beforeEach(() => {
 })
 
 describe("AccountDetailsPage", () => {
-  it("names the page in the account nav and says how to close the account in the static shell", () => {
-    const markup = renderToStaticMarkup(<AccountDetailsPage searchParams={Promise.resolve({})} />)
+  // The store's own: the old file read the static shell here, over its skeletons (ADR 0159).
+  it("shows the loader alone until the account is read", () => {
+    expect(whileItWaits(page)).toBe(LOADER)
+  })
+
+  it("names the page in the account nav and says how to close the account", async () => {
+    const markup = await onceReady(page)
 
     expect(markup).toMatch(/<a href="\/account\/details" aria-current="page"[^>]*>.*Your details/)
     expect(markup).toContain("Your data")
@@ -101,8 +106,8 @@ describe("AccountDetailsPage", () => {
     )
   })
 
-  it("ends with Sign out after Your data, posting the sign-out action", () => {
-    const markup = shell()
+  it("ends with Sign out after Your data, posting the sign-out action", async () => {
+    const markup = await onceReady(page)
     const end = markup.slice(markup.indexOf("Your data"))
 
     expect(end).toMatch(
@@ -112,7 +117,13 @@ describe("AccountDetailsPage", () => {
 
   it("keeps every section's heading an h2 for a screen reader", async () => {
     expect(headings(await render())).toEqual(["Name and phone", "Email", "How you sign in"])
-    expect(headings(shell())).toEqual(["Your data", "Sign out"])
+    expect(headings(await onceReady(page))).toEqual([
+      "Name and phone",
+      "Email",
+      "How you sign in",
+      "Your data",
+      "Sign out",
+    ])
   })
 })
 

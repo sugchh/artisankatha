@@ -20,6 +20,7 @@ const {
 const require = createRequire(import.meta.url)
 const HOME = `${STOREFRONT_URL}/`
 const SHOP = `${STOREFRONT_URL}/shop`
+const CRAFT = `${STOREFRONT_URL}/crafts/kantha`
 const PIECE = `${STOREFRONT_URL}/products/sky-blue-floral-diary`
 const SEARCH = `${STOREFRONT_URL}/search?q=kantha`
 const BAG = `${STOREFRONT_URL}/bag`
@@ -54,23 +55,27 @@ test("every page loads on Lighthouse's estimate", () => {
   assert.deepEqual(configFor("simulate").collect.url, PAGES.map(urlOf))
 })
 
-// The empty bag's largest paint is a photograph since lesson 80 (ADR 0084). The order's page
-// streams its sentence in behind a skeleton since lesson 96 (ADR 0101), the account's pages
-// stream their part since lesson 121 (ADR 0136), and the order link's page since lesson 130
-// (ADR 0145).
-test("the home, the shop, the piece's page, the search, the empty bag, the order's page and the account's pages load again, with Chrome itself slowed (ADR 0044)", () => {
+// Every page streams in behind the loader (ADR 0159).
+test("every page loads again, with Chrome itself slowed (ADR 0044)", () => {
   assert.deepEqual(configFor("devtools").collect.url, [
     `${HOME}#slowed`,
     `${SHOP}#slowed`,
+    `${CRAFT}#slowed`,
     `${PIECE}#slowed`,
     `${SEARCH}#slowed`,
     `${BAG}#slowed`,
     `${ORDER}#slowed`,
     `${STOREFRONT_URL}/order/view#slowed`,
+    `${STOREFRONT_URL}/login#slowed`,
+    `${STOREFRONT_URL}/register#slowed`,
+    `${STOREFRONT_URL}/register/confirm#slowed`,
+    `${STOREFRONT_URL}/forgot-password#slowed`,
+    `${STOREFRONT_URL}/reset-password#slowed`,
     `${ACCOUNT}#slowed`,
     `${ACCOUNT}/addresses#slowed`,
     `${ACCOUNT}/addresses/new#slowed`,
     `${ACCOUNT}/details#slowed`,
+    `${STOREFRONT_URL}/policies/delivery-and-returns#slowed`,
   ])
 })
 

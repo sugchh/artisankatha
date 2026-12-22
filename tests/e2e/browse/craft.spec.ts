@@ -14,6 +14,7 @@ import {
   filterSheet,
   filtersButton,
   sortButton,
+  waitForStreamedSections,
 } from "./checks"
 
 // The craft journey (05 §8.2, §8.3; 04 E.4.4a, E.3, E.7): Crafts of India and a
@@ -302,6 +303,7 @@ test("a craft page's filters and pages are the craft's own URLs, and its end pan
   // A craft in the URL neither widens the page (the count stays the craft's
   // own) nor reads back as a chip.
   await page.goto("/crafts/kantha?craft=dokra")
+  await waitForStreamedSections(page)
   await expect(main.getByRole("list", { name: "Applied filters" })).toHaveCount(0)
   expect(await countOf(pieces(page, "Kantha"))).toBe(total)
 

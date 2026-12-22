@@ -7,22 +7,20 @@ import {
 import { InfoIcon, MailIcon } from "lucide-react"
 import Link from "next/link"
 import { redirect } from "next/navigation"
-import { Suspense, type ReactNode } from "react"
+import type { ReactNode } from "react"
 
 import { OrderSummary } from "@/components/commerce/order-summary"
 import { HELP_AND_CONTACT } from "@/components/layout/navigation"
-import { ConfirmingPoll, ConfirmingView, OutcomeHeading } from "@/components/order/confirming-poll"
+import { ConfirmingPoll, OutcomeHeading } from "@/components/order/confirming-poll"
 import { OrderNote } from "@/components/order/order-note"
 import { OrderTimeline } from "@/components/order/order-timeline"
 import { Photograph } from "@/components/piece/photograph"
 import { buttonVariants } from "@/components/ui/button-variants"
 import { Notice } from "@/components/ui/notice"
-import { Skeleton, SkeletonLine } from "@/components/ui/skeleton"
 import { recheckSessionPath } from "@/lib/auth-return-path"
 import type { Bag } from "@/lib/bag"
 import {
   ATTEMPT_PARAM,
-  CONFIRMING_HEADING,
   CONFIRMING_NOW,
   CONFIRMING_POLL,
   CONFIRMING_WORDS,
@@ -59,23 +57,22 @@ import { reportFailure } from "@/lib/report"
 
 // The payment-confirming page (ADR 0138), reached as /order/confirmed/pending?attempt=<id> from the
 // checkout while the store confirms a payment. "pending" is no order's id, so this static route
-// stands in front of /order/confirmed/[id], and its heading, "We're confirming your payment",
-// stands in the static shell, over the confirming page's shape, while the request-time section is
-// read. That section needs the shopper: without a session the backend takes, Sign in looks at the
-// session again and comes back here (ADR 0094). It says where the attempt stands for the shopper
-// whose attempt it is (lib/confirming.ts), its one h1 following the outcome. Being confirmed:
-// "Confirming now" with its three neem dots fading in turn, which stop once the poll stops asking,
-// the amount that reached the store and that an email follows either way, on a phone the three-step
-// tracker, the poll island that moves to the order by itself, from 768 px the note naming where the
-// email goes, and the way to help; and the bag the payment was for, "Your bag", beside the words
-// from 1,024 px and under them below. The email goes to the shopper's account (ADR 0139): its
-// address comes from the account read the header makes when the page loads, which React's cache
-// shares in the render, so the page asks Medusa nothing more for it. Without it the tracker says
-// "by email" and the note is left out. Placed meanwhile: the island moves at once, and the way to
-// the order stands for a browser without scripts. Ended without an order, being refunded, refunded,
-// or didn't complete: each says so in its heading, and the notice under it says what happens to the
-// money, with the amount, and the way back to the bag. No button but the way back, no countdown,
-// and never that the payment failed. Every word is lib/confirming.ts's.
+// stands in front of /order/confirmed/[id]. It is read at request time behind the loader (ADR
+// 0159), and needs the shopper: without a session the backend takes, Sign in looks at the session
+// again and comes back here (ADR 0094). It says where the attempt stands for the shopper whose
+// attempt it is (lib/confirming.ts), its one h1 following the outcome. Being confirmed: "Confirming
+// now" with its three neem dots fading in turn, which stop once the poll stops asking, the amount
+// that reached the store and that an email follows either way, on a phone the three-step tracker,
+// the poll island that moves to the order by itself, from 768 px the note naming where the email
+// goes, and the way to help; and the bag the payment was for, "Your bag", beside the words from
+// 1,024 px and under them below. The email goes to the shopper's account (ADR 0139): its address
+// comes from the account read the header makes when the page loads, which React's cache shares in
+// the render, so the page asks Medusa nothing more for it. Without it the tracker says "by email"
+// and the note is left out. Placed meanwhile: the island moves at once, and the way to the order
+// stands for a browser without scripts. Ended without an order, being refunded, refunded, or didn't
+// complete: each says so in its heading, and the notice under it says what happens to the money,
+// with the amount, and the way back to the bag. No button but the way back, no countdown, and never
+// that the payment failed. Every word is lib/confirming.ts's.
 
 /** The dots' turns: each fades out and back over 1.2 s, a third of a turn behind the one before. */
 const DOT_DELAYS = ["[animation-delay:0ms]", "[animation-delay:-800ms]", "[animation-delay:-400ms]"]
@@ -102,50 +99,7 @@ function ConfirmingPill() {
 export function PendingPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   return (
     <div className={`${pageContainer} py-12`}>
-      <Suspense fallback={<PendingSkeleton />}>
-        <PendingContent searchParams={searchParams} />
-      </Suspense>
-    </div>
-  )
-}
-
-/**
- * The page's shape while the attempt is read, at the confirming page's sizes: the pill, the
- * heading, which no read decides, the lead (three lines below 768 px, two from it), a phone's
- * tracker, its last step two lines, the poll's line, from 768 px the email's note, the help line,
- * and from 1,024 px the bag's panel.
- */
-function PendingSkeleton() {
-  return (
-    <div aria-busy="true" className={summaryColumns}>
-      <span className="sr-only">Loading your payment</span>
-      <div className={summaryMainColumn}>
-        <Skeleton className="mb-6 h-10 w-40 rounded-pill" />
-        <h1 className="max-w-measure text-h1 text-kajal">{CONFIRMING_HEADING}</h1>
-        <SkeletonLine text="text-lead" width="w-full max-w-measure" className="mt-6" />
-        <SkeletonLine text="text-lead" width="w-full md:w-1/2" />
-        <SkeletonLine text="text-lead" width="w-2/3" className="md:hidden" />
-        <div className="mt-8 flex flex-col gap-4 md:hidden">
-          {confirmingSteps(null).map((step, index, steps) => (
-            <div key={step.key} className="flex gap-4">
-              <Skeleton className="size-7 shrink-0 rounded-pill" />
-              <div className="grow">
-                <SkeletonLine text="text-body" width="w-40" />
-                <SkeletonLine text="text-small" width="w-28" className="mt-1" />
-                {index === steps.length - 1 ? (
-                  <SkeletonLine text="text-small" width="w-36" />
-                ) : null}
-              </div>
-            </div>
-          ))}
-        </div>
-        <ConfirmingView phase={null} words={CONFIRMING_WORDS} />
-        <Skeleton className="mt-8 h-20 w-full rounded-md max-md:hidden" />
-        <SkeletonLine text="text-body" width="w-64" className="mt-6" />
-      </div>
-      <div className={`${summarySideColumn} max-lg:hidden`}>
-        <Skeleton className="h-80 w-full rounded-md" />
-      </div>
+      <PendingContent searchParams={searchParams} />
     </div>
   )
 }

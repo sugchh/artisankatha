@@ -30,10 +30,10 @@ const slowdownFor = (benchmarkIndex) =>
 // A row with `photo` is a page whose largest paint is a photograph. Lighthouse's estimate counts
 // every script that ran before the photograph painted in its fast load, so such a page loads a
 // second time with Chrome itself slowed, at its address with `#slowed`, and its LCP comes from
-// that load (ADR 0044). A row with `streams` is a page whose largest paint streams in behind a
-// skeleton. React shows what streams in no sooner than 300 ms after the page's first paint, so in
-// the fast load the scripts have run first, and the estimate counts them too: its LCP comes from
-// the slowed load as well (ADR 0101).
+// that load (ADR 0044). A row with `streams` is a page whose largest paint streams in behind the
+// loader (ADR 0159). React shows what streams in no sooner than 300 ms after the page's first
+// paint, so in the fast load the scripts have run first, and the estimate counts them too: its LCP
+// comes from the slowed load as well (ADR 0101).
 //
 // A row with `slice` waits for that slice: its page doesn't exist yet, or it doesn't yet do what
 // the old page did when the row was set (ADR 0026). The other rows load on every run.
@@ -43,7 +43,7 @@ const ROWS = [
   { path: "/", script: 155, transfer: 900, photo: true },
   { path: "/shop", script: 155, transfer: 800, photo: true },
   // Its largest paint on a phone is its words: the pieces stand under its story.
-  { path: "/crafts/kantha", script: 155, transfer: 800 },
+  { path: "/crafts/kantha", script: 155, transfer: 800, streams: true },
   { path: "/products/sky-blue-floral-diary", script: 160, transfer: 800, photo: true },
   { path: "/search?q=kantha", script: 155, transfer: 800, photo: true },
   // The empty bag's largest paint is the first of the newest pieces' photographs (ADR 0084).
@@ -63,14 +63,13 @@ const ROWS = [
   // to Sign in, and tells a signed-in shopper whose account has no such order (ADR 0101).
   { path: "/order/confirmed/1", ...ORDER_PAGES, session: true, streams: true },
   // The order link's page loads cold: a visitor without its cookie, whom it points to the newest
-  // email, words that stream in behind the page's skeleton (ADR 0145).
+  // email (ADR 0145).
   { path: "/order/view", ...ORDER_PAGES, streams: true },
-  { path: "/login", ...ORDER_PAGES },
-  { path: "/register", ...ORDER_PAGES },
-  { path: "/register/confirm", ...ORDER_PAGES, state: "register" },
-  { path: "/forgot-password", ...ORDER_PAGES },
-  { path: "/reset-password", ...ORDER_PAGES, state: "reset" },
-  // The account's pages stream their part in behind a skeleton of it since lesson 121 (ADR 0136).
+  { path: "/login", ...ORDER_PAGES, streams: true },
+  { path: "/register", ...ORDER_PAGES, streams: true },
+  { path: "/register/confirm", ...ORDER_PAGES, state: "register", streams: true },
+  { path: "/forgot-password", ...ORDER_PAGES, streams: true },
+  { path: "/reset-password", ...ORDER_PAGES, state: "reset", streams: true },
   { path: "/account", ...ORDER_PAGES, session: true, streams: true },
   { path: "/account/addresses", ...ORDER_PAGES, session: true, streams: true },
   { path: "/account/addresses/new", ...ORDER_PAGES, session: true, streams: true },
@@ -81,6 +80,7 @@ const ROWS = [
     transfer: 400,
     lcp: 1800,
     tbt: 150,
+    streams: true,
   },
   { path: "/blog", script: 155, transfer: 900, tbt: 150, slice: 70 },
   { path: "/blog/how-a-dokra-figure-is-cast", script: 155, transfer: 900, tbt: 150, slice: 70 },

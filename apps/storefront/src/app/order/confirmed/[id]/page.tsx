@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 
 import { ConfirmationPage } from "@/components/order/confirmation-page"
 
-// An order's page (ADR 0101): its static shell answers at once, and the order streams in. An order
+// An order's page (ADR 0101): read at each request, behind the loader (ADR 0159). An order
 // belongs to one shopper, so a search engine is asked to leave the page out. The tab's title needs
 // no read, so it waits for nothing: the id in the address names the page and grants nothing.
 export const metadata: Metadata = {

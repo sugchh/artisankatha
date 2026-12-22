@@ -325,6 +325,7 @@ test("from 768 px the navigation's row leads to each page it names, marks it, an
 
   // A press moves the mark without a new load: the router tells the row its new address.
   await page.goto("/")
+  await expectPageHeading(page.getByRole("main"), /\S/)
   await nav.getByRole("link", { name: "Textiles", exact: true }).click()
   await expectPageHeading(page.getByRole("main").filter({ visible: true }), "Textiles")
   await expect(nav.locator('[aria-current="page"]')).toHaveText("Textiles")
@@ -1123,6 +1124,7 @@ test("a missing path offers New in, Crafts of India and Help, the kinds on a pho
   // Every page's answer carries the not-found page, and React preloads each photograph in it that
   // loads at once above low priority. Sign in shows no photograph, so it asks for none.
   await page.goto("/login")
+  await waitForStreamedSections(page)
   await expect(page.locator('link[rel="preload"][as="image"]')).toHaveCount(0)
 })
 

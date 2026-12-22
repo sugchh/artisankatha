@@ -1,10 +1,9 @@
 import { ArrowLeftIcon } from "lucide-react"
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { Suspense } from "react"
 
 import { AccountShell } from "@/components/account/account-shell"
-import { OrderView, OrderViewSkeleton } from "@/components/order/order-view-page"
+import { OrderView } from "@/components/order/order-view-page"
 import { flushLink } from "@/components/ui/button-variants"
 import { readAccountOrder, readForAccount } from "@/lib/data/account"
 import { invoiceFailedIn } from "@/lib/order"
@@ -15,8 +14,7 @@ import { invoiceFailedIn } from "@/lib/order"
 // PDF from the backend (ADR 0140), and comes back here with `invoice=failed` in the address when the
 // backend couldn't serve it; a delivered piece's review comes with slice 73. An order that isn't
 // the account's own, or an id that names none, is the not-found page; a visitor who isn't signed in
-// goes to Sign in and comes back. The address is read at request time with the order, inside the
-// Suspense boundary, so the frame stays in the static shell.
+// goes to Sign in and comes back.
 
 type Params = Promise<{ id: string }>
 type SearchParams = Promise<Record<string, string | string[] | undefined>>
@@ -32,9 +30,7 @@ export function AccountOrderPage({
         All orders
       </Link>
       <div className="mt-4">
-        <Suspense fallback={<OrderViewSkeleton />}>
-          <AccountOrder params={params} searchParams={searchParams} />
-        </Suspense>
+        <AccountOrder params={params} searchParams={searchParams} />
       </div>
     </AccountShell>
   )

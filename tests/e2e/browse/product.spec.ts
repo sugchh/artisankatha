@@ -506,6 +506,7 @@ test("a sold one-of-a-kind piece leads with having found a home over its muted p
   await expectCanonical(page, TURTLE)
   // A sold piece leaves the listings.
   await page.goto("/shop/art")
+  await waitForStreamedSections(page)
   expect(await page.getByRole("main").locator(`a[href="${TURTLE}"]`).count()).toBe(0)
   await expectAccessible(page)
 })
@@ -1048,6 +1049,7 @@ test("a piece with one photograph opens it larger from View larger and from the 
   isMobile,
 }) => {
   await page.goto("/products/lord-krishna-wall-art")
+  await waitForStreamedSections(page)
   const main = page.getByRole("main")
   await expect(main.getByRole("region", { name: "Photos" })).toHaveCount(0)
   // The photograph fills a square well, cropped; the lightbox shows it whole (ADR 0070).
@@ -1464,17 +1466,16 @@ test("Add to bag opens the drawer, from the right from 768 px and from the foot 
   await expect(viewBag).toBeFocused()
 })
 
-test("with the page's scripts off, the row shows no quantity, and Add to bag adds one", async ({
-  browser,
-  baseURL,
+test("with the page's scripts blocked, the quantity's buttons do nothing, and Add to bag adds one", async ({
+  page,
 }) => {
-  const context = await browser.newContext({ baseURL, javaScriptEnabled: false })
-  const page = await context.newPage()
+  await page.route("**/_next/static/**/*.js*", (route) => route.abort())
   await page.goto(DIARY)
-  // Minus and plus need the page's scripts, so the row is Add to bag alone, as for a piece that
-  // goes in once. A plain form on the bag page changes the quantity.
+  // Minus and plus need the page's scripts, so the quantity stays at one (ADR 0078). A plain form on
+  // the bag page changes it. With JavaScript off the page stays on the loader (ADR 0159).
   await expect(page.getByRole("main").getByText("3 left in this batch")).toBeVisible()
-  await expect(quantityOf(page).group).toBeHidden()
+  await quantityOf(page).plus.click()
+  await expect(quantityOf(page).shown).toHaveText("Quantity 1")
   // Without a script the page that answers the post can't show what the bag holds (Issue 185,
   // item 2), and the header's count streams in by a script. The bag page, drawn whole on the
   // server, shows the one piece.
@@ -1482,7 +1483,6 @@ test("with the page's scripts off, the row shows no quantity, and Add to bag add
   await page.goto("/bag")
   const line = page.getByRole("main").getByRole("listitem").filter({ hasText: "Sky Blue Floral" })
   await expect(line).toContainText("Quantity 1")
-  await context.close()
 })
 
 /** A piece's buy bar on a phone: Add to bag with the price, or View bag (ADR 0080). */

@@ -35,7 +35,14 @@ const nextConfig: NextConfig = {
   // serverSourceMaps writes a map beside each of the server's files, which next build shortens to
   // one line each. With it an error report names a file and a line (ADR 0150). A browser never gets
   // one.
-  experimental: { agentUpgrade: false, serverSourceMaps: true },
+  // next dev also reports a page that waits with no loading.tsx in its own folder, though it shows
+  // the loader of a folder above (ADR 0159). manual-warning keeps that report to a page that exports
+  // instant.
+  experimental: {
+    agentUpgrade: false,
+    serverSourceMaps: true,
+    instantInsights: { validationLevel: "manual-warning" },
+  },
   // Who resizes the photographs, and from where (lib/media.ts, ADR 0115).
   images: imageConfig(mediaUrls(site.mediaUrl)),
 }

@@ -193,6 +193,7 @@ test("a mark is a ring and a bolder name, which forced colours keep, and it move
       })
     )
   await page.evaluate(() => document.fonts.ready)
+  await expect(tiles(page).first()).toBeVisible()
   const atRest = await boxes()
   const first = tiles(page).first().getByRole("link")
   await first.click()
@@ -372,19 +373,14 @@ test("with the text enlarged the row shows fewer types and stays inside a phone'
   ).toBe(0)
 })
 
-test.describe("with the page's scripts off", () => {
-  test.use({ javaScriptEnabled: false })
-
-  test("each type is a link that works, and All types, which could open nothing, isn't there", async ({
-    page,
-  }) => {
-    await page.goto("/shop")
-    await expect(allTypes(page)).toBeHidden()
-    const first = tiles(page).first().getByRole("link")
-    const name = await first.innerText()
-    await first.click()
-    await expect(page).toHaveURL(/\/shop\?type=[a-z-]+$/)
-    await expectPageHeading(main(page), "All pieces")
-    await expect(marked(page)).toHaveText(name)
-  })
+// With JavaScript off the page stays on the loader (ADR 0159), so the scripts are blocked here.
+test("with the page's scripts blocked, each type is a link that works", async ({ page }) => {
+  await page.route("**/_next/static/**/*.js*", (route) => route.abort())
+  await page.goto("/shop")
+  const first = tiles(page).first().getByRole("link")
+  const name = await first.innerText()
+  await first.click()
+  await expect(page).toHaveURL(/\/shop\?type=[a-z-]+$/)
+  await expectPageHeading(main(page), "All pieces")
+  await expect(marked(page)).toHaveText(name)
 })

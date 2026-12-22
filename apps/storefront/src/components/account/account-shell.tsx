@@ -13,7 +13,6 @@ import { pageFrame } from "@/lib/layout"
 // they are with its own icon. Below 1,440 px Sign out is the last section of Your details, so no
 // page ends with it and every width offers it once. The current pill is the page itself on the
 // nav's own pages, and on an order's page or an address's form the section the page is in.
-// Everything here is in the static shell: each page reads the session in its own section.
 
 const ACCOUNT_NAV = [
   { key: "orders", label: "Orders", href: "/account", Icon: ShoppingBagIcon },

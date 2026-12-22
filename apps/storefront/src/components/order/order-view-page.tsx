@@ -11,7 +11,6 @@ import {
 import { OrderTimeline } from "@/components/order/order-timeline"
 import { StageIcon } from "@/components/order/stage-icon"
 import { formButton } from "@/components/ui/button-variants"
-import { Skeleton, SkeletonLine } from "@/components/ui/skeleton"
 import { phoneInset5, phoneInset8 } from "@/lib/layout"
 import {
   ORDER_PIECES_ID,
@@ -158,36 +157,5 @@ export function OrderView({
         </div>
       </div>
     </>
-  )
-}
-
-/**
- * The order view's skeleton: the head's shape (the number, the placed line, the next step and
- * "Every step") and the record's (a piece's photograph and words, and the three cards).
- */
-export function OrderViewSkeleton() {
-  return (
-    <div aria-busy="true" className="lg:pt-6">
-      <span className="sr-only">Loading your order</span>
-      <SkeletonLine text="text-h1" width="w-56" height="h-[0.8em]" />
-      <SkeletonLine text="text-small" width="w-full max-w-measure" className="mt-1" />
-      <Skeleton className="mt-4 h-56 w-full rounded-lg md:h-36" />
-      <SkeletonLine text="text-body" width="w-28" className="mt-4 h-11" />
-      <div className="mt-12 max-w-measure">
-        <SkeletonLine text="text-h3" width="w-56" />
-        <div className="mt-4 flex gap-4">
-          <Skeleton className="h-20 w-16 shrink-0 rounded-thumb" />
-          <div className="min-w-0 grow">
-            <SkeletonLine text="text-body" width="w-48 max-w-full" />
-            <SkeletonLine text="text-small" width="w-32" className="mt-1" />
-          </div>
-        </div>
-      </div>
-      <div className="mt-12 grid gap-4 md:grid-cols-3">
-        <Skeleton className="h-40 w-full rounded-md" />
-        <Skeleton className="h-40 w-full rounded-md" />
-        <Skeleton className="h-40 w-full rounded-md" />
-      </div>
-    </div>
   )
 }
