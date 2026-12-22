@@ -14,7 +14,8 @@ import type InvoicingModuleService from "../modules/invoicing/service"
 import { cancelInvoiceWorkflow } from "../workflows/invoicing/cancel-invoice"
 import { issueCreditNoteWorkflow } from "../workflows/invoicing/issue-credit-note"
 import { paymentRows } from "./order-view"
-import { reportFailure } from "./report"
+import { reportFollowUp } from "./report"
+import type { Run } from "./tries"
 
 // The invoice-credit-note subscriber's work, and the tax-corrections script's (ADR 0144): the order
 // read as the rule needs it, the rule applied (modules/invoicing/corrections.ts), and each
@@ -23,10 +24,11 @@ import { reportFailure } from "./report"
 // note and a cancellation of the same order never decide from facts the other is changing. Each
 // workflow finds what an earlier run already did, so an event handled again changes nothing more.
 //
-// A correction that fails is reported as `tax_correction_failed` with the order and the correction,
-// since a refund without its credit note is a gap in the GST register; the corrections after it
-// are still tried, and the first failure is thrown again once they have run. Medusa's local event
-// bus logs it and doesn't retry it: the operator's way back is the tax-corrections script.
+// A correction that fails is `tax_correction_failed` with the order and the correction; the
+// corrections after it are still tried, and the first failure is thrown again once they have run, so
+// Medusa's event bus tries the subscriber again (ADR 0164). Each failure is logged, and reported once
+// no try is left, since a refund without its credit note is a gap in the GST register. The operator's
+// way back is then the tax-corrections script.
 
 /** What one correction did. */
 export type CorrectionDone =
@@ -43,9 +45,28 @@ const orderLockKey = (orderId: string) => `tax:${orderId}`
 export async function correctTaxDocuments(
   container: MedusaContainer,
   orderId: string,
-  trigger: TaxTrigger
+  trigger: TaxTrigger,
+  run?: Run
 ): Promise<CorrectionDone[]> {
-  return correctUnderLock(container, orderId, () => [trigger])
+  return correctUnderLock(container, orderId, () => [trigger], run)
+}
+
+/** Applies the rule to the order of a refunded payment; nothing for a payment of no order. */
+export async function correctRefundedPayment(
+  container: MedusaContainer,
+  paymentId: string,
+  run?: Run
+): Promise<CorrectionDone[]> {
+  let orderId: string | null
+  try {
+    orderId = await orderOfPayment(container, paymentId)
+  } catch (cause) {
+    const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+    const ids = { order_id: null, correction: "unknown", payment_id: paymentId }
+    reportFollowUp(logger, "tax_correction_failed", ids, cause, run)
+    throw cause
+  }
+  return orderId ? correctTaxDocuments(container, orderId, { event: "refunded" }, run) : []
 }
 
 /**
@@ -75,11 +96,12 @@ export function correctionLine(done: CorrectionDone): string {
 async function correctUnderLock(
   container: MedusaContainer,
   orderId: string,
-  triggersOf: (facts: TaxFacts) => readonly TaxTrigger[]
+  triggersOf: (facts: TaxFacts) => readonly TaxTrigger[],
+  run?: Run
 ): Promise<CorrectionDone[]> {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const failed = (correction: string, cause: unknown) =>
-    reportFailure(logger, "tax_correction_failed", { order_id: orderId, correction }, cause)
+    reportFollowUp(logger, "tax_correction_failed", { order_id: orderId, correction }, cause, run)
   let outcome: Readonly<{ done: CorrectionDone[]; failures: unknown[] }>
   try {
     outcome = await container.resolve(Modules.LOCKING).execute(
@@ -148,12 +170,12 @@ async function correct(
 }
 
 /** A payment as Query reads it, with its order through the payment collection's link. */
-export type PaymentOrderRow = Readonly<{
+type PaymentOrderRow = Readonly<{
   payment_collection?: Readonly<{ order?: Readonly<{ id: string }> | null }> | null
 }>
 
 /** The order of a payment, or none for a payment of no order. */
-export async function orderOfPayment(
+async function orderOfPayment(
   container: MedusaContainer,
   paymentId: string
 ): Promise<string | null> {

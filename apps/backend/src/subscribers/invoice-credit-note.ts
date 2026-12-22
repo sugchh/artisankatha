@@ -1,7 +1,8 @@
 import type { SubscriberArgs, SubscriberConfig } from "@medusajs/framework"
 import { OrderWorkflowEvents, PaymentEvents } from "@medusajs/framework/utils"
 
-import { correctTaxDocuments, orderOfPayment } from "../lib/tax-corrections"
+import { correctRefundedPayment, correctTaxDocuments } from "../lib/tax-corrections"
+import { isLastTry } from "../lib/tries"
 
 /** What each event carries, as Medusa 2.23.1's workflows emit it. */
 type CorrectionEvents = Readonly<{
@@ -15,20 +16,21 @@ type CorrectionEvents = Readonly<{
 // payment doesn't), and `order.return_received` the order's and the return's. Each runs the one
 // rule against the order as it stands. Failures: src/lib/tax-corrections.ts.
 export default async function invoiceCreditNote({
-  event: { name, data },
+  event,
   container,
 }: SubscriberArgs<CorrectionEvents[keyof CorrectionEvents]>) {
+  const { name, data } = event
+  const run = { lastTry: isLastTry(event) }
   if (name === OrderWorkflowEvents.CANCELED) {
     const { id } = data as CorrectionEvents[typeof OrderWorkflowEvents.CANCELED]
-    await correctTaxDocuments(container, id, { event: "canceled" })
+    await correctTaxDocuments(container, id, { event: "canceled" }, run)
   } else if (name === OrderWorkflowEvents.RETURN_RECEIVED) {
     const { order_id, return_id } =
       data as CorrectionEvents[typeof OrderWorkflowEvents.RETURN_RECEIVED]
-    await correctTaxDocuments(container, order_id, { event: "return_received", return_id })
+    await correctTaxDocuments(container, order_id, { event: "return_received", return_id }, run)
   } else if (name === PaymentEvents.REFUNDED) {
     const { id } = data as CorrectionEvents[typeof PaymentEvents.REFUNDED]
-    const orderId = await orderOfPayment(container, id)
-    if (orderId) await correctTaxDocuments(container, orderId, { event: "refunded" })
+    await correctRefundedPayment(container, id, run)
   }
 }
 

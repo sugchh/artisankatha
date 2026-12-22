@@ -3,6 +3,7 @@ import { defineConfig } from "@medusajs/framework/utils"
 
 import { config } from "./src/config/env"
 import { PASSWORD_HASH } from "./src/lib/password-hash"
+import { EVENT_TRIES } from "./src/lib/tries"
 import { UPLOAD_LIMITS } from "./src/lib/upload-limits"
 import type { EmailOtpOptions } from "./src/modules/email-otp/service"
 
@@ -130,10 +131,10 @@ const inRedis =
             // Medusa's default is one event at a time, and an email that waits for Amazon would
             // hold up a payment's webhook behind it.
             workerOptions: { concurrency: 10 },
-            // Medusa's default keeps an event that failed for good for ever, and a delivery from
-            // Razorpay can hold a buyer's email and phone. It goes with the first failure after a
-            // week, or once 1,000 newer ones have failed.
-            jobOptions: { removeOnFail: { age: 7 * 24 * 60 * 60, count: 1000 } },
+            // Medusa's default tries an event once, and keeps one that failed for good for ever. A
+            // delivery from Razorpay can hold a buyer's email and phone, so it goes with the first
+            // failure after a week, or once 1,000 newer ones have failed.
+            jobOptions: { ...EVENT_TRIES, removeOnFail: { age: 7 * 24 * 60 * 60, count: 1000 } },
           },
         },
         {

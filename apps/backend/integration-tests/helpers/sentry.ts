@@ -44,10 +44,13 @@ export function recordSentry() {
       }),
   })
   return {
-    /** The errors raised with this id under the tag, once every pending one has gone. */
+    /**
+     * The errors raised with this id under the tag, once every pending one has gone. An email that
+     * isn't sent names its order `order`.
+     */
     async reported(
       id: string,
-      tag: "attempt_id" | "awb" | "order_id" = "attempt_id"
+      tag: "attempt_id" | "awb" | "order_id" | "order" = "attempt_id"
     ): Promise<SentryReport[]> {
       await Sentry.flush(5_000)
       return events

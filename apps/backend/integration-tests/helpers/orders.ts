@@ -191,23 +191,33 @@ export function shipOrder(
 }
 
 /**
+ * What an order's transactions record as captured, in rupees: one amount, the whole total, once it
+ * is paid. Medusa writes them after the payment's capture.
+ */
+export async function recordedCaptures(
+  container: MedusaContainer,
+  orderId: string
+): Promise<number[]> {
+  const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "order",
+    fields: ["transactions.reference", "transactions.amount"],
+    filters: { id: orderId },
+  })
+  // Typed by hand: the check runs without Medusa's generated types too.
+  const order = data[0] as unknown as
+    { transactions?: ({ reference?: string | null; amount: unknown } | null)[] | null } | undefined
+  return (order?.transactions ?? []).flatMap((one) =>
+    one?.reference === "capture" ? [Number(one.amount)] : []
+  )
+}
+
+/**
  * Waits until a delivered cash order records the capture of its cash, which the store makes after
- * Mark as delivered answers (ADR 0141), so the capture never meets the next case's database. Medusa
- * writes the order's transaction after the payment's capture, so this waits for the transaction.
+ * Mark as delivered answers (ADR 0141), so the capture never meets the next case's database.
  */
 export async function capturedOnDelivery(
   container: MedusaContainer,
   orderId: string
 ): Promise<void> {
-  await eventually(async () => {
-    const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
-      entity: "order",
-      fields: ["transactions.reference"],
-      filters: { id: orderId },
-    })
-    // Typed by hand: the check runs without Medusa's generated types too.
-    const order = data[0] as unknown as
-      { transactions?: ({ reference?: string | null } | null)[] | null } | undefined
-    return (order?.transactions ?? []).some((one) => one?.reference === "capture")
-  })
+  await eventually(async () => (await recordedCaptures(container, orderId)).length > 0)
 }

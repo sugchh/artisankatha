@@ -38,6 +38,7 @@ import {
   type CatalogFixture,
   type CreatedPiece,
 } from "../helpers/catalog"
+import { tryAgainNow } from "../helpers/events"
 import {
   capturedOnDelivery,
   orderPlacer,
@@ -74,9 +75,10 @@ jest.setTimeout(600_000)
 // store's orders had an email of its own, and its emails are read from the fake SES by their
 // template, sent to the account's email (ADR 0139). Razorpay's stand-in takes the online refunds,
 // and the courier's scans come from the fake Shiprocket. A correction that fails is read from the
-// container's logger, as the line `tax_correction_failed`, and from Sentry (ADR 0150). Cases of the
-// store's own cover that line, a piece received damaged, an order cancelled after a refund's
-// note, the tax-corrections script after a failure, and Order operations' list of notes.
+// container's logger, as the line `tax_correction_failed` on each try of its event, and from Sentry
+// on the last alone (ADR 0150, ADR 0164). Cases of the store's own cover that line, a piece received
+// damaged, an order cancelled after a refund's note, the tax-corrections script after a failure, and
+// Order operations' list of notes.
 
 const KOLKATA = "700029"
 const MUMBAI = "400001"
@@ -320,6 +322,21 @@ medusaIntegrationTestRunner({
         errors.mock.calls
           .map(([line]) => String(line))
           .filter((line) => line.startsWith(`tax_correction_failed order_id=${orderId} `))
+
+      /**
+       * Runs the next try of a payment's refund event now, as its last: the store's clock stands 127
+       * minutes on while it runs, until the order has this many failed corrections in the log.
+       */
+      const lastTryOfRefund = async (orderId: string, failures: number) => {
+        const { id } = await paymentOf(orderId)
+        const restoreClock = overrideClock(() => new Date(Date.now() + 127 * 60_000))
+        try {
+          await tryAgainNow(container, "payment.refunded", { id })
+          await eventually(async () => correctionFailures(orderId).length === failures)
+        } finally {
+          restoreClock()
+        }
+      }
 
       beforeAll(async () => {
         container = getContainer()
@@ -835,8 +852,16 @@ medusaIntegrationTestRunner({
 
         await refund(orderId, 1000)
         await eventually(async () => correctionFailures(orderId).length === 1)
-        expect(correctionFailures(orderId)).toEqual([
-          `tax_correction_failed order_id=${orderId} correction=credit_note cause=The credit note would take back ₹402 more than its invoice has left`,
+        const line = `tax_correction_failed order_id=${orderId} correction=credit_note cause=The credit note would take back ₹402 more than its invoice has left`
+        expect(correctionFailures(orderId)).toEqual([line])
+        expect(await sentry.reported(orderId, "order_id")).toEqual([])
+        await lastTryOfRefund(orderId, 2)
+        expect(correctionFailures(orderId)).toEqual([line, line])
+        expect(await sentry.reported(orderId, "order_id")).toEqual([
+          {
+            label: "tax_correction_failed",
+            value: "The credit note would take back ₹402 more than its invoice has left",
+          },
         ])
         const [refundId] = (await paymentOf(orderId)).refunds
         expect(
@@ -847,7 +872,9 @@ medusaIntegrationTestRunner({
         ).rejects.toMatchObject({
           message: "The credit note would take back ₹402 more than its invoice has left",
         })
-        expect(correctionFailures(orderId)).toHaveLength(2)
+        // Run with no event behind it, as the script runs it, it reports at once.
+        expect(correctionFailures(orderId)).toHaveLength(3)
+        expect(await sentry.reported(orderId, "order_id")).toHaveLength(2)
       })
 
       // The store's own case (ADR 0144): an invoice a credit note already corrects is never
@@ -900,16 +927,18 @@ medusaIntegrationTestRunner({
           ),
           { name: "DriverException", code: "57014" }
         )
-        const create = jest.spyOn(invoicing, "createTaxDocuments").mockRejectedValueOnce(timedOut)
+        const line = `tax_correction_failed order_id=${orderId} correction=credit_note cause=DriverException 57014`
+        const create = jest.spyOn(invoicing, "createTaxDocuments").mockRejectedValue(timedOut)
         try {
           await refund(orderId, 500)
           await eventually(async () => correctionFailures(orderId).length === 1)
+          expect(correctionFailures(orderId)).toEqual([line])
+          expect(await sentry.reported(orderId, "order_id")).toEqual([])
+          await lastTryOfRefund(orderId, 2)
         } finally {
           create.mockRestore()
         }
-        expect(correctionFailures(orderId)).toEqual([
-          `tax_correction_failed order_id=${orderId} correction=credit_note cause=DriverException 57014`,
-        ])
+        expect(correctionFailures(orderId)).toEqual([line, line])
         // The query holds the buyer's name, which reaches neither the log nor Sentry (ADR 0150).
         expect(await sentry.reported(orderId, "order_id")).toEqual([
           {
@@ -926,11 +955,12 @@ medusaIntegrationTestRunner({
         )
         expect(await correctTaxDocuments(container, orderId, { event: "refunded" })).toEqual([])
         expect(await documentsOf(orderId, "credit_note")).toEqual([])
-        expect(correctionFailures(orderId)).toHaveLength(1)
+        expect(correctionFailures(orderId)).toHaveLength(2)
       })
 
-      // The store's own case (ADR 0144): Medusa's local event bus doesn't retry a correction that
-      // failed, and the operator's way back is the tax-corrections script.
+      // The store's own case (ADR 0144): the operator's way back, once the event's tries are over, is
+      // the tax-corrections script. The bus tries this one again a minute later (ADR 0164), after the
+      // script has done its work, and would find the note issued.
       it("issues the credit note a failed correction left missing from the tax-corrections script, and nothing the second time", async () => {
         const { order_id: orderId } = await placedPrepaid([{ piece: await piece() }], KOLKATA)
         // Invoiced forty days back, so the cancellation takes a credit note.

@@ -1,5 +1,6 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import * as Sentry from "@sentry/node"
 
 import { config } from "../../config/env"
 import { CHECKOUT_MODULE } from "../../modules/checkout"
@@ -50,14 +51,19 @@ const CUSTOMER: Customer = {
 
 const CART: Cart = { email: "asha@example.com", customer_id: CUSTOMER.id }
 
-/** A container with the attempt, its cart and the cart's customer, any of which may be gone (null). */
+/**
+ * A container with the attempt, its cart and the cart's customer, any of which may be gone (null),
+ * where the attempt's read or the send may fail.
+ */
 function standIn({
   attempt = ATTEMPT as Record<string, unknown> | null,
   cart = CART as Cart | null,
   customer = CUSTOMER as Customer | null,
+  failing = "nothing" as "nothing" | "the read" | "the send",
 } = {}) {
   const notifications: unknown[] = []
   const warnings: string[] = []
+  const errors: string[] = []
   type Filters = { id: string; has_account?: boolean }
   const rows: Record<string, (filters: Filters) => unknown[]> = {
     cart: (filters) => (cart && filters.id === ATTEMPT.cart_id ? [cart] : []),
@@ -70,8 +76,10 @@ function standIn({
   }
   const services: Record<string, unknown> = {
     [CHECKOUT_MODULE]: {
-      listPaymentAttempts: async (filters: { id: string }) =>
-        attempt && filters.id === attempt.id ? [attempt] : [],
+      listPaymentAttempts: async (filters: { id: string }) => {
+        if (failing === "the read") throw new Error("Connection terminated unexpectedly")
+        return attempt && filters.id === attempt.id ? [attempt] : []
+      },
     },
     [ContainerRegistrationKeys.QUERY]: {
       graph: async ({ entity, filters }: { entity: string; filters: Filters }) => ({
@@ -80,14 +88,18 @@ function standIn({
     },
     [Modules.NOTIFICATION]: {
       createNotifications: async (notification: unknown) => {
+        if (failing === "the send") throw new Error("send_failed")
         notifications.push(notification)
         return { id: "noti_01REFUND" }
       },
     },
-    [ContainerRegistrationKeys.LOGGER]: { warn: (line: string) => void warnings.push(line) },
+    [ContainerRegistrationKeys.LOGGER]: {
+      warn: (line: string) => void warnings.push(line),
+      error: (line: string) => void errors.push(line),
+    },
   }
   const container = { resolve: (key: string) => services[key] } as unknown as MedusaContainer
-  return { container, notifications, warnings }
+  return { container, notifications, warnings, errors }
 }
 
 const bagUrl = () => {
@@ -199,5 +211,50 @@ describe("the payment notifications subscriber", () => {
     expect(notifications).toEqual([
       expect.objectContaining({ idempotency_key: `payment-refunded-unavailable:${ATTEMPT_ID}` }),
     ])
+  })
+})
+
+// An email that fails is the bus's to try again (ADR 0164), so Sentry hears of the event's last try
+// alone: the run that starts 127 minutes after the event, or later. Sentry's client keeps each event.
+describe("a refund email that fails", () => {
+  const reported: Sentry.ErrorEvent[] = []
+
+  beforeAll(() => {
+    Sentry.initWithoutDefaultIntegrations({
+      dsn: "https://public@sentry.invalid/1",
+      transport: (options) => Sentry.createTransport(options, async () => ({})),
+      beforeSend: (event) => (reported.push(event), null),
+    })
+  })
+
+  afterAll(async () => {
+    await Sentry.close()
+  })
+
+  /** Runs the subscriber this many minutes after its event: its error lines, and what Sentry got. */
+  async function runAfter(minutes: number, failing: "the read" | "the send") {
+    const { container, errors } = standIn({ failing })
+    const metadata = { published_at: new Date(Date.now() - minutes * 60_000) }
+    const event = { name: CHECKOUT_EVENTS.refunded_unavailable, data: { id: ATTEMPT_ID }, metadata }
+    await expect(paymentNotifications({ event, container, pluginOptions: {} })).rejects.toThrow()
+    await Sentry.flush(2_000)
+    return { errors, tags: reported.splice(0).map(({ tags }) => tags) }
+  }
+
+  const TAGS = {
+    label: "email_not_sent",
+    template: "payment-refunded-unavailable",
+    payment_attempt: ATTEMPT_ID,
+  }
+  const LINE = `email_not_sent template=payment-refunded-unavailable payment_attempt=${ATTEMPT_ID} cause=Error`
+
+  it("reports a failed send with its attempt on the event's last try alone", async () => {
+    expect(await runAfter(126, "the send")).toEqual({ errors: [], tags: [] })
+    expect(await runAfter(127, "the send")).toEqual({ errors: [], tags: [TAGS] })
+  })
+
+  it("logs a failure before the send on each try, and reports it once on the last", async () => {
+    expect(await runAfter(126, "the read")).toEqual({ errors: [LINE], tags: [] })
+    expect(await runAfter(127, "the read")).toEqual({ errors: [LINE], tags: [TAGS] })
   })
 })
