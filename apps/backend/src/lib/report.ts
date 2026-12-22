@@ -23,6 +23,7 @@ type FailureLabel =
   | "courier_event_failed"
   | "tax_correction_failed"
   | "cod_capture_failed"
+  | "capture_not_recorded"
   | "email_not_sent"
   | "follow_ups_failed"
   | "half_made_order"

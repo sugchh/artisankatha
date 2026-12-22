@@ -3,7 +3,7 @@ import { RefundStatus } from "@medusajs/framework/utils"
 
 import type { PaymentAttemptRow } from "../modules/checkout/attempt"
 import { correctionsMissing, type OrderTaxes } from "../modules/invoicing/corrections"
-import { cashNotRecorded, type CashOrder, type CashPayment } from "./cash-owed"
+import { cashNotRecorded, onlineNotRecorded, type CashOrder, type CashPayment } from "./cash-owed"
 import { emailKey, type FollowUpEmail } from "./email-keys"
 import { hasAccount, paymentRows } from "./order-view"
 import type { EmailRow } from "./send-email"
@@ -34,6 +34,10 @@ import type { EmailRow } from "./send-email"
 // rules their own functions go by (modules/invoicing/corrections.ts, cash-owed.ts), so an order whose
 // documents and cash are in order is never touched.
 //
+// A payment online that was captured and that its order doesn't record waits 10 minutes from its own
+// capture. No event tries that one, so the wait is only for whoever took the payment to finish
+// writing. The order has its payment, so it isn't half made, and nothing else would tell of it.
+//
 // Only an order that its payment attempt names is followed, and only once it has its payment. The
 // others are half made (`CONTEXT.md`): the backend died as it made them, and the operator hears of
 // each from 10 minutes on, once an hour, until it is repaired, cancelled or 3 days old. An order
@@ -44,7 +48,7 @@ const HOUR_MS = 60 * MINUTE_MS
 
 /** How far back the job looks from each thing that happened. */
 export const LOOK_BACK_MS = 3 * 24 * HOUR_MS
-/** How late an email with no row, or left `pending`, has to be. */
+/** How late an email with no row, or left `pending`, has to be, and a payment online. */
 const LATE_MS = 10 * MINUTE_MS
 /** How late the rest has to be: the event's own tries are over after 127 minutes. */
 const FAILED_LATE_MS = 3 * HOUR_MS
@@ -142,6 +146,8 @@ export type Owed = Readonly<{
   emails: readonly OwedEmail[]
   /** The delivered fulfilment whose cash isn't recorded as paid. */
   cash: string | null
+  /** Whether a payment online of it was captured, and isn't recorded on it. */
+  payment: boolean
   /** Whether it lacks a credit note, or still has an invoice that its cancellation cancels. */
   tax: boolean
   /** What to tell the operator of a half-made order, which is owed nothing else. */
@@ -159,12 +165,13 @@ type ExpectedOf = Readonly<{
   failed_at: Instant | null
   emails: readonly Expected[]
   cash: Readonly<{ fulfilment: string; since: Instant }> | null
+  payment: Readonly<{ since: Instant }> | null
   /** The refunds, the returns and the cancellation that its tax documents don't answer yet. */
   tax: readonly Readonly<{ since: Instant }>[]
   half_made: (HalfMade & Readonly<{ since: Instant }>) | null
 }>
 
-const NOTHING = { emails: [], cash: null, tax: [], half_made: null } as const
+const NOTHING = { emails: [], cash: null, payment: null, tax: [], half_made: null } as const
 
 const time = (at: Instant) => new Date(at).getTime()
 
@@ -177,24 +184,26 @@ export function followUpsOwed(rows: FollowUpRows, now: Date): Owed[] {
   const reported = new Map(rows.reports.map(({ order_id, at }) => [order_id, at]))
   const inTurn = expectedBy(rows, now).sort(byTurn)
   return inTurn.flatMap((one) => {
-    const { attempt_id, order_id, failed_at, emails, cash, tax, half_made } = one
+    const { attempt_id, order_id, failed_at, emails, cash, payment, tax, half_made } = one
     const owed = emails.filter(({ key, since }) => {
       const status = statuses.get(key)
       const late = status === "failure" ? FAILED_LATE_MS : LATE_MS
       return status !== "success" && due(since, late, failed_at, now)
     })
     const unpaid = cash && due(cash.since, FAILED_LATE_MS, failed_at, now) ? cash.fulfilment : null
+    const unrecorded = payment !== null && due(payment.since, LATE_MS, failed_at, now)
     const untaxed = tax.some(({ since }) => due(since, FAILED_LATE_MS, failed_at, now))
     // A report of its own paces it: its attempt may name another order, whose emails wait for theirs.
     const lastReport = order_id ? reported.get(order_id) : undefined
     const report = half_made && due(half_made.since, LATE_MS, lastReport, now) ? half_made : null
-    if (owed.length === 0 && !unpaid && !untaxed && !report) return []
+    if (owed.length === 0 && !unpaid && !unrecorded && !untaxed && !report) return []
     return [
       {
         attempt_id,
         order_id,
         emails: owed.map(({ email, key, record_id }) => ({ email, key, record_id })),
         cash: unpaid,
+        payment: unrecorded,
         tax: untaxed,
         half_made: report && { kind: report.kind, attempt_order: report.attempt_order },
       },
@@ -268,6 +277,7 @@ function expectedBy(
         ...whose,
         emails: emailsOfOrder(order, alerts).filter(late),
         cash: cashOfOrder(order).find(late) ?? null,
+        payment: onlineOfOrder(order).find(late) ?? null,
         tax: documents ? correctionsMissing(documents).filter(late) : [],
       },
     ]
@@ -305,6 +315,11 @@ function cashOfOrder(order: FollowUpOrder): Readonly<{ fulfilment: string; since
   return (order.fulfillments ?? []).flatMap((parcel) =>
     parcel?.delivered_at ? [{ fulfilment: parcel.id, since: parcel.delivered_at }] : []
   )
+}
+
+/** The payments online of an order that it doesn't record, each from its own capture on. */
+function onlineOfOrder(order: FollowUpOrder): Readonly<{ since: Instant }>[] {
+  return onlineNotRecorded(order).map(({ captured_at }) => ({ since: captured_at as Instant }))
 }
 
 /** The emails that an order's own rows owe, each once, however long ago. */

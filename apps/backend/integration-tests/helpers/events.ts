@@ -67,6 +67,17 @@ export async function readyEvents(container: MedusaContainer, event: string): Pr
 }
 
 /**
+ * Runs now each event of this name that Redis keeps for a later time, such as Razorpay's delivery for
+ * its 5 seconds, and waits until every event has run.
+ */
+export async function runLaterNow(container: MedusaContainer, event: string): Promise<void> {
+  const later = (await queueOf(container).getDelayed()).filter(({ name }) => name === event)
+  if (later.length === 0) throw new Error(`no ${event} waits in Redis`)
+  for (const one of later) await one.promote()
+  await eventsHaveRun()
+}
+
+/**
  * Waits until an event with this data has failed and waits for its next try, then runs that try now.
  * The wait it was given, in ms.
  */

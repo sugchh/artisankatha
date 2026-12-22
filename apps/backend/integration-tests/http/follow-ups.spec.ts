@@ -8,11 +8,13 @@ import {
   Modules,
   OrderWorkflowEvents,
   PaymentEvents,
+  PaymentWebhookEvents,
 } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideClock } from "../../src/lib/clock"
 import { captureDeliveredCash } from "../../src/lib/cod-capture"
+import { runFinishCapture } from "../../src/lib/finish-capture"
 import { FOLLOW_UP_LOCK_KEY, runFollowUpJob } from "../../src/lib/finish-follow-ups"
 import { CHECKOUT_MODULE } from "../../src/modules/checkout"
 import { CHECKOUT_EVENTS } from "../../src/modules/checkout/attempt"
@@ -21,12 +23,11 @@ import { INVOICING_MODULE } from "../../src/modules/invoicing"
 import type InvoicingModuleService from "../../src/modules/invoicing/service"
 import { LOGISTICS_MODULE } from "../../src/modules/logistics"
 import type LogisticsModuleService from "../../src/modules/logistics/service"
-import { runFinishCapture } from "../../src/scripts/finish-capture"
 import { setupStore } from "../../src/scripts/setup-store"
 import { issueInvoiceWorkflow } from "../../src/workflows/invoicing/issue-invoice"
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
-import { eventsHaveRun, loseEvents } from "../helpers/events"
+import { eventsHaveRun, loseEvents, runLaterNow } from "../helpers/events"
 import { holdLock } from "../helpers/locks"
 import { orderPlacer, recordedCaptures, shipOrder, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
@@ -98,11 +99,27 @@ medusaIntegrationTestRunner({
           ["tax_document", ["*"]],
         ])
 
+      /** What Admin's page for an order says of its money, in rupees. */
+      const moneyOf = async (id: string) => {
+        const { data } = await api.get(`/admin/orders/${id}?fields=payment_status,summary.*`, admin)
+        const { payment_status, summary } = data.order
+        return { payment_status, outstanding: summary.pending_difference }
+      }
+
       const paymentCollectionOf =
         "(select payment_collection_id from order_payment_collection where order_id = ?)"
 
       /** What a backend leaves that dies once an order is linked and before its payment is recorded. */
       async function diedBeforePayment(orderId: string): Promise<void> {
+        // An order paid online has its capture too, and its transaction, which its sums follow.
+        const orders = container.resolve(Modules.ORDER)
+        const recorded = await orders.listOrderTransactions({ order_id: orderId })
+        if (recorded.length > 0) await orders.deleteOrderTransactions(recorded.map(({ id }) => id))
+        await dbConnection.raw(
+          `delete from capture where payment_id in
+            (select id from payment where payment_collection_id in ${paymentCollectionOf})`,
+          [orderId]
+        )
         await dbConnection.raw(
           `delete from payment where payment_collection_id in ${paymentCollectionOf}`,
           [orderId]
@@ -113,10 +130,28 @@ medusaIntegrationTestRunner({
           [orderId]
         )
         await dbConnection.raw(
-          `update payment_collection set status = 'not_paid', authorized_amount = null
+          `update payment_collection set status = 'not_paid', authorized_amount = null,
+              captured_amount = null, completed_at = null
             where id in ${paymentCollectionOf}`,
           [orderId]
         )
+      }
+
+      /**
+       * An order paid online that a backend was making when it died, once Razorpay's `order.paid`,
+       * which waited in Redis, has run on it: Medusa added the captured payment, and nothing on the
+       * order says so. Its emails have gone.
+       */
+      async function paidByEvent(): Promise<string> {
+        const { order_id } = await placer.placedPrepaid([{ piece }], KOLKATA, await owner())
+        await eventsHaveRun()
+        const { body, headers } = razorpay.deliver("order.paid")
+        await diedBeforePayment(order_id)
+        await api.post("/hooks/payment/razorpay_razorpay", body, { headers })
+        await runLaterNow(container, PaymentWebhookEvents.WebhookReceived)
+        expect(await moneyOf(order_id)).toEqual({ payment_status: "captured", outstanding: 1598 })
+        expect(await recordedCaptures(container, order_id)).toEqual([])
+        return order_id
       }
 
       /**
@@ -256,6 +291,7 @@ medusaIntegrationTestRunner({
         return id
       }
 
+      const paymentOf = (...orders: string[]) => orders.map((order) => `payment:${order}`)
       const taxOf = (...orders: string[]) => orders.map((order) => `tax:${order}`)
       const cashOf = (...orders: string[]) => orders.map((order) => `cash:${order}`)
 
@@ -802,13 +838,6 @@ medusaIntegrationTestRunner({
         expect(await sentry.reported(refused, "order_id")).toEqual([])
       })
 
-      /** What Admin's page for an order says of its money, in rupees. */
-      const moneyOf = async (id: string) => {
-        const { data } = await api.get(`/admin/orders/${id}?fields=payment_status,summary.*`, admin)
-        const { payment_status, summary } = data.order
-        return { payment_status, outstanding: summary.pending_difference }
-      }
-
       it("leaves cash that stopped half recorded to finish-capture once its 3 days are over, which records it once", async () => {
         const { order, fulfilment } = await deliveredUnannounced()
         const write = jest
@@ -834,14 +863,14 @@ medusaIntegrationTestRunner({
         expect(await recordedCaptures(container, order)).toEqual([1598])
       })
 
-      it("finishes a payment online that stopped half recorded, which no run looks for, and asks Razorpay for nothing", async () => {
+      it("leaves a payment online that stopped half recorded to finish-capture once its 3 days are over, which writes what Medusa would have and asks Razorpay for nothing", async () => {
         const { order_id: order } = await placer.placedPrepaid([{ piece }], KOLKATA, await owner())
         await eventsHaveRun()
         const orders = container.resolve(Modules.ORDER)
         const [paid] = await orders.listOrderTransactions({ order_id: order })
         await orders.deleteOrderTransactions(paid!.id)
         expect(await moneyOf(order)).toEqual({ payment_status: "captured", outstanding: 1598 })
-        advance(4 * HOUR)
+        advance(3 * DAY + MINUTE)
         expect(await run()).toEqual([])
         const asked = razorpay.asked.length
 
@@ -853,6 +882,146 @@ medusaIntegrationTestRunner({
         expect(await recordedCaptures(container, order)).toEqual([1598])
         expect(await moneyOf(order)).toEqual({ payment_status: "captured", outstanding: 0 })
         expect(razorpay.asked).toHaveLength(asked)
+      })
+
+      it("records a payment online that Razorpay's event added to a half-made order from 10 minutes after its capture, once, and asks Razorpay for nothing", async () => {
+        const order = await paidByEvent()
+        const payments = () => snapshot(container, [["payment", ["*", "captures.*", "refunds.*"]]])
+        const [before, asked] = [await payments(), razorpay.asked.length]
+        advance(9 * MINUTE)
+        expect(await run()).toEqual([])
+
+        advance(2 * MINUTE)
+        expect(await run()).toEqual(done(...paymentOf(order)))
+        expect(await recordedCaptures(container, order)).toEqual([1598])
+        expect(await moneyOf(order)).toEqual({ payment_status: "captured", outstanding: 0 })
+        expect(await payments()).toEqual(before)
+        expect(razorpay.asked).toHaveLength(asked)
+
+        for (const later of [5 * MINUTE, 3 * HOUR, 2 * DAY]) {
+          advance(later)
+          expect(await run()).toEqual([])
+        }
+        expect(await recordedCaptures(container, order)).toEqual([1598])
+        expect(errors.mock.calls).toEqual([])
+      })
+
+      it("reckons what a piece that comes back is owed from the whole payment, once the job has recorded it", async () => {
+        const order = await paidByEvent()
+        advance(11 * MINUTE)
+        expect(await run()).toEqual(done(...paymentOf(order)))
+        await scanned((await booked(order)).awb, "PICKED UP")
+
+        await returned(order, 1)
+        // Unrecorded, the shopper would owe the delivery's 99 rupees, in a payment collection of its own.
+        expect(await moneyOf(order)).toEqual({ payment_status: "captured", outstanding: -1499 })
+        const { data } = await api.get(
+          `/admin/orders/${order}?fields=payment_collections.id`,
+          admin
+        )
+        expect(data.order.payment_collections).toHaveLength(1)
+      })
+
+      it("records a payment online that was refunded meanwhile, in part or in full, once and with no second refund", async () => {
+        const [inPart, inFull] = [await paidByEvent(), await paidByEvent()]
+        await refunded(inPart, 100)
+        await refunded(inFull, 1598)
+        await eventsHaveRun()
+        const refunds = () => razorpay.asked.filter(({ call }) => call.endsWith("/refund"))
+        expect(refunds().map(({ body }) => body.amount)).toEqual([10_000, 159_800])
+
+        advance(11 * MINUTE)
+        expect(await run()).toEqual(done(...paymentOf(inPart, inFull)))
+        for (const order of [inPart, inFull]) {
+          expect(await recordedCaptures(container, order)).toEqual([1598])
+          expect(await moneyOf(order)).toMatchObject({ outstanding: 0 })
+        }
+        advance(HOUR)
+        expect(await run()).toEqual([])
+        expect(refunds()).toHaveLength(2)
+      })
+
+      it("touches no payment online of an order that was cancelled, was made in Admin, records it, or isn't its attempt's yet", async () => {
+        const [cancelled, byHand, beingMade] = [
+          await paidByEvent(),
+          await paidByEvent(),
+          await paidByEvent(),
+        ]
+        await placer.placedPrepaid([{ piece }], KOLKATA, await owner())
+        await api.post(`/admin/orders/${cancelled}/cancel`, {}, admin)
+        await container.resolve(Modules.ORDER).updateOrders(byHand, { metadata: null })
+        const { id } = await attemptOf(beingMade)
+        await checkout.updatePaymentAttempts({ id, status: "settling", order_id: null })
+        await eventsHaveRun()
+        const before = await everything()
+
+        advance(11 * MINUTE)
+        expect(await run()).toEqual(reported(beingMade))
+        expect(await everything()).toEqual(before)
+
+        // The reconciler finds the order, and the attempt names it.
+        await checkout.updatePaymentAttempts({ id, status: "converted", order_id: beingMade })
+        advance(5 * MINUTE)
+        expect(await run()).toEqual(done(...paymentOf(beingMade)))
+      })
+
+      it("reports a payment online that it can't record with its order, records the others, tries it again an hour later, and leaves one that another run has in hand to that run", async () => {
+        const [refused, fine, held] = [
+          await paidByEvent(),
+          await paidByEvent(),
+          await paidByEvent(),
+        ]
+        const gone = new Error("Connection terminated unexpectedly")
+        const write = jest
+          .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
+          .mockRejectedValueOnce(gone)
+        const release = await holdLock(container, `cod-capture:${held}`)
+
+        advance(11 * MINUTE)
+        expect(await run()).toEqual([
+          ...tried("failed", ...paymentOf(refused)),
+          ...done(...paymentOf(fine)),
+          ...tried("under_way", ...paymentOf(held)),
+        ])
+        write.mockRestore()
+        const reports = async (order: string) => sentry.reported(order, "order_id")
+        expect(await reports(refused)).toEqual([
+          { label: "capture_not_recorded", value: gone.message },
+        ])
+        for (const order of [fine, held]) expect(await reports(order)).toEqual([])
+        expect(await recordedCaptures(container, refused)).toEqual([])
+        await release()
+
+        advance(5 * MINUTE)
+        expect(await run()).toEqual(done(...paymentOf(held)))
+        advance(50 * MINUTE)
+        expect(await run()).toEqual([])
+        advance(5 * MINUTE)
+        expect(await run()).toEqual(done(...paymentOf(refused)))
+        for (const order of [refused, fine, held]) {
+          expect(await recordedCaptures(container, order)).toEqual([1598])
+        }
+      })
+
+      it("records nothing more and reports nothing when finish-capture recorded a payment online since the job read its order", async () => {
+        const order = await paidByEvent()
+        const locking = container.resolve(Modules.LOCKING)
+        const execute = locking.execute.bind(locking)
+        let first = true
+        const late = jest.spyOn(locking, "execute").mockImplementation(async (key, job, times) => {
+          if (first && key === `cod-capture:${order}`) {
+            first = false
+            await runFinishCapture(container, order)
+          }
+          return execute(key, job, times)
+        })
+
+        advance(11 * MINUTE)
+        expect(await run()).toEqual(done(...paymentOf(order)))
+        late.mockRestore()
+        expect(first).toBe(false)
+        expect(await recordedCaptures(container, order)).toEqual([1598])
+        expect(errors.mock.calls).toEqual([])
       })
 
       it("never lets finish-capture record money that no payment reads as captured", async () => {

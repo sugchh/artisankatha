@@ -39,7 +39,20 @@ ADR 0164 decided that a job does an order's follow-ups when their event was lost
 - **A payment that a return cancelled** still counts as owed. When a piece comes back before the cash was recorded, Medusa cancels the payment of the whole order, which nobody captured, and asks for the pieces that stayed in a new one. The courier has the cash of a delivered parcel all the same. No capture of a cancelled payment succeeds, so the job reports it each hour, until the operator marks the rest as paid. Without that, the reports would have stopped with the return, as if someone had put it right. A parcel that comes back to origin has its payment cancelled the same way, and is never delivered, so nothing is asked of it.
 - An order's cash is recorded before its tax documents are corrected. What a return asks of them depends on whether the order was paid.
 - An order made in Admin names no payment attempt, so the job follows none of it (ADR 0164). Its events do its credit notes, and `tax-corrections` does what they miss. That leaves a gap: when the backend dies between such an order's refund, cancellation or return and the event, nobody hears that its credit note is missing. The guide says to run the script for one after a crash.
-- **A payment online that stopped half recorded** isn't looked for either. Medusa captures it and writes the order's transaction a few writes later, and a backend that dies in between leaves an order that Admin shows as Captured beside an outstanding amount. The job sees a payment, calls the order whole and sends its emails. `finish-capture` puts it right, and asks Razorpay for nothing.
+
+## A payment online that its order doesn't record
+
+Medusa captures a payment online and writes the order's transaction a few writes later. A backend that dies in between leaves an order that Admin shows as Captured beside its whole amount outstanding. A return of it is then reckoned wrongly: Admin asks the shopper for the delivery's ₹99, where the store owes them the piece's price.
+
+This record first said that no run looks for such an order. It was thought as rare as the moment between those two writes. But a backend that dies just before them leaves an order with no payment, and Razorpay's `order.paid`, which now waits in Redis, runs after the restart. Medusa then adds the captured payment and no transaction (2.23.1), since the store's provider answers `authorized` to that event (ADR 0103). In a trial on 22 December 2026 all 10 orders with no payment whose event ran after the restart ended so. The job reports an order with no payment as half made. With one it took the order for whole, and nobody was told.
+
+On the same day the owner decided that the job records such a payment itself.
+
+- It does so by `finish-capture`'s own function, under the same lock. It writes the one line that the order lacks, for a capture that Medusa holds and Razorpay has confirmed. It creates, captures and refunds nothing, and asks Razorpay for nothing. So it isn't the risk that ADR 0164 names, of code that changes payment records by itself, and it does no more than the job already did for cash. An order with no payment at all is still the operator's to repair.
+- It starts 10 minutes after the payment's own capture. No event tries this one, so it waits only until whoever took the payment has finished writing. Cash keeps its 3 hours, since its event may still be trying it (ADR 0164).
+- It goes on until 3 days after the capture. The job reads the orders of the last 3 days, so a payment that comes to an older order, as after a backend that was away for days, is the operator's, with the same script.
+- A cancelled order is left alone, though Admin goes on showing its amount as outstanding: the money went back, and recording the payment would turn its collection from cancelled to completed. So are an order made in Admin, one that its payment attempt doesn't name, and a payment captured in part, to which Medusa gives no time of capture. A payment that was refunded meanwhile is recorded, once, and nothing is refunded again.
+- One that fails is reported as `capture_not_recorded`, once an hour. `cod_capture_failed` says that a courier holds the cash, which isn't true of it. One failure no try gets past: a payment that Medusa cancelled after its capture, as it does when Admin's Check status fails at the transaction. Razorpay has that money all the same, so the operator hears of it. Once the payment's `canceled_at` is empty again, the next try records it.
 
 ## Telling of a half-made order
 
@@ -60,6 +73,8 @@ ADR 0164 decided that a job does an order's follow-ups when their event was lost
 
 - The clock alone for the hour between tries: a failed email is due at the runs 3, 4, 5 hours after its order. It needs no column. Rejected: a run that a release or a held lock skips costs the email an hour, and an order made just before an outage of 15 minutes would wait that long for its confirmation.
 - The last tries in Redis. Rejected: the rule would no longer read rows alone, and a restore empties Redis (ADR 0149).
+- A report of a payment online that its order doesn't record, and no more. Rejected: the operator would run a script on the server for something that has one right answer.
+- An answer of `captured` to Razorpay's event, so that Medusa writes the transaction too. Rejected: Medusa would take the payment before the store's checks (ADR 0103), and a crash between the payment and its transaction would leave the same order.
 - The refund's time from the row of its email, or from `updated_at`. Rejected: an email that was never sent has no row, and `updated_at` is above.
 
 ## Consequences

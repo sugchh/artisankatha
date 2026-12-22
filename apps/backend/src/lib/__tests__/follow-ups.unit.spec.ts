@@ -369,6 +369,90 @@ describe("the cash of a delivered order", () => {
   })
 })
 
+describe("a payment online that its order doesn't record", () => {
+  type Payment = Readonly<Record<string, unknown>>
+  const online = (changes: Payment = {}) => ({
+    id: "pay_1",
+    provider_id: "pp_razorpay_razorpay",
+    captured_at: ago(DAY),
+    canceled_at: null,
+    refunds: [],
+    ...changes,
+  })
+  const captured = (age: number) => online({ captured_at: ago(age) })
+  /** Whether an order that was placed 2 days ago, and has these payments, has one to record. */
+  const owes = (
+    payments: readonly Payment[],
+    order: Partial<FollowUpOrder> = {},
+    given: Partial<FollowUpRows> = {}
+  ) =>
+    followUpsOwed(
+      rows(
+        placed(2 * DAY, {
+          payment_collections: [{ payments: payments as { id: string }[] }],
+          transactions: [],
+          ...order,
+        }),
+        given
+      ),
+      now
+    ).some(({ payment }) => payment)
+
+  it("is owed from 10 minutes after its capture, whatever the order's age, for 3 days", () => {
+    expect(owes([captured(10 * MINUTE - 1)])).toBe(false)
+    expect(owes([captured(10 * MINUTE)])).toBe(true)
+    expect(owes([captured(3 * DAY)])).toBe(true)
+    expect(owes([captured(3 * DAY + 1)])).toBe(false)
+    // The order is made, and Razorpay's event has just added the payment.
+    expect(owes([captured(MINUTE)], { created_at: ago(HOUR) })).toBe(false)
+  })
+
+  it("is recorded once the order's transactions have a capture, and never by a refund's alone", () => {
+    expect(owes([online()], { transactions: [{ reference: "capture" }] })).toBe(false)
+    expect(owes([online()], { transactions: [{ reference: "refund" }] })).toBe(true)
+    expect(owes([online()], { transactions: null })).toBe(true)
+    // Medusa adds the transaction for the payment that was refunded too.
+    const refunds = [{ id: "ref_1", status: "succeeded", created_at: ago(HOUR) }]
+    expect(owes([online({ refunds })], { transactions: [{ reference: "refund" }] })).toBe(true)
+  })
+
+  it("is none for a cancelled order, whose money went back, and still owed when Medusa cancelled the payment alone", () => {
+    const cancelled = { status: "canceled", canceled_at: ago(HOUR) }
+    expect(owes([online()], cancelled)).toBe(false)
+    expect(owes([online({ canceled_at: ago(HOUR) })])).toBe(true)
+  })
+
+  it("is none for a payment that isn't captured, or in part alone, which Medusa gives no time, nor for cash", () => {
+    expect(owes([online({ captured_at: null })])).toBe(false)
+    expect(owes([online({ provider_id: "pp_cod_cod" })])).toBe(false)
+    expect(owes([online({ provider_id: "pp_system_default" })])).toBe(false)
+    expect(owes([])).toBe(false)
+  })
+
+  it("is none for an order that its payment attempt doesn't name, as while it is being made, or that was made in Admin", () => {
+    const attempts = (order_id: string | null) => ({
+      attempts: [converted({ status: "settling", order_id })],
+    })
+    expect(owes([online()], {}, attempts(null))).toBe(false)
+    expect(owes([online()], {}, attempts("order_2"))).toBe(false)
+    expect(owes([online()], { metadata: null })).toBe(false)
+  })
+
+  it("is tried once an hour while it keeps failing", () => {
+    const failed = (failedAgo: number) => ({
+      attempts: [converted({ follow_up_failed_at: ago(failedAgo) })],
+    })
+    expect(owes([online()], {}, failed(RUN_BEFORE))).toBe(false)
+    expect(owes([online()], {}, failed(HOUR_ON))).toBe(true)
+    // An email of the order that failed before this was due holds it back no hour.
+    expect(owes([captured(10 * MINUTE)], {}, failed(MINUTE))).toBe(true)
+  })
+
+  it("is owed whether or not the order's emails are", () => {
+    expect(owes([online()], { no_notification: true, customer: null })).toBe(true)
+  })
+})
+
 describe("the credit notes and the cancelled invoice of an order", () => {
   const paise = (rupees: number) => (rupees * 100) as Paise
   /** What a line of this much charges at 5% within the state. */

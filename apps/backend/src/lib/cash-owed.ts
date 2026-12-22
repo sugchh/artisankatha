@@ -1,4 +1,4 @@
-import { CASH_ON_DELIVERY } from "@artisankatha/shared"
+import { CASH_ON_DELIVERY, RAZORPAY } from "@artisankatha/shared"
 
 import { paymentRows, type PaymentCollections } from "./order-view"
 
@@ -17,6 +17,10 @@ export type CashPayment = Readonly<{
   canceled_at?: unknown
 }>
 
+/** Whether an order's transactions say that a payment of it was captured. */
+export const recordsCapture = ({ transactions }: Pick<CashOrder<unknown>, "transactions">) =>
+  (transactions ?? []).some((one) => one?.reference === "capture")
+
 /**
  * The order's cash payments that it doesn't record as paid. Medusa captures the payment first and
  * writes the order's transaction after, so a run that stopped in between leaves one captured with
@@ -30,9 +34,28 @@ export type CashPayment = Readonly<{
  */
 export function cashNotRecorded<Payment extends CashPayment>(order: CashOrder<Payment>): Payment[] {
   if (order.status === "canceled") return []
-  const recorded = (order.transactions ?? []).some((one) => one?.reference === "capture")
+  const recorded = recordsCapture(order)
   return paymentRows(order).filter(
     ({ provider_id, captured_at, canceled_at }) =>
       provider_id === CASH_ON_DELIVERY && !(recorded && (captured_at || canceled_at))
+  )
+}
+
+/**
+ * The order's payments online that were captured and that it doesn't record. A backend that died
+ * between the two leaves one. So does Razorpay's `order.paid` when it runs on an order whose backend
+ * died before its payment: Medusa then adds the captured payment, and no transaction (2.23.1). A
+ * payment captured in part has no time of capture, so it isn't one. A cancelled order's money went
+ * back, and there is nothing to record.
+ *
+ * One that Medusa cancelled after its capture stands here too, as when Admin's Check status fails at
+ * the transaction. Razorpay has the money all the same. No try records it, and the operator hears so.
+ */
+export function onlineNotRecorded<Payment extends CashPayment>(
+  order: CashOrder<Payment>
+): Payment[] {
+  if (order.status === "canceled" || recordsCapture(order)) return []
+  return paymentRows(order).filter(
+    ({ provider_id, captured_at }) => provider_id === RAZORPAY && Boolean(captured_at)
   )
 }

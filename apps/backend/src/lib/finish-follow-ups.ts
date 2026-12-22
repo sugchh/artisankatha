@@ -8,6 +8,7 @@ import type CheckoutModuleService from "../modules/checkout/service"
 import { markFollowUpFailedWorkflow } from "../workflows/checkout/mark-follow-up-failed"
 import { now } from "./clock"
 import { captureDeliveredCash } from "./cod-capture"
+import { recordOnlinePayment } from "./finish-capture"
 import {
   LOOK_BACK_MS,
   emailKeysOf,
@@ -33,31 +34,34 @@ import { correctEveryTaxDocument, readOrderTaxes } from "./tax-corrections"
 
 // The follow-up job (ADR 0164, ADR 0168): every five minutes it does what the orders of the last 3
 // days are still owed, whether their event was lost or its tries ran out: an email, a credit note or
-// a cancelled invoice, and a delivered order's cash recorded as paid. It reads what happened in those
-// days, asks the rule what is owed (follow-ups.ts), and calls the function that the subscriber calls,
-// for that email or that order alone. One that fails is reported by that function at once, since no
-// event tries this one again, and never stops the run: the attempt's `follow_up_failed_at` keeps the
-// time, and the job leaves the order for an hour. What another run has in hand is no failure, and the
-// next run looks again. A half-made order is reported once an hour, and nothing is done to it. One run
-// at a time, under a lock that a second run, finding it held, leaves rather than waits for.
+// a cancelled invoice, a delivered order's cash recorded as paid, and a payment online that a crash
+// left off its order. It reads what happened in those days, asks the rule what is owed
+// (follow-ups.ts), and calls the function that the subscriber calls, for that email or that order
+// alone. The payment has no subscriber, and is recorded as the script finish-capture records one. One
+// that fails is reported by its function at once, since no event tries this one again, and never stops
+// the run: the attempt's `follow_up_failed_at` keeps the time, and the job leaves the order for an
+// hour. What another run has in hand is no failure, and the next run looks again. A half-made order is
+// reported once an hour, and nothing is done to it. One run at a time, under a lock that a second run,
+// finding it held, leaves rather than waits for.
 
 /** The lock one run of the job holds. */
 export const FOLLOW_UP_LOCK_KEY = "finish-follow-ups"
 
-/** How long the run waits for an order's cash or tax documents that another run has in hand. */
+/** How long the run waits for an order's payment or tax documents that another run has in hand. */
 const LOCK_WAIT_S = 1
 
 /**
  * How long a run goes on to one more order. A release waits a minute for a run to end. An order's
- * emails take 40 seconds at most: 5 for a lock, and 35 for an Amazon that doesn't answer. Its cash
- * and its tax documents go beside them, and wait 32 at most: a second for each one's lock, and 30 for
- * the credit notes' numbers. The next run goes on with the rest.
+ * emails take 40 seconds at most: 5 for a lock, and 35 for an Amazon that doesn't answer. Its cash,
+ * or its payment online, and its tax documents go beside them, and wait 32 at most: a second for each
+ * one's lock, and 30 for the credit notes' numbers. The next run goes on with the rest.
  */
 const NEXT_ORDER_WITHIN_MS = 15_000
 
 /**
- * One thing the run took up, by its key: an email, an order's cash or its tax documents, which was
- * done, failed, or is left to the run that has it in hand, or a half-made order, which was reported.
+ * One thing the run took up, by its key: an email, an order's cash, its payment online or its tax
+ * documents, which was done, failed, or is left to the run that has it in hand, or a half-made order,
+ * which was reported.
  */
 export type FollowUpTry = Readonly<{
   key: string
@@ -80,7 +84,7 @@ export async function finishFollowUps(container: MedusaContainer): Promise<Follo
   }
   for (const one of owed) {
     const { attempt_id, order_id, emails } = one
-    if (emails.length === 0 && !one.cash && !one.tax) continue
+    if (emails.length === 0 && !one.cash && !one.payment && !one.tax) continue
     if (now().getTime() - at.getTime() > NEXT_ORDER_WITHIN_MS) {
       logger.info("finish-follow-ups stopped at its time: the next run goes on")
       break
@@ -129,18 +133,21 @@ function send(
 }
 
 /**
- * Records an order's cash as paid, then issues what its tax documents lack. The cash is first, since
- * what a return asks of the documents depends on whether the order was paid.
+ * Records an order's cash, or its payment online, then issues what its tax documents lack. The cash is
+ * first, since what a return asks of the documents depends on whether the order was paid.
  */
 async function recordAndCorrect(
   container: MedusaContainer,
-  { order_id, cash, tax }: Owed
+  { order_id, cash, payment, tax }: Owed
 ): Promise<FollowUpTry[]> {
   if (!order_id) return []
   const tries: FollowUpTry[] = []
   const run = { wait: LOCK_WAIT_S }
   if (cash) {
     tries.push(await tried(`cash:${order_id}`, captureDeliveredCash(container, cash, run)))
+  }
+  if (payment) {
+    tries.push(await tried(`payment:${order_id}`, recordOnlinePayment(container, order_id, run)))
   }
   if (tax) {
     tries.push(await tried(`tax:${order_id}`, correctEveryTaxDocument(container, order_id, run)))
