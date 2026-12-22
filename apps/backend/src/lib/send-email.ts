@@ -142,19 +142,23 @@ function notSent(
 
 /**
  * Works out an email before its send: reads its record, and writes what the email says of it. A
- * failure here is an email nobody got, as a failed send is, so it goes under the same label, with
- * what is known of the email by then.
+ * failure here is an email nobody got, as a failed send is, so it goes under the same label.
+ * `compose` calls `foundOrder` once it knows which order the record is of, so a failure from then on names
+ * the order too.
  */
 export async function composeEmail<Composed>(
   container: MedusaContainer,
   run: Run | undefined,
-  names: () => EmailNames,
-  compose: () => Promise<Composed>
+  names: EmailNames,
+  compose: (foundOrder: (orderId: string) => void) => Promise<Composed>
 ): Promise<Composed> {
+  let { orderId } = names
   try {
-    return await compose()
+    return await compose((found) => {
+      orderId = found
+    })
   } catch (error) {
-    notSent(container, names(), error, run)
+    notSent(container, { ...names, orderId }, error, run)
     throw error
   }
 }

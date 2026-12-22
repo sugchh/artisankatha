@@ -31,7 +31,7 @@ export async function notifyLateRefund(
   const { storefrontUrl } = config
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const resource = { type: "payment_attempt", id: attemptId }
-  const names = () => ({ template: "payment-refunded-unavailable", resource })
+  const names = { template: "payment-refunded-unavailable", resource }
 
   type LateRefundEmail = TransactionalEmail<"payment-refunded-unavailable">
   const email = await composeEmail(
