@@ -33,12 +33,12 @@ export async function notifyLateRefund(
   const resource = { type: "payment_attempt", id: attemptId }
   const names = { template: "payment-refunded-unavailable", resource }
 
-  type LateRefundEmail = TransactionalEmail<"payment-refunded-unavailable">
+  type UnhonouredEmail = TransactionalEmail<"payment-refunded-unavailable">
   const email = await composeEmail(
     container,
     run,
     names,
-    async (): Promise<LateRefundEmail | null> => {
+    async (): Promise<UnhonouredEmail | null> => {
       const checkout = container.resolve<CheckoutModuleService>(CHECKOUT_MODULE)
       const [attempt] = await checkout.listPaymentAttempts({ id: attemptId })
       if (!attempt) {

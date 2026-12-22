@@ -120,7 +120,7 @@ const email =
 
 // Events, workflows and locks, in the Redis the store already runs (ADR 0164): Medusa's own modules,
 // which replace the ones it keeps in the backend's memory. An event that waits as the backend stops
-// runs once it starts again, and a script waits for a lock the server holds.
+// runs once it starts again, and a script waits for a lock the backend holds.
 const inRedis =
   config.phase === "run"
     ? [

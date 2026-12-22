@@ -580,24 +580,29 @@ medusaIntegrationTestRunner({
       })
 
       it("records the cash of a delivered order 3 hours on, when nothing announced its delivery or its first try stopped half way, and once", async () => {
-        const [unannounced, halfMade] = [await deliveredUnannounced(), await deliveredUnannounced()]
+        const [unannounced, halfRecorded] = [
+          await deliveredUnannounced(),
+          await deliveredUnannounced(),
+        ]
         const gone = new Error("Connection terminated unexpectedly")
         const write = jest
           .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
           .mockRejectedValueOnce(gone)
         // A workflow rejects with a plain copy of its error.
-        await expect(captureDeliveredCash(container, halfMade.fulfilment)).rejects.toMatchObject({
+        await expect(
+          captureDeliveredCash(container, halfRecorded.fulfilment)
+        ).rejects.toMatchObject({
           message: gone.message,
         })
         write.mockRestore()
-        expect(await recordedCaptures(container, halfMade.order)).toEqual([])
+        expect(await recordedCaptures(container, halfRecorded.order)).toEqual([])
         await placedLongAgo()
 
         advance(3 * HOUR - MINUTE)
         expect(await run()).toEqual([])
         advance(2 * MINUTE)
-        expect(await run()).toEqual(done(...cashOf(unannounced.order, halfMade.order)))
-        for (const { order } of [unannounced, halfMade]) {
+        expect(await run()).toEqual(done(...cashOf(unannounced.order, halfRecorded.order)))
+        for (const { order } of [unannounced, halfRecorded]) {
           expect(await recordedCaptures(container, order)).toEqual([1598])
         }
 

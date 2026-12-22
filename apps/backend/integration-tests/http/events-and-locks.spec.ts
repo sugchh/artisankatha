@@ -260,12 +260,12 @@ medusaIntegrationTestRunner({
       })
 
       it("lets two processes that take the same lock run one after the other", async () => {
-        const server = container.resolve(Modules.LOCKING)
+        const backend = container.resolve(Modules.LOCKING)
         const script = await otherProcessLocks()
         try {
           for (const [first, second] of [
-            [server, script.locks],
-            [script.locks, server],
+            [backend, script.locks],
+            [script.locks, backend],
           ] as const) {
             const steps: string[] = []
             const job = (who: string) => async () => {

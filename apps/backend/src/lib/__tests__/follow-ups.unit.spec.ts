@@ -452,23 +452,25 @@ describe("the credit notes and the cancelled invoice of an order", () => {
     expect(owes({ refunds }, failed(RUN_BEFORE))).toBe(false)
     expect(owes({ refunds }, failed(HOUR_ON))).toBe(true)
     expect(owes({ refunds }, { attempts: [converted({ order_id: "order_2" })] })).toBe(false)
-    const unpaid = placed(9 * DAY, { payment_collections: [] })
-    expect(owes({ refunds }, { orders: [unpaid] })).toBe(false)
+    const noPayment = placed(9 * DAY, { payment_collections: [] })
+    expect(owes({ refunds }, { orders: [noPayment] })).toBe(false)
   })
 })
 
 describe("a half-made order", () => {
-  const unpaid = (age: number, changes: Partial<FollowUpOrder> = {}) =>
+  const noPayment = (age: number, changes: Partial<FollowUpOrder> = {}) =>
     rows(placed(age, { payment_collections: [{ payments: [] }], ...changes }))
   const copy = (age: number, order_id: string | null = "order_2") =>
     rows(placed(age), { attempts: [converted({ order_id })] })
 
   it("is one with no payment recorded, from 10 minutes after it was placed, for 3 days", () => {
-    expect(halfMade(unpaid(10 * MINUTE - 1))).toEqual([])
-    expect(halfMade(unpaid(10 * MINUTE))).toEqual([["order_1", "no_payment"]])
-    expect(halfMade(unpaid(HOUR, { payment_collections: [] }))).toEqual([["order_1", "no_payment"]])
-    expect(halfMade(unpaid(3 * DAY))).toEqual([["order_1", "no_payment"]])
-    expect(halfMade(unpaid(3 * DAY + 1))).toEqual([])
+    expect(halfMade(noPayment(10 * MINUTE - 1))).toEqual([])
+    expect(halfMade(noPayment(10 * MINUTE))).toEqual([["order_1", "no_payment"]])
+    expect(halfMade(noPayment(HOUR, { payment_collections: [] }))).toEqual([
+      ["order_1", "no_payment"],
+    ])
+    expect(halfMade(noPayment(3 * DAY))).toEqual([["order_1", "no_payment"]])
+    expect(halfMade(noPayment(3 * DAY + 1))).toEqual([])
     expect(halfMade(rows(placed(HOUR)))).toEqual([])
   })
 
@@ -479,7 +481,7 @@ describe("a half-made order", () => {
     expect(halfMade(copy(HOUR, null))).toEqual([["order_1", "leftover_copy"]])
     expect(halfMade(rows(placed(HOUR), { attempts: [] }))).toEqual([["order_1", "leftover_copy"]])
     const attempts = [converted({ order_id: "order_2" })]
-    expect(halfMade({ ...unpaid(HOUR), attempts })).toEqual([["order_1", "leftover_copy"]])
+    expect(halfMade({ ...noPayment(HOUR), attempts })).toEqual([["order_1", "leftover_copy"]])
   })
 
   it("names the order its attempt names, when that is another", () => {
@@ -487,13 +489,13 @@ describe("a half-made order", () => {
       followUpsOwed(given, now).map(({ half_made }) => half_made?.attempt_order)
     expect(named(copy(HOUR))).toEqual(["order_2"])
     expect(named(copy(HOUR, null))).toEqual([null])
-    expect(named(unpaid(HOUR))).toEqual(["order_1"])
+    expect(named(noPayment(HOUR))).toEqual(["order_1"])
   })
 
   it("is never one that the operator made in Admin, or has cancelled", () => {
-    expect(halfMade(unpaid(HOUR, { metadata: null }))).toEqual([])
+    expect(halfMade(noPayment(HOUR, { metadata: null }))).toEqual([])
     const cancelled = { status: "canceled", canceled_at: ago(MINUTE) }
-    expect(halfMade(unpaid(HOUR, cancelled))).toEqual([])
+    expect(halfMade(noPayment(HOUR, cancelled))).toEqual([])
     const attempts = [converted({ order_id: "order_2" })]
     expect(halfMade(rows(placed(HOUR, cancelled), { attempts }))).toEqual([])
   })
