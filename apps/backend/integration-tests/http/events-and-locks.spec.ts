@@ -16,6 +16,7 @@ import lockingRedis from "@medusajs/medusa/locking-redis"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { redisClient } from "../../src/lib/redis"
+import { EVENTS_QUEUE, eventsHaveRun } from "../helpers/events"
 import { eventually } from "../helpers/ses"
 import { emptyWorkerRedis } from "../helpers/worker-redis"
 
@@ -57,7 +58,7 @@ async function endedIn(redis: ReturnType<typeof redisClient>, name: string): Pro
   const numbers: number[] = []
   let cursor = "0"
   do {
-    const [next, keys] = await redis.scan(cursor, "MATCH", "*events-queue:*", "COUNT", 1000)
+    const [next, keys] = await redis.scan(cursor, "MATCH", `${EVENTS_QUEUE}:*`, "COUNT", 1000)
     cursor = next
     const reads = redis.pipeline()
     for (const key of keys) reads.hmget(key, "name", "data", "finishedOn")
@@ -146,7 +147,8 @@ medusaIntegrationTestRunner({
           await sleep(500)
           expect({ started, ended }).toEqual({ started: 10, ended: 0 })
           open()
-          await eventually(async () => ended === 12)
+          await eventsHaveRun()
+          expect(ended).toBe(12)
         } finally {
           open()
           bus.unsubscribe("test.held", hold, { subscriberId: "test-held" })

@@ -11,7 +11,8 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { forgetShownPieces } from "../../src/modules/catalog/load"
 import { setupStore } from "../../src/scripts/setup-store"
 import storefrontRevalidate from "../../src/subscribers/storefront-revalidate"
-import { catalogFixture, createPiece, eventually, type CreatedPiece } from "../helpers/catalog"
+import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
+import { eventsHaveRun } from "../helpers/events"
 
 jest.setTimeout(180_000)
 
@@ -275,7 +276,8 @@ medusaIntegrationTestRunner({
       it("answers from its copy of the pieces until a change, and shows the change on the next read", async () => {
         // The pieces' own events reach the subscriber after they were made: the copy is read once
         // those have made it forget.
-        await eventually(async () => expect((await read()).cards[1]?.title).toBe("Kantha saree"))
+        await eventsHaveRun()
+        expect((await read()).cards[1]?.title).toBe("Kantha saree")
 
         // A change Medusa never hears of, straight into Postgres: the copy still answers.
         await container
