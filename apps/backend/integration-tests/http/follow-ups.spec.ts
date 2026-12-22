@@ -213,6 +213,13 @@ medusaIntegrationTestRunner({
       const markDelivered = (orderId: string, fulfilment: string) =>
         api.post(`/admin/orders/${orderId}/fulfillments/${fulfilment}/mark-as-delivered`, {}, admin)
 
+      /** Makes every order one placed and shipped 9 days ago, so the job finds it by what came later. */
+      async function placedLongAgo(): Promise<void> {
+        const earlier = (column: string) => `set ${column} = ${column} - interval '9 days'`
+        await dbConnection.raw(`update "order" ${earlier("created_at")}`)
+        await dbConnection.raw(`update fulfillment ${earlier("shipped_at")}`)
+      }
+
       /** A cash order whose delivery nothing announced, so its cash was never recorded. */
       async function deliveredUnannounced() {
         const order = await ordered()
@@ -590,6 +597,7 @@ medusaIntegrationTestRunner({
         })
         write.mockRestore()
         expect(await recordedCaptures(container, halfMade.order)).toEqual([])
+        await placedLongAgo()
 
         advance(3 * HOUR - MINUTE)
         expect(await run()).toEqual([])
@@ -628,6 +636,8 @@ medusaIntegrationTestRunner({
           // Two pieces at ₹1,499, whose delivery is free.
           [{ ...issued, total: 299_800 }],
         ])
+
+        await placedLongAgo()
 
         // The emails of the same lost events come first.
         advance(3 * HOUR - MINUTE)
