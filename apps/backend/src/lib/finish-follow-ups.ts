@@ -150,6 +150,8 @@ async function readOwed(container: MedusaContainer, at: Date) {
       is_draft_order: false,
       $or: [{ created_at: recent }, { canceled_at: recent }, { id: [...new Set(touched)] }],
     },
+    // The oldest first: its 3 days end first.
+    pagination: { order: { created_at: "ASC" } },
   })
   // Typed by hand, so the code reads the same with or without Medusa's generated types.
   const orders = data as unknown as FollowUpOrder[]
