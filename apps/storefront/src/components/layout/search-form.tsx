@@ -2,6 +2,7 @@ import { SearchIcon } from "lucide-react"
 import Link from "next/link"
 
 import { SearchField } from "@/components/layout/search-field"
+import { SearchForm } from "@/components/layout/shell-islands"
 import { SEARCH_HINT } from "@/lib/copy"
 import { headerIcon } from "@/lib/layout"
 import { SEARCH_PATH } from "@/lib/search"
@@ -11,13 +12,16 @@ import { SEARCH_PATH } from "@/lib/search"
 // focus as it opens. There is no search dialog and no list that opens as the shopper types: each
 // search is a page, so Back goes where a shopper expects.
 
-/** The header's field. Enter searches, so the form has no button. */
+/**
+ * The header's field. Enter searches, so the form has no button. SearchForm, which the other fields
+ * use too, stands with the islands that every page loads (shell-islands.tsx).
+ */
 export function HeaderSearch() {
   return (
     <search>
-      <form action={SEARCH_PATH}>
+      <SearchForm action={SEARCH_PATH}>
         <SearchField id="site-search" height="header" placeholder={SEARCH_HINT} />
-      </form>
+      </SearchForm>
     </search>
   )
 }

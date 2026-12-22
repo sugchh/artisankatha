@@ -28,10 +28,19 @@ export const orRule =
  * (search-page.tsx): invisible, so neither the focus nor a screen reader meets them, and in their
  * boxes, so nothing moves. The layout is one for every page and can't know the page, so they read
  * the start's marker through the body. Next.js keeps a page the shopper left in the document with
- * `display: none` on it, and that one doesn't count.
+ * `display: none` on it, and that one doesn't count. While a search waits the loader takes the
+ * start's place, and the header comes back.
  */
 export const UNDER_SEARCH_START =
-  "max-md:group-has-[[data-search-start]:not([style*=none])]/page:invisible"
+  "max-md:group-[:has([data-search-start]:not([style*=none])):not(:has([data-searching]))]/page:invisible"
+
+/**
+ * The footer while another search waits on the search page: invisible, so the loader stands alone
+ * from the end of the results too (page-loader.tsx, SearchLoader). Outside `main` React can leave a
+ * loader of a page it streamed and never showed.
+ */
+export const UNDER_SEARCH_LOADER =
+  "group-[:has([data-searching]):has(main>[data-search-loader]:not([style*=none]))]/page:invisible"
 
 // The checkout's reduced header, read the same way from the checkout's own marker. Its parts are in
 // every page's header, hidden, and take the place of the menu, the search, the account, the bag and

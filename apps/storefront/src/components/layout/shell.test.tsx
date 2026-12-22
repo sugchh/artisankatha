@@ -26,6 +26,7 @@ vi.mock("next/link", () => ({
 // The navigation's row reads the address from the router. Here the page is the home.
 vi.mock("next/navigation", () => ({
   usePathname: () => "/",
+  useRouter: () => ({}),
   useSearchParams: () => new URLSearchParams(),
 }))
 // The header's account and bag read at request time. This test draws the header before they answer.

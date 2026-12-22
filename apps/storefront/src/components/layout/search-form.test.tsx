@@ -8,6 +8,7 @@ import { HeaderSearch, SearchLink } from "./search-form"
 // in its placeholder, and no field here gives a count (ADR 0161), so the old cases of the count are
 // gone. The browser test measures the field's height, and searches with it.
 
+vi.mock("next/navigation", () => ({ useRouter: vi.fn() }))
 vi.mock("next/link", () => ({
   default: ({
     href,

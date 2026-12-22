@@ -15,6 +15,7 @@ import {
   expectTextInsideBoxes,
   expectPhotographCard,
   headerRow,
+  waitForHydration,
   waitForStreamedSections,
 } from "./checks"
 
@@ -1212,17 +1213,6 @@ test("Similar pieces close a piece's page with the newest others of its kind, tw
   await expectNoOverflow(page)
   await expectAccessible(page)
 })
-
-/**
- * Waits until React owns an element. Until the page has hydrated, a press on a form's button posts
- * the form as a plain one, with no waiting state. React keeps an element's props under a key of
- * its own once it has hydrated the element.
- */
-async function waitForHydration(element: Locator) {
-  const owned = () =>
-    element.evaluate((node) => Object.keys(node).some((key) => key.startsWith("__reactProps$")))
-  await expect.poll(owned).toBe(true)
-}
 
 test("Add to bag says Adding while the stall answers, takes two presses as one piece, and says why a piece can't go in", async ({
   page,
