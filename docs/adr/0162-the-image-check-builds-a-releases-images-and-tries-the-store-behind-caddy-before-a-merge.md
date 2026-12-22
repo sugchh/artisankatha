@@ -35,7 +35,7 @@ The owner chose on 22 December 2026 what follows.
 - `deploy/compose.images.yml` is layered on `deploy/compose.prod.yml`, as the Mac's file is, so a mistake in the production file fails the image check too. It holds what differs: the project `artisankatha-images`, the images built here, `APP_ENV=test`, the hosts `storefront.localhost`, `www.localhost`, `api.localhost` and `admin.localhost` on port 8080, the closed network, Docker's `local` log driver, and the seed.
 - The storefront's image is built for those hosts, with Cloudflare's test site key and no visitor count's token.
 - The cases have a Playwright config of their own, since the browser tests' config starts the stack that runs without Docker (ADR 0024).
-- The command stops with a message when port 8080 is taken, and never stops a container it didn't start. When it ends, passed or failed, it removes its containers, volumes, networks and images. Docker's build cache stays, so the next run builds faster.
+- The command stops with a message when port 8080 is taken, and never stops a container it didn't start. It holds port 18080 on 127.0.0.1 until it ends, and stops when that one is taken, so two runs never share the project. When it ends, passed or failed, it removes its containers, volumes, networks and images. Docker's build cache stays, so the next run builds faster.
 - When it fails, it prints the containers' logs first. They hold no secret that outlives the run.
 
 ## Tests

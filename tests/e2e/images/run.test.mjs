@@ -349,6 +349,17 @@ describe("npm run test:images", { concurrency: true, timeout: 30_000 }, () => {
     assert.deepEqual(check.left(), [])
   })
 
+  test("another program on the port that a run holds stops it too, and it says what to stop", async (t) => {
+    const check = await imageCheck(t)
+    const other = await listen(check.lock)
+    t.after(() => other.close())
+    const run = check.start()
+    assert.equal(await run.ended, 1, run.said())
+    assert.match(run.said(), new RegExp(`test:images: port ${check.lock} is taken`))
+    assert.match(run.said(), /if none is running, stop the program that uses the port/)
+    assert.deepEqual(check.left(), [])
+  })
+
   for (const step of ["migrate", "seed", "start", "cases"]) {
     test(`a failure in "${step}" ends red: the logs without a secret, then the rest is removed`, async (t) => {
       const check = await imageCheck(t, { steps: { [step]: FAILS } })

@@ -178,7 +178,7 @@ async function needPort() {
 
 /** Listens on LOCK_PORT for as long as this process lasts, and stops the run when another does. */
 function takeTurn() {
-  const taken = `port ${LOCK_PORT} is taken, which an image check holds while it runs: wait for the other one to end`
+  const taken = `port ${LOCK_PORT} is taken, and each run holds it so that two never share a store: wait for the image check that is running, or, if none is running, stop the program that uses the port`
   return new Promise((resolve, reject) => {
     const turn = net.createServer((socket) => socket.destroy()).unref()
     turn.on("error", (error) => reject(error.code === "EADDRINUSE" ? new Error(taken) : error))
