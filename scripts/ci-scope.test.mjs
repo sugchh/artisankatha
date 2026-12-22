@@ -173,7 +173,7 @@ const SCRIPT = fileURLToPath(new URL("ci-scope.mjs", import.meta.url))
 const WORKFLOW = new URL("../.github/workflows/ci.yml", import.meta.url)
 
 /** Every output the script writes on the merge of a branch with that change. */
-function writtenOnMerge(change) {
+function outputsOfMerge(change) {
   const home = mkdtempSync(path.join(tmpdir(), "ci-scope-"))
   const repo = path.join(home, "repo")
   const git = (...args) =>
@@ -215,35 +215,27 @@ function writtenOnMerge(change) {
   }
 }
 
-/** The two outputs that the cases older than the image check read. */
-function outputsOfMerge(change) {
-  const { tests, speed } = writtenOnMerge(change)
-  return { tests, speed }
-}
-
-test("on a merge of docs alone, it writes both outputs false", () => {
+test("on a merge of docs alone, it writes every output false", () => {
   const outputs = outputsOfMerge(({ git, write }) => {
     write("docs/notes.md")
     git("add", "-A")
   })
-  assert.deepEqual(outputs, { tests: "false", speed: "false" })
+  assert.deepEqual(outputs, { tests: "false", speed: "false", images: "false" })
 })
 
-test("on a merge, it writes the image check's output beside the other two", () => {
-  const written = (file) =>
-    writtenOnMerge(({ git, write }) => {
-      write(file)
-      git("add", "-A")
-    })
-  assert.deepEqual(written("docs/notes.md"), { tests: "false", speed: "false", images: "false" })
-  assert.deepEqual(written("deploy/Caddyfile"), { tests: "false", speed: "false", images: "true" })
+test("on a merge of a file only Docker reads, it writes the image check's output alone true", () => {
+  const outputs = outputsOfMerge(({ git, write }) => {
+    write("deploy/Caddyfile")
+    git("add", "-A")
+  })
+  assert.deepEqual(outputs, { tests: "false", speed: "false", images: "true" })
 })
 
 test("a page moved out of apps/ counts where it left, so it runs every step", () => {
   const outputs = outputsOfMerge(({ git }) => {
     git("mv", "apps/storefront/content/help.md", "help.md")
   })
-  assert.deepEqual(outputs, { tests: "true", speed: "true" })
+  assert.deepEqual(outputs, { tests: "true", speed: "true", images: "true" })
 })
 
 test("the workflow passes on the three outputs the script writes, and its jobs read no other", () => {

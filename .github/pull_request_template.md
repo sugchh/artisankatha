@@ -19,7 +19,7 @@ pseudocode. Then one sentence on why. End with "Closes #n" or "Part of #n". -->
 
 ## The bar
 
-- [ ] `npm run check`, `npm run test:integration`, `npm run test:e2e` and `npm run test:lhci` pass on this branch.
+- [ ] `npm run check`, `npm run test:integration`, `npm run test:e2e`, `npm run test:lhci` and `npm run test:images` pass on this branch.
 - [ ] A test came before the code, and I watched it fail: for code that already worked, on a deliberately broken copy of it.
 - [ ] No skipped test without its slice's number, and no number in `CONSTRAINTS.md` lowered.
 - [ ] `/security-review` ran on this branch, and every finding is fixed or has an Issue.

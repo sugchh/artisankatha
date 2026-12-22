@@ -4,7 +4,7 @@ The bar that every pull request meets before it merges. The owner set it on 26 N
 
 ## Floor
 
-- A pull request merges only after `npm run check`, `npm run test:integration`, `npm run test:e2e` and `npm run test:lhci` passed on GitHub, or the check skipped them because the pull request changes no file they read (ADR 0129). Each runs as jobs of its own, and the job named `check` is green only when every one of them passed or was skipped (ADR 0142).
+- A pull request merges only after `npm run check`, `npm run test:integration`, `npm run test:e2e`, `npm run test:lhci` and `npm run test:images` passed on GitHub, or the check skipped them because the pull request changes no file they read (ADRs 0129 and 0162). Each runs as jobs of its own, and the job named `check` is green only when every one of them passed or was skipped (ADR 0142).
 - A test comes before its code, and fails first. A case for code that already works goes red on a deliberately broken copy of it, then green on the real one.
 - A failing test is fixed, or the code is. Nobody deletes it or skips it.
 - A skipped test waits for a later slice and names it: `it.skip("slice 63: …")`. No test is marked `only`.

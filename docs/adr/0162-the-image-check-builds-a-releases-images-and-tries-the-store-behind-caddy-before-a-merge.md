@@ -74,6 +74,6 @@ All of this ran on the owner's Mac on 22 December 2026, from commit `82189b6`:
 - What no longer holds:
   - ADR 0129: a pull request that changes only `deploy/` or a Dockerfile runs the quick job alone, as ADR 0146 amended it.
   - ADR 0146: the CI stack, which is now the image check, and its limit to Docker's files.
-- `CONSTRAINTS.md` gains the image check's row and its column in the table of what runs when, and its count of waiting cases falls from 114 to 102.
+- `CONSTRAINTS.md` gains the image check's row, its command in the Floor and its column in the table of what runs when, and its count of waiting cases falls from 114 to 102.
 - Issue 312's item 5 is answered. Its item 12 is answered in part: the backend's image must now start with the compiled shared package before a merge.
 - No package and no action is added.
