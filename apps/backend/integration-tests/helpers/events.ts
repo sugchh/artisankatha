@@ -1,3 +1,8 @@
+import { isDeepStrictEqual } from "node:util"
+
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { Modules } from "@medusajs/framework/utils"
+
 import { redisClient } from "../../src/lib/redis"
 import { eventually } from "./ses"
 
@@ -9,7 +14,7 @@ export const EVENTS_QUEUE = "RedisEventBusService:events-queue"
 
 /**
  * Waits until every event emitted so far has run. One that Redis keeps for a later time, such as
- * Razorpay's delivery for its 5 seconds, isn't waited for.
+ * Razorpay's delivery for its 5 seconds or a failed one for its next try, isn't waited for.
  */
 export async function eventsHaveRun(): Promise<void> {
   await eventually(async () => {
@@ -21,4 +26,37 @@ export async function eventsHaveRun(): Promise<void> {
       .exec()
     return counts?.every(([, count]) => count === 0) ?? false
   })
+}
+
+/** An event that waits for its next try, as BullMQ keeps it: its data, and its wait in ms. */
+type WaitingEvent = Readonly<{
+  name: string
+  data: Readonly<{ data: unknown }>
+  delay: number
+  promote: () => Promise<void>
+}>
+
+/**
+ * Waits until an event with this data has failed and waits for its next try, then runs that try now.
+ * The wait it was given, in ms.
+ */
+export async function tryAgainNow(
+  container: MedusaContainer,
+  event: string,
+  data: Readonly<Record<string, unknown>>
+): Promise<number> {
+  // Medusa's bus keeps its queue to itself, and nothing else can end a wait.
+  const { queue_: queue } = container.resolve(Modules.EVENT_BUS) as unknown as {
+    queue_: { getDelayed: () => Promise<WaitingEvent[]> }
+  }
+  let waiting: WaitingEvent | undefined
+  await eventually(async () => {
+    waiting = (await queue.getDelayed()).find(
+      (one) => one.name === event && isDeepStrictEqual(one.data.data, data)
+    )
+    return waiting !== undefined
+  })
+  const { delay } = waiting!
+  await waiting!.promote()
+  return delay
 }

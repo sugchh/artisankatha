@@ -3,6 +3,7 @@ import type { Logger } from "@medusajs/framework/types"
 
 import { causeOf } from "./errors"
 import { captureError } from "./sentry"
+import type { Run } from "./tries"
 
 // Where a failure the operator acts on goes (ADR 0150): one line in the log, and one error in
 // Sentry, which emails the operator. Both name the kind of failure by a fixed label and the record
@@ -21,22 +22,53 @@ type FailureLabel =
   | "courier_event_failed"
   | "tax_correction_failed"
   | "cod_capture_failed"
+  | "email_not_sent"
+
+/** The ids of the records a failure is about, by name. A missing one reads `none`. */
+type FailureIds = Readonly<Record<string, string | null | undefined>>
+
+const named = (ids: FailureIds) =>
+  Object.entries(ids).map(([name, id]) => [name, id ?? "none"] as const)
 
 /**
  * Logs a failure and raises it in Sentry. The cause is an error, a workflow's plain copy of one, or
- * the store's own sentence. A missing id reads `none`. `why` is the cause in the log's words, where
- * the error's own would say too little.
+ * the store's own sentence. `why` is the cause in the log's words, where the error's own would say
+ * too little.
  */
 export function reportFailure(
   logger: Pick<Logger, "error">,
   label: FailureLabel,
-  ids: Readonly<Record<string, string | null | undefined>>,
+  ids: FailureIds,
   cause: unknown,
   why: string = typeof cause === "string" ? cause : causeOf(cause)
 ): void {
-  const named = Object.entries(ids).map(([name, id]) => [name, id ?? "none"] as const)
+  logFailure(logger, label, ids, why)
+  captureError(cause, { label, ...Object.fromEntries(named(ids)) })
+}
+
+/**
+ * Reports the failure of an order's follow-up, which the event bus tries again (ADR 0164): the log
+ * has every try, and Sentry hears of the last alone.
+ */
+export function reportFollowUp(
+  logger: Pick<Logger, "error">,
+  label: FailureLabel,
+  ids: FailureIds,
+  cause: unknown,
+  { lastTry = true }: Run = {}
+): void {
+  if (lastTry) reportFailure(logger, label, ids, cause)
+  else logFailure(logger, label, ids, causeOf(cause))
+}
+
+/** Writes a failure's one line: its label, its ids and why. */
+function logFailure(
+  logger: Pick<Logger, "error">,
+  label: FailureLabel,
+  ids: FailureIds,
+  why: string
+): void {
   // Medusa's own sentence can quote an email, so the line's cause is scrubbed too.
-  const facts = [...named, ["cause", scrubForSentry(why)] as const]
+  const facts = [...named(ids), ["cause", scrubForSentry(why)] as const]
   logger.error([label, ...facts.map(([name, fact]) => `${name}=${fact}`)].join(" "))
-  captureError(cause, { label, ...Object.fromEntries(named) })
 }
