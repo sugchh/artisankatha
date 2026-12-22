@@ -13,6 +13,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ### Fixed
 
+- A restart of the backend, as every release makes, no longer forgets what it still had to do. An order's emails, a credit note or a cash payment that waited when it stopped goes through once it starts again, and an email it is sending gets a minute to finish. A script such as `issue-invoice` now waits while the server works on the same thing, where it could fail before.
 - A slow first load no longer leaves the whole visit in Arial. The words wait for the store's own fonts, blank for about 3 seconds at most, and take them whenever they come.
 
 ## [0.3.0] - 2026-12-22
