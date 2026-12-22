@@ -164,7 +164,7 @@ describe("what an order is still owed", () => {
       ],
     })
     const [owes] = followUpsOwed(rows(placed(9 * DAY, refunded("succeeded"))), now)
-    expect(owes!.emails.map(({ key, of }) => [key, of])).toEqual([
+    expect(owes!.emails.map(({ key, record_id }) => [key, record_id])).toEqual([
       ["refund:ref_1", "pay_1"],
       ["refund:ref_3", "pay_1"],
     ])

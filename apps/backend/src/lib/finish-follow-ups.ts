@@ -105,7 +105,7 @@ export async function finishFollowUps(container: MedusaContainer): Promise<Follo
 /** Sends one email through its subscriber's function, which reports a failure. */
 function send(
   container: MedusaContainer,
-  { email, key, of }: OwedEmail,
+  { email, key, record_id }: OwedEmail,
   orderId: string | null
 ): Promise<FollowUpTry> {
   const run = { only: key, ...(orderId && { orderId }) }
@@ -113,15 +113,16 @@ function send(
     switch (email) {
       case "order-confirmed":
       case "owner-new-order":
-        return notifyOrderPlaced(container, of, run)
+        return notifyOrderPlaced(container, record_id, run)
       case "order-shipped":
-        return notifyOrderShipped(container, of, run)
+        return notifyOrderShipped(container, record_id, run)
       case "order-cancelled":
-        return notifyOrderCancelled(container, of)
+        return notifyOrderCancelled(container, record_id)
       case "refund-initiated":
-        return notifyRefunds(container, of, run)
+        // The payment's, of whose refunds the key names one.
+        return notifyRefunds(container, record_id, run)
       case "payment-refunded-unavailable":
-        return notifyLateRefund(container, of)
+        return notifyLateRefund(container, record_id)
     }
   }
   return tried(key, sent())

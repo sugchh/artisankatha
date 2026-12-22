@@ -109,8 +109,11 @@ export type OwedEmail = Readonly<{
   email: FollowUpEmail
   /** Its key, which says which email it is. */
   key: string
-  /** What its function takes: the order's id, the fulfilment's, the refund's payment's or the attempt's. */
-  of: string
+  /**
+   * The record its function reads: the order, the fulfilment, the payment attempt, or, for a
+   * refund's email, the payment it is a refund of.
+   */
+  record_id: string
 }>
 
 /** What is read before the rest, which it says to read. */
@@ -187,7 +190,7 @@ export function followUpsOwed(rows: FollowUpRows, now: Date): Owed[] {
       {
         attempt_id,
         order_id,
-        emails: owed.map(({ email, key, of }) => ({ email, key, of })),
+        emails: owed.map(({ email, key, record_id }) => ({ email, key, record_id })),
         cash: unpaid,
         tax: untaxed,
         half_made: report && { kind: report.kind, attempt_order: report.attempt_order },
@@ -243,7 +246,7 @@ function expectedBy(
     const attempt_id = readOrderMeta(order.metadata)?.attempt_id
     if (!attempt_id) return []
     const attempt = attempts.find(({ id }) => id === attempt_id)
-    const of = {
+    const whose = {
       attempt_id,
       order_id: order.id,
       since: order.created_at,
@@ -253,13 +256,13 @@ function expectedBy(
     if (half) {
       // The operator's repair of a leftover copy is to cancel it.
       const told = order.status !== "canceled" && late(half)
-      return [{ ...NOTHING, ...of, half_made: told ? half : null }]
+      return [{ ...NOTHING, ...whose, half_made: told ? half : null }]
     }
     const documents = taxes.find(({ order_id }) => order_id === order.id)
     return [
       {
         ...NOTHING,
-        ...of,
+        ...whose,
         emails: emailsOfOrder(order, alerts).filter(late),
         cash: cashOfOrder(order).find(late) ?? null,
         tax: documents ? correctionsMissing(documents).filter(late) : [],
@@ -343,9 +346,9 @@ function refundEmail({ id, status, refund_taken_at }: FollowUpAttempt): Expected
   return [expected("payment-refunded-unavailable", id, refund_taken_at)]
 }
 
-/** One email about the record its key names, whose function takes that record's id or another's. */
-function expected(email: FollowUpEmail, id: string, since: Instant, of = id): Expected {
-  return { email, key: emailKey(email, id), of, since }
+/** One email about the record its key names, whose function reads that record or another. */
+function expected(email: FollowUpEmail, id: string, since: Instant, record_id = id): Expected {
+  return { email, key: emailKey(email, id), record_id, since }
 }
 
 /** Whether an email can go to a customer: an account's, never a guest's record. */
