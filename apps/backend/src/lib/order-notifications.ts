@@ -34,7 +34,10 @@ import type { Run } from "./tries"
 // cancel raises no refund event of its own, and a cancelled order's refunds are the cancelled
 // email's to tell.
 //
-// The follow-up job calls the same functions for the one email it found owed (ADR 0168).
+// The follow-up job calls the same functions for the one email it found owed (ADR 0168). Its rule
+// leaves out an order that a function here would send nothing for (follow-ups.ts), so a check that
+// changes here changes there too: the job would otherwise ask for that email at every run, and log a
+// warning each time.
 
 /** What a run of a function here may ask for: an event asks for every email, the job for one. */
 export type EmailRun = Run &

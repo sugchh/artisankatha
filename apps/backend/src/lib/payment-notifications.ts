@@ -17,6 +17,9 @@ import type { Run } from "./tries"
 // settle wrote on the attempt: a bag that changed while the shopper paid (`attempt_superseded`), or
 // pieces that had gone by the time the payment came (any other). The amount is the attempt's, and
 // the pieces are the ones it held.
+//
+// The follow-up job calls it too (ADR 0168), and its rule leaves out a cart with no account as this
+// does (follow-ups.ts): a check that changes here changes there.
 
 /** Sends the refund email for an attempt. An attempt, or an account, that has gone sends nothing. */
 export async function notifyLateRefund(

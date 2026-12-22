@@ -92,7 +92,7 @@ type Work = Readonly<{ name: string; ids: Readonly<Record<string, string>> }>
  */
 class UnderWay extends Error {
   constructor({ name, ids }: Work) {
-    const facts = Object.entries(ids).map(([of, id]) => `${of}=${id}`)
+    const facts = Object.entries(ids).map((named) => named.join("="))
     super([`${name} under way in another run`, ...facts].join(" "))
     this.name = "UnderWay"
   }

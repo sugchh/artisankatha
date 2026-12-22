@@ -5,7 +5,7 @@ import type { PaymentAttemptRow } from "../modules/checkout/attempt"
 import { correctionsMissing, type OrderTaxes } from "../modules/invoicing/corrections"
 import { cashNotRecorded, type CashOrder, type CashPayment } from "./cash-owed"
 import { emailKey, type FollowUpEmail } from "./email-keys"
-import { paymentRows } from "./order-view"
+import { hasAccount, paymentRows } from "./order-view"
 import type { EmailRow } from "./send-email"
 
 // The rule of the follow-up job (ADR 0164, ADR 0168): what the orders of the last 3 days are still
@@ -23,7 +23,9 @@ import type { EmailRow } from "./send-email"
 // would be tried and reported at every run.
 //
 // An order that owes no email is never tried, since its function would log a warning each time:
-// notifications off, no account, or a parcel with no tracking page.
+// notifications off, no account, or a parcel with no tracking page. The emails' functions check the
+// same things for themselves (order-notifications.ts, payment-notifications.ts), so a check that
+// changes in one place changes in both.
 //
 // A credit note or a cancelled invoice that is missing, and a delivered order's cash that nothing
 // records as paid, keep no row that tells "never announced" from "being tried again", so both wait
@@ -349,9 +351,4 @@ function refundEmail({ id, status, refund_taken_at }: FollowUpAttempt): Expected
 /** One email about the record its key names, whose function reads that record or another. */
 function expected(email: FollowUpEmail, id: string, since: Instant, record_id = id): Expected {
   return { email, key: emailKey(email, id), record_id, since }
-}
-
-/** Whether an email can go to a customer: an account's, never a guest's record. */
-function hasAccount(customer: Customer | undefined): boolean {
-  return Boolean(customer?.has_account && customer.email)
 }
