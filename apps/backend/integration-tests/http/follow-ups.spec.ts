@@ -14,9 +14,12 @@ import { FOLLOW_UP_LOCK_KEY, runFollowUpJob } from "../../src/lib/finish-follow-
 import { CHECKOUT_MODULE } from "../../src/modules/checkout"
 import { CHECKOUT_EVENTS } from "../../src/modules/checkout/attempt"
 import type CheckoutModuleService from "../../src/modules/checkout/service"
+import { INVOICING_MODULE } from "../../src/modules/invoicing"
+import type InvoicingModuleService from "../../src/modules/invoicing/service"
 import { LOGISTICS_MODULE } from "../../src/modules/logistics"
 import type LogisticsModuleService from "../../src/modules/logistics/service"
 import { setupStore } from "../../src/scripts/setup-store"
+import { issueInvoiceWorkflow } from "../../src/workflows/invoicing/issue-invoice"
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
 import { eventsHaveRun, loseEvents } from "../helpers/events"
@@ -56,6 +59,7 @@ medusaIntegrationTestRunner({
       let admin: { headers: Record<string, string> }
       let placer: OrderPlacer
       let piece: CreatedPiece
+      let warehouse: string
       let restoreClock: () => void = () => {}
       let offset = 0
       let sentry: ReturnType<typeof recordSentry>
@@ -176,11 +180,7 @@ medusaIntegrationTestRunner({
 
       /** Admin's Mark as delivered on a parcel. */
       const markDelivered = (orderId: string, fulfilment: string) =>
-        api.post(
-          `/admin/orders/${orderId}/fulfillments/${fulfilment}/mark-as-delivered`,
-          {},
-          admin
-        )
+        api.post(`/admin/orders/${orderId}/fulfillments/${fulfilment}/mark-as-delivered`, {}, admin)
 
       /** A cash order whose delivery nothing announced, so its cash was never recorded. */
       async function deliveredUnannounced() {
@@ -193,6 +193,41 @@ medusaIntegrationTestRunner({
         expect(await recordedCaptures(container, order)).toEqual([])
         return { order, fulfilment }
       }
+      /** An order's tax documents: each one's kind, its status, what it answers and its total. */
+      const documentsOf = async (order_id: string) =>
+        (
+          await container
+            .resolve<InvoicingModuleService>(INVOICING_MODULE)
+            .listTaxDocuments({ order_id }, { order: { issued_at: "ASC" } })
+        ).map(({ kind, status, refund_ref, totals }) => ({
+          ...{ kind, status, refund_ref },
+          total: totals?.total_paise,
+        }))
+      const invoiced = (order_id: string) =>
+        issueInvoiceWorkflow(container).run({ input: { order_id } })
+
+      /** Two pieces of a cash order requested back in Admin, and one of them received: the return. */
+      async function returnedInPart(orderId: string): Promise<string> {
+        const { data } = await api.get(`/admin/orders/${orderId}?fields=items.id`, admin)
+        const items = (quantity: number) => ({
+          items: [{ id: data.order.items[0].id, quantity }],
+        })
+        const created = await api.post(
+          "/admin/returns",
+          { order_id: orderId, location_id: warehouse },
+          admin
+        )
+        const path = `/admin/returns/${created.data.return.id}`
+        await api.post(`${path}/request-items`, items(2), admin)
+        await api.post(`${path}/request`, {}, admin)
+        await api.post(`${path}/receive`, {}, admin)
+        await api.post(`${path}/receive-items`, items(1), admin)
+        const { data: received } = await api.post(`${path}/receive/confirm`, {}, admin)
+        expect(received.return).toMatchObject({ status: "partially_received", received_at: null })
+        return created.data.return.id
+      }
+
+      const taxOf = (...orders: string[]) => orders.map((order) => `tax:${order}`)
       const cashOf = (...orders: string[]) => orders.map((order) => `cash:${order}`)
 
       /** Admin's Refund on an online order's payment: the refund's id. */
@@ -236,7 +271,9 @@ medusaIntegrationTestRunner({
           .resolve(ContainerRegistrationKeys.QUERY)
           .graph({ entity: "region", fields: ["id"] })
         placer = orderPlacer({ api, headers: storefront, regionId: regions[0]!.id, razorpay })
-        piece = await createPiece(container, await catalogFixture(container), {
+        const fixture = await catalogFixture(container)
+        warehouse = fixture.warehouse_id
+        piece = await createPiece(container, fixture, {
           handle: "follow-ups",
           title: "Kantha Stole",
           sku: "KANTHA-STO-001",
@@ -532,6 +569,52 @@ medusaIntegrationTestRunner({
         for (const { order } of [unannounced, halfMade]) {
           expect(await recordedCaptures(container, order)).toEqual([1598])
         }
+
+        advance(HOUR)
+        expect(await run()).toEqual([])
+      })
+
+      it("issues the credit note of a refund and of a return received in part, and cancels a cancelled order's invoice, 3 hours on and once each, when no event did", async () => {
+        const { order_id: online } = await placer.placedPrepaid([{ piece }], KOLKATA, await owner())
+        const cancelled = await ordered()
+        const inPart = await placer.placedCod([{ piece, quantity: 2 }], KOLKATA, await owner())
+        await Promise.all([invoiced(online), invoiced(cancelled)])
+        const { awb } = await booked(inPart)
+        await scanned(awb, "PICKED UP")
+        const events = [
+          PaymentEvents.REFUNDED,
+          OrderWorkflowEvents.CANCELED,
+          OrderWorkflowEvents.RETURN_RECEIVED,
+        ]
+        const [refund, back] = await losing(events, async () => {
+          const made = await refunded(online, 100)
+          await api.post(`/admin/orders/${cancelled}/cancel`, {}, admin)
+          return [made, await returnedInPart(inPart)] as const
+        })
+        const issued = { kind: "invoice", status: "issued", refund_ref: null }
+        const before = await Promise.all([online, cancelled, inPart].map(documentsOf))
+        expect(before).toEqual([
+          [{ ...issued, total: 159_800 }],
+          [{ ...issued, total: 159_800 }],
+          // Two pieces at ₹1,499, whose delivery is free.
+          [{ ...issued, total: 299_800 }],
+        ])
+
+        // The emails of the same lost events come first.
+        advance(3 * HOUR - MINUTE)
+        expect(await run()).toEqual(done(`refund:${refund}`, `cancelled:${cancelled}`))
+        advance(2 * MINUTE)
+        expect(await run()).toEqual(done(...taxOf(online, cancelled, inPart)))
+        const note = { kind: "credit_note", status: "issued" }
+        expect(await documentsOf(online)).toEqual([
+          ...before[0]!,
+          { ...note, refund_ref: refund, total: 10_000 },
+        ])
+        expect(await documentsOf(cancelled)).toEqual([{ ...before[1]![0]!, status: "cancelled" }])
+        expect(await documentsOf(inPart)).toEqual([
+          ...before[2]!,
+          { ...note, refund_ref: back, total: 149_900 },
+        ])
 
         advance(HOUR)
         expect(await run()).toEqual([])

@@ -14,6 +14,7 @@ import {
   halfMadeIn,
   type FollowUpOrder,
   type FollowUpRows,
+  type Owed,
   type OwedEmail,
 } from "./follow-ups"
 import { readHalfMadeReports, reportHalfMade } from "./half-made-reports"
@@ -27,6 +28,7 @@ import {
 import { notifyLateRefund } from "./payment-notifications"
 import { reportFailure } from "./report"
 import { isEmailUnderWay, readEmailRows } from "./send-email"
+import { correctEveryTaxDocument, readOrderTaxes } from "./tax-corrections"
 
 // The follow-up job (ADR 0164, ADR 0167): every five minutes it sends the emails that the orders of
 // the last 3 days are still owed, whether their event was lost or its tries ran out. It reads what
@@ -73,16 +75,18 @@ export async function finishFollowUps(container: MedusaContainer): Promise<Follo
     )
     tries.push({ key: `half-made:${order_id}`, outcome: "reported" })
   }
-  for (const { attempt_id, order_id, emails, cash } of owed) {
-    if (emails.length === 0 && !cash) continue
+  for (const one of owed) {
+    const { attempt_id, order_id, emails } = one
+    if (emails.length === 0 && !one.cash && !one.tax) continue
     if (now().getTime() - at.getTime() > NEXT_ORDER_WITHIN_MS) {
       logger.info("finish-follow-ups stopped at its time: the next run goes on")
       break
     }
-    const outcomes = await Promise.all([
-      ...emails.map((email) => send(container, email, order_id)),
-      ...(cash ? [tried(`cash:${order_id}`, captureDeliveredCash(container, cash))] : []),
+    const [sent, corrected] = await Promise.all([
+      Promise.all(emails.map((email) => send(container, email, order_id))),
+      recordAndCorrect(container, one),
     ])
+    const outcomes = [...sent, ...corrected]
     tries.push(...outcomes)
     if (outcomes.some(({ outcome }) => outcome === "failed")) {
       await container
@@ -121,6 +125,21 @@ function send(
   return tried(key, sent())
 }
 
+/**
+ * Records an order's cash as paid, then issues what its tax documents lack. The cash is first, since
+ * what a return asks of the documents depends on whether the order was paid.
+ */
+async function recordAndCorrect(
+  container: MedusaContainer,
+  { order_id, cash, tax }: Owed
+): Promise<FollowUpTry[]> {
+  if (!order_id) return []
+  const tries: FollowUpTry[] = []
+  if (cash) tries.push(await tried(`cash:${order_id}`, captureDeliveredCash(container, cash)))
+  if (tax) tries.push(await tried(`tax:${order_id}`, correctEveryTaxDocument(container, order_id)))
+  return tries
+}
+
 /** How one thing went. Its function has reported a failure. */
 function tried(key: string, job: Promise<unknown>): Promise<FollowUpTry> {
   return job.then(
@@ -140,7 +159,7 @@ async function readOwed(container: MedusaContainer, at: Date) {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const recent = { $gte: new Date(at.getTime() - LOOK_BACK_MS) }
 
-  const [{ data: refunds }, { data: parcels }] = await Promise.all([
+  const [{ data: refunds }, { data: parcels }, { data: returns }] = await Promise.all([
     query.graph({
       entity: "refund",
       fields: ["payment.payment_collection.order.id"],
@@ -151,11 +170,22 @@ async function readOwed(container: MedusaContainer, at: Date) {
       fields: ["order.id"],
       filters: { $or: [{ shipped_at: recent }, { delivered_at: recent }] },
     }),
+    // One received in part has no `received_at`: its last change stands in, as lib/tax-corrections.ts
+    // reads it.
+    query.graph({
+      entity: "return",
+      fields: ["order_id"],
+      filters: {
+        $or: [{ received_at: recent }, { status: "partially_received", updated_at: recent }],
+      },
+    }),
   ])
-  const touched = [
+  const known = (ids: readonly (string | null | undefined)[]) => ids.flatMap((id) => id ?? [])
+  const refundedOrReturned = known([
     ...refunds.map((refund) => refund.payment?.payment_collection?.order?.id),
-    ...parcels.map((parcel) => parcel.order?.id),
-  ].flatMap((id) => (id ? [id] : []))
+    ...returns.map((received) => received.order_id),
+  ])
+  const touched = [...refundedOrReturned, ...known(parcels.map((parcel) => parcel.order?.id))]
   const { data } = await query.graph({
     entity: "order",
     fields: [
@@ -192,9 +222,11 @@ async function readOwed(container: MedusaContainer, at: Date) {
   // Typed by hand, so the code reads the same with or without Medusa's generated types.
   const orders = data as unknown as FollowUpOrder[]
 
-  const attempts = await container
-    .resolve<CheckoutModuleService>(CHECKOUT_MODULE)
-    .listPaymentAttempts(
+  const cancelled = orders.filter(
+    ({ canceled_at }) => canceled_at && new Date(canceled_at) >= recent.$gte
+  )
+  const [attempts, taxes] = await Promise.all([
+    container.resolve<CheckoutModuleService>(CHECKOUT_MODULE).listPaymentAttempts(
       {
         $or: [
           { id: orders.flatMap(({ metadata }) => readOrderMeta(metadata)?.attempt_id ?? []) },
@@ -204,7 +236,11 @@ async function readOwed(container: MedusaContainer, at: Date) {
       {
         select: ["id", "cart_id", "status", "order_id", "refund_taken_at", "follow_up_failed_at"],
       }
-    )
+    ),
+    readOrderTaxes(container, [
+      ...new Set([...refundedOrReturned, ...cancelled.map(({ id }) => id)]),
+    ]),
+  ])
   const refundedCarts = attempts.flatMap((one) => (one.refund_taken_at ? [one.cart_id] : []))
   const { data: carts } =
     refundedCarts.length === 0
@@ -219,6 +255,7 @@ async function readOwed(container: MedusaContainer, at: Date) {
     orders,
     attempts,
     carts,
+    taxes,
     alerts: config.orderAlertEmail !== undefined,
   }
   const keys = emailKeysOf(rows, at)

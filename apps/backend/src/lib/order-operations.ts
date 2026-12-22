@@ -93,7 +93,7 @@ export async function readOrderOperations(
       filters: { order_id: orderId },
     }),
     readOrderInvoices(invoicing, [orderId]),
-    readOrderCreditNotes(invoicing, orderId),
+    readOrderCreditNotes(invoicing, [orderId]),
   ])
   const order = orders[0] as OrderRow | undefined
   if (!order) return null

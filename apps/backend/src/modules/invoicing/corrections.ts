@@ -1,6 +1,12 @@
 import { istMonth, type CreditNoteReason, type Paise } from "@artisankatha/shared"
 
-import type { CreditRequest, ReturnedPieces } from "./credit-note"
+import {
+  creditNoteSnapshot,
+  type CreditRequest,
+  type CreditedInvoice,
+  type ReturnedPieces,
+} from "./credit-note"
+import type { EarlierCreditNote } from "./document"
 
 // The one rule for an order's GST corrections (ADR 0144), which the invoice-credit-note subscriber
 // applies to Medusa's `order.canceled`, `payment.refunded` and `order.return_received`:
@@ -120,6 +126,63 @@ export function taxCorrections(facts: TaxFacts, trigger: TaxTrigger): TaxCorrect
         },
       ]
     }
+  }
+}
+
+/** Every event an order can have had: its cancellation, its refunds and each received return. */
+export function taxTriggers(facts: TaxFacts): TaxTrigger[] {
+  return [
+    ...(facts.canceled_at ? [{ event: "canceled" } as const] : []),
+    { event: "refunded" },
+    ...facts.returns.map(({ id }) => ({ event: "return_received", return_id: id }) as const),
+  ]
+}
+
+/** An order's facts, with what its documents hold. */
+export type OrderTaxes = TaxFacts &
+  Readonly<{
+    /** The issued invoice and what its credit notes took back; null when either can't be read. */
+    credited: Readonly<{
+      invoice: CreditedInvoice
+      earlier: readonly EarlierCreditNote[]
+    }> | null
+  }>
+
+/**
+ * The corrections an order's documents still lack, each by the instant of the refund, the return or
+ * the cancellation that asks for it. The follow-up job reads from it what no event has done (ADR
+ * 0167).
+ */
+export function correctionsMissing(order: OrderTaxes): Readonly<{ since: Date }>[] {
+  const happened = new Map([
+    ...(order.canceled_at ? [[order.order_id, order.canceled_at] as const] : []),
+    ...order.refunds.map(({ id, created_at }) => [id, created_at] as const),
+    ...order.returns.map(({ id, received_at }) => [id, received_at] as const),
+  ])
+  return taxTriggers(order)
+    .flatMap((trigger) => taxCorrections(order, trigger))
+    .filter((correction) => correction.kind === "cancel_invoice" || !nothingLeft(order, correction))
+    .flatMap((correction) => {
+      const ref = correction.kind === "cancel_invoice" ? order.order_id : correction.ref
+      const since = happened.get(ref)
+      return since ? [{ since }] : []
+    })
+}
+
+/**
+ * Whether a credit note would have nothing to take back, as for an order refunded in full and then
+ * cancelled, so none is ever issued. One the invoice hasn't enough left for, or whose documents
+ * can't be read, is still asked for: it fails, and its report says why.
+ */
+function nothingLeft(
+  { credited }: OrderTaxes,
+  { request }: Readonly<{ request: CreditRequest }>
+): boolean {
+  if (!credited) return false
+  try {
+    return creditNoteSnapshot(credited.invoice, credited.earlier, request) === null
+  } catch {
+    return false
   }
 }
 

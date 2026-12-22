@@ -1,3 +1,6 @@
+import { rateBpFromPercent, type Paise } from "@artisankatha/shared"
+
+import type { OrderTaxes } from "../../modules/invoicing/corrections"
 import {
   followUpsOwed,
   type FollowUpAttempt,
@@ -47,6 +50,7 @@ const rows = (order: FollowUpOrder, changes: Partial<FollowUpRows> = {}): Follow
   orders: [order],
   attempts: [converted()],
   carts: [],
+  taxes: [],
   emails: [],
   reports: [],
   alerts: true,
@@ -278,6 +282,116 @@ describe("the cash of a delivered order", () => {
   })
 })
 
+describe("the credit notes and the cancelled invoice of an order", () => {
+  const paise = (rupees: number) => (rupees * 100) as Paise
+  /** What a line of this much charges at 5% within the state. */
+  const line = (rupees: number) => {
+    const tax = paise(rupees * 0.025)
+    return {
+      hsn: "5208",
+      quantity: 1,
+      rate_bp: rateBpFromPercent(5),
+      line_total_paise: paise(rupees * 1.05),
+      taxable_paise: paise(rupees),
+      cgst_paise: tax,
+      sgst_paise: tax,
+      igst_paise: paise(0),
+    }
+  }
+  const piece = {
+    ...line(1000),
+    ...{ item_id: "ordli_1", description: "Kantha Stole", included: [], sku: "KANTHA-STO-001" },
+    ...{ generic_name: "Stole", net_quantity: "1 N", mrp_paise: paise(1050) },
+  }
+  const invoice = { supply_type: "intra_state" as const, lines: [piece], shipping: null }
+  const refund = (id: string, age: number, rupees = 105) => ({
+    id,
+    amount_paise: paise(rupees),
+    created_at: ago(age),
+  })
+  /** A paid order whose invoice went out 9 days ago, as its tax documents read. */
+  const taxes = (changes: Partial<OrderTaxes>): OrderTaxes => ({
+    order_id: "order_1",
+    canceled_at: null,
+    shipped: true,
+    invoice: { status: "issued", issued_at: ago(9 * DAY) },
+    captured: true,
+    refunds: [],
+    returns: [],
+    answered: [],
+    credited: { invoice, earlier: [] },
+    ...changes,
+  })
+  /** Whether that order, placed 9 days ago, is owed a correction. */
+  const owes = (changes: Partial<OrderTaxes>, given: Partial<FollowUpRows> = {}) =>
+    followUpsOwed(rows(placed(9 * DAY), { taxes: [taxes(changes)], ...given }), now).some(
+      ({ tax }) => tax
+    )
+
+  it("are owed from 3 hours after a refund that has no note, once the event's own tries are over, for 3 days", () => {
+    expect(owes({ refunds: [refund("ref_1", 3 * HOUR - 1)] })).toBe(false)
+    expect(owes({ refunds: [refund("ref_1", 3 * HOUR)] })).toBe(true)
+    expect(owes({ refunds: [refund("ref_1", 3 * DAY)] })).toBe(true)
+    expect(owes({ refunds: [refund("ref_1", 3 * DAY + 1)] })).toBe(false)
+    expect(owes({ refunds: [refund("ref_1", DAY)], answered: ["ref_1"] })).toBe(false)
+    expect(owes({ refunds: [refund("ref_1", DAY)], invoice: null, credited: null })).toBe(false)
+  })
+
+  it("are owed for a cancellation, and for a return of a cash order nobody paid for", () => {
+    const cancelled = { canceled_at: ago(DAY), shipped: false }
+    expect(owes(cancelled)).toBe(true)
+    expect(owes({ ...cancelled, canceled_at: ago(3 * HOUR - 1) })).toBe(false)
+    expect(owes({ ...cancelled, answered: ["order_1"] })).toBe(false)
+    const cancelledInvoice = { status: "cancelled" as const, issued_at: ago(9 * DAY) }
+    expect(owes({ ...cancelled, invoice: cancelledInvoice })).toBe(false)
+
+    const back = (age: number) => [
+      {
+        id: "ret_1",
+        received_at: ago(age),
+        items: [{ item_id: "ordli_1", quantity: 1, reason: null }],
+      },
+    ]
+    expect(owes({ captured: false, returns: back(DAY) })).toBe(true)
+    expect(owes({ captured: false, returns: back(3 * HOUR - 1) })).toBe(false)
+    expect(owes({ captured: false, returns: back(DAY), answered: ["ret_1"] })).toBe(false)
+    // A paid order's return waits for its refund.
+    expect(owes({ returns: back(DAY) })).toBe(false)
+  })
+
+  it("wait for the time of what lacks one, not for another refund's", () => {
+    const old = refund("ref_1", 5 * HOUR)
+    expect(owes({ refunds: [old, refund("ref_2", HOUR)], answered: ["ref_1"] })).toBe(false)
+    expect(owes({ refunds: [old, refund("ref_2", 3 * HOUR)], answered: ["ref_1"] })).toBe(true)
+  })
+
+  it("are none when the invoice has nothing left to take back, and still owed when a refund is of more than it has left", () => {
+    const whole = { invoice, earlier: [{ lines: [piece], shipping: null }] }
+    const refunded = { refunds: [refund("ref_1", 2 * DAY, 1050)], answered: ["ref_1"] }
+    // Refunded in full, then cancelled.
+    const cancelled = { canceled_at: ago(DAY), shipped: false }
+    expect(owes({ ...refunded, ...cancelled, credited: whole })).toBe(false)
+    expect(owes({ ...refunded, ...cancelled })).toBe(true)
+    // The correction refuses it, and its report tells the operator so.
+    const more = [...refunded.refunds, refund("ref_2", DAY)]
+    expect(owes({ ...refunded, refunds: more, credited: whole })).toBe(true)
+    // So does a note that can't be read.
+    expect(owes({ ...refunded, ...cancelled, credited: null })).toBe(true)
+  })
+
+  it("are tried once an hour while they keep failing, and never for a half-made order", () => {
+    const refunds = [refund("ref_1", DAY)]
+    const failed = (failedAgo: number) => ({
+      attempts: [converted({ follow_up_failed_at: ago(failedAgo) })],
+    })
+    expect(owes({ refunds }, failed(HOUR - 1))).toBe(false)
+    expect(owes({ refunds }, failed(HOUR))).toBe(true)
+    expect(owes({ refunds }, { attempts: [converted({ order_id: "order_2" })] })).toBe(false)
+    const unpaid = placed(9 * DAY, { payment_collections: [] })
+    expect(owes({ refunds }, { orders: [unpaid] })).toBe(false)
+  })
+})
+
 describe("a half-made order", () => {
   const unpaid = (age: number, changes: Partial<FollowUpOrder> = {}) =>
     rows(placed(age, { payment_collections: [{ payments: [] }], ...changes }))
@@ -362,6 +476,7 @@ describe("what a payment that couldn't become an order is still owed", () => {
       orders: [],
       attempts: [attempt(changes)],
       carts: [holder],
+      taxes: [],
       emails: [],
       reports: [],
       alerts: true,

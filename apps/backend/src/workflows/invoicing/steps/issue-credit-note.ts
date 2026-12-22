@@ -50,7 +50,7 @@ export const issueCreditNoteStep = createStep(
           )
         }
         const printable = printableInvoice(invoice)
-        const earlier = await readOrderCreditNotes(invoicing, order_id)
+        const earlier = await readOrderCreditNotes(invoicing, [order_id])
         const snapshot = creditNoteSnapshot(printable, earlier.map(earlierCreditNote), request)
         if (!snapshot) return { note: null, issued: false }
         const note = await invoicing.createTaxDocuments({

@@ -2,6 +2,7 @@ import { readOrderMeta } from "@artisankatha/shared"
 import { RefundStatus } from "@medusajs/framework/utils"
 
 import type { PaymentAttemptRow } from "../modules/checkout/attempt"
+import { correctionsMissing, type OrderTaxes } from "../modules/invoicing/corrections"
 import { cashNotRecorded, type CashOrder } from "./cash-owed"
 import { emailKey, type FollowUpEmail } from "./email-keys"
 import { paymentRows } from "./order-view"
@@ -87,6 +88,8 @@ export type FollowUpRows = Readonly<{
   attempts: readonly FollowUpAttempt[]
   /** The carts of the attempts whose refund Razorpay took. */
   carts: readonly Readonly<{ id: string; customer?: Customer }>[]
+  /** The tax documents of the orders that were cancelled, refunded or returned. */
+  taxes: readonly OrderTaxes[]
   /** Medusa's rows for these emails (`emailKeysOf`). */
   emails: readonly EmailRow[]
   /** When the job last reported each half-made order (`halfMadeIn`). */
@@ -126,6 +129,8 @@ export type Owed = Readonly<{
   emails: readonly OwedEmail[]
   /** The delivered fulfilment whose cash isn't recorded as paid. */
   cash: string | null
+  /** Whether it lacks a credit note, or still has an invoice that its cancellation cancels. */
+  tax: boolean
   /** What to tell the operator of a half-made order, which is owed nothing else. */
   half_made: HalfMade | null
 }>
@@ -139,8 +144,12 @@ type ExpectedOf = Readonly<{
   failed_at: Instant | null
   emails: readonly Expected[]
   cash: Readonly<{ fulfilment: string; since: Instant }> | null
+  /** The refunds, the returns and the cancellation that its tax documents don't answer yet. */
+  tax: readonly Readonly<{ since: Instant }>[]
   half_made: (HalfMade & Readonly<{ since: Instant }>) | null
 }>
+
+const NOTHING = { emails: [], cash: null, tax: [], half_made: null } as const
 
 const time = (at: Instant) => new Date(at).getTime()
 
@@ -149,23 +158,25 @@ export function followUpsOwed(rows: FollowUpRows, now: Date): Owed[] {
   const statuses = new Map(rows.emails.map((row) => [row.idempotency_key, row.status]))
   const reported = new Map(rows.reports.map(({ order_id, at }) => [order_id, at]))
   return expectedBy(rows, now).flatMap((one) => {
-    const { attempt_id, order_id, failed_at, emails, cash, half_made } = one
+    const { attempt_id, order_id, failed_at, emails, cash, tax, half_made } = one
     const owed = emails.filter(({ key, since }) => {
       const status = statuses.get(key)
       const late = status === "failure" ? FAILED_LATE_MS : LATE_MS
       return status !== "success" && due(since, late, failed_at, now)
     })
     const unpaid = cash && due(cash.since, FAILED_LATE_MS, failed_at, now) ? cash.fulfilment : null
+    const untaxed = tax.some(({ since }) => due(since, FAILED_LATE_MS, failed_at, now))
     // A report of its own paces it: its attempt may name another order, whose emails wait for theirs.
     const lastReport = order_id ? reported.get(order_id) : undefined
     const report = half_made && due(half_made.since, LATE_MS, lastReport, now) ? half_made : null
-    if (owed.length === 0 && !unpaid && !report) return []
+    if (owed.length === 0 && !unpaid && !untaxed && !report) return []
     return [
       {
         attempt_id,
         order_id,
         emails: owed.map(({ email, key, of }) => ({ email, key, of })),
         cash: unpaid,
+        tax: untaxed,
         half_made: report && { kind: report.kind, attempt_order: report.attempt_order },
       },
     ]
@@ -193,8 +204,12 @@ function due(since: Instant, late: number, triedAt: Instant | null | undefined, 
   return now.getTime() - time(triedAt) >= TRY_AGAIN_MS
 }
 
-/** Every email of the last 3 days that is late by now, sent or not, and every half-made order. */
-function expectedBy({ orders, attempts, carts, alerts }: ReadFirst, now: Date): ExpectedOf[] {
+/** What the last 3 days owe and is 10 minutes late by now: every email, sent or not, the cash and
+ * the corrections that nothing records yet, and every half-made order. */
+function expectedBy(
+  { orders, attempts, carts, taxes, alerts }: ReadFirst,
+  now: Date
+): ExpectedOf[] {
   const late = ({ since }: Readonly<{ since: Instant }>) => {
     const age = now.getTime() - time(since)
     return age >= LATE_MS && age <= LOOK_BACK_MS
@@ -203,27 +218,32 @@ function expectedBy({ orders, attempts, carts, alerts }: ReadFirst, now: Date): 
     const attempt_id = readOrderMeta(order.metadata)?.attempt_id
     if (!attempt_id) return []
     const attempt = attempts.find(({ id }) => id === attempt_id)
+    const of = { attempt_id, order_id: order.id, failed_at: attempt?.follow_up_failed_at ?? null }
     const half = halfMade(order, attempt)
+    if (half) {
+      // The operator's repair of a leftover copy is to cancel it.
+      const told = order.status !== "canceled" && late(half)
+      return [{ ...NOTHING, ...of, half_made: told ? half : null }]
+    }
+    const documents = taxes.find(({ order_id }) => order_id === order.id)
     return [
       {
-        attempt_id,
-        order_id: order.id,
-        failed_at: attempt?.follow_up_failed_at ?? null,
-        emails: half ? [] : emailsOfOrder(order, alerts).filter(late),
-        cash: half ? null : (cashOfOrder(order).find(late) ?? null),
-        half_made: half && order.status !== "canceled" && late(half) ? half : null,
+        ...NOTHING,
+        ...of,
+        emails: emailsOfOrder(order, alerts).filter(late),
+        cash: cashOfOrder(order).find(late) ?? null,
+        tax: documents ? correctionsMissing(documents).filter(late) : [],
       },
     ]
   })
   const byRefund = attempts.map((attempt): ExpectedOf => {
     const cart = carts.find(({ id }) => id === attempt.cart_id)
     return {
+      ...NOTHING,
       attempt_id: attempt.id,
       order_id: null,
       failed_at: attempt.follow_up_failed_at,
       emails: hasAccount(cart?.customer) ? refundEmail(attempt).filter(late) : [],
-      cash: null,
-      half_made: null,
     }
   })
   return [...byOrder, ...byRefund]
