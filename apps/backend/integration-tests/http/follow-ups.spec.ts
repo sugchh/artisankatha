@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises"
 
-import type { INotificationModuleService, MedusaContainer } from "@medusajs/framework/types"
+import type { MedusaContainer } from "@medusajs/framework/types"
 import {
   ContainerRegistrationKeys,
   FulfillmentWorkflowEvents,
@@ -31,7 +31,7 @@ import { orderPlacer, recordedCaptures, shipOrder, type OrderPlacer } from "../h
 import { standInRazorpay } from "../helpers/razorpay"
 import { recordSentry } from "../helpers/sentry"
 import { snapshot } from "../helpers/snapshot"
-import { sentBy } from "../helpers/ses"
+import { SENT, emailsAbout } from "../helpers/ses"
 import { courierScan, standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, shopper } from "../helpers/shopper"
 
@@ -78,25 +78,6 @@ medusaIntegrationTestRunner({
       const done = (...keys: string[]) => tried("done", ...keys)
       const placedKeys = (order: string) => [`order-confirmed:${order}`, `owner-order:${order}`]
 
-      /** Medusa's Notification module, whose type leaves out its own way to update a row. */
-      const notifications = () =>
-        container.resolve(Modules.NOTIFICATION) as INotificationModuleService & {
-          updateNotifications: (row: { id: string; status: string }) => Promise<unknown>
-        }
-
-      /**
-       * The emails about records, by template: how Medusa's row says each went, and how many the
-       * fake SES took.
-       */
-      async function emailsAbout(...ids: string[]) {
-        const rows = await notifications().listNotifications({ resource_id: ids })
-        const emails = rows.map(
-          async ({ id, to, template, status }) =>
-            [template, { status, came: (await sentBy(to, id)).length }] as const
-        )
-        return Object.fromEntries(await Promise.all(emails))
-      }
-      const SENT = { status: "success", came: 1 }
       const BOTH_SENT = { "order-confirmed": SENT, "owner-new-order": SENT }
 
       const owner = (email?: string) => accountHolder(api, storefront, email)
@@ -345,17 +326,17 @@ medusaIntegrationTestRunner({
 
       it("sends an order whose announcement was lost its confirmation and its alert, once each", async () => {
         const order = await unannounced()
-        expect(await emailsAbout(order)).toEqual({})
+        expect(await emailsAbout(container, order)).toEqual({})
         advance(9 * MINUTE)
         expect(await run()).toEqual([])
 
         advance(2 * MINUTE)
         expect(await run()).toEqual(done(...placedKeys(order)))
-        expect(await emailsAbout(order)).toEqual(BOTH_SENT)
+        expect(await emailsAbout(container, order)).toEqual(BOTH_SENT)
 
         advance(5 * MINUTE)
         expect(await run()).toEqual([])
-        expect(await emailsAbout(order)).toEqual(BOTH_SENT)
+        expect(await emailsAbout(container, order)).toEqual(BOTH_SENT)
       })
 
       it("leaves the run to the one holding its lock", async () => {
@@ -393,7 +374,9 @@ medusaIntegrationTestRunner({
 
         advance(11 * MINUTE)
         expect(await run()).toEqual(done(`shipped:${scannedParcel.fulfilment}`))
-        expect(await emailsAbout(scannedParcel.fulfilment, handedOver.fulfilment)).toEqual({
+        expect(
+          await emailsAbout(container, scannedParcel.fulfilment, handedOver.fulfilment)
+        ).toEqual({
           "order-shipped": SENT,
         })
       })
@@ -408,7 +391,7 @@ medusaIntegrationTestRunner({
 
         advance(11 * MINUTE)
         expect(await run()).toEqual(done(`cancelled:${order}`))
-        expect(await emailsAbout(order)).toEqual({ "order-cancelled": SENT })
+        expect(await emailsAbout(container, order)).toEqual({ "order-cancelled": SENT })
       })
 
       it("sends the email of the one refund whose email never went", async () => {
@@ -416,12 +399,12 @@ medusaIntegrationTestRunner({
         const told = await refunded(order_id, 100)
         await eventsHaveRun()
         const untold = await losing([PaymentEvents.REFUNDED], () => refunded(order_id, 200))
-        expect(await emailsAbout(untold)).toEqual({})
+        expect(await emailsAbout(container, untold)).toEqual({})
 
         advance(11 * MINUTE)
         expect(await run()).toEqual(done(`refund:${untold}`))
-        expect(await emailsAbout(untold)).toEqual({ "refund-initiated": SENT })
-        expect(await emailsAbout(told)).toEqual({ "refund-initiated": SENT })
+        expect(await emailsAbout(container, untold)).toEqual({ "refund-initiated": SENT })
+        expect(await emailsAbout(container, told)).toEqual({ "refund-initiated": SENT })
       })
 
       it("sends the email about a payment that couldn't become an order, 3 days back from its refund, and none for a refund from before the store kept its time", async () => {
@@ -434,7 +417,9 @@ medusaIntegrationTestRunner({
 
         advance(2 * DAY)
         expect(await run()).toEqual(done(`payment-refunded-unavailable:${attempt}`))
-        expect(await emailsAbout(attempt, older)).toEqual({ "payment-refunded-unavailable": SENT })
+        expect(await emailsAbout(container, attempt, older)).toEqual({
+          "payment-refunded-unavailable": SENT,
+        })
       })
 
       it("reports an email that fails with its order, sends the others, and tries it again 3 hours after the order, then once an hour", async () => {
@@ -469,7 +454,7 @@ medusaIntegrationTestRunner({
         expect(await run()).toEqual([])
         advance(5 * MINUTE)
         expect(await run()).toEqual(done(confirmation!))
-        expect(await emailsAbout(refused)).toEqual(BOTH_SENT)
+        expect(await emailsAbout(container, refused)).toEqual(BOTH_SENT)
       })
 
       it("tries an order that can't be read once an hour, though no email of it has a row, and names it each time", async () => {
@@ -483,7 +468,7 @@ medusaIntegrationTestRunner({
 
         advance(40 * MINUTE)
         expect(await run()).toEqual(tried("failed", ...placedKeys(order)))
-        expect(await emailsAbout(order)).toEqual({})
+        expect(await emailsAbout(container, order)).toEqual({})
         expect(lines().sort()).toEqual([
           `email_not_sent template=order-confirmed ${why}`,
           `email_not_sent template=owner-new-order ${why}`,
@@ -509,7 +494,7 @@ medusaIntegrationTestRunner({
 
         advance(5 * MINUTE)
         expect(await run()).toEqual(done(confirmation!))
-        expect(await emailsAbout(order)).toEqual(BOTH_SENT)
+        expect(await emailsAbout(container, order)).toEqual(BOTH_SENT)
       })
 
       it("follows no order whose notifications are off, or that its payment attempt doesn't name", async () => {
@@ -521,7 +506,7 @@ medusaIntegrationTestRunner({
         advance(11 * MINUTE)
         // The second reads as a leftover copy, so the operator hears of it, and nobody else does.
         expect(await run()).toEqual(reported(copy))
-        expect(await emailsAbout(quiet, copy)).toEqual({})
+        expect(await emailsAbout(container, quiet, copy)).toEqual({})
         expect([errors.mock.calls, warnings.mock.calls]).toEqual([
           [[expect.stringContaining(`half_made_order order_id=${copy} `)]],
           [],
@@ -552,7 +537,7 @@ medusaIntegrationTestRunner({
         await repaired(order)
         advance(5 * MINUTE)
         expect(await run()).toEqual(done(...placedKeys(order)))
-        expect(await emailsAbout(order)).toEqual(BOTH_SENT)
+        expect(await emailsAbout(container, order)).toEqual(BOTH_SENT)
         advance(HOUR)
         expect(await run()).toEqual([])
       })
@@ -581,7 +566,7 @@ medusaIntegrationTestRunner({
         // The copy's report was 5 minutes ago, and the two share their payment attempt.
         advance(5 * MINUTE)
         expect(await run()).toEqual(done(confirmation!))
-        expect(await emailsAbout(real, copy, byHand)).toEqual(BOTH_SENT)
+        expect(await emailsAbout(container, real, copy, byHand)).toEqual(BOTH_SENT)
 
         await losing([OrderWorkflowEvents.CANCELED], () =>
           api.post(`/admin/orders/${copy}/cancel`, {}, admin)
@@ -859,7 +844,7 @@ medusaIntegrationTestRunner({
 
       it("starts on no other order once it has gone on for 15 seconds, and the next run goes on", async () => {
         const [first, second] = [await unannounced(), await unannounced()]
-        const module = notifications()
+        const module = container.resolve(Modules.NOTIFICATION)
         const send = module.createNotifications.bind(module)
         const slow = jest.spyOn(module, "createNotifications").mockImplementation((async (
           email: never
