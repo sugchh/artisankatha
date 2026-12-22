@@ -103,26 +103,56 @@ medusaIntegrationTestRunner({
       const attemptOf = async (orderId: string) =>
         (await checkout.listPaymentAttempts({ order_id: orderId }))[0]!
 
-      /** Everything the job could change of an order, its payment, its attempt or its emails. */
+      /** Everything the job could change of an order: its payment, its attempt, its emails, its documents. */
       const everything = () =>
         snapshot(container, [
           ["order", ["*", "metadata", "transactions.*", "payment_collections.id"]],
           ["payment_collection", ["*", "payments.*", "payment_sessions.*"]],
           ["payment_attempt", ["*"]],
           ["notification", ["*"]],
+          ["tax_document", ["*"]],
         ])
 
-      /** An order's payment collection, and the link that a backend writes just after the order. */
-      async function paymentLink(orderId: string) {
-        const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
-          entity: "order",
-          fields: ["payment_collections.id"],
-          filters: { id: orderId },
-        })
-        return {
-          [Modules.ORDER]: { order_id: orderId },
-          [Modules.PAYMENT]: { payment_collection_id: data[0]!.payment_collections![0]!.id },
-        }
+      const paymentCollectionOf =
+        "(select payment_collection_id from order_payment_collection where order_id = ?)"
+
+      /** What a backend leaves that dies once an order is linked and before its payment is recorded. */
+      async function diedBeforePayment(orderId: string): Promise<void> {
+        await dbConnection.raw(
+          `delete from payment where payment_collection_id in ${paymentCollectionOf}`,
+          [orderId]
+        )
+        await dbConnection.raw(
+          `update payment_session set status = 'pending', authorized_at = null
+            where payment_collection_id in ${paymentCollectionOf}`,
+          [orderId]
+        )
+        await dbConnection.raw(
+          `update payment_collection set status = 'not_paid', authorized_amount = null
+            where id in ${paymentCollectionOf}`,
+          [orderId]
+        )
+      }
+
+      /**
+       * The operator's repair, as deploy/README.md says it: the payment's session is marked as
+       * waiting, and Admin's Check status then has the payment's provider asked again.
+       */
+      async function repaired(orderId: string): Promise<void> {
+        await dbConnection.raw(
+          `update payment_session set status = 'pending_authorization'
+            where status = 'pending' and payment_collection_id in ${paymentCollectionOf}`,
+          [orderId]
+        )
+        const fields = "fields=payment_collections.payment_sessions.id"
+        const { data } = await api.get(`/admin/orders/${orderId}?${fields}`, admin)
+        const session = data.order.payment_collections[0].payment_sessions[0].id
+        const pressed = await api.post(
+          `/admin/orders/${orderId}/payment-sessions/authorize`,
+          { payment_session_id: session },
+          admin
+        )
+        expect(pressed.data.is_authorized).toBe(true)
       }
 
       /**
@@ -484,9 +514,7 @@ medusaIntegrationTestRunner({
 
       it("reports an order with no payment recorded once an hour by its id, changes nothing on it, and sends its emails once it is repaired", async () => {
         const order = await unannounced()
-        const payment = await paymentLink(order)
-        const link = container.resolve(ContainerRegistrationKeys.LINK)
-        await link.dismiss(payment)
+        await diedBeforePayment(order)
         const before = await everything()
         const failure = {
           label: "half_made_order",
@@ -505,7 +533,7 @@ medusaIntegrationTestRunner({
         expect(await sentry.reported(order, "order_id")).toEqual([failure, failure])
         expect(await everything()).toEqual(before)
 
-        await link.create(payment)
+        await repaired(order)
         advance(5 * MINUTE)
         expect(await run()).toEqual(done(...placedKeys(order)))
         expect(await emailsAbout(order)).toEqual(BOTH_SENT)
@@ -619,6 +647,43 @@ medusaIntegrationTestRunner({
 
         advance(HOUR)
         expect(await run()).toEqual([])
+      })
+
+      it("writes, sends and reports nothing for orders whose cash and documents are in order, though one was refunded in full and then cancelled", async () => {
+        const prepaid = async () => {
+          const { order_id } = await placer.placedPrepaid([{ piece }], KOLKATA, await owner())
+          await invoiced(order_id)
+          return order_id
+        }
+        const [inPart, inFull] = [await prepaid(), await prepaid()]
+        await refunded(inPart, 100)
+        await refunded(inFull, 1598)
+        await eventsHaveRun()
+        await api.post(`/admin/orders/${inFull}/cancel`, {}, admin)
+        const cash = await ordered()
+        const parcel = await booked(cash)
+        await scanned(parcel.awb, "PICKED UP")
+        await markDelivered(cash, parcel.fulfilment)
+        const back = await placer.placedCod([{ piece, quantity: 2 }], KOLKATA, await owner())
+        await scanned((await booked(back)).awb, "PICKED UP")
+        await returnedInPart(back)
+        await eventsHaveRun()
+        const documents = await Promise.all([inPart, inFull, cash, back].map(documentsOf))
+        // The full refund's note left the invoice nothing for the cancellation to take back.
+        expect(documents.map((all) => all.length)).toEqual([2, 2, 1, 2])
+        expect(await recordedCaptures(container, cash)).toEqual([1598])
+        const before = await everything()
+        errors.mockClear()
+        warnings.mockClear()
+        const said = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), "info")
+
+        for (const later of [3 * HOUR + MINUTE, HOUR, 2 * DAY]) {
+          advance(later)
+          expect(await run()).toEqual([])
+        }
+        expect(await everything()).toEqual(before)
+        expect([errors.mock.calls, warnings.mock.calls, said.mock.calls]).toEqual([[], [], []])
+        said.mockRestore()
       })
 
       it("reports a credit note and a cash payment that fail with their orders, does the rest, and tries both again an hour later", async () => {
