@@ -2,7 +2,7 @@
 // Safari and Firefox can't answer in CSS which way the page scrolled, so there this island follows
 // the scroll and marks the row. Chrome and Edge need no script for it (theme.css's header-away).
 
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 
 import { followScroll } from "@/lib/scroll-way"
 
@@ -49,4 +49,22 @@ export function PinnedRow({ children }: Readonly<{ children: ReactNode }>) {
       <div className={ROW}>{children}</div>
     </div>
   )
+}
+
+/**
+ * Brings the window to the top as the loader takes a page's place (page-loader.tsx, ADR 0159).
+ * Next.js does so only once the next page is ready, so after a press from far down a listing the
+ * loader stood above the screen. A first visit's loader is the server's HTML, where no effect runs,
+ * so a link to a part of a page still lands on it.
+ *
+ * It's here because every page loads this file. In a file of its own its 275 bytes cost each page
+ * 728, headers included.
+ */
+export function StartAtTop() {
+  useLayoutEffect(() => {
+    // In braces, so nothing is returned: Chrome's scrollTo answers with a promise, whatever its type
+    // says, and React would call it as the effect's clean-up.
+    window.scrollTo({ top: 0, behavior: "instant" })
+  }, [])
+  return null
 }

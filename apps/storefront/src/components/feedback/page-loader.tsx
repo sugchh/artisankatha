@@ -1,5 +1,5 @@
-import { StartAtTop } from "@/components/feedback/start-at-top"
 import { Mark } from "@/components/layout/mark"
+import { StartAtTop } from "@/components/layout/pinned-row"
 
 // The loader (DESIGN.md, "The loader and empty states"; ADR 0159): what every page shows until all
 // of it is ready, drawn by the loading.tsx files under app/. The mark at 72 px, its ring sewing

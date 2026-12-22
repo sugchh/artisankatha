@@ -63,9 +63,10 @@ On the owner's Mac on 22 December 2026, on Next.js 16.5.1, with Lighthouse and C
 - The loader itself paints at 1.6 s on every page, and the page takes its place 0.33 to 0.43 s later. The most of that is React's 300 ms.
 - Your orders streamed behind a skeleton before, so it is no slower.
 - One home load of the first run took 10.2 s while another session's tests filled the Mac. Three first loads after a fresh start, with nothing else running, took 2.11 to 2.14 s.
-- The loader adds 0.7 KB of the store's own script to each page.
+- The loader added 0.7 KB of the store's own script to each page when this was measured, and adds about 0.1 KB now (below).
 - Measured again the same day with ADRs 0158, 0160 and 0161 under it, the budget still passes on all 18 rows, and warns on 13. Most of those are 2.00 to 2.06 s, up to 0.1 s later than above. The two runs didn't take turns, so this can't say how much of that is the header or the fonts. A craft's page is the slowest, at 2.06 to 2.20 s. Addresses read 2.45 s in that run and 2.00 s over six loads after it.
-- A piece's page then holds 159.1 KB of its row's 160, so the next script added to it goes over.
+- On a fast connection a piece's page is still arriving when its scripts start. Next.js then often fetches the shared frame again through the home's link, 8 KB, and with it a script of the home's, 1.2 KB. That took a piece's page over its row on GitHub, 160.3 KB of 160, after a first run at 159.1. So `StartAtTop` moved into `pinned-row.tsx`, which every page loads: in a file of its own its 275 bytes cost 728, headers included. A piece's page now holds 158.4 KB, or 159.6 with the home's script (45 loads, one at a time).
+- With three pages loading at once, 6 loads of 30 fetched the frame through the search's link too, which makes 162.6 KB. The budget loads one page at a time and reads the middle of three loads, and none of the 45 did it. A piece's page still has no room for another script.
 
 ## Tests
 
