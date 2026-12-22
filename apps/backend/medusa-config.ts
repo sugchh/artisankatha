@@ -154,8 +154,9 @@ const inRedis =
           options: {
             providers: [
               {
-                resolve: "@medusajs/medusa/locking-redis",
-                id: "locking-redis",
+                // The store's own, over Medusa's Redis one: it takes several keys in turn (ADR 0166).
+                resolve: "./src/modules/locking",
+                id: "locking",
                 is_default: true,
                 options: { redisUrl: config.redisUrl },
               },
