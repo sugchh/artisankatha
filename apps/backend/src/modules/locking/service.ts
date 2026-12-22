@@ -2,13 +2,17 @@ import type { Context, ILockingProvider } from "@medusajs/framework/types"
 import { MedusaError } from "@medusajs/framework/utils"
 import lockingRedis from "@medusajs/medusa/locking-redis"
 
+import { LOCK_HELD } from "../../lib/locks"
+
 // The store's locks (ADR 0167). Medusa's Redis provider does the work: the lease, its renewal while
 // a job runs, and the release. Asked for several keys, it takes each as it comes free and keeps it
 // while it waits for the others, so two orders for the same two pieces could hold one each until
 // both gave up, and then the piece an order had got stayed locked for a minute more. This provider
 // asks Medusa's for one key at a time, in one order for every caller, Medusa's own steps included:
 // whoever has a key only ever waits for a later one, so two callers never wait for each other. It
-// calls only what every locking provider offers, so an upgrade can change how Medusa's works inside.
+// calls what every locking provider offers, so an upgrade can change how Medusa's works inside, but
+// for three things copied from there: the connection and the keys' names that `heldBy` reads, and the
+// two waits below. Look at those when Medusa is upgraded.
 
 type Keys = Parameters<ILockingProvider["execute"]>[0]
 type ExecuteArgs = Parameters<ILockingProvider["execute"]>[2]
@@ -32,7 +36,7 @@ const WAIT_S = 5
 const LEAST_WAIT_S = 1
 
 /** What Medusa's provider throws when a wait runs out. */
-const timedOut = () => new MedusaError(MedusaError.Types.CONFLICT, "Timed-out acquiring lock.")
+const timedOut = () => new MedusaError(MedusaError.Types.CONFLICT, LOCK_HELD)
 
 /** Each key once, in the one order every caller takes them in. */
 const inOrder = (keys: Keys): string[] => [...new Set([keys].flat())].sort()

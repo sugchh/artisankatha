@@ -8,8 +8,11 @@ import type { Run } from "./tries"
 // that is sending it (ADR 0164). Medusa's locking module says "held" with an error alone, which is
 // read here and nowhere else.
 
-/** Medusa's words when a lock is held past the wait, from its in-memory and its Redis locking alike. */
-const LOCK_HELD = "Timed-out acquiring lock."
+/**
+ * Medusa's words when a lock is held past the wait, from its in-memory and its Redis locking alike,
+ * and from the store's own provider (modules/locking).
+ */
+export const LOCK_HELD = "Timed-out acquiring lock."
 
 export type LockTimes = Readonly<{
   /** How long to wait for a lock that is held, in seconds. */
