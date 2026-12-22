@@ -259,11 +259,14 @@ The backend died in the moment between saving an order and recording its payment
        (select 1 from order_payment_collection link
         join payment on payment.payment_collection_id = link.payment_collection_id
         where link.order_id = "order".id
-          and link.deleted_at is null and payment.deleted_at is null);
+          and link.deleted_at is null and payment.deleted_at is null)
+     and not exists
+       (select 1 from payment_attempt
+        where payment_attempt.order_id = "order".id and payment_attempt.deleted_at is null);
    SQL
    ```
 
-   An order that has a payment, or that isn't cancelled, answers `UPDATE 0` and stays.
+   An order that isn't cancelled, that has a payment, or that its payment attempt names (a `no_payment` one) answers `UPDATE 0` and stays.
 
    Left for over 2 hours, the copy's cancelled email comes to you as `email_not_sent`. There is nothing to send.
 
