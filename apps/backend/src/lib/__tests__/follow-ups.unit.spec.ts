@@ -262,9 +262,22 @@ describe("the cash of a delivered order", () => {
     expect(owes(DAY, { payment: captured, order: { transactions: refund } })).toEqual(["ful_1"])
   })
 
-  it("is none for a payment online, or one that was cancelled with the order's return", () => {
+  it("is still owed once a return cancelled its payment, until the order records that it was paid", () => {
+    // Medusa cancels a payment it hasn't captured when a piece comes back, and asks for the rest.
+    const payment = cash({ canceled_at: ago(HOUR) })
+    expect(owes(DAY, { payment })).toEqual(["ful_1"])
+    expect(owes(3 * DAY + 1, { payment })).toEqual([])
+    const transactions = [{ reference: "capture" }]
+    expect(owes(DAY, { payment, order: { transactions } })).toEqual([])
+  })
+
+  it("is none for a payment online, a parcel that went back to the warehouse, or a cancelled order", () => {
     expect(owes(DAY, { payment: cash({ provider_id: "pp_razorpay_razorpay" }) })).toEqual([])
-    expect(owes(DAY, { payment: cash({ canceled_at: ago(HOUR) }) })).toEqual([])
+    const payment = cash({ canceled_at: ago(HOUR) })
+    const back = { fulfillments: [parcel(null)] }
+    expect(owes(DAY, { payment, order: back })).toEqual([])
+    const cancelled = { status: "canceled", canceled_at: ago(HOUR), no_notification: true }
+    expect(owes(DAY, { payment, order: cancelled })).toEqual([])
   })
 
   it("is tried once an hour while it keeps failing", () => {

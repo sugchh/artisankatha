@@ -21,14 +21,16 @@ type FulfilmentLink = Readonly<{
 
 // The courier collected the cash (ADR 0141): a delivered fulfilment captures its order's
 // cash-on-delivery payment through Medusa's own capture workflow, which records the order's
-// transaction and emits `payment.captured`. A payment already recorded or cancelled, or of another
-// provider, is left alone, so a second delivery of the same order, a prepaid order and an event
-// delivered twice capture nothing. One run at a time works on an order, under a lock: nothing in
-// Medusa stops two that finish the same half-made capture from recording the cash twice.
+// transaction and emits `payment.captured`. A payment already recorded, or of another provider, is
+// left alone, so a second delivery of the same order, a prepaid order and an event delivered twice
+// capture nothing. One run at a time works on an order, under a lock: nothing in Medusa stops two
+// that finish the same half-made capture from recording the cash twice.
 //
 // A capture that fails throws, and is reported once no try is left, since the courier holds the cash
-// and the order would read unpaid until someone looks (the old store's Issue 366). One that another
-// run has in hand throws too, and is no failure. The follow-up job comes back to both (ADR 0168).
+// and the order would read unpaid until someone looks (the old store's Issue 366). So does one of a
+// payment that a return cancelled, which Medusa always refuses: the operator marks the rest as paid.
+// One that another run has in hand throws too, and is no failure. The follow-up job comes back to
+// both (ADR 0168).
 
 /** How long a run waits for another's capture of the same order, and how long a dead one's lasts. */
 const CAPTURE_LOCK = { timeout: 5, expire: 60 } as const
@@ -71,6 +73,7 @@ async function readFulfilmentLink(
     entity: "order_fulfillment",
     fields: [
       "order_id",
+      "order.status",
       "order.payment_collections.payments.id",
       "order.payment_collections.payments.provider_id",
       "order.payment_collections.payments.captured_at",
