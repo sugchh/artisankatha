@@ -45,6 +45,7 @@ import {
 } from "../helpers/catalog"
 import { signInOperator } from "../helpers/admin"
 import { checkoutAddress } from "../helpers/address"
+import { holdLock } from "../helpers/locks"
 import { standInRazorpay } from "../helpers/razorpay"
 import { courierCacheKeysOf, standInShiprocket } from "../helpers/shiprocket"
 import { PASSING_TOKEN, REFUSED_TOKEN, answerSiteverify } from "../helpers/turnstile"
@@ -518,18 +519,12 @@ medusaIntegrationTestRunner({
         const bags = await Promise.all([1, 2, 3, 4].map(() => bag({ lines })))
 
         // Another shopper's hold, still being written, keeps the four waiting for both pieces.
-        let release: () => void = () => {}
-        const gate = new Promise<void>((resolve) => {
-          release = resolve
-        })
         const keys = pieces.map((piece) => piece.inventory_item_id)
-        const holding = container.resolve(Modules.LOCKING).execute(keys, () => gate)
-        await sleep(100)
+        const release = await holdLock(container, keys)
         const pressing = Promise.all(bags.map((cartId) => start(cartId)))
         await sleep(1_000)
         const releasedAt = Date.now()
-        release()
-        await holding
+        await release()
 
         const answers = await pressing
         expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200, 200])
@@ -551,19 +546,12 @@ medusaIntegrationTestRunner({
         const both = await bag({ lines: [{ piece: free }, { piece: busy }] })
         const next = await bag({ lines: [{ piece: free }] })
 
-        let release: () => void = () => {}
-        const gate = new Promise<void>((resolve) => {
-          release = resolve
-        })
-        const holding = container
-          .resolve(Modules.LOCKING)
-          .execute(busy.inventory_item_id, () => gate)
+        const release = await holdLock(container, busy.inventory_item_id)
         try {
           expect((await start(both)).status).toBe(409)
           expect((await start(next)).status).toBe(200)
         } finally {
-          release()
-          await holding
+          await release()
         }
       })
 
@@ -597,17 +585,11 @@ medusaIntegrationTestRunner({
       // The shoppers meet there while another's hold is still being written.
       type Answer = { status: number; data: unknown }
       const allAtOnce = async (pieces: CreatedPiece[], requests: () => Promise<Answer>[]) => {
-        let release: () => void = () => {}
-        const gate = new Promise<void>((resolve) => {
-          release = resolve
-        })
         const keys = pieces.map((piece) => piece.inventory_item_id)
-        const holding = container.resolve(Modules.LOCKING).execute(keys, () => gate)
-        await sleep(100)
+        const release = await holdLock(container, keys)
         const answering = Promise.all(requests())
         await sleep(1_500)
-        release()
-        await holding
+        await release()
         return answering
       }
       /** The orders that the answers name, each once. */

@@ -20,6 +20,7 @@ import { runUnderLock } from "../../src/lib/locks"
 import { redisClient } from "../../src/lib/redis"
 import lockingProvider from "../../src/modules/locking"
 import { EVENTS_QUEUE, eventsHaveRun, tryAgainNow } from "../helpers/events"
+import { holdLock } from "../helpers/locks"
 import { eventually } from "../helpers/ses"
 import { emptyWorkerRedis } from "../helpers/worker-redis"
 
@@ -97,33 +98,10 @@ async function otherProcessLocks(): Promise<{
   return { locks: provider, close: () => provider.shutdown() }
 }
 
-type Locks = Pick<ILockingModule, "execute">
-
 /** Names of keys that no other case uses, in the order of the alphabet. */
 const newKeys = <N extends number>(count: N) => {
   const id = randomUUID()
   return Array.from({ length: count }, (_, n) => `test:${id}:${n}`) as string[] & { length: N }
-}
-
-/** Takes the keys as another request holds them, and answers what gives them back. */
-async function heldElsewhere(locks: Locks, keys: string | string[]): Promise<() => Promise<void>> {
-  let open: () => void = () => {}
-  const gate = new Promise<void>((resolve) => {
-    open = resolve
-  })
-  let has: () => void = () => {}
-  const got = new Promise<void>((resolve) => {
-    has = resolve
-  })
-  const holding = locks.execute(keys, async () => {
-    has()
-    await gate
-  })
-  await Promise.race([got, holding])
-  return async () => {
-    open()
-    await holding
-  }
 }
 
 describe("a worker's Redis database", () => {
@@ -342,7 +320,7 @@ medusaIntegrationTestRunner({
 
       it("goes to every request in the end, whichever of the same keys they name and in whatever order", async () => {
         const [a, b, c] = newKeys(3)
-        const letGo = await heldElsewhere(locking, b)
+        const letGo = await holdLock(container, b)
         let inside = 0
         const alone = async () => {
           inside += 1
@@ -364,8 +342,8 @@ medusaIntegrationTestRunner({
 
       it("is waited for once, not once for each key, and a request that gives up keeps none", async () => {
         const [a, b] = newKeys(2)
-        const letGoOfA = await heldElsewhere(locking, a)
-        const letGoOfB = await heldElsewhere(locking, b)
+        const letGoOfA = await holdLock(container, a)
+        const letGoOfB = await holdLock(container, b)
         try {
           const ran = jest.fn(async () => {})
           const gaveUpAt = async (keys: string | string[]) => {
@@ -392,7 +370,7 @@ medusaIntegrationTestRunner({
         const [a, b] = newKeys(2)
         const taken = async (key: string) =>
           locking.execute(key, async () => false, { timeout: 1 }).catch(() => true)
-        const letGoOfB = await heldElsewhere(locking, b)
+        const letGoOfB = await holdLock(container, b)
         const seen: Record<string, unknown> = {}
         // The keys last 1 second unless they are renewed.
         const running = locking.execute(
@@ -440,7 +418,7 @@ medusaIntegrationTestRunner({
           releaseLockStep({ key: [b, a] })
           return new WorkflowResponse(busy)
         })
-        const letGoOfB = await heldElsewhere(locking, b)
+        const letGoOfB = await holdLock(container, b)
         try {
           const running = takesTwo(container).run()
           await sleep(500)
@@ -463,7 +441,7 @@ medusaIntegrationTestRunner({
             () => true
           )
         await locking.acquire(b, { ownerId, expire: 60 })
-        const letGoOfC = await heldElsewhere(locking, c)
+        const letGoOfC = await holdLock(container, c)
         try {
           await expect(locking.acquire([a, b, c], { ownerId, expire: 60 })).rejects.toThrow(
             `Failed to acquire lock for key "${c}"`
