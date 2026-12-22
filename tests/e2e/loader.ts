@@ -76,13 +76,19 @@ export async function pressToLoader(
   await expect(loader(page)).toHaveCount(0)
 }
 
-/** Holds each page a press asks for, but no prefetch. The answer lets them all go. */
-export async function holdPages(page: Page): Promise<() => Promise<void>> {
+/**
+ * Holds each page a press asks for, but no prefetch. The answer lets them all go. With `prefetches`
+ * it holds those too, as a slow connection does: the page pressed on then stands until they come.
+ */
+export async function holdPages(
+  page: Page,
+  { prefetches = false } = {}
+): Promise<() => Promise<void>> {
   let release = () => {}
   const held = new Promise<void>((resolve) => (release = resolve))
   await page.route("**/*", async (route) => {
     const headers = route.request().headers()
-    if (headers["rsc"] && !headers["next-router-prefetch"]) await held
+    if (headers["rsc"] && (prefetches || !headers["next-router-prefetch"])) await held
     await route.fallback()
   })
   return async () => {

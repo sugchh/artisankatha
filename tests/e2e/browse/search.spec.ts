@@ -498,6 +498,35 @@ for (const { form, from, field } of EVERYWHERE) {
   })
 }
 
+// The address stays as it is, so to Next.js nothing changes. A term of two words has two spellings in
+// an address: a form writes its space as "+", and a link from another site may write "%20".
+for (const [form, field] of [
+  ["results' own field", pageField],
+  ["header", headerField],
+] as const) {
+  test(`the same search again from the ${form} opens its results at the top, from far down`, async ({
+    page,
+    isMobile,
+  }) => {
+    if (field === headerField) test.skip(isMobile, "below 1,024 px the header's search is an icon")
+    for (const [address, term] of [
+      ["kantha", "kantha"],
+      ["kantha%20stitch", "kantha stitch"],
+    ] as const) {
+      await page.goto(`/search?q=${address}`)
+      // Until the first results come, a search loads its own as a new page.
+      await expectPageHeading(page.getByRole("main"), new RegExp(term))
+      await waitForHydration(field(page))
+      await field(page).fill(term)
+      await page.evaluate(() => window.scrollTo(0, 600))
+      expect(await scrolled(page)).toBeGreaterThan(300)
+      await page.keyboard.press("Enter")
+      await expect.poll(() => scrolled(page), address).toBe(0)
+      await expect(pageField(page)).toHaveValue(term)
+    }
+  })
+}
+
 for (const { form, from, field } of EVERYWHERE) {
   test(`a search from the ${form} shows the loader at once, with the header, until its results come`, async ({
     page,
@@ -741,4 +770,20 @@ test("a search from a page of results that doesn't exist shows its results", asy
   await pageField(page).press("Enter")
   await expect(page).toHaveURL(/\/search\?q=Dhokra$/)
   await expectResults(page, "Dhokra")
+})
+
+test("Search pressed twice on the not-found page searches for the word once", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "a phone's keyboard sends the search, and the button is hidden")
+  await page.goto("/products/no-such-piece")
+  await waitForHydration(pageField(page))
+  // On a slow connection the page stands after the first press, with its field emptied.
+  const release = await holdPages(page, { prefetches: true })
+  await pageField(page).fill("Dhokra")
+  await page.getByRole("main").getByRole("button", { name: "Search", exact: true }).dblclick()
+  await release()
+  await expectResults(page, "Dhokra")
+  await expect(page).toHaveURL(/\/search\?q=Dhokra$/)
 })

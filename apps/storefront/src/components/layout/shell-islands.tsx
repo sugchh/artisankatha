@@ -99,13 +99,21 @@ export function SearchForm({
         event.preventDefault()
         const form = event.currentTarget
         const term = String(new FormData(form).get("q"))
-        search(() => router.push(`${action}?${new URLSearchParams({ q: term })}`))
+        // A search empties its field, so a second press of Search while it waits has no word to send.
+        if (searching && !term) return
+        const query = String(new URLSearchParams({ q: term }))
+        search(() => router.push(`${action}?${query}`))
         form.reset()
         // Where "Skip to content" leads: the results come in here, and a phone's keyboard closes.
         main.focus({ preventScroll: true })
-        // Next.js opens a page at its top once it is ready, but for one whose start is still on the
-        // screen: there it leaves the scroll as it is.
-        if (main.getBoundingClientRect().top >= 0) window.scrollTo({ top: 0, behavior: "instant" })
+        // Next.js opens a page at its top once it is ready, but leaves the scroll as it is in two
+        // cases: the start of the page left is still on the screen, or the search is the one its
+        // address holds already, however that is spelt ("%20" or "+").
+        if (
+          main.getBoundingClientRect().top >= 0 ||
+          String(new URLSearchParams(location.search)) === query
+        )
+          window.scrollTo({ top: 0, behavior: "instant" })
       }}
     >
       {children}
