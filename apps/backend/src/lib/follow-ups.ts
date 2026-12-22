@@ -45,8 +45,11 @@ export const LOOK_BACK_MS = 3 * 24 * HOUR_MS
 const LATE_MS = 10 * MINUTE_MS
 /** How late the rest has to be: the event's own tries are over after 127 minutes. */
 const FAILED_LATE_MS = 3 * HOUR_MS
-/** How long the job leaves what it failed at. */
-const TRY_AGAIN_MS = HOUR_MS
+/**
+ * How long the job leaves what it failed at: an hour, less a little, since a run can start a moment
+ * sooner after its five minutes than the one before it did.
+ */
+const TRY_AGAIN_MS = HOUR_MS - 2 * MINUTE_MS
 
 type Instant = Date | string
 /** A list as Query answers it, which may hold gaps. */
@@ -220,7 +223,7 @@ export function halfMadeIn(rows: ReadFirst, now: Date): string[] {
   )
 }
 
-/** Whether it is time: the thing is this late by now, and an hour has passed since its last try. */
+/** Whether it is time: the thing is this late by now, and it is an hour since its last try. */
 function due(since: Instant, late: number, triedAt: Instant | null | undefined, now: Date) {
   const from = time(since) + late
   if (now.getTime() < from) return false
