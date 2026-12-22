@@ -1,0 +1,444 @@
+import type { INotificationModuleService, MedusaContainer } from "@medusajs/framework/types"
+import {
+  ContainerRegistrationKeys,
+  FulfillmentWorkflowEvents,
+  Modules,
+  OrderWorkflowEvents,
+  PaymentEvents,
+} from "@medusajs/framework/utils"
+import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+
+import { overrideClock } from "../../src/lib/clock"
+import { FOLLOW_UP_LOCK_KEY, runFollowUpJob } from "../../src/lib/finish-follow-ups"
+import { CHECKOUT_MODULE } from "../../src/modules/checkout"
+import { CHECKOUT_EVENTS } from "../../src/modules/checkout/attempt"
+import type CheckoutModuleService from "../../src/modules/checkout/service"
+import { LOGISTICS_MODULE } from "../../src/modules/logistics"
+import type LogisticsModuleService from "../../src/modules/logistics/service"
+import { setupStore } from "../../src/scripts/setup-store"
+import { signInOperator } from "../helpers/admin"
+import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
+import { eventsHaveRun, loseEvents } from "../helpers/events"
+import { holdLock } from "../helpers/locks"
+import { orderPlacer, shipOrder, type OrderPlacer } from "../helpers/orders"
+import { standInRazorpay } from "../helpers/razorpay"
+import { recordSentry } from "../helpers/sentry"
+import { sentBy } from "../helpers/ses"
+import { courierScan, standInShiprocket } from "../helpers/shiprocket"
+import { accountHolder, shopper } from "../helpers/shopper"
+
+jest.setTimeout(300_000)
+
+// The follow-up job on the booted backend (ADR 0164, ADR 0167): orders placed, shipped, cancelled and
+// refunded through the store's own routes, whose events are lost or whose emails failed. The suite
+// runs the job itself, since the tests never run it on its schedule (setup.js). The rows carry the
+// wall clock's times, so the store's clock runs on the wall clock plus an offset that a case moves
+// forward. Each case has a database of its own, and what a run answers is all that it did. Which
+// email is owed when is src/lib/__tests__/follow-ups.unit.spec.ts's.
+
+const KOLKATA = "700029"
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
+
+const razorpay = standInRazorpay()
+standInShiprocket()
+
+medusaIntegrationTestRunner({
+  moduleName: "follow-ups",
+  testSuite: ({ api, getContainer, dbConnection }) => {
+    describe("the follow-up job", () => {
+      let container: MedusaContainer
+      let checkout: CheckoutModuleService
+      let storefront: Record<string, string>
+      let admin: { headers: Record<string, string> }
+      let placer: OrderPlacer
+      let piece: CreatedPiece
+      let restoreClock: () => void = () => {}
+      let offset = 0
+      let sentry: ReturnType<typeof recordSentry>
+      let errors: jest.SpyInstance
+      let warnings: jest.SpyInstance
+
+      const advance = (ms: number) => {
+        offset += ms
+      }
+      const run = () => runFollowUpJob(container)
+      const tried = (outcome: string, ...keys: string[]) => keys.map((key) => ({ key, outcome }))
+      const done = (...keys: string[]) => tried("done", ...keys)
+      const placedKeys = (order: string) => [`order-confirmed:${order}`, `owner-order:${order}`]
+
+      /** Medusa's Notification module, whose type leaves out its own way to update a row. */
+      const notifications = () =>
+        container.resolve(Modules.NOTIFICATION) as INotificationModuleService & {
+          updateNotifications: (row: { id: string; status: string }) => Promise<unknown>
+        }
+
+      /**
+       * The emails about records, by template: how Medusa's row says each went, and how many the
+       * fake SES took.
+       */
+      async function emailsAbout(...ids: string[]) {
+        const rows = await notifications().listNotifications({ resource_id: ids })
+        const emails = rows.map(
+          async ({ id, to, template, status }) =>
+            [template, { status, came: (await sentBy(to, id)).length }] as const
+        )
+        return Object.fromEntries(await Promise.all(emails))
+      }
+      const SENT = { status: "success", came: 1 }
+      const BOTH_SENT = { "order-confirmed": SENT, "owner-new-order": SENT }
+
+      const owner = (email?: string) => accountHolder(api, storefront, email)
+      /** A cash order of an account of its own. */
+      const ordered = async (email?: string) =>
+        placer.placedCod([{ piece }], KOLKATA, await owner(email))
+      const attemptOf = async (orderId: string) =>
+        (await checkout.listPaymentAttempts({ order_id: orderId }))[0]!
+
+      /** Does this while the events of these names are lost, and waits until the others have run. */
+      async function losing<Answer>(names: string[], act: () => Promise<Answer>): Promise<Answer> {
+        const restore = loseEvents(container, ...names)
+        try {
+          return await act()
+        } finally {
+          restore()
+          await eventsHaveRun()
+        }
+      }
+
+      /** A cash order whose confirmation and alert never went, since nothing announced it. */
+      const unannounced = (email?: string) =>
+        losing([OrderWorkflowEvents.PLACED], () => ordered(email))
+
+      /** The parcel Create shipment books for an order: its fulfilment's id and its AWB. */
+      async function booked(orderId: string) {
+        const answer = await shipOrder(api, admin.headers, orderId, { cod_confirmed: true })
+        expect(answer.status).toBe(200)
+        const [row] = await container
+          .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
+          .listShipments({ order_id: orderId })
+        return { fulfilment: row!.fulfillment_id!, awb: row!.awb! }
+      }
+
+      /** The courier scans a parcel, and Shiprocket tells the store. */
+      async function scanned(awb: string, status: string) {
+        const key = String(process.env.SHIPROCKET_WEBHOOK_TOKEN)
+        const body = await courierScan(awb, status)
+        await api.post("/webhooks/courier-events", body, { headers: { "x-api-key": key } })
+      }
+
+      /** Admin's Refund on an online order's payment: the refund's id. */
+      async function refunded(orderId: string, amount: number): Promise<string> {
+        const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+          entity: "order",
+          fields: ["payment_collections.payments.id"],
+          filters: { id: orderId },
+        })
+        const payment = data[0]!.payment_collections![0]!.payments![0]!.id
+        const answer = await api.post(`/admin/payments/${payment}/refund`, { amount }, admin)
+        return answer.data.payment.refunds.at(-1).id
+      }
+
+      /**
+       * A payment that comes this long after Pay was pressed, for a bag that changed in another tab
+       * meanwhile, so it is refunded: its attempt.
+       */
+      async function unhonoured(later = 0): Promise<string> {
+        const [who, lines] = [await owner(), [{ piece }]]
+        const { cartId, as, started, pay } = await placer.pressedPay(lines, KOLKATA, who)
+        const line = { variant_id: piece.variant_id, quantity: 1 }
+        await api.post(`/store/carts/${cartId}/line-items`, line, as)
+        advance(later)
+        expect((await pay()).confirmed).toMatchObject({ status: "refund_pending", order: null })
+        return started.attempt_id
+      }
+
+      beforeAll(async () => {
+        container = getContainer()
+        checkout = container.resolve<CheckoutModuleService>(CHECKOUT_MODULE)
+        restoreClock = overrideClock(() => new Date(Date.now() + offset))
+        const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+        errors = jest.spyOn(logger, "error")
+        warnings = jest.spyOn(logger, "warn")
+        sentry = recordSentry()
+        const { publishableKey } = await setupStore(container)
+        storefront = { "x-publishable-api-key": String(publishableKey) }
+        admin = { headers: await signInOperator(container, api) }
+        const { data: regions } = await container
+          .resolve(ContainerRegistrationKeys.QUERY)
+          .graph({ entity: "region", fields: ["id"] })
+        placer = orderPlacer({ api, headers: storefront, regionId: regions[0]!.id, razorpay })
+        piece = await createPiece(container, await catalogFixture(container), {
+          handle: "follow-ups",
+          title: "Kantha Stole",
+          sku: "KANTHA-STO-001",
+          price: 1499,
+          stocked: 9,
+        })
+      })
+
+      beforeEach(() => {
+        offset = 0
+        razorpay.reset()
+        errors.mockClear()
+        warnings.mockClear()
+      })
+
+      afterAll(async () => {
+        restoreClock()
+        errors.mockRestore()
+        warnings.mockRestore()
+        await sentry.close()
+      })
+
+      it("sends an order whose announcement was lost its confirmation and its alert, once each", async () => {
+        const order = await unannounced()
+        expect(await emailsAbout(order)).toEqual({})
+        advance(9 * MINUTE)
+        expect(await run()).toEqual([])
+
+        advance(2 * MINUTE)
+        expect(await run()).toEqual(done(...placedKeys(order)))
+        expect(await emailsAbout(order)).toEqual(BOTH_SENT)
+
+        advance(5 * MINUTE)
+        expect(await run()).toEqual([])
+        expect(await emailsAbout(order)).toEqual(BOTH_SENT)
+      })
+
+      it("leaves the run to the one holding its lock", async () => {
+        const release = await holdLock(container, FOLLOW_UP_LOCK_KEY)
+        expect(await run()).toBeNull()
+        await release()
+        expect(await run()).toEqual([])
+      })
+
+      it("sends the shipped email of a parcel the courier's scan moved, and none for one the operator marked by hand", async () => {
+        const [byScan, byHand] = [await ordered(), await ordered()]
+        const [scannedParcel, handedOver] = [await booked(byScan), await booked(byHand)]
+        await losing([FulfillmentWorkflowEvents.SHIPMENT_CREATED], async () => {
+          await scanned(scannedParcel.awb, "PICKED UP")
+          const { data } = await api.get(`/admin/orders/${byHand}?fields=items.id`, admin)
+          const { awb, fulfilment } = handedOver
+          await api.post(
+            `/admin/orders/${byHand}/fulfillments/${fulfilment}/shipments`,
+            {
+              items: [{ id: data.order.items[0].id, quantity: 1 }],
+              labels: [
+                {
+                  tracking_number: awb,
+                  tracking_url: `https://shiprocket.co/tracking/${awb}`,
+                  label_url: "#",
+                },
+              ],
+              no_notification: true,
+            },
+            admin
+          )
+        })
+        // A scan of the parcel marked by hand comes later, and is kept on it all the same.
+        await scanned(handedOver.awb, "PICKED UP")
+
+        advance(11 * MINUTE)
+        expect(await run()).toEqual(done(`shipped:${scannedParcel.fulfilment}`))
+        expect(await emailsAbout(scannedParcel.fulfilment, handedOver.fulfilment)).toEqual({
+          "order-shipped": SENT,
+        })
+      })
+
+      it("sends an order cancelled before its confirmation went the cancelled email alone", async () => {
+        const events = [OrderWorkflowEvents.PLACED, OrderWorkflowEvents.CANCELED]
+        const order = await losing(events, async () => {
+          const placed = await ordered()
+          await api.post(`/admin/orders/${placed}/cancel`, {}, admin)
+          return placed
+        })
+
+        advance(11 * MINUTE)
+        expect(await run()).toEqual(done(`cancelled:${order}`))
+        expect(await emailsAbout(order)).toEqual({ "order-cancelled": SENT })
+      })
+
+      it("sends the email of the one refund whose email never went", async () => {
+        const { order_id } = await placer.placedPrepaid([{ piece }], KOLKATA, await owner())
+        const told = await refunded(order_id, 100)
+        await eventsHaveRun()
+        const untold = await losing([PaymentEvents.REFUNDED], () => refunded(order_id, 200))
+        expect(await emailsAbout(untold)).toEqual({})
+
+        advance(11 * MINUTE)
+        expect(await run()).toEqual(done(`refund:${untold}`))
+        expect(await emailsAbout(untold)).toEqual({ "refund-initiated": SENT })
+        expect(await emailsAbout(told)).toEqual({ "refund-initiated": SENT })
+      })
+
+      it("sends the email about a payment that couldn't become an order, 3 days back from its refund, and none for a refund from before the store kept its time", async () => {
+        const [attempt, older] = await losing([CHECKOUT_EVENTS.refunded_unavailable], async () => [
+          // Paid 2 days after Pay was pressed, as a payment still may be.
+          await unhonoured(2 * DAY),
+          await unhonoured(),
+        ])
+        await checkout.updatePaymentAttempts({ id: older, refund_taken_at: null })
+
+        advance(2 * DAY)
+        expect(await run()).toEqual(done(`payment-refunded-unavailable:${attempt}`))
+        expect(await emailsAbout(attempt, older)).toEqual({ "payment-refunded-unavailable": SENT })
+      })
+
+      it("reports an email that fails with its order, sends the others, and tries it again 3 hours after the order, then once an hour", async () => {
+        const { email } = shopper()
+        const refused = await unannounced(email)
+        const fine = await unannounced()
+        // SES refuses the account's address until the shopper corrects it.
+        const customers = container.resolve(Modules.CUSTOMER)
+        const [account] = await customers.listCustomers({ email, has_account: true })
+        await customers.updateCustomers(account!.id, { email: `unverified-${email}` })
+        const [confirmation, alert] = placedKeys(refused)
+        const failure = {
+          label: "email_not_sent",
+          value: expect.stringContaining("code=MessageRejected template=order-confirmed"),
+        }
+
+        advance(11 * MINUTE)
+        expect(await run()).toEqual([
+          ...tried("failed", confirmation!),
+          ...done(alert!, ...placedKeys(fine)),
+        ])
+        expect(await sentry.reported(refused, "order")).toEqual([failure])
+        expect(await sentry.reported(fine, "order")).toEqual([])
+        advance(2 * HOUR)
+        expect(await run()).toEqual([])
+
+        advance(50 * MINUTE)
+        expect(await run()).toEqual(tried("failed", confirmation!))
+        expect(await sentry.reported(refused, "order")).toEqual([failure, failure])
+        await customers.updateCustomers(account!.id, { email })
+        advance(55 * MINUTE)
+        expect(await run()).toEqual([])
+        advance(5 * MINUTE)
+        expect(await run()).toEqual(done(confirmation!))
+        expect(await emailsAbout(refused)).toEqual(BOTH_SENT)
+      })
+
+      it("tries an order that can't be read once an hour, though no email of it has a row, and names it each time", async () => {
+        const order = await unannounced()
+        await dbConnection.raw(`update "order" set shipping_address_id = null where id = ?`, [
+          order,
+        ])
+        const lines = () =>
+          errors.mock.calls.map(([line]) => String(line)).filter((line) => line.includes(order))
+        const why = `order=${order} cause=Order ${order} has no email or no delivery address`
+
+        advance(40 * MINUTE)
+        expect(await run()).toEqual(tried("failed", ...placedKeys(order)))
+        expect(await emailsAbout(order)).toEqual({})
+        expect(lines().sort()).toEqual([
+          `email_not_sent template=order-confirmed ${why}`,
+          `email_not_sent template=owner-new-order ${why}`,
+        ])
+        expect(await sentry.reported(order, "order")).toHaveLength(2)
+
+        advance(5 * MINUTE)
+        expect(await run()).toEqual([])
+        advance(55 * MINUTE)
+        expect(await run()).toEqual(tried("failed", ...placedKeys(order)))
+        expect(await sentry.reported(order, "order")).toHaveLength(4)
+      })
+
+      it("leaves an email another run is sending to that run, and looks again at the next one", async () => {
+        const order = await unannounced()
+        const [confirmation, alert] = placedKeys(order)
+        const release = await holdLock(container, `email:${confirmation}`)
+
+        advance(11 * MINUTE)
+        expect(await run()).toEqual([...tried("under_way", confirmation!), ...done(alert!)])
+        expect(await sentry.reported(order, "order")).toEqual([])
+        await release()
+
+        advance(5 * MINUTE)
+        expect(await run()).toEqual(done(confirmation!))
+        expect(await emailsAbout(order)).toEqual(BOTH_SENT)
+      })
+
+      it("follows no order whose notifications are off, or that its payment attempt doesn't name", async () => {
+        const [quiet, copy] = [await unannounced(), await unannounced()]
+        await container.resolve(Modules.ORDER).updateOrders(quiet, { no_notification: true })
+        const { id } = await attemptOf(copy)
+        await checkout.updatePaymentAttempts({ id, order_id: "order_made_after_it" })
+
+        advance(11 * MINUTE)
+        expect(await run()).toEqual([])
+        expect(await emailsAbout(quiet, copy)).toEqual({})
+        expect([errors.mock.calls, warnings.mock.calls]).toEqual([[], []])
+      })
+
+      it("starts on no other order once it has gone on for 15 seconds, and the next run goes on", async () => {
+        const [first, second] = [await unannounced(), await unannounced()]
+        const module = notifications()
+        const send = module.createNotifications.bind(module)
+        const slow = jest.spyOn(module, "createNotifications").mockImplementation((async (
+          email: never
+        ) => {
+          const row = await send(email)
+          advance(8_000)
+          return row
+        }) as never)
+
+        advance(11 * MINUTE)
+        try {
+          expect(await run()).toEqual(done(...placedKeys(first)))
+        } finally {
+          slow.mockRestore()
+        }
+        expect(await run()).toEqual(done(...placedKeys(second)))
+      })
+
+      // The live store's first run after the release: its last 3 days' emails went before there was a
+      // job, under the keys written out here.
+      it("sends nothing again to anyone whose emails went, and then writes and reports nothing", async () => {
+        const [parcel, cancelled] = [await ordered(), await ordered()]
+        const { fulfilment, awb } = await booked(parcel)
+        await scanned(awb, "PICKED UP")
+        await api.post(`/admin/orders/${cancelled}/cancel`, {}, admin)
+        const { order_id: online } = await placer.placedPrepaid([{ piece }], KOLKATA, await owner())
+        const refund = await refunded(online, 100)
+        const attempt = await unhonoured()
+        await eventsHaveRun()
+        const state = async () => {
+          const { rows: emails } = await dbConnection.raw(
+            "select idempotency_key, status, updated_at from notification order by idempotency_key"
+          )
+          const { rows: attempts } = await dbConnection.raw(
+            "select id, updated_at from payment_attempt order by id"
+          )
+          return { emails, attempts }
+        }
+        const before = await state()
+        const keys = [
+          `cancelled:${cancelled}`,
+          ...[parcel, cancelled, online].map((order) => `order-confirmed:${order}`),
+          ...[parcel, cancelled, online].map((order) => `owner-order:${order}`),
+          `payment-refunded-unavailable:${attempt}`,
+          `refund:${refund}`,
+          `shipped:${fulfilment}`,
+        ]
+        expect(
+          before.emails.map(({ idempotency_key, status }: Record<string, string>) => [
+            idempotency_key,
+            status,
+          ])
+        ).toEqual(keys.sort().map((key) => [key, "success"]))
+        errors.mockClear()
+        warnings.mockClear()
+
+        for (const later of [11 * MINUTE, 3 * HOUR, 2 * DAY]) {
+          advance(later)
+          expect(await run()).toEqual([])
+        }
+        expect(await state()).toEqual(before)
+        expect([errors.mock.calls, warnings.mock.calls]).toEqual([[], []])
+      })
+    })
+  },
+})

@@ -70,3 +70,24 @@ export async function tryAgainNow(
   await waiting!.promote()
   return delay
 }
+
+/** What Medusa's Redis bus does with the events a workflow emits, which wait in a group of its own. */
+type EventGroups = {
+  releaseGroupedEvents: (group: string) => Promise<void>
+  clearGroupedEvents: (group: string, options: { eventNames: string[] }) => Promise<void>
+}
+
+/**
+ * Loses every event of these names from now on, as a backend loses them that dies once an order is
+ * saved and before its workflow ends: what they tell of has happened, and Redis never hears of it.
+ * Until the returned function is called.
+ */
+export function loseEvents(container: MedusaContainer, ...names: string[]): () => void {
+  const bus = container.resolve(Modules.EVENT_BUS) as unknown as EventGroups
+  const release = bus.releaseGroupedEvents.bind(bus)
+  const lost = jest.spyOn(bus, "releaseGroupedEvents").mockImplementation(async (group) => {
+    await bus.clearGroupedEvents(group, { eventNames: names })
+    await release(group)
+  })
+  return () => lost.mockRestore()
+}

@@ -1,6 +1,7 @@
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
+import { now } from "../../../lib/clock"
 import { reportFailure } from "../../../lib/report"
 import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import type { PaymentAttemptRow } from "../../../modules/checkout/attempt"
@@ -31,9 +32,10 @@ export type RefundWithGatewayResult = Readonly<{
 // its one receipt, at optimum speed. The obligation (`refund_pending`, why, the payment and the
 // receipt) is written before, by settle; this step writes Razorpay's answer:
 //
-// - Razorpay took the refund, or already held one under the receipt: its id and status, and the
-//   attempt stays `refund_pending`, even for a refund answered processed, since it becomes
-//   `refunded` only when the job's later read finds it processed.
+// - Razorpay took the refund, or already held one under the receipt: its id and status, and when,
+//   which the follow-up job counts the refund email's 3 days from (ADR 0167). The attempt stays
+//   `refund_pending`, even for a refund answered processed, since it becomes `refunded` only when
+//   the job's later read finds it processed.
 // - Razorpay couldn't be reached (a timeout, a 5xx or a 429): nothing, so the job makes the refund
 //   again under the same receipt, where a refund Razorpay made before the answer was lost is found
 //   rather than made twice.
@@ -85,6 +87,7 @@ export const refundWithGatewayStep = createStep(
         refund_status: refund.status,
         utr_or_arn: refund.utr_or_arn,
       }),
+      ...(!cause && { refund_taken_at: now() }),
       status: cause ? "refund_failed" : "refund_pending",
     })
     return new StepResponse<RefundWithGatewayResult>({ attempt: updated, taken: cause === null })

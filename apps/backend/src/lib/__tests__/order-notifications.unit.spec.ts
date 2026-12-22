@@ -969,6 +969,62 @@ describe("an order email that fails", () => {
       })
     }
   )
+
+  // The follow-up job (ADR 0167) asks for the one email that is owed, and knows its order already.
+  it.each([
+    [
+      "the alert",
+      (container: MedusaContainer) =>
+        notifyOrderPlaced(container, ORDER_ID, { only: `owner-order:${ORDER_ID}` }),
+      { unreadable: "order" },
+      { template: "owner-new-order", order: ORDER_ID },
+    ],
+    [
+      "the shipped email",
+      (container: MedusaContainer) =>
+        notifyOrderShipped(container, FULFILMENT_ID, { orderId: ORDER_ID }),
+      { unreadable: "fulfillment" },
+      { template: "order-shipped", fulfillment: FULFILMENT_ID, order: ORDER_ID },
+    ],
+    [
+      "a refund's email",
+      (container: MedusaContainer) =>
+        notifyRefunds(container, PAYMENT_ID, { only: `refund:${REFUND.id}`, orderId: ORDER_ID }),
+      { unreadable: "payment" },
+      { template: "refund-initiated", payment: PAYMENT_ID, order: ORDER_ID },
+    ],
+  ])(
+    "names %s and its order when the job asked for it and nothing could be read",
+    async (_email, send, scene, tags) => {
+      await expect(send(standIn(scene).container)).rejects.toThrow("Connection terminated")
+      await Sentry.flush(2_000)
+      expect(reported.map((one) => one.tags)).toEqual([{ label: "email_not_sent", ...tags }])
+    }
+  )
+})
+
+// The follow-up job (ADR 0167) sends what is owed by itself: an email of the same order that failed
+// has a time of its own, and one that nobody is owed would log its warning at every run.
+describe("one email of several", () => {
+  it("is the confirmation or the alert alone, with no word of the other", async () => {
+    const whole = standIn()
+    await notifyOrderPlaced(whole.container, ORDER_ID, { only: `order-confirmed:${ORDER_ID}` })
+    expect(whole.notifications).toEqual([confirmation()])
+
+    const guest = standIn({ order: orderRow({ customer: null }) })
+    await notifyOrderPlaced(guest.container, ORDER_ID, { only: `owner-order:${ORDER_ID}` })
+    expect(guest.notifications).toEqual([alert()])
+    expect(guest.warnings).toEqual([])
+  })
+
+  it("is one refund's email of a payment refunded twice", async () => {
+    const second = { ...REFUND, id: "ref_02ONLINE", amount: 100 }
+    const { container, notifications } = standIn({ payment: paymentRow([REFUND, second]) })
+    await notifyRefunds(container, PAYMENT_ID, { only: `refund:${second.id}` })
+    expect(notifications.map(({ idempotency_key }) => idempotency_key)).toEqual([
+      `refund:${second.id}`,
+    ])
+  })
 })
 
 // The order's signed link (ADR 0145): every email to the shopper carries a token of its own,

@@ -6,6 +6,7 @@ import type { z } from "@medusajs/framework/zod"
 import { config } from "../config/env"
 import { PhotographUrl, type OrderEmailData } from "../modules/email/templates/order-data"
 import { now } from "./clock"
+import { emailKey } from "./email-keys"
 import { orderEmailToken } from "./order-link"
 import { readOrderRecord, type OrderRecord } from "./order-view"
 import { composeEmail, sendTransactionalEmail, type TransactionalEmail } from "./send-email"
@@ -32,18 +33,32 @@ import type { Run } from "./tries"
 // `refund:<refund id>`. Admin's Refund emits `payment.refunded` with the payment's id; Medusa's
 // cancel raises no refund event of its own, and a cancelled order's refunds are the cancelled
 // email's to tell.
+//
+// The follow-up job calls the same functions for the one email it found owed (ADR 0167).
+
+/** What a run of a function here may ask for: an event asks for every email, the job for one. */
+export type EmailRun = Run &
+  Readonly<{
+    /** The key of the one email to send. The others are neither sent nor spoken of. */
+    only?: string
+    /** The order, when the caller knows it, so a failure to read the record names it too. */
+    orderId?: string
+  }>
 
 /** Sends the confirmation and the alert of an order. An order that has gone sends nothing. */
 export async function notifyOrderPlaced(
   container: MedusaContainer,
   orderId: string,
-  run?: Run
+  run?: EmailRun
 ): Promise<void> {
   if (config.phase !== "run") throw new Error("no storefront URL in the build phase")
   const { storefrontUrl, adminUrl, orderAlertEmail } = config
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const resource = { type: "order", id: orderId }
-  const names = () => ({ template: "order-confirmed,owner-new-order", resource })
+  const wanted = (["order-confirmed", "owner-new-order"] as const).filter(
+    (email) => !run?.only || run.only === emailKey(email, orderId)
+  )
+  const names = () => ({ template: wanted.join(), resource })
 
   type PlacedEmail = TransactionalEmail<"order-confirmed"> | TransactionalEmail<"owner-new-order">
   const emails = await composeEmail(container, run, names, async (): Promise<PlacedEmail[]> => {
@@ -55,31 +70,35 @@ export async function notifyOrderPlaced(
     if (order.no_notification) return []
     const data = emailData(order)
     const composed: PlacedEmail[] = []
-    if (order.account) {
-      composed.push({
-        template: "order-confirmed",
-        to: order.account.email,
-        data: {
-          ...data,
-          first_name: order.account.first_name,
-          order_url: orderLinkUrl(storefrontUrl, orderId),
-        },
-        idempotencyKey: `order-confirmed:${orderId}`,
-        resource,
-      })
-    } else {
-      logger.warn(`order confirmation skipped: no account on the order order_id=${orderId}`)
+    if (wanted.includes("order-confirmed")) {
+      if (order.account) {
+        composed.push({
+          template: "order-confirmed",
+          to: order.account.email,
+          data: {
+            ...data,
+            first_name: order.account.first_name,
+            order_url: orderLinkUrl(storefrontUrl, orderId),
+          },
+          idempotencyKey: emailKey("order-confirmed", orderId),
+          resource,
+        })
+      } else {
+        logger.warn(`order confirmation skipped: no account on the order order_id=${orderId}`)
+      }
     }
-    if (orderAlertEmail) {
-      composed.push({
-        template: "owner-new-order",
-        to: orderAlertEmail,
-        data: { ...data, admin_url: adminPageUrl(adminUrl, `/orders/${orderId}`) },
-        idempotencyKey: `owner-order:${orderId}`,
-        resource,
-      })
-    } else {
-      logger.warn(`order alert skipped: ORDER_ALERT_EMAIL is not set order_id=${orderId}`)
+    if (wanted.includes("owner-new-order")) {
+      if (orderAlertEmail) {
+        composed.push({
+          template: "owner-new-order",
+          to: orderAlertEmail,
+          data: { ...data, admin_url: adminPageUrl(adminUrl, `/orders/${orderId}`) },
+          idempotencyKey: emailKey("owner-new-order", orderId),
+          resource,
+        })
+      } else {
+        logger.warn(`order alert skipped: ORDER_ALERT_EMAIL is not set order_id=${orderId}`)
+      }
     }
     return composed
   })
@@ -104,13 +123,13 @@ export async function notifyOrderPlaced(
 export async function notifyOrderShipped(
   container: MedusaContainer,
   fulfillmentId: string,
-  run?: Run
+  run?: EmailRun
 ): Promise<void> {
   if (config.phase !== "run") throw new Error("no storefront URL in the build phase")
   const { storefrontUrl } = config
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const resource = { type: "fulfillment", id: fulfillmentId }
-  let orderId: string | undefined
+  let orderId = run?.orderId
   const names = () => ({ template: "order-shipped", resource, orderId })
 
   type ShippedEmail = TransactionalEmail<"order-shipped">
@@ -151,7 +170,7 @@ export async function notifyOrderShipped(
           tracking_url: label.tracking_url,
           order_url: orderLinkUrl(storefrontUrl, order.id),
         },
-        idempotencyKey: `shipped:${fulfillmentId}`,
+        idempotencyKey: emailKey("order-shipped", fulfillmentId),
         resource,
         orderId: order.id,
       }
@@ -201,7 +220,7 @@ export async function notifyOrderCancelled(
           refund_paise: order.view.refunds.reduce((sum, refund) => sum + refund.amount_paise, 0),
           order_url: orderLinkUrl(storefrontUrl, orderId),
         },
-        idempotencyKey: `cancelled:${orderId}`,
+        idempotencyKey: emailKey("order-cancelled", orderId),
         resource,
       }
     }
@@ -227,12 +246,12 @@ type RefundedPayment = Readonly<{
 export async function notifyRefunds(
   container: MedusaContainer,
   paymentId: string,
-  run?: Run
+  run?: EmailRun
 ): Promise<void> {
   if (config.phase !== "run") throw new Error("no storefront URL in the build phase")
   const { storefrontUrl } = config
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
-  let orderId: string | undefined
+  let orderId = run?.orderId
   // The refunds aren't known before the payment is read, so the payment names a failure to read it.
   const resource = { type: "payment", id: paymentId }
   const names = () => ({ template: "refund-initiated", resource, orderId })
@@ -267,6 +286,8 @@ export async function notifyRefunds(
     const { account, view } = order
     return (payment.refunds ?? []).flatMap((refund) => {
       if (refund?.status !== RefundStatus.SUCCEEDED) return []
+      const idempotencyKey = emailKey("refund-initiated", refund.id)
+      if (run?.only && run.only !== idempotencyKey) return []
       return [
         {
           template: "refund-initiated",
@@ -279,7 +300,7 @@ export async function notifyRefunds(
             utr: view.payment_method === "cod" ? refund.note?.trim() || null : null,
             order_url: orderLinkUrl(storefrontUrl, order.id),
           },
-          idempotencyKey: `refund:${refund.id}`,
+          idempotencyKey,
           resource: { type: "refund", id: refund.id },
           orderId: order.id,
         } as const,
