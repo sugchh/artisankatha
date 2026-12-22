@@ -4,10 +4,13 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
 ### Changed
 
 - Orders count from 1001, and a shopper reads the number as AK-1001: on the order's pages, in every order email, in what the WhatsApp and Email buttons write, on the invoice's and the credit note's PDFs, and in the GST register. An order that exists keeps its number. Admin still shows #1001, so search it for 1001 when a shopper quotes AK-1001. `issue-invoice` and `tax-corrections` take either form. Invoices keep their own numbers.
 - A pull request that breaks an image or a rule of the edge can't merge. When it changes a file that either could be made from, the check builds the three images a release builds, starts the store from them behind Caddy, and tries the edge's rules on it. `npm run test:images` does the same on the Mac: it needs port 8080 free, and removes all it made but Docker's build cache.
+- The header's top row, with the search and the bag, slides away as a page scrolls down and comes back on the way up, so a shopper far down the shop no longer goes back to the top for them. The checkout's row always stays.
 - No search field gives the number of pieces any more: the header's and the "Page not found" page's say "Search pieces, crafts or districts", and the search page's says "Search pieces".
 - Every page shows the store's mark, its ring of stitches sewing itself round, until the page is ready. Until now some pages showed pale shapes in place of their words and the others showed nothing after a press. A browser with JavaScript turned off now sees only the mark.
 - A search changes the page without loading it afresh. The store's mark shows from Enter until the results come, the header's field is empty again, and Back returns to where the shopper was. For a keyboard, the next Tab goes on from the results, past the header. From an address the store has no page for, a search still loads a new page.
