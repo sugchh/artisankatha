@@ -14,6 +14,7 @@ const tests = {
     testMatch: ["**/integration-tests/http/*.spec.ts"],
     maxWorkers: 2,
     workerIdleMemoryLimit: "1MB",
+    // Each file starts with its worker's Redis database empty (ADR 0164).
     setupFilesAfterEnv: ["./integration-tests/empty-redis.ts"],
     // The fake services, such as the fake SES, run once for the whole run (ADR 0127).
     globalSetup: "./integration-tests/fakes-start.mjs",
