@@ -115,6 +115,7 @@ test("on a phone the search icon opens the full-screen search, and Cancel and Ba
 }) => {
   test.skip(!isMobile, "from 1024 px the header's own field searches")
   await page.goto("/shop")
+  await expectPageHeading(page.getByRole("main"), "All pieces")
   const searchLink = page.getByRole("banner").getByRole("link", { name: "Search", exact: true })
   await searchLink.click()
   await expect(page).toHaveURL(/\/search$/)
@@ -144,6 +145,7 @@ test("the header reaches the search page, and a craft's alias finds the craft's 
   isMobile,
 }) => {
   await page.goto("/")
+  await expectPageHeading(page.getByRole("main"), /\S/)
   if (isMobile) {
     // Below 1024px the header's search is a link to the page, and
     // the field takes focus after the client navigation too.

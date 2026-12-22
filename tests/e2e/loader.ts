@@ -56,13 +56,22 @@ export function watchPrefetches(page: Page): Prefetches {
   }
 }
 
-/** Presses a link whose page is held back, reads the loader, and lets the page come. */
-export async function pressToLoader(page: Page, link: Locator, prefetches: Prefetches) {
+/**
+ * Presses a link whose page is held back, reads the loader, and lets the page come. `whileItStands`
+ * runs before that.
+ */
+export async function pressToLoader(
+  page: Page,
+  link: Locator,
+  prefetches: Prefetches,
+  whileItStands?: () => Promise<void>
+) {
   await link.scrollIntoViewIfNeeded()
   await prefetches.settle()
   const release = await holdPages(page)
   await link.click()
   await expectLoader(page)
+  await whileItStands?.()
   await release()
   await expect(loader(page)).toHaveCount(0)
 }

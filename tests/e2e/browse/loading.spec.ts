@@ -72,6 +72,52 @@ test("a press from far down a listing shows the loader on the screen, and Back r
   await expect.poll(place).toBe(pressedAt)
 })
 
+test("a press before the first page is ready leaves none of that page under the loader", async ({
+  page,
+}) => {
+  // A script of React's own, $RV, puts a page's streamed parts in place, each a pair of its place
+  // and its content. The page's own are held back here until the press has hidden the page, since
+  // React doesn't hide what comes after that. The header's go in at once, so its links work.
+  await page.addInitScript(() => {
+    const held: Element[][] = []
+    let reveal: (parts: Element[]) => void
+    const hold = (parts: Element[]) => {
+      while (parts.length > 0) {
+        const pair = parts.splice(0, 2)
+        if (pair[0]!.closest("main")) held.push(pair)
+        else reveal(pair)
+      }
+    }
+    Object.defineProperty(window, "$RV", {
+      get: () => hold,
+      set: (script: typeof reveal) => (reveal = script),
+    })
+    const revealHeld = () => held.splice(0).map((pair) => reveal(pair)).length
+    Object.assign(window, { revealHeld })
+  })
+  const prefetches = watchPrefetches(page)
+  await page.goto("/shop")
+  await expectLoader(page)
+  const left = page.locator("main h1", { hasText: "All pieces" })
+  const bag = page.getByRole("banner").locator('a[href="/bag"]').filter({ visible: true })
+  // The header fills in after the first draw, so the press waits until it has.
+  await prefetches.settle()
+  await pressToLoader(page, bag, prefetches, async () => {
+    const revealed = await page.evaluate(() =>
+      (window as unknown as { revealHeld: () => number }).revealHeld()
+    )
+    // None: React has another name for its script, and this case would read nothing.
+    expect(revealed).toBeGreaterThan(0)
+    await expect(left).toBeAttached()
+    // React draws a frame or two after the script, so the reading waits for them.
+    await page.waitForTimeout(200)
+    expect(await left.isVisible()).toBe(false)
+    await expectLoader(page)
+  })
+  await expect(left).toBeHidden()
+  await expectPageHeading(page, "Your bag is empty")
+})
+
 test("a move from the shop to a kind of piece shows the loader", async ({ page, isMobile }) => {
   test.skip(isMobile, "a phone's navigation is in its menu")
   const prefetches = watchPrefetches(page)

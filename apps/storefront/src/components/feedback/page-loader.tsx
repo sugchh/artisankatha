@@ -13,13 +13,18 @@ import { Mark } from "@/components/layout/mark"
 const PLACE =
   "h-[calc(100svh-7rem)] md:h-[calc(100svh-11rem)] lg:h-[calc(100svh-10.5rem)] group-has-[[data-checkout]:not([style*=none])]/page:h-[calc(100svh-3.5rem)] md:group-has-[[data-checkout]:not([style*=none])]/page:h-[calc(100svh-4.25rem)]"
 
+// React hides a page the shopper leaves, but not a part of it that streams in after the press, so a
+// press before a first page was ready left that page under the loader. The page on the screen comes
+// first in its place, and the loader is all it shows, so whatever comes after it is a page left.
+const HIDE_THE_PAGE_LEFT = "[&:not([style*=none])~*]:hidden"
+
 /** `checkout` carries the checkout's marker, which reduces the header at once. */
 export function PageLoader({ checkout = false }: { checkout?: boolean }) {
   return (
     <div
       role="status"
       data-checkout={checkout || undefined}
-      className={`flex items-center justify-center ${PLACE}`}
+      className={`flex items-center justify-center ${PLACE} ${HIDE_THE_PAGE_LEFT}`}
     >
       <span className="sr-only">Loading</span>
       <Mark sewing className="size-18" />

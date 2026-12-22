@@ -11,6 +11,7 @@ ADR 0154 planned skeletons for three pages and left the rest to draw nothing whi
 - The mark at 72 px, its ring of 20 stitches sewing itself round once in two seconds, alone in the middle of what the screen has left under the header. It has no words, and a screen reader hears "Loading". Under reduced motion the ring stands whole and still.
 - The header stays, so a shopper can go elsewhere, and the footer starts below the screen. The checkout's loader carries the checkout's marker, so its header is the reduced one from the start and it has no footer.
 - The loader brings the window to the top as it takes a page's place after a press. Next.js does that only once the next page is ready, so without it a press from far down a listing showed the footer and no loader.
+- The loader hides whatever comes after it in the page. React hides a page the shopper leaves, but not a part of it that streams in after the press. So a press before a first page was ready left that page under the loader, for as long as the next one took. GitHub's first browser run on pull request 355 found it.
 - `Mark` in `components/layout/mark.tsx` draws it and the lockup's mark from one set of shapes. `PageLoader` in `components/feedback/page-loader.tsx` places it.
 
 ## How every page gets it
@@ -73,6 +74,8 @@ On the owner's Mac on 22 December 2026, on Next.js 16.5.1, with Lighthouse and C
 - The cases with JavaScript off in `listing.spec.ts`, `type-rail.spec.ts` and `product.spec.ts` block the store's own scripts instead, as `bag.spec.ts` does. The type rail's no longer expects All types to be hidden, and the piece's expects a quantity whose buttons do nothing (ADR 0078).
 - In the speed budget every row takes its largest paint from the load with Chrome slowed (ADR 0044), seven rows more than before. The slowest of GitHub's four speed jobs loads for about 500 seconds where it loaded for 330.
 - The browser tests' shared checks (axe, the page's width, enlarged text) wait for the page to take the loader's place, or they would read the loader and pass. `bag.spec.ts` compares the scripts of a full and an empty bag with no link fetched ahead.
+- `browse/loading.spec.ts` holds back React's own script, `$RV`, to put a page's parts in place after the press. If a new React names it otherwise, nothing is held and the case fails.
+- Three cases in `search.spec.ts` and `shell.spec.ts` that pressed a link in the header as soon as a page opened now wait for the page.
 
 ## Considered options
 

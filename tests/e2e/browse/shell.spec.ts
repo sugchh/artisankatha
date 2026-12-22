@@ -325,6 +325,7 @@ test("from 768 px the navigation's row leads to each page it names, marks it, an
 
   // A press moves the mark without a new load: the router tells the row its new address.
   await page.goto("/")
+  await expectPageHeading(page.getByRole("main"), /\S/)
   await nav.getByRole("link", { name: "Textiles", exact: true }).click()
   await expectPageHeading(page.getByRole("main").filter({ visible: true }), "Textiles")
   await expect(nav.locator('[aria-current="page"]')).toHaveText("Textiles")
