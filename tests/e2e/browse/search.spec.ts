@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import {
+  NOT_FOUND_HEADING,
   chooseSort,
   expectAccessible,
   expectCardsPerRow,
@@ -8,8 +9,11 @@ import {
   expectPageHeading,
   filterSheet,
   filtersButton,
+  headerRow,
   sortButton,
+  waitForHydration,
 } from "./checks"
+import { expectLoader, holdPages, loader, watchPrefetches } from "../loader"
 
 // The old store's search.spec.ts: /search over the seeded catalogue, at a laptop's width and a
 // phone's. Before a search the page offers its field, focused, and the crafts as pills with their
@@ -29,6 +33,11 @@ function cards(page: Page): Locator {
 // The page's own field, not the header's (which shows from 1024px).
 function pageField(page: Page): Locator {
   return page.getByRole("main").getByRole("search").getByRole("searchbox")
+}
+
+// The header's field, which shows from 1,024 px. Below that an icon stands for it.
+function headerField(page: Page): Locator {
+  return page.getByRole("banner").getByRole("searchbox", { name: "Search the stall" })
 }
 
 // The count the h1 shows, which the toolbar's status repeats for a screen
@@ -394,4 +403,342 @@ test("a long word wraps inside the page, and a term with markup is only text", a
   // 668).
   await page.goto(`/search?q=${"a".repeat(119)}${encodeURIComponent("😀")}`)
   await expectPageHeading(main, `Nothing in the stall matches ${"a".repeat(119)}`)
+})
+
+// A search from any of the store's fields changes the page in place, as every other step of browsing
+// does, and its form is a plain GET form until the store's scripts run (ADR 0165).
+
+/**
+ * The forms a shopper searches from: a page each stands on, that page's heading, and its field. The
+ * "page not found" page is a missing piece's: at an address that no page of the store has, such as
+ * /no-such-page, Next.js 16.5.1 loads the next page whole, after a link too (its render-tree.js,
+ * NOT_FOUND_SEGMENT_KEY). Without scripts it is the other way round, so `plain` names that address:
+ * a missing piece's page is drawn in the browser, and that address's comes whole.
+ */
+const FORMS = [
+  { form: "header", from: "/shop", plain: "/shop", heading: "All pieces", field: headerField },
+  {
+    form: "search page",
+    from: "/search",
+    plain: "/search",
+    heading: "Search the stall",
+    field: pageField,
+  },
+  {
+    form: "not-found page",
+    from: "/products/no-such-piece",
+    plain: "/no-such-page",
+    heading: NOT_FOUND_HEADING,
+    field: pageField,
+  },
+]
+
+/** The page shows what a search of this term found. */
+const expectResults = (page: Page, term: string) =>
+  expectPageHeading(page.getByRole("main"), new RegExp(`^\\d+ pieces? for ${term}$`))
+
+/** Each page the browser asks for as a document. A page changed in place asks for none. */
+function documentsOf(page: Page): string[] {
+  const paths: string[] = []
+  page.on("request", (request) => {
+    if (!request.isNavigationRequest() || request.frame() !== page.mainFrame()) return
+    const { pathname, search } = new URL(request.url())
+    paths.push(`${pathname}${search}`)
+  })
+  return paths
+}
+
+for (const { form, from, heading, field } of FORMS) {
+  test(`a search from the ${form} changes the page in place, and Back returns`, async ({
+    page,
+    isMobile,
+  }) => {
+    if (field === headerField) test.skip(isMobile, "below 1,024 px the header's search is an icon")
+    const documents = documentsOf(page)
+    await page.goto(from)
+    await expectPageHeading(page.getByRole("main"), heading)
+    await waitForHydration(field(page))
+    await field(page).fill("Dhokra")
+    await field(page).press("Enter")
+    await expect(page).toHaveURL(/\/search\?q=Dhokra$/)
+    await expectResults(page, "Dhokra")
+    await page.goBack()
+    await expect(page).toHaveURL(from)
+    await expectPageHeading(page.getByRole("main"), heading)
+    expect(documents).toEqual([from])
+  })
+}
+
+const scrolled = (page: Page) => page.evaluate(() => window.scrollY)
+
+// Over results the search page is there already, so Next.js draws no loader of its own.
+const EVERYWHERE = [
+  ...FORMS,
+  { form: "results' own field", from: "/search?q=kantha", field: pageField },
+  { form: "header over results", from: "/search?q=kantha", field: headerField },
+]
+
+for (const { form, from, field } of EVERYWHERE) {
+  test(`a search from the ${form} opens its results at the top, from a page scrolled down`, async ({
+    page,
+    isMobile,
+  }) => {
+    if (field === headerField) test.skip(isMobile, "below 1,024 px the header's search is an icon")
+    // A little way, with the page's start still on the screen, and past it.
+    for (const depth of [48, 600]) {
+      await page.goto(from)
+      await waitForHydration(field(page))
+      await field(page).fill("Dhokra")
+      await page.evaluate((y) => window.scrollTo(0, y), depth)
+      expect(await scrolled(page)).toBeGreaterThan(0)
+      await page.keyboard.press("Enter")
+      await expectResults(page, "Dhokra")
+      await expect.poll(() => scrolled(page), `from ${depth} px down`).toBe(0)
+    }
+  })
+}
+
+for (const { form, from, field } of EVERYWHERE) {
+  test(`a search from the ${form} shows the loader at once, with the header, until its results come`, async ({
+    page,
+    isMobile,
+  }) => {
+    if (field === headerField) test.skip(isMobile, "below 1,024 px the header's search is an icon")
+    const prefetches = watchPrefetches(page)
+    await page.goto(from)
+    await waitForHydration(field(page))
+    await field(page).fill("Dhokra")
+    await prefetches.settle()
+    const release = await holdPages(page)
+    await field(page).press("Enter")
+    await expectLoader(page)
+    await expect(page.getByRole("banner").getByRole("link", { name: /^Bag/ })).toBeVisible()
+    if (!isMobile) await expect(headerField(page)).toHaveValue("")
+    await release()
+    await expectResults(page, "Dhokra")
+    await expect(loader(page)).toHaveCount(0)
+    await expect(page.getByRole("contentinfo")).toBeVisible()
+  })
+}
+
+test("after each search the header's field is empty, the page's own holds the term, and the next Tab goes on from the results' start", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "below 1,024 px the header's search is an icon")
+  await page.goto("/shop")
+  await waitForHydration(headerField(page))
+  // The last word is searched twice: its results are on the page already.
+  for (const term of ["Dhokra", "kantha", "kantha"]) {
+    await headerField(page).fill(term)
+    await headerField(page).press("Enter")
+    await expectResults(page, term)
+    await expect(headerField(page)).toHaveValue("")
+    await expect(pageField(page)).toHaveValue(term)
+    // Where "Skip to content" leads, past the header's links.
+    await expect(page.getByRole("main")).toBeFocused()
+    await page.keyboard.press("Tab")
+    const rail = page.getByRole("main").getByRole("navigation", { name: "Shop by type" })
+    await expect(rail.getByRole("link").first()).toBeFocused()
+  }
+})
+
+test("on a phone the keyboard closes after each search", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "a laptop has no keyboard on its screen")
+  await page.goto("/search")
+  await waitForHydration(pageField(page))
+  // A phone shows its keyboard while a field has the focus.
+  for (const term of ["Dhokra", "kantha", "kantha"]) {
+    await pageField(page).fill(term)
+    await pageField(page).press("Enter")
+    await expectResults(page, term)
+    await expect(pageField(page)).toHaveValue(term)
+    await expect(page.locator("input:focus")).toHaveCount(0)
+  }
+})
+
+test("the loader covers all of the results, a ticked filter too", async ({ page, isMobile }) => {
+  test.skip(isMobile, "the filters stand beside the cards from 1,440 px")
+  await page.setViewportSize({ width: 1440, height: 800 })
+  await page.goto("/search?q=kantha&type=diary&type=saree")
+  await expectResults(page, "kantha")
+  await waitForHydration(headerField(page))
+  await headerField(page).fill("Dhokra")
+  const release = await holdPages(page)
+  await page.keyboard.press("Enter")
+  await expect(loader(page)).toBeInViewport({ ratio: 1 })
+  const showing = await page
+    .getByRole("main")
+    .evaluate((main) =>
+      [...main.querySelectorAll("*:not([role=status], [role=status] *)")]
+        .filter((element) => element.checkVisibility({ visibilityProperty: true }))
+        .map((element) => element.outerHTML.slice(0, 120))
+    )
+  expect(showing).toEqual([])
+  await release()
+})
+
+test("a search from the end of the results shows the loader under the header with no footer", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "below 1,024 px the header's search is an icon")
+  await page.goto("/search?q=kantha")
+  await expectResults(page, "kantha")
+  await waitForHydration(headerField(page))
+  await headerField(page).fill("Dhokra")
+  // A shopper's own scroll down, which takes the header's row away once the focus leaves it.
+  await page.mouse.wheel(0, 20_000)
+  const footer = page.getByRole("contentinfo").getByRole("link").last()
+  await expect(footer).toBeInViewport()
+  const release = await holdPages(page)
+  await page.keyboard.press("Enter")
+  await expect(loader(page).locator("svg")).toBeInViewport({ ratio: 1 })
+  await expect(page.getByRole("contentinfo")).toBeHidden()
+  // The row would take 200 ms to slide away.
+  await page.waitForTimeout(400)
+  await expect(headerRow(page)).toBeInViewport({ ratio: 1 })
+  await release()
+  await expectResults(page, "Dhokra")
+  await expect(page.getByRole("contentinfo")).toBeVisible()
+})
+
+test("while a search waits, another search takes its place, and a link leaves it", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "below 1,024 px the header's search is an icon")
+  await page.goto("/search?q=diary")
+  await expectResults(page, "diary")
+  await waitForHydration(headerField(page))
+  const search = async (term: string) => {
+    await headerField(page).fill(term)
+    await headerField(page).press("Enter")
+    await expectLoader(page)
+  }
+  let release = await holdPages(page)
+  await search("Dhokra")
+  await search("kantha")
+  await release()
+  await expect(page).toHaveURL(/\/search\?q=kantha$/)
+  await expectResults(page, "kantha")
+
+  release = await holdPages(page)
+  await search("Dhokra")
+  await page.getByRole("banner").getByRole("link", { name: "Textiles" }).click()
+  await release()
+  await expect(page).toHaveURL(/\/shop\/textiles$/)
+  await expectPageHeading(page.getByRole("main"), "Textiles")
+  await expect(page.getByRole("contentinfo")).toBeVisible()
+  // The search left behind doesn't cover the results it was made from.
+  await page.goBack()
+  await expectResults(page, "kantha")
+  await expect(loader(page)).toHaveCount(0)
+})
+
+test("Enter in an empty field opens the search's start, with the focus in its field", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto(isMobile ? "/search" : "/shop")
+  const field = isMobile ? pageField(page) : headerField(page)
+  await waitForHydration(field)
+  await field.press("Enter")
+  await expect(page).toHaveURL(/\/search\?q=$/)
+  await expectSearchStart(page, isMobile)
+})
+
+for (const { form, plain, field } of FORMS) {
+  test(`without the store's own scripts, a search from the ${form} loads its results`, async ({
+    page,
+    isMobile,
+  }) => {
+    if (field === headerField) test.skip(isMobile, "below 1,024 px the header's search is an icon")
+    const documents = documentsOf(page)
+    await page.route("**/_next/static/**/*.js*", (route) => route.abort())
+    await page.goto(plain)
+    await field(page).fill("Dhokra")
+    await field(page).press("Enter")
+    await expect(page).toHaveURL(/\/search\?q=Dhokra$/)
+    await expectResults(page, "Dhokra")
+    await expect(pageField(page)).toHaveValue("Dhokra")
+    expect(documents).toEqual([plain, "/search?q=Dhokra"])
+  })
+}
+
+test("a search from an address the store has no page for shows its results at the top", async ({
+  page,
+}) => {
+  await page.goto("/no-such-page")
+  await waitForHydration(pageField(page))
+  await pageField(page).fill("Dhokra")
+  await page.evaluate(() => window.scrollTo(0, 48))
+  await page.keyboard.press("Enter")
+  await expect(page).toHaveURL(/\/search\?q=Dhokra$/)
+  await expectResults(page, "Dhokra")
+  await expect.poll(() => scrolled(page)).toBe(0)
+  await page.goBack()
+  await expectPageHeading(page.getByRole("main"), NOT_FOUND_HEADING)
+})
+
+// A place that the results reach too: the browser goes back to it while they can still be on the
+// page, and stops at the end of a shorter one. A listing's second page does the same.
+for (const [from, heading] of [
+  ["/shop", "All pieces"],
+  ["/search?q=kantha", /^\d+ pieces for kantha$/],
+] as const) {
+  test(`Back from a search made far down ${from} returns to the place`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, "below 1,024 px the header's search is an icon")
+    await page.goto(from)
+    await expectPageHeading(page.getByRole("main"), heading)
+    await waitForHydration(headerField(page))
+    await headerField(page).fill("Dhokra")
+    await page.evaluate(() => window.scrollTo(0, 1400))
+    await page.keyboard.press("Enter")
+    await expectResults(page, "Dhokra")
+    await page.goBack()
+    await expectPageHeading(page.getByRole("main"), heading)
+    await expect.poll(async () => Math.abs((await scrolled(page)) - 1400)).toBeLessThan(80)
+  })
+}
+
+test("a field that had the focus before the store's scripts ran shows the loader at once too", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "below 1,024 px the header's search is an icon")
+  const prefetches = watchPrefetches(page)
+  let run = () => {}
+  const scripts = new Promise<void>((resolve) => (run = resolve))
+  await page.route("**/_next/static/**/*.js*", async (route) => {
+    await scripts
+    await route.continue()
+  })
+  await page.goto("/shop", { waitUntil: "commit" })
+  await headerField(page).focus()
+  run()
+  await waitForHydration(headerField(page))
+  await expect(headerField(page)).toBeFocused()
+  await page.keyboard.type("Dhokra")
+  await prefetches.settle()
+  const release = await holdPages(page)
+  await page.keyboard.press("Enter")
+  await expectLoader(page)
+  await release()
+  await expectResults(page, "Dhokra")
+})
+
+test("a search from a page of results that doesn't exist shows its results", async ({ page }) => {
+  // The search page's own address answers "page not found" here, and Next.js keeps that page for as
+  // long as only the search in the address changes.
+  await page.goto("/search?q=kantha&page=99")
+  await expectPageHeading(page.getByRole("main"), NOT_FOUND_HEADING)
+  await waitForHydration(pageField(page))
+  await pageField(page).fill("Dhokra")
+  await pageField(page).press("Enter")
+  await expect(page).toHaveURL(/\/search\?q=Dhokra$/)
+  await expectResults(page, "Dhokra")
 })

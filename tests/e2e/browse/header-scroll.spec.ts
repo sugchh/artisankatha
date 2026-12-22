@@ -163,7 +163,7 @@ test("the page under the header's row takes every press, at the page's top and s
   page,
 }) => {
   await openShop(page)
-  // The row sticks inside a taller box whose foot lies over the page (pinned-row.tsx).
+  // The row sticks inside a taller box whose foot lies over the page (shell-islands.tsx).
   const covered = () =>
     page.evaluate(() => {
       const [row] = document.querySelectorAll("body > header > div > div")

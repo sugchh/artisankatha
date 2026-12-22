@@ -8,6 +8,7 @@ import NotFound from "./not-found"
 // The not-found page's ways on, drawn without a read. Its newest pieces stream in after them, and
 // the shell's browser test reads those. The old store tests this page in the browser alone.
 
+vi.mock("next/navigation", () => ({ useRouter: vi.fn() }))
 vi.mock("next/link", () => ({
   default: ({
     href,

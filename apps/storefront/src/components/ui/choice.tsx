@@ -8,8 +8,10 @@ import type { ComponentProps, ReactNode } from "react"
 //   (aria-disabled), still focusable so its reason is heard: khadi inside the same edge.
 // - A checked checkbox fills haldi inside a kajal edge, with a 16 px kajal check.
 // - A chosen radio has a 2 px kajal edge round a 10 px kajal dot.
-// The mark sits in a sibling that the input's own state shows (`peer-checked`), so the server draws
-// it and nothing waits for a script. The focus ring is the global one, and follows the box's shape.
+// The mark sits in a sibling that the input's own state hides (`peer-not-checked`), so the server
+// draws it and nothing waits for a script. Never show it with `visible`, which shows through a page
+// that the search's loader covers (page-loader.tsx). The focus ring is the global one, and follows
+// the box's shape.
 // Neither takes a className: a choice looks one way everywhere.
 type ChoiceProps = Omit<ComponentProps<"input">, "type" | "className">
 
@@ -25,7 +27,7 @@ function Checkbox(props: ChoiceProps) {
         size={16}
         aria-hidden="true"
         focusable="false"
-        className="pointer-events-none invisible absolute inset-0 m-auto text-kajal peer-checked:visible"
+        className="pointer-events-none absolute inset-0 m-auto text-kajal peer-not-checked:invisible"
       />
     </span>
   )
@@ -52,7 +54,7 @@ function Radio(props: ChoiceProps) {
       />
       <span
         aria-hidden="true"
-        className={`pointer-events-none invisible absolute inset-0 m-auto ${radioMark.dot} peer-checked:visible`}
+        className={`pointer-events-none absolute inset-0 m-auto ${radioMark.dot} peer-not-checked:invisible`}
       />
     </span>
   )

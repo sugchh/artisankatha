@@ -77,7 +77,7 @@ export async function pressToLoader(
 }
 
 /** Holds each page a press asks for, but no prefetch. The answer lets them all go. */
-async function holdPages(page: Page): Promise<() => Promise<void>> {
+export async function holdPages(page: Page): Promise<() => Promise<void>> {
   let release = () => {}
   const held = new Promise<void>((resolve) => (release = resolve))
   await page.route("**/*", async (route) => {
