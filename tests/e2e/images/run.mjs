@@ -24,6 +24,11 @@ const PORT = 8080
  */
 const LOCK_PORT = 18080
 /**
+ * How long any command but a build may take. None took half a minute on the owner's Mac, and one that
+ * hangs on GitHub still ends within the job's limit, with time to print the logs.
+ */
+const STEP_MINUTES = 5
+/**
  * Holds the secrets' file and what Playwright writes. It is the same folder at every run, whatever
  * TMPDIR says, so a run finds and deletes what a killed one left.
  */
@@ -46,9 +51,9 @@ const stopIfInterrupted = () => {
 
 /**
  * Runs a command to its end. "show" prints its words without the run's secrets, "build" gives it the
- * terminal, for its moving lines, and "read" returns what it wrote. It leads a process group of its
- * own, so a Ctrl-C reaches this script alone, which stops the command itself (below): a second
- * Ctrl-C would otherwise stop the cleaning.
+ * terminal, for its moving lines, and all the time it needs, and "read" returns what it wrote. It
+ * leads a process group of its own, so a Ctrl-C reaches this script alone, which stops the command
+ * itself (below): a second Ctrl-C would otherwise stop the cleaning.
  */
 async function run(how, command, args, { cwd = ROOT, env = process.env } = {}) {
   stopIfInterrupted()
@@ -65,13 +70,37 @@ async function run(how, command, args, { cwd = ROOT, env = process.env } = {}) {
   if (how === "show") print(child.stdout, console.log)
   if (how !== "build") print(child.stderr, console.error)
   running = child
+  let late = false
+  const stopLate = () => {
+    late = true
+    stop()
+  }
+  const limit = how !== "build" && setTimeout(stopLate, STEP_MINUTES * 60_000)
   const ended = await new Promise((resolve, reject) => {
     child.on("error", reject)
     child.on("close", (code, signal) => resolve(code ?? signal))
-  }).finally(() => (running = undefined))
+  }).finally(() => {
+    running = undefined
+    clearTimeout(limit)
+  })
   stopIfInterrupted()
-  if (ended !== 0) throw new Error(`\`${[command, ...args].join(" ")}\` ended with ${ended}`)
+  const words = `\`${[command, ...args].join(" ")}\``
+  if (late) throw new Error(`${words} didn't end within ${STEP_MINUTES} minutes`)
+  if (ended !== 0) throw new Error(`${words} ended with ${ended}`)
   return written
+}
+
+/**
+ * Stops the command that runs now, if one does. Docker and Playwright each stop in their own time on
+ * a Ctrl-C, and by force after 15 seconds.
+ */
+function stop() {
+  const child = running
+  const send = (name) => {
+    if (running && running === child) process.kill(-child.pid, name)
+  }
+  send("SIGINT")
+  setTimeout(() => send("SIGKILL"), 15_000).unref()
 }
 
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
@@ -80,13 +109,7 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
     if (interrupted) return
     interrupted = signal
     say(`${signal}: stopping`)
-    // Docker and Playwright each stop in their own time on a Ctrl-C, and by force after 15 seconds.
-    const child = running
-    const send = (name) => {
-      if (running && running === child) process.kill(-child.pid, name)
-    }
-    send("SIGINT")
-    setTimeout(() => send("SIGKILL"), 15_000).unref()
+    stop()
   })
 }
 // A closed terminal takes the words away, and the cleaning goes on without them.
@@ -242,8 +265,7 @@ async function check() {
   await docker("build", "build", ...deploy, "deploy")
 
   say("Starting Postgres and Redis")
-  const up = ["up", "--detach", "--wait", "--wait-timeout"]
-  await compose("show", ...up, "120", "postgres", "redis")
+  await compose("show", "up", "--detach", "--wait", "postgres", "redis")
   say("Migrating the database")
   await compose("show", "run", "--rm", "--no-TTY", "migrate")
   say("Making the demo store")
@@ -257,7 +279,7 @@ async function check() {
   appendFileSync(ENV_FILE, `MEDUSA_PUBLISHABLE_KEY=${key.trim()}\n`)
   say("Starting the store")
   await needPort()
-  await compose("show", ...up, "300")
+  await compose("show", "up", "--detach", "--wait")
 
   say("Running the Caddy cases")
   const cases = ["playwright", "test", "--config", "images/playwright.config.ts"]

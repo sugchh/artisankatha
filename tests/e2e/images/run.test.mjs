@@ -201,10 +201,10 @@ async function freePort() {
 let cases = 0
 /**
  * The command in a folder of its own: run.mjs as it is, but for its two ports and its folder, which
- * would be the real run's. `start` runs it, as a terminal would, and gives what it said, how it
- * ended and a way to send it a signal.
+ * would be the real run's, and the limit a case asks for. `start` runs it, as a terminal would, and
+ * gives what it said, how it ended and a way to send it a signal.
  */
-async function imageCheck(t, { steps = {}, env = {} } = {}) {
+async function imageCheck(t, { steps = {}, env = {}, minutes = 5 } = {}) {
   const home = path.join(HOME, String((cases += 1)))
   const [state, bin, folder] = ["docker", "bin", "secrets"].map((name) => path.join(home, name))
   for (const made of ["containers", "volumes", "networks", "images"])
@@ -218,6 +218,7 @@ async function imageCheck(t, { steps = {}, env = {} } = {}) {
     ["const PORT = 8080\n", `const PORT = ${port}\n`],
     ["const LOCK_PORT = 18080\n", `const LOCK_PORT = ${lock}\n`],
     [`const FOLDER = "/tmp/artisankatha-images"\n`, `const FOLDER = "${folder}"\n`],
+    ["const STEP_MINUTES = 5\n", `const STEP_MINUTES = ${minutes}\n`],
   ]) {
     assert.equal(script.split(real).length, 2, `run.mjs no longer says ${real}`)
     script = script.replace(real, own)
@@ -381,6 +382,31 @@ describe("npm run test:images", { concurrency: true, timeout: 30_000 }, () => {
       assert.deepEqual(check.left(), [])
     })
   }
+
+  for (const [step, words] of Object.entries({
+    migrate: "docker compose .+ migrate",
+    seed: "docker compose .+ seed",
+    start: "docker compose .+ up .+",
+    cases: "npx .+ playwright test .+",
+  })) {
+    test(`"${step}" that hangs is stopped at its limit, and ends as any other failure`, async (t) => {
+      const check = await imageCheck(t, { steps: { [step]: WAITS }, minutes: 2 / 60 })
+      const run = check.start()
+      assert.equal(await run.ended, 1, run.said())
+      assert.match(run.said(), /\npostgres-1 {2}\| [\s\S]*\n== Removing /)
+      assert.match(
+        run.said(),
+        new RegExp(`\ntest:images: \`${words}\` didn't end within \\S+ minutes\n$`)
+      )
+      assert.deepEqual(check.left(), [])
+    })
+  }
+
+  test("a build may take longer than that", async (t) => {
+    const check = await imageCheck(t, { steps: { build: "sleep 2.5" }, minutes: 2 / 60 })
+    const run = check.start()
+    assert.equal(await run.ended, 0, run.said())
+  })
 
   test("a build that fails ends red, and the image before it is removed", async (t) => {
     const check = await imageCheck(t, { steps: { build: "exit 1" } })
