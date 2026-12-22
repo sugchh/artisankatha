@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto"
+import { setTimeout as sleep } from "node:timers/promises"
+
 import {
   PAYMENT_HOLD_MINUTES,
   type AttemptEndReason,
@@ -156,9 +159,9 @@ type ClaimStockInput = Readonly<{
 }>
 
 // The hold check and the hold lines in one place, for the start and for a late payment that takes
-// its pieces again. The caller holds the inventory keys (the bare inventory item ids, sorted: the
-// keys Medusa's reserveInventoryStep locks), and this reads the store's warehouse, its levels and
-// other shoppers' live holds and asks whether every need fits. All or nothing: the first need that
+// its pieces again. The caller holds the inventory keys (the bare inventory item ids: the keys
+// Medusa's reserveInventoryStep locks), and this reads the store's warehouse, its levels and other
+// shoppers' live holds and asks whether every need fits. All or nothing: the first need that
 // doesn't fit refuses the whole claim, `temporarily_reserved` when stock is there but other
 // shoppers hold it, `insufficient_inventory` when it isn't. A piece that may be ordered past its
 // stock always fits.
@@ -198,13 +201,43 @@ export async function claimStock(
   return input.needs.map(({ inventory_item_id, quantity }) => ({ inventory_item_id, quantity }))
 }
 
-/** Runs `job` while holding the inventory keys of the needs, sorted, the keys reserveInventoryStep takes. */
+// How long a taker tries for its keys, Medusa's own wait for a lock, and how long they stay taken
+// when the backend dies holding them. The job is a few reads and one write, so it never renews them.
+const KEYS_WAIT_MS = 5_000
+const KEYS_LEASE_S = 60
+
+/**
+ * Runs `job` while holding the inventory keys of the needs, the keys reserveInventoryStep takes.
+ *
+ * It takes all of them or none: when one is busy it lets the others go, and tries again a moment
+ * later. Medusa's Redis lock keeps what it got while it waits for the rest, so its `execute` with
+ * several keys lets two shoppers after the same two pieces hold one each until both give up.
+ * Taking the keys in turn does the same against reserveInventoryStep, which asks for all at once.
+ */
 export async function underInventoryLocks<T>(
   container: MedusaContainer,
   needs: readonly StockNeed[],
   job: () => Promise<T>
 ): Promise<T> {
-  const keys = [...new Set(needs.map((need) => need.inventory_item_id))].sort()
+  const keys = [...new Set(needs.map((need) => need.inventory_item_id))]
   if (keys.length === 0) return job()
-  return container.resolve(Modules.LOCKING).execute(keys, job)
+  const locking = container.resolve(Modules.LOCKING)
+  const ownerId = `hold:${randomUUID()}`
+  const giveUpAt = performance.now() + KEYS_WAIT_MS
+  while (true) {
+    try {
+      await locking.acquire(keys, { ownerId, expire: KEYS_LEASE_S })
+      break
+    } catch (busy) {
+      await locking.release(keys, { ownerId })
+      if (performance.now() >= giveUpAt) throw busy
+    }
+    // Never the same pause twice, so two takers that met don't meet again.
+    await sleep(25 + Math.random() * 50)
+  }
+  try {
+    return await job()
+  } finally {
+    await locking.release(keys, { ownerId })
+  }
 }
