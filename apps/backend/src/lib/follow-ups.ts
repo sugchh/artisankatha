@@ -3,7 +3,7 @@ import { RefundStatus } from "@medusajs/framework/utils"
 
 import type { PaymentAttemptRow } from "../modules/checkout/attempt"
 import { correctionsMissing, type OrderTaxes } from "../modules/invoicing/corrections"
-import { cashNotRecorded, type CashOrder } from "./cash-owed"
+import { cashNotRecorded, type CashOrder, type CashPayment } from "./cash-owed"
 import { emailKey, type FollowUpEmail } from "./email-keys"
 import { paymentRows } from "./order-view"
 import type { EmailRow } from "./send-email"
@@ -57,13 +57,8 @@ type Rows<Row> = readonly (Row | null)[] | null
 type Customer = Readonly<{ email?: string | null; has_account?: boolean | null }> | null
 
 /** A payment as the rule reads it. */
-type FollowUpPayment = Readonly<{
-  id: string
-  provider_id?: string | null
-  captured_at?: Instant | null
-  canceled_at?: Instant | null
-  refunds?: Rows<Readonly<{ id: string; status: string; created_at: Instant }>>
-}>
+type FollowUpPayment = CashPayment &
+  Readonly<{ refunds?: Rows<Readonly<{ id: string; status: string; created_at: Instant }>> }>
 
 /** An order as the rule reads it. */
 export type FollowUpOrder = CashOrder<FollowUpPayment> &

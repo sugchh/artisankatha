@@ -425,7 +425,7 @@ type PaymentRow = Readonly<{
 }>
 
 /** An order's payments as Query reads them, whatever fields of each it asked for. */
-type PaymentCollections<Payment> = Readonly<{
+export type PaymentCollections<Payment> = Readonly<{
   payment_collections?: readonly ({ payments?: readonly (Payment | null)[] | null } | null)[] | null
 }>
 

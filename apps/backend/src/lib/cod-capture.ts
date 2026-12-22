@@ -2,21 +2,14 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
 
-import { cashNotRecorded, type CashOrder } from "./cash-owed"
+import { cashNotRecorded, type CashOrder, type CashPayment } from "./cash-owed"
 import { workUnderLock, type LockedRun } from "./locks"
 import { reportFollowUp } from "./report"
-
-type CodPayment = Readonly<{
-  id: string
-  provider_id: string
-  captured_at?: unknown
-  canceled_at?: unknown
-}>
 
 /** The order a fulfilment belongs to, with its payments and transactions, as Query reads the link. */
 type FulfilmentLink = Readonly<{
   order_id: string
-  order?: CashOrder<CodPayment> | null
+  order?: CashOrder<CashPayment> | null
 }>
 
 // The courier collected the cash (ADR 0141): a delivered fulfilment captures its order's

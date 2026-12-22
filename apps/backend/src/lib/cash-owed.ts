@@ -1,15 +1,16 @@
 import { CASH_ON_DELIVERY } from "@artisankatha/shared"
 
-import { paymentRows } from "./order-view"
+import { paymentRows, type PaymentCollections } from "./order-view"
 
 /** An order's status, payments and transactions, as the read of its cash needs them. */
-export type CashOrder<Payment> = Readonly<{
-  status?: string | null
-  payment_collections?: readonly ({ payments?: readonly (Payment | null)[] | null } | null)[] | null
-  transactions?: readonly (Readonly<{ reference?: string | null }> | null)[] | null
-}>
+export type CashOrder<Payment> = PaymentCollections<Payment> &
+  Readonly<{
+    status?: string | null
+    transactions?: readonly (Readonly<{ reference?: string | null }> | null)[] | null
+  }>
 
-type CashPayment = Readonly<{
+/** A payment as the read of an order's cash needs it. */
+export type CashPayment = Readonly<{
   id: string
   provider_id?: string | null
   captured_at?: unknown
