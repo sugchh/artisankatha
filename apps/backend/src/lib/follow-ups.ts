@@ -23,9 +23,18 @@ import type { EmailRow } from "./send-email"
 // would be tried and reported at every run.
 //
 // An order that owes no email is never tried, since its function would log a warning each time:
-// notifications off, no account, no payment yet, or a parcel with no tracking page. Only an order
-// that its payment attempt names is followed, so a leftover copy and an order made in Admin send
-// nothing.
+// notifications off, no account, or a parcel with no tracking page.
+//
+// A credit note or a cancelled invoice that is missing, and a delivered order's cash that nothing
+// records as paid, keep no row that tells "never announced" from "being tried again", so both wait
+// the 3 hours of a failed email, and take the same hour between tries. What is missing is read by the
+// rules their own functions go by (modules/invoicing/corrections.ts, cash-owed.ts), so an order whose
+// documents and cash are in order is never touched.
+//
+// Only an order that its payment attempt names is followed, and only once it has its payment. The
+// others are half made (`CONTEXT.md`): the backend died as it made them, and the operator hears of
+// each from 10 minutes on, once an hour, until it is repaired, cancelled or 3 days old. An order
+// made in Admin names no attempt, and is left alone.
 
 const MINUTE_MS = 60_000
 const HOUR_MS = 60 * MINUTE_MS
@@ -34,7 +43,7 @@ const HOUR_MS = 60 * MINUTE_MS
 export const LOOK_BACK_MS = 3 * 24 * HOUR_MS
 /** How late an email with no row, or left `pending`, has to be. */
 const LATE_MS = 10 * MINUTE_MS
-/** How late a failed one has to be: the event's own tries are over after 127 minutes. */
+/** How late the rest has to be: the event's own tries are over after 127 minutes. */
 const FAILED_LATE_MS = 3 * HOUR_MS
 /** How long the job leaves what it failed at. */
 const TRY_AGAIN_MS = HOUR_MS
@@ -204,8 +213,10 @@ function due(since: Instant, late: number, triedAt: Instant | null | undefined, 
   return now.getTime() - time(triedAt) >= TRY_AGAIN_MS
 }
 
-/** What the last 3 days owe and is 10 minutes late by now: every email, sent or not, the cash and
- * the corrections that nothing records yet, and every half-made order. */
+/**
+ * What the last 3 days owe that is 10 minutes late by now: every email, sent or not, the cash and
+ * the corrections that nothing records yet, and every half-made order.
+ */
 function expectedBy(
   { orders, attempts, carts, taxes, alerts }: ReadFirst,
   now: Date

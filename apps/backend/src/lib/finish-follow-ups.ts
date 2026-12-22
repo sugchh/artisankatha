@@ -30,14 +30,15 @@ import { reportFailure } from "./report"
 import { isEmailUnderWay, readEmailRows } from "./send-email"
 import { correctEveryTaxDocument, readOrderTaxes } from "./tax-corrections"
 
-// The follow-up job (ADR 0164, ADR 0167): every five minutes it sends the emails that the orders of
-// the last 3 days are still owed, whether their event was lost or its tries ran out. It reads what
-// happened in those days, asks the rule what is owed (follow-ups.ts), and calls the function that
-// the email's subscriber calls, for that email alone. A send that fails is reported by that function
-// at once, since no event tries this one again, and never stops the run: the attempt's
-// `follow_up_failed_at` keeps the time, and the job leaves the order for an hour. An email that
-// another run is sending is no failure, and the next run looks again. One run at a time, under a lock
-// that a second run, finding it held, leaves rather than waits for.
+// The follow-up job (ADR 0164, ADR 0167): every five minutes it does what the orders of the last 3
+// days are still owed, whether their event was lost or its tries ran out: an email, a credit note or
+// a cancelled invoice, and a delivered order's cash recorded as paid. It reads what happened in those
+// days, asks the rule what is owed (follow-ups.ts), and calls the function that the subscriber calls,
+// for that email or that order alone. One that fails is reported by that function at once, since no
+// event tries this one again, and never stops the run: the attempt's `follow_up_failed_at` keeps the
+// time, and the job leaves the order for an hour. What another run has in hand is no failure, and the
+// next run looks again. A half-made order is reported once an hour, and nothing is done to it. One run
+// at a time, under a lock that a second run, finding it held, leaves rather than waits for.
 
 /** The lock one run of the job holds. */
 export const FOLLOW_UP_LOCK_KEY = "finish-follow-ups"
@@ -49,15 +50,16 @@ const FOLLOW_UP_LOCK: LockTimes = { timeout: 1, expire: 120 }
 const LOCK_WAIT_S = 1
 
 /**
- * How long a run goes on to one more order. A release waits a minute for a run to end, and an order's
- * emails take 40 seconds at most: 5 for a lock, and 35 for an Amazon that doesn't answer. The next
- * run goes on with the rest.
+ * How long a run goes on to one more order. A release waits a minute for a run to end. An order's
+ * emails take 40 seconds at most: 5 for a lock, and 35 for an Amazon that doesn't answer. Its cash
+ * and its tax documents go beside them, and wait 32 at most: a second for each one's lock, and 30 for
+ * the credit notes' numbers. The next run goes on with the rest.
  */
 const NEXT_ORDER_WITHIN_MS = 15_000
 
 /**
- * One thing the run took up, by its key: an email that was sent, failed, or is left to the run that
- * is sending it, and a half-made order, which was reported.
+ * One thing the run took up, by its key: an email, an order's cash or its tax documents, which was
+ * done, failed, or is left to the run that has it in hand, or a half-made order, which was reported.
  */
 export type FollowUpTry = Readonly<{
   key: string
@@ -159,8 +161,9 @@ function tried(key: string, job: Promise<unknown>): Promise<FollowUpTry> {
 /**
  * Reads what happened in the last 3 days and asks the rule what of it is owed. The reads are the
  * same few however many orders there are, and none of them answers an order that nothing happened
- * to since: the days' refunds, their parcels that left, the orders of both with those placed or
- * cancelled, their attempts with those whose refund Razorpay took, and the emails' rows.
+ * to since: the days' refunds, returns, and parcels that left or arrived; the orders of all three
+ * with those placed or cancelled; their attempts with those whose refund Razorpay took; the tax
+ * documents of the ones refunded, returned or cancelled; and the emails' rows.
  */
 async function readOwed(container: MedusaContainer, at: Date) {
   if (config.phase !== "run") throw new Error("no follow-ups in the build phase")
