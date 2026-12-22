@@ -124,14 +124,16 @@ describe("what an order is still owed", () => {
     expect(owed(after(3 * HOUR + 5 * MINUTE, "failure", 4 * MINUTE))).toEqual([])
   })
 
+  /** A parcel that a courier's scan moved just long enough ago for its email to be owed. */
+  const parcel = (changes: object) => ({
+    id: "ful_1",
+    shipped_at: ago(10 * MINUTE),
+    marked_shipped_by: null,
+    labels: [{ tracking_number: "AWB1", tracking_url: "https://shiprocket.co/tracking/AWB1" }],
+    ...changes,
+  })
+
   it("is its shipped email for a parcel that a courier's scan moved, from that scan on", () => {
-    const parcel = (changes: object) => ({
-      id: "ful_1",
-      shipped_at: ago(10 * MINUTE),
-      marked_shipped_by: null,
-      labels: [{ tracking_number: "AWB1", tracking_url: "https://shiprocket.co/tracking/AWB1" }],
-      ...changes,
-    })
     const shipped = (changes: object = {}) =>
       owed(rows(placed(9 * DAY, { fulfillments: [parcel(changes)] })))
 
@@ -143,6 +145,26 @@ describe("what an order is still owed", () => {
     // Its email has nothing to say without the courier's number and page.
     expect(shipped({ labels: [] })).toEqual([])
     expect(shipped({ labels: [{ tracking_number: "AWB1", tracking_url: "" }] })).toEqual([])
+  })
+
+  it("is no shipped email for a parcel that has been delivered, and still the one of the order's other parcel on its way", () => {
+    const shipped = (first: object, second: object, emails: EmailRow[] = []) => {
+      const fulfillments = [parcel(first), parcel({ id: "ful_2", ...second })]
+      return owed(rows(placed(9 * DAY, { fulfillments }), { emails }))
+    }
+    const delivered = { shipped_at: ago(DAY), delivered_at: ago(MINUTE) }
+    const onItsWay = { shipped_at: ago(DAY), delivered_at: null }
+
+    expect(shipped(onItsWay, onItsWay)).toEqual(["shipped:ful_1", "shipped:ful_2"])
+    expect(shipped(delivered, onItsWay)).toEqual(["shipped:ful_2"])
+    expect(shipped(onItsWay, delivered)).toEqual(["shipped:ful_1"])
+    expect(shipped(delivered, delivered)).toEqual([])
+    // One that failed, or that a backend died in the middle of, goes no more either.
+    for (const status of ["failure", "pending"] as const) {
+      const both = ["shipped:ful_1", "shipped:ful_2"]
+      const emails = both.map((idempotency_key) => ({ idempotency_key, status }))
+      expect(shipped(delivered, onItsWay, emails)).toEqual(["shipped:ful_2"])
+    }
   })
 
   it("is one refund email for each refund that was made, by the payment it is of", () => {

@@ -4,13 +4,14 @@ status: accepted
 
 # What the follow-up job leaves alone, and the two times it needs
 
-ADR 0164 decided that a job does an order's follow-ups when their event was lost or its tries ran out. Building it (Issue 358) met questions that record doesn't answer. The owner answered three on 22 December 2026. The rest was settled as the job was built, and is here so that nobody has to work it out again.
+ADR 0164 decided that a job does an order's follow-ups when their event was lost or its tries ran out. Building it (Issue 358) met questions that record doesn't answer. The owner answered four on 22 December 2026. The rest was settled as the job was built, and is here so that nobody has to work it out again.
 
-## The owner's three
+## The owner's four
 
 - **An order cancelled before its confirmation went** gets neither the confirmation nor the operator's alert from the job. "We've got your order" would come after the order's end. Its cancelled email is still owed.
 - **A payment that couldn't become an order** has its email owed for 3 days from the moment Razorpay took the refund. Nothing said when that was: the attempt can be 3 days older than its refund, and the reconciler moves `updated_at` at each visit. So the attempt has a new column, `refund_taken_at`, written with Razorpay's answer. A refund from before the column has none, and the job leaves it alone.
 - **A half-made order that the operator has cancelled** is no longer reported.
+- **A parcel that has been delivered** gets no shipped email from the job, whether the email was lost or failed. "On its way" would only confuse a shopper who has the parcel. It goes by the parcel's own delivery, so another parcel of the order that is still on its way keeps its email. The event's own tries stay as they are.
 
 ## When the job tries again
 
@@ -70,5 +71,5 @@ ADR 0164 decided that a job does an order's follow-ups when their event was lost
 - The migration only adds the two columns, both empty. The release before runs on the new database.
 - The hour belongs to the order, not to each of its emails. An email that becomes due after another one failed is still sent on time.
 - The event's own tries don't look at the order's status. An order cancelled in the 2 hours while its confirmation is being tried again can still get it.
-- An email that failed for hours can say a little late what it says: a parcel may be at the door when its shipped email comes.
+- An email that failed for hours can say a little late what it says. A shipped email can still come after its parcel in two ways: from the event's own tries, for about 2 hours after the scan, and from the job while the store hasn't heard of the delivery.
 - This replaces ADR 0164's lines on the scan and on the week. The rest of that record stands.

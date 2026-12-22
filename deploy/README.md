@@ -213,7 +213,7 @@ Each email is one kind of failure, from the project `backend` or `storefront`. O
 
 The store tries an order's emails, its credit notes and a delivered order's cash again by itself, 8 times in all over about 2 hours. Sentry hears of the last try alone, and the log has each.
 
-A job then looks after them, every five minutes (ADR 0168), until 3 days after the order, the parcel, the delivery, the cancellation, the return or the refund they are about. An email that nothing ever sent, as after a crash, goes within about 15 minutes. An email that failed, a missing credit note and cash that isn't recorded are tried from 3 hours on, once an hour, and Sentry hears of each try that fails. It also hears of each half-made order, once an hour.
+A job then looks after them, every five minutes (ADR 0168), until 3 days after the order, the parcel, the delivery, the cancellation, the return or the refund they are about. An email that nothing ever sent, as after a crash, goes within about 15 minutes. An email that failed, a missing credit note and cash that isn't recorded are tried from 3 hours on, once an hour, and Sentry hears of each try that fails. The job sends no shipped email for a parcel that has been delivered. Sentry also hears of each half-made order, once an hour.
 
 The job leaves an order you made in Admin alone. Its events do its credit notes, with the same 8 tries. If the backend died just as you refunded or cancelled such an order, or received its return, nothing says that the credit note is missing. Run `tax-corrections.js` for it, as in the table: it issues only what is missing.
 

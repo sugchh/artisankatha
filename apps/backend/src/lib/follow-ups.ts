@@ -25,7 +25,8 @@ import type { EmailRow } from "./send-email"
 // An order that owes no email is never tried, since its function would log a warning each time:
 // notifications off, no account, or a parcel with no tracking page. The emails' functions check the
 // same things for themselves (order-notifications.ts, payment-notifications.ts), so a check that
-// changes in one place changes in both.
+// changes in one place changes in both. Two are the job's own, both of the shipped email: none for a
+// parcel that the operator marked as shipped, and none for one that has been delivered.
 //
 // A credit note or a cancelled invoice that is missing, and a delivered order's cash that nothing
 // records as paid, keep no row that tells "never announced" from "being tried again", so both wait
@@ -326,6 +327,8 @@ function emailsOfOrder(order: FollowUpOrder, alerts: boolean): Expected[] {
     if (!fulfilment?.shipped_at || !label?.tracking_number || !label.tracking_url) return []
     // The operator may have chosen not to notify, which Medusa keeps nowhere.
     if (fulfilment.marked_shipped_by) return []
+    // "On its way" would only confuse a shopper who has the parcel.
+    if (fulfilment.delivered_at) return []
     return [expected("order-shipped", fulfilment.id, fulfilment.shipped_at)]
   })
   const refunds = payments.flatMap((payment) =>
