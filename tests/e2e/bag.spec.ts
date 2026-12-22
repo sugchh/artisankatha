@@ -5,6 +5,7 @@ import {
   type APIRequestContext,
   type Locator,
   type Page,
+  type Route,
 } from "@playwright/test"
 
 import { adminApi, stockOf } from "./admin-api"
@@ -313,6 +314,18 @@ const scriptsOf = (page: Page) =>
       .filter((path) => path.endsWith(".js"))
       .sort()
   )
+
+/**
+ * Fetches no link ahead on a page. A page that still waits behind its loader fetches the shell of
+ * another page's link, and a small script of that page's comes with it (ADR 0159), so a case that
+ * reads a page's own scripts stops them. The answer lets them go on.
+ */
+async function withoutPrefetches(page: Page): Promise<() => Promise<void>> {
+  const stop = (route: Route) =>
+    route.request().headers()["next-router-prefetch"] ? route.abort() : route.fallback()
+  await page.route("**/*", stop)
+  return () => page.unroute("**/*", stop)
+}
 
 /** Opens the basket's page, its buy row read live: one left, on sale. */
 async function openBasket(page: Page) {
@@ -683,12 +696,14 @@ test("the bag page lists the line, changes its quantity with plain buttons, remo
   // The page with a bag fetches the script files the page without one does,
   // so the budget check's cold load weighs this page's JavaScript (04 E.8).
   // Both are loaded as documents: this one was reached from the product page.
+  const prefetchAgain = await withoutPrefetches(page)
   await page.reload()
   await expect(line).toHaveCount(1)
   await page.waitForLoadState("load")
   const cold = await browser.newContext({ baseURL })
   try {
     const empty = await cold.newPage()
+    await withoutPrefetches(empty)
     await empty.goto("/bag")
     // The empty bag's heading is the page's one h1 (ADR-244).
     await expect(empty.getByRole("heading", { level: 1 })).toHaveText("Your bag is empty")
@@ -703,6 +718,7 @@ test("the bag page lists the line, changes its quantity with plain buttons, remo
   } finally {
     await cold.close()
   }
+  await prefetchAgain()
 
   // Plus: three, the most there is; the change is announced as one phrase,
   // and the header follows.

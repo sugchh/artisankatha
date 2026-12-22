@@ -1,25 +1,23 @@
 import { addressLines, normalizeIndianMobile } from "@artisankatha/shared"
 import { CheckIcon, PlusIcon, Trash2Icon } from "lucide-react"
 import Link from "next/link"
-import { Suspense } from "react"
 
 import { AccountShell } from "@/components/account/account-shell"
 import { EmptyState } from "@/components/feedback/empty-state"
 import { buttonVariants } from "@/components/ui/button-variants"
-import { Skeleton, SkeletonLine } from "@/components/ui/skeleton"
 import { deleteAddress, makeDefaultAddress } from "@/lib/actions/addresses"
 import { addressPlace, deleteLabel, type SavedAddress } from "@/lib/addresses"
 import { readAccount, readForAccount } from "@/lib/data/account"
 import { card } from "@/lib/layout"
 
-// The Addresses page (ADR 0136): "Addresses" and what checkout does with them in the static shell,
-// with "Add an address" at the heading's right. Then, at request time, the account's saved
-// addresses as cards, the default first and marked, each with Edit, Make default (the default has
-// none) and a Delete whose name says the address. Delete asks first: the bin is a native
-// disclosure that opens "Delete this address?" with its button, and needs no script. Make default
-// and Delete are plain forms that post, so they work before any script runs. Under the
-// cards, that a past order keeps the address it went to. A visitor who isn't signed in, or whose
-// session the backend no longer takes, goes to Sign in and comes back here.
+// The Addresses page (ADR 0136): "Addresses" and what checkout does with them, with "Add an
+// address" at the heading's right. Then the account's saved addresses as cards, the default first
+// and marked, each with Edit, Make default (the default has none) and a Delete whose name says the
+// address. Delete asks first: the bin is a native disclosure that opens "Delete this address?" with
+// its button, and needs no script. Make default and Delete are plain forms that post, so they work
+// before any script runs. Under the cards, that a past order keeps the address it went to. A
+// visitor who isn't signed in, or whose session the backend no longer takes, goes to Sign in and
+// comes back here.
 
 const ADDRESSES = "/account/addresses"
 
@@ -42,9 +40,7 @@ export function SavedAddressesPage() {
             Add an address
           </Link>
         </div>
-        <Suspense fallback={<AddressesSkeleton />}>
-          <SavedAddresses />
-        </Suspense>
+        <SavedAddresses />
       </div>
     </AccountShell>
   )
@@ -137,26 +133,5 @@ function AddressCard({ address }: { address: SavedAddress }) {
         </details>
       </div>
     </li>
-  )
-}
-
-/**
- * Two cards at the height of an address of six lines, the first with the Default tag over it, and
- * the line about past orders under them (DESIGN.md, Skeletons). From 768 px the two stand side by
- * side at the taller one's height, as cards in a row do.
- */
-function AddressesSkeleton() {
-  return (
-    <div aria-busy="true" className="flex flex-col gap-6">
-      <span className="sr-only">Loading your addresses</span>
-      <div className="grid gap-4 md:grid-cols-2">
-        <Skeleton className="h-74 w-full rounded-md" />
-        <Skeleton className="h-63 w-full rounded-md md:h-74" />
-      </div>
-      <div className="max-w-measure">
-        <SkeletonLine text="text-small" width="w-full" />
-        <SkeletonLine text="text-small" width="w-40" className="md:hidden" />
-      </div>
-    </div>
   )
 }

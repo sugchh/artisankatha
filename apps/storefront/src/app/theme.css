@@ -128,9 +128,12 @@
   /* The bag's toast rises 8 px and fades in over 200 ms (DESIGN.md, Toast). */
   --animate-toast-in: toast-in 200ms var(--ease-out);
   /* Each of the payment-confirming page's three dots fades to a quarter and back over 1.2 s, at an
-     even pace as the spinner turns (DESIGN.md, Confirming now). Opacity only, and the one loop, so
+     even pace as the spinner turns (DESIGN.md, Confirming now). Opacity only, and a loop, so
      reduced motion keeps it. */
   --animate-confirming-dot: confirming-dot 600ms linear infinite alternate;
+  /* The page loader's ring: each stitch shows for a second and fades for one, a tenth of a second
+     after the stitch before it, so the ring sews itself round (mark.tsx). */
+  --animate-sew: sew 2s linear infinite;
 }
 
 /* A keyframe animation, not a transition: the toast's frame is in the page before it shows, so
@@ -152,6 +155,18 @@
 @keyframes confirming-dot {
   from {
     opacity: 0.25;
+  }
+}
+
+@keyframes sew {
+  0%,
+  55%,
+  100% {
+    opacity: 0.2;
+  }
+  5%,
+  50% {
+    opacity: 1;
   }
 }
 

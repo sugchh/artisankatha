@@ -1,29 +1,25 @@
 import type { SearchParams } from "@artisankatha/shared"
 import Link from "next/link"
-import { Suspense } from "react"
 
 import { HELP_AND_CONTACT, YOUR_ORDERS } from "@/components/layout/navigation"
 import { OrderLinkNote } from "@/components/order/order-note"
-import { OrderView, OrderViewSkeleton } from "@/components/order/order-view-page"
+import { OrderView } from "@/components/order/order-view-page"
 import { flushLink } from "@/components/ui/button-variants"
 import { readOrderViewFromCookie } from "@/lib/data/order"
 import { pageFrame } from "@/lib/layout"
 import { ORDER_LINK_INVOICE, ORDER_LINK_RUN_OUT, invoiceFailedIn } from "@/lib/order"
 
 // The order link's page (ADR 0145): what a shopper sees from the link in their order emails, signed
-// in or not, once /order/[token] has moved the link's token into the order cookie. One section read
-// at request time draws the order from that cookie, behind the order view's skeleton in the static
-// shell, since only the order can give its number: the order view with the link's note, its
-// Download invoice through the same cookie. Without the cookie (the link's day has passed, or it
-// was opened in another browser) the page says where to find the order, the newest email's link or
-// Your orders, and nothing typed into the address grants anything.
+// in or not, once /order/[token] has moved the link's token into the order cookie. It draws the
+// order from that cookie at request time, behind the loader (ADR 0159): the order view with the
+// link's note, its Download invoice through the same cookie. Without the cookie (the link's day has
+// passed, or it was opened in another browser) the page says where to find the order, the newest
+// email's link or Your orders, and nothing typed into the address grants anything.
 
 export function OrderViewPage({ searchParams }: Readonly<{ searchParams: Promise<SearchParams> }>) {
   return (
     <div className={pageFrame}>
-      <Suspense fallback={<OrderViewSkeleton />}>
-        <OrderViewContent searchParams={searchParams} />
-      </Suspense>
+      <OrderViewContent searchParams={searchParams} />
     </div>
   )
 }

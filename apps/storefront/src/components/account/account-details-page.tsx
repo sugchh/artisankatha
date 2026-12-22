@@ -5,7 +5,7 @@ import {
 } from "@artisankatha/shared"
 import { CheckIcon, CircleAlertIcon, LockIcon, MailCheckIcon } from "lucide-react"
 import Link from "next/link"
-import { Suspense, type ReactNode } from "react"
+import type { ReactNode } from "react"
 
 import { AccountShell, SignOut } from "@/components/account/account-shell"
 import { GoogleG } from "@/components/auth/google-g"
@@ -16,7 +16,6 @@ import { buttonVariants, formButton } from "@/components/ui/button-variants"
 import { TextField, type FieldSpec } from "@/components/ui/form-fields"
 import { labelStyles } from "@/components/ui/input-styles"
 import { Notice } from "@/components/ui/notice"
-import { Skeleton, SkeletonField, SkeletonLine } from "@/components/ui/skeleton"
 import { saveDetails } from "@/lib/actions/account"
 import { changePassword } from "@/lib/actions/password"
 import { GOOGLE_CONNECT_PATH } from "@/lib/google-sign-in"
@@ -41,20 +40,19 @@ import { card, formEnd } from "@/lib/layout"
 import { FORGOT_REFUSALS } from "@/lib/password-form"
 import { firstValue, refusalOf } from "@/lib/register-form"
 
-// Your details (DESIGN.md "The account's frame and Your details"; ADR 0136): the account nav, "Your
-// details" and "Your data" in the static shell, and at request time the account and the ways it
-// signs in, read together. Name and phone is a form drawn on the server that posts to saveDetails,
-// whose answer comes back in the address by its key. The email is read-only, with its line. How
-// you sign in lists Google, connected or not, and a Password row only for an account that has one.
-// Its Change password is a plain link to the row's own step, so Cloudflare's security check loads
-// only once it is asked for: the email the link goes to, the check and Send the link, which asks
-// the backend's password reset for the account's own email; then the answer in the row. Pressed,
-// Save changes and Send the link say "Saving" and "Sending" and take no second press. The focus
-// goes where the page changed: into the step as it opens, to Connect Google after a run that didn't
-// join it, and to the answer after a save or a sent link. Each section's h2 takes the h3 role, as
-// an order page's do. Below 1,440 px the page ends with Sign out: who is signed in in this browser,
-// and the frame's Sign out form. From 1,440 px the sidebar holds Sign out and the section is
-// hidden.
+// Your details (DESIGN.md "The account's frame and Your details"; ADR 0136): the account nav, the
+// account and the ways it signs in, read together, and "Your data". Name and phone is a form drawn
+// on the server that posts to saveDetails, whose answer comes back in the address by its key. The
+// email is read-only, with its line. How you sign in lists Google, connected or not, and a Password
+// row only for an account that has one. Its Change password is a plain link to the row's own step,
+// so Cloudflare's security check loads only once it is asked for: the email the link goes to, the
+// check and Send the link, which asks the backend's password reset for the account's own email;
+// then the answer in the row. Pressed, Save changes and Send the link say "Saving" and "Sending"
+// and take no second press. The focus goes where the page changed: into the step as it opens, to
+// Connect Google after a run that didn't join it, and to the answer after a save or a sent link.
+// Each section's h2 takes the h3 role, as an order page's do. Below 1,440 px the page ends with
+// Sign out: who is signed in in this browser, and the frame's Sign out form. From 1,440 px the
+// sidebar holds Sign out and the section is hidden.
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>
 
@@ -97,9 +95,7 @@ export function AccountDetailsPage({ searchParams }: Readonly<{ searchParams: Se
     <AccountShell current="details">
       <div className="flex max-w-measure flex-col gap-12 xl:pt-6">
         <h1 className="text-h1 text-kajal">Your details</h1>
-        <Suspense fallback={<DetailsSkeleton />}>
-          <AccountDetails searchParams={searchParams} />
-        </Suspense>
+        <AccountDetails searchParams={searchParams} />
         <section aria-labelledby="details-data" className="flex flex-col gap-3">
           <h2 id="details-data" className="text-h3 text-kajal">
             Your data
@@ -114,9 +110,7 @@ export function AccountDetailsPage({ searchParams }: Readonly<{ searchParams: Se
           <h2 id="details-sign-out" className="text-h3 text-kajal">
             Sign out
           </h2>
-          <Suspense fallback={<SignedInAsSkeleton />}>
-            <SignedInAs />
-          </Suspense>
+          <SignedInAs />
           <SignOut className={`${buttonVariants({ variant: "ringed" })} max-w-full`} />
         </section>
       </div>
@@ -377,57 +371,5 @@ function PasswordRow({ email, step }: Readonly<{ email: string; step: PasswordSt
         </form>
       ) : null}
     </li>
-  )
-}
-
-/**
- * The three sections to come, in their shapes (DESIGN.md, Skeletons): each heading's bar; the names,
- * side by side from 768 px, and the mobile number with its help, over Save changes; the email's
- * label and box with its line; and a card for each way in, its action under its words below 768 px
- * and beside them from there.
- */
-function DetailsSkeleton() {
-  return (
-    <div aria-busy="true" className="flex flex-col gap-12">
-      <span className="sr-only">Loading your details</span>
-      <div className={SECTION}>
-        <SkeletonLine text="text-h3" width="w-36" />
-        <div className="flex flex-col gap-6">
-          <div className="grid gap-6 md:grid-cols-2 md:gap-x-4">
-            <SkeletonField />
-            <SkeletonField />
-          </div>
-          <SkeletonField>
-            <SkeletonLine text="text-small" width="w-full" className="mt-2" />
-            <SkeletonLine text="text-small" width="w-32" className="md:hidden" />
-          </SkeletonField>
-          <Skeleton className="h-11 w-full rounded-pill md:w-37" />
-        </div>
-      </div>
-      <div className={SECTION}>
-        <SkeletonLine text="text-h3" width="w-14" />
-        <SkeletonField>
-          <SkeletonLine text="text-small" width="w-full" className="mt-2" />
-          <SkeletonLine text="text-small" width="w-24" className="md:hidden" />
-        </SkeletonField>
-      </div>
-      <div className={SECTION}>
-        <SkeletonLine text="text-h3" width="w-36" />
-        <div className="flex flex-col gap-3">
-          <Skeleton className="h-41.25 w-full rounded-md md:h-27.25" />
-          <Skeleton className="h-41.25 w-full rounded-md md:h-27.25" />
-        </div>
-      </div>
-    </div>
-  )
-}
-
-/** Who is signed in: two lines of Body below 768 px, where the sentence wraps, and one from there. */
-function SignedInAsSkeleton() {
-  return (
-    <div>
-      <SkeletonLine text="text-body" width="w-full md:w-104" />
-      <SkeletonLine text="text-body" width="w-40" className="md:hidden" />
-    </div>
   )
 }

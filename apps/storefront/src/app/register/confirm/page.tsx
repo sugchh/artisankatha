@@ -24,9 +24,6 @@ export const metadata: Metadata = {
 
 type Props = Readonly<{ searchParams: Promise<Record<string, string | string[] | undefined>> }>
 
-// Nothing of this page shows before its reads answer, so it may block (ADR 0048).
-export const instant = false
-
 /** The registration to confirm, and the seconds until a new code may be sent, read at this request. */
 async function codeStep() {
   // The request first: Next.js refuses to read the clock while it prerenders.

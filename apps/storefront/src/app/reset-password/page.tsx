@@ -16,9 +16,6 @@ export async function generateMetadata(): Promise<Metadata> {
 
 type Props = Readonly<{ searchParams: Promise<Record<string, string | string[] | undefined>> }>
 
-// Nothing of this page shows before its reads answer, so it may block (ADR 0048).
-export const instant = false
-
 /** Reset: Sign in's column, centred (components/auth/reset-password-page.tsx). */
 export default function ResetPasswordPage({ searchParams }: Props) {
   return (

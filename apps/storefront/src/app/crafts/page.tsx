@@ -19,9 +19,6 @@ export const metadata: Metadata = {
   robots: { index: true, follow: true },
 }
 
-// Nothing of this page shows before its read answers, so it may block (ADR 0048).
-export const instant = false
-
 /**
  * Crafts of India: every craft with pieces for sale, most sold first, each leading to its own page.
  * One cached read of the stall answers the counts and the photographs; the places and the sentences

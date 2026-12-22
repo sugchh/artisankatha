@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { AccountOrder } from "@/components/account/account-order-page"
+import { LOADER, whileItWaits } from "@/components/feedback/page-loader.fixtures"
 import { readAccountOrder } from "@/lib/data/account"
 import { readOrderViewFromCookie } from "@/lib/data/order"
 import {
@@ -38,7 +39,7 @@ import { OrderViewContent, OrderViewPage } from "./order-link-page"
 // order-link-page.tsx's, beside the account's account-order-page.tsx; the order cookie's read is
 // readOrderViewFromCookie, since readOrderView reads the account's order by its id (ADR 0101); the
 // pages take their address's query, where Download invoice comes back saying the download failed
-// (ADR 0140), so the skeleton's case and the content's calls pass an empty one. Each line's review
+// (ADR 0140), so the loader's case and the content's calls pass an empty one. Each line's review
 // on the account waits for slice 73 (ADR 0011). A photograph is a plain img (ADR 0060).
 
 vi.mock("lucide-react", () => {
@@ -196,10 +197,9 @@ beforeEach(() => {
 })
 
 describe("OrderViewPage", () => {
-  it("streams the order in behind a skeleton the static shell carries", () => {
-    const markup = renderToStaticMarkup(<OrderViewPage searchParams={Promise.resolve({})} />)
-    expect(markup).toContain('aria-busy="true"')
-    expect(markup).toContain("Loading your order")
+  // The store's own, in the place of the old file's skeleton (ADR 0159).
+  it("shows the loader alone until the order is read", () => {
+    expect(whileItWaits(<OrderViewPage searchParams={Promise.resolve({})} />)).toBe(LOADER)
   })
 })
 

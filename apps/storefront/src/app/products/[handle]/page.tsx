@@ -67,9 +67,6 @@ const BUY_COLUMN =
 const IN_VIEW =
   "lg:self-start lg:top-[calc(var(--header-row-height)+--spacing(6))] lg:[@media(min-height:55.5rem)]:sticky"
 
-// Nothing of this page shows before its reads answer, so it may block (ADR 0048).
-export const instant = false
-
 /** No variant read, for a piece the store doesn't show. */
 const NO_READ: LiveStock = new Map()
 

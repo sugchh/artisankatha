@@ -33,9 +33,6 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   })
 }
 
-// Nothing of this page shows before its reads answer, so it may block (ADR 0048).
-export const instant = false
-
 /**
  * One kind of piece, under the Shop by type rail: the pieces of a category, in the sort order its
  * address asks for, 24 to a page.

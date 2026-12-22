@@ -36,9 +36,6 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   })
 }
 
-// Nothing of this page shows before its reads answer, so it may block (ADR 0048).
-export const instant = false
-
 /**
  * A craft's own page: its trail, its names and figures, its story with its sources, then its pieces
  * for sale as a listing scoped to the craft, in the sort order its address asks for, 24 to a page.

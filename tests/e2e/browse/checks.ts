@@ -9,6 +9,7 @@ import { expect, type Locator, type Page } from "@playwright/test"
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]
 
 export async function expectAccessible(page: Page) {
+  await waitForStreamedSections(page)
   // After a client-side navigation the page's metadata streams in beside its
   // content and can land a frame after it; axe scanning in between finds no
   // <title>. A page that has none still fails here, once the wait is over.
@@ -29,6 +30,7 @@ export async function expectAccessible(page: Page) {
 }
 
 export async function expectNoOverflow(page: Page) {
+  await waitForStreamedSections(page)
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth
   )
@@ -294,6 +296,7 @@ export async function expectNoBarRoom(page: Page) {
 // Enlarged text (WCAG 2.2 1.4.4; ADR-182, ADR-190): a stylesheet raises the
 // root font size, as a user stylesheet or a text-only zoom does.
 export async function enlargeText(page: Page, percent: number) {
+  await waitForStreamedSections(page)
   await page.addStyleTag({ content: `html { font-size: ${percent}%; }` })
   await page.evaluate(() => document.fonts.ready)
 }
@@ -385,7 +388,9 @@ export async function expectFieldValuesWhole(page: Page) {
 
 // React reveals a page's streamed sections in a batch after the load event,
 // each one until then held in a hidden element behind a template marker, so
-// a measure waits for the last marker to go and reads the whole page.
+// a measure waits for the last marker to go and reads the whole page. Until
+// then the page is its loader (ADR 0159), where a check that something is
+// absent, or fits, would pass and say nothing.
 export async function waitForStreamedSections(page: Page) {
   await page.waitForFunction(
     () => !document.querySelector("template[id^='B:'], [hidden][id^='S:']")

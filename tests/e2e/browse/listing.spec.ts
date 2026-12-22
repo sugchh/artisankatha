@@ -13,6 +13,7 @@ import {
   filtersButton,
   sortButton,
   sortChoice,
+  waitForStreamedSections,
 } from "./checks"
 
 // The listing journey (04 T4.3, E.4.2, E.9, E.7): /shop and a category from
@@ -31,12 +32,15 @@ function cards(page: Page): Locator {
 
 // The toolbar's count is the page's one status region (05 §7.26).
 async function pieceCount(page: Page): Promise<number> {
-  const text = await page.getByRole("main").getByRole("status").textContent()
-  return Number(text?.match(/\d+/)?.[0])
+  const status = page.getByRole("main").getByRole("status")
+  // Until the listing is ready the one status is the loader's (ADR 0159).
+  await expect(status).toHaveText(/\d/)
+  return Number((await status.textContent())?.match(/\d+/)?.[0])
 }
 
 // The cards' prices in the page's order, as numbers.
 async function prices(page: Page): Promise<number[]> {
+  await expect(cards(page).first()).toBeVisible()
   const texts = await cards(page).getByText(PRICE).allTextContents()
   expect(texts.length).toBeGreaterThan(0)
   return texts.map((text) => Number(text.replace(/[₹,]/g, "")))
@@ -354,6 +358,7 @@ test("from 1440px a tick in the panel keeps the page where it stood, by keyboard
   test.skip(isMobile, "the panel is the wide screen's layout")
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto("/shop")
+  await waitForStreamedSections(page)
   const panel = page.getByRole("main").getByRole("search", { name: "Filters" })
   await expect(panel.getByRole("button", { name: "Show pieces" })).toBeHidden()
   const band = panel.getByRole("checkbox", { name: /^Under ₹1,000 \d+ pieces$/ })
@@ -583,6 +588,7 @@ test("the address filters a listing by price band and item type, and each page's
   await expectCanonical(page, "/shop", false)
 
   await page.goto("/shop/home-and-living?type=diary")
+  await expect(cards(page).first()).toBeVisible()
   const titles = await cards(page).getByRole("heading").allTextContents()
   expect(titles.length).toBeGreaterThan(0)
   for (const title of titles) expect(title).toMatch(/ Diary$/)
@@ -912,17 +918,13 @@ test("without the page's scripts, Sort's list stays whole on the screen at twice
   expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width)
 })
 
-test("with the page's scripts off, Sort is a form whose submit sorts", async ({
-  browser,
-  baseURL,
-}) => {
-  const context = await browser.newContext({ baseURL, javaScriptEnabled: false })
-  const page = await context.newPage()
+test("with the page's scripts blocked, Sort is a form whose submit sorts", async ({ page }) => {
+  // The page's own HTML and its inline scripts load, and one of those puts the listing in the
+  // loader's place (ADR 0159); its script files never do.
+  await page.route("**/_next/static/**/*.js*", (route) => route.abort())
   await page.goto("/shop")
   // The form is whole in the server's HTML, and the browser submits it as it
-  // would for a shopper: the chosen radio, then the Sort button. (The old
-  // store's listing waits hidden without scripts. This store's listing
-  // pages block, so the listing shows: ADR 0048.)
+  // would for a shopper: the chosen radio, then the Sort button.
   const form = page.locator('form[action="/shop"]')
   await form
     .locator('input[name="sort"][value="price_asc"]')
@@ -935,15 +937,12 @@ test("with the page's scripts off, Sort is a form whose submit sorts", async ({
   )
   expect(listed.length).toBeGreaterThan(0)
   expect(listed).toEqual([...listed].sort((a, b) => a - b))
-  await context.close()
 })
 
-test("with the page's scripts off, the filters are a form whose Show pieces filters", async ({
-  browser,
-  baseURL,
+test("with the page's scripts blocked, the filters are a form whose Show pieces filters", async ({
+  page,
 }) => {
-  const context = await browser.newContext({ baseURL, javaScriptEnabled: false })
-  const page = await context.newPage()
+  await page.route("**/_next/static/**/*.js*", (route) => route.abort())
   await page.goto("/shop/home-and-living")
   // As with Sort: the form is whole in the server's HTML, and the browser
   // submits the ticked box with "Show pieces".
@@ -956,5 +955,4 @@ test("with the page's scripts off, the filters are a form whose Show pieces filt
   await page.waitForURL(/\/shop\/home-and-living\?(?=.*type=diary)/)
   await expect(page.locator('a[aria-label="Remove filter: Diary"]')).toHaveCount(1)
   await expect(page.locator('input[name="type"][value="diary"]')).toBeChecked()
-  await context.close()
 })

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { redirect } from "next/navigation"
 
+import { LOADER, whileItWaits } from "@/components/feedback/page-loader.fixtures"
 import { readAccountEmail } from "@/lib/data/account"
 import { readOrderView } from "@/lib/data/order"
 import { codOrderView, orderView, packedOrderView } from "@/lib/order.fixtures"
@@ -82,12 +83,10 @@ beforeEach(() => {
 })
 
 describe("ConfirmationPage", () => {
-  it("streams the order in behind a skeleton the static shell carries", () => {
-    const markup = renderToStaticMarkup(
-      <ConfirmationPage params={Promise.resolve({ id: "1042" })} />
-    )
-    expect(markup).toContain('aria-busy="true"')
-    expect(markup).toContain("Loading your order")
+  // The store's own, in the place of the old file's skeleton (ADR 0159).
+  it("shows the loader alone until the order is read", () => {
+    const page = <ConfirmationPage params={Promise.resolve({ id: "1042" })} />
+    expect(whileItWaits(page)).toBe(LOADER)
   })
 })
 

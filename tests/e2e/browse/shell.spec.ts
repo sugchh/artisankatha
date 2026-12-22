@@ -1123,6 +1123,7 @@ test("a missing path offers New in, Crafts of India and Help, the kinds on a pho
   // Every page's answer carries the not-found page, and React preloads each photograph in it that
   // loads at once above low priority. Sign in shows no photograph, so it asks for none.
   await page.goto("/login")
+  await waitForStreamedSections(page)
   await expect(page.locator('link[rel="preload"][as="image"]')).toHaveCount(0)
 })
 

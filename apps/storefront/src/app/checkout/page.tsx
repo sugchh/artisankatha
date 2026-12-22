@@ -29,9 +29,6 @@ export const metadata: Metadata = { title: "Check out", robots: { index: false, 
 // A row of the order's sums: its name at the left, and its amount at the right.
 const SUM = "flex flex-wrap items-baseline justify-between gap-x-4 py-3"
 
-// Nothing of this page shows before its reads answer, so it may block (ADR 0048).
-export const instant = false
-
 /**
  * The checkout: who is signed in, what the bag holds, a form for the address, the delivery to its
  * PIN code, and how to pay. The PIN code it opens with is answered before the first paint, with

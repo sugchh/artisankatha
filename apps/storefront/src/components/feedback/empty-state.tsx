@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils"
 const HEADING = { h1: "text-h1", h2: "text-h2", h3: "text-h3" } as const
 
 /**
- * The one empty state (DESIGN.md, "Skeletons and empty states"): a panel in a 1px jute edge at
+ * The one empty state (DESIGN.md, "The loader and empty states"): a panel in a 1px jute edge at
  * the 24px radius, 24px inside on a phone and 40px from 768px, on the column's left line. Then the
  * page's chalk aside where it has one, straight over the heading, one sentence at the measure and
  * one action. The heading is an h2 straight under a page's h1, and an h3 under a section's h2, so a

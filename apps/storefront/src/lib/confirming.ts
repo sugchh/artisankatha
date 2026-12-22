@@ -54,8 +54,8 @@ export function orderPagePath(orderId: string): string {
   return `/order/confirmed/${orderId}`
 }
 
-/** The page's heading while the payment is being confirmed, in the static shell too. */
-export const CONFIRMING_HEADING = "We're confirming your payment"
+/** The page's heading while the payment is being confirmed. */
+const CONFIRMING_HEADING = "We're confirming your payment"
 
 /** The page's tab title while its heading is the confirming one; the root layout's template adds the store's name. */
 export const CONFIRMING_TITLE = "Confirming your payment"

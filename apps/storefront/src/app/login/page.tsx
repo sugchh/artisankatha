@@ -8,9 +8,6 @@ export const metadata: Metadata = { title: "Sign in", robots: { index: false, fo
 
 type Props = Readonly<{ searchParams: Promise<Record<string, string | string[] | undefined>> }>
 
-// Nothing of this page shows before its reads answer, so it may block (ADR 0048).
-export const instant = false
-
 /** Sign in: the column the bag drawer's width, centred (components/auth/sign-in-page.tsx). */
 export default function SignInPage({ searchParams }: Props) {
   return (

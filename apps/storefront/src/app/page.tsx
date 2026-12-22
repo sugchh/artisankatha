@@ -17,17 +17,13 @@ export const metadata: Metadata = {
   alternates: { canonical: "/" },
 }
 
-// Nothing of this page shows before its reads answer, so it may block (ADR 0048).
-export const instant = false
-
 // The home: Shop by type, the plate, "Just in at the stall", the craft tiles, then "How the stall
 // works". Each photograph shows once: the plate chooses first and Shop by type last (DESIGN.md,
-// "The home's sections"). One read answers them all before the page is sent, with no Suspense
-// boundary round them. So React puts a preload for the plate's lead photograph, the home's largest
-// paint, into the page's <head>, and it starts to load before the scripts do (ADR 0047). With no
-// batch, Just in's first row is the first screen's, and its first photograph the largest paint. The
-// space under the last section is the home's section step: 48 px on a phone, 64 px from 1,024 px
-// and 96 px from 1,440 px.
+// "The home's sections"). One read answers them all, behind the loader (ADR 0159). The plate's lead
+// photograph is the home's largest paint, and is fetched first. With no batch, Just in's first row
+// is the first screen's, and its first photograph the largest paint. The space under the last
+// section is the home's section step: 48 px on a phone, 64 px from 1,024 px and 96 px from 1,440
+// px.
 export default async function Home() {
   const origin = env().public.siteUrl
   const { types, plate, justIn, crafts, craftPhotos, statements } = await readHome()

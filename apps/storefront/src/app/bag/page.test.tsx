@@ -42,8 +42,8 @@ const STANDARD = [{ title: "Variant", value: "Standard" }]
 // Checkout for a shopper who isn't signed in comes in lesson 87 (ADR 0092). The lines' state is
 // the availability route's, read with the bag's id, so the holder's own payment is the route's to
 // leave out, and no case reads a payment attempt (ADR 0137). Its pause case waits for slice 47.
-// Its case of a streamed h1 over a skeleton is left out while the page blocks until its reads
-// answer (ADR 0048).
+// Its case of a streamed h1 over a skeleton is left out: the page waits whole behind the loader
+// (ADR 0159).
 
 vi.mock("lucide-react", () => {
   const icon = (props: ComponentProps<"svg">) => <svg {...props} />

@@ -103,7 +103,7 @@ const lineFetch = (index: number) => (index === 0 ? "high" : index < 3 ? "eager"
 const newestFetch = (index: number) => (index < 2 ? "high" : "lazy")
 
 /**
- * What a shopper with nothing in the bag sees (DESIGN.md, "Skeletons and empty states"): the empty
+ * What a shopper with nothing in the bag sees (DESIGN.md, "The loader and empty states"): the empty
  * state, with the chalk aside over the page's one h1, one sentence and the way to the newest
  * pieces, its one button, with the crafts beside it as a link; then those pieces. A failed read of
  * them leaves the row out, and the empty bag stays. With the text enlarged on a phone, the button's
@@ -296,9 +296,6 @@ function KeepBrowsing({ className }: { className: string }) {
     </Link>
   )
 }
-
-// Nothing of this page shows before its reads answer, so it may block (ADR 0048).
-export const instant = false
 
 /**
  * The bag page: the count and the way back to the shop, each line with its photograph, its stock

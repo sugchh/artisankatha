@@ -34,8 +34,10 @@ function pageField(page: Page): Locator {
 // The count the h1 shows, which the toolbar's status repeats for a screen
 // reader.
 async function pieceCount(page: Page): Promise<number> {
-  const text = await page.getByRole("main").getByRole("status").textContent()
-  return Number(text?.match(/\d+/)?.[0])
+  const status = page.getByRole("main").getByRole("status")
+  // Until the listing is ready the one status is the loader's (ADR 0159).
+  await expect(status).toHaveText(/\d/)
+  return Number((await status.textContent())?.match(/\d+/)?.[0])
 }
 
 async function cardHrefs(page: Page): Promise<string[]> {

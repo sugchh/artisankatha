@@ -121,7 +121,7 @@ const bannedStyling = [
   ],
   [
     String.raw`\banimate-(?:pulse|ping|bounce)\b`,
-    "No pulse, ping or bounce: movement uses transform and opacity only, and skeletons are still (DESIGN.md, Components).",
+    "No pulse, ping or bounce: movement uses transform and opacity only, and a page that waits shows the loader (DESIGN.md, Components).",
   ],
   // No control is jute. Caught here: a disabled state in jute, in any of its spellings and
   // stacked with any other state, and a pill whose one class string sets a jute edge. A pill

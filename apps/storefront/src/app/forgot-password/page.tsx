@@ -18,9 +18,6 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   }
 }
 
-// Nothing of this page shows before its reads answer, so it may block (ADR 0048).
-export const instant = false
-
 /** Forgot: Sign in's column, centred (components/auth/forgot-password-page.tsx). */
 export default function ForgotPasswordPage({ searchParams }: Props) {
   return (

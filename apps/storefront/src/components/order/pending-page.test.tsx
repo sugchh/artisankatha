@@ -5,6 +5,7 @@ import type { ComponentProps } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { LOADER, whileItWaits } from "@/components/feedback/page-loader.fixtures"
 import type { Bag } from "@/lib/bag"
 import { readAccountEmail } from "@/lib/data/account"
 import { readAttempt } from "@/lib/data/attempt"
@@ -42,8 +43,8 @@ import { PendingContent, PendingPage } from "./pending-page"
 // is the account's (ADR 0098), so the store's own case for an attempt that isn't the shopper's
 // stands in its place (ADR 0145). An attempt given up is headed "This payment didn't complete". The
 // store's own cases also read what DESIGN.md's answers add: no bag beside a payment that ended, the
-// amount that goes back, the dots that stop with the poll, the skeleton at the confirming page's
-// shape, and the address named once at each width, or "by email" without one.
+// amount that goes back, the dots that stop with the poll, the loader alone until the attempt is
+// read (ADR 0159), and the address named once at each width, or "by email" without one.
 
 vi.mock("server-only", () => ({}))
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }))
@@ -141,10 +142,9 @@ beforeEach(() => {
 })
 
 describe("PendingPage", () => {
-  it("carries its own heading in the static shell, since no order exists yet", () => {
-    const markup = renderToStaticMarkup(<PendingPage searchParams={Promise.resolve({})} />)
-    expect(markup).toMatch(/<h1 class="[^"]*text-h1[^"]*">We&#x27;re confirming your payment<\/h1>/)
-    expect(markup).not.toContain("Your order is placed")
+  // In the place of the old file's heading in the static shell and of the skeleton (ADR 0159).
+  it("shows the loader alone until the attempt is read", () => {
+    expect(whileItWaits(<PendingPage searchParams={Promise.resolve({})} />)).toBe(LOADER)
   })
 })
 
@@ -311,14 +311,6 @@ describe("PendingContent", () => {
       expect(dot).toContain("group-has-[[data-phase=timedOut]]/pending:animate-none")
       expect(dot).toContain("forced-colors:bg-[CanvasText]")
     }
-  })
-
-  it("draws the confirming page's shape while the attempt is read, said as loading", () => {
-    const markup = renderToStaticMarkup(<PendingPage searchParams={Promise.resolve({})} />)
-    expect(markup).toContain('<span class="sr-only">Loading your payment</span>')
-    expect(markup).toMatch(/<div aria-busy="true"/)
-    // The poll's line has its room in the skeleton too, empty.
-    expect(markup).toMatch(/<p role="status" class="\[grid-area:1\/1\]"><\/p>/)
   })
 
   // The store's own: the page needs the shopper, as an order's page does (ADR 0094).

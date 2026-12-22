@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test"
 
+import { waitForStreamedSections } from "./checks"
+
 // The store's own check of the piece cards, beside the old listing journey (ADR 0052). A row of
 // cards can be compared at a glance only when its prices share one line, also where a name takes
 // two lines. The seed's six names wrap that way at each of these widths: two, three and four
@@ -13,6 +15,7 @@ for (const width of [360, 640, 1024] as const) {
     test.skip(isMobile, "the test sets its own widths, so it runs once, in the laptop's project")
     await page.setViewportSize({ width, height: 1024 })
     await page.goto("/shop")
+    await waitForStreamedSections(page)
     const cards = await page
       .getByRole("main")
       .getByRole("article")
