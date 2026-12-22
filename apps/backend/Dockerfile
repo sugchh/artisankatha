@@ -67,7 +67,7 @@ COPY --from=build --chown=node:node /app/apps/backend/.medusa/server ./
 # The invoice's one font, with its licence, which medusa build doesn't copy. The invoice reads it
 # from the working directory. The seed's folder is not here: demo data never ships, and a seed run
 # mounts the folder at ./seed.
-COPY --from=build --chown=node:node /app/apps/backend/fonts ./fonts
+COPY --from=build --chown=node:node /app/apps/backend/font ./fonts
 # The installed tree is the lockfile's, or the build stops here: no package where the lockfile
 # places none, and none at another version (ADR 0146). The script is mounted for this step alone.
 RUN --mount=type=bind,source=scripts/check-image-tree.mjs,target=/tmp/check-image-tree.mjs \
