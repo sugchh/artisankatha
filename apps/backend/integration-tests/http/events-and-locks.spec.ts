@@ -330,7 +330,7 @@ medusaIntegrationTestRunner({
     })
 
     // Medusa's Redis provider asks for every key of a request at once and keeps those it got while
-    // it waits for the rest. The store's own takes them in turn (ADR 0166).
+    // it waits for the rest. The store's own takes them in turn (ADR 0167).
     describe("a lock on several keys", () => {
       let container: MedusaContainer
       let locking: ILockingModule

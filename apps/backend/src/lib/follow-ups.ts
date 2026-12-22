@@ -8,7 +8,7 @@ import { emailKey, type FollowUpEmail } from "./email-keys"
 import { paymentRows } from "./order-view"
 import type { EmailRow } from "./send-email"
 
-// The rule of the follow-up job (ADR 0164, ADR 0167): what the orders of the last 3 days are still
+// The rule of the follow-up job (ADR 0164, ADR 0168): what the orders of the last 3 days are still
 // owed, from their rows and the clock alone. The run (finish-follow-ups.ts) reads the rows, asks
 // this, and does what it answers.
 //

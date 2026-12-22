@@ -79,7 +79,7 @@ jest.mock("../src/jobs/reconcile-payment-attempts", () => ({
   config: { name: "reconcile-payment-attempts", schedule: "*/2 * * * *" },
 }))
 
-// Nor the follow-up job (ADR 0167), which would send the emails of the orders whose clock a suite
+// Nor the follow-up job (ADR 0168), which would send the emails of the orders whose clock a suite
 // moved. follow-ups.spec.ts runs the job's own run itself.
 jest.mock("../src/jobs/finish-follow-ups", () => ({
   __esModule: true,

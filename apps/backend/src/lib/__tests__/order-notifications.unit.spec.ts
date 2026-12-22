@@ -970,7 +970,7 @@ describe("an order email that fails", () => {
     }
   )
 
-  // The follow-up job (ADR 0167) asks for the one email that is owed, and knows its order already.
+  // The follow-up job (ADR 0168) asks for the one email that is owed, and knows its order already.
   it.each([
     [
       "the alert",
@@ -1003,7 +1003,7 @@ describe("an order email that fails", () => {
   )
 })
 
-// The follow-up job (ADR 0167) sends what is owed by itself: an email of the same order that failed
+// The follow-up job (ADR 0168) sends what is owed by itself: an email of the same order that failed
 // has a time of its own, and one that nobody is owed would log its warning at every run.
 describe("one email of several", () => {
   it("is the confirmation or the alert alone, with no word of the other", async () => {

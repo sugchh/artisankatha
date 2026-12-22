@@ -39,7 +39,7 @@ import type { Run } from "./tries"
 // Medusa's event bus tries the subscriber again (ADR 0164). Each failure is logged, and reported once
 // no try is left, since a refund without its credit note is a gap in the GST register. An order that
 // another run has in hand is no failure, though it throws too. The follow-up job comes back to both
-// (ADR 0167), and the operator's own way back is the tax-corrections script.
+// (ADR 0168), and the operator's own way back is the tax-corrections script.
 
 /** What one correction did. */
 export type CorrectionDone =

@@ -213,7 +213,7 @@ Each email is one kind of failure, from the project `backend` or `storefront`. O
 
 The store tries an order's emails, its credit notes and a delivered order's cash again by itself, 8 times in all over about 2 hours. Sentry hears of the last try alone, and the log has each.
 
-A job then looks after them, every five minutes (ADR 0167), until 3 days after the order, the parcel, the delivery, the cancellation, the return or the refund they are about. An email that nothing ever sent, as after a crash, goes within about 15 minutes. An email that failed, a missing credit note and cash that isn't recorded are tried from 3 hours on, once an hour, and Sentry hears of each try that fails. It also hears of each half-made order, once an hour.
+A job then looks after them, every five minutes (ADR 0168), until 3 days after the order, the parcel, the delivery, the cancellation, the return or the refund they are about. An email that nothing ever sent, as after a crash, goes within about 15 minutes. An email that failed, a missing credit note and cash that isn't recorded are tried from 3 hours on, once an hour, and Sentry hears of each try that fails. It also hears of each half-made order, once an hour.
 
 What comes every hour sends you one email, at its first. Press Resolve only once it has stopped: the next hour's would email you again. An issue that is open can gather a second order without an email, so look at the ids of its latest events too.
 

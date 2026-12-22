@@ -33,7 +33,7 @@ export type RefundWithGatewayResult = Readonly<{
 // receipt) is written before, by settle; this step writes Razorpay's answer:
 //
 // - Razorpay took the refund, or already held one under the receipt: its id and status, and when,
-//   which the follow-up job counts the refund email's 3 days from (ADR 0167). The attempt stays
+//   which the follow-up job counts the refund email's 3 days from (ADR 0168). The attempt stays
 //   `refund_pending`, even for a refund answered processed, since it becomes `refunded` only when
 //   the job's later read finds it processed.
 // - Razorpay couldn't be reached (a timeout, a 5xx or a 429): nothing, so the job makes the refund

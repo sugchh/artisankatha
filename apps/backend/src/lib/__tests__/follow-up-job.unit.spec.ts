@@ -3,7 +3,7 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import * as standIn from "../../jobs/finish-follow-ups"
 import { captureError } from "../sentry"
 
-// The store's own (ADR 0167): a run that stops before it sends anything has no order to name, and
+// The store's own (ADR 0168): a run that stops before it sends anything has no order to name, and
 // while every run stops nothing but this report would say so. setup.js stands in for the job in every
 // suite, so the real file is read past it.
 const real = jest.requireActual<typeof import("../../jobs/finish-follow-ups")>(

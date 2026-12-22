@@ -4,7 +4,7 @@ import { LOOK_BACK_MS, type HalfMade, type HalfMadeReport } from "./follow-ups"
 import { redisClient } from "./redis"
 import { reportFailure } from "./report"
 
-// The operator's word of a half-made order (ADR 0164, ADR 0167): one report for each order, once an
+// The operator's word of a half-made order (ADR 0164, ADR 0168): one report for each order, once an
 // hour, and nothing written on the order. When each was last reported is kept in Redis under the
 // order's own id. Its payment attempt can't keep it: a leftover copy shares its attempt with the
 // order made after it, whose emails would wait for the copy's hour. A Redis that was emptied costs

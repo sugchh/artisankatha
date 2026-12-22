@@ -511,7 +511,7 @@ medusaIntegrationTestRunner({
 
       // Medusa's own Redis lock, asked for two pieces, takes each as it frees and keeps it while it
       // waits for the other. Shoppers who wait for the same two then hold one each, and none gets
-      // both. The store's provider takes them in turn (ADR 0166).
+      // both. The store's provider takes them in turn (ADR 0167).
       it("holds the same two pieces for every shopper pressing Pay at once, while there are enough", async () => {
         const pieces = [await oneOfAKind("both-first", 4), await oneOfAKind("both-second", 4)]
         const lines = pieces.map((piece) => ({ piece }))
@@ -593,7 +593,7 @@ medusaIntegrationTestRunner({
         expect(Date.now() - startedAt).toBeLessThan(3_500)
       })
 
-      // Every order reserves its pieces through Medusa's own step, under the same keys (ADR 0166).
+      // Every order reserves its pieces through Medusa's own step, under the same keys (ADR 0167).
       // The shoppers meet there while another's hold is still being written.
       type Answer = { status: number; data: unknown }
       const allAtOnce = async (pieces: CreatedPiece[], requests: () => Promise<Answer>[]) => {

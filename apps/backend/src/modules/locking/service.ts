@@ -2,7 +2,7 @@ import type { Context, ILockingProvider } from "@medusajs/framework/types"
 import { MedusaError } from "@medusajs/framework/utils"
 import lockingRedis from "@medusajs/medusa/locking-redis"
 
-// The store's locks (ADR 0166). Medusa's Redis provider does the work: the lease, its renewal while
+// The store's locks (ADR 0167). Medusa's Redis provider does the work: the lease, its renewal while
 // a job runs, and the release. Asked for several keys, it takes each as it comes free and keeps it
 // while it waits for the others, so two orders for the same two pieces could hold one each until
 // both gave up, and then the piece an order had got stayed locked for a minute more. This provider

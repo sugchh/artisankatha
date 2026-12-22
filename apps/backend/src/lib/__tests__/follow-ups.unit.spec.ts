@@ -9,7 +9,7 @@ import {
 } from "../follow-ups"
 import type { EmailRow } from "../send-email"
 
-// The store's own cases (ADR 0164, ADR 0167): what the follow-up job owes, from an order's rows and
+// The store's own cases (ADR 0164, ADR 0168): what the follow-up job owes, from an order's rows and
 // the clock alone. The emails themselves, and the rows Medusa keeps of them, are
 // integration-tests/http/follow-ups.spec.ts's.
 

@@ -30,7 +30,7 @@ import { reportFailure } from "./report"
 import { readEmailRows } from "./send-email"
 import { correctEveryTaxDocument, readOrderTaxes } from "./tax-corrections"
 
-// The follow-up job (ADR 0164, ADR 0167): every five minutes it does what the orders of the last 3
+// The follow-up job (ADR 0164, ADR 0168): every five minutes it does what the orders of the last 3
 // days are still owed, whether their event was lost or its tries ran out: an email, a credit note or
 // a cancelled invoice, and a delivered order's cash recorded as paid. It reads what happened in those
 // days, asks the rule what is owed (follow-ups.ts), and calls the function that the subscriber calls,

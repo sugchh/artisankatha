@@ -200,7 +200,7 @@ export async function claimStock(
 
 /**
  * Runs `job` while holding the inventory keys of the needs, the keys reserveInventoryStep takes. The
- * store's lock provider takes them in one order for every caller (ADR 0166).
+ * store's lock provider takes them in one order for every caller (ADR 0167).
  */
 export async function underInventoryLocks<T>(
   container: MedusaContainer,

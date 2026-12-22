@@ -154,7 +154,7 @@ const inRedis =
           options: {
             providers: [
               {
-                // The store's own, over Medusa's Redis one: it takes several keys in turn (ADR 0166).
+                // The store's own, over Medusa's Redis one: it takes several keys in turn (ADR 0167).
                 resolve: "./src/modules/locking",
                 id: "locking",
                 is_default: true,

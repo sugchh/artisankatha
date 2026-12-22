@@ -34,7 +34,7 @@ import type { Run } from "./tries"
 // cancel raises no refund event of its own, and a cancelled order's refunds are the cancelled
 // email's to tell.
 //
-// The follow-up job calls the same functions for the one email it found owed (ADR 0167).
+// The follow-up job calls the same functions for the one email it found owed (ADR 0168).
 
 /** What a run of a function here may ask for: an event asks for every email, the job for one. */
 export type EmailRun = Run &

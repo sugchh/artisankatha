@@ -28,7 +28,7 @@ type FulfilmentLink = Readonly<{
 //
 // A capture that fails throws, and is reported once no try is left, since the courier holds the cash
 // and the order would read unpaid until someone looks (the old store's Issue 366). One that another
-// run has in hand throws too, and is no failure. The follow-up job comes back to both (ADR 0167).
+// run has in hand throws too, and is no failure. The follow-up job comes back to both (ADR 0168).
 
 /** How long a run waits for another's capture of the same order, and how long a dead one's lasts. */
 const CAPTURE_LOCK = { timeout: 5, expire: 60 } as const

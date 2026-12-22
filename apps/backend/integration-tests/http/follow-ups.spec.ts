@@ -35,7 +35,7 @@ import { accountHolder, shopper } from "../helpers/shopper"
 
 jest.setTimeout(300_000)
 
-// The follow-up job on the booted backend (ADR 0164, ADR 0167): orders placed, shipped, delivered,
+// The follow-up job on the booted backend (ADR 0164, ADR 0168): orders placed, shipped, delivered,
 // cancelled, refunded and returned through the store's own routes and Admin's, whose events are lost
 // or whose follow-ups failed, and orders left half made as a backend that dies leaves them. The suite
 // runs the job itself, since the tests never run it on its schedule (setup.js). The rows carry the

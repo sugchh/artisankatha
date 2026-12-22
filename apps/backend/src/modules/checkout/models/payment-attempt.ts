@@ -14,7 +14,7 @@ import { model } from "@medusajs/framework/utils"
 // attempt: settle writes the refund's receipt when it can't honour a payment, and the refund step
 // writes Razorpay's answer and when it came. Each of the store's two jobs keeps a time of its own:
 // the one that finishes late payments its last visit, and the one that does an order's follow-ups
-// its last failure (ADR 0167).
+// its last failure (ADR 0168).
 const PaymentAttempt = model
   .define(
     { name: "PaymentAttempt", tableName: "payment_attempt" },
