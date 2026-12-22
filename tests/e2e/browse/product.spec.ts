@@ -35,8 +35,8 @@ import {
 // words beside the stepper once the bag holds some (ADR 0078). Its first drawer case opens over the
 // header's pinned row, so the store's own drawer case stands in until slice 23 (ADR 0079).
 //
-// The product journey (04 T4.5, E.4.4, E.3, E.7, E.9): the seeded pieces the
-// CI stack publishes, browsed through Caddy, in the four demo states the
+// The product journey (04 T4.5, E.4.4, E.3, E.7, E.9): the seeded pieces
+// this stack publishes, in the four demo states the
 // owner put in the seed for this ticket (issue #23): the saree with a
 // blouse-piece option whose second value is sold out, the assorted hand
 // fan, the made-to-order bedspread and the sold one-of-a-kind turtle. The

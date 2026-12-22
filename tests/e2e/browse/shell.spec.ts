@@ -21,7 +21,7 @@ import {
 
 // The shell journey (04 T4.1, E.7; 05 §7.21 to §7.23, §7.33; ADR-137,
 // ADR-147, ADR-148, ADR-149, ADR-152, ADR-252): every storefront route renders inside
-// Haat's shell, served through Caddy by the CI stack. The home and a missing
+// Haat's shell, served by this stack's storefront. The home and a missing
 // path show the skip link, the announcement's two sentences (side by side
 // at 1280 px, one under the other at 360, ADR-244), the header with the mark, the search, Help, the account and the bag as icons with no words, the
 // navigation (a row at 1280, the menu at 360) with every target, and the

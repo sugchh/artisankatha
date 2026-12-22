@@ -16,7 +16,7 @@ import {
 } from "./checks"
 
 // The listing journey (04 T4.3, E.4.2, E.9, E.7): /shop and a category from
-// the seeded catalogue the CI stack publishes, browsed through Caddy. The
+// the seeded catalogue this stack publishes. The
 // header with its count, the filters where the listing has twelve or more
 // pieces (the filter sheet below 1440px, the facet panel from it), filters
 // and sort as one GET form, numbered pagination as real links, the canonical

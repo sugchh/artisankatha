@@ -9,7 +9,9 @@ npm ci
 npm run check
 ```
 
-On GitHub the check runs as jobs at the same time (ADR 0142): `npm run check`, the backend's tests in two shards, the browser tests in four groups and the speed budget in four parts. To run one job's share on your Mac, name it as the workflow does: `E2E_PROJECTS="bag revalidate pause" npm run test:e2e`, or `LHCI_PART=2/4 npm run test:lhci`.
+On GitHub the check runs as jobs at the same time (ADR 0142): `npm run check`, the backend's tests in two shards, the browser tests in four groups, the speed budget in four parts and the image check. To run one job's share on your Mac, name it as the workflow does: `E2E_PROJECTS="bag revalidate pause" npm run test:e2e`, or `LHCI_PART=2/4 npm run test:lhci`.
+
+`npm run test:images` is the image check (ADR 0162). It builds the three images a release builds, starts the store from them behind Caddy, and tries the edge's rules on it. On GitHub it runs when a pull request changes a file that an image or the edge could be made from. On your Mac it needs Docker and port 8080, so stop the store in containers first. It removes all it made but Docker's build cache.
 
 ## Run the services
 

@@ -3,8 +3,8 @@
 // the keys at www.googleapis.com through https.request. backend.sh preloads this file into the
 // backend it starts, and only there, so those two calls, and no other, go to the fake Google at
 // FAKES (tests/fakes/google) over plain HTTP. The provider's own exchange and key check run
-// unchanged. The backend's HTTP tests do the same in their own process (helpers/google.ts). Round
-// 4's Docker stack reaches the fake by name and a test certificate instead, as the old store did.
+// unchanged. The backend's HTTP tests do the same in their own process (helpers/google.ts). The old
+// store's stack reached the fake by name and a test certificate instead.
 import http from "node:http"
 import https from "node:https"
 

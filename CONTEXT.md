@@ -360,6 +360,10 @@ _Avoid_: Image alone, which is one of the store's two apps; artifact
 Caddy, in front of the storefront and the backend: it answers the store's four hostnames, sends each request to the app that serves it or refuses it, drops the headers a caller could forge, and keeps the access log (`deploy/Caddyfile`, ADR 0146). On the server, Cloudflare stands in front of it.
 _Avoid_: Proxy alone, load balancer (there is one of each app), firewall
 
+**Image check**:
+The part of the check that builds a release's three images from a pull request's commit, then tries the store they run behind the edge, in production mode and with no way out to the internet. It pushes nothing. The same command runs it on the Mac (`npm run test:images`, ADR 0162).
+_Avoid_: CI stack, smoke test, container test
+
 **Server**:
 The one Ubuntu machine in Mumbai that runs the store, set up from `deploy/host` (ADR 0147). The operator logs in to it as `ops`, GitHub logs in as `release`, which can only switch it to a release (ADR 0153), and `deploy` runs the store on it.
 _Avoid_: VPS; host, which is the company that rents it to the store; server when the backend is meant
