@@ -50,14 +50,14 @@ const stopIfInterrupted = () => {
 }
 
 /**
- * Runs a command to its end. "show" prints its words without the run's secrets, "build" gives it the
- * terminal, for its moving lines, and all the time it needs, and "read" returns what it wrote. It
- * leads a process group of its own, so a Ctrl-C reaches this script alone, which stops the command
- * itself (below): a second Ctrl-C would otherwise stop the cleaning.
+ * Runs a command to its end. "show" prints its words without the run's secrets, and "read" returns
+ * what it wrote. "terminal" is for a build: it has the terminal, for its moving lines, and all the
+ * time it needs. The command leads a process group of its own, so a Ctrl-C reaches this script alone,
+ * which stops the command itself (below): a second Ctrl-C would otherwise stop the cleaning.
  */
 async function run(how, command, args, { cwd = ROOT, env = process.env } = {}) {
   stopIfInterrupted()
-  const output = how === "build" ? "inherit" : "pipe"
+  const output = how === "terminal" ? "inherit" : "pipe"
   const child = spawn(command, args, {
     cwd,
     env,
@@ -68,14 +68,14 @@ async function run(how, command, args, { cwd = ROOT, env = process.env } = {}) {
   const print = (stream, to) => createInterface(stream).on("line", (line) => to(hide(line)))
   if (how === "read") child.stdout.on("data", (chunk) => (written += chunk))
   if (how === "show") print(child.stdout, console.log)
-  if (how !== "build") print(child.stderr, console.error)
+  if (how !== "terminal") print(child.stderr, console.error)
   running = child
   let late = false
   const stopLate = () => {
     late = true
     stop()
   }
-  const limit = how !== "build" && setTimeout(stopLate, STEP_MINUTES * 60_000)
+  const limit = how !== "terminal" && setTimeout(stopLate, STEP_MINUTES * 60_000)
   const ended = await new Promise((resolve, reject) => {
     child.on("error", reject)
     child.on("close", (code, signal) => resolve(code ?? signal))
@@ -130,19 +130,27 @@ const compose = (how, ...args) => {
   return docker(how, "compose", ...files, "--env-file", ENV_FILE, ...args)
 }
 
-const OURS = `--filter label=com.docker.compose.project=${PROJECT} --format`
+/** What picks this project's own, in any of Docker's lists. */
+const OURS = ["--filter", `label=com.docker.compose.project=${PROJECT}`]
+const CONTAINERS = {
+  list: ["ps", "--all", ...OURS, "--format", "{{.Names}}"],
+  remove: ["rm", "--force", "--volumes"],
+}
 /** What a run makes, in the order Docker lets it go: how to list its names, and how to remove them. */
 const MADE = [
-  { list: `ps --all ${OURS} {{.Names}}`, remove: "rm --force --volumes" },
-  { list: `volume ls ${OURS} {{.Name}}`, remove: "volume rm" },
-  { list: `network ls ${OURS} {{.Name}}`, remove: "network rm" },
-  // By their tag, so the Mac's own images stay, and one that has another name as well keeps it.
+  CONTAINERS,
+  { list: ["volume", "ls", ...OURS, "--format", "{{.Name}}"], remove: ["volume", "rm"] },
+  { list: ["network", "ls", ...OURS, "--format", "{{.Name}}"], remove: ["network", "rm"] },
   {
-    list: "images --filter reference=artisankatha-*:images-* --format {{.Repository}}:{{.Tag}}",
-    remove: "rmi",
+    // By their tag, so the Mac's own images stay, and one that has another name as well keeps it.
+    list: [
+      ...["images", "--filter", "reference=artisankatha-*:images-*"],
+      ...["--format", "{{.Repository}}:{{.Tag}}"],
+    ],
+    remove: ["rmi"],
   },
 ]
-const names = async (list) => (await docker("read", ...list.split(" "))).split("\n").filter(Boolean)
+const names = async (list) => (await docker("read", ...list)).split("\n").filter(Boolean)
 
 /** The names of all that the project has: its containers, volumes, networks and images. */
 async function whatIsMade() {
@@ -157,7 +165,7 @@ async function removeWhatIsMade() {
   for (const { list, remove } of MADE) {
     const made = await names(list)
     found.push(...made)
-    if (made.length > 0) await docker("read", ...remove.split(" "), ...made).catch(() => {})
+    if (made.length > 0) await docker("read", ...remove, ...made).catch(() => {})
   }
   return found
 }
@@ -232,7 +240,7 @@ function makeSettings(sha) {
 }
 
 async function printLogs() {
-  if ((await names(MADE[0].list)).length === 0) return
+  if ((await names(CONTAINERS.list)).length === 0) return
   say("The containers' logs")
   await compose("show", "logs", "--no-color")
 }
@@ -246,7 +254,8 @@ async function check() {
   rmSync(FOLDER, { recursive: true, force: true })
   const sha = (await run("read", "git", ["rev-parse", "HEAD"])).trim()
   // Whatever the project has is a killed run's too, and its Caddy may be what holds the port.
-  const caddy = await names(`ps ${OURS} {{.Names}} --filter publish=${PORT}`)
+  const publish = ["--filter", `publish=${PORT}`]
+  const caddy = await names(["ps", ...OURS, ...publish, "--format", "{{.Names}}"])
   if (caddy.length === 0) await needPort()
   making = true
   const killed = await whatIsMade()
@@ -259,10 +268,10 @@ async function check() {
   makeSettings(sha)
 
   say("Building the backend's image and the storefront's")
-  await compose("build", "build", "backend", "storefront")
+  await compose("terminal", "build", "backend", "storefront")
   say("Building the deploy image")
   const deploy = ["--file", "deploy/Dockerfile", "--tag", `artisankatha-deploy:images-${sha}`]
-  await docker("build", "build", ...deploy, "deploy")
+  await docker("terminal", "build", ...deploy, "deploy")
 
   say("Starting Postgres and Redis")
   await compose("show", "up", "--detach", "--wait", "postgres", "redis")
