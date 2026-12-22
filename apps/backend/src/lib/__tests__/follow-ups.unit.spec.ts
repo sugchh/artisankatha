@@ -417,7 +417,7 @@ describe("a payment online that its order doesn't record", () => {
     expect(owes([online({ refunds })], { transactions: [{ reference: "refund" }] })).toBe(true)
   })
 
-  it("is none for a cancelled order, whose money went back, and still owed when Medusa cancelled the payment alone", () => {
+  it("is none for a cancelled order, and still owed when Medusa cancelled the payment alone", () => {
     const cancelled = { status: "canceled", canceled_at: ago(HOUR) }
     expect(owes([online()], cancelled)).toBe(false)
     expect(owes([online({ canceled_at: ago(HOUR) })])).toBe(true)

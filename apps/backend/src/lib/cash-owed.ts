@@ -45,11 +45,13 @@ export function cashNotRecorded<Payment extends CashPayment>(order: CashOrder<Pa
  * The order's payments online that were captured and that it doesn't record. A backend that died
  * between the two leaves one. So does Razorpay's `order.paid` when it runs on an order whose backend
  * died before its payment: Medusa then adds the captured payment, and no transaction (2.23.1). A
- * payment captured in part has no time of capture, so it isn't one. A cancelled order's money went
- * back, and there is nothing to record.
+ * payment captured in part has no time of capture, so it isn't one. A cancelled order has none:
+ * cancelling refunds what was paid. A payment that Razorpay's event adds after the cancellation wasn't
+ * refunded, and is the operator's to give back (ADR 0168).
  *
  * One that Medusa cancelled after its capture stands here too, as when Admin's Check status fails at
- * the transaction. Razorpay has the money all the same. No try records it, and the operator hears so.
+ * the transaction and Razorpay has the money all the same. No try records it, and the operator hears
+ * so.
  */
 export function onlineNotRecorded<Payment extends CashPayment>(
   order: CashOrder<Payment>
