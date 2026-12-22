@@ -16,6 +16,7 @@ import {
 import { acquireLockStep, releaseLockStep } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
+import { runUnderLock } from "../../src/lib/locks"
 import { redisClient } from "../../src/lib/redis"
 import lockingProvider from "../../src/modules/locking"
 import { EVENTS_QUEUE, eventsHaveRun, tryAgainNow } from "../helpers/events"
@@ -308,6 +309,24 @@ medusaIntegrationTestRunner({
           await script.close()
         }
       })
+
+      it("keeps a run's lock for as long as its job lasts, and tells a second run that it is held", async () => {
+        const [key] = newKeys(1)
+        // The lock lasts 1 second unless it is renewed.
+        const run = (job: () => Promise<string>) =>
+          runUnderLock(container, key, { timeout: 1, expire: 1 }, job)
+        const first = run(async () => {
+          await sleep(3_500)
+          return "the first's answer"
+        })
+        await sleep(2_000)
+        expect(await run(async () => "the second's answer")).toEqual({ held: true })
+        expect(await first).toEqual({ held: false, answer: "the first's answer" })
+        expect(await run(async () => "the third's answer")).toEqual({
+          held: false,
+          answer: "the third's answer",
+        })
+      })
     })
 
     // Medusa's Redis provider asks for every key of a request at once and keeps those it got while
@@ -351,7 +370,8 @@ medusaIntegrationTestRunner({
           const ran = jest.fn(async () => {})
           const gaveUpAt = async (keys: string | string[]) => {
             const asking = locking.execute(keys, ran, { timeout: 1 })
-            await expect(asking).rejects.toThrow("Timed-out acquiring lock.")
+            // The words that src/lib/locks.ts reads as "held", to the letter.
+            await expect(asking).rejects.toMatchObject({ message: "Timed-out acquiring lock." })
             return performance.now()
           }
           const waits = Promise.all([gaveUpAt(b), gaveUpAt([a, b])])
