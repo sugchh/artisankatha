@@ -863,6 +863,12 @@ describe("an order email that fails", () => {
     return { threw, errors, tags }
   }
 
+  /** The one line in the log that a failure with these names leaves. */
+  const lineOf = (names: Readonly<Record<string, string>>) =>
+    ["email_not_sent", ...Object.entries(names).map((fact) => fact.join("=")), "cause=Error"].join(
+      " "
+    )
+
   it.each([
     [
       "confirmation",
@@ -900,15 +906,15 @@ describe("an order email that fails", () => {
       { template: "refund-initiated", refund: REFUND.id, order: ORDER_ID },
     ],
   ])(
-    "reports the %s on its event's last try alone, with its order, and throws on each",
+    "logs the %s on each try, with its order, reports it on its event's last alone, and throws on each",
     async (_email, subscriber, id, scene, tags) => {
       const earlier = await runAfter(126, subscriber, id, scene)
-      expect(earlier).toEqual({ threw: true, errors: [], tags: [] })
+      expect(earlier).toEqual({ threw: true, errors: [lineOf(tags)], tags: [] })
 
       const last = await runAfter(127, subscriber, id, scene)
       expect(last).toEqual({
         threw: true,
-        errors: [],
+        errors: [lineOf(tags)],
         tags: [{ label: "email_not_sent", ...tags }],
       })
     }
@@ -955,16 +961,13 @@ describe("an order email that fails", () => {
   ])(
     "logs a failure before the send of %s on each try, and reports it once on the last",
     async (_email, subscriber, id, scene, tags) => {
-      const names = Object.entries(tags).map(([name, value]) => `${name}=${value}`)
-      const line = ["email_not_sent", ...names, "cause=Error"].join(" ")
-
       const earlier = await runAfter(126, subscriber, id, scene)
-      expect(earlier).toEqual({ threw: true, errors: [line], tags: [] })
+      expect(earlier).toEqual({ threw: true, errors: [lineOf(tags)], tags: [] })
 
       const last = await runAfter(127, subscriber, id, scene)
       expect(last).toEqual({
         threw: true,
-        errors: [line],
+        errors: [lineOf(tags)],
         tags: [{ label: "email_not_sent", ...tags }],
       })
     }

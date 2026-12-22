@@ -1,5 +1,5 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { MedusaError, Modules } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, MedusaError, Modules } from "@medusajs/framework/utils"
 import * as Sentry from "@sentry/node"
 
 import { isUnderWay as isEmailUnderWay } from "../locks"
@@ -18,6 +18,8 @@ import { isLastTry } from "../tries"
 // event's last try.
 
 const sent: Sentry.ErrorEvent[] = []
+/** The lines the helper logs as errors. */
+const lines: string[] = []
 
 function eventsOf(body: string | Uint8Array): Sentry.ErrorEvent[] {
   const lines = (typeof body === "string" ? body : new TextDecoder().decode(body)).split("\n")
@@ -46,6 +48,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   sent.length = 0
+  lines.length = 0
 })
 
 afterAll(async () => {
@@ -58,14 +61,16 @@ const ADDRESS = "asha@example.com"
  * A container whose Notification module fails every send, naming the address in its words. No email
  * has a row yet, and no other run holds its lock.
  */
-function failingSends(): MedusaContainer {
+function failingSends(
+  why: Error = new MedusaError(
+    MedusaError.Types.UNEXPECTED_STATE,
+    `Failed to send notification with id noti_01FAILED0:\nMessageRejected: Email address is not verified: ${ADDRESS}`
+  )
+): MedusaContainer {
   const notifications = {
     listNotifications: async () => [],
     createNotifications: async () => {
-      throw new MedusaError(
-        MedusaError.Types.UNEXPECTED_STATE,
-        `Failed to send notification with id noti_01FAILED0:\nMessageRejected: Email address is not verified: ${ADDRESS}`
-      )
+      throw why
     },
   }
   const locking = { execute: (_key: string, job: () => Promise<unknown>) => job() }
@@ -82,8 +87,11 @@ function sendsUnderWay(): MedusaContainer {
   return containerOf({ [Modules.LOCKING]: locking })
 }
 
-const containerOf = (services: Record<string, unknown>) =>
-  ({ resolve: (key: string) => services[key] }) as unknown as MedusaContainer
+const logger = { error: (line: string) => void lines.push(line) }
+const containerOf = (services: Record<string, unknown>) => {
+  const all: Record<string, unknown> = { ...services, [ContainerRegistrationKeys.LOGGER]: logger }
+  return { resolve: (key: string) => all[key] } as unknown as MedusaContainer
+}
 
 const MINUTE = 60_000
 const publishedAgo = (ms: number) => ({ metadata: { published_at: new Date(Date.now() - ms) } })
@@ -141,6 +149,32 @@ describe("a failed send", () => {
 
     expect(sent.map(({ tags }) => tags?.label)).toEqual(["email_not_sent"])
   })
+
+  // The store's own (ADR 0150): the log keeps every failure. The provider's own line says why SES
+  // refused one, but not whose it was, and it says nothing of a send that never reached it.
+  it("leaves one line in the log on every try, which names the template and the order, and no address", async () => {
+    // As Medusa throws what its provider throws, and as its database refuses the email's row.
+    const byProvider = new Error(
+      "Failed to send notification with id noti_01FAILED0:\nemail not sent"
+    )
+    const byDatabase = Object.assign(
+      new Error(`insert into "notification" values ('${ADDRESS}')`),
+      {
+        name: "DriverException",
+        code: "57014",
+      }
+    )
+    for (const event of [publishedAgo(0), publishedAgo(127 * MINUTE)]) {
+      await expect(send(failingSends(byProvider), event)).rejects.toBe(byProvider)
+      await expect(send(failingSends(byDatabase), event)).rejects.toBe(byDatabase)
+    }
+
+    const tried = [
+      "email_not_sent template=order-confirmed order=order_01 cause=Error",
+      "email_not_sent template=order-confirmed order=order_01 cause=DriverException 57014",
+    ]
+    expect(lines).toEqual([...tried, ...tried])
+  })
 })
 
 // The store's own (ADR 0164): the run that holds an email's lock sends it, and reports it if it
@@ -156,5 +190,6 @@ describe("a send that meets another run sending the email", () => {
     }
     await Sentry.flush(2_000)
     expect(sent).toHaveLength(0)
+    expect(lines).toEqual([])
   })
 })

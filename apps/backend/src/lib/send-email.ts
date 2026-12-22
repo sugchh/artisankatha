@@ -8,7 +8,6 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import type { EmailData, EmailTemplateName } from "../modules/email/templates"
 import { UnderWay, runUnderLock, type LockTimes } from "./locks"
 import { reportFollowUp } from "./report"
-import { captureError } from "./sentry"
 import type { Run } from "./tries"
 
 // How the backend sends an email (ADR 0127): one notification on the channel `email`, under a key
@@ -16,8 +15,9 @@ import type { Run } from "./tries"
 // is about. The email provider renders it and sends it. Medusa's Notification module sends nothing
 // for a key it has already sent, so an event that runs twice still sends one email. A key whose
 // send failed is sent again on its own row. A send that fails throws, so the event bus tries the
-// subscriber that asked for it again (ADR 0164). It goes to Sentry with the email's template, the
-// record it is about and its order, once no try is left: a script and a request have only the one.
+// subscriber that asked for it again (ADR 0164). Each try leaves a line in the log with the email's
+// template, the record it is about and its order, and the last one goes to Sentry with them: a script
+// and a request have only the one.
 //
 // Each email goes under a lock on its key, so two runs never send the same one at once. A backend
 // that dies while it sends leaves the row `pending`, and the next run that gets the lock sends the
@@ -51,17 +51,18 @@ export type TransactionalEmail<Name extends EmailTemplateName> = Readonly<{
 export async function sendTransactionalEmail<Name extends EmailTemplateName>(
   container: MedusaContainer,
   email: TransactionalEmail<Name>,
-  { lastTry = true }: Run = {}
+  run?: Run
 ): Promise<NotificationDTO | undefined> {
   const lock = `email:${email.idempotencyKey}`
   const send = () => sendOnce(container, email)
-  const run = await runUnderLock(container, lock, EMAIL_LOCK, send).catch((error: unknown) => {
-    // The provider logs why SES didn't take it (modules/email/sender.ts).
-    if (lastTry) captureError(error, { label: "email_not_sent", ...namesOf(email) })
+  const sent = await runUnderLock(container, lock, EMAIL_LOCK, send).catch((error: unknown) => {
+    // The provider's own line says why SES didn't take one (modules/email/sender.ts). This one says
+    // whose email it was, and a lock or a row that failed before the provider was asked has no other.
+    notSent(container, email, error, run)
     throw error
   })
-  if (run.held) throw new UnderWay("email", namesOf(email))
-  return run.answer
+  if (sent.held) throw new UnderWay("email", namesOf(email))
+  return sent.answer
 }
 
 /**
@@ -128,6 +129,17 @@ function namesOf({ template, resource, orderId }: EmailNames): Record<string, st
   return { template, [resource.type]: resource.id, ...(orderId && { order: orderId }) }
 }
 
+/** Reports an email that wasn't sent: a line in the log on every try, and Sentry on the last. */
+function notSent(
+  container: MedusaContainer,
+  email: EmailNames,
+  cause: unknown,
+  run: Run | undefined
+): void {
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  reportFollowUp(logger, "email_not_sent", namesOf(email), cause, run)
+}
+
 /**
  * Works out an email before its send: reads its record, and writes what the email says of it. A
  * failure here is an email nobody got, as a failed send is, so it goes under the same label, with
@@ -142,8 +154,7 @@ export async function composeEmail<Composed>(
   try {
     return await compose()
   } catch (error) {
-    const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
-    reportFollowUp(logger, "email_not_sent", namesOf(names()), error, run)
+    notSent(container, names(), error, run)
     throw error
   }
 }
