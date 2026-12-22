@@ -149,6 +149,8 @@ type Expected = OwedEmail & Readonly<{ since: Instant }>
 type ExpectedOf = Readonly<{
   attempt_id: string
   order_id: string | null
+  /** When the order was placed, or Razorpay took the refund. */
+  since: Instant
   /** When the job last failed at something of it. */
   failed_at: Instant | null
   emails: readonly Expected[]
@@ -162,11 +164,15 @@ const NOTHING = { emails: [], cash: null, tax: [], half_made: null } as const
 
 const time = (at: Instant) => new Date(at).getTime()
 
-/** What is owed now: an entry for each order, or refunded payment, that is owed something. */
+/**
+ * What is owed now: an entry for each order, or refunded payment, that is owed something, in the
+ * order the job takes them up.
+ */
 export function followUpsOwed(rows: FollowUpRows, now: Date): Owed[] {
   const statuses = new Map(rows.emails.map((row) => [row.idempotency_key, row.status]))
   const reported = new Map(rows.reports.map(({ order_id, at }) => [order_id, at]))
-  return expectedBy(rows, now).flatMap((one) => {
+  const inTurn = expectedBy(rows, now).sort(byTurn)
+  return inTurn.flatMap((one) => {
     const { attempt_id, order_id, failed_at, emails, cash, tax, half_made } = one
     const owed = emails.filter(({ key, since }) => {
       const status = statuses.get(key)
@@ -190,6 +196,16 @@ export function followUpsOwed(rows: FollowUpRows, now: Date): Owed[] {
       },
     ]
   })
+}
+
+/**
+ * What the job never failed at goes first, then what it failed at the longest ago, then the oldest.
+ * A run ends after a while (finish-follow-ups.ts), and with an Amazon that doesn't answer it gets
+ * through one order. By age alone the oldest would be due again before the others had a turn.
+ */
+function byTurn(a: ExpectedOf, b: ExpectedOf): number {
+  const failed = ({ failed_at }: ExpectedOf) => (failed_at ? time(failed_at) : 0)
+  return failed(a) - failed(b) || time(a.since) - time(b.since)
 }
 
 /** The keys of the emails whose rows the rule needs, before it can say which are owed. */
@@ -229,7 +245,12 @@ function expectedBy(
     const attempt_id = readOrderMeta(order.metadata)?.attempt_id
     if (!attempt_id) return []
     const attempt = attempts.find(({ id }) => id === attempt_id)
-    const of = { attempt_id, order_id: order.id, failed_at: attempt?.follow_up_failed_at ?? null }
+    const of = {
+      attempt_id,
+      order_id: order.id,
+      since: order.created_at,
+      failed_at: attempt?.follow_up_failed_at ?? null,
+    }
     const half = halfMade(order, attempt)
     if (half) {
       // The operator's repair of a leftover copy is to cancel it.
@@ -247,15 +268,19 @@ function expectedBy(
       },
     ]
   })
-  const byRefund = attempts.map((attempt): ExpectedOf => {
+  const byRefund = attempts.flatMap((attempt): ExpectedOf[] => {
+    if (!attempt.refund_taken_at) return []
     const cart = carts.find(({ id }) => id === attempt.cart_id)
-    return {
-      ...NOTHING,
-      attempt_id: attempt.id,
-      order_id: null,
-      failed_at: attempt.follow_up_failed_at,
-      emails: hasAccount(cart?.customer) ? refundEmail(attempt).filter(late) : [],
-    }
+    return [
+      {
+        ...NOTHING,
+        attempt_id: attempt.id,
+        order_id: null,
+        since: attempt.refund_taken_at,
+        failed_at: attempt.follow_up_failed_at,
+        emails: hasAccount(cart?.customer) ? refundEmail(attempt).filter(late) : [],
+      },
+    ]
   })
   return [...byOrder, ...byRefund]
 }

@@ -209,6 +209,55 @@ describe("what an order is still owed", () => {
   })
 })
 
+describe("the order the job takes things up in", () => {
+  it("gives each of 20 orders a turn before any has a second, though Amazon hangs and a run gets through one", () => {
+    const orders = Array.from({ length: 20 }, (_, n) =>
+      placed(5 * HOUR - n * MINUTE, {
+        id: `order_${n}`,
+        metadata: { v: 1, attempt_id: `pa_${n}`, promise: null },
+      })
+    )
+    const failedAt = new Map<string, Date>()
+    /** The order that the run this many five minutes on starts with, and fails at. */
+    const takenBy = (runs: number) => {
+      const at = new Date(now.getTime() + runs * 5 * MINUTE)
+      const attempts = orders.map(({ id }, n) =>
+        converted({ id: `pa_${n}`, order_id: id, follow_up_failed_at: failedAt.get(id) ?? null })
+      )
+      const emails = orders.map(({ id }) => ({
+        idempotency_key: `order-confirmed:${id}`,
+        status: "failure" as const,
+      }))
+      const [first] = followUpsOwed(
+        { ...rows(orders[0]!), orders, attempts, emails, alerts: false },
+        at
+      )
+      failedAt.set(first!.order_id!, at)
+      return first!.order_id
+    }
+    const oldestFirst = orders.map(({ id }) => id)
+    expect(oldestFirst.map((_, run) => takenBy(run))).toEqual(oldestFirst)
+    // Then the one that failed the longest ago.
+    expect(oldestFirst.map((_, run) => takenBy(20 + run))).toEqual(oldestFirst)
+  })
+
+  it("puts a payment that couldn't become an order between the orders, by when its refund was taken", () => {
+    const refunded = converted({ id: "pa_2", status: "refunded", order_id: null })
+    const holder = { id: "cart_1", customer: { email: "asha@example.com", has_account: true } }
+    const taken = (refund_taken_at: Date, follow_up_failed_at: Date | null = null) =>
+      followUpsOwed(
+        rows(placed(5 * HOUR), {
+          attempts: [converted(), { ...refunded, refund_taken_at, follow_up_failed_at }],
+          carts: [holder],
+        }),
+        now
+      ).map(({ attempt_id }) => attempt_id)
+    expect(taken(ago(HOUR))).toEqual(["pa_1", "pa_2"])
+    expect(taken(ago(6 * HOUR))).toEqual(["pa_2", "pa_1"])
+    expect(taken(ago(6 * HOUR), ago(2 * HOUR))).toEqual(["pa_1", "pa_2"])
+  })
+})
+
 describe("the cash of a delivered order", () => {
   type Payment = Readonly<Record<string, unknown>>
   const parcel = (delivered_at: Date | null, id = "ful_1") => ({ id, delivered_at })

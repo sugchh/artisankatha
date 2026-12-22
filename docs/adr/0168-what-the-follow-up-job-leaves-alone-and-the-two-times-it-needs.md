@@ -47,6 +47,7 @@ ADR 0164 decided that a job does an order's follow-ups when their event was lost
 
 - Medusa's default runs every scheduled job of the store one after the other. With Amazon away an email takes about 35 seconds, and a few of them would hold up the job that finishes late payments. So two scheduled jobs run side by side (`jobWorkerOptions.concurrency: 2`). Each has a lock of its own against itself.
 - A run goes on to no other order after 15 seconds, and the next run takes the rest. A release gives the backend a minute to stop, and Medusa waits for a job that is running.
+- Each run starts with what never failed, then takes what failed the longest ago, then the oldest. While Amazon doesn't answer, a run gets through one order. By age alone, the same twelve orders would take every turn, and a thirteenth would never have one.
 - An order's cash and tax documents go beside its emails, not after them, so that the last order of a run still ends within that minute. When the numbers of the credit notes stay locked for the whole wait of 30 seconds, the order's other notes aren't tried in that run.
 
 ## Considered options
