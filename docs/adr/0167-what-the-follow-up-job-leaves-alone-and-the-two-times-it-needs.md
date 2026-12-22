@@ -10,13 +10,13 @@ ADR 0164 decided that a job does an order's follow-ups when their event was lost
 
 - **An order cancelled before its confirmation went** gets neither the confirmation nor the operator's alert from the job. "We've got your order" would come after the order's end. Its cancelled email is still owed.
 - **A payment that couldn't become an order** has its email owed for 3 days from the moment Razorpay took the refund. Nothing said when that was: the attempt can be 3 days older than its refund, and the reconciler moves `updated_at` at each visit. So the attempt has a new column, `refund_taken_at`, written with Razorpay's answer. A refund from before the column has none, and the job leaves it alone.
-- **A half-made order that the operator has cancelled** is no longer reported.
+- **A half-made order that the operator has cancelled** is no longer reported. The job looks 3 days back from the order, as from everything else, so one that nobody touches is reported 72 times at most.
 
 ## When the job tries again
 
 - An email that failed is tried once an hour, so the job has to know when it last tried. Medusa's row can't say: its `updated_at` doesn't always move, and an email that fails before its send, such as one of an order that can't be read, has no row at all. It would be tried and reported every five minutes.
-- The attempt has a second new column, `follow_up_failed_at`: when the job last failed at an email of that order, or of that refund. The reconciler keeps its visits the same way, in `last_reconciled_at`. The rule stays one function of the rows and the clock.
-- An email that another run is sending is no failure. It is left to that run, and looked at again five minutes later.
+- The attempt has a second new column, `follow_up_failed_at`: when the job last failed at something of that order, or at the email of that refund. The reconciler keeps its visits the same way, in `last_reconciled_at`. The rule stays one function of the rows and the clock.
+- An email that another run is sending is no failure. It is left to that run, and looked at again five minutes later. So are an order's cash and its tax documents while another run has them in hand. The job waits a second for their locks, not the minute that an event waits.
 
 ## What it sends, and what it never looks at
 
@@ -25,10 +25,29 @@ ADR 0164 decided that a job does an order's follow-ups when their event was lost
 - Some orders owe an email to nobody, and the email's function says so with a warning. The rule leaves them out, or the log would fill every five minutes: notifications off, no account, no payment recorded yet, no inbox set for the alert, and a parcel with no tracking page.
 - A cancelled order gets its cancelled email and nothing else. That email tells of its refunds.
 
+## Credit notes and cash
+
+- The job reads what is missing before it does anything: the corrections' own rule over the order's tax documents, and the capture's own rule over its payment and its transactions. An order that lacks nothing is never touched. Asking each function every hour whether something is missing would have cost reads and a lock for each order.
+- What is missing is looked for from its own time, 3 hours to 3 days after: the refund, the return, the cancellation or the delivery. An order with two refunds has two times.
+- **A return received in part** has no `received_at` in Medusa. Its last change stands in for it, as the corrections already read it (ADR 0144).
+- **An invoice with nothing left to take back**, as when an order is refunded in full and then cancelled, never gets the cancellation's credit note. The rule asks how much is left, or the job would come back to that order at every run.
+- **A correction that can never succeed**, such as a refund of more than the invoice has left, is tried and reported every hour until its 3 days end. The operator can't tell the store to stop, and Sentry emails once while the issue stays open. A gap in the GST register is worth the noise.
+- **Cash counts as recorded** once the payment is captured and the order has the transaction. Medusa writes them one after the other, and a backend that dies in between leaves a payment that reads captured on an order that reads unpaid. Admin has no button for that one, and the job finishes it.
+- An order's cash is recorded before its tax documents are corrected. What a return asks of them depends on whether the order was paid.
+- An order made in Admin names no payment attempt, so the job follows none of it (ADR 0164). Its events do its credit notes, and the script does what they miss.
+
+## Telling of a half-made order
+
+- One that its attempt doesn't name is a leftover copy, whatever else it lacks. One that it names, with no payment, is an order to finish. The report says which, and names the order that the attempt names.
+- When each was last reported is kept in Redis, under the order's own id. Nothing is written on the order. Its attempt can't keep the time: a copy shares its attempt with the order made after it, whose emails would wait for the copy's hour. A third column would have to serve two copies of one attempt, and an order whose attempt is gone would have none.
+- The last tries of an email aren't kept in Redis, for the reasons under "Considered options". They weigh less here. A restore that empties it costs one report too early, and sends nobody anything.
+- The operator's steps for both are in `deploy/README.md`. They were tried on the rows that a backend leaves which stops at each of the two places.
+
 ## Beside the reconciler
 
 - Medusa's default runs every scheduled job of the store one after the other. With Amazon away an email takes about 35 seconds, and a few of them would hold up the job that finishes late payments. So two scheduled jobs run side by side (`jobWorkerOptions.concurrency: 2`). Each has a lock of its own against itself.
 - A run goes on to no other order after 15 seconds, and the next run takes the rest. A release gives the backend a minute to stop, and Medusa waits for a job that is running.
+- An order's cash and tax documents go beside its emails, not after them, so that the last order of a run still ends within that minute. When the numbers of the credit notes stay locked for the whole wait of 30 seconds, the order's other notes aren't tried in that run.
 
 ## Considered options
 
@@ -38,6 +57,8 @@ ADR 0164 decided that a job does an order's follow-ups when their event was lost
 
 ## Consequences
 
+- One order with no payment recorded keeps its shopper's whole Your orders page from opening, since the page can't say how it was paid. That was so before. It is the reason to repair one soon.
+- An event's own try that finds the cash or the documents in another run's hands no longer reports it on its last try. The job comes back to them.
 - The migration only adds the two columns, both empty. The release before runs on the new database.
 - The hour belongs to the order, not to each of its emails. An email that becomes due after another one failed is still sent on time.
 - The event's own tries don't look at the order's status. An order cancelled in the 2 hours while its confirmation is being tried again can still get it.

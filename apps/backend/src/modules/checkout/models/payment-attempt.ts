@@ -47,7 +47,10 @@ const PaymentAttempt = model
       utr_or_arn: model.text().nullable(),
       /** When Razorpay took the refund, or none for one from before the store kept it. */
       refund_taken_at: model.dateTime().nullable(),
-      /** When the follow-up job last failed at an email of this attempt's order, or of its refund. */
+      /**
+       * When the follow-up job last failed at something of this attempt's order: an email, its cash or
+       * its tax documents. Or at the email of its refund.
+       */
       follow_up_failed_at: model.dateTime().nullable(),
     }
   )

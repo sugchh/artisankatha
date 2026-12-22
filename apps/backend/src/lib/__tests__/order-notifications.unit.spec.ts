@@ -18,7 +18,7 @@ import {
   notifyOrderShipped,
   notifyRefunds,
 } from "../order-notifications"
-import { isEmailUnderWay } from "../send-email"
+import { isUnderWay as isEmailUnderWay } from "../locks"
 
 // The store's own cases (ADR 0139, ADR 0143, ADR 0144): the two emails of a new order, the shipped
 // email of a fulfilment, the cancelled email of an order, the refund email of each refund of its

@@ -2,6 +2,7 @@ import type { INotificationModuleService, MedusaContainer } from "@medusajs/fram
 import {
   ContainerRegistrationKeys,
   FulfillmentWorkflowEvents,
+  MedusaError,
   Modules,
   OrderWorkflowEvents,
   PaymentEvents,
@@ -9,32 +10,38 @@ import {
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideClock } from "../../src/lib/clock"
+import { captureDeliveredCash } from "../../src/lib/cod-capture"
 import { FOLLOW_UP_LOCK_KEY, runFollowUpJob } from "../../src/lib/finish-follow-ups"
 import { CHECKOUT_MODULE } from "../../src/modules/checkout"
 import { CHECKOUT_EVENTS } from "../../src/modules/checkout/attempt"
 import type CheckoutModuleService from "../../src/modules/checkout/service"
+import { INVOICING_MODULE } from "../../src/modules/invoicing"
+import type InvoicingModuleService from "../../src/modules/invoicing/service"
 import { LOGISTICS_MODULE } from "../../src/modules/logistics"
 import type LogisticsModuleService from "../../src/modules/logistics/service"
 import { setupStore } from "../../src/scripts/setup-store"
+import { issueInvoiceWorkflow } from "../../src/workflows/invoicing/issue-invoice"
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
 import { eventsHaveRun, loseEvents } from "../helpers/events"
 import { holdLock } from "../helpers/locks"
-import { orderPlacer, shipOrder, type OrderPlacer } from "../helpers/orders"
+import { orderPlacer, recordedCaptures, shipOrder, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
 import { recordSentry } from "../helpers/sentry"
+import { snapshot } from "../helpers/snapshot"
 import { sentBy } from "../helpers/ses"
 import { courierScan, standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, shopper } from "../helpers/shopper"
 
 jest.setTimeout(300_000)
 
-// The follow-up job on the booted backend (ADR 0164, ADR 0167): orders placed, shipped, cancelled and
-// refunded through the store's own routes, whose events are lost or whose emails failed. The suite
+// The follow-up job on the booted backend (ADR 0164, ADR 0167): orders placed, shipped, delivered,
+// cancelled, refunded and returned through the store's own routes and Admin's, whose events are lost
+// or whose follow-ups failed, and orders left half made as a backend that dies leaves them. The suite
 // runs the job itself, since the tests never run it on its schedule (setup.js). The rows carry the
 // wall clock's times, so the store's clock runs on the wall clock plus an offset that a case moves
-// forward. Each case has a database of its own, and what a run answers is all that it did. Which
-// email is owed when is src/lib/__tests__/follow-ups.unit.spec.ts's.
+// forward. Each case has a database of its own, and what a run answers is all that it did. What is
+// owed when is src/lib/__tests__/follow-ups.unit.spec.ts's.
 
 const KOLKATA = "700029"
 const MINUTE = 60_000
@@ -54,6 +61,7 @@ medusaIntegrationTestRunner({
       let admin: { headers: Record<string, string> }
       let placer: OrderPlacer
       let piece: CreatedPiece
+      let warehouse: string
       let restoreClock: () => void = () => {}
       let offset = 0
       let sentry: ReturnType<typeof recordSentry>
@@ -96,6 +104,80 @@ medusaIntegrationTestRunner({
       const attemptOf = async (orderId: string) =>
         (await checkout.listPaymentAttempts({ order_id: orderId }))[0]!
 
+      /** Everything the job could change of an order: its payment, its attempt, its emails, its documents. */
+      const everything = () =>
+        snapshot(container, [
+          ["order", ["*", "metadata", "transactions.*", "payment_collections.id"]],
+          ["payment_collection", ["*", "payments.*", "payment_sessions.*"]],
+          ["payment_attempt", ["*"]],
+          ["notification", ["*"]],
+          ["tax_document", ["*"]],
+        ])
+
+      const paymentCollectionOf =
+        "(select payment_collection_id from order_payment_collection where order_id = ?)"
+
+      /** What a backend leaves that dies once an order is linked and before its payment is recorded. */
+      async function diedBeforePayment(orderId: string): Promise<void> {
+        await dbConnection.raw(
+          `delete from payment where payment_collection_id in ${paymentCollectionOf}`,
+          [orderId]
+        )
+        await dbConnection.raw(
+          `update payment_session set status = 'pending', authorized_at = null
+            where payment_collection_id in ${paymentCollectionOf}`,
+          [orderId]
+        )
+        await dbConnection.raw(
+          `update payment_collection set status = 'not_paid', authorized_amount = null
+            where id in ${paymentCollectionOf}`,
+          [orderId]
+        )
+      }
+
+      /**
+       * The operator's repair, as deploy/README.md says it: the payment's session is marked as
+       * waiting, and Admin's Check status then has the payment's provider asked again.
+       */
+      async function repaired(orderId: string): Promise<void> {
+        await dbConnection.raw(
+          `update payment_session set status = 'pending_authorization'
+            where status = 'pending' and payment_collection_id in ${paymentCollectionOf}`,
+          [orderId]
+        )
+        const fields = "fields=payment_collections.payment_sessions.id"
+        const { data } = await api.get(`/admin/orders/${orderId}?${fields}`, admin)
+        const session = data.order.payment_collections[0].payment_sessions[0].id
+        const pressed = await api.post(
+          `/admin/orders/${orderId}/payment-sessions/authorize`,
+          { payment_session_id: session },
+          admin
+        )
+        expect(pressed.data.is_authorized).toBe(true)
+      }
+
+      /**
+       * What a backend leaves that dies once it has saved an order and before the order's cart knows
+       * it: the next settle makes the order again, and this copy stays.
+       */
+      async function leftoverCopy(orderId: string): Promise<string> {
+        const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+          entity: "order",
+          fields: ["email", "currency_code", "region_id", "customer_id", "metadata", "items.title"],
+          filters: { id: orderId },
+        })
+        const { email, currency_code, region_id, customer_id, metadata, items } = data[0]!
+        const copy = await container.resolve(Modules.ORDER).createOrders({
+          ...{ email: String(email), currency_code, region_id: String(region_id) },
+          ...{ customer_id: String(customer_id), metadata: metadata ?? {} },
+          items: [{ title: String(items![0]!.title), quantity: 1, unit_price: 1499 }],
+          shipping_address: { first_name: "Asha", address_1: "12 Lake Road", city: "Kolkata" },
+        })
+        return copy.id
+      }
+      const reported = (...orders: string[]) =>
+        orders.map((order) => ({ key: `half-made:${order}`, outcome: "reported" }))
+
       /** Does this while the events of these names are lost, and waits until the others have run. */
       async function losing<Answer>(names: string[], act: () => Promise<Answer>): Promise<Answer> {
         const restore = loseEvents(container, ...names)
@@ -127,6 +209,65 @@ medusaIntegrationTestRunner({
         const body = await courierScan(awb, status)
         await api.post("/webhooks/courier-events", body, { headers: { "x-api-key": key } })
       }
+
+      /** Admin's Mark as delivered on a parcel. */
+      const markDelivered = (orderId: string, fulfilment: string) =>
+        api.post(`/admin/orders/${orderId}/fulfillments/${fulfilment}/mark-as-delivered`, {}, admin)
+
+      /** Makes every order one placed and shipped 9 days ago, so the job finds it by what came later. */
+      async function placedLongAgo(): Promise<void> {
+        const earlier = (column: string) => `set ${column} = ${column} - interval '9 days'`
+        await dbConnection.raw(`update "order" ${earlier("created_at")}`)
+        await dbConnection.raw(`update fulfillment ${earlier("shipped_at")}`)
+      }
+
+      /** A cash order whose delivery nothing announced, so its cash was never recorded. */
+      async function deliveredUnannounced() {
+        const order = await ordered()
+        const { fulfilment, awb } = await booked(order)
+        await scanned(awb, "PICKED UP")
+        await losing([FulfillmentWorkflowEvents.DELIVERY_CREATED], () =>
+          markDelivered(order, fulfilment)
+        )
+        expect(await recordedCaptures(container, order)).toEqual([])
+        return { order, fulfilment }
+      }
+      /** An order's tax documents: each one's kind, its status, what it answers and its total. */
+      const documentsOf = async (order_id: string) =>
+        (
+          await container
+            .resolve<InvoicingModuleService>(INVOICING_MODULE)
+            .listTaxDocuments({ order_id }, { order: { issued_at: "ASC" } })
+        ).map(({ kind, status, refund_ref, totals }) => ({
+          ...{ kind, status, refund_ref },
+          total: totals?.total_paise,
+        }))
+      const invoiced = (order_id: string) =>
+        issueInvoiceWorkflow(container).run({ input: { order_id } })
+
+      /** Two pieces of a cash order requested back in Admin, and one of them received: the return. */
+      async function returnedInPart(orderId: string): Promise<string> {
+        const { data } = await api.get(`/admin/orders/${orderId}?fields=items.id`, admin)
+        const items = (quantity: number) => ({
+          items: [{ id: data.order.items[0].id, quantity }],
+        })
+        const created = await api.post(
+          "/admin/returns",
+          { order_id: orderId, location_id: warehouse },
+          admin
+        )
+        const path = `/admin/returns/${created.data.return.id}`
+        await api.post(`${path}/request-items`, items(2), admin)
+        await api.post(`${path}/request`, {}, admin)
+        await api.post(`${path}/receive`, {}, admin)
+        await api.post(`${path}/receive-items`, items(1), admin)
+        const { data: received } = await api.post(`${path}/receive/confirm`, {}, admin)
+        expect(received.return).toMatchObject({ status: "partially_received", received_at: null })
+        return created.data.return.id
+      }
+
+      const taxOf = (...orders: string[]) => orders.map((order) => `tax:${order}`)
+      const cashOf = (...orders: string[]) => orders.map((order) => `cash:${order}`)
 
       /** Admin's Refund on an online order's payment: the refund's id. */
       async function refunded(orderId: string, amount: number): Promise<string> {
@@ -169,7 +310,9 @@ medusaIntegrationTestRunner({
           .resolve(ContainerRegistrationKeys.QUERY)
           .graph({ entity: "region", fields: ["id"] })
         placer = orderPlacer({ api, headers: storefront, regionId: regions[0]!.id, razorpay })
-        piece = await createPiece(container, await catalogFixture(container), {
+        const fixture = await catalogFixture(container)
+        warehouse = fixture.warehouse_id
+        piece = await createPiece(container, fixture, {
           handle: "follow-ups",
           title: "Kantha Stole",
           sku: "KANTHA-STO-001",
@@ -368,9 +511,279 @@ medusaIntegrationTestRunner({
         await checkout.updatePaymentAttempts({ id, order_id: "order_made_after_it" })
 
         advance(11 * MINUTE)
-        expect(await run()).toEqual([])
+        // The second reads as a leftover copy, so the operator hears of it, and nobody else does.
+        expect(await run()).toEqual(reported(copy))
         expect(await emailsAbout(quiet, copy)).toEqual({})
-        expect([errors.mock.calls, warnings.mock.calls]).toEqual([[], []])
+        expect([errors.mock.calls, warnings.mock.calls]).toEqual([
+          [[expect.stringContaining(`half_made_order order_id=${copy} `)]],
+          [],
+        ])
+      })
+
+      it("reports an order with no payment recorded once an hour by its id, changes nothing on it, and sends its emails once it is repaired", async () => {
+        const order = await unannounced()
+        await diedBeforePayment(order)
+        const before = await everything()
+        const failure = {
+          label: "half_made_order",
+          value: expect.stringMatching(/no payment/),
+        }
+
+        advance(9 * MINUTE)
+        expect(await run()).toEqual([])
+        advance(2 * MINUTE)
+        expect(await run()).toEqual(reported(order))
+        expect(await sentry.reported(order, "order_id")).toEqual([failure])
+        advance(55 * MINUTE)
+        expect(await run()).toEqual([])
+        advance(5 * MINUTE)
+        expect(await run()).toEqual(reported(order))
+        expect(await sentry.reported(order, "order_id")).toEqual([failure, failure])
+        expect(await everything()).toEqual(before)
+
+        await repaired(order)
+        advance(5 * MINUTE)
+        expect(await run()).toEqual(done(...placedKeys(order)))
+        expect(await emailsAbout(order)).toEqual(BOTH_SENT)
+        advance(HOUR)
+        expect(await run()).toEqual([])
+      })
+
+      it("reports a leftover copy until the operator cancels it, holds back none of the real order's emails, and never reports an order made in Admin", async () => {
+        const real = await unannounced()
+        const copy = await leftoverCopy(real)
+        const byHand = await leftoverCopy(real)
+        await container.resolve(Modules.ORDER).updateOrders(byHand, { metadata: null })
+        const [confirmation, alert] = placedKeys(real)
+        const release = await holdLock(container, `email:${confirmation}`)
+
+        advance(11 * MINUTE)
+        expect(await run()).toEqual([
+          ...reported(copy),
+          ...tried("under_way", confirmation!),
+          ...done(alert!),
+        ])
+        expect(await sentry.reported(copy, "order_id")).toEqual([
+          { label: "half_made_order", value: expect.stringMatching(/leftover copy/) },
+        ])
+        const line = errors.mock.calls.map(([said]) => String(said)).find((it) => it.includes(copy))
+        expect(line).toContain(`kind=leftover_copy attempt_order=${real}`)
+        await release()
+
+        // The copy's report was 5 minutes ago, and the two share their payment attempt.
+        advance(5 * MINUTE)
+        expect(await run()).toEqual(done(confirmation!))
+        expect(await emailsAbout(real, copy, byHand)).toEqual(BOTH_SENT)
+
+        await losing([OrderWorkflowEvents.CANCELED], () =>
+          api.post(`/admin/orders/${copy}/cancel`, {}, admin)
+        )
+        advance(HOUR)
+        expect(await run()).toEqual([])
+        expect(await sentry.reported(copy, "order_id")).toHaveLength(1)
+        for (const order of [real, byHand]) {
+          expect(await sentry.reported(order, "order_id")).toEqual([])
+        }
+      })
+
+      it("records the cash of a delivered order 3 hours on, when nothing announced its delivery or its first try stopped half way, and once", async () => {
+        const [unannounced, halfMade] = [await deliveredUnannounced(), await deliveredUnannounced()]
+        const gone = new Error("Connection terminated unexpectedly")
+        const write = jest
+          .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
+          .mockRejectedValueOnce(gone)
+        // A workflow rejects with a plain copy of its error.
+        await expect(captureDeliveredCash(container, halfMade.fulfilment)).rejects.toMatchObject({
+          message: gone.message,
+        })
+        write.mockRestore()
+        expect(await recordedCaptures(container, halfMade.order)).toEqual([])
+        await placedLongAgo()
+
+        advance(3 * HOUR - MINUTE)
+        expect(await run()).toEqual([])
+        advance(2 * MINUTE)
+        expect(await run()).toEqual(done(...cashOf(unannounced.order, halfMade.order)))
+        for (const { order } of [unannounced, halfMade]) {
+          expect(await recordedCaptures(container, order)).toEqual([1598])
+        }
+
+        advance(HOUR)
+        expect(await run()).toEqual([])
+      })
+
+      it("issues the credit note of a refund and of a return received in part, and cancels a cancelled order's invoice, 3 hours on and once each, when no event did", async () => {
+        const { order_id: online } = await placer.placedPrepaid([{ piece }], KOLKATA, await owner())
+        const cancelled = await ordered()
+        const inPart = await placer.placedCod([{ piece, quantity: 2 }], KOLKATA, await owner())
+        await Promise.all([invoiced(online), invoiced(cancelled)])
+        const { awb } = await booked(inPart)
+        await scanned(awb, "PICKED UP")
+        const events = [
+          PaymentEvents.REFUNDED,
+          OrderWorkflowEvents.CANCELED,
+          OrderWorkflowEvents.RETURN_RECEIVED,
+        ]
+        const [refund, back] = await losing(events, async () => {
+          const made = await refunded(online, 100)
+          await api.post(`/admin/orders/${cancelled}/cancel`, {}, admin)
+          return [made, await returnedInPart(inPart)] as const
+        })
+        const issued = { kind: "invoice", status: "issued", refund_ref: null }
+        const before = await Promise.all([online, cancelled, inPart].map(documentsOf))
+        expect(before).toEqual([
+          [{ ...issued, total: 159_800 }],
+          [{ ...issued, total: 159_800 }],
+          // Two pieces at ₹1,499, whose delivery is free.
+          [{ ...issued, total: 299_800 }],
+        ])
+
+        await placedLongAgo()
+
+        // The emails of the same lost events come first.
+        advance(3 * HOUR - MINUTE)
+        expect(await run()).toEqual(done(`refund:${refund}`, `cancelled:${cancelled}`))
+        advance(2 * MINUTE)
+        expect(await run()).toEqual(done(...taxOf(online, cancelled, inPart)))
+        const note = { kind: "credit_note", status: "issued" }
+        expect(await documentsOf(online)).toEqual([
+          ...before[0]!,
+          { ...note, refund_ref: refund, total: 10_000 },
+        ])
+        expect(await documentsOf(cancelled)).toEqual([{ ...before[1]![0]!, status: "cancelled" }])
+        expect(await documentsOf(inPart)).toEqual([
+          ...before[2]!,
+          { ...note, refund_ref: back, total: 149_900 },
+        ])
+
+        advance(HOUR)
+        expect(await run()).toEqual([])
+      })
+
+      it("writes, sends and reports nothing for orders whose cash and documents are in order, though one was refunded in full and then cancelled", async () => {
+        const prepaid = async () => {
+          const { order_id } = await placer.placedPrepaid([{ piece }], KOLKATA, await owner())
+          await invoiced(order_id)
+          return order_id
+        }
+        const [inPart, inFull] = [await prepaid(), await prepaid()]
+        await refunded(inPart, 100)
+        await refunded(inFull, 1598)
+        await eventsHaveRun()
+        await api.post(`/admin/orders/${inFull}/cancel`, {}, admin)
+        const cash = await ordered()
+        const parcel = await booked(cash)
+        await scanned(parcel.awb, "PICKED UP")
+        await markDelivered(cash, parcel.fulfilment)
+        const back = await placer.placedCod([{ piece, quantity: 2 }], KOLKATA, await owner())
+        await scanned((await booked(back)).awb, "PICKED UP")
+        await returnedInPart(back)
+        await eventsHaveRun()
+        const documents = await Promise.all([inPart, inFull, cash, back].map(documentsOf))
+        // The full refund's note left the invoice nothing for the cancellation to take back.
+        expect(documents.map((all) => all.length)).toEqual([2, 2, 1, 2])
+        expect(await recordedCaptures(container, cash)).toEqual([1598])
+        const before = await everything()
+        errors.mockClear()
+        warnings.mockClear()
+        const said = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), "info")
+
+        for (const later of [3 * HOUR + MINUTE, HOUR, 2 * DAY]) {
+          advance(later)
+          expect(await run()).toEqual([])
+        }
+        expect(await everything()).toEqual(before)
+        expect([errors.mock.calls, warnings.mock.calls, said.mock.calls]).toEqual([[], [], []])
+        said.mockRestore()
+      })
+
+      it("reports a credit note and a cash payment that fail with their orders, does the rest, and tries both again an hour later", async () => {
+        const refundedUnannounced = async () => {
+          const { order_id } = await placer.placedPrepaid([{ piece }], KOLKATA, await owner())
+          await invoiced(order_id)
+          await losing([PaymentEvents.REFUNDED], () => refunded(order_id, 100))
+          return order_id
+        }
+        const refusedNote = await refundedUnannounced()
+        const { order: refusedCash } = await deliveredUnannounced()
+        const fine = await refundedUnannounced()
+        advance(11 * MINUTE)
+        // The refunds' emails, which the same events lost.
+        expect((await run())!.map(({ outcome }) => outcome)).toEqual(["done", "done"])
+        const gone = new Error("Connection terminated unexpectedly")
+        const invoicing = container.resolve<InvoicingModuleService>(INVOICING_MODULE)
+        const refusals = [
+          jest.spyOn(invoicing, "createTaxDocuments").mockRejectedValueOnce(gone),
+          jest
+            .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
+            .mockRejectedValueOnce(gone),
+        ]
+
+        advance(3 * HOUR)
+        expect(await run()).toEqual([
+          ...tried("failed", ...taxOf(refusedNote), ...cashOf(refusedCash)),
+          ...done(...taxOf(fine)),
+        ])
+        for (const refusal of refusals) refusal.mockRestore()
+        const report = (label: string) => [{ label, value: gone.message }]
+        expect(await sentry.reported(refusedNote, "order_id")).toEqual(
+          report("tax_correction_failed")
+        )
+        expect(await sentry.reported(refusedCash, "order_id")).toEqual(report("cod_capture_failed"))
+        expect(await sentry.reported(fine, "order_id")).toEqual([])
+
+        advance(55 * MINUTE)
+        expect(await run()).toEqual([])
+        advance(5 * MINUTE)
+        expect(await run()).toEqual(done(...taxOf(refusedNote), ...cashOf(refusedCash)))
+        expect(await documentsOf(refusedNote)).toHaveLength(2)
+        expect(await recordedCaptures(container, refusedCash)).toEqual([1598])
+      })
+
+      it("leaves a credit note and a cash payment that another run has in hand to that run, waits no minute for it, and looks again at the next one", async () => {
+        const { order: cash } = await deliveredUnannounced()
+        const { order_id: tax } = await placer.placedPrepaid([{ piece }], KOLKATA, await owner())
+        await invoiced(tax)
+        await losing([PaymentEvents.REFUNDED], async () => {
+          await refunded(tax, 100)
+          await refunded(tax, 200)
+        })
+        advance(11 * MINUTE)
+        expect(await run()).toHaveLength(2)
+        const releases = [
+          await holdLock(container, `cod-capture:${cash}`),
+          await holdLock(container, `tax:${tax}`),
+        ]
+
+        advance(3 * HOUR)
+        const started = Date.now()
+        expect(await run()).toEqual(tried("under_way", ...cashOf(cash), ...taxOf(tax)))
+        expect(Date.now() - started).toBeLessThan(10_000)
+        for (const order of [cash, tax]) {
+          expect(await sentry.reported(order, "order_id")).toEqual([])
+        }
+        for (const release of releases) await release()
+
+        // Another order's note holds the numbers for the whole wait, which is half a minute, and the
+        // order's second note would only wait as long again.
+        const locking = container.resolve(Modules.LOCKING)
+        const execute = locking.execute.bind(locking)
+        const numbers = jest
+          .spyOn(locking, "execute")
+          .mockImplementation(async (key, job, times) => {
+            if (String(key).startsWith("invoice:AKCN:")) {
+              throw new MedusaError(MedusaError.Types.CONFLICT, "Timed-out acquiring lock.")
+            }
+            return execute(key, job, times)
+          })
+        advance(5 * MINUTE)
+        expect(await run()).toEqual([...done(...cashOf(cash)), ...tried("failed", ...taxOf(tax))])
+        numbers.mockRestore()
+        expect(await sentry.reported(tax, "order_id")).toHaveLength(1)
+
+        advance(HOUR)
+        expect(await run()).toEqual(done(...taxOf(tax)))
+        expect(await documentsOf(tax)).toHaveLength(3)
       })
 
       it("starts on no other order once it has gone on for 15 seconds, and the next run goes on", async () => {

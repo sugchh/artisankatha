@@ -6,15 +6,19 @@ import { config } from "../config/env"
 import { CHECKOUT_MODULE } from "../modules/checkout"
 import type CheckoutModuleService from "../modules/checkout/service"
 import { now } from "./clock"
+import { captureDeliveredCash } from "./cod-capture"
 import {
   LOOK_BACK_MS,
   emailKeysOf,
   followUpsOwed,
+  halfMadeIn,
   type FollowUpOrder,
   type FollowUpRows,
+  type Owed,
   type OwedEmail,
 } from "./follow-ups"
-import { runUnderLock, type LockTimes } from "./locks"
+import { readHalfMadeReports, reportHalfMade } from "./half-made-reports"
+import { isUnderWay, runUnderLock, type LockTimes } from "./locks"
 import {
   notifyOrderCancelled,
   notifyOrderPlaced,
@@ -23,16 +27,18 @@ import {
 } from "./order-notifications"
 import { notifyLateRefund } from "./payment-notifications"
 import { reportFailure } from "./report"
-import { isEmailUnderWay, readEmailRows } from "./send-email"
+import { readEmailRows } from "./send-email"
+import { correctEveryTaxDocument, readOrderTaxes } from "./tax-corrections"
 
-// The follow-up job (ADR 0164, ADR 0167): every five minutes it sends the emails that the orders of
-// the last 3 days are still owed, whether their event was lost or its tries ran out. It reads what
-// happened in those days, asks the rule what is owed (follow-ups.ts), and calls the function that
-// the email's subscriber calls, for that email alone. A send that fails is reported by that function
-// at once, since no event tries this one again, and never stops the run: the attempt's
-// `follow_up_failed_at` keeps the time, and the job leaves the order for an hour. An email that
-// another run is sending is no failure, and the next run looks again. One run at a time, under a lock
-// that a second run, finding it held, leaves rather than waits for.
+// The follow-up job (ADR 0164, ADR 0167): every five minutes it does what the orders of the last 3
+// days are still owed, whether their event was lost or its tries ran out: an email, a credit note or
+// a cancelled invoice, and a delivered order's cash recorded as paid. It reads what happened in those
+// days, asks the rule what is owed (follow-ups.ts), and calls the function that the subscriber calls,
+// for that email or that order alone. One that fails is reported by that function at once, since no
+// event tries this one again, and never stops the run: the attempt's `follow_up_failed_at` keeps the
+// time, and the job leaves the order for an hour. What another run has in hand is no failure, and the
+// next run looks again. A half-made order is reported once an hour, and nothing is done to it. One run
+// at a time, under a lock that a second run, finding it held, leaves rather than waits for.
 
 /** The lock one run of the job holds. */
 export const FOLLOW_UP_LOCK_KEY = "finish-follow-ups"
@@ -40,27 +46,52 @@ export const FOLLOW_UP_LOCK_KEY = "finish-follow-ups"
 /** A second run leaves after a second. A process that dies frees the lock within 2 minutes. */
 const FOLLOW_UP_LOCK: LockTimes = { timeout: 1, expire: 120 }
 
+/** How long the run waits for an order's cash or tax documents that another run has in hand. */
+const LOCK_WAIT_S = 1
+
 /**
- * How long a run goes on to one more order. A release waits a minute for a run to end, and an order's
- * emails take 40 seconds at most: 5 for a lock, and 35 for an Amazon that doesn't answer. The next
- * run goes on with the rest.
+ * How long a run goes on to one more order. A release waits a minute for a run to end. An order's
+ * emails take 40 seconds at most: 5 for a lock, and 35 for an Amazon that doesn't answer. Its cash
+ * and its tax documents go beside them, and wait 32 at most: a second for each one's lock, and 30 for
+ * the credit notes' numbers. The next run goes on with the rest.
  */
 const NEXT_ORDER_WITHIN_MS = 15_000
 
-/** One email the run took up, by its key: sent, failed, or left to the run that is sending it. */
-export type FollowUpTry = Readonly<{ key: string; outcome: "done" | "failed" | "under_way" }>
+/**
+ * One thing the run took up, by its key: an email, an order's cash or its tax documents, which was
+ * done, failed, or is left to the run that has it in hand, or a half-made order, which was reported.
+ */
+export type FollowUpTry = Readonly<{
+  key: string
+  outcome: "done" | "failed" | "under_way" | "reported"
+}>
 
 /** One run over everything owed; what it took up. */
 export async function finishFollowUps(container: MedusaContainer): Promise<FollowUpTry[]> {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const at = now()
   const tries: FollowUpTry[] = []
-  for (const { attempt_id, order_id, emails } of await readOwed(container, at)) {
+  const owed = await readOwed(container, at)
+  // The reports first: they take no time, and an Amazon that doesn't answer never holds one up.
+  for (const { attempt_id, order_id, half_made } of owed) {
+    if (!order_id || !half_made) continue
+    await reportHalfMade(logger, { order_id, attempt_id, ...half_made }, at).catch(
+      (cause: unknown) => reportFailure(logger, "follow_ups_failed", { attempt_id }, cause)
+    )
+    tries.push({ key: `half-made:${order_id}`, outcome: "reported" })
+  }
+  for (const one of owed) {
+    const { attempt_id, order_id, emails } = one
+    if (emails.length === 0 && !one.cash && !one.tax) continue
     if (now().getTime() - at.getTime() > NEXT_ORDER_WITHIN_MS) {
       logger.info("finish-follow-ups stopped at its time: the next run goes on")
       break
     }
-    const outcomes = await Promise.all(emails.map((email) => send(container, email, order_id)))
+    const [sent, corrected] = await Promise.all([
+      Promise.all(emails.map((email) => send(container, email, order_id))),
+      recordAndCorrect(container, one),
+    ])
+    const outcomes = [...sent, ...corrected]
     tries.push(...outcomes)
     if (outcomes.some(({ outcome }) => outcome === "failed")) {
       await container
@@ -75,7 +106,7 @@ export async function finishFollowUps(container: MedusaContainer): Promise<Follo
 }
 
 /** Sends one email through its subscriber's function, which reports a failure. */
-async function send(
+function send(
   container: MedusaContainer,
   { email, key, of }: OwedEmail,
   orderId: string | null
@@ -96,35 +127,76 @@ async function send(
         return notifyLateRefund(container, of)
     }
   }
-  return sent().then(
+  return tried(key, sent())
+}
+
+/**
+ * Records an order's cash as paid, then issues what its tax documents lack. The cash is first, since
+ * what a return asks of the documents depends on whether the order was paid.
+ */
+async function recordAndCorrect(
+  container: MedusaContainer,
+  { order_id, cash, tax }: Owed
+): Promise<FollowUpTry[]> {
+  if (!order_id) return []
+  const tries: FollowUpTry[] = []
+  const run = { wait: LOCK_WAIT_S }
+  if (cash) {
+    tries.push(await tried(`cash:${order_id}`, captureDeliveredCash(container, cash, run)))
+  }
+  if (tax) {
+    tries.push(await tried(`tax:${order_id}`, correctEveryTaxDocument(container, order_id, run)))
+  }
+  return tries
+}
+
+/** How one thing went. Its function has reported a failure. */
+function tried(key: string, job: Promise<unknown>): Promise<FollowUpTry> {
+  return job.then(
     () => ({ key, outcome: "done" }),
-    (error: unknown) => ({ key, outcome: isEmailUnderWay(error) ? "under_way" : "failed" })
+    (error: unknown) => ({ key, outcome: isUnderWay(error) ? "under_way" : "failed" })
   )
 }
 
 /**
  * Reads what happened in the last 3 days and asks the rule what of it is owed. The reads are the
  * same few however many orders there are, and none of them answers an order that nothing happened
- * to since: the days' refunds, their parcels that left, the orders of both with those placed or
- * cancelled, their attempts with those whose refund Razorpay took, and the emails' rows.
+ * to since: the days' refunds, returns, and parcels that left or arrived; the orders of all three
+ * with those placed or cancelled; their attempts with those whose refund Razorpay took; the tax
+ * documents of the ones refunded, returned or cancelled; and the emails' rows.
  */
 async function readOwed(container: MedusaContainer, at: Date) {
   if (config.phase !== "run") throw new Error("no follow-ups in the build phase")
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const recent = { $gte: new Date(at.getTime() - LOOK_BACK_MS) }
 
-  const [{ data: refunds }, { data: parcels }] = await Promise.all([
+  const [{ data: refunds }, { data: parcels }, { data: returns }] = await Promise.all([
     query.graph({
       entity: "refund",
       fields: ["payment.payment_collection.order.id"],
       filters: { created_at: recent },
     }),
-    query.graph({ entity: "fulfillment", fields: ["order.id"], filters: { shipped_at: recent } }),
+    query.graph({
+      entity: "fulfillment",
+      fields: ["order.id"],
+      filters: { $or: [{ shipped_at: recent }, { delivered_at: recent }] },
+    }),
+    // One received in part has no `received_at`: its last change stands in, as lib/tax-corrections.ts
+    // reads it.
+    query.graph({
+      entity: "return",
+      fields: ["order_id"],
+      filters: {
+        $or: [{ received_at: recent }, { status: "partially_received", updated_at: recent }],
+      },
+    }),
   ])
-  const touched = [
+  const known = (ids: readonly (string | null | undefined)[]) => ids.flatMap((id) => id ?? [])
+  const refundedOrReturned = known([
     ...refunds.map((refund) => refund.payment?.payment_collection?.order?.id),
-    ...parcels.map((parcel) => parcel.order?.id),
-  ].flatMap((id) => (id ? [id] : []))
+    ...returns.map((received) => received.order_id),
+  ])
+  const touched = [...refundedOrReturned, ...known(parcels.map((parcel) => parcel.order?.id))]
   const { data } = await query.graph({
     entity: "order",
     fields: [
@@ -136,12 +208,17 @@ async function readOwed(container: MedusaContainer, at: Date) {
       "no_notification",
       "customer.email",
       "customer.has_account",
+      "transactions.reference",
       "payment_collections.payments.id",
+      "payment_collections.payments.provider_id",
+      "payment_collections.payments.captured_at",
+      "payment_collections.payments.canceled_at",
       "payment_collections.payments.refunds.id",
       "payment_collections.payments.refunds.status",
       "payment_collections.payments.refunds.created_at",
       "fulfillments.id",
       "fulfillments.shipped_at",
+      "fulfillments.delivered_at",
       "fulfillments.marked_shipped_by",
       "fulfillments.labels.tracking_number",
       "fulfillments.labels.tracking_url",
@@ -156,9 +233,11 @@ async function readOwed(container: MedusaContainer, at: Date) {
   // Typed by hand, so the code reads the same with or without Medusa's generated types.
   const orders = data as unknown as FollowUpOrder[]
 
-  const attempts = await container
-    .resolve<CheckoutModuleService>(CHECKOUT_MODULE)
-    .listPaymentAttempts(
+  const cancelled = orders.filter(
+    ({ canceled_at }) => canceled_at && new Date(canceled_at) >= recent.$gte
+  )
+  const [attempts, taxes] = await Promise.all([
+    container.resolve<CheckoutModuleService>(CHECKOUT_MODULE).listPaymentAttempts(
       {
         $or: [
           { id: orders.flatMap(({ metadata }) => readOrderMeta(metadata)?.attempt_id ?? []) },
@@ -168,7 +247,11 @@ async function readOwed(container: MedusaContainer, at: Date) {
       {
         select: ["id", "cart_id", "status", "order_id", "refund_taken_at", "follow_up_failed_at"],
       }
-    )
+    ),
+    readOrderTaxes(container, [
+      ...new Set([...refundedOrReturned, ...cancelled.map(({ id }) => id)]),
+    ]),
+  ])
   const refundedCarts = attempts.flatMap((one) => (one.refund_taken_at ? [one.cart_id] : []))
   const { data: carts } =
     refundedCarts.length === 0
@@ -179,15 +262,19 @@ async function readOwed(container: MedusaContainer, at: Date) {
           filters: { id: refundedCarts },
         })
 
-  const rows: Omit<FollowUpRows, "emails"> = {
+  const rows: Omit<FollowUpRows, "emails" | "reports"> = {
     orders,
     attempts,
     carts,
+    taxes,
     alerts: config.orderAlertEmail !== undefined,
   }
   const keys = emailKeysOf(rows, at)
-  const emails = keys.length === 0 ? [] : await readEmailRows(container, keys)
-  return followUpsOwed({ ...rows, emails }, at)
+  const [emails, reports] = await Promise.all([
+    keys.length === 0 ? [] : readEmailRows(container, keys),
+    readHalfMadeReports(halfMadeIn(rows, at)),
+  ])
+  return followUpsOwed({ ...rows, emails, reports }, at)
 }
 
 /**

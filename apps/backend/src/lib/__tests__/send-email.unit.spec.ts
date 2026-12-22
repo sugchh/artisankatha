@@ -2,7 +2,8 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { MedusaError, Modules } from "@medusajs/framework/utils"
 import * as Sentry from "@sentry/node"
 
-import { isEmailUnderWay, sendTransactionalEmail } from "../send-email"
+import { isUnderWay as isEmailUnderWay } from "../locks"
+import { sendTransactionalEmail } from "../send-email"
 import { sentryOptions } from "../sentry"
 import { isLastTry } from "../tries"
 
