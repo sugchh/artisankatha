@@ -28,6 +28,17 @@ type FulfilmentLink = Readonly<{
 /** How long a run waits for another's capture of the same order, and how long a dead one's lasts. */
 const CAPTURE_LOCK = { timeout: 5, expire: 60 } as const
 
+/** Records a payment on its order while no other run of the store's does. */
+export function underCaptureLock<Answer>(
+  container: MedusaContainer,
+  orderId: string,
+  run: LockedRun | undefined,
+  job: () => Promise<Answer>
+): Promise<Answer> {
+  const lock = { key: `cod-capture:${orderId}`, ...CAPTURE_LOCK }
+  return workUnderLock(container, lock, { name: "capture", ids: { order_id: orderId } }, run, job)
+}
+
 /** Records the cash of a delivered fulfilment's order as paid. */
 export async function captureDeliveredCash(
   container: MedusaContainer,
@@ -40,9 +51,7 @@ export async function captureDeliveredCash(
     const link = await readFulfilmentLink(container, fulfilmentId)
     orderId = link?.order_id
     if (!orderId || cashNotRecorded(link?.order ?? {}).length === 0) return
-    const lock = { key: `cod-capture:${orderId}`, ...CAPTURE_LOCK }
-    const work = { name: "cash capture", ids: { order_id: orderId } }
-    await workUnderLock(container, lock, work, run, async () => {
+    await underCaptureLock(container, orderId, run, async () => {
       // Read again: a run that held the lock may have recorded it.
       const again = await readFulfilmentLink(container, fulfilmentId)
       for (const { id } of cashNotRecorded(again?.order ?? {})) {

@@ -21,6 +21,7 @@ import { INVOICING_MODULE } from "../../src/modules/invoicing"
 import type InvoicingModuleService from "../../src/modules/invoicing/service"
 import { LOGISTICS_MODULE } from "../../src/modules/logistics"
 import type LogisticsModuleService from "../../src/modules/logistics/service"
+import { runFinishCapture } from "../../src/scripts/finish-capture"
 import { setupStore } from "../../src/scripts/setup-store"
 import { issueInvoiceWorkflow } from "../../src/workflows/invoicing/issue-invoice"
 import { signInOperator } from "../helpers/admin"
@@ -799,6 +800,81 @@ medusaIntegrationTestRunner({
         advance(HOUR)
         expect(await run()).toEqual([])
         expect(await sentry.reported(refused, "order_id")).toEqual([])
+      })
+
+      /** What Admin's page for an order says of its money, in rupees. */
+      const moneyOf = async (id: string) => {
+        const { data } = await api.get(`/admin/orders/${id}?fields=payment_status,summary.*`, admin)
+        const { payment_status, summary } = data.order
+        return { payment_status, outstanding: summary.pending_difference }
+      }
+
+      it("leaves cash that stopped half recorded to finish-capture once its 3 days are over, which records it once", async () => {
+        const { order, fulfilment } = await deliveredUnannounced()
+        const write = jest
+          .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
+          .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
+        await expect(captureDeliveredCash(container, fulfilment)).rejects.toBeDefined()
+        write.mockRestore()
+        expect(await moneyOf(order)).toEqual({ payment_status: "captured", outstanding: 1598 })
+        advance(3 * DAY + MINUTE)
+        expect(await run()).toEqual([])
+
+        const release = await holdLock(container, `cod-capture:${order}`)
+        await expect(runFinishCapture(container, order)).rejects.toThrow(/under way in another run/)
+        await release()
+        const [payment] = await runFinishCapture(container, order)
+        expect(payment).toMatch(/^pay_/)
+        expect(await recordedCaptures(container, order)).toEqual([1598])
+        expect(await moneyOf(order)).toEqual({ payment_status: "captured", outstanding: 0 })
+
+        await expect(runFinishCapture(container, order)).rejects.toThrow(
+          `Order ${order} records its payment already`
+        )
+        expect(await recordedCaptures(container, order)).toEqual([1598])
+      })
+
+      it("finishes a payment online that stopped half recorded, which no run looks for, and asks Razorpay for nothing", async () => {
+        const { order_id: order } = await placer.placedPrepaid([{ piece }], KOLKATA, await owner())
+        await eventsHaveRun()
+        const orders = container.resolve(Modules.ORDER)
+        const [paid] = await orders.listOrderTransactions({ order_id: order })
+        await orders.deleteOrderTransactions(paid!.id)
+        expect(await moneyOf(order)).toEqual({ payment_status: "captured", outstanding: 1598 })
+        advance(4 * HOUR)
+        expect(await run()).toEqual([])
+        const asked = razorpay.asked.length
+
+        await runFinishCapture(container, order)
+        const [again] = await orders.listOrderTransactions({ order_id: order })
+        for (const field of ["amount", "reference", "reference_id", "currency_code"] as const) {
+          expect(again![field]).toEqual(paid![field])
+        }
+        expect(await recordedCaptures(container, order)).toEqual([1598])
+        expect(await moneyOf(order)).toEqual({ payment_status: "captured", outstanding: 0 })
+        expect(razorpay.asked).toHaveLength(asked)
+      })
+
+      it("never lets finish-capture record money that no payment reads as captured", async () => {
+        const onItsWay = await ordered()
+        await scanned((await booked(onItsWay)).awb, "PICKED UP")
+        const { order: uncollected } = await deliveredUnannounced()
+        const { order: cameBack } = await deliveredUnannounced()
+        await returned(cameBack, 1)
+        const none = await unannounced()
+        await diedBeforePayment(none)
+        await eventsHaveRun()
+        const before = await everything()
+
+        for (const order of [onItsWay, uncollected, cameBack, none]) {
+          await expect(runFinishCapture(container, order)).rejects.toThrow(
+            `Order ${order} has no payment that reads Captured`
+          )
+        }
+        await expect(runFinishCapture(container, "order_01NOWHERE")).rejects.toThrow(
+          "No order order_01NOWHERE"
+        )
+        expect(await everything()).toEqual(before)
       })
 
       it("leaves a credit note and a cash payment that another run has in hand to that run, waits no minute for it, and looks again at the next one", async () => {
