@@ -122,8 +122,10 @@ describe("theme.css, compiled", () => {
     const css = await built(["header-away:-translate-y-full"])
     expect(css).toMatch(/html\s*\{[^}]*container:\s*page \/ scroll-state;/)
     expect(css).toMatch(
-      /@container page scroll-state\(\(scrolled: bottom\) and \(scrollable: top\)\)\s*\{\s*@container header scroll-state\(stuck: top\)/
+      /@container page scroll-state\(scrolled: bottom\)\s*\{\s*@container header scroll-state\(stuck: top\)/
     )
+    // A sheet locks the page, and Chrome from 160 then says it scrolls no way.
+    expect(css).not.toMatch(/scrollable: top/)
     expect(css).toMatch(/\[data-away\] > /)
   })
 

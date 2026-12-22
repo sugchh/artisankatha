@@ -183,11 +183,12 @@
 /* The header's top row out of view: the page last scrolled down, the header's end has left the
    screen, and no control in the row has the keyboard's focus (pinned-row.tsx; ADR 0158). Chrome and
    Edge answer the first two themselves, the root the page's way and the row's pin whether it sticks.
-   At the page's top nothing is left to scroll up to, so a jump there shows the row again. Safari and
+   At the page's top the pin doesn't, so a jump there shows the row again. The root isn't asked
+   whether it can scroll: a sheet locks the page, and Chrome from 160 then answers no. Safari and
    Firefox can't answer yet, so there the row's island marks the pin. The checkout's row stays, and
    a checkout that Next keeps hidden after the shopper leaves it counts for nothing. */
 @custom-variant header-away {
-  @container page scroll-state((scrolled: bottom) and (scrollable: top)) {
+  @container page scroll-state(scrolled: bottom) {
     @container header scroll-state(stuck: top) {
       &:not(:has(:focus-visible), body:has([data-checkout]:not([style*="display: none"])) *) {
         @slot;

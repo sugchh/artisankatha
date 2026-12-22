@@ -89,7 +89,11 @@ for (const [browser, prepare] of [
     await page.mouse.wheel(0, 100)
     await expectTop(row, -rowHeight)
 
-    // At the page's top everything is where it was.
+    // At the page's top everything is where it was, by a jump from below or scrolled there.
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expectTop(row, top)
+    await page.mouse.wheel(0, 900)
+    await expectTop(row, -rowHeight)
     await page.mouse.wheel(0, -5000)
     await expectTop(row, top)
     await expectTop(main, headerEnd)

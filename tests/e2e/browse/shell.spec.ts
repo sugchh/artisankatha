@@ -659,6 +659,23 @@ test("the header scrolls with the page where its row cannot keep its lines or th
   }
 })
 
+/** The row's room and the width of each of its words, for the message of a row that breaks. */
+const rowWords = (row: Locator) =>
+  row.evaluate((element) => {
+    const line = element.firstElementChild!
+    const texts = document.createTreeWalker(line, NodeFilter.SHOW_TEXT)
+    const words: string[] = []
+    while (texts.nextNode()) {
+      const range = document.createRange()
+      range.selectNodeContents(texts.currentNode)
+      const { width } = range.getBoundingClientRect()
+      if (width > 1) words.push(`${texts.currentNode.textContent} ${width.toFixed(1)}`)
+    }
+    const { paddingLeft, paddingRight } = getComputedStyle(line)
+    const room = line.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)
+    return `the row's ${room.toFixed(1)} px hold: ${words.join(", ")}`
+  })
+
 // The gate's widths are the row's measured needs with about an em to spare
 // (05 §6.1, ADR-253), so at the largest text size each still pins, the row
 // keeps the lines it is drawn with: pinned, its height is the room the root
@@ -693,7 +710,9 @@ test("at the largest text size the gate pins it at, the row keeps the lines it i
       const box = (await row.boundingBox())!
       expect(box.y).toBe(0)
       const em = (16 * percent) / 100
-      expect(parseFloat(await scrollPaddingTop(page))).toBeCloseTo(box.height + em, 0)
+      expect
+        .soft(parseFloat(await scrollPaddingTop(page)), await rowWords(row))
+        .toBeCloseTo(box.height + em, 0)
     })
   }
 })
