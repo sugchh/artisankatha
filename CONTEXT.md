@@ -90,6 +90,10 @@ _Avoid_: Receipt, invoice (an invoice is a GST record), order notification
 The email that tells the operator about a new order, sent once to the address the backend's `ORDER_ALERT_EMAIL` names: how it was paid and its total, the pieces, where they go, and the order in Admin. A cash order's alert says to confirm it by phone first.
 _Avoid_: Owner email, admin notification, new-order notification
 
+**Follow-up**:
+Something the store owes once an order is placed, shipped, delivered, cancelled, refunded or returned: an email to its buyer, the order alert, a credit note, or its cash recorded as paid. Each is owed once, however often it is tried (ADR 0164).
+_Avoid_: Notification (that is the emails alone), side effect, event (what Medusa announces; a follow-up is what comes of it)
+
 **Order link**:
 The link in every order email to the shopper, `<storefront>/order/<token>`, that opens the order, its steps and its invoice in any browser, with no sign-in, for 7 days from that email. Its token names the order and when it ends, signed with the backend's `ORDER_LINK_SECRET`; the storefront moves it into the 24-hour order cookie and shows the order at `/order/view` (ADR 0145).
 _Avoid_: Magic link (that signs a person in; this opens one order), guest link, tracking link (the courier's)
@@ -269,6 +273,14 @@ _Avoid_: Failed payment, rejected payment, late refund (a late payment is only o
 **Reconciler**:
 The store's own job, every two minutes, that finishes what the shopper's browser and Razorpay left undone: it turns paid attempts nobody confirmed into orders or refunds, ends holds whose time ran out, and follows each refund until Razorpay has made it.
 _Avoid_: Cron, payment sync, payment scan
+
+**Follow-up job**:
+The store's own job, every five minutes, that does the follow-ups an order is still owed, for 3 days after each thing that happened to it. It reports a half-made order and repairs none (ADR 0164). The reconciler is another job: it finishes payments, and this one what comes after them.
+_Avoid_: Cron, email retry, sweeper
+
+**Half-made order**:
+An order the backend was making when it died: one with no payment recorded, or a leftover copy that its payment attempt doesn't name. The operator repairs it by hand (ADR 0164).
+_Avoid_: Failed order, orphan order, unpaid order (nobody has paid that one yet)
 
 **Payment-confirming page**:
 The page that waits while a payment has reached the store but isn't an order yet: it says the payment is being confirmed, opens the order by itself once there is one, and never calls the payment failed. When the payment can't become an order, it says it is being refunded.
