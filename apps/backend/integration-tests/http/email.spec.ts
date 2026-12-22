@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises"
 
-import type { INotificationModuleService, MedusaContainer } from "@medusajs/framework/types"
+import type { MedusaContainer } from "@medusajs/framework/types"
 import { Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
@@ -10,7 +10,7 @@ import { config } from "../../src/config/env"
 import { isUnderWay as isEmailUnderWay } from "../../src/lib/locks"
 import { sendTransactionalEmail } from "../../src/lib/send-email"
 import emailCheck from "../../src/scripts/email-check"
-import { holdEmailsTo, inbox } from "../helpers/ses"
+import { holdEmailsTo, inbox, notificationsOf } from "../helpers/ses"
 
 jest.setTimeout(180_000)
 
@@ -30,12 +30,6 @@ medusaIntegrationTestRunner({
       beforeAll(() => {
         container = getContainer()
       })
-
-      /** Medusa's Notification module, whose type leaves out its own way to update a row. */
-      const notifications = () =>
-        container.resolve(Modules.NOTIFICATION) as INotificationModuleService & {
-          updateNotifications: (row: { id: string; status: string }) => Promise<unknown>
-        }
 
       const send = (to: string, idempotencyKey: string) =>
         sendTransactionalEmail(container, {
@@ -166,13 +160,14 @@ medusaIntegrationTestRunner({
         const key = `email-check:left-pending-${run}`
         const injected = `${to}\r\nBcc: eve@example.com`
         await expect(send(injected, key)).rejects.toThrow("header_injection")
-        const [left] = await notifications().listNotifications({ to: injected })
-        await notifications().updateNotifications({ id: left!.id, status: "pending" })
+        const notifications = notificationsOf(container)
+        const [left] = await notifications.listNotifications({ to: injected })
+        await notifications.updateNotifications({ id: left!.id, status: "pending" })
 
         await send(to, key)
         await send(to, key)
 
-        expect(await notifications().retrieveNotification(left!.id)).toMatchObject({
+        expect(await notifications.retrieveNotification(left!.id)).toMatchObject({
           to,
           status: "success",
           external_id: expect.stringMatching(/^fake-/),

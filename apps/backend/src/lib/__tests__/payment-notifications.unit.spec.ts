@@ -251,13 +251,11 @@ describe("a refund email that fails", () => {
   }
   const LINE = `email_not_sent template=payment-refunded-unavailable payment_attempt=${ATTEMPT_ID} cause=Error`
 
-  it("reports a failed send with its attempt on the event's last try alone", async () => {
-    expect(await runAfter(126, "the send")).toEqual({ errors: [], tags: [] })
-    expect(await runAfter(127, "the send")).toEqual({ errors: [], tags: [TAGS] })
-  })
-
-  it("logs a failure before the send on each try, and reports it once on the last", async () => {
-    expect(await runAfter(126, "the read")).toEqual({ errors: [LINE], tags: [] })
-    expect(await runAfter(127, "the read")).toEqual({ errors: [LINE], tags: [TAGS] })
-  })
+  it.each(["the send", "the read"] as const)(
+    "logs a failure of %s on each try with its attempt, and reports it once on the event's last",
+    async (failing) => {
+      expect(await runAfter(126, failing)).toEqual({ errors: [LINE], tags: [] })
+      expect(await runAfter(127, failing)).toEqual({ errors: [LINE], tags: [TAGS] })
+    }
+  )
 })

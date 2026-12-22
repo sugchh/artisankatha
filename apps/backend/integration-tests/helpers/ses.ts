@@ -1,3 +1,6 @@
+import type { INotificationModuleService, MedusaContainer } from "@medusajs/framework/types"
+import { Modules } from "@medusajs/framework/utils"
+
 import { config } from "../../src/config/env"
 
 // The fake SES as the backend's HTTP tests read it (ADR 0127): fakes-start.mjs starts it and puts
@@ -63,6 +66,31 @@ export async function holdEmailsTo(address: string): Promise<Hold> {
  */
 export async function sentBy(address: string, notificationId: string): Promise<SentEmail[]> {
   return (await inbox(address)).filter(({ tags }) => tags.notification === notificationId)
+}
+
+/** Medusa's Notification module, whose type leaves out its own way to update a row. */
+export const notificationsOf = (container: MedusaContainer) =>
+  container.resolve(Modules.NOTIFICATION) as INotificationModuleService & {
+    updateNotifications: (row: { id: string; status: string }) => Promise<unknown>
+  }
+
+/** How an email went: what Medusa's row says of it, and how many the fake SES took. */
+export type EmailOutcome = Readonly<{ status: string | undefined; came: number }>
+
+/** An email that went, once. */
+export const SENT: EmailOutcome = { status: "success", came: 1 }
+
+/** How the emails about these records went, by template. One that nothing began to send isn't there. */
+export async function emailsAbout(
+  container: MedusaContainer,
+  ...ids: string[]
+): Promise<Record<string, EmailOutcome>> {
+  const rows = await notificationsOf(container).listNotifications({ resource_id: ids })
+  const emails = rows.map(async ({ id, to, template, status }) => {
+    const came = (await sentBy(to, id)).length
+    return [template, { status, came }] as const
+  })
+  return Object.fromEntries(await Promise.all(emails))
 }
 
 /** Every message the fake SES took for an address from one template, by the tag the sender puts on each. */

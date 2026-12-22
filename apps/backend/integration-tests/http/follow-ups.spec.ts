@@ -1,4 +1,6 @@
-import type { INotificationModuleService, MedusaContainer } from "@medusajs/framework/types"
+import { setTimeout as sleep } from "node:timers/promises"
+
+import type { MedusaContainer } from "@medusajs/framework/types"
 import {
   ContainerRegistrationKeys,
   FulfillmentWorkflowEvents,
@@ -19,6 +21,7 @@ import { INVOICING_MODULE } from "../../src/modules/invoicing"
 import type InvoicingModuleService from "../../src/modules/invoicing/service"
 import { LOGISTICS_MODULE } from "../../src/modules/logistics"
 import type LogisticsModuleService from "../../src/modules/logistics/service"
+import { runFinishCapture } from "../../src/scripts/finish-capture"
 import { setupStore } from "../../src/scripts/setup-store"
 import { issueInvoiceWorkflow } from "../../src/workflows/invoicing/issue-invoice"
 import { signInOperator } from "../helpers/admin"
@@ -29,7 +32,7 @@ import { orderPlacer, recordedCaptures, shipOrder, type OrderPlacer } from "../h
 import { standInRazorpay } from "../helpers/razorpay"
 import { recordSentry } from "../helpers/sentry"
 import { snapshot } from "../helpers/snapshot"
-import { sentBy } from "../helpers/ses"
+import { SENT, emailsAbout } from "../helpers/ses"
 import { courierScan, standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, shopper } from "../helpers/shopper"
 
@@ -76,25 +79,6 @@ medusaIntegrationTestRunner({
       const done = (...keys: string[]) => tried("done", ...keys)
       const placedKeys = (order: string) => [`order-confirmed:${order}`, `owner-order:${order}`]
 
-      /** Medusa's Notification module, whose type leaves out its own way to update a row. */
-      const notifications = () =>
-        container.resolve(Modules.NOTIFICATION) as INotificationModuleService & {
-          updateNotifications: (row: { id: string; status: string }) => Promise<unknown>
-        }
-
-      /**
-       * The emails about records, by template: how Medusa's row says each went, and how many the
-       * fake SES took.
-       */
-      async function emailsAbout(...ids: string[]) {
-        const rows = await notifications().listNotifications({ resource_id: ids })
-        const emails = rows.map(
-          async ({ id, to, template, status }) =>
-            [template, { status, came: (await sentBy(to, id)).length }] as const
-        )
-        return Object.fromEntries(await Promise.all(emails))
-      }
-      const SENT = { status: "success", came: 1 }
       const BOTH_SENT = { "order-confirmed": SENT, "owner-new-order": SENT }
 
       const owner = (email?: string) => accountHolder(api, storefront, email)
@@ -245,8 +229,8 @@ medusaIntegrationTestRunner({
       const invoiced = (order_id: string) =>
         issueInvoiceWorkflow(container).run({ input: { order_id } })
 
-      /** Two pieces of a cash order requested back in Admin, and one of them received: the return. */
-      async function returnedInPart(orderId: string): Promise<string> {
+      /** Pieces of a cash order asked back in Admin, and as many of them received as the box held. */
+      async function returned(orderId: string, asked: number, received = asked) {
         const { data } = await api.get(`/admin/orders/${orderId}?fields=items.id`, admin)
         const items = (quantity: number) => ({
           items: [{ id: data.order.items[0].id, quantity }],
@@ -257,13 +241,19 @@ medusaIntegrationTestRunner({
           admin
         )
         const path = `/admin/returns/${created.data.return.id}`
-        await api.post(`${path}/request-items`, items(2), admin)
+        await api.post(`${path}/request-items`, items(asked), admin)
         await api.post(`${path}/request`, {}, admin)
         await api.post(`${path}/receive`, {}, admin)
-        await api.post(`${path}/receive-items`, items(1), admin)
-        const { data: received } = await api.post(`${path}/receive/confirm`, {}, admin)
-        expect(received.return).toMatchObject({ status: "partially_received", received_at: null })
-        return created.data.return.id
+        await api.post(`${path}/receive-items`, items(received), admin)
+        const { data: confirmed } = await api.post(`${path}/receive/confirm`, {}, admin)
+        return confirmed.return as { id: string; status: string; received_at: string | null }
+      }
+
+      /** Two pieces of a cash order requested back in Admin, and one of them received: the return. */
+      async function returnedInPart(orderId: string): Promise<string> {
+        const { id, ...back } = await returned(orderId, 2, 1)
+        expect(back).toMatchObject({ status: "partially_received", received_at: null })
+        return id
       }
 
       const taxOf = (...orders: string[]) => orders.map((order) => `tax:${order}`)
@@ -337,17 +327,17 @@ medusaIntegrationTestRunner({
 
       it("sends an order whose announcement was lost its confirmation and its alert, once each", async () => {
         const order = await unannounced()
-        expect(await emailsAbout(order)).toEqual({})
+        expect(await emailsAbout(container, order)).toEqual({})
         advance(9 * MINUTE)
         expect(await run()).toEqual([])
 
         advance(2 * MINUTE)
         expect(await run()).toEqual(done(...placedKeys(order)))
-        expect(await emailsAbout(order)).toEqual(BOTH_SENT)
+        expect(await emailsAbout(container, order)).toEqual(BOTH_SENT)
 
         advance(5 * MINUTE)
         expect(await run()).toEqual([])
-        expect(await emailsAbout(order)).toEqual(BOTH_SENT)
+        expect(await emailsAbout(container, order)).toEqual(BOTH_SENT)
       })
 
       it("leaves the run to the one holding its lock", async () => {
@@ -385,7 +375,9 @@ medusaIntegrationTestRunner({
 
         advance(11 * MINUTE)
         expect(await run()).toEqual(done(`shipped:${scannedParcel.fulfilment}`))
-        expect(await emailsAbout(scannedParcel.fulfilment, handedOver.fulfilment)).toEqual({
+        expect(
+          await emailsAbout(container, scannedParcel.fulfilment, handedOver.fulfilment)
+        ).toEqual({
           "order-shipped": SENT,
         })
       })
@@ -400,7 +392,7 @@ medusaIntegrationTestRunner({
 
         advance(11 * MINUTE)
         expect(await run()).toEqual(done(`cancelled:${order}`))
-        expect(await emailsAbout(order)).toEqual({ "order-cancelled": SENT })
+        expect(await emailsAbout(container, order)).toEqual({ "order-cancelled": SENT })
       })
 
       it("sends the email of the one refund whose email never went", async () => {
@@ -408,12 +400,12 @@ medusaIntegrationTestRunner({
         const told = await refunded(order_id, 100)
         await eventsHaveRun()
         const untold = await losing([PaymentEvents.REFUNDED], () => refunded(order_id, 200))
-        expect(await emailsAbout(untold)).toEqual({})
+        expect(await emailsAbout(container, untold)).toEqual({})
 
         advance(11 * MINUTE)
         expect(await run()).toEqual(done(`refund:${untold}`))
-        expect(await emailsAbout(untold)).toEqual({ "refund-initiated": SENT })
-        expect(await emailsAbout(told)).toEqual({ "refund-initiated": SENT })
+        expect(await emailsAbout(container, untold)).toEqual({ "refund-initiated": SENT })
+        expect(await emailsAbout(container, told)).toEqual({ "refund-initiated": SENT })
       })
 
       it("sends the email about a payment that couldn't become an order, 3 days back from its refund, and none for a refund from before the store kept its time", async () => {
@@ -426,7 +418,9 @@ medusaIntegrationTestRunner({
 
         advance(2 * DAY)
         expect(await run()).toEqual(done(`payment-refunded-unavailable:${attempt}`))
-        expect(await emailsAbout(attempt, older)).toEqual({ "payment-refunded-unavailable": SENT })
+        expect(await emailsAbout(container, attempt, older)).toEqual({
+          "payment-refunded-unavailable": SENT,
+        })
       })
 
       it("reports an email that fails with its order, sends the others, and tries it again 3 hours after the order, then once an hour", async () => {
@@ -461,7 +455,7 @@ medusaIntegrationTestRunner({
         expect(await run()).toEqual([])
         advance(5 * MINUTE)
         expect(await run()).toEqual(done(confirmation!))
-        expect(await emailsAbout(refused)).toEqual(BOTH_SENT)
+        expect(await emailsAbout(container, refused)).toEqual(BOTH_SENT)
       })
 
       it("tries an order that can't be read once an hour, though no email of it has a row, and names it each time", async () => {
@@ -475,7 +469,7 @@ medusaIntegrationTestRunner({
 
         advance(40 * MINUTE)
         expect(await run()).toEqual(tried("failed", ...placedKeys(order)))
-        expect(await emailsAbout(order)).toEqual({})
+        expect(await emailsAbout(container, order)).toEqual({})
         expect(lines().sort()).toEqual([
           `email_not_sent template=order-confirmed ${why}`,
           `email_not_sent template=owner-new-order ${why}`,
@@ -501,7 +495,7 @@ medusaIntegrationTestRunner({
 
         advance(5 * MINUTE)
         expect(await run()).toEqual(done(confirmation!))
-        expect(await emailsAbout(order)).toEqual(BOTH_SENT)
+        expect(await emailsAbout(container, order)).toEqual(BOTH_SENT)
       })
 
       it("follows no order whose notifications are off, or that its payment attempt doesn't name", async () => {
@@ -513,7 +507,7 @@ medusaIntegrationTestRunner({
         advance(11 * MINUTE)
         // The second reads as a leftover copy, so the operator hears of it, and nobody else does.
         expect(await run()).toEqual(reported(copy))
-        expect(await emailsAbout(quiet, copy)).toEqual({})
+        expect(await emailsAbout(container, quiet, copy)).toEqual({})
         expect([errors.mock.calls, warnings.mock.calls]).toEqual([
           [[expect.stringContaining(`half_made_order order_id=${copy} `)]],
           [],
@@ -544,7 +538,7 @@ medusaIntegrationTestRunner({
         await repaired(order)
         advance(5 * MINUTE)
         expect(await run()).toEqual(done(...placedKeys(order)))
-        expect(await emailsAbout(order)).toEqual(BOTH_SENT)
+        expect(await emailsAbout(container, order)).toEqual(BOTH_SENT)
         advance(HOUR)
         expect(await run()).toEqual([])
       })
@@ -573,7 +567,7 @@ medusaIntegrationTestRunner({
         // The copy's report was 5 minutes ago, and the two share their payment attempt.
         advance(5 * MINUTE)
         expect(await run()).toEqual(done(confirmation!))
-        expect(await emailsAbout(real, copy, byHand)).toEqual(BOTH_SENT)
+        expect(await emailsAbout(container, real, copy, byHand)).toEqual(BOTH_SENT)
 
         await losing([OrderWorkflowEvents.CANCELED], () =>
           api.post(`/admin/orders/${copy}/cancel`, {}, admin)
@@ -587,24 +581,29 @@ medusaIntegrationTestRunner({
       })
 
       it("records the cash of a delivered order 3 hours on, when nothing announced its delivery or its first try stopped half way, and once", async () => {
-        const [unannounced, halfMade] = [await deliveredUnannounced(), await deliveredUnannounced()]
+        const [unannounced, halfRecorded] = [
+          await deliveredUnannounced(),
+          await deliveredUnannounced(),
+        ]
         const gone = new Error("Connection terminated unexpectedly")
         const write = jest
           .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
           .mockRejectedValueOnce(gone)
         // A workflow rejects with a plain copy of its error.
-        await expect(captureDeliveredCash(container, halfMade.fulfilment)).rejects.toMatchObject({
+        await expect(
+          captureDeliveredCash(container, halfRecorded.fulfilment)
+        ).rejects.toMatchObject({
           message: gone.message,
         })
         write.mockRestore()
-        expect(await recordedCaptures(container, halfMade.order)).toEqual([])
+        expect(await recordedCaptures(container, halfRecorded.order)).toEqual([])
         await placedLongAgo()
 
         advance(3 * HOUR - MINUTE)
         expect(await run()).toEqual([])
         advance(2 * MINUTE)
-        expect(await run()).toEqual(done(...cashOf(unannounced.order, halfMade.order)))
-        for (const { order } of [unannounced, halfMade]) {
+        expect(await run()).toEqual(done(...cashOf(unannounced.order, halfRecorded.order)))
+        for (const { order } of [unannounced, halfRecorded]) {
           expect(await recordedCaptures(container, order)).toEqual([1598])
         }
 
@@ -740,6 +739,144 @@ medusaIntegrationTestRunner({
         expect(await recordedCaptures(container, refusedCash)).toEqual([1598])
       })
 
+      it("goes on reporting a delivered order's cash once Medusa cancelled its payment for a piece that came back, until the operator marks the rest as paid, and never a parcel's that the courier took back", async () => {
+        const order = await placer.placedCod([{ piece, quantity: 2 }], KOLKATA, await owner())
+        const { fulfilment, awb } = await booked(order)
+        await scanned(awb, "PICKED UP")
+        await losing([FulfillmentWorkflowEvents.DELIVERY_CREATED], () =>
+          markDelivered(order, fulfilment)
+        )
+        const refused = await ordered()
+        const parcel = await booked(refused)
+        await scanned(parcel.awb, "PICKED UP")
+        // Shiprocket's timestamps count whole seconds: the next scan is a later one.
+        await sleep(1_100)
+        await scanned(parcel.awb, "RTO DELIVERED")
+        const gone = new Error("Connection terminated unexpectedly")
+        const refusal = jest
+          .spyOn(container.resolve(Modules.PAYMENT), "capturePayment")
+          .mockRejectedValueOnce(gone)
+
+        advance(3 * HOUR + MINUTE)
+        expect(await run()).toEqual(tried("failed", ...cashOf(order)))
+        refusal.mockRestore()
+
+        // Medusa cancels the payment of the whole order, and asks for what is left in a new one.
+        for (const one of [order, refused]) await returned(one, 1)
+        await eventsHaveRun()
+        const collectionsOf = async (id: string) => {
+          const fields = "fields=*payment_collections,*payment_collections.payments"
+          return (await api.get(`/admin/orders/${id}?${fields}`, admin)).data.order
+            .payment_collections
+        }
+        const cancelled = {
+          status: "canceled",
+          payments: [{ captured_at: null, canceled_at: expect.any(String) }],
+        }
+        const [, left] = await collectionsOf(order)
+        expect(await collectionsOf(order)).toMatchObject([
+          cancelled,
+          { status: "not_paid", amount: 1499, payments: [] },
+        ])
+        expect(await collectionsOf(refused)).toMatchObject([cancelled, { status: "not_paid" }])
+
+        for (const reports of [2, 3]) {
+          advance(HOUR)
+          expect(await run()).toEqual(tried("failed", ...cashOf(order)))
+          const told = await sentry.reported(order, "order_id")
+          expect(told).toHaveLength(reports)
+          expect(told.at(-1)).toEqual({
+            label: "cod_capture_failed",
+            value: expect.stringMatching(/^The payment: pay_\w+ has been canceled\.$/),
+          })
+        }
+
+        await api.post(
+          `/admin/payment-collections/${left.id}/mark-as-paid`,
+          { order_id: order },
+          admin
+        )
+        expect(await recordedCaptures(container, order)).toEqual([1499])
+        advance(HOUR)
+        expect(await run()).toEqual([])
+        expect(await sentry.reported(refused, "order_id")).toEqual([])
+      })
+
+      /** What Admin's page for an order says of its money, in rupees. */
+      const moneyOf = async (id: string) => {
+        const { data } = await api.get(`/admin/orders/${id}?fields=payment_status,summary.*`, admin)
+        const { payment_status, summary } = data.order
+        return { payment_status, outstanding: summary.pending_difference }
+      }
+
+      it("leaves cash that stopped half recorded to finish-capture once its 3 days are over, which records it once", async () => {
+        const { order, fulfilment } = await deliveredUnannounced()
+        const write = jest
+          .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
+          .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
+        await expect(captureDeliveredCash(container, fulfilment)).rejects.toBeDefined()
+        write.mockRestore()
+        expect(await moneyOf(order)).toEqual({ payment_status: "captured", outstanding: 1598 })
+        advance(3 * DAY + MINUTE)
+        expect(await run()).toEqual([])
+
+        const release = await holdLock(container, `cod-capture:${order}`)
+        await expect(runFinishCapture(container, order)).rejects.toThrow(/under way in another run/)
+        await release()
+        const [payment] = await runFinishCapture(container, order)
+        expect(payment).toMatch(/^pay_/)
+        expect(await recordedCaptures(container, order)).toEqual([1598])
+        expect(await moneyOf(order)).toEqual({ payment_status: "captured", outstanding: 0 })
+
+        await expect(runFinishCapture(container, order)).rejects.toThrow(
+          `Order ${order} records its payment already`
+        )
+        expect(await recordedCaptures(container, order)).toEqual([1598])
+      })
+
+      it("finishes a payment online that stopped half recorded, which no run looks for, and asks Razorpay for nothing", async () => {
+        const { order_id: order } = await placer.placedPrepaid([{ piece }], KOLKATA, await owner())
+        await eventsHaveRun()
+        const orders = container.resolve(Modules.ORDER)
+        const [paid] = await orders.listOrderTransactions({ order_id: order })
+        await orders.deleteOrderTransactions(paid!.id)
+        expect(await moneyOf(order)).toEqual({ payment_status: "captured", outstanding: 1598 })
+        advance(4 * HOUR)
+        expect(await run()).toEqual([])
+        const asked = razorpay.asked.length
+
+        await runFinishCapture(container, order)
+        const [again] = await orders.listOrderTransactions({ order_id: order })
+        for (const field of ["amount", "reference", "reference_id", "currency_code"] as const) {
+          expect(again![field]).toEqual(paid![field])
+        }
+        expect(await recordedCaptures(container, order)).toEqual([1598])
+        expect(await moneyOf(order)).toEqual({ payment_status: "captured", outstanding: 0 })
+        expect(razorpay.asked).toHaveLength(asked)
+      })
+
+      it("never lets finish-capture record money that no payment reads as captured", async () => {
+        const onItsWay = await ordered()
+        await scanned((await booked(onItsWay)).awb, "PICKED UP")
+        const { order: uncollected } = await deliveredUnannounced()
+        const { order: cameBack } = await deliveredUnannounced()
+        await returned(cameBack, 1)
+        const none = await unannounced()
+        await diedBeforePayment(none)
+        await eventsHaveRun()
+        const before = await everything()
+
+        for (const order of [onItsWay, uncollected, cameBack, none]) {
+          await expect(runFinishCapture(container, order)).rejects.toThrow(
+            `Order ${order} has no payment that reads Captured`
+          )
+        }
+        await expect(runFinishCapture(container, "order_01NOWHERE")).rejects.toThrow(
+          "No order order_01NOWHERE"
+        )
+        expect(await everything()).toEqual(before)
+      })
+
       it("leaves a credit note and a cash payment that another run has in hand to that run, waits no minute for it, and looks again at the next one", async () => {
         const { order: cash } = await deliveredUnannounced()
         const { order_id: tax } = await placer.placedPrepaid([{ piece }], KOLKATA, await owner())
@@ -788,7 +925,7 @@ medusaIntegrationTestRunner({
 
       it("starts on no other order once it has gone on for 15 seconds, and the next run goes on", async () => {
         const [first, second] = [await unannounced(), await unannounced()]
-        const module = notifications()
+        const module = container.resolve(Modules.NOTIFICATION)
         const send = module.createNotifications.bind(module)
         const slow = jest.spyOn(module, "createNotifications").mockImplementation((async (
           email: never

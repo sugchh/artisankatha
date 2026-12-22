@@ -2,6 +2,7 @@ import { scrubForSentry } from "@artisankatha/shared"
 import type { Logger } from "@medusajs/framework/types"
 
 import { causeOf } from "./errors"
+import { isUnderWay } from "./locks"
 import { captureError } from "./sentry"
 import type { Run } from "./tries"
 
@@ -50,7 +51,8 @@ export function reportFailure(
 
 /**
  * Reports the failure of an order's follow-up, which the event bus tries again (ADR 0164): the log
- * has every try, and Sentry hears of the last alone.
+ * has every try, and Sentry hears of the last alone. One that another run has in hand hasn't failed,
+ * and that run reports its own.
  */
 export function reportFollowUp(
   logger: Pick<Logger, "error">,
@@ -59,6 +61,7 @@ export function reportFollowUp(
   cause: unknown,
   { lastTry = true }: Run = {}
 ): void {
+  if (isUnderWay(cause)) return
   if (lastTry) reportFailure(logger, label, ids, cause)
   else logFailure(logger, label, ids, causeOf(cause))
 }

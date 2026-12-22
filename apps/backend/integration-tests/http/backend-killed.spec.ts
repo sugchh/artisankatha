@@ -1,5 +1,5 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { redisClient } from "../../src/lib/redis"
@@ -8,7 +8,7 @@ import { killBackends, startBackend } from "../helpers/backend"
 import { catalogFixture, createPiece } from "../helpers/catalog"
 import { EVENTS_QUEUE, eventsHaveRun, eventsInRedis } from "../helpers/events"
 import { orderPlacer } from "../helpers/orders"
-import { eventually, holdEmailsTo, sentBy } from "../helpers/ses"
+import { SENT, emailsAbout, eventually, holdEmailsTo } from "../helpers/ses"
 import { accountHolder, shopper } from "../helpers/shopper"
 import { emptyWorkerRedis } from "../helpers/worker-redis"
 
@@ -50,29 +50,21 @@ medusaIntegrationTestRunner({
 
       const start = () => startBackend(dbConfig.clientUrl)
 
-      /** An order's emails by template: how Medusa's row says each went, and how many came. */
-      async function emailsOf(orderId: string) {
-        const rows = await container
-          .resolve(Modules.NOTIFICATION)
-          .listNotifications({ resource_id: orderId })
-        const emails = rows.map(async ({ id, to, template, status }) => {
-          const came = (await sentBy(to, id)).length
-          return [template, { status, came }] as const
-        })
-        return Object.fromEntries(await Promise.all(emails))
-      }
-      const SENT = { status: "success", came: 1 }
-
       /** Waits until both emails of an order have gone, and holds that each came once, for good. */
       async function bothCameOnce(orderId: string) {
         const over = async () => {
-          const statuses = Object.values(await emailsOf(orderId)).map(({ status }) => status)
+          const statuses = Object.values(await emailsAbout(container, orderId)).map(
+            ({ status }) => status
+          )
           const { ready, taken } = await eventsInRedis()
           return statuses.join() === "success,success" && ready + taken === 0
         }
         // Out of time, the comparison says what is missing.
         await eventually(over, BACK_MS).catch(() => {})
-        expect({ emails: await emailsOf(orderId), events: await eventsInRedis() }).toEqual({
+        expect({
+          emails: await emailsAbout(container, orderId),
+          events: await eventsInRedis(),
+        }).toEqual({
           emails: { "order-confirmed": SENT, "owner-new-order": SENT },
           events: { ready: 0, taken: 0, later: 0 },
         })
@@ -128,14 +120,14 @@ medusaIntegrationTestRunner({
         const orderId = await place()
         await hold.untilUnderWay(1)
         const alertWent = async () =>
-          (await emailsOf(orderId))["owner-new-order"]?.status === "success"
+          (await emailsAbout(container, orderId))["owner-new-order"]?.status === "success"
         await eventually(alertWent, SLOW_MS)
 
         backend.signal("SIGKILL")
         await backend.gone()
         await hold.untilUnderWay(0)
         await hold.end()
-        expect(await emailsOf(orderId)).toEqual({
+        expect(await emailsAbout(container, orderId)).toEqual({
           "order-confirmed": { status: "pending", came: 0 },
           "owner-new-order": SENT,
         })
@@ -156,7 +148,7 @@ medusaIntegrationTestRunner({
 
         backend.signal("SIGKILL")
         await backend.gone()
-        expect(await emailsOf(orderId)).toEqual({})
+        expect(await emailsAbout(container, orderId)).toEqual({})
 
         await start()
         await bothCameOnce(orderId)

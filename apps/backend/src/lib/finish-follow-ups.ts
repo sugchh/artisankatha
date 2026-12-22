@@ -5,6 +5,7 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { config } from "../config/env"
 import { CHECKOUT_MODULE } from "../modules/checkout"
 import type CheckoutModuleService from "../modules/checkout/service"
+import { markFollowUpFailedWorkflow } from "../workflows/checkout/mark-follow-up-failed"
 import { now } from "./clock"
 import { captureDeliveredCash } from "./cod-capture"
 import {
@@ -18,7 +19,7 @@ import {
   type OwedEmail,
 } from "./follow-ups"
 import { readHalfMadeReports, reportHalfMade } from "./half-made-reports"
-import { isUnderWay, runUnderLock, type LockTimes } from "./locks"
+import { isUnderWay, runJob } from "./locks"
 import {
   notifyOrderCancelled,
   notifyOrderPlaced,
@@ -42,9 +43,6 @@ import { correctEveryTaxDocument, readOrderTaxes } from "./tax-corrections"
 
 /** The lock one run of the job holds. */
 export const FOLLOW_UP_LOCK_KEY = "finish-follow-ups"
-
-/** A second run leaves after a second. A process that dies frees the lock within 2 minutes. */
-const FOLLOW_UP_LOCK: LockTimes = { timeout: 1, expire: 120 }
 
 /** How long the run waits for an order's cash or tax documents that another run has in hand. */
 const LOCK_WAIT_S = 1
@@ -94,9 +92,8 @@ export async function finishFollowUps(container: MedusaContainer): Promise<Follo
     const outcomes = [...sent, ...corrected]
     tries.push(...outcomes)
     if (outcomes.some(({ outcome }) => outcome === "failed")) {
-      await container
-        .resolve<CheckoutModuleService>(CHECKOUT_MODULE)
-        .updatePaymentAttempts({ id: attempt_id, follow_up_failed_at: at })
+      await markFollowUpFailedWorkflow(container)
+        .run({ input: { attempt_id, at } })
         .catch((cause: unknown) => {
           reportFailure(logger, "follow_ups_failed", { attempt_id }, cause)
         })
@@ -108,7 +105,7 @@ export async function finishFollowUps(container: MedusaContainer): Promise<Follo
 /** Sends one email through its subscriber's function, which reports a failure. */
 function send(
   container: MedusaContainer,
-  { email, key, of }: OwedEmail,
+  { email, key, record_id }: OwedEmail,
   orderId: string | null
 ): Promise<FollowUpTry> {
   const run = { only: key, ...(orderId && { orderId }) }
@@ -116,15 +113,16 @@ function send(
     switch (email) {
       case "order-confirmed":
       case "owner-new-order":
-        return notifyOrderPlaced(container, of, run)
+        return notifyOrderPlaced(container, record_id, run)
       case "order-shipped":
-        return notifyOrderShipped(container, of, run)
+        return notifyOrderShipped(container, record_id, run)
       case "order-cancelled":
-        return notifyOrderCancelled(container, of)
+        return notifyOrderCancelled(container, record_id)
       case "refund-initiated":
-        return notifyRefunds(container, of, run)
+        // The payment's, of whose refunds the key names one.
+        return notifyRefunds(container, record_id, run)
       case "payment-refunded-unavailable":
-        return notifyLateRefund(container, of)
+        return notifyLateRefund(container, record_id)
     }
   }
   return tried(key, sent())
@@ -227,8 +225,6 @@ async function readOwed(container: MedusaContainer, at: Date) {
       is_draft_order: false,
       $or: [{ created_at: recent }, { canceled_at: recent }, { id: [...new Set(touched)] }],
     },
-    // The oldest first: its 3 days end first.
-    pagination: { order: { created_at: "ASC" } },
   })
   // Typed by hand, so the code reads the same with or without Medusa's generated types.
   const orders = data as unknown as FollowUpOrder[]
@@ -281,13 +277,6 @@ async function readOwed(container: MedusaContainer, at: Date) {
  * The scheduled run: the lock, then the run, or nothing while another run holds the lock. Answers
  * what it took up, or null when it left the run to the one holding the lock.
  */
-export async function runFollowUpJob(container: MedusaContainer): Promise<FollowUpTry[] | null> {
-  const run = await runUnderLock(container, FOLLOW_UP_LOCK_KEY, FOLLOW_UP_LOCK, () =>
-    finishFollowUps(container)
-  )
-  if (!run.held) return run.answer
-  container
-    .resolve(ContainerRegistrationKeys.LOGGER)
-    .info("finish-follow-ups skipped: another run holds the lock")
-  return null
+export function runFollowUpJob(container: MedusaContainer): Promise<FollowUpTry[] | null> {
+  return runJob(container, FOLLOW_UP_LOCK_KEY, () => finishFollowUps(container))
 }

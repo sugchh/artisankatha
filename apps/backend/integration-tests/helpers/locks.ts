@@ -3,10 +3,10 @@ import { Modules } from "@medusajs/framework/utils"
 
 // A lock that another run holds, for a case that shows what the store does when it meets one.
 
-/** Holds a lock until the returned function releases it. */
+/** Holds a lock, or several at once, until the returned function releases them. */
 export async function holdLock(
   container: MedusaContainer,
-  key: string
+  keys: string | string[]
 ): Promise<() => Promise<void>> {
   let release: () => void = () => {}
   const gate = new Promise<void>((resolve) => {
@@ -17,7 +17,7 @@ export async function holdLock(
     acquired = resolve
   })
   const holding = container.resolve(Modules.LOCKING).execute(
-    key,
+    keys,
     async () => {
       acquired()
       await gate

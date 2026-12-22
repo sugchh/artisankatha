@@ -54,7 +54,7 @@ In a cloud session on 22 December 2026, on Medusa 2.23.1: the booted backend, it
 ## Consequences
 
 - This replaces ADR 0164's words that the locks use `locking-redis` itself. ADR 0137 stands: the inventory locks are sorted again, as it says, and now for every caller.
-- Every process that takes the store's locks has to take them through this provider. The server and the scripts read one config, so they do.
+- Every process that takes the store's locks has to take them through this provider. The backend and the scripts read one config, so they do.
 - A shopper whose bag waits for a busy piece holds the pieces before it, for 5 seconds at most.
 - A shopper can be told "Someone is paying for the last one" while one is free. An order that is being made counts its pieces twice for a moment, as its hold and as its reservation (ADR 0137), so with four pieces in stock the last of four buyers at once can be refused. The sums aren't new, but buyers who wait in turn meet them more: in 10 of 30 rounds, one of four cash buyers who had waited 1.5 seconds for another's hold, where none was before. Without that wait it was 0 of 30. A cure is a change of its own.
 - An upgrade of Medusa runs the cases above. If Medusa's provider takes several locks in order one day, this one can go.

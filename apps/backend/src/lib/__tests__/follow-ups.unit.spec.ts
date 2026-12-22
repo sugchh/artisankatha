@@ -16,6 +16,9 @@ import type { EmailRow } from "../send-email"
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
+/** Two runs an hour apart, when the second starts a moment early, and the run before it. */
+const HOUR_ON = HOUR - 5_000
+const RUN_BEFORE = 55 * MINUTE + 5_000
 
 const now = new Date("2026-12-22T12:00:00.000Z")
 const ago = (ms: number) => new Date(now.getTime() - ms)
@@ -107,11 +110,11 @@ describe("what an order is still owed", () => {
   })
 
   it("is tried once an hour while it keeps failing", () => {
-    expect(owed(after(5 * HOUR, "failure", HOUR - 1))).toEqual([])
-    expect(owed(after(5 * HOUR, "failure", HOUR))).toEqual(PLACED)
+    expect(owed(after(5 * HOUR, "failure", RUN_BEFORE))).toEqual([])
+    expect(owed(after(5 * HOUR, "failure", HOUR_ON))).toEqual(PLACED)
     // One that fails before it has a row, such as an order that can't be read, leaves none.
     expect(owed({ ...after(30 * MINUTE, "failure", 20 * MINUTE), emails: [] })).toEqual([])
-    expect(owed({ ...after(70 * MINUTE, "failure", HOUR), emails: [] })).toEqual(PLACED)
+    expect(owed({ ...after(70 * MINUTE, "failure", HOUR_ON), emails: [] })).toEqual(PLACED)
   })
 
   it("waits for its own time alone, not for an hour after a failure from before it was due", () => {
@@ -161,7 +164,7 @@ describe("what an order is still owed", () => {
       ],
     })
     const [owes] = followUpsOwed(rows(placed(9 * DAY, refunded("succeeded"))), now)
-    expect(owes!.emails.map(({ key, of }) => [key, of])).toEqual([
+    expect(owes!.emails.map(({ key, record_id }) => [key, record_id])).toEqual([
       ["refund:ref_1", "pay_1"],
       ["refund:ref_3", "pay_1"],
     ])
@@ -206,6 +209,55 @@ describe("what an order is still owed", () => {
     expect(owed(rows(placed(HOUR), { alerts: false }))).toEqual(["order-confirmed:order_1"])
     const cancelled = { status: "canceled", canceled_at: ago(HOUR), customer: guest }
     expect(owed(rows(placed(HOUR, cancelled)))).toEqual([])
+  })
+})
+
+describe("the order the job takes things up in", () => {
+  it("gives each of 20 orders a turn before any has a second, though Amazon hangs and a run gets through one", () => {
+    const orders = Array.from({ length: 20 }, (_, n) =>
+      placed(5 * HOUR - n * MINUTE, {
+        id: `order_${n}`,
+        metadata: { v: 1, attempt_id: `pa_${n}`, promise: null },
+      })
+    )
+    const failedAt = new Map<string, Date>()
+    /** The order that the run this many five minutes on starts with, and fails at. */
+    const takenBy = (runs: number) => {
+      const at = new Date(now.getTime() + runs * 5 * MINUTE)
+      const attempts = orders.map(({ id }, n) =>
+        converted({ id: `pa_${n}`, order_id: id, follow_up_failed_at: failedAt.get(id) ?? null })
+      )
+      const emails = orders.map(({ id }) => ({
+        idempotency_key: `order-confirmed:${id}`,
+        status: "failure" as const,
+      }))
+      const [first] = followUpsOwed(
+        { ...rows(orders[0]!), orders, attempts, emails, alerts: false },
+        at
+      )
+      failedAt.set(first!.order_id!, at)
+      return first!.order_id
+    }
+    const oldestFirst = orders.map(({ id }) => id)
+    expect(oldestFirst.map((_, run) => takenBy(run))).toEqual(oldestFirst)
+    // Then the one that failed the longest ago.
+    expect(oldestFirst.map((_, run) => takenBy(20 + run))).toEqual(oldestFirst)
+  })
+
+  it("puts a payment that couldn't become an order between the orders, by when its refund was taken", () => {
+    const refunded = converted({ id: "pa_2", status: "refunded", order_id: null })
+    const holder = { id: "cart_1", customer: { email: "asha@example.com", has_account: true } }
+    const taken = (refund_taken_at: Date, follow_up_failed_at: Date | null = null) =>
+      followUpsOwed(
+        rows(placed(5 * HOUR), {
+          attempts: [converted(), { ...refunded, refund_taken_at, follow_up_failed_at }],
+          carts: [holder],
+        }),
+        now
+      ).map(({ attempt_id }) => attempt_id)
+    expect(taken(ago(HOUR))).toEqual(["pa_1", "pa_2"])
+    expect(taken(ago(6 * HOUR))).toEqual(["pa_2", "pa_1"])
+    expect(taken(ago(6 * HOUR), ago(2 * HOUR))).toEqual(["pa_1", "pa_2"])
   })
 })
 
@@ -262,17 +314,30 @@ describe("the cash of a delivered order", () => {
     expect(owes(DAY, { payment: captured, order: { transactions: refund } })).toEqual(["ful_1"])
   })
 
-  it("is none for a payment online, or one that was cancelled with the order's return", () => {
+  it("is still owed once a return cancelled its payment, until the order records that it was paid", () => {
+    // Medusa cancels a payment it hasn't captured when a piece comes back, and asks for the rest.
+    const payment = cash({ canceled_at: ago(HOUR) })
+    expect(owes(DAY, { payment })).toEqual(["ful_1"])
+    expect(owes(3 * DAY + 1, { payment })).toEqual([])
+    const transactions = [{ reference: "capture" }]
+    expect(owes(DAY, { payment, order: { transactions } })).toEqual([])
+  })
+
+  it("is none for a payment online, a parcel that went back to the warehouse, or a cancelled order", () => {
     expect(owes(DAY, { payment: cash({ provider_id: "pp_razorpay_razorpay" }) })).toEqual([])
-    expect(owes(DAY, { payment: cash({ canceled_at: ago(HOUR) }) })).toEqual([])
+    const payment = cash({ canceled_at: ago(HOUR) })
+    const back = { fulfillments: [parcel(null)] }
+    expect(owes(DAY, { payment, order: back })).toEqual([])
+    const cancelled = { status: "canceled", canceled_at: ago(HOUR), no_notification: true }
+    expect(owes(DAY, { payment, order: cancelled })).toEqual([])
   })
 
   it("is tried once an hour while it keeps failing", () => {
     const failed = (failedAgo: number) => ({
       given: { attempts: [converted({ follow_up_failed_at: ago(failedAgo) })] },
     })
-    expect(owes(DAY, failed(HOUR - 1))).toEqual([])
-    expect(owes(DAY, failed(HOUR))).toEqual(["ful_1"])
+    expect(owes(DAY, failed(RUN_BEFORE))).toEqual([])
+    expect(owes(DAY, failed(HOUR_ON))).toEqual(["ful_1"])
   })
 
   it("is owed whether or not the order's emails are, and never by a half-made order", () => {
@@ -384,26 +449,28 @@ describe("the credit notes and the cancelled invoice of an order", () => {
     const failed = (failedAgo: number) => ({
       attempts: [converted({ follow_up_failed_at: ago(failedAgo) })],
     })
-    expect(owes({ refunds }, failed(HOUR - 1))).toBe(false)
-    expect(owes({ refunds }, failed(HOUR))).toBe(true)
+    expect(owes({ refunds }, failed(RUN_BEFORE))).toBe(false)
+    expect(owes({ refunds }, failed(HOUR_ON))).toBe(true)
     expect(owes({ refunds }, { attempts: [converted({ order_id: "order_2" })] })).toBe(false)
-    const unpaid = placed(9 * DAY, { payment_collections: [] })
-    expect(owes({ refunds }, { orders: [unpaid] })).toBe(false)
+    const noPayment = placed(9 * DAY, { payment_collections: [] })
+    expect(owes({ refunds }, { orders: [noPayment] })).toBe(false)
   })
 })
 
 describe("a half-made order", () => {
-  const unpaid = (age: number, changes: Partial<FollowUpOrder> = {}) =>
+  const noPayment = (age: number, changes: Partial<FollowUpOrder> = {}) =>
     rows(placed(age, { payment_collections: [{ payments: [] }], ...changes }))
   const copy = (age: number, order_id: string | null = "order_2") =>
     rows(placed(age), { attempts: [converted({ order_id })] })
 
   it("is one with no payment recorded, from 10 minutes after it was placed, for 3 days", () => {
-    expect(halfMade(unpaid(10 * MINUTE - 1))).toEqual([])
-    expect(halfMade(unpaid(10 * MINUTE))).toEqual([["order_1", "no_payment"]])
-    expect(halfMade(unpaid(HOUR, { payment_collections: [] }))).toEqual([["order_1", "no_payment"]])
-    expect(halfMade(unpaid(3 * DAY))).toEqual([["order_1", "no_payment"]])
-    expect(halfMade(unpaid(3 * DAY + 1))).toEqual([])
+    expect(halfMade(noPayment(10 * MINUTE - 1))).toEqual([])
+    expect(halfMade(noPayment(10 * MINUTE))).toEqual([["order_1", "no_payment"]])
+    expect(halfMade(noPayment(HOUR, { payment_collections: [] }))).toEqual([
+      ["order_1", "no_payment"],
+    ])
+    expect(halfMade(noPayment(3 * DAY))).toEqual([["order_1", "no_payment"]])
+    expect(halfMade(noPayment(3 * DAY + 1))).toEqual([])
     expect(halfMade(rows(placed(HOUR)))).toEqual([])
   })
 
@@ -414,7 +481,7 @@ describe("a half-made order", () => {
     expect(halfMade(copy(HOUR, null))).toEqual([["order_1", "leftover_copy"]])
     expect(halfMade(rows(placed(HOUR), { attempts: [] }))).toEqual([["order_1", "leftover_copy"]])
     const attempts = [converted({ order_id: "order_2" })]
-    expect(halfMade({ ...unpaid(HOUR), attempts })).toEqual([["order_1", "leftover_copy"]])
+    expect(halfMade({ ...noPayment(HOUR), attempts })).toEqual([["order_1", "leftover_copy"]])
   })
 
   it("names the order its attempt names, when that is another", () => {
@@ -422,13 +489,13 @@ describe("a half-made order", () => {
       followUpsOwed(given, now).map(({ half_made }) => half_made?.attempt_order)
     expect(named(copy(HOUR))).toEqual(["order_2"])
     expect(named(copy(HOUR, null))).toEqual([null])
-    expect(named(unpaid(HOUR))).toEqual(["order_1"])
+    expect(named(noPayment(HOUR))).toEqual(["order_1"])
   })
 
   it("is never one that the operator made in Admin, or has cancelled", () => {
-    expect(halfMade(unpaid(HOUR, { metadata: null }))).toEqual([])
+    expect(halfMade(noPayment(HOUR, { metadata: null }))).toEqual([])
     const cancelled = { status: "canceled", canceled_at: ago(MINUTE) }
-    expect(halfMade(unpaid(HOUR, cancelled))).toEqual([])
+    expect(halfMade(noPayment(HOUR, cancelled))).toEqual([])
     const attempts = [converted({ order_id: "order_2" })]
     expect(halfMade(rows(placed(HOUR, cancelled), { attempts }))).toEqual([])
   })
@@ -436,8 +503,8 @@ describe("a half-made order", () => {
   it("is reported once an hour", () => {
     const reported = (age: number, reportedAgo: number, order_id = "order_1") =>
       halfMade({ ...copy(age), reports: [{ order_id, at: ago(reportedAgo) }] })
-    expect(reported(5 * HOUR, HOUR - 1)).toEqual([])
-    expect(reported(5 * HOUR, HOUR)).toEqual([["order_1", "leftover_copy"]])
+    expect(reported(5 * HOUR, RUN_BEFORE)).toEqual([])
+    expect(reported(5 * HOUR, HOUR_ON)).toEqual([["order_1", "leftover_copy"]])
     // Another order's report says nothing of this one.
     expect(reported(5 * HOUR, MINUTE, "order_2")).toEqual([["order_1", "leftover_copy"]])
   })

@@ -248,11 +248,17 @@ export async function readOrderRecord(
     id: order.id,
     view: viewOf(order, invoice, shipments),
     no_notification: order.no_notification === true,
-    account:
-      customer?.has_account && customer.email
-        ? { email: customer.email, first_name: customer.first_name ?? "" }
-        : null,
+    account: hasAccount(customer)
+      ? { email: customer.email, first_name: customer.first_name ?? "" }
+      : null,
   }
+}
+
+/** Whether an email can go to a customer: an account's, never a guest's record. */
+export function hasAccount<
+  Customer extends Readonly<{ email?: string | null; has_account?: boolean | null }>,
+>(customer: Customer | null | undefined): customer is Customer & { email: string } {
+  return Boolean(customer?.has_account && customer.email)
 }
 
 /**
@@ -425,7 +431,7 @@ type PaymentRow = Readonly<{
 }>
 
 /** An order's payments as Query reads them, whatever fields of each it asked for. */
-type PaymentCollections<Payment> = Readonly<{
+export type PaymentCollections<Payment> = Readonly<{
   payment_collections?: readonly ({ payments?: readonly (Payment | null)[] | null } | null)[] | null
 }>
 

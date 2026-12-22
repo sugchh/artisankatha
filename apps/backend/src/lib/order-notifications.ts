@@ -34,7 +34,10 @@ import type { Run } from "./tries"
 // cancel raises no refund event of its own, and a cancelled order's refunds are the cancelled
 // email's to tell.
 //
-// The follow-up job calls the same functions for the one email it found owed (ADR 0168).
+// The follow-up job calls the same functions for the one email it found owed (ADR 0168). Its rule
+// leaves out an order that a function here would send nothing for (follow-ups.ts), so a check that
+// changes here changes there too: the job would otherwise ask for that email at every run, and log a
+// warning each time.
 
 /** What a run of a function here may ask for: an event asks for every email, the job for one. */
 export type EmailRun = Run &
@@ -58,7 +61,7 @@ export async function notifyOrderPlaced(
   const wanted = (["order-confirmed", "owner-new-order"] as const).filter(
     (email) => !run?.only || run.only === emailKey(email, orderId)
   )
-  const names = () => ({ template: wanted.join(), resource })
+  const names = { template: wanted.join(), resource }
 
   type PlacedEmail = TransactionalEmail<"order-confirmed"> | TransactionalEmail<"owner-new-order">
   const emails = await composeEmail(container, run, names, async (): Promise<PlacedEmail[]> => {
@@ -129,15 +132,14 @@ export async function notifyOrderShipped(
   const { storefrontUrl } = config
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const resource = { type: "fulfillment", id: fulfillmentId }
-  let orderId = run?.orderId
-  const names = () => ({ template: "order-shipped", resource, orderId })
+  const names = { template: "order-shipped", resource, orderId: run?.orderId }
 
   type ShippedEmail = TransactionalEmail<"order-shipped">
   const email = await composeEmail(
     container,
     run,
     names,
-    async (): Promise<ShippedEmail | null> => {
+    async (foundOrder): Promise<ShippedEmail | null> => {
       const { data: fulfilments } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
         entity: "fulfillment",
         fields: ["id", "order.id", "labels.tracking_number", "labels.tracking_url"],
@@ -145,7 +147,8 @@ export async function notifyOrderShipped(
       })
       const fulfilment = fulfilments[0]
       const label = fulfilment?.labels?.[0]
-      orderId = fulfilment?.order?.id
+      const orderId = fulfilment?.order?.id
+      if (orderId) foundOrder(orderId)
       const order = orderId ? await readOrderRecord(container, orderId) : null
       if (!order || !label?.tracking_number || !label.tracking_url) {
         logger.warn(
@@ -189,7 +192,7 @@ export async function notifyOrderCancelled(
   const { storefrontUrl } = config
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const resource = { type: "order", id: orderId }
-  const names = () => ({ template: "order-cancelled", resource })
+  const names = { template: "order-cancelled", resource }
 
   type CancelledEmail = TransactionalEmail<"order-cancelled">
   const email = await composeEmail(
@@ -251,62 +254,67 @@ export async function notifyRefunds(
   if (config.phase !== "run") throw new Error("no storefront URL in the build phase")
   const { storefrontUrl } = config
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
-  let orderId = run?.orderId
   // The refunds aren't known before the payment is read, so the payment names a failure to read it.
   const resource = { type: "payment", id: paymentId }
-  const names = () => ({ template: "refund-initiated", resource, orderId })
+  const names = { template: "refund-initiated", resource, orderId: run?.orderId }
 
   type RefundEmail = TransactionalEmail<"refund-initiated">
-  const emails = await composeEmail(container, run, names, async (): Promise<RefundEmail[]> => {
-    const { data: payments } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
-      entity: "payment",
-      fields: [
-        "refunds.id",
-        "refunds.amount",
-        "refunds.note",
-        "refunds.status",
-        "payment_collection.order.id",
-      ],
-      filters: { id: paymentId },
-    })
-    const payment = payments[0] as RefundedPayment | undefined
-    orderId = payment?.payment_collection?.order?.id
-    const order = orderId ? await readOrderRecord(container, orderId) : null
-    if (!payment || !order) {
-      logger.warn(`refund email skipped: no order for the payment payment_id=${paymentId}`)
-      return []
+  const emails = await composeEmail(
+    container,
+    run,
+    names,
+    async (foundOrder): Promise<RefundEmail[]> => {
+      const { data: payments } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+        entity: "payment",
+        fields: [
+          "refunds.id",
+          "refunds.amount",
+          "refunds.note",
+          "refunds.status",
+          "payment_collection.order.id",
+        ],
+        filters: { id: paymentId },
+      })
+      const payment = payments[0] as RefundedPayment | undefined
+      const orderId = payment?.payment_collection?.order?.id
+      if (orderId) foundOrder(orderId)
+      const order = orderId ? await readOrderRecord(container, orderId) : null
+      if (!payment || !order) {
+        logger.warn(`refund email skipped: no order for the payment payment_id=${paymentId}`)
+        return []
+      }
+      if (order.no_notification || order.view.stage === "cancelled") return []
+      if (!order.account) {
+        logger.warn(
+          `refund email skipped: no account on the order order_id=${order.id} payment_id=${paymentId}`
+        )
+        return []
+      }
+      const { account, view } = order
+      return (payment.refunds ?? []).flatMap((refund) => {
+        if (refund?.status !== RefundStatus.SUCCEEDED) return []
+        const idempotencyKey = emailKey("refund-initiated", refund.id)
+        if (run?.only && run.only !== idempotencyKey) return []
+        return [
+          {
+            template: "refund-initiated",
+            to: account.email,
+            data: {
+              display_id: view.display_id,
+              first_name: account.first_name,
+              amount_paise: toPaise(Number(refund.amount)),
+              payment_method: view.payment_method,
+              utr: view.payment_method === "cod" ? refund.note?.trim() || null : null,
+              order_url: orderLinkUrl(storefrontUrl, order.id),
+            },
+            idempotencyKey,
+            resource: { type: "refund", id: refund.id },
+            orderId: order.id,
+          } as const,
+        ]
+      })
     }
-    if (order.no_notification || order.view.stage === "cancelled") return []
-    if (!order.account) {
-      logger.warn(
-        `refund email skipped: no account on the order order_id=${order.id} payment_id=${paymentId}`
-      )
-      return []
-    }
-    const { account, view } = order
-    return (payment.refunds ?? []).flatMap((refund) => {
-      if (refund?.status !== RefundStatus.SUCCEEDED) return []
-      const idempotencyKey = emailKey("refund-initiated", refund.id)
-      if (run?.only && run.only !== idempotencyKey) return []
-      return [
-        {
-          template: "refund-initiated",
-          to: account.email,
-          data: {
-            display_id: view.display_id,
-            first_name: account.first_name,
-            amount_paise: toPaise(Number(refund.amount)),
-            payment_method: view.payment_method,
-            utr: view.payment_method === "cod" ? refund.note?.trim() || null : null,
-            order_url: orderLinkUrl(storefrontUrl, order.id),
-          },
-          idempotencyKey,
-          resource: { type: "refund", id: refund.id },
-          orderId: order.id,
-        } as const,
-      ]
-    })
-  })
+  )
   for (const email of emails) await sendTransactionalEmail(container, email, run)
 }
 
