@@ -48,9 +48,16 @@ const rows = (order: FollowUpOrder, changes: Partial<FollowUpRows> = {}): Follow
   attempts: [converted()],
   carts: [],
   emails: [],
+  reports: [],
   alerts: true,
   ...changes,
 })
+
+/** The half-made orders to report now, each with which of the two it is. */
+const halfMade = (given: FollowUpRows) =>
+  followUpsOwed(given, now).flatMap(({ order_id, half_made }) =>
+    half_made ? [[order_id, half_made.kind]] : []
+  )
 
 /** The keys of the emails that are owed now. */
 const owed = (given: FollowUpRows) =>
@@ -198,6 +205,147 @@ describe("what an order is still owed", () => {
   })
 })
 
+describe("the cash of a delivered order", () => {
+  type Payment = Readonly<Record<string, unknown>>
+  const parcel = (delivered_at: Date | null, id = "ful_1") => ({ id, delivered_at })
+  const cash = (changes: Payment = {}) => ({
+    id: "pay_1",
+    provider_id: "pp_cod_cod",
+    captured_at: null,
+    canceled_at: null,
+    ...changes,
+  })
+  /** An order placed 9 days ago whose parcel was delivered this long ago: the fulfilment it owes. */
+  const owes = (
+    age: number,
+    {
+      payment = cash(),
+      order = {},
+      given = {},
+    }: { payment?: Payment; order?: object; given?: object } = {}
+  ) =>
+    followUpsOwed(
+      rows(
+        placed(9 * DAY, {
+          fulfillments: [parcel(ago(age))],
+          payment_collections: [{ payments: [payment as { id: string }] }],
+          transactions: [],
+          ...order,
+        }),
+        given
+      ),
+      now
+    ).map(({ cash }) => cash)
+
+  it("is owed from 3 hours after the delivery, once the event's own tries are over, for 3 days", () => {
+    expect(owes(3 * HOUR - 1)).toEqual([])
+    expect(owes(3 * HOUR)).toEqual(["ful_1"])
+    expect(owes(3 * DAY)).toEqual(["ful_1"])
+    expect(owes(3 * DAY + 1)).toEqual([])
+    expect(owes(DAY, { order: { fulfillments: [parcel(null)] } })).toEqual([])
+    // A second parcel, delivered later, looks 3 days back from its own day.
+    const both = [parcel(ago(4 * DAY)), parcel(ago(DAY), "ful_2")]
+    expect(owes(DAY, { order: { fulfillments: both } })).toEqual(["ful_2"])
+  })
+
+  it("is recorded only once the payment is captured and the order's transaction says so", () => {
+    const captured = cash({ captured_at: ago(DAY) })
+    const transactions = [{ reference: "capture" }]
+    expect(owes(DAY, { payment: captured, order: { transactions } })).toEqual([])
+    // The first try stopped between the two.
+    expect(owes(DAY, { payment: captured })).toEqual(["ful_1"])
+    const refund = [{ reference: "refund" }]
+    expect(owes(DAY, { payment: captured, order: { transactions: refund } })).toEqual(["ful_1"])
+  })
+
+  it("is none for a payment online, or one that was cancelled with the order's return", () => {
+    expect(owes(DAY, { payment: cash({ provider_id: "pp_razorpay_razorpay" }) })).toEqual([])
+    expect(owes(DAY, { payment: cash({ canceled_at: ago(HOUR) }) })).toEqual([])
+  })
+
+  it("is tried once an hour while it keeps failing", () => {
+    const failed = (failedAgo: number) => ({
+      given: { attempts: [converted({ follow_up_failed_at: ago(failedAgo) })] },
+    })
+    expect(owes(DAY, failed(HOUR - 1))).toEqual([])
+    expect(owes(DAY, failed(HOUR))).toEqual(["ful_1"])
+  })
+
+  it("is owed whether or not the order's emails are, and never by a half-made order", () => {
+    expect(owes(DAY, { order: { no_notification: true, customer: null } })).toEqual(["ful_1"])
+    expect(owes(DAY, { given: { attempts: [converted({ order_id: "order_2" })] } })).toEqual([])
+    expect(owes(DAY, { order: { metadata: null } })).toEqual([])
+  })
+})
+
+describe("a half-made order", () => {
+  const unpaid = (age: number, changes: Partial<FollowUpOrder> = {}) =>
+    rows(placed(age, { payment_collections: [{ payments: [] }], ...changes }))
+  const copy = (age: number, order_id: string | null = "order_2") =>
+    rows(placed(age), { attempts: [converted({ order_id })] })
+
+  it("is one with no payment recorded, from 10 minutes after it was placed, for 3 days", () => {
+    expect(halfMade(unpaid(10 * MINUTE - 1))).toEqual([])
+    expect(halfMade(unpaid(10 * MINUTE))).toEqual([["order_1", "no_payment"]])
+    expect(halfMade(unpaid(HOUR, { payment_collections: [] }))).toEqual([["order_1", "no_payment"]])
+    expect(halfMade(unpaid(3 * DAY))).toEqual([["order_1", "no_payment"]])
+    expect(halfMade(unpaid(3 * DAY + 1))).toEqual([])
+    expect(halfMade(rows(placed(HOUR)))).toEqual([])
+  })
+
+  it("is a leftover copy too, which its payment attempt doesn't name, with a payment or with none", () => {
+    expect(halfMade(copy(10 * MINUTE - 1))).toEqual([])
+    expect(halfMade(copy(10 * MINUTE))).toEqual([["order_1", "leftover_copy"]])
+    // The attempt became no order, or its row has gone.
+    expect(halfMade(copy(HOUR, null))).toEqual([["order_1", "leftover_copy"]])
+    expect(halfMade(rows(placed(HOUR), { attempts: [] }))).toEqual([["order_1", "leftover_copy"]])
+    const attempts = [converted({ order_id: "order_2" })]
+    expect(halfMade({ ...unpaid(HOUR), attempts })).toEqual([["order_1", "leftover_copy"]])
+  })
+
+  it("names the order its attempt names, when that is another", () => {
+    const named = (given: FollowUpRows) =>
+      followUpsOwed(given, now).map(({ half_made }) => half_made?.attempt_order)
+    expect(named(copy(HOUR))).toEqual(["order_2"])
+    expect(named(copy(HOUR, null))).toEqual([null])
+    expect(named(unpaid(HOUR))).toEqual(["order_1"])
+  })
+
+  it("is never one that the operator made in Admin, or has cancelled", () => {
+    expect(halfMade(unpaid(HOUR, { metadata: null }))).toEqual([])
+    const cancelled = { status: "canceled", canceled_at: ago(MINUTE) }
+    expect(halfMade(unpaid(HOUR, cancelled))).toEqual([])
+    const attempts = [converted({ order_id: "order_2" })]
+    expect(halfMade(rows(placed(HOUR, cancelled), { attempts }))).toEqual([])
+  })
+
+  it("is reported once an hour", () => {
+    const reported = (age: number, reportedAgo: number, order_id = "order_1") =>
+      halfMade({ ...copy(age), reports: [{ order_id, at: ago(reportedAgo) }] })
+    expect(reported(5 * HOUR, HOUR - 1)).toEqual([])
+    expect(reported(5 * HOUR, HOUR)).toEqual([["order_1", "leftover_copy"]])
+    // Another order's report says nothing of this one.
+    expect(reported(5 * HOUR, MINUTE, "order_2")).toEqual([["order_1", "leftover_copy"]])
+  })
+
+  it("holds back nothing of the order made after it, whose attempt it shares, and is not held back by it", () => {
+    const real = placed(HOUR, { id: "order_2" })
+    const attempts = [converted({ order_id: "order_2", follow_up_failed_at: ago(5 * MINUTE) })]
+    const both = { ...rows(placed(HOUR)), orders: [placed(HOUR), real], attempts }
+    // The order's emails failed 5 minutes ago and wait. The copy is reported all the same.
+    expect(owed(both)).toEqual([])
+    expect(halfMade(both)).toEqual([["order_1", "leftover_copy"]])
+    // The copy was reported 5 minutes ago and waits. The order's emails go all the same.
+    const later = {
+      ...both,
+      attempts: [converted({ order_id: "order_2" })],
+      reports: [{ order_id: "order_1", at: ago(5 * MINUTE) }],
+    }
+    expect(owed(later)).toEqual(["order-confirmed:order_2", "owner-order:order_2"])
+    expect(halfMade(later)).toEqual([])
+  })
+})
+
 describe("what a payment that couldn't become an order is still owed", () => {
   const attempt = (changes: Partial<FollowUpAttempt> = {}): FollowUpAttempt => ({
     id: "pa_1",
@@ -215,6 +363,7 @@ describe("what a payment that couldn't become an order is still owed", () => {
       attempts: [attempt(changes)],
       carts: [holder],
       emails: [],
+      reports: [],
       alerts: true,
       ...given,
     })

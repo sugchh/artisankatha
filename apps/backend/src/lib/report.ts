@@ -24,6 +24,7 @@ type FailureLabel =
   | "cod_capture_failed"
   | "email_not_sent"
   | "follow_ups_failed"
+  | "half_made_order"
 
 /** The ids of the records a failure is about, by name. A missing one reads `none`. */
 type FailureIds = Readonly<Record<string, string | null | undefined>>

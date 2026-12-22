@@ -2,6 +2,7 @@ import { readOrderMeta } from "@artisankatha/shared"
 import { RefundStatus } from "@medusajs/framework/utils"
 
 import type { PaymentAttemptRow } from "../modules/checkout/attempt"
+import { cashNotRecorded, type CashOrder } from "./cash-owed"
 import { emailKey, type FollowUpEmail } from "./email-keys"
 import { paymentRows } from "./order-view"
 import type { EmailRow } from "./send-email"
@@ -42,35 +43,36 @@ type Instant = Date | string
 type Rows<Row> = readonly (Row | null)[] | null
 type Customer = Readonly<{ email?: string | null; has_account?: boolean | null }> | null
 
-/** An order as the rule reads it. */
-export type FollowUpOrder = Readonly<{
+/** A payment as the rule reads it. */
+type FollowUpPayment = Readonly<{
   id: string
-  status: string
-  created_at: Instant
+  provider_id?: string | null
+  captured_at?: Instant | null
   canceled_at?: Instant | null
-  metadata?: Record<string, unknown> | null
-  no_notification?: boolean | null
-  customer?: Customer
-  payment_collections?: Rows<
-    Readonly<{
-      payments?: Rows<
-        Readonly<{
-          id: string
-          refunds?: Rows<Readonly<{ id: string; status: string; created_at: Instant }>>
-        }>
-      >
-    }>
-  >
-  fulfillments?: Rows<
-    Readonly<{
-      id: string
-      shipped_at?: Instant | null
-      /** The operator who marked it as shipped in Admin. A courier's scan leaves it empty. */
-      marked_shipped_by?: string | null
-      labels?: Rows<Readonly<{ tracking_number?: string | null; tracking_url?: string | null }>>
-    }>
-  >
+  refunds?: Rows<Readonly<{ id: string; status: string; created_at: Instant }>>
 }>
+
+/** An order as the rule reads it. */
+export type FollowUpOrder = CashOrder<FollowUpPayment> &
+  Readonly<{
+    id: string
+    status: string
+    created_at: Instant
+    canceled_at?: Instant | null
+    metadata?: Record<string, unknown> | null
+    no_notification?: boolean | null
+    customer?: Customer
+    fulfillments?: Rows<
+      Readonly<{
+        id: string
+        shipped_at?: Instant | null
+        delivered_at?: Instant | null
+        /** The operator who marked it as shipped in Admin. A courier's scan leaves it empty. */
+        marked_shipped_by?: string | null
+        labels?: Rows<Readonly<{ tracking_number?: string | null; tracking_url?: string | null }>>
+      }>
+    >
+  }>
 
 /** A payment attempt as the rule reads it. */
 export type FollowUpAttempt = Pick<
@@ -87,6 +89,8 @@ export type FollowUpRows = Readonly<{
   carts: readonly Readonly<{ id: string; customer?: Customer }>[]
   /** Medusa's rows for these emails (`emailKeysOf`). */
   emails: readonly EmailRow[]
+  /** When the job last reported each half-made order (`halfMadeIn`). */
+  reports: readonly HalfMadeReport[]
   /** Whether the store has an inbox for the operator's alert. */
   alerts: boolean
 }>
@@ -99,20 +103,43 @@ export type OwedEmail = Readonly<{
   of: string
 }>
 
+/** What is read before the rest, which it says to read. */
+type ReadFirst = Omit<FollowUpRows, "emails" | "reports">
+
+/**
+ * An order the backend was making when it died (`CONTEXT.md`), and the order its payment attempt
+ * names: itself, the one made after it, or none.
+ */
+export type HalfMade = Readonly<{
+  kind: "no_payment" | "leftover_copy"
+  attempt_order: string | null
+}>
+
+/** The job's last report of a half-made order. */
+export type HalfMadeReport = Readonly<{ order_id: string; at: Date }>
+
 /** What is owed for one order, or for one payment that couldn't become one. */
 export type Owed = Readonly<{
-  /** The attempt that names the order, whose row keeps when the job last failed at these. */
+  /** The attempt the order names. When it names the order too, its row keeps the job's last failure. */
   attempt_id: string
   order_id: string | null
   emails: readonly OwedEmail[]
+  /** The delivered fulfilment whose cash isn't recorded as paid. */
+  cash: string | null
+  /** What to tell the operator of a half-made order, which is owed nothing else. */
+  half_made: HalfMade | null
 }>
 
 /** An email that something owes, sent or not, and when that happened. */
 type Expected = OwedEmail & Readonly<{ since: Instant }>
 type ExpectedOf = Readonly<{
-  attempt: FollowUpAttempt
+  attempt_id: string
   order_id: string | null
+  /** When the job last failed at something of it. */
+  failed_at: Instant | null
   emails: readonly Expected[]
+  cash: Readonly<{ fulfilment: string; since: Instant }> | null
+  half_made: (HalfMade & Readonly<{ since: Instant }>) | null
 }>
 
 const time = (at: Instant) => new Date(at).getTime()
@@ -120,72 +147,110 @@ const time = (at: Instant) => new Date(at).getTime()
 /** What is owed now: an entry for each order, or refunded payment, that is owed something. */
 export function followUpsOwed(rows: FollowUpRows, now: Date): Owed[] {
   const statuses = new Map(rows.emails.map((row) => [row.idempotency_key, row.status]))
-  return expectedBy(rows, now).flatMap(({ attempt, order_id, emails }) => {
-    const owed = emails.filter(({ key, since }) =>
-      due(since, statuses.get(key), attempt.follow_up_failed_at, now)
-    )
-    if (owed.length === 0) return []
+  const reported = new Map(rows.reports.map(({ order_id, at }) => [order_id, at]))
+  return expectedBy(rows, now).flatMap((one) => {
+    const { attempt_id, order_id, failed_at, emails, cash, half_made } = one
+    const owed = emails.filter(({ key, since }) => {
+      const status = statuses.get(key)
+      const late = status === "failure" ? FAILED_LATE_MS : LATE_MS
+      return status !== "success" && due(since, late, failed_at, now)
+    })
+    const unpaid = cash && due(cash.since, FAILED_LATE_MS, failed_at, now) ? cash.fulfilment : null
+    // A report of its own paces it: its attempt may name another order, whose emails wait for theirs.
+    const lastReport = order_id ? reported.get(order_id) : undefined
+    const report = half_made && due(half_made.since, LATE_MS, lastReport, now) ? half_made : null
+    if (owed.length === 0 && !unpaid && !report) return []
     return [
       {
-        attempt_id: attempt.id,
+        attempt_id,
         order_id,
         emails: owed.map(({ email, key, of }) => ({ email, key, of })),
+        cash: unpaid,
+        half_made: report && { kind: report.kind, attempt_order: report.attempt_order },
       },
     ]
   })
 }
 
 /** The keys of the emails whose rows the rule needs, before it can say which are owed. */
-export function emailKeysOf(rows: Omit<FollowUpRows, "emails">, now: Date): string[] {
+export function emailKeysOf(rows: ReadFirst, now: Date): string[] {
   return expectedBy(rows, now).flatMap(({ emails }) => emails.map(({ key }) => key))
 }
 
-/** Whether it is time to send an email: it hasn't gone, it is late, and the job may try it again. */
-function due(
-  since: Instant,
-  status: EmailRow["status"] | undefined,
-  failedAt: Instant | null,
-  now: Date
-): boolean {
-  if (status === "success") return false
-  const from = time(since) + (status === "failure" ? FAILED_LATE_MS : LATE_MS)
-  if (now.getTime() < from) return false
-  // A failure from before this email was due was another email's, or its own first try.
-  if (!failedAt || time(failedAt) < from) return true
-  return now.getTime() - time(failedAt) >= TRY_AGAIN_MS
+/** The half-made orders whose last reports the rule needs, before it can say which are due. */
+export function halfMadeIn(rows: ReadFirst, now: Date): string[] {
+  return expectedBy(rows, now).flatMap(({ order_id, half_made }) =>
+    order_id && half_made ? [order_id] : []
+  )
 }
 
-/** Every email of the last 3 days that is late by now, sent or not. */
-function expectedBy(
-  { orders, attempts, carts, alerts }: Omit<FollowUpRows, "emails">,
-  now: Date
-): ExpectedOf[] {
+/** Whether it is time: the thing is this late by now, and an hour has passed since its last try. */
+function due(since: Instant, late: number, triedAt: Instant | null | undefined, now: Date) {
+  const from = time(since) + late
+  if (now.getTime() < from) return false
+  // A try from before this was due was another thing's, or its own first.
+  if (!triedAt || time(triedAt) < from) return true
+  return now.getTime() - time(triedAt) >= TRY_AGAIN_MS
+}
+
+/** Every email of the last 3 days that is late by now, sent or not, and every half-made order. */
+function expectedBy({ orders, attempts, carts, alerts }: ReadFirst, now: Date): ExpectedOf[] {
+  const late = ({ since }: Readonly<{ since: Instant }>) => {
+    const age = now.getTime() - time(since)
+    return age >= LATE_MS && age <= LOOK_BACK_MS
+  }
   const byOrder = orders.flatMap((order): ExpectedOf[] => {
-    const attemptId = readOrderMeta(order.metadata)?.attempt_id
-    const attempt = attempts.find(({ id, order_id }) => id === attemptId && order_id === order.id)
-    if (!attempt) return []
-    return [{ attempt, order_id: order.id, emails: emailsOfOrder(order, alerts) }]
+    const attempt_id = readOrderMeta(order.metadata)?.attempt_id
+    if (!attempt_id) return []
+    const attempt = attempts.find(({ id }) => id === attempt_id)
+    const half = halfMade(order, attempt)
+    return [
+      {
+        attempt_id,
+        order_id: order.id,
+        failed_at: attempt?.follow_up_failed_at ?? null,
+        emails: half ? [] : emailsOfOrder(order, alerts).filter(late),
+        cash: half ? null : (cashOfOrder(order).find(late) ?? null),
+        half_made: half && order.status !== "canceled" && late(half) ? half : null,
+      },
+    ]
   })
   const byRefund = attempts.map((attempt): ExpectedOf => {
     const cart = carts.find(({ id }) => id === attempt.cart_id)
     return {
-      attempt,
+      attempt_id: attempt.id,
       order_id: null,
-      emails: hasAccount(cart?.customer) ? refundEmail(attempt) : [],
+      failed_at: attempt.follow_up_failed_at,
+      emails: hasAccount(cart?.customer) ? refundEmail(attempt).filter(late) : [],
+      cash: null,
+      half_made: null,
     }
   })
-  const late = ({ since }: Expected) => {
-    const age = now.getTime() - time(since)
-    return age >= LATE_MS && age <= LOOK_BACK_MS
-  }
-  return [...byOrder, ...byRefund].map((one) => ({ ...one, emails: one.emails.filter(late) }))
+  return [...byOrder, ...byRefund]
+}
+
+/** Which of the two half-made orders this is, or null for a whole one. */
+function halfMade(
+  order: FollowUpOrder,
+  attempt: FollowUpAttempt | undefined
+): (HalfMade & Readonly<{ since: Instant }>) | null {
+  const made = { attempt_order: attempt?.order_id ?? null, since: order.created_at }
+  if (attempt?.order_id !== order.id) return { kind: "leftover_copy", ...made }
+  return paymentRows(order).length === 0 ? { kind: "no_payment", ...made } : null
+}
+
+/** The delivered parcels of an order whose cash it doesn't record as paid. Recording one does all. */
+function cashOfOrder(order: FollowUpOrder): Readonly<{ fulfilment: string; since: Instant }>[] {
+  if (cashNotRecorded(order).length === 0) return []
+  return (order.fulfillments ?? []).flatMap((parcel) =>
+    parcel?.delivered_at ? [{ fulfilment: parcel.id, since: parcel.delivered_at }] : []
+  )
 }
 
 /** The emails that an order's own rows owe, each once, however long ago. */
 function emailsOfOrder(order: FollowUpOrder, alerts: boolean): Expected[] {
-  // The emails say how the order was paid, so one with no payment yet waits for its repair.
+  if (order.no_notification) return []
   const payments = paymentRows(order)
-  if (order.no_notification || payments.length === 0) return []
 
   const ofOrder = (email: FollowUpEmail, since: Instant) => expected(email, order.id, since)
   const buyer = hasAccount(order.customer)

@@ -2,7 +2,7 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
 
-import { COD_PROVIDER_ID } from "../modules/cod"
+import { cashNotRecorded, type CashOrder } from "./cash-owed"
 import { reportFollowUp } from "./report"
 import type { Run } from "./tries"
 
@@ -16,10 +16,7 @@ type CodPayment = Readonly<{
 /** The order a fulfilment belongs to, with its payments and transactions, as Query reads the link. */
 type FulfilmentLink = Readonly<{
   order_id: string
-  order?: {
-    payment_collections?: ({ payments?: (CodPayment | null)[] | null } | null)[] | null
-    transactions?: ({ reference?: string | null } | null)[] | null
-  } | null
+  order?: CashOrder<CodPayment> | null
 }>
 
 // The courier collected the cash (ADR 0141): a delivered fulfilment captures its order's
@@ -43,10 +40,11 @@ export async function captureDeliveredCash(
   try {
     const link = await readFulfilmentLink(container, fulfilmentId)
     orderId = link?.order_id
-    if (owedInCash(link).length === 0) return
+    if (cashNotRecorded(link?.order ?? {}).length === 0) return
     await container.resolve(Modules.LOCKING).execute(`cod-capture:${orderId}`, async () => {
       // Read again: a run that held the lock may have recorded it.
-      for (const { id } of owedInCash(await readFulfilmentLink(container, fulfilmentId))) {
+      const again = await readFulfilmentLink(container, fulfilmentId)
+      for (const { id } of cashNotRecorded(again?.order ?? {})) {
         await capturePaymentWorkflow(container).run({ input: { payment_id: id } })
         logger.info(`cod captured on delivery order_id=${orderId} payment_id=${id}`)
       }
@@ -76,22 +74,4 @@ async function readFulfilmentLink(
   })
   // Typed by hand, so the code reads the same with or without Medusa's generated types.
   return data[0] as unknown as FulfilmentLink | undefined
-}
-
-/**
- * The order's cash payments that it doesn't record as paid. Medusa captures the payment first and
- * writes the order's transaction after, so a run that stopped in between leaves one captured with
- * no transaction: the capture workflow then adds the transaction alone.
- */
-function owedInCash(link: FulfilmentLink | undefined): CodPayment[] {
-  const recorded = link?.order?.transactions?.some((one) => one?.reference === "capture")
-  return (link?.order?.payment_collections ?? [])
-    .flatMap((collection) => collection?.payments ?? [])
-    .flatMap((payment) =>
-      payment?.provider_id === COD_PROVIDER_ID &&
-      !payment.canceled_at &&
-      !(payment.captured_at && recorded)
-        ? [payment]
-        : []
-    )
 }
