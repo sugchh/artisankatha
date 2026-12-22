@@ -1,3 +1,6 @@
+import { createServer, request as ask } from "node:http"
+import type { AddressInfo } from "node:net"
+
 import { expect, type Locator, type Page, type Request } from "@playwright/test"
 
 /** The page's loader (ADR 0159), which every page shows until it is ready. */
@@ -94,5 +97,39 @@ export async function holdPages(
   return async () => {
     release()
     await page.unroute("**/*")
+  }
+}
+
+/**
+ * The storefront on an address of its own, where a page's content comes 200 ms after its loader, as
+ * from a server that has yet to read it. Playwright answers a page whole or not at all, so this
+ * stands between the two. React hides what comes late and shows it up to 300 ms after the loader.
+ */
+export async function serveContentLate(storefront: string) {
+  const server = createServer((incoming, outgoing) => {
+    const headers = { ...incoming.headers, "accept-encoding": "identity" }
+    const asked = ask(new URL(incoming.url!, storefront), { method: incoming.method, headers })
+    asked.on("response", (answer) => {
+      outgoing.writeHead(answer.statusCode!, answer.headers)
+      if (incoming.headers["sec-fetch-dest"] !== "document") return void answer.pipe(outgoing)
+      const parts: Buffer[] = []
+      answer.on("data", (part: Buffer) => parts.push(part))
+      answer.on("end", () => {
+        const page = Buffer.concat(parts)
+        const content = page.indexOf('<div hidden id="S:')
+        outgoing.write(page.subarray(0, content))
+        setTimeout(() => outgoing.end(page.subarray(content)), 200)
+      })
+    })
+    asked.on("error", () => outgoing.destroy())
+    incoming.pipe(asked)
+  })
+  await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening))
+  return {
+    origin: `http://localhost:${(server.address() as AddressInfo).port}`,
+    close: () => {
+      server.closeAllConnections()
+      server.close()
+    },
   }
 }

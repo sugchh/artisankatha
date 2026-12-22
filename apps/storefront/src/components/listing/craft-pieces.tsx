@@ -1,5 +1,6 @@
 import type { CatalogSort, Craft, FacetKey, ListingState } from "@artisankatha/shared"
 
+import { LandOnPart } from "@/components/layout/land-on-part"
 import { CRUMBS, craftCrumb } from "@/components/layout/navigation"
 import { ListingForm, type WholeListing } from "@/components/listing/listing-page"
 import { ScopeEmpty } from "@/components/listing/scope-empty"
@@ -77,6 +78,7 @@ export function CraftPieces({
           })}
         />
       )}
+      <LandOnPart />
     </section>
   )
 }

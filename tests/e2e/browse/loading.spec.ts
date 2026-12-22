@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test"
 
 import { expectPageHeading } from "./checks"
-import { expectLoader, loader, pressToLoader, watchPrefetches } from "../loader"
+import { expectLoader, loader, pressToLoader, serveContentLate, watchPrefetches } from "../loader"
 
 // The loader on every page (ADR 0159), the store's own cases. With JavaScript off a page stays on its
 // first draw for good, so a case reads the loader with nothing slowed down. A page held back on its
@@ -71,6 +71,23 @@ test("a press from far down a listing shows the loader on the screen, and Back r
   await expectPageHeading(page, "All pieces")
   await expect.poll(place).toBe(pressedAt)
 })
+
+// The browser looks for the part until the page has loaded, and the part can still be hidden then.
+for (const address of [
+  "/help#wheres-my-order",
+  "/policies/delivery-and-returns#returns",
+  "/crafts/kantha#pieces",
+]) {
+  test(`${address} opens at its part when the page comes after its loader`, async ({
+    page,
+    baseURL,
+  }) => {
+    const late = await serveContentLate(baseURL!)
+    await page.goto(late.origin + address)
+    await expect(page.locator(new URL(address, late.origin).hash)).toBeInViewport()
+    late.close()
+  })
+}
 
 test("a press before the first page is ready leaves none of that page under the loader", async ({
   page,
