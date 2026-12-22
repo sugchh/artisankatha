@@ -34,6 +34,7 @@ Each rule has a command, and a pull request fails when the command does.
 | No image on a page weighs over 120 KB              | `npm run test:lhci`              | the workflow, and the owner's Mac |
 | LCP and TBT within a quarter; photo pages slowed   | `npm run test:lhci`              | the workflow, and the owner's Mac |
 | Another site gets one request a page, the count's  | `npm run test:lhci`              | the workflow, and the owner's Mac |
+| The images build, and the edge keeps to its rules  | `npm run test:images`            | the workflow, and the owner's Mac |
 | Each job of the check ends within 25 minutes       | `timeout-minutes` of each ci job | the workflow                      |
 | `check` is red unless every job passed or skipped  | the `check` job (`ci.yml`)       | the workflow                      |
 | The jobs run every test once, each part balanced   | `npm test` in root, e2e and lhci | `npm run check`                   |
@@ -74,13 +75,16 @@ The owner chose the old repo's four: security, accessibility, speed and coverage
 
 ## Which pull requests run which jobs
 
-Every pull request runs the audit and `npm run check`. Before them, the Scope step reads its files with `main`'s copy of `scripts/ci-scope.mjs` (ADR 0129):
+Every pull request runs the audit and `npm run check`. Before them, the Scope step reads its files with `main`'s copy of `scripts/ci-scope.mjs` (ADRs 0129 and 0162):
 
-| A pull request whose every file is                                              | Skips                                                    |
-| ------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| docs: under `docs/`, or Markdown at the root, in `.claude/` or `.github/`       | the backend's tests, the browser tests, the speed budget |
-| docs, browser tests outside `tests/e2e/stack/`, fakes, `scripts/` or `.claude/` | the speed budget                                         |
-| anywhere else, in any mix                                                       | nothing                                                  |
+| A pull request whose every file is                                              | Skips                                                    | Image check                      |
+| ------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------- |
+| docs: under `docs/`, or Markdown at the root, in `.claude/` or `.github/`       | the backend's tests, the browser tests, the speed budget | skipped                          |
+| in `deploy/`, or an app's Dockerfile or its ignore file                         | the backend's tests, the browser tests, the speed budget | runs                             |
+| docs, browser tests outside `tests/e2e/stack/`, fakes, `scripts/` or `.claude/` | the speed budget                                         | skipped, but for the files below |
+| anywhere else                                                                   | nothing                                                  | runs                             |
+
+A mix skips only what each of its files would skip alone. The image check runs for four things in the third row's places, which it reads: the Caddy cases (`tests/e2e/caddy.spec.ts`), its own files (`tests/e2e/images/`), the browser tests' `package.json`, which both apps' Dockerfiles copy, and `scripts/check-image-tree.mjs`, which the backend's Dockerfile runs.
 
 ## Measured on 28 November 2026
 
@@ -90,7 +94,7 @@ Every pull request runs the audit and `npm run check`. Before them, the Scope st
 | Backend tests on Postgres   | 37                                                                                  | may not fall                |
 | Browser tests               | 7: three cases at two widths, and Admin's page                                      | may not fall                |
 | Test scripts of the hooks   | 5, with 82 cases on 21 December 2026, counted as the line under this table says     | may not fall                |
-| Cases that wait for a slice | 114 JavaScript cases on 21 December 2026, and no shell case, plus the 14 speed rows | back to 0 when round 4 ends |
+| Cases that wait for a slice | 102 JavaScript cases on 22 December 2026, and no shell case, plus the 14 speed rows | back to 0 when round 4 ends |
 | The check on GitHub         | 12 min 56 s with the speed budget (pull request 125)                                | stays under 20 min          |
 | `npm audit`                 | 87 on 12 December 2026: 86 moderate and one high under the exception below          | may not reach high          |
 | Install scripts             | 6 denied, none allowed                                                              | an ADR for each one allowed |

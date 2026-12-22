@@ -4,6 +4,10 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ## [Unreleased]
 
+### Changed
+
+- A pull request that breaks an image or a rule of the edge can't merge. When it changes a file that either could be made from, the check builds the three images a release builds, starts the store from them behind Caddy, and tries the edge's rules on it. `npm run test:images` does the same on the Mac: it needs port 8080 free, and removes all it made but Docker's build cache.
+
 ### Fixed
 
 - A slow first load no longer leaves the whole visit in Arial. The words wait for the store's own fonts, blank for about 3 seconds at most, and take them whenever they come.
