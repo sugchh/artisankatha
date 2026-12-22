@@ -13,7 +13,7 @@ Until now the whole header scrolled away with the page, so a shopper far down th
 - It slides over 200 ms, and under reduced motion it fades where it stands.
 - While a control in the row has the keyboard's focus, the row stays. A press of the mouse doesn't hold it.
 - The checkout's row always stays, under the hold bar while a hold runs. It is the way to Help and back to the bag.
-- The row is pinned only while it keeps the lines it is drawn with, on a screen at least 30em tall. Otherwise the header scrolls away with the page, as before. The widths it needs are the old store's, measured there.
+- The row is pinned only while it keeps the lines it is drawn with, on a screen at least 30em tall. Otherwise the header scrolls away with the page, as before. The widths it needs are the old store's, measured there, but for the checkout's row from 768 px: 39em, where the old store had 37.5em. On Linux each letter takes whole pixels, and there its words need 37.6em, so with the text at 128 % in a 768 px window the row broke onto two lines.
 - What stays in view beside a scrolling page (a piece's buy column, the bag's summary, a craft's words) stops 24 px under the row's place, and keeps that place while the row is out of view.
 
 ## How it is built

@@ -259,8 +259,9 @@
     /* The header's row is pinned while it keeps the lines it is drawn with and the screen is at least
        30em tall. Its height is then the one it is drawn at, and otherwise 0: the screen's width or
        height less what the row needs, times 99999, takes a shortfall to 0. The needs are the old
-       store's, measured with about an em to spare, and in em, so enlarged text raises them. The hold
-       bar and the row under it need 20.75em together below 768 px. */
+       store's, measured with about an em to spare, and in em, so enlarged text raises them. The
+       checkout's from 768 px is measured on Linux, where each letter takes whole pixels and its row
+       needs 37.6em. The hold bar and the row under it need 20.75em together below 768 px. */
     --header-row-needs: 17em;
     --header-row-drawn: calc(3.5em + 1px);
     --header-row-height: clamp(
@@ -280,7 +281,7 @@
       --header-row-drawn: calc(4.25em + 1px);
     }
     html:has([data-checkout]:not([style*="display: none"])) {
-      --header-row-needs: 37.5em;
+      --header-row-needs: 39em;
     }
   }
   @media (width >= 64rem) {

@@ -695,7 +695,7 @@ test("at the largest text size the gate pins it at, the row keeps the lines it i
     { path: "/shop", width: 768, needs: 31.5 },
     { path: "/shop", width: 1024, needs: 46 },
     { path: "/shop", width: 1440, needs: 49 },
-    { path: "/checkout", width: 768, needs: 37.5 },
+    { path: "/checkout", width: 768, needs: 39 },
     { path: "/checkout", width: 1024, needs: 41 },
     { path: "/checkout", width: 1440, needs: 44 },
   ]) {
