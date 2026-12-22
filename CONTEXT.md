@@ -407,3 +407,19 @@ _Avoid_: Dump, when the photographs are meant too
 **Restore**:
 Putting an opened dump in the place of the store's database (`deploy/backup/restore.sh`, ADR 0149). It takes away whatever the store got after the dump, so it is never a way to undo a deploy: that is going back.
 _Avoid_: Rollback, recovery
+
+**Change file**:
+What changed in the store's databases in a minute at most, as Postgres itself writes it down, encrypted like a dump and sent to both providers. Each stays 15 days (ADR 0166).
+_Avoid_: WAL file or segment in what the operator reads, log (that is the server's journal), incremental backup
+
+**Full copy**:
+Postgres's own files as they were at one moment of the night, encrypted and sent to both providers: where a rewind starts, before it replays the change files (ADR 0166).
+_Avoid_: Dump (one database in one file, which a restore takes), base backup, snapshot
+
+**Rewind**:
+Building a copy of the store's database as it was at a minute the operator names, within the last 14 days, beside the live one. It changes nothing in the live store (ADR 0166).
+_Avoid_: Restore, which puts a database in the live one's place; rollback; point-in-time recovery
+
+**Rewound copy**:
+The database a rewind builds on the server, which the operator can read and no backend runs on. It goes when the operator says so, and by itself after 24 hours (ADR 0166).
+_Avoid_: Backup, staging, test database
