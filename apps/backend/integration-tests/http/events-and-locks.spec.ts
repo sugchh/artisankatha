@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process"
+import { randomUUID } from "node:crypto"
 import { setTimeout as sleep } from "node:timers/promises"
 
 import { asValue } from "@medusajs/framework/awilix"
@@ -12,10 +13,12 @@ import {
   StepResponse,
   WorkflowResponse,
 } from "@medusajs/framework/workflows-sdk"
-import lockingRedis from "@medusajs/medusa/locking-redis"
+import { acquireLockStep, releaseLockStep } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
+import { runUnderLock } from "../../src/lib/locks"
 import { redisClient } from "../../src/lib/redis"
+import lockingProvider from "../../src/modules/locking"
 import { EVENTS_QUEUE, eventsHaveRun, tryAgainNow } from "../helpers/events"
 import { eventually } from "../helpers/ses"
 import { emptyWorkerRedis } from "../helpers/worker-redis"
@@ -79,7 +82,7 @@ function everySecond(name: string, job: () => Promise<void>): void {
   createWorkflow({ name, schedule: { interval: 1000 } }, () => new WorkflowResponse(step()))
 }
 
-/** The locks as another process takes them: Medusa's own provider on a connection of its own. */
+/** The locks as another process takes them: the store's own provider on a connection of its own. */
 async function otherProcessLocks(): Promise<{
   locks: Pick<ILockingModule, "execute">
   close: () => Promise<void>
@@ -87,11 +90,40 @@ async function otherProcessLocks(): Promise<{
   const container = createMedusaContainer()
   container.register({ logger: asValue(logger) })
   const options = { redisUrl: process.env.REDIS_URL }
-  for (const load of lockingRedis.loaders ?? [])
+  for (const load of lockingProvider.loaders ?? [])
     await load({ container, options, moduleOptions: {} })
-  const [Provider] = lockingRedis.services
+  const [Provider] = lockingProvider.services
   const provider = new Provider!(container.cradle, options)
   return { locks: provider, close: () => provider.shutdown() }
+}
+
+type Locks = Pick<ILockingModule, "execute">
+
+/** Names of keys that no other case uses, in the order of the alphabet. */
+const newKeys = <N extends number>(count: N) => {
+  const id = randomUUID()
+  return Array.from({ length: count }, (_, n) => `test:${id}:${n}`) as string[] & { length: N }
+}
+
+/** Takes the keys as another request holds them, and answers what gives them back. */
+async function heldElsewhere(locks: Locks, keys: string | string[]): Promise<() => Promise<void>> {
+  let open: () => void = () => {}
+  const gate = new Promise<void>((resolve) => {
+    open = resolve
+  })
+  let has: () => void = () => {}
+  const got = new Promise<void>((resolve) => {
+    has = resolve
+  })
+  const holding = locks.execute(keys, async () => {
+    has()
+    await gate
+  })
+  await Promise.race([got, holding])
+  return async () => {
+    open()
+    await holding
+  }
 }
 
 describe("a worker's Redis database", () => {
@@ -275,6 +307,176 @@ medusaIntegrationTestRunner({
           }
         } finally {
           await script.close()
+        }
+      })
+
+      it("keeps a run's lock for as long as its job lasts, and tells a second run that it is held", async () => {
+        const [key] = newKeys(1)
+        // The lock lasts 1 second unless it is renewed.
+        const run = (job: () => Promise<string>) =>
+          runUnderLock(container, key, { timeout: 1, expire: 1 }, job)
+        const first = run(async () => {
+          await sleep(3_500)
+          return "the first's answer"
+        })
+        await sleep(2_000)
+        expect(await run(async () => "the second's answer")).toEqual({ held: true })
+        expect(await first).toEqual({ held: false, answer: "the first's answer" })
+        expect(await run(async () => "the third's answer")).toEqual({
+          held: false,
+          answer: "the third's answer",
+        })
+      })
+    })
+
+    // Medusa's Redis provider asks for every key of a request at once and keeps those it got while
+    // it waits for the rest. The store's own takes them in turn (ADR 0166).
+    describe("a lock on several keys", () => {
+      let container: MedusaContainer
+      let locking: ILockingModule
+
+      beforeAll(() => {
+        container = getContainer()
+        locking = container.resolve(Modules.LOCKING)
+      })
+
+      it("goes to every request in the end, whichever of the same keys they name and in whatever order", async () => {
+        const [a, b, c] = newKeys(3)
+        const letGo = await heldElsewhere(locking, b)
+        let inside = 0
+        const alone = async () => {
+          inside += 1
+          expect(inside).toBe(1)
+          await sleep(20)
+          inside -= 1
+          return "done"
+        }
+        // The first has one key and waits for the other as that one comes free for the second.
+        const first = locking.execute([a, b], alone)
+        await sleep(800)
+        await letGo()
+        const second = locking.execute([c, b, a], alone)
+        expect(await Promise.allSettled([first, second])).toEqual([
+          { status: "fulfilled", value: "done" },
+          { status: "fulfilled", value: "done" },
+        ])
+      })
+
+      it("is waited for once, not once for each key, and a request that gives up keeps none", async () => {
+        const [a, b] = newKeys(2)
+        const letGoOfA = await heldElsewhere(locking, a)
+        const letGoOfB = await heldElsewhere(locking, b)
+        try {
+          const ran = jest.fn(async () => {})
+          const gaveUpAt = async (keys: string | string[]) => {
+            const asking = locking.execute(keys, ran, { timeout: 1 })
+            // The words that src/lib/locks.ts reads as "held", to the letter.
+            await expect(asking).rejects.toMatchObject({ message: "Timed-out acquiring lock." })
+            return performance.now()
+          }
+          const waits = Promise.all([gaveUpAt(b), gaveUpAt([a, b])])
+          await sleep(400)
+          await letGoOfA()
+          const [forOne, forBoth] = await waits
+          // It got the first key after 0.4 seconds: a wait of its own for the second ends that later.
+          expect(Math.abs(forBoth - forOne)).toBeLessThan(300)
+          expect(await locking.execute(a, async () => "free", { timeout: 2 })).toBe("free")
+          expect(ran).not.toHaveBeenCalled()
+        } finally {
+          await letGoOfA()
+          await letGoOfB()
+        }
+      })
+
+      it("keeps each key for as long as the request waits and its job runs, and tells the job when one is lost", async () => {
+        const [a, b] = newKeys(2)
+        const taken = async (key: string) =>
+          locking.execute(key, async () => false, { timeout: 1 }).catch(() => true)
+        const letGoOfB = await heldElsewhere(locking, b)
+        const seen: Record<string, unknown> = {}
+        // The keys last 1 second unless they are renewed.
+        const running = locking.execute(
+          [a, b],
+          async (signal) => {
+            await sleep(1_500)
+            seen.takenInTheJob = await Promise.all([taken(a), taken(b)])
+            seen.lostBefore = signal?.aborted
+            await redisClient().del(`medusa_lock:${a}`)
+            await eventually(async () => signal?.aborted === true, 2_000)
+          },
+          { expire: 1 }
+        )
+        const outcome = running.catch((error) => error)
+        await sleep(1_500)
+        seen.takenInTheWait = await taken(a)
+        await letGoOfB()
+        expect(await outcome).toMatchObject({
+          message: expect.stringContaining("Lost the lock for key(s)"),
+        })
+        expect(seen).toEqual({
+          takenInTheWait: true,
+          takenInTheJob: [true, true],
+          lostBefore: false,
+        })
+      })
+
+      it("taken by a workflow's step keeps none of the keys while one is busy, and has them all once it is free", async () => {
+        const [a, b] = newKeys(2)
+        const name = `test-takes-two-${randomUUID()}`
+        const has = createStep(`${name}-has`, async () => {
+          const busy = await Promise.all(
+            [a, b].map((key) =>
+              locking.acquire(key).then(
+                () => false,
+                () => true
+              )
+            )
+          )
+          return new StepResponse(busy)
+        })
+        const takesTwo = createWorkflow(name, () => {
+          acquireLockStep({ key: [b, a], timeout: 5, ttl: 60 })
+          const busy = has()
+          releaseLockStep({ key: [b, a] })
+          return new WorkflowResponse(busy)
+        })
+        const letGoOfB = await heldElsewhere(locking, b)
+        try {
+          const running = takesTwo(container).run()
+          await sleep(500)
+          expect(await locking.execute(a, async () => "free", { timeout: 2 })).toBe("free")
+          await letGoOfB()
+          expect((await running).result).toEqual([true, true])
+          expect(await locking.execute([a, b], async () => "free", { timeout: 1 })).toBe("free")
+        } finally {
+          await letGoOfB()
+          WorkflowManager.unregister(name)
+        }
+      })
+
+      it("leaves an owner the keys it had when it asks for more and one is busy, and gives them again when none is", async () => {
+        const [a, b, c] = newKeys(3)
+        const ownerId = `test-${randomUUID()}`
+        const taken = async (key: string) =>
+          locking.acquire(key).then(
+            () => false,
+            () => true
+          )
+        await locking.acquire(b, { ownerId, expire: 60 })
+        const letGoOfC = await heldElsewhere(locking, c)
+        try {
+          await expect(locking.acquire([a, b, c], { ownerId, expire: 60 })).rejects.toThrow(
+            `Failed to acquire lock for key "${c}"`
+          )
+          expect(await locking.release(a, { ownerId })).toBe(false)
+          expect(await taken(b)).toBe(true)
+          await letGoOfC()
+          await locking.acquire([a, b, c], { ownerId, expire: 60 })
+          expect(await Promise.all([a, b, c].map(taken))).toEqual([true, true, true])
+          expect(await locking.release([a, b, c])).toBe(false)
+          expect(await locking.release([a, b, c], { ownerId })).toBe(true)
+        } finally {
+          await letGoOfC()
         }
       })
     })
