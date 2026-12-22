@@ -20,13 +20,41 @@ export type SentEmail = Readonly<{
 // Shiprocket replaces globalThis.fetch and refuses any address it doesn't expect.
 const realFetch = globalThis.fetch
 
-/** Every message the fake SES took for an address. */
-export async function inbox(address: string): Promise<SentEmail[]> {
+/** Asks the fake SES on a path of its own, and answers its JSON. */
+async function askFake(path: string, init?: RequestInit): Promise<unknown> {
   const base = process.env.SES_API_BASE_URL
   if (!base) throw new Error("no fake SES: the HTTP tests' global setup starts it")
-  const response = await realFetch(`${base}/sent?to=${encodeURIComponent(address)}`)
+  const response = await realFetch(`${base}${path}`, init)
   if (!response.ok) throw new Error(`the fake SES answered ${response.status}`)
-  return ((await response.json()) as { messages: SentEmail[] }).messages
+  return response.json()
+}
+
+/** Every message the fake SES took for an address. */
+export async function inbox(address: string): Promise<SentEmail[]> {
+  const answer = await askFake(`/sent?to=${encodeURIComponent(address)}`)
+  return (answer as { messages: SentEmail[] }).messages
+}
+
+/** The emails to an address that the fake SES holds: each is under way until the hold ends. */
+export type Hold = Readonly<{
+  /** Waits until this many are under way at once. */
+  untilUnderWay: (count: number) => Promise<void>
+  /** How many are under way now. */
+  underWay: () => Promise<number>
+  /** Takes and answers the ones under way, and every later one at once. */
+  end: () => Promise<void>
+}>
+
+/** Has the fake SES hold its answer to each email to an address from now on. */
+export async function holdEmailsTo(address: string): Promise<Hold> {
+  const path = `/_fake/addresses/${encodeURIComponent(address)}`
+  const underWay = async () => ((await askFake(path)) as { held: number }).held
+  await askFake(`${path}/hold`, { method: "POST" })
+  return {
+    underWay,
+    untilUnderWay: (count) => eventually(async () => (await underWay()) === count),
+    end: async () => void (await askFake(`${path}/release`, { method: "POST" })),
+  }
 }
 
 /**

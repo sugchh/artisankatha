@@ -1,13 +1,15 @@
-import type { MedusaContainer } from "@medusajs/framework/types"
+import { setTimeout as sleep } from "node:timers/promises"
+
+import type { INotificationModuleService, MedusaContainer } from "@medusajs/framework/types"
 import { Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { BUSINESS, EMAIL_MARK_PATH, formatIndianMobile } from "@artisankatha/shared"
 
 import { config } from "../../src/config/env"
-import { sendTransactionalEmail } from "../../src/lib/send-email"
+import { isEmailUnderWay, sendTransactionalEmail } from "../../src/lib/send-email"
 import emailCheck from "../../src/scripts/email-check"
-import { inbox } from "../helpers/ses"
+import { holdEmailsTo, inbox } from "../helpers/ses"
 
 jest.setTimeout(180_000)
 
@@ -27,6 +29,12 @@ medusaIntegrationTestRunner({
       beforeAll(() => {
         container = getContainer()
       })
+
+      /** Medusa's Notification module, whose type leaves out its own way to update a row. */
+      const notifications = () =>
+        container.resolve(Modules.NOTIFICATION) as INotificationModuleService & {
+          updateNotifications: (row: { id: string; status: string }) => Promise<unknown>
+        }
 
       const send = (to: string, idempotencyKey: string) =>
         sendTransactionalEmail(container, {
@@ -104,6 +112,66 @@ medusaIntegrationTestRunner({
         expect(resent).toBeUndefined()
         expect(again).toBeUndefined()
         expect(await notifications.retrieveNotification(failed!.id)).toMatchObject({
+          to,
+          status: "success",
+          external_id: expect.stringMatching(/^fake-/),
+        })
+        expect(await inbox(to)).toHaveLength(1)
+      })
+
+      // The store's own cases from here to the email check (ADR 0164): each email goes under a lock on
+      // its key. Medusa alone sends a failed one twice when two runs reach it at once.
+      it("sends an email once when two runs reach it at once, the second after the first", async () => {
+        const to = `at-once-${run}@example.com`
+        const key = `email-check:at-once-${run}`
+        await expect(send(`${to}\r\nBcc: eve@example.com`, key)).rejects.toThrow("header_injection")
+
+        const hold = await holdEmailsTo(to)
+        const first = send(to, key)
+        await hold.untilUnderWay(1)
+        const second = send(to, key)
+        // Time for the second to reach SES as well, if nothing stopped it.
+        await sleep(500)
+        expect(await hold.underWay()).toBe(1)
+        await hold.end()
+        await Promise.all([first, second])
+
+        expect(await inbox(to)).toHaveLength(1)
+      })
+
+      it("leaves an email to the run that is still sending it 5 seconds on, and says so with no address", async () => {
+        const to = `under-way-${run}@example.com`
+        const key = `email-check:under-way-${run}`
+        const hold = await holdEmailsTo(to)
+        const first = send(to, key)
+        await hold.untilUnderWay(1)
+
+        const answer: unknown = await send(to, key).catch((error: unknown) => error)
+
+        expect(isEmailUnderWay(answer)).toBe(true)
+        expect((answer as Error).message).toBe(
+          `email under way in another run template=email-check email_check=check_${run}`
+        )
+        expect(await hold.underWay()).toBe(1)
+        await hold.end()
+        expect(await first).toMatchObject({ status: "success" })
+        expect(await inbox(to)).toHaveLength(1)
+      })
+
+      // A backend that dies between SES's answer and its own next write leaves the row so, and Medusa
+      // alone never sends it again. backend-killed.spec.ts kills a real one.
+      it("sends an email whose sender died again once on its own row, then sends nothing", async () => {
+        const to = `left-pending-${run}@example.com`
+        const key = `email-check:left-pending-${run}`
+        const injected = `${to}\r\nBcc: eve@example.com`
+        await expect(send(injected, key)).rejects.toThrow("header_injection")
+        const [left] = await notifications().listNotifications({ to: injected })
+        await notifications().updateNotifications({ id: left!.id, status: "pending" })
+
+        await send(to, key)
+        await send(to, key)
+
+        expect(await notifications().retrieveNotification(left!.id)).toMatchObject({
           to,
           status: "success",
           external_id: expect.stringMatching(/^fake-/),

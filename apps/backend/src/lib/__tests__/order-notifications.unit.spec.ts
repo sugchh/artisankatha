@@ -1,5 +1,5 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, MedusaError, Modules } from "@medusajs/framework/utils"
 import * as Sentry from "@sentry/node"
 
 import { config } from "../../config/env"
@@ -18,6 +18,7 @@ import {
   notifyOrderShipped,
   notifyRefunds,
 } from "../order-notifications"
+import { isEmailUnderWay } from "../send-email"
 
 // The store's own cases (ADR 0139, ADR 0143, ADR 0144): the two emails of a new order, the shipped
 // email of a fulfilment, the cancelled email of an order, the refund email of each refund of its
@@ -153,7 +154,8 @@ function paymentRow(refunds: readonly Refund[] = [REFUND]) {
 
 /**
  * A container with the order, its fulfilment and its payment, any of which may be gone (null), a
- * Notification module that may fail templates, and a Query that may fail to read an entity.
+ * Notification module that may fail templates, a Query that may fail to read an entity, and the
+ * emails, by their keys, that another run is sending. No email has a row yet.
  */
 function standIn({
   order = orderRow() as Record<string, unknown> | null,
@@ -161,6 +163,7 @@ function standIn({
   payment = paymentRow() as Record<string, unknown> | null,
   failing = [] as string[],
   unreadable = "",
+  underWay = [] as string[],
 } = {}) {
   const notifications: Record<string, unknown>[] = []
   const warnings: string[] = []
@@ -180,7 +183,14 @@ function standIn({
     },
     // No order here has an invoice.
     [INVOICING_MODULE]: { listTaxDocuments: async () => [] },
+    [Modules.LOCKING]: {
+      execute: async (lock: string, job: () => Promise<unknown>) => {
+        if (!underWay.some((key) => lock.endsWith(key))) return job()
+        throw new MedusaError(MedusaError.Types.CONFLICT, "Timed-out acquiring lock.")
+      },
+    },
     [Modules.NOTIFICATION]: {
+      listNotifications: async () => [],
       createNotifications: async (notification: Record<string, unknown>) => {
         if (failing.includes(String(notification.template))) {
           throw new Error(`send_failed template=${String(notification.template)}`)
@@ -325,6 +335,24 @@ describe("notifyOrderPlaced", () => {
     expect((failure as Error).message).toBe(
       `order emails failed order_id=${ORDER_ID}: send_failed template=order-confirmed; send_failed template=owner-new-order`
     )
+  })
+
+  // The store's own (ADR 0164).
+  it("says that its emails are under way only when another run sends all that didn't go", async () => {
+    const [confirmed, alerted] = [`order-confirmed:${ORDER_ID}`, `owner-order:${ORDER_ID}`]
+    for (const { onlyUnderWay, ...scene } of [
+      { underWay: [confirmed], onlyUnderWay: true },
+      { underWay: [confirmed, alerted], onlyUnderWay: true },
+      { underWay: [confirmed], failing: ["owner-new-order"], onlyUnderWay: false },
+      { failing: ["order-confirmed", "owner-new-order"], onlyUnderWay: false },
+    ]) {
+      const { container } = standIn(scene)
+
+      const answer = await notifyOrderPlaced(container, ORDER_ID).catch((error: unknown) => error)
+
+      expect(answer).toBeInstanceOf(Error)
+      expect(isEmailUnderWay(answer)).toBe(onlyUnderWay)
+    }
   })
 
   it("drops a photograph whose address isn't a web address, so the email still goes", async () => {
