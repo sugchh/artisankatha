@@ -5,6 +5,7 @@ import { config } from "../config/env"
 import { CHECKOUT_MODULE } from "../modules/checkout"
 import { holdLinesOf } from "../modules/checkout/holds"
 import type CheckoutModuleService from "../modules/checkout/service"
+import { emailKey } from "./email-keys"
 import { composeEmail, sendTransactionalEmail, type TransactionalEmail } from "./send-email"
 import type { Run } from "./tries"
 
@@ -58,7 +59,7 @@ export async function notifyLateRefund(
           reason: attempt.last_error === "attempt_superseded" ? "bag_changed" : "unavailable",
           bag_url: new URL("/bag", storefrontUrl).href,
         },
-        idempotencyKey: `payment-refunded-unavailable:${attemptId}`,
+        idempotencyKey: emailKey("payment-refunded-unavailable", attemptId),
         resource,
       }
     }

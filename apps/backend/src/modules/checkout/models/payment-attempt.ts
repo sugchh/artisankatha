@@ -10,9 +10,11 @@ import { model } from "@medusajs/framework/utils"
 // pay (ADR 0137). The hold is the row itself: `hold_lines` names the stock the attempt holds while
 // it is `active` or `settling` and `expires_at` is ahead, and every check of stock subtracts the
 // live rows of other carts. Medusa reserves stock only when the order is made. Money is whole
-// paise. The refund of a payment the store can't honour is four columns, one to one with the
-// attempt: settle writes the refund's receipt when it can't honour a payment, the refund step writes
-// Razorpay's answer, and the job that finishes late payments writes the time of its last visit.
+// paise. The refund of a payment the store can't honour is five columns, one to one with the
+// attempt: settle writes the refund's receipt when it can't honour a payment, and the refund step
+// writes Razorpay's answer and when it came. Each of the store's two jobs keeps a time of its own:
+// the one that finishes late payments its last visit, and the one that does an order's follow-ups
+// its last failure (ADR 0167).
 const PaymentAttempt = model
   .define(
     { name: "PaymentAttempt", tableName: "payment_attempt" },
@@ -43,6 +45,10 @@ const PaymentAttempt = model
       refund_id: model.text().nullable(),
       refund_status: model.enum([...REFUND_STATUSES]).nullable(),
       utr_or_arn: model.text().nullable(),
+      /** When Razorpay took the refund, or none for one from before the store kept it. */
+      refund_taken_at: model.dateTime().nullable(),
+      /** When the follow-up job last failed at an email of this attempt's order, or of its refund. */
+      follow_up_failed_at: model.dateTime().nullable(),
     }
   )
   .indexes([

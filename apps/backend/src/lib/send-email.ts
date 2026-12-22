@@ -92,9 +92,30 @@ export function isEmailUnderWay(error: unknown): boolean {
  */
 type NotificationRows = Omit<INotificationModuleService, "listNotifications"> &
   Readonly<{
-    listNotifications: (filters: { idempotency_key: string }) => Promise<NotificationDTO[]>
+    listNotifications: (
+      filters: { idempotency_key: string | string[] },
+      config?: { select: string[] }
+    ) => Promise<(NotificationDTO & EmailRow)[]>
     updateNotifications: (row: { id: string; status: "failure" }) => Promise<unknown>
   }>
+
+/** How an email went: Medusa's row for its key. */
+export type EmailRow = Readonly<{
+  idempotency_key: string
+  status: NotificationDTO["status"]
+}>
+
+/** How the emails of these keys went. One that nothing began to send has no row. */
+export async function readEmailRows(
+  container: MedusaContainer,
+  keys: string[]
+): Promise<EmailRow[]> {
+  const notifications = container.resolve(Modules.NOTIFICATION) as unknown as NotificationRows
+  return notifications.listNotifications(
+    { idempotency_key: keys },
+    { select: ["id", "idempotency_key", "status"] }
+  )
+}
 
 /**
  * Hands an email to Medusa, which sends nothing for a key whose row says `success`. It skips a

@@ -1,0 +1,206 @@
+import { readOrderMeta } from "@artisankatha/shared"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+
+import { config } from "../config/env"
+import { CHECKOUT_MODULE } from "../modules/checkout"
+import type CheckoutModuleService from "../modules/checkout/service"
+import { now } from "./clock"
+import {
+  LOOK_BACK_MS,
+  emailKeysOf,
+  followUpsOwed,
+  type FollowUpOrder,
+  type FollowUpRows,
+  type OwedEmail,
+} from "./follow-ups"
+import { runUnderLock, type LockTimes } from "./locks"
+import {
+  notifyOrderCancelled,
+  notifyOrderPlaced,
+  notifyOrderShipped,
+  notifyRefunds,
+} from "./order-notifications"
+import { notifyLateRefund } from "./payment-notifications"
+import { reportFailure } from "./report"
+import { isEmailUnderWay, readEmailRows } from "./send-email"
+
+// The follow-up job (ADR 0164, ADR 0167): every five minutes it sends the emails that the orders of
+// the last 3 days are still owed, whether their event was lost or its tries ran out. It reads what
+// happened in those days, asks the rule what is owed (follow-ups.ts), and calls the function that
+// the email's subscriber calls, for that email alone. A send that fails is reported by that function
+// at once, since no event tries this one again, and never stops the run: the attempt's
+// `follow_up_failed_at` keeps the time, and the job leaves the order for an hour. An email that
+// another run is sending is no failure, and the next run looks again. One run at a time, under a lock
+// that a second run, finding it held, leaves rather than waits for.
+
+/** The lock one run of the job holds. */
+export const FOLLOW_UP_LOCK_KEY = "finish-follow-ups"
+
+/** A second run leaves after a second. A process that dies frees the lock within 2 minutes. */
+const FOLLOW_UP_LOCK: LockTimes = { timeout: 1, expire: 120 }
+
+/**
+ * How long a run goes on to one more order. A release waits a minute for a run to end, and an order's
+ * emails take 40 seconds at most: 5 for a lock, and 35 for an Amazon that doesn't answer. The next
+ * run goes on with the rest.
+ */
+const NEXT_ORDER_WITHIN_MS = 15_000
+
+/** One email the run took up, by its key: sent, failed, or left to the run that is sending it. */
+export type FollowUpTry = Readonly<{ key: string; outcome: "done" | "failed" | "under_way" }>
+
+/** One run over everything owed; what it took up. */
+export async function finishFollowUps(container: MedusaContainer): Promise<FollowUpTry[]> {
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  const at = now()
+  const tries: FollowUpTry[] = []
+  for (const { attempt_id, order_id, emails } of await readOwed(container, at)) {
+    if (now().getTime() - at.getTime() > NEXT_ORDER_WITHIN_MS) {
+      logger.info("finish-follow-ups stopped at its time: the next run goes on")
+      break
+    }
+    const outcomes = await Promise.all(emails.map((email) => send(container, email, order_id)))
+    tries.push(...outcomes)
+    if (outcomes.some(({ outcome }) => outcome === "failed")) {
+      await container
+        .resolve<CheckoutModuleService>(CHECKOUT_MODULE)
+        .updatePaymentAttempts({ id: attempt_id, follow_up_failed_at: at })
+        .catch((cause: unknown) => {
+          reportFailure(logger, "follow_ups_failed", { attempt_id }, cause)
+        })
+    }
+  }
+  return tries
+}
+
+/** Sends one email through its subscriber's function, which reports a failure. */
+async function send(
+  container: MedusaContainer,
+  { email, key, of }: OwedEmail,
+  orderId: string | null
+): Promise<FollowUpTry> {
+  const run = { only: key, ...(orderId && { orderId }) }
+  const sent = () => {
+    switch (email) {
+      case "order-confirmed":
+      case "owner-new-order":
+        return notifyOrderPlaced(container, of, run)
+      case "order-shipped":
+        return notifyOrderShipped(container, of, run)
+      case "order-cancelled":
+        return notifyOrderCancelled(container, of)
+      case "refund-initiated":
+        return notifyRefunds(container, of, run)
+      case "payment-refunded-unavailable":
+        return notifyLateRefund(container, of)
+    }
+  }
+  return sent().then(
+    () => ({ key, outcome: "done" }),
+    (error: unknown) => ({ key, outcome: isEmailUnderWay(error) ? "under_way" : "failed" })
+  )
+}
+
+/**
+ * Reads what happened in the last 3 days and asks the rule what of it is owed. The reads are the
+ * same few however many orders there are, and none of them answers an order that nothing happened
+ * to since: the days' refunds, their parcels that left, the orders of both with those placed or
+ * cancelled, their attempts with those whose refund Razorpay took, and the emails' rows.
+ */
+async function readOwed(container: MedusaContainer, at: Date) {
+  if (config.phase !== "run") throw new Error("no follow-ups in the build phase")
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const recent = { $gte: new Date(at.getTime() - LOOK_BACK_MS) }
+
+  const [{ data: refunds }, { data: parcels }] = await Promise.all([
+    query.graph({
+      entity: "refund",
+      fields: ["payment.payment_collection.order.id"],
+      filters: { created_at: recent },
+    }),
+    query.graph({ entity: "fulfillment", fields: ["order.id"], filters: { shipped_at: recent } }),
+  ])
+  const touched = [
+    ...refunds.map((refund) => refund.payment?.payment_collection?.order?.id),
+    ...parcels.map((parcel) => parcel.order?.id),
+  ].flatMap((id) => (id ? [id] : []))
+  const { data } = await query.graph({
+    entity: "order",
+    fields: [
+      "id",
+      "status",
+      "created_at",
+      "canceled_at",
+      "metadata",
+      "no_notification",
+      "customer.email",
+      "customer.has_account",
+      "payment_collections.payments.id",
+      "payment_collections.payments.refunds.id",
+      "payment_collections.payments.refunds.status",
+      "payment_collections.payments.refunds.created_at",
+      "fulfillments.id",
+      "fulfillments.shipped_at",
+      "fulfillments.marked_shipped_by",
+      "fulfillments.labels.tracking_number",
+      "fulfillments.labels.tracking_url",
+    ],
+    filters: {
+      is_draft_order: false,
+      $or: [{ created_at: recent }, { canceled_at: recent }, { id: [...new Set(touched)] }],
+    },
+    // The oldest first: its 3 days end first.
+    pagination: { order: { created_at: "ASC" } },
+  })
+  // Typed by hand, so the code reads the same with or without Medusa's generated types.
+  const orders = data as unknown as FollowUpOrder[]
+
+  const attempts = await container
+    .resolve<CheckoutModuleService>(CHECKOUT_MODULE)
+    .listPaymentAttempts(
+      {
+        $or: [
+          { id: orders.flatMap(({ metadata }) => readOrderMeta(metadata)?.attempt_id ?? []) },
+          { refund_taken_at: recent },
+        ],
+      },
+      {
+        select: ["id", "cart_id", "status", "order_id", "refund_taken_at", "follow_up_failed_at"],
+      }
+    )
+  const refundedCarts = attempts.flatMap((one) => (one.refund_taken_at ? [one.cart_id] : []))
+  const { data: carts } =
+    refundedCarts.length === 0
+      ? { data: [] }
+      : await query.graph({
+          entity: "cart",
+          fields: ["id", "customer.email", "customer.has_account"],
+          filters: { id: refundedCarts },
+        })
+
+  const rows: Omit<FollowUpRows, "emails"> = {
+    orders,
+    attempts,
+    carts,
+    alerts: config.orderAlertEmail !== undefined,
+  }
+  const keys = emailKeysOf(rows, at)
+  const emails = keys.length === 0 ? [] : await readEmailRows(container, keys)
+  return followUpsOwed({ ...rows, emails }, at)
+}
+
+/**
+ * The scheduled run: the lock, then the run, or nothing while another run holds the lock. Answers
+ * what it took up, or null when it left the run to the one holding the lock.
+ */
+export async function runFollowUpJob(container: MedusaContainer): Promise<FollowUpTry[] | null> {
+  const run = await runUnderLock(container, FOLLOW_UP_LOCK_KEY, FOLLOW_UP_LOCK, () =>
+    finishFollowUps(container)
+  )
+  if (!run.held) return run.answer
+  container
+    .resolve(ContainerRegistrationKeys.LOGGER)
+    .info("finish-follow-ups skipped: another run holds the lock")
+  return null
+}
