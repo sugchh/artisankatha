@@ -4,6 +4,7 @@ import * as Sentry from "@sentry/node"
 
 import { sendTransactionalEmail } from "../send-email"
 import { sentryOptions } from "../sentry"
+import { isLastTry } from "../tries"
 
 // The seam is the send helper as an email subscriber runs it, and Sentry's
 // transport: the SDK starts with the backend's own options, scrubber
@@ -11,9 +12,9 @@ import { sentryOptions } from "../sentry"
 // it, as in sentry.unit.spec.ts. The Notification module is a stand-in that
 // fails every send as Medusa does: it throws with the provider's words.
 //
-// The old file, for an event bus that never tries again (ADR 0150): each failed send is the last, so
-// the send itself reports it, under the record it is about. The old second case, a failure the bus
-// retries, waits for the bus that does.
+// The old file, with this store's 8 tries (ADR 0164) where the old store had 5. The send itself
+// reports a failure (ADR 0150), under the record it is about, and is told whether its run is the
+// event's last try.
 
 const sent: Sentry.ErrorEvent[] = []
 
@@ -65,18 +66,28 @@ function failingSends(): MedusaContainer {
   return { resolve: () => notifications } as unknown as MedusaContainer
 }
 
-const send = (container: MedusaContainer) =>
-  sendTransactionalEmail(container, {
-    template: "order-confirmed",
-    to: ADDRESS,
-    data: {} as never,
-    idempotencyKey: "order-confirmed:order_01",
-    resource: { type: "order", id: "order_01" },
-  })
+const MINUTE = 60_000
+const publishedAgo = (ms: number) => ({ metadata: { published_at: new Date(Date.now() - ms) } })
+
+/** Sends as a subscriber does for an event, or as a script does, for none. */
+const send = (container: MedusaContainer, event?: ReturnType<typeof publishedAgo>) =>
+  sendTransactionalEmail(
+    container,
+    {
+      template: "order-confirmed",
+      to: ADDRESS,
+      data: {} as never,
+      idempotencyKey: "order-confirmed:order_01",
+      resource: { type: "order", id: "order_01" },
+    },
+    event && { lastTry: isLastTry(event) }
+  )
 
 describe("a failed send", () => {
-  it("raises one Sentry error, tagged with the template and the order, and still throws", async () => {
-    await expect(send(failingSends())).rejects.toThrow(
+  it("raises one Sentry error on the event's last try, tagged with the template and the order, and still throws", async () => {
+    // The bus's eighth and last try starts 1 + 2 + 4 + 8 + 16 + 32 + 64 minutes after the event
+    // was published, at the soonest.
+    await expect(send(failingSends(), publishedAgo(127 * MINUTE))).rejects.toThrow(
       "Failed to send notification with id noti_01FAILED0"
     )
     await Sentry.flush(2_000)
@@ -91,5 +102,24 @@ describe("a failed send", () => {
       "Failed to send notification with id noti_01FAILED0:\nMessageRejected: Email address is not verified: [email]"
     )
     expect(JSON.stringify(sent[0])).not.toContain(ADDRESS)
+  })
+
+  it("raises nothing for a failure on an earlier try, which the bus tries again", async () => {
+    // The seventh try starts 63 minutes after the event at the soonest, and each send gives up
+    // within about 35 s.
+    await expect(send(failingSends(), publishedAgo(126 * MINUTE))).rejects.toThrow(
+      "Failed to send notification"
+    )
+    await Sentry.flush(2_000)
+
+    expect(sent).toHaveLength(0)
+  })
+
+  // The store's own (ADR 0164): the scripts and the follow-up job send with no event behind them.
+  it("raises its error at once for a sender that says nothing of its tries", async () => {
+    await expect(send(failingSends())).rejects.toThrow("Failed to send notification")
+    await Sentry.flush(2_000)
+
+    expect(sent.map(({ tags }) => tags?.label)).toEqual(["email_not_sent"])
   })
 })

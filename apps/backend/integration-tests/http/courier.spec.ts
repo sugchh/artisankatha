@@ -5,6 +5,7 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { config } from "../../src/config/env"
 import { now } from "../../src/lib/clock"
+import { captureDeliveredCash } from "../../src/lib/cod-capture"
 import { orderEmailToken, verifyOrderToken } from "../../src/lib/order-link"
 import { notifyOrderShipped } from "../../src/lib/order-notifications"
 import { RATE_LIMITS } from "../../src/lib/rate-limit"
@@ -19,7 +20,14 @@ import {
   type CatalogFixture,
   type CreatedPiece,
 } from "../helpers/catalog"
-import { capturedOnDelivery, orderPlacer, shipOrder, type OrderPlacer } from "../helpers/orders"
+import { tryAgainNow } from "../helpers/events"
+import {
+  capturedOnDelivery,
+  orderPlacer,
+  recordedCaptures,
+  shipOrder,
+  type OrderPlacer,
+} from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
 import { recordSentry } from "../helpers/sentry"
 import { eventually, orderLinkTokenIn, sentWith } from "../helpers/ses"
@@ -297,6 +305,51 @@ medusaIntegrationTestRunner({
         expect((await operations(orderId)).fulfilment).toEqual(delivered.fulfilment)
         expect(await codPayments(orderId)).toEqual([{ captured: true }])
         expect(failures(awb)).toEqual([])
+      })
+
+      // The store's own cases (ADR 0164). Medusa's capture workflow captures the payment first and
+      // writes the order's transaction after, so a try that stops between the two leaves an order
+      // that reads unpaid while its payment reads captured.
+
+      /** A delivered cash order whose first try stopped between the two: its id and its fulfilment's. */
+      const halfCaptured = async () => {
+        const { orderId, awb, fulfillmentId } = await shippedOrder()
+        await scanned(awb, "PICKED UP")
+        await sleep(1_100)
+        const write = jest
+          .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
+          .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
+        const failed = `cod_capture_failed order_id=${orderId} fulfillment_id=${fulfillmentId} cause=Error`
+        try {
+          await scanned(awb, "DELIVERED")
+          await eventually(async () => errors.mock.calls.some(([line]) => line === failed))
+        } finally {
+          write.mockRestore()
+        }
+        expect(await codPayments(orderId)).toEqual([{ captured: true }])
+        expect(await recordedCaptures(container, orderId)).toEqual([])
+        return { orderId, fulfillmentId }
+      }
+
+      it("records the cash on the event's next try when the first stopped after the payment's capture, and tells Sentry nothing", async () => {
+        const { orderId, fulfillmentId } = await halfCaptured()
+
+        await tryAgainNow(container, "delivery.created", { id: fulfillmentId })
+
+        await capturedOnDelivery(container, orderId)
+        expect(await recordedCaptures(container, orderId)).toEqual([1598])
+        expect(await sentry.reported(orderId, "order_id")).toEqual([])
+      })
+
+      it("records the cash once when two runs meet at a capture left half made", async () => {
+        const { orderId, fulfillmentId } = await halfCaptured()
+
+        await Promise.all([
+          captureDeliveredCash(container, fulfillmentId),
+          captureDeliveredCash(container, fulfillmentId),
+        ])
+
+        expect(await recordedCaptures(container, orderId)).toEqual([1598])
       })
 
       it("does not deliver on a Delivered the tracking read does not confirm: the event is logged and reported to Sentry with its AWB and label, and still answered 200", async () => {

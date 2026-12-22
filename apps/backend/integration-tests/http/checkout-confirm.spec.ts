@@ -33,8 +33,10 @@ import {
   type CreatedPiece,
   type PieceOptions,
 } from "../helpers/catalog"
+import { eventsHaveRun, tryAgainNow } from "../helpers/events"
 import { shipOrder } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
+import { recordSentry } from "../helpers/sentry"
 import { eventually, inbox, orderLinkTokenIn, sentBy, sentWith } from "../helpers/ses"
 import { courierCacheKeysOf, standInShiprocket } from "../helpers/shiprocket"
 import { PASSING_TOKEN, answerSiteverify } from "../helpers/turnstile"
@@ -799,6 +801,62 @@ medusaIntegrationTestRunner({
         expect(await sentWith(who.email, CONFIRMATION)).toHaveLength(1)
         expect(await alerts()).toHaveLength(1)
         expect(await sentBy(ALERT_INBOX, alert!.id)).toHaveLength(1)
+      })
+
+      // The store's own case (ADR 0164): the two emails go apart, and the bus tries the event again
+      // for the one that failed. SES refuses the account's address until the shopper corrects it.
+      it("tries a confirmation that failed again until it goes, tells Sentry on the last try alone, and sends the alert that went no second time", async () => {
+        const who = shopper()
+        const cartId = await bag([await piece("tried-again")], who)
+        const customers = container.resolve(Modules.CUSTOMER)
+        const [account] = await customers.listCustomers({ email: who.email, has_account: true })
+        await customers.updateCustomers(account!.id, { email: `unverified-${who.email}` })
+        const sentry = recordSentry()
+        const today = current
+        try {
+          const attempt = await started(cartId)
+          const { razorpay_order_id } = await row(attempt.attempt_id)
+          const fields = payAtStandIn(String(razorpay_order_id))
+          await confirmed(attempt.attempt_id, fields, as(cartId))
+          const order_id = String((await row(attempt.attempt_id)).order_id)
+          const emails = async () =>
+            Object.fromEntries(
+              (
+                await container
+                  .resolve(Modules.NOTIFICATION)
+                  .listNotifications({ resource_id: order_id })
+              ).map(({ template, status, id }) => [template, { status, id }])
+            )
+
+          await eventsHaveRun()
+          const { [CONFIRMATION]: confirmation, "owner-new-order": alert } = await emails()
+          expect([confirmation?.status, alert?.status]).toEqual(["failure", "success"])
+          expect(await sentry.reported(order_id, "order")).toEqual([])
+
+          // The store's clock moves to the last try's time, after the 127 minutes of the waits.
+          current = new Date(Date.now() + 127 * MINUTE_MS)
+          await tryAgainNow(container, "order.placed", { id: order_id })
+          await eventsHaveRun()
+          expect(await sentry.reported(order_id, "order")).toEqual([
+            {
+              label: "email_not_sent",
+              value: expect.stringContaining("code=MessageRejected template=order-confirmed"),
+            },
+          ])
+
+          await customers.updateCustomers(account!.id, { email: who.email })
+          await tryAgainNow(container, "order.placed", { id: order_id })
+          await eventsHaveRun()
+          expect(await sentWith(who.email, CONFIRMATION)).toHaveLength(1)
+          expect(await emails()).toEqual({
+            [CONFIRMATION]: { status: "success", id: confirmation!.id },
+            "owner-new-order": alert,
+          })
+          expect(await sentBy(ALERT_INBOX, alert!.id)).toHaveLength(1)
+        } finally {
+          current = today
+          await sentry.close()
+        }
       })
 
       it("sends nothing for an order placed with notifications off", async () => {

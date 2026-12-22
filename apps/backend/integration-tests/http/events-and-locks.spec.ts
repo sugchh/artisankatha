@@ -16,7 +16,7 @@ import lockingRedis from "@medusajs/medusa/locking-redis"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { redisClient } from "../../src/lib/redis"
-import { EVENTS_QUEUE, eventsHaveRun } from "../helpers/events"
+import { EVENTS_QUEUE, eventsHaveRun, tryAgainNow } from "../helpers/events"
 import { eventually } from "../helpers/ses"
 import { emptyWorkerRedis } from "../helpers/worker-redis"
 
@@ -155,6 +155,34 @@ medusaIntegrationTestRunner({
         }
       })
 
+      it("tries an event again 7 times, a minute after it fails and then twice as long each time, and runs only what failed", async () => {
+        const bus = container.resolve(Modules.EVENT_BUS)
+        const ran = { fails: 0, goes: 0 }
+        const fails = async () => {
+          ran.fails += 1
+          throw new Error("made to fail")
+        }
+        const goes = async () => {
+          ran.goes += 1
+        }
+        bus.subscribe("test.tried", fails, { subscriberId: "test-fails" })
+        bus.subscribe("test.tried", goes, { subscriberId: "test-goes" })
+        try {
+          await bus.emit({ name: "test.tried", data: { n: 1 } })
+          const waits: number[] = []
+          while (waits.length < 7) waits.push(await tryAgainNow(container, "test.tried", { n: 1 }))
+          expect(waits.map((ms) => ms / 60_000)).toEqual([1, 2, 4, 8, 16, 32, 64])
+          await eventually(
+            async () => (await endedIn(redisClient(), "test.tried")).length === 1,
+            30_000
+          )
+          expect(ran).toEqual({ fails: 8, goes: 1 })
+        } finally {
+          bus.unsubscribe("test.tried", fails, { subscriberId: "test-fails" })
+          bus.unsubscribe("test.tried", goes, { subscriberId: "test-goes" })
+        }
+      })
+
       it("forgets an event that failed for good after a week, or once 1,000 newer ones have failed", async () => {
         const bus = container.resolve(Modules.EVENT_BUS)
         const redis = redisClient()
@@ -162,9 +190,10 @@ medusaIntegrationTestRunner({
           throw new Error("made to fail")
         }
         const failing = async (numbers: number[], kept: number[]) => {
-          // The bus fails an event for good only when it had a try to spend, so each has two.
+          // The bus fails an event for good only when it had a try to spend, so each has two, with
+          // no wait between them.
           const events = numbers.map((n) => ({ name: "test.failing", data: { n } }))
-          await bus.emit(events, { attempts: 2 })
+          await bus.emit(events, { attempts: 2, backoff: 0 })
           await eventually(
             async () =>
               JSON.stringify(await endedIn(redis, "test.failing")) === JSON.stringify(kept),

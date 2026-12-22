@@ -9,12 +9,13 @@ import {
   type CorrectionDone,
 } from "../lib/tax-corrections"
 
-// The operator's way back after a `tax_correction_failed` line (ADR 0144), once its cause is fixed:
-// Medusa's local event bus doesn't retry a subscriber that failed, so this runs the corrections
-// rule again for the order its number names, for every event the order can have had (its
-// cancellation, its refunds and each received return), under the order's lock. What an earlier
-// run did stays done, so it issues only what is missing, and says so. A correction that fails again
-// ends the command in failure with its own line. Run it from apps/backend:
+// The operator's way back after a `tax_correction_failed` that Sentry reported (ADR 0144), once its
+// cause is fixed: Medusa's event bus has tried the subscriber for about 2 hours and stopped (ADR
+// 0164), so this runs the corrections rule again for the order its number names, for every event the
+// order can have had (its cancellation, its refunds and each received return), under the order's
+// lock. What an earlier run did stays done, so it issues only what is missing, and says so. A
+// correction that fails again ends the command in failure with its own line, and is reported at once.
+// Run it from apps/backend:
 //
 //   npx medusa exec ./src/scripts/tax-corrections.ts -- --order 1042
 

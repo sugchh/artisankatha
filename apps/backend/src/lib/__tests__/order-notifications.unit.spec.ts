@@ -1,5 +1,6 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import * as Sentry from "@sentry/node"
 
 import { config } from "../../config/env"
 import { INVOICING_MODULE } from "../../modules/invoicing"
@@ -151,17 +152,19 @@ function paymentRow(refunds: readonly Refund[] = [REFUND]) {
 }
 
 /**
- * A container with the order, its fulfilment and its payment, any of which may be gone (null), and
- * a Notification module that may fail templates.
+ * A container with the order, its fulfilment and its payment, any of which may be gone (null), a
+ * Notification module that may fail templates, and a Query that may fail to read an entity.
  */
 function standIn({
   order = orderRow() as Record<string, unknown> | null,
   fulfilment = fulfilmentRow() as Record<string, unknown> | null,
   payment = paymentRow() as Record<string, unknown> | null,
   failing = [] as string[],
+  unreadable = "",
 } = {}) {
   const notifications: Record<string, unknown>[] = []
   const warnings: string[] = []
+  const errors: string[] = []
   const rows: Record<string, Record<string, unknown> | null> = {
     order,
     fulfillment: fulfilment,
@@ -170,6 +173,7 @@ function standIn({
   const services: Record<string, unknown> = {
     [ContainerRegistrationKeys.QUERY]: {
       graph: async ({ entity, filters }: { entity: string; filters: { id?: string } }) => {
+        if (entity === unreadable) throw new Error("Connection terminated unexpectedly")
         const row = rows[entity]
         return { data: row && filters.id === row.id ? [row] : [] }
       },
@@ -185,10 +189,13 @@ function standIn({
         return { id: `noti_${notifications.length}` }
       },
     },
-    [ContainerRegistrationKeys.LOGGER]: { warn: (line: string) => void warnings.push(line) },
+    [ContainerRegistrationKeys.LOGGER]: {
+      warn: (line: string) => void warnings.push(line),
+      error: (line: string) => void errors.push(line),
+    },
   }
   const container = { resolve: (key: string) => services[key] } as unknown as MedusaContainer
-  return { container, notifications, warnings }
+  return { container, notifications, warnings, errors }
 }
 
 const settings = () => {
@@ -788,6 +795,152 @@ describe("the refund email's subscriber", () => {
 
     expect(notifications).toEqual([refundEmail()])
   })
+})
+
+// An email that fails is the bus's to try again (ADR 0164), so Sentry hears of the event's last try
+// alone: the run that starts 127 minutes after the event, or later. Sentry's client keeps each event.
+describe("an order email that fails", () => {
+  const reported: Sentry.ErrorEvent[] = []
+
+  beforeAll(() => {
+    Sentry.initWithoutDefaultIntegrations({
+      dsn: "https://public@sentry.invalid/1",
+      transport: (options) => Sentry.createTransport(options, async () => ({})),
+      beforeSend: (event) => (reported.push(event), null),
+    })
+  })
+
+  beforeEach(() => {
+    reported.length = 0
+  })
+
+  afterAll(async () => {
+    await Sentry.close()
+  })
+
+  type Subscriber = (args: never) => Promise<void>
+  type Scene = NonNullable<Parameters<typeof standIn>[0]>
+
+  /** Runs a subscriber this many minutes after its event; whether it threw, its error lines, and what Sentry got. */
+  async function runAfter(minutes: number, subscriber: Subscriber, id: string, scene: Scene) {
+    const { container, errors } = standIn(scene)
+    const metadata = { published_at: new Date(SENT_AT.getTime() - minutes * 60_000) }
+    const event = { name: "an event", data: { id }, metadata }
+    const threw = await subscriber({ event, container } as never).then(
+      () => false,
+      () => true
+    )
+    await Sentry.flush(2_000)
+    const tags = reported.splice(0).map((one) => one.tags)
+    return { threw, errors, tags }
+  }
+
+  it.each([
+    [
+      "confirmation",
+      orderNotifications,
+      ORDER_ID,
+      { failing: ["order-confirmed"] },
+      { template: "order-confirmed", order: ORDER_ID },
+    ],
+    [
+      "alert",
+      orderNotifications,
+      ORDER_ID,
+      { failing: ["owner-new-order"] },
+      { template: "owner-new-order", order: ORDER_ID },
+    ],
+    [
+      "shipped email",
+      shippedSubscriber,
+      FULFILMENT_ID,
+      { failing: ["order-shipped"] },
+      { template: "order-shipped", fulfillment: FULFILMENT_ID, order: ORDER_ID },
+    ],
+    [
+      "cancelled email",
+      cancelledSubscriber,
+      ORDER_ID,
+      { failing: ["order-cancelled"], order: cancelledRow() },
+      { template: "order-cancelled", order: ORDER_ID },
+    ],
+    [
+      "refund email",
+      refundSubscriber,
+      PAYMENT_ID,
+      { failing: ["refund-initiated"] },
+      { template: "refund-initiated", refund: REFUND.id, order: ORDER_ID },
+    ],
+  ])(
+    "reports the %s on its event's last try alone, with its order, and throws on each",
+    async (_email, subscriber, id, scene, tags) => {
+      const earlier = await runAfter(126, subscriber, id, scene)
+      expect(earlier).toEqual({ threw: true, errors: [], tags: [] })
+
+      const last = await runAfter(127, subscriber, id, scene)
+      expect(last).toEqual({
+        threw: true,
+        errors: [],
+        tags: [{ label: "email_not_sent", ...tags }],
+      })
+    }
+  )
+
+  // The store's failure to read an order, such as a database that is away, is an email nobody got
+  // too, though no send ever began.
+  it.each([
+    [
+      "a new order's emails",
+      orderNotifications,
+      ORDER_ID,
+      { unreadable: "order" },
+      { template: "order-confirmed,owner-new-order", order: ORDER_ID },
+    ],
+    [
+      "the shipped email",
+      shippedSubscriber,
+      FULFILMENT_ID,
+      { unreadable: "order" },
+      { template: "order-shipped", fulfillment: FULFILMENT_ID, order: ORDER_ID },
+    ],
+    [
+      "the shipped email, whose parcel can't be read either,",
+      shippedSubscriber,
+      FULFILMENT_ID,
+      { unreadable: "fulfillment" },
+      { template: "order-shipped", fulfillment: FULFILMENT_ID },
+    ],
+    [
+      "the cancelled email",
+      cancelledSubscriber,
+      ORDER_ID,
+      { unreadable: "order" },
+      { template: "order-cancelled", order: ORDER_ID },
+    ],
+    [
+      "the refund email",
+      refundSubscriber,
+      PAYMENT_ID,
+      { unreadable: "order" },
+      { template: "refund-initiated", payment: PAYMENT_ID, order: ORDER_ID },
+    ],
+  ])(
+    "logs a failure before the send of %s on each try, and reports it once on the last",
+    async (_email, subscriber, id, scene, tags) => {
+      const names = Object.entries(tags).map(([name, value]) => `${name}=${value}`)
+      const line = ["email_not_sent", ...names, "cause=Error"].join(" ")
+
+      const earlier = await runAfter(126, subscriber, id, scene)
+      expect(earlier).toEqual({ threw: true, errors: [line], tags: [] })
+
+      const last = await runAfter(127, subscriber, id, scene)
+      expect(last).toEqual({
+        threw: true,
+        errors: [line],
+        tags: [{ label: "email_not_sent", ...tags }],
+      })
+    }
+  )
 })
 
 // The order's signed link (ADR 0145): every email to the shopper carries a token of its own,
