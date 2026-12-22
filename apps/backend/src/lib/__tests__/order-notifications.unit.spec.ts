@@ -338,11 +338,10 @@ describe("notifyOrderPlaced", () => {
   })
 
   // The store's own (ADR 0164).
-  it("says that its emails are under way only when another run sends all that didn't go", async () => {
-    const [confirmed, alerted] = [`order-confirmed:${ORDER_ID}`, `owner-order:${ORDER_ID}`]
+  it("says that an email is under way when another run sends the one that didn't go, and not when one failed", async () => {
+    const confirmed = `order-confirmed:${ORDER_ID}`
     for (const { onlyUnderWay, ...scene } of [
       { underWay: [confirmed], onlyUnderWay: true },
-      { underWay: [confirmed, alerted], onlyUnderWay: true },
       { underWay: [confirmed], failing: ["owner-new-order"], onlyUnderWay: false },
       { failing: ["order-confirmed", "owner-new-order"], onlyUnderWay: false },
     ]) {

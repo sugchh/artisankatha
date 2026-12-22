@@ -95,12 +95,8 @@ class UnderWay extends Error {
   }
 }
 
-/**
- * Whether what a follow-up threw says only that another run has its work in hand. An order's two
- * emails throw one error for both (lib/order-notifications.ts): true when it holds for each of them.
- */
+/** Whether what a follow-up threw says only that another run has its work in hand. */
 export function isUnderWay(error: unknown): boolean {
-  if (error instanceof AggregateError) return error.errors.every(isUnderWay)
   return error instanceof UnderWay
 }
 
