@@ -6,8 +6,9 @@ import { Modules } from "@medusajs/framework/utils"
 import { redisClient } from "../../src/lib/redis"
 import { eventually } from "./ses"
 
-// Medusa's event bus as the HTTP tests read it, in this Jest worker's Redis database (ADR 0164). An
-// event is queued before the call that emits it answers, and runs a little later.
+// Medusa's event bus as the HTTP tests read it, in this Jest worker's Redis database (ADR 0164). A
+// workflow's events wait in a group of its own, and Medusa queues them once it has ended, without
+// the call that ran it waiting for that: a busy machine answers first.
 
 /** The queue Medusa's event bus keeps in Redis, as the first part of each of its keys. */
 export const EVENTS_QUEUE = "RedisEventBusService:events-queue"
@@ -33,8 +34,10 @@ export async function eventsInRedis(): Promise<
  */
 export async function eventsHaveRun(): Promise<void> {
   await eventually(async () => {
+    // A group goes after its events are in the queue, so it is read first.
+    const groups = await redisClient().keys("staging:*")
     const { ready, taken } = await eventsInRedis()
-    return ready + taken === 0
+    return groups.length + ready + taken === 0
   })
 }
 

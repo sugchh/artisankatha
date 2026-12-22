@@ -12,9 +12,9 @@ import { model } from "@medusajs/framework/utils"
 // live rows of other carts. Medusa reserves stock only when the order is made. Money is whole
 // paise. The refund of a payment the store can't honour is five columns, one to one with the
 // attempt: settle writes the refund's receipt when it can't honour a payment, and the refund step
-// writes Razorpay's answer and when it came. Each of the store's two jobs has a column of its own for
-// when it was last here: the one that finishes late payments, and the one that does an order's
-// follow-ups (ADR 0167).
+// writes Razorpay's answer and when it came. Each of the store's two jobs keeps a time of its own:
+// the one that finishes late payments its last visit, and the one that does an order's follow-ups
+// its last failure (ADR 0167).
 const PaymentAttempt = model
   .define(
     { name: "PaymentAttempt", tableName: "payment_attempt" },
