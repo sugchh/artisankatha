@@ -37,7 +37,7 @@ export async function inbox(address: string): Promise<SentEmail[]> {
 
 /** The emails to an address that the fake SES holds: each is under way until the hold ends. */
 export type Hold = Readonly<{
-  /** Waits until this many are under way at once. */
+  /** Waits until this many are under way at once, for up to a minute. */
   untilUnderWay: (count: number) => Promise<void>
   /** How many are under way now. */
   underWay: () => Promise<number>
@@ -52,7 +52,7 @@ export async function holdEmailsTo(address: string): Promise<Hold> {
   await askFake(`${path}/hold`, { method: "POST" })
   return {
     underWay,
-    untilUnderWay: (count) => eventually(async () => (await underWay()) === count),
+    untilUnderWay: (count) => eventually(async () => (await underWay()) === count, 60_000),
     end: async () => void (await askFake(`${path}/release`, { method: "POST" })),
   }
 }

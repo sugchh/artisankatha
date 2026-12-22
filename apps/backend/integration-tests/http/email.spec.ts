@@ -158,9 +158,9 @@ medusaIntegrationTestRunner({
         expect(await inbox(to)).toHaveLength(1)
       })
 
-      // A backend that dies between SES's answer and its own next write leaves the row so, and Medusa
-      // alone never sends it again. backend-killed.spec.ts kills a real one.
-      it("sends an email whose sender died again once on its own row, then sends nothing", async () => {
+      // A backend that dies as it sends leaves the row `pending`, and Medusa alone never sends that one
+      // again. backend-killed.spec.ts kills a real one.
+      it("sends again, once and on its own row, an email whose sender died, then sends nothing", async () => {
         const to = `left-pending-${run}@example.com`
         const key = `email-check:left-pending-${run}`
         const injected = `${to}\r\nBcc: eve@example.com`
