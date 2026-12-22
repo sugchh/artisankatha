@@ -3,11 +3,17 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { redisClient } from "../../src/lib/redis"
+import { CHECKOUT_MODULE } from "../../src/modules/checkout"
+import { CHECKOUT_EVENTS } from "../../src/modules/checkout/attempt"
+import { holdLinesColumn } from "../../src/modules/checkout/holds"
+import type CheckoutModuleService from "../../src/modules/checkout/service"
 import { setupStore } from "../../src/scripts/setup-store"
 import { killBackends, startBackend } from "../helpers/backend"
 import { catalogFixture, createPiece } from "../helpers/catalog"
-import { EVENTS_QUEUE, eventsHaveRun, eventsInRedis } from "../helpers/events"
+import { EVENTS_QUEUE, eventsHaveRun, eventsInRedis, readyEvents } from "../helpers/events"
+import { fakesOrigin } from "../helpers/fakes"
 import { orderPlacer } from "../helpers/orders"
+import { runScript } from "../helpers/script"
 import { SENT, emailsAbout, eventually, holdEmailsTo } from "../helpers/ses"
 import { accountHolder, shopper } from "../helpers/shopper"
 import { emptyWorkerRedis } from "../helpers/worker-redis"
@@ -21,6 +27,9 @@ jest.setTimeout(300_000)
 //
 // The backend that the test runner boots takes the orders and announces them, and runs no event
 // itself: Medusa's `server` mode, set before the runner reads the config.
+//
+// A script is a process of its own too, and it ends as soon as its work is done. The last case runs
+// one and reads what it left in Redis for the backend.
 process.env.MEDUSA_WORKER_MODE = "server"
 
 const KOLKATA = "700029"
@@ -39,6 +48,25 @@ const BACK_MS = 180_000
  * the new one's first back. A backend that comes back after 30 seconds finds it forgotten too.
  */
 const forgetLastLook = () => redisClient().del(`${EVENTS_QUEUE}:stalled-check`)
+
+/** An order that was paid once at the fakes service's Razorpay, which every process can ask. */
+async function paidAtRazorpay(amount: number) {
+  const { RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET } = process.env
+  const key = Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString("base64")
+  const post = async (path: string, body: object) => {
+    const response = await fetch(new URL(`/razorpay${path}`, fakesOrigin()), {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Basic ${key}` },
+      body: JSON.stringify(body),
+    })
+    if (!response.ok) throw new Error(`the fake Razorpay answered ${response.status}`)
+    return response.json()
+  }
+  const order = (await post("/orders", { amount, currency: "INR" })) as { id: string }
+  const paid = await post(`/_fake/orders/${order.id}/pay`, { scenario: "paid" })
+  const [payment] = (paid as { payments: { id: string }[] }).payments
+  return { razorpay_order_id: order.id, razorpay_payment_id: payment!.id }
+}
 
 medusaIntegrationTestRunner({
   moduleName: "backend-killed",
@@ -153,6 +181,32 @@ medusaIntegrationTestRunner({
         await start()
         await bothCameOnce(orderId)
       })
+    })
+
+    it("refund-attempt has the refund's event in Redis before its process ends", async () => {
+      const checkout = getContainer().resolve<CheckoutModuleService>(CHECKOUT_MODULE)
+      const refused = await checkout.createPaymentAttempts({
+        ...(await paidAtRazorpay(149900)),
+        cart_id: "cart_refused",
+        provider: "razorpay",
+        status: "refund_failed",
+        content_hash: "hash_refused",
+        amount_paise: 149900,
+        expires_at: new Date(),
+        hold_lines: holdLinesColumn([{ inventory_item_id: "iitem_refused", quantity: 1 }]),
+        refund_receipt: "late_refused",
+        last_error: "attempt_superseded",
+      })
+
+      await runScript(dbConfig.clientUrl, "refund-attempt", refused.id)
+
+      expect(await checkout.retrievePaymentAttempt(refused.id)).toMatchObject({
+        status: "refund_pending",
+        refund_id: expect.stringMatching(/^rfnd_/),
+      })
+      expect(await readyEvents(getContainer(), CHECKOUT_EVENTS.refunded_unavailable)).toEqual([
+        { id: refused.id },
+      ])
     })
   },
 })

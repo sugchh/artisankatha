@@ -14,7 +14,10 @@ import { eventually } from "./ses"
 // and no Admin, which would need a build that the backend's tests don't make.
 
 /** Medusa's command, which Node runs with no npm or shell in between, so a signal reaches Medusa. */
-const MEDUSA = path.join(path.dirname(require.resolve("@medusajs/cli/package.json")), "cli.js")
+export const MEDUSA = path.join(
+  path.dirname(require.resolve("@medusajs/cli/package.json")),
+  "cli.js"
+)
 const END_WITH_PARENT = pathToFileURL(path.join(__dirname, "end-with-parent.mjs")).href
 
 /** A start takes about 6 seconds here. A busy runner gets this long. */
@@ -22,6 +25,22 @@ const START_MS = 120_000
 
 // The fetch of the test's process, kept as this file loads (helpers/ses.ts says why).
 const realFetch = globalThis.fetch
+
+/**
+ * What a process beside the test's own reads as its settings: the suite's database, this worker's
+ * Redis and the fakes service. It is Jest's own process.env, named on purpose. Without `env` a child
+ * gets the one that Jest was started with, whose REDIS_URL is your own backend's database, and none
+ * of what setup.js sets.
+ */
+export const settingsBeside = (databaseUrl: string) => ({
+  ...process.env,
+  NODE_OPTIONS: "",
+  LOG_LEVEL: "info",
+  DATABASE_URL: databaseUrl,
+  MEDUSA_DISABLE_TELEMETRY: "true",
+  // Razorpay's stand-in answers inside the test's process alone (helpers/razorpay.ts).
+  RAZORPAY_API_BASE_URL: new URL("/razorpay", fakesOrigin()).href,
+})
 
 export type Backend = Readonly<{
   /** Sends its process a signal: SIGTERM as a release does, SIGKILL as a crash ends it. */
@@ -39,18 +58,10 @@ const running = new Set<Backend>()
 export async function startBackend(databaseUrl: string): Promise<Backend> {
   const port = await freePort()
   const child = spawn(process.execPath, ["--import", END_WITH_PARENT, MEDUSA, "start"], {
-    // Jest's own process.env, named on purpose. Without `env` a child gets the one that Jest was
-    // started with, whose REDIS_URL is your own backend's database, and none of what setup.js sets.
     env: {
-      ...process.env,
-      NODE_OPTIONS: "",
-      LOG_LEVEL: "info",
+      ...settingsBeside(databaseUrl),
       PORT: String(port),
-      DATABASE_URL: databaseUrl,
       MEDUSA_WORKER_MODE: "worker",
-      MEDUSA_DISABLE_TELEMETRY: "true",
-      // Razorpay's stand-in answers inside the test's process alone (helpers/razorpay.ts).
-      RAZORPAY_API_BASE_URL: new URL("/razorpay", fakesOrigin()).href,
     },
   })
   let log = ""

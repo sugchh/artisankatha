@@ -41,13 +41,30 @@ export async function eventsHaveRun(): Promise<void> {
   })
 }
 
-/** An event that waits for its next try, as BullMQ keeps it: its data, and its wait in ms. */
+/** An event that waits in Redis, as BullMQ keeps it: its data, and its wait in ms. */
 type WaitingEvent = Readonly<{
   name: string
   data: Readonly<{ data: unknown }>
   delay: number
   promote: () => Promise<void>
 }>
+
+/** The queue, which Medusa's bus keeps to itself: nothing else names what waits or ends a wait. */
+const queueOf = (container: MedusaContainer) =>
+  (
+    container.resolve(Modules.EVENT_BUS) as unknown as {
+      queue_: {
+        getDelayed: () => Promise<WaitingEvent[]>
+        getJobs: (states: ("waiting" | "prioritized")[]) => Promise<WaitingEvent[]>
+      }
+    }
+  ).queue_
+
+/** The data of each event of this name that is ready in Redis for a backend to take. */
+export async function readyEvents(container: MedusaContainer, event: string): Promise<unknown[]> {
+  const ready = await queueOf(container).getJobs(["waiting", "prioritized"])
+  return ready.flatMap(({ name, data }) => (name === event ? [data.data] : []))
+}
 
 /**
  * Waits until an event with this data has failed and waits for its next try, then runs that try now.
@@ -58,13 +75,9 @@ export async function tryAgainNow(
   event: string,
   data: Readonly<Record<string, unknown>>
 ): Promise<number> {
-  // Medusa's bus keeps its queue to itself, and nothing else can end a wait.
-  const { queue_: queue } = container.resolve(Modules.EVENT_BUS) as unknown as {
-    queue_: { getDelayed: () => Promise<WaitingEvent[]> }
-  }
   let waiting: WaitingEvent | undefined
   await eventually(async () => {
-    waiting = (await queue.getDelayed()).find(
+    waiting = (await queueOf(container).getDelayed()).find(
       (one) => one.name === event && isDeepStrictEqual(one.data.data, data)
     )
     return waiting !== undefined
