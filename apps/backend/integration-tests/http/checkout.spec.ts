@@ -30,6 +30,7 @@ import { overrideClock } from "../../src/lib/clock"
 import { redisClient } from "../../src/lib/redis"
 import { CHECKOUT_MODULE } from "../../src/modules/checkout"
 import { SETTLE_WINDOW_HOURS, attemptAnswer } from "../../src/modules/checkout/attempt"
+import { holdLinesOf, underInventoryLocks } from "../../src/modules/checkout/holds"
 import type CheckoutModuleService from "../../src/modules/checkout/service"
 import { setupStore } from "../../src/scripts/setup-store"
 import captureCodOnDelivery from "../../src/subscribers/capture-cod-on-delivery"
@@ -506,6 +507,90 @@ medusaIntegrationTestRunner({
           { variant_id: stole.variant_id, state: "in_stock", available_quantity: 1 },
         ])
         expect((await start(competitor)).status).toBe(200)
+      })
+
+      // Medusa's Redis lock, asked for two pieces, takes each as it frees and keeps it while it waits
+      // for the other. Shoppers who wait for the same two then hold one each, and none gets both.
+      it("holds the same two pieces for every shopper pressing Pay at once, while there are enough", async () => {
+        const pieces = [await oneOfAKind("both-first", 4), await oneOfAKind("both-second", 4)]
+        const lines = pieces.map((piece) => ({ piece }))
+        const bags = await Promise.all([1, 2, 3, 4].map(() => bag({ lines })))
+
+        // Another shopper's hold, still being written, keeps the four waiting for both pieces.
+        let release: () => void = () => {}
+        const gate = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        const keys = pieces.map((piece) => piece.inventory_item_id)
+        const holding = container.resolve(Modules.LOCKING).execute(keys, () => gate)
+        await sleep(100)
+        const pressing = Promise.all(bags.map((cartId) => start(cartId)))
+        await sleep(1_000)
+        const releasedAt = Date.now()
+        release()
+        await holding
+
+        const answers = await pressing
+        expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200, 200])
+        // Medusa gives up a lock it has waited 5 seconds for.
+        expect(Date.now() - releasedAt).toBeLessThan(3_500)
+        for (const { data } of answers) {
+          const { hold_lines } = await row(PaymentAttemptResponse.parse(data).attempt_id)
+          expect(
+            holdLinesOf(hold_lines)
+              .map((line) => line.inventory_item_id)
+              .sort()
+          ).toEqual([...keys].sort())
+        }
+      })
+
+      it("keeps no piece from the next shopper after a Pay that gave up on another piece", async () => {
+        const free = await oneOfAKind("other-piece")
+        const busy = await oneOfAKind("busy-piece")
+        const both = await bag({ lines: [{ piece: free }, { piece: busy }] })
+        const next = await bag({ lines: [{ piece: free }] })
+
+        let release: () => void = () => {}
+        const gate = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        const holding = container
+          .resolve(Modules.LOCKING)
+          .execute(busy.inventory_item_id, () => gate)
+        try {
+          expect((await start(both)).status).toBe(409)
+          expect((await start(next)).status).toBe(200)
+        } finally {
+          release()
+          await holding
+        }
+      })
+
+      // Medusa's reservation for an order asks for its pieces' keys together, and keeps those it got
+      // while it waits for the rest. The store's own taker must then never keep one key and wait for
+      // another, or each could end up with one.
+      it("takes the pieces' keys beside a reservation of Medusa's that comes in the same instant, and neither waits out the lock", async () => {
+        const keys = [`iitem_${randomUUID()}`, `iitem_${randomUUID()}`].sort()
+        const needs = keys.map((inventory_item_id) => ({
+          inventory_item_id,
+          quantity: 1,
+          allow_backorder: false,
+        }))
+        const locking = container.resolve(Modules.LOCKING)
+        let inside = 0
+        const alone = async () => {
+          inside += 1
+          expect(inside).toBe(1)
+          await sleep(20)
+          inside -= 1
+        }
+        const startedAt = Date.now()
+        await Promise.all([
+          underInventoryLocks(container, needs, alone),
+          // What reserveInventoryStep calls.
+          locking.execute(keys, alone),
+        ])
+        expect(Date.now() - startedAt).toBeLessThan(3_500)
       })
 
       it("refuses a bag that needs more than is left, all or nothing, with insufficient_inventory", async () => {
