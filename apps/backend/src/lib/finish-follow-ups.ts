@@ -5,6 +5,7 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { config } from "../config/env"
 import { CHECKOUT_MODULE } from "../modules/checkout"
 import type CheckoutModuleService from "../modules/checkout/service"
+import { markFollowUpFailedWorkflow } from "../workflows/checkout/mark-follow-up-failed"
 import { now } from "./clock"
 import { captureDeliveredCash } from "./cod-capture"
 import {
@@ -94,9 +95,8 @@ export async function finishFollowUps(container: MedusaContainer): Promise<Follo
     const outcomes = [...sent, ...corrected]
     tries.push(...outcomes)
     if (outcomes.some(({ outcome }) => outcome === "failed")) {
-      await container
-        .resolve<CheckoutModuleService>(CHECKOUT_MODULE)
-        .updatePaymentAttempts({ id: attempt_id, follow_up_failed_at: at })
+      await markFollowUpFailedWorkflow(container)
+        .run({ input: { attempt_id, at } })
         .catch((cause: unknown) => {
           reportFailure(logger, "follow_ups_failed", { attempt_id }, cause)
         })
