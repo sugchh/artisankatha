@@ -35,12 +35,13 @@ import { accountHolder, shopper } from "../helpers/shopper"
 
 jest.setTimeout(300_000)
 
-// The follow-up job on the booted backend (ADR 0164, ADR 0167): orders placed, shipped, cancelled and
-// refunded through the store's own routes, whose events are lost or whose emails failed. The suite
+// The follow-up job on the booted backend (ADR 0164, ADR 0167): orders placed, shipped, delivered,
+// cancelled, refunded and returned through the store's own routes and Admin's, whose events are lost
+// or whose follow-ups failed, and orders left half made as a backend that dies leaves them. The suite
 // runs the job itself, since the tests never run it on its schedule (setup.js). The rows carry the
 // wall clock's times, so the store's clock runs on the wall clock plus an offset that a case moves
-// forward. Each case has a database of its own, and what a run answers is all that it did. Which
-// email is owed when is src/lib/__tests__/follow-ups.unit.spec.ts's.
+// forward. Each case has a database of its own, and what a run answers is all that it did. What is
+// owed when is src/lib/__tests__/follow-ups.unit.spec.ts's.
 
 const KOLKATA = "700029"
 const MINUTE = 60_000

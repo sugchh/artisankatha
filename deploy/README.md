@@ -240,7 +240,7 @@ The backend died in the moment between saving an order and recording its payment
 
 3. The confirmation and your alert go within five minutes, if the order is under 3 days old. To cancel the order after all, do it now as you would any other: its refund goes out.
 
-**`kind` is `leftover_copy`**: the shopper's payment made another order, which `attempt_order` names, or none. This one is a copy that nobody paid for, and it holds its pieces.
+**`kind` is `leftover_copy`**: this order is a copy that nothing paid for, and it holds its pieces. `attempt_order` names the order that stands. `none` means that nothing was ordered: the shopper read that their cash order wasn't placed, or their payment goes back to them.
 
 1. Open the copy, `/app/orders/<order_id>`. Under Payments it lists none. If it lists one, stop: it is a whole order that the store hasn't finished with, and cancelling it would give the money back. `reconcile_failed` then says why.
 
