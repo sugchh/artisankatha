@@ -14,6 +14,7 @@ const tests = {
     testMatch: ["**/integration-tests/http/*.spec.ts"],
     maxWorkers: 2,
     workerIdleMemoryLimit: "1MB",
+    setupFilesAfterEnv: ["./integration-tests/empty-redis.ts"],
     // The fake services, such as the fake SES, run once for the whole run (ADR 0127).
     globalSetup: "./integration-tests/fakes-start.mjs",
     globalTeardown: "./integration-tests/fakes-stop.mjs",
