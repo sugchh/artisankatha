@@ -12,19 +12,29 @@ import { eventually } from "./ses"
 /** The queue Medusa's event bus keeps in Redis, as the first part of each of its keys. */
 export const EVENTS_QUEUE = "RedisEventBusService:events-queue"
 
+/** How many events Redis holds: ready to run, taken by a backend, and kept for a later time. */
+export async function eventsInRedis(): Promise<
+  Readonly<{ ready: number; taken: number; later: number }>
+> {
+  const counts = await redisClient()
+    .multi()
+    .llen(`${EVENTS_QUEUE}:wait`)
+    .zcard(`${EVENTS_QUEUE}:prioritized`)
+    .llen(`${EVENTS_QUEUE}:active`)
+    .zcard(`${EVENTS_QUEUE}:delayed`)
+    .exec()
+  const [waiting, prioritized, taken, later] = counts!.map(([, count]) => Number(count))
+  return { ready: waiting! + prioritized!, taken: taken!, later: later! }
+}
+
 /**
  * Waits until every event emitted so far has run. One that Redis keeps for a later time, such as
  * Razorpay's delivery for its 5 seconds or a failed one for its next try, isn't waited for.
  */
 export async function eventsHaveRun(): Promise<void> {
   await eventually(async () => {
-    const counts = await redisClient()
-      .multi()
-      .llen(`${EVENTS_QUEUE}:wait`)
-      .zcard(`${EVENTS_QUEUE}:prioritized`)
-      .llen(`${EVENTS_QUEUE}:active`)
-      .exec()
-    return counts?.every(([, count]) => count === 0) ?? false
+    const { ready, taken } = await eventsInRedis()
+    return ready + taken === 0
   })
 }
 

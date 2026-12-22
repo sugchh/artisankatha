@@ -1,6 +1,6 @@
 import { SETTLEABLE_STATUSES } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
 import { CHECKOUT_MODULE } from "../modules/checkout"
 import { reconcileAction, type ReconcileAction } from "../modules/checkout/reconcile"
@@ -10,6 +10,7 @@ import { refreshAttemptRefundWorkflow } from "../workflows/checkout/refresh-atte
 import { refundPaymentAttemptWorkflow } from "../workflows/checkout/refund-payment-attempt"
 import { settlePaymentAttemptWorkflow } from "../workflows/checkout/settle-payment-attempt"
 import { now } from "./clock"
+import { runUnderLock, type LockTimes } from "./locks"
 import { reportFailure } from "./report"
 
 // The job that finishes late payments (ADR 0138): every two minutes it finishes what a closed
@@ -26,11 +27,8 @@ import { reportFailure } from "./report"
 /** The lock one run of the job holds. */
 export const RECONCILER_LOCK_KEY = "reconcile-payment-attempts"
 
-/** How long a run's lock lives without the run renewing it, with Redis's locking: a stopped process frees it this soon. */
-const RECONCILER_LOCK_EXPIRE_S = 120
-
-/** Medusa's words when a lock is held past the wait, from its in-memory and its Redis locking alike. */
-const LOCK_HELD = "Timed-out acquiring lock."
+/** A second run leaves after a second. A process that dies frees the lock within 2 minutes. */
+const RECONCILER_LOCK: LockTimes = { timeout: 1, expire: 120 }
 
 export type ReconcileVisit = Readonly<{ attempt_id: string; action: ReconcileAction }>
 
@@ -116,24 +114,12 @@ async function visit(
  * what it visited, or null when it left the run to the one holding the lock.
  */
 export async function runReconciler(container: MedusaContainer): Promise<ReconcileVisit[] | null> {
-  const locking = container.resolve(Modules.LOCKING)
-  let ran = false
-  try {
-    return await locking.execute(
-      RECONCILER_LOCK_KEY,
-      async () => {
-        ran = true
-        return reconcilePaymentAttempts(container)
-      },
-      { timeout: 1, expire: RECONCILER_LOCK_EXPIRE_S }
-    )
-  } catch (error) {
-    if (!ran && error instanceof Error && error.message === LOCK_HELD) {
-      container
-        .resolve(ContainerRegistrationKeys.LOGGER)
-        .info("reconcile-payment-attempts skipped: another run holds the lock")
-      return null
-    }
-    throw error
-  }
+  const run = await runUnderLock(container, RECONCILER_LOCK_KEY, RECONCILER_LOCK, () =>
+    reconcilePaymentAttempts(container)
+  )
+  if (!run.held) return run.answer
+  container
+    .resolve(ContainerRegistrationKeys.LOGGER)
+    .info("reconcile-payment-attempts skipped: another run holds the lock")
+  return null
 }

@@ -1,8 +1,8 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { MedusaError } from "@medusajs/framework/utils"
+import { MedusaError, Modules } from "@medusajs/framework/utils"
 import * as Sentry from "@sentry/node"
 
-import { sendTransactionalEmail } from "../send-email"
+import { isEmailUnderWay, sendTransactionalEmail } from "../send-email"
 import { sentryOptions } from "../sentry"
 import { isLastTry } from "../tries"
 
@@ -53,9 +53,13 @@ afterAll(async () => {
 
 const ADDRESS = "asha@example.com"
 
-/** A container whose Notification module fails every send, naming the address in its words. */
+/**
+ * A container whose Notification module fails every send, naming the address in its words. No email
+ * has a row yet, and no other run holds its lock.
+ */
 function failingSends(): MedusaContainer {
   const notifications = {
+    listNotifications: async () => [],
     createNotifications: async () => {
       throw new MedusaError(
         MedusaError.Types.UNEXPECTED_STATE,
@@ -63,8 +67,22 @@ function failingSends(): MedusaContainer {
       )
     },
   }
-  return { resolve: () => notifications } as unknown as MedusaContainer
+  const locking = { execute: (_key: string, job: () => Promise<unknown>) => job() }
+  return containerOf({ [Modules.NOTIFICATION]: notifications, [Modules.LOCKING]: locking })
 }
+
+/** A container where another run holds every lock past the wait, in Medusa's own words for it. */
+function sendsUnderWay(): MedusaContainer {
+  const locking = {
+    execute: async () => {
+      throw new MedusaError(MedusaError.Types.CONFLICT, "Timed-out acquiring lock.")
+    },
+  }
+  return containerOf({ [Modules.LOCKING]: locking })
+}
+
+const containerOf = (services: Record<string, unknown>) =>
+  ({ resolve: (key: string) => services[key] }) as unknown as MedusaContainer
 
 const MINUTE = 60_000
 const publishedAgo = (ms: number) => ({ metadata: { published_at: new Date(Date.now() - ms) } })
@@ -121,5 +139,21 @@ describe("a failed send", () => {
     await Sentry.flush(2_000)
 
     expect(sent.map(({ tags }) => tags?.label)).toEqual(["email_not_sent"])
+  })
+})
+
+// The store's own (ADR 0164): the run that holds an email's lock sends it, and reports it if it
+// can't.
+describe("a send that meets another run sending the email", () => {
+  it("throws, so the bus tries it again, and raises nothing in Sentry, even on the last try", async () => {
+    for (const event of [undefined, publishedAgo(127 * MINUTE)]) {
+      const answer: unknown = await send(sendsUnderWay(), event).catch((error: unknown) => error)
+
+      expect(answer).toBeInstanceOf(Error)
+      expect(isEmailUnderWay(answer)).toBe(true)
+      expect(String(answer)).not.toContain(ADDRESS)
+    }
+    await Sentry.flush(2_000)
+    expect(sent).toHaveLength(0)
   })
 })
