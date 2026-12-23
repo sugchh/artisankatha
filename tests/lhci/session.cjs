@@ -130,7 +130,8 @@ async function savePhotographs() {
     post: (route, body) => post(route, body, headers),
   })
   const page = await (await fetch(`${STOREFRONT_URL}/about`)).text()
-  if (!photographs.every(({ alt }) => page.includes(`alt="${alt}"`))) {
+  // The resizer's address of a photograph holds the photograph's own.
+  if (!photographs.every(({ url }) => page.includes(encodeURIComponent(url)))) {
     throw new Error("/about shows no photographs after the save: did it reach the storefront?")
   }
 }

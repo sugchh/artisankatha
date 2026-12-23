@@ -75,7 +75,7 @@ const ROWS = [
   { path: "/account/addresses/new", ...ORDER_PAGES, session: true, streams: true },
   { path: "/account/details", ...ORDER_PAGES, session: true, streams: true },
   // About with six photographs, which session.cjs saves before its first load (ADR 0175).
-  { path: "/about", script: 155, transfer: 800, photo: true },
+  { path: "/about", script: 155, transfer: 500, photo: true },
   {
     path: "/policies/delivery-and-returns",
     script: 155,
