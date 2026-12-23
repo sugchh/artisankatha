@@ -840,6 +840,45 @@ medusaIntegrationTestRunner({
           expect(givenBack(order)).toEqual([100, 500])
         })
 
+        it("holds back no other refund once the operator has made it again in Razorpay's dashboard", async () => {
+          const order = await bounced()
+          razorpay.made(order.razorpay_payment, 50_000)
+          expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
+          expect(await refund(order, 300)).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([500, 300])
+          expect(await cancel(order)).toEqual({ status: 200, said: "" })
+          await eventsHaveRun()
+          expect(givenBack(order)).toEqual([500, 300, 798])
+          expect(await books(order)).toMatchObject({
+            ...{ status: "canceled", outstanding: 0 },
+            transactions: [-500, -300, -798],
+          })
+          expect(await page(order)).toEqual({ started: [500, 300, 798], owed: 0 })
+        })
+
+        it("is at its end with the rest, when the operator gives everything back in Razorpay's dashboard", async () => {
+          const order = await bounced()
+          razorpay.refundMode(order.razorpay_order, "refused")
+          await cancel(order)
+          await eventsHaveRun()
+          expect(await page(order)).toEqual({ started: [500], owed: 1098 })
+          razorpay.refundMode(order.razorpay_order, "processed")
+          razorpay.made(order.razorpay_payment, 159_800)
+
+          later(11 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          await eventsHaveRun()
+          expect(givenBack(order)).toEqual([1598])
+          expect(await books(order)).toEqual({
+            ...{ status: "canceled", outstanding: 0, transactions: [-500, -1098] },
+            refunds: ["succeeded 500", "succeeded 1098"],
+          })
+          expect(await page(order)).toEqual({ started: [500, 1098], owed: 0 })
+          later(HOUR)
+          expect(await job()).toEqual([])
+          expect(givenBack(order)).toEqual([1598])
+        })
+
         it("of a cancelled order is sent again too, and tells when Razorpay then refuses it", async () => {
           const order = await paidOrder()
           razorpay.refundMode(order.razorpay_order, "failed")

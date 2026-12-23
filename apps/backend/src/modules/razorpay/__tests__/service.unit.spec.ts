@@ -627,7 +627,12 @@ describe("the razorpay payment provider", () => {
     })
     type Row = { id: string; idempotency_key: string | null; status: string }
     /** The provider beside these rows of refunds, and a Razorpay that holds this one. */
-    function beside(rows: Row[], refund: RazorpayRefund, answer = async () => made) {
+    function beside(
+      rows: Row[],
+      refund: RazorpayRefund,
+      answer = async () => made,
+      recorded: object[] = []
+    ) {
       const { client, calls } = scripted({ paymentRefunds: async () => [refund], refund: answer })
       const refundService = {
         // As Medusa's own service reads them, one that was refused left out.
@@ -647,7 +652,11 @@ describe("the razorpay payment provider", () => {
       }
       const razorpay = new RazorpayPaymentProviderService({ refundService }, {}, account)
       const ask = (idempotency_key: string) =>
-        razorpay.refundPayment({ amount: 500, data, context: { idempotency_key } })
+        razorpay.refundPayment({
+          amount: 500,
+          data: { ...data, refunds: recorded },
+          context: { idempotency_key },
+        })
       const sent = () => calls.filter(({ name }) => name === "refund").length
       return { ask, sent }
     }
@@ -678,6 +687,25 @@ describe("the razorpay payment provider", () => {
         ])
         expect(sent()).toBe(1)
       }
+    })
+
+    it("sends the next one beside the dashboard's refund that the payment's data has in place of a failed one, while its row stands", async () => {
+      const inPlace = {
+        ...{ refund_id: "rfnd_Lost01", receipt: "ref_01FAILED", amount: 50000 },
+        ...{ status: "processed", utr_or_arn: null },
+      }
+      const byHand = held({ receipt: null })
+      const rows = [{ id: "ref_01FAILED", idempotency_key: null, status: "succeeded" }]
+      const { ask, sent } = beside(rows, byHand, async () => made, [inPlace])
+      expect((await ask("ref_01NEW")).data?.refunds).toEqual([
+        inPlace,
+        expect.objectContaining({ refund_id: "rfnd_New01", receipt: "ref_01NEW" }),
+      ])
+      expect(sent()).toBe(1)
+
+      const alone = beside([], byHand, async () => made, [inPlace])
+      expect((await refusal(alone.ask("ref_01NEW"))).code).toBe("refund_unrecorded")
+      expect(alone.sent()).toBe(0)
     })
 
     it("records a refund of Razorpay's dashboard by its id, and never makes one for an id that isn't there", async () => {

@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util"
+
 import {
   CASH_ON_DELIVERY,
   RAZORPAY,
@@ -48,6 +50,8 @@ import {
   leftInRupees,
   owedTwice,
   receiptOf,
+  recordOf,
+  recordsAfter,
   refundsNotRecorded,
   standingOf,
   type RefundOrder,
@@ -428,11 +432,13 @@ async function markUnread(
 async function changeRecords(
   container: MedusaContainer,
   paymentId: string,
-  change: (records: RecordedRefund[]) => RecordedRefund[]
+  change: (records: readonly RecordedRefund[]) => readonly RecordedRefund[]
 ): Promise<void> {
   const payments = paymentModule(container)
   const { data } = await payments.retrievePayment(paymentId, { select: ["id", "data"] })
-  const refunds = change(recordedRefunds(data))
+  const records = recordedRefunds(data)
+  const refunds = change(records)
+  if (isDeepStrictEqual(refunds, records)) return
   await payments.updatePayment({ id: paymentId, data: { ...data, refunds } })
 }
 
@@ -500,7 +506,8 @@ async function settle(
 ): Promise<Look> {
   const held = await api().paymentRefunds(razorpayIdOf(payment)!)
   const rows = await rowsOf(container, payment.id)
-  const standing = standingOf(rows, recordedRefunds(payment.data), held)
+  const captured = (payment.captures ?? []).reduce((sum, one) => sum + (one ? amountOf(one) : 0), 0)
+  const standing = standingOf(rows, recordedRefunds(payment.data), held, captured)
   const found = (receipt: string) =>
     byJob ? markUnread(container, payment.id, receipt, true) : Promise.resolve()
   for (const row of standing.landed) {
@@ -510,7 +517,7 @@ async function settle(
   for (const refund of standing.unknown) {
     await found(await takeOver(container, order, payment, refund))
   }
-  const failed = await noteStatuses(container, payment.id, held, standing.replaced)
+  const failed = await noteStatuses(container, payment.id, rows, held, standing.replaced)
   for (const { row } of standing.replaced) await found(receiptOf(row))
   for (const { amount } of failed) {
     const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
@@ -625,32 +632,18 @@ async function drop(container: MedusaContainer, orderId: string, row: RefundRow)
 async function noteStatuses(
   container: MedusaContainer,
   paymentId: string,
+  rows: readonly RefundRow[],
   held: readonly RazorpayRefund[],
   replaced: Standing["replaced"]
-): Promise<RecordedRefund[]> {
-  const payments = paymentModule(container)
-  const { data } = await payments.retrievePayment(paymentId, { select: ["id", "data"] })
-  const entries = recordedRefunds(data)
-  const news = entries.map((entry) => {
-    const refund = held.find(({ id }) => id === entry.refund_id)
-    return refund ? { ...entry, status: refund.status, utr_or_arn: refund.utr_or_arn } : entry
+): Promise<readonly RecordedRefund[]> {
+  let failed: readonly RecordedRefund[] = []
+  await changeRecords(container, paymentId, (recorded) => {
+    const after = recordsAfter(rows, recorded, held, replaced)
+    failed = after.failed
+    return after.records
   })
-  const added = replaced.map(({ row, by }) => entryOf(receiptOf(row), by))
-  if (added.length > 0 || news.some(({ status }, index) => status !== entries[index]!.status)) {
-    await payments.updatePayment({ id: paymentId, data: { ...data, refunds: [...news, ...added] } })
-  }
-  return news.filter(
-    ({ status }, index) => status === "failed" && entries[index]!.status !== status
-  )
+  return failed
 }
-
-const entryOf = (receipt: string, { id, amount, status, utr_or_arn }: RazorpayRefund) => ({
-  refund_id: id,
-  receipt,
-  amount,
-  status,
-  utr_or_arn,
-})
 
 /**
  * Sends a refund again that Razorpay failed. The order's books have it already, and stay as they are.
@@ -665,7 +658,7 @@ async function sendAgain(
   await markUnread(container, payment.id, receipt, true)
   const asked = { amount: amountOf(row), receipt, notes: {} }
   const refund = await refundOnce(api(), razorpayIdOf(payment)!, asked)
-  await changeRecords(container, payment.id, (records) => [...records, entryOf(receipt, refund)])
+  await changeRecords(container, payment.id, (records) => [...records, recordOf(receipt, refund)])
   if (refund.status === "failed") {
     throw new MedusaError(
       MedusaError.Types.UNEXPECTED_STATE,

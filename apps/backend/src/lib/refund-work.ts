@@ -122,19 +122,26 @@ export type Standing = Readonly<{
   landed: readonly RefundRow[]
   /** Asked for with no answer, and Razorpay's list doesn't have them. */
   unanswered: readonly RefundRow[]
-  /** Razorpay has them, and nothing of the store's asked for them: made in its dashboard. */
+  /**
+   * Razorpay has them, and nothing of the store's asked for them: made in its dashboard. The amount is
+   * the part that is in place of no failed one.
+   */
   unknown: readonly RazorpayRefund[]
   /** They went, and Razorpay failed them after that: the store has the money again. */
   failed: readonly RefundRow[]
-  /** One that the operator made in Razorpay's dashboard in place of a failed one. */
+  /** What the operator gave back in Razorpay's dashboard in place of a failed one, and how much of it. */
   replaced: readonly Readonly<{ row: RefundRow; by: RazorpayRefund }>[]
 }>
 
-/** Holds a payment's rows, the hidden ones too, against Razorpay's list of its refunds. */
+/**
+ * Holds a payment's rows, the hidden ones too, against Razorpay's list of its refunds. `captured` is
+ * what the payment took, in paise: once all of it has gone back, nothing that failed is still to go.
+ */
 export function standingOf(
   rows: readonly RefundRow[],
   recorded: readonly RecordedRefund[],
-  held: readonly RazorpayRefund[]
+  held: readonly RazorpayRefund[],
+  captured: number
 ): Standing {
   const answersOf = (row: RefundRow) => {
     const receipt = receiptOf(row)
@@ -158,23 +165,85 @@ export function standingOf(
   const unknown = held.filter(
     (one) => one.status !== "failed" && !rows.some((row) => answersOf(row).includes(one))
   )
-  const replaced: { row: RefundRow; by: RazorpayRefund }[] = []
-  const failed = went.filter((row) => {
-    if (goesTo(row) || answersOf(row).length === 0) return false
-    const by = unknown.find(
-      (one) => one.amount === amountOf(row) && !replaced.some((other) => other.by === one)
-    )
-    if (by) replaced.push({ row, by })
-    return !by
-  })
+  // One that Razorpay's list leaves out is taken for gone: only its own word that one failed has it
+  // sent again.
+  const bounced = went.filter((row) => !goesTo(row) && answersOf(row).length > 0)
+  const back = held.reduce((sum, { amount, status }) => sum + (status === "failed" ? 0 : amount), 0)
+  const all = back >= captured
+  const { replaced, rest } = all ? sharedOut(bounced, unknown) : oneForOne(bounced, unknown)
   return {
     landed,
     unanswered: others.filter((row) => asked(row) && !landed.includes(row)),
-    unknown: unknown.filter((one) => !replaced.some(({ by }) => by === one)),
-    failed,
+    unknown: rest,
+    failed: all ? [] : bounced.filter((row) => !replaced.some((one) => one.row === row)),
     replaced,
   }
 }
+
+type Shared = Readonly<{ replaced: Standing["replaced"]; rest: readonly RazorpayRefund[] }>
+
+/** Takes each of the dashboard's refunds for the failed one of its amount. */
+function oneForOne(rows: readonly RefundRow[], refunds: readonly RazorpayRefund[]): Shared {
+  const rest = [...refunds]
+  const replaced = rows.flatMap((row) => {
+    const at = rest.findIndex(({ amount }) => amount === amountOf(row))
+    return at < 0 ? [] : [{ row, by: rest.splice(at, 1)[0]! }]
+  })
+  return { replaced, rest }
+}
+
+/** Takes the dashboard's refunds for what failed first, whatever their amounts. The rest is new. */
+function sharedOut(rows: readonly RefundRow[], refunds: readonly RazorpayRefund[]): Shared {
+  const short = rows.map((row) => ({ row, left: Number(amountOf(row)) }))
+  const replaced: Standing["replaced"][number][] = []
+  const rest = refunds.flatMap((refund) => {
+    let { amount } = refund
+    for (const one of short) {
+      const part = Math.min(one.left, amount)
+      if (part === 0) continue
+      one.left -= part
+      amount -= part
+      replaced.push({ row: one.row, by: { ...refund, amount: part } })
+    }
+    return amount > 0 ? [{ ...refund, amount }] : []
+  })
+  return { replaced, rest }
+}
+
+/** What a payment's data records of its refunds after a look, and which Razorpay failed since the last. */
+export function recordsAfter(
+  rows: readonly RefundRow[],
+  recorded: readonly RecordedRefund[],
+  held: readonly RazorpayRefund[],
+  replaced: Standing["replaced"]
+): Readonly<{ records: readonly RecordedRefund[]; failed: readonly RecordedRefund[] }> {
+  const known = recorded.map((entry) => {
+    const refund = held.find(({ id }) => id === entry.refund_id)
+    return refund ? { ...entry, status: refund.status, utr_or_arn: refund.utr_or_arn } : entry
+  })
+  // One whose answer was lost as it was sent again is on the order already, and in no record.
+  const unheard = rows.filter(succeeded).flatMap((row) =>
+    held
+      .filter((one) => isTheRefundOf(receiptOf(row), one))
+      .filter(({ id }) => !recorded.some(({ refund_id }) => refund_id === id))
+      .map((one) => recordOf(receiptOf(row), one))
+  )
+  return {
+    records: [...known, ...unheard, ...replaced.map(({ row, by }) => recordOf(receiptOf(row), by))],
+    failed: [
+      ...known.filter(
+        ({ status }, index) => status === "failed" && recorded[index]!.status !== status
+      ),
+      ...unheard.filter(({ status }) => status === "failed"),
+    ],
+  }
+}
+
+/** What a payment's data records of a refund at Razorpay, under the receipt that its row goes by. */
+export const recordOf = (
+  receipt: string,
+  { id, amount, status, utr_or_arn }: RazorpayRefund
+): RecordedRefund => ({ refund_id: id, receipt, amount, status, utr_or_arn })
 
 /** What an order's own sums say of its refunds, as Query reads them, in rupees. */
 export type RefundSums = Readonly<{
