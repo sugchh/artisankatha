@@ -307,7 +307,12 @@ function viewOf(
     )
   }
   const { charged, refunds, by_upi } = paymentsOf(order)
-  const owed = refundOwed(order.status, accountPayments(payingPayments(order)))
+  const paying = payingPayments(order)
+  const online = paying.some(({ provider_id }) => provider_id === RAZORPAY)
+  const owed = refundOwed(
+    order.status,
+    paying.filter((payment) => !online || !isMarkedAsPaid(payment))
+  )
   const payment_method = paymentMethodOf(order)
   const meta = readOrderMeta(order.metadata)
   const { shipment, fulfilment } = parcelOf(shipments, order.fulfillments ?? [])
@@ -564,57 +569,48 @@ export function payingPayments<Payment extends OrderPayment>(
  * started, the oldest first. An order that no payment paid for has no refund either, so its own total
  * is what it charged.
  *
- * Of an order paid online, a part that was marked as paid goes back by the operator's UPI transfer
- * alone (ADR 0170). A refund of it that names a UTR went that way. Cancel order has Medusa write one
- * that names none, which sent nobody anything: it is no refund yet, and `by_upi` has what is to send.
+ * What was marked as paid goes back by the operator's UPI transfer alone (ADR 0170). A refund of it
+ * that names a UTR went that way. Cancel order has Medusa write one that names none, which sent nobody
+ * anything: it is no refund yet, and `by_upi` has what is still to send.
  */
 export function paymentsOf(
   order: PaymentRows
 ): Pick<OrderViewDTO, "refunds"> & Readonly<{ charged: Paise; by_upi?: Paise }> {
   const payments = payingPayments(order)
-  const account = accountPayments(payments)
+  const online = payments.some(({ provider_id }) => provider_id === RAZORPAY)
   const cancelled = order.status === "canceled"
-  const listed = payments.flatMap((payment) => {
-    const marked = !account.includes(payment)
+  const written = payments.flatMap((payment) => {
+    const marked = isMarkedAsPaid(payment)
     // One that Razorpay never answered for waits as `pending`: nobody knows that it went (ADR 0170).
     return (payment.refunds ?? []).flatMap((refund) => {
       if (!refund || refund.status === "pending") return []
-      const utr = UTR.test(refund.note?.trim() ?? "")
+      const sent = !marked || !cancelled || UTR.test(refund.note?.trim() ?? "")
       const amount = toPaise(Number(refund.amount))
-      return [
-        { amount, at: new Date(refund.created_at), marked, sent: !marked || utr || !cancelled },
-      ]
+      return [{ amount, at: new Date(refund.created_at), by_upi: online && marked, sent }]
     })
   })
-  const marked = payments.filter((payment) => !account.includes(payment))
-  const unsent = listed.reduce((sum, { amount, sent }) => sum + (sent ? 0 : amount), 0)
-  const left = marked.reduce((sum, payment) => sum + leftOf(payment), 0)
+  const unsent = written.reduce((sum, { amount, sent }) => sum + (sent ? 0 : amount), 0)
+  // Of an order paid online, `refund_owed_paise` is Razorpay's alone.
+  const parts = online ? payments.filter(isMarkedAsPaid) : []
+  const left = parts.reduce((sum, payment) => sum + leftOf(payment), 0)
   const total = toPaise(Number(order.total))
   return {
     charged: payments.length === 0 ? total : chargedBy(payments, order.fulfillments ?? [], total),
-    refunds: listed
+    refunds: written
       .filter(({ sent }) => sent)
       .sort((a, b) => a.at.getTime() - b.at.getTime())
-      .map(({ amount, at, marked }) => ({
+      .map(({ amount, at, by_upi }) => ({
         amount_paise: amount,
         started_on: istDate(at),
-        ...(marked && { by_upi: true as const }),
+        ...(by_upi && { by_upi }),
       })),
-    ...(cancelled && marked.length > 0 && { by_upi: paise(unsent + left) }),
+    ...(cancelled && (parts.length > 0 || unsent > 0) && { by_upi: paise(unsent + left) }),
   }
 }
 
-/**
- * The payments of an order that go back to where they came from: Razorpay's alone, of an order paid
- * online. What the operator marked as paid beside them came by UPI, and goes back that way. Every
- * payment of any other order.
- */
-function accountPayments<Payment extends Readonly<{ provider_id?: string | null }>>(
-  payments: readonly Payment[]
-): Payment[] {
-  const online = payments.filter(({ provider_id }) => provider_id === RAZORPAY)
-  return online.length > 0 ? online : [...payments]
-}
+/** Whether the operator marked a payment as paid, which Medusa's own provider keeps (ADR 0171). */
+const isMarkedAsPaid = ({ provider_id }: Readonly<{ provider_id?: string | null }>) =>
+  provider_id === SYSTEM_PROVIDER
 
 /**
  * What an order's payments charged the buyer: the sum of them, but for a cash payment that Medusa

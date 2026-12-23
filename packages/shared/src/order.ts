@@ -116,19 +116,25 @@ export function refundOwedSentence(
 }
 
 /**
- * What a cancelled order paid online gives back when the operator had marked a part of it as paid,
- * such as a piece that an edit added (ADR 0170): the refund to the account, begun or not, and then
- * what comes by UPI. Of a part that went by UPI before the cancellation, `by_upi` is nought, and
- * nothing more is said: it had an email of its own. The owner's words.
+ * What a cancelled order gives back when the operator had marked some of it as paid (ADR 0170), which
+ * is theirs to send by UPI: `by_upi`. Of an order paid online, the refund to the account comes first,
+ * begun or not, in the owner's words. Of a part that went by UPI before the cancellation `by_upi` is
+ * nought, and nothing more is said: it had an email of its own. A cash order's money all goes back by
+ * UPI, and no email follows for what was marked as paid.
  */
-export function refundPartsSentence({
-  started,
-  owed,
-  by_upi,
-}: Readonly<{ started: Paise; owed: Paise; by_upi: Paise }>): string {
+export function refundPartsSentence(
+  method: PaymentProvider,
+  { started, owed, by_upi }: Readonly<{ started: Paise; owed: Paise; by_upi: Paise }>
+): string {
+  if (method === "cod") {
+    const back = paise(owed + by_upi)
+    return started > 0 || by_upi === 0 || owed > 0
+      ? refundOwedSentence(method, { started, owed: back })
+      : `You paid ${formatINR(back)}, and all of it goes back to you by UPI.`
+  }
   const account =
     owed > 0
-      ? refundOwedSentence("razorpay", { started, owed })
+      ? refundOwedSentence(method, { started, owed })
       : `We've started a refund of ${formatINR(started)} back to the account you paid from.`
   return by_upi > 0
     ? `${account} We'll send the other ${formatINR(by_upi)} to you by UPI.`

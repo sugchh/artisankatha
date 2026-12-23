@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { Paise } from "./money"
+import type { PaymentProvider } from "./payment"
 import {
   ORDER_EMAIL_LINK_DAYS,
   ORDER_STAGES,
@@ -128,10 +129,18 @@ describe("refundOwedSentence", () => {
 })
 
 // The store's own (ADR 0170), in the owner's words of 23 December 2026: a cancelled order paid online,
-// of which the shopper had sent a part by UPI.
+// of which the shopper had sent a part by UPI. And a cash order that was marked as paid, whose sentence
+// is the first of the owed refund's own.
 describe("refundPartsSentence", () => {
-  const sentence = (started: number, owed: number, by_upi: number) =>
-    refundPartsSentence({ started: paise(started), owed: paise(owed), by_upi: paise(by_upi) })
+  const sentence = (
+    started: number,
+    owed: number,
+    by_upi: number,
+    method: PaymentProvider = "razorpay"
+  ) =>
+    refundPartsSentence(method, {
+      ...{ started: paise(started), owed: paise(owed), by_upi: paise(by_upi) },
+    })
 
   it("tells the refund to the account they paid from the part that comes by UPI", () => {
     expect(sentence(159_800, 0, 149_900)).toBe(
@@ -145,6 +154,15 @@ describe("refundPartsSentence", () => {
     )
     expect(sentence(50_000, 109_800, 149_900)).toBe(
       "We've started a refund of ₹500. The other ₹1,098 you paid goes back to the account you paid from too: that refund hasn't started yet, and we'll email you as soon as it has. We'll send the other ₹1,499 to you by UPI."
+    )
+  })
+
+  it("says that a cash order's money goes back, never that it went nor that an email follows, unless one does", () => {
+    expect(sentence(0, 0, 115_000, "cod")).toBe(
+      "You paid ₹1,150, and all of it goes back to you by UPI."
+    )
+    expect(sentence(0, 100_000, 15_000, "cod")).toBe(
+      "You paid ₹1,150, and all of it goes back to you by UPI. The refund hasn't started yet: we'll email you as soon as it has."
     )
   })
 

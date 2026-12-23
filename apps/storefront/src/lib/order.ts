@@ -252,8 +252,8 @@ type TotalWords = Readonly<{ label: string; owed: string | null }>
  * what the courier collects until the parcel arrives, and the cash paid once it has. Once
  * cancelled, the total is named so, with nothing to pay for cash on delivery, and for an online
  * payment the refund of all of it, which Medusa's Cancel order starts through Razorpay. While part
- * of it hasn't started, as when Razorpay refused it, that is said instead (ADR 0170). So is the part
- * that the shopper had sent by UPI, and gets back that way.
+ * of it hasn't started, as when Razorpay refused it, that is said instead (ADR 0170). So is what
+ * was marked as paid, and goes back by UPI.
  */
 export function totalWords(order: OrderViewDTO): TotalWords {
   const cod = order.payment_method === "cod"
@@ -268,7 +268,7 @@ export function totalWords(order: OrderViewDTO): TotalWords {
       owed:
         by_upi === undefined
           ? refundOwedSentence(order.payment_method, { started, owed })
-          : refundPartsSentence({ started, owed, by_upi }),
+          : refundPartsSentence(order.payment_method, { started, owed, by_upi }),
     }
   }
   if (order.stage === "cancelled") {

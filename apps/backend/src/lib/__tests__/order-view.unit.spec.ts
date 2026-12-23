@@ -107,9 +107,15 @@ describe("paymentsOf", () => {
       })
     })
 
-    it("tells a cash order's apart from nothing, since all of its money goes back by UPI", () => {
-      const cash = sums("canceled", "pp_cod_cod", refund(1499))
-      expect(cash).toEqual({
+    it("says so of a cash order that was marked as paid, and lists what went by UPI as any cash refund", () => {
+      const cash = (...byUpi: ReturnType<typeof refund>[]) =>
+        sums("canceled", "pp_cod_cod", ...byUpi)
+      expect(cash(refund(1499))).toEqual({
+        charged: 309_700,
+        refunds: [razorpays],
+        by_upi: 149_900,
+      })
+      expect(cash(refund(1499, "AXIS123456789012"))).toEqual({
         charged: 309_700,
         refunds: [razorpays, { amount_paise: 149_900, started_on: day }],
       })

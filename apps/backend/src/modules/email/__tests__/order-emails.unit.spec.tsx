@@ -416,6 +416,11 @@ describe("order-cancelled", () => {
     const [, sent] = await written({ refund_paise: 159_800 })
     expect(sent).toContain("We've sent everything you paid, ₹1,598, back to you by UPI.")
     expect(sent).not.toContain("the account you paid from")
+    // One that was marked as paid, and that Medusa's cancellation sent nobody anything of (ADR 0170).
+    const [goes, unsent] = await written({ refund_paise: 0, by_upi_paise: 115_000 })
+    expect(goes).toBe("Nothing will be sent. Your ₹1,150 goes back to you by UPI.")
+    expect(unsent).toContain("You paid ₹1,150, and all of it goes back to you by UPI.")
+    expect(unsent).not.toMatch(/We've sent|we'll email|nothing to pay/)
   })
 
   it("renders hostile values as text, and refuses data off its shape", async () => {

@@ -1,6 +1,6 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules, PaymentWebhookEvents } from "@medusajs/framework/utils"
-import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
+import { capturePaymentWorkflow, markPaymentCollectionAsPaid } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { noteCancelling } from "../../src/lib/cancelling-orders"
@@ -68,8 +68,10 @@ medusaIntegrationTestRunner({
         })
       }
       /** An order by an account of its own: ₹1,598 for one piece, ₹2,998 for two. */
-      const placedCod = async () =>
-        place.placedCod([{ piece: await piece() }], KOLKATA, await accountHolder(api, storefront))
+      const placedCod = async (email?: string) => {
+        const who = await accountHolder(api, storefront, email)
+        return place.placedCod([{ piece: await piece() }], KOLKATA, who)
+      }
       const placedPrepaid = async (quantity = 1) => {
         const { email } = shopper()
         const who = await accountHolder(api, storefront, email)
@@ -635,6 +637,29 @@ medusaIntegrationTestRunner({
           await runFollowUpJob(container)
           expect(await sentry.reported(order_id, "order_id")).toHaveLength(1)
         })
+      })
+
+      it("a cancelled cash order that was marked as paid before its parcel says that the money goes back by UPI, never that it went", async () => {
+        const { email } = shopper()
+        const orderId = await placedCod(email)
+        await operator.edited(orderId, { quantity: 2 })
+        const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+          entity: "order",
+          fields: ["payment_collections.id", "payment_collections.status"],
+          filters: { id: orderId },
+        })
+        const open = data[0]?.payment_collections?.find(
+          (one: { status: string } | null) => one?.status === "not_paid"
+        )
+        // As Admin's Mark as paid did before it waited for the parcel.
+        await markPaymentCollectionAsPaid(container).run({
+          input: { order_id: orderId, payment_collection_id: String(open?.id) },
+        })
+        expect(await cancel(orderId)).toMatchObject({ status: 200 })
+        const [told] = (await inbox(email)).filter(({ subject }) => /cancel/.test(subject))
+        const text = String(told?.text).replace(/\s+/g, " ")
+        expect(text).toContain("You paid ₹2,998, and all of it goes back to you by UPI.")
+        expect(text).not.toMatch(/We've sent|we'll email/)
       })
 
       it("a cancelled cash order whose cash nobody ever paid asks for no transfer once undo-capture took it back", async () => {

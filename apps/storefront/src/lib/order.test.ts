@@ -466,6 +466,10 @@ describe("totalWords", () => {
     expect(parted({ refunds: [went, online], refund_by_upi_paise: 0 as never }).owed).toBe(
       "We've started a refund of ₹1,598 back to the account you paid from."
     )
+    const marked = { stage: "cancelled" as const, refund_by_upi_paise: 115_000 as never }
+    expect(totalWords({ ...codOrderView(null), ...marked }).owed).toBe(
+      "You paid ₹1,150, and all of it goes back to you by UPI."
+    )
   })
 })
 
