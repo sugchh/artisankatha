@@ -92,5 +92,6 @@ What Admin offers stays wrong afterwards, since the sum is Medusa's. The guide s
 
 - A press of Refund asks Razorpay for its list once more than before.
 - A cancelled order from the 30 days before this release whose money never went back gets it at the job's first run. Production has none: ordering was paused. The development store may.
+- A backend that dies in a press leaves the order's lock for up to a minute. Until then a press reads that another is under way. Tried on 23 December 2026 with a backend killed while Razorpay made a refund: the money went once, and the press after that minute wrote it down.
 - While Razorpay is away, Cancel order takes up to about 40 seconds, and Refund up to 30.
 - A refund that is still `pending` counts in Medusa's own sums, so Admin lists it beside the others with no word of its state.

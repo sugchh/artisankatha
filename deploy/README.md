@@ -229,6 +229,7 @@ Refund an order's payment in Admin, under Payments on its page. The store asks R
 
 - **When a piece comes back, receive it first, then refund it.** Refunded first, Admin offers the same money again once you receive the piece. The store refuses that, and names what is really left. To give more than that all the same, choose a refund reason and press Refund again.
 - **"Razorpay didn't answer"** says neither that the refund went nor that it didn't. Leave it. Admin lists it under Payments as if it had gone. Within about 15 minutes the store finds out. If it went, it stays there, and its shopper gets the email. If not, it goes from the list, Sentry emails you `refund_failed`, and the refund is yours to press again.
+- **"Another refund or cancellation of this order was under way"** can last for a minute after the backend has crashed. Reload the order, and press again.
 - **"This order has an edit, a return or a claim that isn't finished"**: confirm it or cancel it on the order's page, and press Refund or Cancel order again.
 
 `refund_failed` with an `order_id` is one of these:
