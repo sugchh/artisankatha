@@ -109,5 +109,7 @@ An exception names its rule, its path, its reason, its owner and the day it ends
 | Rule                        | Advisory                                                  | Ends            |
 | --------------------------- | --------------------------------------------------------- | --------------- |
 | No high advisory stays open | dompurify, GHSA-hrxw-jjj6-2g2j (Admin's browser tab only) | 15 January 2027 |
+| No high advisory stays open | domutils, GHSA-42h4-gpjh-8xhf (the emails' plain text)    | 22 January 2027 |
+| No high advisory stays open | domutils, GHSA-67qx-9g9r-35qr (the emails' plain text)    | 22 January 2027 |
 
 An exception to the audit is an entry in `audit-exceptions.json`: the advisory's id, the package and its path, the reason, the owner and the day it ends, as `YYYY-MM-DD`. From the day after it ends, the check stops again (ADR 0014).
