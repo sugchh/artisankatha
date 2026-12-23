@@ -4,12 +4,14 @@ import { z } from "@medusajs/framework/zod"
 
 import { orderShipmentLock } from "../modules/logistics/shipping"
 import { isUnderWay, workUnderLock, type LockedRun } from "./locks"
+import { underRefundLock } from "./order-refunds"
 
 // What moves an order's parcel once it is booked (ADR 0171): the courier's scans, and Admin's Mark as
-// shipped and Mark as delivered, which are Medusa's routes. Medusa reads the order's lines and writes
-// them anew for each, with nothing between two that read at once: a Mark as delivered pressed as the
-// courier's Delivered came in wrote every line twice, and a cash order of ₹2,998 then came to ₹5,996.
-// So one at a time moves an order's parcel, under the lock that Create shipment and Cancel order hold,
+// shipped, Mark as delivered and cancel of a fulfilment, which are Medusa's routes. Medusa reads the
+// order's lines and writes them anew for each, with nothing between two that read at once: a Mark as
+// delivered pressed as the courier's Delivered came in wrote every line twice, and a cash order of
+// ₹2,998 then came to ₹5,996. A refund writes them anew too. So one at a time moves an order's parcel,
+// under the two locks that Create shipment and Cancel order hold, the parcel's and then the refunds',
 // and the second reads what the first left.
 
 /** How long one waits for another, and how long a dead one's lock lasts, in seconds. */
@@ -23,7 +25,10 @@ export function underParcelLock<Answer>(
   job: () => Promise<Answer>
 ): Promise<Answer> {
   const lock = { key: orderShipmentLock(orderId).key, ...TIMES }
-  return workUnderLock(container, lock, { name: "parcel", ids: { order_id: orderId } }, run, job)
+  const work = { name: "parcel", ids: { order_id: orderId } }
+  return workUnderLock(container, lock, work, run, () =>
+    underRefundLock(container, orderId, run, job)
+  )
 }
 
 /** Runs one of Admin's routes that move a parcel, or refuses the press in words. */

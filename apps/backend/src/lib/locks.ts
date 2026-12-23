@@ -13,9 +13,10 @@ import type { Run } from "./tries"
 //
 //   a job's own                  finish-follow-ups, reconcile-payment-attempts
 //   an order's parcel            shipment:<order>           Create shipment, Cancel order, a courier's
-//                                                           scan, Admin's Mark as shipped and delivered
-//   an order's refunds           order-refunds:<order>      Refund, Create shipment, Cancel order, the
-//                                                           follow-up job
+//                                                           scan, Admin's Mark as shipped, Mark as
+//                                                           delivered and cancel of a fulfilment
+//   an order's refunds           order-refunds:<order>      Refund, the follow-up job, and inside the
+//                                                           parcel's whatever holds that
 //   a payment attempt            payment-attempt:<attempt>  settle, the refund of an attempt
 //   its cart                     the cart's id              settle, Pay, Medusa's completion
 //   the account that pays        hold-allowance:<account>   Pay
@@ -25,8 +26,9 @@ import type { Run } from "./tries"
 //   the numbers of a year        invoice:<series>:<year>    whatever issues a document
 //
 // An order's refunds and an attempt are never held together, and the line gives them a place all the
-// same. Nothing else is asked for under the lock of a courier's scan (`courier:<awb>`), of an email, or
-// of the order's own id, which Medusa takes for an edit and a delivery.
+// same. Nothing else is asked for under the lock of a courier's scan (`courier:<awb>`), of the scans
+// that a shipment keeps (`scans:<awb>`), of an email, or of the order's own id, which Medusa takes for an
+// edit and a delivery.
 
 /**
  * Medusa's words when a lock is held past the wait, from its in-memory and its Redis locking alike,

@@ -570,6 +570,42 @@ medusaIntegrationTestRunner({
           expect((await desk.pageOf(orderId)).stage).toBe("shipped")
         })
 
+        it("has a refund, and a fulfilment cancelled in Admin, wait for the courier's scan, and the scan for them", async () => {
+          const refunded = await desk.placedPrepaid()
+          const parcel = await desk.shipped(refunded)
+          await desk.scanned(parcel.awb, "PICKED UP")
+          const undo = atTheLines()
+          const [refund] = await Promise.all([
+            refundOf(refunded, 200),
+            desk.scanned(parcel.awb, "DELIVERED"),
+          ])
+          undo()
+          await eventsHaveRun()
+          expect(refund.status).toBe(200)
+          expect(await linesOf(refunded)).toEqual([{ fulfilled: 1, delivered: 1 }])
+          expect(await operator.moneyOf(refunded)).toMatchObject({ total: 1398, outstanding: 0 })
+
+          const orderId = await desk.placedCod()
+          const { awb, fulfilment } = await desk.shipped(orderId)
+          const undoTheOther = atTheLines()
+          await Promise.all([
+            operator.press(`/admin/orders/${orderId}/fulfillments/${fulfilment}/cancel`),
+            desk.scanned(awb, "PICKED UP"),
+          ])
+          undoTheOther()
+          await eventsHaveRun()
+          // Whichever came first, the lines and the fulfilment say the same of the parcel.
+          const { data } = await api.get(
+            `/admin/orders/${orderId}?fields=*items.detail,*fulfillments`,
+            { headers: admin }
+          )
+          const [{ shipped_at, canceled_at }] = data.order.fulfillments
+          expect(Boolean(shipped_at)).toBe(!canceled_at)
+          expect(data.order.items.map(({ detail }: any) => detail.shipped_quantity)).toEqual([
+            shipped_at ? 1 : 0,
+          ])
+        })
+
         it("is told to the operator when the order is edited or its address corrected, with what the courier has, once each", async () => {
           const orderId = await desk.placedCod()
           const { awb, reference } = await desk.shipped(orderId)
