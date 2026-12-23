@@ -4,7 +4,17 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- An order paid online can have up to 10 pieces. The bag and the checkout say so before Pay, and how many to take out and order next. Cash on delivery takes a larger bag as before, up to ₹5,000.
+- An account whose payments don't go through can hold pieces 6 times in 24 hours, beside 3 times in an hour. After that paying online waits until the first of them is a day old, and the checkout says from when. Cash on delivery stays open.
+- An account that changes its bag after paying gets its money back as before, up to 3 times in 24 hours. After that paying online waits the same way. A payment that the store sends back for its own reasons never counts.
+- Up to 3 cash on delivery orders can be on their way to one account, and to one mobile number. The shopper can pay online for the next one, or choose cash again once one has arrived.
+- `limit_reached` tells you of an account that has filled one of the last three, once a day for each. `deploy/README.md` says what each means, and how to let an honest shopper through: the customer group "No payment limits".
+
 ### Fixed
+
+- The backend answers only the changes that the shop's pages make. Medusa's own routes for returns and for moving an order to another account, which the shop never used, are shut, and a payment that a shopper is making answers that shopper alone.
 
 - A restart of the backend, as every release makes, no longer forgets what it still had to do. An order's emails, a credit note or a cash payment that waited when it stopped goes through once it starts again, and an email it is sending gets a minute to finish. A script such as `issue-invoice` now waits while the backend works on the same thing, where it could fail before.
 - An order's email, credit note or cash payment that fails is tried again by itself, 8 times in all over about 2 hours. Sentry emails the operator when the last try fails, no longer at the first, and an email that wasn't sent names its order. A cash payment that stopped half recorded is finished by the next try. A sign-up code or a password link still has one try, and Sentry hears of it at once.

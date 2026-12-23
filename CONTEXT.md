@@ -251,7 +251,7 @@ The buyer pays the courier when the parcel comes. The store takes it for an orde
 _Avoid_: COD in copy, pay later
 
 **Cash-on-delivery offer**:
-Whether a bag is offered cash on delivery before the shopper's details are saved: the business record offers it, every piece allows it, the total is within the ceiling and the courier collects cash at the PIN code. The phone is checked when the order is placed, not here, since the delivery check runs while the shopper is still typing it. Before any PIN code is known, the bag's own part of it (the record, the pieces and the ceiling) is what the bag and the checkout say.
+Whether a bag is offered cash on delivery before the shopper's details are saved: the business record offers it, every piece allows it, the total is within the ceiling, the account has room for another cash order (ADR 0174) and the courier collects cash at the PIN code. The phone is checked when the order is placed, not here, since the delivery check runs while the shopper is still typing it. Before any PIN code is known, the bag's own part of it (the record, the pieces and the ceiling) is what the bag and the checkout say.
 _Avoid_: COD eligibility for the delivery check's answer, COD check
 
 **Payment attempt**:
@@ -261,6 +261,14 @@ _Avoid_: Checkout session, payment intent, transaction
 **Payment hold**:
 A claim of 10 minutes on the pieces a payment attempt pays for, which other shoppers read as Temporarily reserved until it is paid, runs out or is replaced; a hold for short. A bag alone never holds anything.
 _Avoid_: Reservation, timer, sold stock while a payment is open
+
+**Payment limits**:
+What one account can hold, order in cash and get back at one time: the pieces of an order paid online, the unpaid holds of a day, the payments of a day that went back for a changed bag, and the cash orders on their way. An account at its limit still has the other way to pay (ADR 0174).
+_Avoid_: Ban, block, fraud check, rate limit (that counts tries, whoever makes them)
+
+**Cash order on its way**:
+A cash order that is placed and neither delivered, back at the warehouse nor cancelled, whether its parcel has left or not.
+_Avoid_: Open order, pending order, unpaid order
 
 **Late payment**:
 A payment that arrives after its hold ran out. It becomes an order if the pieces are still free; otherwise it is refunded.

@@ -1,0 +1,78 @@
+---
+status: accepted
+---
+
+# The store answers only the writes it opened, and one account holds, orders and gets back only so much
+
+On 23 December 2026 an agent went through every door of the payments and of cash on delivery, as a stranger and as a shopper with an account. No money could be taken and no order placed for somebody else. Two things were left. Medusa answers routes that the store has no use for, and some of them ask nobody whose order or payment it is; only the edge keeps them from the internet. And an account could hold, order in cash and get back as much as it liked, and nobody was told.
+
+The owner asked for all of it to be closed, and chose the three limits and their numbers the same day.
+
+## The writes under `/store`
+
+- **A list says which are open** (`lib/store-writes.ts`): what the storefront calls, and five routes of Medusa's own way to pay that the store's cases go through. Every other write answers what a path that doesn't exist answers, whether Medusa has the route or not. So a route that an upgrade brings is shut until somebody opens it, and so is a new one of the store's own.
+- An id in a path is an id, never a word. A new route that stands where a cart's id stands isn't let through by the cart's.
+- Shut by this: returns, an order's transfer to another account, a search by `POST`, the price of a way to deliver, a cart's taxes, and taking a promotion off a cart. The store's pages call none of them. The edge answers 404 to the whole of `/store` as well (ADR 0146), so no shopper sees a change.
+- **The payment sessions under a payment collection keep to the customer of its cart** (`refuseOthersCollections`), as the cart itself does since ADR 0098, which had left them as Medusa has them. A stranger gets 404. A collection with no cart, such as the rest of an edited order, answers nobody in the shop: the operator takes that.
+- Reads stay as they were, each under its own rule.
+
+## The three limits
+
+The numbers stand once, as `pay_limits` in the business record, beside cash on delivery's limit. A change of one changes the rule, the pages and the sentences.
+
+| What                                                                                                | At most | Then                                                                   |
+| --------------------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------- |
+| Pieces in one order paid online                                                                     | 10      | take some out and order them next, or pay in cash                      |
+| Payment holds of 24 hours that nobody paid for, for an account, beside the three an hour (ADR 0137) | 6       | paying online waits until the first of them is a day old; cash goes on |
+| Payments of 24 hours that went back because the bag had changed, for an account                     | 3       | the same                                                               |
+| Cash orders on their way, for an account and for the mobile number they go to                       | 3       | pay online, or wait until one arrives                                  |
+
+Why each is there:
+
+- **A hold takes pieces off sale**, and the store's pieces are mostly one of a kind. Three holds an hour, each of a whole bag, left too much of the shop to one account. An hour a day of ten pieces is enough for a shopper whose payment keeps failing.
+- **A cash order takes its pieces off sale until the courier brings its money**, and a parcel that nobody takes costs the store the courier both ways.
+- **A payment that goes back costs the store its fee**, and the shopper nothing (below).
+
+How they are counted:
+
+- From the rows, never from a counter: the account's payment attempts of the last 24 hours, and its orders. So a restart, an emptied Redis or another browser changes nothing. The arithmetic is `modules/checkout/pay-limits.ts`, and the reads are `lib/pay-limits.ts`.
+- By the account, which signing in proves. A cash order counts for its mobile number too, in one form however it was written, since the courier and the operator go by it. ADR 0137 left the number out of the hold allowance, because anybody can type somebody else's. That still holds for paying online, which no number closes. For cash the owner chose to count it: the operator confirms each cash order on that number, so orders that somebody else placed to it are found and cancelled, and stop counting.
+- Under the lock that the hold allowance takes, and for cash one of the number beside it, taken in one go (ADR 0167). So two presses at the same moment are never both the third.
+- At a new press alone, before anything is held, charged or asked of Razorpay. A payment that is made, or whose window is open, is settled as always, and a second press on the same bag answers the hold it has.
+- A payment that went back counts only when the bag wasn't what was paid for any more. One that the store caused never does: a piece that was gone, or an order that couldn't be made. An unpaid hold counts whether it ran out or a changed bag replaced it, as the hour's do.
+- A cash order is on its way until it is delivered, came back to the warehouse or is cancelled.
+
+**What a shopper reads** comes before the press where the page can know it. The bag says over its lines that an online order has up to 10 pieces, and how many to take out. The checkout turns the card of paying online off and says why, and from when it opens again (`GET /store/customers/me/online-payment`). Cash on delivery's card does the same through the delivery check, where its other reasons are. The mobile number is known only at the press. No sentence says that the shopper did anything wrong, since most who meet one did nothing wrong.
+
+**The operator is told** (`limit_reached`) with the press that fills a limit of the last three, once a day for each account and each limit. It is told at the filling and not at the first refusal, which may never come. Pieces aren't told: that is a large order, and the page says what to do.
+
+**An honest shopper is let through** by putting them into the customer group "No payment limits" in Admin (`deploy/README.md`). The three of the account then stop counting for them. The ten pieces and the three holds an hour stay. The shop has no route that writes a group.
+
+## The speed of a payment that goes back
+
+A payment that can't become its order goes back at Razorpay's `optimum` speed (ADR 0138): at once where the shopper's bank can, and in 5 to 7 working days where it can't. Razorpay keeps the fee of the payment either way, and asks a second one for an instant refund, together about 2.4% of the bag at its prices of December 2026.
+
+The normal speed would save the second fee and cost the shopper up to a week without the money. They pressed Pay, paid, and have no order: often they want to pay for the same pieces again now, and a family's UPI balance may not hold the sum twice. So the speed stays, for whoever this happens to once. The limit of three a day bounds what it can cost the store.
+
+## What a case showed
+
+- `doors.spec.ts` reads Medusa's own route files, asks each write as a stranger and as an account, and holds the open ones to its list. A payment under way survives what others send. Both failed first.
+- `pay-limits.spec.ts` has each limit on the booted backend: the press past it, the way to pay that stays open, the day that passes, the parcel that arrives, two accounts that press for one number at once, and what the operator hears. A payment that is under way makes its order at a full limit.
+
+## Considered options
+
+- A list of Medusa's routes to shut. Rejected: the next upgrade's isn't on it.
+- Shutting Medusa's own way to pay too. Rejected for now, as in ADR 0135: cases from `main` go through it to hold it to the store's rules.
+- Counters in Redis, as the limits on tries have. Rejected: they forget when Redis is emptied, and the rows say it already.
+- A security check before each hold. Rejected: every honest shopper would meet it, and it stops no person.
+- Counting the shopper's address. Rejected: many shoppers share one through their carrier.
+- Telling the operator of each refusal. Rejected: one account could fill the inbox.
+
+## Consequences
+
+- An order of more than ten pieces paid online becomes two. Each has its own delivery fee when it comes to less than ₹1,500, so a bag of twelve small pieces that went free can cost ₹198 to deliver.
+- Three people who have their cash orders sent to one number, such as an office's or a mother's, close cash to a fourth.
+- A cash order to a number that isn't the shopper's counts for that number until the operator cancels it, which the confirming call finds. Paying online stays open to the number's owner.
+- A payment whose bank answers after its ten minutes, when the shopper had pressed Pay again, goes back as one of a changed bag, and counts. Three in a day would close paying online.
+- A cash order whose parcel the courier lost stays on its way until somebody ends it. The guide says how.
+- Each new press of Pay or Place order makes three more reads, and a load of the checkout one more request.
