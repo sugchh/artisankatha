@@ -257,6 +257,8 @@ function searchOrders(response, term) {
         channel_order_id: order.order_id,
         status: order.status,
         payment_method: order.payment_method === "COD" ? "cod" : "prepaid",
+        total: (Number(order.sub_total) + Number(order.shipping_charges ?? 0)).toFixed(2),
+        customer_pincode: String(order.billing_pincode),
         shipments: [
           {
             id: Number(order.shipment_id),

@@ -1,12 +1,15 @@
 import { BUSINESS, type AddressLike, type Paise, type RateBp } from "@artisankatha/shared"
 
 import type { InvoiceLine, TaxedLine } from "../../invoicing/snapshot"
+import type { FoundOrder } from "../../shiprocket/client"
 import {
+  anothersOrder,
   courierBookingRefusal,
   courierOrderOf,
   currentShipment,
   fulfilledOutside,
   fulfilmentFacts,
+  isThisBooking,
   parcelPreset,
   shipmentReference,
 } from "../shipping"
@@ -286,6 +289,49 @@ describe("courierOrderOf", () => {
       address: { ...address, city: "Thiruvananthapuram Corporation Area" },
     })
     expect(order.billing_city).toBe("Thiruvananthapuram Corporation")
+  })
+
+  // The store's own cases (ADR 0171).
+  describe("beside an order that Shiprocket holds under the same reference", () => {
+    const sent = courierOrderOf({
+      ...{ ...input, invoice: { ...input.invoice, shipping } },
+    })
+    const found: FoundOrder = {
+      ...{ orderId: "9", shipmentId: "8", awb: null, pickupBooked: false },
+      ...{ paymentMethod: "COD", total: 2598, pincode: "700029" },
+    }
+
+    it("is that order when its way to pay, its total with the delivery and its PIN code are this one's", () => {
+      expect(isThisBooking(found, sent)).toBe(true)
+      expect(isThisBooking({ ...found, awb: "321055706540" }, sent)).toBe(true)
+    })
+
+    it("is not when one of the three is another's, by a paisa or by a digit, or isn't said", () => {
+      for (const other of [
+        { paymentMethod: "Prepaid" },
+        { paymentMethod: undefined },
+        { total: 2598.01 },
+        { total: 2499 },
+        { total: undefined },
+        { pincode: "700028" },
+        { pincode: undefined },
+      ] as const) {
+        expect(isThisBooking({ ...found, ...other }, sent)).toBe(false)
+      }
+    })
+
+    it("says what is known of another's order, and the reference this one is booked under next", () => {
+      const rest =
+        "so this one wasn't booked. Look at that order in Shiprocket, then press Create shipment to book this one as AK-1042-2"
+      expect(anothersOrder(found, "AK-1042", "AK-1042-2")).toBe(
+        `Shiprocket already has another order AK-1042 (COD, ₹2,598, to PIN code 700029), ${rest}`
+      )
+      const { orderId, shipmentId, awb, pickupBooked } = found
+      const bare = { orderId, shipmentId, awb, pickupBooked }
+      expect(anothersOrder(bare, "AK-1042", "AK-1042-2")).toBe(
+        `Shiprocket already has another order AK-1042, ${rest}`
+      )
+    })
   })
 })
 

@@ -17,6 +17,7 @@ import { INVOICING_MODULE } from "../../src/modules/invoicing"
 import type InvoicingModuleService from "../../src/modules/invoicing/service"
 import { LOGISTICS_MODULE } from "../../src/modules/logistics"
 import type LogisticsModuleService from "../../src/modules/logistics/service"
+import { ShiprocketError, shiprocketClient } from "../../src/modules/shiprocket/client"
 import { runSetupStore } from "../../src/scripts/setup-store"
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece, type CatalogFixture } from "../helpers/catalog"
@@ -47,7 +48,7 @@ standInShiprocket()
 
 medusaIntegrationTestRunner({
   moduleName: "parcel-money",
-  testSuite: ({ api, getContainer, dbConfig }) => {
+  testSuite: ({ api, getContainer, dbConnection, dbConfig }) => {
     describe("the money of an order and its parcel", () => {
       let container: MedusaContainer
       let invoicing: InvoicingModuleService
@@ -591,6 +592,60 @@ medusaIntegrationTestRunner({
         expect(await documentsOf(orderId)).toEqual(documents)
         await correctEveryTaxDocument(container, orderId)
         expect(await documentsOf(orderId)).toEqual(documents)
+      })
+
+      describe("an order that Shiprocket already holds under the reference", () => {
+        const TAKEN = new ShiprocketError("refused", "The order id has already been taken.")
+        /** The next order placed takes this number: the fake keeps every order of this run. */
+        const nextNumber = (number: number) =>
+          dbConnection.raw(`alter sequence order_display_id_seq restart with ${number}`)
+
+        it("is taken when it is this booking, whose answer was lost", async () => {
+          await nextNumber(7001)
+          const orderId = await placedCod()
+          const courier = shiprocketClient()
+          const create = courier.createOrder.bind(courier)
+          const lost = jest.spyOn(courier, "createOrder").mockImplementationOnce(async (order) => {
+            await create(order)
+            throw new ShiprocketError("unavailable", "the courier API is unavailable (order)")
+          })
+          expect((await ship(orderId)).message).toMatch(/^Creating the Shiprocket order failed/)
+          lost.mockRejectedValueOnce(TAKEN)
+          await shipped(orderId).finally(() => lost.mockRestore())
+          expect(await shipmentsOf(orderId)).toMatchObject([{ sr_order_ref: "AK-7001" }])
+          expect(await parcelsOf(orderId)).toEqual([
+            { method: "COD", collects: 1598, worth: 1598, status: "NEW" },
+          ])
+        })
+
+        it("is never taken when it is another's, which the operator reads, and the next press books this one", async () => {
+          await nextNumber(7002)
+          const orderId = await placedCod()
+          const courier = shiprocketClient()
+          const create = courier.createOrder.bind(courier)
+          const taken = jest.spyOn(courier, "createOrder").mockImplementationOnce(async (order) => {
+            // The old store's order under the same number.
+            await create({
+              ...{ ...order, payment_method: "Prepaid", billing_pincode: "400001" },
+              ...{ sub_total: 250, shipping_charges: 0 },
+            })
+            throw TAKEN
+          })
+          const failure =
+            "Creating the Shiprocket order failed: Shiprocket already has another order AK-7002 (Prepaid, ₹250, to PIN code 400001), so this one wasn't booked. Look at that order in Shiprocket, then press Create shipment to book this one as AK-7002-2"
+          expect(await ship(orderId)).toEqual({ status: 400, message: `${failure}.` })
+          taken.mockRestore()
+          expect(await parcelsOf(orderId)).toEqual([])
+          const { data } = await api.get(`/admin/orders/${orderId}/shipments`, { headers: admin })
+          expect(data).toMatchObject({ action: "create", shipment: { last_error: failure } })
+
+          await shipped(orderId)
+          expect((await shipmentsOf(orderId)).at(-1)).toMatchObject({ sr_order_ref: "AK-7002-2" })
+          expect(await parcelsOf(orderId)).toEqual([
+            { method: "COD", collects: 1598, worth: 1598, status: "NEW" },
+          ])
+          expect(await documentsOf(orderId)).toHaveLength(1)
+        })
       })
     })
   },

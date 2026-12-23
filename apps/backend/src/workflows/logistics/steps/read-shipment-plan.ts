@@ -67,6 +67,8 @@ export type ShipmentPlan = {
   outgrown: ShipmentRow | null
   /** The reference a new shipment takes. */
   reference: string
+  /** The one that the shipment after this press's takes. */
+  next_reference: string
   /** The current shipment's fulfilment stands: nothing is left to do. */
   shipped: boolean
   /** A standing fulfilment of the current shipment that it never recorded, to record now. */
@@ -224,6 +226,10 @@ export const readShipmentPlanStep = createStep(
       outgrown_invoice_id: outgrownInvoice,
       outgrown: outgrownInvoice ? current.row : null,
       reference: shipmentReference(displayId, rows.length),
+      next_reference: shipmentReference(
+        displayId,
+        current.row && !outgrownInvoice ? rows.length : rows.length + 1
+      ),
       shipped,
       unrecorded_fulfillment_id: current.unrecorded ? current.fulfillment_id : null,
     }

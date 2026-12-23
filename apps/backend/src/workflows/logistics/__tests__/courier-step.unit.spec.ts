@@ -130,6 +130,42 @@ describe("advanceShipment", () => {
     }
   })
 
+  // The store's own cases (ADR 0171): the account holds the old store's orders, numbered alike.
+  describe("with an order of another's under the reference", () => {
+    const found: FoundOrder = {
+      ...{ orderId: "9", shipmentId: "8", awb: null, pickupBooked: false },
+      ...{ paymentMethod: "Prepaid", total: 250, pincode: "400001" },
+    }
+    const orderStep = (mine: boolean): CourierStep => ({
+      name: "Creating the Shiprocket order",
+      done: () => false,
+      call: refused,
+      recover: () => (mine ? { sr_order_id: "9", stage: "order_created" } : null),
+      another: ({ total }) => `it has another, of ${total}`,
+    })
+    const fresh = row({ sr_order_id: null, sr_shipment_id: null, stage: "draft" })
+
+    it("ends the row and says whose order it is, since the reference is never free again", async () => {
+      const { container, courier, writes } = harness(found)
+      const failure = "Creating the Shiprocket order failed: it has another, of 250"
+      await expect(
+        advanceShipment(container, courier, fresh, orderStep(false))
+      ).rejects.toMatchObject({ message: `${failure}.` })
+      expect(writes).toEqual([{ id: "shp_1", stage: "cancelled", last_error: failure }])
+    })
+
+    it("says nothing of it when the order is this booking, or when Shiprocket holds none", async () => {
+      const own = harness(found)
+      await advanceShipment(own.container, own.courier, fresh, orderStep(true))
+      expect(own.writes).toMatchObject([{ sr_order_id: "9", last_error: null }])
+      const none = harness(null)
+      await expect(
+        advanceShipment(none.container, none.courier, fresh, orderStep(false))
+      ).rejects.toMatchObject({ message: expect.stringMatching(/Press Resume shipment to try/) })
+      expect(none.writes).toEqual([{ id: "shp_1", last_error: expect.any(String) }])
+    })
+  })
+
   it("never looks a booking up after an outage, which may still be answered", async () => {
     const { container, courier, lookups } = harness(null)
     await expect(
