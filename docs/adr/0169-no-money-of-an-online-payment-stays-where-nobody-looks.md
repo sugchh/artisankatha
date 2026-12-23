@@ -44,7 +44,7 @@ Whether Razorpay captures a payment by itself is a setting of its account. One t
 
 ## Payments that pay for nothing
 
-- A second payment of one Razorpay order is the operator's to refund, as the owner chose (ADR 0138). It is now told whoever made the order, and when the bank answers it after the order was made. Until now it was told only when the shopper's own confirm made the order.
+- A second payment of one Razorpay order is the operator's to refund, as the owner chose (ADR 0138). When Razorpay only holds it, it can be neither refunded nor captured once the order is paid (seen on the real one), and goes back by itself: the report says which of the two it is. It is now told whoever made the order, and when the bank answers it after the order was made. Until now it was told only when the shopper's own confirm made the order.
 - An order that a crash left with no payment, and that the operator cancelled before anything told them, gave nothing back: Medusa had no payment to refund, and settle took Razorpay's for the one that had made the order. It is told now, with the same label and words of its own. Should Razorpay's event still bring the payment, the follow-up job gives back what nobody has given back by then (ADR 0170).
 - A payment of another amount than the attempt's was never told. It is `razorpay_unmatched_payment` now, once when it is seen and again at the last look. The store doesn't give it back by itself. Such a payment can only come from a setting of the Razorpay account, such as fees charged to the customer, and then every payment is one: the operator has to put that right, and nobody has said what is owed.
 
@@ -102,7 +102,7 @@ Medusa leaves the GST wrong on a bag in two ways (2.23.1). The same piece added 
 ## Consequences
 
 - The webhook in Razorpay's dashboard needs three events: `payment.authorized`, `payment.captured` and `order.paid`. Without the first, an account that doesn't capture by itself waits for the browser or the job.
-- Each paid event has settle read Razorpay once more. An order usually has three, so a second payment of it can be told more than once. Sentry emails the operator once while the issue is open.
+- Each paid event has settle read Razorpay once more, and an order usually has three. A second payment, or one that no attempt names, is told once a day all the same: Redis keeps what was told (`lib/report-once.ts`). On the real Razorpay 28 double payments had been told 2 to 4 times each within a minute, and Sentry, which takes 12 of a kind in an hour, never heard of 12 of them. A Redis that was emptied costs a second report.
 - An order whose money couldn't be taken stands until the operator acts. Create shipment refuses it, since the store holds nothing for it (ADR 0171).
 - `last_error` also keeps what isn't an error, such as why a payment goes back. It did before.
 - This replaces ADR 0137's line that Pay answers a live attempt with the same contents, ADR 0138's on what the job visits once the 72 hours are over, and ADR 0103's on Razorpay's events. The rest of those records stands.

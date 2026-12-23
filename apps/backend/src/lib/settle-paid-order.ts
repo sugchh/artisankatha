@@ -6,6 +6,7 @@ import type CheckoutModuleService from "../modules/checkout/service"
 import { razorpayAccount } from "../modules/razorpay/account"
 import { settlePaymentAttemptWorkflow } from "../workflows/checkout/settle-payment-attempt"
 import { reportFailure, reportFollowUp } from "./report"
+import { notToldYet } from "./report-once"
 import type { Run } from "./tries"
 
 /**
@@ -61,14 +62,12 @@ async function tellUnknown(logger: Logger, razorpay_order_id: string): Promise<v
       order_id === razorpay_order_id && (status === "captured" || status === "authorized")
   )
   if (held.length === 0) return
+  const ids = held.map(({ id }) => id).join(", ")
+  if (!(await notToldYet(`unknown-payment:${razorpay_order_id}:${order.receipt}:${ids}`))) return
   reportFailure(
     logger,
     "razorpay_unknown_payment",
-    {
-      razorpay_order_id,
-      payments: held.map(({ id }) => id).join(", "),
-      started_as: order.receipt,
-    },
+    { razorpay_order_id, payments: ids, started_as: order.receipt },
     "Razorpay holds a payment that no payment attempt of the store's names, so no order comes of it and nothing gives it back"
   )
 }

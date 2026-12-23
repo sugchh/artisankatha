@@ -5,6 +5,7 @@ import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
 import { now } from "../../../lib/clock"
 import { reportFailure } from "../../../lib/report"
+import { notToldYet } from "../../../lib/report-once"
 import type { Query } from "../../../lib/warehouse"
 import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import {
@@ -133,7 +134,7 @@ async function decideOnline(
   if (money === "unavailable") return as(attempt, "unread")
   if (!(SETTLEABLE_STATUSES as readonly PaymentAttemptStatus[]).includes(attempt.status)) {
     // Its payment is on its way back, or arrived.
-    tell(container, attempt, money, attempt.razorpay_payment_id)
+    await tell(container, attempt, money, attempt.razorpay_payment_id)
     return as(attempt, "stored")
   }
 
@@ -141,7 +142,7 @@ async function decideOnline(
   // pay twice) is the operator's to refund in Razorpay's dashboard.
   const [paid] = money.paying
   if (!paid) return decideUnpaid(container, query, facts, money)
-  tell(container, attempt, money, paid.id)
+  await tell(container, attempt, money, paid.id)
   const cart = await readAttemptCart(query, attempt.cart_id)
   const reason = await whyNotHonoured(query, facts, cart)
   if (reason) return { ...base, outcome: "unhonoured", reason, payment_id: paid.id }
@@ -179,7 +180,7 @@ async function decideOrdered(
     const why = unrecorded
       ? "Razorpay took a payment for an order that was cancelled before it was recorded: refund it in its dashboard"
       : undefined
-    tell(container, attempt, money, own, why)
+    await tell(container, attempt, money, own, why)
   }
   return {
     attempt_id: attempt.id,
@@ -214,7 +215,9 @@ async function decideUnpaid(
   }
   if (money.unmatched.length === 0) return as(attempt, "unpaid")
   // Told once while the attempt is open, and again when it closes, since nobody comes back then.
-  if (!open || attempt.last_error !== PAYMENT_UNMATCHED) tell(container, attempt, money, null)
+  if (!open || attempt.last_error !== PAYMENT_UNMATCHED) {
+    await tell(container, attempt, money, null)
+  }
   return as(attempt, "unmatched")
 }
 
@@ -232,18 +235,35 @@ async function whyNotHonoured(
   return open ? null : ORDER_NOT_MADE
 }
 
-/** Tells the operator of the payments Razorpay holds for the attempt that pay for no order. */
-function tell(
+const REFUND_THESE =
+  "Razorpay took more than one payment: refund these in its dashboard, since nothing in the store does"
+
+/** Razorpay captures and refunds no second payment of an order that is paid (seen, 23 December 2026). */
+const ONLY_HELD =
+  "Razorpay only holds these and hasn't taken their money: they go back by themselves within days, so don't capture them"
+
+/**
+ * Tells the operator of the payments Razorpay holds for the attempt that pay for no order, each once a
+ * day. One that it took is the operator's to refund. One that it only holds goes back by itself.
+ */
+async function tell(
   container: MedusaContainer,
   { id: attempt_id }: PaymentAttemptRow,
   { paying, unmatched }: GatewayMoney,
   own: string | null,
-  why = "Razorpay took more than one payment: refund these in its dashboard"
-): void {
+  why = REFUND_THESE
+): Promise<void> {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
-  const extra = paying.flatMap(({ id }) => (id === own ? [] : [id]))
-  if (extra.length > 0) {
-    reportFailure(logger, "razorpay_extra_payment", { attempt_id, payments: extra.join(", ") }, why)
+  const extra = paying.filter(({ id }) => id !== own)
+  for (const taken of [true, false]) {
+    const untold: string[] = []
+    for (const { id, captured } of extra) {
+      const what = `extra-payment:${attempt_id}:${id}:${captured ? "taken" : "held"}`
+      if (captured === taken && (await notToldYet(what))) untold.push(id)
+    }
+    if (untold.length === 0) continue
+    const ids = { attempt_id, payments: untold.join(", ") }
+    reportFailure(logger, "razorpay_extra_payment", ids, taken ? why : ONLY_HELD)
   }
   if (unmatched.length > 0) {
     reportFailure(

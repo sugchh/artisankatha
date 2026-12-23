@@ -782,6 +782,34 @@ medusaIntegrationTestRunner({
           expect(await moneyOf(orderId!)).toEqual(TAKEN_ONCE)
         })
 
+        it("is told once, however many events and looks see it, and says whether it is the operator's to refund or goes back by itself", async () => {
+          for (const [status, says] of [
+            ["captured", /refund these in its dashboard/],
+            ["authorized", /only holds these.*go back by themselves/],
+          ] as const) {
+            const { as, started } = await pressedPay()
+            const { order_id } = started.razorpay
+            const paid = razorpay.pay({ order_id })
+            const second = razorpay.pay({ order_id, status })
+            await confirm(started.attempt_id, as)
+            for (const event of ["order.paid", "payment.captured", "payment.authorized"]) {
+              await deliver(event, event === "payment.captured" ? paid : second)
+              await storeHears()
+            }
+            await confirm(started.attempt_id, as)
+            expect(await sentry.reported(started.attempt_id)).toEqual([
+              { label: "razorpay_extra_payment", value: expect.stringMatching(says) },
+            ])
+            const third = razorpay.pay({ order_id })
+            await deliver("payment.captured", third)
+            await storeHears()
+            expect(await labels(started.attempt_id)).toHaveLength(2)
+            expect(errors.mock.calls.at(-1)).toEqual([
+              expect.stringContaining(`payments=${third.id} `),
+            ])
+          }
+        })
+
         it("is told when the bank answers it after the order was made: at Razorpay's event, or at the last look", async () => {
           for (const hears of [true, false]) {
             const { as, started } = await pressedPay()
@@ -828,6 +856,9 @@ medusaIntegrationTestRunner({
             await expect(confirm(started.attempt_id, as)).rejects.toThrow("answered 404")
 
             errors.mockClear()
+            // Razorpay's events of one payment come twice or three times.
+            expect(await deliver(event)).toBe(200)
+            await storeHears()
             expect(await deliver(event)).toBe(200)
             await storeHears()
             expect(await told(order_id)).toEqual([
