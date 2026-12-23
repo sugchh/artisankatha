@@ -35,8 +35,20 @@ The one person with full access to Admin, who runs the store day to day. Today t
 _Avoid_: Admin user, staff, merchant
 
 **Store switches**:
-The only business values the operator changes without a release, on Admin's Store page: whether ordering is paused and the day it reopens, in the Ordering panel, and the dispatch holidays, in the metadata editor (ADR 0126).
+The only business values the operator changes without a release, on Admin's Store page: whether ordering is paused and the day it reopens, in the Ordering panel, and the dispatch holidays, in the metadata editor (ADR 0126). About's words change without a release too, in the About editor, and they are no business values.
 _Avoid_: Store settings, feature flags, maintenance mode
+
+**About editor**:
+The page in Admin's Settings that draws the About page as a shopper sees it, where the operator types over any of its words and changes any of its six photographs. One Save puts the whole page live (ADR 0175).
+_Avoid_: CMS, page builder, About form
+
+**Saved version**:
+One save of the About editor, kept whole: every word of the page and its six photographs. The newest is the live one. The last 10 are kept, and the operator can bring any of them back into the editor.
+_Avoid_: Draft (a save is live at once), revision, backup
+
+**Release's words**:
+What About says when the storefront has no saved version to show: the words that ship with a release, with no photographs. They show before the first save, and while the backend can't answer (ADR 0175).
+_Avoid_: Default content, placeholder, fallback in what the operator reads
 
 **Business record**:
 The facts about the business that a page, a rule or a script reads, written once in the shared `BUSINESS`: the seller and its GSTIN, the contacts, the delivery fee, cash on delivery, returns, dispatch and the announcement. It changes in a pull request and goes out with a release (ADR 0125).
@@ -197,8 +209,8 @@ The code of one variant, `<CRAFT>-<TYPE>-<NNN>`: its craft's code, its item type
 _Avoid_: Product code, item number
 
 **Photograph**:
-A picture of a piece that the operator uploads in Admin. The backend keeps only a copy written again with nothing hidden in it, in R2 or in its own `static` folder, and the storefront shows it resized for each screen. In code a piece's are Medusa's product images (ADR 0115).
-_Avoid_: Image, media, asset, when a piece's picture is meant
+A picture of a piece, or one for the About page, that the operator uploads in Admin. The backend keeps only a copy written again with nothing hidden in it, in R2 or in its own `static` folder, and the storefront shows it resized for each screen. In code a piece's are Medusa's product images (ADR 0115), and About's are addresses in its saved version.
+_Avoid_: Image, media, asset, when such a picture is meant
 
 **Arrival batch**:
 The pieces that arrived at the stall together on one day, such as the Kantha unpacked on 11 December. A piece in a batch carries "Arrived 11 Dec" on its card for 21 days, the home's plate shows the newest batch, and the shop lists one batch at `?batch=`. The shop's newest come first by their batch's day. In code it is a Medusa collection whose metadata holds the day (`ArrivalBatchV1`, ADR 0116).
