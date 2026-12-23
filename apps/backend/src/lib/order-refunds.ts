@@ -200,6 +200,9 @@ async function orderOf(container: MedusaContainer, paymentId: string): Promise<s
 const rowsOf = (container: MedusaContainer, paymentId: string) =>
   paymentModule(container).listRefunds({ payment_id: paymentId }, { withDeleted: true })
 
+/** Where Redis has when the job last looked at an order's refunds (refund-job.ts). */
+export const lookedKey = (orderId: string) => `refunds-looked:${orderId}`
+
 /** Works on an order's refunds while nothing else does. */
 export function underRefundLock<Answer>(
   container: MedusaContainer,
@@ -289,7 +292,9 @@ async function refundUnderLock(
     // Razorpay failed one that the order has already: this press sends that one again.
     const bounced = failed.find(same)
     if (bounced) {
-      await sendAgain(container, payment, bounced).catch((error: unknown) => {
+      await sendAgain(container, payment, bounced).catch(async (error: unknown) => {
+        // The refund is an old one by now, so the job would look an hour or a day on.
+        if (codeOf(error) === REFUND_UNANSWERED) await redisClient().del(lookedKey(orderId))
         throw saidOf(error, amount)
       })
       return

@@ -936,6 +936,24 @@ medusaIntegrationTestRunner({
           expect(givenBack(order)).toEqual([500, 500])
         })
 
+        it("is looked at in the job's next run, and not an hour on, when the press that sends it again hears nothing", async () => {
+          const order = await paidOrder()
+          await refund(order, 500)
+          await eventsHaveRun()
+          later(11 * MINUTE)
+          expect(await job()).toEqual([])
+          razorpay.refundsOf(order.razorpay_order)[0]!.status = "failed"
+          razorpay.refundMode(order.razorpay_order, "away")
+          expect((await refund(order, 500)).said).toMatch(/usually within 15 minutes/)
+          expect(givenBack(order)).toEqual([])
+
+          razorpay.refundMode(order.razorpay_order, "processed")
+          later(5 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          expect(givenBack(order)).toEqual([500])
+          expect(await books(order)).toEqual(books500)
+        })
+
         it("goes once when the job sends it again and hears nothing, and the operator then presses", async () => {
           const order = await bounced()
           unheard(order)
