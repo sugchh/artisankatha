@@ -1,6 +1,11 @@
-import { ERROR_CODES, OrderViewResponse, toPaise } from "@artisankatha/shared"
+import {
+  AccountOrdersResponse,
+  ERROR_CODES,
+  OrderViewResponse,
+  toPaise,
+} from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { INVOICING_MODULE } from "../../src/modules/invoicing"
@@ -189,6 +194,188 @@ medusaIntegrationTestRunner({
             })
           }
         })
+
+        it("stays the shopper's who is paying as its last use goes to another, or as it ends", async () => {
+          const code = "LASTONE"
+          const { data } = await promotion(code, percentOffPieces(20))
+          const budget = { type: "usage", limit: 1 }
+          const campaign = { name: code, campaign_identifier: code, budget }
+          const { campaign: made } = await operator.pressed("/admin/campaigns", campaign)
+          const path = `/admin/promotions/${data.promotion.id}`
+          await operator.pressed(path, { campaign_id: made.id })
+          const pressed = async (with_code: string) => {
+            const owner = await buyer()
+            const lines = [{ piece: await piece(999) }]
+            return { owner, ...(await place.pressedPay(lines, KOLKATA, owner, with_code)) }
+          }
+          const [first, second] = [await pressed(code), await pressed(code)]
+          await promotion("ENDING", percentOffPieces(20))
+          const third = await pressed("ENDING")
+          const { data: ending } = await api.get("/admin/promotions?code=ENDING", {
+            headers: admin,
+          })
+          const ended = { status: "inactive" }
+          await operator.pressed(`/admin/promotions/${ending.promotions[0].id}`, ended)
+
+          for (const { owner, pay } of [first, second, third]) {
+            const { paid, confirmed } = await pay()
+            // ₹999 less a fifth, and ₹99.
+            expect(paid.amount).toBe(89_820)
+            expect(confirmed.status).toBe("converted")
+            expect((await pageOf(confirmed.order.id, owner)).totals.total_paise).toBe(89_820)
+          }
+          const { data: after } = await api.get(`/admin/campaigns/${made.id}`, { headers: admin })
+          expect(after.campaign.budget).toMatchObject({ limit: 1, used: 1 })
+        })
+      })
+
+      describe("once it is edited or comes back", () => {
+        /** What the parts of an order's page add up to: its rows, and its lines with the delivery. */
+        const sumsOf = ({ items, totals }: Awaited<ReturnType<typeof pageOf>>) => {
+          const later = (totals.taken_out_paise ?? 0) - (totals.unpaid_paise ?? 0)
+          const { subtotal_paise, discount_paise, delivery_paise } = totals
+          return {
+            rows: subtotal_paise - discount_paise + delivery_paise + later,
+            lines: items.reduce((sum, item) => sum + item.total_paise, delivery_paise + later),
+          }
+        }
+
+        it("gives back for a discounted piece what the shopper paid for it, and Admin shows that sum before the edit is confirmed", async () => {
+          await promotion("EIGHTHOFF", percentOffPieces(12.5))
+          const owner = await buyer()
+          const lines = [{ piece: await piece(999), quantity: 3 }]
+          const { order_id, charged } = await paidOnline(lines, owner, "EIGHTHOFF")
+          expect(charged).toBe(262_238)
+
+          const { data } = await api.get(`/admin/orders/${order_id}?fields=*items`, {
+            headers: admin,
+          })
+          const edit = `/admin/order-edits/${order_id}`
+          await operator.pressed("/admin/order-edits", { order_id })
+          const { order_preview } = await operator.pressed(
+            `${edit}/items/item/${data.order.items[0].id}`,
+            { quantity: 1 }
+          )
+          // One of three at ₹874.125: two of them go back.
+          expect(order_preview).toMatchObject({
+            total: 874.125,
+            summary: { pending_difference: -1748.25 },
+          })
+          await operator.pressed(`${edit}/request`)
+          await operator.pressed(`${edit}/confirm`)
+          expect((await operator.moneyOf(order_id)).outstanding).toBe(-1748.25)
+
+          expect((await operator.refund(order_id, 1748.25)).status).toBe(200)
+          expect(await shipped(order_id)).toBe(87_413)
+          expect(await invoiceOf(order_id)).toBe(87_413)
+          const page = await pageOf(order_id, owner)
+          expect(page.items).toMatchObject([{ quantity: 1, total_paise: 87_413 }])
+          expect(page.totals).toEqual({
+            ...{ subtotal_paise: 99_900, discount_paise: 12_487, delivery_paise: 0 },
+            ...{ taken_out_paise: 174_825, total_paise: 262_238 },
+          })
+          expect(sumsOf(page)).toEqual({ rows: 262_238, lines: 262_238 })
+        })
+
+        it("asks a cash order's courier for the discounted price of the pieces that stay", async () => {
+          await promotion("TENTHOFF", percentOffPieces(10))
+          const owner = await buyer()
+          const lines = [{ piece: await piece(1200), quantity: 3 }]
+          const orderId = await place.placedCod(lines, KOLKATA, owner, "TENTHOFF")
+
+          await operator.edited(orderId, { quantity: 2 })
+
+          expect(await shipped(orderId)).toBe(216_000)
+          const page = await pageOf(orderId, owner)
+          expect(page.totals).toEqual({
+            ...{ subtotal_paise: 240_000, discount_paise: 24_000 },
+            ...{ delivery_paise: 0, total_paise: 216_000 },
+          })
+          // One more costs what the others do.
+          expect(sumsOf(page)).toEqual({ rows: 216_000, lines: 216_000 })
+        })
+
+        it("says what isn't paid yet of a piece added to an order paid online", async () => {
+          const owner = await buyer()
+          const lines = [{ piece: await piece(1600) }]
+          const { order_id } = await paidOnline(lines, owner)
+
+          await operator.edited(order_id, { quantity: 2 })
+
+          expect((await pageOf(order_id, owner)).totals).toEqual({
+            ...{ subtotal_paise: 320_000, discount_paise: 0, delivery_paise: 0 },
+            ...{ unpaid_paise: 160_000, total_paise: 160_000 },
+          })
+        })
+
+        it("gives three pieces back one at a time to the paisa, a credit note each, and the page still says what was bought", async () => {
+          await promotion("HUNDRED", {
+            ...{ type: "fixed", target_type: "order", allocation: "across", value: 100 },
+          })
+          const owner = await buyer()
+          const lines = [{ piece: await piece(1499), quantity: 3 }]
+          const { order_id } = await paidOnline(lines, owner, "HUNDRED")
+          await shipped(order_id)
+          const before = await pageOf(order_id, owner)
+          expect(before.totals).toMatchObject({ total_paise: 439_700, discount_paise: 10_000 })
+
+          for (const back of [1, 2, 3]) {
+            await operator.returned(order_id, { goes: [1], locationId: fixture.warehouse_id })
+            // As Medusa offers it: 1465.6666666666667.
+            const { outstanding } = await operator.moneyOf(order_id)
+            const { status, data } = await operator.refund(order_id, -outstanding)
+            expect({ back, status, message: data.message }).toEqual({ back, status: 200 })
+          }
+
+          const { recorded, outstanding } = await operator.moneyOf(order_id)
+          expect(recorded).toEqual([
+            ...["capture 4397", "refund -1465.67", "refund -1465.67", "refund -1465.66"],
+          ])
+          expect(outstanding).toBe(0)
+          const notes = await container
+            .resolve<InvoicingModuleService>(INVOICING_MODULE)
+            .listTaxDocuments({ order_id, kind: "credit_note" })
+          const credited = notes.map((note) => note.totals!.total_paise).sort()
+          expect(credited).toEqual([146_566, 146_567, 146_567])
+          const page = await pageOf(order_id, owner)
+          expect({ items: page.items, totals: page.totals }).toEqual({
+            ...{ items: before.items, totals: before.totals },
+          })
+          expect(page.refunds.map(({ amount_paise }) => amount_paise)).toEqual([
+            ...[146_567, 146_567, 146_566],
+          ])
+          expect(sumsOf(page)).toEqual({ rows: 439_700, lines: 439_700 })
+        })
+      })
+
+      it("lists an account's other orders beside one that can't be shown, and tells the operator which", async () => {
+        const owner = await buyer()
+        const placed = [
+          await place.placedCod([{ piece: await piece(649) }], KOLKATA, owner),
+          await place.placedCod([{ piece: await piece(649) }], KOLKATA, owner),
+          await place.placedCod([{ piece: await piece(649) }], KOLKATA, owner),
+        ] as const
+        const orders = container.resolve(Modules.ORDER)
+        // One without an address, as a draft made in Admin leaves it, and one edited to no pieces.
+        await orders.updateOrders(placed[0], { shipping_address_id: null } as never)
+        await operator.edited(placed[1], { quantity: 0 })
+        const errors = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), "error")
+
+        const headers = { ...storefront, ...owner }
+        const { data } = await api.get("/store/customers/me/orders", { headers })
+
+        const said = errors.mock.calls.map(([line]) => String(line))
+        errors.mockRestore()
+        const page = AccountOrdersResponse.parse(data)
+        const number = page.orders[0]!.order.display_id
+        expect(page.orders.map(({ id }) => id)).toEqual([placed[2]])
+        expect(page.unread).toEqual([
+          { id: placed[1], display_id: number - 1 },
+          { id: placed[0], display_id: number - 2 },
+        ])
+        for (const id of [placed[0], placed[1]]) {
+          expect(said).toContainEqual(expect.stringContaining(`order_unreadable order_id=${id}`))
+        }
       })
     })
   },
