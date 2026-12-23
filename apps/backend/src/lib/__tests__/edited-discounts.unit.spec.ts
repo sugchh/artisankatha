@@ -1,4 +1,4 @@
-import { discountsOfPieces, type EditedLine } from "../edited-discounts"
+import { discountsOfPieces, type BoughtLine } from "../edited-discounts"
 
 // The store's own (ADR 0173): what is left of a line's discount once an edit changes its number of
 // pieces. Medusa keeps the rupees of all the pieces on the ones that stay, so the shopper would get
@@ -9,7 +9,7 @@ const off = (amount: number, over = {}) => ({
   ...over,
 })
 /** Three pieces with this taken off them together. */
-const line = (...adjustments: ReturnType<typeof off>[]): EditedLine => ({
+const line = (...adjustments: ReturnType<typeof off>[]): BoughtLine => ({
   quantity: 3,
   adjustments,
 })

@@ -591,6 +591,31 @@ medusaIntegrationTestRunner({
           expect(sumsOf(page)).toEqual({ rows: 262_238, lines: 262_238 })
         })
 
+        it("comes back to what it was when the piece that an edit added goes out again, whatever the way there", async () => {
+          const hundredOff = {
+            ...{ type: "fixed", target_type: "order", allocation: "across", value: 100 },
+          }
+          await promotion("HUNDREDOFF", hundredOff)
+          const owner = await buyer()
+          const single = [{ piece: await piece(1500) }]
+          const online = await paidOnline(single, owner, "HUNDREDOFF")
+          const cash = await place.placedCod(single, KOLKATA, owner, "HUNDREDOFF")
+          expect(online.charged).toBe(149_900)
+
+          for (const orderId of [online.order_id, cash]) {
+            for (const quantity of [2, 1, 3, 2, 1]) await operator.edited(orderId, { quantity })
+            expect((await operator.moneyOf(orderId)).outstanding).toBe(orderId === cash ? 1499 : 0)
+            expect(await shipped(orderId)).toBe(149_900)
+          }
+
+          // One of seven out and in again.
+          const seven = [{ piece: await piece(700), quantity: 7 }]
+          const more = await paidOnline(seven, owner, "HUNDREDOFF")
+          for (const quantity of [6, 7]) await operator.edited(more.order_id, { quantity })
+          expect((await operator.moneyOf(more.order_id)).outstanding).toBe(0)
+          expect((await pageOf(more.order_id, owner)).totals.total_paise).toBe(480_000)
+        })
+
         it("asks a cash order's courier for the discounted price of the pieces that stay", async () => {
           await promotion("TENTHOFF", percentOffPieces(10))
           const owner = await buyer()

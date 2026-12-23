@@ -48,7 +48,7 @@ After a crash, settle's next try follows the same rule, on whichever backend. It
 
 ## An order that is edited
 
-- **Each piece keeps the discount that the shopper paid it at.** Medusa keeps a line's discount as one amount, and leaves it whole on the pieces that stay. The store's own route for the number of pieces in an edit, in place of Medusa's, writes the part of the pieces that stay into the open edit. Medusa already does so for a piece that comes back in a return. So Admin shows the right difference before the operator confirms, offers the right refund, and the courier, the invoice and the page follow.
+- **Each piece keeps the discount that the shopper paid it at.** Medusa keeps a line's discount as one amount, and leaves it whole on the pieces that stay. The store's own route for the number of pieces in an edit, in place of Medusa's, writes the part of the pieces that stay into the open edit. It works that out from the line as it was bought, the first version that Medusa keeps of it, whatever edits came since. So a piece that is added and taken out again leaves the order at what was paid, and its parcel can go.
 - A fixed amount off the order is shared the same way: ₹100 off three pieces is ₹33.33 on each.
 - A piece added to a line costs what the others do when the promotion is a percentage. A fixed amount isn't given a second time.
 - **The page names what an edit changed.** "Pieces taken out" is what was paid for pieces that are no longer in the order, over the total that was paid, with the refund under it. "Not paid yet" is what an added piece still costs. Until now that was passed off as a discount, which ADR 0171 names among its consequences.
@@ -73,12 +73,13 @@ Your orders names it in its place, by its number, and says to message the store.
 - Give every order that comes to nought. Rejected: its invoice, its parcel and its way to pay would each need a rule of their own, for a bag that is as likely an operator's mistake.
 - Refund every shopper who paid with a use that had gone. Rejected: one who paid in time paid the total that the store had held for them, and their pieces are there. A limit that must never be passed would need the uses held at Pay, as the pieces are.
 - Let a use go for every payment that the store still takes, up to 72 hours late. Built first and rejected: one account used a code of one use for each customer nine times, by pressing Pay for nine bags and paying for them all at the end.
+- Share a line's discount from what the last edit left. Built first and rejected: ₹100 off one piece stayed ₹100 on two and was halved as the second went out again, so an order paid at ₹1,499 came to ₹1,549, and its parcel was refused.
 - Medusa's own "carry over promotions" for an edit (2.12 and later). Rejected: Admin has no switch for it on an edit. It works the promotions out afresh, so it gives a fixed amount whole to the pieces that stay, and nothing once the promotion has ended.
 
 ## Consequences
 
 - Reading a bag asks Medusa for the cart's sums beside its delivery, at the same time. The first add of a bag writes the delivery too, one request more.
-- An order that was edited before this release keeps the discount that Medusa left on it.
+- An order that was edited before this release keeps the discount that Medusa left on it, until it is edited again.
 - `POST /admin/order-edits/:id/items/item/:item_id` is the store's own file: look at it when Medusa is upgraded, with the two routes of ADR 0170.
 - Adding a new piece with Edit order, and an exchange or a claim with a replacement, still answer an error before any money moves (ADR 0117).
 - A promotion's budget isn't given back when its order is cancelled, which is Medusa's own rule.

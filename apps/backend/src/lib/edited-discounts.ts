@@ -1,8 +1,4 @@
-import type {
-  BigNumberInput,
-  IOrderModuleService,
-  MedusaContainer,
-} from "@medusajs/framework/types"
+import type { BigNumberInput, MedusaContainer } from "@medusajs/framework/types"
 import {
   ApplicationMethodType,
   ChangeActionType,
@@ -18,7 +14,9 @@ import {
 // shopper paid for the piece that stays is ₹874.13, so ₹1,748.25 is owed. The store writes each
 // line's own part into the open edit, right after Medusa took the new number, so what Admin shows
 // before the operator confirms, what the order then comes to and the refund that Admin offers are one
-// sum. A piece that comes back in a return needs none of this: Medusa takes its part off itself.
+// sum. It is worked out from the line as it was bought, never from what an earlier edit left, so a
+// piece that is added and taken out again leaves the order as it was. A piece that comes back in a
+// return needs none of this: Medusa takes its part off itself.
 
 /** A discount on a line, as Medusa keeps it: an amount in rupees off all the line's pieces. */
 export type LineDiscount = Readonly<{
@@ -30,8 +28,8 @@ export type LineDiscount = Readonly<{
   is_tax_inclusive?: boolean
 }>
 
-/** A line of an order before its edit. */
-export type EditedLine = Readonly<{
+/** A line of an order as it was bought. */
+export type BoughtLine = Readonly<{
   quantity: BigNumberInput
   adjustments?: readonly (LineDiscount | null)[] | null
 }>
@@ -48,20 +46,20 @@ export type EditedPromotion = Readonly<{
  * a percentage. An amount off was for the order that was placed, so it isn't given again.
  */
 export function discountsOfPieces(
-  { quantity: before, adjustments }: EditedLine,
-  quantity: BigNumberInput,
+  { quantity, adjustments }: BoughtLine,
+  pieces: BigNumberInput,
   promotions: readonly (EditedPromotion | null)[]
 ): (Omit<LineDiscount, "amount"> & Readonly<{ amount: number }>)[] {
-  const pieces = Number(quantity)
-  if (pieces === 0) return []
+  const [bought, now] = [Number(quantity), Number(pieces)]
+  if (now === 0) return []
   return (adjustments ?? []).flatMap((discount) => {
     if (!discount) return []
     const { code, promotion_id, description, provider_id, is_tax_inclusive } = discount
     const promotion = promotions.find((one) => one?.code && one.code === code)
     const grows = promotion?.application_method?.type === ApplicationMethodType.PERCENTAGE
-    const counted = pieces <= Number(before) || grows ? quantity : before
+    const given = now <= bought || grows ? now : bought
     // Three times a third of it is all of it, so the product comes first.
-    const amount = MathBN.div(MathBN.mult(discount.amount, counted), before).toNumber()
+    const amount = MathBN.div(MathBN.mult(discount.amount, given), bought).toNumber()
     const kept = { code, promotion_id, description, provider_id, is_tax_inclusive }
     return [{ ...withoutGaps(kept), amount }]
   })
@@ -78,71 +76,88 @@ type EditAction = Readonly<{
   details?: Readonly<{ reference_id?: string; quantity?: BigNumberInput }> | null
 }>
 
-/** Medusa's order module as it runs. Its type leaves out what it has for each of its records. */
-type OrderChanges = Pick<IOrderModuleService, "previewOrderChange"> &
-  Readonly<{
-    updateOrderChangeActions: (
-      rows: readonly Readonly<{ id: string; details: object }>[]
-    ) => Promise<unknown>
-  }>
+/** A row of a line that Medusa keeps for each version of its order. The first is the line as bought. */
+type VersionRow = Readonly<{ item_id: string; version: number }>
+type Rows<Row> = (
+  filters: Readonly<{ item_id: readonly string[] }>,
+  config: Readonly<{ order: Readonly<{ version: "ASC" }> }>
+) => Promise<(VersionRow & Row)[]>
 
-/** How long this waits for a change to the same order, and how long a dead one's lock lasts. */
-const ORDER_LOCK = { timeout: 5, expire: 10 } as const
+/** Medusa's order module as it runs. Its type leaves out what it has for each of its records. */
+type OrderRecords = Readonly<{
+  listOrderItems: Rows<Readonly<{ quantity: BigNumberInput }>>
+  listOrderLineItemAdjustments: Rows<LineDiscount>
+  updateOrderChangeActions: (
+    rows: readonly Readonly<{ id: string; details: object }>[]
+  ) => Promise<unknown>
+}>
+
+/** These lines as they were bought, by their ids. */
+async function linesAsBought(
+  orders: OrderRecords,
+  item_id: readonly string[]
+): Promise<ReadonlyMap<string, BoughtLine>> {
+  const oldestFirst = { order: { version: "ASC" } } as const
+  const [versions, discounts] = await Promise.all([
+    orders.listOrderItems({ item_id }, oldestFirst),
+    orders.listOrderLineItemAdjustments({ item_id }, oldestFirst),
+  ])
+  return new Map(
+    item_id.flatMap((id) => {
+      const first = versions.find((row) => row.item_id === id)
+      if (!first) return []
+      const adjustments = discounts.filter(
+        (row) => row.item_id === id && row.version === first.version
+      )
+      return [[id, { quantity: first.quantity, adjustments }]]
+    })
+  )
+}
 
 /**
- * Gives each line that an open edit changes its own part of its discount, and answers the order as the
- * edit would leave it, in the shape that Medusa's routes of an edit answer. It holds the lock that
- * those routes take, by the order's id.
+ * Gives each line that an open edit changes its own part of its discount. Its caller holds the lock
+ * that Medusa's workflows of an edit take, by the order's id.
  */
-export async function shareEditedDiscounts(container: MedusaContainer, orderId: string) {
+export async function shareEditedDiscounts(
+  container: MedusaContainer,
+  orderId: string
+): Promise<void> {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
-  const orders = container.resolve(Modules.ORDER) as unknown as OrderChanges
-  return container.resolve(Modules.LOCKING).execute(
-    orderId,
-    async () => {
-      const [{ data: found }, { data: changes }] = await Promise.all([
-        query.graph({
-          entity: "order",
-          fields: [
-            "items.id",
-            "items.quantity",
-            "items.adjustments.*",
-            "promotions.code",
-            "promotions.application_method.type",
-          ],
-          filters: { id: orderId },
-        }),
-        query.graph({
-          entity: "order_change",
-          fields: ["id", "actions.id", "actions.action", "actions.details"],
-          filters: {
-            order_id: orderId,
-            status: [OrderChangeStatus.PENDING, OrderChangeStatus.REQUESTED],
-          },
-        }),
-      ])
-      // Typed by hand, so the code reads the same with or without Medusa's generated types.
-      const order = found[0] as unknown as
-        | Readonly<{
-            items?: readonly ((EditedLine & Readonly<{ id: string }>) | null)[] | null
-            promotions?: readonly (EditedPromotion | null)[] | null
-          }>
-        | undefined
-      const actions = (changes as unknown as { actions?: (EditAction | null)[] | null }[]).flatMap(
-        ({ actions }) => actions ?? []
-      )
-      const shared = actions.flatMap((action) => {
-        const { reference_id, quantity } = action?.details ?? {}
-        const line = order?.items?.find((item) => item?.id === reference_id)
-        if (action?.action !== ChangeActionType.ITEM_UPDATE || !line || quantity == null) return []
-        const adjustments = discountsOfPieces(line, quantity, order?.promotions ?? [])
-        return adjustments.length > 0
-          ? [{ id: action.id, details: { ...action.details, adjustments } }]
-          : []
-      })
-      if (shared.length > 0) await orders.updateOrderChangeActions(shared)
-      return orders.previewOrderChange(orderId)
+  const orders = container.resolve(Modules.ORDER) as unknown as OrderRecords
+  const { data: changes } = await query.graph({
+    entity: "order_change",
+    fields: ["id", "actions.id", "actions.action", "actions.details"],
+    filters: {
+      order_id: orderId,
+      status: [OrderChangeStatus.PENDING, OrderChangeStatus.REQUESTED],
     },
-    ORDER_LOCK
-  )
+  })
+  // Typed by hand, so the code reads the same with or without Medusa's generated types.
+  const updates = (changes as unknown as { actions?: (EditAction | null)[] | null }[])
+    .flatMap(({ actions }) => actions ?? [])
+    .flatMap((action) => {
+      const { reference_id, quantity } = action?.details ?? {}
+      return action?.action === ChangeActionType.ITEM_UPDATE && reference_id && quantity != null
+        ? [{ action, reference_id, quantity }]
+        : []
+    })
+  if (updates.length === 0) return
+  const [{ data: found }, bought] = await Promise.all([
+    query.graph({
+      entity: "order",
+      fields: ["promotions.code", "promotions.application_method.type"],
+      filters: { id: orderId },
+    }),
+    linesAsBought(orders, [...new Set(updates.map(({ reference_id }) => reference_id))]),
+  ])
+  const order = found[0] as unknown as
+    Readonly<{ promotions?: readonly (EditedPromotion | null)[] | null }> | undefined
+  const shared = updates.flatMap(({ action, reference_id, quantity }) => {
+    const line = bought.get(reference_id)
+    const adjustments = line ? discountsOfPieces(line, quantity, order?.promotions ?? []) : []
+    return adjustments.length > 0
+      ? [{ id: action.id, details: { ...action.details, adjustments } }]
+      : []
+  })
+  if (shared.length > 0) await orders.updateOrderChangeActions(shared)
 }
