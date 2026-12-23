@@ -811,6 +811,21 @@ medusaIntegrationTestRunner({
           }
         })
 
+        it("that Razorpay only held is told again once Razorpay takes it, since it is the operator's to refund by then", async () => {
+          const { as, started } = await pressedPay()
+          const { order_id } = started.razorpay
+          razorpay.pay({ order_id })
+          const second = razorpay.pay({ order_id, status: "authorized" })
+          await confirm(started.attempt_id, as)
+          second.status = "captured"
+          await deliver("payment.captured", second)
+          await storeHears()
+          expect(await sentry.reported(started.attempt_id)).toEqual([
+            { label: "razorpay_extra_payment", value: expect.stringMatching(/only holds these/) },
+            { label: "razorpay_extra_payment", value: expect.stringMatching(/refund these in/) },
+          ])
+        })
+
         it("is told when the bank answers it after the order was made: at Razorpay's event, or at the last look", async () => {
           for (const hears of [true, false]) {
             const { as, started } = await pressedPay()
@@ -920,16 +935,18 @@ medusaIntegrationTestRunner({
           const { order } = await confirm(started.attempt_id, as)
           return { id: order!.id, payment }
         }
-        /** What the comparison says of each payment: the kind, and in rupees what the order lacks. */
+        /** The moment that the rows are of: two hours ago. */
+        const MOMENT = 2 * 3_600
+        /** What the comparison says of each payment: the kind, and in rupees a refund that is lacking. */
         const compared = async () => {
           const { differences } = await runCompareRazorpay(
             container,
-            new Date((at - 2 * 3_600) * 1000)
+            new Date((at - MOMENT) * 1000)
           )
-          return differences.map(({ kind, held, missing }) => [
+          return differences.map(({ kind, held, refund }) => [
             held.payment_id,
             kind,
-            missing / 100,
+            ...(refund ? [refund.amount / 100] : []),
           ])
         }
 
@@ -938,12 +955,15 @@ medusaIntegrationTestRunner({
             await paidAgo(0),
             await paidAgo(0),
             await paidAgo(0),
-            await paidAgo(3 * 3_600),
+            await paidAgo(2 * MOMENT),
           ]
           razorpay.made(whole.payment.id, 159_800)
-          razorpay.made(part.payment.id, 50_000)
+          razorpay.made(part.payment.id, 20_000)
+          razorpay.made(part.payment.id, 30_000)
           razorpay.made(old.payment.id, 50_000)
           const again = await paidAgo(3_600)
+          // Its shopper was at the bank at the moment: Razorpay dates a payment by its beginning.
+          const underWay = await paidAgo(MOMENT + 10 * 60)
           const open = await pressedPay()
           const waits = razorpay.pay({ order_id: open.started.razorpay.order_id, created_at: at })
           const lost = await pressedPay()
@@ -952,29 +972,33 @@ medusaIntegrationTestRunner({
 
           razorpay.asked.length = 0
           const found = await compared()
-          expect(found).toHaveLength(7)
+          expect(found).toHaveLength(9)
           expect(found).toEqual(
             expect.arrayContaining([
               [whole.payment.id, "gone_back", 1598],
-              [part.payment.id, "refund", 500],
+              [part.payment.id, "refund", 200],
+              [part.payment.id, "refund", 300],
               [old.payment.id, "refund", 500],
-              [old.payment.id, "made_again", 0],
-              [again.payment.id, "made_again", 0],
-              [waits.id, "waits", 0],
-              [unknown.id, "unknown", 0],
+              [old.payment.id, "made_again"],
+              [again.payment.id, "made_again"],
+              [underWay.payment.id, "made_again"],
+              [waits.id, "waits"],
+              [unknown.id, "unknown"],
             ])
           )
-          expect(razorpay.asked.map(({ call }) => call.replace(/\?.*/, ""))).toEqual([
-            "GET /payments",
-            "GET /refunds",
-            `GET /payments/${old.payment.id}`,
-          ])
+          const reads = [whole, part, old].map(
+            ({ payment }) => `GET /payments/${payment.id}/refunds`
+          )
+          expect(razorpay.asked.map(({ call }) => call.replace(/\?.*/, "")).sort()).toEqual(
+            ["GET /payments", "GET /refunds", `GET /payments/${old.payment.id}`, ...reads].sort()
+          )
 
-          // What the guide has the operator do with the two: no money goes, and the store then knows.
+          // What the guide has the operator do with the two: no money goes, and the store then knows. One
+          // press for one of a payment's refunds has all of them written down.
           const operator = operatorOf({ api, container, admin: admin.headers })
           const refunds = [whole, part].map(({ payment }) => payment.order_id!).map(givenBack)
           expect((await operator.press(`/admin/orders/${whole.id}/cancel`)).status).toBe(200)
-          expect((await operator.refund(part.id, 500)).status).toBe(200)
+          expect((await operator.refund(part.id, 300)).status).toBe(200)
           expect([whole, part].map(({ payment }) => payment.order_id!).map(givenBack)).toEqual(
             refunds
           )

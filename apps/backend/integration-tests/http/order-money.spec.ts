@@ -588,7 +588,7 @@ medusaIntegrationTestRunner({
           const { data } = await api.get(path, { headers })
           return {
             email: String(sent?.text).replace(/\s+/g, " "),
-            started: data.refunds.map((one: { amount_paise: number }) => one.amount_paise / 100),
+            refunds: data.refunds as { amount_paise: number }[],
             owed: (data.refund_owed_paise ?? 0) / 100,
             by_upi: data.refund_by_upi_paise / 100,
           }
@@ -605,7 +605,7 @@ medusaIntegrationTestRunner({
               : "The refund hasn't started yet: we'll email you as soon as it has. We'll send the other ₹1,499 to you by UPI."
             expect(await toldOfCancelled(order)).toEqual({
               email: expect.stringContaining(words),
-              started: went ? [1598] : [],
+              refunds: went ? [{ amount_paise: 159_800, started_on: expect.any(String) }] : [],
               owed: went ? 0 : 1598,
               by_upi: 1499,
             })
@@ -620,6 +620,24 @@ medusaIntegrationTestRunner({
             expect(givenBack(order.razorpay_order_id)).toEqual([1598])
             later = 0
           }
+        })
+
+        it("isn't asked for again when it went back by UPI before the cancellation: its refund says so, and no email names it a second time", async () => {
+          const order = await partByUpi()
+          const sent = { provider: "pp_system_default", note: "AXIS123456789012" }
+          expect((await operator.refund(order.order_id, 1499, sent)).status).toBe(200)
+          expect(await cancel(order.order_id)).toMatchObject({ status: 200 })
+          const told = await toldOfCancelled(order)
+          expect(told).toMatchObject({ owed: 0, by_upi: 0 })
+          expect(told.refunds).toEqual([
+            { amount_paise: 149_900, started_on: expect.any(String), by_upi: true },
+            { amount_paise: 159_800, started_on: expect.any(String) },
+          ])
+          expect(told.email).toContain(
+            "We've started a refund of ₹1,598 back to the account you paid from."
+          )
+          expect(told.email).not.toMatch(/by UPI|3,097/)
+          expect(givenBack(order.razorpay_order_id)).toEqual([1598])
         })
 
         it("is told to the operator when the order is cancelled, since only what Razorpay took goes back by itself", async () => {

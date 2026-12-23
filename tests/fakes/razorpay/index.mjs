@@ -108,7 +108,9 @@ export async function razorpay(request, response, url) {
   }
   if (request.method === "GET" && (match = path.match(/^\/orders\/([^/]+)\/payments$/))) {
     const order = orders.get(match[1])
-    if (!order) return error(response, 400, "BAD_REQUEST_ERROR", "The id provided does not exist")
+    // The real one lists no payment of an order it doesn't know, and refuses to read that order (seen
+    // in test mode, 23 December 2026).
+    if (!order) return json(response, 200, { entity: "collection", count: 0, items: [] })
     if (down(order)) return error(response, 503, "SERVER_ERROR", "The server encountered an error")
     const items = order.payments.map((id) => payments.get(id)).reverse()
     return json(response, 200, { entity: "collection", count: items.length, items })

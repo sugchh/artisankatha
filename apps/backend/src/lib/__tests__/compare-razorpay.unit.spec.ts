@@ -4,6 +4,7 @@ import {
   readRazorpaySince,
   saidOf,
   type Held,
+  type HeldRefund,
   type StoreRows,
 } from "../compare-razorpay"
 
@@ -11,6 +12,15 @@ import {
 // (ADR 0169): what Razorpay's two lists say, page by page and at its own pace, and each difference by
 // the order it is about. What the operator reads names payments, orders and amounts, and nobody.
 
+const refund = (id: string, amount: number, over: Partial<HeldRefund> = {}): HeldRefund => ({
+  ...{ id, payment_id: "pay_1", amount, receipt: null, status: "processed", utr_or_arn: null },
+  ...{ at: AT + 7_200, ...over },
+})
+/** A refund as the store's row has it, in rupees. */
+const known = (id: string, amount: number, over: object = {}) => ({
+  ...{ id, amount, status: "succeeded", created_at: "2026-12-23", updated_at: "2026-12-23" },
+  ...over,
+})
 const AT = Date.parse("2026-12-23T05:30:00.000Z") / 1000
 const pay = (over: Partial<Held> = {}): Held => ({
   payment_id: "pay_1",
@@ -30,7 +40,7 @@ const rows = (over: Partial<StoreRows> = {}): StoreRows => ({
     display_id: 1005,
     cancelled: false,
     created_at: new Date((AT + 20) * 1000),
-    payments: [{ payment_id: "pay_1", known_back: 0 }],
+    payments: [{ payment_id: "pay_1", rows: [], recorded: [] }],
   },
   ...over,
 })
@@ -39,10 +49,21 @@ const kinds = (held: Held[], store: StoreRows[]) =>
   differencesOf(held, store).map(({ kind, order }) => [kind, order?.display_id ?? null])
 
 describe("differencesOf", () => {
+  /** The order with these refunds of its payment on it. */
+  const withRefunds = (...refunds: ReturnType<typeof known>[]) =>
+    rows({
+      order: order({
+        payments: [{ payment_id: "pay_1", rows: refunds, recorded: [] }],
+      }),
+    })
+
   it("is nothing when each payment made its order, and each refund is on it", () => {
     expect(kinds([pay()], [rows()])).toEqual([])
-    const back = order({ payments: [{ payment_id: "pay_1", known_back: 50_000 }] })
-    expect(kinds([pay({ given_back: 50_000 })], [rows({ order: back })])).toEqual([])
+    const back = pay({
+      given_back: 50_000,
+      refunds: [refund("rfnd_1", 50_000, { receipt: "ref_1" })],
+    })
+    expect(kinds([back], [withRefunds(known("ref_1", 500))])).toEqual([])
   })
 
   it("names money that no attempt has, and not a payment that failed or whose money went back", () => {
@@ -55,19 +76,33 @@ describe("differencesOf", () => {
     }
   })
 
-  it("tells an order whose whole money went back from one of which a part did, and an amount that the order has already", () => {
-    const back = (given_back: number) =>
-      pay({ given_back, status: given_back === 159_800 ? "refunded" : "captured" })
-    expect(differencesOf([back(159_800)], [rows()])).toMatchObject([
-      { kind: "gone_back", missing: 159_800 },
+  // Two refunds were added up, and the operator who pressed their sum sent it a second time.
+  it("names each refund that the order lacks by itself, whether all of its money went back or a part", () => {
+    const two = [refund("rfnd_1", 20_000), refund("rfnd_2", 30_000)]
+    const part = pay({ given_back: 50_000, refunds: two })
+    expect(differencesOf([part], [rows()])).toMatchObject([
+      { kind: "refund", refund: { id: "rfnd_1", amount: 20_000 } },
+      { kind: "refund", refund: { id: "rfnd_2", amount: 30_000 } },
     ])
-    expect(differencesOf([back(50_000)], [rows()])).toMatchObject([
-      { kind: "refund", missing: 50_000 },
+    const whole = pay({
+      ...{ given_back: 159_800, status: "refunded" },
+      refunds: [refund("rfnd_1", 50_000, { receipt: "ref_1" }), refund("rfnd_2", 109_800)],
+    })
+    expect(differencesOf([whole], [withRefunds(known("ref_1", 500))])).toMatchObject([
+      { kind: "gone_back", refund: { id: "rfnd_2", amount: 109_800 } },
     ])
-    const known = order({ payments: [{ payment_id: "pay_1", known_back: 50_000 }] })
-    expect(differencesOf([back(159_800)], [rows({ order: known })])).toMatchObject([
-      { kind: "gone_back", missing: 109_800 },
+  })
+
+  // By sums, ₹300 made in the dashboard is less than the ₹500 that the order has and Razorpay failed.
+  it("knows a refund by the rule that writes it down: one beside a failed one is lacking, one in its place isn't", () => {
+    const failed = refund("rfnd_1", 50_000, { receipt: "ref_1", status: "failed" })
+    const on = withRefunds(known("ref_1", 500))
+    const beside = pay({ given_back: 30_000, refunds: [failed, refund("rfnd_2", 30_000)] })
+    expect(differencesOf([beside], [on])).toMatchObject([
+      { kind: "refund", refund: { id: "rfnd_2", amount: 30_000 } },
     ])
+    const inPlace = pay({ given_back: 50_000, refunds: [failed, refund("rfnd_2", 50_000)] })
+    expect(kinds([inPlace], [on])).toEqual([])
   })
 
   it("leaves a cancelled order's refund and an attempt that is still open to the store's own job, and says so", () => {
@@ -89,11 +124,13 @@ describe("differencesOf", () => {
       rows({ order: order({ created_at: new Date((AT + minutes * 60) * 1000) }) })
     expect(kinds([pay()], [made(4)])).toEqual([])
     expect(kinds([pay()], [made(300)])).toEqual([["made_again", 1005]])
-    expect(kinds([pay({ given_back: 50_000 })], [made(300)])).toEqual([
+    const part = { given_back: 50_000, refunds: [refund("rfnd_1", 50_000)] }
+    expect(kinds([pay(part)], [made(300)])).toEqual([
       ["refund", 1005],
       ["made_again", 1005],
     ])
-    expect(kinds([pay({ given_back: 159_800 })], [made(300)])).toEqual([["gone_back", 1005]])
+    const whole = { given_back: 159_800, refunds: [refund("rfnd_1", 159_800)] }
+    expect(kinds([pay(whole)], [made(300)])).toEqual([["gone_back", 1005]])
     // The first try at paying failed, and the payment that made the order came long after it.
     const failed = pay({ payment_id: "pay_0", status: "failed", paid_at: AT - 3_600 })
     expect(kinds([failed, pay()], [made(4)])).toEqual([])
@@ -133,6 +170,13 @@ describe("readRazorpaySince", () => {
         asked.push(`payment ${id}`)
         return { ...one, id }
       },
+      // The whole list of one payment, with what it gave back before the span.
+      paymentRefunds: async (id: string) => {
+        asked.push(`refunds of ${id}`)
+        const own = refunds.filter((one) => (one as { payment_id: string }).payment_id === id)
+        const all = [...own, { ...refund("rfnd_before", id), status: "failed" }]
+        return all.map((one) => ({ receipt: null, utr_or_arn: null, ...one }))
+      },
     }
     const wait = async (ms: number) => void waits.push(ms)
     return { read: () => readRazorpaySince(api as never, from, to, wait), asked, waits }
@@ -143,11 +187,19 @@ describe("readRazorpaySince", () => {
     const { read, asked } = razorpay([...payments, payments[0]!], [refund("rfnd_1", "pay_3")])
     const held = await read()
     expect(held).toHaveLength(230)
-    expect(held[3]).toMatchObject({ payment_id: "pay_3", refunds: [{ refund_id: "rfnd_1" }] })
+    // The rule needs each refund of the payment, those from before the moment too.
+    expect(held[3]).toMatchObject({
+      payment_id: "pay_3",
+      refunds: [
+        { id: "rfnd_1", at: AT + 60 },
+        { id: "rfnd_before", status: "failed" },
+      ],
+    })
     const span = `${from.getTime() / 1000} ${to.getTime() / 1000}`
     expect(asked).toEqual([
       ...[0, 100, 200].map((skip) => `payments ${span} ${skip}`),
       `refunds ${span} 0`,
+      "refunds of pay_3",
     ])
   })
 
@@ -159,7 +211,7 @@ describe("readRazorpaySince", () => {
       old
     )
     expect(await read()).toMatchObject([
-      { payment_id: "pay_old", given_back: 50_000, refunds: [{}, {}] },
+      { payment_id: "pay_old", given_back: 50_000, refunds: [{}, {}, {}] },
     ])
     expect(asked.filter((call) => call.startsWith("payment "))).toEqual(["payment pay_old"])
   })
@@ -178,28 +230,25 @@ describe("readRazorpaySince", () => {
 
 describe("saidOf", () => {
   it("names the payment, the amount, the day and what to do, and nothing about the shopper", () => {
+    const payments = [{ payment_id: "pay_2", rows: [], recorded: [] }]
     const lines = saidOf(
       differencesOf(
         [
           pay(),
           pay({
-            ...{ payment_id: "pay_2", razorpay_order_id: "order_R2", given_back: 159_800 },
-            ...{ status: "refunded", refunds: [{ refund_id: "rfnd_1", at: AT + 7_200 }] },
+            ...{ payment_id: "pay_2", razorpay_order_id: "order_R2", given_back: 50_000 },
+            refunds: [refund("rfnd_1", 20_000), refund("rfnd_2", 30_000, { at: null })],
           }),
         ],
-        [
-          rows({
-            razorpay_order_id: "order_R2",
-            order: order({ payments: [{ payment_id: "pay_2", known_back: 0 }] }),
-          }),
-        ]
+        [rows({ razorpay_order_id: "order_R2", order: order({ payments }) })]
       )
     )
     expect(lines).toEqual([
       expect.stringMatching(/^MONEY THE STORE DOESN'T KNOW/),
       "  pay_1: ₹1,598, paid 2026-12-23 11:00, Razorpay order order_R1",
-      expect.stringMatching(/^ORDERS WHOSE MONEY WENT BACK/),
-      "  #1005: ₹1,598 of ₹1,598 went back, 2026-12-23 13:00 (rfnd_1), payment pay_2",
+      expect.stringMatching(/^REFUNDS THAT THE ORDER DOESN'T SHOW\. Press Refund once/),
+      "  #1005: ₹200 went back, 2026-12-23 13:00, refund rfnd_1, of payment pay_2 (₹1,598)",
+      "  #1005: ₹300 went back, refund rfnd_2, of payment pay_2 (₹1,598)",
     ])
   })
 

@@ -418,6 +418,12 @@ describe("order-cancelled", () => {
     expect(sent).not.toContain("the account you paid from")
   })
 
+  it("names no refund of nothing in its preview line when Razorpay never took the online part", async () => {
+    const given = { refund_paise: 0, owed_paise: 0, by_upi_paise: 149_900 }
+    const { preheader } = orderCancelled.compose(orderCancelled.data.parse({ ...data, ...given }))
+    expect(preheader).toBe("Nothing will be sent. Your ₹1,499 goes back to you by UPI.")
+  })
+
   // Medusa's cancellation of what was marked as paid sends nobody anything (ADR 0170).
   it("never says that a cash order's money went when it was marked as paid and nobody has sent it back", async () => {
     const given = { payment_method: "cod", refund_paise: 0, by_upi_paise: 115_000 }

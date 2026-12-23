@@ -58,15 +58,23 @@ export default async function compareRazorpay({ container, args }: ExecArgs): Pr
   for (const line of reportOf(since, payments, differences)) logger.info(line)
 }
 
+/**
+ * From when Razorpay is read: an hour before the moment. Razorpay dates a payment by its beginning, and
+ * one whose shopper was at the bank at the moment made its order after it. What was whole by then agrees,
+ * and adds nothing.
+ */
+const lookFrom = (since: Date) => new Date(since.getTime() - 60 * 60_000)
+
 /** The lines the script prints: from when it looked, each difference, and that it only read. */
 export function reportOf(
   since: Date,
   payments: readonly Held[],
   differences: readonly Difference[]
 ): string[] {
-  const from = `${istDate(since)} ${formatISTClock(since)}`
+  const looked = lookFrom(since)
+  const from = `${istDate(looked)} ${formatISTClock(looked)}`
   return [
-    `compare-razorpay: Razorpay's payments and refunds since ${from} in India, ${payments.length} payments read`,
+    `compare-razorpay: Razorpay's payments and refunds since ${from} in India, an hour before the moment you gave: ${payments.length} payments read`,
     ...saidOf(differences),
     "compare-razorpay: only read, nothing was changed",
   ]
@@ -84,7 +92,7 @@ export async function runCompareRazorpay(
       "Razorpay is not configured: set RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET"
     )
   }
-  const payments = await readRazorpaySince(account.api, since, now())
+  const payments = await readRazorpaySince(account.api, lookFrom(since), now())
   const orders = payments.flatMap(({ razorpay_order_id: id }) => (id ? [id] : []))
   const store = await readStoreRows(container, [...new Set(orders)])
   return { payments, differences: differencesOf(payments, store) }

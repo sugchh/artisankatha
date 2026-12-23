@@ -16,8 +16,11 @@ import {
   RazorpayError,
   type RazorpayApi,
   type RazorpayPayment,
+  type RazorpayRefund,
 } from "../modules/razorpay/client"
-import { amountOf } from "./refunds-owed"
+import { recordedRefunds, type RecordedRefund } from "../modules/razorpay/payments"
+import type { PaymentCollections } from "./order-view"
+import { standingOf, type RefundPayment, type RefundRow } from "./refund-work"
 
 // What Razorpay did since a moment, held against what the store knows of it (ADR 0169). A store whose
 // database was brought back from a dump, or rewound, has the rows of that moment, while Razorpay has
@@ -37,8 +40,12 @@ export type Held = Readonly<{
   given_back: number
   /** In seconds, as Razorpay counts. */
   paid_at: number
-  refunds: readonly Readonly<{ refund_id: string; at: number }>[]
+  /** Every refund of it, once something went back since the moment, and none before. */
+  refunds: readonly HeldRefund[]
 }>
+
+/** A refund as Razorpay has it. When it was asked for is known of those since the moment. */
+export type HeldRefund = RazorpayRefund & Readonly<{ at: number | null }>
 
 /** What the store knows of a Razorpay order: its attempt, and the order that the attempt became. */
 export type StoreRows = Readonly<{
@@ -53,8 +60,12 @@ export type StoreRows = Readonly<{
     display_id: number
     cancelled: boolean
     created_at: Date
-    /** Its payments by Razorpay, with what its rows say went back, or was asked for. */
-    payments: readonly Readonly<{ payment_id: string; known_back: number }>[]
+    /** Its payments by Razorpay, with what the store has of their refunds. */
+    payments: readonly Readonly<{
+      payment_id: string
+      rows: readonly RefundRow[]
+      recorded: readonly RecordedRefund[]
+    }>[]
   }> | null
 }>
 
@@ -63,8 +74,8 @@ export type StoreRows = Readonly<{
  *
  * - `unknown`: Razorpay has the money, and no order nor attempt of the store's does anything with it.
  * - `only_held`: the same of a payment that Razorpay only authorized, which goes back by itself.
- * - `gone_back`: the order stands, and all of its money went back.
- * - `refund`: a part went back that the order doesn't show.
+ * - `gone_back`: the order stands, all of its money went back, and this refund isn't on it.
+ * - `refund`: a part went back, and this refund isn't on the order.
  * - `second`: a payment beside the one that the order has.
  * - `made_again`: the order was made long after its payment, as the store does with an attempt that
  *   was still open at that moment. It may have been made before, and its parcel sent.
@@ -77,8 +88,8 @@ export type Difference = Readonly<{
   kind: DifferenceKind
   held: Held
   order: StoreRows["order"]
-  /** What went back that the order's rows don't have, in paise. */
-  missing: number
+  /** The one refund that the order doesn't have, whose own amount the operator writes down. */
+  refund: HeldRefund | null
 }>
 
 /** An order comes seconds after its payment, or within minutes when the browser was closed. */
@@ -95,21 +106,40 @@ export function differencesOf(
     const taken = held.status === "captured" || held.status === "refunded"
     if (!taken && held.status !== "authorized") return []
     const left = held.amount - held.given_back
-    const is = (kind: DifferenceKind, missing = 0) => [{ kind, held, order, missing }]
+    const is = (kind: DifferenceKind, refund: HeldRefund | null = null) => [
+      { kind, held, order, refund },
+    ]
 
     const own = order?.payments.find(({ payment_id }) => payment_id === held.payment_id)
     if (order && (own || order.payments.length === 0)) {
       if (order.cancelled) return left > 0 ? is("waits") : []
-      const missing = held.given_back - (own?.known_back ?? 0)
-      if (left <= 0) return missing > 0 ? is("gone_back", missing) : []
+      const lacking = lackingRefunds(held, own)
+      if (left <= 0) return lacking.flatMap((refund) => is("gone_back", refund))
       const again = order.created_at.getTime() / 1000 - held.paid_at > LONG_AFTER_S
-      return [...(missing > 0 ? is("refund", missing) : []), ...(again ? is("made_again") : [])]
+      return [
+        ...lacking.flatMap((refund) => is("refund", refund)),
+        ...(again ? is("made_again") : []),
+      ]
     }
     if (left <= 0) return []
     if (!order && attempt && isOpen(attempt)) return is("waits")
     if (!taken) return is("only_held")
     return is(order ? "second" : "unknown")
   })
+}
+
+/**
+ * The refunds of a payment that the store doesn't have, each by itself. Which one it has is said once,
+ * by the rule that writes the others down (`standingOf`, ADR 0170): amounts added up can't tell, since
+ * one that Razorpay failed is on the order and gave nothing back.
+ */
+function lackingRefunds(
+  { amount, refunds }: Held,
+  own: NonNullable<StoreRows["order"]>["payments"][number] | undefined
+): HeldRefund[] {
+  const { unknown } = standingOf(own?.rows ?? [], own?.recorded ?? [], refunds, amount)
+  const at = new Map(refunds.map((one) => [one.id, one.at]))
+  return unknown.map((one) => ({ ...one, at: at.get(one.id) ?? null }))
 }
 
 /** Whether the store's job still comes back to an attempt that made no order (reconcile.ts). */
@@ -125,7 +155,8 @@ const HEADINGS: Readonly<Record<DifferenceKind, string>> = {
   only_held:
     "MONEY THAT RAZORPAY ONLY HOLDS, and no order has. It goes back by itself within days. Don't capture it:",
   gone_back: "ORDERS WHOSE MONEY WENT BACK, and that still stand in the store. Don't ship them:",
-  refund: "REFUNDS THAT THE ORDER DOESN'T SHOW:",
+  refund:
+    "REFUNDS THAT THE ORDER DOESN'T SHOW. Press Refund once for a payment, for the amount of one line, never for their sum: every refund of it is written down, and nothing is sent. Don't press again:",
   second: "SECOND PAYMENTS OF AN ORDER. Refund each in Razorpay's dashboard:",
   made_again:
     "ORDERS MADE LONG AFTER THEIR PAYMENT. The parcel may have left before, under another number. Look for the buyer in Shiprocket before you ship:",
@@ -142,18 +173,16 @@ export function saidOf(differences: readonly Difference[]): string[] {
   })
 }
 
-function lineOf({ kind, held, order, missing }: Difference): string {
-  const { payment_id, razorpay_order_id, amount, given_back, paid_at, refunds } = held
+function lineOf({ held, order, refund }: Difference): string {
+  const { payment_id, razorpay_order_id, amount, given_back, paid_at } = held
   const rupees = (value: number) => formatINR(paise(value))
   const left = rupees(amount - given_back)
   const whole = rupees(amount)
   const what = given_back > 0 ? `${left} left of ${whole}` : whole
   const paid = `paid ${clock(paid_at)}`
-  if (kind === "gone_back" || kind === "refund") {
-    const last = [...refunds].sort((a, b) => b.at - a.at)
-    const when = last[0] ? `, ${clock(last[0].at)}` : ""
-    const ids = last.length > 0 ? ` (${last.map(({ refund_id }) => refund_id).join(", ")})` : ""
-    return `#${order!.display_id}: ${rupees(missing)} of ${whole} went back${when}${ids}, payment ${payment_id}`
+  if (order && refund) {
+    const when = refund.at === null ? "" : `, ${clock(refund.at)}`
+    return `#${order.display_id}: ${rupees(refund.amount)} went back${when}, refund ${refund.id}, of payment ${payment_id} (${whole})`
   }
   if (order) return `#${order.display_id}: ${what}, ${paid}, payment ${payment_id}`
   const of = razorpay_order_id
@@ -175,7 +204,7 @@ const BUSY_WAITS_MS = [5_000, 20_000, 60_000]
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-type Lists = Pick<RazorpayApi, "paymentsMade" | "refundsMade" | "payment">
+type Lists = Pick<RazorpayApi, "paymentsMade" | "refundsMade" | "payment" | "paymentRefunds">
 
 /**
  * Every payment tried between two moments, and every payment of which something went back between
@@ -223,11 +252,19 @@ export async function readRazorpaySince(
   }
 
   const payments = await every(api.paymentsMade)
-  const refunds = (await every(api.refundsMade)).filter(({ status }) => status !== "failed")
+  const refunds = await every(api.refundsMade)
+  const madeAt = new Map(refunds.map(({ id, created_at }) => [id, created_at]))
   const listed = new Set(payments.map(({ id }) => id))
+  // The rule needs all of a payment's refunds, those from before the moment too.
+  const refundsOf = new Map<string, HeldRefund[]>()
   for (const id of new Set(refunds.map(({ payment_id }) => payment_id))) {
-    if (listed.has(id)) continue
-    payments.push(await read(() => api.payment(id)))
+    if (!listed.has(id)) payments.push(await read(() => api.payment(id)))
+    await wait(PAGE_WAIT_MS)
+    const all = await read(() => api.paymentRefunds(id))
+    refundsOf.set(
+      id,
+      all.map((one) => ({ ...one, at: madeAt.get(one.id) ?? null }))
+    )
     await wait(PAGE_WAIT_MS)
   }
   return payments.map((payment) => ({
@@ -237,9 +274,7 @@ export async function readRazorpaySince(
     amount: payment.amount,
     given_back: payment.amount_refunded ?? 0,
     paid_at: payment.created_at,
-    refunds: refunds
-      .filter(({ payment_id }) => payment_id === payment.id)
-      .map(({ id, created_at }) => ({ refund_id: id, at: created_at })),
+    refunds: refundsOf.get(payment.id) ?? [],
   }))
 }
 
@@ -268,8 +303,12 @@ export async function readStoreRows(
         "status",
         "created_at",
         "payment_collections.payments.data",
+        "payment_collections.payments.refunds.id",
+        "payment_collections.payments.refunds.idempotency_key",
         "payment_collections.payments.refunds.amount",
         "payment_collections.payments.refunds.status",
+        "payment_collections.payments.refunds.created_at",
+        "payment_collections.payments.refunds.updated_at",
       ],
       filters: { id: ids },
     })
@@ -287,23 +326,8 @@ export async function readStoreRows(
 }
 
 /** An order as the read above has it. */
-type OrderRow = Readonly<{
-  id: string
-  display_id: unknown
-  status: string
-  created_at: Date | string
-  payment_collections?:
-    | readonly (Readonly<{
-        payments?:
-          | readonly (Readonly<{
-              data?: unknown
-              refunds?:
-                readonly (Readonly<{ amount: unknown; status?: string | null }> | null)[] | null
-            }> | null)[]
-          | null
-      }> | null)[]
-    | null
-}>
+type OrderRow = PaymentCollections<Pick<RefundPayment, "data" | "refunds">> &
+  Readonly<{ id: string; display_id: unknown; status: string; created_at: Date | string }>
 
 function orderRowsOf(order: OrderRow): NonNullable<StoreRows["order"]> {
   const payments = (order.payment_collections ?? []).flatMap((one) => one?.payments ?? [])
@@ -316,12 +340,13 @@ function orderRowsOf(order: OrderRow): NonNullable<StoreRows["order"]> {
       const { razorpay_payment_id: payment_id } = (payment?.data ?? {}) as Readonly<{
         razorpay_payment_id?: unknown
       }>
-      if (typeof payment_id !== "string") return []
-      // One that is still `pending` is the store's own to find out about (ADR 0170).
-      const known = (payment?.refunds ?? []).flatMap((refund) =>
-        refund && refund.status !== RefundStatus.FAILED ? [amountOf(refund)] : []
+      if (!payment || typeof payment_id !== "string") return []
+      // One that is still `pending` is the store's own to find out about, and one that was refused went
+      // nowhere as far as the store knows (ADR 0170).
+      const rows = (payment.refunds ?? []).flatMap((row) =>
+        row && row.status !== RefundStatus.FAILED ? [row] : []
       )
-      return [{ payment_id, known_back: known.reduce((sum, amount) => sum + amount, 0) }]
+      return [{ payment_id, rows, recorded: recordedRefunds(payment.data) }]
     }),
   }
 }

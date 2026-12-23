@@ -32,9 +32,9 @@ describe("sinceOf", () => {
 })
 
 describe("reportOf", () => {
-  it("says from when it looked, in India's time, and that nothing was changed", () => {
+  it("says from when it looked, in India's time, an hour before the moment, and that nothing was changed", () => {
     expect(reportOf(new Date("2026-12-22T21:00:00.000Z"), [], [])).toEqual([
-      "compare-razorpay: Razorpay's payments and refunds since 2026-12-23 02:30 in India, 0 payments read",
+      "compare-razorpay: Razorpay's payments and refunds since 2026-12-23 01:30 in India, an hour before the moment you gave: 0 payments read",
       "The store and Razorpay agree.",
       "compare-razorpay: only read, nothing was changed",
     ])

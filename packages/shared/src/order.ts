@@ -190,10 +190,11 @@ export function refundPartsSentence(
   { started, owed, by_upi }: Readonly<{ started: Paise; owed: Paise; by_upi: Paise }>
 ): string {
   if (method === "cod") {
-    const back = paise(owed + by_upi)
-    return started > 0 || by_upi === 0 || owed > 0
-      ? refundOwedSentence(method, { started, owed: back })
-      : `You paid ${formatINR(back)}, and all of it goes back to you by UPI.`
+    if (by_upi === 0 || owed > 0)
+      return refundOwedSentence(method, { started, owed: paise(owed + by_upi) })
+    return started > 0
+      ? `We'll send the other ${formatINR(by_upi)} to you by UPI.`
+      : `You paid ${formatINR(by_upi)}, and all of it goes back to you by UPI.`
   }
   if (started + owed === 0) return `We'll send ${formatINR(by_upi)} to you by UPI.`
   const account =

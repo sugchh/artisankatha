@@ -156,6 +156,33 @@ describe("the Razorpay client", () => {
     ])
   })
 
+  // The store's own (ADR 0169): the account's two lists, a page at a time, for compare-razorpay.
+  it("reads a page of the account's payments and of its refunds, between two times and past what was read", async () => {
+    const refund = {
+      ...{ id: "rfnd_Test01", entity: "refund", payment_id: "pay_Test01", amount: 50_000 },
+      ...{ status: "processed", receipt: null, created_at: 1_790_000_180, notes: [] },
+    }
+    const { api, requests } = client([
+      { status: 200, body: { items: [paymentBody({ amount_refunded: 50_000 })] } },
+      { status: 200, body: { items: [refund] } },
+    ])
+    const page = { from: 1_790_000_000, to: 1_790_003_600, skip: 200 }
+    expect(await api.paymentsMade(page)).toMatchObject([
+      { id: "pay_Test01", amount_refunded: 50_000 },
+    ])
+    expect(await api.refundsMade(page)).toEqual([
+      {
+        ...{ id: "rfnd_Test01", payment_id: "pay_Test01", amount: 50_000 },
+        ...{ status: "processed", created_at: 1_790_000_180 },
+      },
+    ])
+    const query = "from=1790000000&to=1790003600&count=100&skip=200"
+    expect(requests.map(({ url }) => url)).toEqual([
+      `${BASE_URL}/payments?${query}`,
+      `${BASE_URL}/refunds?${query}`,
+    ])
+  })
+
   it("captures and refunds on the payment's paths, reading the bank's reference off the refund", async () => {
     const { api, requests } = client([
       { status: 200, body: paymentBody() },

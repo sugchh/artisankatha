@@ -621,6 +621,35 @@ describe("notifyOrderCancelled", () => {
     expect(notifications).toEqual([{ ...email, data: { ...email.data, owed_paise: 109_800 } }])
   })
 
+  // The store's own (ADR 0170): what was marked as paid is the operator's to send, whether or not Medusa
+  // wrote a refund of it, and none of it is Razorpay's to give back.
+  it("counts what was marked as paid as money that comes by UPI, though no refund of it was written, and not as owed by Razorpay", async () => {
+    const payment = (provider_id: string, amount: number, refunds: object[]) => ({
+      payments: [{ provider_id, amount, captures: [{ amount }], refunds }],
+    })
+    const refund = { amount: 1598, status: "succeeded", created_at: "2026-10-04T06:00:00.000Z" }
+    for (const [refunds, refund_paise, owed_paise] of [
+      [[refund], 159_800, undefined],
+      [[], 0, 159_800],
+    ] as const) {
+      const { container, notifications } = standIn({
+        order: cancelledRow({
+          payment_collections: [
+            payment("pp_razorpay_razorpay", 1598, [...refunds]),
+            payment("pp_system_default", 1499, []),
+          ],
+        }),
+      })
+      await notifyOrderCancelled(container, ORDER_ID)
+      const { data } = (notifications as { data: Record<string, unknown> }[])[0]!
+      expect([data.refund_paise, data.owed_paise, data.by_upi_paise]).toEqual([
+        refund_paise,
+        owed_paise,
+        149_900,
+      ])
+    }
+  })
+
   it("sends nothing for an order the event names that isn't cancelled, so its key stays unspent, and says so in a warning", async () => {
     const { container, notifications, warnings } = standIn()
 
