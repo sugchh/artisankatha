@@ -7,7 +7,6 @@ import {
   type AboutWords,
 } from "@artisankatha/shared"
 import { useQuery } from "@tanstack/react-query"
-import { useMemo } from "react"
 
 import { sdk } from "./sdk"
 
@@ -36,7 +35,7 @@ export function useAboutEditor() {
     queryKey: QUERY_KEY,
     queryFn: () => sdk.client.fetch<AboutVersionsDTO>(ROUTE),
   })
-  const about = useMemo(() => data && openingOn(data.versions[0]?.content), [data])
+  const about = data && openingOn(data.versions[0]?.content)
   return {
     /** The page as the editor shows it, once it has loaded. */
     about,

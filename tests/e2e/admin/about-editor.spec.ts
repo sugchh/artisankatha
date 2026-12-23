@@ -1,6 +1,7 @@
 import { expect, test, type Locator } from "@playwright/test"
 
 import { adminApi, signInToAdmin } from "../admin-api"
+import { enlargeText, expectTextInsideBoxes } from "../browse/checks"
 import { RELEASE_WORDS, forgetAbout, saveAbout } from "../stack/about"
 import {
   FILLINGS,
@@ -120,8 +121,28 @@ test("the editor opens on the screen it is read on, and shrinks the page to its 
         expect(drawn.left).toBeGreaterThanOrEqual(-0.5)
         await expectNoSidewaysScroll(page)
         await expectAdminAccessible(page)
+        // The bar stays at the top while the page goes by under it.
+        await drawingFor(page, screen).getByText(RELEASE_WORDS.close_line).scrollIntoViewIfNeeded()
+        await expect(tab(screen)).toBeInViewport()
       }
     })
+  }
+})
+
+test("with Admin's text at 200 percent the editor's bar holds its words, and nothing runs over", async ({
+  page,
+  request,
+}) => {
+  await saveAbout(await adminApi(request))
+  await signInToAdmin(page)
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto(EDITOR)
+    await expect(page.getByRole("tab", { selected: true })).toBeVisible()
+    await enlargeText(page, 200)
+    await expect(page.getByRole("main").getByRole("img")).toHaveCount(6)
+    await expectNoSidewaysScroll(page)
+    await expectTextInsideBoxes(page)
   }
 })
 

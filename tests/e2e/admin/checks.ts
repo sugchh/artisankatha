@@ -1,30 +1,29 @@
+import AxeBuilder from "@axe-core/playwright"
 import { expect, type Page } from "@playwright/test"
 
-import { axeViolations } from "../browse/checks"
+import { WCAG_TAGS, waitForStillPage } from "../browse/checks"
 
 // The checks of a page of the store's own in Admin, which stands inside the dashboard's frame: the
 // bar at the top and the menu at the side, which are Medusa's.
 
+/** Every button of the dashboard's frame. A dialog stands outside `#medusa`. */
+const FRAME_BUTTONS = "#medusa button:not(main *)"
+
 /**
- * axe with the WCAG 2.2 AA tags on the whole page, any dialog over it included. It finds nothing but
- * one fault of the dashboard's frame, on every page of Admin: Medusa 2.23.1 gives the icon buttons
- * of its bar and of its settings' menu no name. That one rule, on a button that stands in the frame,
- * is left out.
+ * axe with the WCAG 2.2 AA tags on the whole page, any dialog over it included. One fault of the
+ * dashboard's frame is on every page of Admin: Medusa 2.23.1 gives the icon buttons of its bar and
+ * of its settings' menu no name. So the rule that a button has a name leaves the frame's buttons
+ * out, and every other rule reads them too.
  */
 export async function expectAdminAccessible(page: Page) {
-  const found = await axeViolations(page)
-  for (const violation of found) {
-    if (violation.id !== "button-name") continue
-    const inFrame = await Promise.all(
-      violation.nodes.map(({ target }) =>
-        page
-          .locator(String(target[0]))
-          .evaluate((button) => !!button.closest("#medusa") && !button.closest("main"))
-      )
-    )
-    violation.nodes = violation.nodes.filter((_, at) => !inFrame[at])
+  await waitForStillPage(page)
+  const NAMED = "button-name"
+  for (const axe of [
+    new AxeBuilder({ page }).withTags(WCAG_TAGS).disableRules(NAMED),
+    new AxeBuilder({ page }).withRules(NAMED).exclude(FRAME_BUTTONS),
+  ]) {
+    expect((await axe.analyze()).violations).toEqual([])
   }
-  expect(found.filter(({ nodes }) => nodes.length > 0)).toEqual([])
 }
 
 /** The page runs over no side of its room. Admin scrolls inside `main`, never the document. */

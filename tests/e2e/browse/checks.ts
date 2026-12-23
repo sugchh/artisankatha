@@ -6,14 +6,16 @@ import { expect, type Locator, type Page } from "@playwright/test"
 // the page's one heading after a client navigation; and for the journeys
 // with a bar, the room the page keeps for it.
 
-const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]
+export const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]
 
 export async function expectAccessible(page: Page) {
-  expect(await axeViolations(page)).toEqual([])
+  await waitForStillPage(page)
+  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+  expect(results.violations).toEqual([])
 }
 
-/** What axe finds on the whole page, once it has streamed in and stands still. */
-export async function axeViolations(page: Page) {
+/** Waits until axe can read the page: all of it streamed in, with its title and its fades over. */
+export async function waitForStillPage(page: Page) {
   await waitForStreamedSections(page)
   // After a client-side navigation the page's metadata streams in beside its
   // content and can land a frame after it; axe scanning in between finds no
@@ -30,8 +32,6 @@ export async function axeViolations(page: Page) {
       )
     await Promise.allSettled(ending.map((run) => run.finished))
   })
-  const { violations } = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
-  return violations
 }
 
 export async function expectNoOverflow(page: Page) {
