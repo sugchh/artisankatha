@@ -9,6 +9,7 @@ import type LogisticsModuleService from "../modules/logistics/service"
 import type { ShipmentRow } from "../modules/logistics/service"
 import { currentShipment, fulfilmentFacts, isBookedFrom } from "../modules/logistics/shipping"
 import { ShiprocketError, shiprocketClient } from "../modules/shiprocket/client"
+import { reportFailure } from "./report"
 
 // A courier that Create shipment booked for a parcel that Medusa holds no fulfilment of, since the
 // press stopped halfway. Nothing in Admin cancels such a booking: Medusa's own Cancel is the
@@ -42,20 +43,20 @@ export async function unfinishedBooking(
 
 /**
  * The id of the order that a shipment has at Shiprocket. One whose booking was never answered is looked
- * up under its reference, and is this shipment's only when it says what the order's invoice says:
- * another shopper's order can stand there. While Shiprocket can't be asked it has none, as before the
- * look: such an order has no courier, and nothing waits for it.
+ * up under its reference, and is this shipment's only when it names the order, or says what the order's
+ * invoice says: another shopper's order can stand there. When that can't be told, or Shiprocket can't be
+ * asked, the operator is asked to look, and nothing waits for it: such an order has no courier.
  */
 async function bookedAs(
   container: MedusaContainer,
-  { order_id, sr_order_id, sr_order_ref }: ShipmentRow
+  { order_id, sr_order_id, sr_order_ref, last_error }: ShipmentRow
 ): Promise<string | null> {
   if (sr_order_id) return sr_order_id
   const [found, [invoice], { data }] = await Promise.all([
     shiprocketClient()
       .findOrder(sr_order_ref)
       .catch((error: unknown) => {
-        if (error instanceof ShiprocketError) return null
+        if (error instanceof ShiprocketError) return "unasked" as const
         throw error
       }),
     readOrderInvoices(container.resolve<InvoicingModuleService>(INVOICING_MODULE), [order_id]),
@@ -65,9 +66,23 @@ async function bookedAs(
       filters: { id: order_id },
     }),
   ])
-  if (!found || !invoice) return null
-  const placedAt = (data[0] as unknown as Readonly<{ created_at: string | Date }>).created_at
-  return isBookedFrom(found, printableInvoice(invoice), placedAt) ? found.orderId : null
+  // A shipment that no booking failed for, such as one that waits for its e-way bill, was never sent.
+  if (!found || !invoice || (found === "unasked" && !last_error)) return null
+  if (found !== "unasked") {
+    const { created_at } = data[0] as unknown as Readonly<{ created_at: string | Date }>
+    const order = { id: order_id, placed_at: created_at }
+    if (isBookedFrom(found, printableInvoice(invoice), order)) return found.orderId
+    // One that names another order is that one's, and no question.
+    if (found.madeFor) return null
+  }
+  const why =
+    found === "unasked"
+      ? `Shiprocket couldn't be asked whether it has an order ${sr_order_ref}, which the store booked and never had an answer for`
+      : `Shiprocket has an order ${sr_order_ref} that may be this one's: the store booked it, never had an answer, and can't tell from what Shiprocket says`
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  const look = `${why}. It has no courier yet. Look at it there, and cancel it if it is this order's`
+  reportFailure(logger, "courier_order_unknown", { order_id }, look)
+  return null
 }
 
 /**

@@ -299,6 +299,8 @@ describe("courierOrderOf", () => {
     const sent = courierOrderOf({
       ...{ ...input, invoice: { ...input.invoice, shipping } },
     })
+    const OURS = "order_01MAHH7VWVXSEEZB5QG4ZMARJJ"
+    const ANOTHERS = "order_01MAHMZR5C64BA1K5G9TX1S9SN"
     const found: FoundOrder = {
       ...{ orderId: "9", shipmentId: "8", awb: null, pickupBooked: false },
       ...{ paymentMethod: "COD", total: 2598, pincode: "700029" },
@@ -310,6 +312,19 @@ describe("courierOrderOf", () => {
       expect(isThisBooking({ ...found, awb: "321055706540" }, sent)).toBe(true)
       const written = { name: " ASHA  Sen", phone: "+91 98765 43210", placedAt: undefined }
       expect(isThisBooking({ ...found, ...written }, sent)).toBe(true)
+    })
+
+    it("is told by the order's own id alone, when Shiprocket's order names one", () => {
+      const booked = { ...sent, comment: OURS }
+      const masked = { name: undefined, phone: "xxxxxxxxxx", pincode: undefined }
+      expect(isThisBooking({ ...found, ...masked, madeFor: OURS }, booked)).toBe(true)
+      expect(isThisBooking({ ...found, madeFor: ANOTHERS }, booked)).toBe(false)
+      // This order's, sent before the store was brought back from a dump, for something else.
+      for (const other of [{ total: 2499 }, { paymentMethod: "Prepaid" }, { pincode: "700028" }]) {
+        expect(isThisBooking({ ...found, madeFor: OURS, ...other } as FoundOrder, booked)).toBe(
+          false
+        )
+      }
     })
 
     it("is not when one of them is another's, by a paisa or by a digit, or isn't said", () => {
@@ -343,7 +358,11 @@ describe("courierOrderOf", () => {
         delivery_address: null,
       } as unknown as PrintableInvoice
       const isFrom = (more: object = {}, other: object = {}) =>
-        isBookedFrom({ ...found, ...other }, { ...invoice, ...more }, input.placed_at)
+        isBookedFrom(
+          { ...found, ...other },
+          { ...invoice, ...more },
+          { id: OURS, placed_at: input.placed_at }
+        )
       expect(isFrom()).toBe(true)
       const elsewhere = {
         ...party,
@@ -355,6 +374,9 @@ describe("courierOrderOf", () => {
       expect(isFrom({ totals: { total_paise: 259_900 } })).toBe(false)
       expect(isFrom({}, { phone: "9811111111" })).toBe(false)
       expect(isFrom({}, { placedAt: "2026-10-05 11:30" })).toBe(false)
+      // Its own id names it whatever it was booked for, and another's never does.
+      expect(isFrom({ totals: { total_paise: 259_900 } }, { madeFor: OURS })).toBe(true)
+      expect(isFrom({}, { madeFor: ANOTHERS })).toBe(false)
     })
 
     it("says what is known of another's order, and the reference this one is booked under next", () => {
@@ -362,6 +384,9 @@ describe("courierOrderOf", () => {
         "so this one wasn't booked. Look at that order in Shiprocket, then press Create shipment to book this one as AK-1042-2"
       expect(anothersOrder(found, "AK-1042", "AK-1042-2")).toBe(
         `Shiprocket already has another order AK-1042 (COD, ₹2,598, to PIN code 700029), ${rest}`
+      )
+      expect(anothersOrder({ ...found, cancelled: true }, "AK-1042", "AK-1042-2")).toBe(
+        `Shiprocket already has another order AK-1042 (cancelled, COD, ₹2,598, to PIN code 700029), ${rest}`
       )
       const { orderId, shipmentId, awb, pickupBooked } = found
       const bare = { orderId, shipmentId, awb, pickupBooked }

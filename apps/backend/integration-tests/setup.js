@@ -21,6 +21,9 @@ process.env.SHIPROCKET_EMAIL = "api-user@example.com"
 process.env.SHIPROCKET_PASSWORD = "not-a-real-password"
 process.env.SHIPROCKET_WEBHOOK_TOKEN = "made-up-courier-token-not-for-production"
 process.env.SHIPROCKET_API_BASE_URL ||= "http://127.0.0.1:9/shiprocket"
+// Each Jest worker books on an account of its own at the fake Shiprocket, which gives a number that
+// it has had the order that it has. Two files that run at once number their orders alike.
+process.env.SHIPROCKET_API_BASE_URL += `/account-${process.env.JEST_WORKER_ID ?? 1}`
 
 // Made-up SES settings, since a developer's .env may hold a real SES key, and no test may meet it.
 // SES's calls go to the fake SES that fakes-start.mjs starts for the HTTP tests (ADR 0127). Where

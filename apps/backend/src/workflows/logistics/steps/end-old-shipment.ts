@@ -8,7 +8,7 @@ import type { ShipmentPlan } from "./read-shipment-plan"
 // Shiprocket's order was made from the invoice of then, so its courier would collect that amount: it is
 // cancelled at Shiprocket, with its AWB, and the row with it, before the invoice is replaced. One that
 // Shiprocket has cancelled already ends the same way. The next step books a new one under the next
-// reference, since Shiprocket refuses one it has had. A row that is cancelled is never resumed, so a run
+// reference, since Shiprocket makes one order for each. A row that is cancelled is never resumed, so a run
 // that stops after it goes on from there.
 export const endOldShipmentStep = createStep(
   "end-old-shipment",

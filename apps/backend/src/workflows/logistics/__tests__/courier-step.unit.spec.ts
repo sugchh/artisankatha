@@ -6,7 +6,7 @@ import {
   type FoundOrder,
   type ShiprocketShipments,
 } from "../../../modules/shiprocket/client"
-import { advanceShipment, type CourierStep } from "../steps/courier-step"
+import { ReferenceTaken, advanceShipment, type CourierStep } from "../steps/courier-step"
 
 // The seam is the pattern every courier step of `prepareShipmentWorkflow`
 // shares (04 D.4; ADR-131): the row store and the courier are stubs, so a
@@ -152,6 +152,22 @@ describe("advanceShipment", () => {
         advanceShipment(container, courier, fresh, orderStep(false))
       ).rejects.toMatchObject({ message: `${failure}.` })
       expect(writes).toEqual([{ id: "shp_1", stage: "cancelled", last_error: failure }])
+    })
+
+    it("ends the row the same way when the call itself found it, with nothing refused", async () => {
+      const { container, courier, writes, lookups } = harness(null)
+      const step = {
+        ...orderStep(false),
+        call: async () => {
+          throw new ReferenceTaken("it has another, of 250")
+        },
+      }
+      const failure = "Creating the Shiprocket order failed: it has another, of 250"
+      await expect(advanceShipment(container, courier, fresh, step)).rejects.toMatchObject({
+        message: `${failure}.`,
+      })
+      expect(writes).toEqual([{ id: "shp_1", stage: "cancelled", last_error: failure }])
+      expect(lookups).toEqual([])
     })
 
     it("says nothing of it when the order is this booking, or when Shiprocket holds none", async () => {
