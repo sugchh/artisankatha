@@ -1,0 +1,67 @@
+import { defineRouteConfig } from "@medusajs/admin-sdk"
+import { Spinner } from "@medusajs/icons"
+import { Button, Container, Tabs, Text } from "@medusajs/ui"
+import { useState } from "react"
+
+import { Drawing } from "../../../components/about/drawing"
+import { EditorHeader } from "../../../components/about/editor-header"
+import { Photograph } from "../../../components/about/photograph"
+import { SCREENS, firstScreen, type Screen } from "../../../components/about/screens"
+import { ShrunkToFit } from "../../../components/about/shrunk-to-fit"
+import { Words } from "../../../components/about/words"
+import { useAboutEditor } from "../../../lib/about-editor"
+
+// Settings, About page: the About editor (ADR 0175). It draws the store's About page as a shopper
+// sees it, at a laptop's width or a phone's. Nothing on it can be changed yet.
+
+const AboutEditorPage = () => {
+  const { about, failed, trying, tryAgain } = useAboutEditor()
+  const [screen, setScreen] = useState(firstScreen)
+
+  return (
+    <Tabs
+      value={screen}
+      onValueChange={(value) => setScreen(value as Screen)}
+      className="isolate flex flex-col gap-y-3"
+    >
+      <EditorHeader />
+      {(Object.keys(SCREENS) as Screen[]).map((screen) => (
+        <Tabs.Content key={screen} value={screen} asChild>
+          <Container className="bg-ui-bg-subtle focus-visible:shadow-borders-focus overflow-hidden p-0">
+            {about ? (
+              <ShrunkToFit width={SCREENS[screen].width}>
+                <Drawing
+                  screen={screen}
+                  words={(place) => <Words place={place} words={about.words[place]} />}
+                  photograph={(at) => (
+                    <Photograph at={at} photograph={about.photographs[at] ?? null} />
+                  )}
+                />
+              </ShrunkToFit>
+            ) : failed ? (
+              <div className="flex flex-col items-start gap-y-4 px-6 py-4">
+                <Text role="alert" size="small" leading="compact" className="text-ui-fg-error">
+                  The About page didn't load.
+                </Text>
+                <Button size="small" variant="secondary" isLoading={trying} onClick={tryAgain}>
+                  Try again
+                </Button>
+              </div>
+            ) : (
+              <div role="status" className="flex h-64 items-center justify-center">
+                <Spinner className="animate-spin text-ui-fg-subtle" aria-hidden />
+                <span className="sr-only">Loading the About page</span>
+              </div>
+            )}
+          </Container>
+        </Tabs.Content>
+      ))}
+    </Tabs>
+  )
+}
+
+export const config = defineRouteConfig({ label: "About page" })
+
+export const handle = { breadcrumb: () => "About page" }
+
+export default AboutEditorPage

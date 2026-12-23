@@ -9,6 +9,7 @@ import {
 } from "../browse/checks"
 import { RELEASE_WORDS, forgetAbout, saveAbout, sixPhotographs } from "../stack/about"
 import { STOREFRONT } from "../stack/addresses"
+import { FILLINGS } from "./about-drawings"
 
 // About as the owner drew it on 24 December 2026 (ADR 0175; DESIGN.md, About's opening), read in px
 // off the page. It is a shopper's page, and its cases run in the `admin` project because each saves
@@ -206,36 +207,6 @@ test("About asks for the first screen's photographs first, and each in a file th
   }
 })
 
-/** How many letters each place takes (ADR 0175's prototype; issue 379). */
-const LIMITS = {
-  greeting: 24,
-  title: 40,
-  lead: 200,
-  first_button: 24,
-  owner_heading: 40,
-  owner_text: 800,
-  works_heading: 40,
-  first_statement_title: 40,
-  first_statement_text: 260,
-  second_statement_title: 40,
-  second_statement_text: 260,
-  third_statement_title: 40,
-  third_statement_text: 260,
-  close_heading: 40,
-  close_line: 120,
-  last_button: 24,
-}
-
-/** Every place filled to its last letter with these words, over and over. */
-const filledWith = (words: string) =>
-  Object.fromEntries(
-    Object.entries(LIMITS).map(([place, limit]) => [
-      place,
-      // A space at the end would go as the save trims it.
-      words.repeat(limit).slice(0, limit).replace(/ $/, "m"),
-    ])
-  ) as typeof RELEASE_WORDS
-
 /**
  * No line of the page's words lies over another part's words or over a photograph, or past the
  * screen's sides. Words kept for a screen reader alone are clipped out of sight, and don't count.
@@ -304,12 +275,6 @@ async function expectWordsWhole(page: Page) {
   })
   expect(broken).toEqual([])
 }
-
-const FILLINGS = [
-  { what: "the release's words", words: RELEASE_WORDS },
-  { what: "every text at its limit", words: filledWith("Crafts of West Bengal ") },
-  { what: "every text one unbroken word at its limit", words: filledWith("Shantiniketan") },
-]
 
 for (const { what, words } of FILLINGS) {
   test(`About holds ${what} on every screen, with the text at 200 percent too`, async ({

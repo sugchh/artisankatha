@@ -9,6 +9,11 @@ import { expect, type Locator, type Page } from "@playwright/test"
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]
 
 export async function expectAccessible(page: Page) {
+  expect(await axeViolations(page)).toEqual([])
+}
+
+/** What axe finds on the whole page, once it has streamed in and stands still. */
+export async function axeViolations(page: Page) {
   await waitForStreamedSections(page)
   // After a client-side navigation the page's metadata streams in beside its
   // content and can land a frame after it; axe scanning in between finds no
@@ -25,8 +30,8 @@ export async function expectAccessible(page: Page) {
       )
     await Promise.allSettled(ending.map((run) => run.finished))
   })
-  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
-  expect(results.violations).toEqual([])
+  const { violations } = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+  return violations
 }
 
 export async function expectNoOverflow(page: Page) {
