@@ -644,5 +644,13 @@ Each failure is an error on the run's page, with the lines that say more above i
 As `deploy`, in `/srv/artisankatha/production`:
 
 - **A container isn't healthy**: `docker compose ps` names it, and `docker compose logs --tail 50 <name>` says why.
+- **Redis doesn't start**, and its log ends with `Unrecoverable error`: its file on the disk is broken, as by a bad disk, and the shop stays down. Lay the file aside and start the store. What waited in Redis is gone, and the store's two jobs do it within about 15 minutes, as after `redis_emptied` above. Then find out what is wrong with the disk:
+
+  ```sh
+  docker compose stop redis
+  docker compose run --rm -T --no-deps --entrypoint sh redis -c 'mv /data/appendonlydir "/data/broken-$(date +%F)"' </dev/null
+  docker compose up -d --wait
+  ```
+
 - **The whole log**: as `ops`, `sudo journalctl -t artisankatha-production-backend-1 --since today`, the same for each container.
 - **Start or stop the store**: as `ops`, `sudo systemctl start artisankatha-production`, or `stop`. Its data stays. Never `docker compose down -v`: it deletes the database.
