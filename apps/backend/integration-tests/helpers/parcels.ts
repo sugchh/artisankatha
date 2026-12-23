@@ -32,8 +32,15 @@ export type PackingDeskDeps = Readonly<{
   place: OrderPlacer
 }>
 
-/** Several pieces of one order, each as many times as said. One piece at ₹1,499 unless a case says. */
-type Bag = Readonly<{ lines?: { piece: CreatedPiece; quantity?: number }[]; pin?: DeliveryPin }>
+/**
+ * Several pieces of one order, each as many times as said, with a promotion's code when there is one.
+ * One piece at ₹1,499 unless a case says.
+ */
+type Bag = Readonly<{
+  lines?: { piece: CreatedPiece; quantity?: number }[]
+  pin?: DeliveryPin
+  code?: string
+}>
 
 export function packingDesk({
   api,
@@ -96,7 +103,8 @@ export function packingDesk({
     /** An order paid online by an account of its own. */
     async placedPrepaid(bag: Bag = {}): Promise<string> {
       const { lines, pin, buyer } = await bagOf(bag)
-      const { order_id, razorpay_order_id } = await place.placedPrepaid(lines, pin, buyer)
+      const paid = await place.placedPrepaid(lines, pin, buyer, bag.code)
+      const { order_id, razorpay_order_id } = paid
       buyers.set(order_id, buyer)
       razorpayOrders.set(order_id, razorpay_order_id)
       return order_id

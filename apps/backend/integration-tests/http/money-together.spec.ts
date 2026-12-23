@@ -1,0 +1,299 @@
+import { summaryRows } from "@artisankatha/shared"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+
+import { shiprocketClient } from "../../src/modules/shiprocket/client"
+import { runSetupStore } from "../../src/scripts/setup-store"
+import { signInOperator } from "../helpers/admin"
+import { catalogFixture, type CatalogFixture } from "../helpers/catalog"
+import { eventsHaveRun } from "../helpers/events"
+import { operatorOf } from "../helpers/operator"
+import { orderPlacer } from "../helpers/orders"
+import { packingDesk, type PackingDesk } from "../helpers/parcels"
+import { standInRazorpay } from "../helpers/razorpay"
+import { inbox } from "../helpers/ses"
+import { standInShiprocket } from "../helpers/shiprocket"
+
+jest.setTimeout(300_000)
+
+// Where the rules of an order's money meet, on the booted backend: a refund's own (ADR 0170), what a
+// parcel leaves for (ADR 0171) and the one amount of a discount, an edit or a return (ADR 0173). Each
+// has cases of its own. These hold two or three of them to one order at a time.
+
+/** The fake Shiprocket fails the first AWB request of every shipment to this PIN code. */
+const PUNE = "411001"
+
+const razorpay = standInRazorpay()
+standInShiprocket()
+
+medusaIntegrationTestRunner({
+  moduleName: "money-together",
+  testSuite: ({ api, getContainer }) => {
+    describe("an order's money", () => {
+      let container: MedusaContainer
+      let admin: Record<string, string>
+      let fixture: CatalogFixture
+      let desk: PackingDesk
+      let operator: ReturnType<typeof operatorOf>
+      let codes = 0
+
+      beforeAll(async () => {
+        container = getContainer()
+        const { publishableKey } = await runSetupStore(container, { appEnv: "test", check: false })
+        const storefront = { "x-publishable-api-key": String(publishableKey) }
+        admin = await signInOperator(container, api)
+        operator = operatorOf({ api, container, admin })
+        const { data: regions } = await container
+          .resolve(ContainerRegistrationKeys.QUERY)
+          .graph({ entity: "region", fields: ["id"] })
+        const regionId = regions[0]!.id
+        const place = orderPlacer({ api, headers: storefront, regionId, razorpay })
+        fixture = await catalogFixture(container)
+        desk = packingDesk({ api, container, admin, storefront, fixture, place })
+      })
+
+      beforeEach(() => razorpay.reset())
+      afterEach(() => eventsHaveRun())
+
+      /** A promotion's code, as Admin saves it. */
+      const promotion = async (application_method: object) => {
+        codes += 1
+        const code = `TOGETHER${codes}`
+        await operator.pressed("/admin/promotions", {
+          ...{ code, type: "standard", status: "active", is_automatic: false },
+          is_tax_inclusive: true,
+          application_method: { currency_code: "inr", ...application_method },
+        })
+        return code
+      }
+      const eighthOff = () =>
+        promotion({
+          ...{ type: "percentage", target_type: "items", allocation: "each" },
+          ...{ max_quantity: 1000, value: 12.5 },
+        })
+
+      /** The refunds that Razorpay holds of an order and didn't fail, in rupees. */
+      const givenBack = (orderId: string) =>
+        razorpay
+          .refundsOf(desk.razorpayOrderOf(orderId))
+          .filter(({ status }) => status !== "failed")
+          .map(({ amount }) => amount / 100)
+      /** The bank fails the order's newest refund, days after Razorpay took it. */
+      const bankFails = (orderId: string) => {
+        razorpay.refundsOf(desk.razorpayOrderOf(orderId)).at(-1)!.status = "failed"
+      }
+      /** The operator gives money back in Razorpay's dashboard. */
+      const dashboardGivesBack = async (orderId: string, rupees: number) => {
+        const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+          entity: "order",
+          fields: ["payment_collections.payments.data"],
+          filters: { id: orderId },
+        })
+        const payment = data[0]!.payment_collections![0]!.payments![0]!
+        razorpay.made(String(payment.data!.razorpay_payment_id), rupees * 100)
+      }
+      /** What Admin says of a refund: its status, and its words when it is refused. */
+      const refund = async (...press: Parameters<typeof operator.refund>) => {
+        const { status, data } = await operator.refund(...press)
+        return status === 200 ? { status } : { status, said: String(data.message) }
+      }
+
+      describe("that goes back in parts of a discounted order", () => {
+        it("goes once when the bank failed a part and the operator presses it again, though the other part is a paisa less", async () => {
+          const piece = await desk.piece({ price: 999 })
+          const code = await eighthOff()
+          const orderId = await desk.placedPrepaid({ lines: [{ piece, quantity: 2 }], code })
+          await desk.shipped(orderId)
+          await operator.returned(orderId, { goes: [1], locationId: fixture.warehouse_id })
+          // Half of ₹1,748.25. The other half that is left of the payment is ₹874.12.
+          expect(await refund(orderId, 874.125)).toEqual({ status: 200 })
+          expect(givenBack(orderId)).toEqual([874.13])
+
+          bankFails(orderId)
+          expect(await refund(orderId, 874.13)).toEqual({ status: 200 })
+          expect(givenBack(orderId)).toEqual([874.13])
+          expect(await refund(orderId, 874.13)).toEqual({
+            status: 400,
+            said: "The ₹874.13 refund that hadn't gone through went after all, and the order shows it. Nothing was sent now. Reload the order, and press Refund again if you want to send another ₹874.13.",
+          })
+          expect(givenBack(orderId)).toEqual([874.13])
+          expect((await operator.moneyOf(orderId)).recorded).toEqual([
+            ...["capture 1748.25", "refund -874.13"],
+          ])
+          expect(await desk.documentsOf(orderId)).toEqual([
+            "invoice issued 1748.25 razorpay",
+            "credit_note issued 874.13 return",
+          ])
+        })
+
+        it("is owed to the paisa for the piece that is here, while another is asked back", async () => {
+          const code = await promotion({
+            ...{ type: "fixed", target_type: "order", allocation: "across", value: 100 },
+          })
+          const piece = await desk.piece()
+          const orderId = await desk.placedPrepaid({ lines: [{ piece, quantity: 3 }], code })
+          await desk.shipped(orderId)
+          const { data } = await api.get(`/admin/orders/${orderId}?fields=items.id`, {
+            headers: admin,
+          })
+          const id = data.order.items[0].id
+          const { return: asked } = await operator.pressed("/admin/returns", {
+            ...{ order_id: orderId, location_id: fixture.warehouse_id },
+          })
+          const path = `/admin/returns/${asked.id}`
+          const oneIsHere = async () => {
+            await operator.pressed(`${path}/receive`)
+            await operator.pressed(`${path}/receive-items`, { items: [{ id, quantity: 1 }] })
+            await operator.pressed(`${path}/receive/confirm`)
+          }
+          await operator.pressed(`${path}/request-items`, { items: [{ id, quantity: 2 }] })
+          await operator.pressed(`${path}/request`)
+          await oneIsHere()
+
+          expect(await refund(orderId, 2931.33)).toEqual({
+            status: 400,
+            said: "Nothing was sent. Admin offers ₹2,931.33, and ₹1,465.67 of that is for pieces that aren't back yet: refund ₹1,465.67 now, and the rest once you have received them. If you mean to give the money before that, choose a refund reason and press Refund again.",
+          })
+          // A third of ₹4,397, as its own page of the return says it.
+          expect(await refund(orderId, 4397 / 3)).toEqual({ status: 200 })
+          await oneIsHere()
+          expect(await refund(orderId, -(await operator.moneyOf(orderId)).outstanding)).toEqual({
+            status: 200,
+          })
+          expect(givenBack(orderId)).toEqual([1465.67, 1465.66])
+          expect(await desk.documentsOf(orderId)).toEqual([
+            "invoice issued 4397 razorpay",
+            "credit_note issued 1465.67 return",
+            "credit_note issued 1465.66 return",
+          ])
+        })
+
+        it("is the price of the pieces that an edit took out after a first press had stopped, and the parcel then leaves with one invoice for the rest", async () => {
+          const piece = await desk.piece({ price: 999 })
+          const lines = [{ piece, quantity: 3 }]
+          const orderId = await desk.placedPrepaid({ lines, pin: PUNE, code: await eighthOff() })
+          expect((await desk.ship(orderId)).message).toMatch(/^Assigning the AWB failed/)
+
+          await operator.edited(orderId, { quantity: 1 })
+          const { outstanding } = await operator.moneyOf(orderId)
+          expect(await refund(orderId, -outstanding)).toEqual({ status: 200 })
+          expect(givenBack(orderId)).toEqual([1748.25])
+
+          // The parcel that is booked anew meets the same courier once, and Resume goes on with it.
+          expect((await desk.ship(orderId)).message).toMatch(/^Assigning the AWB failed/)
+          const { reference } = await desk.shipped(orderId)
+          expect(await desk.parcelsOf(orderId)).toEqual([
+            expect.stringMatching(/ Prepaid 2622\.38 CANCELED$/),
+            `${reference} Prepaid 874.13 NEW`,
+          ])
+          expect(await desk.documentsOf(orderId)).toEqual([
+            ...["invoice cancelled 2622.38 razorpay", "invoice issued 874.13 razorpay"],
+          ])
+          expect((await desk.pageOf(orderId)).totals).toMatchObject({
+            ...{ total_paise: 262_238, taken_out_paise: 174_825 },
+          })
+        })
+      })
+
+      describe("that went back in Razorpay's dashboard beside a refund that failed", () => {
+        it("stops the parcel, is written on the order once, and isn't sent again by a Refund of the same amount", async () => {
+          const orderId = await desk.placedPrepaid()
+          expect(await refund(orderId, 500)).toEqual({ status: 200 })
+          bankFails(orderId)
+          await dashboardGivesBack(orderId, 300)
+
+          expect(await desk.ship(orderId)).toEqual({
+            status: 400,
+            message: expect.stringMatching(
+              /^Razorpay has given back ₹300 of order #\d+ that the store didn't know of, so nothing was booked\. The order shows it now\. If the parcel should still go, press Create shipment again\.$/
+            ),
+          })
+          // The failed one is sent again: ₹300 is none of it.
+          expect(givenBack(orderId)).toEqual([300, 500])
+          expect((await operator.moneyOf(orderId)).recorded).toEqual([
+            ...["capture 1598", "refund -500", "refund -300"],
+          ])
+          for (const amount of [300, 500]) {
+            expect(await refund(orderId, amount)).toEqual({
+              status: 400,
+              said: expect.stringContaining("Nothing was sent now."),
+            })
+          }
+
+          const { reference } = await desk.shipped(orderId)
+          expect(await desk.parcelsOf(orderId)).toEqual([`${reference} Prepaid 798 NEW`])
+          expect(givenBack(orderId)).toEqual([300, 500])
+          expect(await desk.documentsOf(orderId)).toEqual(["invoice issued 798 razorpay"])
+        })
+
+        it("in its place stops nothing: the store knows of it", async () => {
+          const orderId = await desk.placedPrepaid()
+          await refund(orderId, 500)
+          bankFails(orderId)
+          await dashboardGivesBack(orderId, 500)
+          const { reference } = await desk.shipped(orderId)
+          expect(await desk.parcelsOf(orderId)).toEqual([`${reference} Prepaid 1098 NEW`])
+          expect(givenBack(orderId)).toEqual([500])
+        })
+      })
+
+      it("adds up on the page and in the email when the order was edited, refunded in part and marked as paid in part, and is then cancelled", async () => {
+        const piece = await desk.piece()
+        const orderId = await desk.placedPrepaid({ lines: [{ piece, quantity: 2 }] })
+        await operator.edited(orderId, { quantity: 3 })
+        expect((await (await operator.markAsPaid(orderId))()).status).toBe(200)
+        expect(await refund(orderId, 500)).toEqual({ status: 200 })
+        await operator.edited(orderId, { quantity: 2 })
+        expect(await operator.press(`/admin/orders/${orderId}/cancel`)).toMatchObject({
+          status: 200,
+        })
+
+        // ₹2,998 online and ₹1,499 by UPI, for the two pieces and the one that was taken out.
+        expect(givenBack(orderId)).toEqual([500, 2498])
+        const page = await desk.pageOf(orderId)
+        expect(page.totals.total_paise).toBe(449_700)
+        expect(summaryRows(page.totals)).toEqual([
+          { label: "Subtotal", amount: "₹2,998" },
+          { label: "Delivery", amount: "Free" },
+          { label: "Pieces taken out", amount: "₹1,499" },
+        ])
+        expect(page.refunds.map(({ amount_paise }) => amount_paise)).toEqual([50_000, 249_800])
+        expect(page).toMatchObject({ refund_by_upi_paise: 149_900 })
+        expect(page).not.toHaveProperty("refund_owed_paise")
+        const [told] = (await inbox(page.email)).filter(({ subject }) => /cancel/.test(subject))
+        expect(String(told?.text).replace(/\s+/g, " ")).toContain(
+          "We've started a refund of ₹2,998 back to the account you paid from. We'll send the other ₹1,499 to you by UPI."
+        )
+      })
+
+      it("is never written on by an edit that another tab opens while the courier is being booked: it opens once the parcel is", async () => {
+        const orderId = await desk.placedPrepaid()
+        const courier = shiprocketClient()
+        const label = courier.generateLabel.bind(courier)
+        const ends: string[] = []
+        const opened: Promise<{ status: number }>[] = []
+        const meanwhile = jest
+          .spyOn(courier, "generateLabel")
+          .mockImplementationOnce(async (id) => {
+            const edit = api.post(
+              "/admin/order-edits",
+              { order_id: orderId },
+              { headers: admin, validateStatus: () => true }
+            )
+            opened.push(edit.finally(() => ends.push("edit")))
+            await new Promise((resolve) => setTimeout(resolve, 1_500))
+            return label(id)
+          })
+        const { reference } = await desk.shipped(orderId)
+        ends.push("parcel")
+        meanwhile.mockRestore()
+        const [answer] = await Promise.all(opened)
+        expect(answer!.status).toBe(200)
+        expect(ends).toEqual(["parcel", "edit"])
+        expect(await desk.parcelsOf(orderId)).toEqual([`${reference} Prepaid 1598 NEW`])
+        await api.delete(`/admin/order-edits/${orderId}`, { headers: admin })
+      })
+    })
+  },
+})
