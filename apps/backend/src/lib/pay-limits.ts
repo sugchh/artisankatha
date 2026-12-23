@@ -31,8 +31,8 @@ import type { CashOrder, CashParcels, CashPayment } from "./cash-owed"
 import { now } from "./clock"
 import { Refusal } from "./errors"
 import { PAYMENT_METHOD_FIELDS, payingPayments } from "./order-view"
-import { redisClient } from "./redis"
 import { reportFailure } from "./report"
+import { notToldYet } from "./report-once"
 
 // The limits on what one account can hold, order in cash and have sent back (ADR 0174): what they are
 // counted from, their refusals, and the operator's word. The arithmetic is modules/checkout's
@@ -297,18 +297,13 @@ const SENTENCES: Readonly<Record<LimitKind, string>> = {
   cash_orders: "An account, or its mobile number, has as many cash orders on their way as it can",
 }
 
-/**
- * Tells the operator of an account at a limit, once a day for each limit, however often it presses. Redis
- * keeps that it was told, by the account's id. A Redis that can't be asked stops nobody's order: the
- * start's locks need it too.
- */
+/** Tells the operator of an account at a limit, once a day for each limit, however often it presses. */
 async function tellOnce(
   container: MedusaContainer,
   kind: LimitKind,
   customer_id: string
 ): Promise<void> {
-  const key = `limit-told:${kind}:${customer_id}`
-  if (!(await redisClient().set(key, "1", "PX", LIMITS_LOOK_BACK_MS, "NX"))) return
+  if (!(await notToldYet(`limit:${kind}:${customer_id}`))) return
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   reportFailure(logger, "limit_reached", { kind, customer_id }, SENTENCES[kind])
 }
