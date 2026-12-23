@@ -7,29 +7,56 @@ import {
 } from "@medusajs/framework/utils"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
-export type CreditRefundInput = Readonly<{ order_id: string; amount: number }>
+/** In rupees. Less than this is no money. */
+const HALF_A_PAISA = 0.005
 
-// What Medusa's own refund does to an order's total, for a refund whose transaction is written
-// (ADR 0170): a refund that wasn't owed lowers the total by its amount, so that the order asks for
-// nothing in its place. Medusa's step refuses a cancelled order, once the money has gone, so the
-// order module is asked itself. It counts from what the order has outstanding now: a refund that was
-// owed, or whose credit is written, leaves nothing to credit, and a second run writes nothing.
+export type CreditRefundInput = Readonly<{
+  order_id: string
+  amount: number
+  /** The refund it is for, when that one's transaction may not be written yet. */
+  refund_id?: string
+}>
+
+// What Medusa's own refund does to an order's total (ADR 0170): a refund that wasn't owed lowers the
+// total by its amount, so that the order asks for nothing in its place. Medusa's step refuses a
+// cancelled order, once the money has gone, so the order module is asked itself.
+//
+// It counts what the order has outstanding once the refund is on it, from the total and the
+// transactions themselves. A refund that was owed, or whose credit is written, leaves nothing to
+// credit, so a second run writes nothing, whichever of the two the first had got to. The order's
+// summary doesn't say it: Medusa keeps one for each version of an order, and one that was undone
+// halfway is out by the refund.
 export const creditRefundStep = createStep(
   "credit-refund",
-  async ({ order_id, amount }: CreditRefundInput, { container }) => {
+  async ({ order_id, amount, refund_id }: CreditRefundInput, { container }) => {
     const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
       entity: "order",
-      fields: ["id", "summary.*", "payment_collections.id"],
+      fields: [
+        "id",
+        "total",
+        "transactions.amount",
+        "transactions.reference",
+        "transactions.reference_id",
+        "payment_collections.id",
+      ],
       filters: { id: order_id },
     })
     // Typed by hand: the check runs without Medusa's generated types too.
     const order = data[0] as unknown as {
-      summary?: { pending_difference?: number }
+      total: number
+      transactions?: { amount: number; reference?: string; reference_id?: string }[]
       payment_collections?: { id: string }[]
     }
-    const outstanding = MathBN.convert(order.summary?.pending_difference ?? 0)
-    const credit = MathBN.min(outstanding, amount)
-    if (MathBN.lte(credit, 0)) return new StepResponse<string | null, string>(null)
+    const others = (order.transactions ?? []).filter(
+      ({ reference, reference_id }) =>
+        !refund_id || reference !== "refund" || reference_id !== refund_id
+    )
+    const held = MathBN.sum(0, ...others.map((one) => one.amount), refund_id ? -amount : 0)
+    const outstanding = MathBN.sub(order.total, held)
+    // The total is worked out through its GST, so it can be a hair off what the pieces cost.
+    if (MathBN.lt(outstanding, HALF_A_PAISA)) return new StepResponse<string | null, string>(null)
+    const all = MathBN.gt(outstanding, MathBN.sub(amount, HALF_A_PAISA))
+    const credit = all ? MathBN.convert(amount) : outstanding
 
     const orders = container.resolve(Modules.ORDER)
     const change = await orders.createOrderChange({

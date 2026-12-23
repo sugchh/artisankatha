@@ -426,6 +426,43 @@ medusaIntegrationTestRunner({
           }
         })
 
+        it("leaves the order's sums right when the answer to any one of its writes was lost", async () => {
+          const orders = container.resolve(Modules.ORDER)
+          /** The write is made, and its answer lost. Medusa takes the refund off the order again. */
+          const lost = (write: "addOrderTransactions" | "confirmOrderChange") => {
+            const real = (orders[write] as (...args: unknown[]) => Promise<unknown>).bind(orders)
+            jest.spyOn(orders, write).mockImplementationOnce((async (...args: unknown[]) => {
+              await real(...args)
+              throw new Error("Connection terminated unexpectedly")
+            }) as never)
+          }
+          for (const write of ["addOrderTransactions", "confirmOrderChange"] as const) {
+            const [pressed, found] = [await paidOrder(), await paidOrder()]
+            lost(write)
+            expect(await refund(pressed, 500)).toEqual({ status: 200, said: "" })
+
+            unheard(found)
+            await refund(found, 500)
+            heardAgain(found)
+            lost(write)
+            expect((await refund(found, 500)).status).toBe(500)
+            expect((await refund(found, 500)).said).toMatch(/went after all/)
+
+            for (const order of [pressed, found]) {
+              expect(givenBack(order)).toEqual([500])
+              expect(await books(order)).toEqual(books500)
+              const path = `/admin/orders/${order.id}?fields=total,summary.*,credit_lines.amount`
+              const { data } = await api.get(path, admin)
+              expect(data.order.total).toBe(1098)
+              expect(data.order.summary.pending_difference).toBe(0)
+              expect(
+                data.order.credit_lines.map(({ amount }: { amount: number }) => amount)
+              ).toEqual([500])
+              expect(await refund(order, 100)).toEqual({ status: 200, said: "" })
+            }
+          }
+        })
+
         it("is told to the next press when the browser had gone before the answer came", async () => {
           const order = await paidOrder()
           const payments = container.resolve(Modules.PAYMENT)
