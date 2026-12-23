@@ -88,6 +88,8 @@ export function standInRazorpay() {
       status: "pending",
       acquirer_data: { arn: null },
     })
+    const payment = payments.find(({ id }) => id === payment_id)
+    if (payment) asItStands(payment)
     return refunds[refunds.length - 1]
   }
 
@@ -97,8 +99,8 @@ export function standInRazorpay() {
       .filter((one) => one.payment_id === payment.id && one.status !== "failed")
       .reduce((sum, { amount }) => sum - amount, payment.amount)
 
-  /** A payment as it is read: one whose whole amount went back reads `refunded`, as at the real one. */
-  function asRead(payment: Payment): Payment {
+  /** A payment as Razorpay has it now: one whose whole amount went back is `refunded`. */
+  function asItStands(payment: Payment): Payment {
     if (payment.status === "captured" || payment.status === "refunded") {
       payment.status = leftOf(payment) === 0 ? "refunded" : "captured"
     }
@@ -185,7 +187,7 @@ export function standInRazorpay() {
     if (call === "POST /orders") return ok(newOrder(body))
     const [method, what, id, detail] = call.split(/ \/|\//)
     if (what === "orders" && detail === "payments") {
-      return down(id) ? unavailable : ok({ items: payments.map(asRead) })
+      return down(id) ? unavailable : ok({ items: payments.map(asItStands) })
     }
     if (what === "orders") {
       const order = orders.find((made) => made.id === id)
@@ -193,7 +195,7 @@ export function standInRazorpay() {
     }
     const made = payments.find((one) => one.id === id)
     if (!made) return refused()
-    const payment = asRead(made)
+    const payment = asItStands(made)
     if (detail === "refunds") {
       if (down(payment.order_id ?? "")) return unavailable
       const items = refunds.filter((made) => made.payment_id === id).map(settled)
