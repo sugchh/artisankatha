@@ -291,6 +291,32 @@ medusaIntegrationTestRunner({
           return (await readCourierOrder(row!.sr_order_id!)).billing_address
         }
 
+        it("is booked anew for the new street where the invoice stands, since a credit note answers it", async () => {
+          const orderId = await desk.placedPrepaid({ pin: PUNE })
+          await desk.ship(orderId)
+          const { fulfilment } = await desk.shipped(orderId)
+          expect((await operator.refund(orderId, 200)).status).toBe(200)
+          await operator.pressed(`/admin/orders/${orderId}/fulfillments/${fulfilment}/cancel`)
+          // The next one is credited at once too: no new invoice will say it.
+          expect((await operator.refund(orderId, 100)).status).toBe(200)
+          const documents = [
+            "invoice issued 1598 razorpay",
+            "credit_note issued 200 refund",
+            "credit_note issued 100 refund",
+          ]
+          expect(await desk.documentsOf(orderId)).toEqual(documents)
+          expect((await desk.ship(orderId)).message).toMatch(/^Assigning the AWB failed/)
+
+          await moved(orderId, { address_1: "77 New Street" })
+          expect((await desk.ship(orderId)).message).toMatch(/^Assigning the AWB failed/)
+          await desk.shipped(orderId)
+          expect(await streetOf(orderId)).toBe("77 New Street")
+          expect((await sentTo(orderId)).map(([, , , status]) => status)).toEqual([
+            ...["CANCELED", "CANCELED", "NEW"],
+          ])
+          expect(await desk.documentsOf(orderId)).toEqual(documents)
+        })
+
         it("goes to the new street though the answer to the booking for the old one was lost", async () => {
           const orderId = await desk.placedPrepaid()
           const { fulfilment } = await desk.shipped(orderId)
@@ -311,6 +337,27 @@ medusaIntegrationTestRunner({
           await desk.shipped(orderId)
           expect(await streetOf(orderId)).toBe("77 New Street")
           expect(await courier.findOrder(unheard!.sr_order_ref)).toBeNull()
+        })
+
+        it("is told to the operator when it was corrected while the courier was being booked for the old one", async () => {
+          const orderId = await desk.placedCod()
+          const courier = shiprocketClient()
+          const label = courier.generateLabel.bind(courier)
+          // The correction's own event finds no parcel yet: only the press can tell, once it is booked.
+          const found = loseEvents(container, "order.updated")
+          const meanwhile = jest
+            .spyOn(courier, "generateLabel")
+            .mockImplementationOnce(async (id) => {
+              const address = { shipping_address: { address_1: "77 New Street" } }
+              await api.post(`/admin/orders/${orderId}`, address, { headers: admin })
+              return label(id)
+            })
+          const { awb, reference } = await desk.shipped(orderId)
+          meanwhile.mockRestore()
+          found()
+          expect(reports()).toEqual([
+            `parcel_outgrown order_id=${orderId} awb=${awb} cause=Order #${reference.slice(3)} was changed after its parcel was booked. The courier has 1 piece as ${reference}, and collects ₹1,598. The parcel goes to the address from before the change`,
+          ])
         })
 
         it("isn't booked across a state line that its GST wasn't charged for, until the address is back", async () => {
@@ -547,6 +594,22 @@ medusaIntegrationTestRunner({
           expect((await desk.pageOf(orderId)).stage).toBe("delivered")
           expect(reports()).toHaveLength(2)
           expect(await runFollowUpJob(container)).toEqual([])
+        })
+
+        it("keeps when a scan came, for one that Shiprocket gives no time of", async () => {
+          const orderId = await desk.placedCod()
+          const { awb } = await desk.shipped(orderId)
+          await operator.pressed("/admin/order-edits", { order_id: orderId })
+          const { current_timestamp: _, ...scan } = await courierScan(awb, "PICKED UP")
+          const headers = { "x-api-key": String(process.env.SHIPROCKET_WEBHOOK_TOKEN) }
+          const came = Date.now()
+          await api.post("/webhooks/courier-events", scan, { headers })
+          await deleted(`/admin/order-edits/${orderId}`)
+          later = 2 * HOUR
+          await runFollowUpJob(container)
+          const [row] = await desk.shipmentsOf(orderId)
+          expect(row).toMatchObject({ last_status_label: "PICKED UP", scans_waiting: null })
+          expect(new Date(row!.last_status_at!).getTime() - came).toBeLessThan(HOUR)
         })
 
         it("takes a scan that failed for another reason in an hour, and tells of it no more until it gives it up", async () => {
@@ -887,6 +950,25 @@ medusaIntegrationTestRunner({
           })
         })
 
+        it("asks for no second e-way bill when the parcel is booked anew on the same invoice", async () => {
+          const orderId = await desk.placedPrepaid({
+            lines: [{ piece: await desk.piece({ price: 29_700 }), quantity: 2 }],
+            pin: PUNE,
+          })
+          expect((await desk.ship(orderId)).status).toBe(200)
+          const number = { ewaybill_no: "181000000001" }
+          expect((await desk.ship(orderId, number)).message).toMatch(/^Assigning the AWB failed/)
+          // Somebody cancels it in Shiprocket's panel.
+          const [row] = await desk.shipmentsOf(orderId)
+          await shiprocketClient().cancelOrder(row!.sr_order_id!)
+
+          expect((await desk.ship(orderId)).message).toMatch(/^Assigning the AWB failed/)
+          const { reference } = await desk.shipped(orderId)
+          expect(reference).toBe(`${row!.sr_order_ref}-2`)
+          const [booked] = (await desk.shipmentsOf(orderId)).slice(-1)
+          expect(await readCourierOrder(booked!.sr_order_id!)).toMatchObject(number)
+          expect(await desk.documentsOf(orderId)).toHaveLength(1)
+        })
       })
 
       it("leaves no order at Shiprocket whose answer was lost, once the order is edited or cancelled, and touches no other's", async () => {
