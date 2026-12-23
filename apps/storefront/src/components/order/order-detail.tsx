@@ -49,7 +49,8 @@ import {
 // page's one haldi button. A cancelled order shows neither "Order placed", the thanks and the
 // photographs nor the timeline and the call: its line says it is cancelled. The email address, one
 // long word, breaks rather than widen "Order placed"; without one the notice says "Order placed."
-// alone.
+// alone. While the confirmation hasn't gone, as after a crash, it says that the details come soon, and
+// for an order that none comes for it claims no email (ADR 0172).
 
 /** The head's photographs turn -5, 3 and -2 degrees, the second a little lower. */
 const TILTS = ["-rotate-5", "translate-y-4 rotate-3", "-rotate-2"] as const
@@ -234,7 +235,12 @@ export function OrderDetail({
                 <div className="w-fit max-w-full">
                   <Notice kind="success">
                     <CircleCheckIcon size={20} aria-hidden="true" focusable="false" />
-                    {email ? (
+                    {email && order.confirmation === "soon" ? (
+                      <p>
+                        <span className="font-bold">Order placed.</span> We&apos;ll email the
+                        details to <span className="wrap-anywhere">{email}</span> soon.
+                      </p>
+                    ) : email && !order.confirmation ? (
                       <p>
                         <span className="font-bold">Order placed.</span> We&apos;ve emailed the
                         details to <span className="wrap-anywhere">{email}</span>.

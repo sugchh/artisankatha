@@ -389,6 +389,33 @@ medusaIntegrationTestRunner({
         expect(await emailsAbout(container, order)).toEqual(BOTH_SENT)
       })
 
+      // The owner's words (ADR 0172): the page says that the details were emailed, or that they come soon.
+      it("has the page of an order say that its confirmation is still to come for as long as it is, and never of an ordinary order", async () => {
+        const who = await owner()
+        const placing = () => placer.placedCod([{ piece }], KOLKATA, who)
+        const ordinary = await placing()
+        const [waits, quiet] = await losing([OrderWorkflowEvents.PLACED], async () => [
+          await placing(),
+          await placing(),
+        ])
+        await container.resolve(Modules.ORDER).updateOrders(quiet!, { no_notification: true })
+        const said = async () => {
+          const pages = [ordinary, waits!, quiet!].map((order) => pageOf(order, who))
+          return (await Promise.all(pages)).map(({ confirmation }) => confirmation)
+        }
+
+        advance(MINUTE)
+        expect(await said()).toEqual([undefined, undefined, undefined])
+        advance(2 * MINUTE)
+        expect(await said()).toEqual([undefined, "soon", "none"])
+
+        advance(3 * DAY)
+        expect(await said()).toEqual([undefined, "none", "none"])
+        advance(-3 * DAY + 8 * MINUTE)
+        expect(await run()).toEqual(done(...placedKeys(waits!)))
+        expect(await said()).toEqual([undefined, undefined, "none"])
+      })
+
       it("leaves the run to the one holding its lock", async () => {
         const release = await holdLock(container, FOLLOW_UP_LOCK_KEY)
         expect(await run()).toBeNull()
