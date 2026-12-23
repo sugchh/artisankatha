@@ -87,6 +87,19 @@ describe("refundOnce", () => {
     expect(held).toHaveLength(1)
   })
 
+  it("says that nobody knows when Razorpay calls the receipt a duplicate and its list can't be read for the first", async () => {
+    const { api, held } = razorpay(["takes"])
+    let reads = 0
+    api.paymentRefunds = async () => {
+      if (reads++ > 0) throw new RazorpayError("unavailable", "Razorpay is unavailable")
+      // The other request lands just after this look.
+      held.unshift(refundOf({ id: "rfnd_First", status: "pending" }))
+      return []
+    }
+    await expect(refundOnce(api, PAYMENT, ask)).rejects.toBeInstanceOf(RefundUnanswered)
+    expect(held).toHaveLength(1)
+  })
+
   it("passes a refusal on, and makes nothing", async () => {
     const { api, held } = razorpay(["refuses"])
     await expect(refundOnce(api, PAYMENT, ask)).rejects.toMatchObject({ kind: "refused" })
