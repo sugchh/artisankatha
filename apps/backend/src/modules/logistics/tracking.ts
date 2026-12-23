@@ -8,7 +8,8 @@ import type { ParcelShipmentRow } from "./shipping"
 // up and Shipped ship the fulfilment once. Delivered, once Shiprocket's tracking read confirms it,
 // delivers it once. RTO delivered, confirmed the same way, and Cancelled for a shipment with no
 // standing fulfilment set the shipment's stage: a standing fulfilment records its own cancellation,
-// which the operator makes in Admin. Every other label is only kept as the last status, never
+// which the operator makes in Admin. A parcel that comes back to origin after a scan said delivered is
+// told to the operator (ADR 0171). Every other label is only kept as the last status, never
 // guessed from a word it contains. A label that repeats the last status is ignored, and the last
 // status never moves back in time, though an older event still moves the fulfilment, so an event
 // that arrives late is not lost.
@@ -91,6 +92,8 @@ export type TrackingPlan =
       stage: Extract<ShipmentStage, "rto" | "cancelled"> | null
       /** Whether the label becomes the last status: false for an event older than it. */
       record: boolean
+      /** The parcel came back to origin, and the order reads as delivered: the operator is told. */
+      undelivered?: true
     }>
 
 /** What a courier event that is not ignored does. */
@@ -121,7 +124,13 @@ export function planTrackingEvent(
       if (!fulfilment) return { kind: "unfulfilled" }
       return fulfilment.delivered_at ? none : { ...none, action: "deliver", confirm: "delivered" }
     case "rto_delivered":
-      return shipment.stage === "rto" ? none : { ...none, confirm: "rto_delivered", stage: "rto" }
+      if (shipment.stage === "rto") return none
+      return {
+        ...none,
+        confirm: "rto_delivered",
+        stage: "rto",
+        ...(fulfilment?.delivered_at ? { undelivered: true } : {}),
+      }
     case "cancelled":
       return shipment.stage === "cancelled" || fulfilment ? none : { ...none, stage: "cancelled" }
     default:

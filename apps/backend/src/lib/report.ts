@@ -21,6 +21,7 @@ type FailureLabel =
   | "razorpay_start_failed"
   | "razorpay_extra_payment"
   | "courier_event_failed"
+  | "delivered_then_returned"
   | "tax_correction_failed"
   | "cod_capture_failed"
   | "capture_not_recorded"

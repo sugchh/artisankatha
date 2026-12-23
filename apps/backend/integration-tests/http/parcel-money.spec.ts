@@ -12,6 +12,7 @@ import { overrideClock } from "../../src/lib/clock"
 import { captureDeliveredCash } from "../../src/lib/cod-capture"
 import { runFollowUpJob } from "../../src/lib/finish-follow-ups"
 import { correctEveryTaxDocument } from "../../src/lib/tax-corrections"
+import { runUndoCapture } from "../../src/lib/undo-capture"
 import { INVOICING_MODULE } from "../../src/modules/invoicing"
 import type InvoicingModuleService from "../../src/modules/invoicing/service"
 import { LOGISTICS_MODULE } from "../../src/modules/logistics"
@@ -24,6 +25,7 @@ import { holdLock } from "../helpers/locks"
 import { operatorOf } from "../helpers/operator"
 import { orderPlacer, shipOrder, type DeliveryPin, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
+import { runScript } from "../helpers/script"
 import { sentWith } from "../helpers/ses"
 import { courierScan, readCourierOrder, standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder } from "../helpers/shopper"
@@ -45,7 +47,7 @@ standInShiprocket()
 
 medusaIntegrationTestRunner({
   moduleName: "parcel-money",
-  testSuite: ({ api, getContainer }) => {
+  testSuite: ({ api, getContainer, dbConfig }) => {
     describe("the money of an order and its parcel", () => {
       let container: MedusaContainer
       let invoicing: InvoicingModuleService
@@ -517,6 +519,61 @@ medusaIntegrationTestRunner({
           expect((await operator.moneyOf(orderId)).recorded).toEqual([])
           expect((await capture()).status).toBe(200)
         })
+
+        it("is taken back by undo-capture when it was written down twice, and nothing more", async () => {
+          const orderId = await placedCod(2)
+          const { awb } = await shipped(orderId)
+          await scanned(awb, "PICKED UP")
+          await scanned(awb, "DELIVERED")
+          const orders = container.resolve(Modules.ORDER)
+          const [line] = await orders.listOrderTransactions({ order_id: orderId })
+          const again = { reference: "capture", reference_id: line!.reference_id!, amount: 2998 }
+          await orders.addOrderTransactions([
+            { order_id: orderId, currency_code: "inr", ...again } as never,
+          ])
+          // The order has moved on since: a piece came back.
+          await operator.returned(orderId, { goes: [1], locationId: fixture.warehouse_id })
+          expect(await operator.moneyOf(orderId)).toMatchObject({ outstanding: -4497 })
+
+          await runScript(dbConfig.clientUrl, "undo-capture", orderId)
+          expect(await operator.moneyOf(orderId)).toMatchObject({
+            ...{ recorded: ["capture 2998"], outstanding: -1499 },
+          })
+          await expect(runUndoCapture(container, orderId)).rejects.toThrow(
+            `Order ${orderId} has a parcel that was delivered, so its cash was collected`
+          )
+        })
+      })
+
+      it("tells the operator of a parcel that came back after a scan said delivered, whose cash undo-capture then takes back, so its return is that of an unpaid order", async () => {
+        const orderId = await placedCod()
+        const { awb } = await shipped(orderId)
+        await scanned(awb, "PICKED UP")
+        await scanned(awb, "DELIVERED")
+        expect((await operator.moneyOf(orderId)).recorded).toEqual(["capture 1598"])
+        errors.mockClear()
+        await scanned(awb, "RTO DELIVERED")
+        await scanned(awb, "RTO DELIVERED")
+        expect(reports()).toEqual([
+          `delivered_then_returned order_id=${orderId} awb=${awb} cause=The courier brought the parcel back to the warehouse after it had said delivered`,
+        ])
+
+        await runUndoCapture(container, orderId)
+        const money = { recorded: [], outstanding: 1598, payments: ["cod_cod 1598"] }
+        expect(await operator.moneyOf(orderId)).toMatchObject(money)
+        // The job, which records the cash of a delivered parcel from 3 hours on, has none to record.
+        later = 4 * HOUR
+        await runFollowUpJob(container)
+        expect(await operator.moneyOf(orderId)).toMatchObject(money)
+        later = 0
+
+        const back = { goes: [1], locationId: fixture.warehouse_id, reason: "rto" }
+        await operator.returned(orderId, back)
+        expect(await documentsOf(orderId)).toEqual([
+          "invoice issued 1598 cod",
+          "credit_note issued 1598 rto",
+        ])
+        expect((await operator.moneyOf(orderId)).recorded).toEqual([])
       })
 
       it("credits each go of an unpaid return that the operator receives in two, once", async () => {
