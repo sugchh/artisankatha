@@ -362,6 +362,78 @@ medusaIntegrationTestRunner({
           expect(givenBack(order)).toEqual([500, 500])
         })
 
+        it("stays open when Razorpay stops answering just as the job or a press has found it, and is recorded at the next look", async () => {
+          const order = await paidOrder()
+          await invoiced(order)
+          unheard(order)
+          await refund(order, 500)
+
+          // The list has it, and isn't answered a second time: nobody may take it for refused.
+          heardAgain(order)
+          razorpay.outage(order.razorpay_order, "down", 1)
+          later(11 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "failed" }])
+          expect(await books(order)).toMatchObject({ transactions: [], refunds: ["pending 500"] })
+          heardAgain(order)
+          razorpay.outage(order.razorpay_order, "down", 1)
+          expect(await refund(order, 500)).toEqual({
+            status: 400,
+            said: "Razorpay can't be reached, so nothing was sent. Try again in a few minutes.",
+          })
+          expect(await books(order)).toMatchObject({ transactions: [], refunds: ["pending 500"] })
+
+          heardAgain(order)
+          later(HOUR)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          await eventsHaveRun()
+          expect(givenBack(order)).toEqual([500])
+          expect(await books(order)).toEqual(books500)
+          expect(await page(order)).toEqual({ started: [500], owed: 0 })
+          expect(await creditNotes(order)).toEqual([500])
+          expect(await emails(order)).toHaveLength(1)
+        })
+
+        it("made in the dashboard stays open in the same way", async () => {
+          const order = await paidOrder()
+          await refund(order, 100)
+          await eventsHaveRun()
+          razorpay.made(order.razorpay_payment, 50_000)
+          razorpay.outage(order.razorpay_order, "down", 1)
+          later(11 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "failed" }])
+          expect(await books(order)).toMatchObject({ refunds: ["succeeded 100", "pending 500"] })
+          heardAgain(order)
+          later(HOUR)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          expect(await books(order)).toMatchObject({
+            ...{ transactions: [-100, -500], refunds: ["succeeded 100", "succeeded 500"] },
+          })
+          expect(givenBack(order)).toEqual([100, 500])
+        })
+
+        it("isn't there when the database failed just after Razorpay took it: the order lists it, and the job records it", async () => {
+          const order = await paidOrder()
+          await invoiced(order)
+          // Medusa writes what Razorpay answered on the payment, and takes this for a refusal.
+          const payments = container.resolve(Modules.PAYMENT) as unknown as {
+            paymentService_: { update: () => Promise<unknown> }
+          }
+          jest
+            .spyOn(payments.paymentService_, "update")
+            .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
+          expect(await refund(order, 500)).toEqual({
+            status: 400,
+            said: "Something stopped this refund halfway, so nobody knows yet whether the ₹500 went. The order lists it meanwhile. The store finds out by itself, usually within 15 minutes, and Sentry tells you if it didn't go. Pressing Refund again for the same amount is safe.",
+          })
+          expect(await books(order)).toMatchObject({ transactions: [], refunds: ["pending 500"] })
+          later(11 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          await eventsHaveRun()
+          expect(givenBack(order)).toEqual([500])
+          expect(await books(order)).toEqual(books500)
+          expect(await creditNotes(order)).toEqual([500])
+        })
+
         it("of everything paid is recorded by the next press too, which sends nothing", async () => {
           const order = await paidOrder()
           await invoiced(order)

@@ -27,6 +27,7 @@ import {
   REFUND_NOT_ASKED,
   REFUND_REFUSED,
   REFUND_UNANSWERED,
+  REFUND_UNRECORDED,
   recordedRefunds,
   refundCodeOf,
   isRefundId,
@@ -106,6 +107,9 @@ const paymentModule = (container: MedusaContainer) =>
 const refusal = (words: string) => new MedusaError(MedusaError.Types.NOT_ALLOWED, words)
 const rupees = (amount: number) => formatINR(toPaise(amount))
 
+const UNKNOWN = (amount: number) =>
+  `, so nobody knows yet whether the ${rupees(amount)} went. The order lists it meanwhile. The store finds out by itself, usually within 15 minutes, and Sentry tells you if it didn't go. Pressing Refund again for the same amount is safe.`
+
 const WORDS = {
   busy: "Another refund or cancellation of this order was under way, so nothing was done now. Reload the order, and press again if it's still needed.",
   booking:
@@ -113,8 +117,8 @@ const WORDS = {
   courierKept: (reference: string, words: string) =>
     `Nothing was cancelled. A courier is booked for this order as ${reference}, and cancelling that at Shiprocket failed: ${words}. Press Cancel order again, or cancel ${reference} in Shiprocket's panel first.`,
   away: "Razorpay can't be reached, so nothing was sent. Try again in a few minutes.",
-  unanswered: (amount: number) =>
-    `Razorpay didn't answer, so nobody knows yet whether the ${rupees(amount)} went. The order lists it meanwhile. The store finds out by itself, usually within 15 minutes, and Sentry tells you if it didn't go. Pressing Refund again for the same amount is safe.`,
+  unanswered: (amount: number) => `Razorpay didn't answer${UNKNOWN(amount)}`,
+  stopped: (amount: number) => `Something stopped this refund halfway${UNKNOWN(amount)}`,
   stillUnanswered: (amount: number) =>
     `Razorpay hasn't answered for the ${rupees(amount)} refund of a moment ago, so nothing was sent now. Try again in 10 minutes.`,
   found: (amounts: readonly number[]) =>
@@ -383,9 +387,26 @@ async function sent(
       })
       return
     }
-    if (row && codeOf(error) === REFUND_UNANSWERED) await keepAsked(container, row)
+    if (row && !nothingWent(error)) {
+      await keepAsked(container, row)
+      if (payment.provider_id === RAZORPAY && codeOf(error) !== REFUND_UNANSWERED) {
+        throw refusal(WORDS.stopped(amount))
+      }
+    }
     throw saidOf(error, amount)
   }
+}
+
+/**
+ * Whether a failure says itself that no money went for what was asked for just now: Razorpay's own no,
+ * the store's or Medusa's before Razorpay was asked, or a note that is no UTR. After any other, a
+ * database's among them, the money may have gone.
+ */
+function nothingWent(error: unknown): boolean {
+  return (
+    [REFUND_REFUSED, REFUND_NOT_ASKED, REFUND_UNRECORDED].includes(String(codeOf(error))) ||
+    (error as MedusaError | null)?.type === MedusaError.Types.INVALID_DATA
+  )
 }
 
 /** The code of a refund that failed. A workflow rejects with a plain copy of its error, which keeps it. */
@@ -547,12 +568,35 @@ async function askAgain(
   // Medusa takes a refund up again by its key, and only one that it takes for failed.
   if (row.deleted_at) await payments.restoreRefunds([row.id])
   await payments.updateRefunds({ id: row.id, idempotency_key, status: RefundStatus.FAILED })
-  await payments.refundPayment({
+  await askMedusa(container, {
     payment_id: payment.id,
     amount: row.raw_amount ?? Number(row.amount),
     idempotency_key,
   })
   await record(container, order, payment, row)
+}
+
+/**
+ * Has Medusa write down a refund that Razorpay has, or that it was asked for before. Medusa asks
+ * Razorpay again, and takes any failure of that for a refusal: it writes the refund down as failed and
+ * hides it, and nobody would look at it again. Only Razorpay's own no is one. After any other failure
+ * the row waits, as it did, for the next look.
+ */
+async function askMedusa(
+  container: MedusaContainer,
+  asked: Parameters<PaymentRows["refundPayment"]>[0] & Readonly<{ idempotency_key: string }>
+): Promise<void> {
+  try {
+    await paymentModule(container).refundPayment(asked)
+  } catch (error) {
+    const isNo =
+      codeOf(error) === REFUND_REFUSED ||
+      (error as MedusaError).type === MedusaError.Types.INVALID_DATA
+    const rows = isNo ? [] : await rowsOf(container, asked.payment_id)
+    const row = rows.find((one) => receiptOf(one) === asked.idempotency_key)
+    if (row) await keepAsked(container, row)
+    throw error
+  }
 }
 
 /**
@@ -566,7 +610,7 @@ async function takeOver(
   { id, receipt, amount }: RazorpayRefund
 ): Promise<string> {
   const idempotency_key = receipt ?? id
-  await paymentModule(container).refundPayment({
+  await askMedusa(container, {
     payment_id: payment.id,
     amount: amount / 100,
     idempotency_key,
