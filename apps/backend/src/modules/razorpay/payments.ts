@@ -16,6 +16,8 @@ export const RecordedRefund = z.object({
   amount: z.number().int(),
   status: z.string(),
   utr_or_arn: z.string().nullable(),
+  /** It went, or was sent again, and the operator is still to read so (lib/order-refunds.ts). */
+  unread: z.boolean().optional(),
 })
 
 export type RecordedRefund = z.infer<typeof RecordedRefund>
