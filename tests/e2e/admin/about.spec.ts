@@ -40,6 +40,7 @@ test("a save shows on About at the next visit, its words, its photographs and it
     greeting: "Vanakkam!",
     title: "Our stall",
     lead: "Crafts from across India, chosen by hand and sent to your door.",
+    first_button: "Look around",
     owner_heading: "The people here",
     owner_text: "We are a small team in Kolkata.\n\nWe pack each parcel ourselves.",
     works_heading: "How we work",
@@ -62,6 +63,10 @@ test("a save shows on About at the next visit, its words, its photographs and it
     await expect(main.getByRole("heading", { level: 1 })).toHaveText(words.title)
     await expect(main.getByText(words.greeting, { exact: true })).toBeVisible()
     await expect(main.getByText(words.lead)).toBeVisible()
+    await expect(main.getByRole("link", { name: words.first_button })).toHaveAttribute(
+      "href",
+      "/shop"
+    )
     await expect(
       main.getByRole("region", { name: words.owner_heading }).getByRole("paragraph")
     ).toHaveText(words.owner_text.split("\n\n"))
@@ -78,11 +83,12 @@ test("a save shows on About at the next visit, its words, its photographs and it
       "/shop"
     )
 
-    // The first three of the six, in the order they were saved in, each drawn from its file.
+    // All six, in the order they were saved in, each drawn from its file.
     const shown = main.getByRole("img")
-    await expect(shown).toHaveCount(3)
-    for (const [at, { alt }] of photographs.slice(0, 3).entries()) {
+    await expect(shown).toHaveCount(6)
+    for (const [at, { alt }] of photographs.entries()) {
       await expect(shown.nth(at)).toHaveAccessibleName(alt)
+      await shown.nth(at).scrollIntoViewIfNeeded()
       await expect
         .poll(() => shown.nth(at).evaluate((photo: HTMLImageElement) => photo.naturalWidth))
         .toBeGreaterThan(0)

@@ -1,3 +1,7 @@
+import { execFile } from "node:child_process"
+import path from "node:path"
+import { promisify } from "node:util"
+
 import type { AdminApi } from "./admin-api"
 
 // About's saved versions as the browser tests make them (ADR 0175): through the Admin route that
@@ -56,4 +60,32 @@ export async function saveAbout(
   }
   await api.post("/admin/pages/about", page)
   return page
+}
+
+/** The repo's root, where compose.yaml names the stack's Postgres. */
+const ROOT = path.resolve(__dirname, "../..")
+const run = promisify(execFile)
+
+/**
+ * Leaves About with no saved version, as before the first save, which no route does. The save drops
+ * the storefront's copy of the page, and the rows go from the stack's database before anybody asks
+ * for the next one. So it is for the `admin` project, whose cases run one at a time.
+ */
+export async function forgetAbout(api: AdminApi) {
+  await saveAbout(api)
+  await run(
+    "docker",
+    [
+      "compose",
+      "exec",
+      "-T",
+      "postgres",
+      "psql",
+      "--username=postgres",
+      "--dbname=artisankatha_e2e",
+      "--set=ON_ERROR_STOP=1",
+      "--command=DELETE FROM saved_version WHERE page = 'about'",
+    ],
+    { cwd: ROOT }
+  )
 }

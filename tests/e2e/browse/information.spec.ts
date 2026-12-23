@@ -186,15 +186,13 @@ test("About greets the shopper, says how pieces are photographed, and leads on t
 
   // About asks the catalogue for nothing, so it has no crafts and no count of pieces.
   await expect(main.getByRole("region", { name: "What we sell" })).toHaveCount(0)
-  // At 700 px the opening's words stand beside its photographs, as the home's
-  // plate's.
+  // At 700 px the opening's words stand over its photographs, the button last (ADR 0175): beside them
+  // from 1,024 px alone. admin/about-design.spec.ts reads the opening at each width it is drawn at.
   if (!isMobile) {
     await page.setViewportSize({ width: 700, height: 900 })
-    const heading = await main.getByRole("heading", { level: 1 }).boundingBox()
-    const lead = await main.getByRole("img").filter({ visible: true }).first().boundingBox()
-    expect(heading!.x + heading!.width).toBeLessThan(lead!.x)
-    expect(heading!.y).toBeGreaterThan(lead!.y)
-    expect(heading!.y + heading!.height).toBeLessThan(lead!.y + lead!.height)
+    const button = await main.getByRole("link", { name: "See what's new" }).first().boundingBox()
+    const photograph = await main.getByRole("img").first().boundingBox()
+    expect(button!.y + button!.height).toBeLessThan(photograph!.y)
     await page.setViewportSize({ width: 1280, height: 800 })
   }
 
@@ -213,9 +211,13 @@ test("About greets the shopper, says how pieces are photographed, and leads on t
     )
   ).toBeVisible()
 
+  // One button under the opening's lead, and one at the page's end, both to the newest pieces.
   const close = main.getByRole("region", { name: "Come and look around" })
   await expect(close.getByText("Every piece in the stall, newest first.")).toBeVisible()
   await expect(close.getByRole("link", { name: "See what's new" })).toHaveAttribute("href", "/shop")
+  const links = main.getByRole("link", { name: "See what's new" })
+  await expect(links).toHaveCount(2)
+  await expect(links.first()).toHaveAttribute("href", "/shop")
   await expectPageChecks(page)
 })
 

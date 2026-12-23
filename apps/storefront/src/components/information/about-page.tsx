@@ -2,10 +2,8 @@ import { paragraphsOf } from "@artisankatha/shared"
 import { ArrowRightIcon } from "lucide-react"
 import Link from "next/link"
 
-import { ChalkGreeting } from "@/components/editorial/chalk-aside"
-import { PhotoTrio, besideTrio, trioCell, trioTracks } from "@/components/editorial/photo-trio"
 import { StallStatements } from "@/components/editorial/stall-statements"
-import { Lead } from "@/components/information/lead"
+import { AboutOpening } from "@/components/information/about-opening"
 import { CRUMBS, NEW_IN } from "@/components/layout/navigation"
 import { PageBreadcrumb } from "@/components/layout/page-breadcrumb"
 import { buttonVariants } from "@/components/ui/button-variants"
@@ -14,37 +12,27 @@ import {
   headedSection,
   pageContainer,
   phoneInset6,
+  phoneInset8,
   sectionHeadingCell,
   sectionWordsCell,
 } from "@/lib/layout"
 import { cn } from "@/lib/utils"
 
-// About (ADR 0175): the greeting in chalk, the h1 and the lead beside three photographs; who runs
-// the stall; how it works, in three statements; and the way to the newest pieces on a khadi band,
-// the page's one haldi button. Every word and photograph is the operator's saved version, or the
-// release's words with no photographs, and the page reads nothing else. So Next.js keeps it as HTML
-// and draws it again only after a save. The words are plain text, drawn as they were typed.
+// About (ADR 0175): the opening, its words beside six photographs or over them (about-opening.tsx);
+// who runs the stall; how it works, in three statements; and the way to the newest pieces on a khadi
+// band, the page's second haldi button. Every word and photograph is the operator's saved version,
+// or the release's words with no photographs, and the page reads nothing else. So Next.js keeps it
+// as HTML and draws it again only after a save. The words are plain text, drawn as they were typed,
+// and one too long for its line breaks anywhere.
 const SECTION_GAP = "mt-12 lg:mt-16 xl:mt-24"
-/** How many of the saved photographs the opening shows. */
-const OPENING = 3
 
 export async function AboutPage() {
   const { words, photographs } = await readAbout()
   return (
-    <div className="pb-12 lg:pb-16 xl:pb-24">
+    <div className="pb-12 wrap-anywhere lg:pb-16 xl:pb-24">
       <div className={cn(pageContainer, "pt-4 lg:pt-6")}>
         <PageBreadcrumb trail={[CRUMBS.home]} page={CRUMBS.about} />
-        <div className={cn("mt-6 grid gap-y-8 lg:mt-10", trioTracks)}>
-          <div className={cn("row-start-2", besideTrio)}>
-            <ChalkGreeting words={words.greeting} />
-            <h1 className="mt-2 text-h1 text-balance text-kajal">{words.title}</h1>
-            <Lead text={words.lead} />
-          </div>
-          <PhotoTrio
-            photos={photographs.slice(0, OPENING)}
-            className={cn("row-start-1", trioCell)}
-          />
-        </div>
+        <AboutOpening words={words} photographs={photographs} />
       </div>
       <section aria-labelledby="owner-heading" className={cn(pageContainer, SECTION_GAP)}>
         <div className={headedSection}>
@@ -71,9 +59,10 @@ export async function AboutPage() {
       />
       <section aria-labelledby="close-heading" className={cn(pageContainer, SECTION_GAP)}>
         <div
-          className={`flex flex-col gap-6 rounded-lg border border-transparent bg-khadi bg-clip-padding px-6 py-8 md:flex-row md:items-center md:justify-between md:px-10 ${phoneInset6}`}
+          className={`flex flex-col gap-6 rounded-lg border border-transparent bg-khadi bg-clip-padding px-6 py-8 md:flex-row md:flex-wrap md:items-center md:px-10 ${phoneInset6}`}
         >
-          <div>
+          {/* From 768 px the button stands beside these words while they have 14rem, and else under them. */}
+          <div className="md:flex-1 md:basis-56">
             <h2 id="close-heading" className="text-h2 text-kajal">
               {words.close_heading}
             </h2>
@@ -81,7 +70,7 @@ export async function AboutPage() {
           </div>
           <Link
             href={NEW_IN.href}
-            className={cn(buttonVariants({ size: "lg" }), "shrink max-md:w-full")}
+            className={cn(buttonVariants({ size: "lg" }), phoneInset8, "max-w-full max-md:w-full")}
           >
             {words.last_button}
             <ArrowRightIcon aria-hidden="true" focusable="false" />

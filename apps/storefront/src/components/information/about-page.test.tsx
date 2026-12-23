@@ -40,9 +40,8 @@ const draw = async () => renderToStaticMarkup(await AboutPage())
 beforeEach(() => say({}))
 
 describe("AboutPage", () => {
-  it("draws every word it shows from the saved version", async () => {
-    // The opening has no button yet, so its words are drawn nowhere.
-    const places = Object.keys(ABOUT_RELEASE_WORDS).filter((place) => place !== "first_button")
+  it("draws every word from the saved version", async () => {
+    const places = Object.keys(ABOUT_RELEASE_WORDS)
     say(Object.fromEntries(places.map((place) => [place, `The ${place}.`])))
 
     const markup = await draw()
@@ -50,13 +49,28 @@ describe("AboutPage", () => {
     for (const place of places) expect(markup).toContain(`>The ${place}.<`)
   })
 
-  it("draws the first three photographs, each with its alt text", async () => {
-    const markup = await draw()
-    expect([...markup.matchAll(/alt="(Saree \d)"/g)].map(([, alt]) => alt)).toEqual([
-      "Saree 1",
-      "Saree 2",
-      "Saree 3",
-    ])
+  it("leads to the newest pieces from both buttons, each in words of its own", async () => {
+    say({ first_button: "Look around", last_button: "Show me" })
+    const links = [...(await draw()).matchAll(/<a href="\/shop"[^>]*>([^<]+)</g)]
+    expect(links.map(([, words]) => words)).toEqual(["Look around", "Show me"])
+  })
+
+  it("draws the six photographs in their order, each with its alt text", async () => {
+    const alts = [...(await draw()).matchAll(/alt="(Saree \d)"/g)].map(([, alt]) => alt)
+    expect(alts).toEqual(["Saree 1", "Saree 2", "Saree 3", "Saree 4", "Saree 5", "Saree 6"])
+  })
+
+  it("draws a photograph at each place it was chosen for", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    const [chosen] = PHOTOGRAPHS
+    say(
+      {},
+      PHOTOGRAPHS.map(({ alt }) => ({ url: chosen!.url, alt }))
+    )
+    expect((await draw()).match(/<img /g)).toHaveLength(6)
+    // React says it when two of a list share a key.
+    expect(logged).not.toHaveBeenCalled()
+    logged.mockRestore()
   })
 
   it("draws no photograph while there is no saved version", async () => {
