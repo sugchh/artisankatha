@@ -1,5 +1,6 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { beginOrderEditOrderWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideClock } from "../../src/lib/clock"
@@ -647,7 +648,7 @@ medusaIntegrationTestRunner({
         const meanwhile = jest
           .spyOn(courier, "generateLabel")
           .mockImplementationOnce(async (id) => {
-            await api.post("/admin/order-edits", { order_id: orderId }, { headers: admin })
+            await beginOrderEditOrderWorkflow(container).run({ input: { order_id: orderId } })
             return label(id)
           })
         expect(await desk.ship(orderId)).toEqual({
