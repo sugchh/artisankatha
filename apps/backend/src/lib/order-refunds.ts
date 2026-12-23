@@ -358,12 +358,13 @@ async function refuseNotOwed(
 ): Promise<void> {
   const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
     entity: "order",
-    fields: ["items.id", "items.total", "items.quantity", "items.detail.*"],
+    // With its totals, as Admin reads what it offers (`offerOf`).
+    fields: ["total", "summary.*", "credit_lines.amount", "items.return_requested_total"],
     filters: { id: order.id },
   })
   // Typed by hand, so the code reads the same with or without Medusa's generated types.
-  const [read] = data as unknown as { items?: (ReturnLine | null)[] | null }[]
-  const offer = offerOf(order, read?.items ?? [])
+  const [read] = data as unknown as (RefundSums & { items?: (ReturnLine | null)[] | null })[]
+  const offer = offerOf(read ?? order, read?.items ?? [])
   if (!offer || toPaise(amount) <= offer.left) return
   const key = `refund-beyond-owed:${order.id}`
   const said = await redisClient().get(key)

@@ -366,25 +366,15 @@ describe("offerOf", () => {
   })
 
   it("takes off the price of the pieces that are asked back and aren't here yet, as it was paid", () => {
-    const line = (total: number, quantity: number, asked: number, back = 0, dismissed = 0) => ({
-      ...{ total, quantity },
-      detail: {
-        return_requested_quantity: asked,
-        return_received_quantity: back,
-        return_dismissed_quantity: dismissed,
-      },
-    })
-    const other = { total: 849, quantity: 1, detail: null }
-    // Three pieces at ₹1,349.10 after a discount. Two are asked back, and one of them is here.
-    expect(offerOf(sums(-2698.2), [line(2698.2, 3, 1, 1), other])).toEqual({
+    const asked = (return_requested_total: number) => ({ return_requested_total })
+    // Two pieces at ₹1,349.10 after a discount are asked back, and one of them is here.
+    expect(offerOf(sums(-2698.2), [asked(1349.1), asked(0), {}])).toEqual({
       ...{ offered: 269_820, before: 0, away: 134_910, left: 134_910 },
     })
-    expect(offerOf(sums(-1349.1), [line(4047.3, 3, 1), other])).toMatchObject({ left: 0 })
-    // Both are here, one of them damaged.
-    expect(offerOf(sums(-2698.2), [line(1349.1, 3, 0, 1, 1), other])).toBeNull()
-    // The last piece of the line is here too.
-    expect(offerOf(sums(-4047.3), [line(0, 3, 0, 3)])).toBeNull()
+    // Neither is here, and then both.
+    expect(offerOf(sums(-2698.2), [asked(2698.2)])).toMatchObject({ left: 0 })
+    expect(offerOf(sums(-2698.2), [asked(0)])).toBeNull()
     // ₹500 went back for one before it was asked back.
-    expect(offerOf(sums(-2698.2, 500), [line(2698.2, 3, 1, 1)])).toMatchObject({ left: 84_910 })
+    expect(offerOf(sums(-2698.2, 500), [asked(1349.1)])).toMatchObject({ left: 84_910 })
   })
 })

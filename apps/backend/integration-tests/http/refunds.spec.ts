@@ -1369,6 +1369,11 @@ medusaIntegrationTestRunner({
           const body = await courierScan(awb, status)
           await api.post("/webhooks/courier-events", body, { headers: { "x-api-key": key } })
         }
+        /** What Admin's own page offers to give back, by its read of the order. */
+        async function offered({ id }: Placed) {
+          const { data } = await api.get(`/admin/orders/${id}?fields=total,summary.*`, admin)
+          return Math.max(-Number(data.order.summary.pending_difference), 0)
+        }
         /** Pieces asked back in Admin. Answers the return, whose pieces come in one or more parcels. */
         async function askedBack({ id }: Placed, quantity: number) {
           const { data } = await api.get(`/admin/orders/${id}?fields=items.id`, admin)
@@ -1429,7 +1434,7 @@ medusaIntegrationTestRunner({
         it("isn't made for a piece that is asked back and isn't here yet, unless the operator says that it is meant", async () => {
           const order = await deliveredPair()
           const back = await askedBack(order, 2)
-          expect(await books(order)).toMatchObject({ outstanding: -2998 })
+          expect(await offered(order)).toBe(2998)
           expect(await refund(order, 1499)).toEqual({
             status: 400,
             said: "Nothing was sent. Admin offers ₹2,998, and ₹2,998 of that is for pieces that aren't back yet: nothing is owed until you have received them. If you mean to give the money before that, choose a refund reason and press Refund again.",
@@ -1442,7 +1447,7 @@ medusaIntegrationTestRunner({
           })
           expect(givenBack(order)).toEqual([])
           expect(await refund(order, 1499)).toEqual({ status: 200, said: "" })
-          expect(await books(order)).toMatchObject({ outstanding: -1499 })
+          expect(await offered(order)).toBe(1499)
 
           expect(await refund(order, 1499)).toMatchObject({ status: 400 })
           const { data } = await api.get("/admin/refund-reasons", admin)

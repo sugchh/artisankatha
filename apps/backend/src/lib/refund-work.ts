@@ -251,16 +251,8 @@ export type RefundSums = Readonly<{
   credit_lines?: readonly (Readonly<{ amount: unknown }> | null)[] | null
 }>
 
-/** A line of an order with what was asked back of it. Medusa's total is of what the shopper has kept. */
-export type ReturnLine = Readonly<{
-  total?: unknown
-  quantity?: unknown
-  detail?: Readonly<{
-    return_requested_quantity?: unknown
-    return_received_quantity?: unknown
-    return_dismissed_quantity?: unknown
-  }> | null
-}>
+/** A line of an order. The price, as it was paid, of its pieces that are asked back and aren't here. */
+export type ReturnLine = Readonly<{ return_requested_total?: unknown }>
 
 /** Why Admin offers to give back more than the shopper is owed now, in paise. */
 export type Offer = Readonly<{
@@ -277,7 +269,8 @@ export type Offer = Readonly<{
  * What Admin offers to give back, and how much of that isn't owed, or null when all of it is. Medusa
  * takes a refund off an order's total when nothing was owed yet, such as one for a piece that arrived
  * broken. When that piece comes back it takes the piece's price off a second time, and offers the same
- * money again. It also takes the price off as soon as a piece is asked back, before it is here.
+ * money again. It also takes the price off as soon as a piece is asked back, before it is here, but
+ * only for whoever reads the order's sums with its totals, as Admin does.
  */
 export function offerOf(
   { summary, credit_lines }: RefundSums,
@@ -285,19 +278,13 @@ export function offerOf(
 ): Offer | null {
   const offered = toPaise(Math.max(-Number(summary?.pending_difference ?? 0), 0))
   const before = present(credit_lines).reduce((sum, line) => sum + Math.max(amountOf(line), 0), 0)
-  const away = present(lines).reduce((sum, line) => sum + priceAway(line), 0)
+  const away = present(lines).reduce(
+    (sum, { return_requested_total: amount }) => sum + amountOf({ amount: amount ?? 0 }),
+    0
+  )
   if (offered === 0 || before + away === 0) return null
   const left = paise(Math.max(offered - before - away, 0))
   return { offered, before: paise(before), away: paise(away), left }
-}
-
-/** The price, as it was paid, of the pieces of a line that are asked back and not here yet. */
-function priceAway({ total, quantity, detail }: ReturnLine): number {
-  const pieces = (count: unknown) => Number(count ?? 0)
-  const back = pieces(detail?.return_received_quantity) + pieces(detail?.return_dismissed_quantity)
-  const kept = pieces(quantity) - back
-  const asked = pieces(detail?.return_requested_quantity)
-  return asked === 0 || kept <= 0 ? 0 : Math.round((amountOf({ amount: total }) * asked) / kept)
 }
 
 const MINUTE_MS = 60_000
