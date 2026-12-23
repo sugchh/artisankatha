@@ -96,6 +96,7 @@ export const startPaymentAttemptWorkflow = createWorkflow(
           transform({ input, fresh }, ({ input, fresh }) => ({
             cart_id: input.cart_id,
             customer_id: fresh.customer_id,
+            provider: input.provider,
           }))
         )
         const service = checkServiceabilityStep(

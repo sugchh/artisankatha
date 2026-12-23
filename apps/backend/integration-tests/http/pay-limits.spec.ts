@@ -349,6 +349,25 @@ medusaIntegrationTestRunner({
           expect((await press(cart, headers)).data.attempt_id).toBe(attempt_id)
         })
 
+        it("leave cash open at once, when three of them ran out within the hour", async () => {
+          const headers = await newAccount()
+          for (let at = 0; at < 3; at += 1) {
+            await pressed(await bag(headers), headers)
+            advance(10 * MINUTE + 1000)
+          }
+
+          const cart = await bag(headers)
+          expect((await press(cart, headers)).data.code).toBe("rate_limited")
+          expect((await press(cart, headers, "cod")).data.order).toBeTruthy()
+
+          // One hold at a time stays for both ways to pay.
+          const neighbour = await newAccount()
+          await pressed(await bag(neighbour), neighbour)
+          expect((await press(await bag(neighbour), neighbour, "cod")).data.code).toBe(
+            "rate_limited"
+          )
+        })
+
         it("tell the operator once, as the sixth starts, however often the account presses after", async () => {
           const headers = await newAccount()
           await leaveUnpaid(6, headers)

@@ -1,3 +1,4 @@
+import type { PaymentProvider } from "@artisankatha/shared"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
@@ -11,7 +12,11 @@ import {
 } from "../../../modules/checkout/holds"
 import type CheckoutModuleService from "../../../modules/checkout/service"
 
-export type AssertHoldAllowanceInput = Readonly<{ cart_id: string; customer_id: string }>
+export type AssertHoldAllowanceInput = Readonly<{
+  cart_id: string
+  customer_id: string
+  provider: PaymentProvider
+}>
 
 // The hold allowance (ADR 0137), counted by the account that holds the bag, which signing in
 // proves: never by the cart's email or the phone typed on its address, which a shopper sets to
@@ -19,10 +24,12 @@ export type AssertHoldAllowanceInput = Readonly<{ cart_id: string; customer_id: 
 // hour, this cart's and those of every cart of the account counted together. Both are read in
 // memory from the handful of attempts of the last hour and their carts. A start past either is
 // refused with rate_limited and the seconds until it can go through. The same cart starting again
-// while its hold is live is no second hold. A read and a rule: nothing to undo.
+// while its hold is live is no second hold. The hour's three are asked for a payment online alone: a
+// shopper whose payments fail can order in cash at once, which has a limit of its own (ADR 0174). A read
+// and a rule: nothing to undo.
 export const assertHoldAllowanceStep = createStep(
   "assert-hold-allowance",
-  async ({ cart_id, customer_id }: AssertHoldAllowanceInput, { container }) => {
+  async ({ cart_id, customer_id, provider }: AssertHoldAllowanceInput, { container }) => {
     const checkout = container.resolve<CheckoutModuleService>(CHECKOUT_MODULE)
     const query = container.resolve(ContainerRegistrationKeys.QUERY)
     const at = now()
@@ -53,7 +60,7 @@ export const assertHoldAllowanceStep = createStep(
       const until = new Date(clashing.expires_at).getTime() - at.getTime()
       throw new Refusal("rate_limited", { retry_after: Math.max(1, Math.ceil(until / 1000)) })
     }
-    const wait = holdAllowanceWait(accounts, at)
+    const wait = provider === "cod" ? 0 : holdAllowanceWait(accounts, at)
     if (wait > 0) throw new Refusal("rate_limited", { retry_after: wait })
     return new StepResponse(undefined)
   }
