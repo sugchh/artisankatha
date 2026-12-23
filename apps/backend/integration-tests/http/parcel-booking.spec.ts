@@ -556,6 +556,20 @@ medusaIntegrationTestRunner({
           expect(await takeWaitingScans(container, new Date(Date.now() + later), HOUR)).toEqual([])
         })
 
+        it("keeps a scan that comes while another run has the parcel in hand, as one that died a moment ago", async () => {
+          const orderId = await desk.placedCod()
+          const { awb } = await desk.shipped(orderId)
+          const release = await holdLock(container, `courier:${awb}`)
+          const scan = desk.scanned(awb, "PICKED UP")
+          await eventually(async () =>
+            JSON.stringify((await desk.shipmentsOf(orderId))[0]!.scans_waiting).includes(
+              "PICKED UP"
+            )
+          ).finally(release)
+          await scan
+          expect((await desk.pageOf(orderId)).stage).toBe("shipped")
+        })
+
         it("is told to the operator when the order is edited or its address corrected, with what the courier has, once each", async () => {
           const orderId = await desk.placedCod()
           const { awb, reference } = await desk.shipped(orderId)

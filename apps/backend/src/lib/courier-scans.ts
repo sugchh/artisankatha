@@ -107,7 +107,11 @@ async function tryScan(
   return "done"
 }
 
-/** Changes the scans that a shipment keeps, one run at a time, and answers them. */
+/**
+ * Changes the scans that a shipment keeps, one run at a time, and answers them. Under a lock of its own,
+ * which nothing holds but this read and write: the lock of the AWB is held for as long as a scan is
+ * applied, and by a backend that died in it, and the next scan would be lost before it was kept.
+ */
 async function change(
   container: MedusaContainer,
   { id, awb }: ShipmentRow,
@@ -115,7 +119,7 @@ async function change(
 ): Promise<WaitingScan[]> {
   const run = await runUnderLock(
     container,
-    `courier:${awb}`,
+    `scans:${awb}`,
     { timeout: 30, expire: 60 },
     async () => {
       const { scans_waiting } = await logistics(container).retrieveShipment(id)
