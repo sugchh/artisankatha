@@ -1,0 +1,84 @@
+---
+status: accepted
+---
+
+# No money of an online payment stays where nobody looks, and a start works the tax out afresh
+
+On 23 December 2026 several agents followed every way an online payment can go, on the fakes, on the real Razorpay in test mode and with a backend that is killed. The owner asked that every payment bug they confirmed gets fixed. This record holds the ones of a payment attempt (ADRs 0137 and 0138): how it starts, settles and ends. All but one were on `main`.
+
+The rule they broke: Razorpay holds money only for an order that stands, or is giving it back, or the operator has been told.
+
+## A bag that was changed and put back
+
+- Medusa deletes a cart's payment sessions whenever its total changes, and never makes one again. The attempt lived on. Pay compared the contents alone, so it answered the old attempt, and the shopper paid its Razorpay order. Settle read "no session" as "no other session", and Medusa refused the order each time: money taken, no order, no refund.
+- Pay now answers an attempt only while the cart holds that attempt's own payment session and no other. Otherwise it starts a new one, and the old one ends as `superseded`. Settle and the check before an order go by the same function, `holdsSessionOf`.
+- A payment that comes to an attempt whose session is gone goes back at once: "Your bag changed while you paid". That is true, though the bag may read as before. An attempt that this had left `settling` goes back at the job's next visit.
+- Which changes take the session, tried on Medusa 2.23.1: a piece added or taken out, another number of a piece, a promotion, and a price the operator moved once the bag changes next. A new address or delivery keeps it while the total stays, and so does delivery chosen again, which each press of Pay does. Then the contents decide, as before.
+- Cash moves no money, so a cash attempt with no session is left to Medusa's own refusal, as before.
+
+## A payment that is only authorized
+
+Whether Razorpay captures a payment by itself is a setting of its account. One that it only authorized made an order that read as paid. Nothing captured it, Razorpay's later capture wasn't heard, the parcel left as Prepaid, and a cancellation gave nothing back.
+
+- Settle captures such a payment itself, after its checks and before it makes the order. A capture that Razorpay refuses makes no order: it is reported as `settle_failed` and tried at each visit. A capture whose answer was lost, or that Razorpay made by itself meanwhile, is found by reading the payment again.
+- Razorpay's `payment.authorized` no longer goes to Medusa, which would make the order with the payment as it stands. The store settles that attempt itself. `payment.captured` and `order.paid` still go to both.
+- Medusa's own completion route still makes an order with an authorized payment: a case from `main` holds it to that, and the storefront never calls it. Settle then takes the money through Medusa's capture workflow and records it on the order. The attempt names the order at once, and is `converted` only once the money is the store's. While it isn't, `payment_not_captured` names the order.
+- Razorpay refunds no payment that is only authorized (seen on the real one). Left alone, it goes back after some days, or is captured first by a setting of the account. So one that the store can't honour is captured and refunded in one go, and the shopper has the money within the usual days.
+
+## The making fails after the money was taken
+
+- Medusa then undoes the order and asks Razorpay to refund. The attempt never heard: it stayed `settling` for ever, the page said "confirming", and no email went.
+- Settle now looks whether the payment went back, also when Medusa never got Razorpay's answer to that refund. If it did, the attempt takes that refund for its own: `refund_pending`, the usual email, and `refunded` once Razorpay has made it. Whoever made the refund, Medusa or the operator in Razorpay's dashboard, the store never makes a second: a refund is asked only for what is left of a payment.
+- When Medusa makes the order from Razorpay's event, its failure is said nowhere. Settle reports it as `settle_failed` when it finds the refund.
+- The reason is a new one, `order_not_made`, with words of its own: the shopper's bag didn't change, and their piece wasn't gone.
+
+## When an attempt's time is over
+
+- Its 72 hours count from the deadline it was made with. A late payment takes its pieces again and moves the deadline ten minutes ahead at each visit, and the 72 hours moved with it. So a payment that couldn't make its order was tried every hour without end, and held the piece for ten minutes of each.
+- Once they are over, the attempt gets one last look at Razorpay, whatever its status. Until now one that was `active` or `settling` by then was never visited again.
+  - Money that made no order goes back.
+  - An attempt that nobody paid ends as `abandoned`.
+  - One that had become an order, or was given up a day after its deadline, is looked at once too, for a payment that its bank answered late. That look is taken in the week after its 72 hours.
+  - When Razorpay can't be asked, the look is taken again.
+- Razorpay's own word brings the store back too, at any time: a paid event settles its attempt, whether or not it has ended. The job covers an event that is lost.
+
+## Payments that pay for nothing
+
+- A second payment of one Razorpay order is the operator's to refund, as the owner chose (ADR 0138). It is now told whoever made the order, and when the bank answers it after the order was made. Until now it was told only when the shopper's own confirm made the order.
+- A payment of another amount than the attempt's was never told. It is `razorpay_unmatched_payment` now, once when it is seen and again at the last look. The store doesn't give it back by itself. Such a payment can only come from a setting of the Razorpay account, such as fees charged to the customer, and then every payment is one: the operator has to put that right, and nobody has said what is owed.
+
+## The deadline that passes while an order is made
+
+Settle looked at the payment in time, and Medusa's check found the hold over a moment later. The payment went back as if the piece was gone. The hold now lasts for as long as settle can take. A hold that runs out all the same is no reason for a refund: the next settle takes the pieces again, as for a late payment.
+
+## The tax of the bag that is paid for
+
+Medusa leaves the GST wrong on a bag in two ways (2.23.1). The same piece added again can get SGST twice in place of CGST and SGST. And a piece whose price crossed ₹2,625 keeps the old rate when only its number changes.
+
+- The start of an attempt has Medusa work the tax out again, then reads the bag again. It does so after every refusal that needs no tax and before the hold, so a bag that takes no cash still hears that. The amount, the content hash and Razorpay's order all come from that second read. It runs for every new attempt, online and in cash. A press that is answered with the attempt it had changes nothing.
+- The total doesn't move, since prices include GST. If it did, the press is refused as any moved total is.
+- A bag whose tax can't be worked out, such as one with a piece that lost its GST class, starts nothing and holds nothing. The shopper reads that the payment couldn't start, and Sentry has the error with its route.
+- Until now an order with SGST twice couldn't be shipped or invoiced, and one with the old rate was invoiced with too little GST. The guide finds and repairs both.
+
+## What a case showed
+
+- `paid-attempts.spec.ts` has each of these on the booted backend, where every one failed first. The stand-in for Razorpay now refuses what the real one refuses: a second capture, a refund of a payment that is only authorized, and a refund of one that went back whole.
+- A real payment carries its order's notes when the checkout sends none, so `payment.authorized` and `payment.captured` name the payment session too, and either makes the order alone. ADR 0103's last line says that they make none, and both fakes hid it: they gave a payment no notes. They do now.
+- With the shopper's confirm twice, three events, Medusa's answer to them and the job all at once, 18 rounds of 18 gave one order, one capture and no refund, whether the payment was captured, only authorized or made twice.
+
+## Considered options
+
+- Razorpay's own field on each order (`payment_capture`), so that it always captures by itself. Rejected: nobody has seen whether it wins over an account set to capture by hand, a capture can still be refused, and a case from `main` holds the store to the four fields it sends. The store's own capture doesn't rest on any setting.
+- Capture in the provider's authorisation, for every way to an order. Rejected: two cases from `main` hold the provider and Medusa's own route to a payment that stays authorized.
+- Making a new payment session for a bag that was put back, so that the first payment still makes the order. Rejected: a session comes with a Razorpay order of its own, which nobody paid.
+- Leaving an authorized payment that can't be honoured to go back by itself. Rejected: Razorpay's days are up to five, and an account that captures late would take it after all.
+- Refunding a payment of another amount by itself. Rejected, above.
+- Visiting every finished attempt each hour. Rejected: one look and Razorpay's own events find the same payments.
+
+## Consequences
+
+- The webhook in Razorpay's dashboard needs three events: `payment.authorized`, `payment.captured` and `order.paid`. Without the first, an account that doesn't capture by itself waits for the browser or the job.
+- Each paid event has settle read Razorpay once more. An order usually has three.
+- An order whose money couldn't be taken stands until the operator acts. Create shipment doesn't know of it.
+- `last_error` also keeps what isn't an error, such as why a payment goes back. It did before.
+- This replaces ADR 0137's line that Pay answers a live attempt with the same contents, ADR 0138's on what the job visits once the 72 hours are over, and ADR 0103's on Razorpay's events. The rest of those records stands.
