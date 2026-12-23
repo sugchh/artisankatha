@@ -291,44 +291,39 @@ medusaIntegrationTestRunner({
       })
 
       describe("is never written on by an edit that another tab opens", () => {
-        /** Edit order opened in another tab as something is under way, which it must wait for. */
-        const openedMeanwhile = async (orderId: string, begin: () => Promise<unknown>) => {
-          const ends: string[] = []
+        /**
+         * Edit order opened in another tab as something is under way, which it must wait for: what the
+         * other then answers, and how the parcel stood once the edit had opened.
+         */
+        const openedMeanwhile = async <Answer>(orderId: string, begin: () => Promise<Answer>) => {
+          const body = { order_id: orderId }
           const edit = api
-            .post(
-              "/admin/order-edits",
-              { order_id: orderId },
-              { headers: admin, validateStatus: () => true }
-            )
-            .finally(() => ends.push("edit"))
+            .post("/admin/order-edits", body, { headers: admin, validateStatus: () => true })
+            .then(async ({ status }: { status: number }) => {
+              return { status, parcel: (await desk.shipmentsOf(orderId))[0] }
+            })
           await new Promise((resolve) => setTimeout(resolve, 1_500))
-          return {
-            answer: await begin(),
-            /** What came first of the two, once the edit has opened. */
-            async order(first: string) {
-              ends.push(first)
-              expect((await edit).status).toBe(200)
-              await api.delete(`/admin/order-edits/${orderId}`, { headers: admin })
-              return ends
-            },
-          }
+          return { answer: await begin(), edit }
         }
-        type Opened = Awaited<ReturnType<typeof openedMeanwhile>>
+        type Edit = Awaited<ReturnType<typeof openedMeanwhile>>["edit"]
 
         it("while the courier is being booked: it opens once the parcel is", async () => {
           const orderId = await desk.placedPrepaid()
           const courier = shiprocketClient()
           const label = courier.generateLabel.bind(courier)
-          let edit: Opened | undefined
+          let edit: Edit | undefined
           const meanwhile = jest
             .spyOn(courier, "generateLabel")
             .mockImplementationOnce(async (id) => {
-              edit = await openedMeanwhile(orderId, () => label(id))
-              return edit.answer as Awaited<ReturnType<typeof label>>
+              const opened = await openedMeanwhile(orderId, () => label(id))
+              edit = opened.edit
+              return opened.answer
             })
-          const { reference } = await desk.shipped(orderId)
+          const { reference, fulfilment } = await desk.shipped(orderId)
           meanwhile.mockRestore()
-          expect(await edit!.order("parcel")).toEqual(["parcel", "edit"])
+          expect(await edit).toMatchObject({
+            ...{ status: 200, parcel: { fulfillment_id: fulfilment } },
+          })
           expect(await desk.parcelsOf(orderId)).toEqual([`${reference} Prepaid 1598 NEW`])
         })
 
@@ -337,17 +332,20 @@ medusaIntegrationTestRunner({
           const { awb } = await desk.shipped(orderId)
           const orders = container.resolve(Modules.ORDER)
           const register = orders.registerShipment.bind(orders)
-          let edit: Opened | undefined
+          let edit: Edit | undefined
           const meanwhile = jest
             .spyOn(orders, "registerShipment")
             .mockImplementationOnce(async (...asked) => {
-              edit = await openedMeanwhile(orderId, () => register(...asked))
+              const opened = await openedMeanwhile(orderId, () => register(...asked))
+              edit = opened.edit
             })
           await desk.scanned(awb, "PICKED UP")
           meanwhile.mockRestore()
           const [row] = await desk.shipmentsOf(orderId)
           expect(row).toMatchObject({ scans_waiting: null, last_status_label: "PICKED UP" })
-          expect(await edit!.order("scan")).toEqual(["scan", "edit"])
+          expect(await edit).toMatchObject({
+            ...{ status: 200, parcel: { last_status_label: "PICKED UP" } },
+          })
           expect((await desk.pageOf(orderId)).stage).toBe("shipped")
         })
       })
