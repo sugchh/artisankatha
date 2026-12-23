@@ -52,6 +52,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - An order's page and its emails add up after an edit or a return. Each line says what was bought and paid for, though it came back since, where it read ₹0. An order with pieces taken out has a row "Pieces taken out", and one with a piece added that isn't paid for has "Not paid yet", where it read "Discount".
 - The parts of an order that you give back one by one come to exactly what was paid. Until now the last of three could be a paisa too much, and was refused, or its credit note was never made.
 - One order that can't be shown, such as one made from a draft without an address, no longer shuts the shopper's whole Your orders. It is listed by its number, with a line to message the store, and `order_unreadable` tells you which it is.
+- "Your bag changed while you paid" at the checkout comes into view and stands out as a warning. Until now it could sit under the edge of a laptop's screen while the money was on its way back.
 
 ## [0.4.0] - 2026-12-22
 

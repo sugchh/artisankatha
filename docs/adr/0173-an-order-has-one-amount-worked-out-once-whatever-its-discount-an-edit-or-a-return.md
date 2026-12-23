@@ -54,6 +54,10 @@ Admin's Refund sends the amount rounded to paise, and the last part of an order 
 
 Your orders names it in its place, by its number, and says to message the store. The others show as ever. Such an order is one without an address, as a draft made in Admin leaves it, one edited to no pieces, or one with something that the page's contract refuses. The backend holds each order to that contract, and tells the operator (`order_unreadable`).
 
+## A payment that goes back says so in view
+
+"Your bag changed while you paid" stood under Pay, and at 1,280 by 900 px partly below the screen. The focus stays on Pay, as before. The words now scroll into view with it, as a warning notice, and describe Pay for a screen reader.
+
 ## Considered options
 
 - Round half a paisa in the storefront as the backend did. Rejected: the page only has the number that the API sends, and the shopper would read a total that is a paisa below the right one.

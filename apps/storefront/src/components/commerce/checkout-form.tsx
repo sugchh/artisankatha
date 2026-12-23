@@ -1,6 +1,7 @@
 "use client"
 
 import { REFUND_WORKING_DAYS, type PaymentProvider } from "@artisankatha/shared"
+import { TriangleAlertIcon } from "lucide-react"
 import {
   useEffect,
   useEffectEvent,
@@ -32,6 +33,7 @@ import { breakBeforeAt } from "@/components/ui/break-before-at"
 import { rowButton } from "@/components/ui/button-variants"
 import { Checkbox, ChoiceCard } from "@/components/ui/choice"
 import { TextField, type FieldSpec } from "@/components/ui/form-fields"
+import { Notice } from "@/components/ui/notice"
 import {
   guardCodeOf,
   useAnswerOfThisVisit,
@@ -133,10 +135,14 @@ const WORDS = {
 } as const
 type Step = keyof typeof WORDS
 
-// Each of these brings the shopper back from the window, so the focus goes to the button.
+// Each of these brings the shopper back from the window, so the focus goes to the button, and its
+// words, which stand under the button, come into view with it (ADR 0173).
 const BACK: readonly Step[] = ["closed", "blocked", "changed"]
 // What these say holds only while the hold runs: once it has run out, the dialog says what happened.
 const WHILE_HELD: readonly Step[] = ["opening", "paying", "closed"]
+
+/** The id of what a payment came to, which describes Pay while money is going back. */
+const OUTCOME_ID = "payment-outcome"
 
 /** Pay's progressive form while the store confirms a payment the window handed back. */
 const CONFIRMING = "Confirming payment"
@@ -241,6 +247,8 @@ export function CheckoutForm({
   // A transition sends an error of the server's to the checkout's error page.
   const [, startTransition] = useTransition()
   const button = useRef<HTMLButtonElement>(null)
+  // What a press came to, under the button.
+  const outcome = useRef<HTMLDivElement>(null)
   const summary = useRef<HTMLDivElement>(null)
   const form = useRef<HTMLFormElement>(null)
   const [held, setHeld] = useState<Held>({ answer: null, sections: NO_SECTIONS })
@@ -302,7 +310,8 @@ export function CheckoutForm({
     pay: button,
   })
   // Pay's description: the hold's deadline while it runs.
-  const payDescribedBy = paymentHold.holding && !paymentHold.lapsed ? HOLD_SENTENCE_ID : undefined
+  const holdSaid = paymentHold.holding && !paymentHold.lapsed ? HOLD_SENTENCE_ID : undefined
+  const payDescribedBy = step === "changed" && !paying ? OUTCOME_ID : holdSaid
   // The payment-confirming page of the attempt whose payment the window handed back.
   const confirmingPage = confirming && started ? confirmingPagePath(started.attempt.id) : null
   useFocusOnAnswer(summary, listed)
@@ -332,7 +341,9 @@ export function CheckoutForm({
   }
 
   useEffect(() => {
-    if (BACK.includes(step)) button.current?.focus()
+    if (!BACK.includes(step)) return
+    button.current?.focus()
+    outcome.current?.scrollIntoView({ block: "nearest" })
   }, [step])
 
   // The payment-confirming page takes over a payment the store hasn't confirmed: as soon as the
@@ -615,9 +626,20 @@ export function CheckoutForm({
                 </SubmitButton>
               </>
             )}
-            <div role="status" aria-atomic="true" className="mt-4 empty:mt-0">
+            <div
+              ref={outcome}
+              role="status"
+              aria-atomic="true"
+              className="mt-4 scroll-mb-4 empty:mt-0"
+            >
               {failure ? (
                 <ActionFailure failure={failure} />
+              ) : words && step === "changed" ? (
+                // Money is going back: a warning, as a changed bag's notice is.
+                <Notice kind="warning" role={undefined}>
+                  <TriangleAlertIcon size={20} aria-hidden="true" focusable="false" />
+                  <span id={OUTCOME_ID}>{words}</span>
+                </Notice>
               ) : words ? (
                 <p className="rounded-sm bg-khadi p-4">{words}</p>
               ) : null}
