@@ -24,8 +24,9 @@ import {
   type OrderPlacer,
 } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
+import { sentWith } from "../helpers/ses"
 import { readCourierOrder, standInShiprocket } from "../helpers/shiprocket"
-import { accountHolder } from "../helpers/shopper"
+import { accountHolder, shopper } from "../helpers/shopper"
 
 jest.setTimeout(600_000)
 
@@ -62,6 +63,7 @@ medusaIntegrationTestRunner({
       let container: MedusaContainer
       let invoicing: InvoicingModuleService
       let logistics: LogisticsModuleService
+      let storefront: Record<string, string>
       let admin: Record<string, string>
       let fixture: CatalogFixture
       let placer: OrderPlacer
@@ -166,13 +168,13 @@ medusaIntegrationTestRunner({
         logistics = container.resolve<LogisticsModuleService>(LOGISTICS_MODULE)
         restoreClock = overrideClock(() => START)
         const { publishableKey } = await runSetupStore(container, { appEnv: "test", check: false })
-        const headers = { "x-publishable-api-key": String(publishableKey) }
+        storefront = { "x-publishable-api-key": String(publishableKey) }
         admin = await signInOperator(container, api)
         const { data: regions } = await container
           .resolve(ContainerRegistrationKeys.QUERY)
           .graph({ entity: "region", fields: ["id"] })
-        placer = orderPlacer({ api, headers, regionId: regions[0]!.id, razorpay })
-        owner = await accountHolder(api, headers)
+        placer = orderPlacer({ api, headers: storefront, regionId: regions[0]!.id, razorpay })
+        owner = await accountHolder(api, storefront)
         fixture = await catalogFixture(container)
       })
 
@@ -324,6 +326,58 @@ medusaIntegrationTestRunner({
         expect((await shipped(orderId, { cod_confirmed: true })).cod_confirmed_at).toBe(
           START.toISOString()
         )
+      })
+
+      it("ships an order in cash whose bag was first paid online and refunded as cash on delivery, and the shopper and the invoice read so too", async () => {
+        const { email } = shopper()
+        const asha = await accountHolder(api, storefront, email)
+        const lines = [{ piece: await piece(1499) }]
+        const orderId = await placer.paidAgain(container, lines, KOLKATA, asha, "cod", "processed")
+
+        expect(await operations(orderId)).toMatchObject({
+          payment: { method: "cod", razorpay_payment_id: null, refunds: [] },
+          cod_confirmation_required: true,
+        })
+        const refused = await ship(orderId)
+        expect(refused.status).toBe(400)
+        expect(refused.data.message).toMatch(/Confirmed by phone/)
+
+        await shipped(orderId, { cod_confirmed: true })
+        const [row] = await logistics.listShipments({ order_id: orderId })
+        const sent = await readCourierOrder(row!.sr_order_id!)
+        expect(sent.payment_method).toBe("COD")
+        expect(Number(sent.sub_total) + Number(sent.shipping_charges)).toBe(1598)
+
+        expect(await invoicesOf(orderId)).toMatchObject([{ payment_method: "cod" }])
+        const page = await api.get(`/store/customers/me/orders/${orderId}`, {
+          headers: { ...storefront, ...asha },
+        })
+        expect(page.data).toMatchObject({
+          payment_method: "cod",
+          cod_confirmed_at: START.toISOString(),
+        })
+        const [confirmation, ...others] = await sentWith(email, "order-confirmed")
+        expect(others).toEqual([])
+        expect(confirmation!.text).toContain("Cash on delivery. Pay ")
+        expect(confirmation!.text).not.toContain("Paid online.")
+      })
+
+      it("shows the payment that paid for the order, and no refund, when the bag was first paid online and refunded and then paid online again", async () => {
+        const lines = [{ piece: await piece(1499) }]
+        const orderId = await placer.paidAgain(
+          container,
+          lines,
+          KOLKATA,
+          owner,
+          "razorpay",
+          "processed"
+        )
+
+        expect((await operations(orderId)).payment).toMatchObject({
+          method: "razorpay",
+          razorpay_payment_id: expect.stringMatching(/^pay_Again/),
+          refunds: [],
+        })
       })
 
       it("resumes after a failure at the AWB step without a second invoice number or a second courier order", async () => {

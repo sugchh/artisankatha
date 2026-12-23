@@ -8,7 +8,12 @@ import {
 } from "@artisankatha/shared"
 import { MedusaError } from "@medusajs/framework/utils"
 
-import { addressFields, orderAddress, paymentMethodOf } from "../../lib/order-view"
+import {
+  PAYMENT_METHOD_FIELDS,
+  addressFields,
+  orderAddress,
+  paymentMethodOf,
+} from "../../lib/order-view"
 import type { Query } from "../../lib/warehouse"
 import { readListingValues } from "../catalog/listing-values"
 import { specWords } from "../catalog/shape"
@@ -48,7 +53,7 @@ const ORDER_FIELDS = [
   "shipping_methods.tax_lines.rate",
   ...addressFields("shipping_address"),
   ...addressFields("billing_address"),
-  "payment_collections.payments.provider_id",
+  ...PAYMENT_METHOD_FIELDS,
 ] as const
 
 /** An order line as ORDER_FIELDS reads it, with its piece and its variant through their links. */

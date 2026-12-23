@@ -4,13 +4,15 @@ import {
   CLIENT_IP_HEADER,
   TURNSTILE_TOKEN_HEADER,
   toPaise,
+  type PaymentProvider,
   type ShipmentBodyInput,
 } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 
 import { checkoutAddress } from "./address"
 import { PIECE_PARCEL, type CreatedPiece } from "./catalog"
+import { eventsHaveRun } from "./events"
 import type { standInRazorpay } from "./razorpay"
 import { eventually } from "./ses"
 import { clientIp, shopper } from "./shopper"
@@ -185,6 +187,40 @@ export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDep
         held: Number(started.amount_paise),
         charged: paid.amount,
       }
+    },
+
+    /**
+     * An order whose first making failed just after its payment online was captured, so Medusa
+     * cancelled that payment and asked Razorpay to refund it. The shopper, whose token `owner`
+     * carries, then paid for the same bag again, online or in cash: the order's id.
+     */
+    async paidAgain(
+      container: MedusaContainer,
+      lines: readonly Line[],
+      pin: DeliveryPin,
+      owner: Record<string, string>,
+      provider: PaymentProvider,
+      refund: "processed" | "refused"
+    ): Promise<string> {
+      const { cartId, as, total, started, pay } = await pressedPay(lines, pin, owner)
+      razorpay!.refundMode(started.razorpay.order_id, refund)
+      const write = jest
+        .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
+        .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
+      expect((await pay()).confirmed).toMatchObject({ status: "settling", order: null })
+      write.mockRestore()
+      const { data: again } = await api.post(
+        `/store/carts/${cartId}/payment-attempts`,
+        { provider, total_paise: toPaise(total) },
+        { headers: { ...as.headers, [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN } }
+      )
+      if (provider === "razorpay") {
+        razorpay!.pay({ id: `pay_Again${cartId.slice(-9)}` })
+        const confirm = `/store/payment-attempts/${again.attempt_id}/confirm`
+        again.order = (await api.post(confirm, {}, as)).data.order
+      }
+      await eventsHaveRun()
+      return again.order.id
     },
   }
 }

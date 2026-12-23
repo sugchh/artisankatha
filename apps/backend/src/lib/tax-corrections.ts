@@ -23,7 +23,7 @@ import type InvoicingModuleService from "../modules/invoicing/service"
 import { cancelInvoiceWorkflow } from "../workflows/invoicing/cancel-invoice"
 import { issueCreditNoteWorkflow } from "../workflows/invoicing/issue-credit-note"
 import { isLockHeld, workUnderLock, type LockedRun } from "./locks"
-import { paidForOrder, paymentRows } from "./order-view"
+import { payingPayments } from "./order-view"
 import { reportFollowUp } from "./report"
 import type { Run } from "./tries"
 
@@ -302,7 +302,7 @@ function taxesOf(
 ): OrderTaxes {
   // A payment whose order was never made has a refund that asks for no note, and its capture paid for
   // nothing here: an order then placed in cash is unpaid, so its return gets a note of its own.
-  const payments = paymentRows(order).filter((payment) => paidForOrder(payment, order.created_at))
+  const payments = payingPayments(order)
   return {
     order_id: order.id,
     // Medusa's cancel sets it with the status, and nothing else does.

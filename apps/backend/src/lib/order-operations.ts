@@ -32,7 +32,13 @@ import { lastStatusOf } from "../modules/logistics/tracking"
 import { razorpayAccount } from "../modules/razorpay/account"
 import { readRecordedPayment } from "../modules/razorpay/payments"
 import { iso, isoOrNull } from "./dates"
-import { paymentMethodOf, paymentRows } from "./order-view"
+import {
+  PAYMENT_METHOD_FIELDS,
+  payingPayments,
+  paymentMethodOf,
+  type MethodPayment,
+  type PaidOrder,
+} from "./order-view"
 
 // What the Order operations widget shows of an order (ADR 0141), shaped once into the shared DTO
 // that GET and POST /admin/orders/:id/shipments answer: when it was cancelled, how it was paid and
@@ -56,27 +62,22 @@ const ORDER_FIELDS = [
   "items.variant.length",
   "items.variant.width",
   "items.variant.height",
-  "payment_collections.payments.provider_id",
+  ...PAYMENT_METHOD_FIELDS,
   "payment_collections.payments.data",
   ...PARCEL_FULFILMENT_FIELDS,
 ] as const
 
 /** The order as ORDER_FIELDS reads it: Query answers it untyped, so the read names what it reads. */
-type OrderRow = Readonly<{
-  id: string
-  display_id: unknown
-  status: string
-  canceled_at?: string | Date | null
-  total: unknown
-  metadata?: Record<string, unknown> | null
-  items?: readonly ({ quantity: unknown; variant?: VariantMeasures | null } | null)[] | null
-  payment_collections?:
-    | readonly ({
-        payments?: readonly ({ provider_id?: string | null; data?: unknown } | null)[] | null
-      } | null)[]
-    | null
-  fulfillments?: readonly (FulfilmentRow | null)[] | null
-}>
+type OrderRow = PaidOrder<MethodPayment & Readonly<{ data?: unknown }>> &
+  Readonly<{
+    display_id: unknown
+    status: string
+    canceled_at?: string | Date | null
+    total: unknown
+    metadata?: Record<string, unknown> | null
+    items?: readonly ({ quantity: unknown; variant?: VariantMeasures | null } | null)[] | null
+    fulfillments?: readonly (FulfilmentRow | null)[] | null
+  }>
 
 /** The order's operations, or null when there is no such order. */
 export async function readOrderOperations(
@@ -110,7 +111,7 @@ export async function readOrderOperations(
 
   const meta = readOrderMeta(order.metadata)
   const method = paymentMethodOf(order)
-  const payments = paymentRows(order).filter(
+  const payments = payingPayments(order).filter(
     (payment) => payment.provider_id === PAYMENT_PROVIDER_IDS[method]
   )
   // The store's Razorpay account once for every payment, or none while the backend has no keys.

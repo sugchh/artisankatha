@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises"
 
-import { TURNSTILE_TOKEN_HEADER, toPaise } from "@artisankatha/shared"
+import type { PaymentProvider } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import {
   ContainerRegistrationKeys,
@@ -38,7 +38,6 @@ import { snapshot } from "../helpers/snapshot"
 import { SENT, emailsAbout } from "../helpers/ses"
 import { courierScan, standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, shopper } from "../helpers/shopper"
-import { PASSING_TOKEN } from "../helpers/turnstile"
 
 jest.setTimeout(300_000)
 
@@ -157,39 +156,9 @@ medusaIntegrationTestRunner({
         return order_id
       }
 
-      /**
-       * An order whose first making failed just after its payment online was captured, so Medusa
-       * cancelled that payment and asked Razorpay to refund it. The shopper then paid again, online
-       * or in cash: the order's id.
-       */
-      async function paidAgain(
-        provider: "razorpay" | "cod",
-        refund: "processed" | "refused"
-      ): Promise<string> {
-        const { cartId, as, total, started, pay } = await placer.pressedPay(
-          [{ piece }],
-          KOLKATA,
-          await owner()
-        )
-        razorpay.refundMode(started.razorpay.order_id, refund)
-        const write = jest
-          .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
-          .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
-        expect((await pay()).confirmed).toMatchObject({ status: "settling", order: null })
-        write.mockRestore()
-        const { data: again } = await api.post(
-          `/store/carts/${cartId}/payment-attempts`,
-          { provider, total_paise: toPaise(total) },
-          { headers: { ...as.headers, [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN } }
-        )
-        if (provider === "razorpay") {
-          razorpay.pay({ id: `pay_Again${cartId.slice(-9)}` })
-          const confirm = `/store/payment-attempts/${again.attempt_id}/confirm`
-          again.order = (await api.post(confirm, {}, as)).data.order
-        }
-        await eventsHaveRun()
-        return again.order.id
-      }
+      /** An order that the shopper paid for again, once its first making had failed after the capture. */
+      const paidAgain = async (provider: PaymentProvider, refund: "processed" | "refused") =>
+        placer.paidAgain(container, [{ piece }], KOLKATA, await owner(), provider, refund)
 
       /**
        * The operator's repair, as deploy/README.md says it: the payment's session is marked as

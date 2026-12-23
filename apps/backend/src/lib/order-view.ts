@@ -68,11 +68,21 @@ export function addressFields<Prefix extends string>(prefix: Prefix) {
   ] as const
 }
 
+/**
+ * What paymentMethodOf reads of an order, for Query. A read that asks for an order's way to pay spreads
+ * these: without the refunds and their dates, a payment that never paid for the order reads as if it had.
+ */
+export const PAYMENT_METHOD_FIELDS = [
+  "created_at",
+  "payment_collections.payments.provider_id",
+  "payment_collections.payments.refunds.status",
+  "payment_collections.payments.refunds.created_at",
+] as const
+
 const ORDER_FIELDS = [
   "id",
   "display_id",
   "email",
-  "created_at",
   "status",
   "metadata",
   "original_item_total",
@@ -94,10 +104,9 @@ const ORDER_FIELDS = [
   "items.variant.options.value",
   "items.variant.options.option.title",
   ...addressFields("shipping_address"),
-  "payment_collections.payments.provider_id",
+  ...PAYMENT_METHOD_FIELDS,
   "payment_collections.payments.amount",
   "payment_collections.payments.refunds.amount",
-  "payment_collections.payments.refunds.created_at",
   ...PARCEL_FULFILMENT_FIELDS,
 ] as const
 
@@ -232,7 +241,6 @@ export async function readOrderRecord(
     entity: "order",
     fields: [
       ...ORDER_FIELDS,
-      "payment_collections.payments.refunds.status",
       "no_notification",
       "customer.email",
       "customer.first_name",
@@ -414,14 +422,13 @@ export function lineFacts(
 }
 
 /** The order as ORDER_FIELDS reads it: Query answers it untyped, so the view names what it reads. */
-type OrderRow = PaymentRows &
+type OrderRow = PaidOrder<PaymentRow & MethodPayment> &
   Readonly<{
-    id: string
     display_id: unknown
     email?: string | null
-    created_at: string | Date
     status: string
     metadata?: Record<string, unknown> | null
+    total: unknown
     original_item_total: unknown
     shipping_total: unknown
     items?: readonly (LineRow | null)[] | null
@@ -489,6 +496,13 @@ export type RefundedPayment = Readonly<{
     | readonly (Readonly<{ status?: string | null; created_at?: Date | string | null }> | null)[]
     | null
 }>
+
+/** The payments of an order that paid for it, as `paidForOrder` tells them. */
+export function payingPayments<Payment extends RefundedPayment>(
+  order: PaymentCollections<Payment> & Readonly<{ created_at?: Date | string | null }>
+): Payment[] {
+  return paymentRows(order).filter((payment) => paidForOrder(payment, order.created_at))
+}
 
 /**
  * What the buyer was charged, and each refund since. The charge is the payments' own amount, never
@@ -607,11 +621,30 @@ export function orderSteps(facts: StepFacts, dates: ParcelDates): OrderViewStepD
 // order placed then keeps it.
 const SYSTEM_PROVIDER = "pp_system_default"
 
-/** How the order was paid, from its payment's provider. */
-export function paymentMethodOf(
-  order: Readonly<{ id: string }> & PaymentCollections<Readonly<{ provider_id?: string | null }>>
-): PaymentProvider {
-  const providerIds = paymentRows(order).map((payment) => payment.provider_id)
+/**
+ * A payment as paymentMethodOf reads it. No field of it is optional, so a row typed by hand names
+ * each, and PAYMENT_METHOD_FIELDS fetches them.
+ */
+export type MethodPayment = Readonly<{
+  provider_id: string
+  refunds: readonly (Readonly<{ status: string; created_at: Date | string }> | null)[]
+}>
+
+/** An order as the read of its way to pay needs it: when it was made, and its payments. */
+export type PaidOrder<Payment extends MethodPayment> = PaymentCollections<Payment> &
+  Readonly<{ id: string; created_at: Date | string }>
+
+/**
+ * How the order was paid, from the provider of the payment that paid for it. An order in cash can hold
+ * a payment online too, which was refunded before the order was made. Read as prepaid, its parcel
+ * would leave with nothing for the courier to collect. An order that nothing paid for is half made
+ * (`CONTEXT.md`), and goes by the payments it has, so that its page still opens.
+ */
+export function paymentMethodOf(order: PaidOrder<MethodPayment>): PaymentProvider {
+  const paying = payingPayments(order)
+  const providerIds = (paying.length > 0 ? paying : paymentRows(order)).map(
+    (payment) => payment.provider_id
+  )
   const method = providerIds.includes(SYSTEM_PROVIDER)
     ? "cod"
     : PAYMENT_PROVIDERS.find((provider) => providerIds.includes(PAYMENT_PROVIDER_IDS[provider]))

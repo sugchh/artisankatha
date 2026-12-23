@@ -1,4 +1,10 @@
-import { lineFacts, paidForOrder, paymentMethodOf, paymentsOf } from "../order-view"
+import {
+  lineFacts,
+  paidForOrder,
+  paymentMethodOf,
+  paymentsOf,
+  type MethodPayment,
+} from "../order-view"
 
 // What an order view says the buyer was charged and refunded (CONTEXT.md,
 // "Refund"; ADR-331): the payments' own amounts, never Medusa's order
@@ -85,8 +91,9 @@ describe("paidForOrder", () => {
 describe("paymentMethodOf", () => {
   const paidThrough = (provider_id: string) => ({
     id: "order_01",
+    created_at: "2026-12-22T06:00:00.000Z",
     total: 849,
-    payment_collections: [{ payments: [{ provider_id, amount: 849 }] }],
+    payment_collections: [{ payments: [{ provider_id, amount: 849, refunds: [] }] }],
   })
 
   it("names the way to pay by the store's two providers, and Medusa's system provider as cash", () => {
@@ -99,6 +106,36 @@ describe("paymentMethodOf", () => {
     expect(() => paymentMethodOf(paidThrough("pp_stripe_stripe"))).toThrow(
       "Order order_01 was paid through no provider of the store's"
     )
+  })
+
+  // ADR 0168: the bag's payment collection keeps the payments of a making that failed, and the order
+  // made next takes them over.
+  describe("with a payment left from an earlier making of the bag", () => {
+    const [before, after] = ["2026-12-22T05:59:59.000Z", "2026-12-22T06:30:00.000Z"]
+    const online = (refundedAt?: string): MethodPayment => ({
+      provider_id: "pp_razorpay_razorpay",
+      refunds: refundedAt ? [{ status: "succeeded", created_at: refundedAt }] : [],
+    })
+    const cash: MethodPayment = { provider_id: "pp_cod_cod", refunds: [] }
+    const paidBy = (...payments: MethodPayment[]) =>
+      paymentMethodOf({
+        id: "order_01",
+        created_at: "2026-12-22T06:00:00.000Z",
+        payment_collections: [{ payments }],
+      })
+
+    it("goes by the payment that paid for the order, not by one refunded before the order was made", () => {
+      expect(paidBy(online(before), cash)).toBe("cod")
+      expect(paidBy(online(before), online())).toBe("razorpay")
+    })
+
+    it("stays online for an order whose own payment was refunded since", () => {
+      expect(paidBy(online(before), online(after))).toBe("razorpay")
+    })
+
+    it("still names one for a half-made order that nothing paid for, so its page opens", () => {
+      expect(paidBy(online(before))).toBe("razorpay")
+    })
   })
 })
 

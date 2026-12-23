@@ -9,7 +9,12 @@ import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/util
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
 import { config } from "../../../config/env"
-import { addressFields, orderAddress, paymentMethodOf } from "../../../lib/order-view"
+import {
+  PAYMENT_METHOD_FIELDS,
+  addressFields,
+  orderAddress,
+  paymentMethodOf,
+} from "../../../lib/order-view"
 import { LOGISTICS_MODULE } from "../../../modules/logistics"
 import type LogisticsModuleService from "../../../modules/logistics/service"
 import type { ShipmentRow } from "../../../modules/logistics/service"
@@ -52,7 +57,6 @@ const ORDER_FIELDS = [
   "id",
   "display_id",
   "status",
-  "created_at",
   "email",
   "total",
   "metadata",
@@ -62,7 +66,7 @@ const ORDER_FIELDS = [
   "items.detail.quantity",
   "items.detail.fulfilled_quantity",
   ...addressFields("shipping_address"),
-  "payment_collections.payments.provider_id",
+  ...PAYMENT_METHOD_FIELDS,
   "fulfillments.id",
   "fulfillments.canceled_at",
   "fulfillments.data",
