@@ -204,7 +204,7 @@ Go through what it lists, and run it once more at the end. Razorpay's dashboard 
 
 **8. Send the accountant** the numbers that the register lists as skipped, with the invoices of the orders that are gone.
 
-**9. Open ordering**, in Admin under Settings, Store, once steps 4 and 5 leave nothing. A payment for an order that is gone can still come, from a window that was open: `razorpay_unknown_payment` tells you.
+**9. Open ordering**, in Admin under Settings, Store, once each line of steps 4 and 5 is dealt with. Step 4 goes on listing the money that you keep for an order that is gone. A payment for an order that is gone can still come, from a window that was open: `razorpay_unknown_payment` tells you.
 
 `restore.sh back` is a step back in time as well: what the store did since the restore is gone after it. Go through the same steps, from the moment you typed `restore`.
 
