@@ -231,16 +231,19 @@ Each server sends at most 12 of one kind in an hour, and 60 a day with no label.
 
 Refund an order's payment in Admin, under Payments on its page. The store asks Razorpay first what it holds already, and sends nothing that would go twice (ADR 0170). When a press sends nothing, Admin says why.
 
-- **When a piece comes back, receive it first, then refund it.** Refunded first, Admin offers the same money again once you receive the piece. The store refuses that, and names what is really left. To give more than that all the same, choose a refund reason and press Refund again.
+- **When a piece comes back, receive it first, then refund it.** Admin offers the money as soon as you ask for the piece back. Refunded then, it offers the same money again once you receive the piece. The store refuses both, and names what is really owed now. To give more than that all the same, choose a refund reason and press Refund again.
 - **"Razorpay didn't answer"** says neither that the refund went nor that it didn't. Leave it. Admin lists it under Payments as if it had gone. Within about 15 minutes the store finds out. If it went, it stays there, and its shopper gets the email. If not, it goes from the list, Sentry emails you `refund_failed`, and the refund is yours to press again.
-- **"Another refund or cancellation of this order was under way"** can last for a minute after the backend has crashed. Reload the order, and press again.
+- **"… went after all"** or **"Razorpay already held a refund of …"**: that money has gone, by the store's own doing or from Razorpay's dashboard, and you hadn't read so yet. Press Refund again only if you want to send as much a second time.
+- **"Something stopped this refund halfway"**: as for "Razorpay didn't answer".
+- **"Another refund or cancellation of this order was under way"**, and **"A refund or a cancellation of this order is under way"** when you open an edit or a return, can last for a minute after the backend has crashed. Reload the order, and press again.
+- **"… is on this order already"**: you have written down this UPI transfer before. Each transfer has a UTR of its own.
 - **"This payment was marked as paid"**: the shopper sent you that part by UPI, so you send it back the same way. Then press Refund on that payment with only the transfer's UTR as the note. The shopper gets an email with the UTR.
 - **"This order has an edit, a return or a claim that isn't finished"**: confirm it or cancel it on the order's page, and press Refund or Cancel order again.
 
 `refund_failed` with an `order_id` is one of these:
 
 - **Razorpay refused it, or couldn't be reached.** A refusal is in Razorpay's own words. The order is cancelled, or Razorpay had failed the refund before. Put it right, such as a low balance. The store tries again each hour for 3 days, then once a day until 30 days after the cancellation. To send it now, press Refund on the order's payment for what is left. The cancelled email has told the shopper that the refund hasn't started, and they get another when it has.
-- **Razorpay took it and failed it afterwards.** The store sends it again by itself, and Razorpay's reasons are in its dashboard. The shopper has read that it started, so write to them if it goes on failing.
+- **Razorpay took it and failed it afterwards.** The store sends it again by itself, and Razorpay's reasons are in its dashboard. To send it now, press Refund for its amount. Admin shows nothing new of it, so a second press reads that it went after all. The shopper has read that it started, so write to them if it goes on failing.
 - **It never reached Razorpay**: press Refund again if it is still to go.
 - **A cancelled order's cash is still with the store**: send it by UPI, then press Refund with the UTR as the note. The shopper gets an email with the UTR. If nobody ever paid it, since somebody pressed Capture payment before the parcel, send nothing: have the store take the payment back with `undo-capture.js`, as in "An order that Create shipment refuses" below. The reports then stop.
 - **Part of a cancelled order had been marked as paid**: Admin shows a refund of it, and nobody sent it. If the shopper paid it, send it by UPI, and write to them with the UTR: their cancelled email says that all of it goes back to the account they paid from. You are told of this one once.
