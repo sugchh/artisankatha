@@ -1,10 +1,15 @@
 import { OrderViewResponse } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import {
+  ContainerRegistrationKeys,
+  FulfillmentWorkflowEvents,
+  Modules,
+} from "@medusajs/framework/utils"
 import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideClock } from "../../src/lib/clock"
+import { captureDeliveredCash } from "../../src/lib/cod-capture"
 import { runFollowUpJob } from "../../src/lib/finish-follow-ups"
 import { correctEveryTaxDocument } from "../../src/lib/tax-corrections"
 import { INVOICING_MODULE } from "../../src/modules/invoicing"
@@ -14,7 +19,8 @@ import type LogisticsModuleService from "../../src/modules/logistics/service"
 import { runSetupStore } from "../../src/scripts/setup-store"
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece, type CatalogFixture } from "../helpers/catalog"
-import { eventsHaveRun } from "../helpers/events"
+import { eventsHaveRun, loseEvents } from "../helpers/events"
+import { holdLock } from "../helpers/locks"
 import { operatorOf } from "../helpers/operator"
 import { orderPlacer, shipOrder, type DeliveryPin, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
@@ -381,6 +387,135 @@ medusaIntegrationTestRunner({
             "invoice issued 3097 cod",
           ])
           expect(await pageOf(orderId)).toMatchObject({ total: 3097 })
+        })
+      })
+
+      describe("a payment that Admin records", () => {
+        /** The cash that the courier collected, whose recording the store missed. */
+        const deliveredUnrecorded = async (quantity = 1) => {
+          const orderId = await placedCod(quantity)
+          const { fulfilment } = await shipped(orderId)
+          const found = loseEvents(container, FulfillmentWorkflowEvents.DELIVERY_CREATED)
+          const path = `/admin/orders/${orderId}/fulfillments/${fulfilment}/mark-as-delivered`
+          await operator.pressed(path).finally(found)
+          return { orderId, fulfilment }
+        }
+
+        it("is never a cash order's before its parcel is delivered, by Capture payment or by Mark as paid", async () => {
+          const refusal = {
+            status: 400,
+            data: expect.objectContaining({
+              message: expect.stringMatching(
+                /^Order #\d+ is cash on delivery: the courier collects the cash, and the store records it by itself once the parcel is delivered\. If the shopper wants to pay before that, cancel the order and have them order again online\.$/
+              ),
+            }),
+          }
+          const orderId = await placedCod()
+          const before = await operator.moneyOf(orderId)
+          expect(await (await operator.capturePayment(orderId))()).toMatchObject(refusal)
+          const { awb } = await shipped(orderId)
+          await scanned(awb, "PICKED UP")
+          expect(await (await operator.capturePayment(orderId))()).toMatchObject(refusal)
+          await scanned(awb, "RTO DELIVERED")
+          expect(await (await operator.capturePayment(orderId))()).toMatchObject(refusal)
+          expect(await operator.moneyOf(orderId)).toEqual(before)
+
+          // An edit leaves its new total to mark as paid.
+          const edited = await placedCod()
+          await operator.edited(edited, { quantity: 2 })
+          expect(await (await operator.markAsPaid(edited))()).toMatchObject(refusal)
+          expect(await operator.moneyOf(edited)).toMatchObject({
+            ...{ recorded: [], outstanding: 3097, payments: ["cod_cod 1598 cancelled"] },
+          })
+        })
+
+        it("is a cash order's once its parcel is delivered, when the store couldn't record it, or the rest of it after a return", async () => {
+          const { orderId } = await deliveredUnrecorded()
+          expect((await (await operator.capturePayment(orderId))()).status).toBe(200)
+          expect(await operator.moneyOf(orderId)).toMatchObject({
+            ...{ recorded: ["capture 1598"], outstanding: 0 },
+          })
+
+          const { orderId: inPart } = await deliveredUnrecorded(2)
+          await operator.returned(inPart, { goes: [1], locationId: fixture.warehouse_id })
+          expect((await (await operator.markAsPaid(inPart))()).status).toBe(200)
+          expect(await operator.moneyOf(inPart)).toMatchObject({
+            ...{ recorded: ["capture 1499"], outstanding: 0 },
+          })
+        })
+
+        /**
+         * Runs the two so that both have come to a call of Medusa's before either goes on from it, if
+         * nothing keeps them apart: the first to come waits for the second, for 3 seconds at most.
+         */
+        const atOnce = async <Service extends object>(
+          service: Service,
+          method: "listOrderTransactions" | "createPaymentSession",
+          runs: readonly (() => Promise<unknown>)[]
+        ) => {
+          const calls = service as Record<typeof method, (...asked: unknown[]) => Promise<unknown>>
+          const call = calls[method].bind(service)
+          let come = 0
+          let both: () => void = () => {}
+          const met = new Promise<void>((resolve) => (both = resolve))
+          const spy = jest.spyOn(calls, method).mockImplementation(async (...asked) => {
+            // What it reads, it has read before the other goes on.
+            const answer = method === "listOrderTransactions" ? await call(...asked) : undefined
+            come += 1
+            if (come === runs.length) both()
+            await Promise.race([met, new Promise((resolve) => setTimeout(resolve, 3_000))])
+            return answer ?? call(...asked)
+          })
+          try {
+            await Promise.allSettled(runs.map((run) => run()))
+          } finally {
+            spy.mockRestore()
+          }
+        }
+
+        it("is recorded once when Capture payment is pressed as the delivery records the cash, or twice at once", async () => {
+          const { orderId, fulfilment } = await deliveredUnrecorded()
+          const orders = container.resolve(Modules.ORDER)
+          await atOnce(orders, "listOrderTransactions", [
+            () => captureDeliveredCash(container, fulfilment),
+            await operator.capturePayment(orderId),
+          ])
+          const { orderId: twice } = await deliveredUnrecorded()
+          const capture = await operator.capturePayment(twice)
+          await atOnce(orders, "listOrderTransactions", [capture, capture])
+          for (const id of [orderId, twice]) {
+            expect(await operator.moneyOf(id)).toMatchObject({
+              ...{ recorded: ["capture 1598"], outstanding: 0 },
+            })
+          }
+        })
+
+        it("is made and recorded once when Mark as paid is pressed twice at once", async () => {
+          const orderId = await placedPrepaid()
+          await operator.edited(orderId, { quantity: 2 })
+          const markAsPaid = await operator.markAsPaid(orderId)
+          const payments = container.resolve(Modules.PAYMENT)
+          await atOnce(payments, "createPaymentSession", [markAsPaid, markAsPaid])
+          expect(await operator.moneyOf(orderId)).toMatchObject({
+            recorded: ["capture 1598", "capture 1499"],
+            outstanding: 0,
+            payments: ["razorpay_razorpay 1598 captured", "system_default 1499 captured"],
+          })
+        })
+
+        it("is refused in words while another run has the order's payment in hand, and recorded by the next press", async () => {
+          const { orderId } = await deliveredUnrecorded()
+          const capture = await operator.capturePayment(orderId)
+          const release = await holdLock(container, `cod-capture:${orderId}`)
+          expect(await capture().finally(release)).toMatchObject({
+            status: 400,
+            data: {
+              message:
+                "The store is recording a payment of this order right now. Reload the page in a minute, and press again only if it still shows an outstanding amount.",
+            },
+          })
+          expect((await operator.moneyOf(orderId)).recorded).toEqual([])
+          expect((await capture()).status).toBe(200)
         })
       })
 
