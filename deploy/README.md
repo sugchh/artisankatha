@@ -155,13 +155,15 @@ SQL
 
 **2. Type `restore`, and wait 15 minutes.** The shop opens with ordering paused, as Admin's Settings, Store shows. If it doesn't, pause it there at once. The store finishes by itself what was under way at that moment: it makes the order of a payment that nobody had confirmed, and may send an email a second time.
 
-**3. Ask what the store had before**, when it opens. It waits as `artisankatha_before`. This lists every order that was placed, changed, sent or cancelled since the moment. Keep the list for the steps below:
+**3. Ask what the store had before**, when it opens. It waits as `artisankatha_before`. This lists every order that was placed, changed, sent or cancelled since the moment. Keep the list for the steps below. An edit or a return that you see only here has to be made again in Admin, before its refund:
 
 ```sh
 docker compose exec -T postgres psql -U artisankatha -X -d artisankatha_before -v since='2026-12-23 02:30 Asia/Kolkata' <<'SQL'
 select 'AK-' || o.display_id as number, to_char(o.created_at at time zone 'Asia/Kolkata', 'DD Mon HH24:MI') as placed,
-       to_char(o.canceled_at at time zone 'Asia/Kolkata', 'DD Mon HH24:MI') as cancelled, a.provider as paid, a.amount_paise / 100.0 as rupees,
+       to_char(o.canceled_at at time zone 'Asia/Kolkata', 'DD Mon HH24:MI') as cancelled, a.provider as paid, round(a.amount_paise / 100.0, 2) as rupees,
        (select string_agg(concat_ws(' ', s.sr_order_ref, s.awb, s.stage, s.last_status_label), ', ' order by s.created_at) from shipment s where s.order_id = o.id and s.deleted_at is null) as parcel,
+       (select string_agg(concat_ws(' ', round(r.amount, 2), r.note), ', ' order by r.created_at) from refund r join payment p on p.id = r.payment_id join order_payment_collection c on c.payment_collection_id = p.payment_collection_id where c.order_id = o.id and r.deleted_at is null) as refunds,
+       (select string_agg(concat_ws(' ', r.status, to_char(r.received_at at time zone 'Asia/Kolkata', 'DD Mon')), ', ') from "return" r where r.order_id = o.id and r.deleted_at is null) as returns,
        (select string_agg(number, ', ' order by seq) from tax_document d where d.order_id = o.id and d.deleted_at is null) as documents,
        (select string_agg(i.quantity || ' × ' || l.title, ', ') from order_item i join order_line_item l on l.id = i.item_id where i.order_id = o.id and i.version = o.version and i.deleted_at is null) as pieces
   from "order" o left join payment_attempt a on a.id = o.metadata->>'attempt_id'
@@ -196,7 +198,7 @@ Go through what it lists, and run it once more at the end. Razorpay's dashboard 
 - **Admin says that a parcel is on its way, and Shiprocket that it was delivered**: press Mark as delivered.
 - **It is cancelled there, and Admin still has the order**: go by step 3's list, or ask the shopper.
 
-**6. Look after the cash orders.** Razorpay knows nothing of them. Cancel those that step 3 lists as cancelled. Without that list, call the shopper of every cash order again before you pack it, also one that Admin shows as confirmed. A cash order that is gone altogether is on step 3's list and in your new-order alerts: write to its shopper.
+**6. Look after the cash orders.** Razorpay knows nothing of them. Cancel those that step 3 lists as cancelled. A refund that you sent by UPI since is on its list with the UTR: press Refund again with that UTR as the note, and send nothing. Without that list, call the shopper of every cash order again before you pack it, also one that Admin shows as confirmed. A cash order that is gone altogether is on step 3's list and in your new-order alerts: write to its shopper.
 
 **7. Take the pieces that were sold since out of stock.** They read as available again. In Admin's Inventory, lower each one that step 3 lists on an order which Admin doesn't have, or that you find in Shiprocket or your alerts. Look also at what you had changed yourself: pieces, prices, photographs, Admin's users. A shopper who registered since has no account, and registers again.
 
