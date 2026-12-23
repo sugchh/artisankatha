@@ -10,9 +10,10 @@
 // it. The store's own routes (the catalogue, an order's view, a page of orders) answer shapes of
 // their own and are not listed. The account's contact and its saved addresses, each with its
 // landmark and whether it is the default, are one read of the customer route, which the account's
-// pages, the checkout and the header share. A bag reads its lines and its sum; the checkout reads
-// whose bag it is, where it goes with the landmark in the address's metadata, its total once
-// delivery is added, and the payment session it opens. A kind of piece's page reads its category's
+// pages, the checkout and the header share. A bag reads its lines and its sum, and its total with the
+// delivery that it counts (ADR 0173); the checkout reads whose bag it is, where it goes with the
+// landmark in the address's metadata, its total once delivery is added, and the payment session it
+// opens. A kind of piece's page reads its category's
 // name and description through Medusa's category list, and every price is in the store's one
 // region, found on the region list.
 export const STORE_FIELDS = {
@@ -47,6 +48,8 @@ export const STORE_FIELDS = {
     "items.quantity",
     "items.unit_price",
     "items.total",
+    "shipping_methods.shipping_option_id",
+    "shipping_methods.amount",
     "customer.id",
     "shipping_address.first_name",
     "shipping_address.last_name",
