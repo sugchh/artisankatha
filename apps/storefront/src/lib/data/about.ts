@@ -28,8 +28,12 @@ export async function readAbout(): Promise<AboutContent> {
   "use cache"
   cacheTag(CACHE_TAGS.about)
   const saved = env().phase === "build" ? null : await readSaved()
-  cacheLife(saved ? "max" : "minutes")
-  return saved ?? { words: ABOUT_RELEASE_WORDS, photographs: [] }
+  if (saved) {
+    cacheLife("max")
+    return saved
+  }
+  cacheLife("minutes")
+  return { words: ABOUT_RELEASE_WORDS, photographs: [] }
 }
 
 /** The live saved version, or null when there is none or the read fails. */
