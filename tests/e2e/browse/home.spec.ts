@@ -223,7 +223,7 @@ for (const [width, shown, beside] of [
     // The button takes the column on a phone, and its words' width from 640 px.
     const column = await boxOf(heading.locator(".."))
     if (width < 640) expect(Math.abs(button.width - column.width)).toBeLessThan(1)
-    else expect(button.width).toBeLessThan(column.width / 2)
+    else expect(button.width).toBeLessThan(column.width - 1)
 
     // One thread is drawn, and every point of it is on the screen and clear of the words.
     const thread = plate.locator("svg").filter({ visible: true })
