@@ -6,5 +6,21 @@
     "reason": "A bypass of SAFE_FOR_TEMPLATES when the cleaned HTML is parsed again. Admin's announcements call DOMPurify with the html profile only, never SAFE_FOR_TEMPLATES, in the operator's browser, and no storefront page loads it. The fix is 3.5.0, but @medusajs/cloud pins 3.4.17 in 2.23.1 and in 2.23.2.",
     "owner": "sugchh",
     "ends": "2027-01-15"
+  },
+  {
+    "advisory": "GHSA-42h4-gpjh-8xhf",
+    "package": "domutils 3.2.2",
+    "path": "react-email 6.11.20 > @react-email/render 2.3.2 > html-to-text 10.0.1 > htmlparser2 10.1.0, which writes the plain-text half of the store's own emails",
+    "reason": "removeSubsets() can use a lot of CPU on a very large or deeply nested document. Nothing in that chain calls it: html-to-text takes parseDocument() alone from htmlparser2, and what it reads is an email of the store's own. The fix is 4.1.0, but the newest html-to-text, 10.0.1, still asks for htmlparser2 10, which asks for domutils 3.",
+    "owner": "sugchh",
+    "ends": "2027-01-22"
+  },
+  {
+    "advisory": "GHSA-67qx-9g9r-35qr",
+    "package": "domutils 3.2.2",
+    "path": "react-email 6.11.20 > @react-email/render 2.3.2 > html-to-text 10.0.1 > htmlparser2 10.1.0, which writes the plain-text half of the store's own emails",
+    "reason": "getFeed() multiplies the media objects of nested feed items. htmlparser2 calls it in parseFeed() alone, which nothing in that chain calls: html-to-text takes parseDocument() alone. The fix is 4.1.0, but the newest html-to-text, 10.0.1, still asks for htmlparser2 10, which asks for domutils 3.",
+    "owner": "sugchh",
+    "ends": "2027-01-22"
   }
 ]
