@@ -14,7 +14,11 @@ export const LIMITS_LOOK_BACK_MS = DAY_MINUTES * 60_000
 
 /** The columns of an attempt the limits read. */
 export type LimitSource = AllowanceSource &
-  Readonly<{ last_error: string | null; refund_taken_at: Date | string | null }>
+  Readonly<{
+    last_error: string | null
+    refund_taken_at: Date | string | null
+    created_at: Date | string
+  }>
 
 /** Paying online closed to an account: why, and when it opens again. */
 export type ClosedUntil = Readonly<{ reason: OnlineClosedReason; opens_at: Date }>
@@ -38,15 +42,18 @@ function sentBackAt(attempts: readonly LimitSource[]): number[] {
 
 /**
  * When each hold started that nobody paid for in its ten minutes. One whose payment came later and went
- * back, since another bag held the piece by then, stays what it was when it ran out. Without that, two
- * bags with the same piece could take turns, and each payment that went back would free a hold.
+ * back, for whatever reason, stays what it was when it ran out (`ranOutUnpaid`). Without that, each such
+ * payment would free a hold: two bags with the same piece could take turns, and never meet the six. Its
+ * own start is the row's, since taking its pieces again moves the deadline.
  */
 function holdsOfTheDay(attempts: readonly LimitSource[]): number[] {
   const lost = attempts.filter(
-    ({ status, last_error }) =>
-      REFUND_ATTEMPT_STATUSES.includes(status) && last_error === "temporarily_reserved"
+    ({ status, end_reason }) => REFUND_ATTEMPT_STATUSES.includes(status) && end_reason === "lapsed"
   )
-  return [...unpaidHoldStarts(attempts), ...lost.map(holdStart)]
+  const starts = lost.map((one) =>
+    one.late ? Math.min(holdStart(one), new Date(one.created_at).getTime()) : holdStart(one)
+  )
+  return [...unpaidHoldStarts(attempts), ...starts]
 }
 
 /**

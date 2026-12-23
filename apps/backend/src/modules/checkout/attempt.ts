@@ -96,6 +96,22 @@ export function settleableAt(
   return attemptMaySettle(attempt) && !pastSettleWindow(attempt, now)
 }
 
+/**
+ * Whether an attempt's hold ran out before the store had a payment for it. A payment that comes after
+ * that and goes back leaves the hold what it was, one that nobody paid for (ADR 0174). An attempt that is
+ * settling was paid while it held. One whose pieces were taken again kept which of the two it is.
+ *
+ * It goes by what the store saw. Razorpay says when a payment was begun and not when the bank gave the
+ * money, so one that was begun in time can still have come late.
+ */
+export function ranOutUnpaid(
+  attempt: Pick<PaymentAttemptRow, "status" | "late" | "end_reason" | "expires_at">,
+  now: Date
+): boolean {
+  if (attempt.late) return attempt.end_reason === "lapsed"
+  return attempt.status !== "settling" && new Date(attempt.expires_at).getTime() <= now.getTime()
+}
+
 /** The one receipt a refund of the attempt ever carries, which keeps it to one refund at Razorpay. */
 export function refundReceiptOf(attemptId: string): string {
   return `late_${attemptId}`
@@ -165,6 +181,8 @@ export type SettlePlan =
       reason: UnhonouredReason
       /** The Razorpay payment its refund will give back. */
       payment_id: string | null
+      /** Whether the hold ran out before the payment came (`ranOutUnpaid`). */
+      lapsed?: boolean
     }>
   | Readonly<{
       /** Somebody gave the payment back before it became an order, such as Medusa after a failed making. */
@@ -174,6 +192,7 @@ export type SettlePlan =
       reason: UnhonouredReason
       payment_id: string
       refund: GatewayRefund
+      lapsed?: boolean
     }>
   | Readonly<{
       outcome: "complete"
@@ -181,6 +200,7 @@ export type SettlePlan =
       provider: PaymentProvider
       cart: AttemptCart
       late: boolean
+      lapsed?: boolean
       payment_id: string | null
       /** Whether Razorpay only authorized the payment, so that the store captures it first. */
       authorized?: boolean
@@ -242,6 +262,7 @@ export function settleOutcome(
 ): SettleOutcome {
   const id = plan.attempt_id
   const unchanged: SettleOutcome = { columns: null, refusal: null, refund: false }
+  const ran_out = "lapsed" in plan && plan.lapsed && { end_reason: "lapsed" as const }
   const converted = (order_id: string, payment_id?: string, last = false): SettleOutcome => ({
     columns:
       taken.ok || last
@@ -264,6 +285,7 @@ export function settleOutcome(
     columns: {
       id,
       status: "refund_pending",
+      ...ran_out,
       last_error: reason,
       razorpay_payment_id: payment_id,
       refund_receipt: refundReceiptOf(id),
@@ -282,6 +304,7 @@ export function settleOutcome(
           columns: {
             id,
             status: "refund_pending",
+            ...ran_out,
             last_error: reason,
             razorpay_payment_id: payment_id,
             refund_receipt: refundReceiptOf(id),

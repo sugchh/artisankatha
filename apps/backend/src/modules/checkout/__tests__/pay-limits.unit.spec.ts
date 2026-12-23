@@ -13,6 +13,7 @@ const unpaid = (hours: number, overrides: Partial<LimitSource> = {}): LimitSourc
   late: false,
   last_error: null,
   refund_taken_at: null,
+  created_at: ago(hours),
   // A hold's deadline is ten minutes after its start.
   expires_at: new Date(ago(hours).getTime() + 10 * 60_000),
   ...overrides,
@@ -48,10 +49,13 @@ describe("onlineClosed", () => {
   it("counts no hold that was paid for, given up or paid for late", () => {
     const five = six.slice(1)
     for (const status of ["settling", "converted", "refunded"] as const) {
-      expect(onlineClosed([...five, unpaid(3, { status })], now)).toBeNull()
+      expect(onlineClosed([...five, unpaid(3, { status, end_reason: null })], now)).toBeNull()
+    }
+    // A late payment that is becoming its order, or became it, frees the hold.
+    for (const status of ["active", "settling", "converted"] as const) {
+      expect(onlineClosed([...five, unpaid(3, { status, late: true })], now)).toBeNull()
     }
     expect(onlineClosed([...five, unpaid(3, { end_reason: "abandoned" })], now)).toBeNull()
-    expect(onlineClosed([...five, unpaid(3, { status: "active", late: true })], now)).toBeNull()
   })
 
   it("closes at the third payment that went back for a changed bag, until the first is a day old", () => {
@@ -80,31 +84,48 @@ describe("onlineClosed", () => {
     }
   })
 
-  it("keeps a hold among the six when its payment came later and went back, since another bag held the piece", () => {
-    const heldElsewhere = (hours: number, status: LimitSource["status"] = "refunded") =>
+  it("keeps a hold among the six that ran out before its payment came, whatever that went back for", () => {
+    const paidTooLate = (hours: number, overrides: Partial<LimitSource> = {}) =>
       unpaid(hours, {
-        status,
-        last_error: "temporarily_reserved",
+        ...{ status: "refunded", end_reason: "lapsed", last_error: "temporarily_reserved" },
         refund_taken_at: ago(hours - 0.2),
+        ...overrides,
       })
-    const lost = [20, 16, 12].map((hours) => heldElsewhere(hours))
+    const lost = [
+      paidTooLate(20),
+      paidTooLate(16, { last_error: "insufficient_inventory", status: "refund_failed" }),
+      paidTooLate(12, { last_error: "order_not_made", status: "refund_pending" }),
+    ]
 
     expect(onlineClosed([...lost, ...six.slice(3)], now)).toEqual({
       reason: "unpaid_limit",
       opens_at: new Date(ago(20).getTime() + 86_400_000),
     })
-    for (const status of ["refund_pending", "refund_failed"] as const) {
-      expect(onlineClosed([heldElsewhere(20, status), ...six.slice(1)], now)).not.toBeNull()
-    }
     // Never as a payment that went back, of which there are three at the most.
+    const online = { provider: "razorpay", cash_orders: 0 } as const
     expect(onlineClosed(lost, now)).toBeNull()
-    expect(limitsReached({ provider: "razorpay", cash_orders: 0, attempts: lost }, now)).toEqual([])
-    expect(
-      limitsReached(
-        { provider: "razorpay", cash_orders: 0, attempts: [...lost, ...six.slice(4)] },
-        now
-      )
-    ).toEqual(["unpaid_holds"])
+    expect(limitsReached({ ...online, attempts: lost }, now)).toEqual([])
+    expect(limitsReached({ ...online, attempts: [...lost, ...six.slice(4)] }, now)).toEqual([
+      "unpaid_holds",
+    ])
+    // For a changed bag it is both.
+    const changed = paidTooLate(20, { last_error: "attempt_superseded" })
+    expect(onlineClosed([changed, ...six.slice(1)], now)).not.toBeNull()
+    expect(onlineClosed([changed, ...three.slice(1)], now)).not.toBeNull()
+    // The same payments, made while their holds ran.
+    const inTime = lost.map((one) => ({ ...one, end_reason: null }))
+    expect(onlineClosed([...inTime, ...six.slice(3)], now)).toBeNull()
+  })
+
+  it("counts such a hold from its own start, though its pieces were taken again as the payment came", () => {
+    const retaken = unpaid(1, {
+      ...{ status: "refunded", late: true, last_error: "order_not_made" },
+      created_at: ago(20),
+    })
+    expect(onlineClosed([retaken, ...six.slice(1)], now)).toEqual({
+      reason: "unpaid_limit",
+      opens_at: new Date(ago(20).getTime() + 86_400_000),
+    })
   })
 
   it("gives a day eight holds that make no order, and no more: six unpaid, beside two whose payment went back", () => {

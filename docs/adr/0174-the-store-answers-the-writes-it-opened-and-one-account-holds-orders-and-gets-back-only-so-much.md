@@ -41,7 +41,7 @@ How they are counted:
 - The number that was counted is the number the order gets. The start and the order are two steps, and the bag's address can be written between them. So the content hash of a cash order holds its mobile number (ADR 0137), and one that changed meanwhile makes no order. A payment online holds none, so correcting a typo in the number never sends one back.
 - At a new press alone, before anything is held, charged or asked of Razorpay. A payment that is made, or whose window is open, is settled as always, and a second press on the same bag answers the hold it has.
 - A payment that went back counts only when the bag wasn't what was paid for any more. One that the store caused never does: a piece that was gone, or an order that couldn't be made. An unpaid hold counts whether it ran out or a changed bag replaced it, as the hour's do.
-- A hold that ran out stays one of the six when its payment comes later and goes back, since another bag was paying for the piece by then. It was unpaid when its ten minutes were over, and the shopper's count doesn't go up. When somebody had bought the piece by then, it isn't counted.
+- A hold that ran out unpaid stays one of the six when its payment comes later and goes back, whatever for: another bag was paying for the piece by then, somebody had bought it, or no order could be made. It was unpaid when its ten minutes were over, and the shopper's count doesn't go up. A late payment that becomes an order frees its hold, and one that came in time and went back for the store's own fault never counted. The attempt keeps which it was (`end_reason` stays `lapsed`), by what the store had seen when the hold ran out: Razorpay says when a payment was begun, not when the bank gave the money.
 - A cash order is on its way until it is delivered, came back to the warehouse or is cancelled.
 
 **What a shopper reads** comes before the press where the page can know it. The bag says over its lines that an online order has up to 10 pieces, and how many to take out. The checkout turns the card of paying online off and says why, and from when it opens again (`GET /store/customers/me/online-payment`). Cash on delivery's card does the same through the delivery check, where its other reasons are. With neither open there is nothing to press: the words that say when paying online opens again stand in place of the ways to pay, and no sentence sends the shopper to pay online meanwhile. Until the PIN code says whether cash is offered, the button is off. The mobile number is known only at the press. No sentence says that the shopper did anything wrong, since most who meet one did nothing wrong.
@@ -54,20 +54,20 @@ How they are counted:
 
 A payment that can't become its order goes back at Razorpay's `optimum` speed (ADR 0138): at once where the shopper's bank can, and in 5 to 7 working days where it can't. Razorpay keeps the fee of the payment either way, and asks a second one for an instant refund, together about 2.4% of the bag at its prices of December 2026.
 
-The normal speed would save the second fee and cost the shopper up to a week without the money. They pressed Pay, paid, and have no order. They may want to pay for the same pieces again now, and may not have the sum twice. So the speed stays. What it can cost the store has an end: eight payments of an account in a day at the most ("How many can go back" below).
+The normal speed would save the second fee and cost the shopper up to a week without the money. They pressed Pay, paid, and have no order. They may want to pay for the same pieces again now, and may not have the sum twice. So the speed stays. What it can cost the store has an end: eight payments for a day's holds of one account ("How many can go back" below).
 
 ## How many can go back in a day
 
-Three, for a shopper who pays, changes the bag and pays again: the fourth press is refused. Eight at the most.
+Three, for a shopper who pays, changes the bag and pays again: the fourth press is refused. Of the holds that one account takes in 24 hours, eight at the most can end in a payment that goes back.
 
-The count is taken at a press, and a payment is never refused once it is made. Razorpay's order can be paid after our ten minutes, and it can't be closed. So a hold of this morning can be paid tonight. An account can have six unpaid holds, and two more once two payments went back, before the third closes paying online. Each of those eight can still be paid, and go back.
+The count is taken at a press, and a payment is never refused once it is made. Razorpay's order can be paid after our ten minutes, for as long as three days, and it can't be closed. So each of the six unpaid holds can still be paid later. Two more fit beside them, whose payments came in time and went back since the bag had changed: the third of those closes paying online.
 
-A lower number would need one of two things. The store could refuse a payment whose money it holds, which it never does. Or it could count a payment that went back among the six holds too, which makes six of the eight: a shopper whose bank said no five times, and who once changed the bag after paying, would then be refused a press earlier. The owner's six are for that shopper, so it stays at eight.
+A lower number would need one of two things. The store could refuse a payment whose money it holds, which it never does. Or it could count the payments that came in time among the six too, which makes six of the eight: a shopper whose bank said no five times, and who once changed the bag after paying, would then be refused a press earlier. The owner's six are for that shopper, so it stays at eight.
 
 ## What a case showed
 
 - `doors.spec.ts` reads Medusa's own route files, asks each write as a stranger and as an account, and holds the open ones to its list. A payment under way survives what others send. Both failed first. An open path with a word where an id stands answers as nothing, and a collection with no cart answers nobody.
-- `pay-limits.spec.ts` has each limit on the booted backend: the press past it, the way to pay that stays open, the day that passes, the parcel that arrives, one account that presses four times at once, two that press for one number at once, two bags that take turns at one piece, and what the operator hears. A payment that is under way makes its order at a full limit. Each of these goes red on a copy with its rule taken out.
+- `pay-limits.spec.ts` has each limit on the booted backend: the press past it, the way to pay that stays open, the day that passes, the parcel that arrives, one account that presses four times at once, two that press for one number at once, two bags that take turns at one piece, a payment that comes late and makes no order beside one that came in time, and what the operator hears. A payment that is under way makes its order at a full limit. Each of these goes red on a copy with its rule taken out.
 
 ## Considered options
 

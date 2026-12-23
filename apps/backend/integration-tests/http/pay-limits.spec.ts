@@ -60,7 +60,7 @@ const newPhone = () => `+919${randomInt(100_000_000, 999_999_999)}`
 
 medusaIntegrationTestRunner({
   moduleName: "pay-limits",
-  testSuite: ({ api, getContainer }) => {
+  testSuite: ({ api, getContainer, dbConnection }) => {
     describe("the limits on one account", () => {
       let container: MedusaContainer
       let checkout: CheckoutModuleService
@@ -308,6 +308,35 @@ medusaIntegrationTestRunner({
           expect(answers).toEqual([back, back, back, back, back, "unpaid_limit"])
           expect((await onlinePaymentOf(headers))!.reason).toBe("unpaid_limit")
           expect(await kindsTold(headers)).toEqual(["unpaid_holds"])
+        })
+
+        it("keep one whose payment came later and made no order through the store's fault, and never one paid in time", async () => {
+          /** A payment whose order can't be made: the database goes away meanwhile, and Medusa gives it back. */
+          const paidForNothing = async (headers: Headers, minutes: number) => {
+            const { attempt_id, razorpay: handoff } = await pressed(await bag(headers), headers)
+            // The database stamps the row by its own clock.
+            await dbConnection.raw(`update payment_attempt set created_at = ? where id = ?`, [
+              ...[new Date(Date.now() + offset), attempt_id],
+            ])
+            advance(minutes * MINUTE)
+            razorpay.pay({ order_id: handoff.order_id })
+            const write = jest
+              .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
+              .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
+            const { status, refund_reason } = await confirmed(attempt_id, headers)
+            write.mockRestore()
+            expect({ status, refund_reason }).toEqual({
+              ...{ status: "refund_pending", refund_reason: "order_not_made" },
+            })
+          }
+          const [late, inTime] = [await newAccount(), await newAccount()]
+          await leaveUnpaid(5, late)
+          await paidForNothing(late, 11)
+          await leaveUnpaid(5, inTime)
+          await paidForNothing(inTime, 0)
+
+          expect((await press(await bag(late), late)).data.code).toBe("unpaid_limit")
+          expect((await press(await bag(inTime), inTime)).status).toBe(200)
         })
 
         it("don't close the checkout to the hold that runs, though it is the sixth", async () => {

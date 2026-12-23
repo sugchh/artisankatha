@@ -3,6 +3,7 @@ import type { ErrorCode } from "@artisankatha/shared"
 import {
   ORDER_NOT_MADE,
   attemptAnswer,
+  ranOutUnpaid,
   refundReasonOf,
   settleOutcome,
   settleWindowEnd,
@@ -114,6 +115,35 @@ describe("settle's outcome", () => {
       refusal: "attempt_expired",
       refund: true,
     })
+  })
+
+  // ADR 0174: such a hold stays one of the day's six.
+  it("keeps that the hold ran out before the payment came, with every way that one goes back", () => {
+    const refund = { refund_id: "rfnd_01", status: "pending", utr_or_arn: null } as const
+    const taken: ReacquireResult = { ok: false, reason: "temporarily_reserved" }
+    const gone: CompletionResult = { ok: false, unhonoured: true, code: "insufficient_inventory" }
+    const undone = {
+      ...failed("Connection terminated unexpectedly"),
+      given_back: refund,
+    } as CompletionResult
+    const base = { attempt_id: "pa_01", provider: "razorpay", payment_id: "pay_01" } as const
+    const outcomes = (lapsed: boolean) => {
+      const late = { ...plan("razorpay", true), lapsed } as SettlePlan
+      const reason = "attempt_superseded" as const
+      return [
+        settleOutcome({ ...base, outcome: "unhonoured", reason, lapsed }, undefined, undefined, AT),
+        settleOutcome(
+          { ...base, outcome: "given_back", reason, refund, lapsed },
+          ...([undefined, undefined, AT] as const)
+        ),
+        settleOutcome(late, taken, undefined, AT),
+        settleOutcome(late, { ok: true, promise: null }, gone, AT),
+        settleOutcome(late, { ok: true, promise: null }, undone, AT),
+      ].map(({ columns }) => [columns?.status, columns?.end_reason])
+    }
+
+    for (const row of outcomes(true)) expect(row).toEqual(["refund_pending", "lapsed"])
+    for (const row of outcomes(false)) expect(row).toEqual(["refund_pending", undefined])
   })
 
   it("records any other failure of a payment online and leaves it settling, and gives a cash attempt up with its code", () => {
@@ -232,6 +262,29 @@ describe("settle's outcome for money that moved without it", () => {
       refusal: null,
       refund: false,
     })
+  })
+})
+
+// ADR 0174.
+describe("whether a hold ran out before its payment came", () => {
+  const passed = new Date(AT.getTime() - 60_000)
+  const row = { status: "active", late: false, end_reason: null, expires_at: passed } as const
+
+  it("is so once its deadline passed with no payment that the store had taken up", () => {
+    expect(ranOutUnpaid(row, AT)).toBe(true)
+    expect(ranOutUnpaid({ ...row, status: "expired", end_reason: "lapsed" }, AT)).toBe(true)
+    expect(ranOutUnpaid({ ...row, status: "expired", end_reason: "superseded" }, AT)).toBe(true)
+    expect(ranOutUnpaid({ ...row, expires_at: new Date(AT.getTime() + 1) }, AT)).toBe(false)
+  })
+
+  it("isn't so of a payment that came in time, whose order the store failed to make until then", () => {
+    expect(ranOutUnpaid({ ...row, status: "settling" }, AT)).toBe(false)
+  })
+
+  it("stays as it was once the pieces were taken again for the payment", () => {
+    const retaken = { ...row, status: "settling", late: true } as const
+    expect(ranOutUnpaid({ ...retaken, end_reason: "lapsed" }, AT)).toBe(true)
+    expect(ranOutUnpaid(retaken, AT)).toBe(false)
   })
 })
 

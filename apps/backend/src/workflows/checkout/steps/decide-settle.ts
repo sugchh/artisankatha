@@ -10,6 +10,7 @@ import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import {
   ORDER_NOT_MADE,
   PAYMENT_UNMATCHED,
+  ranOutUnpaid,
   settleableAt,
   type PaymentAttemptRow,
   type SettlePlan,
@@ -144,10 +145,12 @@ async function decideOnline(
   tell(container, attempt, money, paid.id)
   const cart = await readAttemptCart(query, attempt.cart_id)
   const reason = await whyNotHonoured(query, facts, cart)
-  if (reason) return { ...base, outcome: "unhonoured", reason, payment_id: paid.id }
+  const lapsed = ranOutUnpaid(attempt, facts.at)
+  if (reason) return { ...base, outcome: "unhonoured", reason, payment_id: paid.id, lapsed }
   return {
     ...base,
     outcome: "complete",
+    lapsed,
     cart,
     late: isLate(facts),
     payment_id: paid.id,
@@ -209,8 +212,10 @@ async function decideUnpaid(
     reportFailure(logger, "settle_failed", { attempt_id: attempt.id }, why)
     const cart = await readAttemptCart(query, attempt.cart_id)
     const reason = movedOn(facts, cart) ? await whyMovedOn(query, facts, cart) : ORDER_NOT_MADE
+    const lapsed = ranOutUnpaid(attempt, facts.at)
     const { id: attempt_id, provider } = attempt
-    return { attempt_id, provider, outcome: "given_back", reason, payment_id: returned, refund }
+    const base = { attempt_id, provider, lapsed }
+    return { ...base, outcome: "given_back", reason, payment_id: returned, refund }
   }
   if (money.unmatched.length === 0) return as(attempt, "unpaid")
   // Told once while the attempt is open, and again when it closes, since nobody comes back then.
