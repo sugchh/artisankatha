@@ -25,6 +25,7 @@ import {
   readOrderInvoices,
   type EarlierCreditNote,
   type OrderInvoice,
+  type PrintableInvoice,
   type TaxDocumentRow,
 } from "../modules/invoicing/document"
 import { orderTaxLock } from "../modules/invoicing/numbering"
@@ -374,7 +375,6 @@ function taxesOf(
       created_at: new Date(refund.created_at),
     }))
     .sort((a, b) => a.created_at.getTime() - b.created_at.getTime())
-  const printed = invoice ? readable(() => printableInvoice(invoice)) : null
   // What was paid after the invoice is told apart: it left none of that out.
   const issuedAt = new Date(invoice?.issued_at ?? 0)
   const isLater = (at: Date | string | undefined) => at !== undefined && new Date(at) > issuedAt
@@ -384,6 +384,11 @@ function taxesOf(
         captures: present(captures).filter(({ created_at }) => isLater(created_at) === later),
       }))
     )
+  const creditable = (printed: PrintableInvoice) =>
+    refundsToCredit(refunds, {
+      ...{ captured: paid(false), later: paid(true), invoiced: printed.totals.total_paise },
+      back: ({ created_at }) => invoicedOfReturned(printed, received, created_at),
+    })
   const standing = present(order.fulfillments).some(({ canceled_at }) => !canceled_at)
   return {
     order_id: order.id,
@@ -399,13 +404,7 @@ function taxesOf(
     invoice: invoice ? { status: invoice.status, issued_at: issuedAt } : null,
     captured: payments.some((payment) => present(payment.captures).length > 0),
     // With an invoice that can't be read, each refund is asked for, and the note's own step says why.
-    refunds: printed
-      ? refundsToCredit(refunds, {
-          ...{ captured: paid(false), later: paid(true) },
-          invoiced: printed.totals.total_paise,
-          back: ({ created_at }) => invoicedOfReturned(printed, received, created_at),
-        })
-      : refunds,
+    refunds: (invoice && readable(() => creditable(printableInvoice(invoice)))) ?? refunds,
     returns: received,
     answered: notes.flatMap((note) => (note.refund_ref ? [note.refund_ref] : [])),
     pieces_credited: readable(() => piecesOf(notes.map(earlierCreditNote))),
