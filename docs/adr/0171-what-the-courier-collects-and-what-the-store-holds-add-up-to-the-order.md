@@ -110,6 +110,7 @@ Pressed in the same second, both went through. Medusa cancels an order that has 
 ## Consequences
 
 - Two old cases captured cash through Admin before any delivery, to have something to refund: `cash-order.spec.ts`, "records the operator's UPI transfer by its UTR alone, and refuses any other note", and `order-view.spec.ts`, "keeps the total at what was charged, and names each refund with its day". They now record it as the store does at a delivery. What they are about is as it was.
+- Two cases of `shipping.unit.spec.ts` that this record had brought, on what tells a lost booking from another's order, now ask for its buyer too: "is that order when its way to pay, its total with the delivery and its PIN code are this one's", and "is not when one of the three is another's, by a paisa or by a digit, or isn't said". A third, "says what is known of another's order, and the reference this one is booked under next", has a cancelled one too.
 - A cash order can't be paid before its parcel. Medusa's own Edit order still changes an order whose parcel is on its way: the courier goes on collecting what it was booked for, the order's page says that amount, and the operator is told.
 - A refund made before the edit that it was for comes off the order twice in Medusa's sums, so Create shipment refuses the order. The guide says to edit first.
 - An order paid online with something still owed shows what was paid as its total, and the rest as a discount, until it is paid. It isn't shipped meanwhile.
