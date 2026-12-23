@@ -1,6 +1,7 @@
 // npm test: the Razorpay fake's calls that the store's own code adds to the old store's (ADR 0118).
-// The store reads Razorpay's order before it takes a payment. Runs under node:test, with no
-// dependency.
+// The store reads Razorpay's order before it takes a payment. Then what it says of a refund, held to
+// what the real Razorpay answered in test mode on 23 December 2026 (ADR 0170). Runs under node:test,
+// with no dependency.
 import assert from "node:assert/strict"
 import { createServer } from "node:http"
 import { after, before, test } from "node:test"
@@ -46,4 +47,82 @@ test("refuses to read an order it never made, as Razorpay does", async () => {
   const response = await read("order_NeverMade")
   assert.equal(response.status, 400)
   assert.equal((await response.json()).error.description, "The id provided does not exist")
+})
+
+/** A payment of ₹1,598 that the shopper made, and the calls for its refunds. */
+async function paid(scenario = "paid") {
+  const order = { amount: 159_800, currency: "INR", receipt: "pa_refunds" }
+  const { id } = await (await post("/orders", order, { authorization: KEY })).json()
+  const { payments } = await (await post(`/_fake/orders/${id}/pay`, { scenario })).json()
+  const path = `/payments/${payments[0].id}`
+  const headers = { authorization: KEY }
+  return {
+    mode: (mode) => post(`/_fake/orders/${id}/refunds`, { mode }),
+    async refund(amount, receipt) {
+      const answer = await post(`${path}/refund`, { amount, receipt }, headers)
+      const body = await answer.json()
+      return [answer.status, body.error?.description ?? body.status]
+    },
+    async refunds() {
+      const { items } = await (await fetch(`${base}${path}/refunds`, { headers })).json()
+      return items.map(({ amount, receipt, status }) => [amount, receipt, status])
+    },
+    payment: async () => (await fetch(`${base}${path}`, { headers })).json(),
+  }
+}
+
+test("takes a receipt once, whatever the amount, and lists the newest refund first", async () => {
+  const { refund, refunds, payment } = await paid()
+  assert.deepEqual(await refund(10_000, "A"), [200, "pending"])
+  const duplicate = [400, "Duplicate receipt found for this refund request."]
+  assert.deepEqual(await refund(10_000, "A"), duplicate)
+  assert.deepEqual(await refund(20_000, "A"), duplicate)
+  const { status, amount_refunded, refund_status } = await payment()
+  assert.deepEqual([status, amount_refunded, refund_status], ["captured", 10_000, "partial"])
+
+  assert.deepEqual(await refund(149_800, "B"), [200, "pending"])
+  assert.deepEqual(await refunds(), [
+    [149_800, "B", "processed"],
+    [10_000, "A", "processed"],
+  ])
+})
+
+test("gives back no more than it took, in Razorpay's words", async () => {
+  const { refund, payment } = await paid()
+  await refund(100_000, "A")
+  const more = [400, "The refund amount provided is greater than amount captured"]
+  assert.deepEqual(await refund(60_000, "B"), more)
+  await refund(59_800, "C")
+  assert.equal((await payment()).status, "refunded")
+  const whole = [400, "The payment has been fully refunded already"]
+  assert.deepEqual(await refund(100, "D"), whole)
+  assert.deepEqual(await refund(100, "A"), whole)
+
+  const held = await paid("authorized")
+  const why = "The payment status should be captured for action to be taken"
+  assert.deepEqual(await held.refund(100, "A"), [400, why])
+})
+
+test("makes a refund whose answer never comes, or none at all, as the test chooses", async () => {
+  const { mode, refund, refunds } = await paid()
+  await mode("away")
+  assert.deepEqual(await refund(10_000, "A"), [503, "The server encountered an error"])
+  assert.deepEqual(await refunds(), [])
+
+  await mode("unheard")
+  await assert.rejects(refund(10_000, "A"))
+  await mode("processed")
+  assert.deepEqual(await refunds(), [[10_000, "A", "processed"]])
+})
+
+test("has the amount to give again once the bank failed the refund, under another receipt", async () => {
+  const { mode, refund, refunds, payment } = await paid()
+  await mode("failed")
+  await refund(159_800, "A")
+  assert.deepEqual(await refunds(), [[159_800, "A", "failed"]])
+  const { status, amount_refunded, refund_status } = await payment()
+  assert.deepEqual([status, amount_refunded, refund_status], ["captured", 0, null])
+  await mode("processed")
+  assert.equal((await refund(159_800, "A"))[0], 400)
+  assert.deepEqual(await refund(159_800, "A_2"), [200, "pending"])
 })

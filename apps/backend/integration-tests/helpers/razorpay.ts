@@ -28,13 +28,19 @@ type Refund = {
 /**
  * What Razorpay does with the refunds of an order's payments: takes each `pending` and has
  * processed it, with the bank's ARN, by the next read (`processed`, the default) or failed it
- * (`failed`), or refuses every one (`refused`).
+ * (`failed`), or refuses every one (`refused`). It can also leave the store without its answer: it
+ * makes the refund and the answer is lost (`unheard`), or it is away and makes none (`away`).
  */
-export type RefundMode = "processed" | "failed" | "refused"
-type Answer = Readonly<{ status: number; json: object }>
+export type RefundMode = "processed" | "failed" | "refused" | "unheard" | "away"
+/** An answer, or `lost`: Razorpay did what it was asked, and the store never hears so. */
+type Answer = Readonly<{ status: number; json: object; lost?: true }>
 
 /** What a webhook delivery is: its bytes as Razorpay signed them, and its headers. */
 export type Delivery = Readonly<{ body: string; headers: Record<string, string> }>
+
+/** Razorpay's own words for a refund that the store's account has no money for. */
+const LOW_BALANCE =
+  "Your account does not have enough balance to carry out the refund operation. You can add funds to your account from your Razorpay dashboard or capture new payments."
 
 /**
  * A Razorpay for the tests. It answers the store's requests in place of the network, and it
@@ -42,6 +48,12 @@ export type Delivery = Readonly<{ body: string; headers: Record<string, string> 
  * order's payments, as the old store's fake did (ADR 0138). A request for any other address fails
  * the test, but for one to the fakes service, such as the security check's, a Google sign-in's or
  * Shiprocket's, which goes on to the fake Cloudflare, Google or Shiprocket there.
+ *
+ * What it does with a refund is what the real one did in test mode on 23 December 2026 (ADR 0170):
+ * it takes a receipt once, whatever the amount, never gives back more than it took, says no in the
+ * words here, and lists the newest refund first. Two things of a refund that its bank fails are
+ * guesses, since test mode never fails one: it gives its amount back, as Razorpay's documents say,
+ * and its receipt stays taken, the harder of the two ways.
  */
 export function standInRazorpay() {
   const orders: Order[] = []
@@ -105,6 +117,32 @@ export function standInRazorpay() {
   })
   const unavailable: Answer = { status: 503, json: { error: { code: "SERVER_ERROR" } } }
 
+  /** Makes a refund, or refuses it as Razorpay does, in its order of saying no and in its words. */
+  function refund(payment: Payment, body: Record<string, unknown>): Answer {
+    const mode = refundModes.get(payment.order_id ?? "")
+    if (mode === "away") return unavailable
+    if (mode === "refused") return refused(LOW_BALANCE)
+    if (payment.status !== "captured") {
+      return refused("The payment status should be captured for action to be taken")
+    }
+    const standing = refunds.filter(
+      (one) => one.payment_id === payment.id && one.status !== "failed"
+    )
+    const left = standing.reduce((sum, { amount }) => sum - amount, payment.amount)
+    if (left === 0) return refused("The payment has been fully refunded already")
+    const used = refunds.some(
+      ({ payment_id, receipt }) => payment_id === payment.id && receipt === body.receipt
+    )
+    if (body.receipt && used) {
+      return refused("Duplicate receipt found for this refund request.")
+    }
+    if (Number(body.amount) > left) {
+      return refused("The refund amount provided is greater than amount captured")
+    }
+    const made = ok(newRefund(payment.id, body))
+    return mode === "unheard" ? { ...made, lost: true } : made
+  }
+
   function answer(call: string, body: Record<string, unknown>): Answer {
     if (call === "POST /orders") return ok(newOrder(body))
     const [method, what, id, detail] = call.split(/ \/|\//)
@@ -119,13 +157,10 @@ export function standInRazorpay() {
     if (!payment) return refused()
     if (detail === "refunds") {
       if (down(payment.order_id ?? "")) return unavailable
-      return ok({ items: refunds.filter((made) => made.payment_id === id).map(settled) })
+      const items = refunds.filter((made) => made.payment_id === id).map(settled)
+      return ok({ items: [...items].reverse() })
     }
-    if (detail === "refund") {
-      return refundModes.get(payment.order_id ?? "") === "refused"
-        ? refused("Refund could not be processed. Please try again later")
-        : ok(newRefund(payment.id, body))
-    }
+    if (detail === "refund") return refund(payment, body)
     if (method === "POST" && detail === "capture") {
       return ok(Object.assign(payment, { status: "captured" }))
     }
@@ -149,7 +184,8 @@ export function standInRazorpay() {
       meanwhile = null
       await race()
     }
-    const { status, json } = answer(call, body)
+    const { status, json, lost } = answer(call, body)
+    if (lost) throw new Error("The operation was aborted due to timeout")
     return Response.json(json, { status })
   }
 
@@ -219,6 +255,13 @@ export function standInRazorpay() {
     outage(orderId: string, reads: "down" | "up", after = 0) {
       if (reads === "down") outages.set(orderId, { after })
       else outages.delete(orderId)
+    },
+    /**
+     * A refund that Razorpay holds and nothing of the store's asked for just now: one the operator
+     * made in its dashboard, which has no receipt, or one whose request landed late.
+     */
+    made(paymentId: string, amount: number, receipt?: string) {
+      return newRefund(paymentId, { amount, receipt })
     },
     /** The refunds of the order's payments, as Razorpay holds them now. */
     refundsOf(orderId: string): readonly Refund[] {
