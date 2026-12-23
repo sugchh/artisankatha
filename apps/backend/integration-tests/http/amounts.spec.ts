@@ -224,6 +224,47 @@ medusaIntegrationTestRunner({
           expect(data.promotions).toEqual([])
         })
 
+        it("can be ended or made smaller in Admin when it takes a fixed amount off the delivery from before, and not made, started again or made bigger", async () => {
+          const { data } = await promotion("OLDFORTY", percentOffDelivery(40))
+          const { id } = data.promotion
+          const path = `/admin/promotions/${id}`
+          const asBefore = () =>
+            dbConnection.raw(
+              `update promotion_application_method set type = 'fixed' where promotion_id = ?`,
+              [id]
+            )
+          const saved = async (change: object) => (await operator.press(path, change)).status
+          const method = (value: number, type = "fixed") => ({
+            application_method: { type, value },
+          })
+          const refused = await operator.press(path, method(40))
+          expect(refused).toMatchObject({
+            status: 400,
+            data: { message: expect.stringContaining("OLDFORTY takes a fixed amount off") },
+          })
+          await asBefore()
+
+          expect(await saved(method(41))).toBe(400)
+          expect(await saved(method(30))).toBe(200)
+          expect(await saved({ code: "OLDTHIRTY" })).toBe(200)
+          const campaign = {
+            name: "Old",
+            campaign_identifier: "OLD",
+            ends_at: "2026-01-02T00:00:00Z",
+          }
+          const { campaign: over } = await operator.pressed("/admin/campaigns", campaign)
+          expect(await saved({ campaign_id: over.id })).toBe(200)
+          expect(await saved({ status: "inactive" })).toBe(200)
+          expect(await saved({ status: "active" })).toBe(400)
+          expect(await saved(method(30, "percentage"))).toBe(200)
+          expect(await saved({ status: "active" })).toBe(200)
+          const { data: now } = await api.get(path, { headers: admin })
+          expect(now.promotion).toMatchObject({
+            ...{ code: "OLDTHIRTY", status: "active" },
+            application_method: { type: "percentage", value: 30 },
+          })
+        })
+
         it("starts no payment when nothing is left to pay, and says so", async () => {
           await promotion("ALLOFF", percentOffPieces(100))
           const lines = [{ piece: await piece(649) }]

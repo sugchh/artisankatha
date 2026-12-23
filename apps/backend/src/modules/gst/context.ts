@@ -4,6 +4,7 @@ import {
   ApplicationMethodTargetType,
   ApplicationMethodType,
   MedusaError,
+  PromotionStatus,
 } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
 
@@ -71,7 +72,8 @@ export function piecePricePaise(line: CartLine): Paise {
 export type SavedPromotion = Readonly<{
   code: string
   is_tax_inclusive: boolean
-  application_method: Readonly<{ target_type: string; type?: string }> | null
+  status?: string
+  application_method: Readonly<{ target_type: string; type?: string; value?: number | null }> | null
 }>
 
 const isOnDelivery = ({ application_method }: SavedPromotion) =>
@@ -102,4 +104,22 @@ export function fixedDeliveryDiscount(promotion: SavedPromotion): string | undef
     promotion.application_method?.type === ApplicationMethodType.FIXED
     ? `Promotion ${promotion.code} takes a fixed amount off the delivery`
     : undefined
+}
+
+/**
+ * Why an update would make a promotion take a fixed amount off the delivery, or take more, or start
+ * again, or undefined when it does none of these. One from before the store refused them (ADR 0173)
+ * can so be ended, renamed or made smaller, though it still is one.
+ */
+export function moreFixedDeliveryDiscount(
+  before: SavedPromotion,
+  after: SavedPromotion
+): string | undefined {
+  const isActive = ({ status }: SavedPromotion) => status === PromotionStatus.ACTIVE
+  const valueOf = ({ application_method }: SavedPromotion) => Number(application_method?.value)
+  const isNoMore =
+    fixedDeliveryDiscount(before) !== undefined &&
+    (isActive(before) || !isActive(after)) &&
+    valueOf(after) <= valueOf(before)
+  return isNoMore ? undefined : fixedDeliveryDiscount(after)
 }

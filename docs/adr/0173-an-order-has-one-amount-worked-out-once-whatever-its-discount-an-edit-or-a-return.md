@@ -29,7 +29,7 @@ What the shopper sees, what Razorpay is asked for, what the courier collects and
 Each kind works to the end or is refused where the operator saves it.
 
 - **A percentage off the delivery** works, free delivery among them, by a code or automatic.
-- **A fixed amount off the delivery is refused**, with words that name the percentage in its place. Medusa takes it off before GST whatever the promotion says: ₹50 off took ₹52.50, or ₹59 beside a piece at 18%, and ₹50 until the bag had an address, so the total moved as the shopper pressed Pay. One that was saved before this still works, with that one extra press.
+- **A fixed amount off the delivery is refused**, with words that name the percentage in its place. Medusa takes it off before GST whatever the promotion says: ₹50 off took ₹52.50, or ₹59 beside a piece at 18%, and ₹50 until the bag had an address, so the total moved as the shopper pressed Pay. One that was saved before this still works, with that one extra press. The operator can end it, make it smaller or change anything else about it. Making it bigger or starting it again is refused, as making a new one is. Medusa's hook on an update sees only what was saved, so this is checked before its route (`lib/delivery-discounts.ts`).
 - **Two promotions together can leave nothing to pay**, such as ₹500 off and free delivery on a bag of ₹399. Neither of them is wrong, so Admin can't refuse it. Razorpay takes no order under ₹1, and a cash order of nought had no payment: no emails, a page that answered an error, and no parcel. The checkout says so in place of the ways to pay, before Pay, and the start refuses it (`nothing_to_pay`).
 
 ## The promotion that ends while a shopper pays
