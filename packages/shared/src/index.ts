@@ -398,6 +398,7 @@ export {
   SignInMethodsResponse,
   toSignInMethodsDto,
   type AccountOrderDTO,
+  type UnreadOrderDTO,
   type AccountOrdersDTO,
   type AccountOrdersQueryInput,
   type GoogleConnectBodyInput,

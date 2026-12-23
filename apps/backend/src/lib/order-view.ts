@@ -1,6 +1,7 @@
 import {
   PAYMENT_PROVIDERS,
   PAYMENT_PROVIDER_IDS,
+  OrderViewResponse,
   WhatsIncludedV1,
   includedSentences,
   istDate,
@@ -16,6 +17,7 @@ import {
   type OrderViewStepDTO,
   type Paise,
   type PaymentProvider,
+  type UnreadOrderDTO,
 } from "@artisankatha/shared"
 import type { BigNumberInput, MedusaContainer } from "@medusajs/framework/types"
 import {
@@ -39,6 +41,7 @@ import {
 import { lastStatusOf } from "../modules/logistics/tracking"
 import { iso, isoOrNull } from "./dates"
 import { refundOwed } from "./refunds-owed"
+import { reportFailure } from "./report"
 
 // The order view (ADR 0101): one read of the order through Query, shaped into the shared view that
 // the order's page renders. It belongs to no module: it reads the order, its lines and address, its
@@ -133,17 +136,43 @@ type OrderViewPage = Readonly<{ skip: number; take: number }>
 /** An order as a read answers it: its id, and its view. */
 type OrderViewRow = Readonly<{ id: string; order: OrderViewDTO }>
 
+/** The orders a read found, each to be shaped into its view, and how many its filters name. */
+type FoundOrders = Readonly<{
+  rows: readonly OrderRow[]
+  count: number
+  viewed: (order: OrderRow) => OrderViewDTO
+}>
+
 /**
  * The orders these filters name, newest first, each as its view, and how many they name in all.
  * With a page, the read takes that page alone. Medusa's own order routes leave out a draft the
  * operator makes in Admin, and so does the view.
+ *
+ * An order that can't be shown is named in `unread`, and shuts none of the others (ADR 0173): one
+ * without an address, as a draft leaves it, or one that its page wouldn't take, such as one edited to
+ * no pieces. The operator is told of it.
  */
 export async function readOrderViews(
   scope: MedusaContainer,
   filters: OrderViewFilters,
   page?: OrderViewPage
-): Promise<Readonly<{ orders: OrderViewRow[]; count: number }>> {
-  return readViews(scope, filters, page)
+): Promise<Readonly<{ orders: OrderViewRow[]; unread: UnreadOrderDTO[]; count: number }>> {
+  const { rows, count, viewed } = await findOrders(scope, filters, page)
+  const orders: OrderViewRow[] = []
+  const unread: UnreadOrderDTO[] = []
+  for (const row of rows) {
+    try {
+      const order = viewed(row)
+      const { error } = OrderViewResponse.safeParse(order)
+      if (error) throw error
+      orders.push({ id: row.id, order })
+    } catch (error) {
+      unread.push({ id: row.id, display_id: Number(row.display_id) })
+      const logger = scope.resolve(ContainerRegistrationKeys.LOGGER)
+      reportFailure(logger, "order_unreadable", { order_id: row.id }, error)
+    }
+  }
+  return { orders, unread, count }
 }
 
 /**
@@ -154,16 +183,24 @@ export async function readLinkedOrderView(
   scope: MedusaContainer,
   orderId: string
 ): Promise<OrderViewDTO | null> {
-  const { orders } = await readViews(scope, { id: orderId })
-  return orders[0]?.order ?? null
+  return readOne(scope, { id: orderId })
 }
 
-/** The orders these filters name, as readOrderViews answers them, a customer named or not. */
-async function readViews(
+/** The one order that an id names, as its view, or null when there is none. */
+async function readOne(
+  scope: MedusaContainer,
+  filters: Readonly<{ customer_id?: string; id: string }>
+): Promise<OrderViewDTO | null> {
+  const { rows, viewed } = await findOrders(scope, filters)
+  return rows[0] ? viewed(rows[0]) : null
+}
+
+/** The orders these filters name, newest first, a customer named or not. */
+async function findOrders(
   scope: MedusaContainer,
   filters: Readonly<{ customer_id?: string; id?: string }>,
   page?: OrderViewPage
-): Promise<Readonly<{ orders: OrderViewRow[]; count: number }>> {
+): Promise<FoundOrders> {
   const query = scope.resolve(ContainerRegistrationKeys.QUERY)
   const { data, metadata } = await query.graph({
     entity: "order",
@@ -179,15 +216,14 @@ async function readViews(
     readOrderShipments(scope, ids),
   ])
   return {
-    orders: rows.map((order) => ({
-      id: order.id,
-      order: viewOf(
+    rows,
+    count: metadata?.count ?? rows.length,
+    viewed: (order) =>
+      viewOf(
         order,
         invoices.find((invoice) => invoice.order_id === order.id),
         shipments.filter((shipment) => shipment.order_id === order.id)
       ),
-    })),
-    count: metadata?.count ?? rows.length,
   }
 }
 
@@ -213,8 +249,7 @@ export async function readOrderView(
   scope: MedusaContainer,
   filters: OrderViewFilters & Readonly<{ id: string }>
 ): Promise<OrderViewDTO | null> {
-  const { orders } = await readOrderViews(scope, filters)
-  return orders[0]?.order ?? null
+  return readOne(scope, filters)
 }
 
 /** An order as the backend's own work reads it. */

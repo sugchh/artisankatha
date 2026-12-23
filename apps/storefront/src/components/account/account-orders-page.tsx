@@ -52,7 +52,8 @@ export async function AccountOrders({ searchParams }: Readonly<{ searchParams: S
   const page = pageOf((await searchParams).page)
   const here = page === 1 ? "/account" : `/account?page=${page}`
   const result = await readForAccount(here, (session) => readAccountOrders(session, page))
-  if (result.orders.length === 0) {
+  const { orders, unread = [] } = result
+  if (orders.length + unread.length === 0) {
     return (
       <>
         <EmptyState
@@ -78,7 +79,7 @@ export async function AccountOrders({ searchParams }: Readonly<{ searchParams: S
   return (
     <>
       <div className="flex flex-col gap-6">
-        <OrderList orders={result.orders} />
+        <OrderList orders={orders} unread={unread} />
         {result.hasOlder ? (
           <Link
             href={`/account?page=${page + 1}`}
