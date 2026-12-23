@@ -28,9 +28,14 @@ type Refund = {
 /**
  * What Razorpay does with the refunds of an order's payments: takes each `pending` and has
  * processed it, with the bank's ARN, by the next read (`processed`, the default) or failed it
- * (`failed`), or refuses every one (`refused`).
+ * (`failed`), refuses every one (`refused`), or takes each and loses the answer (`lost`).
  */
-export type RefundMode = "processed" | "failed" | "refused"
+export type RefundMode = "processed" | "failed" | "refused" | "lost"
+/**
+ * What Razorpay does with the next capture of an order's payment: refuses it, takes it and loses the
+ * answer (`lost`), or never hears of it (`unheard`).
+ */
+export type CaptureFault = "refused" | "lost" | "unheard"
 type Answer = Readonly<{ status: number; json: object }>
 
 /** What a webhook delivery is: its bytes as Razorpay signed them, and its headers. */
@@ -51,6 +56,7 @@ export function standInRazorpay() {
   const asked: { call: string; body: Record<string, unknown> }[] = []
   const refundModes = new Map<string, RefundMode>()
   const outages = new Map<string, { after: number }>()
+  const captureFaults = new Map<string, CaptureFault>()
 
   function newOrder({ amount, receipt, notes }: Record<string, unknown>): Order {
     const id = `order_Test${orders.length + 1}`
@@ -81,11 +87,56 @@ export function standInRazorpay() {
     if (refund.status !== "pending") return refund
     if (refundModes.get(orderOf(refund.payment_id)) === "failed") {
       refund.status = "failed"
+      // The money is the store's again.
+      const payment = payments.find(({ id }) => id === refund.payment_id)
+      if (payment?.status === "refunded") payment.status = "captured"
     } else {
       refund.status = "processed"
       refund.acquirer_data = { arn: `${Date.now()}`.padStart(14, "7") }
     }
     return refund
+  }
+
+  /**
+   * Captures a payment that is only authorized. Razorpay refuses a second capture, and one of a
+   * payment that failed or went back (seen on the real one in test mode, 23 December 2026).
+   */
+  function capture(payment: Payment): Answer {
+    const orderId = payment.order_id ?? ""
+    const fault = captureFaults.get(orderId)
+    captureFaults.delete(orderId)
+    if (fault === "refused") return refused("Your account can't capture this payment")
+    if (fault === "unheard") return unavailable
+    if (payment.status === "captured") return refused("This payment has already been captured")
+    if (payment.status !== "authorized") {
+      return refused(
+        "Only payments which have been authorized and not yet captured can be captured"
+      )
+    }
+    payment.status = "captured"
+    return fault === "lost" ? unavailable : ok(payment)
+  }
+
+  /**
+   * Refunds a payment that is captured. One whose whole amount went back reads `refunded`, and one
+   * that is only authorized can't be refunded (seen on the real one, the same day).
+   */
+  function refund(payment: Payment, body: Record<string, unknown>): Answer {
+    if (refundModes.get(payment.order_id ?? "") === "refused") {
+      return refused("Refund could not be processed. Please try again later")
+    }
+    if (payment.status === "refunded") {
+      return refused("The payment has been fully refunded already")
+    }
+    if (payment.status !== "captured") {
+      return refused("The payment status should be captured for action to be taken")
+    }
+    const made = newRefund(payment.id, body)
+    const back = refunds
+      .filter(({ payment_id, status }) => payment_id === payment.id && status !== "failed")
+      .reduce((sum, { amount }) => sum + amount, 0)
+    if (back >= payment.amount) payment.status = "refunded"
+    return refundModes.get(payment.order_id ?? "") === "lost" ? unavailable : ok(made)
   }
 
   // Whether a read of the order's payments, or of their refunds, meets Razorpay down: answered as
@@ -121,14 +172,8 @@ export function standInRazorpay() {
       if (down(payment.order_id ?? "")) return unavailable
       return ok({ items: refunds.filter((made) => made.payment_id === id).map(settled) })
     }
-    if (detail === "refund") {
-      return refundModes.get(payment.order_id ?? "") === "refused"
-        ? refused("Refund could not be processed. Please try again later")
-        : ok(newRefund(payment.id, body))
-    }
-    if (method === "POST" && detail === "capture") {
-      return ok(Object.assign(payment, { status: "captured" }))
-    }
+    if (detail === "refund") return refund(payment, body)
+    if (method === "POST" && detail === "capture") return capture(payment)
     return ok(payment)
   }
 
@@ -157,7 +202,8 @@ export function standInRazorpay() {
     asked,
     /**
      * The shopper pays in Razorpay's window: the last order, or the one `order_id` names, its whole
-     * amount unless a test says less.
+     * amount unless a test says less. The payment carries its order's notes, as a real one does when
+     * the checkout sends none (seen in test mode, 23 December 2026).
      */
     pay(details: Partial<Payment> = {}) {
       const named = orders.find(({ id }) => id === details.order_id)
@@ -170,7 +216,7 @@ export function standInRazorpay() {
         status: "captured",
         method: "upi",
         created_at: 1_790_000_000 + payments.length,
-        notes: {},
+        notes: order.notes,
         email: "asha@example.com",
         ...details,
       }
@@ -180,11 +226,16 @@ export function standInRazorpay() {
     /**
      * The delivery Razorpay sends about the last order: an event, its payload, and the signature of
      * those bytes with the webhook's secret. `order.paid` carries the order and its payment, and a
-     * payment's own events carry the payment alone.
+     * payment's own events carry the payment alone. It is about the order's last payment, or the one
+     * a test names.
      */
-    deliver(event: string, secret = String(process.env.RAZORPAY_WEBHOOK_SECRET)): Delivery {
+    deliver(
+      event: string,
+      secret = String(process.env.RAZORPAY_WEBHOOK_SECRET),
+      about?: Payment
+    ): Delivery {
       const order = orders[orders.length - 1]
-      const payment = payments.filter(({ order_id }) => order_id === order.id).at(-1)
+      const payment = about ?? payments.filter(({ order_id }) => order_id === order.id).at(-1)
       const paid = { ...order, entity: "order", status: "paid", amount_paid: order.amount }
       const payload = {
         payment: { entity: { ...payment, entity: "payment" } },
@@ -220,6 +271,10 @@ export function standInRazorpay() {
       if (reads === "down") outages.set(orderId, { after })
       else outages.delete(orderId)
     },
+    /** What Razorpay does with the next capture of the order's payment. */
+    captureFault(orderId: string, fault: CaptureFault) {
+      captureFaults.set(orderId, fault)
+    },
     /** The refunds of the order's payments, as Razorpay holds them now. */
     refundsOf(orderId: string): readonly Refund[] {
       return refunds.filter((refund) => orderOf(refund.payment_id) === orderId)
@@ -233,6 +288,7 @@ export function standInRazorpay() {
       asked.length = 0
       refundModes.clear()
       outages.clear()
+      captureFaults.clear()
     },
   }
 }

@@ -344,7 +344,9 @@ function pay(entry, body) {
       vpa: "success@razorpay",
       email: "shopper@example.com",
       contact: "+919000090000",
-      notes: body.notes && Object.keys(body.notes).length > 0 ? body.notes : [],
+      // A real payment carries its order's notes when the checkout sends none (seen in test mode,
+      // 23 December 2026).
+      notes: body.notes && Object.keys(body.notes).length > 0 ? body.notes : entry.order.notes,
       fee: status === "captured" ? Math.round(entry.order.amount * 0.02) : null,
       tax: null,
       error_code: status === "failed" ? "BAD_REQUEST_ERROR" : null,

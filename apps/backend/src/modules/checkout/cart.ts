@@ -1,4 +1,4 @@
-import { readOrderMeta, type AddressBody } from "@artisankatha/shared"
+import { RAZORPAY, readOrderMeta, type AddressBody } from "@artisankatha/shared"
 import type { BigNumberInput } from "@medusajs/framework/types"
 import { MedusaError } from "@medusajs/framework/utils"
 
@@ -181,4 +181,90 @@ export async function readCartOrder(query: Query, cartId: string): Promise<CartO
     order_id: link.order_id,
     attempt_id: readOrderMeta(link.order?.metadata)?.attempt_id ?? null,
   }
+}
+
+/** A payment online of a bag or its order, as the payment module's rows say it. */
+export type OnlinePayment = Readonly<{
+  id: string
+  /** The Razorpay payment that the authorisation took. */
+  razorpay_payment_id: string | null
+  captured: boolean
+  cancelled: boolean
+}>
+
+/** What Query answers of a payment for `onlinePaymentOf`. */
+type PaymentRow = Readonly<{
+  id: string
+  provider_id?: string | null
+  data?: unknown
+  captured_at?: unknown
+  canceled_at?: unknown
+}>
+
+const PAYMENT_FIELDS = ["id", "provider_id", "data", "captured_at", "canceled_at"] as const
+
+/**
+ * The payment online that an attempt took, from the payments of its bag: the one its data names the
+ * attempt of (ADR 0168), and one that stands before one that Medusa cancelled. A payment from before
+ * the store kept the attempt there counts as the attempt's.
+ */
+function onlinePaymentOf(
+  payments: readonly (PaymentRow | null)[],
+  attemptId: string
+): OnlinePayment | null {
+  const own = payments.filter((payment): payment is PaymentRow => {
+    const { attempt_id } = (payment?.data ?? {}) as Readonly<{ attempt_id?: unknown }>
+    return payment?.provider_id === RAZORPAY && (attempt_id ?? attemptId) === attemptId
+  })
+  const payment = own.find(({ canceled_at }) => !canceled_at) ?? own[0]
+  if (!payment) return null
+  const { razorpay_payment_id } = (payment.data ?? {}) as Readonly<{
+    razorpay_payment_id?: unknown
+  }>
+  return {
+    id: payment.id,
+    razorpay_payment_id: typeof razorpay_payment_id === "string" ? razorpay_payment_id : null,
+    captured: Boolean(payment.captured_at),
+    cancelled: Boolean(payment.canceled_at),
+  }
+}
+
+/** The payment online of the order that an attempt became, or null while the order holds none. */
+export async function readOrderPayment(
+  query: Query,
+  orderId: string,
+  attemptId: string
+): Promise<OnlinePayment | null> {
+  const { data } = await query.graph({
+    entity: "order",
+    fields: PAYMENT_FIELDS.map((field) => `payment_collections.payments.${field}` as const),
+    filters: { id: orderId },
+  })
+  // Typed by hand, so the code reads the same with or without Medusa's generated types.
+  const order = data[0] as unknown as
+    | Readonly<{
+        payment_collections?:
+          (Readonly<{ payments?: (PaymentRow | null)[] | null }> | null)[] | null
+      }>
+    | undefined
+  const payments = (order?.payment_collections ?? []).flatMap((one) => one?.payments ?? [])
+  return onlinePaymentOf(payments, attemptId)
+}
+
+/**
+ * Whether a making of the attempt's order had taken its payment and failed (ADR 0169). Medusa leaves
+ * that payment on the bag, and deletes the session that it was made from.
+ */
+export async function makingFailed(
+  query: Query,
+  cart: Pick<AttemptCart, "payment_collection_id">,
+  attemptId: string
+): Promise<boolean> {
+  if (!cart.payment_collection_id) return false
+  const { data } = await query.graph({
+    entity: "payment",
+    fields: [...PAYMENT_FIELDS],
+    filters: { payment_collection_id: cart.payment_collection_id },
+  })
+  return onlinePaymentOf(data as unknown as PaymentRow[], attemptId) !== null
 }

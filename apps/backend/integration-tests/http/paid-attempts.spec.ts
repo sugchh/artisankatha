@@ -7,19 +7,20 @@ import {
   type PaymentProvider,
 } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, PaymentWebhookEvents } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideClock } from "../../src/lib/clock"
 import { reconcilePaymentAttempts } from "../../src/lib/reconcile-attempts"
 import { CHECKOUT_MODULE } from "../../src/modules/checkout"
+import { CHECKOUT_EVENTS } from "../../src/modules/checkout/attempt"
 import type CheckoutModuleService from "../../src/modules/checkout/service"
 import { setupStore } from "../../src/scripts/setup-store"
 import { checkoutAddress } from "../helpers/address"
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
-import { eventsHaveRun } from "../helpers/events"
-import { orderPlacer, type OrderPlacer } from "../helpers/orders"
+import { eventsHaveRun, runLaterNow } from "../helpers/events"
+import { orderPlacer, recordedCaptures, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
 import { recordSentry } from "../helpers/sentry"
 import { sentWith } from "../helpers/ses"
@@ -125,6 +126,44 @@ medusaIntegrationTestRunner({
         razorpay.refundsOf(orderId).map(({ amount, receipt }) => ({ amount, receipt }))
 
       const refundEmails = (email: string) => sentWith(email, "payment-refunded-unavailable")
+
+      /** How many times Razorpay was asked to capture a payment. */
+      const capturesAsked = () =>
+        razorpay.asked.filter(({ call }) => call.endsWith("/capture")).length
+
+      /** What an order's own payments say, and what its transactions record as captured. */
+      async function moneyOf(orderId: string) {
+        const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+          entity: "order",
+          fields: ["payment_collections.payments.captured_at"],
+          filters: { id: orderId },
+        })
+        const order = data[0] as unknown as {
+          payment_collections: { payments: { captured_at: unknown }[] }[]
+        }
+        return {
+          captured: order.payment_collections.flatMap(({ payments }) =>
+            payments.map(({ captured_at }) => captured_at !== null)
+          ),
+          recorded: await recordedCaptures(container, orderId),
+        }
+      }
+      const TAKEN_ONCE = { captured: [true], recorded: [1598] }
+
+      /** Razorpay's delivery about a payment, sent to the store's route as Razorpay sends it. */
+      async function deliver(
+        event: string,
+        about?: ReturnType<typeof razorpay.pay>
+      ): Promise<number> {
+        const { body, headers } = razorpay.deliver(event, undefined, about)
+        return (await api.post("/hooks/payment/razorpay_razorpay", body, { headers })).status
+      }
+      /** The store's own answer to the deliveries that wait in Redis, now. */
+      const storeHears = () => runLaterNow(container, CHECKOUT_EVENTS.razorpay_paid)
+      const medusaHears = () => runLaterNow(container, PaymentWebhookEvents.WebhookReceived)
+
+      const labels = async (attemptId: string) =>
+        (await sentry.reported(attemptId)).map(({ label }) => label)
 
       beforeAll(async () => {
         container = getContainer()
@@ -290,6 +329,179 @@ medusaIntegrationTestRunner({
             })
           ).toBe("a new one")
         })
+      })
+
+      describe("a payment that Razorpay only authorized", () => {
+        /** Pay pressed, and a payment that Razorpay holds and hasn't captured. */
+        async function authorized() {
+          const pressed = await pressedPay()
+          const { order_id } = pressed.started.razorpay
+          return { ...pressed, order_id, held: razorpay.pay({ order_id, status: "authorized" }) }
+        }
+
+        it("is captured before its order is made, once, and the order records it", async () => {
+          const { as, started, held } = await authorized()
+
+          const confirmed = await confirm(started.attempt_id, as)
+          expect(confirmed.status).toBe("converted")
+          expect(held.status).toBe("captured")
+          expect(capturesAsked()).toBe(1)
+          expect(await moneyOf(confirmed.order!.id)).toEqual(TAKEN_ONCE)
+        })
+
+        it("makes no order while Razorpay refuses the capture, tells the operator, and makes it once Razorpay takes it", async () => {
+          const { cartId, as, started, order_id, held } = await authorized()
+          razorpay.captureFault(order_id, "refused")
+
+          expect((await confirm(started.attempt_id, as)).status).toBe("settling")
+          expect(await ordersOf(cartId)).toEqual([])
+          expect(held.status).toBe("authorized")
+          expect(await sentry.reported(started.attempt_id)).toEqual([
+            { label: "settle_failed", value: expect.stringMatching(/can't capture this payment/) },
+          ])
+
+          advance(3 * MINUTE)
+          await visit(started.attempt_id)
+          const settled = await row(started.attempt_id)
+          expect(settled.status).toBe("converted")
+          expect(await moneyOf(String(settled.order_id))).toEqual(TAKEN_ONCE)
+        })
+
+        it("makes the order at once when Razorpay's answer to the capture is lost, and later when the capture never reached it", async () => {
+          const lost = await authorized()
+          razorpay.captureFault(lost.order_id, "lost")
+          const confirmed = await confirm(lost.started.attempt_id, lost.as)
+          expect(confirmed.status).toBe("converted")
+          expect(capturesAsked()).toBe(1)
+          expect(await moneyOf(confirmed.order!.id)).toEqual(TAKEN_ONCE)
+
+          const unheard = await authorized()
+          razorpay.captureFault(unheard.order_id, "unheard")
+          expect((await confirm(unheard.started.attempt_id, unheard.as)).status).toBe("settling")
+          expect(await ordersOf(unheard.cartId)).toEqual([])
+          advance(3 * MINUTE)
+          await visit(unheard.started.attempt_id)
+          expect(await row(unheard.started.attempt_id)).toMatchObject({ status: "converted" })
+          expect(unheard.held.status).toBe("captured")
+        })
+
+        it("is captured before its order when Razorpay's event says so and no browser comes back", async () => {
+          const { cartId, started, held } = await authorized()
+
+          expect(await deliver("payment.authorized")).toBe(200)
+          // Medusa would make the order with the payment as it stands, so it never hears of this one.
+          await expect(medusaHears()).rejects.toThrow(/no .* waits in Redis/)
+          await storeHears()
+
+          const [orderId, ...more] = await ordersOf(cartId)
+          expect(more).toEqual([])
+          expect(held.status).toBe("captured")
+          expect(await moneyOf(orderId!)).toEqual(TAKEN_ONCE)
+          expect((await row(started.attempt_id)).status).toBe("converted")
+        })
+
+        it("is captured and recorded on an order that Medusa's own route made with it, and until then the operator hears of it", async () => {
+          const { cartId, as, started, order_id, held } = await authorized()
+          const { data } = await api.post(`/store/carts/${cartId}/complete`, {}, as)
+          const orderId = String(data.order.id)
+          expect(await moneyOf(orderId)).toEqual({ captured: [false], recorded: [] })
+          razorpay.captureFault(order_id, "refused")
+
+          advance(3 * MINUTE)
+          await visit(started.attempt_id)
+          expect(await row(started.attempt_id)).toMatchObject({
+            ...{ status: "settling", order_id: orderId },
+          })
+          expect(await labels(started.attempt_id)).toEqual(["payment_not_captured"])
+
+          advance(3 * MINUTE)
+          await visit(started.attempt_id)
+          expect((await row(started.attempt_id)).status).toBe("converted")
+          expect(held.status).toBe("captured")
+          expect(await moneyOf(orderId)).toEqual(TAKEN_ONCE)
+        })
+
+        it("records on the order a capture that Razorpay made by itself after the order was made", async () => {
+          const { cartId, as, started, held } = await authorized()
+          const { data } = await api.post(`/store/carts/${cartId}/complete`, {}, as)
+          held.status = "captured"
+
+          expect((await confirm(started.attempt_id, as)).status).toBe("converted")
+          expect(await moneyOf(String(data.order.id))).toEqual(TAKEN_ONCE)
+          expect(capturesAsked()).toBe(0)
+        })
+
+        it("goes back when its bag changed: it is captured first, since Razorpay refunds no other", async () => {
+          const { cartId, as, started, order_id, held } = await authorized()
+          const line = { variant_id: other.variant_id, quantity: 1 }
+          await api.post(`/store/carts/${cartId}/line-items`, line, as)
+
+          expect((await confirm(started.attempt_id, as)).status).toBe("refund_pending")
+          const whole = { amount: 159800, receipt: `late_${started.attempt_id}` }
+          expect(givenBack(order_id)).toEqual([whole])
+          expect(held.status).toBe("refunded")
+          expect(await labels(started.attempt_id)).toEqual([])
+        })
+
+        it("makes one order, captured once, when the shopper, Razorpay and the job all ask at once", async () => {
+          const { cartId, as, started } = await authorized()
+          await deliver("payment.authorized")
+          advance(3 * MINUTE)
+
+          await Promise.all([
+            confirm(started.attempt_id, as),
+            confirm(started.attempt_id, as),
+            storeHears(),
+            reconcilePaymentAttempts(container),
+          ])
+
+          const orders = await ordersOf(cartId)
+          expect(orders).toHaveLength(1)
+          expect(await moneyOf(orders[0]!)).toEqual(TAKEN_ONCE)
+          expect(capturesAsked()).toBe(1)
+          expect(givenBack(started.razorpay.order_id)).toEqual([])
+        })
+      })
+
+      describe("a payment beside the one that made the order", () => {
+        it("is told when Razorpay's event made the order, as when the shopper's own confirm did", async () => {
+          const { cartId, as, started } = await pressedPay()
+          const { order_id } = started.razorpay
+          razorpay.pay({ order_id })
+          const second = razorpay.pay({ order_id })
+          await deliver("order.paid")
+          await medusaHears()
+          const [orderId] = await ordersOf(cartId)
+
+          const confirmed = await confirm(started.attempt_id, as)
+          expect(confirmed).toMatchObject({ status: "converted", order: { id: orderId } })
+          expect(await sentry.reported(started.attempt_id)).toEqual([
+            { label: "razorpay_extra_payment", value: expect.any(String) },
+          ])
+          expect(errors.mock.calls.map(([line]) => String(line))).toEqual([
+            expect.stringContaining(`payments=${second.id}`),
+          ])
+          expect(givenBack(order_id)).toEqual([])
+          expect(await moneyOf(orderId!)).toEqual(TAKEN_ONCE)
+        })
+      })
+
+      it("makes the order when its deadline passes between the store's look at the payment and Medusa's check", async () => {
+        const { as, started } = await pressedPay()
+        razorpay.pay({ order_id: started.razorpay.order_id })
+        advance(new Date(started.expires_at).getTime() - Date.now() - 2_000)
+        const write = checkout.updatePaymentAttempts.bind(checkout) as (row: unknown) => unknown
+        const slow = jest.spyOn(checkout, "updatePaymentAttempts").mockImplementation((async (row: {
+          status?: string
+        }) => {
+          if (row.status === "settling") advance(4_000)
+          return write(row)
+        }) as never)
+
+        const confirmed = await confirm(started.attempt_id, as)
+        slow.mockRestore()
+        expect(confirmed).toMatchObject({ status: "converted", late: false })
+        expect(givenBack(started.razorpay.order_id)).toEqual([])
       })
 
       // ADR 0117: the GST inside the prices, which Medusa leaves wrong on a bag in two ways.

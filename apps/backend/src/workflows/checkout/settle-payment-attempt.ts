@@ -19,18 +19,20 @@ import { readAttemptStep, writeAttemptStep } from "./steps/attempt-rows"
 import { completeCartForAttemptStep } from "./steps/complete-cart-for-attempt"
 import { decideSettleStep } from "./steps/decide-settle"
 import { reacquireHoldStep } from "./steps/reacquire-hold"
+import { takeOrderPaymentStep } from "./steps/take-order-payment"
 
 // Settle (ADR 0137): where a paid attempt becomes an order, whoever asks. The confirm route asks
 // after Razorpay's window, the start when Razorpay's webhook made the order first, a cash order in
-// the same request as its start, and the job that finishes late payments every few minutes
-// (ADR 0138); every call ends in one of the same results, under the attempt's lock and Medusa's
-// cart lock. The plan decides what happens: a paid attempt whose deadline passed takes its pieces
-// again first, with a fresh promise for the cart, and a paid attempt is completed by Medusa's own
-// workflow, as a step, which copies the attempt's id and promise from the cart onto the order.
-// What the attempt becomes is then worked out once, by `settleOutcome`, and written once, and a
-// payment online the store can't honour is refunded there and then. The answer is the attempt,
-// and the refusal a cash order answers with when it made no order. Nothing after money has moved
-// is undone.
+// the same request as its start, Razorpay's word that the order was paid (ADR 0169), and the job that
+// finishes late payments every few minutes (ADR 0138); every call ends in one of the same results,
+// under the attempt's lock and Medusa's cart lock. The plan decides what happens: a paid attempt
+// whose deadline passed takes its pieces again first, with a fresh promise for the cart, and a paid
+// attempt is completed by Medusa's own workflow, as a step, which copies the attempt's id and promise
+// from the cart onto the order. An order that exists by then, whoever made it, has its money taken
+// and recorded. What the attempt becomes is then worked out once, by `settleOutcome`, and written
+// once, and a payment online the store can't honour is refunded there and then. The answer is the
+// attempt, and the refusal a cash order answers with when it made no order. Nothing after money has
+// moved is undone.
 
 export type SettlePaymentAttemptInput = Readonly<{
   attempt_id: string
@@ -95,9 +97,29 @@ export const settlePaymentAttemptWorkflow = createWorkflow(
         plan.outcome === "complete" && (!plan.late || reacquired?.ok === true)
     ).then(() => completeCartForAttemptStep({ plan }))
 
+    // Steps for an order that exists belong here: it is the attempt's, and nothing is written of the
+    // attempt before they ran.
+    const orderId = transform({ plan, completion }, ({ plan, completion }) => {
+      if (plan.outcome === "order_exists") return plan.order_id
+      return completion?.ok ? completion.order_id : null
+    })
+    const taken = when(
+      "take-order-payment",
+      { plan, orderId },
+      ({ plan, orderId }) => plan.provider === "razorpay" && orderId !== null
+    ).then(() =>
+      takeOrderPaymentStep(
+        transform({ plan, orderId }, ({ plan, orderId }) => ({
+          attempt_id: plan.attempt_id,
+          order_id: String(orderId),
+        }))
+      )
+    )
+
     const outcome = transform(
-      { plan, reacquired, completion },
-      ({ plan, reacquired, completion }) => settleOutcome(plan, reacquired, completion, now())
+      { plan, reacquired, completion, taken },
+      ({ plan, reacquired, completion, taken }) =>
+        settleOutcome(plan, reacquired, completion, now(), taken)
     )
     writeAttemptStep(transform({ outcome }, ({ outcome }) => ({ columns: outcome.columns })))
 

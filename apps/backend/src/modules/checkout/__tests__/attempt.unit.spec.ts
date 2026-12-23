@@ -168,3 +168,33 @@ describe("why a payment goes back", () => {
     }
   })
 })
+
+// ADR 0169.
+describe("settle's outcome for an order whose money isn't the store's yet", () => {
+  it("names an order whose money isn't taken, and converts the attempt only once it is", () => {
+    const refused = { ok: false, message: "Razorpay refused the request (capture)" } as const
+    const exists = (): SettlePlan => ({
+      outcome: "order_exists",
+      attempt_id: "pa_01",
+      provider: "razorpay",
+      order_id: "order_01",
+      payment_id: "pay_01",
+    })
+    const waiting = {
+      columns: {
+        id: "pa_01",
+        status: "settling",
+        order_id: "order_01",
+        last_error: "Razorpay refused the request (capture)",
+      },
+    }
+    const made: CompletionResult = { ok: true, order_id: "order_01" }
+    expect(settleOutcome(exists(), undefined, undefined, AT, refused)).toMatchObject(waiting)
+    expect(settleOutcome(plan("razorpay"), undefined, made, AT, refused)).toMatchObject(waiting)
+
+    const converted = {
+      columns: { status: "converted", order_id: "order_01", razorpay_payment_id: "pay_01" },
+    }
+    expect(settleOutcome(exists(), undefined, undefined, AT, { ok: true })).toMatchObject(converted)
+  })
+})

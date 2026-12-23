@@ -13,8 +13,8 @@ import type { TimelineStepView } from "@/lib/order"
 // attempt serves both: the page's words and the poll's answer come from the same outcome, so every
 // outcome that stops the poll has words of its own and the page never loads into another poll.
 // A payment that may still become an order (the shared rule, attemptMaySettle: holding, or
-// expired but not given up) is confirming, here and at the checkout; a converted attempt is
-// placed, with its order's page; a refund is refunding until Razorpay has made it (one Razorpay
+// expired but not given up) is confirming, here and at the checkout; an attempt with an order is
+// placed, with its order's page, even while the store still takes its money (ADR 0169); a refund is refunding until Razorpay has made it (one Razorpay
 // refused is the operator's to run again, so it is still refunding to the shopper), then
 // refunded; an attempt given up didn't complete; and one that isn't the shopper's, or doesn't
 // exist, is missing. Every word the page and its island show is here, and none says the payment
@@ -198,12 +198,11 @@ export function confirmingPollPath(attemptId: string): string {
 /** Where the attempt its shopper may read stands, or "missing" for none. */
 export function attemptOutcome(attempt: PaymentAttemptDTO | null): AttemptOutcome {
   if (!attempt) return { kind: "missing" }
+  if (attempt.order) return { kind: "placed", orderPath: orderPagePath(attempt.order.id) }
   if (attemptMaySettle(attempt)) return { kind: "confirming" }
   switch (attempt.status) {
     case "converted":
-      return attempt.order
-        ? { kind: "placed", orderPath: orderPagePath(attempt.order.id) }
-        : { kind: "missing" }
+      return { kind: "missing" }
     case "refund_pending":
     case "refund_failed":
       return { kind: "refunding" }

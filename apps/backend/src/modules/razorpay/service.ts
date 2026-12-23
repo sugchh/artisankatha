@@ -395,4 +395,4 @@ function asMedusaError(error: unknown): never {
 }
 
 /** The events that say Razorpay holds the money. */
-const PAID_EVENTS = new Set(["order.paid", "payment.captured", "payment.authorized"])
+export const PAID_EVENTS = new Set(["order.paid", "payment.captured", "payment.authorized"])

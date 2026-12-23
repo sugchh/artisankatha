@@ -44,9 +44,13 @@ export const ATTEMPT_LOCK_TIMEOUT_S = 30
 /** How long a workflow's lock on an attempt lives, should the process stop without letting it go. */
 export const ATTEMPT_LOCK_TTL_S = 120
 
-/** The attempt's own events. Razorpay took the refund of a payment the store couldn't honour. */
+/**
+ * The attempt's own events. Razorpay took the refund of a payment the store couldn't honour, and
+ * Razorpay says that an attempt's Razorpay order was paid (lib/razorpay-webhook.ts).
+ */
 export const CHECKOUT_EVENTS = {
   refunded_unavailable: "ak.payment_attempt.refunded_unavailable",
+  razorpay_paid: "ak.payment_attempt.razorpay_paid",
 } as const
 
 // A payment can reach an expired attempt for as long as Razorpay may still take one late, three
@@ -111,6 +115,8 @@ export type SettlePlan =
       attempt_id: string
       provider: PaymentProvider
       order_id: string
+      /** The Razorpay payment that made it, when the order holds one. */
+      payment_id?: string
     }>
   | Readonly<{
       outcome: "unhonoured"
@@ -127,6 +133,8 @@ export type SettlePlan =
       cart: AttemptCart
       late: boolean
       payment_id: string | null
+      /** Whether Razorpay only authorized the payment, so that the store captures it first. */
+      authorized?: boolean
     }>
 
 /** A late payment's pieces taken again, with a fresh promise for the cart, or why not. */
@@ -138,6 +146,9 @@ export type CompletionResult =
   | Readonly<{ ok: true; order_id: string }>
   | Readonly<{ ok: false; unhonoured: true; code: ErrorCode }>
   | Readonly<{ ok: false; unhonoured: false; message: string; code: ErrorCode | null }>
+
+/** Whether Medusa holds the money of an order's payment online, or why it couldn't be taken. */
+export type TakenResult = Readonly<{ ok: true }> | Readonly<{ ok: false; message: string }>
 
 /**
  * What settle leaves: the columns it writes, or none when the attempt stays as it stands; the
@@ -161,18 +172,29 @@ export function abandonedColumns(attemptId: string, why: string): AttemptColumns
  * refunded at once (ADR 0138): settle writes the refund's obligation (`refund_pending`, why, the
  * payment and the receipt) before any money moves. A cash attempt moved no money, so any failure
  * before its order exists gives it up. Any other failure of a payment online is recorded and
- * leaves the attempt settling, for the job that finishes late payments to settle again.
+ * leaves the attempt settling, for the job that finishes late payments to settle again. So does an
+ * order whose money couldn't be taken: the attempt names it, and is converted only once it is
+ * (`taken`, ADR 0169).
  */
 export function settleOutcome(
   plan: SettlePlan,
   reacquired: ReacquireResult | undefined,
   completion: CompletionResult | undefined,
-  at: Date
+  at: Date,
+  taken: TakenResult = { ok: true }
 ): SettleOutcome {
   const id = plan.attempt_id
   const unchanged: SettleOutcome = { columns: null, refusal: null, refund: false }
-  const converted = (order_id: string): SettleOutcome => ({
-    columns: { id, status: "converted", order_id, settled_at: at },
+  const converted = (order_id: string, payment_id?: string): SettleOutcome => ({
+    columns: taken.ok
+      ? {
+          id,
+          status: "converted",
+          order_id,
+          settled_at: at,
+          ...(payment_id && { razorpay_payment_id: payment_id }),
+        }
+      : { id, status: "settling", order_id, last_error: taken.message },
     refusal: null,
     refund: false,
   })
@@ -196,7 +218,7 @@ export function settleOutcome(
     case "unpaid":
       return unchanged
     case "order_exists":
-      return converted(plan.order_id)
+      return converted(plan.order_id, plan.payment_id)
     case "unhonoured":
       return unhonoured(plan.reason, plan.payment_id)
     case "complete":
