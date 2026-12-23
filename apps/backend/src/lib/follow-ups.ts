@@ -6,6 +6,7 @@ import { correctionsMissing, type OrderTaxes } from "../modules/invoicing/correc
 import { cashNotRecorded, onlineNotRecorded, type CashOrder, type CashPayment } from "./cash-owed"
 import { emailKey, type FollowUpEmail } from "./email-keys"
 import { hasAccount, payingPayments } from "./order-view"
+import { wentAfter } from "./refunds-owed"
 import type { EmailRow } from "./send-email"
 
 // The rule of the follow-up job (ADR 0164, ADR 0168): what the orders of the last 3 days are still
@@ -63,9 +64,16 @@ type Instant = Date | string
 type Rows<Row> = readonly (Row | null)[] | null
 type Customer = Readonly<{ email?: string | null; has_account?: boolean | null }> | null
 
+/** A refund as the rule reads it. Its last change says when it went. */
+type FollowUpRefund = Readonly<{
+  id: string
+  status: string
+  created_at: Instant
+  updated_at?: Instant
+}>
+
 /** A payment as the rule reads it. */
-type FollowUpPayment = Omit<CashPayment, "refunds"> &
-  Readonly<{ refunds?: Rows<Readonly<{ id: string; status: string; created_at: Instant }>> }>
+type FollowUpPayment = Omit<CashPayment, "refunds"> & Readonly<{ refunds?: Rows<FollowUpRefund> }>
 
 /** An order as the rule reads it. */
 export type FollowUpOrder = CashOrder<FollowUpPayment> &
@@ -329,10 +337,23 @@ function emailsOfOrder(order: FollowUpOrder, alerts: boolean): Expected[] {
 
   const ofOrder = (email: FollowUpEmail, since: Instant) => expected(email, order.id, since)
   const buyer = hasAccount(order.customer)
-  // A cancelled order gets no other email: "We've got your order" would come after its end, and
-  // the cancelled email tells of its refunds.
+  // One that went late is owed its email from then on, not from when it was asked for.
+  const refundsOf = (went: (refund: FollowUpRefund) => Instant | null) =>
+    payments.flatMap((payment) =>
+      (payment.refunds ?? []).flatMap((refund) => {
+        const since = refund?.status === RefundStatus.SUCCEEDED ? went(refund) : null
+        return refund && since ? [expected("refund-initiated", refund.id, since, payment.id)] : []
+      })
+    )
+  // A cancelled order gets no other email: "We've got your order" would come after its end, and the
+  // cancelled email tells of its refunds, but for one that Razorpay took only later (ADR 0170).
   if (order.status === "canceled") {
-    return buyer && order.canceled_at ? [ofOrder("order-cancelled", order.canceled_at)] : []
+    const { canceled_at } = order
+    if (!buyer || !canceled_at) return []
+    const later = refundsOf((refund) =>
+      wentAfter(refund, canceled_at) ? (refund.updated_at ?? null) : null
+    )
+    return [ofOrder("order-cancelled", canceled_at), ...later]
   }
 
   const alert = alerts ? [ofOrder("owner-new-order", order.created_at)] : []
@@ -346,13 +367,7 @@ function emailsOfOrder(order: FollowUpOrder, alerts: boolean): Expected[] {
     if (fulfilment.delivered_at) return []
     return [expected("order-shipped", fulfilment.id, fulfilment.shipped_at)]
   })
-  const refunds = payments.flatMap((payment) =>
-    (payment.refunds ?? []).flatMap((refund) =>
-      refund?.status === RefundStatus.SUCCEEDED
-        ? [expected("refund-initiated", refund.id, refund.created_at, payment.id)]
-        : []
-    )
-  )
+  const refunds = refundsOf(({ created_at }) => created_at)
   return [ofOrder("order-confirmed", order.created_at), ...alert, ...shipped, ...refunds]
 }
 

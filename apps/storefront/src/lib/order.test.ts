@@ -428,6 +428,27 @@ describe("totalWords", () => {
       owed: "We've started a refund of everything you paid, ₹4,912.63, back to the account you paid from. It should reach you within 5 to 7 working days of the cancellation.",
     })
   })
+
+  // The store's own (ADR 0170): Razorpay didn't take the refund, and the store sends it by itself.
+  it("never says that a cancelled order's refund has started while Razorpay hasn't taken it, in whole or in part", () => {
+    const owed = 491_263 as never
+    expect(totalWords(orderView({ stage: "cancelled", refund_owed_paise: owed }))).toEqual({
+      label: "Total, cancelled",
+      owed: "You paid ₹4,912.63, and all of it goes back to the account you paid from. The refund hasn't started yet: we'll email you as soon as it has.",
+    })
+    const part = orderView({
+      stage: "cancelled",
+      refunds: [{ amount_paise: 91_263 as never, started_on: "2026-10-31" }],
+      refund_owed_paise: 400_000 as never,
+    })
+    expect(totalWords(part).owed).toBe(
+      "We've started a refund of ₹912.63. The other ₹4,000 you paid goes back to the account you paid from too: that refund hasn't started yet, and we'll email you as soon as it has."
+    )
+    const cash = { ...codOrderView(null), stage: "cancelled" as const, refund_owed_paise: owed }
+    expect(totalWords(cash).owed).toBe(
+      "You paid ₹4,912.63, and all of it goes back to you by UPI. The refund hasn't started yet: we'll email you as soon as it has."
+    )
+  })
 })
 
 describe("orderSums", () => {

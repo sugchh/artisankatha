@@ -1,4 +1,10 @@
-import { REFUND_WORKING_DAYS, formatINR, orderNumber, paise } from "@artisankatha/shared"
+import {
+  REFUND_WORKING_DAYS,
+  formatINR,
+  orderNumber,
+  paise,
+  refundOwedSentence,
+} from "@artisankatha/shared"
 import { z } from "@medusajs/framework/zod"
 import { Text } from "react-email"
 
@@ -8,9 +14,10 @@ import { EmailItems, EmailOrderLink, Panel } from "./order-parts"
 import { paragraph } from "./parts"
 
 // The cancelled email (ADR 0144), laid out as DESIGN.md's order emails are: what was paid goes
-// back, or there is nothing to pay, and the pieces that won't be sent sit in the khadi panel. Its
-// pill is the order's signed link, which opens the order without signing in for 7 days and says so
-// under it (ADR 0145).
+// back, or there is nothing to pay, and the pieces that won't be sent sit in the khadi panel. When
+// Razorpay didn't take the refund, the email says that the money goes back and hasn't started yet: the
+// store sends it by itself, and the refund email then says so (ADR 0170). Its pill is the order's
+// signed link, which opens the order without signing in for 7 days and says so under it (ADR 0145).
 
 const Data = ShopperOrderEmailData.extend({
   /**
@@ -18,6 +25,8 @@ const Data = ShopperOrderEmailData.extend({
    * left, so after a cancel it is everything paid: nought for a cash order, which nobody paid yet.
    */
   refund_paise: z.number().int().nonnegative().transform(paise),
+  /** What was paid and hasn't started back yet. An email from before ADR 0170 doesn't say. */
+  owed_paise: z.number().int().nonnegative().default(0).transform(paise),
 })
 
 type Data = z.infer<typeof Data>
@@ -25,12 +34,14 @@ type Data = z.infer<typeof Data>
 export const orderCancelled: EmailTemplate<Data> = {
   data: Data,
   compose: (data) => {
-    const refund = formatINR(data.refund_paise)
-    const refunded = data.refund_paise > 0
+    const { refund_paise: started, owed_paise: owed } = data
+    const refund = formatINR(started)
+    const paid = started + owed > 0
+    const by = data.payment_method === "cod" ? "to you by UPI" : "to the account you paid from"
     return {
       subject: `We've cancelled your order ${orderNumber(data.display_id)}`,
-      preheader: refunded
-        ? `Nothing will be sent. Your ${refund} goes back to the account you paid from.`
+      preheader: paid
+        ? `Nothing will be sent. Your ${formatINR(paise(started + owed))} goes back ${by}.`
         : "Nothing will be sent, and there's nothing to pay.",
       heading: data.first_name
         ? `Your order is cancelled, ${data.first_name}`
@@ -39,9 +50,17 @@ export const orderCancelled: EmailTemplate<Data> = {
         <>
           <Text style={paragraph}>
             We&apos;ve cancelled order {orderNumber(data.display_id)}, so nothing will be sent.
-            {refunded ? null : " There's nothing to pay."}
+            {paid ? null : " There's nothing to pay."}
           </Text>
-          {refunded ? (
+          {owed > 0 ? (
+            <Text style={paragraph}>
+              {refundOwedSentence(data.payment_method, { started, owed })}
+            </Text>
+          ) : started > 0 && data.payment_method === "cod" ? (
+            <Text style={paragraph}>
+              We&apos;ve sent everything you paid, {refund}, back to you by UPI.
+            </Text>
+          ) : started > 0 ? (
             <Text style={paragraph}>
               We&apos;ve started a refund of everything you paid, {refund}, back to the account you
               paid from. It should reach you within {REFUND_WORKING_DAYS}, often sooner.

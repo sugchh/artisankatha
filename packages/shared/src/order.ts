@@ -100,6 +100,21 @@ export function paymentSentence(method: PaymentProvider, total: Paise): string {
     : "Paid online."
 }
 
+/**
+ * What a cancelled order still owes the shopper, on its page and in the cancelled email: what has
+ * gone back already, when some has, what hasn't, and that an email says so once it has. The store
+ * sends it again by itself (ADR 0170), so it asks nothing of the shopper.
+ */
+export function refundOwedSentence(
+  method: PaymentProvider,
+  { started, owed }: Readonly<{ started: Paise; owed: Paise }>
+): string {
+  const by = method === "cod" ? "to you by UPI" : "to the account you paid from"
+  return started > 0
+    ? `We've started a refund of ${formatINR(started)}. The other ${formatINR(owed)} you paid goes back ${by} too: that refund hasn't started yet, and we'll email you as soon as it has.`
+    : `You paid ${formatINR(owed)}, and all of it goes back ${by}. The refund hasn't started yet: we'll email you as soon as it has.`
+}
+
 /** What a line says under its title: its option, its count, made to order, and what comes with it. */
 type LineFacts = Readonly<{
   option: string | null
