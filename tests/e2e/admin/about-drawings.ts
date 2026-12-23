@@ -27,8 +27,8 @@ type Part = Readonly<{
 }>
 
 /**
- * How far a box may stand from its twin, in px. Both are laid out by one browser, whose smallest
- * step is a 64th, and the store's sizes in rem and vw come to the drawing's px within a hundredth.
+ * How far a box may stand from its twin, in px: less than an eye or a browser's rounding can show.
+ * The furthest seen is 0.03, where the store works a photograph's width out as a share of its row.
  */
 const SAME = 0.1
 

@@ -1,7 +1,7 @@
 /* About drawn for the About editor (drawing.tsx; ADR 0175), in the px that the storefront's own page
    comes to at 390 px and at 1,440. The colours, the type and the shapes are DESIGN.md's, which the
-   storefront's theme.css names. Medusa's classes can't write them, and Admin's own look must not
-   reach them, so the drawing sets everything it would otherwise take from the page round it.
+   storefront's theme.css names. Admin has none of those names, and its own look must not reach the
+   drawing, which so sets all that it would take from the page round it.
 
    The two typefaces are copies of the storefront's (fonts/, held equal by
    lib/__tests__/about-fonts.unit.spec.ts), since the backend's image never sees that app's folder. */

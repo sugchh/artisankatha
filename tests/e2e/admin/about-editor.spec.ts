@@ -78,6 +78,25 @@ for (const { what, words } of FILLINGS) {
   })
 }
 
+test("the comparison names each word of a place that stands 1 px from its twin", async ({
+  page,
+  request,
+}) => {
+  await saveAbout(await adminApi(request))
+  await signInToAdmin(page)
+  await page.goto(EDITOR)
+  const store = await storesDrawing(await page.context().newPage(), "Laptop")
+  expect(differences(store, await adminsDrawing(page, "Laptop"))).toEqual([])
+  await drawingFor(page, "Laptop")
+    .getByRole("heading", { name: RELEASE_WORDS.third_statement_title })
+    .evaluate((title) => (title.style.transform = "translateY(1px)"))
+  expect(differences(store, await adminsDrawing(page, "Laptop"))).toEqual([
+    expect.stringMatching(/^"Wrapped" is at .+ on the store, and at .+ in Admin$/),
+    expect.stringMatching(/^"and" is at /),
+    expect.stringMatching(/^"boxed" is at /),
+  ])
+})
+
 test("the editor opens on the screen it is read on, and shrinks the page to its room", async ({
   page,
   request,

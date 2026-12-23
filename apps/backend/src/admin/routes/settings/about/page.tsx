@@ -16,12 +16,12 @@ import { useAboutEditor } from "../../../lib/about-editor"
 
 const AboutEditorPage = () => {
   const { about, failed, trying, tryAgain } = useAboutEditor()
-  const [screen, setScreen] = useState(firstScreen)
+  const [shown, setShown] = useState(firstScreen)
 
   return (
     <Tabs
-      value={screen}
-      onValueChange={(value) => setScreen(value as Screen)}
+      value={shown}
+      onValueChange={(screen) => setShown(screen as Screen)}
       className="isolate flex flex-col gap-y-3"
     >
       <EditorHeader />
