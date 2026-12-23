@@ -132,6 +132,7 @@ export function refundPartsSentence(
       ? refundOwedSentence(method, { started, owed: back })
       : `You paid ${formatINR(back)}, and all of it goes back to you by UPI.`
   }
+  if (started + owed === 0) return `We'll send ${formatINR(by_upi)} to you by UPI.`
   const account =
     owed > 0
       ? refundOwedSentence(method, { started, owed })

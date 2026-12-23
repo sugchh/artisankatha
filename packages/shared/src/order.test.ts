@@ -166,6 +166,10 @@ describe("refundPartsSentence", () => {
     )
   })
 
+  it("speaks of UPI alone when Razorpay never took the online part, and of no refund of nothing", () => {
+    expect(sentence(0, 0, 149_900)).toBe("We'll send ₹1,499 to you by UPI.")
+  })
+
   it("never says that a part which went by UPI before the cancellation goes to the account, nor that it is still to come", () => {
     expect(sentence(159_800, 0, 0)).toBe(
       "We've started a refund of ₹1,598 back to the account you paid from."
