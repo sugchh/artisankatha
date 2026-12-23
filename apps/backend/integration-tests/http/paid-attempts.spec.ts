@@ -20,7 +20,7 @@ import { setupStore } from "../../src/scripts/setup-store"
 import { checkoutAddress } from "../helpers/address"
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
-import { eventsHaveRun, forgetLater, runLaterNow } from "../helpers/events"
+import { eventsHaveRun, forgetLater, runLaterNow, tryAgainNow } from "../helpers/events"
 import { orderPlacer, recordedCaptures, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
 import { recordSentry } from "../helpers/sentry"
@@ -806,6 +806,65 @@ medusaIntegrationTestRunner({
             expect(givenBack(order_id)).toEqual([])
             offset = 0
           }
+        })
+      })
+
+      // A database brought back from last night's dump lacks today's attempts, and Razorpay has their
+      // money (ADR 0169). A window that was open before the restore can still take one after it.
+      describe("a payment that no attempt names", () => {
+        const told = (orderId: string) => sentry.reported(orderId, "razorpay_order_id")
+
+        it("is told to the operator with its Razorpay order at Razorpay's word, and never given back by the store", async () => {
+          for (const [status, event] of [
+            ["captured", "payment.captured"],
+            ["authorized", "payment.authorized"],
+          ] as const) {
+            const { cartId, as, started } = await pressedPay()
+            const { order_id } = started.razorpay
+            await checkout.deletePaymentAttempts([started.attempt_id])
+            const { id } = razorpay.pay({ order_id, status })
+            await expect(confirm(started.attempt_id, as)).rejects.toThrow("answered 404")
+
+            errors.mockClear()
+            expect(await deliver(event)).toBe(200)
+            await storeHears()
+            expect(await told(order_id)).toEqual([
+              {
+                label: "razorpay_unknown_payment",
+                value: expect.stringMatching(/^Razorpay holds a payment that no payment attempt/),
+              },
+            ])
+            expect(errors.mock.calls.map(([line]) => String(line))).toEqual([
+              expect.stringContaining(`payments=${id} started_as=${started.attempt_id}`),
+            ])
+            expect(givenBack(order_id)).toEqual([])
+            expect(capturesAsked()).toBe(0)
+            expect(await ordersOf(cartId)).toEqual([])
+          }
+        })
+
+        it("isn't told once it has gone back, and is asked about again while Razorpay can't say", async () => {
+          const { started } = await pressedPay()
+          const { order_id } = started.razorpay
+          // The stand-in numbers its orders anew for each case.
+          const before = await told(order_id)
+          await checkout.deletePaymentAttempts([started.attempt_id])
+          const { id, amount } = razorpay.pay({ order_id })
+          razorpay.outage(order_id, "down")
+          await deliver("order.paid")
+          await storeHears()
+          expect(await told(order_id)).toEqual(before)
+          expect(errors.mock.calls.map(([line]) => String(line))).toEqual([
+            expect.stringMatching(new RegExp(`^reconcile_failed razorpay_order_id=${order_id} `)),
+          ])
+
+          razorpay.outage(order_id, "up")
+          razorpay.made(id, amount)
+          await tryAgainNow(container, CHECKOUT_EVENTS.razorpay_paid, {
+            razorpay_order_id: order_id,
+          })
+          await eventsHaveRun()
+          expect(await told(order_id)).toEqual(before)
         })
       })
 
