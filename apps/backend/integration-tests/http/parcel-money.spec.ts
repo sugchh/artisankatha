@@ -1,6 +1,6 @@
 import { OrderViewResponse } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
@@ -16,6 +16,7 @@ import { eventsHaveRun } from "../helpers/events"
 import { operatorOf } from "../helpers/operator"
 import { orderPlacer, shipOrder, type DeliveryPin, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
+import { sentWith } from "../helpers/ses"
 import { courierScan, readCourierOrder, standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder } from "../helpers/shopper"
 
@@ -138,6 +139,9 @@ medusaIntegrationTestRunner({
         await eventsHaveRun()
       }
 
+      /** What the store has reported to the operator since the case began. */
+      const reports = () => errors.mock.calls.map(([line]) => String(line))
+
       beforeAll(async () => {
         container = getContainer()
         restoreClock = overrideClock(() => new Date(Date.now() + later))
@@ -258,6 +262,114 @@ medusaIntegrationTestRunner({
         await scanned(awb, "DELIVERED")
         expect((await operator.refund(orderId, 200)).status).toBe(200)
         expect(await documentsOf(orderId)).toEqual([invoice, "credit_note issued 200 refund"])
+      })
+
+      describe("a cash order that the operator edited before its parcel", () => {
+        const shippedEmails = async (orderId: string) => {
+          const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+            entity: "order",
+            fields: ["customer.email"],
+            filters: { id: orderId },
+          })
+          return (await sentWith(String(data[0]?.customer?.email), "order-shipped")).map(
+            ({ text }) => text
+          )
+        }
+
+        it("asks the shopper, the courier and the invoice for one amount, and its cash is recorded by itself", async () => {
+          for (const { quantity, total } of [
+            { quantity: 1, total: 1499 },
+            { quantity: 3, total: 4497 },
+          ]) {
+            const orderId = await placedCod(2)
+            await operator.edited(orderId, { quantity })
+            expect(await pageOf(orderId)).toMatchObject({ total, discount: 0, method: "cod" })
+
+            const { awb } = await shipped(orderId)
+            expect(await parcelsOf(orderId)).toMatchObject([{ method: "COD", collects: total }])
+            expect(await documentsOf(orderId)).toEqual([`invoice issued ${total} cod`])
+            await scanned(awb, "PICKED UP")
+            const amount = `₹${total.toLocaleString("en-IN")}`
+            expect(await shippedEmails(orderId)).toEqual([
+              expect.stringContaining(`Please keep ${amount} ready`),
+            ])
+            await scanned(awb, "DELIVERED")
+            expect(await operator.moneyOf(orderId)).toEqual({
+              ...{ total, outstanding: 0, recorded: [`capture ${total}`] },
+              payments: ["cod_cod 2998 cancelled", `cod_cod ${total} captured`],
+            })
+            expect(await pageOf(orderId)).toMatchObject({ total, discount: 0 })
+          }
+          expect(reports()).toEqual([])
+        })
+
+        it("has its cash's payment opened by the next press when the first stopped before it, and once", async () => {
+          const orderId = await placedCod(2)
+          await operator.edited(orderId, { quantity: 1 })
+          const stopped = jest
+            .spyOn(container.resolve(Modules.PAYMENT), "authorizePaymentSession")
+            .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
+          expect((await ship(orderId)).status).toBe(500)
+          stopped.mockRestore()
+          expect(await parcelsOf(orderId)).toEqual([])
+
+          await shipped(orderId)
+          expect((await operator.moneyOf(orderId)).payments).toEqual([
+            "cod_cod 2998 cancelled",
+            "cod_cod 1499",
+          ])
+          expect(await parcelsOf(orderId)).toMatchObject([{ method: "COD", collects: 1499 }])
+        })
+
+        it("is booked afresh when the edit came between a failed press and Resume, its first invoice and courier order cancelled", async () => {
+          const orderId = await placedCod(2, PUNE)
+          expect((await ship(orderId)).message).toMatch(/^Assigning the AWB failed/)
+          const first = await pageOf(orderId)
+          await operator.edited(orderId, { quantity: 1 })
+          expect(await pageOf(orderId)).toMatchObject({ total: 1499 })
+
+          // The new courier order fails its first AWB request too, and Resume goes on with that one.
+          expect((await ship(orderId)).message).toMatch(/^Assigning the AWB failed/)
+          const { awb } = await shipped(orderId)
+          const rows = await shipmentsOf(orderId)
+          expect(rows.map(({ stage }) => stage)).toEqual(["cancelled", "label_ready"])
+          expect(rows[1]!.sr_order_ref).toMatch(/^AK-\d+-2$/)
+          expect(await parcelsOf(orderId)).toEqual([
+            { method: "COD", collects: 2998, worth: 2998, status: "CANCELED" },
+            { method: "COD", collects: 1499, worth: 1499, status: "NEW" },
+          ])
+          expect(await documentsOf(orderId)).toEqual([
+            "invoice cancelled 2998 cod",
+            "invoice issued 1499 cod",
+          ])
+          const page = await pageOf(orderId)
+          expect(page).toMatchObject({ total: 1499, discount: 0 })
+          expect(page.invoice).not.toBe(first.invoice)
+
+          await scanned(awb, "PICKED UP")
+          await scanned(awb, "DELIVERED")
+          expect(await operator.moneyOf(orderId)).toMatchObject({
+            ...{ outstanding: 0, recorded: ["capture 1499"] },
+          })
+          expect(reports()).toEqual([])
+        })
+
+        it("is booked afresh when its parcel was cancelled for the edit", async () => {
+          const orderId = await placedCod(1)
+          const { fulfilment } = await shipped(orderId)
+          await operator.pressed(`/admin/orders/${orderId}/fulfillments/${fulfilment}/cancel`)
+          await operator.edited(orderId, { quantity: 2 })
+          await shipped(orderId)
+          expect(await parcelsOf(orderId)).toMatchObject([
+            { collects: 1598, status: "CANCELED" },
+            { collects: 3097, status: "NEW" },
+          ])
+          expect(await documentsOf(orderId)).toEqual([
+            "invoice cancelled 1598 cod",
+            "invoice issued 3097 cod",
+          ])
+          expect(await pageOf(orderId)).toMatchObject({ total: 3097 })
+        })
       })
     })
   },

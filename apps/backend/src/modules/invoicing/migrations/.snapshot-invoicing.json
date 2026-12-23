@@ -481,7 +481,7 @@
           "constraint": false,
           "primary": false,
           "unique": false,
-          "expression": "CREATE UNIQUE INDEX IF NOT EXISTS \"IDX_tax_document_order_id_unique\" ON \"tax_document\" (\"order_id\") WHERE kind = 'invoice' AND deleted_at IS NULL"
+          "expression": "CREATE UNIQUE INDEX IF NOT EXISTS \"IDX_tax_document_order_id_unique\" ON \"tax_document\" (\"order_id\") WHERE kind = 'invoice' AND status = 'issued' AND deleted_at IS NULL"
         },
         {
           "keyName": "IDX_tax_document_refund_ref_unique",

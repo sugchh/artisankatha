@@ -9,6 +9,7 @@ import {
   invoiceParties,
   printableInvoice,
   readOrderCreditNotes,
+  readOrderInvoices,
   type TaxDocumentRow,
 } from "../../../modules/invoicing/document"
 import { TAX_DOCUMENT_SERIES, withNextNumber } from "../../../modules/invoicing/numbering"
@@ -42,7 +43,7 @@ export const issueCreditNoteStep = createStep(
           { withDeleted: true }
         )
         if (answering) return { note: answering, issued: false }
-        const [invoice] = await invoicing.listTaxDocuments({ order_id, kind: "invoice" })
+        const [invoice] = await readOrderInvoices(invoicing, [order_id])
         if (invoice?.status !== "issued") {
           throw new MedusaError(
             MedusaError.Types.NOT_ALLOWED,

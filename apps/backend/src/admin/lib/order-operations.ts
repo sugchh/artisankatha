@@ -28,7 +28,7 @@ export const STAGE_LABELS: Record<ShipmentStage, string> = {
   pickup_requested: "Pickup requested",
   label_ready: "Label ready",
   rto: "Returned to origin",
-  cancelled: "Cancelled by the courier",
+  cancelled: "Cancelled",
 }
 
 /** "₹50,000": the consignment value an e-way bill is needed from. */

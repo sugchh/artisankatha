@@ -553,11 +553,9 @@ export function paymentsOf(order: PaymentRows): Pick<OrderViewDTO, "refunds"> & 
     .flatMap((payment) => (payment.refunds ?? []).flatMap((refund) => (refund ? [refund] : [])))
     .map((refund) => ({ amount: toPaise(Number(refund.amount)), at: new Date(refund.created_at) }))
     .sort((a, b) => a.at.getTime() - b.at.getTime())
+  const total = toPaise(Number(order.total))
   return {
-    charged:
-      payments.length === 0
-        ? toPaise(Number(order.total))
-        : chargedBy(payments, order.fulfillments ?? []),
+    charged: payments.length === 0 ? total : chargedBy(payments, order.fulfillments ?? [], total),
     refunds: refunds.map(({ amount, at }) => ({ amount_paise: amount, started_on: istDate(at) })),
   }
 }
@@ -573,12 +571,14 @@ export function paymentsOf(order: PaymentRows): Pick<OrderViewDTO, "refunds"> & 
  *   smaller, and a piece added makes it larger.
  * - Cancelled before the parcel, by an edit in Admin, nobody was ever asked for it.
  *
- * With no payment but such a one, as on a cancelled order or a parcel that came back to origin, its
- * amount is what the order was for.
+ * With no payment but such a one, as on a parcel that came back to origin, its amount is what the
+ * order was for. Before a parcel it is the order's own total: an edit has moved that, Medusa has no
+ * payment for it yet, and it is what the courier will ask for (ADR 0171).
  */
 function chargedBy(
   payments: readonly PaymentRow[],
-  parcels: NonNullable<PaymentRows["fulfillments"]>
+  parcels: NonNullable<PaymentRows["fulfillments"]>,
+  total: Paise
 ): Paise {
   const sum = (some: readonly PaymentRow[]) =>
     some.reduce((total, { amount }) => total + toPaise(Number(amount)), 0)
@@ -586,14 +586,15 @@ function chargedBy(
   const replacedAt = ({ captured_at, canceled_at }: PaymentRow) =>
     canceled_at && !captured_at ? new Date(canceled_at) : null
   const others = payments.filter((payment) => !replacedAt(payment))
-  if (others.length === 0) return paise(sum(payments))
   const collected = payments.filter((payment) => {
     const at = replacedAt(payment)
     return parcels.some(
       (parcel) => at && parcel && !parcel.canceled_at && new Date(parcel.created_at) < at
     )
   })
-  return paise(Math.max(sum(others), sum(collected)))
+  return others.length + collected.length === 0
+    ? total
+    : paise(Math.max(sum(others), sum(collected)))
 }
 
 /** What the timeline's steps are read from: the order's own facts in the view. */

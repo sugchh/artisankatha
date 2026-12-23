@@ -19,6 +19,7 @@ import {
   type OrderInvoice,
   type TaxDocumentRow,
 } from "../modules/invoicing/document"
+import { orderTaxLock } from "../modules/invoicing/numbering"
 import type InvoicingModuleService from "../modules/invoicing/service"
 import { cancelInvoiceWorkflow } from "../workflows/invoicing/cancel-invoice"
 import { issueCreditNoteWorkflow } from "../workflows/invoicing/issue-credit-note"
@@ -45,12 +46,6 @@ import type { Run } from "./tries"
 export type CorrectionDone =
   | Readonly<{ kind: "cancel_invoice"; invoice: string | null }>
   | Readonly<{ kind: "credit_note"; ref: string; note: string | null; issued: boolean }>
-
-/**
- * The lock every correction of one order runs under: how long one waits for it, and how long a dead
- * run's lasts.
- */
-const ORDER_LOCK = { timeout: 60, expire: 60 } as const
 
 /** Applies the rule to the order for the event; nothing for an order that has gone. */
 export async function correctTaxDocuments(
@@ -138,15 +133,18 @@ async function correctUnderLock(
     return { done, failures }
   }
 
-  const lock = { key: `tax:${orderId}`, ...ORDER_LOCK }
   const work = { name: "tax corrections", ids: { order_id: orderId } }
-  const { done, failures } = await workUnderLock(container, lock, work, run, correctAll).catch(
-    (cause: unknown) => {
-      // The order's lock or its facts, before any correction could run.
-      failed("unknown", cause)
-      throw cause
-    }
-  )
+  const { done, failures } = await workUnderLock(
+    container,
+    orderTaxLock(orderId),
+    work,
+    run,
+    correctAll
+  ).catch((cause: unknown) => {
+    // The order's lock or its facts, before any correction could run.
+    failed("unknown", cause)
+    throw cause
+  })
   if (failures.length > 0) throw failures[0]
   return done
 }

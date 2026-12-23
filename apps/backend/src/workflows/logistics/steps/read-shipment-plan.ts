@@ -9,6 +9,7 @@ import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/util
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
 import { config } from "../../../config/env"
+import { now } from "../../../lib/clock"
 import {
   PAYMENT_METHOD_FIELDS,
   addressFields,
@@ -23,7 +24,11 @@ import {
   parcelRefusal,
   type ParcelMoney,
 } from "../../../lib/parcel-money"
+import { INVOICING_MODULE } from "../../../modules/invoicing"
+import { readOrderCreditNotes, readOrderInvoices } from "../../../modules/invoicing/document"
+import type InvoicingModuleService from "../../../modules/invoicing/service"
 import { creditedOff } from "../../../modules/invoicing/source"
+import { invoiceStanding } from "../../../modules/invoicing/standing"
 import { LOGISTICS_MODULE } from "../../../modules/logistics"
 import type LogisticsModuleService from "../../../modules/logistics/service"
 import type { ShipmentRow } from "../../../modules/logistics/service"
@@ -56,6 +61,10 @@ export type ShipmentPlan = {
   items: { id: string; quantity: number }[]
   /** The shipment to resume, or none, when a new one is created. */
   current: ShipmentRow | null
+  /** The issued invoice that no longer says what the order comes to, to cancel for a new one. */
+  outgrown_invoice_id: string | null
+  /** The unfinished shipment that was booked from that invoice, to cancel for a new one. */
+  outgrown: ShipmentRow | null
   /** The reference a new shipment takes. */
   reference: string
   /** The current shipment's fulfilment stands: nothing is left to do. */
@@ -93,6 +102,10 @@ const ORDER_FIELDS = [
 // request straight to the route could ship again; one that no payment paid for, such as a half-made
 // order, since nothing says what the courier has to collect (ADR 0168); and one of which the courier's
 // cash and the store's money don't add up to what it comes to (ADR 0171).
+//
+// An order edited in Admin since its first press, or since its parcel was cancelled, has outgrown its
+// invoice, and the Shiprocket order made from it. Both are cancelled for new ones, so the courier
+// collects what the shopper is told.
 /** An order's line as the plan reads it, typed by hand for a check without generated types. */
 type PlanItemRow = Readonly<{
   id: string
@@ -171,12 +184,24 @@ export const readShipmentPlanStep = createStep(
       credited_paise: toPaise(creditedOff(order)),
       held_paise: heldPaise(payingPayments(order)),
     }
+    const lines = (order.items ?? []).flatMap((item: PlanItemRow | null) =>
+      item ? [{ id: item.id, quantity: Number(item.detail?.quantity ?? 0) }] : []
+    )
 
-    // Nothing is left to refuse once the parcel is Medusa's.
-    const why = shipped
-      ? null
-      : parcelRefusal({ ...money, collects_paise: collectedPaise(method, total) })
-    if (why) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, why)
+    // Nothing is left to refuse or to replace once the parcel is Medusa's.
+    let outgrownInvoice: string | null = null
+    if (!shipped) {
+      const refusal = parcelRefusal({ ...money, collects_paise: collectedPaise(method, total) })
+      if (refusal) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, refusal)
+      const invoicing = container.resolve<InvoicingModuleService>(INVOICING_MODULE)
+      const [invoice] = await readOrderInvoices(invoicing, [order_id])
+      const notes = await readOrderCreditNotes(invoicing, [order_id])
+      const standing = invoiceStanding(invoice ?? null, notes, { ...money, lines }, now())
+      if (standing.kind === "refused") {
+        throw new MedusaError(MedusaError.Types.NOT_ALLOWED, standing.why)
+      }
+      if (standing.kind === "outgrown") outgrownInvoice = standing.invoice_id
+    }
 
     const plan: ShipmentPlan = {
       order_id,
@@ -195,7 +220,9 @@ export const readShipmentPlanStep = createStep(
           Number(item.detail?.quantity ?? 0) - Number(item.detail?.fulfilled_quantity ?? 0)
         return left > 0 ? [{ id: item.id, quantity: left }] : []
       }),
-      current: current.row,
+      current: outgrownInvoice ? null : current.row,
+      outgrown_invoice_id: outgrownInvoice,
+      outgrown: outgrownInvoice ? current.row : null,
       reference: shipmentReference(displayId, rows.length),
       shipped,
       unrecorded_fulfillment_id: current.unrecorded ? current.fulfillment_id : null,

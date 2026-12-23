@@ -38,13 +38,19 @@ export const recordsCapture = ({ transactions }: Pick<CashOrder<unknown>, "trans
  * stands here until the order records that it was paid. No capture of it succeeds, and the operator
  * hears so. Only a delivery asks for an order's cash, so a parcel that came back to the warehouse,
  * whose payment is cancelled the same way, is never asked about.
+ *
+ * An edit before the parcel cancels the payment too, and nobody was ever asked for that one: Create
+ * shipment opened another for what the courier collects (ADR 0171). So a cancelled payment stands here
+ * only while no other cash payment took its place.
  */
 export function cashNotRecorded<Payment extends CashPayment>(order: CashOrder<Payment>): Payment[] {
   if (order.status === "canceled") return []
   const recorded = recordsCapture(order)
-  return payingPayments(order).filter(
-    ({ provider_id, captured_at, canceled_at }) =>
-      provider_id === CASH_ON_DELIVERY && !(recorded && (captured_at || canceled_at))
+  const cash = payingPayments(order).filter(({ provider_id }) => provider_id === CASH_ON_DELIVERY)
+  const replaced = cash.some(({ canceled_at }) => !canceled_at)
+  return cash.filter(
+    ({ captured_at, canceled_at }) =>
+      !(recorded && (captured_at || canceled_at)) && !(replaced && canceled_at && !captured_at)
   )
 }
 
