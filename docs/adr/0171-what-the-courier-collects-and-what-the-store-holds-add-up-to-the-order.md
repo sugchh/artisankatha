@@ -97,7 +97,7 @@ Pressed in the same second, both went through. Medusa cancels an order that has 
 - A credit note for no refund that is older than its invoice. Rejected: a refund that Medusa finishes just after the invoice was read would be credited though the invoice left it out.
 - Ask for everything again after the booking, and cancel the courier when something has changed. Rejected: it books couriers to cancel them.
 - Work the tax out again when the address crosses the state line. Rejected for now: the shopper's total would stay the same, and the rate is one, but the order's own tax lines would say another tax than its invoice, against ADR 0140. Whether the store may state the same amount as IGST, or as CGST and SGST, because the address changed before the goods left, is the accountant's to say.
-- Refuse an edit or an address once the parcel is booked. Rejected: the hooks for it come after Medusa's own writes, and an address can be right to correct when the operator has called the courier.
+- Refuse an edit or an address in Admin once the parcel is booked. Rejected: an address is right to correct once the operator has called the courier, and an edit once the shopper has agreed to it. Medusa has no hook for either, so each would need a route of the store's own.
 - Ask Shiprocket's tracking for every parcel every few hours, in place of keeping the scans. Rejected here: it would find lost webhooks too, and is a change of its own.
 - A unique index on Medusa's transactions. Rejected: the table is Medusa's, and its next migration could fail on it.
 
