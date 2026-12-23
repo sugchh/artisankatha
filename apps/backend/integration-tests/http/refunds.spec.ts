@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises"
+
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
@@ -595,6 +597,53 @@ medusaIntegrationTestRunner({
           await api.delete(`/admin/order-edits/${order.id}`, admin)
           expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
           expect(givenBack(order)).toEqual([500])
+        })
+      })
+
+      describe("an edit that another tab opens while the money goes back", () => {
+        /** Opens an edit of the order the moment Medusa has a refund of it in hand. */
+        function editMeanwhile({ id }: Placed) {
+          const payments = container.resolve(Modules.PAYMENT)
+          const refunded = payments.refundPayment.bind(payments)
+          let opened: ReturnType<typeof press> | undefined
+          jest.spyOn(payments, "refundPayment").mockImplementationOnce(async (asked) => {
+            opened = press("/admin/order-edits", { order_id: id })
+            await sleep(700)
+            return refunded(asked)
+          })
+          return () => opened!
+        }
+
+        it("waits for the cancellation, and then finds the order cancelled", async () => {
+          const order = await paidOrder()
+          const edit = editMeanwhile(order)
+          expect(await cancel(order)).toEqual({ status: 200, said: "" })
+          expect((await edit()).status).toBe(400)
+          await eventsHaveRun()
+          expect(givenBack(order)).toEqual([1598])
+          expect(await books(order)).toEqual({
+            ...{ status: "canceled", outstanding: 0, transactions: [-1598] },
+            refunds: ["succeeded 1598"],
+          })
+        })
+
+        it("waits for the refund, and then opens", async () => {
+          const order = await paidOrder()
+          const edit = editMeanwhile(order)
+          expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
+          expect(await edit()).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([500])
+          expect(await books(order)).toEqual(books500)
+        })
+
+        it("reads why when the refund takes longer than it waits", async () => {
+          const order = await paidOrder()
+          const release = await holdLock(container, `order-refunds:${order.id}`)
+          expect(await press("/admin/order-edits", { order_id: order.id })).toEqual({
+            status: 400,
+            said: "A refund or a cancellation of this order is under way, so nothing was opened. Reload the order, and try again if it still stands.",
+          })
+          await release()
         })
       })
 

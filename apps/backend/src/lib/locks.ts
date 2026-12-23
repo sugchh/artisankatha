@@ -13,7 +13,8 @@ import type { Run } from "./tries"
 //
 //   a job's own                  finish-follow-ups, reconcile-payment-attempts
 //   an order's parcel            shipment:<order>           Create shipment, Cancel order
-//   an order's refunds           order-refunds:<order>      Refund, Cancel order, the follow-up job
+//   an order's refunds           order-refunds:<order>      Refund, Cancel order, the follow-up job,
+//                                                           an edit or a return as it is opened
 //   a payment attempt            payment-attempt:<attempt>  settle, the refund of an attempt
 //   its cart                     the cart's id              settle, Pay, Medusa's completion
 //   the account that pays        hold-allowance:<account>   Pay
