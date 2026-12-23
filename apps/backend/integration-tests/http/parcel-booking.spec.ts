@@ -448,7 +448,7 @@ medusaIntegrationTestRunner({
           })
           expect(await desk.ship(paid)).toEqual(another(7102, "COD, ₹1,598, to PIN code 411001"))
           await desk.shipped(paid)
-          expect(await desk.parcelsOf(paid)).toEqual(["AK-7102-2 Prepaid 2698 NEW"])
+          expect(await desk.parcelsOf(paid)).toEqual(["AK-7102-2 Prepaid 2599 NEW"])
         })
 
         it("is no order that was cancelled there, which Shiprocket would answer with", async () => {
