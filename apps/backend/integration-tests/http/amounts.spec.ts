@@ -5,7 +5,7 @@ import {
   toPaise,
 } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { INVOICING_MODULE } from "../../src/modules/invoicing"
@@ -35,7 +35,7 @@ standInShiprocket()
 
 medusaIntegrationTestRunner({
   moduleName: "amounts",
-  testSuite: ({ api, getContainer }) => {
+  testSuite: ({ api, getContainer, dbConnection }) => {
     describe("the amount of an order", () => {
       let container: MedusaContainer
       let admin: Record<string, string>
@@ -69,6 +69,20 @@ medusaIntegrationTestRunner({
           application_method: { currency_code: "inr", ...application_method },
           ...over,
         })
+      /** What happens while a promotion runs for every bag that it matches, with no code. */
+      const whileRunning = async <Answer>(
+        code: string,
+        method: Readonly<Record<string, unknown>>,
+        run: () => Promise<Answer>
+      ) => {
+        const { status, data } = await promotion(code, method, { is_automatic: true })
+        if (status !== 200) throw new Error(`Admin refused ${code}: ${data?.message}`)
+        try {
+          return await run()
+        } finally {
+          await api.delete(`/admin/promotions/${data.promotion.id}`, { headers: admin })
+        }
+      }
       const percentOffPieces = (value: number) => ({
         ...{ type: "percentage", target_type: "items", allocation: "each" },
         ...{ max_quantity: 1000, value },
@@ -152,10 +166,12 @@ medusaIntegrationTestRunner({
         })
 
         it("is one amount everywhere with a part of the delivery off", async () => {
-          await promotion("THIRDOFF", percentOffDelivery(33))
           const owner = await buyer()
+          const lines = [{ piece: await piece(649) }]
 
-          const order = await paidOnline([{ piece: await piece(649) }], owner, "THIRDOFF")
+          const order = await whileRunning("THIRDOFF", percentOffDelivery(33), () =>
+            paidOnline(lines, owner)
+          )
 
           // ₹649, and ₹66.33 of the ₹99.
           expect(order).toMatchObject({ shown: 71_533, held: 71_533, charged: 71_533 })
@@ -184,15 +200,17 @@ medusaIntegrationTestRunner({
 
         it("starts no payment when nothing is left to pay, and says so", async () => {
           await promotion("ALLOFF", percentOffPieces(100))
-          await promotion("FREEWAY", percentOffDelivery(100), { is_automatic: true })
           const lines = [{ piece: await piece(649) }]
-          for (const press of [place.placedCod, place.placedPrepaid]) {
-            const pressed = press(lines, KOLKATA, await buyer(), "ALLOFF") as Promise<unknown>
-            expect(await pressed.catch(refusalOf)).toEqual({
-              ...{ status: 422, code: "nothing_to_pay" },
-              message: ERROR_CODES.nothing_to_pay.message,
-            })
-          }
+
+          await whileRunning("FREEWAY", percentOffDelivery(100), async () => {
+            for (const press of [place.placedCod, place.placedPrepaid]) {
+              const pressed = press(lines, KOLKATA, await buyer(), "ALLOFF") as Promise<unknown>
+              expect(await pressed.catch(refusalOf)).toEqual({
+                ...{ status: 422, code: "nothing_to_pay" },
+                message: ERROR_CODES.nothing_to_pay.message,
+              })
+            }
+          })
         })
 
         it("stays the shopper's who is paying as its last use goes to another, or as it ends", async () => {
@@ -321,7 +339,7 @@ medusaIntegrationTestRunner({
 
           for (const back of [1, 2, 3]) {
             await operator.returned(order_id, { goes: [1], locationId: fixture.warehouse_id })
-            // As Medusa offers it: 1465.6666666666667.
+            // As Medusa offers it: 1465.6666666666667, then what the first one's rounding left.
             const { outstanding } = await operator.moneyOf(order_id)
             const { status, data } = await operator.refund(order_id, -outstanding)
             expect({ back, status, message: data.message }).toEqual({ back, status: 200 })
@@ -329,7 +347,7 @@ medusaIntegrationTestRunner({
 
           const { recorded, outstanding } = await operator.moneyOf(order_id)
           expect(recorded).toEqual([
-            ...["capture 4397", "refund -1465.67", "refund -1465.67", "refund -1465.66"],
+            ...["capture 4397", "refund -1465.67", "refund -1465.66", "refund -1465.67"],
           ])
           expect(outstanding).toBe(0)
           const notes = await container
@@ -342,7 +360,7 @@ medusaIntegrationTestRunner({
             ...{ items: before.items, totals: before.totals },
           })
           expect(page.refunds.map(({ amount_paise }) => amount_paise)).toEqual([
-            ...[146_567, 146_567, 146_566],
+            ...[146_567, 146_566, 146_567],
           ])
           expect(sumsOf(page)).toEqual({ rows: 439_700, lines: 439_700 })
         })
@@ -355,9 +373,10 @@ medusaIntegrationTestRunner({
           await place.placedCod([{ piece: await piece(649) }], KOLKATA, owner),
           await place.placedCod([{ piece: await piece(649) }], KOLKATA, owner),
         ] as const
-        const orders = container.resolve(Modules.ORDER)
         // One without an address, as a draft made in Admin leaves it, and one edited to no pieces.
-        await orders.updateOrders(placed[0], { shipping_address_id: null } as never)
+        await dbConnection.raw(`update "order" set shipping_address_id = null where id = ?`, [
+          placed[0],
+        ])
         await operator.edited(placed[1], { quantity: 0 })
         const errors = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), "error")
 
