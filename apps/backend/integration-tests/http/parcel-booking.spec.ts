@@ -787,6 +787,30 @@ medusaIntegrationTestRunner({
           expect(await desk.documentsOf(orderId)).toEqual(["invoice issued 1598 cod"])
         })
 
+        it("credits everything at once when all of it went back after a first press that stopped, and nothing is left to ship", async () => {
+          const orderId = await desk.placedPrepaid({ pin: PUNE })
+          expect((await desk.ship(orderId)).message).toMatch(/^Assigning the AWB failed/)
+          expect((await operator.refund(orderId, 1598)).status).toBe(200)
+          expect(await desk.documentsOf(orderId)).toEqual([
+            "invoice issued 1598 razorpay",
+            "credit_note issued 1598 refund",
+          ])
+        })
+
+        it("ships in the next month what is left of an order whose invoice can't be replaced any more, the note of its refund first", async () => {
+          const orderId = await desk.placedPrepaid({ pin: PUNE })
+          expect((await desk.ship(orderId)).message).toMatch(/^Assigning the AWB failed/)
+          expect((await operator.refund(orderId, 300)).status).toBe(200)
+          expect(await desk.documentsOf(orderId)).toHaveLength(1)
+          later = 40 * DAY
+          const { reference } = await desk.shipped(orderId)
+          expect(reference).toMatch(/^AK-\d+$/)
+          expect(await desk.documentsOf(orderId)).toEqual([
+            "invoice issued 1598 razorpay",
+            "credit_note issued 300 refund",
+          ])
+        })
+
         it("takes no e-way bill made from an invoice that this press replaces", async () => {
           const orderId = await desk.placedPrepaid({
             lines: [{ piece: await desk.piece({ price: 29_700 }), quantity: 2 }],

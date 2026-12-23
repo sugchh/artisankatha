@@ -30,12 +30,13 @@ import {
 } from "../modules/invoicing/document"
 import { orderTaxLock } from "../modules/invoicing/numbering"
 import type InvoicingModuleService from "../modules/invoicing/service"
+import { creditedOff } from "../modules/invoicing/source"
 import { cancelInvoiceWorkflow } from "../workflows/invoicing/cancel-invoice"
 import { issueCreditNoteWorkflow } from "../workflows/invoicing/issue-credit-note"
 import { now } from "./clock"
 import { isLockHeld, workUnderLock, type LockedRun } from "./locks"
 import { PAID_FOR_ORDER_FIELDS, payingPayments, type OrderOfPayment } from "./order-view"
-import { heldPaise } from "./parcel-money"
+import { heldPaise, isRefundedWhole } from "./parcel-money"
 import { reportFollowUp } from "./report"
 import type { Run } from "./tries"
 
@@ -230,6 +231,14 @@ type OrderRow = OrderOfPayment &
     canceled_at?: Date | string | null
     fulfillments?: Many<
       Readonly<{ shipped_at?: Date | string | null; canceled_at?: Date | string | null }>
+    total?: unknown
+    shipping_total?: unknown
+    credit_lines?: Many<Readonly<{ amount?: unknown }>>
+    items?: Many<
+      Readonly<{
+        detail?: Readonly<{ quantity?: unknown; fulfilled_quantity?: unknown }> | null
+      }>
+    >
     >
     payment_collections?: Many<Readonly<{ payments?: Many<PaymentFacts> }>>
   }>
@@ -297,6 +306,11 @@ export async function readOrderTaxes(
         "canceled_at",
         "fulfillments.shipped_at",
         "fulfillments.canceled_at",
+        "total",
+        "shipping_total",
+        "credit_lines.amount",
+        "items.detail.quantity",
+        "items.detail.fulfilled_quantity",
         ...PAID_FOR_ORDER_FIELDS,
         "payment_collections.payments.captures.id",
         "payment_collections.payments.captures.amount",
@@ -400,6 +414,7 @@ function taxesOf(
       !standing &&
       shipments.every(({ stage }) => stage !== "rto") &&
       notes.length === 0 &&
+      isLeftToShip(order) &&
       istMonth(now()) <= istMonth(issuedAt),
     invoice: invoice ? { status: invoice.status, issued_at: issuedAt } : null,
     captured: payments.some((payment) => present(payment.captures).length > 0),
@@ -419,6 +434,22 @@ function taxesOf(
 
 /** The returns that brought pieces back, with how many of each line over every go. */
 function receivedOf(
+/**
+ * Whether a press of Create shipment would still book something of an order. One whose pieces were all
+ * taken out or refunded has no press to come, and so no new invoice either.
+ */
+function isLeftToShip({ total, shipping_total, credit_lines, items }: OrderRow): boolean {
+  const left = present(items).some(
+    ({ detail }) => Number(detail?.quantity ?? 0) > Number(detail?.fulfilled_quantity ?? 0)
+  )
+  const money = {
+    order_paise: toPaise(Number(total ?? 0)),
+    delivery_paise: toPaise(Number(shipping_total ?? 0)),
+    credited_paise: toPaise(creditedOff({ credit_lines })),
+  }
+  return left && !isRefundedWhole(money)
+}
+
   returns: readonly ReturnRow[],
   receipts: readonly ReceiptRow[]
 ): OrderTaxes["returns"] {

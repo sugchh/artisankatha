@@ -10,7 +10,8 @@ import { causeOf } from "./errors"
 import { isUnderWay, workUnderLock } from "./locks"
 import { finishRefunds, underRefundLock } from "./order-refunds"
 import { tellOfOutgrownParcel } from "./parcel-outgrown"
-import { REFUNDS_TO_WRITE } from "./razorpay-holds"
+import { NOTES_TO_ISSUE, REFUNDS_TO_WRITE } from "./shipment-refusals"
+import { correctEveryTaxDocument } from "./tax-corrections"
 import { releaseSent } from "./unreserved"
 
 // A press of Create shipment or Resume shipment (ADR 0141), and everything it throws is what Admin
@@ -19,8 +20,9 @@ import { releaseSent } from "./unreserved"
 // that no money goes back while the courier is told what to collect, and no refund has a change of the
 // order open when Medusa writes the fulfilment (ADR 0171).
 //
-// A press that finds money gone back at Razorpay alone books nothing, and has it written on the order
-// as the follow-up job does (ADR 0170), once the refunds' lock is free for that.
+// A press that finds money gone back that the order doesn't show books nothing, and has it written on the
+// order as the follow-up job does (ADR 0170), once the refunds' lock is free for that. One whose invoice
+// can't be replaced any more has the credit notes issued that are missing, and looks again.
 
 /** How long a dead press's lock lasts. */
 const DEAD_AFTER_S = 60
@@ -32,7 +34,40 @@ const WORDS = {
     "A refund of this order was under way, so nothing was booked now. Reload the order, and press again if the parcel should still go.",
   written: "The order shows it now. If the parcel should still go, press Create shipment again.",
   notWritten: "Writing it on the order failed. Try again in a few minutes.",
+  notCredited:
+    "The credit note of a refund of this order couldn't be issued just now, so nothing was booked. Try again in a few minutes.",
 } as const
+
+const refused = (words: string) => new MedusaError(MedusaError.Types.NOT_ALLOWED, words)
+
+/** Books the parcel under the lock of the order's refunds, and does what the plan says is missing. */
+async function book(
+  container: MedusaContainer,
+  input: PrepareShipmentInput,
+  isSecondLook = false
+): Promise<void> {
+  const { order_id } = input
+  try {
+    await underRefundLock(container, order_id, undefined, async () => {
+      await prepareShipmentWorkflow(container).run({ input })
+    })
+  } catch (error) {
+    // A workflow rejects with a plain copy of its error, which keeps the code.
+    const { code, message } = error as Readonly<{ code?: string; message: string }>
+    if (code === REFUNDS_TO_WRITE) {
+      const outcome = await finishRefunds(container, order_id).then(
+        () => WORDS.written,
+        () => WORDS.notWritten
+      )
+      throw refused(`${message} ${outcome}`)
+    }
+    if (code !== NOTES_TO_ISSUE || isSecondLook) throw error
+    await correctEveryTaxDocument(container, order_id).catch(() => {
+      throw refused(WORDS.notCredited)
+    })
+    await book(container, input, true)
+  }
+}
 
 export async function pressCreateShipment(
   container: MedusaContainer,
@@ -40,23 +75,12 @@ export async function pressCreateShipment(
 ): Promise<void> {
   const { order_id } = input
   const inWords = (words: string) => (error: unknown) => {
-    throw isUnderWay(error) ? new MedusaError(MedusaError.Types.NOT_ALLOWED, words) : error
+    throw isUnderWay(error) ? refused(words) : error
   }
   const lock = { ...orderShipmentLock(order_id), expire: DEAD_AFTER_S }
   const work = { name: "shipment", ids: { order_id } }
   await workUnderLock(container, lock, work, undefined, () =>
-    underRefundLock(container, order_id, undefined, async () => {
-      await prepareShipmentWorkflow(container).run({ input })
-    })
-      .catch(async (error: Readonly<{ code?: string; message: string }>) => {
-        if (error.code !== REFUNDS_TO_WRITE) throw error
-        const outcome = await finishRefunds(container, order_id).then(
-          () => WORDS.written,
-          () => WORDS.notWritten
-        )
-        throw new MedusaError(MedusaError.Types.NOT_ALLOWED, `${error.message} ${outcome}`)
-      })
-      .catch(inWords(WORDS.refunding))
+    book(container, input).catch(inWords(WORDS.refunding))
   ).catch(inWords(WORDS.booking))
   // The parcel is booked, whatever comes of these: a dead press can have left its pieces reserved, and
   // the operator can have corrected the address while the courier was being booked for the old one.

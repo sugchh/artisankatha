@@ -29,11 +29,10 @@ import {
   waitingPaise,
   type ParcelMoney,
 } from "../../../lib/parcel-money"
-import {
-  goneAtRazorpay,
-  refundsToWrite,
-  type RazorpayHeldPayment,
-} from "../../../lib/razorpay-holds"
+import { goneAtRazorpay, type RazorpayHeldPayment } from "../../../lib/razorpay-holds"
+import { refundsNotRecorded, type RefundOrder } from "../../../lib/refund-work"
+import { amountOf } from "../../../lib/refunds-owed"
+import { notesToIssue, refundsToWrite } from "../../../lib/shipment-refusals"
 import { readUnreserved } from "../../../lib/unreserved"
 import { INVOICING_MODULE } from "../../../modules/invoicing"
 import { readOrderCreditNotes, readOrderInvoices } from "../../../modules/invoicing/document"
@@ -275,7 +274,7 @@ export const readShipmentPlanStep = createStep(
       const notes = await readOrderCreditNotes(invoicing, [order_id])
       const delivery = deliveryParty(address)
       const standing = invoiceStanding(invoice ?? null, notes, { ...money, lines, delivery }, now())
-      if (standing.kind === "refused") refuse(standing.why)
+      if (standing.kind === "refused") throw notesToIssue(standing.why)
       if (standing.kind === "outgrown") outgrownInvoice = standing.invoice_id
       // Written here for its refusals alone, such as a piece with no HSN code: nothing of it is kept.
       if (standing.kind !== "stands" || invoice?.status !== "issued") {

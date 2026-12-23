@@ -49,8 +49,8 @@ export type TaxFacts = Readonly<{
   /** Some fulfilment of the order has left with the courier (Medusa's `shipped_at`). */
   shipped: boolean
   /**
-   * Nothing has left, and the next press of Create shipment writes the order a new invoice, which
-   * says what is left of it by then (ADR 0171).
+   * Nothing has left, something is left to ship, and the next press of Create shipment writes the order
+   * a new invoice, which says what is left of it by then (ADR 0171).
    */
   to_replace?: boolean
   invoice: Readonly<{ status: "issued" | "cancelled"; issued_at: Date }> | null
