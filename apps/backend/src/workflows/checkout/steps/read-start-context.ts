@@ -8,7 +8,12 @@ import { Refusal } from "../../../lib/errors"
 import { refuseWhilePaused } from "../../../lib/ordering"
 import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import type { PaymentAttemptRow } from "../../../modules/checkout/attempt"
-import { holdsSessionOf, readAttemptCart, readCartOrder } from "../../../modules/checkout/cart"
+import {
+  holdsSessionOf,
+  readAttemptCart,
+  readCartOrder,
+  type AttemptCart,
+} from "../../../modules/checkout/cart"
 import { contentHashOfCart } from "../../../modules/checkout/content-hash"
 import { isLiveHold } from "../../../modules/checkout/holds"
 import type CheckoutModuleService from "../../../modules/checkout/service"
@@ -40,6 +45,24 @@ export type StartContext =
        */
       supersede: { id: string; end_reason: "superseded" | "lapsed" }[]
     }>
+
+/**
+ * The attempt that a press is answered with: the cart's live one for the same contents, while the cart
+ * still holds its payment session. Its shopper is paying already.
+ */
+export function findLiveAttempt<
+  T extends Parameters<typeof isLiveHold>[0] &
+    Parameters<typeof holdsSessionOf>[0] &
+    Readonly<{ content_hash: string }>,
+>(active: readonly T[], cart: AttemptCart, provider: PaymentProvider, at: Date): T | undefined {
+  const content_hash = contentHashOfCart(cart, provider)
+  return active.find(
+    (attempt) =>
+      attempt.content_hash === content_hash &&
+      isLiveHold(attempt, at) &&
+      holdsSessionOf(attempt, cart.payment_session_ids)
+  )
+}
 
 // What the start of a payment decides from (ADR 0137), read under the cart's lock and refused in
 // turn: ordering paused (ADR 0126); paying online on a backend without Razorpay's keys; a bag no
@@ -88,12 +111,7 @@ export const readStartContextStep = createStep(
     const content_hash = contentHashOfCart(cart, provider)
     const at = now()
     const active = await checkout.listPaymentAttempts({ cart_id, status: "active" })
-    const reuse = active.find(
-      (attempt) =>
-        attempt.content_hash === content_hash &&
-        isLiveHold(attempt, at) &&
-        holdsSessionOf(attempt, cart.payment_session_ids)
-    )
+    const reuse = findLiveAttempt(active, cart, provider, at)
     if (reuse) {
       return new StepResponse<StartContext>({ kind: "reuse", attempt: reuse, ordered: false })
     }

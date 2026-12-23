@@ -1,3 +1,4 @@
+import { now } from "../../src/lib/clock"
 import { createHmac } from "node:crypto"
 
 import type { RazorpayPayment } from "../../src/modules/razorpay/client"
@@ -230,6 +231,8 @@ export function standInRazorpay() {
 
   return {
     asked,
+    /** This second as a payment's `created_at`, for one that the store hears of later. */
+    now: () => ({ created_at: Math.floor(now().getTime() / 1000) }),
     /**
      * The shopper pays in Razorpay's window: the last order, or the one `order_id` names, its whole
      * amount unless a test says less. The payment carries its order's notes, as a real one does when
@@ -245,7 +248,11 @@ export function standInRazorpay() {
         currency: order.currency,
         status: "captured",
         method: "upi",
-        created_at: 1_790_000_000 + payments.length,
+        // As Razorpay has it: the second it was made, by the store's clock, and none twice.
+        created_at: Math.max(
+          Math.floor(now().getTime() / 1000),
+          (payments.at(-1)?.created_at ?? 0) + 1
+        ),
         notes: order.notes,
         email: "asha@example.com",
         ...details,

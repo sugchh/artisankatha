@@ -23,10 +23,12 @@ import { paymentSessionInputStep } from "./steps/payment-session-input"
 import { readStartContextStep } from "./steps/read-start-context"
 import { readTaxedCartStep } from "./steps/read-taxed-cart"
 import { recordPaymentSessionStep } from "./steps/record-payment-session"
+import { reworkPromotionsStep } from "./steps/rework-promotions"
 import { supersedeAttemptsStep } from "./steps/supersede-attempts"
 
 // The start of a payment (ADR 0137), under Medusa's cart lock, whose key is the cart's id, so no
-// change to the bag lands in the middle. The cart's live attempt for the same contents is answered
+// change to the bag lands in the middle. The bag's promotions are worked out again first, so one that
+// has ended is off it before the total is compared (ADR 0173). The cart's live attempt for the same contents is answered
 // as it is, its deadline never moving. Otherwise the cart's earlier attempts end, the hold
 // allowance and the courier are asked, the bag's GST is worked out afresh and the bag read again, the
 // pieces are held under the inventory keys, the attempt's id and the frozen delivery promise go into
@@ -59,6 +61,7 @@ export const startPaymentAttemptWorkflow = createWorkflow(
   function (input: StartPaymentAttemptInput) {
     acquireLockStep({ key: input.cart_id, timeout: LOCK_TIMEOUT_S, ttl: LOCK_TTL_S })
 
+    reworkPromotionsStep(input)
     const context = readStartContextStep(input)
 
     // A cart that has answered an attempt before has its collection already.

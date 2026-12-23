@@ -1,13 +1,18 @@
 import {
   AccountOrdersResponse,
+  CLIENT_IP_HEADER,
   ERROR_CODES,
   OrderViewResponse,
+  TURNSTILE_TOKEN_HEADER,
   toPaise,
 } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
+import { overrideClock } from "../../src/lib/clock"
+import { CHECKOUT_MODULE } from "../../src/modules/checkout"
+import type CheckoutModuleService from "../../src/modules/checkout/service"
 import { INVOICING_MODULE } from "../../src/modules/invoicing"
 import type InvoicingModuleService from "../../src/modules/invoicing/service"
 import { LOGISTICS_MODULE } from "../../src/modules/logistics"
@@ -20,7 +25,8 @@ import { operatorOf } from "../helpers/operator"
 import { orderPlacer, shipOrder, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
 import { readCourierOrder, standInShiprocket } from "../helpers/shiprocket"
-import { accountHolder } from "../helpers/shopper"
+import { accountHolder, clientIp } from "../helpers/shopper"
+import { PASSING_TOKEN } from "../helpers/turnstile"
 
 jest.setTimeout(300_000)
 
@@ -43,6 +49,9 @@ medusaIntegrationTestRunner({
       let fixture: CatalogFixture
       let place: OrderPlacer
       let operator: ReturnType<typeof operatorOf>
+      let restoreClock: () => void
+      /** How far ahead of the wall clock the store is, in milliseconds. */
+      let later = 0
       let pieces = 0
 
       const piece = async (price: number, gst_rate_class: "flat_3" | "flat_5" = "flat_5") => {
@@ -115,6 +124,17 @@ medusaIntegrationTestRunner({
         return OrderViewResponse.parse(data)
       }
 
+      /** A cart's payment attempts, the newest first. */
+      const attemptsOf = (cart_id: string) =>
+        container
+          .resolve<CheckoutModuleService>(CHECKOUT_MODULE)
+          .listPaymentAttempts({ cart_id }, { order: { created_at: "DESC" } })
+      /** An address of its own, and the security check's token that a cash press carries. */
+      const fromHere = () => ({
+        [CLIENT_IP_HEADER]: clientIp(),
+        [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN,
+      })
+
       const invoiceOf = async (orderId: string) => {
         const service = container.resolve<InvoicingModuleService>(INVOICING_MODULE)
         const [row] = await service.listTaxDocuments({ order_id: orderId, kind: "invoice" })
@@ -134,6 +154,7 @@ medusaIntegrationTestRunner({
 
       beforeAll(async () => {
         container = getContainer()
+        restoreClock = overrideClock(() => new Date(Date.now() + later))
         const { publishableKey } = await runSetupStore(container, { appEnv: "test", check: false })
         storefront = { "x-publishable-api-key": String(publishableKey) }
         admin = await signInOperator(container, api)
@@ -145,7 +166,12 @@ medusaIntegrationTestRunner({
         fixture = await catalogFixture(container)
       })
 
-      beforeEach(() => razorpay.reset())
+      beforeEach(() => {
+        later = 0
+        razorpay.reset()
+      })
+
+      afterAll(() => restoreClock())
 
       describe("with a discount", () => {
         it("is one amount everywhere when a percentage leaves half a paisa", async () => {
@@ -213,37 +239,265 @@ medusaIntegrationTestRunner({
           })
         })
 
-        it("stays the shopper's who is paying as its last use goes to another, or as it ends", async () => {
-          const code = "LASTONE"
-          const { data } = await promotion(code, percentOffPieces(20))
-          const budget = { type: "usage", limit: 1 }
-          const campaign = { name: code, campaign_identifier: code, budget }
-          const { campaign: made } = await operator.pressed("/admin/campaigns", campaign)
-          const path = `/admin/promotions/${data.promotion.id}`
-          await operator.pressed(path, { campaign_id: made.id })
-          const pressed = async (with_code: string) => {
-            const owner = await buyer()
-            const lines = [{ piece: await piece(999) }]
-            return { owner, ...(await place.pressedPay(lines, KOLKATA, owner, with_code)) }
+        describe("that ends", () => {
+          /** 20% off every piece, with the budget of a campaign when it has one; and how to end it. */
+          const offer = async (code: string, budget?: Readonly<Record<string, unknown>>) => {
+            const { status, data } = await promotion(code, percentOffPieces(20))
+            if (status !== 200) throw new Error(`Admin refused ${code}: ${data?.message}`)
+            const path = `/admin/promotions/${data.promotion.id}`
+            const { campaign } = await operator.pressed("/admin/campaigns", {
+              ...{ name: code, campaign_identifier: code, ...(budget && { budget }) },
+            })
+            await operator.pressed(path, { campaign_id: campaign.id })
+            const budgetOf = async () => {
+              const { data: now } = await api.get(`/admin/campaigns/${campaign.id}`, {
+                headers: admin,
+              })
+              return now.campaign.budget
+            }
+            return {
+              code,
+              budgetOf,
+              switchedOff: () => operator.pressed(path, { status: "inactive" }),
+              deleted: () => api.delete(path, { headers: admin }),
+              over: () =>
+                operator.pressed(`/admin/campaigns/${campaign.id}`, {
+                  ...{ starts_at: "2026-01-01T00:00:00Z", ends_at: "2026-01-02T00:00:00Z" },
+                }),
+              /** Another shopper's order takes a use. */
+              used: async () => {
+                await paidOnline([{ piece: await piece(999) }], await buyer(), code)
+              },
+            }
           }
-          const [first, second] = [await pressed(code), await pressed(code)]
-          await promotion("ENDING", percentOffPieces(20))
-          const third = await pressed("ENDING")
-          const { data: ending } = await api.get("/admin/promotions?code=ENDING", {
-            headers: admin,
-          })
-          const ended = { status: "inactive" }
-          await operator.pressed(`/admin/promotions/${ending.promotions[0].id}`, ended)
+          const once = { type: "usage", limit: 1 }
+          const onceEach = { type: "use_by_attribute", attribute: "customer_id", limit: 1 }
 
-          for (const { owner, pay } of [first, second, third]) {
-            const { paid, confirmed } = await pay()
-            // ₹999 less a fifth, and ₹99.
-            expect(paid.amount).toBe(89_820)
-            expect(confirmed.status).toBe("converted")
-            expect((await pageOf(confirmed.order.id, owner)).totals.total_paise).toBe(89_820)
+          /** Pay pressed for a piece of ₹999 with the code, by an account of its own or a given one. */
+          const pressed = async (code: string, given?: Record<string, string>) => {
+            const owner = given ?? (await buyer())
+            const lines = [{ piece: await piece(999) }]
+            return { owner, ...(await place.pressedPay(lines, KOLKATA, owner, code)) }
           }
-          const { data: after } = await api.get(`/admin/campaigns/${made.id}`, { headers: admin })
-          expect(after.campaign.budget).toMatchObject({ limit: 1, used: 1 })
+          type Pressed = Awaited<ReturnType<typeof pressed>>
+          /** Pay pressed as far back as the store's clock is put, its attempt's row made then too. */
+          const pressedBefore = async (code: string, owner: Record<string, string>) => {
+            const one = await pressed(code, owner)
+            await container
+              .resolve(ContainerRegistrationKeys.PG_CONNECTION)("payment_attempt")
+              .where({ cart_id: one.cartId })
+              .update({ created_at: new Date(Date.now() + later) })
+            return one
+          }
+          /** The first second of the payments that Razorpay made after the hold was over. */
+          const AFTER = 11 * 60_000
+          /** The payment comes back whole, for a reason that isn't the shopper's, and no order is made. */
+          const givenBack = async ({ cartId }: Pressed, confirmed: Record<string, unknown>) => {
+            expect(confirmed).toMatchObject({ order: null, refund_reason: "order_not_made" })
+            const [attempt] = await attemptsOf(cartId)
+            expect(attempt).toMatchObject({ order_id: null, last_error: "order_not_made" })
+            const refunds = razorpay.asked.filter(({ call }) => call.startsWith("POST /payments/"))
+            expect(refunds.map(({ body }) => body.amount)).toEqual([89_820])
+          }
+          const kept = async ({ owner }: Pressed, confirmed: Record<string, any>) => {
+            expect(confirmed.status).toBe("converted")
+            // ₹999 less a fifth, and ₹99.
+            const { totals } = await pageOf(confirmed.order.id, owner)
+            expect(totals.total_paise).toBe(89_820)
+          }
+
+          it("before the press is taken off by the backend itself, online and in cash, and the next press pays the full price", async () => {
+            const spent = { type: "spend", currency_code: "inr", limit: 250 }
+            const ways = [
+              ["USEDUP", once, "used"],
+              ["OVERSPENT", spent, "used"],
+              ["SWITCHEDOFF", undefined, "switchedOff"],
+              ["OVER", undefined, "over"],
+              ["DELETED", undefined, "deleted"],
+            ] as const
+            for (const [code, budget, end] of ways) {
+              const promo = await offer(code, budget)
+              const bags = [] as Awaited<ReturnType<OrderPlacer["deliveredBag"]>>[]
+              for (const owner of [await buyer(), await buyer()]) {
+                const lines = [{ piece: await piece(999) }]
+                bags.push(await place.deliveredBag(lines, KOLKATA, owner, code))
+              }
+              await promo[end]()
+
+              for (const [index, provider] of (["razorpay", "cod"] as const).entries()) {
+                const bag = bags[index]!
+                const press = (total: number) =>
+                  api.post(
+                    `/store/carts/${bag.cartId}/payment-attempts`,
+                    { provider, total_paise: toPaise(total) },
+                    { headers: { ...bag.as.headers, ...fromHere() }, validateStatus: () => true }
+                  )
+                expect(bag.total).toBe(898.2)
+                const refused = await press(bag.total)
+                const { data } = await api.get(`/store/carts/${bag.cartId}?fields=total`, bag.as)
+                const taken = await press(1098)
+                expect({
+                  ...{ code, provider, status: refused.status, why: refused.data.code },
+                  ...{ total: data.cart.total, then: taken.status },
+                  amount: taken.data.amount_paise,
+                }).toEqual({
+                  ...{ code, provider, status: 409, why: "total_changed" },
+                  ...{ total: 1098, then: 200, amount: 109_800 },
+                })
+              }
+            }
+          })
+
+          it("while the shopper pays in time stays theirs, whichever way it ends, though the store hears of the payment late", async () => {
+            const used = await offer("LASTONE", once)
+            const [first, second] = [await pressed("LASTONE"), await pressed("LASTONE")]
+            await kept(first, (await first.pay()).confirmed)
+            await kept(second, (await second.pay()).confirmed)
+            expect(await used.budgetOf()).toMatchObject({ limit: 1, used: 1 })
+
+            for (const [code, end] of [
+              ["ENDING", "switchedOff"],
+              ["GOING", "deleted"],
+              ["CLOSING", "over"],
+            ] as const) {
+              const promo = await offer(code)
+              const one = await pressed(code)
+              await promo[end]()
+              const { created_at } = razorpay.now()
+              // Paid now. Nothing told the store until the hold was long over, as after a dead backend.
+              later = AFTER
+              await kept(one, (await one.pay({ created_at })).confirmed)
+              later = 0
+            }
+          })
+
+          it("leaves the bag of the shopper who is paying as it is when they press Pay again", async () => {
+            const promo = await offer("PRESSEDTWICE")
+            const one = await pressed("PRESSEDTWICE")
+            await promo.switchedOff()
+
+            const { data: again } = await api.post(
+              `/store/carts/${one.cartId}/payment-attempts`,
+              { provider: "razorpay", total_paise: 89_820 },
+              { headers: { ...one.as.headers, ...fromHere() } }
+            )
+
+            const attempts = await attemptsOf(one.cartId)
+            expect(attempts.map(({ id }) => id)).toEqual([again.attempt_id])
+            await kept(one, (await one.pay()).confirmed)
+          })
+
+          it("goes the same way when a backend died as it made the order", async () => {
+            const promo = await offer("CRASHED")
+            const one = await pressed("CRASHED")
+            await promo.switchedOff()
+            const { created_at } = razorpay.now()
+            // What a dead backend leaves: settling, with the hold moved on for as long as it could take.
+            const checkout = container.resolve<CheckoutModuleService>(CHECKOUT_MODULE)
+            const [attempt] = await attemptsOf(one.cartId)
+            const expires_at = new Date(Date.now() + 40 * 60_000)
+            await checkout.updatePaymentAttempts({
+              ...{ id: attempt!.id, status: "settling", expires_at },
+            })
+
+            later = AFTER
+            await kept(one, (await one.pay({ created_at })).confirmed)
+
+            const other = await offer("CRASHEDLATE")
+            later = 0
+            const two = await pressed("CRASHEDLATE")
+            await other.switchedOff()
+            const [left] = await attemptsOf(two.cartId)
+            await checkout.updatePaymentAttempts({
+              ...{ id: left!.id, status: "settling", expires_at },
+            })
+            later = AFTER
+            razorpay.asked.length = 0
+            await givenBack(two, (await two.pay()).confirmed)
+          })
+
+          it("before a payment that came after the hold gives the money back, whichever way it ended", async () => {
+            for (const [code, budget, end] of [
+              ["LATEUSED", once, "used"],
+              ["LATEOFF", undefined, "switchedOff"],
+              ["LATEGONE", undefined, "deleted"],
+            ] as const) {
+              const promo = await offer(code, budget)
+              const one = await pressed(code)
+              await promo[end]()
+              later = AFTER
+              razorpay.asked.length = 0
+              await givenBack(one, (await one.pay()).confirmed)
+              later = 0
+            }
+          })
+
+          it("is kept past its limit once for an account, and never past what each shopper may use", async () => {
+            for (const [code, budget] of [
+              ["ONEEACH", onceEach],
+              ["ONEALTOGETHER", once],
+            ] as const) {
+              await offer(code, budget)
+              const owner = await buyer()
+              // Its first window, of eleven minutes ago, was paid in time, and the store hasn't heard.
+              later = -AFTER
+              const first = await pressedBefore(code, owner)
+              const inTime = razorpay.now()
+              later = 0
+              const second = await pressed(code, owner)
+              if (code === "ONEALTOGETHER") {
+                // The one use goes to somebody else, so that both ask for one that is gone.
+                await paidOnline([{ piece: await piece(999) }], await buyer(), code)
+              }
+              await kept(second, (await second.pay()).confirmed)
+              razorpay.asked.length = 0
+              await givenBack(first, (await first.pay(inTime)).confirmed)
+            }
+
+            // And the other way round: the use that is gone is the shopper's own.
+            await offer("ONEEACHBACK", onceEach)
+            const owner = await buyer()
+            later = -AFTER
+            const first = await pressedBefore("ONEEACHBACK", owner)
+            const inTime = razorpay.now()
+            later = 0
+            const second = await pressed("ONEEACHBACK", owner)
+            await kept(first, (await first.pay(inTime)).confirmed)
+            razorpay.asked.length = 0
+            await givenBack(second, (await second.pay()).confirmed)
+          })
+
+          it("is never kept in cash: two presses at once for its last use make one order and one refusal", async () => {
+            const { code, budgetOf } = await offer("LASTINCASH", once)
+            const bags = await Promise.all(
+              [await buyer(), await buyer()].map(async (owner) => {
+                const lines = [{ piece: await piece(999) }]
+                return place.deliveredBag(lines, KOLKATA, owner, code)
+              })
+            )
+
+            const answers = await Promise.all(
+              bags.map(({ cartId, as }) =>
+                api.post(
+                  `/store/carts/${cartId}/payment-attempts`,
+                  { provider: "cod", total_paise: 89_820 },
+                  { headers: { ...as.headers, ...fromHere() }, validateStatus: () => true }
+                )
+              )
+            )
+
+            expect(answers.map(({ status }) => status).sort()).toEqual([200, 409])
+            const lost = answers.findIndex(({ status }) => status === 409)
+            expect(answers[lost]!.data.code).toBe("total_changed")
+            expect(await budgetOf()).toMatchObject({ limit: 1, used: 1 })
+            // The bag says what it comes to now, and holds nothing.
+            const { cartId, as } = bags[lost]!
+            const { data } = await api.get(`/store/carts/${cartId}?fields=total`, as)
+            expect(data.cart.total).toBe(1098)
+            expect(await attemptsOf(cartId)).toMatchObject([
+              { status: "expired", end_reason: "abandoned" },
+            ])
+          })
         })
       })
 
