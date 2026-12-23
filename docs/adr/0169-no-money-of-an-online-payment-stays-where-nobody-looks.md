@@ -4,7 +4,7 @@ status: accepted
 
 # No money of an online payment stays where nobody looks, and a start works the tax out afresh
 
-On 23 December 2026 several agents followed every way an online payment can go, on the fakes, on the real Razorpay in test mode and with a backend that is killed. The owner asked that every payment bug they confirmed gets fixed. This record holds the ones of a payment attempt (ADRs 0137 and 0138): how it starts, settles and ends. All but one were on `main`.
+On 23 December 2026 several agents followed every way an online payment can go, on the fakes, on the real Razorpay in test mode and with a backend that is killed. The owner asked that every payment bug they confirmed gets fixed. This record holds the ones of a payment attempt (ADRs 0137 and 0138): how it starts, settles and ends. All were on `main`.
 
 The rule they broke: Razorpay holds money only for an order that stands, or is giving it back, or the operator has been told.
 
@@ -78,7 +78,7 @@ Medusa leaves the GST wrong on a bag in two ways (2.23.1). The same piece added 
 ## Consequences
 
 - The webhook in Razorpay's dashboard needs three events: `payment.authorized`, `payment.captured` and `order.paid`. Without the first, an account that doesn't capture by itself waits for the browser or the job.
-- Each paid event has settle read Razorpay once more. An order usually has three.
+- Each paid event has settle read Razorpay once more. An order usually has three, so a second payment of it can be told more than once. Sentry emails the operator once while the issue is open.
 - An order whose money couldn't be taken stands until the operator acts. Create shipment doesn't know of it.
 - `last_error` also keeps what isn't an error, such as why a payment goes back. It did before.
 - This replaces ADR 0137's line that Pay answers a live attempt with the same contents, ADR 0138's on what the job visits once the 72 hours are over, and ADR 0103's on Razorpay's events. The rest of those records stands.
