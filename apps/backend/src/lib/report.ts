@@ -23,6 +23,7 @@ type FailureLabel =
   | "razorpay_extra_payment"
   | "razorpay_unmatched_payment"
   | "payment_not_captured"
+  | "limit_reached"
   | "courier_event_failed"
   | "delivered_then_returned"
   | "tax_correction_failed"
@@ -31,7 +32,6 @@ type FailureLabel =
   | "email_not_sent"
   | "follow_ups_failed"
   | "half_made_order"
-  | "limit_reached"
   | "redis_emptied"
 
 /** The ids of the records a failure is about, by name. A missing one reads `none`. */

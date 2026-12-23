@@ -218,6 +218,18 @@ async function decideUnpaid(
   return as(attempt, "unmatched")
 }
 
+/**
+ * Why a bag isn't what the attempt is for any more: the making of its order failed, and the shopper went
+ * on from there, or else they changed it while they paid. Only the second counts against them (ADR 0174).
+ */
+async function whyMovedOn(
+  query: Query,
+  { attempt }: Facts,
+  cart: AttemptCart
+): Promise<UnhonouredReason> {
+  return (await makingFailed(query, cart, attempt.id)) ? ORDER_NOT_MADE : "attempt_superseded"
+}
+
 /** Why the store can't make an order of a paid attempt, or null when it can. */
 async function whyNotHonoured(
   query: Query,
@@ -229,18 +241,6 @@ async function whyNotHonoured(
     return whyMovedOn(query, facts, cart)
   }
   return open ? null : ORDER_NOT_MADE
-}
-
-/**
- * Why a bag isn't what the attempt is for any more: the making of its order failed, and the shopper went
- * on from there, or else they changed it while they paid. Only the second counts against them (ADR 0174).
- */
-async function whyMovedOn(
-  query: Query,
-  { attempt }: Facts,
-  cart: AttemptCart
-): Promise<UnhonouredReason> {
-  return (await makingFailed(query, cart, attempt.id)) ? ORDER_NOT_MADE : "attempt_superseded"
 }
 
 /** Tells the operator of the payments Razorpay holds for the attempt that pay for no order. */
