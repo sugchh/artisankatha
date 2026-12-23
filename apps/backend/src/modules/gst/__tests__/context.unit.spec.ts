@@ -1,4 +1,9 @@
-import { piecePricePaise, taxExclusiveDiscount, type SavedPromotion } from "../context"
+import {
+  fixedDeliveryDiscount,
+  piecePricePaise,
+  taxExclusiveDiscount,
+  type SavedPromotion,
+} from "../context"
 
 // One piece's tax-inclusive price after its line's discount, the price the
 // apparel threshold judges (04 C.4). Medusa keeps a line's discounts as
@@ -97,5 +102,26 @@ describe("taxExclusiveDiscount", () => {
         })
       )
     ).toBeUndefined()
+  })
+})
+
+// The store's own (ADR 0173).
+describe("fixedDeliveryDiscount", () => {
+  const off = (type: string, target_type: string): SavedPromotion => ({
+    code: "MONSOON",
+    is_tax_inclusive: false,
+    application_method: { type, target_type },
+  })
+
+  it("names a fixed amount off the delivery, which Medusa takes off before GST", () => {
+    expect(fixedDeliveryDiscount(off("fixed", "shipping_methods"))).toBe(
+      "Promotion MONSOON takes a fixed amount off the delivery"
+    )
+  })
+
+  it("passes a part of the delivery in percent, all of it too, and any amount off the pieces", () => {
+    expect(fixedDeliveryDiscount(off("percentage", "shipping_methods"))).toBeUndefined()
+    expect(fixedDeliveryDiscount(off("fixed", "items"))).toBeUndefined()
+    expect(fixedDeliveryDiscount(off("fixed", "order"))).toBeUndefined()
   })
 })

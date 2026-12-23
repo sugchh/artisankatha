@@ -1,6 +1,10 @@
 import { GST_RATE_CLASSES, paise, type Paise } from "@artisankatha/shared"
 import type { BigNumberInput } from "@medusajs/framework/types"
-import { ApplicationMethodTargetType, MedusaError } from "@medusajs/framework/utils"
+import {
+  ApplicationMethodTargetType,
+  ApplicationMethodType,
+  MedusaError,
+} from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
 
 import { paiseOf } from "../../lib/money"
@@ -67,8 +71,11 @@ export function piecePricePaise(line: CartLine): Paise {
 export type SavedPromotion = Readonly<{
   code: string
   is_tax_inclusive: boolean
-  application_method: Readonly<{ target_type: string }> | null
+  application_method: Readonly<{ target_type: string; type?: string }> | null
 }>
+
+const isOnDelivery = ({ application_method }: SavedPromotion) =>
+  application_method?.target_type === ApplicationMethodTargetType.SHIPPING_METHODS
 
 /**
  * Why a promotion would give a cart's lines a discount that piecePricePaise refuses, or undefined
@@ -78,9 +85,21 @@ export type SavedPromotion = Readonly<{
  * Free delivery lands on the delivery, which this price never reads.
  */
 export function taxExclusiveDiscount(promotion: SavedPromotion): string | undefined {
-  const onDelivery =
-    promotion.application_method?.target_type === ApplicationMethodTargetType.SHIPPING_METHODS
-  return promotion.is_tax_inclusive || onDelivery
+  return promotion.is_tax_inclusive || isOnDelivery(promotion)
     ? undefined
     : `Promotion ${promotion.code} does not include taxes`
+}
+
+/**
+ * Why a promotion would take more off the delivery than it says, or undefined when it wouldn't (ADR
+ * 0173). Medusa takes a fixed amount off the delivery's price before GST, whatever the promotion says
+ * of taxes: ₹50 off takes ₹52.50, or ₹59 beside a piece at 18%, and ₹50 before the shopper gave an
+ * address. So the total moves under the shopper as they press Pay. A percentage takes the same part
+ * of the price with GST as without.
+ */
+export function fixedDeliveryDiscount(promotion: SavedPromotion): string | undefined {
+  return isOnDelivery(promotion) &&
+    promotion.application_method?.type === ApplicationMethodType.FIXED
+    ? `Promotion ${promotion.code} takes a fixed amount off the delivery`
+    : undefined
 }
