@@ -16,7 +16,7 @@ const refundOf = (over: Partial<RazorpayRefund> = {}): RazorpayRefund => ({
   ...over,
 })
 
-type Answer = "takes" | "takes, and is not heard" | "is away" | "refuses"
+type Answer = "takes" | "takes, and is not heard" | "is away" | "turns away" | "refuses"
 
 function razorpay(answers: Answer[], held: RazorpayRefund[] = []) {
   const receipts: string[] = []
@@ -28,6 +28,8 @@ function razorpay(answers: Answer[], held: RazorpayRefund[] = []) {
       const answer = answers.shift()
       if (answer === "refuses") throw new RazorpayError("refused", "not enough balance")
       if (answer === "is away") throw unavailable
+      if (answer === "turns away")
+        throw new RazorpayError("unavailable", "busy", { turnedAway: true })
       if (held.some((one) => one.receipt === receipt)) {
         throw new RazorpayError("refused", "Duplicate receipt found for this refund request.")
       }
@@ -71,6 +73,14 @@ describe("refundOnce", () => {
     expect(failure).toBeInstanceOf(RazorpayError)
     expect(failure).not.toBeInstanceOf(RefundUnanswered)
     expect(receipts).toEqual([])
+  })
+
+  it("says that nothing was sent when Razorpay turned the refund away unread, for too many requests", async () => {
+    const { api, held } = razorpay(["turns away"])
+    const failure = await refundOnce(api, PAYMENT, ask).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(RazorpayError)
+    expect(failure).not.toBeInstanceOf(RefundUnanswered)
+    expect(held).toEqual([])
   })
 
   it("takes the refund that another request under the receipt made first, which Razorpay calls a duplicate", async () => {

@@ -56,7 +56,7 @@ const LOW_BALANCE =
  *
  * What it does with a refund is what the real one did in test mode on 23 December 2026 (ADR 0170):
  * it takes a receipt once, whatever the amount, never gives back more than it took, says no in the
- * words here, and lists the newest refund first. Two things of a refund that its bank fails are
+ * words here, and lists the newest refund first, 100 at most. Two things of a refund that its bank fails are
  * guesses, since test mode never fails one: it gives its amount back, as Razorpay's documents say,
  * and its receipt stays taken, the harder of the two ways.
  */
@@ -69,6 +69,7 @@ export function standInRazorpay() {
   const refundModes = new Map<string, RefundMode>()
   const outages = new Map<string, { after: number }>()
   const captureFaults = new Map<string, CaptureFault>()
+  let busyFor = { end: "", times: 0 }
 
   function newOrder({ amount, receipt, notes }: Record<string, unknown>): Order {
     const id = `order_Test${orders.length + 1}`
@@ -82,7 +83,7 @@ export function standInRazorpay() {
       id: `rfnd_Test${refunds.length + 1}`,
       payment_id,
       amount: Number(body.amount),
-      receipt: typeof body.receipt === "string" ? body.receipt : null,
+      receipt: String(body.receipt ?? "") || null,
       notes: (body.notes ?? {}) as Record<string, string>,
       speed_requested: typeof body.speed === "string" ? body.speed : "normal",
       status: "pending",
@@ -177,7 +178,12 @@ export function standInRazorpay() {
       return refused("Duplicate receipt found for this refund request.")
     }
     if (Number(body.amount) > leftOf(payment)) {
-      return refused("The refund amount provided is greater than amount captured")
+      // Alone it is more than was captured, or it is so beside what went back already.
+      return refused(
+        Number(body.amount) > payment.amount
+          ? "The refund amount provided is greater than amount captured"
+          : "The total refund amount is greater than the refund payment amount"
+      )
     }
     const made = ok(newRefund(payment.id, body))
     return mode === "unheard" ? { ...made, lost: true } : made
@@ -185,7 +191,8 @@ export function standInRazorpay() {
 
   function answer(call: string, body: Record<string, unknown>): Answer {
     if (call === "POST /orders") return ok(newOrder(body))
-    const [method, what, id, detail] = call.split(/ \/|\//)
+    const [asked, count] = call.split("?count=")
+    const [method, what, id, detail] = asked!.split(/ \/|\//)
     if (what === "orders" && detail === "payments") {
       return down(id) ? unavailable : ok({ items: payments.map(asItStands) })
     }
@@ -199,7 +206,7 @@ export function standInRazorpay() {
     if (detail === "refunds") {
       if (down(payment.order_id ?? "")) return unavailable
       const items = refunds.filter((made) => made.payment_id === id).map(settled)
-      return ok({ items: [...items].reverse() })
+      return ok({ items: [...items].reverse().slice(0, Number(count ?? 100)) })
     }
     if (detail === "refund") return refund(payment, body)
     if (method === "POST" && detail === "capture") return capture(payment)
@@ -216,6 +223,11 @@ export function standInRazorpay() {
     if (url.startsWith(fakes)) return passOn(input, init)
     if (!url.startsWith(API)) throw new Error(`The tests don't expect a request to ${url}`)
     const call = `${init?.method} ${url.slice(API.length)}`
+    if (busyFor.times > 0 && call.endsWith(busyFor.end)) {
+      busyFor.times -= 1
+      const error = { code: "BAD_REQUEST_ERROR", description: "Too many requests" }
+      return Response.json({ error }, { status: 429, headers: { "retry-after": "2" } })
+    }
     const body = init?.body ? JSON.parse(String(init.body)) : {}
     asked.push({ call, body })
     if (call === "POST /orders" && meanwhile) {
@@ -301,6 +313,13 @@ export function standInRazorpay() {
       if (reads === "down") outages.set(orderId, { after })
       else outages.delete(orderId)
     },
+    /**
+     * Razorpay turns away the next `times` calls whose path has this end, as the real one does with
+     * some just after a full fifth minute: 429, with the 2 or 3 seconds to wait, and nothing done.
+     */
+    busy(end: "/refund" | "/refunds", times: number) {
+      busyFor = { end, times }
+    },
     /** What Razorpay does with the next capture of the order's payment. */
     captureFault(orderId: string, fault: CaptureFault) {
       captureFaults.set(orderId, fault)
@@ -326,6 +345,7 @@ export function standInRazorpay() {
       refundModes.clear()
       outages.clear()
       captureFaults.clear()
+      busyFor.times = 0
     },
   }
 }

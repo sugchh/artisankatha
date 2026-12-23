@@ -145,7 +145,8 @@ export async function takeRefund(
  *
  * With no answer, or a refusal that may be of a receipt used a moment ago, Razorpay is asked for its
  * list again before anything is said (ADR 0170): the refund found there is the answer. A timeout
- * whose refund isn't there says neither that it went nor that it didn't (`RefundUnanswered`).
+ * whose refund isn't there says neither that it went nor that it didn't (`RefundUnanswered`). A busy
+ * Razorpay that turned the refund away unread made none.
  *
  * Once Razorpay says that the refund under a receipt failed, the next goes under the receipt with the
  * number of the try. Razorpay takes a receipt once, and nobody could learn whether one that failed
@@ -178,7 +179,8 @@ export async function refundOnce(
     const landed = now && madeIn(now)
     if (landed) return landed
     const taken = /duplicate receipt/i.test(error.message)
-    if (error.kind === "unavailable" || (taken && !now)) throw new RefundUnanswered()
+    const unheard = error.kind === "unavailable" && !error.turnedAway
+    if (unheard || (taken && !now)) throw new RefundUnanswered()
     throw error
   }
 }

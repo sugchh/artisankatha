@@ -76,8 +76,8 @@ async function paid(scenario = "paid") {
       const body = await answer.json()
       return [answer.status, body.error?.description ?? body.status]
     },
-    async refunds() {
-      const { items } = await (await fetch(`${base}${path}/refunds`, { headers })).json()
+    async refunds(query = "") {
+      const { items } = await (await fetch(`${base}${path}/refunds${query}`, { headers })).json()
       return items.map(({ amount, receipt, status }) => [amount, receipt, status])
     },
     payment: async () => (await fetch(`${base}${path}`, { headers })).json(),
@@ -104,7 +104,9 @@ test("gives back no more than it took, in Razorpay's words", async () => {
   const { refund, payment } = await paid()
   await refund(100_000, "A")
   const more = [400, "The refund amount provided is greater than amount captured"]
-  assert.deepEqual(await refund(60_000, "B"), more)
+  assert.deepEqual(await refund(200_000, "B"), more)
+  const total = [400, "The total refund amount is greater than the refund payment amount"]
+  assert.deepEqual(await refund(60_000, "B"), total)
   await refund(59_800, "C")
   assert.equal((await payment()).status, "refunded")
   const whole = [400, "The payment has been fully refunded already"]
@@ -114,6 +116,17 @@ test("gives back no more than it took, in Razorpay's words", async () => {
   const held = await paid("authorized")
   const why = "The payment status should be captured for action to be taken"
   assert.deepEqual(await held.refund(100, "A"), [400, why])
+})
+
+test("reads an empty receipt as none, and lists as many refunds as it is asked for, the newest 100 at most", async () => {
+  const { refund, refunds } = await paid()
+  for (let n = 1; n <= 101; n += 1) assert.deepEqual(await refund(100 + n, ""), [200, "pending"])
+  assert.deepEqual((await refunds("?count=2")).slice(0, 2), [
+    [201, null, "processed"],
+    [200, null, "processed"],
+  ])
+  assert.equal((await refunds("?count=2")).length, 2)
+  assert.equal((await refunds()).length, 100)
 })
 
 test("makes a refund whose answer never comes, or none at all, as the test chooses", async () => {

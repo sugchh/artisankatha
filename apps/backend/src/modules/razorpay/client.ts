@@ -15,12 +15,17 @@ type RazorpayErrorKind = "unavailable" | "refused"
 
 /** Razorpay couldn't be used: it was down, slow or busy (`unavailable`), or it said no (`refused`). */
 export class RazorpayError extends Error {
+  /** Whether it was busy and turned the call away unread, so that it did nothing. */
+  readonly turnedAway: boolean
+
   constructor(
     readonly kind: RazorpayErrorKind,
-    message: string
+    message: string,
+    { turnedAway = false }: Readonly<{ turnedAway?: boolean }> = {}
   ) {
     super(message)
     this.name = "RazorpayError"
+    this.turnedAway = turnedAway
   }
 }
 
@@ -166,7 +171,10 @@ export function createRazorpayClient({
     }
     if (!response || busy(response)) {
       warn(call, `unavailable ${statusOf(response)}`)
-      throw new RazorpayError("unavailable", `Razorpay is unavailable (${call.name})`)
+      const turnedAway = response?.status === 429
+      throw new RazorpayError("unavailable", `Razorpay is unavailable (${call.name})`, {
+        turnedAway,
+      })
     }
     const json: unknown = await response.json().catch(() => null)
     if (!response.ok) {

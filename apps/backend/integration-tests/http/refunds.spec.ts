@@ -434,6 +434,20 @@ medusaIntegrationTestRunner({
           expect(await creditNotes(order)).toEqual([500])
         })
 
+        it("isn't in question when Razorpay turns it away for too many requests: it goes 2 seconds later, or the operator reads that nothing went", async () => {
+          const order = await paidOrder()
+          razorpay.busy("/refund", 1)
+          expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([500])
+          razorpay.busy("/refund", 2)
+          expect(await refund(order, 300)).toEqual({
+            status: 400,
+            said: "Razorpay can't be reached, so nothing was sent. Try again in a few minutes.",
+          })
+          expect(givenBack(order)).toEqual([500])
+          expect(await books(order)).toEqual(books500)
+        })
+
         it("of everything paid is recorded by the next press too, which sends nothing", async () => {
           const order = await paidOrder()
           await invoiced(order)
