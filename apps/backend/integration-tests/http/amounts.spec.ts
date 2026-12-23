@@ -381,10 +381,13 @@ medusaIntegrationTestRunner({
         const errors = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), "error")
 
         const headers = { ...storefront, ...owner }
-        const { data } = await api.get("/store/customers/me/orders", { headers })
+        const { status, data } = await api.get("/store/customers/me/orders", {
+          ...{ headers, validateStatus: () => true },
+        })
 
         const said = errors.mock.calls.map(([line]) => String(line))
         errors.mockRestore()
+        expect(status).toBe(200)
         const page = AccountOrdersResponse.parse(data)
         const number = page.orders[0]!.order.display_id
         expect(page.orders.map(({ id }) => id)).toEqual([placed[2]])
