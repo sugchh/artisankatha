@@ -45,12 +45,13 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - An address that you correct in Admin after a first press failed now reaches the courier, and the invoice. Until now Resume shipment sent the parcel to the old address.
 - Create shipment refuses an order whose address you moved across the state line that its GST was charged by. Until now its invoice named one state and the tax of the other.
 - An order whose piece with the highest GST you took out can be shipped: its delivery takes the rate of the pieces that are left. Until now every press answered with an error.
-- Create shipment never takes another shopper's parcel for its own when a number is given out twice after a restore, though both orders have the same amount and PIN code.
+- Create shipment never takes another shopper's parcel for its own when a number is given out twice after a restore. It looks at what Shiprocket has under the number before it books, since Shiprocket answers a number that it has had with the old order, a cancelled one too. `courier_order_unknown` tells you of an order there that may be this store's and that nothing says.
 - A scan of the courier that the store can't take, since a change of the order is open, waits and is taken once the change is closed. Until now it was lost: the order never read as shipped or delivered, and its cash wasn't recorded.
 - Sentry tells you when you edit an order or correct its address once its parcel is booked, `parcel_outgrown`, and says what the courier has. Create shipment refuses pieces that you added since, where it answered as if they were booked. `deploy/README.md` says what to do.
 - Mark as delivered pressed in the very second of the courier's Delivered is written once. Until now a cash order of ₹2,998 could read ₹5,996 after it.
+- A refund, or a fulfilment that you cancel in Admin, in the very second of a scan is written once too.
 - Mark as shipped with a tracking number and no link keeps the parcel's tracking page. Until now the shipped email failed, and the shopper's Your orders page didn't open.
-- An order edited down after a first press failed, or after you cancelled its parcel, gets a new invoice, and no credit note for the refund of the difference. Until now the note took tax off the wrong piece, and the invoice still named the piece that wasn't sent.
+- An order edited down after a first press failed, or after you cancelled its parcel, gets a new invoice, and no credit note for the refund of the difference. Until now the note took tax off the wrong piece, and the invoice still named the piece that wasn't sent. When the month has ended meanwhile, so that no new invoice is possible, the next press issues the note and ships.
 - A piece that comes back gets its credit note also when the order was edited up after its parcel. Until now the note was left out, and nothing said so.
 - An e-way bill's number that you type on the press that replaces the invoice is left out, since it was made from the old one: the press stops for a new one.
 - Cancel order, and an edit, also cancel an order at Shiprocket whose answer had been lost.
