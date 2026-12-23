@@ -1,11 +1,12 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { MedusaError } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
 
 import { orderShipmentLock } from "../modules/logistics/shipping"
 import {
   prepareShipmentWorkflow,
   type PrepareShipmentInput,
 } from "../workflows/logistics/prepare-shipment"
+import { causeOf } from "./errors"
 import { isUnderWay, workUnderLock } from "./locks"
 import { finishRefunds, underRefundLock } from "./order-refunds"
 import { tellOfOutgrownParcel } from "./parcel-outgrown"
@@ -46,7 +47,6 @@ export async function pressCreateShipment(
   await workUnderLock(container, lock, work, undefined, () =>
     underRefundLock(container, order_id, undefined, async () => {
       await prepareShipmentWorkflow(container).run({ input })
-      await releaseSent(container, order_id)
     })
       .catch(async (error: Readonly<{ code?: string; message: string }>) => {
         if (error.code !== REFUNDS_TO_WRITE) throw error
@@ -58,6 +58,12 @@ export async function pressCreateShipment(
       })
       .catch(inWords(WORDS.refunding))
   ).catch(inWords(WORDS.booking))
-  // The operator can correct the address while the courier is being booked for the old one.
-  await tellOfOutgrownParcel(container, order_id)
+  // The parcel is booked, whatever comes of these: a dead press can have left its pieces reserved, and
+  // the operator can have corrected the address while the courier was being booked for the old one.
+  for (const last of [releaseSent, tellOfOutgrownParcel]) {
+    await last(container, order_id).catch((error: unknown) => {
+      const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+      logger.warn(`${last.name} failed after a shipment order_id=${order_id}: ${causeOf(error)}`)
+    })
+  }
 }

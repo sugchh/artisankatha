@@ -7,6 +7,12 @@ import { openChanges } from "./order-refunds"
 // takes no other change meanwhile, and writes a parcel's fulfilment, its leaving and its arrival as a
 // change each. So what a parcel does waits for it (ADR 0171).
 
+/**
+ * The store's own, open for the moment that a refund is written on its order. Under the lock of the
+ * order's refunds it is one whose backend died, which `finishRefunds` finishes.
+ */
+export const A_REFUND = "a refund"
+
 /** What the operator knows each kind by. */
 const KINDS: Readonly<Record<string, string>> = {
   [OrderChangeType.EDIT]: "an edit",
@@ -15,7 +21,7 @@ const KINDS: Readonly<Record<string, string>> = {
   [OrderChangeType.CLAIM]: "a claim",
   [OrderChangeType.EXCHANGE]: "an exchange",
   transfer: "a transfer to another customer",
-  [OrderChangeType.CREDIT_LINE]: "a refund",
+  [OrderChangeType.CREDIT_LINE]: A_REFUND,
 }
 
 /** What an order has open, as the operator knows it ("an edit"), or null. */

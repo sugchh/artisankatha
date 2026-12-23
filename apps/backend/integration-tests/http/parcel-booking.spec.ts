@@ -138,6 +138,24 @@ medusaIntegrationTestRunner({
             expect.stringMatching(/^AK-\d+ COD 1598 NEW$/),
           ])
 
+          // A refund's own, whose backend died before it was written on the order, is finished first.
+          const refunded = await desk.placedPrepaid()
+          const write = jest
+            .spyOn(container.resolve(Modules.ORDER), "confirmOrderChange")
+            .mockRejectedValue(new Error("Connection terminated unexpectedly"))
+          const undo = jest
+            .spyOn(container.resolve(Modules.ORDER), "deleteOrderChanges")
+            .mockRejectedValue(new Error("Connection terminated unexpectedly"))
+          await refundOf(refunded, 200)
+          write.mockRestore()
+          undo.mockRestore()
+          await refused(
+            refunded,
+            /^A refund of order #\d+ had stopped halfway, so nothing was booked\. The order shows it now\. If the parcel should still go, press Create shipment again\.$/
+          )
+          await desk.shipped(refunded)
+          expect(await desk.documentsOf(refunded)).toEqual(["invoice issued 1398 razorpay"])
+
           const returned = await desk.placedCod()
           const { return: begun } = await operator.pressed("/admin/returns", {
             ...{ order_id: returned, location_id: fixture.warehouse_id },
@@ -520,7 +538,7 @@ medusaIntegrationTestRunner({
           expect(await desk.documentsOf(orderId)).toHaveLength(2)
         })
 
-        /** A cash order edited up after its parcel was booked, delivered, its extra piece marked as paid. */
+        /** A cash order edited up after its parcel was booked, delivered, and then marked as paid. */
         const editedUpAfterBooking = async () => {
           const orderId = await desk.placedCod()
           const { awb } = await desk.shipped(orderId)
@@ -528,10 +546,7 @@ medusaIntegrationTestRunner({
           await desk.scanned(awb, "PICKED UP")
           await desk.scanned(awb, "DELIVERED")
           expect((await (await operator.markAsPaid(orderId))()).status).toBe(200)
-          expect((await operator.moneyOf(orderId)).recorded).toEqual([
-            "capture 1598",
-            "capture 1499",
-          ])
+          expect((await operator.moneyOf(orderId)).recorded).toEqual(["capture 3097"])
           return orderId
         }
         const byUpi = { provider: "pp_system_default", note: "UTR428811223344" }

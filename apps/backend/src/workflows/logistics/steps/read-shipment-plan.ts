@@ -12,7 +12,7 @@ import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 import { config } from "../../../config/env"
 import { isCancelling } from "../../../lib/cancelling-orders"
 import { now } from "../../../lib/clock"
-import { openChangeOf } from "../../../lib/open-changes"
+import { A_REFUND, openChangeOf } from "../../../lib/open-changes"
 import { piecesOf } from "../../../lib/parcel-outgrown"
 import {
   PAYMENT_METHOD_FIELDS,
@@ -247,6 +247,11 @@ export const readShipmentPlanStep = createStep(
     let over: ShipmentRow | null = null
     if (!shipped) {
       const open = await openChangeOf(container, order_id)
+      if (open === A_REFUND) {
+        throw refundsToWrite(
+          `A refund of order #${displayId} had stopped halfway, so nothing was booked.`
+        )
+      }
       if (open) {
         refuse(
           `Order #${displayId} has ${open} that isn't finished, so it isn't shipped. Confirm it or cancel it in Admin first, then create the shipment.`
