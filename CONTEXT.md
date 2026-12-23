@@ -43,11 +43,11 @@ The page in Admin's Settings that draws the About page as a shopper sees it, whe
 _Avoid_: CMS, page builder, About form
 
 **Saved version**:
-One save of the About editor, kept whole: every word of the page and its six photographs. The newest is the live one. The last 10 are kept, and the operator can bring any of them back into the editor.
+One save of the About editor, kept whole: every word of the page and its six photographs. The newest is the live one. The last 10 are kept, and the operator can bring any of them back into the editor. In code it is a `saved_version` row of the pages module, and what it holds is the shared `AboutV1`.
 _Avoid_: Draft (a save is live at once), revision, backup
 
 **Release's words**:
-What About says when the storefront has no saved version to show: the words that ship with a release, with no photographs. They show before the first save, and while the backend can't answer (ADR 0175).
+What About says when the storefront has no saved version to show: the words that ship with a release, with no photographs. They show before the first save, and while the backend can't answer (ADR 0175). In code they are the shared `ABOUT_RELEASE_WORDS`.
 _Avoid_: Default content, placeholder, fallback in what the operator reads
 
 **Business record**:
