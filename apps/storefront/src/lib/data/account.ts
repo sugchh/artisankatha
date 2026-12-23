@@ -5,6 +5,7 @@ import {
   SignInMethodsResponse,
   indianMobileDigits,
   type AccountOrderDTO,
+  type UnreadOrderDTO,
   type OrderViewDTO,
   type SignInMethodsDTO,
 } from "@artisankatha/shared"
@@ -169,17 +170,28 @@ export async function readSignInMethods(
 /** An order on Your orders: its id, for its page's address, and its view. */
 export type AccountOrder = AccountOrderDTO
 
+/** An order of a page of Your orders that can't be shown just now (ADR 0173). */
+export type UnreadOrder = UnreadOrderDTO
+
 /**
  * A page of the account's orders, newest first, each as its order page shows it, and whether a
- * later page holds older ones: one read of the store's own route (ADR 0136).
+ * later page holds older ones: one read of the store's own route (ADR 0136). `unread` names those of
+ * the page that can't be shown, if there are any.
  */
 export async function readAccountOrders(
   session: Session,
   page: number
-): Promise<Readonly<{ orders: readonly AccountOrder[]; hasOlder: boolean }>> {
+): Promise<
+  Readonly<{
+    orders: readonly AccountOrder[]
+    hasOlder: boolean
+    unread?: readonly UnreadOrder[]
+  }>
+> {
   const path = storePath`/store/customers/me/orders`
   const answer = await readStore(AccountOrdersResponse, path, { page }, bearer(session))
-  return { orders: answer.orders, hasOlder: answer.has_older }
+  const { orders, has_older: hasOlder, unread } = answer
+  return { orders, hasOlder, ...(unread && { unread }) }
 }
 
 // A Medusa order's id: "order_" and 26 capital letters and digits.

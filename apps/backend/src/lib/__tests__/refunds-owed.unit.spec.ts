@@ -1,4 +1,4 @@
-import { leftOf, refundOwed, wentAfter } from "../refunds-owed"
+import { leftOf, refundInPaise, refundOwed, wentAfter } from "../refunds-owed"
 
 // What a cancelled order still owes the shopper (ADR 0170), from its payments' rows, in rupees.
 
@@ -40,5 +40,22 @@ describe("wentAfter", () => {
     expect(went("2026-12-23T05:59:59.000Z")).toBe(false)
     expect(went()).toBe(false)
     expect(wentAfter({ updated_at: "2026-12-23T06:00:00.001Z" }, null)).toBe(false)
+  })
+})
+
+// The store's own (ADR 0173): Medusa offers a third of ₹4,397 as 1465.6666666666667, three times.
+describe("refundInPaise", () => {
+  it("is whole paise, and the last part is what the payment has left", () => {
+    const third = 4397 / 3
+    expect(refundInPaise(third, paid(4397))).toBe(1465.67)
+    expect(refundInPaise(third, paid(4397, refund(1465.67)))).toBe(1465.67)
+    expect(refundInPaise(third, paid(4397, refund(1465.67), refund(1465.67)))).toBe(1465.66)
+  })
+
+  it("gives what it was asked for when that is less than what is left, or more than a rounding beyond it", () => {
+    expect(refundInPaise(500, paid(4397))).toBe(500)
+    // Razorpay says no to that one, in its own words.
+    expect(refundInPaise(4400, paid(4397))).toBe(4400)
+    expect(refundInPaise(100, paid(4397, refund(4396.5)))).toBe(100)
   })
 })

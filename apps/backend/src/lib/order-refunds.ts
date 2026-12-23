@@ -61,7 +61,7 @@ import {
   type ReturnLine,
   type Standing,
 } from "./refund-work"
-import { amountOf, leftOf, refundOwed } from "./refunds-owed"
+import { amountOf, leftOf, refundInPaise, refundOwed } from "./refunds-owed"
 import { reportFailure } from "./report"
 
 // An order's refunds, from Admin's Refund and Cancel order and from the follow-up job (ADR 0170). The
@@ -249,7 +249,7 @@ async function refundUnderLock(
   container: MedusaContainer,
   orderId: string,
   paymentId: string,
-  press: RefundPress,
+  asked: RefundPress,
   pressedAt: Date
 ): Promise<void> {
   const found = await readOrder(container, orderId)
@@ -258,11 +258,17 @@ async function refundUnderLock(
     throw new MedusaError(MedusaError.Types.NOT_FOUND, `No payment ${paymentId}`)
   }
   if (!payingPayments(found).includes(payment)) throw refusal(WORDS.anothers)
+  const press =
+    asked.amount === undefined ? asked : { ...asked, amount: refundInPaise(asked.amount, payment) }
   const amount = press.amount ?? Number(payment.amount)
+  // One that is known already is found by what was typed too. The last part of a payment is a paisa
+  // less than the parts before it (ADR 0173), and the press may be for one of those.
+  const amounts = [amount, asked.amount ?? amount].map(toPaise)
+  const isAsked = (paise: number) => amounts.some((one) => one === paise)
   if (isMarkedAsPaid(found, payment) && utrOf(press) === null) {
     throw refusal(WORDS.markedAsPaid(amount))
   }
-  const same = (row: Readonly<{ amount: unknown }>) => amountOf(row) === toPaise(amount)
+  const same = (row: Readonly<{ amount: unknown }>) => isAsked(amountOf(row))
   const rows = await rowsOf(container, paymentId)
   // The second of two presses in the same second waits for the first, whose refund it would repeat.
   if (rows.some((row) => isLive(row) && new Date(row.updated_at) >= pressedAt)) {
@@ -274,7 +280,7 @@ async function refundUnderLock(
     const look = await settle(container, found, payment).catch((error: unknown) => {
       throw isRazorpayAway(error) ? refusal(WORDS.away) : error
     })
-    if (look.taken.some((one) => toPaise(one) === toPaise(amount))) return
+    if (look.taken.some((one) => isAsked(toPaise(one)))) return
     if (look.taken.length > 0) throw refusal(WORDS.found(look.taken))
     const { failed } = look.standing
     // One that failed is still to go, whatever was said of it before. A cancelled order's press sends
@@ -285,8 +291,9 @@ async function refundUnderLock(
     )
     if (unread && !isCancelled(found)) {
       await markUnread(container, paymentId, unread.receipt, false)
+      const went = inRupees(unread).amount
       // The job wrote one down by Razorpay's own id that the dashboard made.
-      const words = isRefundId(unread.receipt) ? WORDS.found([amount]) : WORDS.wentAfterAll(amount)
+      const words = isRefundId(unread.receipt) ? WORDS.found([went]) : WORDS.wentAfterAll(went)
       throw refusal(words)
     }
     // Razorpay failed one that the order has already: this press sends that one again.
@@ -295,14 +302,14 @@ async function refundUnderLock(
       await sendAgain(container, payment, bounced).catch(async (error: unknown) => {
         // The refund is an old one by now, so the job would look an hour or a day on.
         if (codeOf(error) === REFUND_UNANSWERED) await redisClient().del(lookedKey(orderId))
-        throw saidOf(error, amount)
+        throw saidOf(error, Number(bounced.amount))
       })
       return
     }
     const waiting = look.standing.unanswered
     const again = waiting.find(same)
     if (again) {
-      await sent(container, found, payment, amount, () =>
+      await sent(container, found, payment, Number(again.amount), () =>
         askAgain(container, found, payment, again)
       )
       return

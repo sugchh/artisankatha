@@ -51,6 +51,9 @@ export const OrderEmailData = z.object({
     discount_paise: amount,
     delivery_paise: amount,
     total_paise: amount,
+    // An order edited since it was paid (ADR 0173).
+    taken_out_paise: amount.optional(),
+    unpaid_paise: amount.optional(),
   }),
   promise: z
     .object({ dispatch_by: isoDate, window_start: isoDate, window_end: isoDate })

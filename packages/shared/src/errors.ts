@@ -112,6 +112,14 @@ export const ERROR_CODES = {
     status: 409,
     message: "Your total has changed. Check it, then place your order again.",
   },
+  // The bag comes to less than ₹1, as when one promotion gives the pieces and another the delivery
+  // (ADR 0173). Razorpay takes no such order, and a courier collects none. The checkout says it in
+  // place of the ways to pay, so a shopper meets it at the press only when the total moved meanwhile.
+  nothing_to_pay: {
+    status: 422,
+    message:
+      "Nothing is left to pay for this bag, so we can't take the order here. Message us, and we'll help.",
+  },
   // Another shopper's payment holds the last of a piece (ADR 0137): the stock is there, but promised
   // to them for a few minutes. Sold out says it's gone; this says it may come back.
   temporarily_reserved: {

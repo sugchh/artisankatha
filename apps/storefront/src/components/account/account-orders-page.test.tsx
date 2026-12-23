@@ -123,6 +123,42 @@ const NBSP = "\u00a0"
 describe("the account's orders", () => {
   beforeEach(() => vi.clearAllMocks())
 
+  // The store's own (ADR 0173).
+  it("lists an order that can't be shown in its place, by its number and with what to do, and the others as ever", async () => {
+    vi.mocked(readAccountOrders).mockResolvedValue({
+      orders: [
+        { id: "order_03", order: { ...orderView(), display_id: 1044 } },
+        { id: "order_01", order: orderView() },
+      ],
+      unread: [{ id: "order_02", display_id: 1043 }],
+      hasOlder: false,
+    })
+
+    const list = cards(await orders())
+
+    expect(list.map(({ words }) => words[0])).toEqual([
+      ...["Order AK-1044", "Order AK-1043", "Order AK-1042"],
+    ])
+    expect(list[1]).toEqual({
+      words: [
+        "Order AK-1043",
+        "We can't show this order just now. Message us with its number, and we'll help.",
+      ],
+      links: [],
+    })
+  })
+
+  it("isn't empty when the one order it has can't be shown", async () => {
+    vi.mocked(readAccountOrders).mockResolvedValue({
+      ...{ orders: [], hasOlder: false, unread: [{ id: "order_02", display_id: 1043 }] },
+    })
+
+    const markup = await orders()
+
+    expect(markup).toContain("Order AK-1043")
+    expect(markup).not.toContain("No orders yet")
+  })
+
   it("lists the newest ten with Show older orders to the next ten, each opening on its own page", async () => {
     vi.mocked(readAccountOrders).mockResolvedValue({
       orders: [{ id: "order_01", order: onTheAccount(orderView()) }],

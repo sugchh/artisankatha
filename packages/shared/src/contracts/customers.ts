@@ -27,7 +27,8 @@ export const ACCOUNT_ORDERS_PAGE_SIZE = 10
 
 // GET /store/customers/me/orders?page=: one page of the account's orders, newest first, each as
 // its order page shows it, so a card and its page say the same about an order. `has_older` says
-// whether a later page holds more.
+// whether a later page holds more. An order whose view can't be made, such as one that a draft in
+// Admin left without an address, is named in `unread` and shuts none of the others (ADR 0173).
 export const AccountOrdersQuery = z.object({
   page: z.coerce.number().int().min(1).max(10_000).default(1),
 })
@@ -35,13 +36,17 @@ export const AccountOrdersQuery = z.object({
 export type AccountOrdersQueryInput = z.output<typeof AccountOrdersQuery>
 
 const AccountOrder = z.object({ id: z.string(), order: OrderViewResponse })
+const UnreadOrder = z.object({ id: z.string(), display_id: z.number().int().positive() })
 
 export const AccountOrdersResponse = z.object({
   orders: z.array(AccountOrder).max(ACCOUNT_ORDERS_PAGE_SIZE),
   has_older: z.boolean(),
+  /** The page's orders that can't be shown, there only while it has one. */
+  unread: z.array(UnreadOrder).min(1).optional(),
 })
 
 export type AccountOrderDTO = z.infer<typeof AccountOrder>
+export type UnreadOrderDTO = z.infer<typeof UnreadOrder>
 export type AccountOrdersDTO = z.infer<typeof AccountOrdersResponse>
 
 // POST /store/customers/me/google (ADR 0136): Connect Google on Your details. The storefront sends

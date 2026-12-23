@@ -377,4 +377,21 @@ describe("offerOf", () => {
     // ₹500 went back for one before it was asked back.
     expect(offerOf(sums(-2698.2, 500), [asked(1349.1)])).toMatchObject({ left: 84_910 })
   })
+
+  // ADR 0173: ₹874.125 goes back as ₹874.13, and Medusa writes the rest as money nothing was owed for.
+  it("is nothing for what the rounding of a refund to whole paise leaves", () => {
+    expect(offer(-874.12, 0.005)).toBeNull()
+    expect(offer(-874.12, 0.005, 0.0033, 0.005)).toBeNull()
+    expect(offer(-874.12, 0.005, 500)).toEqual({
+      ...{ offered: 87_412, before: 50_000, away: 0, left: 37_412 },
+    })
+  })
+
+  // Of three at ₹4,397 two are asked back, and one of them is here: Admin's own third is owed.
+  it("rounds what is left once, so the price of a piece that is here is never a paisa too much", () => {
+    const third = 4397 / 3
+    expect(offerOf(sums(-2 * third), [{ return_requested_total: third }])).toEqual({
+      ...{ offered: 293_133, before: 0, away: 146_567, left: 146_567 },
+    })
+  })
 })

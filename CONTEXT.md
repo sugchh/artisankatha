@@ -239,7 +239,7 @@ What names an order to its buyer: `AK-` and the number Medusa gave the order, as
 _Avoid_: Order id (Medusa's own `order_…`), order reference (Shiprocket's, which ends in -2 for a parcel booked again), display id in copy
 
 **Order summary**:
-The rows that sum an order: the subtotal of its pieces, delivery, and the total.
+The rows that sum an order: the subtotal of its pieces, a discount, delivery, and the total. They always add up to the total, which is what the shopper was charged. An order that was edited since has one row more: "Pieces taken out", what was paid for pieces that are no longer in it, or "Not paid yet", what an added piece still costs (ADR 0173).
 _Avoid_: Cart totals, price breakdown
 
 **Standard delivery**:

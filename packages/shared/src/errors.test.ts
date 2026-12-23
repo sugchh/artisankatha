@@ -110,6 +110,14 @@ describe("error codes", () => {
     )
   })
 
+  // The store's own case (ADR 0173): two promotions together can leave nothing to pay.
+  it("refuses a bag that nothing is left to pay of with 422, and says what to do", () => {
+    expect(ERROR_CODES.nothing_to_pay.status).toBe(422)
+    expect(customerMessage("nothing_to_pay")).toBe(
+      "Nothing is left to pay for this bag, so we can't take the order here. Message us, and we'll help."
+    )
+  })
+
   // The store's own case (ADR 0111): the facts form's refusal of a SKU that another variant holds.
   it("refuses a SKU that another variant holds with 409, and says what to do", () => {
     expect(ERROR_CODES.sku_taken.status).toBe(409)

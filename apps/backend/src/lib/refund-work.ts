@@ -1,4 +1,4 @@
-import { CASH_ON_DELIVERY, RAZORPAY, paise, toPaise, type Paise } from "@artisankatha/shared"
+import { CASH_ON_DELIVERY, RAZORPAY, toPaise, type Paise } from "@artisankatha/shared"
 import type { BigNumberInput } from "@medusajs/framework/types"
 import { OrderStatus, RefundStatus } from "@medusajs/framework/utils"
 
@@ -276,15 +276,24 @@ export function offerOf(
   { summary, credit_lines }: RefundSums,
   lines: readonly (ReturnLine | null)[]
 ): Offer | null {
-  const offered = toPaise(Math.max(-Number(summary?.pending_difference ?? 0), 0))
-  const before = present(credit_lines).reduce((sum, line) => sum + Math.max(amountOf(line), 0), 0)
+  const offered = Math.max(-Number(summary?.pending_difference ?? 0), 0)
+  // Less than a paisa is what a refund's own rounding left (ADR 0173): nobody was sent it twice.
+  const before = present(credit_lines)
+    .map(({ amount }) => Number(amount))
+    .filter((amount) => amount >= 0.01)
+    .reduce((sum, amount) => sum + amount, 0)
   const away = present(lines).reduce(
-    (sum, { return_requested_total: amount }) => sum + amountOf({ amount: amount ?? 0 }),
+    (sum, line) => sum + Number(line.return_requested_total ?? 0),
     0
   )
-  if (offered === 0 || before + away === 0) return null
-  const left = paise(Math.max(offered - before - away, 0))
-  return { offered, before: paise(before), away: paise(away), left }
+  if (toPaise(offered) === 0 || toPaise(before + away) === 0) return null
+  // Rounded once, as the press is: the thirds of an order, each rounded, are a paisa apart.
+  return {
+    offered: toPaise(offered),
+    before: toPaise(before),
+    away: toPaise(away),
+    left: toPaise(Math.max(offered - before - away, 0)),
+  }
 }
 
 const MINUTE_MS = 60_000

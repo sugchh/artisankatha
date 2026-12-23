@@ -10,6 +10,7 @@ import {
   isPaiseAmount,
   isWholeRupees,
   paise,
+  splitPaise,
   toPaise,
   toRupees,
   type Paise,
@@ -48,6 +49,15 @@ describe("toPaise", () => {
   it("refuses values that are not a decimal amount", () => {
     expect(() => toPaise(Number.NaN)).toThrow()
     expect(() => toPaise("twelve")).toThrow()
+  })
+})
+
+// The store's own (ADR 0173).
+describe("splitPaise", () => {
+  it("adds up to the total, with what the rounding leaves on the largest", () => {
+    // Three thirds of ₹100, and two halves of a paisa.
+    expect(splitPaise([33.3333, 33.3333, 33.3333], paise(10_000))).toEqual([3334, 3333, 3333])
+    expect(splitPaise([0.125, 874.125], paise(87_425))).toEqual([13, 87_412])
   })
 })
 

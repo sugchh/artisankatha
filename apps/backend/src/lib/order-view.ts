@@ -1,11 +1,12 @@
 import {
   PAYMENT_PROVIDERS,
   PAYMENT_PROVIDER_IDS,
+  OrderViewResponse,
   WhatsIncludedV1,
   includedSentences,
   istDate,
   optionLine,
-  orderTotals,
+  orderAmounts,
   paise,
   readOrderMeta,
   toPaise,
@@ -16,9 +17,15 @@ import {
   type OrderViewStepDTO,
   type Paise,
   type PaymentProvider,
+  type UnreadOrderDTO,
 } from "@artisankatha/shared"
-import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys, MedusaError, RefundStatus } from "@medusajs/framework/utils"
+import type { BigNumberInput, MedusaContainer } from "@medusajs/framework/types"
+import {
+  ContainerRegistrationKeys,
+  MathBN,
+  MedusaError,
+  RefundStatus,
+} from "@medusajs/framework/utils"
 
 import { INVOICING_MODULE } from "../modules/invoicing"
 import { readOrderInvoices, type OrderInvoice } from "../modules/invoicing/document"
@@ -34,6 +41,7 @@ import {
 import { lastStatusOf } from "../modules/logistics/tracking"
 import { iso, isoOrNull } from "./dates"
 import { refundOwed } from "./refunds-owed"
+import { reportFailure } from "./report"
 
 // The order view (ADR 0101): one read of the order through Query, shaped into the shared view that
 // the order's page renders. It belongs to no module: it reads the order, its lines and address, its
@@ -92,7 +100,6 @@ const ORDER_FIELDS = [
   "display_id",
   "email",
   "status",
-  "original_item_total",
   "shipping_total",
   "total",
   "items.title",
@@ -100,7 +107,7 @@ const ORDER_FIELDS = [
   "items.product_handle",
   "items.quantity",
   "items.unit_price",
-  "items.total",
+  "items.adjustments.amount",
   "items.thumbnail",
   "items.product.variants.id",
   "items.product.product_details.whats_included",
@@ -129,17 +136,43 @@ type OrderViewPage = Readonly<{ skip: number; take: number }>
 /** An order as a read answers it: its id, and its view. */
 type OrderViewRow = Readonly<{ id: string; order: OrderViewDTO }>
 
+/** The orders a read found, each to be shaped into its view, and how many its filters name. */
+type FoundOrders = Readonly<{
+  rows: readonly OrderRow[]
+  count: number
+  viewed: (order: OrderRow) => OrderViewDTO
+}>
+
 /**
  * The orders these filters name, newest first, each as its view, and how many they name in all.
  * With a page, the read takes that page alone. Medusa's own order routes leave out a draft the
  * operator makes in Admin, and so does the view.
+ *
+ * An order that can't be shown is named in `unread`, and shuts none of the others (ADR 0173): one
+ * without an address, as a draft leaves it, or one that its page wouldn't take, such as one edited to
+ * no pieces. The operator is told of it.
  */
 export async function readOrderViews(
   scope: MedusaContainer,
   filters: OrderViewFilters,
   page?: OrderViewPage
-): Promise<Readonly<{ orders: OrderViewRow[]; count: number }>> {
-  return readViews(scope, filters, page)
+): Promise<Readonly<{ orders: OrderViewRow[]; unread: UnreadOrderDTO[]; count: number }>> {
+  const { rows, count, viewed } = await findOrders(scope, filters, page)
+  const orders: OrderViewRow[] = []
+  const unread: UnreadOrderDTO[] = []
+  for (const row of rows) {
+    try {
+      const order = viewed(row)
+      const { error } = OrderViewResponse.safeParse(order)
+      if (error) throw error
+      orders.push({ id: row.id, order })
+    } catch (error) {
+      unread.push({ id: row.id, display_id: Number(row.display_id) })
+      const logger = scope.resolve(ContainerRegistrationKeys.LOGGER)
+      reportFailure(logger, "order_unreadable", { order_id: row.id }, error)
+    }
+  }
+  return { orders, unread, count }
 }
 
 /**
@@ -150,16 +183,24 @@ export async function readLinkedOrderView(
   scope: MedusaContainer,
   orderId: string
 ): Promise<OrderViewDTO | null> {
-  const { orders } = await readViews(scope, { id: orderId })
-  return orders[0]?.order ?? null
+  return readOne(scope, { id: orderId })
 }
 
-/** The orders these filters name, as readOrderViews answers them, a customer named or not. */
-async function readViews(
+/** The one order that an id names, as its view, or null when there is none. */
+async function readOne(
+  scope: MedusaContainer,
+  filters: Readonly<{ customer_id?: string; id: string }>
+): Promise<OrderViewDTO | null> {
+  const { rows, viewed } = await findOrders(scope, filters)
+  return rows[0] ? viewed(rows[0]) : null
+}
+
+/** The orders these filters name, newest first, a customer named or not. */
+async function findOrders(
   scope: MedusaContainer,
   filters: Readonly<{ customer_id?: string; id?: string }>,
   page?: OrderViewPage
-): Promise<Readonly<{ orders: OrderViewRow[]; count: number }>> {
+): Promise<FoundOrders> {
   const query = scope.resolve(ContainerRegistrationKeys.QUERY)
   const { data, metadata } = await query.graph({
     entity: "order",
@@ -175,15 +216,14 @@ async function readViews(
     readOrderShipments(scope, ids),
   ])
   return {
-    orders: rows.map((order) => ({
-      id: order.id,
-      order: viewOf(
+    rows,
+    count: metadata?.count ?? rows.length,
+    viewed: (order) =>
+      viewOf(
         order,
         invoices.find((invoice) => invoice.order_id === order.id),
         shipments.filter((shipment) => shipment.order_id === order.id)
       ),
-    })),
-    count: metadata?.count ?? rows.length,
   }
 }
 
@@ -209,8 +249,7 @@ export async function readOrderView(
   scope: MedusaContainer,
   filters: OrderViewFilters & Readonly<{ id: string }>
 ): Promise<OrderViewDTO | null> {
-  const { orders } = await readOrderViews(scope, filters)
-  return orders[0]?.order ?? null
+  return readOne(scope, filters)
 }
 
 /** An order as the backend's own work reads it. */
@@ -302,6 +341,12 @@ function viewOf(
     )
   }
   const { charged, refunds } = paymentsOf(order)
+  const lines = (order.items ?? []).flatMap((item) => (item ? [item] : []))
+  const amounts = orderAmounts({
+    lines: lines.map(linePrice),
+    delivery: Number(order.shipping_total),
+    charged,
+  })
   const owed = refundOwed(order.status, payingPayments(order))
   const payment_method = paymentMethodOf(order)
   const meta = readOrderMeta(order.metadata)
@@ -319,32 +364,26 @@ function viewOf(
     display_id: Number(order.display_id),
     email,
     ...facts,
-    items: (order.items ?? [])
-      .flatMap((item) => (item ? [item] : []))
-      .map((item) => {
-        const title = item.product_title ?? item.title
-        const facts = lineFacts(item)
-        return {
-          title,
-          option: facts.option,
-          handle: item.product_handle ?? null,
-          // Query hands an order line's quantity and amounts as Medusa's BigNumber.
-          quantity: Number(item.quantity),
-          unit_paise: toPaise(Number(item.unit_price)),
-          total_paise: toPaise(Number(item.total)),
-          // The title beside the photograph names the piece, so a screen reader passes it by.
-          image: item.thumbnail ? { url: item.thumbnail, alt: "" } : null,
-          included: facts.included,
-          made_to_order: facts.made_to_order,
-          returnable: facts.returnable,
-        }
-      }),
+    items: lines.map((item, index) => {
+      const title = item.product_title ?? item.title
+      const facts = lineFacts(item)
+      return {
+        title,
+        option: facts.option,
+        handle: item.product_handle ?? null,
+        // Query hands an order line's quantity and amounts as Medusa's BigNumber.
+        quantity: Number(item.quantity),
+        unit_paise: toPaise(Number(item.unit_price)),
+        total_paise: amounts.lines[index]!,
+        // The title beside the photograph names the piece, so a screen reader passes it by.
+        image: item.thumbnail ? { url: item.thumbnail, alt: "" } : null,
+        included: facts.included,
+        made_to_order: facts.made_to_order,
+        returnable: facts.returnable,
+      }
+    }),
     address: orderAddress(address),
-    totals: orderTotals(
-      toPaise(Number(order.original_item_total)),
-      toPaise(Number(order.shipping_total)),
-      charged
-    ),
+    totals: amounts.totals,
     steps: orderSteps(facts, {
       packed_at: isoOrNull(fulfilment?.created_at),
       shipped_at: isoOrNull(fulfilment?.shipped_at),
@@ -366,6 +405,20 @@ function viewOf(
   }
 }
 
+/**
+ * What all the pieces of a line cost, and what a promotion takes off them, in rupees (ADR 0173).
+ * Medusa's own total of a line leaves out the pieces that came back, so that a line whose pieces all
+ * did would read ₹0 over a total that was paid. The store's discounts include GST as its prices do
+ * (ADR 0117), so one comes straight off the other.
+ */
+function linePrice({ unit_price, quantity, adjustments }: LineRow) {
+  const amounts = (adjustments ?? []).map((one) => (one?.amount ?? 0) as BigNumberInput)
+  return {
+    price: MathBN.mult(unit_price as BigNumberInput, quantity as BigNumberInput).toNumber(),
+    discount: MathBN.sum(...amounts).toNumber(),
+  }
+}
+
 /** An order line as ORDER_FIELDS reads it, with its piece and its variant through their links. */
 type LineRow = Readonly<{
   title: string
@@ -373,7 +426,8 @@ type LineRow = Readonly<{
   product_handle?: string | null
   quantity: unknown
   unit_price: unknown
-  total: unknown
+  /** What promotions take off the whole line, an amount each. */
+  adjustments?: readonly (Readonly<{ amount: unknown }> | null)[] | null
   thumbnail?: string | null
   product?: Readonly<{
     variants?: readonly unknown[] | null
@@ -440,7 +494,6 @@ type OrderRow = PaidOrder<PaymentRow & MethodPayment> &
     status: string
     metadata?: Record<string, unknown> | null
     total: unknown
-    original_item_total: unknown
     shipping_total: unknown
     items?: readonly (LineRow | null)[] | null
     shipping_address?: AddressRow | null

@@ -202,6 +202,15 @@ describe("OrderViewResponse", () => {
     }
   })
 
+  // The store's own (ADR 0173).
+  it("accepts what an edit changed since the order was paid, and never nought of it", () => {
+    for (const name of ["taken_out_paise", "unpaid_paise"]) {
+      const edited = (amount: number) => ({ ...view, totals: { ...view.totals, [name]: amount } })
+      expect(OrderViewResponse.parse(edited(149_900)).totals).toMatchObject({ [name]: 149_900 })
+      expect(OrderViewResponse.safeParse(edited(0)).success).toBe(false)
+    }
+  })
+
   it("marks a made-to-order piece, and one that cannot come back for a change of mind", () => {
     const items = [{ ...view.items[0]!, made_to_order: true, returnable: false }]
     expect(OrderViewResponse.parse({ ...view, items }).items[0]).toMatchObject({

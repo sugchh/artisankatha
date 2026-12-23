@@ -4,6 +4,7 @@ import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 import { completeCartWorkflow } from "@medusajs/medusa/core-flows"
 
 import { now } from "../../../lib/clock"
+import { holdingPromotions } from "../../../lib/held-promotions"
 import { reportFailure } from "../../../lib/report"
 import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import {
@@ -38,7 +39,8 @@ const UNHONOURED_CODES: readonly ErrorCode[] = [
 // passed, and no order is made while its money isn't the store's. One that can't be captured is
 // recorded and tried again. A completion that fails after Medusa took the payment has Medusa ask
 // Razorpay to refund it, so the answer says whether that refund stands. The attempt's hold is kept
-// for as long as this can take, so a deadline that passes meanwhile doesn't refuse its own order.
+// for as long as this can take, so a deadline that passes meanwhile doesn't refuse its own order. The
+// promotions of the bag are kept too, though one was used up or ended since (ADR 0173).
 export const completeCartForAttemptStep = createStep(
   "complete-cart-for-attempt",
   async ({ plan }: Readonly<{ plan: SettlePlan }>, context) => {
@@ -67,7 +69,9 @@ export const completeCartForAttemptStep = createStep(
         return new StepResponse<CompletionResult>(failed(error, null))
       }
     }
-    const { result, errors } = await completeCartWorkflow(container).run({
+    const { result, errors } = await completeCartWorkflow(
+      holdingPromotions(container, attempt_id)
+    ).run({
       input: { id: plan.cart.id },
       throwOnError: false,
       context: {

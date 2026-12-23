@@ -123,7 +123,11 @@ export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDep
     const { data: started } = await api.post(`/store/carts/${cartId}/payment-attempts`, body, from)
     const pay = async () => {
       // A payment id of its own, so the stand-in never reads another order's payment for this one.
-      const paid = razorpay.pay({ id: `pay_${randomUUID().replaceAll("-", "").slice(0, 14)}` })
+      // And the order of its own press, though another shopper pressed Pay since.
+      const paid = razorpay.pay({
+        id: `pay_${randomUUID().replaceAll("-", "").slice(0, 14)}`,
+        order_id: started.razorpay.order_id,
+      })
       const confirm = `/store/payment-attempts/${started.attempt_id}/confirm`
       const { data: confirmed } = await api.post(confirm, {}, from)
       return { paid, confirmed }
@@ -132,13 +136,17 @@ export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDep
   }
 
   return {
-    /** A cash-on-delivery order by the account whose token `owner` carries; its id. */
+    /**
+     * A cash-on-delivery order by the account whose token `owner` carries, with the promotion `code`
+     * when there is one; its id.
+     */
     async placedCod(
       lines: readonly Line[],
       pin: DeliveryPin,
-      owner: Record<string, string>
+      owner: Record<string, string>,
+      code?: string
     ): Promise<string> {
-      const { cartId, as, total } = await deliveredBag(lines, pin, owner)
+      const { cartId, as, total } = await deliveredBag(lines, pin, owner, code)
       // The total the checkout page shows, as Place order sends it, from an address of its own,
       // with the security check's token (ADR 0135).
       const body = { provider: "cod", total_paise: toPaise(total) }
