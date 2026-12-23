@@ -44,6 +44,7 @@ import { redisClient } from "./redis"
 import {
   ANSWER_WITHIN_MS,
   cancellationReceipt,
+  givenByHandAfter,
   isCancelled,
   isMarkedAsPaid,
   leftInRupees,
@@ -386,10 +387,18 @@ async function untoldOf(
   container: MedusaContainer,
   paymentId: string
 ): Promise<readonly RecordedRefund[]> {
-  const { data } = await paymentModule(container).retrievePayment(paymentId, {
-    select: ["id", "data"],
-  })
-  return recordedRefunds(data).filter(({ status, told }) => status !== "failed" && !told)
+  const records = await recordsOf(container, paymentId)
+  return records.filter(({ status, told }) => status !== "failed" && !told)
+}
+
+/** What a payment's data records of its refunds now. */
+async function recordsOf(
+  container: MedusaContainer,
+  paymentId: string
+): Promise<readonly RecordedRefund[]> {
+  const payments = paymentModule(container)
+  const { data } = await payments.retrievePayment(paymentId, { select: ["id", "data"] })
+  return recordedRefunds(data)
 }
 
 /** The same, by Razorpay's ids, for a press that is done. One that can't be read stays untold. */
@@ -1112,6 +1121,13 @@ export async function finishRefunds(
   return changed
 }
 
+/** Why the job sends a failed refund no second time: the operator gave money back beside it. */
+const leftToOperator = (failed: number, byHand: number) =>
+  new MedusaError(
+    MedusaError.Types.UNEXPECTED_STATE,
+    `Razorpay failed the ${rupees(failed)} refund. ${rupees(byHand)} went back from its dashboard as well, which may have been for it too, so the store doesn't send the ${rupees(failed)} again by itself. Press Refund for it if it is still to go`
+  )
+
 async function finishAtRazorpay(
   container: MedusaContainer,
   order: Order,
@@ -1119,7 +1135,10 @@ async function finishAtRazorpay(
 ): Promise<boolean> {
   const { taken, standing } = await settle(container, order, payment)
   let changed = taken.length + standing.failed.length > 0
+  const recorded = standing.failed.length > 0 ? await recordsOf(container, payment.id) : []
   for (const row of standing.failed) {
+    const byHand = isCancelled(order) ? 0 : givenByHandAfter(row, recorded)
+    if (byHand > 0) throw leftToOperator(Number(row.amount), byHand / 100)
     await sendAgain(container, payment, row)
   }
   for (const row of standing.unanswered) {

@@ -4,7 +4,12 @@ import { OrderStatus, RefundStatus } from "@medusajs/framework/utils"
 
 import { UTR } from "../modules/cod/service"
 import type { RazorpayRefund } from "../modules/razorpay/client"
-import { isTheRefundOf, recordedRefunds, type RecordedRefund } from "../modules/razorpay/payments"
+import {
+  isRefundId,
+  isTheRefundOf,
+  recordedRefunds,
+  type RecordedRefund,
+} from "../modules/razorpay/payments"
 import type { OrderOfPayment, PaymentCollections } from "./order-view"
 import { payingPayments } from "./order-view"
 import { amountOf, leftOf, refundOwed } from "./refunds-owed"
@@ -227,6 +232,20 @@ function sharedOut(rows: readonly RefundRow[], refunds: readonly RazorpayRefund[
     return amount > 0 ? [{ ...refund, amount }] : []
   })
   return { replaced, rest }
+}
+
+/**
+ * What went back from Razorpay's dashboard after a refund that Razorpay failed, in paise, and stands in
+ * place of none by its amount. It may have been for the failed one too: only the operator knows.
+ */
+export function givenByHandAfter(row: RefundRow, recorded: readonly RecordedRefund[]): Paise {
+  const from = recorded.findIndex(({ receipt }) => receipt === receiptOf(row))
+  return paise(
+    recorded
+      .slice(from + 1)
+      .filter(({ receipt, status }) => isRefundId(receipt) && status !== "failed")
+      .reduce((sum, { amount }) => sum + amount, 0)
+  )
 }
 
 /** What a payment's data records of its refunds after a look, and which Razorpay failed since the last. */

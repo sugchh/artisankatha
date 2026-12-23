@@ -1130,6 +1130,24 @@ medusaIntegrationTestRunner({
           expect(await page(order)).toEqual({ started: [500, 300, 798], owed: 0 })
         })
 
+        it("is left to the operator's own press once they gave back another amount in the dashboard, which may be for it too", async () => {
+          const order = await bounced()
+          razorpay.made(order.razorpay_payment, 70_000)
+          later(11 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "failed" }])
+          expect(givenBack(order)).toEqual([700])
+          expect((await sentry.reported(order.id, "order_id")).at(-1)).toEqual({
+            label: "refund_failed",
+            value:
+              "Razorpay failed the ₹500 refund. ₹700 went back from its dashboard as well, which may have been for it too, so the store doesn't send the ₹500 again by itself. Press Refund for it if it is still to go",
+          })
+
+          expect((await refund(order, 500)).said).toMatch(/already held a refund of ₹700/)
+          expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([700, 500])
+          expect(await books(order)).toMatchObject({ transactions: [-500, -700] })
+        })
+
         it("is at its end with the rest, when the operator gives everything back in Razorpay's dashboard", async () => {
           const order = await bounced()
           razorpay.refundMode(order.razorpay_order, "refused")
