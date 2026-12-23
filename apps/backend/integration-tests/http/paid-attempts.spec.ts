@@ -811,6 +811,21 @@ medusaIntegrationTestRunner({
           }
         })
 
+        it("that Razorpay only held is told again once Razorpay takes it, since it is the operator's to refund by then", async () => {
+          const { as, started } = await pressedPay()
+          const { order_id } = started.razorpay
+          razorpay.pay({ order_id })
+          const second = razorpay.pay({ order_id, status: "authorized" })
+          await confirm(started.attempt_id, as)
+          second.status = "captured"
+          await deliver("payment.captured", second)
+          await storeHears()
+          expect(await sentry.reported(started.attempt_id)).toEqual([
+            { label: "razorpay_extra_payment", value: expect.stringMatching(/only holds these/) },
+            { label: "razorpay_extra_payment", value: expect.stringMatching(/refund these in/) },
+          ])
+        })
+
         it("is told when the bank answers it after the order was made: at Razorpay's event, or at the last look", async () => {
           for (const hears of [true, false]) {
             const { as, started } = await pressedPay()
