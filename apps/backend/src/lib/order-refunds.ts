@@ -326,7 +326,8 @@ async function refundUnderLock(
     const again = (row: RefundRow) => same(row) && utr !== null && utrOf(row) === utr
     const written = await finishByHand(container, found, payment)
     if (written.some(again)) return
-    if (rows.some((row) => isLive(row) && again(row))) throw refusal(WORDS.sameUtr(amount, utr!))
+    const before = rows.find((row) => isLive(row) && again(row))
+    if (before) throw refusal(WORDS.sameUtr(Number(before.amount), utr!))
   }
 
   const order = (await readOrder(container, orderId)) ?? found

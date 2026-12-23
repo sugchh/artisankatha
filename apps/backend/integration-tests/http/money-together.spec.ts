@@ -127,6 +127,29 @@ medusaIntegrationTestRunner({
           ])
         })
 
+        it("in cash is written down once when the same transfer is pressed twice, though the other part is a paisa less", async () => {
+          const piece = await desk.piece({ price: 999 })
+          const code = await eighthOff()
+          const orderId = await desk.placedCod({ lines: [{ piece, quantity: 2 }], code })
+          const { awb } = await desk.shipped(orderId)
+          await desk.scanned(awb, "PICKED UP")
+          await desk.scanned(awb, "DELIVERED")
+          await operator.returned(orderId, { goes: [1], locationId: fixture.warehouse_id })
+          const note = "AXIS123456789012"
+          expect(await refund(orderId, 874.125, { note })).toEqual({ status: 200 })
+          expect(await refund(orderId, 874.125, { note })).toEqual({
+            status: 400,
+            said: "The ₹874.13 you sent with the UTR AXIS123456789012 is on this order already, so nothing was written down now. Another transfer has a UTR of its own.",
+          })
+          expect((await operator.moneyOf(orderId)).recorded).toEqual([
+            ...["capture 1748.25", "refund -874.13"],
+          ])
+          expect(await desk.documentsOf(orderId)).toEqual([
+            "invoice issued 1748.25 cod",
+            "credit_note issued 874.13 return",
+          ])
+        })
+
         it("is owed to the paisa for the piece that is here, while another is asked back", async () => {
           const code = await promotion({
             ...{ type: "fixed", target_type: "order", allocation: "across", value: 100 },
