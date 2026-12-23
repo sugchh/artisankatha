@@ -40,14 +40,17 @@ node deploy/live.mjs
 
 Its images, by the digests its release left, its `compose.prod.yml` and its `Caddyfile` come back, and a commit that has run healthy takes no backup. A commit the Mac's deploy command put on the server has no digests, and runs by its tag. The database keeps the newer commit's changes, so a migration only ever adds what the commit before can live with. Once GitHub is back, the button goes forward again.
 
-**Back to v0.4.0 or before, ship none of the orders that this lists, and refund none, until you are forward again.** Each was edited after its invoice, and got a new one (ADR 0171). v0.4.0 knows one invoice for an order and takes the old one: the courier would collect the old amount, and a refund would get no credit note. As `deploy`, in the store's folder, before you go back or after it. `(0 rows)` means there is none:
+**Back to v0.4.0 or before, ship none of the orders that this lists, and refund none, until you are forward again.** v0.4.0 knows one invoice for an order, and ships by the first it finds. The list has the orders that were edited or had their address corrected after their invoice, and got a new one (ADR 0171), and those with an invoice and no parcel, whose invoice an edit may have left out of date. The courier would collect the old amount, and a refund would get no credit note. As `deploy`, in the store's folder, before you go back or after it. `(0 rows)` means there is none:
 
 ```sh
 docker compose exec -T postgres psql -U artisankatha -X <<'SQL'
 select o.display_id, o.status, string_agg(d.number || ' ' || d.status, ', ' order by d.seq) as invoices
   from "order" o join tax_document d on d.order_id = o.id and d.kind = 'invoice' and d.deleted_at is null
  where o.deleted_at is null and o.status <> 'canceled'
- group by o.id, o.display_id, o.status having count(*) > 1
+ group by o.id, o.display_id, o.status
+having count(*) > 1 or not exists
+   (select 1 from order_fulfillment l join fulfillment f on f.id = l.fulfillment_id
+     where l.order_id = o.id and l.deleted_at is null and f.deleted_at is null and f.canceled_at is null)
  order by o.display_id;
 SQL
 ```
@@ -114,35 +117,43 @@ docker compose exec -T postgres dropdb -U artisankatha --if-exists artisankatha_
 
 A database brought back from a dump, or rewound, has the store of one moment. Razorpay, Shiprocket, the shoppers and their emails are of now. The rows know nothing of what happened in between: orders, payments and refunds, cancellations, parcels, the numbers given out, the pieces sold. Nobody can be told what isn't there, so take these steps in their order, with an agent, and keep ordering paused until the last. Until then ship, refund and cancel only what a step names.
 
-The commands run as `deploy`, in the store's folder. Below, the moment is `2026-12-23 02:30` in India's time. For a dump, take the time in its name as it is written there, such as `2026-12-22T210004Z`, wherever a command has the moment.
-
-**1. Before you type `restore`: pause ordering, and have the numbers go on.** The new database waits beside the store's as `artisankatha_restored`, and the store starts on it at your word. Its jobs then make orders within two minutes. So do this in a second terminal while the command waits. Pause ordering:
+The commands run as `deploy`, in the store's folder, all in one terminal. Set these three in it first. The commands read them, and stop when one is missing. The moment is in India's time. For a dump, write the time in its name as it stands there, such as `2026-12-22T210004Z`:
 
 ```sh
-docker compose exec -T postgres psql -U artisankatha -X -d artisankatha_restored <<'SQL'
-update store set metadata = metadata || '{"ordering_paused": true}' where metadata ? 'ordering_paused';
-SQL
+moment='2026-12-23 02:30'
+new=artisankatha_restored
+before=artisankatha_before
 ```
 
-It answers `UPDATE 1`. Then have the new database take over what the store's own has given out since: the last order number, the invoices, and the numbers of the credit notes. An invoice is a GST record, and its parcel may be on its way, so it comes over whole:
+**1. Before you type `restore`: pause ordering, and have the numbers go on.** The new database waits beside the store's, and the store starts on it at your word. Its jobs then make orders within two minutes. So do this in a second terminal while the command waits. First pause ordering, in the store that still runs and in the new database:
+
+```sh
+for database in artisankatha "${new:?}"; do
+  docker compose exec -T postgres psql -U artisankatha -X -d "$database" <<'SQL'
+update store set metadata = metadata || '{"ordering_paused": true}' where metadata ? 'ordering_paused';
+SQL
+done
+```
+
+It answers `UPDATE 1` twice, and on a new server `UPDATE 0` may come first. No new order starts from then on. **Press nothing in Admin from here until a step says so**: it would be written in the database that goes. Then have the new database take over what the store's own has given out: the last order number, the invoices, and the numbers of the credit notes. Twenty order numbers are left out, since a shopper who is at their bank right now still gets an order. An invoice is a GST record, and its parcel may be on its way, so it comes over whole:
 
 ```sh
 given="$(docker compose exec -T postgres psql -U artisankatha -XAt -c 'select max(display_id) from "order"' </dev/null)"
-docker compose exec -T postgres psql -U artisankatha -X -d artisankatha_restored -v given="$given" <<'SQL'
-select setval(pg_get_serial_sequence('"order"', 'display_id'), greatest(:given, (select max(display_id) from "order"), 1000)) as last_number;
+docker compose exec -T postgres psql -U artisankatha -X -d "${new:?}" -v given="${given:?}" <<'SQL'
+select setval(pg_get_serial_sequence('"order"', 'display_id'), greatest(:given, (select max(display_id) from "order"), 1000) + 20) as last_number;
 SQL
 docker compose exec -T postgres psql -U artisankatha -XAt -c "copy (select to_jsonb(tax_document) from tax_document) to stdout" </dev/null |
-  docker compose exec -T postgres psql -U artisankatha -X -d artisankatha_restored -v ON_ERROR_STOP=1 \
+  docker compose exec -T postgres psql -U artisankatha -X -d "${new:?}" -v ON_ERROR_STOP=1 \
     -c "create temp table given (doc jsonb)" -c "copy given from stdin" \
     -c "insert into tax_document select (jsonb_populate_record(null::tax_document, doc)).* from given where doc->>'kind' = 'invoice' on conflict do nothing" \
     -c "insert into tax_document (id, kind, series, financial_year, seq, number, status, issued_at)
         select 'tax_skipped_' || (doc->>'id'), doc->>'kind', doc->>'series', doc->>'financial_year', (doc->>'seq')::int, doc->>'number', 'skipped', (doc->>'issued_at')::timestamptz from given on conflict do nothing"
 ```
 
-On a new server, or when the store's own database doesn't open, nothing there can say what was given out. Leave a hundred of each number out instead. A number that is skipped is in the GST register as such:
+On a new server, or when the store's own database doesn't open or has no order, nothing there can say what was given out. Leave a hundred of each number out instead:
 
 ```sh
-docker compose exec -T postgres psql -U artisankatha -X -d artisankatha_restored <<'SQL'
+docker compose exec -T postgres psql -U artisankatha -X -d "${new:?}" <<'SQL'
 select setval(pg_get_serial_sequence('"order"', 'display_id'), greatest((select max(display_id) from "order"), 1000) + 100) as last_number;
 with year as (select to_char(day, 'YY') || '-' || to_char(day + interval '1 year', 'YY') as name from (select now() at time zone 'Asia/Kolkata' - interval '3 months' as day) today),
      next as (select kind, series, digits, coalesce((select max(seq) from tax_document where series = one.series and financial_year = year.name), 0) + 100 as seq, year.name
@@ -155,15 +166,17 @@ SQL
 
 **2. Type `restore`, and wait 15 minutes.** The shop opens with ordering paused, as Admin's Settings, Store shows. If it doesn't, pause it there at once. The store finishes by itself what was under way at that moment: it makes the order of a payment that nobody had confirmed, and may send an email a second time.
 
-**3. Ask what the store had before**, when it opens. It waits as `artisankatha_before`. This lists every order that was placed, changed, sent or cancelled since the moment. Keep the list for the steps below. An edit or a return that you see only here has to be made again in Admin, before its refund:
+**3. Ask what the store had before**, when that database opens. This lists every order that was placed, changed, sent or cancelled since the moment. Keep the list for the steps below:
 
 ```sh
-docker compose exec -T postgres psql -U artisankatha -X -d artisankatha_before -v since='2026-12-23 02:30 Asia/Kolkata' <<'SQL'
-select 'AK-' || o.display_id as number, to_char(o.created_at at time zone 'Asia/Kolkata', 'DD Mon HH24:MI') as placed,
-       to_char(o.canceled_at at time zone 'Asia/Kolkata', 'DD Mon HH24:MI') as cancelled, a.provider as paid, round(a.amount_paise / 100.0, 2) as rupees,
+docker compose exec -T postgres psql -U artisankatha -X -d "${before:?}" -v since="${moment:?}" <<'SQL'
+set time zone 'Asia/Kolkata';
+select 'AK-' || o.display_id as number, to_char(o.created_at, 'DD Mon HH24:MI') as placed, to_char(o.canceled_at, 'DD Mon HH24:MI') as cancelled, a.provider as paid,
+       (select round((s.totals->>'current_order_total')::numeric, 2) from order_summary s where s.order_id = o.id and s.version = o.version and s.deleted_at is null) as comes_to,
+       (select string_agg(distinct case c.change_type when 'edit' then 'EDITED' else 'ADDRESS OR EMAIL' end, ', ') from order_change c where c.order_id = o.id and c.status = 'confirmed' and c.change_type in ('edit', 'update_order') and c.updated_at >= :'since'::timestamptz) as make_again,
        (select string_agg(concat_ws(' ', s.sr_order_ref, s.awb, s.stage, s.last_status_label), ', ' order by s.created_at) from shipment s where s.order_id = o.id and s.deleted_at is null) as parcel,
        (select string_agg(concat_ws(' ', round(r.amount, 2), r.note), ', ' order by r.created_at) from refund r join payment p on p.id = r.payment_id join order_payment_collection c on c.payment_collection_id = p.payment_collection_id where c.order_id = o.id and r.deleted_at is null) as refunds,
-       (select string_agg(concat_ws(' ', r.status, to_char(r.received_at at time zone 'Asia/Kolkata', 'DD Mon')), ', ') from "return" r where r.order_id = o.id and r.deleted_at is null) as returns,
+       (select string_agg(concat_ws(' ', r.status, to_char(r.received_at, 'DD Mon')), ', ') from "return" r where r.order_id = o.id and r.deleted_at is null) as returns,
        (select string_agg(number, ', ' order by seq) from tax_document d where d.order_id = o.id and d.deleted_at is null) as documents,
        (select string_agg(i.quantity || ' × ' || l.title, ', ') from order_item i join order_line_item l on l.id = i.item_id where i.order_id = o.id and i.version = o.version and i.deleted_at is null) as pieces
   from "order" o left join payment_attempt a on a.id = o.metadata->>'attempt_id'
@@ -173,40 +186,53 @@ select 'AK-' || o.display_id as number, to_char(o.created_at at time zone 'Asia/
 SQL
 ```
 
-**4. Compare Razorpay with the store.** This asks Razorpay for every payment and refund since the moment, and changes nothing:
+**What `make_again` names, make again in Admin now**, on each order that Admin still has and that isn't cancelled: the edit, with the pieces that the list has, or the address. `comes_to` is then what Admin says too. Do the same with a return that you see only here, before its refund. Without that, step 5 cancels the invoice that travels with the parcel.
+
+**4. Compare Razorpay with the store.** This asks Razorpay for every payment and refund since the moment, and changes nothing. It looks from an hour before, since Razorpay dates a payment by its beginning, and a shopper can be at their bank for a while:
 
 ```sh
-docker compose run --rm -T migrate npx --no-install medusa exec ./src/scripts/compare-razorpay.js -- --since "2026-12-23 02:30" </dev/null
+docker compose run --rm -T migrate npx --no-install medusa exec ./src/scripts/compare-razorpay.js -- --since "${moment:?}" </dev/null
 ```
 
 Go through what it lists, and run it once more at the end. Razorpay's dashboard has the shopper's email and phone beside each payment.
 
-| It says                      | What to do                                                                                                                                                                                                                                                                                                                                                                                           |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Money the store doesn't know | Its order was placed after the moment, and is gone. Look for the shopper's parcel in Shiprocket. If it has left, or you send it, keep the money. If you don't, refund the payment in Razorpay's dashboard, and write to them that they can order again.                                                                                                                                              |
-| Money Razorpay only holds    | Nothing. It goes back by itself within days.                                                                                                                                                                                                                                                                                                                                                         |
-| Orders whose money went back | You had cancelled the order, or refunded all of it. Press Cancel order: the store finds the refund at Razorpay, writes it down and sends nothing. If its parcel had left, press Refund for that amount instead.                                                                                                                                                                                      |
-| Refunds the order lacks      | Press Refund on the order's payment for the same amount. The store finds it at Razorpay, writes it down and sends nothing. Its shopper gets that email again.                                                                                                                                                                                                                                        |
-| Second payments              | Refund each in Razorpay's dashboard.                                                                                                                                                                                                                                                                                                                                                                 |
-| Orders made long after       | The store has just made this order again, under a new number. If step 3 has it under another number with a parcel, or Shiprocket has one for this buyer since the moment, it was sent. Then don't press Create shipment: a second parcel would go. The store has no button for a parcel that it didn't book, so leave the order as it stands, and write its first number into its Metadata in Admin. |
-| Left to the store            | Run it again in an hour.                                                                                                                                                                                                                                                                                                                                                                             |
+| It says                      | What to do                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Money the store doesn't know | Its order was placed after the moment, and is gone. Look for the shopper's parcel in Shiprocket. If it has left, keep the money. If it hasn't, refund the payment in Razorpay's dashboard, and write to the shopper that they can order again once ordering is open.                                                                                                                                                                               |
+| Money Razorpay only holds    | Nothing. It goes back by itself within days.                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Orders whose money went back | You had cancelled the order, or refunded all of it. Press Cancel order: the store finds the refund at Razorpay, writes it down and sends nothing. If its parcel had left, go by the next row instead.                                                                                                                                                                                                                                              |
+| Refunds the order lacks      | One line is one refund. Press Refund on that payment **once**, for the amount of one line. The store finds every refund of the payment at Razorpay, writes them all down and sends nothing. Then stop, also when the payment has a second line, and also when Admin answers that Razorpay already held it and offers to press again: another press would send new money. Reload the order: it shows them all. Its shopper gets those emails again. |
+| Second payments              | Refund each in Razorpay's dashboard.                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Orders made long after       | The store has just made this order again, under a new number. If step 3 has it under another number with a parcel, or Shiprocket has one for this buyer since the moment, it was sent. Then don't press Create shipment: a second parcel would go. The store has no button for a parcel that it didn't book, so leave the order as it stands, and write its first number into its Metadata in Admin.                                               |
+| Left to the store            | Run it again in an hour.                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
-**5. Compare Shiprocket with Admin.** In its panel, list the orders since the moment, by their `AK-` numbers.
+**5. Compare Shiprocket with Admin.** In its panel, list the orders since the moment, by their `AK-` numbers. Shiprocket keeps every number it has had, a cancelled one too.
 
-- **Admin has the order, still to be sent**: its parcel was booked after the moment. Press Create shipment once. The store finds the parcel by its number and takes it over, and books no second one. If it says that Shiprocket already has another order of that number, stop there, since the next press would book a second parcel as AK-…-2: leave the order as it stands. If it was delivered meanwhile, press Mark as shipped and Mark as delivered: a cash order's cash is then recorded.
+- **Admin has the order, still to be sent**: its parcel was booked after the moment. Make its edit or its address again first, if step 3 names one: the store takes a parcel over only when its amount, its way to pay, its buyer and its PIN code are the order's. Then press Create shipment. It looks under the order's number, finds its own parcel and books no second one. If the parcel was delivered meanwhile, press Mark as shipped and Mark as delivered: a cash order's cash is then recorded.
+- **Create shipment says that Shiprocket already has another order of that number**: read what it says of that one.
+  - **It is cancelled**: you had cancelled that courier. Press Create shipment once more. It looks under AK-…-2 the same way: it takes over a parcel that you had booked there since, and books one when there is none. Without this press, a paid order is never sent.
+  - **It isn't cancelled, and it is this order's buyer**: stop there. The next press would book a second parcel. Look again for an edit or an address that step 3 names. If there is none, leave the order as it stands.
+  - **It isn't cancelled, and it is another buyer**: press once more. This order is booked as AK-…-2.
+- **Its courier was cancelled in Shiprocket, and the order stands**, on step 3's list or in Admin: it is still to be sent. Go by the point above, and press twice.
+- **It is cancelled in Shiprocket, and you had cancelled the order itself**, as step 3's list says: press Cancel order. Without the list, ask the shopper.
 - **Admin has no order of that number**: it was placed after the moment, and its parcel goes on without the store. Of a cash order's money the accountant hears from you.
 - **Admin says that a parcel is on its way, and Shiprocket that it was delivered**: press Mark as delivered.
-- **It is cancelled there, and Admin still has the order**: go by step 3's list, or ask the shopper.
 
 **6. Look after the cash orders.** Razorpay knows nothing of them. Cancel those that step 3 lists as cancelled. A refund that you sent by UPI since is on its list with the UTR: press Refund again with that UTR as the note, and send nothing. Without that list, call the shopper of every cash order again before you pack it, also one that Admin shows as confirmed. A cash order that is gone altogether is on step 3's list and in your new-order alerts: write to its shopper.
 
-**7. Take the pieces that were sold since out of stock.** They read as available again. In Admin's Inventory, lower each one that step 3 lists on an order which Admin doesn't have, or that you find in Shiprocket or your alerts. Look also at what you had changed yourself: pieces, prices, photographs, Admin's users. A shopper who registered since has no account, and registers again.
+**7. Take the pieces that were sold since out of stock.** They read as available again. In Admin's Inventory, lower each one that step 3 lists on an order which Admin doesn't have, or that you find in Shiprocket or your alerts. A promotion's uses have come back too, so a code with one use can be used again: look at each under Promotions. Look also at what you had changed yourself: pieces, prices, photographs, Admin's users. A shopper who registered since has no account, and registers again.
 
-**8. Send the accountant** the numbers that the register lists as skipped, with the invoices of the orders that are gone.
+**8. Send the accountant** the numbers that the register lists as skipped, with the invoices of the orders that are gone. On a new server say too that the 99 numbers before each skipped one were left out, and which invoices you know to have been given in that time.
 
-**9. Open ordering**, in Admin under Settings, Store, once each line of steps 4 and 5 is dealt with. Step 4 goes on listing the money that you keep for an order that is gone. A payment for an order that is gone can still come, from a window that was open: `razorpay_unknown_payment` tells you.
+**9. Open ordering**, in Admin under Settings, Store, once each line of steps 4 and 5 is dealt with. Step 4 goes on listing the money that you keep for an order that is gone. A payment for such an order can still come, from a window that was open: `razorpay_unknown_payment` tells you.
 
-`restore.sh back` is a step back in time as well: what the store did since the restore is gone after it. Go through the same steps, from the moment you typed `restore`.
+**`restore.sh back` is a step back in time as well**: what the store did since the restore is gone after it. Go through the same steps, with these three set in place of the ones above. The moment is when you had typed `restore`, and the two databases have changed names:
+
+```sh
+moment='2026-12-23 11:40'
+new=artisankatha_before
+before=artisankatha_restored
+```
 
 ### Where the backups go, made once
 
