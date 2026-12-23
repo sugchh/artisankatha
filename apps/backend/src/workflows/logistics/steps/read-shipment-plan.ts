@@ -16,6 +16,7 @@ import {
   payingPayments,
   paymentMethodOf,
 } from "../../../lib/order-view"
+import { readUnreserved } from "../../../lib/unreserved"
 import { LOGISTICS_MODULE } from "../../../modules/logistics"
 import type LogisticsModuleService from "../../../modules/logistics/service"
 import type { ShipmentRow } from "../../../modules/logistics/service"
@@ -77,8 +78,9 @@ const ORDER_FIELDS = [
 // written, it refuses a press outside production that would book the real Shiprocket; a cancelled
 // order, which the invoice step would refuse only after the phone confirmation had been kept; an
 // order the courier returned to origin (ADR 0143), which the widget offers nothing for but a
-// request straight to the route could ship again; and one that no payment paid for, such as a
-// half-made order, since nothing says what the courier has to collect (ADR 0168).
+// request straight to the route could ship again; one that no payment paid for, such as a half-made
+// order, since nothing says what the courier has to collect (ADR 0168); and one with a piece that
+// isn't reserved, which the shop may have sold to somebody else (ADR 0172).
 /** An order's line as the plan reads it, typed by hand for a check without generated types. */
 type PlanItemRow = Readonly<{
   id: string
@@ -143,6 +145,15 @@ export const readShipmentPlanStep = createStep(
       throw new MedusaError(
         MedusaError.Types.NOT_ALLOWED,
         `Order #${displayId} has no payment of its own, online or in cash, and is not shipped until it has one`
+      )
+    }
+    // Medusa's fulfilment refuses a piece that isn't reserved, after the invoice and the courier.
+    const unreserved = (await readUnreserved(container, [order_id])).get(order_id)
+    if (unreserved && !current.fulfillment_id) {
+      const pieces = unreserved.map(({ title }) => title).join(", ")
+      throw new MedusaError(
+        MedusaError.Types.NOT_ALLOWED,
+        `Order #${displayId} is not shipped until every piece is reserved. Not reserved: ${pieces}. Press Allocate items under Summary first`
       )
     }
     const metadata = (order.metadata ?? {}) as Record<string, unknown>

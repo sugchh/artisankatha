@@ -42,6 +42,10 @@ import type { EmailRow } from "./send-email"
 // others are half made (`CONTEXT.md`): the backend died as it made them, and the operator hears of
 // each from 10 minutes on, once an hour, until it is repaired, cancelled or 3 days old. An order
 // made in Admin names no attempt, and is left alone.
+//
+// An order with its payment and a piece that nothing keeps for it is half made too (ADR 0172): the
+// piece can be sold to somebody else. The operator hears of it the same way, and its confirmation and
+// alert wait until its pieces are reserved. Everything else of it is followed as any order's is.
 
 const MINUTE_MS = 60_000
 const HOUR_MS = 60 * MINUTE_MS
@@ -73,6 +77,8 @@ export type FollowUpOrder = CashOrder<FollowUpPayment> &
     id: string
     status: string
     created_at: Instant
+    /** Whether something of it is left to send that isn't reserved (lib/unreserved.ts). */
+    unreserved?: boolean
     canceled_at?: Instant | null
     metadata?: Record<string, unknown> | null
     no_notification?: boolean | null
@@ -131,7 +137,7 @@ type ReadFirst = Omit<FollowUpRows, "emails" | "reports">
  * names: itself, the one made after it, or none.
  */
 export type HalfMade = Readonly<{
-  kind: "no_payment" | "leftover_copy"
+  kind: "no_payment" | "leftover_copy" | "no_reservation"
   attempt_order: string | null
 }>
 
@@ -150,7 +156,10 @@ export type Owed = Readonly<{
   payment: boolean
   /** Whether it lacks a credit note, or still has an invoice that its cancellation cancels. */
   tax: boolean
-  /** What to tell the operator of a half-made order, which is owed nothing else. */
+  /**
+   * What to tell the operator of a half-made order. It is owed nothing else, but for one whose pieces
+   * aren't reserved.
+   */
   half_made: HalfMade | null
 }>
 
@@ -170,6 +179,9 @@ type ExpectedOf = Readonly<{
   tax: readonly Readonly<{ since: Instant }>[]
   half_made: (HalfMade & Readonly<{ since: Instant }>) | null
 }>
+
+/** The emails that say an order's pieces are coming, which wait until they are reserved. */
+const SAYS_IT_COMES: readonly FollowUpEmail[] = ["order-confirmed", "owner-new-order"]
 
 const NOTHING = { emails: [], cash: null, payment: null, tax: [], half_made: null } as const
 
@@ -271,11 +283,16 @@ function expectedBy(
       return [{ ...NOTHING, ...whose, half_made: told ? half : null }]
     }
     const documents = taxes.find(({ order_id }) => order_id === order.id)
+    const unreserved = order.unreserved === true && order.status !== "canceled"
+    const placed = { attempt_order: order.id, since: order.created_at }
     return [
       {
         ...NOTHING,
         ...whose,
-        emails: emailsOfOrder(order, alerts).filter(late),
+        half_made: unreserved && late(placed) ? { kind: "no_reservation", ...placed } : null,
+        emails: emailsOfOrder(order, alerts)
+          .filter(({ email }) => !unreserved || !SAYS_IT_COMES.includes(email))
+          .filter(late),
         cash: cashOfOrder(order).find(late) ?? null,
         payment: onlineOfOrder(order).find(late) ?? null,
         tax: documents ? correctionsMissing(documents).filter(late) : [],
