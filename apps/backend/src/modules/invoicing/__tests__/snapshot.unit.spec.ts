@@ -301,6 +301,63 @@ describe("invoiceSnapshot", () => {
   })
 })
 
+// The store's own cases (ADR 0171): money given back before the invoice, as for goodwill, lowers the
+// order's total and leaves its lines as they were (Medusa's credit lines). The invoice states what the
+// order comes to, so no credit note follows it.
+describe("an invoice after money was given back", () => {
+  const lineTotals = (changes: Partial<InvoiceSource>) => {
+    const { lines, shipping, totals } = invoiceSnapshot(source(changes))
+    return {
+      lines: lines.map((line) => line.line_total_paise),
+      delivery: shipping?.line_total_paise ?? null,
+      total: totals.total_paise,
+    }
+  }
+  const twoPieces = [
+    item({ item_id: "ordli_1", total: 1499 }),
+    item({ item_id: "ordli_2", total: 999, unit_price: 999 }),
+  ]
+
+  it("takes it off the piece, whose tax is then that of what is left, and leaves the delivery", () => {
+    const { lines, shipping, totals } = invoiceSnapshot(source({ total: 1398, credited: 200 }))
+    expect(lines[0]).toMatchObject({
+      line_total_paise: 129_900,
+      taxable_paise: 123_714,
+      cgst_paise: 3_093,
+      sgst_paise: 3_093,
+      mrp_paise: 149_900,
+    })
+    expect(shipping).toMatchObject({ line_total_paise: 9_900 })
+    expect(totals.total_paise).toBe(139_800)
+  })
+
+  it("shares it over the pieces in proportion, to the paisa, and takes from the delivery only what they haven't left", () => {
+    // ₹200 over ₹1,499 and ₹999 is ₹120.016 and ₹79.984.
+    expect(lineTotals({ items: twoPieces, total: 2397, credited: 200 })).toEqual({
+      ...{ lines: [137_898, 91_902], delivery: 9_900, total: 239_700 },
+    })
+    // A discount's fractions of a paisa: 1,311.625 and 99, less 100.
+    expect(
+      lineTotals({ items: [item({ total: 1311.625 })], total: 1310.625, credited: 100 })
+    ).toEqual({ lines: [121_163], delivery: 9_900, total: 131_063 })
+  })
+
+  it("is refused when nothing is left of the pieces' price, since the order was refunded", () => {
+    for (const [total, credited] of [
+      [0, 1598],
+      [99, 1499],
+    ] as const) {
+      expect(() => invoiceSnapshot(source({ total, credited }))).toThrow(
+        "Order #1042 was refunded, and a refunded order is never invoiced"
+      )
+    }
+  })
+
+  it("still refuses lines that don't add up once it is taken off", () => {
+    expect(() => invoiceSnapshot(source({ total: 1398, credited: 199 }))).toThrow(/add up/)
+  })
+})
+
 // What Medusa's totals hold for a tax-inclusive line after a promotion: a
 // percentage off, or a fixed amount spread over the lines, either of which
 // can leave fractions of a paise (ADR-13).

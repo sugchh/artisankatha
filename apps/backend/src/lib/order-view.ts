@@ -712,15 +712,19 @@ export type PaidOrder<Payment extends MethodPayment> = PaymentCollections<Paymen
  * nothing for the courier to collect. An order with no payment of its own is half made
  * (`CONTEXT.md`), and goes by the payments it has, so that its page still opens. Create shipment
  * refuses one.
+ *
+ * An order with a payment online of its own was paid online, whatever else it holds: Mark as paid
+ * writes down what an edit added through Medusa's system provider, and read as cash, the courier
+ * would collect the whole order a second time (ADR 0171). Alone, that provider is an old cash order's.
  */
 export function paymentMethodOf(order: PaidOrder<MethodPayment>): PaymentProvider {
   const paying = payingPayments(order)
   const providerIds = (paying.length > 0 ? paying : paymentRows(order)).map(
     (payment) => payment.provider_id
   )
-  const method = providerIds.includes(SYSTEM_PROVIDER)
-    ? "cod"
-    : PAYMENT_PROVIDERS.find((provider) => providerIds.includes(PAYMENT_PROVIDER_IDS[provider]))
+  const method =
+    PAYMENT_PROVIDERS.find((provider) => providerIds.includes(PAYMENT_PROVIDER_IDS[provider])) ??
+    (providerIds.includes(SYSTEM_PROVIDER) ? "cod" : undefined)
   if (!method) {
     throw new MedusaError(
       MedusaError.Types.UNEXPECTED_STATE,

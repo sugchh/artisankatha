@@ -1,0 +1,264 @@
+import { OrderViewResponse } from "@artisankatha/shared"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
+import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+
+import { overrideClock } from "../../src/lib/clock"
+import { INVOICING_MODULE } from "../../src/modules/invoicing"
+import type InvoicingModuleService from "../../src/modules/invoicing/service"
+import { LOGISTICS_MODULE } from "../../src/modules/logistics"
+import type LogisticsModuleService from "../../src/modules/logistics/service"
+import { runSetupStore } from "../../src/scripts/setup-store"
+import { signInOperator } from "../helpers/admin"
+import { catalogFixture, createPiece, type CatalogFixture } from "../helpers/catalog"
+import { eventsHaveRun } from "../helpers/events"
+import { operatorOf } from "../helpers/operator"
+import { orderPlacer, shipOrder, type DeliveryPin, type OrderPlacer } from "../helpers/orders"
+import { standInRazorpay } from "../helpers/razorpay"
+import { courierScan, readCourierOrder, standInShiprocket } from "../helpers/shiprocket"
+import { accountHolder } from "../helpers/shopper"
+
+jest.setTimeout(300_000)
+
+// The money of an order and of its parcel (ADR 0171), on the booted backend: what the courier
+// collects, plus what the store holds for the order, is what the order comes to, and the shopper's
+// page, the invoice and the parcel say so alike. The operator's own presses in Admin are what makes
+// the two part.
+
+const KOLKATA = "700029"
+/** The fake Shiprocket fails the first AWB request of every shipment to this PIN code. */
+const PUNE = "411001"
+const razorpay = standInRazorpay()
+standInShiprocket()
+
+medusaIntegrationTestRunner({
+  moduleName: "parcel-money",
+  testSuite: ({ api, getContainer }) => {
+    describe("the money of an order and its parcel", () => {
+      let container: MedusaContainer
+      let invoicing: InvoicingModuleService
+      let logistics: LogisticsModuleService
+      let admin: Record<string, string>
+      let storefront: Record<string, string>
+      let fixture: CatalogFixture
+      let place: OrderPlacer
+      let operator: ReturnType<typeof operatorOf>
+      let errors: jest.SpyInstance
+      let restoreClock: () => void
+      let later = 0
+      let pieces = 0
+
+      /** A piece of its own for each order, at ₹1,499. */
+      const piece = async () => {
+        pieces += 1
+        return createPiece(container, fixture, {
+          handle: `money-piece-${pieces}`,
+          title: `Kantha stole ${pieces}`,
+          sku: `KANTHA-MNY-${String(pieces).padStart(3, "0")}`,
+          price: 1499,
+          stocked: 10,
+        })
+      }
+      /** The token header of the account that placed each order. */
+      const buyers = new Map<string, Record<string, string>>()
+
+      /** An order of this many of one piece, by an account of its own: ₹1,598 for one, ₹2,998 for two. */
+      const placedCod = async (quantity = 1, pin: DeliveryPin = KOLKATA) => {
+        const buyer = await accountHolder(api, storefront)
+        const orderId = await place.placedCod([{ piece: await piece(), quantity }], pin, buyer)
+        buyers.set(orderId, buyer)
+        return orderId
+      }
+      const placedPrepaid = async (quantity = 1, pin: DeliveryPin = KOLKATA) => {
+        const buyer = await accountHolder(api, storefront)
+        const lines = [{ piece: await piece(), quantity }]
+        const { order_id } = await place.placedPrepaid(lines, pin, buyer)
+        buyers.set(order_id, buyer)
+        return order_id
+      }
+
+      /** Create shipment or Resume shipment, whatever it answers, and the message of a refusal. */
+      const ship = async (orderId: string) => {
+        const { status, data } = await shipOrder(api, admin, orderId, { cod_confirmed: true })
+        await eventsHaveRun()
+        return { status, message: data?.message as string | undefined }
+      }
+      const shipped = async (orderId: string) => {
+        const { status, message } = await ship(orderId)
+        if (status !== 200) throw new Error(`Create shipment answered ${status}: ${message}`)
+        const [row] = (await shipmentsOf(orderId)).slice(-1)
+        return { awb: row!.awb!, fulfilment: row!.fulfillment_id! }
+      }
+      const shipmentsOf = (orderId: string) =>
+        logistics.listShipments({ order_id: orderId }, { order: { created_at: "ASC" } })
+
+      /** Each parcel of the order as Shiprocket holds it, with what its courier collects, in rupees. */
+      const parcelsOf = async (orderId: string) => {
+        const sent = (await shipmentsOf(orderId)).filter((row) => row.sr_order_id)
+        return Promise.all(
+          sent.map(async ({ sr_order_id }) => {
+            const order = await readCourierOrder(sr_order_id!)
+            const worth = Number(order.sub_total) + Number(order.shipping_charges)
+            const collects = order.payment_method === "COD" ? worth : 0
+            return { method: order.payment_method, collects, worth, status: order.status }
+          })
+        )
+      }
+
+      /** The order's tax documents, the oldest first: `invoice issued 1598 cod`. */
+      const documentsOf = async (orderId: string) =>
+        (
+          await invoicing.listTaxDocuments(
+            { order_id: orderId },
+            { order: { issued_at: "ASC", seq: "ASC" } }
+          )
+        ).map((row) =>
+          [
+            ...[row.kind, row.status, (row.totals?.total_paise ?? 0) / 100],
+            row.reason ?? row.payment_method,
+          ].join(" ")
+        )
+
+      /** What the shopper's page says the order comes to, in rupees, and how it is paid. */
+      const pageOf = async (orderId: string) => {
+        const headers = { ...storefront, ...buyers.get(orderId) }
+        const { data } = await api.get(`/store/customers/me/orders/${orderId}`, { headers })
+        const { totals, payment_method, invoice } = OrderViewResponse.parse(data)
+        return {
+          ...{ total: totals.total_paise / 100, discount: totals.discount_paise / 100 },
+          ...{ method: payment_method, invoice: invoice?.number ?? null },
+        }
+      }
+
+      /** The courier scans the parcel, and Shiprocket's webhook for the scan reaches the store. */
+      const scanned = async (awb: string, status: string) => {
+        const headers = { "x-api-key": String(process.env.SHIPROCKET_WEBHOOK_TOKEN) }
+        await api.post("/webhooks/courier-events", await courierScan(awb, status), { headers })
+        await eventsHaveRun()
+      }
+
+      beforeAll(async () => {
+        container = getContainer()
+        restoreClock = overrideClock(() => new Date(Date.now() + later))
+        errors = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), "error")
+        invoicing = container.resolve<InvoicingModuleService>(INVOICING_MODULE)
+        logistics = container.resolve<LogisticsModuleService>(LOGISTICS_MODULE)
+        const { publishableKey } = await runSetupStore(container, { appEnv: "test", check: false })
+        storefront = { "x-publishable-api-key": String(publishableKey) }
+        admin = await signInOperator(container, api)
+        operator = operatorOf({ api, container, admin })
+        const { data: regions } = await container
+          .resolve(ContainerRegistrationKeys.QUERY)
+          .graph({ entity: "region", fields: ["id"] })
+        const regionId = regions[0]!.id
+        place = orderPlacer({ api, headers: storefront, regionId, razorpay })
+        fixture = await catalogFixture(container)
+      })
+
+      beforeEach(() => {
+        later = 0
+        razorpay.reset()
+        errors.mockClear()
+      })
+
+      afterAll(() => {
+        restoreClock()
+        errors.mockRestore()
+      })
+
+      /** An early capture of a cash order, as one made before Admin's button waited for the parcel. */
+      const capturedEarly = async (orderId: string) => {
+        const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+          entity: "order",
+          fields: ["payment_collections.payments.id"],
+          filters: { id: orderId },
+        })
+        const payment_id = String(data[0]?.payment_collections?.[0]?.payments?.[0]?.id)
+        await capturePaymentWorkflow(container).run({ input: { payment_id } })
+        await eventsHaveRun()
+      }
+
+      describe("a parcel whose courier would collect too much or too little", () => {
+        /** That the press was refused so, and that nothing was written, issued or booked for it. */
+        const refused = async (orderId: string, message: RegExp) => {
+          expect(await ship(orderId)).toEqual({
+            status: 400,
+            message: expect.stringMatching(message),
+          })
+          expect(await shipmentsOf(orderId)).toEqual([])
+          expect(await documentsOf(orderId)).toEqual([])
+          const { data } = await api.get(`/admin/orders/${orderId}/shipments`, { headers: admin })
+          expect(data).toMatchObject({ cod_confirmed_at: null, action: "create" })
+        }
+
+        it("isn't booked for a cash order whose cash already reads as paid", async () => {
+          const orderId = await placedCod()
+          await capturedEarly(orderId)
+          await refused(
+            orderId,
+            /^Order #\d+ comes to ₹1,598\. The courier would collect ₹1,598, and the store holds ₹1,598 for it already, so it isn't shipped\./
+          )
+        })
+
+        it("isn't booked for an order paid online while an edit's extra is owed, and leaves as Prepaid once that is marked as paid", async () => {
+          const orderId = await placedPrepaid()
+          await operator.edited(orderId, { quantity: 2 })
+          await refused(
+            orderId,
+            /^Order #\d+ comes to ₹3,097, and the store holds ₹1,598 for it\. The courier collects nothing for an order paid online, so ₹1,499 would never be paid/
+          )
+
+          expect((await (await operator.markAsPaid(orderId))()).status).toBe(200)
+          await shipped(orderId)
+          expect(await parcelsOf(orderId)).toEqual([
+            { method: "Prepaid", collects: 0, worth: 3097, status: "NEW" },
+          ])
+          expect(await documentsOf(orderId)).toEqual(["invoice issued 3097 razorpay"])
+          expect(await pageOf(orderId)).toMatchObject({ total: 3097, method: "razorpay" })
+        })
+
+        it("isn't booked for an order paid online whose edit left the shopper owed money, until the refund, which the invoice then leaves out", async () => {
+          const orderId = await placedPrepaid(2)
+          await operator.edited(orderId, { quantity: 1 })
+          await refused(orderId, /Refund the shopper ₹1,499 in Admin, then create the shipment\.$/)
+
+          expect((await operator.refund(orderId, 1499)).status).toBe(200)
+          await shipped(orderId)
+          expect(await parcelsOf(orderId)).toMatchObject([{ method: "Prepaid", worth: 1499 }])
+          expect(await documentsOf(orderId)).toEqual(["invoice issued 1499 razorpay"])
+        })
+
+        it("isn't resumed for an order that was refunded in full since its first press failed", async () => {
+          const orderId = await placedPrepaid(1, PUNE)
+          expect((await ship(orderId)).message).toMatch(/^Assigning the AWB failed/)
+          expect((await operator.refund(orderId, 1598)).status).toBe(200)
+          expect(await ship(orderId)).toEqual({
+            status: 400,
+            message: expect.stringMatching(
+              /^Order #\d+ was refunded, and a refunded order is not shipped$/
+            ),
+          })
+          const [row] = await shipmentsOf(orderId)
+          expect(row).toMatchObject({ awb: null, stage: "order_created" })
+        })
+      })
+
+      it("ships an order paid online of which a part was given back, with an invoice of what is left, and a note for what goes back after it", async () => {
+        const orderId = await placedPrepaid()
+        expect((await operator.refund(orderId, 200)).status).toBe(200)
+        const { awb } = await shipped(orderId)
+        expect(await parcelsOf(orderId)).toEqual([
+          { method: "Prepaid", collects: 0, worth: 1398, status: "NEW" },
+        ])
+        const invoice = "invoice issued 1398 razorpay"
+        expect(await documentsOf(orderId)).toEqual([invoice])
+
+        await scanned(awb, "PICKED UP")
+        await scanned(awb, "DELIVERED")
+        expect((await operator.refund(orderId, 200)).status).toBe(200)
+        expect(await documentsOf(orderId)).toEqual([invoice, "credit_note issued 200 refund"])
+      })
+    })
+  },
+})

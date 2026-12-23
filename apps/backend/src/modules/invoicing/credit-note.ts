@@ -100,7 +100,7 @@ export function creditNoteSnapshot(
   const amount = request.kind === "refund" ? request.amount_paise : sum(groups.flat())
   if (amount <= 0) return null
 
-  const shares = allocate(amount, groups)
+  const shares = layOver(amount, groups)
   const lines = goods.flatMap(({ line, back, left }): CreditNoteLine[] => {
     const share = shares.get(line.item_id) ?? 0
     return share > 0
@@ -159,7 +159,7 @@ const sum = (slots: readonly Slot[]) => slots.reduce((total, slot) => total + sl
  * is taken whole, and the group that holds the rest shares it in proportion. More than every group
  * holds is refused.
  */
-function allocate(amount: number, groups: readonly (readonly Slot[])[]): Map<string, number> {
+export function layOver(amount: number, groups: readonly (readonly Slot[])[]): Map<string, number> {
   const shares = new Map<string, number>()
   let remaining = amount
   for (const group of groups) {

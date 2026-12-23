@@ -242,6 +242,13 @@ describe("paymentMethodOf", () => {
       expect(paidBy(online(before), online())).toBe("razorpay")
     })
 
+    it("stays online for an order of which an edit added a part that Admin marked as paid", () => {
+      const marked = { ...cash, provider_id: "pp_system_default" }
+      expect(paidBy(online(), marked)).toBe("razorpay")
+      expect(paidBy(marked, online(after))).toBe("razorpay")
+      expect(paidBy(cash, marked)).toBe("cod")
+    })
+
     it("stays online for an order whose own payment was refunded since", () => {
       expect(paidBy(online(before), online(after))).toBe("razorpay")
     })

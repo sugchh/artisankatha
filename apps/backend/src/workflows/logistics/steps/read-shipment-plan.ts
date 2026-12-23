@@ -16,6 +16,14 @@ import {
   payingPayments,
   paymentMethodOf,
 } from "../../../lib/order-view"
+import {
+  HELD_FIELDS,
+  collectedPaise,
+  heldPaise,
+  parcelRefusal,
+  type ParcelMoney,
+} from "../../../lib/parcel-money"
+import { creditedOff } from "../../../modules/invoicing/source"
 import { LOGISTICS_MODULE } from "../../../modules/logistics"
 import type LogisticsModuleService from "../../../modules/logistics/service"
 import type { ShipmentRow } from "../../../modules/logistics/service"
@@ -38,6 +46,8 @@ export type ShipmentPlan = {
   /** The order's total: the consignment's value until the invoice states it. */
   total_paise: Paise
   payment_method: PaymentProvider
+  /** The order's money as its parcel's rule reads it, before what the courier collects is known. */
+  money: Omit<ParcelMoney, "collects_paise">
   /** The order's metadata as it stands, which the phone confirmation is added to. */
   metadata: Record<string, unknown>
   cod_confirmed_at: string | null
@@ -60,6 +70,8 @@ const ORDER_FIELDS = [
   "status",
   "email",
   "total",
+  "shipping_total",
+  "credit_lines.amount",
   "items.id",
   // An item's quantities live on its detail. Asked for beside the detail, the item's own
   // `quantity` comes back empty.
@@ -67,6 +79,7 @@ const ORDER_FIELDS = [
   "items.detail.fulfilled_quantity",
   ...addressFields("shipping_address"),
   ...PAYMENT_METHOD_FIELDS,
+  ...HELD_FIELDS,
   "fulfillments.id",
   "fulfillments.canceled_at",
   "fulfillments.data",
@@ -77,8 +90,9 @@ const ORDER_FIELDS = [
 // written, it refuses a press outside production that would book the real Shiprocket; a cancelled
 // order, which the invoice step would refuse only after the phone confirmation had been kept; an
 // order the courier returned to origin (ADR 0143), which the widget offers nothing for but a
-// request straight to the route could ship again; and one that no payment paid for, such as a
-// half-made order, since nothing says what the courier has to collect (ADR 0168).
+// request straight to the route could ship again; one that no payment paid for, such as a half-made
+// order, since nothing says what the courier has to collect (ADR 0168); and one of which the courier's
+// cash and the store's money don't add up to what it comes to (ADR 0171).
 /** An order's line as the plan reads it, typed by hand for a check without generated types. */
 type PlanItemRow = Readonly<{
   id: string
@@ -146,14 +160,32 @@ export const readShipmentPlanStep = createStep(
       )
     }
     const metadata = (order.metadata ?? {}) as Record<string, unknown>
+    const method = paymentMethodOf(order)
+    const total = toPaise(Number(order.total))
+    const shipped = current.fulfillment_id !== null
+    const money = {
+      display_id: displayId,
+      payment_method: method,
+      order_paise: total,
+      delivery_paise: toPaise(Number(order.shipping_total)),
+      credited_paise: toPaise(creditedOff(order)),
+      held_paise: heldPaise(payingPayments(order)),
+    }
+
+    // Nothing is left to refuse once the parcel is Medusa's.
+    const why = shipped
+      ? null
+      : parcelRefusal({ ...money, collects_paise: collectedPaise(method, total) })
+    if (why) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, why)
 
     const plan: ShipmentPlan = {
       order_id,
       display_id: displayId,
       placed_at: new Date(order.created_at).toISOString(),
       email,
-      total_paise: toPaise(Number(order.total)),
-      payment_method: paymentMethodOf(order),
+      total_paise: total,
+      payment_method: method,
+      money,
       metadata,
       cod_confirmed_at: readOrderMeta(metadata)?.cod_confirmed_at ?? null,
       address: orderAddress(address),
@@ -165,7 +197,7 @@ export const readShipmentPlanStep = createStep(
       }),
       current: current.row,
       reference: shipmentReference(displayId, rows.length),
-      shipped: current.fulfillment_id !== null,
+      shipped,
       unrecorded_fulfillment_id: current.unrecorded ? current.fulfillment_id : null,
     }
     return new StepResponse(plan)
