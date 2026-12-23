@@ -1,6 +1,7 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
+import { readCancelling } from "./cancelling-orders"
 import { now } from "./clock"
 import type { FollowUpTry } from "./finish-follow-ups"
 import { isUnderWay } from "./locks"
@@ -9,7 +10,6 @@ import {
   finishCancellation,
   finishRefunds,
   isRazorpayAway,
-  readCancelling,
 } from "./order-refunds"
 import { redisClient } from "./redis"
 import { REFUND_LOOK_BACK_MS, refundsToFinish, type RefundOrder } from "./refund-work"

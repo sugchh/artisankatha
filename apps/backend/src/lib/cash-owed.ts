@@ -99,9 +99,9 @@ export function awaitsItsCash(
  * The captured payments online that paid for the order and that it doesn't record. A backend that died
  * between the two leaves one. So does Razorpay's `order.paid` when it runs on an order whose backend
  * died before its payment: Medusa then adds the captured payment, and no transaction (2.23.1). A
- * payment captured in part has no time of capture, so it isn't one. A cancelled order has none:
- * cancelling refunds what was paid. A payment that Razorpay's event adds after the cancellation wasn't
- * refunded, and is the operator's to give back (ADR 0168).
+ * payment captured in part has no time of capture, so it isn't one. A cancelled order has none here:
+ * what it kept, a payment that Razorpay's event added after the cancellation among it, is the job's to
+ * give back and not to record (ADR 0170).
  *
  * One that Medusa cancelled after its capture stands here too, as when Admin's Check status fails at
  * the transaction and Razorpay has the money all the same. No try records it, and the operator hears

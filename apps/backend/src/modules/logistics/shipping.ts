@@ -101,6 +101,15 @@ export function shipmentReference(displayId: number, earlierShipments: number): 
   return earlierShipments === 0 ? reference : `${reference}-${earlierShipments + 1}`
 }
 
+/**
+ * The lock that one order's Create shipment and Cancel order run under, one at a time: how long one
+ * waits for the other, in seconds. Of the store's locks on an order it is the first that anything takes
+ * (lib/locks.ts).
+ */
+export function orderShipmentLock(orderId: string) {
+  return { key: `shipment:${orderId}`, timeout: 60 } as const
+}
+
 /** The fields of an order's shipments that its parcel is read from, the order view's and Admin's. */
 export const PARCEL_SHIPMENT_FIELDS = [
   "id",

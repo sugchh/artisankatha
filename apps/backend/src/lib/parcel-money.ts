@@ -27,7 +27,8 @@ export const HELD_FIELDS = [
  * What the store holds of the payments that paid for an order (`payingPayments`): what was captured
  * of them, less what went back, rounded to paise once. It goes by the payments' own rows and not by
  * the order's transactions, which a crash can leave short of one. A refund that is still under way may
- * have gone, so it counts as gone.
+ * have gone, so it counts as gone. What a cancelled order still owes is counted the other way
+ * (`leftOf`, lib/refunds-owed.ts): there a refund that may not have gone is still to give.
  */
 export function heldPaise(payments: readonly HeldPayment[]): Paise {
   const sum = (rows: Rows<AmountRow> | undefined) =>
@@ -37,6 +38,14 @@ export function heldPaise(payments: readonly HeldPayment[]): Paise {
     return total + sum(captures) - sum(gone)
   }, 0)
   return toPaise(held)
+}
+
+/** What was asked back of an order's payments that nobody has answered for yet (ADR 0170). */
+export function waitingPaise(payments: readonly HeldPayment[]): Paise {
+  const waiting = payments
+    .flatMap(({ refunds }) => refunds ?? [])
+    .filter((refund) => refund?.status === RefundStatus.PENDING)
+  return toPaise(waiting.reduce((total, refund) => total + Number(refund?.amount ?? 0), 0))
 }
 
 /** What the courier collects at the door: the whole of a cash order's invoice, and nothing else. */
@@ -58,6 +67,8 @@ export type ParcelMoney = Readonly<{
   collects_paise: Paise
   /** What the store holds for it. */
   held_paise: Paise
+  /** What was asked back and may be with the store still, which `held_paise` leaves out. */
+  waiting_paise: Paise
 }>
 
 /** Medusa keeps fractions of a paisa that a discount leaves, so two sums can round a paisa apart. */
@@ -77,6 +88,9 @@ export function parcelRefusal(money: ParcelMoney): string | null {
     return refundedFirst && order_paise <= money.delivery_paise
       ? `Order #${display_id} was refunded, and a refunded order is not shipped`
       : null
+  }
+  if (money.waiting_paise > 0) {
+    return `Order #${display_id} has a refund of ${formatINR(money.waiting_paise)} that Razorpay hasn't answered for yet, so it isn't shipped now. The store finds out by itself, usually within 15 minutes. Create the shipment then.`
   }
   const comesTo = `Order #${display_id} comes to ${formatINR(order_paise)}`
   const holds = `the store holds ${formatINR(held_paise)} for it`

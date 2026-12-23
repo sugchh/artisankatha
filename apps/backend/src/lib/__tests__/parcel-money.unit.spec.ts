@@ -4,6 +4,7 @@ import {
   collectedPaise,
   heldPaise,
   parcelRefusal,
+  waitingPaise,
   type HeldPayment,
   type ParcelMoney,
 } from "../parcel-money"
@@ -45,6 +46,15 @@ describe("heldPaise", () => {
   })
 })
 
+describe("waitingPaise", () => {
+  it("is what was asked back and nobody has answered for, over every payment of the order", () => {
+    expect(waitingPaise([])).toBe(0)
+    expect(waitingPaise([payment([1598], [[200], [300, "failed"]])])).toBe(0)
+    const two = [payment([1598], [[200, "pending"], [100]]), payment([1499], [[50, "pending"]])]
+    expect(waitingPaise(two)).toBe(25_000)
+  })
+})
+
 describe("parcelRefusal", () => {
   const guide = "“An order that Create shipment refuses” in deploy/README.md says what to do."
   /** An order of ₹1,598, ₹99 of it for the delivery, whose invoice says what it comes to. */
@@ -55,6 +65,7 @@ describe("parcelRefusal", () => {
       delivery_paise: paise(9_900),
       credited_paise: paise(0),
       held_paise: paise(0),
+      waiting_paise: paise(0),
       collects_paise: collectedPaise(order.payment_method, order.order_paise),
       ...order,
     })
@@ -97,6 +108,15 @@ describe("parcelRefusal", () => {
       `Order #1001 comes to ₹3,097, and the store holds ₹1,598 for it. The courier collects nothing for an order paid online, so ₹1,499 would never be paid, and it isn't shipped. ${guide}`
     )
     expect(online({ held_paise: paise(0) })).toContain("so ₹1,598 would never be paid")
+  })
+
+  it("has a parcel wait for a refund that nobody has answered for, and asks nobody for its money", () => {
+    const waiting = { held_paise: paise(109_800), waiting_paise: paise(50_000) }
+    expect(online(waiting)).toBe(
+      "Order #1001 has a refund of ₹500 that Razorpay hasn't answered for yet, so it isn't shipped now. The store finds out by itself, usually within 15 minutes. Create the shipment then."
+    )
+    // It is the refund of what an edit took off: gone or not, nothing is left to pay.
+    expect(online({ ...waiting, order_paise: paise(109_800) })).toBeNull()
   })
 
   it("refuses one paid online that the shopper is owed money for, until it went back", () => {

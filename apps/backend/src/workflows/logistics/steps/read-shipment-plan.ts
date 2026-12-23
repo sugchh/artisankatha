@@ -9,6 +9,7 @@ import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/util
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
 import { config } from "../../../config/env"
+import { isCancelling } from "../../../lib/cancelling-orders"
 import { now } from "../../../lib/clock"
 import {
   PAYMENT_METHOD_FIELDS,
@@ -22,6 +23,7 @@ import {
   collectedPaise,
   heldPaise,
   parcelRefusal,
+  waitingPaise,
   type ParcelMoney,
 } from "../../../lib/parcel-money"
 import { readUnreserved } from "../../../lib/unreserved"
@@ -100,7 +102,8 @@ const ORDER_FIELDS = [
 // The first step of every press of Create shipment (ADR 0141): the order as the shipment needs it,
 // and which of its shipment rows the press works on (`currentShipment`). Before anything is
 // written, it refuses a press outside production that would book the real Shiprocket; a cancelled
-// order, which the invoice step would refuse only after the phone confirmation had been kept; an
+// order, which the invoice step would refuse only after the phone confirmation had been kept, and one
+// whose cancellation a dead backend left for the job to finish; an
 // order the courier returned to origin (ADR 0143), which the widget offers nothing for but a
 // request straight to the route could ship again; one that no payment paid for, such as a half-made
 // order, since nothing says what the courier has to collect (ADR 0168); one of which the courier's
@@ -139,6 +142,13 @@ export const readShipmentPlanStep = createStep(
       throw new MedusaError(
         MedusaError.Types.NOT_ALLOWED,
         `Order #${displayId} is cancelled, and a cancelled order is not shipped`
+      )
+    }
+    // Cancel order never runs beside this, so one that is still under way is one whose backend died.
+    if (await isCancelling(order_id)) {
+      throw new MedusaError(
+        MedusaError.Types.NOT_ALLOWED,
+        `Order #${displayId} is being cancelled, so it isn't shipped. The store finishes that by itself within a few minutes.`
       )
     }
     // The store's checkout gives every order both, so an order without one is a fault to see.
@@ -187,6 +197,7 @@ export const readShipmentPlanStep = createStep(
       delivery_paise: toPaise(Number(order.shipping_total)),
       credited_paise: toPaise(creditedOff(order)),
       held_paise: heldPaise(payingPayments(order)),
+      waiting_paise: waitingPaise(payingPayments(order)),
     }
     const lines = (order.items ?? []).flatMap((item: PlanItemRow | null) =>
       item ? [{ id: item.id, quantity: Number(item.detail?.quantity ?? 0) }] : []

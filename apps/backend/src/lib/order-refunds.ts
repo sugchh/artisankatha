@@ -17,6 +17,7 @@ import {
 } from "@medusajs/framework/utils"
 import { cancelOrderWorkflow, refundPaymentWorkflow } from "@medusajs/medusa/core-flows"
 
+import { orderShipmentLock } from "../modules/logistics/shipping"
 import { razorpayAccount } from "../modules/razorpay/account"
 import { RazorpayError, type RazorpayApi, type RazorpayRefund } from "../modules/razorpay/client"
 import {
@@ -30,7 +31,9 @@ import {
 } from "../modules/razorpay/payments"
 import { recordRefundWorkflow } from "../workflows/refunds/record-refund"
 import { creditRefundWorkflow } from "../workflows/refunds/credit-refund"
+import { forgetCancelling, noteCancelling } from "./cancelling-orders"
 import { now } from "./clock"
+import { unfinishedBooking, withdrawBooking } from "./courier-booking"
 import { causeOf } from "./errors"
 import { isUnderWay, workUnderLock, type LockedRun } from "./locks"
 import { PAID_FOR_ORDER_FIELDS, payingPayments } from "./order-view"
@@ -71,6 +74,8 @@ import { reportFailure } from "./report"
 const REFUND_LOCK = { timeout: 30, expire: 60 } as const
 /** A press that finds the order's refunds in other hands says so rather than wait. */
 const PRESS_WAIT_S = 5
+/** How long Cancel order waits for a shipment that is being created, and how long a dead one's lock lasts. */
+const BOOKING_LOCK = { timeout: 30, expire: 60 } as const
 
 type Order = RefundOrder & RefundSums & Readonly<{ currency_code: string }>
 
@@ -96,6 +101,10 @@ const rupees = (amount: number) => formatINR(toPaise(amount))
 
 const WORDS = {
   busy: "Another refund or cancellation of this order was under way, so nothing was done now. Reload the order, and press again if it's still needed.",
+  booking:
+    "A shipment of this order is being created right now, so nothing was cancelled. Reload the order in a minute: once its parcel is booked, cancel the fulfilment first, which cancels the courier, and then the order.",
+  courierKept: (reference: string, words: string) =>
+    `Nothing was cancelled. A courier is booked for this order as ${reference}, and cancelling that at Shiprocket failed: ${words}. Press Cancel order again, or cancel ${reference} in Shiprocket's panel first.`,
   away: "Razorpay can't be reached, so nothing was sent. Try again in a few minutes.",
   unanswered: (amount: number) =>
     `Razorpay didn't answer, so nobody knows yet whether the ${rupees(amount)} went. The order lists it meanwhile. The store finds out by itself, usually within 15 minutes, and Sentry tells you if it didn't go. Pressing Refund again for the same amount is safe.`,
@@ -695,27 +704,44 @@ const newestRefund = (order: Order): RefundRow | undefined =>
 const credit = (container: MedusaContainer, order_id: string, amount: number) =>
   creditRefundWorkflow(container).run({ input: { order_id, amount } })
 
-/** Where Redis keeps the cancellations that are under way: one that is still there has died. */
-const CANCELLING_KEY = "cancelling-orders"
-
-/** Cancellations that began and never ended, each with who pressed it. */
-export async function readCancelling(): Promise<Readonly<{ order_id: string; by: string }>[]> {
-  const cancelling = await redisClient().hgetall(CANCELLING_KEY)
-  return Object.entries(cancelling).map(([order_id, by]) => ({ order_id, by }))
-}
-
-/** Admin's Cancel order. What Razorpay doesn't give back now, the follow-up job gives back. */
+/**
+ * Admin's Cancel order. What Razorpay doesn't give back now, the follow-up job gives back.
+ *
+ * Create shipment and this never run beside each other: Medusa looks for a fulfilment, and one that is
+ * being booked has none yet, so the order was cancelled and the courier came for it all the same. The
+ * second of the two waits for the first. A parcel that was booked meanwhile refuses the cancellation,
+ * and an order that was cancelled meanwhile isn't booked.
+ */
 export async function pressCancel(
   container: MedusaContainer,
   orderId: string,
   canceled_by: string,
   run?: LockedRun
 ): Promise<void> {
-  await underRefundLock(container, orderId, run, () =>
-    cancelUnderLock(container, orderId, canceled_by)
-  ).catch((error: unknown) => {
-    throw !run && isUnderWay(error) ? refusal(WORDS.busy) : error
-  })
+  const inWords = (words: string) => (error: unknown) => {
+    throw !run && isUnderWay(error) ? refusal(words) : error
+  }
+  const { key } = orderShipmentLock(orderId)
+  const work = { name: "shipment", ids: { order_id: orderId } }
+  await workUnderLock(container, { key, ...BOOKING_LOCK }, work, run, () =>
+    underRefundLock(container, orderId, run, () =>
+      cancelUnderLock(container, orderId, canceled_by)
+    ).catch(inWords(WORDS.busy))
+  ).catch(inWords(WORDS.booking))
+}
+
+/**
+ * Cancels the courier of a shipment that stopped halfway, before anything else of the order is
+ * touched. Medusa holds no fulfilment of it, so it would cancel the order and leave the courier on
+ * its way. While Shiprocket keeps the courier, the order stands.
+ */
+async function withdrawCourier(container: MedusaContainer, orderId: string): Promise<void> {
+  const booking = await unfinishedBooking(container, orderId)
+  if (!booking) return
+  const said = await withdrawBooking(container, booking, (words) =>
+    WORDS.courierKept(booking.sr_order_ref, words)
+  )
+  if (said) throw refusal(said)
 }
 
 async function cancelUnderLock(
@@ -727,6 +753,7 @@ async function cancelUnderLock(
   if (order && !isCancelled(order)) {
     await mendBooks(container, order)
     await refuseOpenChange(container, orderId)
+    await withdrawCourier(container, orderId)
     // Medusa gives back what its rows say is left, so they say first what went. The order is
     // cancelled whatever comes of it: the job goes on with what isn't settled here, and tells.
     for (const payment of payingPayments(order)) {
@@ -738,13 +765,13 @@ async function cancelUnderLock(
       })
     }
   }
-  await redisClient().hset(CANCELLING_KEY, orderId, canceled_by)
+  await noteCancelling({ order_id: orderId, by: canceled_by })
   try {
     await cancelOrderWorkflow(container).run({ input: { order_id: orderId, canceled_by } })
     const cancelled = await readOrder(container, orderId)
     if (cancelled) await closeBooks(container, cancelled)
   } finally {
-    await redisClient().hdel(CANCELLING_KEY, orderId)
+    await forgetCancelling(orderId)
   }
 }
 
@@ -761,7 +788,7 @@ export async function finishCancellation(
 ): Promise<void> {
   const order = await readOrder(container, orderId)
   if (!order || isCancelled(order)) {
-    await redisClient().hdel(CANCELLING_KEY, orderId)
+    await forgetCancelling(orderId)
     return
   }
   await pressCancel(container, orderId, canceled_by, run).catch((cause: unknown) => {

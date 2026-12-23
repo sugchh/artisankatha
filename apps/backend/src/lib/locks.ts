@@ -7,6 +7,24 @@ import type { Run } from "./tries"
 // reconciler leaves its run to the one holding the lock (ADR 0138), and an email is left to the run
 // that is sending it (ADR 0164). Medusa's locking module says "held" with an error alone, which is
 // read here and nowhere else.
+//
+// The order that locks are taken in, for whoever holds one and asks for another (ADR 0171). Each only
+// ever waits for one further down its line, so no two wait for each other. A new one goes in here.
+//
+//   a job's own                  finish-follow-ups, reconcile-payment-attempts
+//   an order's parcel            shipment:<order>           Create shipment, Cancel order
+//   an order's refunds           order-refunds:<order>      Refund, Cancel order, the follow-up job
+//   a payment attempt            payment-attempt:<attempt>  settle, the refund of an attempt
+//   its cart                     the cart's id              settle, Pay, Medusa's completion
+//   the account that pays        hold-allowance:<account>   Pay
+//   its pieces                   the inventory items' ids   settle, Pay, Medusa's own steps
+//   a payment on an order        cod-capture:<order>        settle, Create shipment, Admin's buttons
+//   an order's tax documents     tax:<order>                Create shipment, the corrections
+//   the numbers of a year        invoice:<series>:<year>    whatever issues a document
+//
+// An order's refunds and an attempt are never held together, and the line gives them a place all the
+// same. Nothing else is asked for under the lock of a courier's scan (`courier:<awb>`), of an email, or
+// of the order's own id, which Medusa takes for an edit and a delivery.
 
 /**
  * Medusa's words when a lock is held past the wait, from its in-memory and its Redis locking alike,

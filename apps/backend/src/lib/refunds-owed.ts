@@ -22,7 +22,8 @@ const sum = (rows: PaymentMoney["captures"]) =>
 
 /**
  * What a payment took and hasn't given back. A refund counts once Razorpay, or the operator's UPI
- * transfer, has it: one that nobody answered for is still owed (ADR 0170).
+ * transfer, has it: one that nobody answered for is still owed (ADR 0170). A parcel is another
+ * matter, and counts such a refund as gone (`heldPaise`, lib/parcel-money.ts).
  */
 export function leftOf({ captures, refunds }: PaymentMoney): Paise {
   const given = (refunds ?? []).filter((refund) => refund?.status === RefundStatus.SUCCEEDED)

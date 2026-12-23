@@ -10,7 +10,7 @@ import {
   releaseLockStep,
 } from "@medusajs/medusa/core-flows"
 
-import { bookedShipment, type Parcel } from "../../modules/logistics/shipping"
+import { bookedShipment, orderShipmentLock, type Parcel } from "../../modules/logistics/shipping"
 import { issueInvoiceStep } from "../invoicing/steps/issue-invoice"
 import { assignAwbStep } from "./steps/assign-awb"
 import { confirmCodStep } from "./steps/confirm-cod"
@@ -36,9 +36,9 @@ import { withdrawOutgrownStep } from "./steps/withdraw-outgrown"
 // compensated: the invoice keeps its number, and a step outside the store is never rolled back. An
 // order that was edited since its first press starts again, with a new invoice and courier order in
 // place of those it has outgrown, and a cash order edited before its parcel gets the payment that its
-// cash is recorded on (ADR 0171). One press at a time for an order, under the lock `shipment:<order id>`, which a failed press releases
-// through the lock step's compensation. The workflow takes its own lock, so it runs only on its
-// own, never as a step of another workflow.
+// cash is recorded on (ADR 0171). One press at a time for an order, and none beside Cancel order, under
+// the lock `shipment:<order id>`, which a failed press releases through the lock step's compensation.
+// The workflow takes its own lock, so it runs only on its own, never as a step of another workflow.
 
 export type PrepareShipmentInput = {
   order_id: string
@@ -51,18 +51,14 @@ export type PrepareShipmentInput = {
   user_id: string
 }
 
-/** How long a press waits for another press of the same order. */
-const LOCK_TIMEOUT_S = 60
 /** Longer than the five Shiprocket calls with their retries and time limits. */
 const LOCK_TTL_S = 120
-
-const shipmentLockKey = (orderId: string) => `shipment:${orderId}`
 
 export const prepareShipmentWorkflow = createWorkflow(
   "prepare-shipment",
   function (input: PrepareShipmentInput) {
-    const key = transform({ input }, ({ input }) => shipmentLockKey(input.order_id))
-    acquireLockStep({ key, timeout: LOCK_TIMEOUT_S, ttl: LOCK_TTL_S })
+    const lock = transform({ input }, ({ input }) => orderShipmentLock(input.order_id))
+    acquireLockStep({ key: lock.key, timeout: lock.timeout, ttl: LOCK_TTL_S })
 
     const plan = readShipmentPlanStep(
       transform({ input }, ({ input }) => ({ order_id: input.order_id }))
@@ -147,7 +143,7 @@ export const prepareShipmentWorkflow = createWorkflow(
       ).config({ name: "record-unrecorded-fulfillment", continueOnPermanentFailure: true })
     })
 
-    releaseLockStep({ key }).config({ continueOnPermanentFailure: true })
+    releaseLockStep({ key: lock.key }).config({ continueOnPermanentFailure: true })
     return new WorkflowResponse(transform({ shipment }, ({ shipment }) => ({ id: shipment.id })))
   }
 )

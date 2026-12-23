@@ -6,6 +6,7 @@ import { config } from "../config/env"
 import { CHECKOUT_MODULE } from "../modules/checkout"
 import type CheckoutModuleService from "../modules/checkout/service"
 import { markFollowUpFailedWorkflow } from "../workflows/checkout/mark-follow-up-failed"
+import { readCancelling } from "./cancelling-orders"
 import { now } from "./clock"
 import { captureDeliveredCash } from "./cod-capture"
 import { recordOnlinePayment } from "./finish-capture"
@@ -57,14 +58,16 @@ const LOCK_WAIT_S = 1
  * How long a run goes on to one more order. A release waits a minute for a run to end. An order's
  * emails take 40 seconds at most: 5 for a lock, and 35 for an Amazon that doesn't answer. Its cash,
  * or its payment online, and its tax documents go beside them, and wait 32 at most: a second for each
- * one's lock, and 30 for the credit notes' numbers. The next run goes on with the rest.
+ * one's lock, and 30 for the credit notes' numbers. The refunds go by the same rule in their own half,
+ * and stop at a Razorpay that is away: after 20 seconds, or after 42 on a cancellation that died, which
+ * is always the first thing they take up. The next run goes on with the rest.
  */
 const NEXT_ORDER_WITHIN_MS = 15_000
 
 /**
  * One thing the run took up, by its key: an order's refunds or its cancellation, an email, an order's
- * cash, its payment online or its tax documents, which was done, failed, or is left to the run that has it in hand, or a half-made order,
- * which was reported.
+ * cash, its payment online or its tax documents, which was done, failed, or is left to the run that has
+ * it in hand, or a half-made order, which was reported.
  */
 export type FollowUpTry = Readonly<{
   key: string
@@ -192,6 +195,8 @@ async function readOwed(container: MedusaContainer, at: Date) {
   if (config.phase !== "run") throw new Error("no follow-ups in the build phase")
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const recent = { $gte: new Date(at.getTime() - LOOK_BACK_MS) }
+  // Before the orders: one that ends meanwhile then reads as cancelled below.
+  const cancelling = new Set((await readCancelling()).map(({ order_id }) => order_id))
 
   const [{ data: refunds }, { data: parcels }, { data: returns }] = await Promise.all([
     query.graph({
@@ -249,8 +254,10 @@ async function readOwed(container: MedusaContainer, at: Date) {
       $or: [{ created_at: recent }, { canceled_at: recent }, { id: [...new Set(touched)] }],
     },
   })
-  // Typed by hand, so the code reads the same with or without Medusa's generated types.
-  const found = data as unknown as FollowUpOrder[]
+  // Typed by hand, so the code reads the same with or without Medusa's generated types. An order that
+  // is being cancelled is left to that: its pieces may be free by now and its money gone, and the next
+  // run finds what its end owes.
+  const found = (data as unknown as FollowUpOrder[]).filter(({ id }) => !cancelling.has(id))
   // An older order's reports and confirmation are over, so nothing asks what of it is reserved.
   const placed = found.filter(({ created_at }) => new Date(created_at) >= recent.$gte)
   const unreserved = await readUnreserved(
