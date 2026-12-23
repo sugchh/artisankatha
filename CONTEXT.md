@@ -275,7 +275,7 @@ The store's own job, every two minutes, that finishes what the shopper's browser
 _Avoid_: Cron, payment sync, payment scan
 
 **Follow-up job**:
-The store's own job, every five minutes, that does the follow-ups an order is still owed, for 3 days after each thing that happened to it. It reports a half-made order and repairs none (ADR 0164). The reconciler is another job: it finishes payments, and this one what comes after them.
+The store's own job, every five minutes, that does the follow-ups an order is still owed, for 3 days after each thing that happened to it. It reports a half-made order and repairs none (ADR 0164). It also looks after an order's refunds, for 30 days: it gives back what a cancelled order kept, and sends again what Razorpay failed (ADR 0170). The reconciler is another job: it finishes payments, and this one what comes after them.
 _Avoid_: Cron, email retry, sweeper
 
 **Half-made order**:
