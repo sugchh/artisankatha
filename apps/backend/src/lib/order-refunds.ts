@@ -1,13 +1,6 @@
 import { isDeepStrictEqual } from "node:util"
 
-import {
-  CASH_ON_DELIVERY,
-  RAZORPAY,
-  formatINR,
-  toPaise,
-  toRupees,
-  type Paise,
-} from "@artisankatha/shared"
+import { CASH_ON_DELIVERY, RAZORPAY, formatINR, toPaise, toRupees } from "@artisankatha/shared"
 import type { IPaymentModuleService, MedusaContainer } from "@medusajs/framework/types"
 import {
   ContainerRegistrationKeys,
@@ -54,16 +47,18 @@ import {
   isCancelled,
   isMarkedAsPaid,
   leftInRupees,
-  owedTwice,
+  offerOf,
   receiptOf,
   recordOf,
   recordsAfter,
   refundsNotRecorded,
   standingOf,
+  type Offer,
   type RefundOrder,
   type RefundPayment,
   type RefundRow,
   type RefundSums,
+  type ReturnLine,
   type Standing,
 } from "./refund-work"
 import { amountOf, refundOwed } from "./refunds-owed"
@@ -142,8 +137,17 @@ const WORDS = {
     `This payment was marked as paid, so nobody sends it back by itself. Send the shopper the ${rupees(amount)} by UPI first, then press Refund with only the transfer's UTR (12 to 22 letters and digits) as the note. Nothing was written down.`,
   sameUtr: (amount: number, utr: string) =>
     `The ${rupees(amount)} you sent with the UTR ${utr} is on this order already, so nothing was written down now. Another transfer has a UTR of its own.`,
-  owedTwice: (before: Paise, offered: Paise, left: Paise) =>
-    `Nothing was sent. ${formatINR(before)} of this order went back before anything was owed, and Admin leaves that out when it offers ${formatINR(offered)}: ${left > 0 ? `refund ${formatINR(left)}` : "nothing more is owed"}. If you mean to give more than the shopper is owed, choose a refund reason and press Refund again.`,
+  notOwed: ({ offered, before, away, left }: Offer, byHand: boolean) => {
+    // The operator sends a cash refund before the press, which only writes it down.
+    const nothing = byHand ? "Nothing was written down." : "Nothing was sent."
+    const back = `${formatINR(before)} of this order went back before anything was owed, and Admin leaves that out`
+    if (away === 0) {
+      return `${nothing} ${back} when it offers ${formatINR(offered)}: ${left > 0 ? `refund ${formatINR(left)}` : "nothing more is owed"}. If you mean to give more than the shopper is owed, choose a refund reason and press Refund again.`
+    }
+    const now = left > 0 ? `refund ${formatINR(left)} now, and the rest` : "nothing is owed until"
+    const then = left > 0 ? "once you have received them" : "you have received them"
+    return `${nothing} Admin offers ${formatINR(offered)}, and ${formatINR(away)} of that is for pieces that aren't back yet: ${now} ${then}.${before > 0 ? ` ${back}.` : ""} If you mean to give the money before that, choose a refund reason and press Refund again.`
+  },
   openChange:
     "This order has an edit, a return or a claim that isn't finished. Confirm it or cancel it first. Nothing was sent.",
 } as const
@@ -319,7 +323,7 @@ async function refundUnderLock(
     return
   }
   await refuseOpenChange(container, orderId)
-  await refuseTwice(order, amount, press)
+  await refuseNotOwed(container, order, payment, amount, press)
   await sent(container, order, payment, amount, async () => {
     await refundPaymentWorkflow(container).run({ input: { payment_id: paymentId, ...press } })
   })
@@ -335,17 +339,27 @@ function utrOf({ note }: Readonly<{ note?: string | null }>): string | null {
 const MEANT_FOR_MS = 60 * 60_000
 
 /**
- * Stops a refund that gives the same money back a second time: one made before the piece came back,
- * and offered again by Admin once it has. The operator may mean to give more, so a press that carries
- * a refund reason goes through once this has been said of the same amount.
+ * Stops a refund of more than the shopper is owed now, which Admin offers all the same: one made before
+ * the piece came back is offered again once it has, and a piece is offered as soon as it is asked back.
+ * The operator may mean to give more, so a press that carries a refund reason goes through once this has
+ * been said of the same amount.
  */
-async function refuseTwice(
+async function refuseNotOwed(
+  container: MedusaContainer,
   order: Order,
+  { provider_id }: RefundPayment,
   amount: number,
   { refund_reason_id }: RefundPress
 ): Promise<void> {
-  const twice = owedTwice(order)
-  if (!twice || toPaise(amount) <= twice.left) return
+  const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "order",
+    fields: ["items.id", "items.total", "items.quantity", "items.detail.*"],
+    filters: { id: order.id },
+  })
+  // Typed by hand, so the code reads the same with or without Medusa's generated types.
+  const [read] = data as unknown as { items?: (ReturnLine | null)[] | null }[]
+  const offer = offerOf(order, read?.items ?? [])
+  if (!offer || toPaise(amount) <= offer.left) return
   const key = `refund-beyond-owed:${order.id}`
   const said = await redisClient().get(key)
   if (refund_reason_id && said === String(toPaise(amount))) {
@@ -353,7 +367,7 @@ async function refuseTwice(
     return
   }
   await redisClient().set(key, toPaise(amount), "PX", MEANT_FOR_MS)
-  throw refusal(WORDS.owedTwice(twice.before, twice.offered, twice.left))
+  throw refusal(WORDS.notOwed(offer, provider_id !== RAZORPAY))
 }
 
 /** A refund of a cancelled order pressed in Admin: everything it has left, or nothing. */

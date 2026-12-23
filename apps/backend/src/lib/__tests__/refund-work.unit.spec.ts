@@ -2,7 +2,7 @@ import type { RazorpayRefund } from "../../modules/razorpay/client"
 import type { RecordedRefund } from "../../modules/razorpay/payments"
 import {
   cancellationReceipt,
-  owedTwice,
+  offerOf,
   recordsAfter,
   refundWork,
   refundsNotRecorded,
@@ -342,24 +342,49 @@ describe("cancellationReceipt", () => {
   })
 })
 
-describe("owedTwice", () => {
-  const sums = (outstanding: number, ...credits: number[]) =>
-    owedTwice({
-      summary: { pending_difference: outstanding },
-      credit_lines: credits.map((amount) => ({ amount })),
-    })
+describe("offerOf", () => {
+  const sums = (outstanding: number, ...credits: number[]) => ({
+    summary: { pending_difference: outstanding },
+    credit_lines: credits.map((amount) => ({ amount })),
+  })
+  const offer = (...[outstanding, ...credits]: [number, ...number[]]) =>
+    offerOf(sums(outstanding, ...credits), [])
 
   it("says what is left of what Admin offers once what went back before is taken off", () => {
-    expect(sums(-1499, 1499)).toEqual({ offered: 149_900, before: 149_900, left: 0 })
-    expect(sums(-1499, 500)).toEqual({ offered: 149_900, before: 50_000, left: 99_900 })
-    expect(sums(-1499, 500, 200)).toEqual({ offered: 149_900, before: 70_000, left: 79_900 })
-    expect(sums(-500, 1499)).toEqual({ offered: 50_000, before: 149_900, left: 0 })
+    const [offered, away] = [149_900, 0]
+    expect(offer(-1499, 1499)).toEqual({ offered, before: 149_900, away, left: 0 })
+    expect(offer(-1499, 500)).toEqual({ offered, before: 50_000, away, left: 99_900 })
+    expect(offer(-1499, 500, 200)).toEqual({ offered, before: 70_000, away, left: 79_900 })
+    expect(offer(-500, 1499)).toEqual({ offered: 50_000, before: 149_900, away, left: 0 })
   })
 
   it("is nothing for the ordinary refunds: of a piece that came back first, or of nothing owed", () => {
-    expect(sums(-1499)).toBeNull()
-    expect(sums(0, 500)).toBeNull()
-    expect(sums(1499, 500)).toBeNull()
-    expect(owedTwice({ summary: null })).toBeNull()
+    expect(offer(-1499)).toBeNull()
+    expect(offer(0, 500)).toBeNull()
+    expect(offer(1499, 500)).toBeNull()
+    expect(offerOf({ summary: null }, [])).toBeNull()
+  })
+
+  it("takes off the price of the pieces that are asked back and aren't here yet, as it was paid", () => {
+    const line = (total: number, quantity: number, asked: number, back = 0, dismissed = 0) => ({
+      ...{ total, quantity },
+      detail: {
+        return_requested_quantity: asked,
+        return_received_quantity: back,
+        return_dismissed_quantity: dismissed,
+      },
+    })
+    const other = { total: 849, quantity: 1, detail: null }
+    // Three pieces at ₹1,349.10 after a discount. Two are asked back, and one of them is here.
+    expect(offerOf(sums(-2698.2), [line(2698.2, 3, 1, 1), other])).toEqual({
+      ...{ offered: 269_820, before: 0, away: 134_910, left: 134_910 },
+    })
+    expect(offerOf(sums(-1349.1), [line(4047.3, 3, 1), other])).toMatchObject({ left: 0 })
+    // Both are here, one of them damaged.
+    expect(offerOf(sums(-2698.2), [line(1349.1, 3, 0, 1, 1), other])).toBeNull()
+    // The last piece of the line is here too.
+    expect(offerOf(sums(-4047.3), [line(0, 3, 0, 3)])).toBeNull()
+    // ₹500 went back for one before it was asked back.
+    expect(offerOf(sums(-2698.2, 500), [line(2698.2, 3, 1, 1)])).toMatchObject({ left: 84_910 })
   })
 })

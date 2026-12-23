@@ -1351,21 +1351,27 @@ medusaIntegrationTestRunner({
           const body = await courierScan(awb, status)
           await api.post("/webhooks/courier-events", body, { headers: { "x-api-key": key } })
         }
-        /** One piece asked back in Admin, and received. */
-        async function oneBack({ id }: Placed) {
+        /** Pieces asked back in Admin. Answers the return, whose pieces come in one or more parcels. */
+        async function askedBack({ id }: Placed, quantity: number) {
           const { data } = await api.get(`/admin/orders/${id}?fields=items.id`, admin)
-          const items = { items: [{ id: data.order.items[0].id, quantity: 1 }] }
+          const item = data.order.items[0].id
           const { data: places } = await api.get("/admin/stock-locations?fields=id", admin)
           const location_id = places.stock_locations[0].id
           const created = await api.post("/admin/returns", { order_id: id, location_id }, admin)
           const path = `/admin/returns/${created.data.return.id}`
-          await api.post(`${path}/request-items`, items, admin)
+          await api.post(`${path}/request-items`, { items: [{ id: item, quantity }] }, admin)
           await api.post(`${path}/request`, {}, admin)
-          await api.post(`${path}/receive`, {}, admin)
-          await api.post(`${path}/receive-items`, items, admin)
-          await api.post(`${path}/receive/confirm`, {}, admin)
-          await eventsHaveRun()
+          return {
+            async received(quantity: number) {
+              await api.post(`${path}/receive`, {}, admin)
+              await api.post(`${path}/receive-items`, { items: [{ id: item, quantity }] }, admin)
+              await api.post(`${path}/receive/confirm`, {}, admin)
+              await eventsHaveRun()
+            },
+          }
         }
+        /** One piece asked back in Admin, and received. */
+        const oneBack = async (order: Placed) => (await askedBack(order, 1)).received(1)
 
         it("isn't made again when Admin offers it once the piece is back, unless the operator says that it is meant", async () => {
           const order = await deliveredPair()
@@ -1400,6 +1406,33 @@ medusaIntegrationTestRunner({
           })
           expect(await refund(order, 999)).toEqual({ status: 200, said: "" })
           expect(givenBack(order)).toEqual([500, 999])
+        })
+
+        it("isn't made for a piece that is asked back and isn't here yet, unless the operator says that it is meant", async () => {
+          const order = await deliveredPair()
+          const back = await askedBack(order, 2)
+          expect(await books(order)).toMatchObject({ outstanding: -2998 })
+          expect(await refund(order, 1499)).toEqual({
+            status: 400,
+            said: "Nothing was sent. Admin offers ₹2,998, and ₹2,998 of that is for pieces that aren't back yet: nothing is owed until you have received them. If you mean to give the money before that, choose a refund reason and press Refund again.",
+          })
+
+          await back.received(1)
+          expect(await refund(order, 2998)).toEqual({
+            status: 400,
+            said: "Nothing was sent. Admin offers ₹2,998, and ₹1,499 of that is for pieces that aren't back yet: refund ₹1,499 now, and the rest once you have received them. If you mean to give the money before that, choose a refund reason and press Refund again.",
+          })
+          expect(givenBack(order)).toEqual([])
+          expect(await refund(order, 1499)).toEqual({ status: 200, said: "" })
+          expect(await books(order)).toMatchObject({ outstanding: -1499 })
+
+          expect(await refund(order, 1499)).toMatchObject({ status: 400 })
+          const { data } = await api.get("/admin/refund-reasons", admin)
+          const refund_reason_id = data.refund_reasons[0].id
+          expect(await refund(order, 1499, { refund_reason_id })).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([1499, 1499])
+          await back.received(1)
+          expect(await books(order)).toMatchObject({ outstanding: 0 })
         })
 
         it("leaves the ordinary order of things alone: the piece first, then its refund, whole or in parts", async () => {
