@@ -49,8 +49,8 @@ export type TaxFacts = Readonly<{
   /** Some fulfilment of the order has left with the courier (Medusa's `shipped_at`). */
   shipped: boolean
   /**
-   * Nothing has left, and the next press of Create shipment writes the order a new invoice, which
-   * says what is left of it by then (ADR 0171).
+   * Nothing has left, something is left to ship, and the next press of Create shipment writes the order
+   * a new invoice, which says what is left of it by then (ADR 0171).
    */
   to_replace?: boolean
   invoice: Readonly<{ status: "issued" | "cancelled"; issued_at: Date }> | null
@@ -161,19 +161,21 @@ export function taxCorrections(facts: TaxFacts, trigger: TaxTrigger): TaxCorrect
  *
  * What they paid after it is a courier's cash for the invoice itself, or a piece that an edit added
  * once the parcel had gone, which no invoice states. So a refund is of the pieces that had come back
- * first, then of money that nothing was invoiced for, and then of the invoice again.
+ * first, then of money that nothing was invoiced for, and then of the invoice again. One from before
+ * such money came is never of it.
  */
 export function refundsToCredit(
   refunds: readonly MadeRefund[],
   {
     captured,
     invoiced,
-    later = paise(0),
+    later = [],
     back = () => paise(0),
   }: Readonly<{
-    /** What had been paid by the time of the invoice, and after it. */
+    /** What had been paid by the time of the invoice. */
     captured: Paise
-    later?: Paise
+    /** Each payment that came after it, with when. */
+    later?: readonly Readonly<{ amount_paise: Paise; at: Date }>[]
     invoiced: Paise
     /** What the invoice says of the pieces that had come back before a refund. */
     back?: (refund: MadeRefund) => Paise
@@ -181,7 +183,13 @@ export function refundsToCredit(
 ): MadeRefund[] {
   const oldestFirst = [...refunds].sort((a, b) => a.created_at.getTime() - b.created_at.getTime())
   let leftOut = captured - invoiced
-  let uninvoiced = captured + later - Math.max(captured, invoiced)
+  /** The money that nothing was invoiced for, of what had been paid by the time of a refund. */
+  const uninvoicedBy = (instant: Date) =>
+    later
+      .filter(({ at }) => at <= instant)
+      .reduce<number>((sum, { amount_paise }) => sum + amount_paise, captured) -
+    Math.max(captured, invoiced)
+  let givenOfIt = 0
   let credited = 0
   return oldestFirst.flatMap((refund) => {
     let amount: number = refund.amount_paise
@@ -191,10 +199,11 @@ export function refundsToCredit(
       leftOut -= refund.amount_paise
     }
     const forPieces = Math.min(amount, Math.max(back(refund) - credited, 0))
+    const uninvoiced = uninvoicedBy(refund.created_at) - givenOfIt
     if (uninvoiced > 1) {
       const beyond = Math.min(amount - forPieces, uninvoiced)
       amount -= beyond
-      uninvoiced -= beyond
+      givenOfIt += beyond
     }
     credited += amount
     if (amount === refund.amount_paise) return [refund]

@@ -1,5 +1,5 @@
 import { RAZORPAY, paise, type Paise } from "@artisankatha/shared"
-import { MedusaError, RefundStatus } from "@medusajs/framework/utils"
+import { RefundStatus } from "@medusajs/framework/utils"
 
 import { razorpayAccount } from "../modules/razorpay/account"
 import { RazorpayError, type RazorpayRefund } from "../modules/razorpay/client"
@@ -47,10 +47,3 @@ async function refundsAt(paymentId: string) {
   if (account) return account.api.paymentRefunds(paymentId)
   throw new RazorpayError("unavailable", "The store has no Razorpay account to ask")
 }
-
-/** The code of the refusal to ship an order whose refunds the store has still to write down. */
-export const REFUNDS_TO_WRITE = "refunds_to_write"
-
-/** That refusal. Whoever pressed has the refunds written once its locks are free (create-shipment.ts). */
-export const refundsToWrite = (words: string) =>
-  new MedusaError(MedusaError.Types.NOT_ALLOWED, words, REFUNDS_TO_WRITE)

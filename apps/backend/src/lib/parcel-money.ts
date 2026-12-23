@@ -77,6 +77,17 @@ const ROUNDING_PAISE = 1
 /** Whether two amounts are the same money, a paisa of rounding aside. */
 export const sameMoney = (a: number, b: number) => Math.abs(a - b) <= ROUNDING_PAISE
 
+/**
+ * Whether nothing is left of the price of an order's pieces, since refunds took it, whether or not the
+ * delivery went back too. One that a promotion made free had no refund.
+ */
+export const isRefundedWhole = ({
+  credited_paise,
+  order_paise,
+  delivery_paise,
+}: Pick<ParcelMoney, "credited_paise" | "order_paise" | "delivery_paise">) =>
+  credited_paise > 0 && order_paise <= delivery_paise
+
 const GUIDE = "“An order that Create shipment refuses” in deploy/README.md says what to do."
 
 /** Why the order's parcel may not leave, in the operator's words, or null when it may. */
@@ -84,8 +95,7 @@ export function parcelRefusal(money: ParcelMoney): string | null {
   const { display_id, order_paise, collects_paise, held_paise } = money
   const refundedFirst = money.credited_paise > 0
   if (sameMoney(collects_paise + held_paise, order_paise)) {
-    // Nothing is left of the price of its pieces, whether or not the delivery went back too.
-    return refundedFirst && order_paise <= money.delivery_paise
+    return isRefundedWhole(money)
       ? `Order #${display_id} was refunded, and a refunded order is not shipped`
       : null
   }

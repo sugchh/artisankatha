@@ -24,7 +24,7 @@ import { MedusaError } from "@medusajs/framework/utils"
 
 import { printableInvoice, type PrintableInvoice, type TaxDocumentRow } from "../invoicing/document"
 import type { InvoiceLine, TaxedLine } from "../invoicing/snapshot"
-import type { CourierOrder, FoundOrder } from "../shiprocket/client"
+import type { CourierOrder, FoundOrder, OrderUnderReference } from "../shiprocket/client"
 import type { BookedShipment } from "../shiprocket/service"
 
 // The rules of a shipment that need no database and no courier (ADR 0141): where a press may book,
@@ -96,7 +96,7 @@ export function parcelPreset(lines: readonly ParcelLine[]): ParcelPreset {
 
 /**
  * The order id Shiprocket is sent: the order's number, AK-1042, then with -2, -3 for each shipment
- * created again, because Shiprocket refuses an order id it has had.
+ * created again, because Shiprocket makes one order for an id, ever.
  */
 export function shipmentReference(displayId: number, earlierShipments: number): string {
   const reference = orderNumber(displayId)
@@ -378,36 +378,45 @@ const nameKey = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase()
 /** A mobile number as two writings of it compare, with +91, 0 or nothing before it. */
 const tenDigits = (phone: string) => phone.replace(/\D/g, "").slice(-10)
 
+/** An order at Shiprocket, as it is asked whose it is: a live one, or any under a reference. */
+type OrderFacts = FoundOrder | OrderUnderReference
+
 /**
  * Whether the order that Shiprocket already holds under a reference is the one that was being booked,
  * its answer lost, and not another's (ADR 0171). Two orders can come to share a reference: the account
  * holds the old store's, numbered alike, and a database brought back from a backup gives a number out
- * again. Taken for ours, the parcel would go to another shopper, and this one's would never leave. So
- * its way to pay, its total, its PIN code and its buyer's name and phone must all be there, and be this
- * booking's. A shopper whose order a restore lost orders the same pieces again, perhaps under the same
- * number, and only the minute it was placed tells the two apart: it must be this order's when
- * Shiprocket says it in a way that the store can read.
+ * again. Taken for ours, the parcel would go to another shopper, and this one's would never leave.
+ *
+ * Its way to pay and its total must be there, and be this booking's, or its courier collects what the
+ * invoice doesn't say. Whose it is, its comment says by the order's own id, which no other order ever
+ * has. One without it, such as one of the old store's, must have the PIN code and the buyer's name and
+ * phone of this booking, and the minute it was placed when Shiprocket says that in a way that the store
+ * can read: a shopper whose order a restore lost orders the same pieces again.
  */
-export function isThisBooking(found: FoundOrder, sent: CourierOrder): boolean {
-  return isBookingOf(found, {
+export function isThisBooking(found: OrderFacts, sent: CourierOrder): boolean {
+  const booking: Booking = {
     paymentMethod: sent.payment_method,
     total_paise: toPaise(worthOf(sent)),
     pincode: sent.billing_pincode,
     name: `${sent.billing_customer_name} ${sent.billing_last_name}`,
     phone: sent.billing_phone,
     placedAt: sent.order_date,
-  })
+  }
+  if (!found.madeFor) return isBookingOf(found, booking)
+  const samePlace = found.pincode === undefined || found.pincode === booking.pincode
+  return found.madeFor === sent.comment && isMoneyOf(found, booking) && samePlace
 }
 
 /**
- * The same of a booking that was sent from this invoice, once nothing else of it is left: the order has
- * been edited or cancelled since (ADR 0171).
+ * Whether an order at Shiprocket is the one that this order was booked as from this invoice, once
+ * nothing else of the booking is left: the order has been edited or cancelled since (ADR 0171).
  */
 export function isBookedFrom(
-  found: FoundOrder,
+  found: OrderFacts,
   { payment_method, totals, delivery_address, buyer }: PrintableInvoice,
-  placedAt: string | Date
+  order: Readonly<{ id: string; placed_at: string | Date }>
 ): boolean {
+  if (found.madeFor) return found.madeFor === order.id
   const { name, phone, address_lines } = delivery_address ?? buyer
   return isBookingOf(found, {
     paymentMethod: shiprocketMethod(payment_method),
@@ -415,17 +424,20 @@ export function isBookedFrom(
     // An address ends in its city, its state and its PIN code.
     pincode: address_lines.at(-1)?.slice(-6) ?? "",
     ...{ name, phone: phone ?? "" },
-    placedAt: orderDate(placedAt),
+    placedAt: orderDate(order.placed_at),
   })
 }
 
 type Booking = Required<Pick<FoundOrder, "pincode" | "name" | "phone" | "placedAt">> &
   Readonly<{ paymentMethod: CourierOrder["payment_method"]; total_paise: Paise }>
 
-const isBookingOf = (found: FoundOrder, sent: Booking): boolean =>
+const isMoneyOf = (found: OrderFacts, sent: Booking): boolean =>
   found.paymentMethod === sent.paymentMethod &&
   found.total !== undefined &&
-  toPaise(found.total) === sent.total_paise &&
+  toPaise(found.total) === sent.total_paise
+
+const isBookingOf = (found: OrderFacts, sent: Booking): boolean =>
+  isMoneyOf(found, sent) &&
   found.pincode === sent.pincode &&
   found.name !== undefined &&
   nameKey(found.name) === nameKey(sent.name) &&
@@ -457,8 +469,9 @@ export function addressKey(address: AddressLike): string {
 }
 
 /** Another's order under the reference, in the operator's words, and how this one is booked. */
-export function anothersOrder(found: FoundOrder, reference: string, next: string): string {
+export function anothersOrder(found: OrderFacts, reference: string, next: string): string {
   const facts = [
+    "cancelled" in found && found.cancelled && "cancelled",
     found.paymentMethod,
     found.total === undefined ? undefined : formatINR(toPaise(found.total)),
     found.pincode && `to PIN code ${found.pincode}`,

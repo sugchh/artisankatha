@@ -13,10 +13,7 @@ import {
 
 /** What a courier step stores on the row once Shiprocket has answered. */
 export type CourierStepResult = Partial<
-  Pick<
-    ShipmentRow,
-    "sr_order_id" | "sr_shipment_id" | "address_key" | "awb" | "tracking_url" | "label_url"
-  >
+  Pick<ShipmentRow, "sr_order_id" | "sr_shipment_id" | "awb" | "tracking_url" | "label_url">
 > &
   Pick<ShipmentRow, "stage">
 
@@ -36,13 +33,19 @@ export type CourierStep = Readonly<{
   another?: (found: FoundOrder, row: ShipmentRow) => string | null
 }>
 
+/**
+ * What a call throws that found another's order under the row's reference, in the operator's words. The
+ * shipment is over, as when a refused call finds one (`another`).
+ */
+export class ReferenceTaken extends Error {}
+
 // What every courier step of `prepareShipmentWorkflow` does (ADR 0141). A step the row has passed is
 // skipped, so a resume repeats no Shiprocket call that succeeded, and a call that succeeds stores its
-// ids and stage and clears the last error. Shiprocket refuses an order id it has had, and a second
-// AWB or pickup, so a booking whose answer was lost (a timeout, or the client's retry) is refused
-// when it is asked again: a refused step first looks the order up under the row's reference, and
-// when Shiprocket already did what the step asks, stores that. When the order there is another's, the
-// row is over, since Shiprocket will never take its reference (ADR 0171). Any other failure stores which step
+// ids and stage and clears the last error. Shiprocket refuses a second AWB or pickup, so one whose
+// answer was lost (a timeout, or the client's retry) is refused when it is asked again: a refused step
+// first looks the order up under the row's reference, and when Shiprocket already did what the step
+// asks, stores that. When the order there is another's, the row is over, since Shiprocket will never
+// make an order under its reference (ADR 0171). Any other failure stores which step
 // failed and Shiprocket's words as the last error, which the Order operations widget shows beside
 // Resume shipment, and refuses the press with the same words. Nothing is compensated: a step
 // outside the store is never rolled back.
@@ -58,15 +61,17 @@ export async function advanceShipment(
   try {
     result = await step.call(courier, row)
   } catch (error) {
-    if (!(error instanceof ShiprocketError)) throw error
-    const found = error.kind === "refused" && step.recover ? await lookUp(courier, row) : null
-    const recovered = found && step.recover!(found, row)
-    const another = found && !recovered ? step.another?.(found, row) : null
-    if (another) {
+    const over = async (another: string) => {
       const failure = `${step.name} failed: ${another}`
       await logistics.updateShipments({ id: row.id, stage: "cancelled", last_error: failure })
       throw new MedusaError(MedusaError.Types.NOT_ALLOWED, `${failure}.`)
     }
+    if (error instanceof ReferenceTaken) return over(error.message)
+    if (!(error instanceof ShiprocketError)) throw error
+    const found = error.kind === "refused" && step.recover ? await lookUp(courier, row) : null
+    const recovered = found && step.recover!(found, row)
+    const another = found && !recovered ? step.another?.(found, row) : null
+    if (another) return over(another)
     if (!recovered) {
       const failure = `${step.name} failed: ${error.message}`
       await logistics.updateShipments({ id: row.id, last_error: failure })

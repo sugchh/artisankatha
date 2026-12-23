@@ -17,6 +17,14 @@ describe("labelsShipped", () => {
     expect(labelsShipped([], [])).toEqual([])
   })
 
+  it("puts a label with a page first, since the form sends a typed number before the parcel's own", () => {
+    const typed = { tracking_number: "DTDC 5512", ...none }
+    const left = { tracking_number: "DTDC 5512", tracking_url: "", label_url: "" }
+    expect(labelsShipped([typed, own], [own])).toEqual([own, left])
+    const page = { ...typed, tracking_url: "https://www.dtdc.in/t/5512" }
+    expect(labelsShipped([page, own], [own])).toEqual([{ ...page, label_url: "" }, own])
+  })
+
   it("takes another number and another page as the operator typed them, and no link that opens nothing", () => {
     const other = { tracking_number: "DTDC 5512", tracking_url: "https://www.dtdc.in/t/5512" }
     expect(labelsShipped([{ ...other, label_url: "#" }], [own])).toEqual([

@@ -89,7 +89,11 @@ describe("refundsToCredit", () => {
 
   describe("once more was paid after the invoice", () => {
     /** An invoice of one piece at ₹1,499 and its delivery, and a second piece that an edit added. */
-    const invoiced = { captured: paise(0), later: paise(309_700), invoiced: paise(159_800) }
+    const paid = (amount: number, date: string) => ({ amount_paise: paise(amount), at: at(date) })
+    const invoiced = {
+      ...{ captured: paise(0), invoiced: paise(159_800) },
+      later: [paid(309_700, "2026-10-05")],
+    }
     const askedOf = (
       refunds: Parameters<typeof refundsToCredit>[0],
       back: (id: string) => number = () => 0,
@@ -115,12 +119,25 @@ describe("refundsToCredit", () => {
     })
 
     it("is every refund of the courier's cash, which is the invoice's own", () => {
-      const cash = { captured: paise(0), later: paise(159_800), invoiced: paise(159_800) }
-      expect(askedOf([first, second], undefined, cash)).toEqual(["ref_1 20000", "ref_2 20000"])
+      const cash = { ...invoiced, later: [paid(159_800, "2026-10-05")] }
+      expect(askedOf([second, third], undefined, cash)).toEqual(["ref_2 20000", "ref_3 10000"])
+    })
+
+    it("is a refund from before that money came, whole, and the money's own refund after it none", () => {
+      const goodwill = refund("ref_1", 200, "2026-10-06")
+      const back = refund("ref_2", 1499, "2026-10-08")
+      const added = {
+        ...{ captured: paise(159_800), invoiced: paise(159_800) },
+        later: [paid(149_900, "2026-10-07")],
+      }
+      expect(askedOf([goodwill, back], undefined, added)).toEqual(["ref_1 20000"])
     })
 
     it("leaves out what an edit down had left to give back, and then the money of an edit up", () => {
-      const both = { captured: paise(299_800), later: paise(100_000), invoiced: paise(149_900) }
+      const both = {
+        ...{ captured: paise(299_800), invoiced: paise(149_900) },
+        later: [paid(100_000, "2026-10-06")],
+      }
       const added = refund("ref_2", 1000, "2026-10-07")
       expect(askedOf([piece, added, third], undefined, both)).toEqual(["ref_3 10000"])
     })
