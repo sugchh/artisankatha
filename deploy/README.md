@@ -193,7 +193,10 @@ Go through what it lists, and run it once more at the end. Razorpay's dashboard 
 
 **5. Compare Shiprocket with Admin.** In its panel, list the orders since the moment, by their `AK-` numbers.
 
-- **Admin has the order, still to be sent**: its parcel was booked after the moment. Press Create shipment once. The store finds the parcel by its number and takes it over, and books no second one. If it says that Shiprocket already has another order of that number, stop there, since the next press would book a second parcel as AK-…-2: leave the order as it stands. If it was delivered meanwhile, press Mark as shipped and Mark as delivered: a cash order's cash is then recorded.
+- **Admin has the order, still to be sent**: its parcel was booked after the moment. First make again in Admin what step 3 shows of the order since, such as an edit or a corrected address: the store takes a parcel over only when its amount, its way to pay and its PIN code are the order's. Then press Create shipment. The store looks under the order's number, finds its own parcel, and books no second one. If it was delivered meanwhile, press Mark as shipped and Mark as delivered: a cash order's cash is then recorded. If the press says that Shiprocket already has another order of that number, look at that order there:
+  - **It is cancelled**: press again. The store looks under AK-…-2 the same way, and takes over a parcel that was booked there since.
+  - **It isn't, and its buyer is this order's**: stop there, since the next press would book a second parcel. Leave the order as it stands.
+  - **It isn't, and its buyer is somebody else**: press again. The order is booked as AK-…-2.
 - **Admin has no order of that number**: it was placed after the moment, and its parcel goes on without the store. Of a cash order's money the accountant hears from you.
 - **Admin says that a parcel is on its way, and Shiprocket that it was delivered**: press Mark as delivered.
 - **It is cancelled there, and Admin still has the order**: go by step 3's list, or ask the shopper.
