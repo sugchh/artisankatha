@@ -668,7 +668,8 @@ export type PaidOrder<Payment extends MethodPayment> = PaymentCollections<Paymen
  * How the order was paid, from the provider of the payment that paid for it. An order in cash can hold
  * a payment online too, which another attempt took. Read as prepaid, its parcel would leave with
  * nothing for the courier to collect. An order with no payment of its own is half made
- * (`CONTEXT.md`), and goes by the payments it has, so that its page still opens.
+ * (`CONTEXT.md`), and goes by the payments it has, so that its page still opens. Create shipment
+ * refuses one.
  */
 export function paymentMethodOf(order: PaidOrder<MethodPayment>): PaymentProvider {
   const paying = payingPayments(order)

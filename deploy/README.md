@@ -226,7 +226,7 @@ Each server sends at most 12 of one kind in an hour, and 60 a day with no label.
 
 The backend died in the moment between saving an order and recording its payment (`half_made_order`, ADR 0164). Go through it with an agent. The database's statements run as `deploy`, in the store's folder, and each answers `UPDATE 1`. Any other answer means that the order isn't what this page says: stop there.
 
-**`kind` is `no_payment`**: the order is real, and nothing on it says how it was paid. If it was paid online, Razorpay holds the money. Admin may list an earlier payment of the same bag under Payments, Captured or Refunded. It isn't this order's, and the store gives it back by itself. Don't press Mark as paid, which writes the payment down as cash, so that a refund would send nobody anything. Don't cancel it yet either: no money would go back.
+**`kind` is `no_payment`**: the order is real, and nothing on it says how it was paid. If it was paid online, Razorpay holds the money. Admin may list an earlier payment of the same bag under Payments, Captured or Refunded. It isn't this order's, and the store gives it back by itself. Create shipment refuses the order until it has a payment of its own. Don't press Mark as paid, which writes the payment down as cash, so that a refund would send nobody anything. Don't cancel it yet either: no money would go back.
 
 1. Have Admin offer to look for the payment. This moves no money:
 

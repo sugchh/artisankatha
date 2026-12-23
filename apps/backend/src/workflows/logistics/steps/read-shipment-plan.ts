@@ -13,6 +13,7 @@ import {
   PAYMENT_METHOD_FIELDS,
   addressFields,
   orderAddress,
+  payingPayments,
   paymentMethodOf,
 } from "../../../lib/order-view"
 import { LOGISTICS_MODULE } from "../../../modules/logistics"
@@ -74,9 +75,10 @@ const ORDER_FIELDS = [
 // The first step of every press of Create shipment (ADR 0141): the order as the shipment needs it,
 // and which of its shipment rows the press works on (`currentShipment`). Before anything is
 // written, it refuses a press outside production that would book the real Shiprocket; a cancelled
-// order, which the invoice step would refuse only after the phone confirmation had been kept; and
-// an order the courier returned to origin (ADR 0143), which the widget offers nothing for but a
-// request straight to the route could ship again.
+// order, which the invoice step would refuse only after the phone confirmation had been kept; an
+// order the courier returned to origin (ADR 0143), which the widget offers nothing for but a
+// request straight to the route could ship again; and one that no payment paid for, such as a
+// half-made order, since nothing says what the courier has to collect (ADR 0168).
 /** An order's line as the plan reads it, typed by hand for a check without generated types. */
 type PlanItemRow = Readonly<{
   id: string
@@ -135,6 +137,12 @@ export const readShipmentPlanStep = createStep(
       throw new MedusaError(
         MedusaError.Types.NOT_ALLOWED,
         `Order #${displayId} was returned to origin, and a returned order is not shipped again`
+      )
+    }
+    if (payingPayments(order).length === 0) {
+      throw new MedusaError(
+        MedusaError.Types.NOT_ALLOWED,
+        `Order #${displayId} has no payment of its own, online or in cash, and is not shipped until it has one`
       )
     }
     const metadata = (order.metadata ?? {}) as Record<string, unknown>

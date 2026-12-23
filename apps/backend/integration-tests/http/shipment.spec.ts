@@ -58,7 +58,7 @@ standInShiprocket()
 
 medusaIntegrationTestRunner({
   moduleName: "shipment",
-  testSuite: ({ api, getContainer }) => {
+  testSuite: ({ api, getContainer, dbConnection }) => {
     describe("creating a shipment from Admin", () => {
       let container: MedusaContainer
       let invoicing: InvoicingModuleService
@@ -387,6 +387,23 @@ medusaIntegrationTestRunner({
           totals: { total_paise: 159_800 },
           refunds: [],
         })
+      })
+
+      it("refuses an order that no payment paid for, as a backend leaves it that died before the payment, with or without one that was given back, and writes nothing", async () => {
+        const lines = [{ piece: await piece(1499) }]
+        const bare = await place.placedCod(lines)
+        const after = await placer.paidAgain(container, lines, KOLKATA, owner, "cod", "refused")
+        await dbConnection.raw("delete from payment where provider_id = 'pp_cod_cod'")
+
+        for (const orderId of [bare, after]) {
+          const refused = await ship(orderId, { cod_confirmed: true })
+          expect(refused.status).toBe(400)
+          expect(refused.data.message).toMatch(
+            /^Order #\d+ has no payment of its own, online or in cash, and is not shipped until it has one$/
+          )
+          expect(await invoicesOf(orderId)).toEqual([])
+          expect(await logistics.listShipments({ order_id: orderId })).toEqual([])
+        }
       })
 
       it("resumes after a failure at the AWB step without a second invoice number or a second courier order", async () => {

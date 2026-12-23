@@ -62,6 +62,7 @@ On the same day the owner decided that the job records such a payment itself.
 ## Telling of a half-made order
 
 - One that its attempt doesn't name is a leftover copy, whatever else it lacks. One that it names, with no payment, is an order to finish. The report says which, and names the order that the attempt names.
+- Create shipment refuses an order that no payment paid for. Its page goes by a payment that another attempt took, and so did its parcel, which left as Prepaid with nothing for the courier to collect. The script `issue-invoice` still writes such an order's invoice as paid online, so the operator repairs the order first.
 - The reports end 3 days after the order, repaired or not, so there are 72 at most. The job looks 3 days back from everything else too. Whoever misses the first email sees an issue that has gone quiet, so the guide says to open the order before the issue is resolved.
 - When each was last reported is kept in Redis, under the order's own id. Nothing is written on the order. Its attempt can't keep the time: a copy shares its attempt with the order made after it, whose emails would wait for the copy's hour. A third column would have to serve two copies of one attempt, and an order whose attempt is gone would have none.
 - The last tries of an email aren't kept in Redis, for the reasons under "Considered options". They weigh less here. A restore that empties it costs one report too early, and sends nobody anything.
