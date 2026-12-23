@@ -230,7 +230,7 @@ Each server sends at most 12 of one kind in an hour, and 60 a day with no label.
 
 ### An account at its limit
 
-One account can hold, order in cash and get back only so much at one time (ADR 0174). `limit_reached` comes with the press that fills a limit, once a day for each account and each `kind`. The account isn't stopped yet: the next press is, and its shopper reads why, from when it goes again, and what else they can do.
+One account can hold, order in cash and get back only so much at one time (ADR 0174). `limit_reached` comes with the press that fills a limit, once a day for each account and each `kind`. The account isn't stopped yet: the next press is, and its shopper reads why, from when it goes again, and what else they can do. Each account has an issue of its own for each limit, so an open one never hides the next account. More than 12 in an hour are in the log alone.
 
 | `kind`          | What the account did                                                                                     | What it can still do                                            |
 | --------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |

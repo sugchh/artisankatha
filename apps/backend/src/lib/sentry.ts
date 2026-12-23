@@ -30,11 +30,19 @@ export function startSentry(): void {
 
 /**
  * Sends an error to Sentry under fixed tags: a label, ids, a route's pattern, a status. Never a
- * path or a shopper's words.
+ * path or a shopper's words. Sentry makes one issue of what has one stack. `issue` names one instead,
+ * for errors that are to stay apart though the same line reports them.
  */
-export function captureError(error: unknown, tags: Readonly<Record<string, string>>): void {
+export function captureError(
+  error: unknown,
+  tags: Readonly<Record<string, string>>,
+  issue?: readonly string[]
+): void {
   startSentry()
-  Sentry.captureException(asError(error, tags.label), { tags })
+  Sentry.captureException(asError(error, tags.label), {
+    tags,
+    ...(issue && { fingerprint: [...issue] }),
+  })
 }
 
 /** Waits until every report has gone, 10 seconds at most: whether they all went. For a script. */

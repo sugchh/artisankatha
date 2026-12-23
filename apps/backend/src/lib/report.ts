@@ -34,6 +34,13 @@ type FailureLabel =
   | "half_made_order"
   | "redis_emptied"
 
+/**
+ * The labels whose every record is an issue of its own in Sentry. Any other label is one issue: what it
+ * names fails again until it is put right, and the issue's latest events have the ids. These are told
+ * once, and an issue that is still open for one account would take the next one's in without an email.
+ */
+const AN_ISSUE_EACH: readonly FailureLabel[] = ["limit_reached"]
+
 /** The ids of the records a failure is about, by name. A missing one reads `none`. */
 type FailureIds = Readonly<Record<string, string | null | undefined>>
 
@@ -53,7 +60,9 @@ export function reportFailure(
   why: string = typeof cause === "string" ? cause : causeOf(cause)
 ): void {
   logFailure(logger, label, ids, why)
-  captureError(cause, { label, ...Object.fromEntries(named(ids)) })
+  const records = named(ids)
+  const issue = AN_ISSUE_EACH.includes(label) ? [label, ...records.map(([, id]) => id)] : undefined
+  captureError(cause, { label, ...Object.fromEntries(records) }, issue)
 }
 
 /**
