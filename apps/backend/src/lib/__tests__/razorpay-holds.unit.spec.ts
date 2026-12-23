@@ -19,6 +19,7 @@ describe("unknownRefunds", () => {
     // Asked for, and Razorpay hasn't it yet; or taken, and failed after that.
     expect(unknown([row(500, "pending")], [])).toBe(0)
     expect(unknown([row(500)], [refund(50_000, "failed")])).toBe(0)
+    expect(unknown([row(500)], [refund(50_000, "failed"), refund(50_000)])).toBe(0)
   })
 
   it("is what the list has beyond them, whole or in part", () => {

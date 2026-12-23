@@ -342,6 +342,24 @@ medusaIntegrationTestRunner({
             delivered: Number(item.detail.delivered_quantity),
           }))
         }
+        /** Has the first run that comes to a call of Medusa's wait for the second, and then both make it. */
+        const meeting = <Method extends string>(
+          service: Record<Method, (...asked: any[]) => Promise<any>>,
+          method: Method
+        ) => {
+          const calls = service as Record<string, (...asked: any[]) => Promise<any>>
+          const call = calls[method]!.bind(service)
+          let come = 0
+          let both: () => void = () => {}
+          const met = new Promise<void>((resolve) => (both = resolve))
+          return jest.spyOn(calls, method).mockImplementation(async (...asked) => {
+            come += 1
+            if (come === 2) both()
+            await Promise.race([met, new Promise((resolve) => setTimeout(resolve, 3_000))])
+            return call(...asked)
+          })
+        }
+
         it("takes the courier's scans that came while a change was open once it is closed, and tells of each once", async () => {
           const orderId = await desk.placedCod()
           const { awb, reference } = await desk.shipped(orderId)
@@ -457,20 +475,14 @@ medusaIntegrationTestRunner({
           const { awb, fulfilment } = await desk.shipped(orderId)
           await desk.scanned(awb, "PICKED UP")
           const mark = `/admin/orders/${orderId}/fulfillments/${fulfilment}/mark-as-delivered`
-          // The two write at once, if nothing keeps them apart: the first to come waits for the second.
-          const orders = container.resolve(Modules.ORDER)
-          const write = orders.registerDelivery.bind(orders)
-          let come = 0
-          let both: () => void = () => {}
-          const met = new Promise<void>((resolve) => (both = resolve))
-          const spy = jest.spyOn(orders, "registerDelivery").mockImplementation(async (data) => {
-            come += 1
-            if (come === 2) both()
-            await Promise.race([met, new Promise((resolve) => setTimeout(resolve, 3_000))])
-            return write(data)
-          })
+          // Medusa marks the fulfilment and writes the order's lines side by side. At each of the two the
+          // first run to come waits for the other, for 3 seconds at most, if nothing keeps them apart.
+          const spies = [
+            meeting(container.resolve(Modules.FULFILLMENT), "updateFulfillment"),
+            meeting(container.resolve(Modules.ORDER), "registerDelivery"),
+          ]
           await Promise.all([operator.press(mark), desk.scanned(awb, "DELIVERED")])
-          spy.mockRestore()
+          for (const spy of spies) spy.mockRestore()
           await eventsHaveRun()
           expect(await linesOf(orderId)).toEqual([{ fulfilled: 1, delivered: 1 }])
           expect(await operator.moneyOf(orderId)).toMatchObject({
