@@ -17,11 +17,13 @@ import { bagCashOffer, waysToPay } from "@/lib/cash"
 import { checkoutChoice, codBeforePin, finishedSections } from "@/lib/checkout"
 import { readBagFacts, readCheckout, readPayments } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
+import { readOnlineClosed } from "@/lib/data/online-payment"
 import { readSavedPinAnswer } from "@/lib/data/saved-pin"
 import { readPauseNotice } from "@/lib/data/storefront"
 import { formatFee, orderTotal } from "@/lib/delivery"
 import { env } from "@/lib/env"
 import { pageContainer, tallSmallLink } from "@/lib/layout"
+import { onlineClosedWords } from "@/lib/pay-limits"
 
 // A checkout belongs to one shopper, so a search engine is asked to leave this page out.
 export const metadata: Metadata = { title: "Check out", robots: { index: false, follow: false } }
@@ -35,9 +37,12 @@ const SUM = "flex flex-wrap items-baseline justify-between gap-x-4 py-3"
  * the bag's pieces for what cash on delivery says before any answer.
  */
 export default async function CheckoutPage() {
-  // Four reads that don't wait for each other.
+  // Five reads that don't wait for each other.
   const reads = [readCheckout(), readDelivery(), readPayments(), readPauseNotice()] as const
-  const [checkout, delivery, payments, pauseNotice] = await Promise.all(reads)
+  const [checkout, delivery, payments, pauseNotice, closed] = await Promise.all([
+    ...reads,
+    readOnlineClosed(),
+  ])
   // Checking out needs an account, and something to buy.
   if (!checkout) redirect(recheckSessionPath("/checkout"))
   const { customer, bag, address, saved } = checkout
@@ -59,6 +64,10 @@ export default async function CheckoutPage() {
   // A way to pay this total: cash only while it is within cash's limit.
   const canPay = due !== null && waysToPay(payments, due).length > 0
   const offers = (id: string) => payments.some((payment) => payment.id === id)
+  const cash = bagCashOffer(due ?? bag.subtotal, facts)
+  // Why the shopper can't pay online just now (ADR 0174). Without cash too, the bag can't be ordered.
+  const onlineClosed = offers(RAZORPAY) ? onlineClosedWords(bag.count, closed, new Date()) : null
+  const noOrder = offers(CASH_ON_DELIVERY) && cash.eligible ? null : onlineClosed
   // Cash on delivery's security check, where the store has a site key (ADR 0135).
   const siteKey = env().public.turnstileSiteKey
   return (
@@ -102,14 +111,16 @@ export default async function CheckoutPage() {
           initialLookup={initialLookup}
           states={STATE_CHOICES}
           account={account}
-          labels={canPay ? { pay: `Pay ${total}`, place: "Place order" } : null}
+          labels={canPay && !noOrder ? { pay: `Pay ${total}`, place: "Place order" } : null}
+          noOrder={noOrder}
           delivery={delivery ? { name: delivery.name, fee: formatFee(delivery.fee) } : null}
           choices={{
             online: offers(RAZORPAY) ? "A secure payment window opens over this page." : null,
+            onlineClosed,
             cod: offers(CASH_ON_DELIVERY) ? `Pay ${total} in cash when the parcel comes.` : null,
             codFee: "No extra fee",
           }}
-          codBeforePin={codBeforePin(bagCashOffer(due ?? bag.subtotal, facts))}
+          codBeforePin={codBeforePin(cash)}
           pauseNotice={pauseNotice}
           agreement={<Agreement />}
           turnstile={siteKey ? { siteKey, action: COD_TURNSTILE_ACTION } : null}

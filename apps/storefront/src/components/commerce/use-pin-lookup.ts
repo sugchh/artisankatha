@@ -23,8 +23,8 @@ const wholePin = (typed: string) => (PIN_PATTERN.test(typed) ? typed : "")
 /**
  * The PIN code's lookup for the bag (lookupDeliveryPin): its last answer, the PIN code typed in a
  * new address's field, the way to pay chosen, and what the island shows for the PIN code the
- * delivery is for, the chosen saved address's or the one typed. A region that takes no online
- * payment has cash on delivery as its one way to pay, chosen.
+ * delivery is for, the chosen saved address's or the one typed. Where nobody can pay online, or this
+ * shopper can't just now, cash on delivery is the one way to pay, chosen.
  */
 export function usePinLookup({
   initialLookup,
@@ -39,7 +39,7 @@ export function usePinLookup({
   /** The chosen saved address's PIN code, or null for a new address. */
   savedPin: string | null
   codBeforePin: string
-  /** Whether the region takes payment online. */
+  /** Whether the shopper can pay online. */
   online: boolean
 }>) {
   const [lookup, lookupAction, asking] = useGuardedActionState(

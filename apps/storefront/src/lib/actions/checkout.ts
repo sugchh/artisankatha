@@ -4,6 +4,7 @@ import {
   attemptMaySettle,
   customerMessage,
   isIndianPin,
+  onlineClosedSentence,
   toPaise,
   type ErrorCode,
   type Paise,
@@ -45,6 +46,7 @@ import { orderPagePath } from "@/lib/confirming"
 import { confirmAttempt, startAttempt } from "@/lib/data/attempt"
 import { readCheckout } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
+import { readOnlineClosed } from "@/lib/data/online-payment"
 import {
   invalidPin,
   pinLookupFailure,
@@ -231,8 +233,14 @@ async function start(
   try {
     return { attempt: await startAttempt(cartId, body, as, turnstileToken) }
   } catch (error) {
-    if (isRateLimited(error)) return { refusal: REFUSALS.presses }
     const code = refusalCode(error)
+    // The account is at a limit of its day (ADR 0174). The refusal names no time, so the store is asked.
+    if (code === "unpaid_limit" || code === "payments_back_limit") {
+      const closed = await readOnlineClosed(as)
+      const message = closed ? onlineClosedSentence(closed, new Date()) : customerMessage(code)
+      return { refusal: { code, message } }
+    }
+    if (isRateLimited(error)) return { refusal: REFUSALS.presses }
     // The session ended between the page and the press. The bag waits for the sign-in.
     if (code === "sign_in_required") redirect(signInPath("/checkout"))
     if (code === "total_changed") return { refusal: totalChanged(due, body.provider) }
