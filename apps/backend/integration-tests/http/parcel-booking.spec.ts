@@ -203,6 +203,23 @@ medusaIntegrationTestRunner({
           expect(await desk.documentsOf(part)).toEqual(["invoice issued 1098 razorpay"])
         })
 
+        it("says the same again while what went back there couldn't be written on the order", async () => {
+          const orderId = await desk.placedPrepaid()
+          razorpay.made(await paymentAt(orderId), 50_000)
+          const found =
+            "^Razorpay has given back ₹500 of order #\\d+ that the store didn't know of, so nothing was booked\\."
+          const failing = jest
+            .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
+            .mockRejectedValue(new Error("Connection terminated unexpectedly"))
+          const unwritten = new RegExp(`${found} Writing it on the order failed\\.`)
+          await refused(orderId, unwritten)
+          await refused(orderId, unwritten)
+          failing.mockRestore()
+          await refused(orderId, new RegExp(`${found} The order shows it now\\.`))
+          await desk.shipped(orderId)
+          expect(await desk.documentsOf(orderId)).toEqual(["invoice issued 1098 razorpay"])
+        })
+
         it("books nothing while Razorpay can't be asked, and says so; one read is all it asks, and none for a cash order", async () => {
           const orderId = await desk.placedPrepaid()
           const order = desk.razorpayOrderOf(orderId)
@@ -808,6 +825,39 @@ medusaIntegrationTestRunner({
           expect(await desk.documentsOf(orderId)).toEqual([
             "invoice issued 1598 razorpay",
             "credit_note issued 300 refund",
+          ])
+        })
+
+        it("credits a refund for goodwill once, whatever is paid and given back after it", async () => {
+          const orderId = await desk.placedPrepaid()
+          const { awb } = await desk.shipped(orderId)
+          await desk.scanned(awb, "PICKED UP")
+          await desk.scanned(awb, "DELIVERED")
+          expect((await operator.refund(orderId, 200)).status).toBe(200)
+          await operator.edited(orderId, { quantity: 2 })
+          expect((await (await operator.markAsPaid(orderId))()).status).toBe(200)
+          await operator.edited(orderId, { quantity: 1 })
+          // More than Medusa's own sums say is owed, so the store asks once whether it is meant.
+          const { data } = await api.get(
+            `/admin/orders/${orderId}?fields=*payment_collections.payments`,
+            { headers: admin }
+          )
+          const upi = data.order.payment_collections
+            .flatMap(({ payments }: any) => payments)
+            .find((one: any) => one.provider_id === byUpi.provider)
+          const reasons = await api.get("/admin/refund-reasons", { headers: admin })
+          const refund = {
+            ...{ amount: 1499, note: byUpi.note },
+            refund_reason_id: reasons.data.refund_reasons[0].id,
+          }
+          await operator.press(`/admin/payments/${upi.id}/refund`, refund)
+          await operator.press(`/admin/payments/${upi.id}/refund`, refund)
+          expect((await operator.moneyOf(orderId)).recorded).toEqual([
+            ...["capture 1598", "refund -200", "capture 1499", "refund -1499"],
+          ])
+          expect(await desk.documentsOf(orderId)).toEqual([
+            "invoice issued 1598 razorpay",
+            "credit_note issued 200 refund",
           ])
         })
 

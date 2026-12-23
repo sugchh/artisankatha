@@ -215,10 +215,12 @@ type Many<Row> = readonly (Row | null)[] | null | undefined
 const present = <Row>(rows: Many<Row>): Row[] =>
   (rows ?? []).filter((row): row is Row => row !== null && row !== undefined)
 
+type CaptureRow = Readonly<{ id: string; amount?: unknown; created_at?: Date | string }>
+
 /** A payment as the rule reads it: its data, its captures, and its refunds with their standing. */
 type PaymentFacts = Readonly<{
   data?: unknown
-  captures?: Many<Readonly<{ id: string; amount?: unknown; created_at?: Date | string }>>
+  captures?: Many<CaptureRow>
   refunds?: Many<
     Readonly<{ id: string; amount: unknown; status: string; created_at: Date | string }>
   >
@@ -229,8 +231,6 @@ type OrderRow = OrderOfPayment &
   Readonly<{
     id: string
     canceled_at?: Date | string | null
-    fulfillments?: Many<
-      Readonly<{ shipped_at?: Date | string | null; canceled_at?: Date | string | null }>
     total?: unknown
     shipping_total?: unknown
     credit_lines?: Many<Readonly<{ amount?: unknown }>>
@@ -239,6 +239,8 @@ type OrderRow = OrderOfPayment &
         detail?: Readonly<{ quantity?: unknown; fulfilled_quantity?: unknown }> | null
       }>
     >
+    fulfillments?: Many<
+      Readonly<{ shipped_at?: Date | string | null; canceled_at?: Date | string | null }>
     >
     payment_collections?: Many<Readonly<{ payments?: Many<PaymentFacts> }>>
   }>
@@ -304,13 +306,13 @@ export async function readOrderTaxes(
       fields: [
         "id",
         "canceled_at",
-        "fulfillments.shipped_at",
-        "fulfillments.canceled_at",
         "total",
         "shipping_total",
         "credit_lines.amount",
         "items.detail.quantity",
         "items.detail.fulfilled_quantity",
+        "fulfillments.shipped_at",
+        "fulfillments.canceled_at",
         ...PAID_FOR_ORDER_FIELDS,
         "payment_collections.payments.captures.id",
         "payment_collections.payments.captures.amount",
@@ -391,16 +393,16 @@ function taxesOf(
     .sort((a, b) => a.created_at.getTime() - b.created_at.getTime())
   // What was paid after the invoice is told apart: it left none of that out.
   const issuedAt = new Date(invoice?.issued_at ?? 0)
-  const isLater = (at: Date | string | undefined) => at !== undefined && new Date(at) > issuedAt
-  const paid = (later: boolean) =>
-    heldPaise(
-      payments.map(({ captures }) => ({
-        captures: present(captures).filter(({ created_at }) => isLater(created_at) === later),
-      }))
-    )
+  const captures = payments.flatMap((payment) => present(payment.captures))
+  const isLater = ({ created_at }: CaptureRow) =>
+    created_at !== undefined && new Date(created_at) > issuedAt
+  const captured = heldPaise([{ captures: captures.filter((one) => !isLater(one)) }])
+  const later = captures.filter(isLater).map(({ amount, created_at }) => ({
+    ...{ amount_paise: toPaise(Number(amount ?? 0)), at: new Date(created_at!) },
+  }))
   const creditable = (printed: PrintableInvoice) =>
     refundsToCredit(refunds, {
-      ...{ captured: paid(false), later: paid(true), invoiced: printed.totals.total_paise },
+      ...{ captured, later, invoiced: printed.totals.total_paise },
       back: ({ created_at }) => invoicedOfReturned(printed, received, created_at),
     })
   const standing = present(order.fulfillments).some(({ canceled_at }) => !canceled_at)
@@ -412,9 +414,9 @@ function taxesOf(
     to_replace:
       shipments.length > 0 &&
       !standing &&
+      isLeftToShip(order) &&
       shipments.every(({ stage }) => stage !== "rto") &&
       notes.length === 0 &&
-      isLeftToShip(order) &&
       istMonth(now()) <= istMonth(issuedAt),
     invoice: invoice ? { status: invoice.status, issued_at: issuedAt } : null,
     captured: payments.some((payment) => present(payment.captures).length > 0),
@@ -432,8 +434,6 @@ function taxesOf(
   }
 }
 
-/** The returns that brought pieces back, with how many of each line over every go. */
-function receivedOf(
 /**
  * Whether a press of Create shipment would still book something of an order. One whose pieces were all
  * taken out or refunded has no press to come, and so no new invoice either.
@@ -450,6 +450,8 @@ function isLeftToShip({ total, shipping_total, credit_lines, items }: OrderRow):
   return left && !isRefundedWhole(money)
 }
 
+/** The returns that brought pieces back, with how many of each line over every go. */
+function receivedOf(
   returns: readonly ReturnRow[],
   receipts: readonly ReceiptRow[]
 ): OrderTaxes["returns"] {

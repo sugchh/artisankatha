@@ -1,5 +1,6 @@
 import {
   formatINR,
+  paise,
   readOrderMeta,
   toPaise,
   type AddressLike,
@@ -108,6 +109,11 @@ const ORDER_FIELDS = [
   ...addressFields("shipping_address"),
   ...PAYMENT_METHOD_FIELDS,
   ...HELD_FIELDS,
+  "payment_collections.payments.id",
+  "payment_collections.payments.refunds.id",
+  "transactions.reference",
+  "transactions.reference_id",
+  "transactions.amount",
   "fulfillments.id",
   "fulfillments.canceled_at",
   "fulfillments.data",
@@ -143,7 +149,8 @@ const refuse = (words: string): never => {
 //  4. one that no payment paid for, such as a half-made order, since nothing says what the courier has
 //     to collect (ADR 0168);
 //  5. one that Medusa has a change open on, which it writes no fulfilment beside;
-//  6. one of which the courier's cash and the store's money don't add up to what it comes to;
+//  6. one with a refund that isn't written on it yet, or of which the courier's cash and the store's
+//     money don't add up to what it comes to;
 //  7. one with a piece that isn't reserved, which the shop may have sold to somebody else (ADR 0172);
 //  8. one whose invoice can't be replaced, or couldn't be written;
 //  9. one whose money Razorpay itself has given back since, or can't be asked about;
@@ -257,6 +264,13 @@ export const readShipmentPlanStep = createStep(
         )
       }
 
+      // Written on the payment, and not on the order: the two sums below would part by it.
+      const unwritten = refundsNotRecorded(order as unknown as RefundOrder)
+      if (unwritten.length > 0) {
+        const sum = unwritten.reduce((total, { refund }) => total + amountOf(refund), 0)
+        throw refundsToWrite(goneBack(displayId, method, paise(sum)))
+      }
+
       const partsWith = parcelRefusal({ ...money, collects_paise: collectedPaise(method, total) })
       if (partsWith) refuse(partsWith)
 
@@ -287,9 +301,7 @@ export const readShipmentPlanStep = createStep(
           : error
       })
       if (gone > 0) {
-        throw refundsToWrite(
-          `Razorpay has given back ${formatINR(gone)} of order #${displayId} that the store didn't know of, so nothing was booked.`
-        )
+        throw refundsToWrite(goneBack(displayId, method, gone))
       }
 
       const { row } = current
@@ -326,6 +338,12 @@ export const readShipmentPlanStep = createStep(
     return new StepResponse(plan)
   }
 )
+
+/** A refund that went and that the order doesn't show, in the operator's words. */
+const goneBack = (displayId: number, method: PaymentProvider, amount: Paise) =>
+  method === "cod"
+    ? `A refund of ${formatINR(amount)} of order #${displayId} isn't written on it yet, so nothing was booked.`
+    : `Razorpay has given back ${formatINR(amount)} of order #${displayId} that the store didn't know of, so nothing was booked.`
 
 /** Why nobody knows what Razorpay holds of an order, in the operator's words. */
 const unasked = (displayId: number, { kind, message }: RazorpayError) =>
