@@ -89,6 +89,11 @@ describe("differencesOf", () => {
       rows({ order: order({ created_at: new Date((AT + minutes * 60) * 1000) }) })
     expect(kinds([pay()], [made(4)])).toEqual([])
     expect(kinds([pay()], [made(300)])).toEqual([["made_again", 1005]])
+    expect(kinds([pay({ given_back: 50_000 })], [made(300)])).toEqual([
+      ["refund", 1005],
+      ["made_again", 1005],
+    ])
+    expect(kinds([pay({ given_back: 159_800 })], [made(300)])).toEqual([["gone_back", 1005]])
     // The first try at paying failed, and the payment that made the order came long after it.
     const failed = pay({ payment_id: "pay_0", status: "failed", paid_at: AT - 3_600 })
     expect(kinds([failed, pay()], [made(4)])).toEqual([])

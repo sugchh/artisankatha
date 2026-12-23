@@ -888,9 +888,11 @@ medusaIntegrationTestRunner({
             container,
             new Date((at - 2 * 3_600) * 1000)
           )
-          return Object.fromEntries(
-            differences.map(({ kind, held, missing }) => [held.payment_id, [kind, missing / 100]])
-          )
+          return differences.map(({ kind, held, missing }) => [
+            held.payment_id,
+            kind,
+            missing / 100,
+          ])
         }
 
         it("has the operator read each payment and refund that it lacks, by its order, and asks Razorpay for no more than its lists", async () => {
@@ -911,14 +913,19 @@ medusaIntegrationTestRunner({
           await checkout.deletePaymentAttempts([lost.started.attempt_id])
 
           razorpay.asked.length = 0
-          expect(await compared()).toEqual({
-            [whole.payment.id]: ["gone_back", 1598],
-            [part.payment.id]: ["refund", 500],
-            [old.payment.id]: ["refund", 500],
-            [again.payment.id]: ["made_again", 0],
-            [waits.id]: ["waits", 0],
-            [unknown.id]: ["unknown", 0],
-          })
+          const found = await compared()
+          expect(found).toHaveLength(7)
+          expect(found).toEqual(
+            expect.arrayContaining([
+              [whole.payment.id, "gone_back", 1598],
+              [part.payment.id, "refund", 500],
+              [old.payment.id, "refund", 500],
+              [old.payment.id, "made_again", 0],
+              [again.payment.id, "made_again", 0],
+              [waits.id, "waits", 0],
+              [unknown.id, "unknown", 0],
+            ])
+          )
           expect(razorpay.asked.map(({ call }) => call.replace(/\?.*/, ""))).toEqual([
             "GET /payments",
             "GET /refunds",
@@ -933,7 +940,7 @@ medusaIntegrationTestRunner({
           expect([whole, part].map(({ payment }) => payment.order_id!).map(givenBack)).toEqual(
             refunds
           )
-          const left = Object.keys(await compared())
+          const left = (await compared()).map(([payment]) => payment)
           expect(left).not.toContain(whole.payment.id)
           expect(left).not.toContain(part.payment.id)
         })

@@ -101,9 +101,9 @@ export function differencesOf(
     if (order && (own || order.payments.length === 0)) {
       if (order.cancelled) return left > 0 ? is("waits") : []
       const missing = held.given_back - (own?.known_back ?? 0)
-      if (missing > 0) return is(left > 0 ? "refund" : "gone_back", missing)
-      const madeAt = order.created_at.getTime() / 1000
-      return left > 0 && madeAt - held.paid_at > LONG_AFTER_S ? is("made_again") : []
+      if (left <= 0) return missing > 0 ? is("gone_back", missing) : []
+      const again = order.created_at.getTime() / 1000 - held.paid_at > LONG_AFTER_S
+      return [...(missing > 0 ? is("refund", missing) : []), ...(again ? is("made_again") : [])]
     }
     if (left <= 0) return []
     if (!order && attempt && isOpen(attempt)) return is("waits")

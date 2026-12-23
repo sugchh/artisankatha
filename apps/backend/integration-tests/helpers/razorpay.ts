@@ -189,18 +189,18 @@ export function standInRazorpay() {
     return mode === "unheard" ? { ...made, lost: true } : made
   }
 
+  /** A payment as Razorpay answers it, with what went back of it. */
+  const asListed = (payment: Payment) => ({
+    ...payment,
+    amount_refunded: payment.amount - leftOf(payment),
+  })
+
   /** A page of one of the account's two lists, as Razorpay gives it: 100 at most, between two times. */
   function listed(what: string): Answer {
     const [list, query] = what.split("?")
     const asked = Object.fromEntries(new URLSearchParams(query))
     if (Number(asked.count) > 100) return refused("The count may not be greater than 100.")
-    const all =
-      list === "payments"
-        ? payments.map((payment) => ({
-            ...asItStands(payment),
-            amount_refunded: payment.amount - leftOf(payment),
-          }))
-        : refunds.map(settled)
+    const all = list === "payments" ? payments.map(asItStands).map(asListed) : refunds.map(settled)
     const items = all.filter(
       ({ created_at }) => created_at >= Number(asked.from) && created_at <= Number(asked.to)
     )
@@ -229,7 +229,7 @@ export function standInRazorpay() {
     }
     if (detail === "refund") return refund(payment, body)
     if (method === "POST" && detail === "capture") return capture(payment)
-    return ok(payment)
+    return ok(asListed(payment))
   }
 
   // A call to the fakes service that the HTTP tests start goes on to it: the security check's to the
