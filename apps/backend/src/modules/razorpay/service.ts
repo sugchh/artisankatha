@@ -68,8 +68,12 @@ export type RazorpayAccount = Readonly<{
 
 // What the provider keeps of a session's data, which Medusa holds as an object of any shape and
 // passes back with every call. A browser can write to it: the order it names counts only once
-// Razorpay ties that order to the session, and anything else it wrote is dropped here.
+// Razorpay ties that order to the session, and anything else it wrote is dropped here. The attempt is
+// the start's own: a session that a browser starts, whose attempt it could name, makes no order
+// (ADR 0137). The payment keeps it, and an order counts the payments of its own attempt alone
+// (paidForOrder, ADR 0168).
 const Session = z.object({
+  attempt_id: z.string().optional().catch(undefined),
   key_id: z.string().optional().catch(undefined),
   razorpay_order_id: z.string().regex(/^order_\w+$/),
   amount: z.number().int().nonnegative(),

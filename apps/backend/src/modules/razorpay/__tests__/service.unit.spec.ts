@@ -618,6 +618,29 @@ describe("the razorpay payment provider", () => {
   })
 
   describe("what Medusa calls around a payment", () => {
+    // The store's own case (ADR 0168): an order counts only the payments of the attempt that made it.
+    it("keeps the attempt that took a payment in its data, through the authorisation, the capture and a refund", async () => {
+      const { razorpay } = provider({
+        order: async () => order({ notes: { medusa_session_id: SESSION_ID } }),
+        orderPayments: async () => [payment({ status: "authorized" })],
+        payment: async () => payment(),
+        paymentRefunds: async () => [
+          {
+            ...{ id: "rfnd_Test01", payment_id: PAYMENT_ID, amount: 50000 },
+            ...{ receipt: "ref_01REFUND", status: "processed", utr_or_arn: null },
+          },
+        ],
+      })
+      // The start's own fields, which Medusa keeps in the session beside what the provider answered.
+      const started = sessionData({ attempt_id: ATTEMPT_ID, cart_id: CART_ID, session_id: "x" })
+      const { data } = await razorpay.authorizePayment({ data: started, context: CONTEXT })
+      expect(data).toMatchObject({ attempt_id: ATTEMPT_ID })
+      const captured = await razorpay.capturePayment({ data })
+      const context = { idempotency_key: "ref_01REFUND" }
+      const refunded = await razorpay.refundPayment({ amount: 500, data: captured.data, context })
+      expect(refunded.data).toMatchObject({ attempt_id: ATTEMPT_ID, status: "captured" })
+    })
+
     it("cancels and deletes without calling Razorpay: an unpaid order expires, and Razorpay voids an uncaptured payment itself", async () => {
       const { razorpay, calls } = provider()
       expect(await razorpay.cancelPayment({ data: sessionData() })).toEqual({ data: sessionData() })

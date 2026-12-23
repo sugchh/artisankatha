@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises"
 
-import type { PaymentProvider } from "@artisankatha/shared"
+import { TURNSTILE_TOKEN_HEADER, type PaymentProvider } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import {
   ContainerRegistrationKeys,
@@ -17,6 +17,7 @@ import { overrideClock } from "../../src/lib/clock"
 import { captureDeliveredCash } from "../../src/lib/cod-capture"
 import { runFinishCapture } from "../../src/lib/finish-capture"
 import { FOLLOW_UP_LOCK_KEY, runFollowUpJob } from "../../src/lib/finish-follow-ups"
+import { reconcilePaymentAttempts } from "../../src/lib/reconcile-attempts"
 import { correctEveryTaxDocument } from "../../src/lib/tax-corrections"
 import { CHECKOUT_MODULE } from "../../src/modules/checkout"
 import { CHECKOUT_EVENTS } from "../../src/modules/checkout/attempt"
@@ -36,8 +37,9 @@ import { standInRazorpay } from "../helpers/razorpay"
 import { recordSentry } from "../helpers/sentry"
 import { snapshot } from "../helpers/snapshot"
 import { SENT, emailsAbout } from "../helpers/ses"
-import { courierScan, standInShiprocket } from "../helpers/shiprocket"
+import { courierScan, readCourierOrder, standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, shopper } from "../helpers/shopper"
+import { PASSING_TOKEN } from "../helpers/turnstile"
 
 jest.setTimeout(300_000)
 
@@ -1008,7 +1010,7 @@ medusaIntegrationTestRunner({
         }
       })
 
-      it("records the payment online that stands behind one Medusa cancelled and Razorpay wouldn't refund, and reports that one, once", async () => {
+      it("records the payment online that paid for the order, and leaves the one before it, which Razorpay wouldn't refund, to the reconciler", async () => {
         const orders = container.resolve(Modules.ORDER)
         /** Such an order, whose backend died before it had the second payment's transaction. */
         const unrecorded = async () => {
@@ -1019,13 +1021,10 @@ medusaIntegrationTestRunner({
           return { order, capture: paid!.reference_id }
         }
         const [byHand, byJob] = [await unrecorded(), await unrecorded()]
-        const cancelled = expect.stringMatching(/^The payment: pay_\w+ has been canceled\.$/)
 
-        await expect(runFinishCapture(container, byHand.order)).rejects.toMatchObject({
-          message: cancelled,
-        })
+        expect(await runFinishCapture(container, byHand.order)).toHaveLength(1)
         advance(11 * MINUTE)
-        expect(await run()).toEqual(tried("failed", ...paymentOf(byJob.order)))
+        expect(await run()).toEqual(done(...paymentOf(byJob.order)))
         for (const { order, capture } of [byHand, byJob]) {
           const recorded = await orders.listOrderTransactions({ order_id: order })
           expect(recorded).toMatchObject([
@@ -1036,9 +1035,19 @@ medusaIntegrationTestRunner({
 
         advance(HOUR)
         expect(await run()).toEqual([])
-        expect(await sentry.reported(byJob.order, "order_id")).toEqual([
-          { label: "capture_not_recorded", value: cancelled },
-        ])
+        expect(await sentry.reported(byJob.order, "order_id")).toEqual([])
+
+        // The operator gives the first payment back in Admin: still none of the order's.
+        const fields = "fields=*payment_collections.payments"
+        const { data } = await api.get(`/admin/orders/${byJob.order}?${fields}`, admin)
+        const payments: { id: string; canceled_at: string | null }[] =
+          data.order.payment_collections[0].payments
+        const first = payments.find(({ canceled_at }) => canceled_at)!.id
+        const attempts = await checkout.listPaymentAttempts({ status: "settling" })
+        for (const one of attempts) razorpay.refundMode(one.razorpay_order_id!, "processed")
+        const given = await api.post(`/admin/payments/${first}/refund`, { amount: 1598 }, admin)
+        await eventsHaveRun()
+        expect(await emailsAbout(container, given.data.payment.refunds[0].id)).toEqual({})
       })
 
       it("asks nothing for the refund of a payment whose order was never made, and a note and an email for a refund of the one that stands", async () => {
@@ -1082,6 +1091,97 @@ medusaIntegrationTestRunner({
         await expect(runFinishCapture(container, order)).rejects.toThrow(
           `Order ${order} has no payment that reads Captured`
         )
+      })
+
+      it("counts an order in cash as its own alone while the reconciler gives back its bag's first payment, whose refund Razorpay had refused", async () => {
+        const asha = await owner()
+        const lines = [{ piece }]
+        const order = await placer.paidAgain(container, lines, KOLKATA, asha, "cod", "refused")
+        const page = async () => {
+          const as = { headers: { ...storefront, ...asha } }
+          return (await api.get(`/store/customers/me/orders/${order}`, as)).data
+        }
+        const own = { payment_method: "cod", totals: { total_paise: 159_800 }, refunds: [] }
+        expect(await page()).toMatchObject(own)
+        expect((await shipOrder(api, admin.headers, order)).data).toMatchObject({
+          message: expect.stringContaining("Confirmed by phone"),
+        })
+        const { fulfilment, awb } = await booked(order)
+        const [row] = await container
+          .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
+          .listShipments({ order_id: order })
+        expect(await readCourierOrder(row!.sr_order_id!)).toMatchObject({ payment_method: "COD" })
+
+        // Razorpay takes refunds again: the reconciler gives the first payment back, on its attempt.
+        const [first] = await checkout.listPaymentAttempts({ provider: "razorpay" })
+        razorpay.refundMode(first!.razorpay_order_id!, "processed")
+        advance(3 * MINUTE)
+        await reconcilePaymentAttempts(container)
+        await eventsHaveRun()
+        expect(razorpay.refundsOf(first!.razorpay_order_id!)).toMatchObject([{ amount: 159_800 }])
+        advance(11 * MINUTE)
+        expect(await run()).toEqual([])
+        await expect(runFinishCapture(container, order)).rejects.toThrow(
+          `Order ${order} has no payment that reads Captured`
+        )
+
+        await scanned(awb, "PICKED UP")
+        await markDelivered(order, fulfilment)
+        await eventsHaveRun()
+        expect(await recordedCaptures(container, order)).toEqual([1598])
+        const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+          entity: "payment",
+          fields: ["id", "captured_at"],
+          filters: { provider_id: "pp_cod_cod" },
+        })
+        expect(data).toMatchObject([{ captured_at: expect.anything() }])
+
+        // A refund of the cash is the order's own.
+        const upi = { amount: 500, note: "AXIS123456789012" }
+        const answer = await api.post(`/admin/payments/${data[0]!.id}/refund`, upi, admin)
+        await eventsHaveRun()
+        expect(await page()).toMatchObject({ ...own, refunds: [{ amount_paise: 50_000 }] })
+        expect(await documentsOf(order)).toEqual([
+          { kind: "invoice", status: "issued", refund_ref: null, total: 159_800 },
+          {
+            ...{ kind: "credit_note", status: "issued", total: 50_000 },
+            refund_ref: answer.data.payment.refunds[0].id,
+          },
+        ])
+        advance(3 * HOUR + MINUTE)
+        expect(await run()).toEqual([])
+        expect(await sentry.reported(order, "order_id")).toEqual([])
+      })
+
+      it("records a delivered order's cash once, though a cash payment stands beside it whose making failed before Medusa could cancel it", async () => {
+        const { cartId, as } = await placer.pressedPay([{ piece }], KOLKATA, await owner())
+        const cash = (total_paise: number) =>
+          api.post(
+            `/store/carts/${cartId}/payment-attempts`,
+            { provider: "cod", total_paise },
+            {
+              headers: { ...as.headers, [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN },
+              validateStatus: () => true,
+            }
+          )
+        const read = jest
+          .spyOn(container.resolve(Modules.PAYMENT), "retrievePaymentSession")
+          .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
+        expect((await cash(159_800)).status).toBe(500)
+        read.mockRestore()
+
+        // Medusa takes no other payment for that bag until it changes.
+        const line = { variant_id: piece.variant_id, quantity: 1 }
+        await api.post(`/store/carts/${cartId}/line-items`, line, as)
+        const placed: string = (await cash(299_800)).data.order.id
+        // What a delivery of the order runs.
+        const fulfillment_id = "ful_delivered"
+        await container.resolve(ContainerRegistrationKeys.LINK).create({
+          [Modules.ORDER]: { order_id: placed },
+          [Modules.FULFILLMENT]: { fulfillment_id },
+        })
+        await captureDeliveredCash(container, fulfillment_id)
+        expect(await recordedCaptures(container, placed)).toEqual([2998])
       })
 
       it("records nothing more and reports nothing when finish-capture recorded a payment online since the job read its order", async () => {

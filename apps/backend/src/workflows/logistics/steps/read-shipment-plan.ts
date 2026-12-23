@@ -59,7 +59,6 @@ const ORDER_FIELDS = [
   "status",
   "email",
   "total",
-  "metadata",
   "items.id",
   // An item's quantities live on its detail. Asked for beside the detail, the item's own
   // `quantity` comes back empty.

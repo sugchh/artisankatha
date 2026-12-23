@@ -1,17 +1,17 @@
 import { CASH_ON_DELIVERY, RAZORPAY } from "@artisankatha/shared"
 
 import {
-  paidForOrder,
-  paymentRows,
+  payingPayments,
+  type OrderOfPayment,
+  type OrderPayment,
   type PaymentCollections,
-  type RefundedPayment,
 } from "./order-view"
 
 /** An order's status, payments and transactions, as the read of its cash needs them. */
 export type CashOrder<Payment> = PaymentCollections<Payment> &
+  OrderOfPayment &
   Readonly<{
     status?: string | null
-    created_at?: Date | string
     transactions?: readonly (Readonly<{ reference?: string | null }> | null)[] | null
   }>
 
@@ -22,7 +22,7 @@ export type CashPayment = Readonly<{
   captured_at?: unknown
   canceled_at?: unknown
 }> &
-  RefundedPayment
+  OrderPayment
 
 /** Whether an order's transactions say that a payment of it was captured. */
 export const recordsCapture = ({ transactions }: Pick<CashOrder<unknown>, "transactions">) =>
@@ -42,14 +42,14 @@ export const recordsCapture = ({ transactions }: Pick<CashOrder<unknown>, "trans
 export function cashNotRecorded<Payment extends CashPayment>(order: CashOrder<Payment>): Payment[] {
   if (order.status === "canceled") return []
   const recorded = recordsCapture(order)
-  return paymentRows(order).filter(
+  return payingPayments(order).filter(
     ({ provider_id, captured_at, canceled_at }) =>
       provider_id === CASH_ON_DELIVERY && !(recorded && (captured_at || canceled_at))
   )
 }
 
 /**
- * The order's payments online that were captured and that it doesn't record. A backend that died
+ * The captured payments online that paid for the order and that it doesn't record. A backend that died
  * between the two leaves one. So does Razorpay's `order.paid` when it runs on an order whose backend
  * died before its payment: Medusa then adds the captured payment, and no transaction (2.23.1). A
  * payment captured in part has no time of capture, so it isn't one. A cancelled order has none:
@@ -58,16 +58,13 @@ export function cashNotRecorded<Payment extends CashPayment>(order: CashOrder<Pa
  *
  * One that Medusa cancelled after its capture stands here too, as when Admin's Check status fails at
  * the transaction and Razorpay has the money all the same. No try records it, and the operator hears
- * so. One that was refunded before the order was made never paid for it, and has nothing to record.
+ * so.
  */
 export function onlineNotRecorded<Payment extends CashPayment>(
   order: CashOrder<Payment>
 ): Payment[] {
   if (order.status === "canceled" || recordsCapture(order)) return []
-  return paymentRows(order).filter(
-    (payment) =>
-      payment.provider_id === RAZORPAY &&
-      Boolean(payment.captured_at) &&
-      paidForOrder(payment, order.created_at)
+  return payingPayments(order).filter(
+    ({ provider_id, captured_at }) => provider_id === RAZORPAY && Boolean(captured_at)
   )
 }

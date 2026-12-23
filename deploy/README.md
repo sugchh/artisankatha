@@ -226,7 +226,7 @@ Each server sends at most 12 of one kind in an hour, and 60 a day with no label.
 
 The backend died in the moment between saving an order and recording its payment (`half_made_order`, ADR 0164). Go through it with an agent. The database's statements run as `deploy`, in the store's folder, and each answers `UPDATE 1`. Any other answer means that the order isn't what this page says: stop there.
 
-**`kind` is `no_payment`**: the order is real, and nothing on it says how it was paid. If it was paid online, Razorpay holds the money. Don't press Mark as paid, which writes the payment down as cash, so that a refund would send nobody anything. Don't cancel it yet either: no money would go back.
+**`kind` is `no_payment`**: the order is real, and nothing on it says how it was paid. If it was paid online, Razorpay holds the money. Admin may list an earlier payment of the same bag under Payments, Captured or Refunded. It isn't this order's, and the store gives it back by itself. Don't press Mark as paid, which writes the payment down as cash, so that a refund would send nobody anything. Don't cancel it yet either: no money would go back.
 
 1. Have Admin offer to look for the payment. This moves no money:
 
@@ -277,7 +277,7 @@ An order that was paid still shows an Outstanding amount under Summary, and Admi
 
 - **The order is cancelled.** Leave it as it is once its payment shows a refund under Payments. With none, one paid online may have had its payment recorded only after you cancelled it, and then no money went back. Look for the payment in Razorpay's dashboard, and refund it there if it isn't refunded yet. Then write to the shopper: the store takes no notice of that refund, so no email tells them, and Admin goes on showing none. Don't press Refund in Admin for it: that sends the money and then shows an error, and a second press can send more.
 
-- **The payment reads Captured**, and the order isn't cancelled. It was half recorded. The store finishes it by itself: a cash order's from 3 hours after the delivery until 3 days after it, and one paid online from about 15 minutes after the payment until 3 days after the order. After the 3 days, and for an order you made in Admin, run this as `deploy`, in the store's folder. It moves no money, asks Razorpay for nothing, and refuses an order with no payment that reads Captured:
+- **The payment reads Captured**, and the order isn't cancelled. It was half recorded. The store finishes it by itself: a cash order's from 3 hours after the delivery until 3 days after it, and one paid online from about 15 minutes after the payment until 3 days after the order. On a cash order, leave a payment by Razorpay beside the cash alone: it is an earlier one of the same bag, and the store gives it back by itself. After the 3 days, and for an order you made in Admin, run this as `deploy`, in the store's folder. It moves no money, asks Razorpay for nothing, and refuses an order with no payment that reads Captured:
 
   ```sh
   docker compose run --rm -T migrate npx --no-install medusa exec ./src/scripts/finish-capture.js <order_id> </dev/null

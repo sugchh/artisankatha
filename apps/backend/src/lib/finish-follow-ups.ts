@@ -27,6 +27,7 @@ import {
   notifyOrderShipped,
   notifyRefunds,
 } from "./order-notifications"
+import { PAID_FOR_ORDER_FIELDS } from "./order-view"
 import { notifyLateRefund } from "./payment-notifications"
 import { reportFailure } from "./report"
 import { readEmailRows } from "./send-email"
@@ -207,20 +208,17 @@ async function readOwed(container: MedusaContainer, at: Date) {
     fields: [
       "id",
       "status",
-      "created_at",
       "canceled_at",
-      "metadata",
       "no_notification",
       "customer.email",
       "customer.has_account",
       "transactions.reference",
+      ...PAID_FOR_ORDER_FIELDS,
       "payment_collections.payments.id",
       "payment_collections.payments.provider_id",
       "payment_collections.payments.captured_at",
       "payment_collections.payments.canceled_at",
       "payment_collections.payments.refunds.id",
-      "payment_collections.payments.refunds.status",
-      "payment_collections.payments.refunds.created_at",
       "fulfillments.id",
       "fulfillments.shipped_at",
       "fulfillments.delivered_at",

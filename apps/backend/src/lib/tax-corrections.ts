@@ -23,7 +23,7 @@ import type InvoicingModuleService from "../modules/invoicing/service"
 import { cancelInvoiceWorkflow } from "../workflows/invoicing/cancel-invoice"
 import { issueCreditNoteWorkflow } from "../workflows/invoicing/issue-credit-note"
 import { isLockHeld, workUnderLock, type LockedRun } from "./locks"
-import { payingPayments } from "./order-view"
+import { PAID_FOR_ORDER_FIELDS, payingPayments, type OrderOfPayment } from "./order-view"
 import { reportFollowUp } from "./report"
 import type { Run } from "./tries"
 
@@ -205,8 +205,9 @@ type Many<Row> = readonly (Row | null)[] | null | undefined
 const present = <Row>(rows: Many<Row>): Row[] =>
   (rows ?? []).filter((row): row is Row => row !== null && row !== undefined)
 
-/** A payment as the rule reads it: its captures, and its refunds with their standing. */
+/** A payment as the rule reads it: its data, its captures, and its refunds with their standing. */
 type PaymentFacts = Readonly<{
+  data?: unknown
   captures?: Many<Readonly<{ id: string }>>
   refunds?: Many<
     Readonly<{ id: string; amount: unknown; status: string; created_at: Date | string }>
@@ -214,13 +215,13 @@ type PaymentFacts = Readonly<{
 }>
 
 /** The order as the rule reads it. */
-type OrderRow = Readonly<{
-  id: string
-  created_at: Date | string
-  canceled_at?: Date | string | null
-  fulfillments?: Many<Readonly<{ shipped_at?: Date | string | null }>>
-  payment_collections?: Many<Readonly<{ payments?: Many<PaymentFacts> }>>
-}>
+type OrderRow = OrderOfPayment &
+  Readonly<{
+    id: string
+    canceled_at?: Date | string | null
+    fulfillments?: Many<Readonly<{ shipped_at?: Date | string | null }>>
+    payment_collections?: Many<Readonly<{ payments?: Many<PaymentFacts> }>>
+  }>
 
 /** A return as the rule reads it, with its items' quantities and reasons. */
 type ReturnRow = Readonly<{
@@ -254,14 +255,12 @@ export async function readOrderTaxes(
       entity: "order",
       fields: [
         "id",
-        "created_at",
         "canceled_at",
         "fulfillments.shipped_at",
+        ...PAID_FOR_ORDER_FIELDS,
         "payment_collections.payments.captures.id",
         "payment_collections.payments.refunds.id",
         "payment_collections.payments.refunds.amount",
-        "payment_collections.payments.refunds.status",
-        "payment_collections.payments.refunds.created_at",
       ],
       filters: { id: [...orderIds] },
     }),
@@ -300,7 +299,7 @@ function taxesOf(
   invoice: OrderInvoice | undefined,
   notes: readonly TaxDocumentRow[]
 ): OrderTaxes {
-  // A payment whose order was never made has a refund that asks for no note, and its capture paid for
+  // The refund of a payment that another attempt took asks for no note, and its capture paid for
   // nothing here: an order then placed in cash is unpaid, so its return gets a note of its own.
   const payments = payingPayments(order)
   return {

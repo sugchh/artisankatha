@@ -279,7 +279,7 @@ The store's own job, every five minutes, that does the follow-ups an order is st
 _Avoid_: Cron, email retry, sweeper
 
 **Half-made order**:
-An order the backend was making when it died: one with no payment recorded, or a leftover copy that its payment attempt doesn't name. The operator repairs it by hand (ADR 0164).
+An order the backend was making when it died: one with no payment of its own recorded, or a leftover copy that its payment attempt doesn't name. The operator repairs it by hand (ADR 0164).
 _Avoid_: Failed order, orphan order, unpaid order (nobody has paid that one yet)
 
 **Payment-confirming page**:

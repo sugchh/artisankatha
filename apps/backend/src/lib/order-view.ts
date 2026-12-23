@@ -69,14 +69,21 @@ export function addressFields<Prefix extends string>(prefix: Prefix) {
 }
 
 /**
- * What paymentMethodOf reads of an order, for Query. A read that asks for an order's way to pay spreads
- * these: without the refunds and their dates, a payment that never paid for the order reads as if it had.
+ * What paidForOrder reads of an order, for Query. Every read of an order's payments spreads these:
+ * with one of them missing, a payment that never paid for the order reads as if it had.
  */
-export const PAYMENT_METHOD_FIELDS = [
+export const PAID_FOR_ORDER_FIELDS = [
   "created_at",
-  "payment_collections.payments.provider_id",
+  "metadata",
+  "payment_collections.payments.data",
   "payment_collections.payments.refunds.status",
   "payment_collections.payments.refunds.created_at",
+] as const
+
+/** What paymentMethodOf reads of an order, for Query. */
+export const PAYMENT_METHOD_FIELDS = [
+  ...PAID_FOR_ORDER_FIELDS,
+  "payment_collections.payments.provider_id",
 ] as const
 
 const ORDER_FIELDS = [
@@ -84,7 +91,6 @@ const ORDER_FIELDS = [
   "display_id",
   "email",
   "status",
-  "metadata",
   "original_item_total",
   "shipping_total",
   "total",
@@ -435,9 +441,10 @@ type OrderRow = PaidOrder<PaymentRow & MethodPayment> &
     fulfillments?: readonly (FulfilmentRow | null)[] | null
   }>
 
-/** A payment as ORDER_FIELDS reads it: its provider, what it took, and each refund of it. */
+/** A payment as ORDER_FIELDS reads it: its provider, its data, what it took, and each refund of it. */
 type PaymentRow = Readonly<{
   provider_id?: string | null
+  data?: unknown
   amount: unknown
   refunds?:
     | readonly ({ amount: unknown; created_at: string | Date; status?: string | null } | null)[]
@@ -450,37 +457,42 @@ export type PaymentCollections<Payment> = Readonly<{
 }>
 
 type PaymentRows = PaymentCollections<PaymentRow> &
+  OrderOfPayment &
   Readonly<{
-    created_at?: Date | string | null
     /** Medusa's order total, which a refund lowers: read only for an order that no payment paid for. */
     total: unknown
   }>
 
 /** The order's payments, from every collection, the gaps Query leaves dropped. */
-export function paymentRows<Payment>(order: PaymentCollections<Payment>): Payment[] {
+function paymentRows<Payment>(order: PaymentCollections<Payment>): Payment[] {
   return (order.payment_collections ?? []).flatMap((collection) =>
     (collection?.payments ?? []).flatMap((payment) => (payment ? [payment] : []))
   )
 }
 
 /**
- * Whether a payment paid for its order, which was made at `madeAt`. One that was refunded before
- * then never did (ADR 0168). It is left from an earlier making of the same bag, which failed just
- * after the capture: Medusa cancels and refunds the payment and keeps it in the bag's payment
- * collection, which the order that the shopper pays for next takes over. That refund is none of the
- * order's. `canceled_at` wouldn't tell the two apart, since Medusa also cancels a payment of an order
- * that stands, whose refund is the order's own.
+ * Whether a payment paid for its order (ADR 0168). An order takes over the payment collection of its
+ * bag, and with it each payment of a making that failed just after the capture. Medusa cancels such a
+ * payment and asks Razorpay to refund it. When Razorpay refuses, the reconciler gives it back later,
+ * and nothing on the order says so.
  *
- * The two times can be compared: the backend writes both, by one clock, and Medusa makes that refund
- * before it frees the cart for another try, and never once the cart has an order. A crash that cuts
- * it short ends it, since nothing goes on with it after the restart. The refund then stays `pending`,
- * Razorpay may never have heard of it, and the same payment can still pay for the next order, so only
- * a refund that succeeded counts. With a date missing, the payment is the order's.
+ * So what became of the money doesn't tell whose payment it is: the payment attempt does. The order
+ * names the attempt that made it, and each payment the one that took it, and no order is made with
+ * the payment of another (before-an-order.ts). `canceled_at` wouldn't do. Medusa also cancels the
+ * payment of an order that stands, and it can cancel one just before the next try makes the order
+ * with it. A payment or an order that names no attempt, such as one that Admin marked as paid, says
+ * nothing here, and the payment is the order's.
+ *
+ * An attempt can also make its order with a payment that is refunded already, when the backend died
+ * between the refund and the attempt's end. That payment never paid for the order either. The two
+ * times can be compared: the backend writes both, by one clock. Only a refund that succeeded counts.
+ * One that a crash left `pending` may never have reached Razorpay. With a date missing, the payment is
+ * the order's.
  */
-export function paidForOrder(
-  { refunds }: RefundedPayment,
-  madeAt: Date | string | null | undefined
-): boolean {
+export function paidForOrder({ data, refunds }: OrderPayment, order: OrderOfPayment): boolean {
+  const [own, took] = [readOrderMeta(order.metadata)?.attempt_id, attemptOf(data)]
+  if (own && took && took !== own) return false
+  const madeAt = order.created_at
   if (!madeAt) return true
   return !(refunds ?? []).some(
     (refund) =>
@@ -490,27 +502,42 @@ export function paidForOrder(
   )
 }
 
-/** A payment's refunds, as `paidForOrder` reads them. */
-export type RefundedPayment = Readonly<{
+/** The attempt that took a payment, from its data: the start wrote it, and the provider keeps it. */
+function attemptOf(data: unknown): string | null {
+  const { attempt_id } = (data ?? {}) as Readonly<{ attempt_id?: unknown }>
+  return typeof attempt_id === "string" ? attempt_id : null
+}
+
+/** A payment, as `paidForOrder` reads it. */
+export type OrderPayment = Readonly<{
+  /** What its provider keeps of it, with the attempt that took it. */
+  data?: unknown
   refunds?:
     | readonly (Readonly<{ status?: string | null; created_at?: Date | string | null }> | null)[]
     | null
 }>
 
+/** An order, as `paidForOrder` reads it. */
+export type OrderOfPayment = Readonly<{
+  created_at?: Date | string | null
+  /** The attempt that made it, as the bag's metadata named it. */
+  metadata?: unknown
+}>
+
 /** The payments of an order that paid for it, as `paidForOrder` tells them. */
-export function payingPayments<Payment extends RefundedPayment>(
-  order: PaymentCollections<Payment> & Readonly<{ created_at?: Date | string | null }>
+export function payingPayments<Payment extends OrderPayment>(
+  order: PaymentCollections<Payment> & OrderOfPayment
 ): Payment[] {
-  return paymentRows(order).filter((payment) => paidForOrder(payment, order.created_at))
+  return paymentRows(order).filter((payment) => paidForOrder(payment, order))
 }
 
 /**
  * What the buyer was charged, and each refund since, of the payments that paid for the order alone
- * (paidForOrder): the money of another came and went before there was an order. The charge is the
- * payments' own amount, never Medusa's order total, which every refund lowers. A refund is what
- * Medusa recorded on a payment, through Razorpay or the operator's UPI transfer, with the IST day it
- * was started, the oldest first. An order that no payment paid for has no refund either, so its own
- * total is what it charged.
+ * (paidForOrder): the money of another goes back to the shopper. The charge is the payments' own
+ * amount, never Medusa's order total, which every refund lowers. A refund is what Medusa recorded on a
+ * payment, through Razorpay or the operator's UPI transfer, with the IST day it was started, the
+ * oldest first. An order that no payment paid for has no refund either, so its own total is what it
+ * charged.
  */
 export function paymentsOf(order: PaymentRows): Pick<OrderViewDTO, "refunds"> & { charged: Paise } {
   const payments = payingPayments(order)
@@ -629,17 +656,18 @@ const SYSTEM_PROVIDER = "pp_system_default"
  */
 export type MethodPayment = Readonly<{
   provider_id: string
+  data: unknown
   refunds: readonly (Readonly<{ status: string; created_at: Date | string }> | null)[]
 }>
 
-/** An order as the read of its way to pay needs it: when it was made, and its payments. */
+/** An order as the read of its way to pay needs it: what `paidForOrder` reads, and its payments. */
 export type PaidOrder<Payment extends MethodPayment> = PaymentCollections<Payment> &
-  Readonly<{ id: string; created_at: Date | string }>
+  Readonly<{ id: string; created_at: Date | string; metadata: unknown }>
 
 /**
  * How the order was paid, from the provider of the payment that paid for it. An order in cash can hold
- * a payment online too, which was refunded before the order was made. Read as prepaid, its parcel
- * would leave with nothing for the courier to collect. An order that nothing paid for is half made
+ * a payment online too, which another attempt took. Read as prepaid, its parcel would leave with
+ * nothing for the courier to collect. An order with no payment of its own is half made
  * (`CONTEXT.md`), and goes by the payments it has, so that its page still opens.
  */
 export function paymentMethodOf(order: PaidOrder<MethodPayment>): PaymentProvider {

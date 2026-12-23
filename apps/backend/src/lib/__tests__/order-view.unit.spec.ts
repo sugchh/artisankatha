@@ -97,27 +97,52 @@ describe("paidForOrder", () => {
   })
 
   it("is no for a payment with a refund made before the order was, whatever came after", () => {
-    expect(paidForOrder({ refunds: [refund(before)] }, madeAt)).toBe(false)
-    expect(paidForOrder({ refunds: [refund(before)] }, new Date(madeAt))).toBe(false)
-    expect(paidForOrder({ refunds: [null, refund(after), refund(before)] }, madeAt)).toBe(false)
+    expect(paidForOrder({ refunds: [refund(before)] }, { created_at: madeAt })).toBe(false)
+    expect(paidForOrder({ refunds: [refund(before)] }, { created_at: new Date(madeAt) })).toBe(
+      false
+    )
+    expect(
+      paidForOrder({ refunds: [null, refund(after), refund(before)] }, { created_at: madeAt })
+    ).toBe(false)
   })
 
   it("is yes for one refunded at the order's own time or later, or not at all", () => {
     for (const at of [madeAt, new Date(madeAt), after]) {
-      expect(paidForOrder({ refunds: [refund(at)] }, madeAt)).toBe(true)
+      expect(paidForOrder({ refunds: [refund(at)] }, { created_at: madeAt })).toBe(true)
     }
     for (const refunds of [[], [null], null, undefined]) {
-      expect(paidForOrder({ refunds }, madeAt)).toBe(true)
+      expect(paidForOrder({ refunds }, { created_at: madeAt })).toBe(true)
     }
   })
 
   it("is yes when a date is missing, or the refund never succeeded", () => {
-    expect(paidForOrder({ refunds: [refund(null)] }, madeAt)).toBe(true)
+    expect(paidForOrder({ refunds: [refund(null)] }, { created_at: madeAt })).toBe(true)
     for (const unknown of [null, undefined]) {
-      expect(paidForOrder({ refunds: [refund(before)] }, unknown)).toBe(true)
+      expect(paidForOrder({ refunds: [refund(before)] }, { created_at: unknown })).toBe(true)
     }
     // A crash left it pending, and Razorpay may never have heard of it.
-    expect(paidForOrder({ refunds: [refund(before, "pending")] }, madeAt)).toBe(true)
+    expect(paidForOrder({ refunds: [refund(before, "pending")] }, { created_at: madeAt })).toBe(
+      true
+    )
+  })
+
+  // What became of its money says nothing: Razorpay refused the refund, and gives the payment back later.
+  it("is no for a payment that another attempt than the order's own took, though nothing was refunded", () => {
+    const order = { created_at: madeAt, metadata: { v: 1, attempt_id: "pa_2", promise: null } }
+    const tookBy = (attempt_id: string) => ({ data: { attempt_id }, refunds: [] })
+    expect(paidForOrder(tookBy("pa_1"), order)).toBe(false)
+    expect(paidForOrder(tookBy("pa_2"), order)).toBe(true)
+  })
+
+  it("is yes when the payment or the order names no attempt, such as one that Admin marked as paid", () => {
+    const own = { v: 1, attempt_id: "pa_2", promise: null }
+    for (const data of [{}, null, undefined, "pa_1", { attempt_id: 1 }]) {
+      expect(paidForOrder({ data }, { created_at: madeAt, metadata: own })).toBe(true)
+    }
+    for (const metadata of [{}, null, undefined, { attempt_id: "pa_2" }]) {
+      const order = { created_at: madeAt, metadata }
+      expect(paidForOrder({ data: { attempt_id: "pa_1" } }, order)).toBe(true)
+    }
   })
 })
 
@@ -128,7 +153,8 @@ describe("paymentMethodOf", () => {
     id: "order_01",
     created_at: "2026-12-22T06:00:00.000Z",
     total: 849,
-    payment_collections: [{ payments: [{ provider_id, amount: 849, refunds: [] }] }],
+    metadata: null,
+    payment_collections: [{ payments: [{ provider_id, data: {}, amount: 849, refunds: [] }] }],
   })
 
   it("names the way to pay by the store's two providers, and Medusa's system provider as cash", () => {
@@ -149,13 +175,15 @@ describe("paymentMethodOf", () => {
     const [before, after] = ["2026-12-22T05:59:59.000Z", "2026-12-22T06:30:00.000Z"]
     const online = (refundedAt?: string): MethodPayment => ({
       provider_id: "pp_razorpay_razorpay",
+      data: {},
       refunds: refundedAt ? [{ status: "succeeded", created_at: refundedAt }] : [],
     })
-    const cash: MethodPayment = { provider_id: "pp_cod_cod", refunds: [] }
+    const cash: MethodPayment = { provider_id: "pp_cod_cod", data: {}, refunds: [] }
     const paidBy = (...payments: MethodPayment[]) =>
       paymentMethodOf({
         id: "order_01",
         created_at: "2026-12-22T06:00:00.000Z",
+        metadata: null,
         payment_collections: [{ payments }],
       })
 

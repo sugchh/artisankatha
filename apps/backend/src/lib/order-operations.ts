@@ -56,25 +56,22 @@ const ORDER_FIELDS = [
   "status",
   "canceled_at",
   "total",
-  "metadata",
   "items.quantity",
   "items.variant.weight",
   "items.variant.length",
   "items.variant.width",
   "items.variant.height",
   ...PAYMENT_METHOD_FIELDS,
-  "payment_collections.payments.data",
   ...PARCEL_FULFILMENT_FIELDS,
 ] as const
 
 /** The order as ORDER_FIELDS reads it: Query answers it untyped, so the read names what it reads. */
-type OrderRow = PaidOrder<MethodPayment & Readonly<{ data?: unknown }>> &
+type OrderRow = PaidOrder<MethodPayment> &
   Readonly<{
     display_id: unknown
     status: string
     canceled_at?: string | Date | null
     total: unknown
-    metadata?: Record<string, unknown> | null
     items?: readonly ({ quantity: unknown; variant?: VariantMeasures | null } | null)[] | null
     fulfillments?: readonly (FulfilmentRow | null)[] | null
   }>

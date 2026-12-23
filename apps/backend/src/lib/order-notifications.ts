@@ -8,7 +8,7 @@ import { PhotographUrl, type OrderEmailData } from "../modules/email/templates/o
 import { now } from "./clock"
 import { emailKey } from "./email-keys"
 import { orderEmailToken } from "./order-link"
-import { paidForOrder, readOrderRecord, type OrderRecord } from "./order-view"
+import { paidForOrder, readOrderRecord, type OrderOfPayment, type OrderRecord } from "./order-view"
 import { composeEmail, sendTransactionalEmail, type TransactionalEmail } from "./send-email"
 import type { Run } from "./tries"
 
@@ -231,8 +231,9 @@ export async function notifyOrderCancelled(
   if (email) await sendTransactionalEmail(container, email, run)
 }
 
-/** A payment as the refund email reads it: its refunds, and the order it was paid for. */
+/** A payment as the refund email reads it: its data, its refunds, and the order it was paid for. */
 type RefundedPayment = Readonly<{
+  data?: unknown
   refunds?: readonly (Readonly<{
     id: string
     amount: unknown
@@ -241,7 +242,7 @@ type RefundedPayment = Readonly<{
     created_at?: Date | string
   }> | null)[]
   payment_collection?: Readonly<{
-    order?: Readonly<{ id: string; created_at?: Date | string }> | null
+    order?: (Readonly<{ id: string }> & OrderOfPayment) | null
   }> | null
 }>
 
@@ -270,6 +271,7 @@ export async function notifyRefunds(
       const { data: payments } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
         entity: "payment",
         fields: [
+          "data",
           "refunds.id",
           "refunds.amount",
           "refunds.note",
@@ -277,14 +279,16 @@ export async function notifyRefunds(
           "refunds.created_at",
           "payment_collection.order.id",
           "payment_collection.order.created_at",
+          "payment_collection.order.metadata",
         ],
         filters: { id: paymentId },
       })
       const payment = payments[0] as RefundedPayment | undefined
-      const orderId = payment?.payment_collection?.order?.id
+      const paid = payment?.payment_collection?.order
+      const orderId = paid?.id
       if (orderId) foundOrder(orderId)
       const order = orderId ? await readOrderRecord(container, orderId) : null
-      if (!payment || !order) {
+      if (!payment || !paid || !order) {
         logger.warn(`refund email skipped: no order for the payment payment_id=${paymentId}`)
         return []
       }
@@ -296,7 +300,7 @@ export async function notifyRefunds(
         return []
       }
       // The refund of a payment whose order was never made is none of this one's.
-      if (!paidForOrder(payment, payment.payment_collection?.order?.created_at)) return []
+      if (!paidForOrder(payment, paid)) return []
       const { account, view } = order
       return (payment.refunds ?? []).flatMap((refund) => {
         if (refund?.status !== RefundStatus.SUCCEEDED) return []

@@ -5,7 +5,7 @@ import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
 import { onlineNotRecorded, recordsCapture, type CashOrder, type CashPayment } from "./cash-owed"
 import { underCaptureLock } from "./cod-capture"
 import type { LockedRun } from "./locks"
-import { paidForOrder, paymentRows } from "./order-view"
+import { PAID_FOR_ORDER_FIELDS, payingPayments } from "./order-view"
 import { reportFollowUp } from "./report"
 
 // A payment that reads captured on an order that doesn't record it (ADR 0168). Medusa writes the
@@ -22,9 +22,7 @@ import { reportFollowUp } from "./report"
  */
 export function runFinishCapture(container: MedusaContainer, orderId: string): Promise<string[]> {
   return recordCaptured(container, orderId, undefined, (order) => {
-    const captured = paymentRows(order).filter(
-      (payment) => payment.captured_at && paidForOrder(payment, order.created_at)
-    )
+    const captured = payingPayments(order).filter((payment) => payment.captured_at)
     if (captured.length === 0) {
       throw new MedusaError(
         MedusaError.Types.NOT_ALLOWED,
@@ -64,9 +62,8 @@ export async function recordOnlinePayment(
 
 /**
  * Records on an order, under its lock, those of its payments that `missing` names. Their ids. One
- * that can't be recorded never holds back the next, as when Medusa cancelled the first payment, its
- * refund failed, and the shopper paid again: the rest are recorded, and then the first failure is
- * thrown.
+ * that can't be recorded never holds back the next: the rest are recorded, and then the first failure
+ * is thrown.
  */
 function recordCaptured(
   container: MedusaContainer,
@@ -96,12 +93,10 @@ async function readOrder(
     fields: [
       "id",
       "status",
-      "created_at",
+      ...PAID_FOR_ORDER_FIELDS,
       "payment_collections.payments.id",
       "payment_collections.payments.provider_id",
       "payment_collections.payments.captured_at",
-      "payment_collections.payments.refunds.status",
-      "payment_collections.payments.refunds.created_at",
       "transactions.reference",
     ],
     filters: { id: orderId, is_draft_order: false },

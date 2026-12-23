@@ -4,6 +4,7 @@ import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
 
 import { cashNotRecorded, type CashOrder, type CashPayment } from "./cash-owed"
 import { workUnderLock, type LockedRun } from "./locks"
+import { PAID_FOR_ORDER_FIELDS } from "./order-view"
 import { reportFollowUp } from "./report"
 
 /** The order a fulfilment belongs to, with its payments and transactions, as Query reads the link. */
@@ -75,6 +76,7 @@ async function readFulfilmentLink(
     fields: [
       "order_id",
       "order.status",
+      ...PAID_FOR_ORDER_FIELDS.map((field) => `order.${field}` as const),
       "order.payment_collections.payments.id",
       "order.payment_collections.payments.provider_id",
       "order.payment_collections.payments.captured_at",

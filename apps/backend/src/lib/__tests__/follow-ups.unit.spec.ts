@@ -1,7 +1,7 @@
 import { rateBpFromPercent, type Paise } from "@artisankatha/shared"
 
 import type { OrderTaxes } from "../../modules/invoicing/corrections"
-import { onlineNotRecorded } from "../cash-owed"
+import { cashNotRecorded, onlineNotRecorded } from "../cash-owed"
 import {
   followUpsOwed,
   type FollowUpAttempt,
@@ -362,6 +362,15 @@ describe("the cash of a delivered order", () => {
     expect(owes(3 * DAY + 1, { payment })).toEqual([])
     const transactions = [{ reference: "capture" }]
     expect(owes(DAY, { payment, order: { transactions } })).toEqual([])
+  })
+
+  it("is never a payment that another attempt took, whose order was never made", () => {
+    // Its making failed after the payment was written, and the shopper changed the bag and ordered.
+    const first = cash({ data: { attempt_id: "pa_0" } })
+    expect(owes(DAY, { payment: first })).toEqual([])
+    const own = cash({ id: "pay_2", data: { attempt_id: "pa_1" } })
+    const order = placed(2 * DAY, { payment_collections: [{ payments: [first, own] }] })
+    expect(cashNotRecorded(order)).toEqual([own])
   })
 
   it("is none for a payment online, a parcel that went back to the warehouse, or a cancelled order", () => {
