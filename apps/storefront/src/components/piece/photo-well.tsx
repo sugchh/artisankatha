@@ -19,7 +19,7 @@ export function PhotoWell({
   /** How wide the well is in each layout, for the browser to pick a file. */
   sizes: string
   fetch: PhotoFetch
-  /** How the photograph fills the well: cropped, or, in the plate's trio, whole from 768 to 1,023 px. */
+  /** How the photograph fills the well: cropped, or, in About's trio, whole from 768 to 1,023 px. */
   look?: "fill" | "trio"
   /** The well's shape and corner: "aspect-landscape rounded-lg". */
   className: string

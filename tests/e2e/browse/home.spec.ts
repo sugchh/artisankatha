@@ -55,8 +55,8 @@ test("the home shows Shop by type, the plate, Just in, the craft tiles and How t
   // The plate (05 §7.43): the home's one aside above the headline, the
   // page's one h1, the lead without the craft the headline names, and "See
   // the new batch" alone, since the seed's Kantha batch is every Kantha
-  // piece (ADR-244); the batch's three photographs, each with its alt text,
-  // the lead beside the stacked pair at 1280 px and on a phone (ADR-261).
+  // piece (ADR-244); four of the batch's photographs, and three on a phone,
+  // each with its alt text, joined by the maker's thread (ADR 0169).
   await expectPageHeading(main, /^Kantha, unpacked on \d{1,2}\s\p{L}+$/u)
   // The type rail's 56 and 64 px tiles sit in wider items, and its first
   // tile still starts on the column line the headline starts on (ADR-243).
@@ -69,14 +69,8 @@ test("the home shows Shop by type, the plate, Just in, the craft tiles and How t
     plate.getByText(/^\d+ pieces, from a craft of Birbhum, West Bengal\.$/)
   ).toBeVisible()
   const photos = plate.getByRole("img").filter({ visible: true })
-  await expect(photos).toHaveCount(3)
+  await expect(photos).toHaveCount(isMobile ? 3 : 4)
   for (const photo of await photos.all()) await expect(photo).toHaveAttribute("alt", /\S/)
-  const [lead, first, second] = await Promise.all(
-    (await photos.all()).map((photo) => photo.boundingBox())
-  )
-  expect(lead!.x + lead!.width).toBeLessThan(first!.x)
-  expect(Math.abs(first!.x - second!.x)).toBeLessThan(1)
-  expect(second!.y).toBeGreaterThan(first!.y + first!.height)
   const newBatch = plate.getByRole("link", { name: "See the new batch" })
   await expect(newBatch).toHaveAttribute("href", "/shop?batch=arrived-kantha")
   await expect(plate.getByRole("link")).toHaveCount(1)
@@ -186,73 +180,75 @@ for (const [width, shown, perRow] of [
   })
 }
 
-// From 640 to 767 px the plate's words stand beside its photographs, each
-// centred on the other, and "See the new batch" fits its words; below 640 px
-// the photographs follow the words and the button takes the column (ADR-305).
-for (const [width, beside] of [
-  [639, false],
-  [640, true],
-  [767, true],
+// The maker's thread joins the plate's photographs at the edges of every way they stand (ADR 0169):
+// three on a phone, four in a waving row from 640 px, and four beside the words from 1,024 px. Each
+// is 4:5, none meets another or the words, and the thread keeps inside the screen and off the words.
+for (const [width, shown, beside] of [
+  [320, 3, false],
+  [639, 3, false],
+  [640, 4, false],
+  [1023, 4, false],
+  [1024, 4, true],
+  [1440, 4, true],
 ] as const) {
-  test(`the plate's words ${beside ? "stand beside" : "come before"} its photographs at ${width} px`, async ({
+  test(`the maker's thread joins ${shown} photographs at 4:5 ${beside ? "beside" : "under"} the plate's words at ${width} px`, async ({
     page,
     isMobile,
   }) => {
-    test.skip(isMobile, "the band's edges are a desktop check")
+    test.skip(isMobile, "the widths are a desktop check")
     await page.setViewportSize({ width, height: 900 })
     await page.goto("/")
     const plate = page.getByRole("main").getByRole("region", { name: /^Kantha, unpacked on / })
     const photos = plate.getByRole("img").filter({ visible: true })
-    await expect(photos).toHaveCount(3)
-    const box = async (locator: Locator) => (await locator.boundingBox())!
-    const words = await box(plate.getByRole("heading", { level: 1 }).locator(".."))
-    const button = await box(plate.getByRole("link", { name: "See the new batch" }))
-    // The lead stands the trio's full height, so its middle is the trio's.
-    const lead = await box(photos.first())
-    if (beside) {
-      expect(words.x + words.width).toBeLessThan(lead.x)
-      expect(Math.abs(words.y + words.height / 2 - (lead.y + lead.height / 2))).toBeLessThan(1)
-      expect(button.width).toBeLessThan(words.width)
-    } else {
-      expect(lead.y).toBeGreaterThan(button.y + button.height)
-      expect(Math.abs(button.width - words.width)).toBeLessThan(1)
-    }
-    await expectNoOverflow(page)
-  })
-}
+    await expect(photos).toHaveCount(shown)
+    const boxOf = async (locator: Locator) => (await locator.boundingBox())!
+    const boxes = await Promise.all((await photos.all()).map(boxOf))
+    const heading = plate.getByRole("heading", { level: 1 })
+    const button = await boxOf(plate.getByRole("link", { name: "See the new batch" }))
+    const words = [await boxOf(heading), button]
+    type Box = (typeof boxes)[number]
+    const meet = (one: Box, other: Box) =>
+      one.x < other.x + other.width &&
+      other.x < one.x + one.width &&
+      one.y < other.y + other.height &&
+      other.y < one.y + one.height
 
-// From 768 to 1023 px the batch's three photographs stand in one row, each
-// 3:4 and each photograph whole in its well, uncropped (ADR-262).
-for (const width of [768, 1023]) {
-  test(`the plate's three photographs stand whole in one row at ${width} px`, async ({
-    page,
-    isMobile,
-  }) => {
-    test.skip(isMobile, "the tablet row is a desktop check")
-    await page.setViewportSize({ width, height: 900 })
-    await page.goto("/")
-    const plate = page.getByRole("main").getByRole("region", { name: /^Kantha, unpacked on / })
-    const photos = plate.getByRole("img").filter({ visible: true })
-    await expect(photos).toHaveCount(3)
-    const wells = await Promise.all(
-      (await photos.all()).map((photo) =>
-        photo.evaluate((image) => {
-          const well = image.parentElement!.getBoundingClientRect()
-          return {
-            y: well.y,
-            width: well.width,
-            height: well.height,
-            fit: getComputedStyle(image).objectFit,
-          }
-        })
-      )
-    )
-    for (const well of wells) {
-      expect(Math.abs(well.y - wells[0]!.y)).toBeLessThan(1)
-      expect(Math.abs(well.width - wells[0]!.width)).toBeLessThan(1)
-      expect(Math.abs(well.height / well.width - 4 / 3)).toBeLessThan(0.01)
-      expect(well.fit).toBe("contain")
+    for (const [index, box] of boxes.entries()) {
+      expect(Math.abs(box.width / box.height - 4 / 5)).toBeLessThan(0.01)
+      for (const other of [...boxes.slice(index + 1), ...words])
+        expect(meet(box, other)).toBe(false)
+      if (beside) expect(box.x).toBeGreaterThan(button.x + button.width)
+      else expect(box.y).toBeGreaterThan(button.y + button.height)
     }
+    // The button takes the column on a phone, and its words' width from 640 px.
+    const column = await boxOf(heading.locator(".."))
+    if (width < 640) expect(Math.abs(button.width - column.width)).toBeLessThan(1)
+    else expect(button.width).toBeLessThan(column.width - 1)
+
+    // One thread is drawn, and every point of it is on the screen and clear of the words.
+    const thread = plate.locator("svg").filter({ visible: true })
+    await expect(thread).toHaveCount(1)
+    const points = await thread
+      .locator("path")
+      .first()
+      .evaluate((element) => {
+        const path = element as SVGPathElement
+        const toScreen = path.getScreenCTM()!
+        return Array.from({ length: 101 }, (_, step) => {
+          const { x, y } = path
+            .getPointAtLength((path.getTotalLength() * step) / 100)
+            .matrixTransform(toScreen)
+          return { x, y, width: 0, height: 0 }
+        })
+      })
+    for (const point of points) {
+      expect(point.x).toBeGreaterThan(0)
+      expect(point.x).toBeLessThan(width)
+      for (const word of words) expect(meet(point, word)).toBe(false)
+    }
+    // On a laptop the whole of it ends on the first screen.
+    if (width === 1440)
+      expect(Math.max(...[...boxes, ...points].map((box) => box.y + box.height))).toBeLessThan(900)
     await expectNoOverflow(page)
   })
 }
@@ -358,8 +354,8 @@ test("the home's craft tiles name each craft, its place and its count, and no ph
       })
     )
   const shown = photographs.filter(({ type }) => type === null).map((image) => image.photograph)
-  // Three on the plate, four in Just in and five tiles.
-  expect(shown).toHaveLength(12)
+  // Four on the plate and three on a phone's (ADR 0169), four in Just in and five tiles.
+  expect(shown).toHaveLength(isMobile ? 12 : 13)
   expect(new Set(shown).size).toBe(shown.length)
   // Every spectacle case is in a section by the time Shop by type chooses, so its tile shows one
   // again. Every other type has a piece of its own to show.

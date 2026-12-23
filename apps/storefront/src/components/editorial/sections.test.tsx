@@ -53,17 +53,18 @@ const SIX = [1, 2, 3, 4, 5, 6].map(piece)
 
 const STORE: HomePlate = { kind: "store" }
 
-/** The plate of a Kantha batch whose three photographs are the second, fourth and ninth pieces'. */
+/** The plate of a Kantha batch whose photographs are the second, fourth, ninth and tenth pieces'. */
 const BATCH: HomePlate = {
   kind: "batch",
   batch: "arrived-kantha",
   heading: "Kantha, unpacked on 11\u00a0December",
   lead: "35 pieces, from a craft of Birbhum, West Bengal.",
-  photos: [2, 4, 9].map((n) => ({
+  photos: [2, 4, 9, 10].map((n) => ({
     url: `http://localhost:9000/static/piece-${n}.webp`,
     alt: `Piece ${n} from the front`,
   })),
   craft: null,
+  line: "kantha",
 }
 
 /** Just in as the server draws it, by default as the first section with a photograph. */
@@ -88,7 +89,7 @@ describe("the plate", () => {
     expect(html).not.toContain("hi-Latn")
   })
 
-  it("heads it with the newest batch: the aside, the batch's words, See the new batch and its three photographs", () => {
+  it("heads it with the newest batch: the aside, the batch's words, See the new batch and its four photographs", () => {
     const html = renderToStaticMarkup(<Plate plate={BATCH} />)
 
     expect(html).toMatch(/<p lang="hi-Latn"[^>]*>Ek dum fresh!<\/p>/)
@@ -100,13 +101,14 @@ describe("the plate", () => {
     ])
     expect(html).toContain(">See the new batch</a>")
     const images = tags(html, "img")
-    expect(images).toHaveLength(3)
+    expect(images).toHaveLength(4)
     expect(images[0]).toContain('alt="Piece 2 from the front"')
-    // The lead is the home's largest paint: fetched first. The pair loads at once, as it is seen.
+    // The first is the home's largest paint: fetched first. The next two load at once, as they are
+    // seen, and the fourth waits, since a phone hides it and never fetches it.
     expect(images[0]).toMatch(/loading="eager" fetchPriority="high"/)
-    for (const image of images.slice(1)) expect(image).toMatch(/loading="eager"(?!.*fetchPriority)/)
-    // Each photograph whole in its well from 768 to 1,023 px, and cropped to its box elsewhere.
-    for (const image of images) expect(image).toMatch(/object-cover md:max-lg:object-contain/)
+    for (const image of images.slice(1, 3))
+      expect(image).toMatch(/loading="eager"(?!.*fetchPriority)/)
+    expect(images[3]).toMatch(/loading="lazy"(?!.*fetchPriority)/)
   })
 })
 

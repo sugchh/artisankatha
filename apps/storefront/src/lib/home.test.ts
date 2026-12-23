@@ -46,10 +46,11 @@ describe("selectPlate", () => {
       batch: "arrived-kantha",
       heading: "Kantha, unpacked on 4\u{a0}October",
       lead: "35 pieces, from a craft of Birbhum, West Bengal.",
-      photos: [photo("saree"), photo("diary"), photo("bedspread")],
+      photos: [photo("saree"), photo("diary"), photo("bedspread"), photo("case")],
       craft: null,
+      line: "kantha",
     })
-    expect(PLATE_PHOTOS).toBe(3)
+    expect(PLATE_PHOTOS).toBe(4)
   })
 
   it("adds the way into the craft only when the craft holds pieces beyond the batch", () => {
@@ -95,8 +96,19 @@ describe("selectPlate", () => {
       cards: [card({ handle: "case", image: photo("spectacle-case") }), ...kanthaPieces],
     })
     expect(selectPlate(store, typed, crafts)).toMatchObject({
-      photos: [photo("saree"), photo("spectacle-case"), photo("diary")],
+      photos: [photo("saree"), photo("spectacle-case"), photo("diary"), photo("bedspread")],
     })
+  })
+
+  it("draws the batch's own craft's line, and none of a craft's for a batch of two or a craft without a page", () => {
+    const of = (...handles: string[]) =>
+      catalogue({
+        ...answer,
+        facets: { ...answer.facets, craft: handles.map((handle) => craftValue(handle, 3)) },
+      })
+    expect(selectPlate(store, of("dokra"), crafts)).toMatchObject({ line: "dokra" })
+    expect(selectPlate(store, of("kantha", "dokra"), crafts)).toMatchObject({ line: null })
+    expect(selectPlate(store, of("no-such-craft"), crafts)).toMatchObject({ line: null })
   })
 
   it("offers no craft link for a craft that has no page, and names no place for it", () => {
@@ -117,8 +129,11 @@ describe("selectPlate", () => {
         ],
       })
     expect(selectPlate(store, bare("b"), crafts)).toMatchObject({ photos: [photo("b")] })
-    // The trio has no shape for two (ADR 0116).
+    // The thread has no way round two (ADR 0169). It joins three, a phone's own number.
     expect(selectPlate(store, bare("b", "c"), crafts)).toMatchObject({ photos: [photo("b")] })
+    expect(selectPlate(store, bare("b", "c", "d"), crafts)).toMatchObject({
+      photos: [photo("b"), photo("c"), photo("d")],
+    })
   })
 
   it("counts the batch's pieces that can still be bought, not its sold ones", () => {
@@ -181,7 +196,9 @@ describe("chooseHomePhotos", () => {
   const plate = [photo("saree-0"), photo("case-0"), photo("diary-0")]
 
   it("shows each photograph once in the order of importance: the plate's, Just in's, the craft tiles' and the type rail's", () => {
-    expect(selectPlate(stall, kanthaBatch, [kantha(19)])).toMatchObject({ photos: plate })
+    expect(selectPlate(stall, kanthaBatch, [kantha(19)])).toMatchObject({
+      photos: [...plate, photo("case-1")],
+    })
     const chosen = chooseHomePhotos({ plate, cards: stall.cards, crafts, types })
     // Just in passes over the plate's spectacle case to the next six.
     expect(chosen.justIn.map((piece) => piece.handle)).toEqual(cases.slice(1, 7))
@@ -206,10 +223,19 @@ describe("chooseHomePhotos", () => {
     )
   })
 
-  it("is given enough photographs for a craft tile to pass over the plate's and Just in's", () => {
-    // The contract carries a value's photographs to this bound, which is what lets Kantha's tile
-    // above find its eighth spectacle case.
-    expect(CATALOG_FACET_PHOTOS).toBe(PLATE_PHOTOS + JUST_IN_PIECES + 1)
+  it("lets a craft tile pass over the plate's and Just in's when they show all the photographs its value carries", () => {
+    // A value carries ten, and the two sections before the tiles can show ten of one craft's. The
+    // stall's first page then holds the craft's next piece (ADR 0169).
+    expect(CATALOG_FACET_PHOTOS).toBe(PLATE_PHOTOS + JUST_IN_PIECES)
+    const cards = named("saree", 12).map(pieceCard)
+    const chosen = chooseHomePhotos({
+      plate: named("saree", 4).map(photo),
+      cards,
+      crafts: [candidates("kantha", named("saree", 12))],
+      types: [],
+    })
+    expect(chosen.justIn.map((piece) => piece.handle)).toEqual(named("saree", 10).slice(4))
+    expect(chosen.crafts.get("kantha")).toEqual(photo("saree-10"))
   })
 
   it("fills Just in with pieces the plate shows rather than show fewer, after every other", () => {
