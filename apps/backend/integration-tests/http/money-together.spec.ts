@@ -1,6 +1,6 @@
 import { summaryRows } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { shiprocketClient } from "../../src/modules/shiprocket/client"
@@ -290,32 +290,66 @@ medusaIntegrationTestRunner({
         )
       })
 
-      it("is never written on by an edit that another tab opens while the courier is being booked: it opens once the parcel is", async () => {
-        const orderId = await desk.placedPrepaid()
-        const courier = shiprocketClient()
-        const label = courier.generateLabel.bind(courier)
-        const ends: string[] = []
-        const opened: Promise<{ status: number }>[] = []
-        const meanwhile = jest
-          .spyOn(courier, "generateLabel")
-          .mockImplementationOnce(async (id) => {
-            const edit = api.post(
+      describe("is never written on by an edit that another tab opens", () => {
+        /** Edit order opened in another tab as something is under way, which it must wait for. */
+        const openedMeanwhile = async (orderId: string, begin: () => Promise<unknown>) => {
+          const ends: string[] = []
+          const edit = api
+            .post(
               "/admin/order-edits",
               { order_id: orderId },
               { headers: admin, validateStatus: () => true }
             )
-            opened.push(edit.finally(() => ends.push("edit")))
-            await new Promise((resolve) => setTimeout(resolve, 1_500))
-            return label(id)
-          })
-        const { reference } = await desk.shipped(orderId)
-        ends.push("parcel")
-        meanwhile.mockRestore()
-        const [answer] = await Promise.all(opened)
-        expect(answer!.status).toBe(200)
-        expect(ends).toEqual(["parcel", "edit"])
-        expect(await desk.parcelsOf(orderId)).toEqual([`${reference} Prepaid 1598 NEW`])
-        await api.delete(`/admin/order-edits/${orderId}`, { headers: admin })
+            .finally(() => ends.push("edit"))
+          await new Promise((resolve) => setTimeout(resolve, 1_500))
+          return {
+            answer: await begin(),
+            /** What came first of the two, once the edit has opened. */
+            async order(first: string) {
+              ends.push(first)
+              expect((await edit).status).toBe(200)
+              await api.delete(`/admin/order-edits/${orderId}`, { headers: admin })
+              return ends
+            },
+          }
+        }
+        type Opened = Awaited<ReturnType<typeof openedMeanwhile>>
+
+        it("while the courier is being booked: it opens once the parcel is", async () => {
+          const orderId = await desk.placedPrepaid()
+          const courier = shiprocketClient()
+          const label = courier.generateLabel.bind(courier)
+          let edit: Opened | undefined
+          const meanwhile = jest
+            .spyOn(courier, "generateLabel")
+            .mockImplementationOnce(async (id) => {
+              edit = await openedMeanwhile(orderId, () => label(id))
+              return edit.answer as Awaited<ReturnType<typeof label>>
+            })
+          const { reference } = await desk.shipped(orderId)
+          meanwhile.mockRestore()
+          expect(await edit!.order("parcel")).toEqual(["parcel", "edit"])
+          expect(await desk.parcelsOf(orderId)).toEqual([`${reference} Prepaid 1598 NEW`])
+        })
+
+        it("while the courier's scan is being written: it opens once that is, and the scan needs no second try", async () => {
+          const orderId = await desk.placedCod()
+          const { awb } = await desk.shipped(orderId)
+          const orders = container.resolve(Modules.ORDER)
+          const register = orders.registerShipment.bind(orders)
+          let edit: Opened | undefined
+          const meanwhile = jest
+            .spyOn(orders, "registerShipment")
+            .mockImplementationOnce(async (...asked) => {
+              edit = await openedMeanwhile(orderId, () => register(...asked))
+            })
+          await desk.scanned(awb, "PICKED UP")
+          meanwhile.mockRestore()
+          const [row] = await desk.shipmentsOf(orderId)
+          expect(row).toMatchObject({ scans_waiting: null, last_status_label: "PICKED UP" })
+          expect(await edit!.order("scan")).toEqual(["scan", "edit"])
+          expect((await desk.pageOf(orderId)).stage).toBe("shipped")
+        })
       })
     })
   },
