@@ -1,4 +1,5 @@
 import {
+  AboutV1,
   ChangeListingValueBody,
   NewValueV1,
   OrderDocumentQuery,
@@ -32,9 +33,10 @@ async function validateFacts(req: MedusaRequest, res: MedusaResponse, next: Medu
 // outside it answers 400 (ADR 0111). The listing values' routes keep the same two rules, and so
 // does the ordering switch, whose body takes no free text to hold a NUL. Order operations' two
 // routes refuse a NUL in their addresses too, a press of Create shipment has its body checked
-// (ADR 0141), and a document's download has its query checked (ADR 0144). Medusa's own upload
-// route, after Medusa has read its files, checks each photograph and keeps only a copy with nothing
-// hidden in it (ADR 0115).
+// (ADR 0141), and a document's download has its query checked (ADR 0144). A save of About has its
+// body checked against its schema, which refuses a NUL itself and names the place that holds it
+// (ADR 0175). Medusa's own upload route, after Medusa has read its files, checks each photograph and
+// keeps only a copy with nothing hidden in it (ADR 0115).
 export const adminMiddlewares: MiddlewareRoute[] = [
   { matcher: "/admin/products/:id/details", middlewares: [refuseNul] },
   {
@@ -57,6 +59,11 @@ export const adminMiddlewares: MiddlewareRoute[] = [
     matcher: "/admin/ordering",
     method: ["POST"],
     middlewares: [validateAndTransformBody(OrderingBody)],
+  },
+  {
+    matcher: "/admin/pages/about",
+    method: ["POST"],
+    middlewares: [validateAndTransformBody(AboutV1)],
   },
   { matcher: "/admin/orders/:id/shipments", middlewares: [refuseNul] },
   { matcher: "/admin/orders/:id/documents", middlewares: [refuseNul] },
