@@ -1,6 +1,7 @@
 import { BUSINESS, type AddressLike, type Paise, type RateBp } from "@artisankatha/shared"
 
 import type { InvoiceLine, TaxedLine } from "../../invoicing/snapshot"
+import type { PrintableInvoice } from "../../invoicing/document"
 import type { FoundOrder } from "../../shiprocket/client"
 import {
   addressKey,
@@ -10,6 +11,7 @@ import {
   currentShipment,
   fulfilledOutside,
   fulfilmentFacts,
+  isBookedFrom,
   isThisBooking,
   parcelPreset,
   shipmentReference,
@@ -328,6 +330,31 @@ describe("courierOrderOf", () => {
       ] as const) {
         expect(isThisBooking({ ...found, ...other }, sent)).toBe(false)
       }
+    })
+
+    it("is known by the invoice it was sent from, once the order itself has changed", () => {
+      const party = {
+        name: "Asha Sen",
+        address_lines: ["12 Lake Road", "Kolkata, West Bengal 700029"],
+        phone: "+91 98765 43210",
+      }
+      const invoice = {
+        ...{ payment_method: "cod", totals: { total_paise: 259_800 }, buyer: party },
+        delivery_address: null,
+      } as unknown as PrintableInvoice
+      const isFrom = (more: object = {}, other: object = {}) =>
+        isBookedFrom({ ...found, ...other }, { ...invoice, ...more }, input.placed_at)
+      expect(isFrom()).toBe(true)
+      const elsewhere = {
+        ...party,
+        address_lines: ["4 Marine Drive", "Mumbai, Maharashtra 400001"],
+      }
+      expect(isFrom({ delivery_address: elsewhere }, { pincode: "400001" })).toBe(true)
+      expect(isFrom({ delivery_address: elsewhere })).toBe(false)
+      expect(isFrom({ payment_method: "razorpay" })).toBe(false)
+      expect(isFrom({ totals: { total_paise: 259_900 } })).toBe(false)
+      expect(isFrom({}, { phone: "9811111111" })).toBe(false)
+      expect(isFrom({}, { placedAt: "2026-10-05 11:30" })).toBe(false)
     })
 
     it("says what is known of another's order, and the reference this one is booked under next", () => {

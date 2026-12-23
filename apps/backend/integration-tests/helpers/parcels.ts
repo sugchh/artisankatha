@@ -1,4 +1,4 @@
-import { OrderViewResponse, type GstRateClass } from "@artisankatha/shared"
+import { OrderViewResponse, type GstRateClass, type ShipmentBodyInput } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
 
 import { INVOICING_MODULE } from "../../src/modules/invoicing"
@@ -47,6 +47,8 @@ export function packingDesk({
   const invoicing = container.resolve<InvoicingModuleService>(INVOICING_MODULE)
   /** The token header of the account that placed each order. */
   const buyers = new Map<string, Record<string, string>>()
+  /** The Razorpay order that paid for each order paid online. */
+  const razorpayOrders = new Map<string, string>()
   let pieces = 0
 
   /** A piece of its own, ten in stock, at ₹1,499 unless a case says otherwise. */
@@ -73,8 +75,9 @@ export function packingDesk({
     invoicing.listTaxDocuments({ order_id: orderId }, { order: { issued_at: "ASC", seq: "ASC" } })
 
   /** Create shipment or Resume shipment, whatever it answers, and the message of a refusal. */
-  const ship = async (orderId: string) => {
-    const { status, data } = await shipOrder(api, admin, orderId, { cod_confirmed: true })
+  const ship = async (orderId: string, more: Partial<ShipmentBodyInput> = {}) => {
+    const body = { cod_confirmed: true, ...more }
+    const { status, data } = await shipOrder(api, admin, orderId, body)
     await eventsHaveRun()
     return { status, message: data?.message as string | undefined }
   }
@@ -93,10 +96,12 @@ export function packingDesk({
     /** An order paid online by an account of its own. */
     async placedPrepaid(bag: Bag = {}): Promise<string> {
       const { lines, pin, buyer } = await bagOf(bag)
-      const { order_id } = await place.placedPrepaid(lines, pin, buyer)
+      const { order_id, razorpay_order_id } = await place.placedPrepaid(lines, pin, buyer)
       buyers.set(order_id, buyer)
+      razorpayOrders.set(order_id, razorpay_order_id)
       return order_id
     },
+    razorpayOrderOf: (orderId: string) => razorpayOrders.get(orderId)!,
 
     ship,
     shipmentsOf,

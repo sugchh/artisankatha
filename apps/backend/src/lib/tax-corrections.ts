@@ -1,4 +1,4 @@
-import { toPaise } from "@artisankatha/shared"
+import { istMonth, toPaise, type ShipmentStage } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import {
   ChangeActionType,
@@ -9,6 +9,7 @@ import {
 
 import { INVOICING_MODULE } from "../modules/invoicing"
 import {
+  invoicedOfReturned,
   refundsToCredit,
   taxCorrections,
   taxTriggers,
@@ -22,7 +23,6 @@ import {
   printableInvoice,
   readOrderCreditNotes,
   readOrderInvoices,
-  stillInvoiced,
   type EarlierCreditNote,
   type OrderInvoice,
   type TaxDocumentRow,
@@ -31,6 +31,7 @@ import { orderTaxLock } from "../modules/invoicing/numbering"
 import type InvoicingModuleService from "../modules/invoicing/service"
 import { cancelInvoiceWorkflow } from "../workflows/invoicing/cancel-invoice"
 import { issueCreditNoteWorkflow } from "../workflows/invoicing/issue-credit-note"
+import { now } from "./clock"
 import { isLockHeld, workUnderLock, type LockedRun } from "./locks"
 import { PAID_FOR_ORDER_FIELDS, payingPayments, type OrderOfPayment } from "./order-view"
 import { heldPaise } from "./parcel-money"
@@ -215,7 +216,7 @@ const present = <Row>(rows: Many<Row>): Row[] =>
 /** A payment as the rule reads it: its data, its captures, and its refunds with their standing. */
 type PaymentFacts = Readonly<{
   data?: unknown
-  captures?: Many<Readonly<{ id: string; amount?: unknown }>>
+  captures?: Many<Readonly<{ id: string; amount?: unknown; created_at?: Date | string }>>
   refunds?: Many<
     Readonly<{ id: string; amount: unknown; status: string; created_at: Date | string }>
   >
@@ -226,7 +227,9 @@ type OrderRow = OrderOfPayment &
   Readonly<{
     id: string
     canceled_at?: Date | string | null
-    fulfillments?: Many<Readonly<{ shipped_at?: Date | string | null }>>
+    fulfillments?: Many<
+      Readonly<{ shipped_at?: Date | string | null; canceled_at?: Date | string | null }>
+    >
     payment_collections?: Many<Readonly<{ payments?: Many<PaymentFacts> }>>
   }>
 
@@ -257,6 +260,9 @@ type ReceiptRow = Readonly<{
   >
 }>
 
+/** A parcel that Create shipment began to book. */
+type BookedRow = Readonly<{ order_id: string; stage: ShipmentStage }>
+
 /** The receipts of a return, restocked or damaged. */
 const RECEIVES: readonly string[] = [
   ChangeActionType.RECEIVE_RETURN_ITEM,
@@ -265,8 +271,8 @@ const RECEIVES: readonly string[] = [
 
 /**
  * What the rule reads of each of these orders: when it was cancelled, whether it shipped, its
- * payments' captures and refunds, its received returns and its tax documents. The reads are the same
- * few however many orders there are. An order that has gone is left out.
+ * payments' captures and refunds, its received returns, its parcels and its tax documents. The reads
+ * are the same few however many orders there are. An order that has gone is left out.
  */
 export async function readOrderTaxes(
   container: MedusaContainer,
@@ -275,55 +281,69 @@ export async function readOrderTaxes(
   if (orderIds.length === 0) return []
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const invoicing = container.resolve<InvoicingModuleService>(INVOICING_MODULE)
-  const [{ data: orders }, { data: returns }, { data: receipts }, invoices, notes] =
-    await Promise.all([
-      query.graph({
-        entity: "order",
-        fields: [
-          "id",
-          "canceled_at",
-          "fulfillments.shipped_at",
-          ...PAID_FOR_ORDER_FIELDS,
-          "payment_collections.payments.captures.id",
-          "payment_collections.payments.captures.amount",
-          "payment_collections.payments.refunds.id",
-          "payment_collections.payments.refunds.amount",
-        ],
-        filters: { id: [...orderIds] },
-      }),
-      // Read on their own: through the order, Query hands a return's items back with nothing but
-      // their `item_id`.
-      query.graph({
-        entity: "return",
-        fields: [
-          "id",
-          "order_id",
-          "received_at",
-          "updated_at",
-          "items.item_id",
-          "items.received_quantity",
-          "items.reason.value",
-        ],
-        filters: { order_id: [...orderIds] },
-      }),
-      query.graph({
-        entity: "order_change",
-        fields: ["order_id", "return_id", "actions.action", "actions.details"],
-        filters: {
-          order_id: [...orderIds],
-          change_type: OrderChangeType.RETURN_RECEIVE,
-          status: OrderChangeStatus.CONFIRMED,
-        },
-      }),
-      readOrderInvoices(invoicing, orderIds),
-      readOrderCreditNotes(invoicing, orderIds),
-    ])
+  const [
+    { data: orders },
+    { data: returns },
+    { data: receipts },
+    { data: shipments },
+    invoices,
+    notes,
+  ] = await Promise.all([
+    query.graph({
+      entity: "order",
+      fields: [
+        "id",
+        "canceled_at",
+        "fulfillments.shipped_at",
+        "fulfillments.canceled_at",
+        ...PAID_FOR_ORDER_FIELDS,
+        "payment_collections.payments.captures.id",
+        "payment_collections.payments.captures.amount",
+        "payment_collections.payments.captures.created_at",
+        "payment_collections.payments.refunds.id",
+        "payment_collections.payments.refunds.amount",
+      ],
+      filters: { id: [...orderIds] },
+    }),
+    // Read on their own: through the order, Query hands a return's items back with nothing but
+    // their `item_id`.
+    query.graph({
+      entity: "return",
+      fields: [
+        "id",
+        "order_id",
+        "received_at",
+        "updated_at",
+        "items.item_id",
+        "items.received_quantity",
+        "items.reason.value",
+      ],
+      filters: { order_id: [...orderIds] },
+    }),
+    query.graph({
+      entity: "order_change",
+      fields: ["order_id", "return_id", "actions.action", "actions.details"],
+      filters: {
+        order_id: [...orderIds],
+        change_type: OrderChangeType.RETURN_RECEIVE,
+        status: OrderChangeStatus.CONFIRMED,
+      },
+    }),
+    query.graph({
+      entity: "shipment",
+      fields: ["order_id", "stage"],
+      filters: { order_id: [...orderIds] },
+    }),
+    readOrderInvoices(invoicing, orderIds),
+    readOrderCreditNotes(invoicing, orderIds),
+  ])
   return (orders as unknown as readonly OrderRow[]).map((order) => {
     const ofOrder = (row: Readonly<{ order_id: string | null }>) => row.order_id === order.id
     return taxesOf(
       order,
       (returns as unknown as readonly ReturnRow[]).filter(ofOrder),
       (receipts as unknown as readonly ReceiptRow[]).filter(ofOrder),
+      (shipments as unknown as readonly BookedRow[]).filter(ofOrder),
       invoices.find(ofOrder),
       notes.filter(ofOrder)
     )
@@ -334,9 +354,11 @@ function taxesOf(
   order: OrderRow,
   returns: readonly ReturnRow[],
   receipts: readonly ReceiptRow[],
+  shipments: readonly BookedRow[],
   invoice: OrderInvoice | undefined,
   notes: readonly TaxDocumentRow[]
 ): OrderTaxes {
+  const received = receivedOf(returns, receipts)
   // The refund of a payment that another attempt took asks for no note, and its capture paid for
   // nothing here: an order then placed in cash is unpaid, so its return gets a note of its own.
   const payments = payingPayments(order)
@@ -352,35 +374,39 @@ function taxesOf(
       created_at: new Date(refund.created_at),
     }))
     .sort((a, b) => a.created_at.getTime() - b.created_at.getTime())
-  const captured = heldPaise(payments.map(({ captures }) => ({ captures })))
-  const invoiced = invoice ? readable(() => stillInvoiced(invoice, [])) : null
+  const printed = invoice ? readable(() => printableInvoice(invoice)) : null
+  // What was paid after the invoice is told apart: it left none of that out.
+  const issuedAt = new Date(invoice?.issued_at ?? 0)
+  const isLater = (at: Date | string | undefined) => at !== undefined && new Date(at) > issuedAt
+  const paid = (later: boolean) =>
+    heldPaise(
+      payments.map(({ captures }) => ({
+        captures: present(captures).filter(({ created_at }) => isLater(created_at) === later),
+      }))
+    )
+  const standing = present(order.fulfillments).some(({ canceled_at }) => !canceled_at)
   return {
     order_id: order.id,
     // Medusa's cancel sets it with the status, and nothing else does.
     canceled_at: order.canceled_at ? new Date(order.canceled_at) : null,
     shipped: present(order.fulfillments).some((fulfilment) => Boolean(fulfilment.shipped_at)),
-    invoice: invoice ? { status: invoice.status, issued_at: new Date(invoice.issued_at) } : null,
+    to_replace:
+      shipments.length > 0 &&
+      !standing &&
+      shipments.every(({ stage }) => stage !== "rto") &&
+      notes.length === 0 &&
+      istMonth(now()) <= istMonth(issuedAt),
+    invoice: invoice ? { status: invoice.status, issued_at: issuedAt } : null,
     captured: payments.some((payment) => present(payment.captures).length > 0),
     // With an invoice that can't be read, each refund is asked for, and the note's own step says why.
-    refunds: invoiced === null ? refunds : refundsToCredit(refunds, { captured, invoiced }),
-    returns: returns.flatMap((received) => {
-      // Medusa counts a piece received damaged in its `received_quantity` too, and in its
-      // `damaged_quantity`: restocked and damaged pieces alike came back. But it writes the last go's
-      // pieces there over those of the goes before (2.23.1), so the goes themselves are added up.
-      const items = present(received.items).flatMap((item) => {
-        const quantity = Math.max(
-          Number(item.received_quantity ?? 0),
-          receivedIn(receipts, received.id, item.item_id)
-        )
-        return quantity > 0
-          ? [{ item_id: item.item_id, quantity, reason: item.reason?.value ?? null }]
-          : []
-      })
-      // A return is received when its receipt is confirmed, which sets `received_at` once every
-      // piece is in; its last change stands in for one that has none.
-      const receivedAt = new Date(received.received_at ?? received.updated_at)
-      return items.length > 0 ? [{ id: received.id, received_at: receivedAt, items }] : []
-    }),
+    refunds: printed
+      ? refundsToCredit(refunds, {
+          ...{ captured: paid(false), later: paid(true) },
+          invoiced: printed.totals.total_paise,
+          back: ({ created_at }) => invoicedOfReturned(printed, received, created_at),
+        })
+      : refunds,
+    returns: received,
     answered: notes.flatMap((note) => (note.refund_ref ? [note.refund_ref] : [])),
     pieces_credited: readable(() => piecesOf(notes.map(earlierCreditNote))),
     credited: invoice
@@ -390,6 +416,31 @@ function taxesOf(
         }))
       : null,
   }
+}
+
+/** The returns that brought pieces back, with how many of each line over every go. */
+function receivedOf(
+  returns: readonly ReturnRow[],
+  receipts: readonly ReceiptRow[]
+): OrderTaxes["returns"] {
+  return returns.flatMap((received) => {
+    // Medusa counts a piece received damaged in its `received_quantity` too, and in its
+    // `damaged_quantity`: restocked and damaged pieces alike came back. But it writes the last go's
+    // pieces there over those of the goes before (2.23.1), so the goes themselves are added up.
+    const items = present(received.items).flatMap((item) => {
+      const quantity = Math.max(
+        Number(item.received_quantity ?? 0),
+        receivedIn(receipts, received.id, item.item_id)
+      )
+      return quantity > 0
+        ? [{ item_id: item.item_id, quantity, reason: item.reason?.value ?? null }]
+        : []
+    })
+    // A return is received when its receipt is confirmed, which sets `received_at` once every
+    // piece is in; its last change stands in for one that has none.
+    const receivedAt = new Date(received.received_at ?? received.updated_at)
+    return items.length > 0 ? [{ id: received.id, received_at: receivedAt, items }] : []
+  })
 }
 
 /** How many pieces of an order line a return has brought back, over every go of it. */

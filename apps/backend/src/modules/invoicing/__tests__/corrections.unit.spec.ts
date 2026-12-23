@@ -1,6 +1,12 @@
 import type { Paise } from "@artisankatha/shared"
 
-import { correctionsMissing, refundsToCredit, taxCorrections, type TaxFacts } from "../corrections"
+import {
+  correctionsMissing,
+  invoicedOfReturned,
+  refundsToCredit,
+  taxCorrections,
+  type TaxFacts,
+} from "../corrections"
 
 // The one rule for an order's GST corrections (04 D.4 `invoice-credit-note`;
 // 03 §3.2.4, §5.5; ADR-238): an invoiced order cancelled before any of its
@@ -81,6 +87,45 @@ describe("refundsToCredit", () => {
     expect(asked([both, third], 299_800, 149_900)).toEqual(["ref_1 10000", "ref_3 10000"])
   })
 
+  describe("once more was paid after the invoice", () => {
+    /** An invoice of one piece at ₹1,499 and its delivery, and a second piece that an edit added. */
+    const invoiced = { captured: paise(0), later: paise(309_700), invoiced: paise(159_800) }
+    const askedOf = (
+      refunds: Parameters<typeof refundsToCredit>[0],
+      back: (id: string) => number = () => 0,
+      sums: Parameters<typeof refundsToCredit>[1] = invoiced
+    ) =>
+      refundsToCredit(refunds, { ...sums, back: ({ id }) => paise(back(id)) }).map(
+        ({ id, amount_paise }) => `${id} ${amount_paise}`
+      )
+    const piece = refund("ref_1", 1499, "2026-10-06")
+
+    it("is the refund of a piece that came back, which the invoice has", () => {
+      expect(askedOf([piece], () => 149_900)).toEqual(["ref_1 149900"])
+      // The second refund finds the piece's price credited: it is of the piece that no invoice has.
+      const second = refund("ref_2", 1499, "2026-10-07")
+      expect(askedOf([piece, second], () => 149_900)).toEqual(["ref_1 149900"])
+      const third = refund("ref_3", 99, "2026-10-08")
+      expect(askedOf([piece, second, third], () => 149_900)).toEqual(["ref_1 149900", "ref_3 9900"])
+    })
+
+    it("is none of the money that nothing was invoiced for, when no piece came back", () => {
+      expect(askedOf([piece])).toEqual([])
+      expect(askedOf([refund("ref_1", 1599, "2026-10-06")])).toEqual(["ref_1 10000"])
+    })
+
+    it("is every refund of the courier's cash, which is the invoice's own", () => {
+      const cash = { captured: paise(0), later: paise(159_800), invoiced: paise(159_800) }
+      expect(askedOf([first, second], undefined, cash)).toEqual(["ref_1 20000", "ref_2 20000"])
+    })
+
+    it("leaves out what an edit down had left to give back, and then the money of an edit up", () => {
+      const both = { captured: paise(299_800), later: paise(100_000), invoiced: paise(149_900) }
+      const added = refund("ref_2", 1000, "2026-10-07")
+      expect(askedOf([piece, added, third], undefined, both)).toEqual(["ref_3 10000"])
+    })
+  })
+
   it("takes a paisa between the two for rounding", () => {
     expect(asked([first], 159_801, 159_800)).toEqual(["ref_1 20000"])
     expect(asked([first], 159_801, 139_800)).toEqual([])
@@ -89,7 +134,41 @@ describe("refundsToCredit", () => {
   })
 })
 
+describe("invoicedOfReturned", () => {
+  const lines = [
+    { item_id: "ordli_saree", quantity: 3, line_total_paise: paise(100_000) },
+    { item_id: "ordli_stole", quantity: 1, line_total_paise: paise(49_900) },
+  ] as unknown as Parameters<typeof invoicedOfReturned>[0]["lines"]
+  const back = (id: string, item_id: string, quantity: number, received: string) => ({
+    ...{ id, received_at: at(received), items: [{ item_id, quantity, reason: null }] },
+  })
+
+  it("is the share of each line that was back by then, and never more than the invoice has", () => {
+    const returns = [
+      back("return_1", "ordli_saree", 2, "2026-10-05"),
+      back("return_2", "ordli_stole", 2, "2026-10-07"),
+      back("return_3", "ordli_other", 1, "2026-10-05"),
+    ]
+    const by = (date: string) => invoicedOfReturned({ lines }, returns, at(date))
+    expect([by("2026-10-04"), by("2026-10-05"), by("2026-10-07")]).toEqual([0, 66_667, 116_567])
+  })
+})
+
 describe("taxCorrections", () => {
+  // The store's own case (ADR 0171): the next press of Create shipment replaces the invoice.
+  it("credits no refund while nothing has left and the invoice is to be replaced, and cancels it with its order", () => {
+    const refunds = [{ id: "ref_1", amount_paise: paise(39_900), created_at: at("2026-10-06") }]
+    const stopped = { shipped: false, refunds }
+    expect(taxCorrections(facts({ ...stopped, to_replace: true }), { event: "refunded" })).toEqual(
+      []
+    )
+    expect(taxCorrections(facts(stopped), { event: "refunded" })).toHaveLength(1)
+    const cancelled = { ...stopped, to_replace: true, canceled_at: at("2026-10-08") }
+    expect(taxCorrections(facts(cancelled), { event: "canceled" })).toEqual([
+      { kind: "cancel_invoice" },
+    ])
+  })
+
   describe("an order cancelled", () => {
     it("cancels the issued invoice of an order whose goods never left, cancelled in the invoice's month, and issues no credit note", () => {
       expect(

@@ -22,7 +22,7 @@ import {
 } from "@artisankatha/shared"
 import { MedusaError } from "@medusajs/framework/utils"
 
-import { printableInvoice, type TaxDocumentRow } from "../invoicing/document"
+import { printableInvoice, type PrintableInvoice, type TaxDocumentRow } from "../invoicing/document"
 import type { InvoiceLine, TaxedLine } from "../invoicing/snapshot"
 import type { CourierOrder, FoundOrder } from "../shiprocket/client"
 import type { BookedShipment } from "../shiprocket/service"
@@ -389,17 +389,58 @@ const tenDigits = (phone: string) => phone.replace(/\D/g, "").slice(-10)
  * Shiprocket says it in a way that the store can read.
  */
 export function isThisBooking(found: FoundOrder, sent: CourierOrder): boolean {
-  return (
-    found.paymentMethod === sent.payment_method &&
-    found.total !== undefined &&
-    toPaise(found.total) === toPaise(worthOf(sent)) &&
-    found.pincode === sent.billing_pincode &&
-    found.name !== undefined &&
-    nameKey(found.name) === nameKey(`${sent.billing_customer_name} ${sent.billing_last_name}`) &&
-    found.phone !== undefined &&
-    tenDigits(found.phone) === tenDigits(sent.billing_phone) &&
-    (found.placedAt === undefined || found.placedAt === sent.order_date)
-  )
+  return isBookingOf(found, {
+    paymentMethod: sent.payment_method,
+    total_paise: toPaise(worthOf(sent)),
+    pincode: sent.billing_pincode,
+    name: `${sent.billing_customer_name} ${sent.billing_last_name}`,
+    phone: sent.billing_phone,
+    placedAt: sent.order_date,
+  })
+}
+
+/**
+ * The same of a booking that was sent from this invoice, once nothing else of it is left: the order has
+ * been edited or cancelled since (ADR 0171).
+ */
+export function isBookedFrom(
+  found: FoundOrder,
+  { payment_method, totals, delivery_address, buyer }: PrintableInvoice,
+  placedAt: string | Date
+): boolean {
+  const { name, phone, address_lines } = delivery_address ?? buyer
+  return isBookingOf(found, {
+    paymentMethod: shiprocketMethod(payment_method),
+    total_paise: totals.total_paise,
+    // An address ends in its city, its state and its PIN code.
+    pincode: address_lines.at(-1)?.slice(-6) ?? "",
+    ...{ name, phone: phone ?? "" },
+    placedAt: orderDate(placedAt),
+  })
+}
+
+type Booking = Required<Pick<FoundOrder, "pincode" | "name" | "phone" | "placedAt">> &
+  Readonly<{ paymentMethod: CourierOrder["payment_method"]; total_paise: Paise }>
+
+const isBookingOf = (found: FoundOrder, sent: Booking): boolean =>
+  found.paymentMethod === sent.paymentMethod &&
+  found.total !== undefined &&
+  toPaise(found.total) === sent.total_paise &&
+  found.pincode === sent.pincode &&
+  found.name !== undefined &&
+  nameKey(found.name) === nameKey(sent.name) &&
+  found.phone !== undefined &&
+  tenDigits(found.phone) === tenDigits(sent.phone) &&
+  (found.placedAt === undefined || found.placedAt === sent.placedAt)
+
+/** How Shiprocket names a way to pay. */
+const shiprocketMethod = (method: PaymentProvider): CourierOrder["payment_method"] =>
+  method === "cod" ? "COD" : "Prepaid"
+
+/** When an order was placed, as Shiprocket takes its date: "2026-10-06 11:30", IST. */
+function orderDate(placedAt: string | Date): string {
+  const placed = new Date(placedAt)
+  return `${istDate(placed)} ${formatISTClock(placed)}`
 }
 
 /**
@@ -442,11 +483,10 @@ export function courierOrderOf(
   business: Business = BUSINESS
 ): CourierOrder {
   const { address, invoice, parcel } = input
-  const placed = new Date(input.placed_at)
   const linesPaise = invoice.lines.reduce((total, line) => total + line.line_total_paise, 0)
   return {
     order_id: input.reference,
-    order_date: `${istDate(placed)} ${formatISTClock(placed)}`,
+    order_date: orderDate(input.placed_at),
     pickup_location: business.shiprocket_pickup_location,
     billing_customer_name: address.first_name,
     billing_last_name: address.last_name,
@@ -467,7 +507,7 @@ export function courierOrderOf(
       tax: percentFromRateBp(line.rate_bp),
       hsn: line.hsn,
     })),
-    payment_method: input.payment_method === "cod" ? "COD" : "Prepaid",
+    payment_method: shiprocketMethod(input.payment_method),
     shipping_charges: toRupees(invoice.shipping?.line_total_paise ?? (0 as Paise)),
     sub_total: toRupees(linesPaise as Paise),
     length: parcel.length_cm,
