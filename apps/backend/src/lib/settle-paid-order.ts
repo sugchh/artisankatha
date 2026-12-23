@@ -53,15 +53,14 @@ export async function settlePaidOrder(
 async function tellUnknown(logger: Logger, razorpay_order_id: string): Promise<void> {
   const account = razorpayAccount()
   if (!account) return
-  const [payments, order] = await Promise.all([
-    account.api.orderPayments(razorpay_order_id),
-    account.api.order(razorpay_order_id),
-  ])
+  // Razorpay lists no payment of an order that it doesn't know, and refuses to read that order.
+  const payments = await account.api.orderPayments(razorpay_order_id)
   const held = payments.filter(
     ({ order_id, status }) =>
       order_id === razorpay_order_id && (status === "captured" || status === "authorized")
   )
   if (held.length === 0) return
+  const order = await account.api.order(razorpay_order_id)
   const ids = held.map(({ id }) => id).join(", ")
   if (!(await notToldYet(`unknown-payment:${razorpay_order_id}:${order.receipt}:${ids}`))) return
   reportFailure(

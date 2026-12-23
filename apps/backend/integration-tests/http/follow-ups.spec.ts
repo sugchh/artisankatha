@@ -30,7 +30,7 @@ import { setupStore } from "../../src/scripts/setup-store"
 import { issueInvoiceWorkflow } from "../../src/workflows/invoicing/issue-invoice"
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
-import { eventsHaveRun, loseEvents, runLaterNow } from "../helpers/events"
+import { eventsHaveRun, forgetLater, loseEvents, runLaterNow } from "../helpers/events"
 import { holdLock } from "../helpers/locks"
 import { orderPlacer, recordedCaptures, shipOrder, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
@@ -157,6 +157,9 @@ medusaIntegrationTestRunner({
         const { body, headers } = razorpay.deliver("order.paid")
         await diedBeforePayment(order_id)
         await api.post("/hooks/payment/razorpay_razorpay", body, { headers })
+        // The store's own answer to the delivery is lost with the backend: 2 seconds later it would
+        // record the payment, in this case or, on a busy machine, in the next (ADR 0169).
+        await forgetLater(container, CHECKOUT_EVENTS.razorpay_paid)
         await runLaterNow(container, PaymentWebhookEvents.WebhookReceived)
         expect(await moneyOf(order_id)).toEqual({ payment_status: "captured", outstanding: 1598 })
         expect(await recordedCaptures(container, order_id)).toEqual([])

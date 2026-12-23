@@ -12,6 +12,7 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideClock } from "../../src/lib/clock"
 import { reconcilePaymentAttempts } from "../../src/lib/reconcile-attempts"
+import { settlePaidOrder } from "../../src/lib/settle-paid-order"
 import { CHECKOUT_MODULE } from "../../src/modules/checkout"
 import { CHECKOUT_EVENTS } from "../../src/modules/checkout/attempt"
 import type CheckoutModuleService from "../../src/modules/checkout/service"
@@ -899,6 +900,12 @@ medusaIntegrationTestRunner({
           await eventsHaveRun()
           expect(await told(order_id)).toEqual(before)
         })
+      })
+
+      it("is no payment, and nothing to tell or to try again, when Razorpay knows no such order", async () => {
+        await expect(settlePaidOrder(container, "order_Nobodys")).resolves.toBeUndefined()
+        expect(await sentry.reported("order_Nobodys", "razorpay_order_id")).toEqual([])
+        expect(errors).not.toHaveBeenCalled()
       })
 
       // The store's rows are of an earlier moment than Razorpay's money, as after a dump was brought
