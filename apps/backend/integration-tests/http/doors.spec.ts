@@ -49,6 +49,7 @@ const THE_STORES = writesUnder(resolve(__dirname, "../../src/api"))
 /** The writes of Medusa's own that stand open. */
 const OPEN = [
   "DELETE /store/carts/:id/line-items/:line_id",
+  "DELETE /store/carts/:id/promotions",
   "DELETE /store/customers/me/addresses/:address_id",
   "POST /store/carts",
   "POST /store/carts/:id",

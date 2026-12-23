@@ -10,9 +10,9 @@ The owner asked for all of it to be closed, and chose the three limits and their
 
 ## The writes under `/store`
 
-- **A list says which are open** (`lib/store-writes.ts`): what the storefront calls, and five routes of Medusa's own way to pay that the store's cases go through. Every other write answers what a path that doesn't exist answers, whether Medusa has the route or not. So a route that an upgrade brings is shut until somebody opens it, and so is a new one of the store's own.
+- **A list says which are open** (`lib/store-writes.ts`): what the storefront calls, and six of Medusa's own, its way to pay and a bag's promotions, that the store's cases go through. Every other write answers what a path that doesn't exist answers, whether Medusa has the route or not. So a route that an upgrade brings is shut until somebody opens it, and so is a new one of the store's own.
 - An id in a path is an id, never a word. A new route that stands where a cart's id stands isn't let through by the cart's.
-- Shut by this: returns, an order's transfer to another account, a search by `POST`, the price of a way to deliver, a cart's taxes, and taking a promotion off a cart. The store's pages call none of them. The edge answers 404 to the whole of `/store` as well (ADR 0146), so no shopper sees a change.
+- Shut by this: returns, an order's transfer to another account, a search by `POST`, the price of a way to deliver, and a cart's taxes. The store's pages call none of them. The edge answers 404 to the whole of `/store` as well (ADR 0146), so no shopper sees a change.
 - **The payment sessions under a payment collection keep to the customer of its cart** (`refuseOthersCollections`), as the cart itself does since ADR 0098, which had left them as Medusa has them. A stranger gets 404. A collection with no cart, such as the rest of an edited order, answers nobody in the shop: the operator takes that.
 - Reads stay as they were, each under its own rule.
 
@@ -62,7 +62,7 @@ The normal speed would save the second fee and cost the shopper up to a week wit
 ## Considered options
 
 - A list of Medusa's routes to shut. Rejected: the next upgrade's isn't on it.
-- Shutting Medusa's own way to pay too. Rejected for now, as in ADR 0135: cases from `main` go through it to hold it to the store's rules.
+- Shutting those six too. Rejected for now, as in ADR 0135: cases from `main` go through them, to hold them to the store's rules.
 - Counters in Redis, as the limits on tries have. Rejected: they forget when Redis is emptied, and the rows say it already.
 - A security check before each hold. Rejected: every honest shopper would meet it, and it stops no person.
 - Counting the shopper's address. Rejected: many shoppers share one through their carrier.
@@ -70,7 +70,7 @@ The normal speed would save the second fee and cost the shopper up to a week wit
 
 ## Consequences
 
-- An order of more than ten pieces paid online becomes two. Each has its own delivery fee when it comes to less than ₹1,500, so a bag of twelve small pieces that went free can cost ₹198 to deliver.
+- An order of more than ten pieces paid online becomes two. Each has its own delivery: of a bag of eleven that went free, the eleventh piece alone costs ₹99 to deliver when it is under ₹1,500.
 - Three people who have their cash orders sent to one number, such as an office's or a mother's, close cash to a fourth.
 - A cash order to a number that isn't the shopper's counts for that number until the operator cancels it, which the confirming call finds. Paying online stays open to the number's owner.
 - A payment whose bank answers after its ten minutes, when the shopper had pressed Pay again, goes back as one of a changed bag, and counts. Three in a day would close paying online.

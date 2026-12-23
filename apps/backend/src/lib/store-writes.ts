@@ -6,8 +6,8 @@ import type { MedusaNextFunction, MedusaRequest, MedusaResponse } from "@medusaj
 // of the store's own. Reads aren't counted: each keeps to its own rule (api/store/middlewares.ts).
 //
 // The first list is what the storefront calls. The second is Medusa's own way to pay, which the
-// storefront left for the store's payment attempts (ADR 0137): the store's cases still go through it, to
-// hold it to the same rules, and each of its routes keeps to the customer of its cart.
+// storefront left for the store's payment attempts (ADR 0137), and a bag's promotions: the store's cases
+// still go through them, and each keeps to the customer of its cart.
 const OPEN_WRITES = [
   "POST /carts",
   "POST /carts/:id",
@@ -26,6 +26,7 @@ const OPEN_WRITES = [
   "POST /customers/me/google",
 
   "POST /carts/:id/promotions",
+  "DELETE /carts/:id/promotions",
   "POST /carts/:id/complete",
   "POST /payment-collections",
   "POST /payment-collections/:id/payment-sessions",
