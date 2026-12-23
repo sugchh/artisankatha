@@ -8,6 +8,7 @@ import {
   type PaymentAttemptDTO,
   type PaymentAttemptStatus,
   type PaymentProvider,
+  type RefundReason,
 } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
@@ -76,6 +77,18 @@ export function settleableAt(
 /** The one receipt a refund of the attempt ever carries, which keeps it to one refund at Razorpay. */
 export function refundReceiptOf(attemptId: string): string {
   return `late_${attemptId}`
+}
+
+/**
+ * Why a payment is given back that nothing of the shopper's kept from its order (ADR 0169): the
+ * making of the order failed, or nobody came for the payment while it could still make one.
+ */
+export const ORDER_NOT_MADE = "order_not_made"
+
+/** Why a refunded attempt's money goes back, in the words the shopper's email and pages go by. */
+export function refundReasonOf(lastError: string | null): RefundReason {
+  if (lastError === "attempt_superseded") return "bag_changed"
+  return lastError === ORDER_NOT_MADE ? "order_not_made" : "unavailable"
 }
 
 /** The columns settle writes, all at once. */
@@ -239,13 +252,21 @@ type AttemptSource = Pick<
   | "late"
   | "order_id"
   | "razorpay_order_id"
+  | "last_error"
 >
+
+/** The statuses of an attempt whose payment goes back, or went. */
+const REFUND_ATTEMPT_STATUSES: readonly PaymentAttemptStatus[] = [
+  "refund_pending",
+  "refunded",
+  "refund_failed",
+]
 
 /**
  * The answer of the attempt routes: the attempt, Razorpay's fields while a prepaid attempt is live
- * and has its Razorpay order, and the order once the attempt became one (ADR 0137). An attempt that
- * is settling is becoming an order, and one that ended has nothing to pay, so neither opens
- * Razorpay's window.
+ * and has its Razorpay order, the order once the attempt became one (ADR 0137), and why its payment
+ * goes back once it does (ADR 0169). An attempt that is settling is becoming an order, and one that
+ * ended has nothing to pay, so neither opens Razorpay's window.
  */
 export function attemptAnswer(attempt: AttemptSource): PaymentAttemptDTO {
   const amount = paise(attempt.amount_paise)
@@ -266,5 +287,8 @@ export function attemptAnswer(attempt: AttemptSource): PaymentAttemptDTO {
     razorpay:
       orderId && keyId ? { key_id: keyId, order_id: orderId, amount, currency: "INR" } : null,
     order: attempt.order_id ? { id: attempt.order_id } : null,
+    ...(REFUND_ATTEMPT_STATUSES.includes(attempt.status) && {
+      refund_reason: refundReasonOf(attempt.last_error),
+    }),
   }
 }

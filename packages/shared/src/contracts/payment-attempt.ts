@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 import { PAYMENT_PROVIDERS } from "../payment"
-import { ATTEMPT_END_REASONS, PAYMENT_ATTEMPT_STATUSES } from "../payment-attempt"
+import { ATTEMPT_END_REASONS, PAYMENT_ATTEMPT_STATUSES, REFUND_REASONS } from "../payment-attempt"
 import { PaiseAmount } from "./paise"
 
 // The payment attempt's routes (ADR 0137). POST /store/carts/:id/payment-attempts starts or resumes
@@ -57,7 +57,8 @@ export type RazorpayCheckoutOptions = z.output<typeof RazorpayCheckoutOptions>
 // `amount_paise` is the one amount charged; `late` marks an attempt whose payment came after its
 // deadline and took its pieces again; `order` is set once the attempt became an order. `cart_id` names
 // the bag the attempt was for, so the storefront clears its cart cookie only when that bag became the
-// order (ADR 0138).
+// order (ADR 0138). `refund_reason` says why a payment is given back, and is there only once it is
+// (ADR 0169).
 export const PaymentAttemptResponse = z.object({
   attempt_id: z.string().min(1),
   cart_id: z.string().min(1),
@@ -69,6 +70,7 @@ export const PaymentAttemptResponse = z.object({
   late: z.boolean(),
   razorpay: RazorpayCheckoutOptions.nullable(),
   order: z.object({ id: z.string().min(1) }).nullable(),
+  refund_reason: z.enum(REFUND_REASONS).optional(),
 })
 
 export type PaymentAttemptDTO = z.output<typeof PaymentAttemptResponse>

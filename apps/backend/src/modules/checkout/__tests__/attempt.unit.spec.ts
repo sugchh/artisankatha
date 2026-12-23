@@ -1,8 +1,12 @@
 import type { ErrorCode } from "@artisankatha/shared"
 
 import {
+  ORDER_NOT_MADE,
+  attemptAnswer,
+  refundReasonOf,
   settleOutcome,
   type CompletionResult,
+  type PaymentAttemptRow,
   type ReacquireResult,
   type SettlePlan,
 } from "../attempt"
@@ -129,5 +133,38 @@ describe("settle's outcome", () => {
       refusal: null,
       refund: false,
     })
+  })
+})
+
+describe("why a payment goes back", () => {
+  it("is the bag's change, a piece that was gone, or an order the store couldn't make", () => {
+    expect(refundReasonOf("attempt_superseded")).toBe("bag_changed")
+    expect(refundReasonOf(ORDER_NOT_MADE)).toBe("order_not_made")
+    for (const reason of ["temporarily_reserved", "insufficient_inventory", null]) {
+      expect(refundReasonOf(reason)).toBe("unavailable")
+    }
+  })
+
+  it("is in the attempt's answer once its payment goes back, and never before", () => {
+    const answerOf = (status: PaymentAttemptRow["status"]) =>
+      attemptAnswer({
+        id: "pa_01",
+        cart_id: "cart_01",
+        provider: "razorpay",
+        status,
+        end_reason: null,
+        expires_at: AT,
+        amount_paise: 159_800,
+        late: false,
+        order_id: null,
+        razorpay_order_id: null,
+        last_error: ORDER_NOT_MADE,
+      })
+    for (const status of ["refund_pending", "refunded", "refund_failed"] as const) {
+      expect(answerOf(status).refund_reason).toBe("order_not_made")
+    }
+    for (const status of ["active", "settling", "converted", "expired"] as const) {
+      expect(answerOf(status)).not.toHaveProperty("refund_reason")
+    }
   })
 })
