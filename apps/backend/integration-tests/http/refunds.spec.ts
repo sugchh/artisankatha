@@ -1133,6 +1133,68 @@ medusaIntegrationTestRunner({
           expect(await page(order)).toEqual({ started: [1598], owed: 0 })
         })
 
+        /** How many of the order's pieces are reserved. */
+        async function reserved({ id }: Placed) {
+          const { data } = await api.get(`/admin/orders/${id}?fields=items.id`, admin)
+          const line_item_id = data.order.items.map((item: { id: string }) => item.id)
+          const rows = await container
+            .resolve(Modules.INVENTORY)
+            .listReservationItems({ line_item_id })
+          return rows.reduce((sum, { quantity }) => sum + Number(quantity), 0)
+        }
+        /** The order is written down as cancelled, and the answer to that is lost: Medusa undoes the rest. */
+        function lastWriteUnheard(meanwhile = () => {}) {
+          const orders = container.resolve(Modules.ORDER)
+          const cancelled = orders.cancel.bind(orders)
+          jest.spyOn(orders, "cancel").mockImplementationOnce((async (ids: string[]) => {
+            await cancelled(ids)
+            meanwhile()
+            throw new Error("Connection terminated unexpectedly")
+          }) as never)
+        }
+
+        it("of Cancel order, whose last write went and wasn't heard, leaves the order cancelled, its pieces free and its books right", async () => {
+          const order = await paidOrder(2)
+          await invoiced(order)
+          expect(await reserved(order)).toBe(2)
+          lastWriteUnheard()
+          expect(await cancel(order)).toEqual({ status: 200, said: "" })
+          expect(await reserved(order)).toBe(0)
+          expect(await books(order)).toMatchObject({ status: "canceled", outstanding: 0 })
+          expect(givenBack(order)).toEqual([2998])
+          expect(await books(order)).toMatchObject({ transactions: [-2998] })
+          expect(await page(order)).toEqual({ started: [2998], owed: 0 })
+          // Medusa took its event back with the rest, so the job sends the email.
+          await eventsHaveRun()
+          later(11 * MINUTE)
+          await job()
+          await eventsHaveRun()
+          expect(await emails(order)).toEqual(["We've cancelled your order AK-1"])
+          expect(await redisClient().hgetall("cancelling-orders")).toEqual({})
+        })
+
+        it("of Cancel order, whose last write went and which nobody could read after it, is finished by the job", async () => {
+          const order = await paidOrder(2)
+          const query = container.resolve(ContainerRegistrationKeys.QUERY)
+          let reads: jest.SpyInstance | undefined
+          lastWriteUnheard(() => {
+            reads = jest
+              .spyOn(query, "graph")
+              .mockRejectedValue(new Error("Connection terminated unexpectedly"))
+          })
+          expect((await cancel(order)).status).toBe(500)
+          reads!.mockRestore()
+          expect((await books(order)).status).toBe("canceled")
+          expect(await reserved(order)).toBe(2)
+
+          expect((await job())!.find(({ key }) => key.startsWith("cancel"))).toEqual({
+            ...{ key: `cancel:${order.id}`, outcome: "done" },
+          })
+          expect(await reserved(order)).toBe(0)
+          expect(await books(order)).toMatchObject({ outstanding: 0, transactions: [-2998] })
+          expect(givenBack(order)).toEqual([2998])
+        })
+
         it("of Cancel order is finished by the job, when nobody presses it again", async () => {
           const order = await paidOrder()
           await stoppedHalfway(order)
