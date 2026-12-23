@@ -16,7 +16,7 @@ const refundOf = (over: Partial<RazorpayRefund> = {}): RazorpayRefund => ({
   ...over,
 })
 
-type Answer = "takes" | "takes, and is not heard" | "is away" | "refuses"
+type Answer = "takes" | "takes, and is not heard" | "is away" | "turns away" | "refuses"
 
 function razorpay(answers: Answer[], held: RazorpayRefund[] = []) {
   const receipts: string[] = []
@@ -28,6 +28,8 @@ function razorpay(answers: Answer[], held: RazorpayRefund[] = []) {
       const answer = answers.shift()
       if (answer === "refuses") throw new RazorpayError("refused", "not enough balance")
       if (answer === "is away") throw unavailable
+      if (answer === "turns away")
+        throw new RazorpayError("unavailable", "busy", { turnedAway: true })
       if (held.some((one) => one.receipt === receipt)) {
         throw new RazorpayError("refused", "Duplicate receipt found for this refund request.")
       }
@@ -73,6 +75,14 @@ describe("refundOnce", () => {
     expect(receipts).toEqual([])
   })
 
+  it("says that nothing was sent when Razorpay turned the refund away unread, for too many requests", async () => {
+    const { api, held } = razorpay(["turns away"])
+    const failure = await refundOnce(api, PAYMENT, ask).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(RazorpayError)
+    expect(failure).not.toBeInstanceOf(RefundUnanswered)
+    expect(held).toEqual([])
+  })
+
   it("takes the refund that another request under the receipt made first, which Razorpay calls a duplicate", async () => {
     const { api, held } = razorpay(["takes"])
     const list = api.paymentRefunds
@@ -84,6 +94,19 @@ describe("refundOnce", () => {
       return before
     }
     expect(await refundOnce(api, PAYMENT, ask)).toMatchObject({ id: "rfnd_First" })
+    expect(held).toHaveLength(1)
+  })
+
+  it("says that nobody knows when Razorpay calls the receipt a duplicate and its list can't be read for the first", async () => {
+    const { api, held } = razorpay(["takes"])
+    let reads = 0
+    api.paymentRefunds = async () => {
+      if (reads++ > 0) throw new RazorpayError("unavailable", "Razorpay is unavailable")
+      // The other request lands just after this look.
+      held.unshift(refundOf({ id: "rfnd_First", status: "pending" }))
+      return []
+    }
+    await expect(refundOnce(api, PAYMENT, ask)).rejects.toBeInstanceOf(RefundUnanswered)
     expect(held).toHaveLength(1)
   })
 

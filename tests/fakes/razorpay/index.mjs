@@ -41,7 +41,8 @@
 //        A refund is answered as the real Razorpay answered in test mode on
 //        23 December 2026 (ADR 0170): a receipt is taken once, whatever the
 //        amount, no more is given back than was captured, the words of each
-//        refusal are its own, and a list has the newest refund first. That a
+//        refusal are its own, and a list has the newest refund first, 100 of
+//        them at most, though Razorpay's documents say 10 by default. That a
 //        failed refund keeps its receipt is a guess, the harder way: test
 //        mode never fails one.
 //   POST /_fake/orders/:id/outage { reads, after? }
@@ -79,6 +80,8 @@ const SCENARIOS = {
 const OUTAGE_RUPEES = 503
 
 const REFUND_MODES = ["processed", "failed", "refused", "unheard", "away"]
+
+const MOST_REFUNDS = 100
 
 const LOW_BALANCE =
   "Your account does not have enough balance to carry out the refund operation. You can add funds to your account from your Razorpay dashboard or capture new payments."
@@ -130,6 +133,7 @@ export async function razorpay(request, response, url) {
       .filter((r) => r.payment_id === payment.id)
       .map((r) => settled(entry, r))
       .reverse()
+      .slice(0, Math.min(Number(url.searchParams.get("count") ?? MOST_REFUNDS), MOST_REFUNDS))
     return json(response, 200, { entity: "collection", count: items.length, items })
   }
   if (request.method === "GET" && (match = path.match(/^\/payments\/([^/]+)\/refunds\/([^/]+)$/))) {
@@ -225,7 +229,12 @@ function refund(response, paymentId, body) {
     return refused("The amount must be atleast INR 1.00")
   }
   if (amount > payment.amount - payment.amount_refunded) {
-    return refused("The refund amount provided is greater than amount captured")
+    // Alone it is more than was captured, or it is so beside what went back already.
+    return refused(
+      amount > payment.amount
+        ? "The refund amount provided is greater than amount captured"
+        : "The total refund amount is greater than the refund payment amount"
+    )
   }
   const created = {
     id: `rfnd_${token()}`,
@@ -234,7 +243,7 @@ function refund(response, paymentId, body) {
     currency: payment.currency,
     payment_id: payment.id,
     notes: body?.notes && Object.keys(body.notes).length > 0 ? body.notes : [],
-    receipt: body?.receipt ?? null,
+    receipt: body?.receipt || null,
     acquirer_data: { arn: null },
     created_at: now(),
     batch_id: null,

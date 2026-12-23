@@ -2,7 +2,8 @@ import type { RazorpayRefund } from "../../modules/razorpay/client"
 import type { RecordedRefund } from "../../modules/razorpay/payments"
 import {
   cancellationReceipt,
-  owedTwice,
+  offerOf,
+  recordsAfter,
   refundWork,
   refundsNotRecorded,
   refundsToFinish,
@@ -61,6 +62,9 @@ const transaction = (reference_id: string, amount: number) => ({
 })
 
 describe("standingOf", () => {
+  // The payment took ₹1,598.
+  const standing = (...[rows, recorded, list]: [RefundRow[], RecordedRefund[], RazorpayRefund[]]) =>
+    standingOf(rows, recorded, list, 159_800)
   const nothing = { landed: [], unanswered: [], unknown: [], failed: [], replaced: [] }
 
   it("finds nothing apart when Razorpay holds what the store wrote down, and nothing for a refusal", () => {
@@ -70,32 +74,32 @@ describe("standingOf", () => {
       row("ref_C", 200, { idempotency_key: "cancel_pay_01A" }),
     ]
     const list = [held("rfnd_1", 500, "ref_A"), held("rfnd_2", 200, "cancel_pay_01A")]
-    expect(standingOf(rows, [], list)).toEqual(nothing)
+    expect(standing(rows, [], list)).toEqual(nothing)
   })
 
   it("finds the refund that went though nobody heard so, whether its row waits or was taken for refused", () => {
     const waits = row("ref_A", 500, { status: "pending" })
     const refused = row("ref_B", 300, { status: "failed", deleted_at: DAY })
     const list = [held("rfnd_1", 500, "ref_A"), held("rfnd_2", 300, "ref_B", { status: "pending" })]
-    expect(standingOf([waits, refused], [], list)).toEqual({ ...nothing, landed: [waits, refused] })
+    expect(standing([waits, refused], [], list)).toEqual({ ...nothing, landed: [waits, refused] })
   })
 
   it("tells one that Razorpay doesn't have from one that it refused", () => {
     const waits = row("ref_A", 500, { status: "pending" })
     const refused = row("ref_B", 300, { status: "failed", deleted_at: DAY })
-    expect(standingOf([waits, refused], [], [])).toEqual({ ...nothing, unanswered: [waits] })
+    expect(standing([waits, refused], [], [])).toEqual({ ...nothing, unanswered: [waits] })
   })
 
   it("never takes one refund at Razorpay for the answer to two rows", () => {
     const refused = row("ref_A", 500, { status: "failed", deleted_at: DAY })
     const again = row("ref_B", 500, { idempotency_key: "ref_A" })
-    expect(standingOf([refused, again], [], [held("rfnd_1", 500, "ref_A")])).toEqual(nothing)
+    expect(standing([refused, again], [], [held("rfnd_1", 500, "ref_A")])).toEqual(nothing)
   })
 
   it("names what nothing of the store's asked for, and knows it once it was taken over by its id", () => {
     const byHand = held("rfnd_9", 400, null)
-    expect(standingOf([], [], [byHand])).toEqual({ ...nothing, unknown: [byHand] })
-    expect(standingOf([row("ref_A", 400, { idempotency_key: "rfnd_9" })], [], [byHand])).toEqual(
+    expect(standing([], [], [byHand])).toEqual({ ...nothing, unknown: [byHand] })
+    expect(standing([row("ref_A", 400, { idempotency_key: "rfnd_9" })], [], [byHand])).toEqual(
       nothing
     )
   })
@@ -103,8 +107,8 @@ describe("standingOf", () => {
   it("finds the refund that Razorpay took and failed, until another under its receipt stands", () => {
     const went = row("ref_A", 500)
     const bounced = held("rfnd_1", 500, "ref_A", { status: "failed" })
-    expect(standingOf([went], [], [bounced])).toEqual({ ...nothing, failed: [went] })
-    expect(standingOf([went], [], [held("rfnd_2", 500, "ref_A_2"), bounced])).toEqual(nothing)
+    expect(standing([went], [], [bounced])).toEqual({ ...nothing, failed: [went] })
+    expect(standing([went], [], [held("rfnd_2", 500, "ref_A_2"), bounced])).toEqual(nothing)
   })
 
   it("takes the refund that the operator made in the dashboard for the failed one it replaces, once", () => {
@@ -114,14 +118,101 @@ describe("standingOf", () => {
       held("rfnd_2", 500, "ref_B", { status: "failed" }),
       held("rfnd_1", 500, "ref_A", { status: "failed" }),
     ]
-    expect(standingOf([went, other], [], list)).toEqual({
+    expect(standing([went, other], [], list)).toEqual({
       ...nothing,
       failed: [other],
       replaced: [{ row: went, by: list[0] }],
     })
     // The payment's data keeps which it replaced, so the next look asks for nothing.
     const recorded = [entry("rfnd_1", "ref_A", 500, "failed"), entry("rfnd_3", "ref_A", 500)]
-    expect(standingOf([went], recorded, [list[0]!, list[2]!])).toEqual(nothing)
+    expect(standing([went], recorded, [list[0]!, list[2]!])).toEqual(nothing)
+  })
+
+  it("has nothing left to send again once the whole payment went back in the dashboard: that is for what failed first, and the rest of it is new", () => {
+    const [went, bounced] = [row("ref_A", 300), row("ref_B", 500)]
+    const failed = held("rfnd_2", 500, "ref_B", { status: "failed" })
+    const kept = held("rfnd_1", 300, "ref_A")
+    const all = held("rfnd_9", 1298, null)
+    expect(standing([went, bounced], [], [all, failed, kept])).toEqual({
+      ...nothing,
+      unknown: [held("rfnd_9", 798, null)],
+      replaced: [{ row: bounced, by: held("rfnd_9", 500, null) }],
+    })
+    // In two parts, of which the first is less than what failed.
+    const [first, second] = [held("rfnd_8", 400, null), held("rfnd_9", 898, null)]
+    expect(standing([went, bounced], [], [first, second, failed, kept])).toEqual({
+      ...nothing,
+      unknown: [held("rfnd_9", 798, null)],
+      replaced: [
+        { row: bounced, by: first },
+        { row: bounced, by: held("rfnd_9", 100, null) },
+      ],
+    })
+    // The next look, once the rest of it has a row.
+    const rest = row("ref_C", 798, { idempotency_key: "rfnd_9" })
+    const recorded = [entry("rfnd_2", "ref_B", 500, "failed"), entry("rfnd_9", "ref_B", 500)]
+    expect(standing([went, bounced, rest], recorded, [all, failed, kept])).toEqual(nothing)
+    expect(standing([went, bounced, rest], [], [all, failed, kept])).toEqual(nothing)
+  })
+
+  it("sends nothing again that Razorpay's list leaves out: only its own word that one failed counts", () => {
+    expect(standing([row("ref_A", 500)], [entry("rfnd_1", "ref_A", 500)], [])).toEqual(nothing)
+  })
+
+  it("takes no refund from the dashboard that failed for one that went", () => {
+    const byHand = held("rfnd_9", 400, null, { status: "failed" })
+    expect(standing([], [], [byHand])).toEqual(nothing)
+  })
+})
+
+describe("recordsAfter", () => {
+  it("keeps where Razorpay has each refund now, and names those that it failed since the last look, once", () => {
+    const rows = [row("ref_A", 500), row("ref_B", 300)]
+    const before = [entry("rfnd_1", "ref_A", 500), entry("rfnd_2", "ref_B", 300)]
+    const list = [
+      held("rfnd_2", 300, "ref_B", { utr_or_arn: "ARN1" }),
+      held("rfnd_1", 500, "ref_A", { status: "failed" }),
+    ]
+    const failed = entry("rfnd_1", "ref_A", 500, "failed")
+    const processed = { ...entry("rfnd_2", "ref_B", 300, "processed"), utr_or_arn: "ARN1" }
+    expect(recordsAfter(rows, before, list, [])).toEqual({
+      records: [failed, processed],
+      failed: [failed],
+    })
+    expect(recordsAfter(rows, [failed, processed], list, [])).toEqual({
+      records: [failed, processed],
+      failed: [],
+    })
+  })
+
+  it("keeps the mark of one that the operator is still to read of", () => {
+    const marked = { ...entry("rfnd_1", "ref_A", 500, "failed"), unread: true }
+    const list = [held("rfnd_1", 500, "ref_A", { status: "failed" })]
+    expect(recordsAfter([row("ref_A", 500)], [marked], list, []).records).toEqual([marked])
+  })
+
+  it("adds one that was sent again and not heard, and names it when Razorpay failed that too", () => {
+    const [went, waits] = [row("ref_A", 500), row("ref_B", 300, { status: "pending" })]
+    const before = [entry("rfnd_1", "ref_A", 500, "failed")]
+    const first = held("rfnd_1", 500, "ref_A", { status: "failed" })
+    const other = held("rfnd_2", 300, "ref_B")
+    const again = held("rfnd_3", 500, "ref_A_2")
+    expect(recordsAfter([went, waits], before, [again, other, first], [])).toEqual({
+      records: [...before, entry("rfnd_3", "ref_A", 500, "processed")],
+      failed: [],
+    })
+    const twice = entry("rfnd_3", "ref_A", 500, "failed")
+    expect(
+      recordsAfter([went, waits], before, [{ ...again, status: "failed" }, other, first], [])
+    ).toEqual({ records: [...before, twice], failed: [twice] })
+  })
+
+  it("has the dashboard's refund under the receipt of the one it replaced, with the part that did", () => {
+    const by = held("rfnd_9", 500, null)
+    const replaced = [{ row: row("ref_A", 500), by }]
+    expect(recordsAfter([], [], [held("rfnd_9", 1598, null)], replaced).records).toEqual([
+      entry("rfnd_9", "ref_A", 500, "processed"),
+    ])
   })
 })
 
@@ -251,24 +342,39 @@ describe("cancellationReceipt", () => {
   })
 })
 
-describe("owedTwice", () => {
-  const sums = (outstanding: number, ...credits: number[]) =>
-    owedTwice({
-      summary: { pending_difference: outstanding },
-      credit_lines: credits.map((amount) => ({ amount })),
-    })
+describe("offerOf", () => {
+  const sums = (outstanding: number, ...credits: number[]) => ({
+    summary: { pending_difference: outstanding },
+    credit_lines: credits.map((amount) => ({ amount })),
+  })
+  const offer = (...[outstanding, ...credits]: [number, ...number[]]) =>
+    offerOf(sums(outstanding, ...credits), [])
 
   it("says what is left of what Admin offers once what went back before is taken off", () => {
-    expect(sums(-1499, 1499)).toEqual({ offered: 149_900, before: 149_900, left: 0 })
-    expect(sums(-1499, 500)).toEqual({ offered: 149_900, before: 50_000, left: 99_900 })
-    expect(sums(-1499, 500, 200)).toEqual({ offered: 149_900, before: 70_000, left: 79_900 })
-    expect(sums(-500, 1499)).toEqual({ offered: 50_000, before: 149_900, left: 0 })
+    const [offered, away] = [149_900, 0]
+    expect(offer(-1499, 1499)).toEqual({ offered, before: 149_900, away, left: 0 })
+    expect(offer(-1499, 500)).toEqual({ offered, before: 50_000, away, left: 99_900 })
+    expect(offer(-1499, 500, 200)).toEqual({ offered, before: 70_000, away, left: 79_900 })
+    expect(offer(-500, 1499)).toEqual({ offered: 50_000, before: 149_900, away, left: 0 })
   })
 
   it("is nothing for the ordinary refunds: of a piece that came back first, or of nothing owed", () => {
-    expect(sums(-1499)).toBeNull()
-    expect(sums(0, 500)).toBeNull()
-    expect(sums(1499, 500)).toBeNull()
-    expect(owedTwice({ summary: null })).toBeNull()
+    expect(offer(-1499)).toBeNull()
+    expect(offer(0, 500)).toBeNull()
+    expect(offer(1499, 500)).toBeNull()
+    expect(offerOf({ summary: null }, [])).toBeNull()
+  })
+
+  it("takes off the price of the pieces that are asked back and aren't here yet, as it was paid", () => {
+    const asked = (return_requested_total: number) => ({ return_requested_total })
+    // Two pieces at ₹1,349.10 after a discount are asked back, and one of them is here.
+    expect(offerOf(sums(-2698.2), [asked(1349.1), asked(0), {}])).toEqual({
+      ...{ offered: 269_820, before: 0, away: 134_910, left: 134_910 },
+    })
+    // Neither is here, and then both.
+    expect(offerOf(sums(-2698.2), [asked(2698.2)])).toMatchObject({ left: 0 })
+    expect(offerOf(sums(-2698.2), [asked(0)])).toBeNull()
+    // ₹500 went back for one before it was asked back.
+    expect(offerOf(sums(-2698.2, 500), [asked(1349.1)])).toMatchObject({ left: 84_910 })
   })
 })

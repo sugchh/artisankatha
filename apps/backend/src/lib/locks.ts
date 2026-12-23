@@ -15,7 +15,8 @@ import type { Run } from "./tries"
 //   an order's parcel            shipment:<order>           Create shipment, Cancel order, a courier's
 //                                                           scan, Admin's Mark as shipped and delivered
 //   an order's refunds           order-refunds:<order>      Refund, Create shipment, Cancel order, the
-//                                                           follow-up job
+//                                                           follow-up job, an edit or a return as it is
+//                                                           opened
 //   a payment attempt            payment-attempt:<attempt>  settle, the refund of an attempt
 //   its cart                     the cart's id              settle, Pay, Medusa's completion
 //   the account that pays        hold-allowance:<account>   Pay

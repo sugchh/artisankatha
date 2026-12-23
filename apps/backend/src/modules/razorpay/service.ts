@@ -262,37 +262,53 @@ export default class RazorpayProvider extends AbstractPaymentProvider {
       throw new MedusaError(MedusaError.Types.INVALID_DATA, why)
     }
     const { api } = this.account
+    const recorded = session.refunds ?? []
     const asked = { amount: paiseOf(input.amount), receipt, notes: {} }
     const refund = await (
       isRefundId(receipt)
         ? takeRefund(api, paymentId, receipt)
-        : refundOnce(api, paymentId, asked, (held) => this.refuseUnrecorded(held))
+        : refundOnce(api, paymentId, asked, (held) => this.refuseUnrecorded(held, recorded))
     ).catch(asRefundError)
     const { id: refund_id, status, utr_or_arn } = refund
     if (status === "failed") {
       const why = "Razorpay refused the request (refund): it took the refund and failed it at once"
       throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, why, REFUND_REFUSED)
     }
-    const added = { refund_id, receipt, amount: refund.amount, status, utr_or_arn }
-    const others = (session.refunds ?? []).filter((one) => one.refund_id !== refund_id)
+    // One from the dashboard can be for more than is asked for here: a part of it is in place of a
+    // refund that failed (`standingOf`, lib/refund-work.ts).
+    const added = { refund_id, receipt, amount: asked.amount, status, utr_or_arn }
+    const others = recorded.filter((one) => one.refund_id !== refund_id)
     return { data: { ...session, refunds: [...others, added] } }
   }
 
-  /** Stops a refund while Razorpay holds another that no row of the store's asked for or took. */
-  private async refuseUnrecorded(held: readonly RazorpayRefund[]): Promise<void> {
+  /**
+   * Stops a refund while Razorpay holds another that no row of the store's asked for or took. One that
+   * the dashboard made in place of a failed refund has the failed one's receipt in the payment's data.
+   */
+  private async refuseUnrecorded(
+    held: readonly RazorpayRefund[],
+    recorded: readonly RecordedRefund[]
+  ): Promise<void> {
     const standing = held.filter(({ status }) => status !== "failed")
     if (standing.length === 0) return
     // A receipt with a number is a later try of the refund it is named by (refundOnce).
-    const receipts = standing.flatMap(({ id, receipt }) =>
-      receipt ? [receipt, receipt.replace(/_\d+$/, "")] : [id]
-    )
+    const takenAs = (one: RazorpayRefund) =>
+      recorded.filter(({ refund_id }) => refund_id === one.id).map(({ receipt }) => receipt)
+    const receipts = standing.flatMap((one) => [
+      ...takenAs(one),
+      ...(one.receipt ? [one.receipt, one.receipt.replace(/_\d+$/, "")] : [one.id]),
+    ])
     const rows = await this.refunds().list(
       { $or: [{ id: receipts }, { idempotency_key: receipts }] },
       { select: ["id", "idempotency_key", "status"] }
     )
     const known = rows.filter(({ status }) => status !== RefundStatus.FAILED)
     const unknown = standing.filter(
-      (one) => !known.some((row) => isTheRefundOf(row.idempotency_key ?? row.id, one))
+      (one) =>
+        !known.some(({ id, idempotency_key }) => {
+          const key = idempotency_key ?? id
+          return isTheRefundOf(key, one) || takenAs(one).includes(key)
+        })
     )
     if (unknown.length === 0) return
     const why = `Razorpay holds a refund of this payment that the store hasn't recorded (${unknown.map(({ id }) => id).join(", ")}), so no other was sent`

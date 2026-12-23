@@ -4,17 +4,28 @@ import { z } from "@medusajs/framework/zod"
 /** Razorpay's API. The tests give the client another address. */
 export const RAZORPAY_API = "https://api.razorpay.com/v1"
 const TIMEOUT_MS = 10_000
+/** How long to wait after too many requests, when Razorpay doesn't say, and the most it can ask for. */
+const BUSY_WAIT_S = 2
+const MOST_WAIT_S = 5
+/** How many refunds Razorpay's documents say that one read of a payment's answers, and at most. */
+const REFUNDS_PAGE = 10
+const MOST_REFUNDS = 100
 
 type RazorpayErrorKind = "unavailable" | "refused"
 
 /** Razorpay couldn't be used: it was down, slow or busy (`unavailable`), or it said no (`refused`). */
 export class RazorpayError extends Error {
+  /** Whether it was busy and turned the call away unread, so that it did nothing. */
+  readonly turnedAway: boolean
+
   constructor(
     readonly kind: RazorpayErrorKind,
-    message: string
+    message: string,
+    { turnedAway = false }: Readonly<{ turnedAway?: boolean }> = {}
   ) {
     super(message)
     this.name = "RazorpayError"
+    this.turnedAway = turnedAway
   }
 }
 
@@ -104,6 +115,8 @@ type ClientDeps = Readonly<{
   keySecret: string
   logger: Pick<Logger, "warn">
   fetch?: typeof fetch
+  /** Waits before a call is made again. A test gives one that only counts. */
+  wait?: (ms: number) => Promise<void>
 }>
 
 type Call = Readonly<{ name: string; path: string; body?: object }>
@@ -115,6 +128,7 @@ export function createRazorpayClient({
   keySecret,
   logger,
   fetch = globalThis.fetch,
+  wait = (ms) => new Promise((done) => setTimeout(done, ms)),
 }: ClientDeps) {
   const authorization = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`
   // A log line names the call and the status, never the key, the address or an id.
@@ -134,6 +148,12 @@ export function createRazorpayClient({
     })
   }
 
+  /** How long Razorpay asks a caller to wait after too many requests: 2 or 3 seconds, as seen. */
+  function waitAfter({ headers }: Response): number {
+    const said = Number(headers.get("retry-after"))
+    return Math.min(said > 0 ? said : BUSY_WAIT_S, MOST_WAIT_S) * 1000
+  }
+
   const busy = (response: Response | null) =>
     !response || response.status === 429 || response.status >= 500
   const statusOf = (response: Response | null) => response?.status ?? "failure"
@@ -142,14 +162,19 @@ export function createRazorpayClient({
   async function ask<T extends z.ZodType>(call: Call, answer: T): Promise<z.output<T>> {
     let response = await once(call)
     // A read can be asked again. A write can't: a second order, capture or refund isn't the same
-    // request.
-    if (!call.body && busy(response)) {
+    // request. After too many requests either can, once Razorpay's wait is over: it did nothing.
+    const refusedUnread = response?.status === 429
+    if (busy(response) && (!call.body || refusedUnread)) {
       warn(call, `retry after ${statusOf(response)}`)
+      if (response && refusedUnread) await wait(waitAfter(response))
       response = await once(call)
     }
     if (!response || busy(response)) {
       warn(call, `unavailable ${statusOf(response)}`)
-      throw new RazorpayError("unavailable", `Razorpay is unavailable (${call.name})`)
+      const turnedAway = response?.status === 429
+      throw new RazorpayError("unavailable", `Razorpay is unavailable (${call.name})`, {
+        turnedAway,
+      })
     }
     const json: unknown = await response.json().catch(() => null)
     if (!response.ok) {
@@ -196,9 +221,13 @@ export function createRazorpayClient({
       )
     },
 
+    /** The payment's refunds, the newest first: the newest 100 of them, if it ever has more. */
     async paymentRefunds(paymentId: string): Promise<RazorpayRefund[]> {
       const call = { name: "paymentRefunds", path: `/payments/${at(paymentId)}/refunds` }
-      return (await ask(call, listOf(Refund))).items
+      const { items } = await ask(call, listOf(Refund))
+      if (items.length < REFUNDS_PAGE) return items
+      const all = { ...call, path: `${call.path}?count=${MOST_REFUNDS}` }
+      return (await ask(all, listOf(Refund))).items
     },
   }
 }

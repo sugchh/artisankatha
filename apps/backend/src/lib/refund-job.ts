@@ -10,6 +10,7 @@ import {
   finishCancellation,
   finishRefunds,
   isRazorpayAway,
+  lookedKey,
 } from "./order-refunds"
 import { redisClient } from "./redis"
 import { REFUND_LOOK_BACK_MS, refundsToFinish, type RefundOrder } from "./refund-work"
@@ -20,8 +21,6 @@ import { REFUND_LOOK_BACK_MS, refundsToFinish, type RefundOrder } from "./refund
 //
 // When an order was last looked at is kept in Redis, under the order's id: a Redis that was emptied
 // costs one look too early, and sends no refund that wasn't due.
-
-const lookedKey = (orderId: string) => `refunds-looked:${orderId}`
 
 /** How long the run waits for an order's refunds that a press in Admin has in hand. */
 const LOCK_WAIT_S = 1
