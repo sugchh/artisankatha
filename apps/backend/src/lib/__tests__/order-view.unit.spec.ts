@@ -84,6 +84,56 @@ describe("paymentsOf", () => {
       expect(sums(earlier, earlier)).toEqual({ charged: 159_800, refunds: [] })
     })
   })
+
+  // The store's own cases (ADR 0168): when an order changes before its cash is recorded, Medusa cancels
+  // the payment, which nobody captured, and asks for the whole of what is owed by then in a new one.
+  describe("with a cash payment that Medusa cancelled for a new one", () => {
+    const [booked, changed, later] = [
+      "2026-12-22T06:00:00.000Z",
+      "2026-12-23T06:00:00.000Z",
+      "2026-12-24T06:00:00.000Z",
+    ]
+    const parcel = (created_at: string, canceled_at: string | null = null) => ({
+      ...{ id: "ful_1", created_at, canceled_at },
+    })
+    const cancelled = (amount: number) => ({ amount, captured_at: null, canceled_at: changed })
+    const captured = (amount: number, canceled_at: string | null = null) => ({
+      ...{ amount, captured_at: later, canceled_at },
+    })
+    type Row = ReturnType<typeof cancelled> | ReturnType<typeof captured>
+    /** What the order charged, each of its payments in a collection of its own, as Medusa leaves them. */
+    const charged = (fulfillments: ReturnType<typeof parcel>[], ...payments: Row[]) =>
+      paymentsOf({
+        total: 1499,
+        fulfillments,
+        payment_collections: payments.map((payment) => ({ payments: [payment] })),
+      }).charged
+
+    it("charges the cash that the courier collected, once, when a piece came back before it was recorded and the rest was then marked as paid", () => {
+      expect(charged([parcel(booked)], cancelled(2998), captured(1499))).toBe(299_800)
+    })
+
+    it("charges the new payment alone when it is the larger, as for a piece added after the parcel was booked", () => {
+      expect(charged([parcel(booked)], cancelled(1598), captured(3097))).toBe(309_700)
+    })
+
+    it("charges the new payment alone when the order was edited before its parcel, since the courier asks for that", () => {
+      for (const fulfillments of [[], [parcel(later)], [parcel(booked, changed), parcel(later)]]) {
+        expect(charged(fulfillments, cancelled(4497), captured(2998))).toBe(299_800)
+        expect(charged(fulfillments, cancelled(1598), captured(3097))).toBe(309_700)
+      }
+    })
+
+    it("goes on showing the one payment of a cancelled order, or of a parcel that came back to origin", () => {
+      expect(charged([], cancelled(2998))).toBe(299_800)
+      expect(charged([parcel(booked)], cancelled(2998))).toBe(299_800)
+    })
+
+    it("adds the payment for what an edit added to one that was captured, cancelled since or not", () => {
+      expect(charged([parcel(booked)], captured(1598), captured(1499))).toBe(309_700)
+      expect(charged([parcel(booked)], captured(1598, later), captured(1499))).toBe(309_700)
+    })
+  })
 })
 
 // The store's own cases (ADR 0168): a payment that was refunded before the order was made is left from

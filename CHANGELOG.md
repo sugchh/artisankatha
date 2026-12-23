@@ -14,6 +14,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - A refund that Razorpay refused, and that you make again with `refund-attempt`, now sends the shopper the email that says why the payment couldn't become an order and when the money arrives. Until now that email never went, since the script ended before it was sent.
 - When the store fails to make an order just after an online payment, it refunds the shopper, who can then order the same bag again. That new order no longer counts the first payment, even while Razorpay refuses its refund and the store has yet to give it back. Placed in cash, it is cash on delivery: until now it read as paid online everywhere, Create shipment asked for no phone confirmation, and the parcel was booked as Prepaid, so the courier collected nothing. Placed in cash or online, its total is right: until now its page and its emails showed twice the amount, ₹3,196 for an order of ₹1,598, and listed the first payment's refund as the order's.
 - Create shipment refuses an order that no payment paid for, such as one that a crash left half made. Until now one that still held an earlier, refunded payment was booked as Prepaid.
+- When a piece of a cash order comes back before its cash was recorded, and you mark the rest as paid, the order's page and its emails go on showing what the courier collected. Until now they added the two payments, ₹4,497 for an order of ₹2,998.
 
 ## [0.4.0] - 2026-12-22
 

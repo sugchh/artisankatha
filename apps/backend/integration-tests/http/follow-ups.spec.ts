@@ -90,6 +90,11 @@ medusaIntegrationTestRunner({
       /** A cash order of an account of its own. */
       const ordered = async (email?: string) =>
         placer.placedCod([{ piece }], KOLKATA, await owner(email))
+      /** The order's view, as the page of the shopper whose token `who` carries reads it. */
+      const pageOf = async (orderId: string, who: Record<string, string>) => {
+        const headers = { ...storefront, ...who }
+        return (await api.get(`/store/customers/me/orders/${orderId}`, { headers })).data
+      }
       const attemptOf = async (orderId: string) =>
         (await checkout.listPaymentAttempts({ order_id: orderId }))[0]!
 
@@ -784,7 +789,8 @@ medusaIntegrationTestRunner({
       })
 
       it("goes on reporting a delivered order's cash once Medusa cancelled its payment for a piece that came back, until the operator marks the rest as paid, and never a parcel's that the courier took back", async () => {
-        const order = await placer.placedCod([{ piece, quantity: 2 }], KOLKATA, await owner())
+        const asha = await owner()
+        const order = await placer.placedCod([{ piece, quantity: 2 }], KOLKATA, asha)
         const { fulfilment, awb } = await booked(order)
         await scanned(awb, "PICKED UP")
         await losing([FulfillmentWorkflowEvents.DELIVERY_CREATED], () =>
@@ -841,6 +847,12 @@ medusaIntegrationTestRunner({
           admin
         )
         expect(await recordedCaptures(container, order)).toEqual([1499])
+        // The page goes on showing what the courier collected, once.
+        expect(await pageOf(order, asha)).toMatchObject({
+          payment_method: "cod",
+          totals: { total_paise: 299_800 },
+          refunds: [],
+        })
         advance(HOUR)
         expect(await run()).toEqual([])
         expect(await sentry.reported(refused, "order_id")).toEqual([])
@@ -1097,12 +1109,8 @@ medusaIntegrationTestRunner({
         const asha = await owner()
         const lines = [{ piece }]
         const order = await placer.paidAgain(container, lines, KOLKATA, asha, "cod", "refused")
-        const page = async () => {
-          const as = { headers: { ...storefront, ...asha } }
-          return (await api.get(`/store/customers/me/orders/${order}`, as)).data
-        }
         const own = { payment_method: "cod", totals: { total_paise: 159_800 }, refunds: [] }
-        expect(await page()).toMatchObject(own)
+        expect(await pageOf(order, asha)).toMatchObject(own)
         expect((await shipOrder(api, admin.headers, order)).data).toMatchObject({
           message: expect.stringContaining("Confirmed by phone"),
         })
@@ -1140,7 +1148,10 @@ medusaIntegrationTestRunner({
         const upi = { amount: 500, note: "AXIS123456789012" }
         const answer = await api.post(`/admin/payments/${data[0]!.id}/refund`, upi, admin)
         await eventsHaveRun()
-        expect(await page()).toMatchObject({ ...own, refunds: [{ amount_paise: 50_000 }] })
+        expect(await pageOf(order, asha)).toMatchObject({
+          ...own,
+          refunds: [{ amount_paise: 50_000 }],
+        })
         expect(await documentsOf(order)).toEqual([
           { kind: "invoice", status: "issued", refund_ref: null, total: 159_800 },
           {

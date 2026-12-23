@@ -112,6 +112,8 @@ const ORDER_FIELDS = [
   ...addressFields("shipping_address"),
   ...PAYMENT_METHOD_FIELDS,
   "payment_collections.payments.amount",
+  "payment_collections.payments.captured_at",
+  "payment_collections.payments.canceled_at",
   "payment_collections.payments.refunds.amount",
   ...PARCEL_FULFILMENT_FIELDS,
 ] as const
@@ -441,11 +443,16 @@ type OrderRow = PaidOrder<PaymentRow & MethodPayment> &
     fulfillments?: readonly (FulfilmentRow | null)[] | null
   }>
 
-/** A payment as ORDER_FIELDS reads it: its provider, its data, what it took, and each refund of it. */
+/**
+ * A payment as ORDER_FIELDS reads it: its provider, its data, what it is for, when it was captured
+ * and cancelled, and each refund of it.
+ */
 type PaymentRow = Readonly<{
   provider_id?: string | null
   data?: unknown
   amount: unknown
+  captured_at?: Date | string | null
+  canceled_at?: Date | string | null
   refunds?:
     | readonly ({ amount: unknown; created_at: string | Date; status?: string | null } | null)[]
     | null
@@ -461,6 +468,7 @@ type PaymentRows = PaymentCollections<PaymentRow> &
   Readonly<{
     /** Medusa's order total, which a refund lowers: read only for an order that no payment paid for. */
     total: unknown
+    fulfillments?: readonly (Pick<FulfilmentRow, "created_at" | "canceled_at"> | null)[] | null
   }>
 
 /** The order's payments, from every collection, the gaps Query leaves dropped. */
@@ -534,10 +542,10 @@ export function payingPayments<Payment extends OrderPayment>(
 /**
  * What the buyer was charged, and each refund since, of the payments that paid for the order alone
  * (paidForOrder): the money of another goes back to the shopper. The charge is the payments' own
- * amount, never Medusa's order total, which every refund lowers. A refund is what Medusa recorded on a
- * payment, through Razorpay or the operator's UPI transfer, with the IST day it was started, the
- * oldest first. An order that no payment paid for has no refund either, so its own total is what it
- * charged.
+ * amount (chargedBy), never Medusa's order total, which every refund lowers. A refund is what Medusa
+ * recorded on a payment, through Razorpay or the operator's UPI transfer, with the IST day it was
+ * started, the oldest first. An order that no payment paid for has no refund either, so its own total
+ * is what it charged.
  */
 export function paymentsOf(order: PaymentRows): Pick<OrderViewDTO, "refunds"> & { charged: Paise } {
   const payments = payingPayments(order)
@@ -549,9 +557,43 @@ export function paymentsOf(order: PaymentRows): Pick<OrderViewDTO, "refunds"> & 
     charged:
       payments.length === 0
         ? toPaise(Number(order.total))
-        : paise(payments.reduce((sum, payment) => sum + toPaise(Number(payment.amount)), 0)),
+        : chargedBy(payments, order.fulfillments ?? []),
     refunds: refunds.map(({ amount, at }) => ({ amount_paise: amount, started_on: istDate(at) })),
   }
+}
+
+/**
+ * What an order's payments charged the buyer: the sum of them, but for a cash payment that Medusa
+ * cancelled before anybody captured it (ADR 0168). Medusa does so when the order changes before its
+ * cash is recorded, and asks for the whole of what is owed by then in a new payment. So the two are
+ * for the same money, and never add up:
+ *
+ * - Cancelled once its parcel was booked, as for a piece that came back, the courier collects it all
+ *   the same. The larger of the two is what the buyer was charged: a piece back makes the new payment
+ *   smaller, and a piece added makes it larger.
+ * - Cancelled before the parcel, by an edit in Admin, nobody was ever asked for it.
+ *
+ * With no payment but such a one, as on a cancelled order or a parcel that came back to origin, its
+ * amount is what the order was for.
+ */
+function chargedBy(
+  payments: readonly PaymentRow[],
+  parcels: NonNullable<PaymentRows["fulfillments"]>
+): Paise {
+  const sum = (some: readonly PaymentRow[]) =>
+    some.reduce((total, { amount }) => total + toPaise(Number(amount)), 0)
+  /** When Medusa cancelled a payment that nobody had captured, or none for any other. */
+  const replacedAt = ({ captured_at, canceled_at }: PaymentRow) =>
+    canceled_at && !captured_at ? new Date(canceled_at) : null
+  const others = payments.filter((payment) => !replacedAt(payment))
+  if (others.length === 0) return paise(sum(payments))
+  const collected = payments.filter((payment) => {
+    const at = replacedAt(payment)
+    return parcels.some(
+      (parcel) => at && parcel && !parcel.canceled_at && new Date(parcel.created_at) < at
+    )
+  })
+  return paise(Math.max(sum(others), sum(collected)))
 }
 
 /** What the timeline's steps are read from: the order's own facts in the view. */
