@@ -7,17 +7,19 @@ import { overrideClock } from "../../src/lib/clock"
 import { runFollowUpJob } from "../../src/lib/finish-follow-ups"
 import { INVOICING_MODULE } from "../../src/modules/invoicing"
 import type InvoicingModuleService from "../../src/modules/invoicing/service"
+import { LOGISTICS_MODULE } from "../../src/modules/logistics"
+import type LogisticsModuleService from "../../src/modules/logistics/service"
 import { redisClient } from "../../src/lib/redis"
 import { setupStore } from "../../src/scripts/setup-store"
 import { issueInvoiceWorkflow } from "../../src/workflows/invoicing/issue-invoice"
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
 import { eventsHaveRun } from "../helpers/events"
-import { orderPlacer, type OrderPlacer } from "../helpers/orders"
+import { orderPlacer, shipOrder, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
 import { recordSentry } from "../helpers/sentry"
 import { inbox } from "../helpers/ses"
-import { standInShiprocket } from "../helpers/shiprocket"
+import { courierScan, standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, shopper } from "../helpers/shopper"
 
 jest.setTimeout(300_000)
@@ -853,6 +855,86 @@ medusaIntegrationTestRunner({
           expect(await books(order)).toMatchObject({ status: "canceled", outstanding: 0 })
           expect(givenBack(order)).toEqual([1598])
           expect(await job()).toEqual([])
+        })
+      })
+
+      describe("a refund made before the piece came back", () => {
+        /** Two pieces that were delivered. */
+        async function deliveredPair() {
+          const order = await paidOrder(2)
+          const shipped = await shipOrder(api, admin.headers, order.id)
+          expect(shipped.status).toBe(200)
+          const [row] = await container
+            .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
+            .listShipments({ order_id: order.id })
+          await scan(row!.awb!, "PICKED UP")
+          await scan(row!.awb!, "DELIVERED")
+          return order
+        }
+        async function scan(awb: string, status: string) {
+          const key = String(process.env.SHIPROCKET_WEBHOOK_TOKEN)
+          const body = await courierScan(awb, status)
+          await api.post("/webhooks/courier-events", body, { headers: { "x-api-key": key } })
+        }
+        /** One piece asked back in Admin, and received. */
+        async function oneBack({ id }: Placed) {
+          const { data } = await api.get(`/admin/orders/${id}?fields=items.id`, admin)
+          const items = { items: [{ id: data.order.items[0].id, quantity: 1 }] }
+          const { data: places } = await api.get("/admin/stock-locations?fields=id", admin)
+          const location_id = places.stock_locations[0].id
+          const created = await api.post("/admin/returns", { order_id: id, location_id }, admin)
+          const path = `/admin/returns/${created.data.return.id}`
+          await api.post(`${path}/request-items`, items, admin)
+          await api.post(`${path}/request`, {}, admin)
+          await api.post(`${path}/receive`, {}, admin)
+          await api.post(`${path}/receive-items`, items, admin)
+          await api.post(`${path}/receive/confirm`, {}, admin)
+          await eventsHaveRun()
+        }
+
+        it("isn't made again when Admin offers it once the piece is back, unless the operator says that it is meant", async () => {
+          const order = await deliveredPair()
+          expect(await refund(order, 1499)).toEqual({ status: 200, said: "" })
+          await oneBack(order)
+          expect(await books(order)).toMatchObject({ outstanding: -1499 })
+
+          const refused = {
+            status: 400,
+            said: "Nothing was sent. ₹1,499 of this order went back before anything was owed, and Admin leaves that out when it offers ₹1,499: nothing more is owed. If you mean to give more than the shopper is owed, choose a refund reason and press Refund again.",
+          }
+          expect(await refund(order, 1499)).toEqual(refused)
+          expect(await refund(order, 1499)).toEqual(refused)
+          expect(givenBack(order)).toEqual([1499])
+          await eventsHaveRun()
+          expect(await creditNotes(order)).toEqual([1499])
+
+          const { data } = await api.get("/admin/refund-reasons", admin)
+          const refund_reason_id = data.refund_reasons[0].id
+          expect(await refund(order, 200, { refund_reason_id })).toMatchObject({ status: 400 })
+          expect(await refund(order, 200, { refund_reason_id })).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([1499, 200])
+        })
+
+        it("is taken off the price of the piece when it was for part of it", async () => {
+          const order = await deliveredPair()
+          await refund(order, 500)
+          await oneBack(order)
+          expect(await refund(order, 1499)).toMatchObject({
+            status: 400,
+            said: expect.stringContaining("when it offers ₹1,499: refund ₹999."),
+          })
+          expect(await refund(order, 999)).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([500, 999])
+        })
+
+        it("leaves the ordinary order of things alone: the piece first, then its refund, whole or in parts", async () => {
+          const order = await deliveredPair()
+          await oneBack(order)
+          expect(await refund(order, 1000)).toEqual({ status: 200, said: "" })
+          expect(await refund(order, 499)).toEqual({ status: 200, said: "" })
+          expect(await books(order)).toMatchObject({ outstanding: 0 })
+          expect(await refund(order, 200)).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([1000, 499, 200])
         })
       })
     })

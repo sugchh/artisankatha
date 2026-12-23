@@ -2,6 +2,7 @@ import type { RazorpayRefund } from "../../modules/razorpay/client"
 import type { RecordedRefund } from "../../modules/razorpay/payments"
 import {
   cancellationReceipt,
+  owedTwice,
   refundWork,
   refundsNotRecorded,
   refundsToFinish,
@@ -247,5 +248,27 @@ describe("cancellationReceipt", () => {
     const other = row("ref_B", 700, { idempotency_key: "cancel2_pay_01A", status: "failed" })
     expect(cancellationReceipt("pay_01A", [went], 500)).toBe("cancel2_pay_01A")
     expect(cancellationReceipt("pay_01A", [went, other], 1098)).toBe("cancel3_pay_01A")
+  })
+})
+
+describe("owedTwice", () => {
+  const sums = (outstanding: number, ...credits: number[]) =>
+    owedTwice({
+      summary: { pending_difference: outstanding },
+      credit_lines: credits.map((amount) => ({ amount })),
+    })
+
+  it("says what is left of what Admin offers once what went back before is taken off", () => {
+    expect(sums(-1499, 1499)).toEqual({ offered: 149_900, before: 149_900, left: 0 })
+    expect(sums(-1499, 500)).toEqual({ offered: 149_900, before: 50_000, left: 99_900 })
+    expect(sums(-1499, 500, 200)).toEqual({ offered: 149_900, before: 70_000, left: 79_900 })
+    expect(sums(-500, 1499)).toEqual({ offered: 50_000, before: 149_900, left: 0 })
+  })
+
+  it("is nothing for the ordinary refunds: of a piece that came back first, or of nothing owed", () => {
+    expect(sums(-1499)).toBeNull()
+    expect(sums(0, 500)).toBeNull()
+    expect(sums(1499, 500)).toBeNull()
+    expect(owedTwice({ summary: null })).toBeNull()
   })
 })

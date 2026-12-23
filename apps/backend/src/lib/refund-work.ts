@@ -1,4 +1,4 @@
-import { CASH_ON_DELIVERY, RAZORPAY } from "@artisankatha/shared"
+import { CASH_ON_DELIVERY, RAZORPAY, paise, toPaise, type Paise } from "@artisankatha/shared"
 import type { BigNumberInput } from "@medusajs/framework/types"
 import { OrderStatus, RefundStatus } from "@medusajs/framework/utils"
 
@@ -158,6 +158,28 @@ export function standingOf(
     failed,
     replaced,
   }
+}
+
+/** What an order's own sums say of its refunds, as Query reads them, in rupees. */
+export type RefundSums = Readonly<{
+  summary?: Readonly<{ pending_difference?: unknown }> | null
+  credit_lines?: readonly (Readonly<{ amount: unknown }> | null)[] | null
+}>
+
+/**
+ * What Admin says is still owed to the shopper, and how much of that has gone back already, in paise,
+ * or null when the two don't meet. Medusa takes a refund off an order's total when nothing was owed
+ * yet, such as one for a piece that arrived broken. When that piece comes back it takes the piece's
+ * price off a second time, and offers the same money again.
+ */
+export function owedTwice({
+  summary,
+  credit_lines,
+}: RefundSums): Readonly<{ offered: Paise; before: Paise; left: Paise }> | null {
+  const offered = toPaise(Math.max(-Number(summary?.pending_difference ?? 0), 0))
+  const before = present(credit_lines).reduce((sum, line) => sum + Math.max(amountOf(line), 0), 0)
+  if (offered === 0 || before === 0) return null
+  return { offered, before: paise(before), left: paise(Math.max(offered - before, 0)) }
 }
 
 const MINUTE_MS = 60_000
