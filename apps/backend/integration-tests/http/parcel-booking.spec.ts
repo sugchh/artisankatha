@@ -3,6 +3,8 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideClock } from "../../src/lib/clock"
+import { takeWaitingScans } from "../../src/lib/courier-scans"
+import { runFollowUpJob } from "../../src/lib/finish-follow-ups"
 import { ShiprocketError, shiprocketClient } from "../../src/modules/shiprocket/client"
 import { runSetupStore } from "../../src/scripts/setup-store"
 import { signInOperator } from "../helpers/admin"
@@ -13,6 +15,7 @@ import { operatorOf } from "../helpers/operator"
 import { orderPlacer } from "../helpers/orders"
 import { packingDesk, type PackingDesk } from "../helpers/parcels"
 import { standInRazorpay } from "../helpers/razorpay"
+import { sentWith } from "../helpers/ses"
 import { readCourierOrder, standInShiprocket } from "../helpers/shiprocket"
 
 jest.setTimeout(300_000)
@@ -22,6 +25,7 @@ jest.setTimeout(300_000)
 
 /** The fake Shiprocket fails the first AWB request of every shipment to this PIN code. */
 const PUNE = "411001"
+const HOUR = 3_600_000
 
 const razorpay = standInRazorpay()
 standInShiprocket()
@@ -65,6 +69,17 @@ medusaIntegrationTestRunner({
         restoreClock()
         errors.mockRestore()
       })
+
+      /** What the store has reported to the operator since the case began. */
+      const reports = () => errors.mock.calls.map(([line]) => String(line))
+      const emailOf = async (orderId: string) => {
+        const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+          entity: "order",
+          fields: ["customer.email"],
+          filters: { id: orderId },
+        })
+        return String(data[0]?.customer?.email)
+      }
 
       const deleted = async (path: string) => {
         await api.delete(path, { headers: admin })
@@ -288,6 +303,175 @@ medusaIntegrationTestRunner({
         const parcel = await desk.shipped(second)
         expect(parcel.reference).toBe("AK-7101-2")
         expect(parcel.awb).not.toBe(awb)
+      })
+
+      describe("whose parcel is on its way", () => {
+        const PENDING = [{ fulfilled: 1, delivered: 0 }]
+        /** What the order's own lines say went, and arrived. */
+        const linesOf = async (orderId: string) => {
+          const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+            entity: "order",
+            fields: ["items.detail.fulfilled_quantity", "items.detail.delivered_quantity"],
+            filters: { id: orderId },
+          })
+          return data[0]!.items!.map((item: any) => ({
+            fulfilled: Number(item.detail.fulfilled_quantity),
+            delivered: Number(item.detail.delivered_quantity),
+          }))
+        }
+        it("takes the courier's scans that came while a change was open once it is closed, and tells of each once", async () => {
+          const orderId = await desk.placedCod()
+          const { awb, reference } = await desk.shipped(orderId)
+          await operator.pressed("/admin/order-edits", { order_id: orderId })
+          await desk.scanned(awb, "PICKED UP")
+          await desk.scanned(awb, "DELIVERED")
+          const told = (status: string) =>
+            `courier_event_failed awb=${awb} courier_status=${status} cause=The order of ${reference} has an edit that isn't finished, so ${status} can't be written on it. Confirm it or cancel it in Admin, and the store writes it by itself within a few minutes`
+          expect(reports()).toEqual([told("PICKED UP"), told("DELIVERED")])
+          await runFollowUpJob(container)
+          expect(await linesOf(orderId)).toEqual(PENDING)
+          expect((await operator.moneyOf(orderId)).recorded).toEqual([])
+
+          await deleted(`/admin/order-edits/${orderId}`)
+          const took = await runFollowUpJob(container)
+          await eventsHaveRun()
+          expect(took).toEqual([
+            { key: `scan:${awb}:PICKED UP`, outcome: "done" },
+            { key: `scan:${awb}:DELIVERED`, outcome: "done" },
+          ])
+          expect(await linesOf(orderId)).toEqual([{ fulfilled: 1, delivered: 1 }])
+          expect((await operator.moneyOf(orderId)).recorded).toEqual(["capture 1598"])
+          expect((await desk.pageOf(orderId)).stage).toBe("delivered")
+          expect(reports()).toHaveLength(2)
+          expect(await runFollowUpJob(container)).toEqual([])
+        })
+
+        it("takes a scan that failed for another reason in an hour, and tells of it no more until it gives it up", async () => {
+          const orderId = await desk.placedCod()
+          const { awb } = await desk.shipped(orderId)
+          const tracking = jest
+            .spyOn(shiprocketClient(), "trackingStatus")
+            .mockRejectedValue(new ShiprocketError("unavailable", "the courier API is unavailable"))
+          await desk.scanned(awb, "DELIVERED")
+          expect(reports()).toHaveLength(1)
+          expect(await runFollowUpJob(container)).toEqual([])
+          for (let hour = 1; hour <= 71; hour += 1) {
+            later = hour * HOUR
+            await takeWaitingScans(container, new Date(Date.now() + later), HOUR)
+          }
+          expect(reports()).toEqual([
+            expect.stringMatching(/cause=the courier API is unavailable$/),
+            expect.stringMatching(
+              /cause=The store has tried to take this scan for 3 days, and gives it up\. the courier API is unavailable$/
+            ),
+          ])
+          tracking.mockRestore()
+          later += 2 * HOUR
+          expect(await takeWaitingScans(container, new Date(Date.now() + later), HOUR)).toEqual([])
+        })
+
+        it("is told to the operator when the order is edited or its address corrected, with what the courier has, once each", async () => {
+          const orderId = await desk.placedCod()
+          const { awb, reference } = await desk.shipped(orderId)
+          expect(reports()).toEqual([])
+          const order = reference.slice(3)
+          const booked = `parcel_outgrown order_id=${orderId} awb=${awb} cause=Order #${order} was changed after its parcel was booked. The courier has 1 piece as ${reference}, and collects ₹1,598.`
+          const elsewhere = "The parcel goes to the address from before the change"
+          const line = "2 pieces more on the order aren't in it, and no other parcel takes them"
+
+          const address = { shipping_address: { address_1: "14 Lake Road" } }
+          await operator.pressed(`/admin/orders/${orderId}`, address)
+          await operator.pressed(`/admin/orders/${orderId}`, { metadata: { note: "called" } })
+          expect(reports()).toEqual([`${booked} ${elsewhere}`])
+          await operator.edited(orderId, { quantity: 3 })
+          expect(reports()).toEqual([`${booked} ${elsewhere}`, `${booked} ${elsewhere}. ${line}`])
+          expect(await desk.ship(orderId)).toEqual({
+            status: 400,
+            message: `Order #${order} has its parcel already, ${reference}, and 2 pieces more that aren't in it. The store books one parcel for an order, so nothing was booked. “A parcel that no longer matches its order” in deploy/README.md says what to do.`,
+          })
+          expect(await desk.parcelsOf(orderId)).toHaveLength(1)
+        })
+
+        it("lets go of the pieces that a dead backend left reserved though they were sent, by the next press or the courier's scan", async () => {
+          const inventory = container.resolve(Modules.INVENTORY)
+          const sentAndReserved = async () => {
+            const piece = await desk.piece()
+            const orderId = await desk.placedCod({ lines: [{ piece }] })
+            const { awb } = await desk.shipped(orderId)
+            const { data } = await api.get(`/admin/orders/${orderId}?fields=*items`, {
+              headers: admin,
+            })
+            await inventory.createReservationItems([
+              {
+                ...{ line_item_id: data.order.items[0].id, quantity: 1 },
+                ...{ inventory_item_id: piece.inventory_item_id },
+                location_id: fixture.warehouse_id,
+              },
+            ])
+            const [row] = await desk.shipmentsOf(orderId)
+            await dbConnection.raw(
+              `update shipment set fulfillment_id = null where id = '${row!.id}'`
+            )
+            const free = async () => {
+              const [level] = await inventory.listInventoryLevels({
+                inventory_item_id: piece.inventory_item_id,
+              })
+              return Number(level!.stocked_quantity) - Number(level!.reserved_quantity)
+            }
+            expect(await free()).toBe(8)
+            return { orderId, awb, free }
+          }
+          const pressed = await sentAndReserved()
+          expect((await desk.ship(pressed.orderId)).status).toBe(200)
+          expect(await pressed.free()).toBe(9)
+          const scanned = await sentAndReserved()
+          await desk.scanned(scanned.awb, "PICKED UP")
+          expect(await scanned.free()).toBe(9)
+        })
+
+        it("is delivered once when the operator marks it so as the courier's Delivered comes in", async () => {
+          const orderId = await desk.placedCod()
+          const { awb, fulfilment } = await desk.shipped(orderId)
+          await desk.scanned(awb, "PICKED UP")
+          const mark = `/admin/orders/${orderId}/fulfillments/${fulfilment}/mark-as-delivered`
+          await Promise.all([operator.press(mark), desk.scanned(awb, "DELIVERED")])
+          await eventsHaveRun()
+          expect(await linesOf(orderId)).toEqual([{ fulfilled: 1, delivered: 1 }])
+          expect(await operator.moneyOf(orderId)).toMatchObject({
+            ...{ total: 1598, outstanding: 0, recorded: ["capture 1598"] },
+          })
+        })
+
+        it("keeps its tracking page when the operator marks it as shipped with a number and no link, as Admin sends it", async () => {
+          const shippedByHand = async (label: object | null) => {
+            const orderId = await desk.placedCod()
+            const { awb, fulfilment } = await desk.shipped(orderId)
+            const { data } = await api.get(`/admin/orders/${orderId}?fields=*items`, {
+              headers: admin,
+            })
+            const labels = label ? [{ tracking_number: awb, ...label }] : undefined
+            await operator.pressed(
+              `/admin/orders/${orderId}/fulfillments/${fulfilment}/shipments`,
+              {
+                items: [{ id: data.order.items[0].id, quantity: 1 }],
+                ...(labels && { labels }),
+              }
+            )
+            return { orderId, awb, parcel: (await desk.pageOf(orderId)).parcel }
+          }
+          const none = { tracking_url: "#", label_url: "#" }
+          for (const label of [none, null]) {
+            const { orderId, awb, parcel } = await shippedByHand(label)
+            const tracking_url = `https://shiprocket.co/tracking/${awb}`
+            expect(parcel).toEqual({ awb, tracking_url, last_status: null })
+            const [email] = await sentWith(await emailOf(orderId), "order-shipped")
+            expect(email!.text).toContain(tracking_url)
+          }
+          // Another courier's number: the page opens, with no link to follow.
+          const other = await shippedByHand({ ...none, tracking_number: "DTDC 5512" })
+          expect(other.parcel).toBeNull()
+          expect(reports()).toEqual([])
+        })
       })
 
       it("keeps the courier when a change is opened while it is being booked, and the next press goes on with it", async () => {

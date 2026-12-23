@@ -9,6 +9,7 @@ import { markFollowUpFailedWorkflow } from "../workflows/checkout/mark-follow-up
 import { readCancelling } from "./cancelling-orders"
 import { now } from "./clock"
 import { captureDeliveredCash } from "./cod-capture"
+import { takeWaitingScans } from "./courier-scans"
 import { recordOnlinePayment } from "./finish-capture"
 import {
   LOOK_BACK_MS,
@@ -45,7 +46,8 @@ import { readUnreserved } from "./unreserved"
 // that fails is reported by its function at once, since no event tries this one again, and never stops
 // the run: the attempt's `follow_up_failed_at` keeps the time, and the job leaves the order for an
 // hour. What another run has in hand is no failure, and the next run looks again. A half-made order is
-// reported once an hour, and nothing is done to it. One run at a time, under a lock that a second run,
+// reported once an hour, and nothing is done to it. The courier's scans that the store couldn't take
+// go beside them (lib/courier-scans.ts, ADR 0171). One run at a time, under a lock that a second run,
 // finding it held, leaves rather than waits for.
 
 /** The lock one run of the job holds. */
@@ -78,15 +80,20 @@ export type FollowUpTry = Readonly<{
 export async function finishFollowUps(container: MedusaContainer): Promise<FollowUpTry[]> {
   const at = now()
   // Side by side: a Razorpay that doesn't answer holds back no email, nor an Amazon a refund.
-  const [refunds, others] = await Promise.all([
+  const [refunds, scans, others] = await Promise.all([
     finishEveryRefund(container, at, NEXT_ORDER_WITHIN_MS).catch((cause: unknown) => {
       const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
       reportFailure(logger, "follow_ups_failed", { part: "refunds" }, cause)
       return []
     }),
+    takeWaitingScans(container, at, NEXT_ORDER_WITHIN_MS).catch((cause: unknown) => {
+      const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+      reportFailure(logger, "follow_ups_failed", { part: "scans" }, cause)
+      return []
+    }),
     finishTheRest(container, at),
   ])
-  return [...refunds, ...others]
+  return [...refunds, ...scans, ...others]
 }
 
 /** Everything but the refunds: the emails, the cash, a payment online, the tax documents, the reports. */

@@ -13,6 +13,7 @@ import { config } from "../../../config/env"
 import { isCancelling } from "../../../lib/cancelling-orders"
 import { now } from "../../../lib/clock"
 import { openChangeOf } from "../../../lib/open-changes"
+import { piecesOf } from "../../../lib/parcel-outgrown"
 import {
   PAYMENT_METHOD_FIELDS,
   addressFields,
@@ -119,6 +120,12 @@ type PlanItemRow = Readonly<{
   detail?: { quantity?: unknown; fulfilled_quantity?: unknown } | null
 }>
 
+/** How many pieces an order's lines have, or how many of them its parcels took. */
+const piecesIn = (
+  items: readonly (PlanItemRow | null)[] | null | undefined,
+  key: "quantity" | "fulfilled_quantity"
+) => (items ?? []).reduce((sum, item) => sum + Number(item?.detail?.[key] ?? 0), 0)
+
 /** Refuses the press, in words that Admin shows. */
 const refuse = (words: string): never => {
   throw new MedusaError(MedusaError.Types.NOT_ALLOWED, words)
@@ -143,7 +150,7 @@ const refuse = (words: string): never => {
 //  9. one whose money Razorpay itself has given back since, or can't be asked about;
 // 10. a courier of a first press that Shiprocket can't be asked about.
 //
-// Once the parcel is Medusa's, nothing is left to refuse.
+// Once the parcel is Medusa's, nothing is left to refuse but pieces that an edit added since.
 //
 // An order edited in Admin since its first press, or since its parcel was cancelled, has outgrown its
 // invoice, and the Shiprocket order made from it, and so has one whose address was corrected. Both are
@@ -228,6 +235,13 @@ export const readShipmentPlanStep = createStep(
     const lines = (order.items ?? []).flatMap((item: PlanItemRow | null) =>
       item ? [{ id: item.id, quantity: Number(item.detail?.quantity ?? 0) }] : []
     )
+
+    const more = piecesIn(order.items, "quantity") - piecesIn(order.items, "fulfilled_quantity")
+    if (shipped && more > 0) {
+      refuse(
+        `Order #${displayId} has its parcel already, ${current.row!.sr_order_ref}, and ${piecesOf(more)} more that ${more === 1 ? "isn't" : "aren't"} in it. The store books one parcel for an order, so nothing was booked. “A parcel that no longer matches its order” in deploy/README.md says what to do.`
+      )
+    }
 
     let outgrownInvoice: string | null = null
     let over: ShipmentRow | null = null

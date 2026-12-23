@@ -8,7 +8,9 @@ import {
 } from "../workflows/logistics/prepare-shipment"
 import { isUnderWay, workUnderLock } from "./locks"
 import { finishRefunds, underRefundLock } from "./order-refunds"
+import { tellOfOutgrownParcel } from "./parcel-outgrown"
 import { REFUNDS_TO_WRITE } from "./razorpay-holds"
+import { releaseSent } from "./unreserved"
 
 // A press of Create shipment or Resume shipment (ADR 0141), and everything it throws is what Admin
 // shows. It holds two locks of the order for as long as it runs, in the order that lib/locks.ts has:
@@ -44,6 +46,7 @@ export async function pressCreateShipment(
   await workUnderLock(container, lock, work, undefined, () =>
     underRefundLock(container, order_id, undefined, async () => {
       await prepareShipmentWorkflow(container).run({ input })
+      await releaseSent(container, order_id)
     })
       .catch(async (error: Readonly<{ code?: string; message: string }>) => {
         if (error.code !== REFUNDS_TO_WRITE) throw error
@@ -55,4 +58,6 @@ export async function pressCreateShipment(
       })
       .catch(inWords(WORDS.refunding))
   ).catch(inWords(WORDS.booking))
+  // The operator can correct the address while the courier is being booked for the old one.
+  await tellOfOutgrownParcel(container, order_id)
 }
