@@ -135,6 +135,8 @@ const WORDS = {
     "This payment was for an earlier try of the same bag, which made no order. The store gives it back by itself, so nothing was sent now.",
   markedAsPaid: (amount: number) =>
     `This payment was marked as paid, so nobody sends it back by itself. Send the shopper the ${rupees(amount)} by UPI first, then press Refund with only the transfer's UTR (12 to 22 letters and digits) as the note. Nothing was written down.`,
+  sameUtr: (amount: number, utr: string) =>
+    `The ${rupees(amount)} you sent with the UTR ${utr} is on this order already, so nothing was written down now. Another transfer has a UTR of its own.`,
   owedTwice: (before: Paise, offered: Paise, left: Paise) =>
     `Nothing was sent. ${formatINR(before)} of this order went back before anything was owed, and Admin leaves that out when it offers ${formatINR(offered)}: ${left > 0 ? `refund ${formatINR(left)}` : "nothing more is owed"}. If you mean to give more than the shopper is owed, choose a refund reason and press Refund again.`,
   openChange:
@@ -245,18 +247,13 @@ async function refundUnderLock(
   }
   if (!payingPayments(found).includes(payment)) throw refusal(WORDS.anothers)
   const amount = press.amount ?? Number(payment.amount)
-  if (isMarkedAsPaid(found, payment) && !UTR.test(press.note?.trim() ?? "")) {
+  if (isMarkedAsPaid(found, payment) && utrOf(press) === null) {
     throw refusal(WORDS.markedAsPaid(amount))
   }
   const same = (row: Readonly<{ amount: unknown }>) => amountOf(row) === toPaise(amount)
   const rows = await rowsOf(container, paymentId)
   // The second of two presses in the same second waits for the first, whose refund it would repeat.
-  if (
-    rows.some(
-      ({ status, updated_at }) =>
-        status === RefundStatus.SUCCEEDED && new Date(updated_at) >= pressedAt
-    )
-  ) {
+  if (rows.some((row) => isLive(row) && new Date(row.updated_at) >= pressedAt)) {
     throw refusal(WORDS.busy)
   }
   await mendBooks(container, found)
@@ -302,9 +299,13 @@ async function refundUnderLock(
       await drop(container, orderId, row)
     }
   } else {
-    // The same transfer pressed again after the backend had died in the first press: it is one.
+    // The operator sent the money before the press, and a transfer has a UTR of its own. So the same
+    // one pressed again is that refund, whether the backend had died in the first press or not.
+    const utr = utrOf(press)
+    const again = (row: RefundRow) => same(row) && utr !== null && utrOf(row) === utr
     const written = await finishByHand(container, found, payment)
-    if (written.some((row) => same(row) && row.note?.trim() === press.note?.trim())) return
+    if (written.some(again)) return
+    if (rows.some((row) => isLive(row) && again(row))) throw refusal(WORDS.sameUtr(amount, utr!))
   }
 
   const order = (await readOrder(container, orderId)) ?? found
@@ -317,6 +318,12 @@ async function refundUnderLock(
   await sent(container, order, payment, amount, async () => {
     await refundPaymentWorkflow(container).run({ input: { payment_id: paymentId, ...press } })
   })
+}
+
+/** The UTR that a refund by UPI has as its note, written one way, or null for any other note. */
+function utrOf({ note }: Readonly<{ note?: string | null }>): string | null {
+  const utr = note?.trim().toUpperCase() ?? ""
+  return UTR.test(utr) ? utr : null
 }
 
 /** How long the operator has to say that a refund beyond what is owed is meant. */
@@ -462,6 +469,9 @@ async function changeRecords(
   if (isDeepStrictEqual(refunds, records)) return
   await payments.updatePayment({ id: paymentId, data: { ...data, refunds } })
 }
+
+const isLive = ({ status, deleted_at }: RefundRow) =>
+  status === RefundStatus.SUCCEEDED && !deleted_at
 
 const razorpayIdOf = ({ data }: RefundPayment): string | null => {
   const { razorpay_payment_id: id } = (data ?? {}) as Readonly<{ razorpay_payment_id?: unknown }>

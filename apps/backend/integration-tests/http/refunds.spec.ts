@@ -498,6 +498,28 @@ medusaIntegrationTestRunner({
           expect(await books(order)).toEqual(books500)
         })
 
+        it("in cash are one when they name the same transfer and amount: the second press reads so, and two transfers are two", async () => {
+          const [utr, other] = ["AXIS123456789012", "AXIS987654321098"]
+          const order = await cashOrder()
+          await invoiced(order)
+          expect(await refund(order, 500, { note: utr })).toEqual({ status: 200, said: "" })
+          for (const note of [utr, ` ${utr.toLowerCase()} `]) {
+            expect(await refund(order, 500, { note })).toEqual({
+              status: 400,
+              said: "The ₹500 you sent with the UTR AXIS123456789012 is on this order already, so nothing was written down now. Another transfer has a UTR of its own.",
+            })
+          }
+          await eventsHaveRun()
+          expect(await books(order)).toEqual(books500)
+          expect(await creditNotes(order)).toEqual([500])
+          expect(await emails(order)).toEqual(["We've sent your ₹500 refund for order AK-1"])
+
+          // The rest of the same transfer, which was written down as less than it was.
+          expect(await refund(order, 300, { note: utr })).toEqual({ status: 200, said: "" })
+          expect(await refund(order, 500, { note: other })).toEqual({ status: 200, said: "" })
+          expect(await books(order)).toMatchObject({ transactions: [-500, -300, -500] })
+        })
+
         it("and a cancellation in the same second give back everything once, and the order is cancelled", async () => {
           const order = await paidOrder()
           await invoiced(order)
