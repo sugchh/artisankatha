@@ -8,6 +8,7 @@ import {
 } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { orderEditUpdateItemQuantityWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideClock } from "../../src/lib/clock"
@@ -642,6 +643,27 @@ medusaIntegrationTestRunner({
           expect(await totalOf("HALFONONE", { piece: await piece(1500) }, 3)).toBe(3849)
           // Two of ₹900 and one free, and a fourth at ₹900.
           expect(await totalOf("TWOGETONE", { piece: both, quantity: 3 }, 4)).toBe(2700)
+        })
+
+        it("is shared again as the edit is confirmed, whatever became of the write after the number", async () => {
+          await promotion("HALFCRASHED", percentOffPieces(50))
+          const owner = await buyer()
+          const lines = [{ piece: await piece(1998), quantity: 2 }]
+          const { order_id } = await paidOnline(lines, owner, "HALFCRASHED")
+          const { data } = await api.get(`/admin/orders/${order_id}?fields=*items`, {
+            headers: admin,
+          })
+          await operator.pressed("/admin/order-edits", { order_id })
+          // What a backend that died after Medusa's own write leaves: the number, and no discount's part.
+          await orderEditUpdateItemQuantityWorkflow(container).run({
+            input: { order_id, items: [{ id: data.order.items[0].id, quantity: 1 }] },
+          })
+
+          const { order_preview } = await operator.pressed(`/admin/order-edits/${order_id}/confirm`)
+
+          expect(order_preview.total).toBe(999)
+          expect((await operator.moneyOf(order_id)).outstanding).toBe(-999)
+          expect((await pageOf(order_id, owner)).items).toMatchObject([{ total_paise: 99_900 }])
         })
 
         it("asks a cash order's courier for the discounted price of the pieces that stay", async () => {
