@@ -13,6 +13,7 @@ import {
   orderTotals,
   paymentSentence,
   refundOwedSentence,
+  refundPartsSentence,
   summaryRows,
 } from "./order"
 
@@ -122,6 +123,34 @@ describe("refundOwedSentence", () => {
   it("tells the part that has started from the part that hasn't", () => {
     expect(refundOwedSentence("razorpay", { started: paise(50_000), owed: paise(109_800) })).toBe(
       "We've started a refund of ₹500. The other ₹1,098 you paid goes back to the account you paid from too: that refund hasn't started yet, and we'll email you as soon as it has."
+    )
+  })
+})
+
+// The store's own (ADR 0170), in the owner's words of 23 December 2026: a cancelled order paid online,
+// of which the shopper had sent a part by UPI.
+describe("refundPartsSentence", () => {
+  const sentence = (started: number, owed: number, by_upi: number) =>
+    refundPartsSentence({ started: paise(started), owed: paise(owed), by_upi: paise(by_upi) })
+
+  it("tells the refund to the account they paid from the part that comes by UPI", () => {
+    expect(sentence(159_800, 0, 149_900)).toBe(
+      "We've started a refund of ₹1,598 back to the account you paid from. We'll send the other ₹1,499 to you by UPI."
+    )
+  })
+
+  it("says so of the part by UPI while the refund hasn't started, in whole or in part", () => {
+    expect(sentence(0, 159_800, 149_900)).toBe(
+      "You paid ₹1,598, and all of it goes back to the account you paid from. The refund hasn't started yet: we'll email you as soon as it has. We'll send the other ₹1,499 to you by UPI."
+    )
+    expect(sentence(50_000, 109_800, 149_900)).toBe(
+      "We've started a refund of ₹500. The other ₹1,098 you paid goes back to the account you paid from too: that refund hasn't started yet, and we'll email you as soon as it has. We'll send the other ₹1,499 to you by UPI."
+    )
+  })
+
+  it("never says that a part which went by UPI before the cancellation goes to the account, nor that it is still to come", () => {
+    expect(sentence(159_800, 0, 0)).toBe(
+      "We've started a refund of ₹1,598 back to the account you paid from."
     )
   })
 })

@@ -75,6 +75,8 @@ const FrozenPromise = z.object({
 const OrderViewRefund = z.object({
   amount_paise: PaiseAmount.refine((paise) => paise > 0),
   started_on: z.iso.date(),
+  /** The operator sent it by UPI, though the order was paid online: the part that was marked as paid. */
+  by_upi: z.literal(true).optional(),
 })
 
 // The parcel, from the moment the shipment is booked (ADR 0141): its AWB, the courier's tracking
@@ -117,6 +119,17 @@ export const OrderViewResponse = z.object({
    * nothing is owed (ADR 0170).
    */
   refund_owed_paise: PaiseAmount.refine((paise) => paise > 0).optional(),
+  /**
+   * What the operator still sends back by UPI of a cancelled order paid online, which its refunds and
+   * `refund_owed_paise` leave out: a part that was marked as paid, nought once all of it went. Absent
+   * for an order without such a part (ADR 0170).
+   */
+  refund_by_upi_paise: PaiseAmount.optional(),
+  /**
+   * Where the order's confirmation is when it hasn't gone: still to come, or never. Absent for one that
+   * went, and while the order is so new that it is on its way (ADR 0172).
+   */
+  confirmation: z.enum(["soon", "none"]).optional(),
 })
 
 export type OrderViewDTO = z.infer<typeof OrderViewResponse>

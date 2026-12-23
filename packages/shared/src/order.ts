@@ -115,6 +115,26 @@ export function refundOwedSentence(
     : `You paid ${formatINR(owed)}, and all of it goes back ${by}. The refund hasn't started yet: we'll email you as soon as it has.`
 }
 
+/**
+ * What a cancelled order paid online gives back when the operator had marked a part of it as paid,
+ * such as a piece that an edit added (ADR 0170): the refund to the account, begun or not, and then
+ * what comes by UPI. Of a part that went by UPI before the cancellation, `by_upi` is nought, and
+ * nothing more is said: it had an email of its own. The owner's words.
+ */
+export function refundPartsSentence({
+  started,
+  owed,
+  by_upi,
+}: Readonly<{ started: Paise; owed: Paise; by_upi: Paise }>): string {
+  const account =
+    owed > 0
+      ? refundOwedSentence("razorpay", { started, owed })
+      : `We've started a refund of ${formatINR(started)} back to the account you paid from.`
+  return by_upi > 0
+    ? `${account} We'll send the other ${formatINR(by_upi)} to you by UPI.`
+    : account
+}
+
 /** What a line says under its title: its option, its count, made to order, and what comes with it. */
 type LineFacts = Readonly<{
   option: string | null
