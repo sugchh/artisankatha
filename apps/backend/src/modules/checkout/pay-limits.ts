@@ -1,0 +1,86 @@
+import { BUSINESS, type OnlineClosedReason, type PaymentProvider } from "@artisankatha/shared"
+
+import { REFUND_ATTEMPT_STATUSES } from "./attempt"
+import { holdStart, roomAgain, unpaidHoldStarts, type AllowanceSource } from "./holds"
+
+// The limits on one account (ADR 0174), over its payment attempts of the last day and its cash orders on
+// their way. The numbers are the business record's. The reads, the refusals and the operator's word are
+// lib/pay-limits.ts's.
+
+const DAY_MINUTES = 24 * 60
+
+/** How far back the limits look. */
+export const LIMITS_LOOK_BACK_MS = DAY_MINUTES * 60_000
+
+/** The columns of an attempt the limits read. */
+export type LimitSource = AllowanceSource &
+  Readonly<{ last_error: string | null; refund_taken_at: Date | string | null }>
+
+/** Paying online closed to an account: why, and when it opens again. */
+export type ClosedUntil = Readonly<{ reason: OnlineClosedReason; opens_at: Date }>
+
+/**
+ * When each payment went back because the bag wasn't what was paid for any more: the shopper changed it,
+ * or pressed Pay again and then paid the first one. One that went back for the store's own sake never
+ * counts: a piece that was gone, or an order that couldn't be made. While Razorpay hasn't taken the
+ * refund yet, its hold's start stands in.
+ */
+function sentBackAt(attempts: readonly LimitSource[]): number[] {
+  return attempts
+    .filter(
+      ({ status, last_error }) =>
+        REFUND_ATTEMPT_STATUSES.includes(status) && last_error === "attempt_superseded"
+    )
+    .map((attempt) =>
+      attempt.refund_taken_at ? new Date(attempt.refund_taken_at).getTime() : holdStart(attempt)
+    )
+}
+
+/**
+ * Whether paying online is closed to the account now, and until when: its unpaid holds of a day are used
+ * up, or as many payments of a day went back for a changed bag. With both, the later one says.
+ */
+export function onlineClosed(attempts: readonly LimitSource[], now: Date): ClosedUntil | null {
+  const { unpaid_holds_a_day, payments_back_a_day } = BUSINESS.pay_limits
+  const until = (reason: OnlineClosedReason, times: number[], count: number): ClosedUntil[] => {
+    const opens_at = roomAgain(times, { count, minutes: DAY_MINUTES }, now)
+    return opens_at ? [{ reason, opens_at }] : []
+  }
+  const closed = [
+    ...until("unpaid_limit", unpaidHoldStarts(attempts), unpaid_holds_a_day),
+    ...until("payments_back_limit", sentBackAt(attempts), payments_back_a_day),
+  ]
+  return closed.sort((a, b) => b.opens_at.getTime() - a.opens_at.getTime())[0] ?? null
+}
+
+/** A limit as the operator hears of it. */
+export type LimitKind = "unpaid_holds" | "payments_back" | "cash_orders"
+
+export type LimitFacts = Readonly<{
+  provider: PaymentProvider
+  attempts: readonly LimitSource[]
+  /** The cash orders on their way to the account, or to its mobile number: the more of the two. */
+  cash_orders: number
+}>
+
+/**
+ * The limits that this press of Pay or Place order fills, or finds full. So the operator hears of an
+ * account that takes all it can and never presses once more.
+ */
+export function limitsReached(
+  { provider, attempts, cash_orders }: LimitFacts,
+  now: Date
+): LimitKind[] {
+  const { unpaid_holds_a_day, payments_back_a_day, open_cash_orders } = BUSINESS.pay_limits
+  if (provider === "cod") return cash_orders + 1 >= open_cash_orders ? ["cash_orders"] : []
+  const inTheDay = (times: number[]) =>
+    times.filter((time) => time > now.getTime() - LIMITS_LOOK_BACK_MS).length
+  return [
+    ...(inTheDay(unpaidHoldStarts(attempts)) + 1 >= unpaid_holds_a_day
+      ? ["unpaid_holds" as const]
+      : []),
+    ...(inTheDay(sentBackAt(attempts)) + 1 >= payments_back_a_day
+      ? ["payments_back" as const]
+      : []),
+  ]
+}

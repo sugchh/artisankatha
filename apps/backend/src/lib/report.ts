@@ -24,6 +24,7 @@ type FailureLabel =
   | "razorpay_unmatched_payment"
   | "razorpay_unknown_payment"
   | "payment_not_captured"
+  | "limit_reached"
   | "courier_event_failed"
   | "delivered_then_returned"
   | "parcel_outgrown"

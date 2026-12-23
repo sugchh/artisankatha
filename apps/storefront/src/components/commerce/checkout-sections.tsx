@@ -17,8 +17,16 @@ const FORM = "checkout"
 /** The way to deliver and its fee, as the Delivery panel names them. */
 export type DeliveryWay = Readonly<{ name: string; fee: string }>
 
-/** The line under each way to pay, null for one the store's region doesn't offer, and cash's fee. */
-export type PaymentChoices = Readonly<{ online: string | null; cod: string | null; codFee: string }>
+/**
+ * The line under each way to pay, null for one the store's region doesn't offer, and cash's fee; and why
+ * paying online is closed to the shopper just now, when it is (ADR 0174).
+ */
+export type PaymentChoices = Readonly<{
+  online: string | null
+  onlineClosed?: string | null
+  cod: string | null
+  codFee: string
+}>
 
 // The Delivery panel (DESIGN.md, Panels): neem-soft, padded 20 px, a 40 px neem disc holding a
 // cotton truck, the way to deliver with its fee in neem, and the dated window. With the text
@@ -88,7 +96,7 @@ export function DeliverySection({
 /**
  * The Payment section: the total the page adds, then a card for each way to pay that the store's
  * region offers. Cash on delivery waits for the PIN code's answer, and says why while it isn't
- * offered. A choice says which way the shopper chose; the island keeps it. Once cash on delivery
+ * offered, as paying online does while it is closed. A choice says which way the shopper chose; the island keeps it. Once cash on delivery
  * is chosen and offered, its security check runs inside its card, under its words (ADR 0135).
  */
 export function PaymentSection({
@@ -120,18 +128,25 @@ export function PaymentSection({
             name="payment_mode"
             value="razorpay"
             checked={way === "razorpay"}
+            // Closed, it stays focusable, so its reason is read, and a press chooses nothing.
+            aria-disabled={Boolean(choices.onlineClosed) || undefined}
             aria-labelledby={`${FORM}-online`}
             aria-describedby={`${FORM}-online-line`}
             // The button's words follow the way to pay chosen, with or without a script.
             data-online=""
-            onChange={() => onChoose("razorpay")}
+            onChange={() => {
+              if (!choices.onlineClosed) onChoose("razorpay")
+            }}
           >
             <span className="min-w-0">
-              <span id={`${FORM}-online`} className="block font-bold">
+              <span
+                id={`${FORM}-online`}
+                className={choices.onlineClosed ? "block font-bold text-dust" : "block font-bold"}
+              >
                 Pay online
               </span>
               <span id={`${FORM}-online-line`} className="mt-1 block text-small text-dust">
-                {choices.online}
+                {choices.onlineClosed ?? choices.online}
               </span>
             </span>
           </ChoiceCard>

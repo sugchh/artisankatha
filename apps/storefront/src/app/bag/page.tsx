@@ -48,6 +48,7 @@ import {
   summaryMainColumn,
   summarySideColumn,
 } from "@/lib/layout"
+import { manyPieces } from "@/lib/pay-limits"
 import type { Piece } from "@/lib/piece"
 import { cn } from "@/lib/utils"
 
@@ -82,6 +83,8 @@ const AMOUNT = `ml-auto text-right tabular-nums ${MUTED_WHILE_LINE_BUSY}`
 const CHANGED_AMOUNT = `${AMOUNT} group-has-[form[data-bag-update][aria-busy=true]]/bag:text-dust`
 /** The id of the changed bag's words, which Checkout names as its reason while it waits. */
 const CHANGED_ID = "bag-changed"
+/** The id of the words for a bag of more pieces than one online order can have (ADR 0174). */
+const PIECES_ID = "bag-pieces"
 /** The id of a line's notice of what changed, which a stopped plus names as its reason. */
 const noticeId = (lineId: string) => `notice-${lineId}`
 const LINE_FORM = "col-span-2 mt-4 md:col-span-1 md:col-start-2 @max-[12rem]:col-span-1"
@@ -287,6 +290,24 @@ function ChangedBag({ change }: { change: BagChange }) {
   )
 }
 
+/**
+ * What a bag of more pieces than one online order can have does next (ADR 0174), over the lines as the
+ * changed bag's notice is. Its words are Checkout's reason when cash can't pay for the bag either.
+ */
+function ManyPieces({ lead, rest }: { lead: string; rest: string }) {
+  return (
+    <div className="mb-6 lg:mb-8">
+      <Notice kind="warning">
+        <TriangleAlertIcon aria-hidden="true" focusable="false" />
+        <p id={PIECES_ID}>
+          <span className="block font-bold">{lead}</span>{" "}
+          <span className="block text-small">{rest}</span>
+        </p>
+      </Notice>
+    </div>
+  )
+}
+
 /** The way back to the shop, in a link's look with its arrow. */
 function KeepBrowsing({ className }: { className: string }) {
   return (
@@ -305,7 +326,8 @@ function KeepBrowsing({ className }: { className: string }) {
  * shows the press running and any failure, and the status region says what changed (ADR 0085). A
  * removal or a failure shows in the toast, whose Undo puts a removed piece back (ADR 0086). While a
  * line can't be bought as it stands, the changed bag's notice says so over the lines, and both
- * Checkouts wait for its Update my bag (ADR 0087). They wait too while ordering is paused, with the
+ * Checkouts wait for its Update my bag (ADR 0087). A bag of more pieces than one online order can have
+ * says so there too (ADR 0174). They wait too while ordering is paused, with the
  * pause notice in the summary (ADR 0126). Under the summary's Checkout the note says a bag holds
  * nothing until Pay (ADR 0137); then the card while cash on delivery isn't offered, and the stall's
  * promises, cash on delivery's left out while the card shows.
@@ -371,9 +393,14 @@ function BagWithLines({
     lines,
     delivery ? orderTotal(bag.subtotal, delivery.fee) : bag.subtotal
   )
-  // Checkout waits while ordering is paused, and while the bag has changed, tied to the words of
-  // each.
-  const reasons = [...(pauseNotice ? [PAUSE_NOTICE_ID] : []), ...(change ? [CHANGED_ID] : [])]
+  const many = manyPieces(bag.count, noCash === null)
+  // Checkout waits while ordering is paused, while the bag has changed, and while neither way to pay
+  // takes this many pieces, tied to the words of each.
+  const reasons = [
+    ...(pauseNotice ? [PAUSE_NOTICE_ID] : []),
+    ...(change ? [CHANGED_ID] : []),
+    ...(many && noCash ? [PIECES_ID] : []),
+  ]
   // The bar shows what the order comes to: the total, or the subtotal while there is none.
   const due = total ?? rows[0]
   return (
@@ -388,6 +415,7 @@ function BagWithLines({
       <div className={`${summaryColumns} mt-8`}>
         <div className={summaryMainColumn}>
           {change ? <ChangedBag change={change} /> : null}
+          {many ? <ManyPieces {...many} /> : null}
           <ul role="list" className={LINES}>
             {lines.map((line, index) => (
               <Line key={line.id} line={line} fetch={lineFetch(index)} />

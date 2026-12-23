@@ -266,7 +266,7 @@ export function CheckoutForm({
     openingPin: defaults.postal_code,
     savedPin: savedChoice?.pincode ?? null,
     codBeforePin,
-    online: choices.online !== null,
+    online: choices.online !== null && !choices.onlineClosed,
   })
   const { view, way } = pins
   // The fields changed since the last answer: their sentences go, and the list goes with the first.

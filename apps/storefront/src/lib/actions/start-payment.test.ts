@@ -241,4 +241,53 @@ describe("startPayment and the payment hold", () => {
       fields: ADDRESS,
     })
   })
+
+  // The store's own (ADR 0174). The backend's refusal comes with no time in it, so the press asks.
+  it("says from when an account at a day's limit can pay online again, every field kept", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-23T12:50:00.000Z"), toFake: ["Date"] })
+    const closed = { reason: "unpaid_limit", opens_at: "2026-12-24T03:30:00.000Z" }
+    client.fetch.mockRejectedValueOnce(refusal("unpaid_limit")).mockResolvedValueOnce({ closed })
+
+    expect(await startPayment(null, press(PAY))).toEqual({
+      ok: false,
+      code: "unpaid_limit",
+      message:
+        "We can hold pieces for you 6 times a day while you pay. You can pay online again from 9 am tomorrow.",
+      fields: ADDRESS,
+    })
+    expect(client.fetch).toHaveBeenLastCalledWith(
+      "/store/customers/me/online-payment",
+      expect.objectContaining({ headers: { authorization: "Bearer a-token" } })
+    )
+  })
+
+  it("says the limit without its time when nobody answers for it, and tells a hold's own limit from it", async () => {
+    client.fetch
+      .mockRejectedValueOnce(refusal("payments_back_limit"))
+      .mockRejectedValueOnce(new Error("no answer"))
+    expect(await startPayment(null, press(PAY))).toMatchObject({
+      code: "payments_back_limit",
+      message:
+        "We've sent 3 payments back to you in the last day. You can pay online again once the first of those is a day old.",
+    })
+
+    client.fetch.mockRejectedValueOnce(refusal("rate_limited"))
+    expect(await startPayment(null, press(PAY))).toMatchObject({
+      code: "rate_limited",
+      message: "That's a lot of tries. Wait up to 10 minutes, then try again.",
+    })
+  })
+
+  it("answers too many pieces, and too many cash orders on their way, in the shared words", async () => {
+    client.fetch.mockRejectedValueOnce(refusal("too_many_pieces"))
+    expect(await startPayment(null, press(PAY))).toMatchObject({
+      code: "too_many_pieces",
+      message: customerMessage("too_many_pieces"),
+    })
+    client.fetch.mockRejectedValueOnce(refusal("cash_orders_open"))
+    expect(await startPayment(null, press({ ...PAY, payment_mode: "cod" }))).toMatchObject({
+      code: "cash_orders_open",
+      message: customerMessage("cash_orders_open"),
+    })
+  })
 })

@@ -368,7 +368,7 @@ type AttemptSource = Pick<
 >
 
 /** The statuses of an attempt whose payment goes back, or went. */
-const REFUND_ATTEMPT_STATUSES: readonly PaymentAttemptStatus[] = [
+export const REFUND_ATTEMPT_STATUSES: readonly PaymentAttemptStatus[] = [
   "refund_pending",
   "refunded",
   "refund_failed",

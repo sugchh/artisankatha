@@ -560,6 +560,44 @@ describe("the bag page", () => {
     expect(markup).toContain("Free pickup if you return within 7 days")
   })
 
+  // The store's own (ADR 0174).
+  const manyBaskets = (quantity: number) => {
+    stock.mockResolvedValue(new Map([["variant_b", { state: "in_stock", available_quantity: 40 }]]))
+    bag.mockResolvedValue(bagOf(baskets(quantity)))
+  }
+
+  it("says over the lines what a bag of more than ten pieces can do, and Checkout waits for it when cash can't pay for it", async () => {
+    // Fourteen baskets come to ₹17,500, past what cash on delivery takes.
+    manyBaskets(14)
+    const markup = await render()
+
+    expect(markup).toContain("An order paid online can have up to 10 pieces.")
+    expect(markup).toContain(
+      "Your bag has 14, so take 4 out and order them once this one is placed."
+    )
+    expect(markup.indexOf('id="bag-pieces"')).toBeLessThan(markup.indexOf("Sabai basket with lid"))
+    expect(markup.match(/aria-describedby="bag-pieces"/g)).toHaveLength(2)
+    expect(markup).not.toContain('href="/checkout"')
+  })
+
+  it("lets such a bag go to the checkout while cash can pay for it, and says so", async () => {
+    piece.mockResolvedValue(basket)
+    stock.mockResolvedValue(new Map([["variant_b", { state: "in_stock", available_quantity: 40 }]]))
+    // Twelve at ₹300: ₹3,600 in all.
+    bag.mockResolvedValue(bagOf({ ...baskets(12), total: 3600 }))
+    const markup = await render()
+
+    expect(markup).toContain(
+      "Your bag has 12, so take 2 out and order them once this one is placed. Or choose cash on delivery for all 12."
+    )
+    expect(markup.match(/href="\/checkout"/g)).toHaveLength(2)
+  })
+
+  it("says nothing of the kind to a bag of ten", async () => {
+    manyBaskets(10)
+    expect(await render()).not.toContain("bag-pieces")
+  })
+
   it("shows the subtotal alone, with no total and no sentence, while Medusa offers no way to deliver", async () => {
     delivery.mockResolvedValue(null)
     const markup = await render()

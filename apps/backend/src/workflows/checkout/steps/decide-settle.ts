@@ -209,7 +209,7 @@ async function decideUnpaid(
     const why = "No order was made, and the payment went back"
     reportFailure(logger, "settle_failed", { attempt_id: attempt.id }, why)
     const cart = await readAttemptCart(query, attempt.cart_id)
-    const reason = movedOn(facts, cart) ? "attempt_superseded" : ORDER_NOT_MADE
+    const reason = movedOn(facts, cart) ? await whyMovedOn(query, facts, cart) : ORDER_NOT_MADE
     const { id: attempt_id, provider } = attempt
     return { attempt_id, provider, outcome: "given_back", reason, payment_id: returned, refund }
   }
@@ -221,6 +221,18 @@ async function decideUnpaid(
   return as(attempt, "unmatched")
 }
 
+/**
+ * Why a bag isn't what the attempt is for any more: the making of its order failed, and the shopper went
+ * on from there, or else they changed it while they paid. Only the second counts against them (ADR 0174).
+ */
+async function whyMovedOn(
+  query: Query,
+  { attempt }: Facts,
+  cart: AttemptCart
+): Promise<UnhonouredReason> {
+  return (await makingFailed(query, cart, attempt.id)) ? ORDER_NOT_MADE : "attempt_superseded"
+}
+
 /** Why the store can't make an order of a paid attempt, or null when it can. */
 async function whyNotHonoured(
   query: Query,
@@ -228,9 +240,8 @@ async function whyNotHonoured(
   cart: AttemptCart
 ): Promise<UnhonouredReason | null> {
   const { attempt, open } = facts
-  if (movedOn(facts, cart)) return "attempt_superseded"
-  if (!holdsSessionOf(attempt, cart.payment_session_ids)) {
-    return (await makingFailed(query, cart, attempt.id)) ? ORDER_NOT_MADE : "attempt_superseded"
+  if (movedOn(facts, cart) || !holdsSessionOf(attempt, cart.payment_session_ids)) {
+    return whyMovedOn(query, facts, cart)
   }
   return open ? null : ORDER_NOT_MADE
 }

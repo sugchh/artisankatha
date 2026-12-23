@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 
 import {
+  BUSINESS,
   CLIENT_IP_HEADER,
   TURNSTILE_TOKEN_HEADER,
   toPaise,
@@ -57,6 +58,11 @@ export type OrderPlacerDeps = Readonly<{
 export type OrderPlacer = ReturnType<typeof orderPlacer>
 
 export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDeps) {
+  // An account has three cash orders on their way at the most (ADR 0174). A suite that places more with
+  // one account stands for a shopper whose earlier orders arrived, so that limit is out of its way.
+  // pay-limits.spec.ts holds the store to the limit, and places its orders itself.
+  jest.replaceProperty(BUSINESS.pay_limits, "open_cash_orders", 1_000)
+
   /**
    * A bag of the account whose token `owner` carries, delivered to `pin`, with the promotion `code`
    * when there is one: its id and total.

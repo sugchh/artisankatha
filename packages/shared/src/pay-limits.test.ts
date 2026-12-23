@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest"
+
+import { BUSINESS } from "./business"
+import { ERROR_CODES, customerMessage } from "./errors"
+import { OnlinePaymentResponse } from "./contracts/online-payment"
+import { fitsOneOnlineOrder, onlineClosedSentence, opensAgain } from "./pay-limits"
+
+// The store's own (ADR 0174): how much an account can hold, order in cash and have given back at one
+// time, and what a shopper reads who meets one of the three.
+
+describe("the numbers", () => {
+  it("are the owner's, of 23 December 2026", () => {
+    expect(BUSINESS.pay_limits).toEqual({
+      online_pieces: 10,
+      unpaid_holds_a_day: 6,
+      payments_back_a_day: 3,
+      open_cash_orders: 3,
+    })
+  })
+})
+
+describe("fitsOneOnlineOrder", () => {
+  it("takes ten pieces in one order, and not eleven", () => {
+    expect([1, 10, 11].map(fitsOneOnlineOrder)).toEqual([true, true, false])
+  })
+})
+
+describe("the refusals", () => {
+  it("say what to do next, and blame nobody", () => {
+    const codes = ["too_many_pieces", "unpaid_limit", "payments_back_limit", "cash_orders_open"]
+    expect(
+      (codes as (keyof typeof ERROR_CODES)[]).map((code) => [
+        code,
+        ERROR_CODES[code].status,
+        customerMessage(code),
+      ])
+    ).toEqual([
+      [
+        "too_many_pieces",
+        422,
+        "An order paid online can have up to 10 pieces. Take some out of your bag, and order them once this one is placed.",
+      ],
+      [
+        "unpaid_limit",
+        429,
+        "We can hold pieces for you 6 times a day while you pay. You can pay online again once the first of those is a day old.",
+      ],
+      [
+        "payments_back_limit",
+        429,
+        "We've sent 3 payments back to you in the last day. You can pay online again once the first of those is a day old.",
+      ],
+      [
+        "cash_orders_open",
+        422,
+        "Up to 3 cash on delivery orders can be on their way to one account or mobile number. Please pay online for this one, or choose cash again once one has arrived.",
+      ],
+    ])
+  })
+})
+
+describe("onlineClosedSentence", () => {
+  // 6:20 pm in India.
+  const now = new Date("2026-12-23T12:50:00.000Z")
+  const at = (opens_at: string) => ({ reason: "unpaid_limit", opens_at }) as const
+
+  it("says when paying online opens again, today or tomorrow, never a minute too early", () => {
+    expect(onlineClosedSentence(at("2026-12-23T14:35:00.000Z"), now)).toBe(
+      "We can hold pieces for you 6 times a day while you pay. You can pay online again from 8:05 pm."
+    )
+    expect(onlineClosedSentence(at("2026-12-23T14:35:01.000Z"), now)).toContain("from 8:06 pm.")
+    expect(
+      onlineClosedSentence(
+        { reason: "payments_back_limit", opens_at: "2026-12-24T03:30:00.000Z" },
+        now
+      )
+    ).toBe(
+      "We've sent 3 payments back to you in the last day. You can pay online again from 9 am tomorrow."
+    )
+  })
+
+  it("counts the day in India", () => {
+    // 11:59 pm on the 23rd, then midnight, which is tomorrow.
+    expect(opensAgain(new Date("2026-12-23T18:29:00.000Z"), now)).toBe("11:59 pm")
+    expect(opensAgain(new Date("2026-12-23T18:30:00.000Z"), now)).toBe("12 am tomorrow")
+  })
+})
+
+describe("OnlinePaymentResponse", () => {
+  it("is open, or closed with why and until when", () => {
+    const closed = { reason: "unpaid_limit", opens_at: "2026-12-24T03:30:00.000Z" }
+    expect(OnlinePaymentResponse.parse({ closed: null })).toEqual({ closed: null })
+    expect(OnlinePaymentResponse.parse({ closed })).toEqual({ closed })
+    expect(
+      OnlinePaymentResponse.safeParse({ closed: { ...closed, reason: "other" } }).success
+    ).toBe(false)
+  })
+})

@@ -90,6 +90,35 @@ export async function refuseOthersAttempts(
 }
 
 /**
+ * Keeps a payment collection, and the payment sessions under it, to the customer of its cart (ADR
+ * 0174), as refuseOthersCarts keeps the cart. Medusa asks nobody whose it is, and a new session takes
+ * the place of the one its shopper is paying with. A collection of a cart with no customer stays open to
+ * its id, as that cart does. One with no cart, such as the rest of an order that was edited, answers
+ * nobody here: the operator takes that.
+ */
+export async function refuseOthersCollections(
+  req: CartRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const { id } = req.params
+  const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
+  const { data } = await query.graph({
+    entity: "payment_collection",
+    fields: ["cart.id"],
+    filters: { id },
+  })
+  const cartId = data[0]?.cart?.id
+  if (!cartId || !(await isOpenTo(req, cartId))) {
+    throw new MedusaError(
+      MedusaError.Types.NOT_FOUND,
+      `Payment collection with id '${id}' not found`
+    )
+  }
+  next()
+}
+
+/**
  * Refuses a cart or line write on Medusa's own store routes that carries `metadata` (ADR 0137).
  * Medusa copies a cart's metadata, and each line's, onto the order, and the payment attempt's id and
  * its frozen delivery promise ride there: the store writes them, and a shopper never does. The

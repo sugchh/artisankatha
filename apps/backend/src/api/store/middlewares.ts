@@ -21,6 +21,7 @@ import {
   refuseGuestCarts,
   refuseOthersAttempts,
   refuseOthersCarts,
+  refuseOthersCollections,
 } from "../../lib/carts"
 import { refusePaymentsWhilePaused } from "../../lib/ordering"
 import { refuseTokensBeforeReset } from "../../lib/password"
@@ -32,13 +33,16 @@ import {
   rateLimitByPathId,
 } from "../../lib/rate-limit"
 import { refuseUnservedPins } from "../../lib/serviceability"
+import { refuseUnopenedWrites } from "../../lib/store-writes"
 import { requireCashSessionTurnstile, requireCodTurnstile } from "../../lib/turnstile"
 
-// The store's rules on Medusa's own Store API routes. A matcher without a method covers every route
-// under it, so the cart's own rule reaches its read, its update, its lines, its delivery, its
-// transfer and its order. With a method, Medusa matches that path alone: a payment collection names
-// its cart in the body (ADR 0098), and each write that holds an address is read by the checkout's
-// rule after the cart's owner is checked (ADR 0099). The store's own cash route takes a signed-in
+// The store's rules on Medusa's own Store API routes. The first shuts every write that the store
+// didn't open, Medusa's returns and order transfers among them (ADR 0174). A matcher without a method
+// covers every route under it, so the cart's own rule reaches its read, its update, its lines, its
+// delivery, its transfer and its order, and a payment collection's the payment sessions under it. With
+// a method, Medusa matches that path alone: a new payment collection names its cart in the body (ADR
+// 0098), and each write that holds an address is read by the checkout's rule after the cart's owner is
+// checked (ADR 0099). The store's own cash route takes a signed-in
 // account's cart alone, counts each press by the shopper's address and by the cart, reads its body
 // (ADR 0100), then asks Cloudflare about the security check's token, solved for the cart in the
 // path, before anything is held (ADR 0135); paying online starts there too (ADR 0137). Confirming a
@@ -48,8 +52,7 @@ import { requireCashSessionTurnstile, requireCodTurnstile } from "../../lib/turn
 // counts by the address alone and answers the same customer alone (ADR 0138). A cart's metadata
 // and a line's reach the order, and the payment attempt's own ride there, so Medusa's cart and
 // line writes take none. A cash session on Medusa's own route needs the token too. An order
-// answers its own customer alone, on its read and its transfer routes, which the store's pages
-// never call (ADR 0101). The catalogue's own route checks its query
+// answers its own customer alone (ADR 0101). The catalogue's own route checks its query
 // against the shared schema, and answers 400 for a query outside it (ADR 0110), as the
 // availability route does, whose viewer's cart must be the caller's own (ADR 0137). The delivery
 // check counts each request by the shopper's address before it reads the query, so a malformed
@@ -64,10 +67,11 @@ import { requireCashSessionTurnstile, requireCodTurnstile } from "../../lib/turn
 // downloads, since each renders the PDF again (ADR 0140), and the order link's counts the order its
 // token names (ADR 0145).
 export const storeMiddlewares: MiddlewareRoute[] = [
-  { matcher: "/store", middlewares: [refuseTokensBeforeReset] },
+  { matcher: "/store", middlewares: [refuseUnopenedWrites, refuseTokensBeforeReset] },
   { matcher: "/store/carts", middlewares: [allowFields([...STORE_FIELDS.carts])] },
   { matcher: "/store/carts/:id", middlewares: [refuseOthersCarts((req) => req.params.id)] },
   { matcher: "/store/orders/:id", middlewares: [refuseOthersOrders] },
+  { matcher: "/store/payment-collections/:id", middlewares: [refuseOthersCollections] },
   {
     matcher: "/store/catalog",
     method: ["GET"],
