@@ -1,37 +1,38 @@
-import { RAZORPAY, paise, toPaise, type Paise } from "@artisankatha/shared"
+import { RAZORPAY, paise, type Paise } from "@artisankatha/shared"
 import { MedusaError, RefundStatus } from "@medusajs/framework/utils"
 
 import { razorpayAccount } from "../modules/razorpay/account"
 import { RazorpayError, type RazorpayRefund } from "../modules/razorpay/client"
-import { sameMoney, type HeldPayment } from "./parcel-money"
+import { recordedRefunds } from "../modules/razorpay/payments"
+import { standingOf, type RefundPayment } from "./refund-work"
+import { amountOf } from "./refunds-owed"
 
 // What Razorpay itself says of the money that the store's rows say it holds (ADR 0171). The two part
 // where nothing tells the store: a refund made in Razorpay's dashboard, and every refund and
 // cancellation of a day that a restored dump lacks. The rows would send such a parcel for nothing.
 
-/** A payment as Razorpay is asked about it. */
-export type RazorpayHeldPayment = HeldPayment & Readonly<{ provider_id: string; data?: unknown }>
-
 /**
  * What went back of a payment, by Razorpay's own list of its refunds, that the store's rows don't have.
- * One that Razorpay has failed gave its money back to the store, so it doesn't count there. One that the
- * store has asked for counts here whatever became of it: its money isn't the parcel's either way.
+ * Which refund is known is said once, by the rule that writes the others down (`standingOf`, ADR 0170):
+ * one that the store asked for is, whatever became of it, since its money isn't the parcel's either way,
+ * and so is one that the operator made in the dashboard in place of a failed one. Any other isn't, though
+ * a refund that Razorpay failed leaves the store with as much.
  */
 export function unknownRefunds(
-  { refunds }: HeldPayment,
-  held: readonly Pick<RazorpayRefund, "amount" | "status">[]
+  { data, captures, refunds }: Pick<RefundPayment, "data" | "captures" | "refunds">,
+  held: readonly RazorpayRefund[]
 ): Paise {
-  const known = (refunds ?? [])
-    .filter((row) => row?.status !== RefundStatus.FAILED)
-    .reduce((sum, row) => sum + toPaise(Number(row?.amount ?? 0)), 0)
-  const gone = held
-    .filter(({ status }) => status !== "failed")
-    .reduce((sum, { amount }) => sum + amount, 0)
-  return paise(gone > known && !sameMoney(gone, known) ? gone - known : 0)
+  // The rows that `heldPaise` counts as gone (lib/parcel-money.ts).
+  const rows = (refunds ?? []).flatMap((row) =>
+    row && row.status !== RefundStatus.FAILED ? row : []
+  )
+  const captured = (captures ?? []).reduce((sum, one) => sum + (one ? amountOf(one) : 0), 0)
+  const { unknown } = standingOf(rows, recordedRefunds(data), held, captured)
+  return paise(unknown.reduce((sum, { amount }) => sum + amount, 0))
 }
 
 /** The same of every payment online of an order, by one read of Razorpay each. */
-export async function goneAtRazorpay(payments: readonly RazorpayHeldPayment[]): Promise<Paise> {
+export async function goneAtRazorpay(payments: readonly RefundPayment[]): Promise<Paise> {
   let gone = 0
   for (const payment of payments) {
     const { razorpay_payment_id: id } = (payment.data ?? {}) as { razorpay_payment_id?: unknown }

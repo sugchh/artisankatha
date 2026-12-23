@@ -29,11 +29,9 @@ import {
   waitingPaise,
   type ParcelMoney,
 } from "../../../lib/parcel-money"
-import {
-  goneAtRazorpay,
-  refundsToWrite,
-  type RazorpayHeldPayment,
-} from "../../../lib/razorpay-holds"
+import { REFUND_ORDER_FIELDS } from "../../../lib/order-refunds"
+import { goneAtRazorpay, refundsToWrite } from "../../../lib/razorpay-holds"
+import type { RefundPayment } from "../../../lib/refund-work"
 import { readUnreserved } from "../../../lib/unreserved"
 import { INVOICING_MODULE } from "../../../modules/invoicing"
 import { readOrderCreditNotes, readOrderInvoices } from "../../../modules/invoicing/document"
@@ -109,6 +107,7 @@ const ORDER_FIELDS = [
   ...addressFields("shipping_address"),
   ...PAYMENT_METHOD_FIELDS,
   ...HELD_FIELDS,
+  ...REFUND_ORDER_FIELDS,
   "fulfillments.id",
   "fulfillments.canceled_at",
   "fulfillments.data",
@@ -213,7 +212,7 @@ export const readShipmentPlanStep = createStep(
       )
     }
     // Typed by hand, so the code reads the same with or without Medusa's generated types.
-    const payments = payingPayments(order) as unknown as RazorpayHeldPayment[]
+    const payments = payingPayments(order) as unknown as RefundPayment[]
     if (payments.length === 0) {
       refuse(
         `Order #${displayId} has no payment of its own, online or in cash, and is not shipped until it has one`
