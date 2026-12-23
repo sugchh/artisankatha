@@ -64,6 +64,21 @@ export type RefundOrder = OrderOfPayment &
       | null
   }>
 
+const THE_STORES: readonly string[] = [RAZORPAY, CASH_ON_DELIVERY]
+
+/**
+ * Whether a payment is the part of a shopper's order that the operator marked as paid, such as a piece
+ * that an edit added. Medusa's own provider keeps it, which sends nobody anything: a refund of it is
+ * the operator's transfer by UPI, as a cash payment's is. An order made in Admin has no payment of the
+ * store's own, and how it was paid is the operator's to know.
+ */
+export function isMarkedAsPaid(order: RefundOrder, { provider_id }: RefundPayment): boolean {
+  return (
+    !THE_STORES.includes(provider_id) &&
+    payingPayments(order).some((payment) => THE_STORES.includes(payment.provider_id))
+  )
+}
+
 /** The receipt that Razorpay has a refund under. */
 export const receiptOf = ({ id, idempotency_key }: RefundRow): string => idempotency_key ?? id
 
@@ -213,8 +228,7 @@ export function refundWork(order: RefundOrder): Readonly<{ since: Instant }>[] {
       })
       work.push(...open.map(({ created_at }) => ({ since: created_at })))
     }
-    const theStores = [RAZORPAY, CASH_ON_DELIVERY].some((id) => id === payment.provider_id)
-    if (theStores && refundOwed(order.status, [payment]) > 0) {
+    if (THE_STORES.includes(payment.provider_id) && refundOwed(order.status, [payment]) > 0) {
       // A payment that Razorpay's event added after the cancellation is owed from its own capture.
       const [from, captured] = [order.canceled_at, payment.captured_at]
       const since = from && captured && time(captured) > time(from) ? captured : from

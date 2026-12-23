@@ -17,6 +17,7 @@ import {
 } from "@medusajs/framework/utils"
 import { cancelOrderWorkflow, refundPaymentWorkflow } from "@medusajs/medusa/core-flows"
 
+import { UTR } from "../modules/cod/service"
 import { orderShipmentLock } from "../modules/logistics/shipping"
 import { razorpayAccount } from "../modules/razorpay/account"
 import { RazorpayError, type RazorpayApi, type RazorpayRefund } from "../modules/razorpay/client"
@@ -42,6 +43,7 @@ import {
   ANSWER_WITHIN_MS,
   cancellationReceipt,
   isCancelled,
+  isMarkedAsPaid,
   leftInRupees,
   owedTwice,
   receiptOf,
@@ -122,6 +124,8 @@ const WORDS = {
       : "This order is cancelled, and everything paid for it has gone back. Nothing was sent.",
   anothers:
     "This payment was for an earlier try of the same bag, which made no order. The store gives it back by itself, so nothing was sent now.",
+  markedAsPaid: (amount: number) =>
+    `This payment was marked as paid, so nobody sends it back by itself. Send the shopper the ${rupees(amount)} by UPI first, then press Refund with only the transfer's UTR (12 to 22 letters and digits) as the note. Nothing was written down.`,
   owedTwice: (before: Paise, offered: Paise, left: Paise) =>
     `Nothing was sent. ${formatINR(before)} of this order went back before anything was owed, and Admin leaves that out when it offers ${formatINR(offered)}: ${left > 0 ? `refund ${formatINR(left)}` : "nothing more is owed"}. If you mean to give more than the shopper is owed, choose a refund reason and press Refund again.`,
   openChange:
@@ -232,6 +236,9 @@ async function refundUnderLock(
   }
   if (!payingPayments(found).includes(payment)) throw refusal(WORDS.anothers)
   const amount = press.amount ?? Number(payment.amount)
+  if (isMarkedAsPaid(found, payment) && !UTR.test(press.note?.trim() ?? "")) {
+    throw refusal(WORDS.markedAsPaid(amount))
+  }
   const same = (row: Readonly<{ amount: unknown }>) => amountOf(row) === toPaise(amount)
   const rows = await rowsOf(container, paymentId)
   // The second of two presses in the same second waits for the first, whose refund it would repeat.
@@ -768,10 +775,25 @@ async function cancelUnderLock(
   await noteCancelling({ order_id: orderId, by: canceled_by })
   try {
     await cancelOrderWorkflow(container).run({ input: { order_id: orderId, canceled_by } })
+    if (order) tellOfMarkedAsPaid(container, order)
     const cancelled = await readOrder(container, orderId)
     if (cancelled) await closeBooks(container, cancelled)
   } finally {
     await forgetCancelling(orderId)
+  }
+}
+
+/**
+ * Tells of what had been marked as paid on an order that was cancelled just now. Medusa writes a refund
+ * of it too, by its own provider, which sends nobody anything.
+ */
+function tellOfMarkedAsPaid(container: MedusaContainer, order: Order): void {
+  for (const payment of payingPayments(order).filter((one) => isMarkedAsPaid(order, one))) {
+    const left = leftInRupees(payment)
+    if (left <= 0) continue
+    const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+    const why = `${rupees(left)} of this cancelled order had been marked as paid, and nobody sends that back by itself. If the shopper paid it, send it to them by UPI`
+    reportFailure(logger, "refund_failed", { order_id: order.id }, why)
   }
 }
 

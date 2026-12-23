@@ -486,6 +486,54 @@ medusaIntegrationTestRunner({
         })
       })
 
+      describe("the part of an order paid online that was marked as paid", () => {
+        /** An order of ₹3,097, ₹1,499 of which the shopper sent by UPI for a piece added since. */
+        const partByUpi = async () => {
+          const order = await placedPrepaid()
+          await operator.edited(order.order_id, { quantity: 2 })
+          expect((await (await operator.markAsPaid(order.order_id))()).status).toBe(200)
+          return order
+        }
+        const emailsOf = async (email: string) =>
+          (await inbox(email)).filter(({ subject }) => /refund/.test(subject))
+
+        it("goes back by the operator's own transfer, whose UTR its email names, and no refund of it is made without one", async () => {
+          const { order_id, razorpay_order_id, email } = await partByUpi()
+          const provider = "pp_system_default"
+          expect(await operator.refund(order_id, 1499, { provider })).toMatchObject({
+            status: 400,
+            data: {
+              message:
+                "This payment was marked as paid, so nobody sends it back by itself. Send the shopper the ₹1,499 by UPI first, then press Refund with only the transfer's UTR (12 to 22 letters and digits) as the note. Nothing was written down.",
+            },
+          })
+          expect(await emailsOf(email)).toEqual([])
+
+          const note = "AXIS123456789012"
+          expect((await operator.refund(order_id, 1499, { provider, note })).status).toBe(200)
+          expect(givenBack(razorpay_order_id)).toEqual([])
+          const [told, ...more] = await emailsOf(email)
+          expect(told!.text).toContain(`Its reference (UTR) is ${note}`)
+          expect(more).toEqual([])
+        })
+
+        it("is told to the operator when the order is cancelled, since only what Razorpay took goes back by itself", async () => {
+          const { order_id, razorpay_order_id } = await partByUpi()
+          expect(await cancel(order_id)).toMatchObject({ status: 200 })
+          expect(givenBack(razorpay_order_id)).toEqual([1598])
+          expect(await sentry.reported(order_id, "order_id")).toEqual([
+            {
+              label: "refund_failed",
+              value:
+                "₹1,499 of this cancelled order had been marked as paid, and nobody sends that back by itself. If the shopper paid it, send it to them by UPI",
+            },
+          ])
+          later = 11 * MINUTE
+          await runFollowUpJob(container)
+          expect(await sentry.reported(order_id, "order_id")).toHaveLength(1)
+        })
+      })
+
       it("a cancelled cash order whose cash nobody ever paid asks for no transfer once undo-capture took it back", async () => {
         const orderId = await placedCod()
         const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({

@@ -1,9 +1,10 @@
-import { toPaise } from "@artisankatha/shared"
+import { RAZORPAY, toPaise } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, RefundStatus } from "@medusajs/framework/utils"
 import type { z } from "@medusajs/framework/zod"
 
 import { config } from "../config/env"
+import { UTR } from "../modules/cod/service"
 import { PhotographUrl, type OrderEmailData } from "../modules/email/templates/order-data"
 import { now } from "./clock"
 import { emailKey } from "./email-keys"
@@ -236,6 +237,7 @@ export async function notifyOrderCancelled(
 
 /** A payment as the refund email reads it: its data, its refunds, and the order it was paid for. */
 type RefundedPayment = Readonly<{
+  provider_id?: string | null
   data?: unknown
   refunds?: readonly (Readonly<{
     id: string
@@ -252,7 +254,8 @@ type RefundedPayment = Readonly<{
 
 /**
  * Sends the refund email for each refund of a payment that has succeeded: Medusa writes a refund
- * pending before its provider answers. A cash refund names the UTR its note records. Of a cancelled
+ * pending before its provider answers. One that the operator sent by UPI names the UTR its note
+ * records: a cash order's, and the part of an order paid online that was marked as paid. Of a cancelled
  * order's refunds, only those that went after the cancellation: the cancelled email tells of the rest.
  */
 export async function notifyRefunds(
@@ -276,6 +279,7 @@ export async function notifyRefunds(
       const { data: payments } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
         entity: "payment",
         fields: [
+          "provider_id",
           "data",
           "refunds.id",
           "refunds.amount",
@@ -309,11 +313,15 @@ export async function notifyRefunds(
       // The refund of a payment whose order was never made is none of this one's.
       if (!paidForOrder(payment, paid)) return []
       const { account, view } = order
+      const byRazorpay = payment.provider_id === RAZORPAY
       return (payment.refunds ?? []).flatMap((refund) => {
         if (refund?.status !== RefundStatus.SUCCEEDED) return []
         if (view.stage === "cancelled" && !wentAfter(refund, paid.canceled_at)) return []
         const idempotencyKey = emailKey("refund-initiated", refund.id)
         if (run?.only && run.only !== idempotencyKey) return []
+        // What isn't Razorpay's to send back the operator sent by UPI, and the note is the UTR.
+        const utr = byRazorpay ? null : refund.note?.trim() || null
+        const byUpi = view.payment_method === "cod" || (utr !== null && UTR.test(utr))
         return [
           {
             template: "refund-initiated",
@@ -322,8 +330,8 @@ export async function notifyRefunds(
               display_id: view.display_id,
               first_name: account.first_name,
               amount_paise: toPaise(Number(refund.amount)),
-              payment_method: view.payment_method,
-              utr: view.payment_method === "cod" ? refund.note?.trim() || null : null,
+              payment_method: byUpi ? "cod" : view.payment_method,
+              utr: byUpi ? utr : null,
               order_url: orderLinkUrl(storefrontUrl, order.id),
             },
             idempotencyKey,
