@@ -2,6 +2,7 @@ import { CASH_ON_DELIVERY, RAZORPAY, paise, toPaise, type Paise } from "@artisan
 import type { BigNumberInput } from "@medusajs/framework/types"
 import { OrderStatus, RefundStatus } from "@medusajs/framework/utils"
 
+import { UTR } from "../modules/cod/service"
 import type { RazorpayRefund } from "../modules/razorpay/client"
 import { isTheRefundOf, recordedRefunds, type RecordedRefund } from "../modules/razorpay/payments"
 import type { OrderOfPayment, PaymentCollections } from "./order-view"
@@ -76,6 +77,24 @@ export function isMarkedAsPaid(order: RefundOrder, { provider_id }: RefundPaymen
   return (
     !THE_STORES.includes(provider_id) &&
     payingPayments(order).some((payment) => THE_STORES.includes(payment.provider_id))
+  )
+}
+
+/**
+ * What of a cancelled order was marked as paid and went back to nobody, as far as the store knows, in
+ * paise. Cancel order has Medusa write a refund of it, which sent nothing: one that was sent names the
+ * transfer's UTR.
+ */
+export function unsentByHand(order: RefundOrder): Paise {
+  const parts = payingPayments(order).filter((payment) => isMarkedAsPaid(order, payment))
+  return paise(
+    parts.reduce(
+      (sum, payment) =>
+        present(payment.refunds)
+          .filter((row) => succeeded(row) && !UTR.test(row.note?.trim() ?? ""))
+          .reduce((unsent, row) => unsent + amountOf(row), sum + leftOf(payment)),
+      0
+    )
   )
 }
 

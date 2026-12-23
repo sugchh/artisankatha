@@ -233,7 +233,8 @@ Refund an order's payment in Admin, under Payments on its page. The store asks R
 
 - **When a piece comes back, receive it first, then refund it.** Admin offers the money as soon as you ask for the piece back. Refunded then, it offers the same money again once you receive the piece. The store refuses both, and names what is really owed now. To give more than that all the same, choose a refund reason and press Refund again.
 - **"Razorpay didn't answer"** says neither that the refund went nor that it didn't. Leave it. Admin lists it under Payments as if it had gone. Within about 15 minutes the store finds out. If it went, it stays there, and its shopper gets the email. If not, it goes from the list, Sentry emails you `refund_failed`, and the refund is yours to press again.
-- **"… went after all"** or **"Razorpay already held a refund of …"**: that money has gone, by the store's own doing or from Razorpay's dashboard, and you hadn't read so yet. Press Refund again only if you want to send as much a second time.
+- **"… went after all"**, **"Razorpay already held a refund of …"** or **"… went back already, and you may not have read so yet"**: that money has gone, by an earlier press, by the store's own doing or from Razorpay's dashboard. Press Refund again only if you want to send another.
+- **An error, or no answer at all from Admin**: reload the order before you press again. What the store sent is under Payments.
 - **"Something stopped this refund halfway"**: as for "Razorpay didn't answer".
 - **"Another refund or cancellation of this order, or a shipment of it, was under way"**, and **"A refund, a cancellation or a shipment of this order is under way"** when you open an edit or a return, can last for a minute after the backend has crashed. Reload the order, and press again.
 - **"… is on this order already"**: you have written down this UPI transfer before. Each transfer has a UTR of its own.

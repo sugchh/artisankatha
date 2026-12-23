@@ -185,8 +185,8 @@ describe("recordsAfter", () => {
     })
   })
 
-  it("keeps the mark of one that the operator is still to read of", () => {
-    const marked = { ...entry("rfnd_1", "ref_A", 500, "failed"), unread: true }
+  it("keeps the mark of one that a press was answered about", () => {
+    const marked = { ...entry("rfnd_1", "ref_A", 500, "failed"), told: true }
     const list = [held("rfnd_1", 500, "ref_A", { status: "failed" })]
     expect(recordsAfter([row("ref_A", 500)], [marked], list, []).records).toEqual([marked])
   })

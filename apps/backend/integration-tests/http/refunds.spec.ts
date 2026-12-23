@@ -395,6 +395,60 @@ medusaIntegrationTestRunner({
           expect(await emails(order)).toHaveLength(1)
         })
 
+        it("is told to the next press, and sent no second time, when the database failed as a press or the job wrote it down", async () => {
+          for (const who of ["press", "job"] as const) {
+            offset = 0
+            const order = await paidOrder()
+            await invoiced(order)
+            unheard(order)
+            await refund(order, 500)
+            heardAgain(order)
+            jest
+              .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
+              .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
+            if (who === "press") expect((await refund(order, 500)).status).toBe(500)
+            else {
+              later(11 * MINUTE)
+              expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "failed" }])
+            }
+
+            expect(await refund(order, 500)).toEqual({
+              status: 400,
+              said: "The ₹500 refund that hadn't gone through went after all, and the order shows it. Nothing was sent now. Reload the order, and press Refund again if you want to send another ₹500.",
+            })
+            expect(givenBack(order)).toEqual([500])
+            expect(await books(order)).toEqual(books500)
+            await eventsHaveRun()
+            expect(await creditNotes(order)).toEqual([500])
+            // Another is another, once the operator has read so.
+            expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
+            expect(givenBack(order)).toEqual([500, 500])
+          }
+        })
+
+        it("is told to the next press when the browser had gone before the answer came", async () => {
+          const order = await paidOrder()
+          const payments = container.resolve(Modules.PAYMENT)
+          const refunded = payments.refundPayment.bind(payments)
+          jest.spyOn(payments, "refundPayment").mockImplementationOnce(async (asked) => {
+            await sleep(700)
+            return refunded(asked)
+          })
+          const tab = new AbortController()
+          const path = `/admin/payments/${order.payment}/refund`
+          const closed = api.post(path, { amount: 500 }, { ...admin, signal: tab.signal })
+          await sleep(300)
+          tab.abort()
+          await expect(closed).rejects.toThrow()
+          await sleep(1_500)
+
+          expect((await refund(order, 500)).said).toMatch(/^The ₹500 refund .* went after all/)
+          expect(givenBack(order)).toEqual([500])
+          expect(await books(order)).toEqual(books500)
+          expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([500, 500])
+        })
+
         it("made in the dashboard stays open in the same way", async () => {
           const order = await paidOrder()
           await refund(order, 100)
@@ -634,6 +688,25 @@ medusaIntegrationTestRunner({
           expect(await edit()).toEqual({ status: 200, said: "" })
           expect(givenBack(order)).toEqual([500])
           expect(await books(order)).toEqual(books500)
+        })
+
+        it("opens nothing, and leaves the order's refunds free, when its tab was closed while it waited or as soon as it was pressed", async () => {
+          const order = await paidOrder()
+          for (const open of [300, 3]) {
+            const release = await holdLock(container, `order-refunds:${order.id}`)
+            const tab = new AbortController()
+            const closed = api
+              .post("/admin/order-edits", { order_id: order.id }, { ...admin, signal: tab.signal })
+              .catch(() => "closed")
+            await sleep(open)
+            tab.abort()
+            expect(await closed).toBe("closed")
+            await sleep(300)
+            await release()
+            await sleep(500)
+            expect(await refund(order, 100)).toEqual({ status: 200, said: "" })
+          }
+          expect(givenBack(order)).toEqual([100, 100])
         })
 
         it("reads why when the refund takes longer than it waits", async () => {
@@ -1013,6 +1086,32 @@ medusaIntegrationTestRunner({
             said: "Nothing was sent now. Razorpay already held a refund of ₹500 that the store didn't know of, and the order shows it now. Press Refund again if you still want to send yours.",
           })
           expect(givenBack(order)).toEqual([100, 500])
+        })
+
+        it("is told of before any other goes, whatever its amount, when the job found it; two that a press finds are the answer to a press for both", async () => {
+          const [found, pressed] = [await paidOrder(), await paidOrder()]
+          // Something of this order's refunds is still open, so the job looks at them.
+          await refund(found, 100)
+          await eventsHaveRun()
+          for (const { razorpay_payment } of [found, pressed]) {
+            for (const amount of [30_000, 20_000]) razorpay.made(razorpay_payment, amount)
+          }
+          later(11 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${found.id}`, outcome: "done" }])
+          const both = {
+            status: 400,
+            said: "Nothing was sent now. Razorpay already held a refund of ₹200 and one of ₹300 that the store didn't know of, and the order shows it now. Press Refund again if you still want to send yours.",
+          }
+          expect(await refund(found, 500)).toEqual(both)
+          expect(givenBack(found)).toEqual([100, 300, 200])
+          expect(await refund(found, 50)).toEqual({ status: 200, said: "" })
+          expect(givenBack(found)).toEqual([100, 300, 200, 50])
+
+          expect(await refund(pressed, 500)).toEqual({ status: 200, said: "" })
+          expect(givenBack(pressed)).toEqual([300, 200])
+          expect((await books(pressed)).transactions).toEqual([-200, -300])
+          expect(await refund(pressed, 500)).toEqual({ status: 200, said: "" })
+          expect(givenBack(pressed)).toEqual([300, 200, 500])
         })
 
         it("holds back no other refund once the operator has made it again in Razorpay's dashboard", async () => {
