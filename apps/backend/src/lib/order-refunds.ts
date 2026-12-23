@@ -61,7 +61,7 @@ import {
   type ReturnLine,
   type Standing,
 } from "./refund-work"
-import { amountOf, refundOwed } from "./refunds-owed"
+import { amountOf, leftOf, refundOwed } from "./refunds-owed"
 import { reportFailure } from "./report"
 
 // An order's refunds, from Admin's Refund and Cancel order and from the follow-up job (ADR 0170). The
@@ -111,7 +111,7 @@ const UNKNOWN = (amount: number) =>
   `, so nobody knows yet whether the ${rupees(amount)} went. The order lists it meanwhile. The store finds out by itself, usually within 15 minutes, and Sentry tells you if it didn't go. Pressing Refund again for the same amount is safe.`
 
 const WORDS = {
-  busy: "Another refund or cancellation of this order was under way, so nothing was done now. Reload the order, and press again if it's still needed.",
+  busy: "Another refund or cancellation of this order, or a shipment of it, was under way, so nothing was done now. Reload the order, and press again if it's still needed.",
   booking:
     "A shipment of this order is being created right now, so nothing was cancelled. Reload the order in a minute: once its parcel is booked, cancel the fulfilment first, which cancels the courier, and then the order.",
   courierKept: (reference: string, words: string) =>
@@ -895,7 +895,8 @@ async function cancelUnderLock(
     })
     const ended = order && !isCancelled(order) && left && isCancelled(left)
     if (!ended) {
-      await forgetCancelling(orderId)
+      // An order whose money has gone can't stand, so the note stays then too.
+      if (!order || !left || heldOf(left) >= heldOf(order)) await forgetCancelling(orderId)
       throw error
     }
     await endCancellation(container, orderId)
@@ -904,6 +905,10 @@ async function cancelUnderLock(
   await closeBooks(container, orderId)
   await forgetCancelling(orderId)
 }
+
+/** What an order's payments took and haven't given back. */
+const heldOf = (order: Order): number =>
+  payingPayments(order).reduce((sum, payment) => sum + leftOf(payment), 0)
 
 /**
  * Finishes an order that Medusa wrote down as cancelled and then took for one that isn't, since the

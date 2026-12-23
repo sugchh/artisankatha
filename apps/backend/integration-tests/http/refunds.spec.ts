@@ -508,7 +508,7 @@ medusaIntegrationTestRunner({
 
           expect(presses.map(({ status }) => status).sort()).toEqual([200, 400])
           expect(presses.find(({ status }) => status === 400)!.said).toBe(
-            "Another refund or cancellation of this order was under way, so nothing was done now. Reload the order, and press again if it's still needed."
+            "Another refund or cancellation of this order, or a shipment of it, was under way, so nothing was done now. Reload the order, and press again if it's still needed."
           )
           expect(givenBack(order)).toEqual([500])
           expect(await books(order)).toEqual(books500)
@@ -641,7 +641,7 @@ medusaIntegrationTestRunner({
           const release = await holdLock(container, `order-refunds:${order.id}`)
           expect(await press("/admin/order-edits", { order_id: order.id })).toEqual({
             status: 400,
-            said: "A refund or a cancellation of this order is under way, so nothing was opened. Reload the order, and try again if it still stands.",
+            said: "A refund, a cancellation or a shipment of this order is under way, so nothing was opened. Reload the order, and try again if it still stands.",
           })
           await release()
         })
@@ -1251,6 +1251,31 @@ medusaIntegrationTestRunner({
           await job()
           await eventsHaveRun()
           expect(await emails(order)).toEqual(["We've cancelled your order AK-1"])
+          expect(await redisClient().hgetall("cancelling-orders")).toEqual({})
+        })
+
+        it("of Cancel order isn't needed: one that failed once the money had gone is finished by the job too", async () => {
+          const order = await paidOrder()
+          jest
+            .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
+            .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
+          expect((await cancel(order)).status).toBe(500)
+          expect(givenBack(order)).toEqual([1598])
+          expect((await books(order)).status).toBe("pending")
+
+          expect(await job()).toEqual([{ key: `cancel:${order.id}`, outcome: "done" }])
+          await eventsHaveRun()
+          expect(await books(order)).toEqual({
+            ...{ status: "canceled", outstanding: 0, transactions: [-1598] },
+            refunds: ["succeeded 1598"],
+          })
+          expect(givenBack(order)).toEqual([1598])
+          expect(await emails(order)).toEqual(["We've cancelled your order AK-1"])
+
+          // One that Medusa refused before any money went leaves the order as it was, and no note.
+          const shipped = await paidOrder()
+          expect((await shipOrder(api, admin.headers, shipped.id)).status).toBe(200)
+          expect((await cancel(shipped)).status).toBe(400)
           expect(await redisClient().hgetall("cancelling-orders")).toEqual({})
         })
 

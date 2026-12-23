@@ -18,7 +18,7 @@ import { underRefundLock } from "./order-refunds"
 // then find the change open, and refuse before any money goes.
 
 const WORDS =
-  "A refund or a cancellation of this order is under way, so nothing was opened. Reload the order, and try again if it still stands."
+  "A refund, a cancellation or a shipment of this order is under way, so nothing was opened. Reload the order, and try again if it still stands."
 
 /** How long one waits, in seconds. Admin's page waits with it. */
 const WAIT_S = 20
