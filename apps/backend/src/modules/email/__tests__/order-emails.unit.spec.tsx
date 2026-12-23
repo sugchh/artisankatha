@@ -350,6 +350,44 @@ describe("order-cancelled", () => {
     expect(email.text).not.toContain("refund")
   })
 
+  // The store's own (ADR 0170): Razorpay didn't take the refund, and the store sends it by itself.
+  it("says that a refund hasn't started while Razorpay hasn't taken it, in whole or in part, and never that there is nothing to pay", async () => {
+    const written = async (given: object) => {
+      const content = orderCancelled.compose(orderCancelled.data.parse({ ...data, ...given }))
+      const { text } = await renderEmail(content, FRAME)
+      return { preheader: content.preheader, text: text.replace(/\s+/g, " ") }
+    }
+    const all = await written({ refund_paise: 0, owed_paise: 491_263 })
+    expect(all.preheader).toBe(
+      "Nothing will be sent. Your ₹4,912.63 goes back to the account you paid from."
+    )
+    expect(all.text).toContain(
+      "We've cancelled order AK-1042, so nothing will be sent. You paid ₹4,912.63, and all of it goes back to the account you paid from. The refund hasn't started yet: we'll email you as soon as it has."
+    )
+    expect(all.text).not.toMatch(/nothing to pay|working days/)
+
+    const part = await written({ refund_paise: 91_263, owed_paise: 400_000 })
+    expect(part.preheader).toBe(all.preheader)
+    expect(part.text).toContain(
+      "We've started a refund of ₹912.63. The other ₹4,000 you paid goes back to the account you paid from too: that refund hasn't started yet, and we'll email you as soon as it has."
+    )
+  })
+
+  it("speaks of UPI to a shopper who paid in cash", async () => {
+    const written = async (given: object) => {
+      const cash = { ...data, payment_method: "cod", ...given }
+      const content = orderCancelled.compose(orderCancelled.data.parse(cash))
+      const { text } = await renderEmail(content, FRAME)
+      return [content.preheader, text.replace(/\s+/g, " ")]
+    }
+    const [preheader, owed] = await written({ refund_paise: 0, owed_paise: 159_800 })
+    expect(preheader).toBe("Nothing will be sent. Your ₹1,598 goes back to you by UPI.")
+    expect(owed).toContain("You paid ₹1,598, and all of it goes back to you by UPI.")
+    const [, sent] = await written({ refund_paise: 159_800 })
+    expect(sent).toContain("We've sent everything you paid, ₹1,598, back to you by UPI.")
+    expect(sent).not.toContain("the account you paid from")
+  })
+
   it("renders hostile values as text, and refuses data off its shape", async () => {
     const hostile = `<script>alert("x")</script>`
     const email = await renderEmail(

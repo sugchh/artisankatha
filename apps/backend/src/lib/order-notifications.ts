@@ -9,6 +9,7 @@ import { now } from "./clock"
 import { emailKey } from "./email-keys"
 import { orderEmailToken } from "./order-link"
 import { paidForOrder, readOrderRecord, type OrderOfPayment, type OrderRecord } from "./order-view"
+import { wentAfter } from "./refunds-owed"
 import { composeEmail, sendTransactionalEmail, type TransactionalEmail } from "./send-email"
 import type { Run } from "./tries"
 
@@ -31,8 +32,9 @@ import type { Run } from "./tries"
 // The cancelled email and the refund email (ADR 0144) go to the same account too: the cancelled
 // email once per order under `cancelled:<order id>`, and the refund email once per refund under
 // `refund:<refund id>`. Admin's Refund emits `payment.refunded` with the payment's id; Medusa's
-// cancel raises no refund event of its own, and a cancelled order's refunds are the cancelled
-// email's to tell.
+// cancel raises no refund event of its own, and the refunds of the cancellation are the cancelled
+// email's to tell. One that Razorpay didn't take then, and takes later, gets the refund email that the
+// cancelled email promised (ADR 0170).
 //
 // The follow-up job calls the same functions for the one email it found owed (ADR 0168). Its rule
 // leaves out an order that a function here would send nothing for (follow-ups.ts), so a check that
@@ -221,6 +223,7 @@ export async function notifyOrderCancelled(
           ...emailData(order),
           first_name: order.account.first_name,
           refund_paise: order.refund_paise,
+          ...(order.view.refund_owed_paise && { owed_paise: order.view.refund_owed_paise }),
           order_url: orderLinkUrl(storefrontUrl, orderId),
         },
         idempotencyKey: emailKey("order-cancelled", orderId),
@@ -240,15 +243,17 @@ type RefundedPayment = Readonly<{
     note?: string | null
     status: string
     created_at?: Date | string
+    updated_at?: Date | string
   }> | null)[]
   payment_collection?: Readonly<{
-    order?: (Readonly<{ id: string }> & OrderOfPayment) | null
+    order?: (Readonly<{ id: string; canceled_at?: Date | string | null }> & OrderOfPayment) | null
   }> | null
 }>
 
 /**
  * Sends the refund email for each refund of a payment that has succeeded: Medusa writes a refund
- * pending before its provider answers. A cash refund names the UTR its note records.
+ * pending before its provider answers. A cash refund names the UTR its note records. Of a cancelled
+ * order's refunds, only those that went after the cancellation: the cancelled email tells of the rest.
  */
 export async function notifyRefunds(
   container: MedusaContainer,
@@ -277,7 +282,9 @@ export async function notifyRefunds(
           "refunds.note",
           "refunds.status",
           "refunds.created_at",
+          "refunds.updated_at",
           "payment_collection.order.id",
+          "payment_collection.order.canceled_at",
           "payment_collection.order.created_at",
           "payment_collection.order.metadata",
         ],
@@ -292,7 +299,7 @@ export async function notifyRefunds(
         logger.warn(`refund email skipped: no order for the payment payment_id=${paymentId}`)
         return []
       }
-      if (order.no_notification || order.view.stage === "cancelled") return []
+      if (order.no_notification) return []
       if (!order.account) {
         logger.warn(
           `refund email skipped: no account on the order order_id=${order.id} payment_id=${paymentId}`
@@ -304,6 +311,7 @@ export async function notifyRefunds(
       const { account, view } = order
       return (payment.refunds ?? []).flatMap((refund) => {
         if (refund?.status !== RefundStatus.SUCCEEDED) return []
+        if (view.stage === "cancelled" && !wentAfter(refund, paid.canceled_at)) return []
         const idempotencyKey = emailKey("refund-initiated", refund.id)
         if (run?.only && run.only !== idempotencyKey) return []
         return [

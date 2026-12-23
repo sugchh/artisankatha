@@ -1,0 +1,97 @@
+---
+status: accepted
+---
+
+# A refund goes once, is looked for at Razorpay before another, and the job gives back what a cancelled order kept
+
+On 23 December 2026 the owner asked for every payment bug to be fixed. Seven were about an order's refunds. Each was seen on the booted backend, and the first three on the real Razorpay in test mode.
+
+- Admin's Refund waits 10 seconds for Razorpay. When the answer was lost, Admin said that it had failed. The next press sent the money again: ₹500 went twice, and the books had one.
+- A cancelled order whose refund Razorpay refused, or didn't answer, kept the shopper's money. Medusa catches that failure and cancels all the same. Nobody was told, and the email said "There's nothing to pay". Admin's Refund on that order sent the money, answered an error, and sent it again at the next press.
+- A refund that Razorpay takes and fails later was never read again.
+- A backend that died in the call left a refund that waited for ever. Its shopper's page and a later cancelled email said that it had gone.
+- Refund and Cancel order in the same second gave everything back on an order that still stood. Two refunds in the same second wrote four transactions.
+- After a database fault, the next refund wrote the first one down with its own amount.
+- A Cancel order that stopped halfway answered "already has an existing active order change" at every later press.
+
+Admin also offered a refund a second time, once the piece that it was for came back.
+
+## What always holds
+
+- **One run at a time works on an order's refunds.** Admin's Refund, Cancel order and the follow-up job take the order's lock (`order-refunds:<order id>`). A Refund that finds another under way isn't sent, and says so. Two presses in the same second send one refund. Two that the operator makes one after the other both go. Cancel order waits up to 30 seconds, and then gives back what is left.
+- **No money goes while Razorpay holds a refund of the payment that the store has no row of.** The provider itself refuses it, whoever asks (`service.ts`, `refundPayment`). The press looks at Razorpay's list first and writes down what it finds, such as a refund made in Razorpay's dashboard. When that is the amount asked for, it is the answer. For another amount nothing is sent, and the operator reads why.
+- **After no answer, or a refusal, Razorpay is asked for its list again** before anything is said (`refundOnce`). A refund that is there is taken for the answer.
+- **A refund keeps one receipt until it has gone.** Razorpay takes a receipt once, whatever the amount (seen in test mode), so a request that lands late can't become a second refund. A receipt is free again after a refusal (seen). Nobody could learn whether it is after a refund that Razorpay took and then failed, since test mode fails none. So the next one goes under the receipt with the number of the try, `<receipt>_2`, once Razorpay itself says that the first failed. This holds for the refunds of ADR 0138 too.
+
+## What a row says
+
+- `succeeded`: the money went. Only these count as given back, on the shopper's page and in the emails too.
+- `pending`: it was asked for, and nobody knows whether it went. Medusa leaves one when the backend dies in the call, and writes `failed` when an answer doesn't come. The store puts that one back to `pending`.
+- `failed`, which Medusa hides: Razorpay said no, and nothing went.
+
+In production no older row is `pending`: its database was made on Medusa 2.23.1, which has written the status since its first refund. A development database can hold refunds from before 12 December 2026, which the update marked `pending`. The job marks one as gone when Razorpay has it.
+
+## What the job does
+
+The follow-up job looks at the refunds of the last 30 days, from 10 minutes after each: once an hour for 3 days, then once a day. A bank can fail a refund days after Razorpay took it, so the job's usual 3 days are too few. Once Razorpay has processed a refund, nobody asks about it again. The time of the last look is in Redis, under the order's id. A Redis that was emptied costs one look too early, and no refund.
+
+- **A refund with no answer** is written down when Razorpay has it, and the next press for the same amount first reads that it went. When Razorpay doesn't have it, the job sends nothing: the operator may have wanted another amount by then. It takes the row away and tells (`refund_failed`, with the order).
+- **What a cancelled order kept is given back**, all of it, under one receipt for the cancellation (`cancel_<payment id>`), until it goes. Each try that fails is reported. The shopper gets the refund email then, since the cancelled email said that the refund hadn't started. It also gives back a payment that Razorpay's event added after the cancellation, which ADR 0168 left to the operator.
+- **A refund that Razorpay failed** is reported and sent again. The order's books, its credit note and its email stay as they are: it is the same refund.
+- **Books that a fault left open** are finished: a refund's missing transaction with its own amount, and what it takes off the order's total. Medusa's next refund would have written it down with the amount of that next one, for a refund that never went as well. So a press finishes them too, before it sends anything.
+- **A cash refund whose backend died** is written down, since the operator sent the money by UPI before they pressed. The same UTR pressed again is the same refund.
+- **A Cancel order whose backend died** is finished, since the operator pressed it. Redis holds a note of each while it runs. One that fails is `cancel_unfinished`.
+
+The refunds go beside the job's other work, so an Amazon or a Razorpay that doesn't answer holds back only its own.
+
+### Why the job gives a cancelled order's money back by itself
+
+ADR 0138 has the operator run a refund again that Razorpay refused, and ADR 0168 has the job repair no payment. Both fear a refund made twice. For a cancelled order that can't happen here. The amount is everything that is left, and Razorpay refuses more than it took. The receipt is the same at each try. And the store looks at Razorpay's list first, so a refund that the operator made in the dashboard is found. What stands on the other side is a shopper's whole payment, kept for as long as nobody notices.
+
+One way to pay twice stays: the operator sends the money by UPI while the store goes on trying. The guide says not to.
+
+A refund in part is another matter. Only the operator knows whether it is still meant, so the job never sends one that didn't reach Razorpay.
+
+## Admin's two routes
+
+`POST /admin/payments/:id/refund` and `POST /admin/orders/:id/cancel` are the store's own files, which take the place of Medusa's (its loader lets a project's route replace one of the same address). Medusa's checks of the body and of the operator still run before them, and Medusa's own workflows still do the ordinary refund and the cancellation. Look at both when Medusa is upgraded.
+
+- What a refusal says is what Admin shows, so it is written for the operator, and answers 400. Sentry isn't told of it: the operator is there.
+- Neither runs while the order has an edit, a return or a claim open. Medusa sends the money first, and then can't write it down.
+- A refund of a cancelled order goes when it is for everything that is left, and at once. Another amount is refused, since the rest is owed too.
+- A refund of a payment that another attempt took is refused: its own attempt gives it back (ADR 0168).
+
+## A refund made before the piece came back
+
+Medusa takes a refund off the order's total when nothing was owed yet. When the piece comes back, it takes its price off as well, and Admin offers the same money again. Pressed, the shopper got ₹2,998 for a piece of ₹1,499, with two credit notes.
+
+The store compares the two sums that Medusa keeps: what Admin says is owed, and what was refunded before it was owed. A refund of more than the difference is refused, and the operator reads what is really left. It goes through when they choose a refund reason and press again within the hour. The ordinary order of things, the piece first and then its refund, never meets this, and neither does a refund for goodwill on an order with no return.
+
+What Admin offers stays wrong afterwards, since the sum is Medusa's. The guide says to receive first.
+
+## What the shopper reads
+
+- The cancelled email and the order's page say that the refund hasn't started, how much it is and where it goes, for as long as Razorpay hasn't taken it. The view has a field for it, `refund_owed_paise`, from the payments that paid for the order.
+- A cash order's money goes back by UPI, and both say so.
+
+## Tests
+
+- `integration-tests/http/refunds.spec.ts` presses Admin's own routes beside a Razorpay that refuses, that doesn't answer, whose answer is lost, and that fails a refund later, and beside a database and a backend that stop halfway. It holds Razorpay's refunds, the order's transactions, the credit notes and the emails against each other.
+- The rules are pure functions, `lib/refund-work.ts` and `lib/refunds-owed.ts`, with their edges in unit cases. So is `refundOnce`.
+- Both stand-ins for Razorpay now say of a refund what the real one said on 23 December 2026: a receipt once, no more than it took, its own words, the newest first. That a failed refund keeps its receipt is a guess, the harder way.
+
+## Considered options
+
+- Cancel order refused while Razorpay refuses the refund. Rejected: the pieces would stay reserved, and the shopper would wait, for as long as the store's balance is low.
+- A report alone, with the operator pressing Refund. Rejected: above. The press works all the same, for whoever doesn't want to wait an hour.
+- A key for each press, sent by the browser, so that Medusa knows a press again. Rejected: the dashboard is Medusa's own, and a new press of its form is a new key.
+- Two equal refunds within a minute taken for one. Rejected: an operator may mean both, and a shopper would be told of one.
+- Razorpay's `refund.failed` and `refund.processed` webhooks. Rejected for now: they need a setting in Razorpay's dashboard, and one that is lost would need the job all the same.
+
+## Consequences
+
+- A press of Refund asks Razorpay for its list once more than before.
+- A cancelled order from the 30 days before this release whose money never went back gets it at the job's first run. Production has none: ordering was paused. The development store may.
+- A backend that dies in a press leaves the order's lock for up to a minute. Until then a press reads that another is under way. Tried on 23 December 2026 with a backend killed while Razorpay made a refund: the money went once, and the press after that minute wrote it down.
+- While Razorpay is away, Cancel order takes up to about 40 seconds, and Refund up to 30.
+- A refund that is still `pending` counts in Medusa's own sums, so Admin lists it beside the others with no word of its state.

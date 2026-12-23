@@ -1,0 +1,1056 @@
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
+import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+
+import { overrideClock } from "../../src/lib/clock"
+import { runFollowUpJob } from "../../src/lib/finish-follow-ups"
+import { INVOICING_MODULE } from "../../src/modules/invoicing"
+import type InvoicingModuleService from "../../src/modules/invoicing/service"
+import { LOGISTICS_MODULE } from "../../src/modules/logistics"
+import type LogisticsModuleService from "../../src/modules/logistics/service"
+import { redisClient } from "../../src/lib/redis"
+import { setupStore } from "../../src/scripts/setup-store"
+import { issueInvoiceWorkflow } from "../../src/workflows/invoicing/issue-invoice"
+import { signInOperator } from "../helpers/admin"
+import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
+import { eventsHaveRun } from "../helpers/events"
+import { holdLock } from "../helpers/locks"
+import { orderPlacer, shipOrder, type OrderPlacer } from "../helpers/orders"
+import { standInRazorpay } from "../helpers/razorpay"
+import { recordSentry } from "../helpers/sentry"
+import { inbox } from "../helpers/ses"
+import { courierScan, standInShiprocket } from "../helpers/shiprocket"
+import { accountHolder, shopper } from "../helpers/shopper"
+
+jest.setTimeout(300_000)
+
+// An order's refunds on the booted backend (ADR 0170): Admin's Refund and Cancel order pressed as
+// Admin posts them, beside a Razorpay that refuses, that doesn't answer, or that fails a refund it
+// had taken, and beside a backend that dies in the middle. After each, what Razorpay gave back, what
+// the order's books say, its credit notes and its emails are held against each other.
+
+const KOLKATA = "700029"
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+
+const razorpay = standInRazorpay()
+standInShiprocket()
+
+medusaIntegrationTestRunner({
+  moduleName: "refunds",
+  testSuite: ({ api, getContainer, dbConnection }) => {
+    describe("an order's refunds", () => {
+      let container: MedusaContainer
+      let storefront: Record<string, string>
+      let admin: { headers: Record<string, string> }
+      let placer: OrderPlacer
+      let piece: CreatedPiece
+      let restoreClock: () => void = () => {}
+      let offset = 0
+      let sentry: ReturnType<typeof recordSentry>
+
+      const later = (ms: number) => (offset += ms)
+      const job = () => runFollowUpJob(container)
+
+      /** An order paid online, by an account of its own: its ids, and how to read what became of it. */
+      async function paidOrder(quantity = 1) {
+        const { email } = shopper()
+        const who = await accountHolder(api, storefront, email)
+        const placed = await placer.placedPrepaid([{ piece, quantity }], KOLKATA, who)
+        await eventsHaveRun()
+        const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+          entity: "order",
+          fields: ["payment_collections.payments.id", "payment_collections.payments.data"],
+          filters: { id: placed.order_id },
+        })
+        const payment = data[0]!.payment_collections![0]!.payments![0]!
+        return {
+          id: placed.order_id,
+          payment: String(payment.id),
+          razorpay_order: placed.razorpay_order_id,
+          razorpay_payment: String(payment.data!.razorpay_payment_id),
+          email,
+          who,
+        }
+      }
+      type Placed = Awaited<ReturnType<typeof paidOrder>>
+
+      /** A cash order whose cash is recorded as paid. */
+      async function cashOrder(): Promise<Placed> {
+        const { email } = shopper()
+        const who = await accountHolder(api, storefront, email)
+        const id = await placer.placedCod([{ piece }], KOLKATA, who)
+        const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+          entity: "order",
+          fields: ["payment_collections.payments.id"],
+          filters: { id },
+        })
+        const payment = String(data[0]!.payment_collections![0]!.payments![0]!.id)
+        await capturePaymentWorkflow(container).run({ input: { payment_id: payment } })
+        return { id, payment, email, who, razorpay_order: "", razorpay_payment: "" }
+      }
+
+      const press = async (path: string, body: object) => {
+        const answer = await api.post(path, body, { ...admin, validateStatus: () => true })
+        return { status: answer.status, said: String(answer.data?.message ?? "") }
+      }
+      /** Admin's Refund, as its form posts it. */
+      const refund = ({ payment }: Placed, amount: number, more: object = {}) =>
+        press(`/admin/payments/${payment}/refund`, { amount, ...more })
+      const cancel = ({ id }: Placed) => press(`/admin/orders/${id}/cancel`, {})
+
+      /** What Razorpay gave back of an order, in rupees, a refund it failed left out. */
+      const givenBack = ({ razorpay_order }: Placed) =>
+        razorpay
+          .refundsOf(razorpay_order)
+          .filter(({ status }) => status !== "failed")
+          .map(({ amount }) => amount / 100)
+
+      /** An order's money as Medusa and Admin have it, in rupees. */
+      async function books({ id }: Placed) {
+        const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+          entity: "order",
+          fields: [
+            "status",
+            "summary.*",
+            "transactions.reference",
+            "transactions.amount",
+            "payment_collections.payments.refunds.amount",
+            "payment_collections.payments.refunds.status",
+          ],
+          filters: { id },
+        })
+        // Typed by hand: the check runs without Medusa's generated types too.
+        const order = data[0] as unknown as {
+          status: string
+          summary: { pending_difference: unknown }
+          transactions: { reference: string; amount: unknown }[]
+          payment_collections: { payments: { refunds: { amount: unknown; status: string }[] }[] }[]
+        }
+        return {
+          status: order.status,
+          outstanding: Number(order.summary.pending_difference),
+          transactions: order.transactions
+            .filter(({ reference }) => reference === "refund")
+            .map(({ amount }) => Number(amount)),
+          refunds: order.payment_collections
+            .flatMap(({ payments }) => payments.flatMap(({ refunds }) => refunds))
+            .map(({ amount, status }) => `${status} ${Number(amount)}`),
+        }
+      }
+
+      /** What the shopper's page says of the order's refunds, in rupees. */
+      async function page({ id, who }: Placed) {
+        const headers = { ...storefront, ...who }
+        const { data } = await api.get(`/store/customers/me/orders/${id}`, { headers })
+        return {
+          started: data.refunds.map(
+            ({ amount_paise }: { amount_paise: number }) => amount_paise / 100
+          ),
+          owed: (data.refund_owed_paise ?? 0) / 100,
+        }
+      }
+
+      /** What the shopper's cancelled email says under its heading. */
+      async function cancelledEmail({ email }: Placed) {
+        const [sent] = (await inbox(email)).filter(({ subject }) => subject.includes("cancelled"))
+        return String(sent?.text).replace(/\s+/g, " ")
+      }
+
+      /** The credit notes an order has, by their totals in rupees. */
+      const creditNotes = async ({ id }: Placed) =>
+        (
+          await container
+            .resolve<InvoicingModuleService>(INVOICING_MODULE)
+            .listTaxDocuments(
+              { order_id: id, kind: "credit_note" },
+              { order: { issued_at: "ASC" } }
+            )
+        ).map(({ totals }) => Number(totals?.total_paise) / 100)
+
+      /** The subjects of the emails about an order's end that its shopper got. */
+      const emails = async ({ email }: Placed) =>
+        (await inbox(email))
+          .map(({ subject }) => subject)
+          .filter((subject) => /refund|cancelled/i.test(subject))
+
+      /** The books of an order of ₹1,598 of which ₹500 went back. */
+      const books500 = {
+        status: "pending",
+        outstanding: 0,
+        transactions: [-500],
+        refunds: ["succeeded 500"],
+      }
+
+      const invoiced = ({ id }: Placed) =>
+        issueInvoiceWorkflow(container).run({ input: { order_id: id } })
+
+      beforeAll(() => {
+        restoreClock = overrideClock(() => new Date(Date.now() + offset))
+      })
+      beforeEach(async () => {
+        container = getContainer()
+        offset = 0
+        razorpay.reset()
+        jest
+          .spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), "error")
+          .mockImplementation(() => {})
+        sentry = recordSentry()
+        const { publishableKey } = await setupStore(container)
+        storefront = { "x-publishable-api-key": String(publishableKey) }
+        admin = { headers: await signInOperator(container, api) }
+        const { data: regions } = await container
+          .resolve(ContainerRegistrationKeys.QUERY)
+          .graph({ entity: "region", fields: ["id"] })
+        placer = orderPlacer({ api, headers: storefront, regionId: regions[0]!.id, razorpay })
+        piece = await createPiece(container, await catalogFixture(container), {
+          handle: "kantha-stole",
+          title: "Kantha stole",
+          sku: "KANTHA-STO-001",
+          price: 1499,
+          stocked: 50,
+        })
+      })
+      afterEach(async () => {
+        await eventsHaveRun()
+        // A case that fails halfway leaves its faults behind.
+        jest.restoreAllMocks()
+        await sentry.close()
+      })
+      afterAll(() => restoreClock())
+
+      describe("Admin's Refund whose answer was lost", () => {
+        /** Razorpay makes the refund, and neither its answer nor its list reaches the store. */
+        function unheard({ razorpay_order }: Placed) {
+          razorpay.refundMode(razorpay_order, "unheard")
+          // The press reads the list twice before it asks for the refund.
+          razorpay.outage(razorpay_order, "down", 2)
+        }
+        const heardAgain = ({ razorpay_order }: Placed) => {
+          razorpay.refundMode(razorpay_order, "processed")
+          razorpay.outage(razorpay_order, "up")
+        }
+
+        it("is found at Razorpay and recorded at the first press, once, with its credit note and its email", async () => {
+          const order = await paidOrder()
+          await invoiced(order)
+          razorpay.refundMode(order.razorpay_order, "unheard")
+
+          expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
+          await eventsHaveRun()
+
+          expect(givenBack(order)).toEqual([500])
+          expect(await books(order)).toEqual(books500)
+          expect(await creditNotes(order)).toEqual([500])
+          expect(await emails(order)).toEqual(["We've started your ₹500 refund for order AK-1"])
+        })
+
+        it("isn't sent again by a second press, which records it, and says meanwhile that nobody knows", async () => {
+          const order = await paidOrder()
+          await invoiced(order)
+          unheard(order)
+
+          expect(await refund(order, 500)).toEqual({
+            status: 400,
+            said: "Razorpay didn't answer, so nobody knows yet whether the ₹500 went. The order lists it meanwhile. The store finds out by itself, usually within 15 minutes, and Sentry tells you if it didn't go. Pressing Refund again for the same amount is safe.",
+          })
+          expect(await refund(order, 500)).toEqual({
+            status: 400,
+            said: "Razorpay can't be reached, so nothing was sent. Try again in a few minutes.",
+          })
+          expect(await books(order)).toMatchObject({ transactions: [], refunds: ["pending 500"] })
+          await eventsHaveRun()
+          expect([await creditNotes(order), await emails(order)]).toEqual([[], []])
+
+          heardAgain(order)
+          expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
+          await eventsHaveRun()
+
+          expect(givenBack(order)).toEqual([500])
+          expect(await books(order)).toEqual(books500)
+          expect(await creditNotes(order)).toEqual([500])
+          expect(await emails(order)).toEqual(["We've started your ₹500 refund for order AK-1"])
+        })
+
+        it("is made once by the second press when it never reached Razorpay, under the first one's receipt, so one that lands late is no second one", async () => {
+          const order = await paidOrder()
+          razorpay.refundMode(order.razorpay_order, "away")
+          expect((await refund(order, 500)).said).toMatch(/^Razorpay didn't answer/)
+          const asked = () =>
+            razorpay.asked.flatMap(({ call, body }) =>
+              call.endsWith("/refund") ? [String(body.receipt)] : []
+            )
+          const [receipt] = asked()
+
+          razorpay.refundMode(order.razorpay_order, "processed")
+          expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
+
+          expect(asked()).toEqual([receipt, receipt])
+          expect(givenBack(order)).toEqual([500])
+          expect(await books(order)).toEqual(books500)
+        })
+
+        it("is recorded, and no money goes, when the next press is for another amount; the press after that sends it", async () => {
+          const order = await paidOrder()
+          unheard(order)
+          await refund(order, 500)
+          heardAgain(order)
+
+          expect(await refund(order, 300)).toEqual({
+            status: 400,
+            said: "Nothing was sent now. Razorpay already held a refund of ₹500 that the store didn't know of, and the order shows it now. Press Refund again if you still want to send yours.",
+          })
+          expect(givenBack(order)).toEqual([500])
+          expect(await books(order)).toEqual(books500)
+
+          expect(await refund(order, 300)).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([500, 300])
+          expect(await books(order)).toMatchObject({ outstanding: 0, transactions: [-500, -300] })
+        })
+
+        it("holds another amount back while it can still land, and lets it go once the job has found that it never went, and told", async () => {
+          const order = await paidOrder()
+          razorpay.refundMode(order.razorpay_order, "away")
+          await refund(order, 500)
+          razorpay.refundMode(order.razorpay_order, "processed")
+
+          expect(await refund(order, 300)).toEqual({
+            status: 400,
+            said: "Razorpay hasn't answered for the ₹500 refund of a moment ago, so nothing was sent now. Try again in 10 minutes.",
+          })
+          expect(givenBack(order)).toEqual([])
+
+          later(11 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          expect(await books(order)).toMatchObject({ transactions: [], refunds: [] })
+          expect(await sentry.reported(order.id, "order_id")).toEqual([
+            {
+              label: "refund_failed",
+              value:
+                "The ₹500 refund pressed in Admin never reached Razorpay, so nothing went. Press Refund again if it is still to go",
+            },
+          ])
+          expect(await refund(order, 300)).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([300])
+        })
+
+        it("is recorded by the job from 10 minutes on, and the next press for the same amount reads so before it can send another", async () => {
+          const order = await paidOrder()
+          await invoiced(order)
+          unheard(order)
+          await refund(order, 500)
+          heardAgain(order)
+
+          later(9 * MINUTE)
+          expect(await job()).toEqual([])
+          later(2 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          await eventsHaveRun()
+          expect(await books(order)).toEqual(books500)
+          expect(await creditNotes(order)).toEqual([500])
+          expect(await emails(order)).toEqual(["We've started your ₹500 refund for order AK-1"])
+          expect(await sentry.reported(order.id, "order_id")).toEqual([])
+          expect(await job()).toEqual([])
+
+          expect(await refund(order, 500)).toEqual({
+            status: 400,
+            said: "The ₹500 refund that hadn't gone through went after all, and the order shows it. Nothing was sent now. Reload the order, and press Refund again if you want to send another ₹500.",
+          })
+          expect(givenBack(order)).toEqual([500])
+          expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([500, 500])
+        })
+
+        it("of everything paid is recorded by the next press too, which sends nothing", async () => {
+          const order = await paidOrder()
+          await invoiced(order)
+          unheard(order)
+          expect((await refund(order, 1598)).status).toBe(400)
+          heardAgain(order)
+          expect(await refund(order, 1598)).toEqual({ status: 200, said: "" })
+          await eventsHaveRun()
+          expect(givenBack(order)).toEqual([1598])
+          expect(await books(order)).toMatchObject({
+            ...{ outstanding: 0, transactions: [-1598] },
+            refunds: ["succeeded 1598"],
+          })
+          expect(await creditNotes(order)).toEqual([1598])
+        })
+
+        it("says why when Razorpay refuses, keeps nothing of it, and goes once it is put right", async () => {
+          const order = await paidOrder()
+          razorpay.refundMode(order.razorpay_order, "refused")
+
+          expect(await refund(order, 500)).toEqual({
+            status: 400,
+            said: "Razorpay refused the request (refund): Your account does not have enough balance to carry out the refund operation. You can add funds to your account from your Razorpay dashboard or capture new payments. Nothing was sent.",
+          })
+          expect(await books(order)).toMatchObject({ transactions: [], refunds: [] })
+
+          razorpay.refundMode(order.razorpay_order, "processed")
+          expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([500])
+          expect(await books(order)).toEqual(books500)
+        })
+      })
+
+      describe("two refunds of one order", () => {
+        it("both go when the operator makes one after the other, each with its credit note and its email", async () => {
+          const order = await paidOrder()
+          await invoiced(order)
+          expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
+          expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
+          await eventsHaveRun()
+
+          expect(givenBack(order)).toEqual([500, 500])
+          expect(await books(order)).toEqual({
+            status: "pending",
+            outstanding: 0,
+            transactions: [-500, -500],
+            refunds: ["succeeded 500", "succeeded 500"],
+          })
+          expect(await creditNotes(order)).toEqual([500, 500])
+          expect(await emails(order)).toHaveLength(2)
+        })
+
+        it("are one when they are pressed in the same second: the second press reads why", async () => {
+          const order = await paidOrder()
+          const presses = await Promise.all([refund(order, 500), refund(order, 500)])
+
+          expect(presses.map(({ status }) => status).sort()).toEqual([200, 400])
+          expect(presses.find(({ status }) => status === 400)!.said).toBe(
+            "Another refund or cancellation of this order was under way, so nothing was done now. Reload the order, and press again if it's still needed."
+          )
+          expect(givenBack(order)).toEqual([500])
+          expect(await books(order)).toEqual(books500)
+        })
+
+        it("and a cancellation in the same second give back everything once, and the order is cancelled", async () => {
+          const order = await paidOrder()
+          await invoiced(order)
+          const [pressed, cancelled] = await Promise.all([refund(order, 500), cancel(order)])
+          await eventsHaveRun()
+
+          expect(cancelled).toEqual({ status: 200, said: "" })
+          const given = givenBack(order)
+          expect(given.reduce((sum, amount) => sum + amount, 0)).toBe(1598)
+          // Whichever got the order first: a refund of a cancelled order isn't sent.
+          expect(given).toEqual(pressed.status === 200 ? [500, 1098] : [1598])
+          expect(await books(order)).toMatchObject({
+            status: "canceled",
+            outstanding: 0,
+            transactions: given.map((amount) => -amount),
+            refunds: given.map((amount) => `succeeded ${amount}`),
+          })
+        })
+
+        it("are written with their own amounts, though the database failed just after the first one went", async () => {
+          const order = await paidOrder()
+          await invoiced(order)
+          const write = jest
+            .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
+            .mockRejectedValue(new Error("Connection terminated unexpectedly"))
+          expect(await refund(order, 500)).toEqual({
+            status: 400,
+            said: "The ₹500 went, but the store couldn't write it on the order. It tries again by itself. Don't press Refund again.",
+          })
+          write.mockRestore()
+          expect(givenBack(order)).toEqual([500])
+
+          expect(await refund(order, 100)).toEqual({ status: 200, said: "" })
+          await eventsHaveRun()
+          expect(await books(order)).toEqual({
+            status: "pending",
+            outstanding: 0,
+            transactions: [-500, -100],
+            refunds: ["succeeded 500", "succeeded 100"],
+          })
+          expect(await creditNotes(order)).toEqual([500, 100])
+          expect(await emails(order)).toHaveLength(2)
+        })
+
+        it("never go while the order has an edit open, which Medusa can't write a refund beside", async () => {
+          const order = await paidOrder()
+          await api.post("/admin/order-edits", { order_id: order.id }, admin)
+          const said =
+            "This order has an edit, a return or a claim that isn't finished. Confirm it or cancel it first. Nothing was sent."
+          expect(await refund(order, 500)).toEqual({ status: 400, said })
+          expect(await cancel(order)).toEqual({ status: 400, said })
+          expect(givenBack(order)).toEqual([])
+          expect(await books(order)).toMatchObject({
+            status: "pending",
+            transactions: [],
+            refunds: [],
+          })
+
+          await api.delete(`/admin/order-edits/${order.id}`, admin)
+          expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([500])
+        })
+      })
+
+      describe("a cancelled order whose refund Razorpay didn't take", () => {
+        const STARTED =
+          "We've started a refund of everything you paid, ₹1,598, back to the account you paid from."
+        const OWED =
+          "You paid ₹1,598, and all of it goes back to the account you paid from. The refund hasn't started yet: we'll email you as soon as it has."
+        /** An order paid online, cancelled in Admin while Razorpay does this with its refund. */
+        async function cancelledWhile(mode: "refused" | "away" | "unheard") {
+          const order = await paidOrder()
+          razorpay.refundMode(order.razorpay_order, mode)
+          expect(await cancel(order)).toEqual({ status: 200, said: "" })
+          await eventsHaveRun()
+          return order
+        }
+        /** The receipts that Razorpay was asked for a refund under. */
+        const receipts = () =>
+          razorpay.asked.flatMap(({ call, body }) =>
+            call.endsWith("/refund") ? [String(body.receipt)] : []
+          )
+        const lowBalance = {
+          label: "refund_failed",
+          value: expect.stringContaining("Your account does not have enough balance"),
+        }
+
+        it("tells the shopper that it hasn't started, tries it again each hour under one receipt, tells the operator each time, and tells the shopper once it has", async () => {
+          const order = await cancelledWhile("refused")
+          expect(await page(order)).toEqual({ started: [], owed: 1598 })
+          expect(await cancelledEmail(order)).toContain(OWED)
+          expect(await books(order)).toMatchObject({ status: "canceled", transactions: [] })
+          expect(await job()).toEqual([])
+
+          later(11 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "failed" }])
+          expect(await sentry.reported(order.id, "order_id")).toEqual([lowBalance])
+          later(30 * MINUTE)
+          expect(await job()).toEqual([])
+          later(30 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "failed" }])
+          expect(await sentry.reported(order.id, "order_id")).toEqual([lowBalance, lowBalance])
+          const [, second, third] = receipts()
+          expect([second, third]).toEqual([`cancel_${order.payment}`, `cancel_${order.payment}`])
+
+          razorpay.refundMode(order.razorpay_order, "processed")
+          later(HOUR)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          await eventsHaveRun()
+          expect(givenBack(order)).toEqual([1598])
+          expect(await books(order)).toEqual({
+            status: "canceled",
+            outstanding: 0,
+            transactions: [-1598],
+            refunds: ["succeeded 1598"],
+          })
+          expect(await page(order)).toEqual({ started: [1598], owed: 0 })
+          expect(await emails(order)).toEqual([
+            "We've cancelled your order AK-1",
+            "We've started your ₹1,598 refund for order AK-1",
+          ])
+
+          // Its later looks find it processed, and send nothing more to anyone.
+          for (let hours = 0; hours < 4; hours += 1) {
+            later(HOUR)
+            expect(await job()).toEqual([])
+          }
+          expect(givenBack(order)).toEqual([1598])
+          expect(await emails(order)).toHaveLength(2)
+        })
+
+        it("isn't there when only the answer was lost: Razorpay's list has the refund, and the order says so at once", async () => {
+          const order = await cancelledWhile("unheard")
+          expect(givenBack(order)).toEqual([1598])
+          expect(await page(order)).toEqual({ started: [1598], owed: 0 })
+          expect(await cancelledEmail(order)).toContain(STARTED)
+          expect(await books(order)).toMatchObject({ outstanding: 0, transactions: [-1598] })
+          later(HOUR)
+          expect(await job()).toEqual([])
+          expect(givenBack(order)).toEqual([1598])
+        })
+
+        it("finds the refund that went while neither the answer nor the list reached the store, and sends no second one", async () => {
+          const order = await paidOrder()
+          razorpay.refundMode(order.razorpay_order, "unheard")
+          // Read once by the press and once before the refund.
+          razorpay.outage(order.razorpay_order, "down", 2)
+          expect(await cancel(order)).toEqual({ status: 200, said: "" })
+          await eventsHaveRun()
+          expect(givenBack(order)).toEqual([1598])
+          expect(await page(order)).toEqual({ started: [], owed: 1598 })
+          expect(await cancelledEmail(order)).toContain(OWED)
+
+          razorpay.refundMode(order.razorpay_order, "processed")
+          razorpay.outage(order.razorpay_order, "up")
+          later(11 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          await eventsHaveRun()
+          expect(givenBack(order)).toEqual([1598])
+          expect(await books(order)).toMatchObject({ outstanding: 0, transactions: [-1598] })
+          expect(await page(order)).toEqual({ started: [1598], owed: 0 })
+          expect(await emails(order)).toHaveLength(2)
+          expect(await sentry.reported(order.id, "order_id")).toEqual([])
+        })
+
+        it("goes at once when the operator refunds what is left in Admin, and no other amount goes", async () => {
+          const order = await cancelledWhile("refused")
+          razorpay.refundMode(order.razorpay_order, "processed")
+          expect(await refund(order, 500)).toEqual({
+            status: 400,
+            said: "This order is cancelled, so everything left of it goes back, and the store sends that by itself. To send it now, refund ₹1,598.",
+          })
+          expect(givenBack(order)).toEqual([])
+          expect(await refund(order, 1598)).toEqual({ status: 200, said: "" })
+          await eventsHaveRun()
+          expect(givenBack(order)).toEqual([1598])
+          expect(await books(order)).toMatchObject({ outstanding: 0, transactions: [-1598] })
+          expect(await emails(order)).toHaveLength(2)
+          expect(await refund(order, 1598)).toEqual({
+            status: 400,
+            said: "This order is cancelled, and everything paid for it has gone back. Nothing was sent.",
+          })
+          later(HOUR)
+          expect(await job()).toEqual([])
+          expect(givenBack(order)).toEqual([1598])
+        })
+
+        it("is written down, and not sent again, when the operator made it in Razorpay's dashboard", async () => {
+          const order = await cancelledWhile("refused")
+          razorpay.refundMode(order.razorpay_order, "processed")
+          razorpay.made(order.razorpay_payment, 159_800)
+          later(11 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          await eventsHaveRun()
+          expect(givenBack(order)).toEqual([1598])
+          expect(await books(order)).toMatchObject({
+            ...{ outstanding: 0, transactions: [-1598] },
+            refunds: ["succeeded 1598"],
+          })
+          expect(await emails(order)).toHaveLength(2)
+        })
+
+        it("in cash is the operator's to send by UPI: the shopper reads so, and Refund with the UTR writes it down", async () => {
+          const order = await cashOrder()
+          const { id } = order
+          expect(await cancel(order)).toEqual({ status: 200, said: "" })
+          await eventsHaveRun()
+          expect(await page(order)).toEqual({ started: [], owed: 1598 })
+          expect(await cancelledEmail(order)).toContain(
+            "You paid ₹1,598, and all of it goes back to you by UPI. The refund hasn't started yet"
+          )
+
+          later(11 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${id}`, outcome: "failed" }])
+          expect(await sentry.reported(id, "order_id")).toEqual([
+            {
+              label: "refund_failed",
+              value:
+                "The order is cancelled, and its ₹1,598 of cash is still with the store. Send it by UPI, then press Refund in Admin with the UTR as the note",
+            },
+          ])
+
+          expect((await refund(order, 1598)).said).toContain("write only the transfer's UTR")
+          const note = "AXIS123456789012"
+          expect(await refund(order, 1598, { note })).toEqual({ status: 200, said: "" })
+          await eventsHaveRun()
+          expect(await books(order)).toMatchObject({
+            ...{ outstanding: 0, transactions: [-1598] },
+            refunds: ["succeeded 1598"],
+          })
+          expect(await page(order)).toEqual({ started: [1598], owed: 0 })
+          expect(await emails(order)).toEqual([
+            "We've cancelled your order AK-1",
+            "We've sent your ₹1,598 refund for order AK-1",
+          ])
+          later(HOUR)
+          expect(await job()).toEqual([])
+        })
+
+        it("leaves the rest of one refunded in part: what went and what is owed add up to what was paid", async () => {
+          const order = await paidOrder()
+          await refund(order, 500)
+          razorpay.refundMode(order.razorpay_order, "refused")
+          await cancel(order)
+          await eventsHaveRun()
+          expect(await page(order)).toEqual({ started: [500], owed: 1098 })
+          expect(await cancelledEmail(order)).toContain(
+            "We've started a refund of ₹500. The other ₹1,098 you paid goes back to the account you paid from too"
+          )
+          razorpay.refundMode(order.razorpay_order, "processed")
+          later(11 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          expect(givenBack(order)).toEqual([500, 1098])
+          expect(await books(order)).toMatchObject({ outstanding: 0, transactions: [-500, -1098] })
+        })
+      })
+
+      describe("a refund that Razorpay takes and fails later", () => {
+        it("is told with its order, and sent again until it stands, with nothing written on the order twice", async () => {
+          const order = await paidOrder()
+          await invoiced(order)
+          razorpay.refundMode(order.razorpay_order, "failed")
+          expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
+          await eventsHaveRun()
+
+          later(11 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          const failed = {
+            label: "refund_failed",
+            value:
+              "Razorpay took the ₹500 refund and failed it afterwards, so the store has the money again. It sends the refund again by itself",
+          }
+          expect(await sentry.reported(order.id, "order_id")).toEqual([failed])
+          later(HOUR)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          expect(await sentry.reported(order.id, "order_id")).toEqual([failed, failed])
+
+          razorpay.refundMode(order.razorpay_order, "processed")
+          for (let hours = 0; hours < 3; hours += 1) {
+            later(HOUR)
+            expect(await job()).toEqual([])
+          }
+          await eventsHaveRun()
+          expect(givenBack(order)).toEqual([500])
+          expect(await books(order)).toEqual(books500)
+          expect(await creditNotes(order)).toEqual([500])
+          expect(await emails(order)).toHaveLength(1)
+          expect(await sentry.reported(order.id, "order_id")).toHaveLength(2)
+
+          // An operator who has only read that it failed doesn't send a second one.
+          expect((await refund(order, 500)).said).toMatch(/^The ₹500 refund .* went after all/)
+          expect(givenBack(order)).toEqual([500])
+        })
+
+        it("is sent again by the operator's own press, once, with no second one beside it", async () => {
+          const order = await paidOrder()
+          razorpay.refundMode(order.razorpay_order, "failed")
+          await refund(order, 500)
+          razorpay.refundsOf(order.razorpay_order)[0]!.status = "failed"
+          razorpay.refundMode(order.razorpay_order, "refused")
+          expect((await refund(order, 500)).said).toMatch(
+            /not have enough balance .* Nothing was sent\.$/
+          )
+          expect(await sentry.reported(order.id, "order_id")).toHaveLength(1)
+
+          razorpay.refundMode(order.razorpay_order, "processed")
+          expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([500])
+          expect(await books(order)).toEqual(books500)
+          await eventsHaveRun()
+          later(2 * HOUR)
+          expect(await job()).toEqual([])
+          expect(givenBack(order)).toEqual([500])
+        })
+
+        it("of a cancelled order is sent again too, and tells when Razorpay then refuses it", async () => {
+          const order = await paidOrder()
+          razorpay.refundMode(order.razorpay_order, "failed")
+          await cancel(order)
+          await eventsHaveRun()
+          later(11 * MINUTE)
+          razorpay.refundsOf(order.razorpay_order)[0]!.status = "failed"
+          razorpay.refundMode(order.razorpay_order, "refused")
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "failed" }])
+          expect(await sentry.reported(order.id, "order_id")).toHaveLength(2)
+
+          razorpay.refundMode(order.razorpay_order, "processed")
+          later(HOUR)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          expect(givenBack(order)).toEqual([1598])
+          expect(await books(order)).toMatchObject({ outstanding: 0, transactions: [-1598] })
+        })
+      })
+
+      describe("a backend that dies in the middle", () => {
+        /** What a kill leaves in the call to the payment's provider: Medusa's row, and nothing after it. */
+        async function diedInRefund(
+          { payment }: Placed,
+          amount: number,
+          note: string | null = null
+        ): Promise<string> {
+          const id = `ref_KILLED${payment.slice(-10)}`
+          await dbConnection.raw(
+            `insert into refund (id, amount, raw_amount, payment_id, note, status, created_at, updated_at)
+             values (?, ?, ?, ?, ?, 'pending', now(), now())`,
+            [id, amount, JSON.stringify({ value: String(amount), precision: 20 }), payment, note]
+          )
+          return id
+        }
+
+        it("of Admin's Refund leaves one that went to the job, which records it, and one that didn't to the operator, who is told", async () => {
+          const [went, lost] = [await paidOrder(), await paidOrder()]
+          await invoiced(went)
+          const receipt = await diedInRefund(went, 500)
+          razorpay.made(went.razorpay_payment, 50_000, receipt)
+          expect(await page(went)).toEqual({ started: [], owed: 0 })
+          later(11 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${went.id}`, outcome: "done" }])
+          await eventsHaveRun()
+          expect(await books(went)).toEqual(books500)
+          expect(await creditNotes(went)).toEqual([500])
+          expect(await emails(went)).toHaveLength(1)
+          expect(givenBack(went)).toEqual([500])
+
+          offset = 0
+          await diedInRefund(lost, 300)
+          later(11 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${lost.id}`, outcome: "done" }])
+          expect(await books(lost)).toMatchObject({ transactions: [], refunds: [] })
+          expect(givenBack(lost)).toEqual([])
+          expect(await sentry.reported(lost.id, "order_id")).toEqual([
+            expect.objectContaining({
+              value: expect.stringContaining("₹300 refund pressed in Admin never reached Razorpay"),
+            }),
+          ])
+        })
+
+        it("of Admin's Refund leaves the next refund its own amount, and none to the one that never went", async () => {
+          const order = await paidOrder()
+          await diedInRefund(order, 700)
+          later(11 * MINUTE)
+          expect(await refund(order, 100)).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([100])
+          expect(await books(order)).toEqual({
+            status: "pending",
+            outstanding: 0,
+            transactions: [-100],
+            refunds: ["succeeded 100"],
+          })
+          expect(await sentry.reported(order.id, "order_id")).toEqual([
+            expect.objectContaining({ value: expect.stringContaining("₹700 refund pressed") }),
+          ])
+        })
+
+        it("of a cash refund has the transfer written down once, with its own amount, by the next press or by the job", async () => {
+          const [first, second] = ["AXIS123456789012", "AXIS987654321098"]
+          const [again, another, nobody] = [await cashOrder(), await cashOrder(), await cashOrder()]
+          for (const order of [again, another, nobody]) await diedInRefund(order, 500, first)
+
+          expect(await refund(again, 500, { note: first })).toEqual({ status: 200, said: "" })
+          expect(await books(again)).toEqual(books500)
+
+          expect(await refund(another, 300, { note: second })).toEqual({ status: 200, said: "" })
+          expect(await books(another)).toEqual({
+            status: "pending",
+            outstanding: 0,
+            transactions: [-500, -300],
+            refunds: ["succeeded 500", "succeeded 300"],
+          })
+
+          await eventsHaveRun()
+          later(11 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${nobody.id}`, outcome: "done" }])
+          expect(await books(nobody)).toEqual(books500)
+          await eventsHaveRun()
+          expect((await emails(another)).sort()).toEqual([
+            expect.stringMatching(/^We've sent your ₹300 refund/),
+            expect.stringMatching(/^We've sent your ₹500 refund/),
+          ])
+        })
+
+        it("of Admin's Refund holds back no cancellation, whose refunds then add up to what was paid", async () => {
+          const order = await paidOrder()
+          await diedInRefund(order, 500)
+          expect(await cancel(order)).toEqual({ status: 200, said: "" })
+          await eventsHaveRun()
+          // Nobody knows of the ₹500 yet, so nobody says that it went.
+          expect(await page(order)).toEqual({ started: [1098], owed: 500 })
+          expect(await cancelledEmail(order)).toContain("The other ₹500 you paid goes back")
+
+          later(11 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          await eventsHaveRun()
+          expect(givenBack(order)).toEqual([1098, 500])
+          expect(await books(order)).toMatchObject({ outstanding: 0, transactions: [-1098, -500] })
+          expect(await page(order)).toEqual({ started: [500, 1098], owed: 0 })
+        })
+
+        /**
+         * A Cancel order whose database goes away once the order's change is open: the change stays, as
+         * it does when the backend dies there.
+         */
+        async function stoppedHalfway(order: Placed) {
+          const orders = container.resolve(Modules.ORDER)
+          const gone = () => Promise.reject(new Error("Connection terminated unexpectedly"))
+          const spies = [
+            jest.spyOn(orders, "confirmOrderChange").mockImplementation(gone),
+            jest.spyOn(orders, "deleteOrderChanges").mockImplementation(gone),
+            jest.spyOn(orders, "deleteOrderTransactions").mockImplementation(gone),
+          ]
+          expect((await cancel(order)).status).toBe(500)
+          for (const spy of spies) spy.mockRestore()
+          expect(givenBack(order)).toEqual([1598])
+          expect((await books(order)).status).toBe("pending")
+        }
+
+        it("of Cancel order lets the operator press it again, and gives nothing back twice", async () => {
+          const order = await paidOrder()
+          await stoppedHalfway(order)
+          expect(await cancel(order)).toEqual({ status: 200, said: "" })
+          await eventsHaveRun()
+          expect(givenBack(order)).toEqual([1598])
+          expect(await books(order)).toEqual({
+            status: "canceled",
+            outstanding: 0,
+            transactions: [-1598],
+            refunds: ["succeeded 1598"],
+          })
+          expect(await page(order)).toEqual({ started: [1598], owed: 0 })
+        })
+
+        it("of Cancel order is finished by the job, when nobody presses it again", async () => {
+          const order = await paidOrder()
+          await stoppedHalfway(order)
+          // Only a backend that died leaves its note of the cancellation under way.
+          await redisClient().hset("cancelling-orders", order.id, "user_operator")
+          expect(await job()).toEqual([{ key: `cancel:${order.id}`, outcome: "done" }])
+          await eventsHaveRun()
+          expect(await books(order)).toMatchObject({ status: "canceled", outstanding: 0 })
+          expect(givenBack(order)).toEqual([1598])
+          expect(await job()).toEqual([])
+        })
+      })
+
+      describe("the job's look at refunds", () => {
+        /** An order whose refund of the cancellation Razorpay refused: the job owes it. */
+        async function owed() {
+          const order = await paidOrder()
+          razorpay.refundMode(order.razorpay_order, "refused")
+          await cancel(order)
+          await eventsHaveRun()
+          razorpay.refundMode(order.razorpay_order, "processed")
+          return order
+        }
+
+        it("leaves an order that a press has in hand to that press, and a press that finds the job at it reads so", async () => {
+          const order = await owed()
+          later(11 * MINUTE)
+          const release = await holdLock(container, `order-refunds:${order.id}`)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "under_way" }])
+          expect((await refund(order, 1598)).said).toMatch(/^Another refund or cancellation/)
+          expect(givenBack(order)).toEqual([])
+          await release()
+
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          expect(givenBack(order)).toEqual([1598])
+        })
+
+        it("asks a Razorpay that can't be reached for one order in a run, and the next run for the other", async () => {
+          const orders = [await owed(), await owed()]
+          for (const { razorpay_order } of orders) razorpay.outage(razorpay_order, "down")
+          later(11 * MINUTE)
+          const tried = [...(await job())!, ...(await job())!]
+          expect(tried.map(({ outcome }) => outcome)).toEqual(["failed", "failed"])
+          expect(tried.map(({ key }) => key).sort()).toEqual(
+            orders.map(({ id }) => `refunds:${id}`).sort()
+          )
+          expect(await job()).toEqual([])
+          expect(await sentry.reported(orders[0]!.id, "order_id")).toEqual([
+            { label: "refund_failed", value: "Razorpay is unavailable (paymentRefunds)" },
+          ])
+
+          for (const { razorpay_order } of orders) razorpay.outage(razorpay_order, "up")
+          later(HOUR)
+          expect(await job()).toHaveLength(2)
+          expect(orders.flatMap(givenBack)).toEqual([1598, 1598])
+        })
+
+        it("that fails holds back no email, and is reported", async () => {
+          const order = await owed()
+          const emailKey = `cancelled:${order.id}`
+          await dbConnection.raw("delete from notification where idempotency_key = ?", [emailKey])
+          later(11 * MINUTE)
+          const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+          jest.mocked(logger.error).mockClear()
+          jest
+            .spyOn(redisClient(), "hgetall")
+            .mockRejectedValueOnce(new Error("Connection is closed."))
+          expect(await job()).toEqual([{ key: emailKey, outcome: "done" }])
+          expect(jest.mocked(logger.error).mock.calls).toEqual([
+            ["follow_ups_failed part=refunds cause=Error"],
+          ])
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+        })
+      })
+
+      describe("a refund made before the piece came back", () => {
+        /** Two pieces that were delivered. */
+        async function deliveredPair() {
+          const order = await paidOrder(2)
+          const shipped = await shipOrder(api, admin.headers, order.id)
+          expect(shipped.status).toBe(200)
+          const [row] = await container
+            .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
+            .listShipments({ order_id: order.id })
+          await scan(row!.awb!, "PICKED UP")
+          await scan(row!.awb!, "DELIVERED")
+          return order
+        }
+        async function scan(awb: string, status: string) {
+          const key = String(process.env.SHIPROCKET_WEBHOOK_TOKEN)
+          const body = await courierScan(awb, status)
+          await api.post("/webhooks/courier-events", body, { headers: { "x-api-key": key } })
+        }
+        /** One piece asked back in Admin, and received. */
+        async function oneBack({ id }: Placed) {
+          const { data } = await api.get(`/admin/orders/${id}?fields=items.id`, admin)
+          const items = { items: [{ id: data.order.items[0].id, quantity: 1 }] }
+          const { data: places } = await api.get("/admin/stock-locations?fields=id", admin)
+          const location_id = places.stock_locations[0].id
+          const created = await api.post("/admin/returns", { order_id: id, location_id }, admin)
+          const path = `/admin/returns/${created.data.return.id}`
+          await api.post(`${path}/request-items`, items, admin)
+          await api.post(`${path}/request`, {}, admin)
+          await api.post(`${path}/receive`, {}, admin)
+          await api.post(`${path}/receive-items`, items, admin)
+          await api.post(`${path}/receive/confirm`, {}, admin)
+          await eventsHaveRun()
+        }
+
+        it("isn't made again when Admin offers it once the piece is back, unless the operator says that it is meant", async () => {
+          const order = await deliveredPair()
+          expect(await refund(order, 1499)).toEqual({ status: 200, said: "" })
+          await oneBack(order)
+          expect(await books(order)).toMatchObject({ outstanding: -1499 })
+
+          const refused = {
+            status: 400,
+            said: "Nothing was sent. ₹1,499 of this order went back before anything was owed, and Admin leaves that out when it offers ₹1,499: nothing more is owed. If you mean to give more than the shopper is owed, choose a refund reason and press Refund again.",
+          }
+          expect(await refund(order, 1499)).toEqual(refused)
+          expect(await refund(order, 1499)).toEqual(refused)
+          expect(givenBack(order)).toEqual([1499])
+          await eventsHaveRun()
+          expect(await creditNotes(order)).toEqual([1499])
+
+          const { data } = await api.get("/admin/refund-reasons", admin)
+          const refund_reason_id = data.refund_reasons[0].id
+          expect(await refund(order, 200, { refund_reason_id })).toMatchObject({ status: 400 })
+          expect(await refund(order, 200, { refund_reason_id })).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([1499, 200])
+        })
+
+        it("is taken off the price of the piece when it was for part of it", async () => {
+          const order = await deliveredPair()
+          await refund(order, 500)
+          await oneBack(order)
+          expect(await refund(order, 1499)).toMatchObject({
+            status: 400,
+            said: expect.stringContaining("when it offers ₹1,499: refund ₹999."),
+          })
+          expect(await refund(order, 999)).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([500, 999])
+        })
+
+        it("leaves the ordinary order of things alone: the piece first, then its refund, whole or in parts", async () => {
+          const order = await deliveredPair()
+          await oneBack(order)
+          expect(await refund(order, 1000)).toEqual({ status: 200, said: "" })
+          expect(await refund(order, 499)).toEqual({ status: 200, said: "" })
+          expect(await books(order)).toMatchObject({ outstanding: 0 })
+          expect(await refund(order, 200)).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([1000, 499, 200])
+        })
+      })
+    })
+  },
+})

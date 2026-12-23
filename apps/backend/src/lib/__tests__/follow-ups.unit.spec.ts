@@ -199,6 +199,24 @@ describe("what an order is still owed", () => {
     ])
   })
 
+  it("is the refund email that the cancelled one promised, from when Razorpay took the refund on", () => {
+    const refund = (id: string, went: number) => ({
+      ...{ id, status: "succeeded", created_at: ago(DAY + HOUR), updated_at: ago(went) },
+    })
+    const refunds = [refund("ref_1", DAY + 1), refund("ref_2", 10 * MINUTE)]
+    const order = (changes: Partial<FollowUpOrder>) =>
+      placed(9 * DAY, {
+        ...{ status: "canceled", canceled_at: ago(DAY) },
+        payment_collections: [{ payments: [{ id: "pay_1", refunds }] }],
+        ...changes,
+      })
+    expect(owed(rows(order({})))).toEqual(["cancelled:order_1", "refund:ref_2"])
+    const early = [{ id: "pay_1", refunds: [refund("ref_2", 10 * MINUTE - 1)] }]
+    expect(owed(rows(order({ payment_collections: [{ payments: early }] })))).toEqual([
+      "cancelled:order_1",
+    ])
+  })
+
   it("is no refund email of a payment refunded before the order was made, and one for each refund since", () => {
     const refund = (id: string, age: number) => ({
       id,

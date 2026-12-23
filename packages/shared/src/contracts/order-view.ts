@@ -112,6 +112,11 @@ export const OrderViewResponse = z.object({
   invoice: OrderViewInvoice.nullable(),
   /** Each refund of the order, the oldest first. */
   refunds: z.array(OrderViewRefund),
+  /**
+   * What a cancelled order took and hasn't given back yet, which its refunds leave out. Absent when
+   * nothing is owed (ADR 0170).
+   */
+  refund_owed_paise: PaiseAmount.refine((paise) => paise > 0).optional(),
 })
 
 export type OrderViewDTO = z.infer<typeof OrderViewResponse>

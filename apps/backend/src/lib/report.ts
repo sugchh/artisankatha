@@ -17,6 +17,7 @@ type FailureLabel =
   | "settle_failed"
   | "refund_failed"
   | "refund_blocked"
+  | "cancel_unfinished"
   | "reconcile_failed"
   | "razorpay_start_failed"
   | "razorpay_extra_payment"

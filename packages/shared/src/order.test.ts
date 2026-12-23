@@ -12,6 +12,7 @@ import {
   orderNumber,
   orderTotals,
   paymentSentence,
+  refundOwedSentence,
   summaryRows,
 } from "./order"
 
@@ -104,6 +105,24 @@ describe("paymentSentence", () => {
 
   it("states an online payment as paid, the amount left to the sums above it", () => {
     expect(paymentSentence("razorpay", paise(141_063))).toBe("Paid online.")
+  })
+})
+
+// The store's own (ADR 0170): a cancelled order whose refund Razorpay didn't take.
+describe("refundOwedSentence", () => {
+  it("says that everything paid goes back, where to, and that an email follows once it has started", () => {
+    expect(refundOwedSentence("razorpay", { started: paise(0), owed: paise(159_800) })).toBe(
+      "You paid ₹1,598, and all of it goes back to the account you paid from. The refund hasn't started yet: we'll email you as soon as it has."
+    )
+    expect(refundOwedSentence("cod", { started: paise(0), owed: paise(159_800) })).toBe(
+      "You paid ₹1,598, and all of it goes back to you by UPI. The refund hasn't started yet: we'll email you as soon as it has."
+    )
+  })
+
+  it("tells the part that has started from the part that hasn't", () => {
+    expect(refundOwedSentence("razorpay", { started: paise(50_000), owed: paise(109_800) })).toBe(
+      "We've started a refund of ₹500. The other ₹1,098 you paid goes back to the account you paid from too: that refund hasn't started yet, and we'll email you as soon as it has."
+    )
   })
 })
 

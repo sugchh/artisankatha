@@ -617,6 +617,98 @@ describe("the razorpay payment provider", () => {
     })
   })
 
+  // The store's own cases (ADR 0170): Razorpay holds a refund that the store may know nothing of.
+  describe("refunding beside a refund that Razorpay holds already", () => {
+    const data = sessionData({ razorpay_payment_id: PAYMENT_ID, status: "captured", method: "upi" })
+    const held = (over: Partial<RazorpayRefund> = {}): RazorpayRefund => ({
+      ...{ id: "rfnd_Lost01", payment_id: PAYMENT_ID, amount: 50000, receipt: "ref_01LOST" },
+      ...{ status: "processed", utr_or_arn: null },
+      ...over,
+    })
+    type Row = { id: string; idempotency_key: string | null; status: string }
+    /** The provider beside these rows of refunds, and a Razorpay that holds this one. */
+    function beside(rows: Row[], refund: RazorpayRefund, answer = async () => made) {
+      const { client, calls } = scripted({ paymentRefunds: async () => [refund], refund: answer })
+      const refundService = {
+        // As Medusa's own service reads them, one that was refused left out.
+        list: async ({
+          $or: [ids, keys],
+        }: {
+          $or: [{ id: string[] }, { idempotency_key: string[] }]
+        }) =>
+          rows.filter(
+            ({ id, idempotency_key }) =>
+              ids.id.includes(id) || keys.idempotency_key.includes(String(idempotency_key))
+          ),
+      }
+      const account = {
+        ...{ api: client, keyId: "rzp_test_unitKey", keySecret: KEY_SECRET },
+        webhookSecret: WEBHOOK_SECRET,
+      }
+      const razorpay = new RazorpayPaymentProviderService({ refundService }, {}, account)
+      const ask = (idempotency_key: string) =>
+        razorpay.refundPayment({ amount: 500, data, context: { idempotency_key } })
+      const sent = () => calls.filter(({ name }) => name === "refund").length
+      return { ask, sent }
+    }
+    const made = held({ id: "rfnd_New01", receipt: "ref_01NEW", status: "pending" })
+
+    it("sends nothing while the store has no row of it, whoever asks, and says which refund it is", async () => {
+      const { ask, sent } = beside([], held())
+      const why = await refusal(ask("ref_01NEW"))
+      expect([why.type, why.code]).toEqual([MedusaError.Types.NOT_ALLOWED, "refund_unrecorded"])
+      expect(why.message).toContain("rfnd_Lost01")
+      expect(sent()).toBe(0)
+    })
+
+    it("sends the next one once the store has a row of it, by its id, by its key, under a numbered receipt or taken from the dashboard", async () => {
+      const row = (id: string, idempotency_key: string | null = null) => [
+        { id, idempotency_key, status: "succeeded" },
+      ]
+      for (const [rows, refund] of [
+        [row("ref_01LOST"), held()],
+        [row("ref_01OTHER", "ref_01LOST"), held()],
+        [row("ref_01LOST"), held({ receipt: "ref_01LOST_2" })],
+        [row("ref_01OTHER", "rfnd_Lost01"), held({ receipt: null })],
+        [[], held({ status: "failed" })],
+      ] as const) {
+        const { ask, sent } = beside([...rows], refund)
+        expect((await ask("ref_01NEW")).data?.refunds).toEqual([
+          expect.objectContaining({ refund_id: "rfnd_New01", receipt: "ref_01NEW" }),
+        ])
+        expect(sent()).toBe(1)
+      }
+    })
+
+    it("records a refund of Razorpay's dashboard by its id, and never makes one for an id that isn't there", async () => {
+      const { ask, sent } = beside([], held({ receipt: null }))
+      expect((await ask("rfnd_Lost01")).data?.refunds).toEqual([
+        expect.objectContaining({ refund_id: "rfnd_Lost01", receipt: "rfnd_Lost01" }),
+      ])
+      expect((await refusal(ask("rfnd_Gone01"))).code).toBe("refund_refused")
+      expect(sent()).toBe(0)
+    })
+
+    it("tells by its code a refund that nobody answered for from one that Razorpay refused, or failed at once", async () => {
+      const known = [{ id: "ref_01LOST", idempotency_key: null, status: "succeeded" }]
+      const failing = (error: RazorpayError) => async (): Promise<RazorpayRefund> => {
+        throw error
+      }
+      const away = failing(new RazorpayError("unavailable", "Razorpay is unavailable (refund)"))
+      expect((await refusal(beside(known, held(), away).ask("ref_01NEW"))).code).toBe(
+        "refund_unanswered"
+      )
+      const no = failing(new RazorpayError("refused", "not enough balance"))
+      expect((await refusal(beside(known, held(), no).ask("ref_01NEW"))).code).toBe(
+        "refund_refused"
+      )
+      const bounced = async () => ({ ...made, status: "failed" as const })
+      expect((await refusal(beside(known, held(), bounced).ask("ref_01NEW"))).code).toBe(
+        "refund_refused"
+      )
+    })
+  })
+
   describe("what Medusa calls around a payment", () => {
     // The store's own case (ADR 0168): an order counts only the payments of the attempt that made it.
     it("keeps the attempt that took a payment in its data, through the authorisation, the capture and a refund", async () => {

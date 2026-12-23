@@ -50,6 +50,20 @@ describe("paymentsOf", () => {
     }
   })
 
+  // The store's own case (ADR 0170).
+  it("lists no refund that Razorpay never answered for, since nobody knows that it went", () => {
+    const refund = (status: string, amount: number) => ({
+      ...{ status, amount, created_at: "2026-10-31T06:00:00.000Z" },
+    })
+    const refunds = [refund("pending", 300), refund("succeeded", 100)]
+    expect(
+      paymentsOf({ total: 1199, payment_collections: [{ payments: [{ amount: 1199, refunds }] }] })
+    ).toEqual({
+      charged: 119_900,
+      refunds: [{ amount_paise: 10_000, started_on: "2026-10-31" }],
+    })
+  })
+
   // The store's own cases (ADR 0168).
   describe("with a payment that was refunded before the order was made", () => {
     const madeAt = "2026-12-22T06:00:00.000Z"

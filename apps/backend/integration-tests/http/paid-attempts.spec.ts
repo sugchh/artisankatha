@@ -410,14 +410,14 @@ medusaIntegrationTestRunner({
 
         it("makes the order at once when Razorpay's answer to the capture is lost, and later when the capture never reached it", async () => {
           const lost = await authorized()
-          razorpay.captureFault(lost.order_id, "lost")
+          razorpay.captureFault(lost.order_id, "unheard")
           const confirmed = await confirm(lost.started.attempt_id, lost.as)
           expect(confirmed.status).toBe("converted")
           expect(capturesAsked()).toBe(1)
           expect(await moneyOf(confirmed.order!.id)).toEqual(TAKEN_ONCE)
 
           const unheard = await authorized()
-          razorpay.captureFault(unheard.order_id, "unheard")
+          razorpay.captureFault(unheard.order_id, "away")
           expect((await confirm(unheard.started.attempt_id, unheard.as)).status).toBe("settling")
           expect(await ordersOf(unheard.cartId)).toEqual([])
           advance(3 * MINUTE)
@@ -538,7 +538,7 @@ medusaIntegrationTestRunner({
           const { as, started, email } = await pressedPay()
           const { order_id } = started.razorpay
           razorpay.pay({ order_id })
-          razorpay.refundMode(order_id, "lost")
+          razorpay.refundMode(order_id, "unheard")
           const write = failTheNextMaking()
           const confirmed = await confirm(started.attempt_id, as)
           write.mockRestore()

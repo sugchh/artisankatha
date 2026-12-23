@@ -28,18 +28,24 @@ type Refund = {
 /**
  * What Razorpay does with the refunds of an order's payments: takes each `pending` and has
  * processed it, with the bank's ARN, by the next read (`processed`, the default) or failed it
- * (`failed`), refuses every one (`refused`), or takes each and loses the answer (`lost`).
+ * (`failed`), or refuses every one (`refused`). It can also leave the store without its answer: it
+ * makes the refund and the answer is lost (`unheard`), or it is away and makes none (`away`).
  */
-export type RefundMode = "processed" | "failed" | "refused" | "lost"
+export type RefundMode = "processed" | "failed" | "refused" | "unheard" | "away"
 /**
- * What Razorpay does with the next capture of an order's payment: refuses it, takes it and loses the
- * answer (`lost`), or never hears of it (`unheard`).
+ * What Razorpay does with the next capture of an order's payment: refuses it, takes it and its answer
+ * is lost (`unheard`), or is away and takes nothing (`away`).
  */
-export type CaptureFault = "refused" | "lost" | "unheard"
-type Answer = Readonly<{ status: number; json: object }>
+export type CaptureFault = "refused" | "unheard" | "away"
+/** An answer, or `lost`: Razorpay did what it was asked, and the store never hears so. */
+type Answer = Readonly<{ status: number; json: object; lost?: true }>
 
 /** What a webhook delivery is: its bytes as Razorpay signed them, and its headers. */
 export type Delivery = Readonly<{ body: string; headers: Record<string, string> }>
+
+/** Razorpay's own words for a refund that the store's account has no money for. */
+const LOW_BALANCE =
+  "Your account does not have enough balance to carry out the refund operation. You can add funds to your account from your Razorpay dashboard or capture new payments."
 
 /**
  * A Razorpay for the tests. It answers the store's requests in place of the network, and it
@@ -47,6 +53,12 @@ export type Delivery = Readonly<{ body: string; headers: Record<string, string> 
  * order's payments, as the old store's fake did (ADR 0138). A request for any other address fails
  * the test, but for one to the fakes service, such as the security check's, a Google sign-in's or
  * Shiprocket's, which goes on to the fake Cloudflare, Google or Shiprocket there.
+ *
+ * What it does with a refund is what the real one did in test mode on 23 December 2026 (ADR 0170):
+ * it takes a receipt once, whatever the amount, never gives back more than it took, says no in the
+ * words here, and lists the newest refund first. Two things of a refund that its bank fails are
+ * guesses, since test mode never fails one: it gives its amount back, as Razorpay's documents say,
+ * and its receipt stays taken, the harder of the two ways.
  */
 export function standInRazorpay() {
   const orders: Order[] = []
@@ -76,8 +88,17 @@ export function standInRazorpay() {
       status: "pending",
       acquirer_data: { arn: null },
     })
+    // One whose whole amount went back reads `refunded`, as the real one says it.
+    const payment = payments.find(({ id }) => id === payment_id)
+    if (payment && leftOf(payment) === 0) payment.status = "refunded"
     return refunds[refunds.length - 1]
   }
+
+  /** What Razorpay still holds of a payment: a refund that its bank failed gave its amount back. */
+  const leftOf = (payment: Payment) =>
+    refunds
+      .filter((one) => one.payment_id === payment.id && one.status !== "failed")
+      .reduce((sum, { amount }) => sum - amount, payment.amount)
 
   const orderOf = (paymentId: string) => payments.find(({ id }) => id === paymentId)?.order_id ?? ""
 
@@ -106,7 +127,7 @@ export function standInRazorpay() {
     const fault = captureFaults.get(orderId)
     captureFaults.delete(orderId)
     if (fault === "refused") return refused("Your account can't capture this payment")
-    if (fault === "unheard") return unavailable
+    if (fault === "away") return unavailable
     if (payment.status === "captured") return refused("This payment has already been captured")
     if (payment.status !== "authorized") {
       return refused(
@@ -114,29 +135,7 @@ export function standInRazorpay() {
       )
     }
     payment.status = "captured"
-    return fault === "lost" ? unavailable : ok(payment)
-  }
-
-  /**
-   * Refunds a payment that is captured. One whose whole amount went back reads `refunded`, and one
-   * that is only authorized can't be refunded (seen on the real one, the same day).
-   */
-  function refund(payment: Payment, body: Record<string, unknown>): Answer {
-    if (refundModes.get(payment.order_id ?? "") === "refused") {
-      return refused("Refund could not be processed. Please try again later")
-    }
-    if (payment.status === "refunded") {
-      return refused("The payment has been fully refunded already")
-    }
-    if (payment.status !== "captured") {
-      return refused("The payment status should be captured for action to be taken")
-    }
-    const made = newRefund(payment.id, body)
-    const back = refunds
-      .filter(({ payment_id, status }) => payment_id === payment.id && status !== "failed")
-      .reduce((sum, { amount }) => sum + amount, 0)
-    if (back >= payment.amount) payment.status = "refunded"
-    return refundModes.get(payment.order_id ?? "") === "lost" ? unavailable : ok(made)
+    return fault === "unheard" ? { ...ok(payment), lost: true } : ok(payment)
   }
 
   // Whether a read of the order's payments, or of their refunds, meets Razorpay down: answered as
@@ -156,6 +155,30 @@ export function standInRazorpay() {
   })
   const unavailable: Answer = { status: 503, json: { error: { code: "SERVER_ERROR" } } }
 
+  /** Makes a refund, or refuses it as Razorpay does, in its order of saying no and in its words. */
+  function refund(payment: Payment, body: Record<string, unknown>): Answer {
+    const mode = refundModes.get(payment.order_id ?? "")
+    if (mode === "away") return unavailable
+    if (mode === "refused") return refused(LOW_BALANCE)
+    if (payment.status === "refunded") {
+      return refused("The payment has been fully refunded already")
+    }
+    if (payment.status !== "captured") {
+      return refused("The payment status should be captured for action to be taken")
+    }
+    const used = refunds.some(
+      ({ payment_id, receipt }) => payment_id === payment.id && receipt === body.receipt
+    )
+    if (body.receipt && used) {
+      return refused("Duplicate receipt found for this refund request.")
+    }
+    if (Number(body.amount) > leftOf(payment)) {
+      return refused("The refund amount provided is greater than amount captured")
+    }
+    const made = ok(newRefund(payment.id, body))
+    return mode === "unheard" ? { ...made, lost: true } : made
+  }
+
   function answer(call: string, body: Record<string, unknown>): Answer {
     if (call === "POST /orders") return ok(newOrder(body))
     const [method, what, id, detail] = call.split(/ \/|\//)
@@ -170,7 +193,8 @@ export function standInRazorpay() {
     if (!payment) return refused()
     if (detail === "refunds") {
       if (down(payment.order_id ?? "")) return unavailable
-      return ok({ items: refunds.filter((made) => made.payment_id === id).map(settled) })
+      const items = refunds.filter((made) => made.payment_id === id).map(settled)
+      return ok({ items: [...items].reverse() })
     }
     if (detail === "refund") return refund(payment, body)
     if (method === "POST" && detail === "capture") return capture(payment)
@@ -194,7 +218,8 @@ export function standInRazorpay() {
       meanwhile = null
       await race()
     }
-    const { status, json } = answer(call, body)
+    const { status, json, lost } = answer(call, body)
+    if (lost) throw new Error("The operation was aborted due to timeout")
     return Response.json(json, { status })
   }
 
@@ -274,6 +299,13 @@ export function standInRazorpay() {
     /** What Razorpay does with the next capture of the order's payment. */
     captureFault(orderId: string, fault: CaptureFault) {
       captureFaults.set(orderId, fault)
+    },
+    /**
+     * A refund that Razorpay holds and nothing of the store's asked for just now: one the operator
+     * made in its dashboard, which has no receipt, or one whose request landed late.
+     */
+    made(paymentId: string, amount: number, receipt?: string) {
+      return newRefund(paymentId, { amount, receipt })
     },
     /** The refunds of the order's payments, as Razorpay holds them now. */
     refundsOf(orderId: string): readonly Refund[] {

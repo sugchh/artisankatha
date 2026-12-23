@@ -1,0 +1,52 @@
+import { paise, type Paise } from "@artisankatha/shared"
+import type { BigNumberInput } from "@medusajs/framework/types"
+import { RefundStatus } from "@medusajs/framework/utils"
+
+import { paiseOf } from "./money"
+
+/** Razorpay's least refund, ₹1. Less than that is the rounding of a total with fractions of a paisa. */
+const LEAST_REFUND_PAISE = 100
+
+/** What a payment took and gave back, as Query reads them. */
+export type PaymentMoney = Readonly<{
+  captures?: readonly (Readonly<{ amount: unknown }> | null)[] | null
+  refunds?: readonly (Readonly<{ amount: unknown; status?: string | null }> | null)[] | null
+}>
+
+/** An amount of a row, in paise. */
+export const amountOf = ({ amount }: Readonly<{ amount: unknown }>): Paise =>
+  paiseOf(amount as BigNumberInput)
+
+const sum = (rows: PaymentMoney["captures"]) =>
+  (rows ?? []).reduce((total, row) => total + (row ? amountOf(row) : 0), 0)
+
+/**
+ * What a payment took and hasn't given back. A refund counts once Razorpay, or the operator's UPI
+ * transfer, has it: one that nobody answered for is still owed (ADR 0170).
+ */
+export function leftOf({ captures, refunds }: PaymentMoney): Paise {
+  const given = (refunds ?? []).filter((refund) => refund?.status === RefundStatus.SUCCEEDED)
+  return paise(Math.max(sum(captures) - sum(given), 0))
+}
+
+/**
+ * What a cancelled order still has to give back, of the payments that paid for it (payingPayments):
+ * nought for one that stands, for one that nobody paid, and once all of it has gone back. Medusa
+ * cancels an order whether or not Razorpay takes its refund.
+ */
+export function refundOwed(status: string, payments: readonly PaymentMoney[]): Paise {
+  if (status !== "canceled") return paise(0)
+  const left = payments.reduce((total, payment) => total + leftOf(payment), 0)
+  return paise(left < LEAST_REFUND_PAISE ? 0 : left)
+}
+
+/**
+ * Whether a refund went after its order was cancelled, so that the cancelled email couldn't tell of
+ * it. The row's last change says when it went: it may have been asked for with the cancellation.
+ */
+export function wentAfter(
+  { updated_at }: Readonly<{ updated_at?: Date | string | null }>,
+  cancelledAt: Date | string | null | undefined
+): boolean {
+  return Boolean(updated_at && cancelledAt && new Date(updated_at) > new Date(cancelledAt))
+}

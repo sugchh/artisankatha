@@ -361,6 +361,7 @@ export {
   orderNumber,
   orderTotals,
   paymentSentence,
+  refundOwedSentence,
   summaryRows,
   type OrderStage,
   type OrderStep,

@@ -190,6 +190,18 @@ describe("OrderViewResponse", () => {
     }
   })
 
+  // The store's own (ADR 0170).
+  it("accepts what a cancelled order still owes the shopper, and never nought or a fraction of a paisa", () => {
+    const cancelled = { ...view, stage: "cancelled" }
+    expect(OrderViewResponse.parse(cancelled)).not.toHaveProperty("refund_owed_paise")
+    expect(OrderViewResponse.parse({ ...cancelled, refund_owed_paise: 159_800 })).toMatchObject({
+      refund_owed_paise: 159_800,
+    })
+    for (const refund_owed_paise of [0, -100, 100.5]) {
+      expect(OrderViewResponse.safeParse({ ...cancelled, refund_owed_paise }).success).toBe(false)
+    }
+  })
+
   it("marks a made-to-order piece, and one that cannot come back for a change of mind", () => {
     const items = [{ ...view.items[0]!, made_to_order: true, returnable: false }]
     expect(OrderViewResponse.parse({ ...view, items }).items[0]).toMatchObject({
