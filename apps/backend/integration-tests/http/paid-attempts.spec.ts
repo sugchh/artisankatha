@@ -1,8 +1,10 @@
 import {
   CLIENT_IP_HEADER,
   PaymentAttemptResponse,
+  TURNSTILE_TOKEN_HEADER,
   toPaise,
   type PaymentAttemptDTO,
+  type PaymentProvider,
 } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
@@ -13,6 +15,8 @@ import { reconcilePaymentAttempts } from "../../src/lib/reconcile-attempts"
 import { CHECKOUT_MODULE } from "../../src/modules/checkout"
 import type CheckoutModuleService from "../../src/modules/checkout/service"
 import { setupStore } from "../../src/scripts/setup-store"
+import { checkoutAddress } from "../helpers/address"
+import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
 import { eventsHaveRun } from "../helpers/events"
 import { orderPlacer, type OrderPlacer } from "../helpers/orders"
@@ -21,6 +25,7 @@ import { recordSentry } from "../helpers/sentry"
 import { sentWith } from "../helpers/ses"
 import { standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, clientIp, shopper } from "../helpers/shopper"
+import { PASSING_TOKEN } from "../helpers/turnstile"
 
 jest.setTimeout(300_000)
 
@@ -41,14 +46,17 @@ type Pressed = Awaited<ReturnType<OrderPlacer["pressedPay"]>> & Readonly<{ email
 
 medusaIntegrationTestRunner({
   moduleName: "paid-attempts",
-  testSuite: ({ api, getContainer }) => {
+  testSuite: ({ api, getContainer, dbConnection }) => {
     describe("the money of a payment attempt", () => {
       let container: MedusaContainer
       let checkout: CheckoutModuleService
       let storefront: Record<string, string>
+      let admin: Caller
       let placer: OrderPlacer
       let piece: CreatedPiece
       let other: CreatedPiece
+      /** A sari whose price can cross ₹2,625, where its GST goes from 5% to 18%. */
+      let sari: CreatedPiece
       let restoreClock: () => void = () => {}
       let offset = 0
       let sentry: ReturnType<typeof recordSentry>
@@ -62,22 +70,30 @@ medusaIntegrationTestRunner({
         (await reconcilePaymentAttempts(container)).filter(({ attempt_id }) => attempt_id === id)
 
       /** Pay pressed by an account of its own, and the address its emails go to. */
-      async function pressedPay(): Promise<Pressed> {
+      async function pressedPay(of = piece): Promise<Pressed> {
         const { email } = shopper()
         const who = await accountHolder(api, storefront, email)
-        return { ...(await placer.pressedPay([{ piece }], KOLKATA, who)), email }
+        return { ...(await placer.pressedPay([{ piece: of }], KOLKATA, who)), email }
       }
 
-      /** Pay pressed again for the bag as it now stands. */
-      async function pressAgain({ cartId, as }: Pressed): Promise<PaymentAttemptDTO> {
+      /** Pay, or Place order, pressed for the bag as it now stands: the answer, whatever it is. */
+      async function press(
+        { cartId, as }: Pick<Pressed, "cartId" | "as">,
+        provider: PaymentProvider = "razorpay"
+      ) {
         const { data: shown } = await api.get(`/store/carts/${cartId}?fields=total`, as)
-        const { data } = await api.post(
+        const from = { [CLIENT_IP_HEADER]: clientIp(), [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN }
+        return api.post(
           `/store/carts/${cartId}/payment-attempts`,
-          { provider: "razorpay", total_paise: toPaise(Number(shown.cart.total)) },
-          { headers: { ...as.headers, [CLIENT_IP_HEADER]: clientIp() } }
+          { provider, total_paise: toPaise(Number(shown.cart.total)) },
+          { headers: { ...as.headers, ...from }, validateStatus: () => true }
         )
-        return PaymentAttemptResponse.parse(data)
       }
+      const pressAgain = async (
+        pressed: Pressed,
+        provider?: PaymentProvider
+      ): Promise<PaymentAttemptDTO> =>
+        PaymentAttemptResponse.parse((await press(pressed, provider)).data)
 
       const confirm = async (attemptId: string, as: Caller): Promise<PaymentAttemptDTO> =>
         PaymentAttemptResponse.parse(
@@ -118,6 +134,7 @@ medusaIntegrationTestRunner({
         sentry = recordSentry()
         const { publishableKey } = await setupStore(container)
         storefront = { "x-publishable-api-key": String(publishableKey) }
+        admin = { headers: await signInOperator(container, api) }
         const { data: regions } = await container
           .resolve(ContainerRegistrationKeys.QUERY)
           .graph({ entity: "region", fields: ["id"] })
@@ -132,6 +149,10 @@ medusaIntegrationTestRunner({
           ...{ handle: "paid-cover", title: "Kantha Cover", sku: "KANTHA-CUS-001", price: 499 },
           ...stocked,
         })
+        sari = await createPiece(container, fixture, {
+          ...{ handle: "paid-sari", title: "Kantha Sari", sku: "KANTHA-SAR-001", price: 2499 },
+          ...stocked,
+        })
       })
 
       beforeEach(() => {
@@ -139,6 +160,9 @@ medusaIntegrationTestRunner({
         razorpay.reset()
         errors.mockClear()
       })
+
+      // An order's emails still on their way would meet the next case's database.
+      afterEach(() => eventsHaveRun())
 
       afterAll(async () => {
         restoreClock()
@@ -202,6 +226,181 @@ medusaIntegrationTestRunner({
           await visit(started.attempt_id)
           expect((await row(started.attempt_id)).status).toBe("refunded")
           expect(givenBack(started.razorpay.order_id)).toHaveLength(1)
+        })
+      })
+
+      describe("a second press of Pay", () => {
+        /** The attempt that a second press answers with, once the bag went through a change. */
+        const pressedAfter = async (change: (pressed: Pressed) => Promise<unknown>) => {
+          const pressed = await pressedPay()
+          await change(pressed)
+          const { attempt_id } = await pressAgain(pressed)
+          return attempt_id === pressed.started.attempt_id ? "the same" : "a new one"
+        }
+
+        it("answers the attempt it had while the bag keeps its payment session: delivery chosen again, another address put back", async () => {
+          const deliveryAgain = async ({ cartId, as }: Pressed) => {
+            const { data } = await api.get(`/store/shipping-options?cart_id=${cartId}`, as)
+            const method = { option_id: data.shipping_options[0].id }
+            await api.post(`/store/carts/${cartId}/shipping-methods`, method, as)
+          }
+          const movedAndBack = async ({ cartId, as }: Pressed) => {
+            const path = `/store/carts/${cartId}`
+            const { data } = await api.get(`${path}?fields=shipping_address.phone`, as)
+            const { phone } = data.cart.shipping_address
+            for (const away of [{ city: "Mumbai", province: "in-mh", postal_code: "400001" }, {}]) {
+              await api.post(path, { shipping_address: checkoutAddress({ phone, ...away }) }, as)
+            }
+          }
+          expect(await pressedAfter(async () => {})).toBe("the same")
+          expect(await pressedAfter(deliveryAgain)).toBe("the same")
+          expect(await pressedAfter(movedAndBack)).toBe("the same")
+        })
+
+        it("starts a new one once anything moved the total, though it is back where it was: a promotion, or a price", async () => {
+          await api.post(
+            "/admin/promotions",
+            {
+              ...{ code: "PUJO", type: "standard", status: "active", is_tax_inclusive: true },
+              application_method: {
+                ...{ type: "percentage", target_type: "items", allocation: "across", value: 10 },
+                currency_code: "inr",
+              },
+            },
+            admin
+          )
+          const promotion = async ({ cartId, as }: Pressed) => {
+            const path = `/store/carts/${cartId}/promotions`
+            await api.post(path, { promo_codes: ["PUJO"] }, as)
+            await api.delete(path, { ...as, data: { promo_codes: ["PUJO"] } })
+          }
+          /** The operator's price, which a bag takes at its next change. */
+          const price = async ({ cartId, as }: Pressed, amount: number) => {
+            const path = `/admin/products/${piece.product_id}/variants/${piece.variant_id}`
+            await api.post(path, { prices: [{ currency_code: "inr", amount }] }, admin)
+            const { data } = await api.get(`/store/carts/${cartId}?fields=items.id`, as)
+            const line = `/store/carts/${cartId}/line-items/${data.cart.items[0].id}`
+            await api.post(line, { quantity: 1 }, as)
+          }
+          expect(await pressedAfter(promotion)).toBe("a new one")
+          expect(
+            await pressedAfter(async (pressed) => {
+              await price(pressed, 1599)
+              await price(pressed, 1499)
+            })
+          ).toBe("a new one")
+        })
+      })
+
+      // ADR 0117: the GST inside the prices, which Medusa leaves wrong on a bag in two ways.
+      describe("the tax of a bag that is paid for", () => {
+        /** The tax lines of an order's pieces and its delivery, and the GST inside its total. */
+        async function taxOf(orderId: string) {
+          const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+            entity: "order",
+            fields: [
+              "total",
+              "tax_total",
+              "items.tax_lines.*",
+              "shipping_methods.tax_lines.code",
+              "shipping_methods.tax_lines.rate",
+            ],
+            filters: { id: orderId },
+          })
+          type Line = { code: string; rate: number } | null
+          const order = data[0] as unknown as {
+            total: number
+            tax_total: number
+            items: { tax_lines: Line[] }[]
+            shipping_methods: { tax_lines: Line[] }[]
+          }
+          const lines = (some: { tax_lines: Line[] }[]) =>
+            some.flatMap(({ tax_lines }) => tax_lines.map((one) => `${one!.code} ${one!.rate}`))
+          return {
+            total: Number(order.total),
+            tax: Math.round(Number(order.tax_total) * 100) / 100,
+            lines: [...lines(order.items), ...lines(order.shipping_methods)].sort(),
+          }
+        }
+
+        it("is worked out again at Place order, after a piece's price crossed ₹2,625 and its number changed", async () => {
+          const pressed = await pressedPay(sari)
+          const { cartId, as } = pressed
+          await api.post(
+            `/admin/products/${sari.product_id}/variants/${sari.variant_id}`,
+            { prices: [{ currency_code: "inr", amount: 2799 }] },
+            admin
+          )
+          const { data: read } = await api.get(`/store/carts/${cartId}?fields=items.id`, as)
+          await api.post(
+            `/store/carts/${cartId}/line-items/${read.cart.items[0].id}`,
+            { quantity: 2 },
+            as
+          )
+
+          const again = await pressAgain(pressed)
+          razorpay.pay({ order_id: again.razorpay!.order_id })
+          const made = await confirm(again.attempt_id, as)
+          expect(made.status).toBe("converted")
+          expect(again.amount_paise).toBe(559800)
+          expect(await taxOf(made.order!.id)).toEqual({
+            ...{ total: 5598, tax: 853.93 },
+            lines: ["CGST 9", "CGST 9", "SGST 9", "SGST 9"],
+          })
+        })
+
+        it("has CGST and SGST after the same piece was added again and taken out, online and in cash", async () => {
+          for (const provider of ["razorpay", "cod"] as const) {
+            const pressed = await pressedPay()
+            const { cartId, as } = pressed
+            const { data: read } = await api.get(`/store/carts/${cartId}?fields=items.id`, as)
+            const line: string = read.cart.items[0].id
+            // Medusa writes both new lines on the first row it reads, which goes by the rows' ids: a
+            // coin toss, unless CGST's comes first.
+            await dbConnection.raw(
+              `update cart_line_item_tax_line set id = (case code when 'CGST' then 'a' else 'b' end) || id
+                where item_id = ?`,
+              [line]
+            )
+            const more = { variant_id: piece.variant_id, quantity: 1 }
+            await api.post(`/store/carts/${cartId}/line-items`, more, as)
+            await api.post(`/store/carts/${cartId}/line-items/${line}`, { quantity: 1 }, as)
+
+            const again = await pressAgain(pressed, provider)
+            if (again.razorpay) razorpay.pay({ order_id: again.razorpay.order_id })
+            const made = again.order ?? (await confirm(again.attempt_id, as)).order
+            expect(await taxOf(made!.id)).toEqual({
+              ...{ total: 1598, tax: 76.1 },
+              lines: ["CGST 2.5", "CGST 2.5", "SGST 2.5", "SGST 2.5"],
+            })
+          }
+        })
+
+        it("starts nothing while it can't be worked out, and holds no piece", async () => {
+          const pressed = await pressedPay()
+          await changedAndPutBack(pressed)
+          const rows = async () =>
+            (await checkout.listPaymentAttempts({ cart_id: pressed.cartId })).map(
+              ({ id, status, end_reason }) => ({ id, status, end_reason })
+            )
+          const before = await rows()
+          const asked = razorpay.asked.length
+          const classOf = (gst_rate_class: string | null) =>
+            dbConnection.raw(
+              `update product_details set gst_rate_class = ? where id in
+                (select product_details_id from product_product_catalog_product_details
+                  where product_id = ?)`,
+              [gst_rate_class, piece.product_id]
+            )
+          await classOf(null)
+          try {
+            expect((await press(pressed)).status).toBe(500)
+          } finally {
+            await classOf("apparel_threshold")
+          }
+          expect(await rows()).toEqual(before)
+          expect(razorpay.asked).toHaveLength(asked)
+          expect((await press(pressed)).status).toBe(200)
         })
       })
     })

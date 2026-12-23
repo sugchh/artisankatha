@@ -8,12 +8,7 @@ import { Refusal } from "../../../lib/errors"
 import { refuseWhilePaused } from "../../../lib/ordering"
 import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import type { PaymentAttemptRow } from "../../../modules/checkout/attempt"
-import {
-  holdsSessionOf,
-  readAttemptCart,
-  readCartOrder,
-  type AttemptCart,
-} from "../../../modules/checkout/cart"
+import { holdsSessionOf, readAttemptCart, readCartOrder } from "../../../modules/checkout/cart"
 import { contentHashOfCart } from "../../../modules/checkout/content-hash"
 import { isLiveHold } from "../../../modules/checkout/holds"
 import type CheckoutModuleService from "../../../modules/checkout/service"
@@ -36,9 +31,9 @@ export type StartContext =
   | Readonly<{ kind: "reuse"; attempt: PaymentAttemptRow; ordered: boolean }>
   | Readonly<{
       kind: "new"
-      cart: AttemptCart & Readonly<{ customer_id: string }>
-      provider: PaymentProvider
-      content_hash: string
+      /** The account that holds the bag. */
+      customer_id: string
+      payment_collection_id: string | null
       /**
        * The cart's other active attempts, which a new start ends: `lapsed` when only the deadline
        * passed, `superseded` when the contents changed, or changed and were put back.
@@ -103,9 +98,8 @@ export const readStartContextStep = createStep(
     }
     return new StepResponse<StartContext>({
       kind: "new",
-      cart: { ...cart, customer_id },
-      provider,
-      content_hash,
+      customer_id,
+      payment_collection_id: cart.payment_collection_id,
       supersede: active.map((attempt) => ({
         id: attempt.id,
         end_reason:
