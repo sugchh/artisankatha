@@ -1,4 +1,4 @@
-import { istMonth, type CreditNoteReason, type Paise } from "@artisankatha/shared"
+import { istMonth, paise, type CreditNoteReason, type Paise } from "@artisankatha/shared"
 
 import {
   creditNoteSnapshot,
@@ -20,18 +20,24 @@ import type { EarlierCreditNote } from "./document"
 //   cancelled invoice is reported as no supply, and a note against it would take back tax again.
 // - A refund of an invoiced order gets one credit note: reason `rto` when a return received before
 //   it came back to origin, `return` for another return received before it, otherwise `refund`.
-//   What it credits first is the pieces returned by then. A cancelled order's refunds are left to
+//   What it credits first is the pieces returned by then. A refund that the invoice already left out,
+//   such as one from before it, gets none (`refundsToCredit`). A cancelled order's refunds are left to
 //   its cancellation, whose note takes back what the invoice has left: a refund's note after it
 //   would find nothing left to credit.
 // - A received return of an invoiced order nobody paid for (cash on delivery returned to origin,
 //   never captured) gets one for what came back, because no refund will follow. A paid order's
-//   return waits for its refund.
+//   return waits for its refund. Pieces that come in at a later go of the same return get a note of
+//   their own (ADR 0171).
 //
 // A credit note answers one refund or one return, by its id, or one cancellation, by the order's
-// id, and an id already answered is never answered again.
+// id, and an id already answered is never answered again. A later go of a return is answered by the
+// return's id with how many of its pieces were in by then.
 
 /** The return reason of a parcel the courier brought back to the warehouse, which `setup-store` makes (ADR 0143). */
 export const RTO_RETURN_REASON = { value: "rto", label: "Returned to origin" } as const
+
+/** A refund that went out: its id, its amount and when it was made. */
+export type MadeRefund = Readonly<{ id: string; amount_paise: Paise; created_at: Date }>
 
 /** What the rule reads of an order, as it stands when the event is handled. */
 export type TaxFacts = Readonly<{
@@ -44,8 +50,11 @@ export type TaxFacts = Readonly<{
   invoice: Readonly<{ status: "issued" | "cancelled"; issued_at: Date }> | null
   /** Some payment that paid for the order was captured. */
   captured: boolean
-  /** The refunds of the payments that paid for the order, with when each was made. */
-  refunds: readonly Readonly<{ id: string; amount_paise: Paise; created_at: Date }>[]
+  /**
+   * The refunds of the payments that paid for the order, with when each was made, but for the money
+   * that the invoice already left out (`refundsToCredit`).
+   */
+  refunds: readonly MadeRefund[]
   /** The order's returns with pieces received (restocked or damaged), when each was received and each piece's return reason. */
   returns: readonly Readonly<{
     id: string
@@ -54,6 +63,11 @@ export type TaxFacts = Readonly<{
   }>[]
   /** The refunds, returns and cancellation the order's credit notes already answer. */
   answered: readonly string[]
+  /**
+   * The pieces those notes took back, by order line. None where a note can't be read, and then no
+   * later go of a return is looked for.
+   */
+  pieces_credited?: ReturnedPieces | null
 }>
 
 export type TaxTrigger =
@@ -116,17 +130,58 @@ export function taxCorrections(facts: TaxFacts, trigger: TaxTrigger): TaxCorrect
         })
     case "return_received": {
       const received = facts.returns.find((candidate) => candidate.id === trigger.return_id)
-      if (facts.captured || !received || facts.answered.includes(received.id)) return []
+      const ref = received && goToCredit(facts, received)
+      if (facts.captured || !received || !ref) return []
       return [
         {
           kind: "credit_note",
-          ref: received.id,
+          ref,
           reason: cameBackToOrigin(received) ? "rto" : "return",
           request: { kind: "unpaid_return", returned: piecesBack(facts.returns) },
         },
       ]
     }
   }
+}
+
+/**
+ * The refunds of an invoiced order that ask for a credit note, each with the amount it asks for (ADR
+ * 0171). An invoice states what its order came to when it was issued. So it leaves out money that had
+ * gone back by then, and the difference of an order that was edited down, whose refund can come just
+ * after it. A note for that money would take its tax back a second time.
+ *
+ * What the shopper paid beyond the invoice is the money it left out, and the oldest refunds gave it
+ * back. One that gave back more than that is credited for the rest.
+ */
+export function refundsToCredit(
+  refunds: readonly MadeRefund[],
+  { captured, invoiced }: Readonly<{ captured: Paise; invoiced: Paise }>
+): MadeRefund[] {
+  const oldestFirst = [...refunds].sort((a, b) => a.created_at.getTime() - b.created_at.getTime())
+  let leftOut = captured - invoiced
+  return oldestFirst.flatMap((refund) => {
+    // A paisa beyond the invoice is a rounding.
+    if (leftOut <= 1) return [refund]
+    const rest = refund.amount_paise - leftOut
+    leftOut -= refund.amount_paise
+    return rest > 1 ? [{ ...refund, amount_paise: paise(rest) }] : []
+  })
+}
+
+/**
+ * What a credit note for the pieces that an unpaid return brought back answers: the return's id at its
+ * first go, and at a later one the id with the pieces in by then, `return_01…:2`. None when the notes
+ * have taken every piece back that came.
+ */
+function goToCredit(facts: TaxFacts, received: TaxFacts["returns"][number]): string | null {
+  if (!facts.answered.includes(received.id)) return received.id
+  const { pieces_credited } = facts
+  if (!pieces_credited) return null
+  const back = Object.entries(piecesBack(facts.returns))
+  if (back.every(([line, pieces]) => pieces <= (pieces_credited[line] ?? 0))) return null
+  const pieces = received.items.reduce((sum, { quantity }) => sum + quantity, 0)
+  const ref = `${received.id}:${pieces}`
+  return facts.answered.includes(ref) ? null : ref
 }
 
 /** Every event an order can have had: its cancellation, its refunds and each received return. */
@@ -164,7 +219,8 @@ export function correctionsMissing(order: OrderTaxes): Readonly<{ since: Date }>
     .filter((correction) => correction.kind === "cancel_invoice" || !nothingLeft(order, correction))
     .flatMap((correction) => {
       const ref = correction.kind === "cancel_invoice" ? order.order_id : correction.ref
-      const since = happened.get(ref)
+      // A later go of a return is as old as the return's last change.
+      const since = happened.get(ref.split(":")[0]!)
       return since ? [{ since }] : []
     })
 }

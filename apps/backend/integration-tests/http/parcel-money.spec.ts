@@ -5,6 +5,8 @@ import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideClock } from "../../src/lib/clock"
+import { runFollowUpJob } from "../../src/lib/finish-follow-ups"
+import { correctEveryTaxDocument } from "../../src/lib/tax-corrections"
 import { INVOICING_MODULE } from "../../src/modules/invoicing"
 import type InvoicingModuleService from "../../src/modules/invoicing/service"
 import { LOGISTICS_MODULE } from "../../src/modules/logistics"
@@ -30,6 +32,8 @@ jest.setTimeout(300_000)
 const KOLKATA = "700029"
 /** The fake Shiprocket fails the first AWB request of every shipment to this PIN code. */
 const PUNE = "411001"
+const HOUR = 3_600_000
+
 const razorpay = standInRazorpay()
 standInShiprocket()
 
@@ -230,6 +234,10 @@ medusaIntegrationTestRunner({
           expect((await operator.refund(orderId, 1499)).status).toBe(200)
           await shipped(orderId)
           expect(await parcelsOf(orderId)).toMatchObject([{ method: "Prepaid", worth: 1499 }])
+          // The job looks for missing credit notes from 3 hours on.
+          later = 4 * HOUR
+          await runFollowUpJob(container)
+          await eventsHaveRun()
           expect(await documentsOf(orderId)).toEqual(["invoice issued 1499 razorpay"])
         })
 
@@ -262,6 +270,10 @@ medusaIntegrationTestRunner({
         await scanned(awb, "DELIVERED")
         expect((await operator.refund(orderId, 200)).status).toBe(200)
         expect(await documentsOf(orderId)).toEqual([invoice, "credit_note issued 200 refund"])
+        later = 4 * HOUR
+        await runFollowUpJob(container)
+        await eventsHaveRun()
+        expect(await documentsOf(orderId)).toHaveLength(2)
       })
 
       describe("a cash order that the operator edited before its parcel", () => {
@@ -370,6 +382,23 @@ medusaIntegrationTestRunner({
           ])
           expect(await pageOf(orderId)).toMatchObject({ total: 3097 })
         })
+      })
+
+      it("credits each go of an unpaid return that the operator receives in two, once", async () => {
+        const orderId = await placedCod(2)
+        const { awb } = await shipped(orderId)
+        await scanned(awb, "PICKED UP")
+        await scanned(awb, "RTO DELIVERED")
+        const back = { goes: [1, 1], locationId: fixture.warehouse_id, reason: "rto" }
+        await operator.returned(orderId, back)
+        const documents = [
+          "invoice issued 2998 cod",
+          "credit_note issued 1499 rto",
+          "credit_note issued 1499 rto",
+        ]
+        expect(await documentsOf(orderId)).toEqual(documents)
+        await correctEveryTaxDocument(container, orderId)
+        expect(await documentsOf(orderId)).toEqual(documents)
       })
     })
   },
