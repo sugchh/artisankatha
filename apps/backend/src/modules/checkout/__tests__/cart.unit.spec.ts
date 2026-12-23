@@ -1,5 +1,5 @@
 import type { Query } from "../../../lib/warehouse"
-import { attemptContentOf, readAttemptCart, readCartOrder } from "../cart"
+import { attemptContentOf, holdsSessionOf, readAttemptCart, readCartOrder } from "../cart"
 import { contentHashOfCart } from "../content-hash"
 
 // The store's own cases (ADR 0137): a cart's content is shaped once. The start hashes the cart that
@@ -104,5 +104,20 @@ describe("the order a cart became", () => {
       attempt_id: "pa_01",
     })
     expect(await readCartOrder(answering([]), "cart_01")).toBeNull()
+  })
+})
+
+// ADR 0169: Medusa deletes a bag's payment session when its total changes, and never brings it back.
+describe("whose payment session a cart holds", () => {
+  it("is the attempt's own while the cart holds that one alone, and never while it holds none", () => {
+    const attempt = { payment_session_id: "payses_01" }
+
+    expect(holdsSessionOf(attempt, ["payses_01"])).toBe(true)
+    expect(holdsSessionOf(attempt, [])).toBe(false)
+    expect(holdsSessionOf(attempt, ["payses_02"])).toBe(false)
+    expect(holdsSessionOf(attempt, ["payses_01", "payses_02"])).toBe(false)
+    // A start that died before its session was recorded.
+    expect(holdsSessionOf({ payment_session_id: null }, ["payses_01"])).toBe(false)
+    expect(holdsSessionOf({ payment_session_id: null }, [])).toBe(false)
   })
 })

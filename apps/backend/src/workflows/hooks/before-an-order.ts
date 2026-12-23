@@ -8,7 +8,7 @@ import { refuseCash } from "../../lib/cash"
 import { now } from "../../lib/clock"
 import { Refusal } from "../../lib/errors"
 import { CHECKOUT_MODULE } from "../../modules/checkout"
-import { attemptContentOf } from "../../modules/checkout/cart"
+import { attemptContentOf, holdsSessionOf } from "../../modules/checkout/cart"
 import { contentHashOfCart } from "../../modules/checkout/content-hash"
 import { isLiveHold } from "../../modules/checkout/holds"
 import type CheckoutModuleService from "../../modules/checkout/service"
@@ -65,7 +65,10 @@ async function refuseWithoutLiveAttempt(cart: Cart, container: MedusaContainer):
     throw new Refusal("attempt_expired")
   }
   const sessions = cart.payment_collection?.payment_sessions ?? []
-  const ownSession = sessions.every(({ id }) => id === attempt.payment_session_id)
+  const ownSession = holdsSessionOf(
+    attempt,
+    sessions.map(({ id }) => id)
+  )
   const hash = contentHashOfCart(attemptContentOf(cart), attempt.provider)
   if (!ownSession || hash !== attempt.content_hash) throw new Refusal("attempt_superseded")
 }

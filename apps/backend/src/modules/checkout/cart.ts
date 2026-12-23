@@ -108,6 +108,18 @@ type CartRow = ContentSource & {
   payment_collection?: { id: string; payment_sessions?: ({ id: string } | null)[] | null } | null
 }
 
+/**
+ * Whether a cart would be completed with the attempt's own payment session, and with no other (ADR
+ * 0169). Medusa deletes a cart's sessions when its total changes, and never brings one back, so a bag
+ * that was changed and put back holds what the attempt is for and no session to pay for it with.
+ */
+export function holdsSessionOf(
+  attempt: Readonly<{ payment_session_id: string | null }>,
+  sessionIds: readonly string[]
+): boolean {
+  return sessionIds.length > 0 && sessionIds.every((id) => id === attempt.payment_session_id)
+}
+
 /** The cart, or Medusa's 404 when there is none. */
 export async function readAttemptCart(query: Query, cartId: string): Promise<AttemptCart> {
   const { data } = await query.graph({
