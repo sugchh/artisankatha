@@ -52,7 +52,7 @@ How they are counted:
 
 A payment that can't become its order goes back at Razorpay's `optimum` speed (ADR 0138): at once where the shopper's bank can, and in 5 to 7 working days where it can't. Razorpay keeps the fee of the payment either way, and asks a second one for an instant refund, together about 2.4% of the bag at its prices of December 2026.
 
-The normal speed would save the second fee and cost the shopper up to a week without the money. They pressed Pay, paid, and have no order: often they want to pay for the same pieces again now, and a family's UPI balance may not hold the sum twice. So the speed stays, for whoever this happens to once. The limit of three a day bounds what it can cost the store.
+The normal speed would save the second fee and cost the shopper up to a week without the money. They pressed Pay, paid, and have no order. They may want to pay for the same pieces again now, and may not have the sum twice. So the speed stays. The limit of three a day bounds what it can cost the store.
 
 ## What a case showed
 
@@ -75,4 +75,5 @@ The normal speed would save the second fee and cost the shopper up to a week wit
 - A cash order to a number that isn't the shopper's counts for that number until the operator cancels it, which the confirming call finds. Paying online stays open to the number's owner.
 - A payment whose bank answers after its ten minutes, when the shopper had pressed Pay again, goes back as one of a changed bag, and counts. Three in a day would close paying online.
 - A cash order whose parcel the courier lost stays on its way until somebody ends it. The guide says how.
+- This replaces ADR 0098's line that the payment sessions under a payment collection stay as Medusa has them, and, for cash orders alone, ADR 0137's that no typed number is counted.
 - Each new press of Pay or Place order makes three more reads, and a load of the checkout one more request.
