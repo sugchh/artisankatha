@@ -1,5 +1,8 @@
+// @vitest-environment happy-dom
 import { ABOUT_RELEASE_WORDS, type AboutWords } from "@artisankatha/shared"
 import type { ComponentProps } from "react"
+import { flushSync } from "react-dom"
+import { createRoot } from "react-dom/client"
 import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -61,16 +64,22 @@ describe("AboutPage", () => {
   })
 
   it("draws a photograph at each place it was chosen for", async () => {
-    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
     const [chosen] = PHOTOGRAPHS
     say(
       {},
       PHOTOGRAPHS.map(({ alt }) => ({ url: chosen!.url, alt }))
     )
-    expect((await draw()).match(/<img /g)).toHaveLength(6)
-    // React says it when two of a list share a key.
-    expect(logged).not.toHaveBeenCalled()
-    logged.mockRestore()
+    // In the browser, where React says it when two of a list are the same to it.
+    const said = vi.spyOn(console, "error").mockImplementation(() => {})
+    const page = document.createElement("div")
+    const root = createRoot(page)
+    const drawn = await AboutPage()
+    flushSync(() => root.render(drawn))
+
+    expect(page.querySelectorAll("img")).toHaveLength(6)
+    expect(said).not.toHaveBeenCalled()
+    root.unmount()
+    said.mockRestore()
   })
 
   it("draws no photograph while there is no saved version", async () => {

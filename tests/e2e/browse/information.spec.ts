@@ -1,7 +1,7 @@
 import { expect, request as newRequest, test, type Locator, type Page } from "@playwright/test"
 
-import { saveAbout } from "../about"
 import { adminApi } from "../admin-api"
+import { saveAbout } from "../stack/about"
 import { BACKEND } from "../stack/addresses"
 import { expectAccessible, expectBrandCard, expectNoOverflow, expectPageHeading } from "./checks"
 

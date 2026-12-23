@@ -3,9 +3,9 @@ import path from "node:path"
 
 import { expect, test } from "@playwright/test"
 
-import { RELEASE_WORDS, saveAbout, sixPhotographs } from "../about"
 import { adminApi } from "../admin-api"
 import { expectAccessible, expectNoOverflow } from "../browse/checks"
+import { RELEASE_WORDS, saveAbout, sixPhotographs } from "../stack/about"
 import { STOREFRONT } from "../stack/addresses"
 
 // About follows the operator's saves (ADR 0175): a page the build writes as HTML, and that a save

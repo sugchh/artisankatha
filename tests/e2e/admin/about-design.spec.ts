@@ -1,6 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { forgetAbout, saveAbout, sixPhotographs, RELEASE_WORDS } from "../about"
 import { adminApi } from "../admin-api"
 import {
   enlargeText,
@@ -8,6 +7,7 @@ import {
   expectTextInsideBoxes,
   waitForStreamedSections,
 } from "../browse/checks"
+import { RELEASE_WORDS, forgetAbout, saveAbout, sixPhotographs } from "../stack/about"
 import { STOREFRONT } from "../stack/addresses"
 
 // About as the owner drew it on 24 December 2026 (ADR 0175; DESIGN.md, About's opening), read in px

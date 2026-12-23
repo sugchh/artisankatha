@@ -1,13 +1,14 @@
 import { execFile } from "node:child_process"
-import path from "node:path"
 import { promisify } from "node:util"
 
-import type { AdminApi } from "./admin-api"
+import type { AdminApi } from "../admin-api"
 
 // About's saved versions as the browser tests make them (ADR 0175): through the Admin route that
 // the About editor saves by. A save is live at once for every page of the stack, so the journeys
 // that change About's words run one after another, in the `admin` project, and each ends on the
-// release's words. The browse projects' own case saves those words alone.
+// release's words. The browse projects' own case saves those words alone. The speed budget saves
+// one too, through saveAbout (tests/lhci/session.cjs). It reads this file as Node reads it, and a
+// change in this folder runs it on GitHub (scripts/ci-scope.mjs), so the file stands here.
 
 /** What About says before anybody changes it, as the release ships it. */
 export const RELEASE_WORDS = {
@@ -62,10 +63,6 @@ export async function saveAbout(
   return page
 }
 
-/** The repo's root, where compose.yaml names the stack's Postgres. */
-const ROOT = path.resolve(__dirname, "../..")
-const run = promisify(execFile)
-
 /**
  * Leaves About with no saved version, as before the first save, which no route does. The save drops
  * the storefront's copy of the page, and the rows go from the stack's database before anybody asks
@@ -73,7 +70,8 @@ const run = promisify(execFile)
  */
 export async function forgetAbout(api: AdminApi) {
   await saveAbout(api)
-  await run(
+  // Compose finds compose.yaml, which names the stack's Postgres, from any folder of the repo.
+  await promisify(execFile)(
     "docker",
     [
       "compose",
@@ -86,6 +84,6 @@ export async function forgetAbout(api: AdminApi) {
       "--set=ON_ERROR_STOP=1",
       "--command=DELETE FROM saved_version WHERE page = 'about'",
     ],
-    { cwd: ROOT }
+    { cwd: __dirname }
   )
 }
