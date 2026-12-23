@@ -1,0 +1,68 @@
+import { customerMessage, paise, type Paise } from "@artisankatha/shared"
+import { renderToStaticMarkup } from "react-dom/server"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+import { CheckoutForm } from "@/components/commerce/checkout-form"
+import { readCheckout, readPayments, type Checkout } from "@/lib/data/checkout"
+import { readDelivery } from "@/lib/data/delivery"
+
+import CheckoutPage from "./page"
+
+// The store's own (ADR 0173): what the checkout page gives its form to say when promotions leave a bag
+// nothing to pay for. The form's own words and ways to pay are checkout-form.test.tsx's. The page's
+// reads are stubbed, and the form too, so that a case reads what the page hands it.
+
+vi.mock("server-only", () => ({}))
+vi.mock("@/components/commerce/checkout-form", () => ({ CheckoutForm: vi.fn(() => null) }))
+vi.mock("@/lib/data/checkout", () => ({
+  readCheckout: vi.fn(),
+  readPayments: vi.fn(),
+  readBagFacts: vi.fn(async () => []),
+}))
+vi.mock("@/lib/data/delivery", () => ({ readDelivery: vi.fn() }))
+vi.mock("@/lib/data/saved-pin", () => ({ readSavedPinAnswer: vi.fn(async () => null) }))
+vi.mock("@/lib/data/storefront", () => ({ readPauseNotice: vi.fn(async () => null) }))
+vi.mock("@/lib/env", () => ({ env: () => ({ public: {} }) }))
+
+/** What the page hands its form for a bag of one piece that comes to these. */
+async function formOf(subtotal: Paise, fee: Paise) {
+  vi.mocked(readCheckout).mockResolvedValue({
+    customer: { email: "asha@example.in", first_name: "Asha", last_name: "Das", phone: null },
+    bag: { id: "cart_01", count: 1, subtotal, lines: [] },
+    address: null,
+    saved: [],
+  } as unknown as Checkout)
+  vi.mocked(readDelivery).mockResolvedValue({
+    name: "Standard delivery",
+    fee,
+  } as Awaited<ReturnType<typeof readDelivery>>)
+  renderToStaticMarkup(await CheckoutPage())
+  return vi.mocked(CheckoutForm).mock.lastCall![0]
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.mocked(readPayments).mockResolvedValue([
+    { id: "pp_razorpay_razorpay" },
+    { id: "pp_cod_cod" },
+  ] as Awaited<ReturnType<typeof readPayments>>)
+})
+
+describe("the checkout of a bag that promotions leave nothing to pay for", () => {
+  it.each([
+    ["nought", paise(0), paise(0)],
+    ["less than ₹1", paise(99), paise(0)],
+  ])("offers no way to pay and says why, at %s", async (_what, subtotal, fee) => {
+    expect(await formOf(subtotal, fee)).toMatchObject({
+      labels: null,
+      noOrder: customerMessage("nothing_to_pay"),
+    })
+  })
+
+  it("offers them as ever from ₹1, though it is the delivery's alone", async () => {
+    expect(await formOf(paise(0), paise(100))).toMatchObject({
+      labels: { pay: "Pay ₹1", place: "Place order" },
+      noOrder: null,
+    })
+  })
+})

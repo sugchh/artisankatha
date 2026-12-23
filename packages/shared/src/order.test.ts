@@ -192,6 +192,22 @@ describe("orderAmounts", () => {
     expect(addsUp(amounts)).toBe(true)
   })
 
+  it("takes a paisa between the order and its payment for a rounding, and two for an edit", () => {
+    const charged = (total: number) =>
+      orderAmounts({ lines: [line(999)], delivery: 99, charged: paise(total) })
+
+    for (const total of [109_799, 109_801]) {
+      const { lines, totals } = charged(total)
+      expect(lines).toEqual([total - 9_900])
+      expect(totals).toEqual({
+        ...{ subtotal_paise: total - 9_900, discount_paise: 0 },
+        ...{ delivery_paise: 9_900, total_paise: total },
+      })
+    }
+    expect(charged(109_802).totals.taken_out_paise).toBe(2)
+    expect(charged(109_798).totals.unpaid_paise).toBe(2)
+  })
+
   it("names what was paid for pieces that an edit took out, so the rows still come to what was charged", () => {
     // Three at 12.5% off, ₹2,622.38, of which one stays at ₹874.13.
     const amounts = orderAmounts({
