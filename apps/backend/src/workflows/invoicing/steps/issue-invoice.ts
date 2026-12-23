@@ -1,4 +1,4 @@
-import { ContainerRegistrationKeys, MedusaError, Modules } from "@medusajs/framework/utils"
+import { MedusaError, Modules } from "@medusajs/framework/utils"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
 import { workUnderLock } from "../../../lib/locks"
@@ -39,9 +39,7 @@ export const issueInvoiceStep = createStep(
     const existing = await standing()
     if (existing) return new StepResponse(existing)
 
-    const snapshot = invoiceSnapshot(
-      await readInvoiceSource(container.resolve(ContainerRegistrationKeys.QUERY), order_id)
-    )
+    const snapshot = invoiceSnapshot(await readInvoiceSource(container, order_id))
     const series = TAX_DOCUMENT_SERIES.invoice
     const issue = () =>
       withNextNumber(

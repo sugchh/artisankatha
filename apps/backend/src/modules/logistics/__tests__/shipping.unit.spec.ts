@@ -3,6 +3,7 @@ import { BUSINESS, type AddressLike, type Paise, type RateBp } from "@artisankat
 import type { InvoiceLine, TaxedLine } from "../../invoicing/snapshot"
 import type { FoundOrder } from "../../shiprocket/client"
 import {
+  addressKey,
   anothersOrder,
   courierBookingRefusal,
   courierOrderOf,
@@ -299,14 +300,17 @@ describe("courierOrderOf", () => {
     const found: FoundOrder = {
       ...{ orderId: "9", shipmentId: "8", awb: null, pickupBooked: false },
       ...{ paymentMethod: "COD", total: 2598, pincode: "700029" },
+      ...{ name: "Asha Sen", phone: "9876543210", placedAt: "2026-10-06 11:30" },
     }
 
-    it("is that order when its way to pay, its total with the delivery and its PIN code are this one's", () => {
+    it("is that order when its way to pay, its total with the delivery, its PIN code and its buyer are this one's", () => {
       expect(isThisBooking(found, sent)).toBe(true)
       expect(isThisBooking({ ...found, awb: "321055706540" }, sent)).toBe(true)
+      const written = { name: " ASHA  Sen", phone: "+91 98765 43210", placedAt: undefined }
+      expect(isThisBooking({ ...found, ...written }, sent)).toBe(true)
     })
 
-    it("is not when one of the three is another's, by a paisa or by a digit, or isn't said", () => {
+    it("is not when one of them is another's, by a paisa or by a digit, or isn't said", () => {
       for (const other of [
         { paymentMethod: "Prepaid" },
         { paymentMethod: undefined },
@@ -315,6 +319,12 @@ describe("courierOrderOf", () => {
         { total: undefined },
         { pincode: "700028" },
         { pincode: undefined },
+        { name: "Asha Roy" },
+        { name: undefined },
+        { phone: "9876543211" },
+        { phone: undefined },
+        // The same shopper's order of another minute, which a restore lost.
+        { placedAt: "2026-10-06 11:31" },
       ] as const) {
         expect(isThisBooking({ ...found, ...other }, sent)).toBe(false)
       }
@@ -332,6 +342,27 @@ describe("courierOrderOf", () => {
         `Shiprocket already has another order AK-1042, ${rest}`
       )
     })
+  })
+})
+
+// The store's own case (ADR 0171): the operator can correct the address in Admin after the courier was
+// told of it.
+describe("addressKey", () => {
+  const address = {
+    ...{ first_name: "Asha", last_name: "Sen", phone: "+919876543210" },
+    ...{ address_1: "12 Lake Road", address_2: "Southern Avenue", landmark: null },
+    ...{ city: "Kolkata", province: "in-wb", postal_code: "700029" },
+  }
+
+  it("is the same for the same address, and another for any field that changed", () => {
+    expect(addressKey({ ...address })).toBe(addressKey(address))
+    const changes = [
+      ...[{ first_name: "Asha Rani" }, { last_name: "Roy" }, { phone: "+919876543211" }],
+      ...[{ address_1: "12 Lake Rd" }, { address_2: "" }, { landmark: "Opposite the lake" }],
+      ...[{ city: "Howrah" }, { province: "in-mh" }, { postal_code: "700028" }],
+    ]
+    const keys = changes.map((change) => addressKey({ ...address, ...change }))
+    expect(new Set([addressKey(address), ...keys]).size).toBe(changes.length + 1)
   })
 })
 

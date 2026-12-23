@@ -6,7 +6,8 @@ import {
   rateBpFromPercent,
   resolveFacts,
 } from "@artisankatha/shared"
-import { MedusaError } from "@medusajs/framework/utils"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys, MedusaError, Modules } from "@medusajs/framework/utils"
 
 import {
   PAYMENT_METHOD_FIELDS,
@@ -14,17 +15,17 @@ import {
   orderAddress,
   paymentMethodOf,
 } from "../../lib/order-view"
-import type { Query } from "../../lib/warehouse"
 import { readListingValues } from "../catalog/listing-values"
 import { specWords } from "../catalog/shape"
-import type { InvoiceSource, InvoiceSourceItem } from "./snapshot"
+import type { InvoiceSource, InvoiceSourceItem, SourceTaxLine } from "./snapshot"
 
 // What the invoice reads of its order (ADR 0140), in one Query read that follows each line to its
 // piece and its variant, as the sales count does: the order's own lines, amounts, tax lines and
 // addresses, which are what was bought, and of each piece what the declaration states that the
 // order line doesn't keep (its HSN, its net quantity and what is included) as they stand when the
-// invoice is issued. The listing values are the one other read, for the facts' own words. The
-// order's address and way to pay are read as the order view reads them.
+// invoice is issued. The listing values are another read, for the facts' own words, and the pieces that
+// an edit took out are a third, for the rate that the delivery was charged at. The order's address and
+// way to pay are read as the order view reads them.
 
 const ORDER_FIELDS = [
   "id",
@@ -91,7 +92,11 @@ type MethodRow = Readonly<{
  * a cancelled or a draft order before anything else is read, then one without a delivery address,
  * a piece without its HSN code, item type or facts, or more than one delivery.
  */
-export async function readInvoiceSource(query: Query, orderId: string): Promise<InvoiceSource> {
+export async function readInvoiceSource(
+  container: MedusaContainer,
+  orderId: string
+): Promise<InvoiceSource> {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const { data: orders } = await query.graph({
     entity: "order",
     fields: [...ORDER_FIELDS],
@@ -186,12 +191,41 @@ export async function readInvoiceSource(query: Query, orderId: string): Promise<
         tax_lines: taxLinesOf(item.tax_lines),
       }
     }),
+    taken_out: await readTakenOut(
+      container,
+      orderId,
+      items.map(({ id }) => id)
+    ),
     shipping: method
       ? { total: Number(method.total), tax_lines: taxLinesOf(method.tax_lines) }
       : null,
     billing_address: order.billing_address ? orderAddress(order.billing_address) : null,
     shipping_address: orderAddress(order.shipping_address),
   }
+}
+
+/** An order's line in one of its versions, as Medusa's order module keeps it. Its type leaves it out. */
+type VersionedLine = Readonly<{
+  item: Readonly<{ id: string; tax_lines?: LineRow["tax_lines"] }> | null
+}>
+
+/** The tax lines of each line that the order had once and has no more: Query reads the last version alone. */
+async function readTakenOut(
+  container: MedusaContainer,
+  orderId: string,
+  standing: readonly string[]
+): Promise<SourceTaxLine[][]> {
+  const orders = container.resolve(Modules.ORDER) as unknown as Readonly<{
+    listOrderItems: (filters: object, config: object) => Promise<VersionedLine[]>
+  }>
+  const lines = await orders.listOrderItems(
+    { order_id: orderId },
+    { relations: ["item", "item.tax_lines"], take: null }
+  )
+  const gone = new Map(
+    lines.flatMap(({ item }) => (item && !standing.includes(item.id) ? [[item.id, item]] : []))
+  )
+  return [...gone.values()].map(({ tax_lines }) => taxLinesOf(tax_lines))
 }
 
 /** An order's credit lines as Query reads them. */

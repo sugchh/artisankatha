@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+
 import {
   BUSINESS,
   findIndianState,
@@ -370,20 +372,47 @@ export type CourierOrderInput = Readonly<{
 /** What an adhoc order is worth in rupees, its delivery included. */
 const worthOf = (order: CourierOrder) => order.sub_total + order.shipping_charges
 
+/** A name as two writings of it compare: case and spaces aside. */
+const nameKey = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase()
+
+/** A mobile number as two writings of it compare, with +91, 0 or nothing before it. */
+const tenDigits = (phone: string) => phone.replace(/\D/g, "").slice(-10)
+
 /**
  * Whether the order that Shiprocket already holds under a reference is the one that was being booked,
  * its answer lost, and not another's (ADR 0171). Two orders can come to share a reference: the account
  * holds the old store's, numbered alike, and a database brought back from a backup gives a number out
- * again. Taken for ours, the parcel would go to another address and collect another amount. So its way
- * to pay, its total and its PIN code must all be there, and be this booking's.
+ * again. Taken for ours, the parcel would go to another shopper, and this one's would never leave. So
+ * its way to pay, its total, its PIN code and its buyer's name and phone must all be there, and be this
+ * booking's. A shopper whose order a restore lost orders the same pieces again, perhaps under the same
+ * number, and only the minute it was placed tells the two apart: it must be this order's when
+ * Shiprocket says it in a way that the store can read.
  */
 export function isThisBooking(found: FoundOrder, sent: CourierOrder): boolean {
   return (
     found.paymentMethod === sent.payment_method &&
     found.total !== undefined &&
     toPaise(found.total) === toPaise(worthOf(sent)) &&
-    found.pincode === sent.billing_pincode
+    found.pincode === sent.billing_pincode &&
+    found.name !== undefined &&
+    nameKey(found.name) === nameKey(`${sent.billing_customer_name} ${sent.billing_last_name}`) &&
+    found.phone !== undefined &&
+    tenDigits(found.phone) === tenDigits(sent.billing_phone) &&
+    (found.placedAt === undefined || found.placedAt === sent.order_date)
   )
+}
+
+/**
+ * An order's delivery address as a shipment keeps it, to find that the operator has corrected it in
+ * Admin since the courier was told of it (ADR 0171). It only ever answers whether two are the same, so
+ * it is kept as a hash.
+ */
+export function addressKey(address: AddressLike): string {
+  const said = [
+    ...[address.first_name, address.last_name, address.address_1, address.address_2],
+    ...[address.landmark ?? "", address.city, address.province, address.postal_code, address.phone],
+  ]
+  return createHash("sha256").update(JSON.stringify(said)).digest("hex")
 }
 
 /** Another's order under the reference, in the operator's words, and how this one is booked. */

@@ -926,6 +926,47 @@ describe("findOrder", () => {
     ])
     expect(await c.findOrder("AK-1042")).toBeNull()
   })
+
+  // The store's own cases (ADR 0171).
+  it("answers its buyer and the minute it was placed, in either writing of a time, and none in another", async () => {
+    const buyer = { customer_name: "Asha Sen", customer_phone: 9876543210 }
+    const at = (channel_created_at: unknown) => listed([order({ ...buyer, channel_created_at })])
+    const { client: c } = await authed([
+      at("2026-10-06 11:30"),
+      at("2026-10-06 11:30:45"),
+      at("6 Oct 2026, 11:30 AM"),
+      at("16 Dec 2026, 12:05 AM"),
+      at("16 Dec 2026 12:05 PM"),
+      at("10/06/2026 11:30"),
+      at(null),
+    ])
+    const told = async () => (await c.findOrder("AK-1042"))!
+    expect(await told()).toMatchObject({ name: "Asha Sen", phone: "9876543210" })
+    const times = []
+    for (let read = 0; read < 6; read += 1) times.push((await told()).placedAt)
+    expect(times).toEqual([
+      ...["2026-10-06 11:30", "2026-10-06 11:30", "2026-12-16 00:05", "2026-12-16 12:05"],
+      ...[undefined, undefined],
+    ])
+  })
+
+  it("says that an order is cancelled only when Shiprocket lists it so, under its id", async () => {
+    const { client: c } = await authed([
+      listed([order({ id: 7 }), order({ status: "CANCELED" })]),
+      listed([order({ status: "CANCELLATION REQUESTED" })]),
+      listed([order(), order({ id: 7, status: "CANCELED" })]),
+      listed([]),
+      { status: 200, body: "<html>" },
+    ])
+    const said = []
+    for (let read = 0; read < 5; read += 1) said.push(await c.isCancelled("AK-1042", "16161616"))
+    expect(said).toEqual([true, true, false, false, false])
+  })
+
+  it("takes no order whose cancellation is asked for", async () => {
+    const { client: c } = await authed([listed([order({ status: "CANCELLATION REQUESTED" })])])
+    expect(await c.findOrder("AK-1042")).toBeNull()
+  })
 })
 
 // The store's own case: an AWB is Shiprocket's text, so it can't change the tracking page's path.

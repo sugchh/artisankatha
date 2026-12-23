@@ -4,25 +4,22 @@ import {
   transform,
   when,
 } from "@medusajs/framework/workflows-sdk"
-import {
-  acquireLockStep,
-  createOrderFulfillmentWorkflow,
-  releaseLockStep,
-} from "@medusajs/medusa/core-flows"
+import { createOrderFulfillmentWorkflow } from "@medusajs/medusa/core-flows"
 
-import { bookedShipment, orderShipmentLock, type Parcel } from "../../modules/logistics/shipping"
+import { bookedShipment, type Parcel } from "../../modules/logistics/shipping"
 import { issueInvoiceStep } from "../invoicing/steps/issue-invoice"
 import { assignAwbStep } from "./steps/assign-awb"
 import { confirmCodStep } from "./steps/confirm-cod"
 import { createCourierOrderStep } from "./steps/create-courier-order"
 import { decideBookingStep } from "./steps/decide-booking"
+import { endOldShipmentStep } from "./steps/end-old-shipment"
 import { generateLabelStep } from "./steps/generate-label"
+import { holdBookingStep } from "./steps/hold-booking"
 import { openShipmentStep } from "./steps/open-shipment"
 import { readShipmentPlanStep } from "./steps/read-shipment-plan"
 import { openCashPaymentStep } from "./steps/open-cash-payment"
 import { recordFulfillmentStep } from "./steps/record-fulfillment"
 import { requestPickupStep } from "./steps/request-pickup"
-import { withdrawOutgrownStep } from "./steps/withdraw-outgrown"
 
 // Create shipment (ADR 0141): one order of steps for every shipment, started or resumed when the
 // operator presses Create shipment or Resume shipment in the Order operations widget. For cash on
@@ -51,15 +48,9 @@ export type PrepareShipmentInput = {
   user_id: string
 }
 
-/** Longer than the five Shiprocket calls with their retries and time limits. */
-const LOCK_TTL_S = 120
-
 export const prepareShipmentWorkflow = createWorkflow(
   "prepare-shipment",
   function (input: PrepareShipmentInput) {
-    const lock = transform({ input }, ({ input }) => orderShipmentLock(input.order_id))
-    acquireLockStep({ key: lock.key, timeout: lock.timeout, ttl: LOCK_TTL_S })
-
     const plan = readShipmentPlanStep(
       transform({ input }, ({ input }) => ({ order_id: input.order_id }))
     )
@@ -69,7 +60,7 @@ export const prepareShipmentWorkflow = createWorkflow(
         cod_confirmed: input.cod_confirmed,
       }))
     )
-    withdrawOutgrownStep(transform({ plan }, ({ plan }) => ({ outgrown: plan.outgrown })))
+    endOldShipmentStep(transform({ plan }, ({ plan }) => ({ over: plan.over })))
     const invoice = issueInvoiceStep(
       transform({ plan }, ({ plan }) => ({
         order_id: plan.order_id,
@@ -119,6 +110,9 @@ export const prepareShipmentWorkflow = createWorkflow(
     // Shiprocket order through the provider. So the steps after it go on through a failure, and the
     // next read finds the fulfilment by the row's AWB.
     when("book-fulfillment", { booking }, ({ booking }) => booking !== null).then(() => {
+      holdBookingStep(
+        transform({ plan, labelled }, ({ plan, labelled }) => ({ plan, shipment: labelled! }))
+      )
       const fulfillment = createOrderFulfillmentWorkflow.runAsStep({
         input: transform({ booking }, ({ booking }) => booking!.input),
       })
@@ -143,7 +137,6 @@ export const prepareShipmentWorkflow = createWorkflow(
       ).config({ name: "record-unrecorded-fulfillment", continueOnPermanentFailure: true })
     })
 
-    releaseLockStep({ key: lock.key }).config({ continueOnPermanentFailure: true })
     return new WorkflowResponse(transform({ shipment }, ({ shipment }) => ({ id: shipment.id })))
   }
 )

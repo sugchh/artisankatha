@@ -25,9 +25,13 @@ const Shipment = model
       label_url: model.text().nullable(),
       tracking_url: model.text().nullable(),
       ewaybill_no: model.text().nullable(),
+      /** The address that Shiprocket's order was made for, as `addressKey` writes it (ADR 0171). */
+      address_key: model.text().nullable(),
       stage: model.enum([...SHIPMENT_STAGES]).default("draft"),
       last_status_label: model.text().nullable(),
       last_status_at: model.dateTime().nullable(),
+      /** The courier's scans that the store couldn't take yet, which the follow-up job takes (ADR 0171). */
+      scans_waiting: model.json().nullable(),
       /** The step that failed and what Shiprocket said, cleared when a step passes. */
       last_error: model.text().nullable(),
     }

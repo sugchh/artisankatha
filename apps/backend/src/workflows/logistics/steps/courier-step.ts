@@ -13,7 +13,10 @@ import {
 
 /** What a courier step stores on the row once Shiprocket has answered. */
 export type CourierStepResult = Partial<
-  Pick<ShipmentRow, "sr_order_id" | "sr_shipment_id" | "awb" | "tracking_url" | "label_url">
+  Pick<
+    ShipmentRow,
+    "sr_order_id" | "sr_shipment_id" | "address_key" | "awb" | "tracking_url" | "label_url"
+  >
 > &
   Pick<ShipmentRow, "stage">
 
