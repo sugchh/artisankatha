@@ -76,6 +76,21 @@ medusaIntegrationTestRunner({
       }
       type Placed = Awaited<ReturnType<typeof paidOrder>>
 
+      /** A cash order whose cash is recorded as paid. */
+      async function cashOrder(): Promise<Placed> {
+        const { email } = shopper()
+        const who = await accountHolder(api, storefront, email)
+        const id = await placer.placedCod([{ piece }], KOLKATA, who)
+        const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+          entity: "order",
+          fields: ["payment_collections.payments.id"],
+          filters: { id },
+        })
+        const payment = String(data[0]!.payment_collections![0]!.payments![0]!.id)
+        await capturePaymentWorkflow(container).run({ input: { payment_id: payment } })
+        return { id, payment, email, who, razorpay_order: "", razorpay_payment: "" }
+      }
+
       const press = async (path: string, body: object) => {
         const answer = await api.post(path, body, { ...admin, validateStatus: () => true })
         return { status: answer.status, said: String(answer.data?.message ?? "") }
@@ -614,17 +629,8 @@ medusaIntegrationTestRunner({
         })
 
         it("in cash is the operator's to send by UPI: the shopper reads so, and Refund with the UTR writes it down", async () => {
-          const { email } = shopper()
-          const who = await accountHolder(api, storefront, email)
-          const id = await placer.placedCod([{ piece }], KOLKATA, who)
-          const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
-            entity: "order",
-            fields: ["payment_collections.payments.id"],
-            filters: { id },
-          })
-          const payment = String(data[0]!.payment_collections![0]!.payments![0]!.id)
-          const order = { id, payment, email, who, razorpay_order: "", razorpay_payment: "" }
-          await capturePaymentWorkflow(container).run({ input: { payment_id: payment } })
+          const order = await cashOrder()
+          const { id } = order
           expect(await cancel(order)).toEqual({ status: 200, said: "" })
           await eventsHaveRun()
           expect(await page(order)).toEqual({ started: [], owed: 1598 })
@@ -754,13 +760,17 @@ medusaIntegrationTestRunner({
       })
 
       describe("a backend that dies in the middle", () => {
-        /** What a kill leaves in the call to Razorpay: Medusa's row, and nothing after it. */
-        async function diedInRefund({ payment }: Placed, amount: number): Promise<string> {
-          const id = `ref_${"0".repeat(20)}KILLED`
+        /** What a kill leaves in the call to the payment's provider: Medusa's row, and nothing after it. */
+        async function diedInRefund(
+          { payment }: Placed,
+          amount: number,
+          note: string | null = null
+        ): Promise<string> {
+          const id = `ref_KILLED${payment.slice(-10)}`
           await dbConnection.raw(
-            `insert into refund (id, amount, raw_amount, payment_id, status, created_at, updated_at)
-             values (?, ?, ?, ?, 'pending', now(), now())`,
-            [id, amount, JSON.stringify({ value: String(amount), precision: 20 }), payment]
+            `insert into refund (id, amount, raw_amount, payment_id, note, status, created_at, updated_at)
+             values (?, ?, ?, ?, ?, 'pending', now(), now())`,
+            [id, amount, JSON.stringify({ value: String(amount), precision: 20 }), payment, note]
           )
           return id
         }
@@ -780,11 +790,7 @@ medusaIntegrationTestRunner({
           expect(givenBack(went)).toEqual([500])
 
           offset = 0
-          await dbConnection.raw(
-            `insert into refund (id, amount, raw_amount, payment_id, status, created_at, updated_at)
-             values ('ref_NEVERSENT', 300, '{"value":"300","precision":20}', ?, 'pending', now(), now())`,
-            [lost.payment]
-          )
+          await diedInRefund(lost, 300)
           later(11 * MINUTE)
           expect(await job()).toEqual([{ key: `refunds:${lost.id}`, outcome: "done" }])
           expect(await books(lost)).toMatchObject({ transactions: [], refunds: [] })
@@ -793,6 +799,49 @@ medusaIntegrationTestRunner({
             expect.objectContaining({
               value: expect.stringContaining("₹300 refund pressed in Admin never reached Razorpay"),
             }),
+          ])
+        })
+
+        it("of Admin's Refund leaves the next refund its own amount, and none to the one that never went", async () => {
+          const order = await paidOrder()
+          await diedInRefund(order, 700)
+          later(11 * MINUTE)
+          expect(await refund(order, 100)).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([100])
+          expect(await books(order)).toEqual({
+            status: "pending",
+            outstanding: 0,
+            transactions: [-100],
+            refunds: ["succeeded 100"],
+          })
+          expect(await sentry.reported(order.id, "order_id")).toEqual([
+            expect.objectContaining({ value: expect.stringContaining("₹700 refund pressed") }),
+          ])
+        })
+
+        it("of a cash refund has the transfer written down once, with its own amount, by the next press or by the job", async () => {
+          const [first, second] = ["AXIS123456789012", "AXIS987654321098"]
+          const [again, another, nobody] = [await cashOrder(), await cashOrder(), await cashOrder()]
+          for (const order of [again, another, nobody]) await diedInRefund(order, 500, first)
+
+          expect(await refund(again, 500, { note: first })).toEqual({ status: 200, said: "" })
+          expect(await books(again)).toEqual(books500)
+
+          expect(await refund(another, 300, { note: second })).toEqual({ status: 200, said: "" })
+          expect(await books(another)).toEqual({
+            status: "pending",
+            outstanding: 0,
+            transactions: [-500, -300],
+            refunds: ["succeeded 500", "succeeded 300"],
+          })
+
+          later(11 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${nobody.id}`, outcome: "done" }])
+          expect(await books(nobody)).toEqual(books500)
+          await eventsHaveRun()
+          expect((await emails(another)).sort()).toEqual([
+            expect.stringMatching(/^We've sent your ₹300 refund/),
+            expect.stringMatching(/^We've sent your ₹500 refund/),
           ])
         })
 

@@ -38,7 +38,8 @@ The follow-up job looks at the refunds of the last 30 days, from 10 minutes afte
 - **A refund with no answer** is written down when Razorpay has it, and the next press for the same amount first reads that it went. When Razorpay doesn't have it, the job sends nothing: the operator may have wanted another amount by then. It takes the row away and tells (`refund_failed`, with the order).
 - **What a cancelled order kept is given back**, all of it, under one receipt for the cancellation (`cancel_<payment id>`), until it goes. Each try that fails is reported. The shopper gets the refund email then, since the cancelled email said that the refund hadn't started. It also gives back a payment that Razorpay's event added after the cancellation, which ADR 0168 left to the operator.
 - **A refund that Razorpay failed** is reported and sent again. The order's books, its credit note and its email stay as they are: it is the same refund.
-- **Books that a fault left open** are finished: a refund's missing transaction with its own amount, and what it takes off the order's total.
+- **Books that a fault left open** are finished: a refund's missing transaction with its own amount, and what it takes off the order's total. Medusa's next refund would have written it down with the amount of that next one, for a refund that never went as well. So a press finishes them too, before it sends anything.
+- **A cash refund whose backend died** is written down, since the operator sent the money by UPI before they pressed. The same UTR pressed again is the same refund.
 - **A Cancel order whose backend died** is finished, since the operator pressed it. Redis holds a note of each while it runs. One that fails is `cancel_unfinished`.
 
 The refunds go beside the job's other work, so an Amazon or a Razorpay that doesn't answer holds back only its own.

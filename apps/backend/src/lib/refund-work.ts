@@ -30,6 +30,7 @@ export type RefundRow = Readonly<{
   /** The receipt it was asked for under, when that isn't its own id. */
   idempotency_key?: string | null
   metadata?: Record<string, unknown> | null
+  note?: string | null
   created_at: Instant
   updated_at: Instant
   /** Medusa hides one that was refused. */

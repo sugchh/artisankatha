@@ -268,6 +268,10 @@ async function refundUnderLock(
       if (age < ANSWER_WITHIN_MS) throw refusal(WORDS.stillUnanswered(Number(row.amount)))
       await drop(container, orderId, row)
     }
+  } else {
+    // The same transfer pressed again after the backend had died in the first press: it is one.
+    const written = await finishByHand(container, found, payment)
+    if (written.some((row) => same(row) && row.note?.trim() === press.note?.trim())) return
   }
 
   const order = (await readOrder(container, orderId)) ?? found
@@ -406,6 +410,29 @@ function api(): RazorpayApi {
     MedusaError.Types.UNEXPECTED_STATE,
     "Razorpay is not configured: set RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET"
   )
+}
+
+/**
+ * Writes down the refunds of a payment that the operator makes by hand, by UPI for cash, and whose
+ * backend died before it had them: the money went before the press. Those that it wrote. One whose
+ * note is no UTR is refused as it would have been, and hidden.
+ */
+async function finishByHand(
+  container: MedusaContainer,
+  order: Order,
+  payment: RefundPayment
+): Promise<RefundRow[]> {
+  const written: RefundRow[] = []
+  for (const row of await rowsOf(container, payment.id)) {
+    if (row.deleted_at || row.status === RefundStatus.SUCCEEDED) continue
+    await askAgain(container, order, payment, row).then(
+      () => written.push(row),
+      (error: unknown) => {
+        if ((error as MedusaError).type !== MedusaError.Types.INVALID_DATA) throw error
+      }
+    )
+  }
+  return written
 }
 
 /** What a look at Razorpay found of a payment, and what it wrote down. */
@@ -794,15 +821,7 @@ export async function finishRefunds(
       if (payment.provider_id === RAZORPAY && razorpayIdOf(payment)) {
         await trying(() => finishAtRazorpay(container, order, payment))
       } else {
-        for (const row of payment.refunds ?? []) {
-          // The operator has sent it by UPI: only the store's own word of it is missing.
-          if (row?.status === RefundStatus.PENDING) {
-            await trying(async () => {
-              await askAgain(container, order, payment, row)
-              return true
-            })
-          }
-        }
+        await trying(async () => (await finishByHand(container, order, payment)).length > 0)
       }
     }
     const again = (await readOrder(container, orderId)) ?? order
