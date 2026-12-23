@@ -376,14 +376,15 @@ medusaIntegrationTestRunner({
             const one = await pressed("PRESSEDTWICE")
             await promo.switchedOff()
 
-            const { data: again } = await api.post(
+            const again = await api.post(
               `/store/carts/${one.cartId}/payment-attempts`,
               { provider: "razorpay", total_paise: 89_820 },
-              { headers: { ...one.as.headers, ...fromHere() } }
+              { headers: { ...one.as.headers, ...fromHere() }, validateStatus: () => true }
             )
 
+            expect(again.status).toBe(200)
             const attempts = await attemptsOf(one.cartId)
-            expect(attempts.map(({ id }) => id)).toEqual([again.attempt_id])
+            expect(attempts.map(({ id }) => id)).toEqual([again.data.attempt_id])
             await kept(one, (await one.pay()).confirmed)
           })
 
