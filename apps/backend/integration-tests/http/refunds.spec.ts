@@ -15,6 +15,7 @@ import { issueInvoiceWorkflow } from "../../src/workflows/invoicing/issue-invoic
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
 import { eventsHaveRun } from "../helpers/events"
+import { holdLock } from "../helpers/locks"
 import { orderPlacer, shipOrder, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
 import { recordSentry } from "../helpers/sentry"
@@ -855,6 +856,68 @@ medusaIntegrationTestRunner({
           expect(await books(order)).toMatchObject({ status: "canceled", outstanding: 0 })
           expect(givenBack(order)).toEqual([1598])
           expect(await job()).toEqual([])
+        })
+      })
+
+      describe("the job's look at refunds", () => {
+        /** An order whose refund of the cancellation Razorpay refused: the job owes it. */
+        async function owed() {
+          const order = await paidOrder()
+          razorpay.refundMode(order.razorpay_order, "refused")
+          await cancel(order)
+          await eventsHaveRun()
+          razorpay.refundMode(order.razorpay_order, "processed")
+          return order
+        }
+
+        it("leaves an order that a press has in hand to that press, and a press that finds the job at it reads so", async () => {
+          const order = await owed()
+          later(11 * MINUTE)
+          const release = await holdLock(container, `order-refunds:${order.id}`)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "under_way" }])
+          expect((await refund(order, 1598)).said).toMatch(/^Another refund or cancellation/)
+          expect(givenBack(order)).toEqual([])
+          await release()
+
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          expect(givenBack(order)).toEqual([1598])
+        })
+
+        it("asks a Razorpay that can't be reached for one order in a run, and the next run for the other", async () => {
+          const orders = [await owed(), await owed()]
+          for (const { razorpay_order } of orders) razorpay.outage(razorpay_order, "down")
+          later(11 * MINUTE)
+          const tried = [...(await job())!, ...(await job())!]
+          expect(tried.map(({ outcome }) => outcome)).toEqual(["failed", "failed"])
+          expect(tried.map(({ key }) => key).sort()).toEqual(
+            orders.map(({ id }) => `refunds:${id}`).sort()
+          )
+          expect(await job()).toEqual([])
+          expect(await sentry.reported(orders[0]!.id, "order_id")).toEqual([
+            { label: "refund_failed", value: "Razorpay is unavailable (paymentRefunds)" },
+          ])
+
+          for (const { razorpay_order } of orders) razorpay.outage(razorpay_order, "up")
+          later(HOUR)
+          expect(await job()).toHaveLength(2)
+          expect(orders.flatMap(givenBack)).toEqual([1598, 1598])
+        })
+
+        it("that fails holds back no email, and is reported", async () => {
+          const order = await owed()
+          const emailKey = `cancelled:${order.id}`
+          await dbConnection.raw("delete from notification where idempotency_key = ?", [emailKey])
+          later(11 * MINUTE)
+          const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+          jest.mocked(logger.error).mockClear()
+          jest
+            .spyOn(redisClient(), "hgetall")
+            .mockRejectedValueOnce(new Error("Connection is closed."))
+          expect(await job()).toEqual([{ key: emailKey, outcome: "done" }])
+          expect(jest.mocked(logger.error).mock.calls).toEqual([
+            ["follow_ups_failed part=refunds cause=Error"],
+          ])
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
         })
       })
 
