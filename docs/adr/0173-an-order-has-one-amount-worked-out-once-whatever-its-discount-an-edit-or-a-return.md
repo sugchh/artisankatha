@@ -48,7 +48,9 @@ So a promotion for "the first 100" can be used once more for each shopper who wa
 
 ## A refund is whole paise
 
-Admin's Refund sends the amount rounded to paise, and the last part of an order is what its payment has left. A paisa that a rounding left isn't taken for a refund made before anything was owed (ADR 0170).
+Admin's Refund sends the amount rounded to paise, and the last part of an order is what its payment has left. A paisa that a rounding left isn't taken for a refund made before anything was owed (ADR 0170). What is owed beside pieces that aren't back yet is worked out first and rounded once, so the third that Admin names for a piece is what the store takes.
+
+A refund that the store knows already is found by the amount that was typed too. Of two halves of ₹1,748.25 one is ₹874.13 and the other ₹874.12. When the bank failed the first, a press for ₹874.13 is for that one, though the payment has ₹874.12 left. Taken for the other half, it would go beside the first, which the store sends again by itself.
 
 ## An order that can't be shown
 

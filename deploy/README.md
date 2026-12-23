@@ -40,7 +40,7 @@ node deploy/live.mjs
 
 Its images, by the digests its release left, its `compose.prod.yml` and its `Caddyfile` come back, and a commit that has run healthy takes no backup. A commit the Mac's deploy command put on the server has no digests, and runs by its tag. The database keeps the newer commit's changes, so a migration only ever adds what the commit before can live with. Once GitHub is back, the button goes forward again.
 
-**Back to v0.4.0 or before, ship none of the orders that this lists, and refund none, until you are forward again.** Each was edited after its invoice, and got a new one (ADR 0171). v0.4.0 knows one invoice for an order and takes the old one: the courier would collect the old amount, and a refund would get no credit note. As `deploy`, in the store's folder, before you go back or after it. `(0 rows)` means there is none:
+**Back to v0.4.0 or before, ship none of the orders that this lists, and refund none, until you are forward again.** Each was edited after its invoice, or had its address corrected, and got a new one (ADR 0171). v0.4.0 knows one invoice for an order and takes the old one: the courier would collect the old amount, and a refund would get no credit note. As `deploy`, in the store's folder, before you go back or after it. `(0 rows)` means there is none:
 
 ```sh
 docker compose exec -T postgres psql -U artisankatha -X <<'SQL'
@@ -380,7 +380,7 @@ Refund an order's payment in Admin, under Payments on its page. The store asks R
 - **A cancelled order's cash is still with the store**: send it by UPI, then press Refund with the UTR as the note. The shopper gets an email with the UTR. If nobody ever paid it, since somebody pressed Capture payment before the parcel, send nothing: have the store take the payment back with `undo-capture.js`, as in "An order that Create shipment refuses" below. The reports then stop.
 - **Part of a cancelled order had been marked as paid**: Admin shows a refund of it, and nobody sent it. Their cancelled email and the order's page say "We'll send the other ₹1,499 to you by UPI". So if the shopper paid it, send it, and write to them with the UTR: no email of the store's follows. You are told of this one once.
 
-You can also make a refund in Razorpay's dashboard. On a cancelled order that still owes money the store finds it within the hour, and on any other the next time you press Refund or Cancel order. It then writes it on the order and emails the shopper.
+You can also make a refund in Razorpay's dashboard. On a cancelled order that still owes money the store finds it within the hour, and on any other the next time you press Refund, Cancel order or Create shipment. It then writes it on the order and emails the shopper.
 
 ### An order that won't cancel
 

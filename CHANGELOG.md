@@ -15,7 +15,6 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 ### Fixed
 
 - The backend answers only the changes that the shop's pages make. Medusa's own routes for returns and for moving an order to another account, which the shop never used, are shut, and a payment that a shopper is making answers that shopper alone.
-
 - A restart of the backend, as every release makes, no longer forgets what it still had to do. An order's emails, a credit note or a cash payment that waited when it stopped goes through once it starts again, and an email it is sending gets a minute to finish. A script such as `issue-invoice` now waits while the backend works on the same thing, where it could fail before.
 - An order's email, credit note or cash payment that fails is tried again by itself, 8 times in all over about 2 hours. Sentry emails the operator when the last try fails, no longer at the first, and an email that wasn't sent names its order. A cash payment that stopped half recorded is finished by the next try. A sign-up code or a password link still has one try, and Sentry hears of it at once.
 - An email the backend was sending when it died, as in a crash or a power cut, is sent again once it is back, usually within two minutes. Until now it was lost, and nothing said so. Nobody can tell whether Amazon took the first one, so a shopper may get such an email twice.
