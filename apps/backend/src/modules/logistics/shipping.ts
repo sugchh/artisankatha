@@ -1,11 +1,13 @@
 import {
   BUSINESS,
   findIndianState,
+  formatINR,
   formatISTClock,
   indianMobileDigits,
   istDate,
   orderNumber,
   percentFromRateBp,
+  toPaise,
   toRupees,
   type AddressLike,
   type AppEnv,
@@ -20,7 +22,7 @@ import { MedusaError } from "@medusajs/framework/utils"
 
 import { printableInvoice, type TaxDocumentRow } from "../invoicing/document"
 import type { InvoiceLine, TaxedLine } from "../invoicing/snapshot"
-import type { CourierOrder } from "../shiprocket/client"
+import type { CourierOrder, FoundOrder } from "../shiprocket/client"
 import type { BookedShipment } from "../shiprocket/service"
 
 // The rules of a shipment that need no database and no courier (ADR 0141): where a press may book,
@@ -355,6 +357,36 @@ export type CourierOrderInput = Readonly<{
   parcel: Parcel
   ewaybill_no: string | null
 }>
+
+/** What an adhoc order is worth in rupees, its delivery included. */
+const worthOf = (order: CourierOrder) => order.sub_total + order.shipping_charges
+
+/**
+ * Whether the order that Shiprocket already holds under a reference is the one that was being booked,
+ * its answer lost, and not another's (ADR 0171). Two orders can come to share a reference: the account
+ * holds the old store's, numbered alike, and a database brought back from a backup gives a number out
+ * again. Taken for ours, the parcel would go to another address and collect another amount. So its way
+ * to pay, its total and its PIN code must all be there, and be this booking's.
+ */
+export function isThisBooking(found: FoundOrder, sent: CourierOrder): boolean {
+  return (
+    found.paymentMethod === sent.payment_method &&
+    found.total !== undefined &&
+    toPaise(found.total) === toPaise(worthOf(sent)) &&
+    found.pincode === sent.billing_pincode
+  )
+}
+
+/** Another's order under the reference, in the operator's words, and how this one is booked. */
+export function anothersOrder(found: FoundOrder, reference: string, next: string): string {
+  const facts = [
+    found.paymentMethod,
+    found.total === undefined ? undefined : formatINR(toPaise(found.total)),
+    found.pincode && `to PIN code ${found.pincode}`,
+  ].filter(Boolean)
+  const which = facts.length > 0 ? ` (${facts.join(", ")})` : ""
+  return `Shiprocket already has another order ${reference}${which}, so this one wasn't booked. Look at that order in Shiprocket, then press Create shipment to book this one as ${next}`
+}
 
 /** Shiprocket's limit on the billing city. */
 const CITY_MAX = 30

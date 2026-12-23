@@ -139,8 +139,18 @@ describe("paymentsOf", () => {
     })
 
     it("goes on showing the one payment of a cancelled order, or of a parcel that came back to origin", () => {
-      expect(charged([], cancelled(2998))).toBe(299_800)
+      // Medusa leaves a cancelled order's total as it was.
+      const payment_collections = [{ payments: [cancelled(2998)] }]
+      expect(paymentsOf({ total: 2998, payment_collections }).charged).toBe(299_800)
       expect(charged([parcel(booked)], cancelled(2998))).toBe(299_800)
+    })
+
+    // ADR 0171: Medusa has no payment for the new total until Create shipment opens one.
+    it("charges an order edited before its parcel its own total, which the courier will ask for, however often it was edited", () => {
+      for (const fulfillments of [[], [parcel(booked, changed)]]) {
+        expect(charged(fulfillments, cancelled(2998))).toBe(149_900)
+        expect(charged(fulfillments, cancelled(1598), cancelled(3097))).toBe(149_900)
+      }
     })
 
     it("adds the payment for what an edit added to one that was captured, cancelled since or not", () => {
@@ -254,6 +264,13 @@ describe("paymentMethodOf", () => {
     it("goes by the payment that paid for the order, not by one refunded before the order was made", () => {
       expect(paidBy(online(before), cash)).toBe("cod")
       expect(paidBy(online(before), online())).toBe("razorpay")
+    })
+
+    it("stays online for an order of which an edit added a part that Admin marked as paid", () => {
+      const marked = { ...cash, provider_id: "pp_system_default" }
+      expect(paidBy(online(), marked)).toBe("razorpay")
+      expect(paidBy(marked, online(after))).toBe("razorpay")
+      expect(paidBy(cash, marked)).toBe("cod")
     })
 
     it("stays online for an order whose own payment was refunded since", () => {

@@ -1,0 +1,107 @@
+import { CASH_ON_DELIVERY } from "@artisankatha/shared"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
+
+import { LOGISTICS_MODULE } from "../modules/logistics"
+import type LogisticsModuleService from "../modules/logistics/service"
+import { awaitsItsCash, type CashOrder, type CashParcels, type CashPayment } from "./cash-owed"
+import { underCaptureLock } from "./cod-capture"
+import { isUnderWay } from "./locks"
+import { PAID_FOR_ORDER_FIELDS } from "./order-view"
+
+// The rules of the store on Admin's own buttons that record a payment on an order (ADR 0171): Capture
+// payment, Mark as paid and Check status, which are Medusa's routes.
+//
+// One run at a time records a payment on an order. Medusa looks for the order's transaction and then
+// writes it, with nothing between two that look at once, so a press in the second of a delivery
+// recorded the cash twice, and Admin then offered it to the shopper as a refund. So each button holds
+// the lock that the store's own captures hold.
+//
+// And the cash of a parcel is recorded once the parcel is delivered, not before (the owner's "Block
+// until delivered", 23 December 2026). An order that already reads as paid would be collected again at
+// the door, or offered to the shopper as a refund when the parcel came back. Mark as paid leads to the
+// same place on a cash order that was edited before its parcel. After the delivery both work as they
+// did, for cash that the store couldn't record by itself, or the rest of an order after a return.
+
+/** What the button's route names. */
+type RouteRecord = Readonly<{ entity: "payment" | "payment_collection" | "order"; id: string }>
+
+/** Runs one of Admin's routes that record a payment on its order, or refuses the press in words. */
+export async function recordPayment(
+  container: MedusaContainer,
+  record: RouteRecord,
+  route: () => Promise<void>
+): Promise<void> {
+  const { orderId, cash } = await whatItRecords(container, record)
+  // A payment of no order yet records nothing on one, and a record that is gone is Medusa's to refuse.
+  if (!orderId) return route()
+  try {
+    await underCaptureLock(container, orderId, undefined, async () => {
+      if (cash) await refuseBeforeDelivery(container, orderId)
+      await route()
+    })
+  } catch (error) {
+    if (!isUnderWay(error)) throw error
+    throw new MedusaError(
+      MedusaError.Types.NOT_ALLOWED,
+      "The store is recording a payment of this order right now. Reload the page in a minute, and press again only if it still shows an outstanding amount."
+    )
+  }
+}
+
+type Linked = Readonly<{ order?: Readonly<{ id: string }> | null }>
+type RecordRow = Linked &
+  Readonly<{ provider_id?: string | null; payment_collection?: Linked | null }>
+
+/** The order whose payment the route records, if it has one, and whether that can be its cash. */
+async function whatItRecords(
+  container: MedusaContainer,
+  { entity, id }: RouteRecord
+): Promise<Readonly<{ orderId?: string; cash: boolean }>> {
+  // Check status asks a payment's provider, and cash has none to ask.
+  if (entity === "order") return { orderId: id, cash: false }
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const fields =
+    entity === "payment" ? ["provider_id", "payment_collection.order.id"] : ["order.id"]
+  const { data } = await query.graph({ entity, fields, filters: { id } })
+  // Typed by hand, so the code reads the same with or without Medusa's generated types.
+  const row = data[0] as unknown as RecordRow | undefined
+  return entity === "payment"
+    ? {
+        orderId: row?.payment_collection?.order?.id,
+        cash: row?.provider_id === CASH_ON_DELIVERY,
+      }
+    : { orderId: row?.order?.id, cash: true }
+}
+
+/** Refuses to record the cash of an order that the courier has yet to collect. */
+async function refuseBeforeDelivery(container: MedusaContainer, orderId: string): Promise<void> {
+  const [{ data }, shipments] = await Promise.all([
+    container.resolve(ContainerRegistrationKeys.QUERY).graph({
+      entity: "order",
+      fields: [
+        "display_id",
+        "status",
+        ...PAID_FOR_ORDER_FIELDS,
+        "payment_collections.payments.id",
+        "payment_collections.payments.provider_id",
+        "fulfillments.id",
+        "fulfillments.canceled_at",
+        "fulfillments.delivered_at",
+        "fulfillments.data",
+      ],
+      filters: { id: orderId },
+    }),
+    container
+      .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
+      .listShipments({ order_id: orderId }),
+  ])
+  const order = data[0] as unknown as
+    (CashOrder<CashPayment> & CashParcels & Readonly<{ display_id: unknown }>) | undefined
+  // A cancelled order is Medusa's to refuse.
+  if (!order || order.status === "canceled" || !awaitsItsCash(order, shipments)) return
+  throw new MedusaError(
+    MedusaError.Types.NOT_ALLOWED,
+    `Order #${Number(order.display_id)} is cash on delivery: the courier collects the cash, and the store records it by itself once the parcel is delivered. If the shopper wants to pay before that, cancel the order and have them order again online.`
+  )
+}

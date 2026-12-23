@@ -19,8 +19,10 @@ import { decideBookingStep } from "./steps/decide-booking"
 import { generateLabelStep } from "./steps/generate-label"
 import { openShipmentStep } from "./steps/open-shipment"
 import { readShipmentPlanStep } from "./steps/read-shipment-plan"
+import { openCashPaymentStep } from "./steps/open-cash-payment"
 import { recordFulfillmentStep } from "./steps/record-fulfillment"
 import { requestPickupStep } from "./steps/request-pickup"
+import { withdrawOutgrownStep } from "./steps/withdraw-outgrown"
 
 // Create shipment (ADR 0141): one order of steps for every shipment, started or resumed when the
 // operator presses Create shipment or Resume shipment in the Order operations widget. For cash on
@@ -31,8 +33,10 @@ import { requestPickupStep } from "./steps/request-pickup"
 // `createOrderFulfillmentWorkflow`, whose Shiprocket provider returns the kept AWB and label as the
 // fulfilment's data and label. Each step stores its id on the row and is skipped on resume, so a
 // failure costs no second invoice number, courier order or AWB. Nothing before the fulfilment is
-// compensated: the invoice keeps its number, and a step outside the store is never rolled back. One
-// press at a time for an order, under the lock `shipment:<order id>`, which a failed press releases
+// compensated: the invoice keeps its number, and a step outside the store is never rolled back. An
+// order that was edited since its first press starts again, with a new invoice and courier order in
+// place of those it has outgrown, and a cash order edited before its parcel gets the payment that its
+// cash is recorded on (ADR 0171). One press at a time for an order, under the lock `shipment:<order id>`, which a failed press releases
 // through the lock step's compensation. The workflow takes its own lock, so it runs only on its
 // own, never as a step of another workflow.
 
@@ -49,7 +53,7 @@ export type PrepareShipmentInput = {
 
 /** How long a press waits for another press of the same order. */
 const LOCK_TIMEOUT_S = 60
-/** Longer than the four Shiprocket calls with their retries and time limits. */
+/** Longer than the five Shiprocket calls with their retries and time limits. */
 const LOCK_TTL_S = 120
 
 const shipmentLockKey = (orderId: string) => `shipment:${orderId}`
@@ -69,9 +73,14 @@ export const prepareShipmentWorkflow = createWorkflow(
         cod_confirmed: input.cod_confirmed,
       }))
     )
+    withdrawOutgrownStep(transform({ plan }, ({ plan }) => ({ outgrown: plan.outgrown })))
     const invoice = issueInvoiceStep(
-      transform({ input }, ({ input }) => ({ order_id: input.order_id }))
+      transform({ plan }, ({ plan }) => ({
+        order_id: plan.order_id,
+        replaces: plan.outgrown_invoice_id,
+      }))
     )
+    openCashPaymentStep(plan)
     const shipment = openShipmentStep(
       transform({ plan, input }, ({ plan, input }) => ({
         plan,

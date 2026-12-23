@@ -1,4 +1,4 @@
-import type { CreditNoteReason } from "@artisankatha/shared"
+import { paise, type CreditNoteReason, type Paise } from "@artisankatha/shared"
 import { MedusaError } from "@medusajs/framework/utils"
 
 import type InvoicingModuleService from "./service"
@@ -28,8 +28,10 @@ const isOrderInvoice = (row: TaxDocumentRow): row is OrderInvoice =>
   row.order_id !== null && STANDING_STATUSES.some((status) => status === row.status)
 
 /**
- * The invoice of each of these orders that has one, in one read. An order has one invoice at most,
- * and a `skipped` row is a number with no order.
+ * The invoice of each of these orders that has one, in one read: the issued one, or else the latest
+ * that was cancelled. An order has one issued invoice at most. One that an edit before its parcel
+ * outgrew is cancelled for a new one, and keeps its number (ADR 0171). A `skipped` row is a number
+ * with no order.
  */
 export async function readOrderInvoices(
   invoicing: InvoicingModuleService,
@@ -41,7 +43,20 @@ export async function readOrderInvoices(
     kind: "invoice",
     status: [...STANDING_STATUSES],
   })
-  return rows.filter(isOrderInvoice)
+  const invoices = rows.filter(isOrderInvoice)
+  return orderIds.flatMap((orderId) => {
+    const own = invoices.filter((invoice) => invoice.order_id === orderId)
+    const at = (invoice: OrderInvoice) => new Date(invoice.issued_at).getTime()
+    const latest = [...own].sort((a, b) => at(b) - at(a) || b.seq - a.seq)
+    const standing = latest.find((invoice) => invoice.status === "issued") ?? latest[0]
+    return standing ? [standing] : []
+  })
+}
+
+/** What an order's invoice still charges: its total, less what its credit notes took back. */
+export function stillInvoiced(invoice: TaxDocumentRow, notes: readonly TaxDocumentRow[]): Paise {
+  const back = notes.reduce((sum, note) => sum + (note.totals?.total_paise ?? 0), 0)
+  return paise(printableInvoice(invoice).totals.total_paise - back)
 }
 
 /** A line a credit note takes back: a taxed line of the invoice's order line. */

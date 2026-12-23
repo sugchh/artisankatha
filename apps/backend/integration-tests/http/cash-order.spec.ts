@@ -5,6 +5,7 @@ import {
   customerMessage,
 } from "@artisankatha/shared"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { upsertProductDetailsWorkflow } from "../../src/workflows/catalog/upsert-product-details"
@@ -348,7 +349,8 @@ medusaIntegrationTestRunner({
         const payment = order.payment_collections![0]!.payments![0]!
         const operator = { headers: await signInOperator(getContainer(), api) }
         const admin = { ...operator, validateStatus: () => true }
-        await api.post(`/admin/payments/${payment.id}/capture`, {}, operator)
+        // The store records the cash itself at the delivery. Admin's button waits for it (ADR 0171).
+        await capturePaymentWorkflow(getContainer()).run({ input: { payment_id: payment.id } })
 
         const upiId = await api.post(
           `/admin/payments/${payment.id}/refund`,

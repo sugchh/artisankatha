@@ -26,6 +26,11 @@ export type CourierStep = Readonly<{
   done: (row: ShipmentRow) => boolean
   call: (courier: ShiprocketShipments, row: ShipmentRow) => Promise<CourierStepResult>
   recover?: (found: FoundOrder, row: ShipmentRow) => CourierStepResult | null
+  /**
+   * What the operator reads when the order that Shiprocket holds under the reference is another's. The
+   * shipment is over then, and the next press books one under the next reference.
+   */
+  another?: (found: FoundOrder, row: ShipmentRow) => string | null
 }>
 
 // What every courier step of `prepareShipmentWorkflow` does (ADR 0141). A step the row has passed is
@@ -33,7 +38,8 @@ export type CourierStep = Readonly<{
 // ids and stage and clears the last error. Shiprocket refuses an order id it has had, and a second
 // AWB or pickup, so a booking whose answer was lost (a timeout, or the client's retry) is refused
 // when it is asked again: a refused step first looks the order up under the row's reference, and
-// when Shiprocket already did what the step asks, stores that. Any other failure stores which step
+// when Shiprocket already did what the step asks, stores that. When the order there is another's, the
+// row is over, since Shiprocket will never take its reference (ADR 0171). Any other failure stores which step
 // failed and Shiprocket's words as the last error, which the Order operations widget shows beside
 // Resume shipment, and refuses the press with the same words. Nothing is compensated: a step
 // outside the store is never rolled back.
@@ -50,7 +56,14 @@ export async function advanceShipment(
     result = await step.call(courier, row)
   } catch (error) {
     if (!(error instanceof ShiprocketError)) throw error
-    const recovered = error.kind === "refused" ? await recover(courier, row, step) : null
+    const found = error.kind === "refused" && step.recover ? await lookUp(courier, row) : null
+    const recovered = found && step.recover!(found, row)
+    const another = found && !recovered ? step.another?.(found, row) : null
+    if (another) {
+      const failure = `${step.name} failed: ${another}`
+      await logistics.updateShipments({ id: row.id, stage: "cancelled", last_error: failure })
+      throw new MedusaError(MedusaError.Types.NOT_ALLOWED, `${failure}.`)
+    }
     if (!recovered) {
       const failure = `${step.name} failed: ${error.message}`
       await logistics.updateShipments({ id: row.id, last_error: failure })
@@ -66,16 +79,10 @@ export async function advanceShipment(
   )
 }
 
-/** What Shiprocket holds under the row's reference, when it answers the step. A lookup that fails recovers nothing. */
-async function recover(
-  courier: ShiprocketShipments,
-  row: ShipmentRow,
-  step: CourierStep
-): Promise<CourierStepResult | null> {
-  if (!step.recover) return null
+/** What Shiprocket holds under the row's reference. A lookup that fails finds nothing. */
+async function lookUp(courier: ShiprocketShipments, row: ShipmentRow): Promise<FoundOrder | null> {
   try {
-    const found = await courier.findOrder(row.sr_order_ref)
-    return found ? step.recover(found, row) : null
+    return await courier.findOrder(row.sr_order_ref)
   } catch (error) {
     if (error instanceof ShiprocketError) return null
     throw error

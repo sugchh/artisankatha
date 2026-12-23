@@ -24,6 +24,7 @@ type FailureLabel =
   | "razorpay_unmatched_payment"
   | "payment_not_captured"
   | "courier_event_failed"
+  | "delivered_then_returned"
   | "tax_correction_failed"
   | "cod_capture_failed"
   | "capture_not_recorded"

@@ -25,6 +25,8 @@ export type TrackingEventRead = Pick<
   "action" | "confirm" | "stage" | "record"
 > & {
   outcome: "unknown_awb" | "repeat" | "apply"
+  /** The parcel came back to origin, and the order reads as delivered. */
+  undelivered: boolean
   awb: string
   label: string
   /** When the courier reported the status, as an ISO instant. */
@@ -82,6 +84,7 @@ export const readTrackingEventStep = createStep(
       confirm: null,
       stage: null,
       record: false,
+      undelivered: false,
       fulfilment: null,
     }
 
@@ -125,6 +128,7 @@ export const readTrackingEventStep = createStep(
       confirm: plan.confirm,
       stage: plan.stage,
       record: plan.record,
+      undelivered: plan.undelivered === true,
       fulfilment: live
         ? {
             id: live.id,

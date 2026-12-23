@@ -10,8 +10,9 @@ const TAX_DOCUMENT_STATUSES = ["issued", "cancelled", "skipped"] as const
 // GST invoices and credit notes in one table (ADR 0140, ADR 0144). A credit note names the invoice
 // it corrects, why, and the refund, return or cancelled order it answers, one note each, which the
 // partial unique index on `refund_ref` holds. A `skipped` row carries a number and nothing else, so
-// the snapshot's columns can be null; an issued invoice always has them. Nothing deletes a tax
-// document, and the numbering reads deleted rows too, so a number once used is never used again.
+// the snapshot's columns can be null; an issued invoice always has them. An order has one issued
+// invoice at most, beside those that an edit before its parcel had replaced, which are cancelled
+// (ADR 0171). Nothing deletes a tax document, and the numbering reads deleted rows too, so a number once used is never used again.
 const TaxDocument = model
   .define(
     { name: "TaxDocument", tableName: "tax_document" },
@@ -51,7 +52,7 @@ const TaxDocument = model
   .indexes([
     { on: ["number"], unique: true },
     { on: ["series", "financial_year", "seq"], unique: true },
-    { on: ["order_id"], unique: true, where: "kind = 'invoice'" },
+    { on: ["order_id"], unique: true, where: "kind = 'invoice' AND status = 'issued'" },
     { on: ["refund_ref"], unique: true, where: "refund_ref IS NOT NULL" },
   ])
 

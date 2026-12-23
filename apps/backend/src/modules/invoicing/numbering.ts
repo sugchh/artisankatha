@@ -65,6 +65,14 @@ export function documentLockKey(series: TaxDocumentSeries, financialYear: string
   return `invoice:${series}:${financialYear}`
 }
 
+/**
+ * The lock that whatever changes one order's tax documents runs under, its corrections and an invoice
+ * issued in place of another alike: how long one waits for it, and how long a dead run's lasts.
+ */
+export function orderTaxLock(orderId: string) {
+  return { key: `tax:${orderId}`, timeout: 60, expire: 60 } as const
+}
+
 /** How long an issue waits for its series' lock, in seconds. */
 const SERIES_LOCK_TIMEOUT_S = 30
 

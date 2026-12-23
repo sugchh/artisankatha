@@ -141,12 +141,19 @@ export type PickupLocation = Readonly<{
   pin_code: string
 }>
 
-/** A live order Shiprocket keeps under the store's reference: what a booking whose answer was lost left there. */
+/**
+ * A live order Shiprocket keeps under a reference of the store's: what a booking whose answer was lost
+ * left there, or an order of somebody else's. Its way to pay, its total in rupees and its PIN code tell
+ * which, and each is left out when Shiprocket's answer doesn't say it.
+ */
 export type FoundOrder = Readonly<{
   orderId: string
   shipmentId: string
   awb: string | null
   pickupBooked: boolean
+  paymentMethod?: CourierOrder["payment_method"]
+  total?: number
+  pincode?: string
 }>
 
 /** The shipment calls of Create shipment and of the fulfilment provider's cancel. */
@@ -219,6 +226,14 @@ const Courier = z.object({
 const Id = z.union([z.number().transform(String), z.string().trim().min(1)])
 // A text that says something.
 const Words = z.string().trim().min(1)
+// An amount in rupees, which Shiprocket sends as a number or as text ("1598.00").
+const RupeesText = z.union([
+  z.number(),
+  z
+    .string()
+    .regex(/^\d+(\.\d+)?$/)
+    .transform(Number),
+])
 
 const CreatedOrder = z.object({ order_id: Id, shipment_id: Id })
 const AssignedAwb = z.object({
@@ -240,6 +255,9 @@ const ListedOrder = z.object({
   id: Id.optional().catch(undefined),
   channel_order_id: z.unknown(),
   status: z.unknown(),
+  payment_method: Words.optional().catch(undefined),
+  total: RupeesText.optional().catch(undefined),
+  customer_pincode: Id.optional().catch(undefined),
   shipments: z
     .array(
       z.object({
@@ -251,6 +269,11 @@ const ListedOrder = z.object({
     )
     .catch([]),
 })
+/** Shiprocket lists an order's way to pay in lower case, and an adhoc order names it as here. */
+const WAYS_TO_PAY = new Map([
+  ["cod", "COD"],
+  ["prepaid", "Prepaid"],
+] as const) as ReadonlyMap<string, CourierOrder["payment_method"]>
 const PickupLocationList = z.object({ data: z.object({ shipping_address: z.array(z.unknown()) }) })
 const ListedPickupLocation = z.object({
   pickup_location: z.string().catch(""),
@@ -549,6 +572,9 @@ export function createShiprocketClient(deps: ShiprocketClientDeps): ShiprocketCl
         shipmentId: shipment.id,
         awb: shipment.awb ?? null,
         pickupBooked: Boolean(shipment.pickup_scheduled_date ?? shipment.pickup_token_number),
+        paymentMethod: WAYS_TO_PAY.get(order.payment_method?.toLowerCase() ?? ""),
+        total: order.total,
+        pincode: order.customer_pincode,
       }
     },
 

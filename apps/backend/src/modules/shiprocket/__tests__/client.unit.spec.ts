@@ -902,6 +902,24 @@ describe("findOrder", () => {
     })
   })
 
+  // The store's own case (ADR 0171): what tells a booking whose answer was lost from another's order.
+  it("answers the order's way to pay, its total and its PIN code, whichever way Shiprocket writes them, and none it leaves out", async () => {
+    const { client: c } = await authed([
+      listed([order({ payment_method: "cod", total: "1598.00", customer_pincode: "700029" })]),
+      listed([order({ payment_method: "Prepaid", total: 250.5, customer_pincode: 400001 })]),
+      listed([order({ payment_method: "partial", total: "1,598", customer_pincode: "" })]),
+      listed([order({ payment_method: null, total: null })]),
+    ])
+    const told = async () => {
+      const { paymentMethod, total, pincode } = (await c.findOrder("AK-1042"))!
+      return [paymentMethod, total, pincode]
+    }
+    expect(await told()).toEqual(["COD", 1598, "700029"])
+    expect(await told()).toEqual(["Prepaid", 250.5, "400001"])
+    expect(await told()).toEqual([undefined, undefined, undefined])
+    expect(await told()).toEqual([undefined, undefined, undefined])
+  })
+
   it("ignores a cancelled order, and another order the search matched, answering none", async () => {
     const { client: c } = await authed([
       listed([order({ status: "CANCELED" }), order({ id: 9, channel_order_id: "AK-10420" })]),

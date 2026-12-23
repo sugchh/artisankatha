@@ -1,6 +1,6 @@
 import type { Paise } from "@artisankatha/shared"
 
-import { taxCorrections, type TaxFacts } from "../corrections"
+import { correctionsMissing, refundsToCredit, taxCorrections, type TaxFacts } from "../corrections"
 
 // The one rule for an order's GST corrections (04 D.4 `invoice-credit-note`;
 // 03 §3.2.4, §5.5; ADR-238): an invoiced order cancelled before any of its
@@ -35,6 +35,59 @@ const rtoReturn = {
   received_at: at("2026-10-05"),
   items: [{ item_id: "ordli_saree", quantity: 1, reason: "rto" }],
 }
+
+// The store's own cases (ADR 0171): an invoice says what its order came to when it was issued, so money
+// that had gone back by then is not in it, and a note for that would take its tax back twice.
+describe("refundsToCredit", () => {
+  const refund = (id: string, rupees: number, created_at: string) => ({
+    ...{ id, amount_paise: paise(rupees * 100), created_at: at(created_at) },
+  })
+  const [first, second, third] = [
+    refund("ref_1", 200, "2026-10-01"),
+    refund("ref_2", 200, "2026-10-06"),
+    refund("ref_3", 100, "2026-10-07"),
+  ]
+  /** What each refund asks a note for, of an order whose shopper paid this and whose invoice says that. */
+  const asked = (
+    refunds: Parameters<typeof refundsToCredit>[0],
+    captured: number,
+    invoiced: number
+  ) =>
+    refundsToCredit(refunds, { captured: paise(captured), invoiced: paise(invoiced) }).map(
+      ({ id, amount_paise }) => `${id} ${amount_paise}`
+    )
+
+  it("is every refund, whole, of an invoice that charged all that was paid, or more", () => {
+    expect(asked([first, second], 159_800, 159_800)).toEqual(["ref_1 20000", "ref_2 20000"])
+    // Of a cash order of two pieces one came back before the cash was recorded: the rest was paid.
+    expect(asked([first], 149_900, 299_800)).toEqual(["ref_1 20000"])
+  })
+
+  it("is no refund that the invoice left out, whether it went before the invoice or just after", () => {
+    // ₹1,598 less ₹200, invoiced as ₹1,398. And two pieces edited to one, whose price went back.
+    expect(asked([first], 159_800, 139_800)).toEqual([])
+    expect(asked([refund("ref_1", 1499, "2026-10-06")], 299_800, 149_900)).toEqual([])
+  })
+
+  it("is the refunds since, and never the one before, though both are of one amount", () => {
+    expect(asked([second, first], 159_800, 139_800)).toEqual(["ref_2 20000"])
+    expect(asked([third, second, first], 159_800, 139_800)).toEqual(["ref_2 20000", "ref_3 10000"])
+    expect(asked([first, second, third], 159_800, 119_800)).toEqual(["ref_3 10000"])
+  })
+
+  it("is the rest of a refund that gave back more than the invoice left out", () => {
+    // The difference of an edit and ₹100 for a late parcel, sent in one.
+    const both = refund("ref_1", 1599, "2026-10-06")
+    expect(asked([both, third], 299_800, 149_900)).toEqual(["ref_1 10000", "ref_3 10000"])
+  })
+
+  it("takes a paisa between the two for rounding", () => {
+    expect(asked([first], 159_801, 159_800)).toEqual(["ref_1 20000"])
+    expect(asked([first], 159_801, 139_800)).toEqual([])
+    expect(asked([first], 159_799, 139_800)).toEqual([])
+    expect(asked([first], 159_802, 159_800)).toEqual(["ref_1 19998"])
+  })
+})
 
 describe("taxCorrections", () => {
   describe("an order cancelled", () => {
@@ -279,6 +332,49 @@ describe("taxCorrections", () => {
       const trigger = { event: "return_received", return_id: "return_rto" } as const
       expect(taxCorrections(facts({ ...unpaid, answered: ["return_rto"] }), trigger)).toEqual([])
       expect(taxCorrections(facts({ ...unpaid, invoice: null }), trigger)).toEqual([])
+    })
+  })
+
+  // The store's own cases (ADR 0171): the courier can bring an unpaid order back in two boxes, or the
+  // operator receive it in two goes, and Medusa keeps one return.
+  describe("a return received in more than one go", () => {
+    const trigger = { event: "return_received", return_id: "return_rto" } as const
+    const refs = (pieces: number, answered: string[], credited: number | null) =>
+      taxCorrections(
+        facts({
+          captured: false,
+          returns: [{ ...rtoReturn, items: [{ ...rtoReturn.items[0]!, quantity: pieces }] }],
+          answered,
+          pieces_credited: credited === null ? null : { ordli_saree: credited },
+        }),
+        trigger
+      ).map((correction) => correction.kind === "credit_note" && correction.ref)
+
+    it("gets a note for the pieces of each go, once", () => {
+      expect(refs(1, [], 0)).toEqual(["return_rto"])
+      expect(refs(1, ["return_rto"], 1)).toEqual([])
+      expect(refs(2, ["return_rto"], 1)).toEqual(["return_rto:2"])
+      expect(refs(2, ["return_rto", "return_rto:2"], 2)).toEqual([])
+      expect(refs(3, ["return_rto", "return_rto:2"], 2)).toEqual(["return_rto:3"])
+    })
+
+    it("gets one note when both goes were in before the first event was handled", () => {
+      expect(refs(2, [], 0)).toEqual(["return_rto"])
+      expect(refs(2, ["return_rto"], 2)).toEqual([])
+    })
+
+    it("is left alone where a note can't be read", () => {
+      expect(refs(2, ["return_rto"], null)).toEqual([])
+    })
+
+    it("is missing its note from the return's last change on", () => {
+      const order = {
+        ...facts({ captured: false, returns: [rtoReturn], answered: ["return_rto"] }),
+        credited: null,
+      }
+      const second = { ...order, pieces_credited: { ordli_saree: 0 } }
+      expect(correctionsMissing(second)).toEqual([{ since: rtoReturn.received_at }])
+      expect(correctionsMissing({ ...order, pieces_credited: { ordli_saree: 1 } })).toEqual([])
     })
   })
 

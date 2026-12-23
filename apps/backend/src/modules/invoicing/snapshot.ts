@@ -17,14 +17,16 @@ import {
 } from "@artisankatha/shared"
 import { MedusaError } from "@medusajs/framework/utils"
 
+import { layOver } from "./credit-note"
+
 // What an invoice records of its order, fixed when it is issued (ADR 0140): the seller from the
 // business record, the buyer and the delivery address with their state names and GST state codes,
 // the place of supply, and each line's tax-inclusive total in paise, split into its taxable value
 // and its CGST and SGST or IGST, delivery a line of its own at the rate the `gst` provider charged
 // it. Every amount is what the order charged: the rates are the order's own tax lines, never
 // worked out again, and the residual of rounding each line goes on the largest line, so the lines
-// add up to the paise the order's total charged, which are the payment attempt's (ADR 0137). The
-// PDF reads only this.
+// add up to the paise the order's total charged, which are the payment attempt's (ADR 0137), less
+// what was given back before the invoice (ADR 0171). The PDF reads only this.
 
 /** A tax line as the order keeps it: Medusa's code, with its percentage in basis points. */
 export type SourceTaxLine = Readonly<{ code: string; rate_bp: RateBp }>
@@ -55,6 +57,11 @@ export type InvoiceSource = Readonly<{
   payment_method: PaymentProvider
   /** The order's total in rupees: what was charged, before rounding to paise. */
   total: number
+  /**
+   * What refunds took off that total before the invoice, in rupees, while the lines kept their own
+   * (Medusa's credit lines): money given back for goodwill, or for damage found as it was packed.
+   */
+  credited?: number
   items: readonly InvoiceSourceItem[]
   shipping: Readonly<{ total: number; tax_lines: readonly SourceTaxLine[] }> | null
   billing_address: AddressLike | null
@@ -154,12 +161,19 @@ export function invoiceSnapshot(source: InvoiceSource): InvoiceSnapshot {
     : null
   const supply = oneSupply([...taxedItems, ...(shippingTax ? [shippingTax] : [])])
 
-  // Each line rounded to paise once. The residual against the order's paise goes on the largest
-  // line, the first of equals.
-  const totals: Paise[] = [
-    ...taxedItems.map(({ item }) => toPaise(item.total)),
-    ...(shipping ? [toPaise(shipping.total)] : []),
-  ]
+  // Each line rounded to paise once, less its share of what was given back. The residual against the
+  // order's paise goes on the largest line, the first of equals.
+  const totals = lessCredited(
+    taxedItems.map(({ item }) => toPaise(item.total)),
+    shipping ? [toPaise(shipping.total)] : [],
+    toPaise(source.credited ?? 0)
+  )
+  if (source.credited && totals.slice(0, taxedItems.length).every((total) => total === 0)) {
+    throw new MedusaError(
+      MedusaError.Types.NOT_ALLOWED,
+      `Order #${source.display_id} was refunded, and a refunded order is never invoiced`
+    )
+  }
   const charged = toPaise(source.total)
   const residual = charged - totals.reduce((sum, total) => sum + total, 0)
   // Each rounding moves a line by half a paise at most, and the total by as much again: anything
@@ -220,6 +234,24 @@ export function invoiceSnapshot(source: InvoiceSource): InvoiceSnapshot {
       total_paise: charged,
     },
   }
+}
+
+/**
+ * The lines' totals, the pieces' and then the delivery's, less what refunds took off the order before
+ * its invoice (ADR 0171). It comes off the pieces first, in proportion, and then off the delivery, as
+ * the credit note of a refund after the invoice would take it, so the register says the same of both.
+ */
+function lessCredited(
+  pieces: readonly Paise[],
+  delivery: readonly Paise[],
+  credited: Paise
+): Paise[] {
+  const slots = (totals: readonly Paise[], from: number) =>
+    totals.map((open, index) => ({ key: String(from + index), open }))
+  const shares = layOver(credited, [slots(pieces, 0), slots(delivery, pieces.length)])
+  return [...pieces, ...delivery].map((total, index) =>
+    paise(total - (shares.get(String(index)) ?? 0))
+  )
 }
 
 function splitLine(total: Paise, rateBp: RateBp, supply: SupplyType) {

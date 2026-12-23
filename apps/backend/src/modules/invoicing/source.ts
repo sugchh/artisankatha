@@ -32,6 +32,7 @@ const ORDER_FIELDS = [
   "status",
   "is_draft_order",
   "total",
+  "credit_lines.amount",
   "items.id",
   "items.title",
   "items.product_title",
@@ -144,6 +145,7 @@ export async function readInvoiceSource(query: Query, orderId: string): Promise<
     // Query hands an order's amounts as Medusa's BigNumber. The snapshot takes plain numbers and
     // rounds each to paise once.
     total: Number(order.total),
+    credited: creditedOff(order),
     items: items.map((item): InvoiceSourceItem => {
       const { product } = item
       const title = item.product_title ?? item.title
@@ -190,6 +192,20 @@ export async function readInvoiceSource(query: Query, orderId: string): Promise<
     billing_address: order.billing_address ? orderAddress(order.billing_address) : null,
     shipping_address: orderAddress(order.shipping_address),
   }
+}
+
+/** An order's credit lines as Query reads them. */
+type CreditLines = Readonly<{
+  credit_lines?: readonly (Readonly<{ amount?: unknown }> | null)[] | null
+}>
+
+/**
+ * What refunds took off an order's total that nothing was owed for, in rupees. Medusa writes a credit
+ * line for each, and leaves the order's lines at their own amounts.
+ */
+export function creditedOff(order: unknown): number {
+  const { credit_lines } = order as CreditLines
+  return (credit_lines ?? []).reduce((sum, line) => sum + Number(line?.amount ?? 0), 0)
 }
 
 /** A line's tax lines as Medusa keeps them, their percentages in basis points. */

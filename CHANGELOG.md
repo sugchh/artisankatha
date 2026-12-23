@@ -28,6 +28,16 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - A refund that Razorpay takes and fails days later is found, told as `refund_failed` with its order, and sent again by itself. A refund that was under way when the backend stopped is written down when it went, and told when it didn't.
 - Cancel order and Refund no longer meet halfway on one order, and a Cancel order that stopped halfway can be pressed again, or is finished by itself. Until now it answered "already has an existing active order change" for good.
 - Admin offers a refund again when the piece that it was for comes back after it. The store now refuses that second one and names what is really left. To give more all the same, choose a refund reason and press again.
+- Admin takes no Capture payment on a cash order until its parcel is delivered, and no Mark as paid on one that you edited before its parcel. The store records the cash by itself at the delivery. Until now an early press had the courier collect the whole amount a second time, or left Admin offering the shopper a refund of cash that nobody had paid.
+- Create shipment and Resume shipment refuse an order when what the courier would collect and what the store holds don't add up to what the order comes to, and say both amounts: a cash order that already reads as paid, an order paid online that you edited and that still has something owed or to give back, and one that was refunded. Until now such a parcel left as Prepaid with money missing, or was collected again at the door.
+- A cash order that you edit in Admin before its parcel shows its new amount at once, on the order's page and in its emails, and the invoice and the courier ask for the same. Its cash is recorded by itself at the delivery. If the first press of Create shipment had failed, or you had cancelled the parcel for the edit, the old invoice and Shiprocket's order are cancelled, and the next press issues and books new ones.
+- An order paid online whose added piece you marked as paid stays an order paid online. Until now it turned into cash on delivery, and the courier collected all of it.
+- An order paid online of which you gave a part back before its parcel can be shipped. Its invoice says what is left. Until now Create shipment failed at every press.
+- No credit note is issued for a refund that the invoice already left out, as when you edit an order down, refund the difference and then ship it. That took the order's tax back twice.
+- A payment is written down once, whoever presses what in the same second. Until now a Capture payment beside a delivery could record the cash twice, and Admin then offered the shopper the whole amount. `deploy/README.md` says how to find such an order, and `undo-capture` puts it right.
+- An unpaid return that you receive in two goes gets a credit note for each. The second had none.
+- Sentry tells you of a parcel that comes back to the warehouse after the courier had said it was delivered, `delivered_then_returned`, and `deploy/README.md` says what to do.
+- Create shipment never takes over another order that Shiprocket holds under the same number, such as one of the old store's. It names that order, and the next press books this one as AK-…-2.
 
 ## [0.4.0] - 2026-12-22
 

@@ -166,6 +166,18 @@ describe("planTrackingEvent", () => {
     })
   })
 
+  // The store's own case (ADR 0171): the first scan was wrong, or this one is.
+  it("says so when a parcel comes back to origin that a scan had delivered, once", () => {
+    const delivered = fulfilment({ shipped_at: earlier, delivered_at: earlier })
+    expect(planTrackingEvent(shipment(), delivered, event("RTO DELIVERED"))).toMatchObject({
+      ...{ action: null, confirm: "rto_delivered", stage: "rto", undelivered: true },
+    })
+    const known = shipment({ stage: "rto" })
+    expect(planTrackingEvent(known, delivered, event("RTO DELIVERED"))).not.toHaveProperty(
+      "undelivered"
+    )
+  })
+
   it("marks the stage of a shipment cancelled before its fulfilment, and only shows the label beside a live one", () => {
     expect(planTrackingEvent(shipment({ stage: "awb_assigned" }), null, event("CANCELED"))).toEqual(
       { kind: "apply", action: null, confirm: null, stage: "cancelled", record: true }
