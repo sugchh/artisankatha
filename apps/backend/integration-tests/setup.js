@@ -76,7 +76,7 @@ process.env.FILE_STORAGE = "local"
 jest.mock("../src/jobs/reconcile-payment-attempts", () => ({
   __esModule: true,
   default: async () => {},
-  config: { name: "reconcile-payment-attempts", schedule: "*/2 * * * *" },
+  config: { name: "reconcile-payment-attempts", schedule: "40 */2 * * * *" },
 }))
 
 // Nor the follow-up job (ADR 0168), which would send the emails of the orders whose clock a suite
@@ -84,5 +84,5 @@ jest.mock("../src/jobs/reconcile-payment-attempts", () => ({
 jest.mock("../src/jobs/finish-follow-ups", () => ({
   __esModule: true,
   default: async () => {},
-  config: { name: "finish-follow-ups", schedule: "*/5 * * * *" },
+  config: { name: "finish-follow-ups", schedule: "20 3-59/5 * * * *" },
 }))

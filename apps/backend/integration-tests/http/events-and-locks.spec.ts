@@ -260,6 +260,16 @@ medusaIntegrationTestRunner({
         }
       })
 
+      it("runs its jobs every five and every two minutes, and starts neither in the first seconds of a minute, when Razorpay is busiest", async () => {
+        // When each runs next, as Medusa's workflow engine keeps it (src/lib/job-schedules.ts).
+        const next = async (job: string) => {
+          const at = await redisClient().zscore("bull:medusa-workflows-jobs:repeat", job)
+          return Number(at) / 1000
+        }
+        expect((await next("schedule_job-finish-follow-ups")) % 300).toBe(3 * 60 + 20)
+        expect((await next("schedule_job-reconcile-payment-attempts")) % 120).toBe(40)
+      })
+
       it("schedules its jobs again once Redis was emptied under it, each once though two backends see to it", async () => {
         const jobs = [
           "job-finish-follow-ups",
