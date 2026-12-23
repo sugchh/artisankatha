@@ -346,10 +346,9 @@ async function refundUnderLock(
     const waiting = look.standing.unanswered
     const again = waiting.find(same)
     if (again) {
-      await sent(container, found, payment, Number(again.amount), () =>
+      await sent(container, found, payment, Number(again.amount), told, () =>
         askAgain(container, found, payment, again)
       )
-      told.push(...(await untoldIds(container, paymentId)))
       return
     }
     for (const row of waiting) {
@@ -370,16 +369,14 @@ async function refundUnderLock(
 
   const order = (await readOrder(container, orderId)) ?? found
   if (isCancelled(order)) {
-    await refundOfCancelled(container, order, paymentId, amount, press)
+    await refundOfCancelled(container, order, paymentId, amount, press, told)
     return
   }
   await refuseOpenChange(container, orderId)
   await refuseNotOwed(container, order, payment, amount, press)
-  await sent(container, order, payment, amount, async () => {
+  await sent(container, order, payment, amount, told, async () => {
     await refundPaymentWorkflow(container).run({ input: { payment_id: paymentId, ...press } })
   })
-  // Nothing was untold before it went, so what is untold now is this one.
-  told.push(...(await untoldIds(container, paymentId)))
 }
 
 /** The refunds of a payment that went and that no press was answered about. */
@@ -470,27 +467,33 @@ async function refundOfCancelled(
   order: Order,
   paymentId: string,
   amount: number,
-  press: RefundPress
+  press: RefundPress,
+  told: string[]
 ): Promise<void> {
   const payment = payingPayments(order).find(({ id }) => id === paymentId)
   const left = payment ? leftInRupees(payment) : 0
   if (!payment || toPaise(left) !== toPaise(amount) || refundOwed(order.status, [payment]) === 0) {
     throw refusal(WORDS.cancelled(left, unsentByHand(order)))
   }
-  await sent(container, order, payment, amount, () => giveBack(container, order, payment, press))
+  await sent(container, order, payment, amount, told, () =>
+    giveBack(container, order, payment, press)
+  )
 }
 
 /**
  * Sends a refund, and tells the operator what became of it when it throws. It may have gone all the
- * same: with the answer lost, or with the order's books missing it.
+ * same: with the answer lost, or with the order's books missing it. Whenever the answer is that it
+ * went, `told` gets it: nothing was untold before it was sent, so what is untold now is this one.
  */
 async function sent(
   container: MedusaContainer,
   order: Order,
   payment: RefundPayment,
   amount: number,
+  told: string[],
   send: () => Promise<unknown>
 ): Promise<void> {
+  const itWent = async () => void told.push(...(await untoldIds(container, payment.id)))
   const changeOf = ({ updated_at }: RefundRow) => new Date(updated_at).getTime()
   const before = new Map(
     (await rowsOf(container, payment.id)).map((row) => [row.id, changeOf(row)])
@@ -502,6 +505,7 @@ async function sent(
       (one) => before.get(one.id) !== changeOf(one)
     )
     if (row?.status === RefundStatus.SUCCEEDED) {
+      await itWent()
       await record(container, order, payment, row).catch(() => {
         throw refusal(WORDS.notWritten(amount))
       })
@@ -515,6 +519,7 @@ async function sent(
     }
     throw saidOf(error, amount)
   }
+  await itWent()
 }
 
 /**
