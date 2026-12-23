@@ -211,8 +211,9 @@ Each email is one kind of failure, from the project `backend` or `storefront`. O
 | `delivered_then_returned`           | The courier said it had delivered the parcel (`awb`), and has now brought it back to the warehouse. Look in Shiprocket which is true. If the parcel is back, go through "A parcel that came back after it was delivered" below: Admin offers the shopper money that nobody paid.                                                                                                                                                                                                                                                                            |
 | `tax_correction_failed`             | A credit note is missing, or a cancelled order's invoice still stands. Put right what the error says. The store then issues it by itself, within the hour, until 3 days after the refund, the return or the cancellation. To do it now, or later, read the order's number at `/app/orders/<order_id>` in Admin and run `tax-corrections.js -- --order <number>` the same way as `refund-attempt.js`. "More than its invoice has left" never clears by itself: ask the accountant.                                                                           |
 | `email_not_sent`                    | Nobody got that email. `template` says which it is, and `order`, when there is one, opens in Admin at `/app/orders/<order>`. SES's dashboard says why. An order's or refund's is tried again every hour for 3 days, as below. Write to the shopper yourself if it can't wait. A code (`email-code`) or a password link (`password-reset`) has one try. Many with `email-code` mean nobody can register.                                                                                                                                                     |
-| `half_made_order`                   | The backend died while it made an order. If it was paid online, Razorpay's event may still add the payment, and the store then records it. Nothing else repairs it by itself, and until then its shopper's Your orders page doesn't open. The reports stop after 3 days, repaired or not. `kind` says which of two it is: go through "A half-made order" below with an agent.                                                                                                                                                                               |
+| `half_made_order`                   | An order isn't whole. The backend died while it made it, or a piece of it isn't reserved. The store finishes what it can by itself (ADR 0172), and this is what it can't. The reports stop after 3 days, repaired or not. `kind` says which of three it is: go through "A half-made order" below with an agent.                                                                                                                                                                                                                                             |
 | `follow_ups_failed`                 | The job that does what orders are still owed stopped before its first, or couldn't note that one failed or was reported. It runs again five minutes later, so once is nothing to act on. If it keeps coming, nothing sends an email that a crash lost: read its error, and the log at that minute.                                                                                                                                                                                                                                                          |
+| `redis_emptied`                     | Redis lost all it kept while the backend ran, and with it the schedules of the store's two jobs. The backend has scheduled them again by itself, and within about 15 minutes they do what the lost events left. Find out why Redis was emptied. If you had just refunded or cancelled an order that you made in Admin, or received its return, run `tax-corrections.js` for it, as below.                                                                                                                                                                   |
 | none, with a `route` or a page      | A fault in the store. Read its stack, and the log at that minute. With neither, the backend survived a crash: read the stack, and restart it (`docker compose restart backend`), since only a process's first is reported.                                                                                                                                                                                                                                                                                                                                  |
 | any other, from `storefront`        | A page told a shopper less than it should. Many at once mean the backend was away.                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
@@ -246,9 +247,9 @@ You can also make a refund in Razorpay's dashboard. On a cancelled order that st
 
 ### A half-made order
 
-The backend died in the moment between saving an order and recording its payment (`half_made_order`, ADR 0164). Go through it with an agent. The database's statements run as `deploy`, in the store's folder, and each answers `UPDATE 1`. Any other answer means that the order isn't what this page says: stop there.
+The backend died in the moment between saving an order and recording its payment, or a piece of an order isn't reserved (`half_made_order`, ADRs 0164 and 0172). Go through it with an agent. Go by the order's newest report: the store finishes some by itself within a few minutes, and the next report may then name another `kind`. The database's statements run as `deploy`, in the store's folder, and each answers `UPDATE 1`. Any other answer means that the order isn't what this page says: stop there.
 
-**`kind` is `no_payment`**: the order is real, and nothing on it says how it was paid. If it was paid online, Razorpay holds the money. Admin may list an earlier payment of the same bag under Payments, Captured or Refunded. It isn't this order's, and the store gives it back by itself. Create shipment refuses the order until it has a payment of its own. Don't press Mark as paid, which writes the payment down as cash, so that a refund would send nobody anything. Don't cancel it yet either: with no payment on it, no money would go back.
+**`kind` is `no_payment`**: the order is real, and nothing on it says how it was paid. Until something does, its shopper's Your orders page doesn't open. If it was paid online, Razorpay holds the money, and its event may still add the payment, which the store then records. Admin may list an earlier payment of the same bag under Payments, Captured or Refunded. It isn't this order's, and the store gives it back by itself. Create shipment refuses the order until it has a payment of its own. Don't press Mark as paid, which writes the payment down as cash, so that a refund would send nobody anything. Don't cancel it yet either: with no payment on it, no money would go back.
 
 1. Have Admin offer to look for the payment. This moves no money:
 
@@ -263,7 +264,17 @@ The backend died in the moment between saving an order and recording its payment
 
 2. Open `/app/orders/<order_id>` and press **Check status** under Payments. The store asks Razorpay and writes down what it finds: an order paid online then reads Captured, and a cash order Authorized. If it shows an error, stop, and look for the order's payment in Razorpay's dashboard.
 
-3. The confirmation and your alert go within five minutes, if the order is under 3 days old. To cancel the order after all, do it now as you would any other: its refund goes out.
+3. Look at each piece under Summary. If one reads **Not allocated**, the shop can sell it to somebody else: go through `no_reservation` below before anything else.
+
+4. The confirmation and your alert go within five minutes, if every piece reads Allocated and the order is under 3 days old. To cancel the order after all, do it now as you would any other: its refund goes out.
+
+**`kind` is `no_reservation`**: the order is real and has its payment, and nothing keeps a piece of it. The backend died before it reserved the piece, and somebody bought the last one before the store could reserve it again. Or its reservation was deleted in Admin. Create shipment refuses the order until the piece is reserved, and its confirmation and your alert wait. Its shopper sees the order in Your orders all the same.
+
+1. Open `/app/orders/<order_id>`. Under Summary, the piece reads **Not allocated**. If every piece reads Allocated, there is nothing left to do.
+
+2. Look for the piece, or for another like it. If you have one that Inventory doesn't count as available, raise its stock there first. Then press **Allocate items** under Summary, choose the warehouse, and press Allocate items. The confirmation and your alert go within five minutes, if the order is under 3 days old. Create shipment then takes the order.
+
+3. If there is none, cancel the order in Admin, as you would any other. What was paid goes back, and the cancelled email is the only one the shopper gets about it: write to them yourself and say why. To send the order's other pieces instead, take this one out with Edit order, and refund its price.
 
 **`kind` is `leftover_copy`**: this order is a copy that nothing paid for, and it holds its pieces. `attempt_order` names the order that stands. `none` means that nothing was ordered: the shopper read that their cash order wasn't placed, or their payment goes back to them.
 
@@ -292,6 +303,16 @@ The backend died in the moment between saving an order and recording its payment
    An order that isn't cancelled, that has a payment, or that its payment attempt names (a `no_payment` one) answers `UPDATE 0` and stays.
 
    Left for over 2 hours, the copy's cancelled email comes to you as `email_not_sent`. There is nothing to send.
+
+5. Take the payment's link off the copy too. Without it, a payment that still waits for its order (`settle_failed` with "Cannot create multiple links") makes it within the hour. This one answers `UPDATE 1`, or `UPDATE 0` when the copy had no link:
+
+   ```sh
+   docker compose exec -T postgres psql -U artisankatha -X <<'SQL'
+   update order_payment_collection set deleted_at = now()
+   where deleted_at is null and order_id =
+     (select id from "order" where id = '<order_id>' and deleted_at is not null);
+   SQL
+   ```
 
 ### An order whose GST is wrong
 

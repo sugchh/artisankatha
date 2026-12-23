@@ -24,6 +24,7 @@ import {
   parcelRefusal,
   type ParcelMoney,
 } from "../../../lib/parcel-money"
+import { readUnreserved } from "../../../lib/unreserved"
 import { INVOICING_MODULE } from "../../../modules/invoicing"
 import { readOrderCreditNotes, readOrderInvoices } from "../../../modules/invoicing/document"
 import type InvoicingModuleService from "../../../modules/invoicing/service"
@@ -102,8 +103,9 @@ const ORDER_FIELDS = [
 // order, which the invoice step would refuse only after the phone confirmation had been kept; an
 // order the courier returned to origin (ADR 0143), which the widget offers nothing for but a
 // request straight to the route could ship again; one that no payment paid for, such as a half-made
-// order, since nothing says what the courier has to collect (ADR 0168); and one of which the courier's
-// cash and the store's money don't add up to what it comes to (ADR 0171).
+// order, since nothing says what the courier has to collect (ADR 0168); one of which the courier's
+// cash and the store's money don't add up to what it comes to (ADR 0171); and one with a piece that
+// isn't reserved, which the shop may have sold to somebody else (ADR 0172).
 //
 // An order edited in Admin since its first press, or since its parcel was cancelled, has outgrown its
 // invoice, and the Shiprocket order made from it. Both are cancelled for new ones, so the courier
@@ -195,6 +197,17 @@ export const readShipmentPlanStep = createStep(
     if (!shipped) {
       const refusal = parcelRefusal({ ...money, collects_paise: collectedPaise(method, total) })
       if (refusal) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, refusal)
+
+      // Medusa's fulfilment refuses a piece that isn't reserved, after the invoice and the courier.
+      const unreserved = (await readUnreserved(container, [order_id])).get(order_id)
+      if (unreserved) {
+        const pieces = unreserved.map(({ title }) => title).join(", ")
+        throw new MedusaError(
+          MedusaError.Types.NOT_ALLOWED,
+          `Order #${displayId} is not shipped until every piece is reserved. Not reserved: ${pieces}. Press Allocate items under Summary first`
+        )
+      }
+
       const invoicing = container.resolve<InvoicingModuleService>(INVOICING_MODULE)
       const [invoice] = await readOrderInvoices(invoicing, [order_id])
       const notes = await readOrderCreditNotes(invoicing, [order_id])

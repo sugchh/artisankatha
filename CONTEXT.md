@@ -279,11 +279,11 @@ The store's own job, every two minutes, that finishes what the shopper's browser
 _Avoid_: Cron, payment sync, payment scan
 
 **Follow-up job**:
-The store's own job, every five minutes, that does the follow-ups an order is still owed, for 3 days after each thing that happened to it. It reports a half-made order and repairs none (ADR 0164). It also looks after an order's refunds, for 30 days: it gives back what a cancelled order kept, and sends again what Razorpay failed (ADR 0170). The reconciler is another job: it finishes payments, and this one what comes after them.
+The store's own job, every five minutes, that does the follow-ups an order is still owed, for 3 days after each thing that happened to it. It reports a half-made order and repairs none (ADR 0164). It also looks after an order's refunds, for 30 days: it gives back what a cancelled order kept, and sends again what Razorpay failed (ADR 0170). The reconciler is another job: it finishes payments, an order that a dead backend was making among them, and this one what comes after them.
 _Avoid_: Cron, email retry, sweeper
 
 **Half-made order**:
-An order the backend was making when it died: one with no payment of its own recorded, or a leftover copy that its payment attempt doesn't name. The operator repairs it by hand (ADR 0164).
+An order that stands without all that an order has: one with no payment of its own recorded, one with a piece left to send that isn't reserved, or a leftover copy that its payment attempt doesn't name. Nearly always the backend died as it made it. Settle gives it what it can (ADR 0172), and the operator repairs the rest by hand (ADR 0164).
 _Avoid_: Failed order, orphan order, unpaid order (nobody has paid that one yet)
 
 **Payment-confirming page**:

@@ -38,6 +38,9 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - An unpaid return that you receive in two goes gets a credit note for each. The second had none.
 - Sentry tells you of a parcel that comes back to the warehouse after the courier had said it was delivered, `delivered_then_returned`, and `deploy/README.md` says what to do.
 - Create shipment never takes over another order that Shiprocket holds under the same number, such as one of the old store's. It names that order, and the next press books this one as AK-…-2.
+- An order that the store was making when it crashed has its pieces reserved within about three minutes of the restart. Until now a crash in the wrong moment left an order that nothing kept a piece for: the shop sold the piece again, and Create shipment stopped only after it had issued the invoice and booked the courier. An order that the crash cut off from its bag or from its payment is joined to them again too, where a shopper who had paid could be left with no order and the store with their money.
+- An order with a piece that isn't reserved, since somebody bought the last one meanwhile, or its reservation was deleted in Admin, is now reported as `half_made_order` with the kind `no_reservation`. Its confirmation waits until the piece is reserved, and Create shipment refuses it before the invoice and the courier, and names the piece. `deploy/README.md` says what to do.
+- The store's two jobs, which finish late payments and send what a crash lost, go on when Redis is emptied while the backend runs, within half a minute. Until now both stopped, with nothing to say so, until the next restart. `redis_emptied` tells you that it happened.
 
 ## [0.4.0] - 2026-12-22
 

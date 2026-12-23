@@ -33,6 +33,7 @@ import { finishEveryRefund } from "./refund-job"
 import { reportFailure } from "./report"
 import { readEmailRows } from "./send-email"
 import { correctEveryTaxDocument, readOrderTaxes } from "./tax-corrections"
+import { readUnreserved } from "./unreserved"
 
 // The follow-up job (ADR 0164, ADR 0168): every five minutes it does what the orders of the last 3
 // days are still owed, whether their event was lost or its tries ran out: an email, a credit note or
@@ -183,8 +184,9 @@ function tried(key: string, job: Promise<unknown>): Promise<FollowUpTry> {
  * Reads what happened in the last 3 days and asks the rule what of it is owed. The reads are the
  * same few however many orders there are, and none of them answers an order that nothing happened
  * to since: the days' refunds, returns, and parcels that left or arrived; the orders of all three
- * with those placed or cancelled; their attempts with those whose refund Razorpay took; the tax
- * documents of the ones refunded, returned or cancelled; and the emails' rows.
+ * with those placed or cancelled; which of the days' orders have a piece that isn't reserved; their
+ * attempts with those whose refund Razorpay took; the tax documents of the ones refunded, returned
+ * or cancelled; and the emails' rows.
  */
 async function readOwed(container: MedusaContainer, at: Date) {
   if (config.phase !== "run") throw new Error("no follow-ups in the build phase")
@@ -248,7 +250,14 @@ async function readOwed(container: MedusaContainer, at: Date) {
     },
   })
   // Typed by hand, so the code reads the same with or without Medusa's generated types.
-  const orders = data as unknown as FollowUpOrder[]
+  const found = data as unknown as FollowUpOrder[]
+  // An older order's reports and confirmation are over, so nothing asks what of it is reserved.
+  const placed = found.filter(({ created_at }) => new Date(created_at) >= recent.$gte)
+  const unreserved = await readUnreserved(
+    container,
+    placed.map(({ id }) => id)
+  )
+  const orders = found.map((order) => ({ ...order, unreserved: unreserved.has(order.id) }))
 
   const cancelled = orders.filter(
     ({ canceled_at }) => canceled_at && new Date(canceled_at) >= recent.$gte

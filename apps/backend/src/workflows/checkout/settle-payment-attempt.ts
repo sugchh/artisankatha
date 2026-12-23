@@ -24,6 +24,7 @@ import { refundPaymentAttemptWorkflow } from "./refund-payment-attempt"
 import { readAttemptStep, writeAttemptStep } from "./steps/attempt-rows"
 import { completeCartForAttemptStep } from "./steps/complete-cart-for-attempt"
 import { decideSettleStep } from "./steps/decide-settle"
+import { finishMakingOrderStep } from "./steps/finish-making-order"
 import { reacquireHoldStep } from "./steps/reacquire-hold"
 import { takeOrderPaymentStep } from "./steps/take-order-payment"
 
@@ -75,6 +76,9 @@ export const settlePaymentAttemptWorkflow = createWorkflow(
     }).config({
       name: "acquire-cart-lock",
     })
+
+    // An order that a dead backend left half made is finished before settle looks for it (ADR 0172).
+    finishMakingOrderStep({ attempt_id: input.attempt_id })
 
     const plan = decideSettleStep(input)
 
