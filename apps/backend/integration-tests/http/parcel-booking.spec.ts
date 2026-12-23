@@ -717,7 +717,12 @@ medusaIntegrationTestRunner({
             const [email] = await sentWith(await emailOf(orderId), "order-shipped")
             expect(email!.text).toContain(tracking_url)
           }
-          // Another courier's number: the page opens, with no link to follow.
+          // Another courier's number, which Admin's form sends before the parcel's own label.
+          const typed = await shippedByHand({ ...none, tracking_number: "DTDC 5512" }, true)
+          const tracking_url = `https://shiprocket.co/tracking/${typed.awb}`
+          expect(typed.parcel).toMatchObject({ awb: typed.awb, tracking_url })
+          expect(await sentWith(await emailOf(typed.orderId), "order-shipped")).toHaveLength(1)
+          // And alone, as another client can send it: the page opens, with no link to follow.
           const other = await shippedByHand({ ...none, tracking_number: "DTDC 5512" })
           expect(other.parcel).toBeNull()
           expect(reports()).toEqual([])

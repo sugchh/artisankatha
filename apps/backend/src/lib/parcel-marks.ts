@@ -62,14 +62,15 @@ const isLink = (url: string) => z.url({ protocol: /^https?$/ }).safeParse(url).s
  * the ones there, and the form sends "#" for a link that nobody typed, or no label at all. The shopper's
  * page and email would then lose the parcel's tracking page, or refuse the order for a link that is
  * none. So the parcel keeps its own label, unless the form has a number of another parcel; and a link
- * that is no web address is left empty, which reads as none.
+ * that is no web address is left empty, which reads as none. The page and the email read the first label
+ * alone, and the form sends a typed number before the parcel's own: so one with a page comes first.
  */
 export function labelsShipped(
   sent: readonly ParcelLabel[],
   own: readonly ParcelLabel[]
 ): ParcelLabel[] {
   if (sent.length === 0) return [...own]
-  return sent.map((label) => {
+  const kept = sent.map((label) => {
     const same = own.find(({ tracking_number }) => tracking_number === label.tracking_number.trim())
     if (same && !isPage(label.tracking_url)) return same
     return {
@@ -78,6 +79,10 @@ export function labelsShipped(
       label_url: isLink(label.label_url) ? label.label_url : "",
     }
   })
+  return [
+    ...kept.filter(({ tracking_url }) => tracking_url),
+    ...kept.filter(({ tracking_url }) => !tracking_url),
+  ]
 }
 
 /** The labels of a fulfilment as they stand. */
