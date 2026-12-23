@@ -54,7 +54,7 @@ export type HoldSource = Readonly<{
 /** The statuses in which an attempt's hold counts. */
 export const HOLDING_STATUSES: readonly PaymentAttemptStatus[] = ["active", "settling"]
 
-export function isLiveHold(attempt: HoldSource, now: Date): boolean {
+export function isLiveHold(attempt: Pick<HoldSource, "status" | "expires_at">, now: Date): boolean {
   return (
     HOLDING_STATUSES.includes(attempt.status) &&
     new Date(attempt.expires_at).getTime() > now.getTime()
@@ -79,22 +79,48 @@ export type AllowanceSource = Readonly<{
   expires_at: Date | string
 }>
 
-/** The whole seconds until the hold allowance has a hold free again: nought when it has one now. */
-export function holdAllowanceWait(attempts: readonly AllowanceSource[], now: Date): number {
-  const windowMs = HOLD_ALLOWANCE.minutes * MINUTE_MS
-  const starts = attempts
+/** When an attempt's hold started: its deadline less the hold's minutes. */
+export function holdStart({ expires_at }: Pick<AllowanceSource, "expires_at">): number {
+  return new Date(expires_at).getTime() - PAYMENT_HOLD_MINUTES * MINUTE_MS
+}
+
+/** When each hold started that nobody paid for: it holds, lapsed or was replaced. */
+export function unpaidHoldStarts(attempts: readonly AllowanceSource[]): number[] {
+  return attempts
     .filter(
       (attempt) =>
         !attempt.late &&
         (attempt.status === "active" ||
           (attempt.status === "expired" && attempt.end_reason !== "abandoned"))
     )
-    .map((attempt) => new Date(attempt.expires_at).getTime() - PAYMENT_HOLD_MINUTES * MINUTE_MS)
-    .filter((start) => start > now.getTime() - windowMs)
-    .sort((a, b) => b - a)
-  // The allowance frees a hold once the third newest start is an hour old.
-  const third = starts[HOLD_ALLOWANCE.holds - 1]
-  return third === undefined ? 0 : Math.ceil((third + windowMs - now.getTime()) / 1000)
+    .map(holdStart)
+}
+
+/**
+ * When an allowance of so many in so many minutes has room again, or null while it has some: once the
+ * one that fills it is that old, the third newest of three.
+ */
+export function roomAgain(
+  times: readonly number[],
+  allowance: Readonly<{ count: number; minutes: number }>,
+  now: Date
+): Date | null {
+  const windowMs = allowance.minutes * MINUTE_MS
+  const filling = times.filter((time) => time > now.getTime() - windowMs).sort((a, b) => b - a)[
+    allowance.count - 1
+  ]
+  return filling === undefined ? null : new Date(filling + windowMs)
+}
+
+/** The whole seconds from now until an instant ahead. */
+export const secondsUntil = (instant: Date, now: Date) =>
+  Math.ceil((instant.getTime() - now.getTime()) / 1000)
+
+/** The whole seconds until the hold allowance has a hold free again: nought when it has one now. */
+export function holdAllowanceWait(attempts: readonly AllowanceSource[], now: Date): number {
+  const { holds: count, minutes } = HOLD_ALLOWANCE
+  const free = roomAgain(unpaidHoldStarts(attempts), { count, minutes }, now)
+  return free ? secondsUntil(free, now) : 0
 }
 
 /** Reads every attempt whose hold started within the allowance's hour: the live holds and the ones the allowance counts. */

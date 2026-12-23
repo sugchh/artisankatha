@@ -13,11 +13,6 @@ import type CheckoutModuleService from "../../../modules/checkout/service"
 
 export type AssertHoldAllowanceInput = Readonly<{ cart_id: string; customer_id: string }>
 
-/** The lock the start takes on an account around its allowance and its hold, so two carts of one account wait in turn. */
-export function allowanceLockKey(customerId: string): string {
-  return `hold-allowance:${customerId}`
-}
-
 // The hold allowance (ADR 0137), counted by the account that holds the bag, which signing in
 // proves: never by the cart's email or the phone typed on its address, which a shopper sets to
 // anyone's. One live hold for each account across its carts, and at most three unpaid holds an

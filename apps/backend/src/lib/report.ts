@@ -31,6 +31,7 @@ type FailureLabel =
   | "email_not_sent"
   | "follow_ups_failed"
   | "half_made_order"
+  | "limit_reached"
   | "redis_emptied"
 
 /** The ids of the records a failure is about, by name. A missing one reads `none`. */

@@ -1,6 +1,9 @@
 import { BUSINESS } from "./business"
 import { formatINR } from "./money"
+import { ONLINE_CLOSED, ONLINE_PIECES_RULE } from "./pay-limits"
 import { PAYMENT_HOLD_MINUTES } from "./payment-attempt"
+
+const ONLINE_OPENS_IN_A_DAY = "You can pay online again once the first of those is a day old."
 
 // The refusals the backend answers with a code, and the sentence a shopper reads for each (ADR
 // 0075). The backend's error handler answers a coded refusal with this table's status and words.
@@ -81,6 +84,12 @@ export const ERROR_CODES = {
     message:
       "We can't check cash on delivery for this PIN code just now. Pay online, or try again in a few minutes.",
   },
+  // The account, or the mobile number the parcel goes to, has as many cash orders on their way as it can
+  // have at one time (ADR 0174). The words don't say which of the two.
+  cash_orders_open: {
+    status: 422,
+    message: `Up to ${BUSINESS.pay_limits.open_cash_orders} cash on delivery orders can be on their way to one account or mobile number. Please pay online for this one, or choose cash again once one has arrived.`,
+  },
   // The phone the operator confirms a cash order on is an Indian mobile number.
   phone_invalid: {
     status: 422,
@@ -117,6 +126,19 @@ export const ERROR_CODES = {
   temporarily_reserved: {
     status: 400,
     message: `Someone is paying for the last one right now. If their payment doesn't go through, it's back within ${PAYMENT_HOLD_MINUTES} minutes.`,
+  },
+  // More pieces than an order paid online can have (ADR 0174). The bag and the checkout say it first, so
+  // a shopper meets it at the press only when the bag grew meanwhile.
+  too_many_pieces: {
+    status: 422,
+    message: `${ONLINE_PIECES_RULE} Take some out of your bag, and order them once this one is placed.`,
+  },
+  // Paying online is closed to the account until a day after the first of these (ADR 0174). The checkout
+  // says from when it opens again (onlineClosedSentence).
+  unpaid_limit: { status: 429, message: `${ONLINE_CLOSED.unpaid_limit} ${ONLINE_OPENS_IN_A_DAY}` },
+  payments_back_limit: {
+    status: 429,
+    message: `${ONLINE_CLOSED.payments_back_limit} ${ONLINE_OPENS_IN_A_DAY}`,
   },
   // Razorpay couldn't make the payment's order, or this backend has no Razorpay keys (ADR 0137).
   // The words don't name the service, and paying by cash stays open.

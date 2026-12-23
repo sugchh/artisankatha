@@ -33,6 +33,9 @@ export type StartContext =
       kind: "new"
       /** The account that holds the bag. */
       customer_id: string
+      /** The pieces in the bag, and the mobile number of its delivery address (ADR 0174). */
+      pieces: number
+      phone: string
       payment_collection_id: string | null
       /**
        * The cart's other active attempts, which a new start ends: `lapsed` when only the deadline
@@ -78,7 +81,7 @@ export const readStartContextStep = createStep(
     if (cart.lines.length === 0) {
       throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "This bag is empty.")
     }
-    requireDeliveryAddress(cart.address)
+    const { phone } = requireDeliveryAddress(cart.address)
     if (!cart.has_shipping_method) {
       throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "This bag needs Standard delivery.")
     }
@@ -99,6 +102,8 @@ export const readStartContextStep = createStep(
     return new StepResponse<StartContext>({
       kind: "new",
       customer_id,
+      pieces: cart.lines.reduce((sum, { quantity }) => sum + quantity, 0),
+      phone,
       payment_collection_id: cart.payment_collection_id,
       supersede: active.map((attempt) => ({
         id: attempt.id,

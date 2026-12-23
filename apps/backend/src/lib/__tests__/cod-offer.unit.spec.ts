@@ -108,4 +108,19 @@ describe("codEligibility", () => {
       reason: "serviceability_unavailable",
     })
   })
+
+  // The store's own (ADR 0174).
+  it("says that enough cash orders are on their way, after the bag's own rules and before the courier's", () => {
+    const full = { ...eligible, cash_full: true }
+    const away: ServiceabilityAnswer = {
+      ...{ outcome: "unavailable", cod_available: false, promise: null },
+    }
+    expect(codOffer(full)).toEqual({ eligible: false, reason: "cash_orders_open" })
+    expect(codOffer({ ...full, serviceability: away })).toMatchObject({
+      reason: "cash_orders_open",
+    })
+    expect(codOffer({ ...full, pieces: [{ cod_eligible: false }] })).toMatchObject({
+      reason: "piece_not_eligible",
+    })
+  })
 })

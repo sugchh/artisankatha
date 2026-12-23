@@ -15,14 +15,16 @@ export type CodBag = Readonly<{
 }>
 
 /**
- * Why an order can't be paid in cash, in the order the rules run: the bag's own three, then the
- * courier's two for the PIN code, then the phone's. Each reason is a refusal code, with its
+ * Why an order can't be paid in cash, in the order the rules run: the bag's own three, then the cash
+ * orders that are still on their way (ADR 0174), then the courier's two for the PIN code, then the
+ * phone's. Each reason is a refusal code, with its
  * sentence.
  */
 export const COD_REFUSAL_REASONS = [
   "cod_disabled",
   "piece_not_eligible",
   "order_over_limit",
+  "cash_orders_open",
   "cod_unavailable_at_pincode",
   "serviceability_unavailable",
   "phone_invalid",

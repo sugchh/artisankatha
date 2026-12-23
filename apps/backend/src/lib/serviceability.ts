@@ -22,7 +22,7 @@ import {
   type ShiprocketLookups,
 } from "../modules/shiprocket/client"
 import { readBag } from "./bag"
-import { codOffer, type ServiceabilityAnswer } from "./cod-offer"
+import { codOffer, type CodOfferInput, type ServiceabilityAnswer } from "./cod-offer"
 import { Refusal } from "./errors"
 import { storeSwitchesOf } from "./store-switches"
 import { findWarehouse, type Query } from "./warehouse"
@@ -65,7 +65,7 @@ export type PincodeLookupInput = DeliveryInput &
      * form's to check and the placement's, since the lookup runs before it is saved. Without a
      * bag, cash on delivery is the courier's word and the business record's alone.
      */
-    cod?: CodBag
+    cod?: Pick<CodOfferInput, keyof CodBag | "cash_full">
   }>
 
 // Every bag is asked about at the lightest courier slab: the parcel's own weight reaches Shiprocket

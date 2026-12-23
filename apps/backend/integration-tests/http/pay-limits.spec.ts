@@ -1,0 +1,499 @@
+import { randomInt } from "node:crypto"
+
+import {
+  CLIENT_IP_HEADER,
+  OnlinePaymentResponse,
+  TURNSTILE_TOKEN_HEADER,
+  customerMessage,
+  toPaise,
+  type PaymentProvider,
+} from "@artisankatha/shared"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+
+import { overrideClock } from "../../src/lib/clock"
+import { reconcilePaymentAttempts } from "../../src/lib/reconcile-attempts"
+import { CHECKOUT_MODULE } from "../../src/modules/checkout"
+import type CheckoutModuleService from "../../src/modules/checkout/service"
+import { LOGISTICS_MODULE } from "../../src/modules/logistics"
+import type LogisticsModuleService from "../../src/modules/logistics/service"
+import { setupStore } from "../../src/scripts/setup-store"
+import { checkoutAddress } from "../helpers/address"
+import { signInOperator } from "../helpers/admin"
+import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
+import { eventsHaveRun } from "../helpers/events"
+import { standInRazorpay } from "../helpers/razorpay"
+import { shipOrder } from "../helpers/orders"
+import { recordSentry } from "../helpers/sentry"
+import { courierScan, standInShiprocket } from "../helpers/shiprocket"
+import { accountHolder, clientIp } from "../helpers/shopper"
+import { PASSING_TOKEN } from "../helpers/turnstile"
+
+jest.setTimeout(300_000)
+
+// The three limits on what one account can hold, order in cash and have sent back (ADR 0174), on the
+// booted backend with its real routes: each is refused at the press that passes it, before anything is
+// held or asked of Razorpay, with the other way to pay still open; the checkout can read that paying
+// online is closed, and until when; and the operator hears of an account at its limit once a day.
+
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+
+const razorpay = standInRazorpay()
+standInShiprocket()
+
+type Headers = Record<string, string>
+type Answer = Readonly<{ status: number; headers: Record<string, unknown>; data: any }>
+type Line = Readonly<{ piece: CreatedPiece; quantity?: number }>
+type BagOptions = Readonly<{ lines?: readonly Line[]; phone?: string }>
+
+/** An Indian mobile number of nobody else's in these cases. */
+const newPhone = () => `+919${randomInt(100_000_000, 999_999_999)}`
+
+medusaIntegrationTestRunner({
+  moduleName: "pay-limits",
+  testSuite: ({ api, getContainer }) => {
+    describe("the limits on one account", () => {
+      let container: MedusaContainer
+      let checkout: CheckoutModuleService
+      let storefront: Headers
+      let admin: Headers
+      let regionId: string
+      let piece: CreatedPiece
+      let other: CreatedPiece
+      let sentry: ReturnType<typeof recordSentry>
+      let errors: jest.SpyInstance
+      let restoreClock: () => void = () => {}
+      let offset = 0
+
+      const advance = (ms: number) => {
+        offset += ms
+      }
+      const query = () => container.resolve(ContainerRegistrationKeys.QUERY)
+      const newAccount = async (): Promise<Headers> => ({
+        ...storefront,
+        ...(await accountHolder(api, storefront)),
+      })
+      const customerOf = async (headers: Headers): Promise<string> =>
+        (await api.get("/store/customers/me", { headers })).data.customer.id
+
+      /** A bag ready to pay for, one ₹299 piece unless a case says more: its id. */
+      async function bag(headers: Headers, { lines = [{ piece }], phone }: BagOptions = {}) {
+        const items = lines.map((line) => ({
+          variant_id: line.piece.variant_id,
+          quantity: line.quantity ?? 1,
+        }))
+        const opened = await api.post("/store/carts", { region_id: regionId, items }, { headers })
+        const cart: string = opened.data.cart.id
+        const shipping_address = checkoutAddress({ phone: phone ?? newPhone() })
+        await api.post(`/store/carts/${cart}`, { shipping_address }, { headers })
+        const listed = await api.get(`/store/shipping-options?cart_id=${cart}`, { headers })
+        const method = { option_id: listed.data.shipping_options[0].id }
+        await api.post(`/store/carts/${cart}/shipping-methods`, method, { headers })
+        return cart
+      }
+
+      /** Pay, or Place order, pressed for a bag as it stands: the answer, whatever it is. */
+      async function press(
+        cart: string,
+        headers: Headers,
+        provider: PaymentProvider = "razorpay"
+      ): Promise<Answer> {
+        const { data } = await api.get(`/store/carts/${cart}?fields=total`, { headers })
+        const body = { provider, total_paise: toPaise(Number(data.cart.total)) }
+        const from = { [CLIENT_IP_HEADER]: clientIp(), [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN }
+        return api.post(`/store/carts/${cart}/payment-attempts`, body, {
+          headers: { ...headers, ...from },
+          validateStatus: () => true,
+        })
+      }
+      const pressed = async (cart: string, headers: Headers, provider?: PaymentProvider) => {
+        const { status, data } = await press(cart, headers, provider)
+        if (status !== 200) throw new Error(`The press answered ${status}: ${data?.message}`)
+        return data
+      }
+      const confirmed = async (attemptId: string, headers: Headers) =>
+        (await api.post(`/store/payment-attempts/${attemptId}/confirm`, {}, { headers })).data
+
+      /** A cash order of the account: its id. */
+      const cashOrder = async (headers: Headers, phone?: string): Promise<string> =>
+        (await pressed(await bag(headers, { phone }), headers, "cod")).order.id
+
+      /** So many holds that nobody pays, one after the other, 21 minutes apart. */
+      async function leaveUnpaid(count: number, headers: Headers): Promise<void> {
+        for (let at = 0; at < count; at += 1) {
+          await pressed(await bag(headers), headers)
+          advance(21 * MINUTE)
+        }
+      }
+
+      /** A payment that goes back because its bag got one more piece while the shopper paid. */
+      async function paidForAChangedBag(headers: Headers): Promise<void> {
+        const cart = await bag(headers)
+        const { attempt_id, razorpay: handoff } = await pressed(cart, headers)
+        const line = { variant_id: other.variant_id, quantity: 1 }
+        await api.post(`/store/carts/${cart}/line-items`, line, { headers })
+        razorpay.pay({ order_id: handoff.order_id })
+        const answer = await confirmed(attempt_id, headers)
+        expect(answer).toMatchObject({ status: "refund_pending", refund_reason: "bag_changed" })
+      }
+
+      /** What the checkout reads of paying online for the account. */
+      const onlinePaymentOf = async (headers: Headers) =>
+        OnlinePaymentResponse.parse(
+          (await api.get("/store/customers/me/online-payment", { headers })).data
+        ).closed
+
+      const cashAtCheckout = async (cart: string, headers: Headers) => {
+        const path = `/store/pincodes/700029?mode=prepaid&cart_id=${cart}`
+        const { data } = await api.get(path, {
+          headers: { ...headers, [CLIENT_IP_HEADER]: clientIp() },
+        })
+        return { cod_available: data.cod_available, cod_reason: data.cod_reason }
+      }
+
+      const askedForAnOrder = () =>
+        razorpay.asked.filter(({ call }) => call === "POST /orders").length
+      const attemptsOf = (cart: string) => checkout.listPaymentAttempts({ cart_id: cart })
+      /** What the operator heard of the account's limits. */
+      const told = async (headers: Headers) =>
+        (await sentry.reported(await customerOf(headers), "customer_id")).map(({ label }) => label)
+      const kindsTold = async (headers: Headers) => {
+        const id = await customerOf(headers)
+        return errors.mock.calls
+          .map(([line]) => String(line))
+          .filter((line) => line.startsWith("limit_reached ") && line.includes(id))
+          .map((line) => /kind=(\w+)/.exec(line)?.[1])
+      }
+
+      beforeAll(async () => {
+        container = getContainer()
+        checkout = container.resolve<CheckoutModuleService>(CHECKOUT_MODULE)
+        restoreClock = overrideClock(() => new Date(Date.now() + offset))
+        errors = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), "error")
+        sentry = recordSentry()
+        const { publishableKey } = await setupStore(container)
+        storefront = { "x-publishable-api-key": String(publishableKey) }
+        admin = await signInOperator(container, api)
+        const { data } = await query().graph({ entity: "region", fields: ["id"] })
+        regionId = data[0]!.id
+        const fixture = await catalogFixture(container)
+        const stocked = { stocked: 400 }
+        piece = await createPiece(container, fixture, {
+          ...{ handle: "limit-diary", title: "Kantha Diary", sku: "KANTHA-DIA-001", price: 299 },
+          ...stocked,
+        })
+        other = await createPiece(container, fixture, {
+          ...{ handle: "limit-cover", title: "Kantha Cover", sku: "KANTHA-CUS-001", price: 199 },
+          ...stocked,
+        })
+      })
+
+      beforeEach(() => {
+        errors.mockClear()
+      })
+      afterEach(() => eventsHaveRun())
+      afterAll(async () => {
+        restoreClock()
+        errors.mockRestore()
+        await sentry.close()
+      })
+
+      describe("the pieces of an order paid online", () => {
+        it("are ten at the most: eleven hold nothing and ask Razorpay nothing, and can be ordered in cash", async () => {
+          const headers = await newAccount()
+          const ten = [
+            { piece, quantity: 6 },
+            { piece: other, quantity: 4 },
+          ]
+          const cart = await bag(headers, { lines: ten })
+          const line = { variant_id: other.variant_id, quantity: 1 }
+          await api.post(`/store/carts/${cart}/line-items`, line, { headers })
+          const orders = askedForAnOrder()
+
+          const refused = await press(cart, headers)
+
+          expect(refused).toMatchObject({
+            status: 422,
+            data: { code: "too_many_pieces", message: customerMessage("too_many_pieces") },
+          })
+          expect(await attemptsOf(cart)).toEqual([])
+          expect(askedForAnOrder()).toBe(orders)
+          expect((await press(cart, headers, "cod")).data.order).toBeTruthy()
+          expect((await press(await bag(headers, { lines: ten }), headers)).status).toBe(200)
+        })
+      })
+
+      describe("the holds of a day that nobody paid for", () => {
+        it("are six at the most: the seventh waits until the first is a day old, and cash goes on", async () => {
+          const headers = await newAccount()
+          await leaveUnpaid(5, headers)
+          expect(await onlinePaymentOf(headers)).toBeNull()
+          expect(await told(headers)).toEqual([])
+          await leaveUnpaid(1, headers)
+
+          const cart = await bag(headers)
+          const orders = askedForAnOrder()
+          const refused = await press(cart, headers)
+
+          expect(refused).toMatchObject({
+            status: 429,
+            data: { code: "unpaid_limit", message: customerMessage("unpaid_limit") },
+          })
+          // The first of the six started 6 × 21 minutes ago.
+          const wait = (24 * 60 - 126) * 60
+          expect(Math.abs(Number(refused.headers["retry-after"]) - wait)).toBeLessThan(60)
+          expect(await attemptsOf(cart)).toEqual([])
+          expect(askedForAnOrder()).toBe(orders)
+          const closed = (await onlinePaymentOf(headers))!
+          expect(closed.reason).toBe("unpaid_limit")
+          const opens = Date.parse(closed.opens_at) - (Date.now() + offset)
+          expect(Math.abs(opens / 1000 - wait)).toBeLessThan(60)
+
+          // Another account isn't touched, and this one still orders in cash.
+          const neighbour = await newAccount()
+          expect((await press(await bag(neighbour), neighbour)).status).toBe(200)
+          expect((await press(cart, headers, "cod")).data.order).toBeTruthy()
+
+          advance(wait * 1000 + MINUTE)
+          expect(await onlinePaymentOf(headers)).toBeNull()
+          expect((await press(await bag(headers), headers)).status).toBe(200)
+        })
+
+        it("don't close the checkout to the hold that runs, though it is the sixth", async () => {
+          const headers = await newAccount()
+          await leaveUnpaid(5, headers)
+          const cart = await bag(headers)
+          const { attempt_id } = await pressed(cart, headers)
+
+          expect(await onlinePaymentOf(headers)).toBeNull()
+          expect((await press(cart, headers)).data.attempt_id).toBe(attempt_id)
+        })
+
+        it("tell the operator once, as the sixth starts, however often the account presses after", async () => {
+          const headers = await newAccount()
+          await leaveUnpaid(6, headers)
+          expect(await told(headers)).toEqual(["limit_reached"])
+          expect(await kindsTold(headers)).toEqual(["unpaid_holds"])
+
+          const cart = await bag(headers)
+          await press(cart, headers)
+          await press(cart, headers)
+          expect(await told(headers)).toHaveLength(1)
+        })
+      })
+
+      describe("the payments of a day that went back for a changed bag", () => {
+        it("are three at the most, and then paying online waits while cash goes on", async () => {
+          const headers = await newAccount()
+          await paidForAChangedBag(headers)
+          advance(HOUR)
+          await paidForAChangedBag(headers)
+          expect(await told(headers)).toEqual([])
+          advance(HOUR)
+          await paidForAChangedBag(headers)
+
+          const cart = await bag(headers)
+          const refused = await press(cart, headers)
+
+          expect(refused).toMatchObject({
+            status: 429,
+            data: {
+              code: "payments_back_limit",
+              message: customerMessage("payments_back_limit"),
+            },
+          })
+          const wait = 22 * 60 * 60
+          expect(Math.abs(Number(refused.headers["retry-after"]) - wait)).toBeLessThan(60)
+          expect(await attemptsOf(cart)).toEqual([])
+          expect((await onlinePaymentOf(headers))!.reason).toBe("payments_back_limit")
+          expect((await press(cart, headers, "cod")).data.order).toBeTruthy()
+          expect(await told(headers)).toEqual(["limit_reached"])
+          expect(await kindsTold(headers)).toEqual(["payments_back"])
+
+          advance(wait * 1000 + MINUTE)
+          expect((await press(await bag(headers), headers)).status).toBe(200)
+        })
+
+        it("never count one that went back for the store's own sake, though the shopper ordered the bag again since", async () => {
+          const headers = await newAccount()
+          await paidForAChangedBag(headers)
+          await paidForAChangedBag(headers)
+
+          // The database goes away as the order is made, and Razorpay as Medusa gives the payment back.
+          const cart = await bag(headers)
+          const first = await pressed(cart, headers)
+          razorpay.pay({ order_id: first.razorpay.order_id })
+          razorpay.refundMode(first.razorpay.order_id, "refused")
+          const write = jest
+            .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
+            .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
+          expect((await confirmed(first.attempt_id, headers)).status).toBe("settling")
+          write.mockRestore()
+          const second = await pressed(cart, headers)
+          razorpay.pay({ id: "pay_Second00000001", order_id: second.razorpay.order_id })
+          expect((await confirmed(second.attempt_id, headers)).status).toBe("converted")
+          razorpay.refundMode(first.razorpay.order_id, "processed")
+          advance(3 * MINUTE)
+          await reconcilePaymentAttempts(container)
+
+          const [row] = await checkout.listPaymentAttempts({ id: first.attempt_id })
+          expect(row).toMatchObject({ status: "refund_pending", last_error: "order_not_made" })
+          expect(await onlinePaymentOf(headers)).toBeNull()
+        })
+
+        it("never stop a payment that is under way: it still makes its order", async () => {
+          const headers = await newAccount()
+          await paidForAChangedBag(headers)
+          await paidForAChangedBag(headers)
+          const paying = await pressed(await bag(headers), headers)
+          // A third one goes back meanwhile: its row says so.
+          const [sent] = await checkout.listPaymentAttempts({ last_error: "attempt_superseded" })
+          await checkout.createPaymentAttempts({
+            ...{ cart_id: sent!.cart_id, provider: "razorpay", status: "refunded" },
+            ...{ content_hash: "sent-back", amount_paise: 100, hold_lines: { lines: [] } },
+            ...{ expires_at: new Date(Date.now() + offset), last_error: "attempt_superseded" },
+          })
+
+          razorpay.pay({ order_id: paying.razorpay.order_id })
+          expect((await confirmed(paying.attempt_id, headers)).status).toBe("converted")
+        })
+      })
+
+      describe("the cash orders on their way", () => {
+        it("are three at the most for one account: the fourth holds nothing, and can be paid online", async () => {
+          const headers = await newAccount()
+          await cashOrder(headers)
+          await cashOrder(headers)
+          expect(await told(headers)).toEqual([])
+          const cart = await bag(headers)
+          expect(await cashAtCheckout(cart, headers)).toEqual({
+            ...{ cod_available: true, cod_reason: null },
+          })
+          await cashOrder(headers)
+          expect(await kindsTold(headers)).toEqual(["cash_orders"])
+
+          // The checkout says so before the press.
+          expect(await cashAtCheckout(cart, headers)).toEqual({
+            ...{ cod_available: false, cod_reason: "cash_orders_open" },
+          })
+          const refused = await press(cart, headers, "cod")
+          expect(refused).toMatchObject({
+            status: 422,
+            data: { code: "cash_orders_open", message: customerMessage("cash_orders_open") },
+          })
+          expect(await attemptsOf(cart)).toEqual([])
+          expect((await press(cart, headers)).status).toBe(200)
+          expect(await told(headers)).toHaveLength(1)
+        })
+
+        it("are no longer on their way once one is delivered, came back or was cancelled", async () => {
+          const headers = await newAccount()
+          const orders = [
+            await cashOrder(headers),
+            await cashOrder(headers),
+            await cashOrder(headers),
+          ]
+          const cart = await bag(headers)
+          const isOpen = async () => (await cashAtCheckout(cart, headers)).cod_available
+          const operator = { headers: admin }
+
+          /** Create shipment, and the parcel's fulfilment and AWB. */
+          const shipped = async (orderId: string) => {
+            expect((await shipOrder(api, admin, orderId, { cod_confirmed: true })).status).toBe(200)
+            const [row] = await container
+              .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
+              .listShipments({ order_id: orderId })
+            return row!
+          }
+          const scanned = async (awb: string, status: string) => {
+            const body = await courierScan(awb, status)
+            const token = String(process.env.SHIPROCKET_WEBHOOK_TOKEN)
+            await api.post("/webhooks/courier-events", body, { headers: { "x-api-key": token } })
+            await eventsHaveRun()
+          }
+
+          expect(await isOpen()).toBe(false)
+          await api.post(`/admin/orders/${orders[0]}/cancel`, {}, operator)
+          expect(await isOpen()).toBe(true)
+
+          await cashOrder(headers)
+          const delivered = await shipped(orders[1]!)
+          expect(await isOpen()).toBe(false)
+          await scanned(delivered.awb!, "DELIVERED")
+          expect(await isOpen()).toBe(true)
+
+          await cashOrder(headers)
+          const back = await shipped(orders[2]!)
+          await scanned(back.awb!, "RTO INITIATED")
+          expect(await isOpen()).toBe(false)
+          await scanned(back.awb!, "RTO DELIVERED")
+          expect(await isOpen()).toBe(true)
+          expect((await press(cart, headers, "cod")).status).toBe(200)
+        })
+
+        it("count for the mobile number they go to as well, however it is written, whichever account orders", async () => {
+          const phone = newPhone()
+          const digits = phone.slice(3)
+          const orders: string[] = []
+          for (let at = 0; at < 3; at += 1) orders.push(await cashOrder(await newAccount(), phone))
+          // The operator wrote one of them another way in Admin.
+          const { data } = await query().graph({
+            entity: "order",
+            fields: ["shipping_address.*"],
+            filters: { id: orders[0]! },
+          })
+          const kept = data[0]!.shipping_address!
+          await container.resolve(Modules.ORDER).updateOrderAddresses({
+            ...{ id: kept.id, phone: `0${digits.slice(0, 5)} ${digits.slice(5)}` },
+          })
+
+          const headers = await newAccount()
+          const refused = await press(await bag(headers, { phone }), headers, "cod")
+          expect(refused.data.code).toBe("cash_orders_open")
+          expect((await press(await bag(headers), headers, "cod")).status).toBe(200)
+          expect((await press(await bag(headers, { phone }), headers)).status).toBe(200)
+        })
+
+        it("take one of two accounts that order to one number at the same moment, and never both", async () => {
+          const phone = newPhone()
+          await cashOrder(await newAccount(), phone)
+          await cashOrder(await newAccount(), phone)
+          const presses: (() => Promise<Answer>)[] = []
+          for (let at = 0; at < 3; at += 1) {
+            const headers = await newAccount()
+            const cart = await bag(headers, { phone })
+            presses.push(() => press(cart, headers, "cod"))
+          }
+
+          const answers = await Promise.all(presses.map((one) => one()))
+
+          expect(answers.map(({ status }) => status).sort()).toEqual([200, 422, 422])
+        })
+      })
+
+      describe("a customer whom the operator let through", () => {
+        it("orders in cash and pays online past the limits of a day, and nobody is told", async () => {
+          const headers = await newAccount()
+          const created = await api.post(
+            "/admin/customer-groups",
+            { name: "No payment limits" },
+            { headers: admin }
+          )
+          await api.post(
+            `/admin/customer-groups/${created.data.customer_group.id}/customers`,
+            { add: [await customerOf(headers)] },
+            { headers: admin }
+          )
+
+          for (let at = 0; at < 4; at += 1) await cashOrder(headers)
+          await leaveUnpaid(7, headers)
+
+          expect(await onlinePaymentOf(headers)).toBeNull()
+          expect(await told(headers)).toEqual([])
+        })
+      })
+    })
+  },
+})
