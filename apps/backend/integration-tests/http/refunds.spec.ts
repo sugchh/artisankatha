@@ -420,7 +420,7 @@ medusaIntegrationTestRunner({
 
           expect(presses.map(({ status }) => status).sort()).toEqual([200, 400])
           expect(presses.find(({ status }) => status === 400)!.said).toBe(
-            "Another refund or cancellation of this order was under way, so this one wasn't sent. Reload the order, and press Refund again if it's still needed."
+            "Another refund or cancellation of this order was under way, so nothing was done now. Reload the order, and press again if it's still needed."
           )
           expect(givenBack(order)).toEqual([500])
           expect(await books(order)).toEqual(books500)

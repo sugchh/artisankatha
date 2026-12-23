@@ -95,7 +95,7 @@ const refusal = (words: string) => new MedusaError(MedusaError.Types.NOT_ALLOWED
 const rupees = (amount: number) => formatINR(toPaise(amount))
 
 const WORDS = {
-  busy: "Another refund or cancellation of this order was under way, so this one wasn't sent. Reload the order, and press Refund again if it's still needed.",
+  busy: "Another refund or cancellation of this order was under way, so nothing was done now. Reload the order, and press again if it's still needed.",
   away: "Razorpay can't be reached, so nothing was sent. Try again in a few minutes.",
   unanswered: (amount: number) =>
     `Razorpay didn't answer, so nobody knows yet whether the ${rupees(amount)} went. The order lists it meanwhile. The store finds out by itself, usually within 15 minutes, and Sentry tells you if it didn't go. Pressing Refund again for the same amount is safe.`,
