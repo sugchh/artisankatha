@@ -143,8 +143,9 @@ export type PickupLocation = Readonly<{
 
 /**
  * A live order Shiprocket keeps under a reference of the store's: what a booking whose answer was lost
- * left there, or an order of somebody else's. Its way to pay, its total in rupees and its PIN code tell
- * which, and each is left out when Shiprocket's answer doesn't say it.
+ * left there, or an order of somebody else's. Its way to pay, its total in rupees, its PIN code, its
+ * buyer's name and phone and the minute it was placed tell which, and each is left out when
+ * Shiprocket's answer doesn't say it.
  */
 export type FoundOrder = Readonly<{
   orderId: string
@@ -154,6 +155,10 @@ export type FoundOrder = Readonly<{
   paymentMethod?: CourierOrder["payment_method"]
   total?: number
   pincode?: string
+  name?: string
+  phone?: string
+  /** "2026-10-06 11:30", IST, as the store sends it. */
+  placedAt?: string
 }>
 
 /** The shipment calls of Create shipment and of the fulfilment provider's cancel. */
@@ -174,6 +179,11 @@ export interface ShiprocketShipments {
 export type ShiprocketClient = ShiprocketLookups &
   ShiprocketShipments &
   Readonly<{
+    /**
+     * Whether Shiprocket lists the order it gave this id, under the store's reference, as cancelled.
+     * One that it doesn't list isn't said to be.
+     */
+    isCancelled(reference: string, orderId: string): Promise<boolean>
     /** The account's pickup locations, which setup-store --check compares with the warehouse. */
     pickupLocations(): Promise<PickupLocation[]>
     /**
@@ -258,6 +268,9 @@ const ListedOrder = z.object({
   payment_method: Words.optional().catch(undefined),
   total: RupeesText.optional().catch(undefined),
   customer_pincode: Id.optional().catch(undefined),
+  customer_name: Words.optional().catch(undefined),
+  customer_phone: Id.optional().catch(undefined),
+  channel_created_at: Words.optional().catch(undefined),
   shipments: z
     .array(
       z.object({
@@ -269,6 +282,9 @@ const ListedOrder = z.object({
     )
     .catch([]),
 })
+/** "CANCELED", and "CANCELLATION REQUESTED" while the courier hasn't said yes to it. */
+const isCancelledOrder = (status: unknown) =>
+  typeof status === "string" && status.toUpperCase().startsWith("CANCEL")
 /** Shiprocket lists an order's way to pay in lower case, and an adhoc order names it as here. */
 const WAYS_TO_PAY = new Map([
   ["cod", "COD"],
@@ -468,6 +484,14 @@ export function createShiprocketClient(deps: ShiprocketClientDeps): ShiprocketCl
     return reply
   }
 
+  /** The orders that Shiprocket lists under a reference of the store's, the cancelled ones too. */
+  async function ordersUnder(reference: string) {
+    const { body } = await get("find_order", "/orders", { search: reference })
+    return rowsOf(Listed.safeParse(body).data?.data, ListedOrder).filter(
+      (row) => row.channel_order_id === reference
+    )
+  }
+
   /** Shiprocket's words in the error, and only the call and the status in the log. */
   const refused = (call: Call, status: number | "answer", words: string): ShiprocketError => {
     warn(call, `refused ${status}`)
@@ -561,10 +585,7 @@ export function createShiprocketClient(deps: ShiprocketClientDeps): ShiprocketCl
     // order under it that isn't cancelled, with its first shipment's AWB and whether its pickup is
     // booked. The search matches more than the whole reference, so AK-1042 finds AK-10420 too.
     async findOrder(reference) {
-      const { body } = await get("find_order", "/orders", { search: reference })
-      const order = rowsOf(Listed.safeParse(body).data?.data, ListedOrder).find(
-        (row) => row.channel_order_id === reference && row.status !== "CANCELED"
-      )
+      const order = (await ordersUnder(reference)).find(({ status }) => !isCancelledOrder(status))
       const [shipment] = order?.shipments ?? []
       if (!order?.id || !shipment?.id) return null
       return {
@@ -575,7 +596,15 @@ export function createShiprocketClient(deps: ShiprocketClientDeps): ShiprocketCl
         paymentMethod: WAYS_TO_PAY.get(order.payment_method?.toLowerCase() ?? ""),
         total: order.total,
         pincode: order.customer_pincode,
+        name: order.customer_name,
+        phone: order.customer_phone,
+        placedAt: minuteOf(order.channel_created_at),
       }
+    },
+
+    async isCancelled(reference, orderId) {
+      const order = (await ordersUnder(reference)).find(({ id }) => id === orderId)
+      return isCancelledOrder(order?.status)
     },
 
     async pickupLocations() {
@@ -617,6 +646,27 @@ function refusalOf(body: unknown): string {
   const { message, errors } = refusal.data
   const [first] = Object.values(errors).flatMap((value) => (Array.isArray(value) ? value : [value]))
   return typeof first === "string" ? `${message} ${first}` : message
+}
+
+const MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec"
+
+/**
+ * The minute a listed order was placed, as the store sent it: Shiprocket writes a time with the year
+ * first, or as "24 Jul 2026, 11:11 AM". None when it writes it in another way.
+ */
+function minuteOf(text: string | undefined): string | undefined {
+  const yearFirst = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})(:\d{2})?$/.exec(text ?? "")
+  if (yearFirst) return `${yearFirst[1]} ${yearFirst[2]}`
+  const words = /^(\d{1,2}) ([A-Z][a-z]{2})[a-z]* (\d{4}),? (\d{1,2}):(\d{2}) ([AP])M$/i.exec(
+    text ?? ""
+  )
+  if (!words) return undefined
+  const [, day, month, year, hour, minute, half] = words
+  const at = MONTHS.toLowerCase().indexOf(month!.toLowerCase())
+  if (at < 0) return undefined
+  const two = (value: number) => String(value).padStart(2, "0")
+  const hours = (Number(hour) % 12) + (half!.toUpperCase() === "P" ? 12 : 0)
+  return `${year}-${two(at / 3 + 1)}-${two(Number(day))} ${two(hours)}:${minute}`
 }
 
 /** The rows of a list that read, leaving out any that don't. */

@@ -7,6 +7,10 @@ import { invoiceStanding, type InvoicedOrder } from "../standing"
 // order in Admin (ADR 0171).
 
 const paise = (value: number) => value as Paise
+const KOLKATA = {
+  ...{ name: "Asha Sen", address_lines: ["12 Lake Road", "Kolkata, West Bengal 700029"] },
+  ...{ phone: "+91 98765 43210", state_name: "West Bengal", state_code: "19" },
+}
 const NOW = new Date("2026-10-06T06:00:00.000Z")
 
 /** An invoice of two pieces at ₹1,499, issued the same day unless a case says otherwise. */
@@ -20,7 +24,7 @@ const invoice = (changes: object = {}) =>
     order_id: "order_1",
     order_display_id: 1001,
     payment_method: "cod",
-    ...{ seller: {}, buyer: {}, place_of_supply_code: "19", supply_type: "intra_state" },
+    ...{ seller: {}, buyer: KOLKATA, place_of_supply_code: "19", supply_type: "intra_state" },
     reverse_charge: false,
     lines: [{ item_id: "ordli_1", quantity: 2, line_total_paise: 299_800 }],
     shipping: null,
@@ -38,6 +42,7 @@ const order = (
   payment_method,
   order_paise: paise(order_paise),
   lines: [{ id: "ordli_1", quantity }],
+  delivery: KOLKATA,
 })
 
 describe("invoiceStanding", () => {
@@ -64,6 +69,36 @@ describe("invoiceStanding", () => {
   it("stands when a credit note says what went back since, though the pieces are fewer", () => {
     expect(standing(order(149_900, 1), { notes: [note(100_000), note(49_900)] })).toEqual({
       kind: "stands",
+    })
+  })
+
+  const elsewhere = {
+    ...KOLKATA,
+    ...{ address_lines: ["4 Marine Drive", "Mumbai, Maharashtra 400001"] },
+    ...{ state_name: "Maharashtra", state_code: "27" },
+  }
+  const newLine = { ...KOLKATA, address_lines: ["14 Lake Road", "Kolkata, West Bengal 700029"] }
+
+  it("is outgrown once the operator corrected the address that the goods go to, and not the buyer's own", () => {
+    const outgrown = { kind: "outgrown", invoice_id: "tax_1" }
+    for (const delivery of [elsewhere, newLine, { ...KOLKATA, phone: "+91 98765 43211" }]) {
+      expect(standing({ ...order(299_800, 2), delivery })).toEqual(outgrown)
+    }
+    const row = invoice({ delivery_address: elsewhere })
+    expect(standing({ ...order(299_800, 2), delivery: elsewhere }, { row })).toEqual({
+      kind: "stands",
+    })
+    expect(standing(order(299_800, 2), { row })).toEqual(outgrown)
+  })
+
+  it("stands with the address of then when it can't be replaced and the state is the same, whose tax it says", () => {
+    const row = invoice({ issued_at: new Date("2026-09-30T18:29:00.000Z") })
+    expect(standing({ ...order(299_800, 2), delivery: newLine }, { row })).toEqual({
+      kind: "stands",
+    })
+    expect(standing({ ...order(299_800, 2), delivery: elsewhere }, { row })).toEqual({
+      kind: "refused",
+      why: "Order #1001 goes to Maharashtra, and its invoice AK/26-27/000123 says West Bengal. The invoice can't be replaced, since it was issued in an earlier month. Cancel the order, and have the shopper order again.",
     })
   })
 

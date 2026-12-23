@@ -6,9 +6,11 @@ import {
   percentFromRateBp,
   rateAndSupplyOf,
   registeredAddressLines,
+  shippingGstRateBp,
   splitGstPaise,
   toPaise,
   type AddressLike,
+  type GstSupply,
   type IndianState,
   type Paise,
   type PaymentProvider,
@@ -63,6 +65,8 @@ export type InvoiceSource = Readonly<{
    */
   credited?: number
   items: readonly InvoiceSourceItem[]
+  /** The tax lines of each piece that an edit took out of the order whole. */
+  taken_out?: readonly (readonly SourceTaxLine[])[]
   shipping: Readonly<{ total: number; tax_lines: readonly SourceTaxLine[] }> | null
   billing_address: AddressLike | null
   shipping_address: AddressLike
@@ -156,10 +160,14 @@ export function invoiceSnapshot(source: InvoiceSource): InvoiceSnapshot {
     ...rateAndSupplyOf(chargedTaxLines(source.display_id, item.description, item.tax_lines)),
   }))
   const shipping = source.shipping && source.shipping.total !== 0 ? source.shipping : null
-  const shippingTax = shipping
+  const chargedShipping = shipping
     ? rateAndSupplyOf(chargedTaxLines(source.display_id, "The delivery", shipping.tax_lines))
     : null
+  const shippingTax = chargedShipping && deliveryTax(chargedShipping, taxedItems, source.taken_out)
   const supply = oneSupply([...taxedItems, ...(shippingTax ? [shippingTax] : [])])
+  const seller = sellerSnapshot()
+  const elsewhere = otherSupply(source.display_id, supply, seller, delivery)
+  if (elsewhere) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, elsewhere)
 
   // Each line rounded to paise once, less its share of what was given back. The residual against the
   // order's paise goes on the largest line, the first of equals.
@@ -218,9 +226,9 @@ export function invoiceSnapshot(source: InvoiceSource): InvoiceSnapshot {
   return {
     order_display_id: source.display_id,
     payment_method: source.payment_method,
-    seller: sellerSnapshot(),
+    seller,
     buyer,
-    delivery_address: sameAddress ? null : partyOf(source.shipping_address, delivery),
+    delivery_address: sameAddress ? null : deliveryParty(source.shipping_address),
     place_of_supply_code: delivery.gstCode,
     supply_type: supply,
     reverse_charge: false,
@@ -266,6 +274,43 @@ function splitLine(total: Paise, rateBp: RateBp, supply: SupplyType) {
   }
 }
 
+/**
+ * What the delivery is invoiced at: the rate it was charged, unless that was the rate of a piece that
+ * an edit has taken out of the order since. Delivery follows the goods it carries (ADR 0117), so it then
+ * takes the highest rate among the pieces that are left. What the shopper paid for it stays the same.
+ */
+function deliveryTax(
+  charged: GstSupply,
+  pieces: readonly GstSupply[],
+  takenOut: InvoiceSource["taken_out"] = []
+): GstSupply {
+  const isRateOf = ({ rate_bp }: GstSupply) => rate_bp === charged.rate_bp
+  if (pieces.some(isRateOf) || !takenOut.some((lines) => isRateOf(rateAndSupplyOf(lines)))) {
+    return charged
+  }
+  return { ...charged, rate_bp: shippingGstRateBp(pieces.map(({ rate_bp }) => rate_bp)) }
+}
+
+const GUIDE = "“An order that Create shipment refuses” in deploy/README.md says what to do."
+
+/**
+ * Why the order's GST isn't that of the place it goes to, in the operator's words, or null when it is.
+ * Its tax was charged for the address of its payment: CGST and SGST inside the seller's state, IGST
+ * outside it (ADR 0117). An address that Admin has moved across that line since leaves the two apart,
+ * and an invoice that states both is wrong whichever is right.
+ */
+function otherSupply(
+  displayId: number,
+  charged: SupplyType,
+  seller: SellerSnapshot,
+  delivery: IndianState
+): string | null {
+  const inside = delivery.gstCode === seller.state_code
+  if (inside === (charged === "intra_state")) return null
+  const [tax, where] = charged === "intra_state" ? ["CGST and SGST", "inside"] : ["IGST", "outside"]
+  return `Order #${displayId} was charged ${tax}, as a delivery ${where} ${seller.state_name} is, and its address is in ${delivery.name} now. No invoice could state both, so it isn't shipped. ${GUIDE}`
+}
+
 /** The one supply type of every line. Lines taxed as two are refused. */
 function oneSupply(lines: readonly Readonly<{ supply: SupplyType }>[]): SupplyType {
   const [first, ...rest] = lines
@@ -303,6 +348,10 @@ function stateOf(province: string, where: string): IndianState {
     )
   return state
 }
+
+/** Where the goods go, as an invoice of the order would print it. */
+export const deliveryParty = (address: AddressLike): PartySnapshot =>
+  partyOf(address, stateOf(address.province, "the delivery address"))
 
 /** A party as the shared address lines read it (the recipient, the lines, the phone), with its state's GST code. */
 function partyOf(address: AddressLike, state: IndianState): PartySnapshot {

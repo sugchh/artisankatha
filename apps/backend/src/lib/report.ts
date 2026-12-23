@@ -25,6 +25,7 @@ type FailureLabel =
   | "payment_not_captured"
   | "courier_event_failed"
   | "delivered_then_returned"
+  | "parcel_outgrown"
   | "tax_correction_failed"
   | "cod_capture_failed"
   | "capture_not_recorded"

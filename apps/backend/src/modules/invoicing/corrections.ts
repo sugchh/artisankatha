@@ -21,7 +21,8 @@ import type { EarlierCreditNote } from "./document"
 // - A refund of an invoiced order gets one credit note: reason `rto` when a return received before
 //   it came back to origin, `return` for another return received before it, otherwise `refund`.
 //   What it credits first is the pieces returned by then. A refund that the invoice already left out,
-//   such as one from before it, gets none (`refundsToCredit`). A cancelled order's refunds are left to
+//   such as one from before it, gets none (`refundsToCredit`). Nor does one from between a parcel that
+//   wasn't booked and the next press, which replaces the invoice. A cancelled order's refunds are left to
 //   its cancellation, whose note takes back what the invoice has left: a refund's note after it
 //   would find nothing left to credit.
 // - A received return of an invoiced order nobody paid for (cash on delivery returned to origin,
@@ -47,6 +48,11 @@ export type TaxFacts = Readonly<{
   canceled_at: Date | null
   /** Some fulfilment of the order has left with the courier (Medusa's `shipped_at`). */
   shipped: boolean
+  /**
+   * Nothing has left, and the next press of Create shipment writes the order a new invoice, which
+   * says what is left of it by then (ADR 0171).
+   */
+  to_replace?: boolean
   invoice: Readonly<{ status: "issued" | "cancelled"; issued_at: Date }> | null
   /** Some payment that paid for the order was captured. */
   captured: boolean
@@ -105,7 +111,7 @@ export function taxCorrections(facts: TaxFacts, trigger: TaxTrigger): TaxCorrect
           ]
     }
     case "refunded":
-      if (facts.canceled_at) return []
+      if (facts.canceled_at || facts.to_replace) return []
       return facts.refunds
         .filter((refund) => !facts.answered.includes(refund.id))
         .map((refund) => {
@@ -150,22 +156,65 @@ export function taxCorrections(facts: TaxFacts, trigger: TaxTrigger): TaxCorrect
  * gone back by then, and the difference of an order that was edited down, whose refund can come just
  * after it. A note for that money would take its tax back a second time.
  *
- * What the shopper paid beyond the invoice is the money it left out, and the oldest refunds gave it
- * back. One that gave back more than that is credited for the rest.
+ * What the shopper had paid beyond the invoice when it was issued is the money it left out, and the
+ * oldest refunds gave it back. One that gave back more than that is credited for the rest.
+ *
+ * What they paid after it is a courier's cash for the invoice itself, or a piece that an edit added
+ * once the parcel had gone, which no invoice states. So a refund is of the pieces that had come back
+ * first, then of money that nothing was invoiced for, and then of the invoice again.
  */
 export function refundsToCredit(
   refunds: readonly MadeRefund[],
-  { captured, invoiced }: Readonly<{ captured: Paise; invoiced: Paise }>
+  {
+    captured,
+    invoiced,
+    later = paise(0),
+    back = () => paise(0),
+  }: Readonly<{
+    /** What had been paid by the time of the invoice, and after it. */
+    captured: Paise
+    later?: Paise
+    invoiced: Paise
+    /** What the invoice says of the pieces that had come back before a refund. */
+    back?: (refund: MadeRefund) => Paise
+  }>
 ): MadeRefund[] {
   const oldestFirst = [...refunds].sort((a, b) => a.created_at.getTime() - b.created_at.getTime())
   let leftOut = captured - invoiced
+  let uninvoiced = captured + later - Math.max(captured, invoiced)
+  let credited = 0
   return oldestFirst.flatMap((refund) => {
+    let amount: number = refund.amount_paise
     // A paisa beyond the invoice is a rounding.
-    if (leftOut <= 1) return [refund]
-    const rest = refund.amount_paise - leftOut
-    leftOut -= refund.amount_paise
-    return rest > 1 ? [{ ...refund, amount_paise: paise(rest) }] : []
+    if (leftOut > 1) {
+      amount -= Math.min(leftOut, amount)
+      leftOut -= refund.amount_paise
+    }
+    const forPieces = Math.min(amount, Math.max(back(refund) - credited, 0))
+    if (uninvoiced > 1) {
+      const beyond = Math.min(amount - forPieces, uninvoiced)
+      amount -= beyond
+      uninvoiced -= beyond
+    }
+    credited += amount
+    if (amount === refund.amount_paise) return [refund]
+    return amount > 1 ? [{ ...refund, amount_paise: paise(amount) }] : []
   })
+}
+
+/** What an invoice says of the pieces that these returns had brought back by an instant. */
+export function invoicedOfReturned(
+  { lines }: Pick<CreditedInvoice, "lines">,
+  returns: TaxFacts["returns"],
+  by: Date
+): Paise {
+  const back = piecesBack(returns.filter(({ received_at }) => received_at <= by))
+  return paise(
+    lines.reduce((sum, { item_id, quantity, line_total_paise }) => {
+      const pieces = Math.min(back[item_id] ?? 0, quantity)
+      return sum + Math.round((line_total_paise * pieces) / quantity)
+    }, 0)
+  )
 }
 
 /**

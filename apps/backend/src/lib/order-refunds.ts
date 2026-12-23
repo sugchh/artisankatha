@@ -659,7 +659,7 @@ async function giveBack(
 }
 
 /** The changes of an order that Medusa has open: it takes no other until they are confirmed. */
-async function openChanges(container: MedusaContainer, orderId: string) {
+export async function openChanges(container: MedusaContainer, orderId: string) {
   const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
     entity: "order_change",
     fields: ["id", "change_type", "actions.amount"],

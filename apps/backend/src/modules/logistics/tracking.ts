@@ -74,7 +74,13 @@ export type TrackedFulfilment = Readonly<{
 export type TrackingEvent = Readonly<{ label: string; at: Date }>
 
 /** A courier event that names its parcel and its status, with Shiprocket's IST time for it if any. */
-export type CourierEvent = Readonly<{ awb: string; label: string; timestamp: string | null }>
+export type CourierEvent = Readonly<{
+  awb: string
+  label: string
+  timestamp: string | null
+  /** When the store was told, as an ISO instant, for one that it takes later. */
+  received?: string
+}>
 
 /** What one courier event does. */
 export type TrackingPlan =

@@ -166,6 +166,22 @@
           "enumItems": [],
           "mappedType": "text"
         },
+        "address_key": {
+          "name": "address_key",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
         "stage": {
           "name": "stage",
           "type": "text",
@@ -221,6 +237,22 @@
           "comment": null,
           "enumItems": [],
           "mappedType": "datetime"
+        },
+        "scans_waiting": {
+          "name": "scans_waiting",
+          "type": "jsonb",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "json"
         },
         "last_error": {
           "name": "last_error",

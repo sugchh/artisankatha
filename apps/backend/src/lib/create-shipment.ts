@@ -1,0 +1,69 @@
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
+
+import { orderShipmentLock } from "../modules/logistics/shipping"
+import {
+  prepareShipmentWorkflow,
+  type PrepareShipmentInput,
+} from "../workflows/logistics/prepare-shipment"
+import { causeOf } from "./errors"
+import { isUnderWay, workUnderLock } from "./locks"
+import { finishRefunds, underRefundLock } from "./order-refunds"
+import { tellOfOutgrownParcel } from "./parcel-outgrown"
+import { REFUNDS_TO_WRITE } from "./razorpay-holds"
+import { releaseSent } from "./unreserved"
+
+// A press of Create shipment or Resume shipment (ADR 0141), and everything it throws is what Admin
+// shows. It holds two locks of the order for as long as it runs, in the order that lib/locks.ts has:
+// its parcel's, so that one press runs at a time and none beside Cancel order, and its refunds', so
+// that no money goes back while the courier is told what to collect, and no refund has a change of the
+// order open when Medusa writes the fulfilment (ADR 0171).
+//
+// A press that finds money gone back at Razorpay alone books nothing, and has it written on the order
+// as the follow-up job does (ADR 0170), once the refunds' lock is free for that.
+
+/** How long a dead press's lock lasts. */
+const DEAD_AFTER_S = 60
+
+const WORDS = {
+  booking:
+    "Another press of Create shipment, or a cancellation, was under way for this order, so nothing was booked now. Reload the order, and press again if it's still needed.",
+  refunding:
+    "A refund of this order was under way, so nothing was booked now. Reload the order, and press again if the parcel should still go.",
+  written: "The order shows it now. If the parcel should still go, press Create shipment again.",
+  notWritten: "Writing it on the order failed. Try again in a few minutes.",
+} as const
+
+export async function pressCreateShipment(
+  container: MedusaContainer,
+  input: PrepareShipmentInput
+): Promise<void> {
+  const { order_id } = input
+  const inWords = (words: string) => (error: unknown) => {
+    throw isUnderWay(error) ? new MedusaError(MedusaError.Types.NOT_ALLOWED, words) : error
+  }
+  const lock = { ...orderShipmentLock(order_id), expire: DEAD_AFTER_S }
+  const work = { name: "shipment", ids: { order_id } }
+  await workUnderLock(container, lock, work, undefined, () =>
+    underRefundLock(container, order_id, undefined, async () => {
+      await prepareShipmentWorkflow(container).run({ input })
+    })
+      .catch(async (error: Readonly<{ code?: string; message: string }>) => {
+        if (error.code !== REFUNDS_TO_WRITE) throw error
+        const outcome = await finishRefunds(container, order_id).then(
+          () => WORDS.written,
+          () => WORDS.notWritten
+        )
+        throw new MedusaError(MedusaError.Types.NOT_ALLOWED, `${error.message} ${outcome}`)
+      })
+      .catch(inWords(WORDS.refunding))
+  ).catch(inWords(WORDS.booking))
+  // The parcel is booked, whatever comes of these: a dead press can have left its pieces reserved, and
+  // the operator can have corrected the address while the courier was being booked for the old one.
+  for (const last of [releaseSent, tellOfOutgrownParcel]) {
+    await last(container, order_id).catch((error: unknown) => {
+      const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+      logger.warn(`${last.name} failed after a shipment order_id=${order_id}: ${causeOf(error)}`)
+    })
+  }
+}

@@ -3,6 +3,7 @@ import { createStep } from "@medusajs/framework/workflows-sdk"
 import { printableInvoice, type TaxDocumentRow } from "../../../modules/invoicing/document"
 import type { ShipmentRow } from "../../../modules/logistics/service"
 import {
+  addressKey,
   anothersOrder,
   courierOrderOf,
   isThisBooking,
@@ -39,18 +40,21 @@ export const createCourierOrderStep = createStep(
         ewaybill_no: row.ewaybill_no,
       })
     }
+    const address_key = addressKey(plan.address)
     return advanceShipment(container, shiprocketClient(), shipment, {
       name: "Creating the Shiprocket order",
       done: (row) => row.sr_order_id !== null,
       call: async (courier, row) => {
         const { orderId, shipmentId } = await courier.createOrder(orderOf(row))
-        return { sr_order_id: orderId, sr_shipment_id: shipmentId, stage: "order_created" }
+        return {
+          ...{ sr_order_id: orderId, sr_shipment_id: shipmentId, address_key },
+          stage: "order_created",
+        }
       },
       recover: (found, row) =>
         isThisBooking(found, orderOf(row))
           ? {
-              sr_order_id: found.orderId,
-              sr_shipment_id: found.shipmentId,
+              ...{ sr_order_id: found.orderId, sr_shipment_id: found.shipmentId, address_key },
               stage: "order_created",
             }
           : null,

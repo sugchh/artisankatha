@@ -12,8 +12,10 @@ import type { Run } from "./tries"
 // ever waits for one further down its line, so no two wait for each other. A new one goes in here.
 //
 //   a job's own                  finish-follow-ups, reconcile-payment-attempts
-//   an order's parcel            shipment:<order>           Create shipment, Cancel order
-//   an order's refunds           order-refunds:<order>      Refund, Cancel order, the follow-up job
+//   an order's parcel            shipment:<order>           Create shipment, Cancel order, a courier's
+//                                                           scan, Admin's Mark as shipped and delivered
+//   an order's refunds           order-refunds:<order>      Refund, Create shipment, Cancel order, the
+//                                                           follow-up job
 //   a payment attempt            payment-attempt:<attempt>  settle, the refund of an attempt
 //   its cart                     the cart's id              settle, Pay, Medusa's completion
 //   the account that pays        hold-allowance:<account>   Pay
