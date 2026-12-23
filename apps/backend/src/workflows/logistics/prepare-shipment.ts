@@ -29,13 +29,16 @@ import { requestPickupStep } from "./steps/request-pickup"
 // invoice's number, the AWB, the pickup and the label; and only then Medusa's own
 // `createOrderFulfillmentWorkflow`, whose Shiprocket provider returns the kept AWB and label as the
 // fulfilment's data and label. Each step stores its id on the row and is skipped on resume, so a
-// failure costs no second invoice number, courier order or AWB. Nothing before the fulfilment is
-// compensated: the invoice keeps its number, and a step outside the store is never rolled back. An
-// order that was edited since its first press starts again, with a new invoice and courier order in
-// place of those it has outgrown, and a cash order edited before its parcel gets the payment that its
-// cash is recorded on (ADR 0171). One press at a time for an order, and none beside Cancel order, under
-// the lock `shipment:<order id>`, which a failed press releases through the lock step's compensation.
-// The workflow takes its own lock, so it runs only on its own, never as a step of another workflow.
+// failure costs no second invoice number, courier order or AWB. Whatever can be known to refuse the
+// parcel is asked in the first step, before anything is written or booked. Nothing before the fulfilment
+// is compensated: the invoice keeps its number, and a step outside the store is never rolled back. But a
+// fulfilment that fails is undone by Medusa, which cancels the courier, and the row is then ended
+// (`hold-booking`). An order that was edited since its first press, or whose address was corrected,
+// starts again, with a new invoice and courier order in place of those it has outgrown, and a cash order
+// edited before its parcel gets the payment that its cash is recorded on (ADR 0171).
+//
+// It takes no lock. One press at a time for an order, and none beside Cancel order or a refund, is
+// `pressCreateShipment`'s to hold (lib/create-shipment.ts), which is the one way to run it.
 
 export type PrepareShipmentInput = {
   order_id: string
