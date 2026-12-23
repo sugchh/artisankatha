@@ -1,0 +1,71 @@
+---
+status: accepted
+---
+
+# An order has one amount, worked out once, whatever its discount, an edit or a return
+
+On 23 December 2026 an agent bought odd bags on the booted backend: percentages with a fraction, two promotions at once, discounts on the delivery, prices with paise, orders edited and sent back piece by piece. It held the page, Razorpay, the courier, the invoice and the refunds against each other. Whole prices agreed to the paisa. Discounts did not:
+
+- 12.5% off ₹1,199 left ₹1,148.125. The page said ₹1,148.13, the backend counted ₹1,148.12, and every press of Pay and Place order answered that the total had changed, for ever. One whole-rupee price in four did so at a percentage ending in a half, and at 10% with 5% on top.
+- An automatic promotion on the delivery, which ADR 0117 names as allowed, stopped every order that paid for delivery. The checkout added up the pieces and the undiscounted ₹99, and the cart came to less.
+- Of two shoppers who paid with the last use of a promotion, the second had no order and no refund for three days. So had one whose promotion the operator ended while they paid.
+- An order of three pieces at 12.5% off, edited to one, gave back the full price of two: ₹1,998 where the shopper had paid ₹1,748.25 for them.
+- The parts of an order given back in thirds came to a paisa too much. Razorpay refused the last, and a cash order's last credit note was never issued.
+- An order's page read "Subtotal ₹0" over "Total paid ₹4,397" once its pieces had come back.
+- One order that couldn't be shown shut the shopper's whole list of orders.
+
+All of them were on `main`.
+
+## The rule
+
+What the shopper sees, what Razorpay is asked for, what the courier collects and what the invoice says are Medusa's one total of the order, rounded once. No page adds up what the backend has added up.
+
+- **One rounding.** Medusa works a price that includes GST out through the tax, with 20 decimals, and half a paisa comes back as 1148.12499999999999999. The Store API sends a page the number nearest to it, 1148.125. `paiseOf` now rounds that number too, with the shared `toPaise`. A case holds the two against each other, and both against sums in whole numbers.
+- **The bag's delivery is what the bag's own total adds to its pieces.** `deliveryOf` in the storefront reads the cart's total and gives a cart its delivery when it holds none, or one at an older price. From the first piece on, Medusa counts the delivery itself, through every change to the bag, with its promotions. The bag, the drawer, the checkout and the payment-confirming page all read the fee there. Pay gives the delivery again as before, so a total that did move is said once, and the next press goes through. This replaces ADR 0081's fee from the price of the way to deliver; the sum from which it is free still comes from there.
+- **The lines and the rows add up.** `orderAmounts` in the shared package makes an order's lines and sums from what its pieces cost: the order rounded once, as its payment was, and what the lines' own rounding leaves on the largest of them, as the invoice has it (ADR 0140).
+
+## Which discounts Admin takes
+
+Each kind works to the end or is refused where the operator saves it.
+
+- **A percentage off the delivery** works, free delivery among them, by a code or automatic.
+- **A fixed amount off the delivery is refused**, with words that name the percentage in its place. Medusa takes it off before GST whatever the promotion says: ₹50 off took ₹52.50, or ₹59 beside a piece at 18%, and ₹50 until the bag had an address, so the total moved as the shopper pressed Pay. One that was saved before this still works, with that one extra press.
+- **Two promotions together can leave nothing to pay**, such as ₹500 off and free delivery on a bag of ₹399. Neither of them is wrong, so Admin can't refuse it. Razorpay takes no order under ₹1, and a cash order of nought had no payment: no emails, a page that answered an error, and no parcel. The checkout says so in place of the ways to pay, before Pay, and the start refuses it (`nothing_to_pay`).
+
+## The promotion that ends while a shopper pays
+
+Pay holds the pieces and the total for ten minutes, and the total has the discount in it. A price that the operator raises meanwhile doesn't reach that shopper. A promotion does the same now: when its last use has gone, or it was ended, the order is made at the price that was paid (`lib/held-promotions.ts`). Medusa makes the order in a container whose promotion module lets such a use go, and counts the others.
+
+So a promotion for "the first 100" can be used once more for each shopper who was paying as the hundredth use went. The log says so.
+
+## An order that is edited
+
+- **Each piece keeps the discount that the shopper paid it at.** Medusa keeps a line's discount as one amount, and leaves it whole on the pieces that stay. The store's own route for the number of pieces in an edit, in place of Medusa's, writes the part of the pieces that stay into the open edit. Medusa already does so for a piece that comes back in a return. So Admin shows the right difference before the operator confirms, offers the right refund, and the courier, the invoice and the page follow.
+- A fixed amount off the order is shared the same way: ₹100 off three pieces is ₹33.33 on each.
+- A piece added to a line costs what the others do when the promotion is a percentage. A fixed amount isn't given a second time.
+- **The page names what an edit changed.** "Pieces taken out" is what was paid for pieces that are no longer in the order, over the total that was paid, with the refund under it. "Not paid yet" is what an added piece still costs. Until now that was passed off as a discount, which ADR 0171 names among its consequences.
+- A line shows the pieces that were bought and what was paid for them, though some came back since. The refund says the rest.
+
+## A refund is whole paise
+
+Admin's Refund sends the amount rounded to paise, and the last part of an order is what its payment has left. A paisa that a rounding left isn't taken for a refund made before anything was owed (ADR 0170).
+
+## An order that can't be shown
+
+Your orders names it in its place, by its number, and says to message the store. The others show as ever. Such an order is one without an address, as a draft made in Admin leaves it, one edited to no pieces, or one with something that the page's contract refuses. The backend holds each order to that contract, and tells the operator (`order_unreadable`).
+
+## Considered options
+
+- Round half a paisa in the storefront as the backend did. Rejected: the page only has the number that the API sends, and the shopper would read a total that is a paisa below the right one.
+- A route of the store's own that works a bag's total out without writing its delivery. Rejected: it would do Medusa's promotions and tax a second time, and the two could part again.
+- Give every order that comes to nought. Rejected: its invoice, its parcel and its way to pay would each need a rule of their own, for a bag that is as likely an operator's mistake.
+- Refund the shopper who paid with a use that had gone. Rejected: they paid the total that the store had held for them, and their pieces are there. A limit that must never be passed would need the uses held at Pay, as the pieces are.
+- Medusa's own "carry over promotions" for an edit (2.12 and later). Rejected: Admin has no switch for it on an edit. It works the promotions out afresh, so it gives a fixed amount whole to the pieces that stay, and nothing once the promotion has ended.
+
+## Consequences
+
+- Reading a bag asks Medusa for the cart's sums beside its delivery, at the same time. The first add of a bag writes the delivery too, one request more.
+- An order that was edited before this release keeps the discount that Medusa left on it.
+- `POST /admin/order-edits/:id/items/item/:item_id` is the store's own file: look at it when Medusa is upgraded, with the two routes of ADR 0170.
+- Adding a new piece with Edit order, and an exchange or a claim with a replacement, still answer an error before any money moves (ADR 0117).
+- A promotion's budget isn't given back when its order is cancelled, which is Medusa's own rule.
