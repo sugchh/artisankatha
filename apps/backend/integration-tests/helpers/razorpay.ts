@@ -88,9 +88,6 @@ export function standInRazorpay() {
       status: "pending",
       acquirer_data: { arn: null },
     })
-    // One whose whole amount went back reads `refunded`, as the real one says it.
-    const payment = payments.find(({ id }) => id === payment_id)
-    if (payment && leftOf(payment) === 0) payment.status = "refunded"
     return refunds[refunds.length - 1]
   }
 
@@ -100,6 +97,14 @@ export function standInRazorpay() {
       .filter((one) => one.payment_id === payment.id && one.status !== "failed")
       .reduce((sum, { amount }) => sum - amount, payment.amount)
 
+  /** A payment as it is read: one whose whole amount went back reads `refunded`, as at the real one. */
+  function asRead(payment: Payment): Payment {
+    if (payment.status === "captured" || payment.status === "refunded") {
+      payment.status = leftOf(payment) === 0 ? "refunded" : "captured"
+    }
+    return payment
+  }
+
   const orderOf = (paymentId: string) => payments.find(({ id }) => id === paymentId)?.order_id ?? ""
 
   // Razorpay processes a refund after answering it pending, or fails it in the order's `failed`
@@ -108,9 +113,6 @@ export function standInRazorpay() {
     if (refund.status !== "pending") return refund
     if (refundModes.get(orderOf(refund.payment_id)) === "failed") {
       refund.status = "failed"
-      // The money is the store's again.
-      const payment = payments.find(({ id }) => id === refund.payment_id)
-      if (payment?.status === "refunded") payment.status = "captured"
     } else {
       refund.status = "processed"
       refund.acquirer_data = { arn: `${Date.now()}`.padStart(14, "7") }
@@ -183,14 +185,15 @@ export function standInRazorpay() {
     if (call === "POST /orders") return ok(newOrder(body))
     const [method, what, id, detail] = call.split(/ \/|\//)
     if (what === "orders" && detail === "payments") {
-      return down(id) ? unavailable : ok({ items: payments })
+      return down(id) ? unavailable : ok({ items: payments.map(asRead) })
     }
     if (what === "orders") {
       const order = orders.find((made) => made.id === id)
       return order ? ok(order) : refused()
     }
-    const payment = payments.find((made) => made.id === id)
-    if (!payment) return refused()
+    const made = payments.find((one) => one.id === id)
+    if (!made) return refused()
+    const payment = asRead(made)
     if (detail === "refunds") {
       if (down(payment.order_id ?? "")) return unavailable
       const items = refunds.filter((made) => made.payment_id === id).map(settled)
