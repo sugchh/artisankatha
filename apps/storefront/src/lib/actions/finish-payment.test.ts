@@ -96,6 +96,19 @@ describe("finishPayment", () => {
     expect(redirect).not.toHaveBeenCalled()
   })
 
+  // The store's own (ADR 0169): "Your bag changed" would send a shopper to look for a change that
+  // nobody made. The payment-confirming page says that the payment goes back, and the email says why.
+  it("leaves a payment that goes back for another reason than the bag to the payment-confirming page", async () => {
+    for (const refund_reason of ["unavailable", "order_not_made"]) {
+      const refunded = { status: "refund_pending", end_reason: null, refund_reason, order: null }
+      client.fetch.mockResolvedValue({ ...attempt, ...refunded })
+      expect(await finishPayment(ATTEMPT_ID, CLAIM)).toBe("unconfirmed")
+    }
+    const changed = { status: "refund_pending", end_reason: null, refund_reason: "bag_changed" }
+    client.fetch.mockResolvedValue({ ...attempt, ...changed, order: null })
+    expect(await finishPayment(ATTEMPT_ID, CLAIM)).toBe("changed")
+  })
+
   // The page that waits for a payment reads an attempt by the same shared rule (ADR 0138): one past
   // its deadline, or replaced, can still meet a late payment.
   it("says the payment isn't confirmed yet while it may still become an order", async () => {

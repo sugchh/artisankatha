@@ -381,8 +381,10 @@ type Unsettled = "changed" | "unconfirmed"
  * Confirms an attempt's payment, which the backend checks with Razorpay before it makes the order,
  * and opens the order. Comes back when there is none: "unconfirmed" while the payment may still
  * become an order, which the checkout follows on the payment-confirming page; "changed" when the
- * attempt can't take it, as when the bag changed or a piece went to another shopper while the
- * shopper paid, and the payment is refunded (ADR 0138). The page decides by the same shared rule.
+ * attempt can't take it, since the bag changed while the shopper paid, and the payment is refunded
+ * (ADR 0138). The page decides by the same shared rule. A payment refunded for any other reason, as
+ * when a piece went to another shopper or the store couldn't make the order, goes to that page too,
+ * which says so without a word of the bag (ADR 0169).
  */
 async function confirm(attemptId: string, body: PaymentAttemptConfirmBody): Promise<Unsettled> {
   const token = await readSessionToken()
@@ -401,7 +403,9 @@ async function confirm(attemptId: string, body: PaymentAttemptConfirmBody): Prom
   // On time, or late with the pieces still free: the order (ADR 0137).
   if (confirmed.order) await openOrder(confirmed.order.id)
   // Holding, settling, or past its deadline with a late payment still able to reach it.
-  return attemptMaySettle(confirmed) ? "unconfirmed" : "changed"
+  if (attemptMaySettle(confirmed)) return "unconfirmed"
+  const { refund_reason = "bag_changed" } = confirmed
+  return refund_reason === "bag_changed" ? "changed" : "unconfirmed"
 }
 
 /** After the window: confirms the payment Razorpay handed back, with the fields it signed. */

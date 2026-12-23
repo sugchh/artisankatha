@@ -48,6 +48,13 @@ export function attemptMaySettle(
 export const REFUND_STATUSES = ["pending", "processed", "failed"] as const
 export type RefundStatus = (typeof REFUND_STATUSES)[number]
 
+// Why the store gives a payment back that made no order (ADR 0138, ADR 0169): the bag, its address or
+// the way to pay changed while the shopper paid; a piece was gone when the payment came; or the store
+// couldn't make the order, though nothing the shopper did was in its way. The shopper's email and the
+// checkout word it.
+export const REFUND_REASONS = ["bag_changed", "unavailable", "order_not_made"] as const
+export type RefundReason = (typeof REFUND_REASONS)[number]
+
 // How long a refund takes to reach the account it came from at Razorpay's normal speed, which an
 // optimum-speed refund falls back to: every sentence about money coming back states it, on the
 // storefront and in email.

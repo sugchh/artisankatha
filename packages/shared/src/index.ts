@@ -123,12 +123,14 @@ export {
   ATTEMPT_END_REASONS,
   PAYMENT_ATTEMPT_STATUSES,
   PAYMENT_HOLD_MINUTES,
+  REFUND_REASONS,
   REFUND_STATUSES,
   REFUND_WORKING_DAYS,
   SETTLEABLE_STATUSES,
   attemptMaySettle,
   type AttemptEndReason,
   type PaymentAttemptStatus,
+  type RefundReason,
   type RefundStatus,
 } from "./payment-attempt"
 export {

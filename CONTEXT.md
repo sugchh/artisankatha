@@ -267,11 +267,15 @@ A payment that arrives after its hold ran out. It becomes an order if the pieces
 _Avoid_: Failed payment, orphan payment
 
 **Unhonoured payment**:
-A payment that reached the store but can't become the order it paid for: the bag, its address or the way to pay changed while the shopper paid, or the pieces were gone when it arrived. It is refunded in full under its attempt's one receipt, and the shopper's account gets an email that says which.
+A payment that reached the store but can't become the order it paid for: the bag, its address or the way to pay changed while the shopper paid, the pieces were gone when it arrived, or the store couldn't make the order (ADR 0169). It is refunded in full, once, and the shopper's account gets an email that says which.
 _Avoid_: Failed payment, rejected payment, late refund (a late payment is only one kind)
 
+**Unmatched payment**:
+A payment on an attempt's Razorpay order that isn't for the attempt's amount, so it pays for nothing. The store makes no order of it and doesn't give it back by itself: the operator is told (ADR 0169).
+_Avoid_: Wrong payment, extra payment (that is a second one of the right amount)
+
 **Reconciler**:
-The store's own job, every two minutes, that finishes what the shopper's browser and Razorpay left undone: it turns paid attempts nobody confirmed into orders or refunds, ends holds whose time ran out, and follows each refund until Razorpay has made it.
+The store's own job, every two minutes, that finishes what the shopper's browser and Razorpay left undone: it turns paid attempts nobody confirmed into orders or refunds, ends holds whose time ran out, and follows each refund until Razorpay has made it. Once an attempt's 72 hours are over it takes the **last look**: Razorpay is asked once more, so that no money stays on an attempt that nobody comes back to (ADR 0169).
 _Avoid_: Cron, payment sync, payment scan
 
 **Follow-up job**:

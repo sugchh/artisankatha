@@ -1,9 +1,17 @@
-import { RazorpayError, type RazorpayApi, type RazorpayPayment } from "../../razorpay/client"
+import {
+  RazorpayError,
+  type RazorpayApi,
+  type RazorpayPayment,
+  type RazorpayRefund,
+} from "../../razorpay/client"
 import type { RazorpayAccount } from "../../razorpay/service"
 import {
+  captureGatewayPayment,
   findGatewayPayments,
   hasGatewayPayment,
+  readGatewayMoney,
   readGatewayRefund,
+  readReturn,
   refundGatewayPayment,
 } from "../gateway"
 
@@ -236,5 +244,187 @@ describe("the gateway reads", () => {
     })
     expect(await readGatewayRefund(pending, down.razorpay)).toBe("unavailable")
     expect(await readGatewayRefund(pending, null)).toBe("unavailable")
+  })
+})
+
+// The store's own cases (ADR 0169): what became of the money, whoever moved it, and the payment that
+// Razorpay only authorized. What Razorpay answers was read from the real one in test mode.
+describe("what became of an attempt's money", () => {
+  const down = async () => {
+    throw new RazorpayError("unavailable", "Razorpay is unavailable")
+  }
+  const refused = (why: string) =>
+    new RazorpayError("refused", `Razorpay refused the request: ${why}`)
+  const refund = (overrides: Partial<RazorpayRefund> = {}): RazorpayRefund => ({
+    id: "rfnd_01",
+    payment_id: "pay_Captured01",
+    amount: 149900,
+    receipt: "ref_01MEDUSA",
+    status: "processed",
+    utr_or_arn: "10000000000000",
+    ...overrides,
+  })
+
+  it("tells what pays for it from what is held for another amount and what went back whole", async () => {
+    const { razorpay, calls } = account({
+      orderPayments: async () => [
+        payment({ id: "pay_Waiting01", status: "created" }),
+        payment({ id: "pay_Failed01", status: "failed" }),
+        payment({ id: "pay_Authorized01", status: "authorized" }),
+        payment({ id: "pay_Captured01" }),
+        payment({ id: "pay_WithFee01", amount: 153437 }),
+        payment({ id: "pay_Dollars01", currency: "USD", status: "authorized" }),
+        payment({ id: "pay_Returned01", status: "refunded" }),
+        payment({ id: "pay_Returned02", status: "refunded" }),
+        payment({ id: "pay_ReturnedFee01", status: "refunded", amount: 153437 }),
+        payment({ id: "pay_Elsewhere01", order_id: "order_Another01" }),
+      ],
+    })
+    expect(await readGatewayMoney(attempt, razorpay)).toEqual({
+      paying: [
+        { id: "pay_Captured01", captured: true },
+        { id: "pay_Authorized01", captured: false },
+      ],
+      unmatched: ["pay_WithFee01", "pay_Dollars01"],
+      returned: ["pay_Returned02", "pay_Returned01"],
+    })
+    expect(calls).toHaveLength(1)
+    expect(await readGatewayMoney(attempt, account({ orderPayments: down }).razorpay)).toBe(
+      "unavailable"
+    )
+  })
+
+  it("captures the attempt's amount, and takes a capture that Razorpay made by itself, or whose answer was lost, as made", async () => {
+    const taken = account({ capture: async () => payment() })
+    await captureGatewayPayment(attempt, "pay_Captured01", taken.razorpay)
+    expect(taken.calls).toEqual([{ name: "capture", args: ["pay_Captured01", 149900, "INR"] }])
+
+    for (const failure of [
+      refused("This payment has already been captured"),
+      await down().catch((e) => e),
+    ]) {
+      const { razorpay } = account({
+        capture: () => Promise.reject(failure),
+        payment: async () => payment(),
+      })
+      await expect(
+        captureGatewayPayment(attempt, "pay_Captured01", razorpay)
+      ).resolves.toBeUndefined()
+    }
+  })
+
+  it("throws a capture that wasn't made in Razorpay's words, though the payment can't be read again", async () => {
+    const why = refused("Your account can't capture this payment")
+    for (const again of [async () => payment({ status: "authorized" }), down]) {
+      const { razorpay } = account({ capture: () => Promise.reject(why), payment: again })
+      await expect(captureGatewayPayment(attempt, "pay_Captured01", razorpay)).rejects.toBe(why)
+    }
+    await expect(captureGatewayPayment(attempt, "pay_Captured01", null)).rejects.toThrow(
+      /not configured/
+    )
+  })
+
+  it("reads the refund that gave a payment back, the one still on its way before one that arrived", async () => {
+    const readOf = (...refunds: RazorpayRefund[]) =>
+      readReturn(
+        attempt,
+        "pay_Captured01",
+        account({ paymentRefunds: async () => refunds }).razorpay
+      )
+
+    const arrived = refund({ id: "rfnd_Part01", amount: 50000 })
+    const underWay = refund({
+      id: "rfnd_Rest01",
+      amount: 99900,
+      status: "pending",
+      utr_or_arn: null,
+    })
+    expect(await readOf(arrived, underWay)).toMatchObject({ refund_id: "rfnd_Rest01" })
+    expect(await readOf(refund())).toEqual({
+      refund_id: "rfnd_01",
+      status: "processed",
+      utr_or_arn: "10000000000000",
+    })
+    expect(await readOf(refund({ status: "failed" }))).toBeNull()
+    expect(await readOf(arrived)).toBeNull()
+    expect(
+      await readReturn(attempt, "pay_Captured01", account({ paymentRefunds: down }).razorpay)
+    ).toBe("unavailable")
+  })
+
+  it("never gives back what another hand gave back: Razorpay refuses it, and the refund that stands is the answer", async () => {
+    const { razorpay, calls } = account({
+      paymentRefunds: async () => [refund()],
+      refund: () => Promise.reject(refused("The payment has been fully refunded already")),
+      payment: async () => payment({ status: "refunded" }),
+    })
+    expect(await refundGatewayPayment(attempt, razorpay)).toMatchObject({ refund_id: "rfnd_01" })
+    expect(calls.filter(({ name }) => name === "refund")).toHaveLength(1)
+  })
+
+  it("gives back what is left of a payment that another hand gave back in part", async () => {
+    const { razorpay, calls } = account({
+      paymentRefunds: async () => [
+        refund({ id: "rfnd_ByHand01", receipt: null, amount: 50000 }),
+        refund({ id: "rfnd_Failed01", status: "failed" }),
+      ],
+      refund: async (_payment, { amount }) => {
+        if (amount > 99900)
+          throw refused("The refund amount provided is greater than amount captured")
+        return refund({ id: "rfnd_Rest01", amount })
+      },
+      payment: async () => payment(),
+    })
+    expect(await refundGatewayPayment(attempt, razorpay)).toMatchObject({
+      refund_id: "rfnd_Rest01",
+    })
+    const asked = calls.flatMap(({ name, args }) => (name === "refund" ? [args[1]] : []))
+    expect(asked).toMatchObject([
+      { amount: 149900, receipt: "late_pa_01GATEWAY" },
+      { amount: 99900, receipt: "late_pa_01GATEWAY" },
+    ])
+  })
+
+  it("asks once when nobody answers, though another hand gave a part back: the refund may still be made", async () => {
+    const { razorpay, calls } = account({
+      paymentRefunds: async () => [refund({ receipt: null, amount: 50000 })],
+      refund: down,
+      payment: async () => payment(),
+    })
+    await expect(refundGatewayPayment(attempt, razorpay)).rejects.toMatchObject({
+      kind: "unavailable",
+    })
+    expect(calls.filter(({ name }) => name === "refund")).toHaveLength(1)
+  })
+
+  it("captures a payment that is only authorized before it gives it back, and passes on any other refusal", async () => {
+    let status: RazorpayPayment["status"] = "authorized"
+    const held = account({
+      paymentRefunds: async () => [],
+      refund: async () => {
+        if (status === "authorized") {
+          throw refused("The payment status should be captured for action to be taken")
+        }
+        return refund({ receipt: "late_pa_01GATEWAY" })
+      },
+      payment: async () => payment({ status }),
+      capture: async () => payment({ status: (status = "captured") }),
+    })
+    expect(await refundGatewayPayment(attempt, held.razorpay)).toMatchObject({
+      refund_id: "rfnd_01",
+    })
+    const made = held.calls.map(({ name }) => name).filter((name) => name !== "paymentRefunds")
+    expect(made).toEqual(["refund", "payment", "capture", "refund"])
+
+    const low = refused(
+      "Your account does not have enough balance to carry out the refund operation."
+    )
+    const poor = account({
+      paymentRefunds: async () => [],
+      refund: () => Promise.reject(low),
+      payment: async () => payment(),
+    })
+    await expect(refundGatewayPayment(attempt, poor.razorpay)).rejects.toBe(low)
+    expect(poor.calls.map(({ name }) => name)).not.toContain("capture")
   })
 })

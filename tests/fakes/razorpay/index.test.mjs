@@ -47,3 +47,16 @@ test("refuses to read an order it never made, as Razorpay does", async () => {
   assert.equal(response.status, 400)
   assert.equal((await response.json()).error.description, "The id provided does not exist")
 })
+
+// ADR 0169: so a payment's own event names the payment session too, and makes the order alone.
+test("a payment carries its order's notes when the checkout sends none, as a real one does", async () => {
+  const notes = { attempt_id: "pa_test", medusa_session_id: "payses_test" }
+  const order = { amount: 75_000, currency: "INR", receipt: "pa_test", notes }
+  const made = await (await post("/orders", order, { authorization: KEY })).json()
+
+  const paid = await (await post(`/_fake/orders/${made.id}/pay`, { scenario: "paid" })).json()
+  assert.deepEqual(paid.payments[0].notes, notes)
+  const own = { scenario: "paid", notes: { from: "the checkout" } }
+  const noted = await (await post(`/_fake/orders/${made.id}/pay`, own)).json()
+  assert.deepEqual(noted.payments[0].notes, own.notes)
+})
