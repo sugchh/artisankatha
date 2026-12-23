@@ -55,7 +55,7 @@ import {
   type RefundSums,
   type Standing,
 } from "./refund-work"
-import { amountOf, refundOwed } from "./refunds-owed"
+import { amountOf, refundInPaise, refundOwed } from "./refunds-owed"
 import { reportFailure } from "./report"
 
 // An order's refunds, from Admin's Refund and Cancel order and from the follow-up job (ADR 0170). The
@@ -226,7 +226,7 @@ async function refundUnderLock(
   container: MedusaContainer,
   orderId: string,
   paymentId: string,
-  press: RefundPress,
+  asked: RefundPress,
   pressedAt: Date
 ): Promise<void> {
   const found = await readOrder(container, orderId)
@@ -235,6 +235,8 @@ async function refundUnderLock(
     throw new MedusaError(MedusaError.Types.NOT_FOUND, `No payment ${paymentId}`)
   }
   if (!payingPayments(found).includes(payment)) throw refusal(WORDS.anothers)
+  const press =
+    asked.amount === undefined ? asked : { ...asked, amount: refundInPaise(asked.amount, payment) }
   const amount = press.amount ?? Number(payment.amount)
   if (isMarkedAsPaid(found, payment) && !UTR.test(press.note?.trim() ?? "")) {
     throw refusal(WORDS.markedAsPaid(amount))

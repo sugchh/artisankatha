@@ -1,4 +1,4 @@
-import { paise, type Paise } from "@artisankatha/shared"
+import { paise, toPaise, toRupees, type Paise } from "@artisankatha/shared"
 import type { BigNumberInput } from "@medusajs/framework/types"
 import { RefundStatus } from "@medusajs/framework/utils"
 
@@ -28,6 +28,19 @@ const sum = (rows: PaymentMoney["captures"]) =>
 export function leftOf({ captures, refunds }: PaymentMoney): Paise {
   const given = (refunds ?? []).filter((refund) => refund?.status === RefundStatus.SUCCEEDED)
   return paise(Math.max(sum(captures) - sum(given), 0))
+}
+
+/**
+ * What a press of Refund asks for, in rupees and whole paise (ADR 0173). Admin offers what Medusa has
+ * worked out, a third of an order as 1465.6666666666667. Razorpay sends whole paise, so the parts,
+ * each rounded, can come to a paisa more than was paid, and Razorpay refused the last of them. A cash
+ * order's was written down, and its credit note never came. The last part is what is left.
+ */
+export function refundInPaise(rupees: number, payment: PaymentMoney): number {
+  const [asked, left] = [toPaise(rupees), leftOf(payment)]
+  // Each refund before it, and this one, is rounded up by half a paisa at most.
+  const roundings = 1 + (payment.refunds ?? []).length
+  return toRupees(asked > left && left > 0 && asked - left <= roundings ? left : asked)
 }
 
 /**

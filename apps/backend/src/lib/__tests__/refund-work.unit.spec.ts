@@ -269,6 +269,13 @@ describe("owedTwice", () => {
     expect(sums(-1499)).toBeNull()
     expect(sums(0, 500)).toBeNull()
     expect(sums(1499, 500)).toBeNull()
+  })
+
+  // ADR 0173: ₹874.125 goes back as ₹874.13, and Medusa writes the rest as money nothing was owed for.
+  it("is nothing for what the rounding of a refund to whole paise leaves", () => {
+    expect(sums(-874.12, 0.005)).toBeNull()
+    expect(sums(-874.12, 0.005, 0.0033, 0.005)).toBeNull()
+    expect(sums(-874.12, 0.005, 500)).toEqual({ offered: 87_412, before: 50_000, left: 37_412 })
     expect(owedTwice({ summary: null })).toBeNull()
   })
 })

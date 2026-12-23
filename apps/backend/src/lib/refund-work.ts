@@ -193,7 +193,10 @@ export function owedTwice({
   credit_lines,
 }: RefundSums): Readonly<{ offered: Paise; before: Paise; left: Paise }> | null {
   const offered = toPaise(Math.max(-Number(summary?.pending_difference ?? 0), 0))
-  const before = present(credit_lines).reduce((sum, line) => sum + Math.max(amountOf(line), 0), 0)
+  // Less than a paisa is what a refund's own rounding left (ADR 0173): nobody was sent it twice.
+  const before = present(credit_lines)
+    .filter(({ amount }) => Number(amount) >= 0.01)
+    .reduce((sum, line) => sum + amountOf(line), 0)
   if (offered === 0 || before === 0) return null
   return { offered, before: paise(before), left: paise(Math.max(offered - before, 0)) }
 }
