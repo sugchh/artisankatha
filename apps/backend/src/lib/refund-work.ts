@@ -1,0 +1,253 @@
+import { CASH_ON_DELIVERY, RAZORPAY } from "@artisankatha/shared"
+import type { BigNumberInput } from "@medusajs/framework/types"
+import { OrderStatus, RefundStatus } from "@medusajs/framework/utils"
+
+import type { RazorpayRefund } from "../modules/razorpay/client"
+import { isTheRefundOf, recordedRefunds, type RecordedRefund } from "../modules/razorpay/payments"
+import type { OrderOfPayment, PaymentCollections } from "./order-view"
+import { payingPayments } from "./order-view"
+import { amountOf, leftOf, refundOwed } from "./refunds-owed"
+
+// The rules of an order's refunds (ADR 0170). A refund is in three places: Medusa's row, which the
+// order's books, its credit note and its email go by; the order's transaction; and Razorpay, which
+// has the money. They come apart when an answer is lost, when the backend dies, and when Razorpay
+// fails a refund it had taken. What is asked here is where they stand apart. The run that puts them
+// right is order-refunds.ts, and it holds the order's lock.
+//
+// A row says one of three things. `succeeded`: the money went. `pending`: it was asked for, and
+// nobody knows yet whether it went, as Medusa leaves one when the backend dies in the call. The store
+// puts one back to `pending` when Razorpay didn't answer, where Medusa would write `failed`.
+// `failed`, which Medusa hides: Razorpay refused it, and nothing went.
+
+type Instant = Date | string
+
+/** A refund as Medusa's row has it. */
+export type RefundRow = Readonly<{
+  id: string
+  amount: unknown
+  raw_amount?: BigNumberInput
+  status: string
+  /** The receipt it was asked for under, when that isn't its own id. */
+  idempotency_key?: string | null
+  metadata?: Record<string, unknown> | null
+  created_at: Instant
+  updated_at: Instant
+  /** Medusa hides one that was refused. */
+  deleted_at?: Instant | null
+}>
+
+/** A payment as the rules read it. */
+export type RefundPayment = Readonly<{
+  id: string
+  provider_id: string
+  data?: unknown
+  amount: unknown
+  captured_at?: Instant | null
+  captures?: readonly (Readonly<{ id: string; amount: unknown }> | null)[] | null
+  refunds?: readonly (RefundRow | null)[] | null
+}>
+
+/** An order as the rules read it. */
+export type RefundOrder = OrderOfPayment &
+  PaymentCollections<RefundPayment> &
+  Readonly<{
+    id: string
+    status: string
+    canceled_at?: Instant | null
+    transactions?:
+      | readonly (Readonly<{
+          reference?: string | null
+          reference_id?: string | null
+          amount: unknown
+        }> | null)[]
+      | null
+  }>
+
+/** The receipt that Razorpay has a refund under. */
+export const receiptOf = ({ id, idempotency_key }: RefundRow): string => idempotency_key ?? id
+
+const present = <Row>(rows: readonly (Row | null)[] | null | undefined): Row[] =>
+  (rows ?? []).filter((row): row is Row => row !== null)
+
+const succeeded = ({ status, deleted_at }: RefundRow) =>
+  status === RefundStatus.SUCCEEDED && !deleted_at
+/** Asked for, and nobody knows yet whether it went. */
+const asked = ({ status, deleted_at }: RefundRow) =>
+  status !== RefundStatus.SUCCEEDED && !deleted_at
+
+/**
+ * The refunds that went and that the order's transactions don't have, as when the database failed
+ * just after the money went. Cancel order writes a refund's transaction under the payment's id, so
+ * one of those answers for one refund of the same amount.
+ */
+export function refundsNotRecorded(
+  order: RefundOrder
+): Readonly<{ payment: RefundPayment; refund: RefundRow }>[] {
+  const written = present(order.transactions).filter(({ reference }) => reference === "refund")
+  return payingPayments(order).flatMap((payment) => {
+    const ofCancel = written
+      .filter(({ reference_id }) => reference_id === payment.id)
+      .map((one) => Math.abs(amountOf(one)))
+    return present(payment.refunds)
+      .filter(succeeded)
+      .filter(({ id }) => !written.some(({ reference_id }) => reference_id === id))
+      .filter((refund) => {
+        const answer = ofCancel.indexOf(amountOf(refund))
+        if (answer >= 0) ofCancel.splice(answer, 1)
+        return answer < 0
+      })
+      .map((refund) => ({ payment, refund }))
+  })
+}
+
+/** Where a payment's refunds stand apart from what Razorpay holds. */
+export type Standing = Readonly<{
+  /** Asked for with no answer, or taken for refused, and Razorpay has them. */
+  landed: readonly RefundRow[]
+  /** Asked for with no answer, and Razorpay's list doesn't have them. */
+  unanswered: readonly RefundRow[]
+  /** Razorpay has them, and nothing of the store's asked for them: made in its dashboard. */
+  unknown: readonly RazorpayRefund[]
+  /** They went, and Razorpay failed them after that: the store has the money again. */
+  failed: readonly RefundRow[]
+  /** One that the operator made in Razorpay's dashboard in place of a failed one. */
+  replaced: readonly Readonly<{ row: RefundRow; by: RazorpayRefund }>[]
+}>
+
+/** Holds a payment's rows, the hidden ones too, against Razorpay's list of its refunds. */
+export function standingOf(
+  rows: readonly RefundRow[],
+  recorded: readonly RecordedRefund[],
+  held: readonly RazorpayRefund[]
+): Standing {
+  const answersOf = (row: RefundRow) => {
+    const receipt = receiptOf(row)
+    return held.filter(
+      (one) =>
+        isTheRefundOf(receipt, one) ||
+        recorded.some((entry) => entry.receipt === receipt && entry.refund_id === one.id)
+    )
+  }
+  const goesTo = (row: RefundRow) => answersOf(row).find(({ status }) => status !== "failed")
+
+  const went = rows.filter(succeeded)
+  const taken = new Set(went.map((row) => goesTo(row)?.id))
+  const others = rows.filter((row) => !succeeded(row))
+  const landed = others.filter((row) => {
+    const refund = goesTo(row)
+    if (!refund || taken.has(refund.id)) return false
+    taken.add(refund.id)
+    return true
+  })
+  const unknown = held.filter(
+    (one) => one.status !== "failed" && !rows.some((row) => answersOf(row).includes(one))
+  )
+  const replaced: { row: RefundRow; by: RazorpayRefund }[] = []
+  const failed = went.filter((row) => {
+    if (goesTo(row) || answersOf(row).length === 0) return false
+    const by = unknown.find(
+      (one) => one.amount === amountOf(row) && !replaced.some((other) => other.by === one)
+    )
+    if (by) replaced.push({ row, by })
+    return !by
+  })
+  return {
+    landed,
+    unanswered: others.filter((row) => asked(row) && !landed.includes(row)),
+    unknown: unknown.filter((one) => !replaced.some(({ by }) => by === one)),
+    failed,
+    replaced,
+  }
+}
+
+const MINUTE_MS = 60_000
+const HOUR_MS = 60 * MINUTE_MS
+const DAY_MS = 24 * HOUR_MS
+
+/** How long after a refund was asked for its answer can still be on its way. */
+export const ANSWER_WITHIN_MS = 10 * MINUTE_MS
+/** How far back the job looks for an order's refunds: a bank can fail one days after it was taken. */
+export const REFUND_LOOK_BACK_MS = 30 * DAY_MS
+/** The first days, in which the job looks once an hour, and once a day after them. */
+const HOURLY_FOR_MS = 3 * DAY_MS
+/** A run can start a moment sooner after its five minutes than the one before it (follow-ups.ts). */
+const SLACK_MS = 2 * MINUTE_MS
+
+const time = (at: Instant) => new Date(at).getTime()
+
+/** What of an order's refunds isn't at its end yet, each from its own time on. */
+export function refundWork(order: RefundOrder): Readonly<{ since: Instant }>[] {
+  const work = refundsNotRecorded(order).map(({ refund }) => ({ since: refund.created_at }))
+  for (const payment of payingPayments(order)) {
+    const rows = present(payment.refunds)
+    const recorded = recordedRefunds(payment.data)
+    work.push(...rows.filter(asked).map(({ created_at }) => ({ since: created_at })))
+    if (payment.provider_id === RAZORPAY) {
+      // One that Razorpay has processed is at its end. One without an entry is from another account.
+      const open = rows.filter(succeeded).filter((row) => {
+        const entries = recorded.filter(({ receipt }) => receipt === receiptOf(row))
+        return entries.length > 0 && !entries.some(({ status }) => status === "processed")
+      })
+      work.push(...open.map(({ created_at }) => ({ since: created_at })))
+    }
+    const theStores = [RAZORPAY, CASH_ON_DELIVERY].some((id) => id === payment.provider_id)
+    if (theStores && refundOwed(order.status, [payment]) > 0) {
+      // A payment that Razorpay's event added after the cancellation is owed from its own capture.
+      const [from, captured] = [order.canceled_at, payment.captured_at]
+      const since = from && captured && time(captured) > time(from) ? captured : from
+      if (since) work.push({ since })
+    }
+  }
+  return work
+}
+
+/** The orders whose refunds the job looks at in this run, the one it left the longest first. */
+export function refundsToFinish(
+  orders: readonly RefundOrder[],
+  looked: ReadonlyMap<string, Date>,
+  now: Date
+): string[] {
+  const at = now.getTime()
+  const last = (id: string) => looked.get(id)?.getTime() ?? 0
+  return orders
+    .filter((order) =>
+      refundWork(order).some(({ since }) => {
+        const age = at - time(since)
+        if (age < ANSWER_WITHIN_MS || age > REFUND_LOOK_BACK_MS) return false
+        const again = age > HOURLY_FOR_MS ? DAY_MS : HOUR_MS
+        // A look from before this was due was at something else.
+        return (
+          last(order.id) < time(since) + ANSWER_WITHIN_MS || at - last(order.id) >= again - SLACK_MS
+        )
+      })
+    )
+    .map(({ id }) => id)
+    .sort((a, b) => last(a) - last(b))
+}
+
+/** What a payment of a cancelled order still has to give back, exactly as Medusa counts it, in rupees. */
+export function leftInRupees(payment: RefundPayment): number {
+  const total = (rows: readonly Readonly<{ amount: unknown }>[]) =>
+    rows.reduce((sum, { amount }) => sum + Number(amount), 0)
+  return total(present(payment.captures)) - total(present(payment.refunds).filter(succeeded))
+}
+
+/**
+ * The one receipt under which a cancelled order's payment gives back what it has left, however often
+ * it is tried. A receipt with another amount, or one that went, is used up: the next has a number.
+ */
+export function cancellationReceipt(
+  paymentId: string,
+  rows: readonly RefundRow[],
+  rupees: number
+): string {
+  for (let n = 1; ; n += 1) {
+    const receipt = `cancel${n > 1 ? n : ""}_${paymentId}`
+    const used = rows.find((row) => receiptOf(row) === receipt)
+    if (!used || (!succeeded(used) && Number(used.amount) === rupees)) return receipt
+  }
+}
+
+export const isCancelled = ({ status }: Pick<RefundOrder, "status">) =>
+  status === OrderStatus.CANCELED
+export { leftOf }

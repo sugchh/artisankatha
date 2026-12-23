@@ -29,6 +29,7 @@ import {
 } from "./order-notifications"
 import { PAID_FOR_ORDER_FIELDS } from "./order-view"
 import { notifyLateRefund } from "./payment-notifications"
+import { finishEveryRefund } from "./refund-job"
 import { reportFailure } from "./report"
 import { readEmailRows } from "./send-email"
 import { correctEveryTaxDocument, readOrderTaxes } from "./tax-corrections"
@@ -60,8 +61,8 @@ const LOCK_WAIT_S = 1
 const NEXT_ORDER_WITHIN_MS = 15_000
 
 /**
- * One thing the run took up, by its key: an email, an order's cash, its payment online or its tax
- * documents, which was done, failed, or is left to the run that has it in hand, or a half-made order,
+ * One thing the run took up, by its key: an order's refunds or its cancellation, an email, an order's
+ * cash, its payment online or its tax documents, which was done, failed, or is left to the run that has it in hand, or a half-made order,
  * which was reported.
  */
 export type FollowUpTry = Readonly<{
@@ -71,8 +72,22 @@ export type FollowUpTry = Readonly<{
 
 /** One run over everything owed; what it took up. */
 export async function finishFollowUps(container: MedusaContainer): Promise<FollowUpTry[]> {
-  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const at = now()
+  // Side by side: a Razorpay that doesn't answer holds back no email, nor an Amazon a refund.
+  const [refunds, others] = await Promise.all([
+    finishEveryRefund(container, at, NEXT_ORDER_WITHIN_MS).catch((cause: unknown) => {
+      const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+      reportFailure(logger, "follow_ups_failed", { part: "refunds" }, cause)
+      return []
+    }),
+    finishTheRest(container, at),
+  ])
+  return [...refunds, ...others]
+}
+
+/** Everything but the refunds: the emails, the cash, a payment online, the tax documents, the reports. */
+async function finishTheRest(container: MedusaContainer, at: Date): Promise<FollowUpTry[]> {
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const tries: FollowUpTry[] = []
   const owed = await readOwed(container, at)
   // The reports first: they take no time, and an Amazon that doesn't answer never holds one up.
@@ -219,6 +234,7 @@ async function readOwed(container: MedusaContainer, at: Date) {
       "payment_collections.payments.captured_at",
       "payment_collections.payments.canceled_at",
       "payment_collections.payments.refunds.id",
+      "payment_collections.payments.refunds.updated_at",
       "fulfillments.id",
       "fulfillments.shipped_at",
       "fulfillments.delivered_at",

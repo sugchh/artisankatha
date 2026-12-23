@@ -727,6 +727,9 @@ medusaIntegrationTestRunner({
         await scanned((await booked(back)).awb, "PICKED UP")
         await returnedInPart(back)
         await eventsHaveRun()
+        // The first look keeps that Razorpay has processed the refunds, and none looks again (ADR 0170).
+        advance(11 * MINUTE)
+        expect(await run()).toEqual([])
         const documents = await Promise.all([inPart, inFull, cash, back].map(documentsOf))
         // The full refund's note left the invoice nothing for the cancellation to take back.
         expect(documents.map((all) => all.length)).toEqual([2, 2, 1, 2])
@@ -972,10 +975,16 @@ medusaIntegrationTestRunner({
         const { id } = await attemptOf(beingMade)
         await checkout.updatePaymentAttempts({ id, status: "settling", order_id: null })
         await eventsHaveRun()
-        const before = await everything()
 
         advance(11 * MINUTE)
         expect(await run()).toEqual(reported(beingMade))
+        for (const order of [cancelled, byHand, beingMade]) {
+          expect(await recordedCaptures(container, order)).toEqual([])
+        }
+        // That look kept that Razorpay has processed the cancellation's refund (ADR 0170), once.
+        const before = await everything()
+        advance(2 * MINUTE)
+        expect(await run()).toEqual([])
         expect(await everything()).toEqual(before)
 
         // The reconciler finds the order, and the attempt names it.
@@ -1049,7 +1058,8 @@ medusaIntegrationTestRunner({
         expect(await run()).toEqual([])
         expect(await sentry.reported(byJob.order, "order_id")).toEqual([])
 
-        // The operator gives the first payment back in Admin: still none of the order's.
+        // The operator tries to give the first payment back in Admin, which would write it on this
+        // order: it is the reconciler's (ADR 0170).
         const fields = "fields=*payment_collections.payments"
         const { data } = await api.get(`/admin/orders/${byJob.order}?${fields}`, admin)
         const payments: { id: string; canceled_at: string | null }[] =
@@ -1057,9 +1067,18 @@ medusaIntegrationTestRunner({
         const first = payments.find(({ canceled_at }) => canceled_at)!.id
         const attempts = await checkout.listPaymentAttempts({ status: "settling" })
         for (const one of attempts) razorpay.refundMode(one.razorpay_order_id!, "processed")
-        const given = await api.post(`/admin/payments/${first}/refund`, { amount: 1598 }, admin)
-        await eventsHaveRun()
-        expect(await emailsAbout(container, given.data.payment.refunds[0].id)).toEqual({})
+        const asked = razorpay.asked.length
+        const given = await api.post(
+          `/admin/payments/${first}/refund`,
+          { amount: 1598 },
+          { ...admin, validateStatus: () => true }
+        )
+        expect([given.status, given.data.message]).toEqual([
+          400,
+          "This payment was for an earlier try of the same bag, which made no order. The store gives it back by itself, so nothing was sent now.",
+        ])
+        expect(razorpay.asked).toHaveLength(asked)
+        expect(await moneyOf(byJob.order)).toMatchObject({ outstanding: 0 })
       })
 
       it("asks nothing for the refund of a payment whose order was never made, and a note and an email for a refund of the one that stands", async () => {

@@ -1,0 +1,251 @@
+import type { RazorpayRefund } from "../../modules/razorpay/client"
+import type { RecordedRefund } from "../../modules/razorpay/payments"
+import {
+  cancellationReceipt,
+  refundWork,
+  refundsNotRecorded,
+  refundsToFinish,
+  standingOf,
+  type RefundOrder,
+  type RefundPayment,
+  type RefundRow,
+} from "../refund-work"
+
+// Where an order's refunds stand apart (ADR 0170): Medusa's rows, the order's transactions and what
+// Razorpay holds, and when the job looks at them. Amounts of rows are rupees, Razorpay's are paise.
+
+const HOUR = 3_600_000
+const at = (iso: string) => new Date(`2026-12-${iso}:00.000Z`)
+const PLACED = at("20T09:00")
+const DAY = at("21T09:00")
+
+const row = (id: string, amount: number, over: Partial<RefundRow> = {}): RefundRow => ({
+  ...{ id, amount, status: "succeeded", idempotency_key: null, deleted_at: null },
+  ...{ created_at: DAY, updated_at: DAY },
+  ...over,
+})
+const held = (
+  id: string,
+  rupees: number,
+  receipt: string | null,
+  over: Partial<RazorpayRefund> = {}
+): RazorpayRefund => ({
+  ...{ id, payment_id: "pay_R", amount: rupees * 100, receipt, utr_or_arn: null },
+  status: "processed",
+  ...over,
+})
+const entry = (
+  refund_id: string,
+  receipt: string,
+  rupees: number,
+  status = "pending"
+): RecordedRefund => ({ refund_id, receipt, amount: rupees * 100, status, utr_or_arn: null })
+
+const ATTEMPT = "pa_01OWN"
+const payment = (over: Partial<RefundPayment> = {}): RefundPayment => ({
+  ...{ id: "pay_01A", provider_id: "pp_razorpay_razorpay", amount: 1598 },
+  ...{ captured_at: PLACED, captures: [{ id: "capt_1", amount: 1598 }], refunds: [] },
+  data: { attempt_id: ATTEMPT, razorpay_payment_id: "pay_R", refunds: [] },
+  ...over,
+})
+const order = (payments: RefundPayment[], over: Partial<RefundOrder> = {}): RefundOrder => ({
+  ...{ id: "order_1", status: "pending", created_at: PLACED, canceled_at: null },
+  metadata: { v: 1, attempt_id: ATTEMPT, promise: null },
+  transactions: [{ reference: "capture", reference_id: "capt_1", amount: 1598 }],
+  payment_collections: [{ payments }],
+  ...over,
+})
+const transaction = (reference_id: string, amount: number) => ({
+  ...{ reference: "refund", reference_id, amount: -amount },
+})
+
+describe("standingOf", () => {
+  const nothing = { landed: [], unanswered: [], unknown: [], failed: [], replaced: [] }
+
+  it("finds nothing apart when Razorpay holds what the store wrote down, and nothing for a refusal", () => {
+    const rows = [
+      row("ref_A", 500),
+      row("ref_B", 300, { status: "failed", deleted_at: DAY }),
+      row("ref_C", 200, { idempotency_key: "cancel_pay_01A" }),
+    ]
+    const list = [held("rfnd_1", 500, "ref_A"), held("rfnd_2", 200, "cancel_pay_01A")]
+    expect(standingOf(rows, [], list)).toEqual(nothing)
+  })
+
+  it("finds the refund that went though nobody heard so, whether its row waits or was taken for refused", () => {
+    const waits = row("ref_A", 500, { status: "pending" })
+    const refused = row("ref_B", 300, { status: "failed", deleted_at: DAY })
+    const list = [held("rfnd_1", 500, "ref_A"), held("rfnd_2", 300, "ref_B", { status: "pending" })]
+    expect(standingOf([waits, refused], [], list)).toEqual({ ...nothing, landed: [waits, refused] })
+  })
+
+  it("tells one that Razorpay doesn't have from one that it refused", () => {
+    const waits = row("ref_A", 500, { status: "pending" })
+    const refused = row("ref_B", 300, { status: "failed", deleted_at: DAY })
+    expect(standingOf([waits, refused], [], [])).toEqual({ ...nothing, unanswered: [waits] })
+  })
+
+  it("never takes one refund at Razorpay for the answer to two rows", () => {
+    const refused = row("ref_A", 500, { status: "failed", deleted_at: DAY })
+    const again = row("ref_B", 500, { idempotency_key: "ref_A" })
+    expect(standingOf([refused, again], [], [held("rfnd_1", 500, "ref_A")])).toEqual(nothing)
+  })
+
+  it("names what nothing of the store's asked for, and knows it once it was taken over by its id", () => {
+    const byHand = held("rfnd_9", 400, null)
+    expect(standingOf([], [], [byHand])).toEqual({ ...nothing, unknown: [byHand] })
+    expect(standingOf([row("ref_A", 400, { idempotency_key: "rfnd_9" })], [], [byHand])).toEqual(
+      nothing
+    )
+  })
+
+  it("finds the refund that Razorpay took and failed, until another under its receipt stands", () => {
+    const went = row("ref_A", 500)
+    const bounced = held("rfnd_1", 500, "ref_A", { status: "failed" })
+    expect(standingOf([went], [], [bounced])).toEqual({ ...nothing, failed: [went] })
+    expect(standingOf([went], [], [held("rfnd_2", 500, "ref_A_2"), bounced])).toEqual(nothing)
+  })
+
+  it("takes the refund that the operator made in the dashboard for the failed one it replaces, once", () => {
+    const [went, other] = [row("ref_A", 500), row("ref_B", 500)]
+    const list = [
+      held("rfnd_3", 500, null),
+      held("rfnd_2", 500, "ref_B", { status: "failed" }),
+      held("rfnd_1", 500, "ref_A", { status: "failed" }),
+    ]
+    expect(standingOf([went, other], [], list)).toEqual({
+      ...nothing,
+      failed: [other],
+      replaced: [{ row: went, by: list[0] }],
+    })
+    // The payment's data keeps which it replaced, so the next look asks for nothing.
+    const recorded = [entry("rfnd_1", "ref_A", 500, "failed"), entry("rfnd_3", "ref_A", 500)]
+    expect(standingOf([went], recorded, [list[0]!, list[2]!])).toEqual(nothing)
+  })
+})
+
+describe("refundsNotRecorded", () => {
+  it("names the refund that went and that the order's transactions don't have", () => {
+    const [first, second] = [row("ref_A", 500), row("ref_B", 100)]
+    const one = payment({ refunds: [first, second, row("ref_C", 50, { status: "pending" })] })
+    const transactions = [transaction("ref_B", 100)]
+    expect(refundsNotRecorded(order([one], { transactions }))).toEqual([
+      { payment: one, refund: first },
+    ])
+  })
+
+  it("counts the transaction of a cancellation, which names the payment, for one refund of its amount", () => {
+    const refunds = [row("ref_A", 500), row("ref_B", 1098)]
+    const transactions = [transaction("ref_A", 500), transaction("pay_01A", 1098)]
+    expect(refundsNotRecorded(order([payment({ refunds })], { transactions }))).toEqual([])
+    const twice = [row("ref_A", 500), row("ref_B", 500)]
+    const [missing] = refundsNotRecorded(
+      order([payment({ refunds: twice })], { transactions: [transaction("pay_01A", 500)] })
+    )
+    expect(missing?.refund.id).toBe("ref_B")
+  })
+
+  it("leaves out the refund of a payment that another attempt took", () => {
+    const data = { attempt_id: "pa_01OTHER", razorpay_payment_id: "pay_Q" }
+    expect(refundsNotRecorded(order([payment({ data, refunds: [row("ref_A", 1598)] })]))).toEqual(
+      []
+    )
+  })
+})
+
+describe("refundWork", () => {
+  const cancelled = { status: "canceled", canceled_at: DAY }
+
+  it("is nothing for an order whose refunds are at their end", () => {
+    const refunds = [row("ref_A", 1598)]
+    const data = { attempt_id: ATTEMPT, refunds: [entry("rfnd_1", "ref_A", 1598, "processed")] }
+    const transactions = [transaction("pay_01A", 1598)]
+    expect(refundWork(order([payment({ refunds, data })], { ...cancelled, transactions }))).toEqual(
+      []
+    )
+    expect(refundWork(order([payment()]))).toEqual([])
+  })
+
+  it("has a refund that nobody answered for, one that Razorpay hasn't processed, and one it failed", () => {
+    const transactions = [transaction("ref_B", 100), transaction("ref_C", 100)]
+    const later = at("21T10:00")
+    const refunds = [
+      row("ref_A", 500, { status: "pending" }),
+      row("ref_B", 100),
+      row("ref_C", 100, { created_at: later }),
+    ]
+    const data = {
+      attempt_id: ATTEMPT,
+      refunds: [entry("rfnd_1", "ref_B", 100), entry("rfnd_2", "ref_C", 100, "failed")],
+    }
+    expect(refundWork(order([payment({ refunds, data })], { transactions }))).toEqual([
+      { since: DAY },
+      { since: DAY },
+      { since: later },
+    ])
+  })
+
+  it("has what a cancelled order kept, from its cancellation, or from a capture that came after it", () => {
+    expect(refundWork(order([payment()], cancelled))).toEqual([{ since: DAY }])
+    const late = payment({ captured_at: at("21T12:00") })
+    expect(refundWork(order([late], cancelled))).toEqual([{ since: at("21T12:00") }])
+  })
+
+  it("has nothing for the payment of another attempt, which its own attempt gives back", () => {
+    const data = { attempt_id: "pa_01OTHER", razorpay_payment_id: "pay_Q" }
+    const cash = payment({ id: "pay_01C", provider_id: "pp_cod_cod", captures: [], data: {} })
+    expect(refundWork(order([payment({ data }), cash], cancelled))).toEqual([])
+  })
+})
+
+describe("refundsToFinish", () => {
+  const owed = order([payment()], { status: "canceled", canceled_at: DAY })
+  const asks = (now: Date, looked?: Date) =>
+    refundsToFinish([owed], new Map(looked ? [["order_1", looked]] : []), now)
+
+  it("looks from 10 minutes on, once an hour for 3 days, once a day until 30 days are over, and then never", () => {
+    const from = (hours: number) => new Date(DAY.getTime() + hours * HOUR)
+    expect(asks(from(0.15))).toEqual([])
+    expect(asks(from(0.17))).toEqual(["order_1"])
+    expect(asks(from(1), from(0.17))).toEqual([])
+    expect(asks(from(1.17), from(0.17))).toEqual(["order_1"])
+    expect(asks(from(75), from(73.5))).toEqual([])
+    expect(asks(from(98), from(73.5))).toEqual(["order_1"])
+    expect(asks(from(30 * 24 - 1), from(29 * 24 - 1))).toEqual(["order_1"])
+    expect(asks(from(30 * 24 + 1))).toEqual([])
+  })
+
+  it("isn't put off by a look at something that came before", () => {
+    const before = new Date(DAY.getTime() + 5 * 60_000)
+    expect(asks(new Date(DAY.getTime() + 11 * 60_000), before)).toEqual(["order_1"])
+  })
+
+  it("takes the order it left the longest first", () => {
+    const other = { ...owed, id: "order_2" }
+    const looked = new Map([["order_1", new Date(DAY.getTime() + HOUR)]])
+    const now = new Date(DAY.getTime() + 3 * HOUR)
+    expect(refundsToFinish([owed, other], looked, now)).toEqual(["order_2", "order_1"])
+  })
+})
+
+describe("cancellationReceipt", () => {
+  it("keeps one receipt for a payment however often it is tried, in the 40 characters that Razorpay takes", () => {
+    const id = `pay_${"0".repeat(26)}`
+    const receipt = `cancel_${id}`
+    expect(cancellationReceipt(id, [], 1598)).toBe(receipt)
+    const refused = row("ref_A", 1598, {
+      idempotency_key: receipt,
+      status: "failed",
+      deleted_at: DAY,
+    })
+    expect(cancellationReceipt(id, [refused], 1598)).toBe(receipt)
+    expect(`${cancellationReceipt(id, [refused], 1098)}_2`).toHaveLength(40)
+  })
+
+  it("takes the next once one went or was for another amount", () => {
+    const went = row("ref_A", 500, { idempotency_key: "cancel_pay_01A" })
+    const other = row("ref_B", 700, { idempotency_key: "cancel2_pay_01A", status: "failed" })
+    expect(cancellationReceipt("pay_01A", [went], 500)).toBe("cancel2_pay_01A")
+    expect(cancellationReceipt("pay_01A", [went, other], 1098)).toBe("cancel3_pay_01A")
+  })
+})
