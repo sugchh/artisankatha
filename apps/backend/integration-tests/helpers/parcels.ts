@@ -95,7 +95,7 @@ export function packingDesk({
     /** An order in cash by an account of its own: ₹1,598 for the one piece. */
     async placedCod(bag: Bag = {}): Promise<string> {
       const { lines, pin, buyer } = await bagOf(bag)
-      const orderId = await place.placedCod(lines, pin, buyer)
+      const orderId = await place.placedCod(lines, pin, buyer, bag.code)
       buyers.set(orderId, buyer)
       return orderId
     },
