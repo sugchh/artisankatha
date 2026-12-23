@@ -205,6 +205,7 @@ Each email is one kind of failure, from the project `backend` or `storefront`. O
 | `cod_capture_failed`                | The courier holds the cash, and `/app/orders/<order_id>` in Admin still shows it as Outstanding amount. Put right what the error says. The store then records it by itself, within the hour, until 3 days after the delivery. Press Capture payment if it can't wait, when Admin offers it. It offers none for a payment that reads Captured or Canceled: "Money that stays outstanding" below has those, and the error that no try gets past.                                    |
 | `capture_not_recorded`              | An order paid online reads Captured at `/app/orders/<order_id>` in Admin, with its whole amount Outstanding. Razorpay has the money. Put right what the error says. The store then records the payment by itself, within the hour, until 3 days after the order. "Money that stays outstanding" below is for after that. Receive no return of it before: Admin would reckon it wrongly. "Has been canceled" never clears by itself: go through it with an agent (ADR 0168).       |
 | `courier_event_failed`              | Compare the parcel (`awb`) in Shiprocket with its order in Admin, and use Mark as delivered if a scan was lost.                                                                                                                                                                                                                                                                                                                                                                   |
+| `delivered_then_returned`           | The courier said it had delivered the parcel (`awb`), and has now brought it back to the warehouse. Look in Shiprocket which is true. If the parcel is back, go through "A parcel that came back after it was delivered" below: Admin offers the shopper money that nobody paid.                                                                                                                                                                                                  |
 | `tax_correction_failed`             | A credit note is missing, or a cancelled order's invoice still stands. Put right what the error says. The store then issues it by itself, within the hour, until 3 days after the refund, the return or the cancellation. To do it now, or later, read the order's number at `/app/orders/<order_id>` in Admin and run `tax-corrections.js -- --order <number>` the same way as `refund-attempt.js`. "More than its invoice has left" never clears by itself: ask the accountant. |
 | `email_not_sent`                    | Nobody got that email. `template` says which it is, and `order`, when there is one, opens in Admin at `/app/orders/<order>`. SES's dashboard says why. An order's or refund's is tried again every hour for 3 days, as below. Write to the shopper yourself if it can't wait. A code (`email-code`) or a password link (`password-reset`) has one try. Many with `email-code` mean nobody can register.                                                                           |
 | `half_made_order`                   | The backend died while it made an order. If it was paid online, Razorpay's event may still add the payment, and the store then records it. Nothing else repairs it by itself, and until then its shopper's Your orders page doesn't open. The reports stop after 3 days, repaired or not. `kind` says which of two it is: go through "A half-made order" below with an agent.                                                                                                     |
@@ -271,6 +272,53 @@ The backend died in the moment between saving an order and recording its payment
 
    Left for over 2 hours, the copy's cancelled email comes to you as `email_not_sent`. There is nothing to send.
 
+### An order that Create shipment refuses
+
+What the courier collects, plus what the store holds for the order, has to be what the order comes to (ADR 0171). When it isn't, Create shipment and Resume shipment say both amounts, and book nothing. Find the words it used:
+
+- **"The store holds … for it already"**, on a cash order. Its cash reads as paid, and the courier would collect it again. If the shopper did pay you by UPI, send it back by UPI first. Then have the store take the payment back, as `deploy` in the store's folder. It moves no money, and refuses an order whose parcel was delivered:
+
+  ```sh
+  docker compose run --rm -T migrate npx --no-install medusa exec ./src/scripts/undo-capture.js <order_id> </dev/null
+  ```
+
+  Press Create shipment again: the courier collects the whole amount. If the script says that the order records no cash as paid, somebody pressed Mark as paid: cancel the order, and have the shopper order again.
+
+- **"… would never be paid"**, on an order paid online. You added something with Edit order and the shopper hasn't paid for it. The courier can't collect a part. Ask the shopper to send you the rest by UPI, press **Mark as paid** under Summary once it has come, and create the shipment. If they would rather not, edit the order back. With "the store holds ₹0", the payment isn't captured: press **Capture payment** under Payments, which takes what Razorpay holds, or writes down that Razorpay took it already.
+
+- **"Refund the shopper … in Admin, then create the shipment"**. You took something off with Edit order. The refund goes out by the button it names, and no credit note follows, since the invoice will say the new amount. Always edit first and refund second. The other way round, Medusa takes the money off the order twice, and Create shipment says that the order comes to too little: don't refund it again. Cancel the order, and have the shopper order again.
+
+- **"A refunded order is not shipped"**. Nothing is left of what the shopper paid for the pieces. Cancel the order.
+
+- **"The invoice can't be replaced"**. You edited the order after its invoice. The store cancels such an invoice and issues a new one by itself, but not one of an earlier month, which that month's GST return may have, nor one that a credit note answers. Cancel the order, and have the shopper order again.
+
+- **"Shiprocket already has another order AK-…"**. Shiprocket holds an order of another buyer under this number, such as one of the old store's. Look at it in Shiprocket's panel. If it is this order after all, with the same buyer and pieces, cancel it there, or two couriers come for one parcel. Then press Create shipment: it is booked as AK-…-2.
+
+An edited order's shipment starts afresh by itself, with a new invoice and as AK-…-2, when the first press had failed or you had cancelled the parcel. Once its parcel is booked, cancel the parcel before you edit the order: the courier goes on collecting what it was booked for.
+
+### A parcel that came back after it was delivered
+
+The courier's Delivered was wrong, and the shopper has neither the parcel nor, for cash, paid for it (`delivered_then_returned`).
+
+- **Paid online**: receive the return in Admin with the reason "Returned to origin", then refund the order's total, as for any parcel that comes back.
+
+- **Cash on delivery**: at the Delivered, the store recorded cash that nobody paid. Admin offers it to the shopper once the return is received: don't press Refund. Ask Shiprocket whether the courier collected anything. If not, have the store take it back with `undo-capture.js`, as above, and only then receive the return with the reason "Returned to origin". Its credit note then goes out by itself, and nobody owes anything.
+
+### A payment written down twice
+
+Before the release with ADR 0171, a Capture payment pressed in the very second of a delivery could write the cash down twice. Admin then shows the order's whole amount as owed to the shopper, and offers to refund it: don't. Look for such orders once, as `deploy` in the store's folder. `(0 rows)` means there is none:
+
+```sh
+docker compose exec -T postgres psql -U artisankatha -X <<'SQL'
+select "order".display_id, "order".id, count(*) from order_transaction line
+join "order" on "order".id = line.order_id
+where line.reference = 'capture' and line.deleted_at is null
+group by "order".id, "order".display_id, line.reference_id having count(*) > 1;
+SQL
+```
+
+For each, run `undo-capture.js` as above. It takes back the extra lines and nothing else. If somebody has pressed that refund already, stop, and go through it with an agent.
+
 ### Money that stays outstanding
 
 An order that was paid still shows an Outstanding amount under Summary, and Admin's Capture payment is no help. Four things leave it so:
@@ -303,6 +351,8 @@ An order that was paid still shows an Outstanding amount under Summary, and Admi
 
   1. Open the order in Admin and press **Mark as paid** under Summary, for what is still outstanding. The hourly reports stop.
   2. Send the shopper the price of what came back by UPI, and tell them. Don't press Refund for it: its credit note went out with the return, and a refund in Admin writes a second one.
+
+  An order that somebody edited in Admin once its parcel was booked says the same though nothing came back, and so does one edited before it whose parcel was booked before the release with ADR 0171. Press **Mark as paid**, and that is all.
 
   If every piece came back, the credit note took back the delivery too. Leave out the first step, and send the shopper the whole sum. The reports end 3 days after the delivery.
 

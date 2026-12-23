@@ -99,7 +99,7 @@ The link in every order email to the shopper, `<storefront>/order/<token>`, that
 _Avoid_: Magic link (that signs a person in; this opens one order), guest link, tracking link (the courier's)
 
 **Tax invoice**:
-The GST record of what an order charged, one per order, numbered in its financial year (`AK/26-27/000123`) when the operator issues it, and drawn as a PDF on each download: SPECTRA as the seller, the buyer, the place of supply, each line's HSN, taxable value and tax, and the parcel's Legal Metrology declaration on a page of its own (ADR 0140).
+The GST record of what an order charged, one issued per order, numbered in its financial year (`AK/26-27/000123`) when the operator issues it, and drawn as a PDF on each download: SPECTRA as the seller, the buyer, the place of supply, each line's HSN, taxable value and tax, and the parcel's Legal Metrology declaration on a page of its own (ADR 0140).
 _Avoid_: Receipt, bill, order invoice
 
 **Invoice number**:
@@ -115,7 +115,7 @@ The GST document that takes back part or all of an issued tax invoice, numbered 
 _Avoid_: Refund note, refund receipt, debit note
 
 **Cancelled invoice**:
-A tax invoice whose order was cancelled before its goods left, in the invoice's own IST month and before any credit note answered it. It keeps its number and its lines, says Cancelled, and is listed so in the GST register (ADR 0144).
+A tax invoice whose order was cancelled before its goods left, in the invoice's own IST month and before any credit note answered it, or that an edit before the parcel had replaced by a new one (ADR 0171). It keeps its number and its lines, says Cancelled, and is listed so in the GST register (ADR 0144).
 _Avoid_: Deleted invoice, void invoice, credit note when the invoice itself is cancelled
 
 **GST register**:
