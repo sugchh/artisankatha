@@ -30,7 +30,7 @@ import { setupStore } from "../../src/scripts/setup-store"
 import { issueInvoiceWorkflow } from "../../src/workflows/invoicing/issue-invoice"
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
-import { eventsHaveRun, loseEvents, runLaterNow } from "../helpers/events"
+import { eventsHaveRun, forgetLater, loseEvents, runLaterNow } from "../helpers/events"
 import { holdLock } from "../helpers/locks"
 import { orderPlacer, recordedCaptures, shipOrder, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
@@ -157,6 +157,9 @@ medusaIntegrationTestRunner({
         const { body, headers } = razorpay.deliver("order.paid")
         await diedBeforePayment(order_id)
         await api.post("/hooks/payment/razorpay_razorpay", body, { headers })
+        // The store's own answer to the delivery is lost with the backend: 2 seconds later it would
+        // record the payment, in this case or, on a busy machine, in the next (ADR 0169).
+        await forgetLater(container, CHECKOUT_EVENTS.razorpay_paid)
         await runLaterNow(container, PaymentWebhookEvents.WebhookReceived)
         expect(await moneyOf(order_id)).toEqual({ payment_status: "captured", outstanding: 1598 })
         expect(await recordedCaptures(container, order_id)).toEqual([])
@@ -387,6 +390,33 @@ medusaIntegrationTestRunner({
         advance(5 * MINUTE)
         expect(await run()).toEqual([])
         expect(await emailsAbout(container, order)).toEqual(BOTH_SENT)
+      })
+
+      // The owner's words (ADR 0172): the page says that the details were emailed, or that they come soon.
+      it("has the page of an order say that its confirmation is still to come for as long as it is, and never of an ordinary order", async () => {
+        const who = await owner()
+        const placing = () => placer.placedCod([{ piece }], KOLKATA, who)
+        const ordinary = await placing()
+        const [waits, quiet] = await losing([OrderWorkflowEvents.PLACED], async () => [
+          await placing(),
+          await placing(),
+        ])
+        await container.resolve(Modules.ORDER).updateOrders(quiet!, { no_notification: true })
+        const said = async () => {
+          const pages = [ordinary, waits!, quiet!].map((order) => pageOf(order, who))
+          return (await Promise.all(pages)).map(({ confirmation }) => confirmation)
+        }
+
+        advance(MINUTE)
+        expect(await said()).toEqual([undefined, undefined, undefined])
+        advance(2 * MINUTE)
+        expect(await said()).toEqual([undefined, "soon", "none"])
+
+        advance(3 * DAY)
+        expect(await said()).toEqual([undefined, "none", "none"])
+        advance(-3 * DAY + 8 * MINUTE)
+        expect(await run()).toEqual(done(...placedKeys(waits!)))
+        expect(await said()).toEqual([undefined, undefined, "none"])
       })
 
       it("leaves the run to the one holding its lock", async () => {

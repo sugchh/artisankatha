@@ -56,6 +56,8 @@ const Payment = z.object({
   status: z.enum(["created", "authorized", "captured", "refunded", "failed"]),
   method: z.string().nullable(),
   created_at: z.number(),
+  /** What went back of it, in every refund that Razorpay didn't fail. */
+  amount_refunded: Paise.optional(),
   notes: Notes,
 })
 const Refund = z
@@ -73,6 +75,14 @@ const Refund = z
     const reference = [utr, arn, rrn].find((one) => typeof one === "string" && one !== "")
     return { ...refund, utr_or_arn: typeof reference === "string" ? reference : null }
   })
+// A refund as the account's own list has it, whichever payment it is of.
+const RefundMade = z.object({
+  id: z.string(),
+  payment_id: z.string(),
+  amount: Paise,
+  status: z.enum(["pending", "processed", "failed"]),
+  created_at: z.number(),
+})
 const listOf = <T extends z.ZodType>(item: T) => z.object({ items: z.array(item) })
 // Razorpay's refusal: a code and a description, when it sends them.
 const Refusal = z
@@ -101,6 +111,11 @@ export const WebhookDelivery = z.object({
 export type RazorpayOrder = z.infer<typeof Order>
 export type RazorpayPayment = z.infer<typeof Payment>
 export type RazorpayRefund = z.infer<typeof Refund>
+
+/** A page of what the account did in a span of time: its two ends in seconds, and what to pass by. */
+type Page = Readonly<{ from: number; to: number; skip: number }>
+/** How many Razorpay gives in one page at most: it refuses to be asked for 101 (seen, 23 December 2026). */
+export const PAGE_SIZE = 100
 
 type Notes = Readonly<Record<string, string>>
 type NewOrder = Readonly<{ amount: number; currency: "INR"; receipt: string; notes: Notes }>
@@ -192,6 +207,8 @@ export function createRazorpayClient({
   }
 
   const at = (id: string) => encodeURIComponent(id)
+  const pageOf = ({ from, to, skip }: Page) =>
+    `?from=${from}&to=${to}&count=${PAGE_SIZE}&skip=${skip}`
 
   return {
     createOrder: (order: NewOrder) =>
@@ -204,6 +221,18 @@ export function createRazorpayClient({
       const call = { name: "orderPayments", path: `/orders/${at(orderId)}/payments` }
       const { items } = await ask(call, listOf(Payment))
       return items.sort((a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id))
+    },
+
+    /** A page of every payment tried in a span of time, whoever's order it was for. */
+    async paymentsMade(page: Page): Promise<RazorpayPayment[]> {
+      const call = { name: "paymentsMade", path: `/payments${pageOf(page)}` }
+      return (await ask(call, listOf(Payment))).items
+    },
+
+    /** A page of every refund asked for in a span of time. */
+    async refundsMade(page: Page): Promise<z.infer<typeof RefundMade>[]> {
+      const call = { name: "refundsMade", path: `/refunds${pageOf(page)}` }
+      return (await ask(call, listOf(RefundMade))).items
     },
 
     payment: (paymentId: string) =>

@@ -211,6 +211,33 @@ describe("OrderViewResponse", () => {
     }
   })
 
+  // The store's own (ADR 0170): the part of an order paid online that the shopper had sent by UPI.
+  it("accepts what comes back by UPI of an order paid online, nought once it went, and which refund did", () => {
+    const refunds = [{ amount_paise: 149_900, started_on: "2026-10-20", by_upi: true }]
+    const cancelled = { ...view, stage: "cancelled", refunds }
+    expect(OrderViewResponse.parse(cancelled)).toMatchObject({ refunds })
+    expect(OrderViewResponse.parse(cancelled)).not.toHaveProperty("refund_by_upi_paise")
+    for (const [refund_by_upi_paise, taken] of [
+      [149_900, true],
+      [0, true],
+      [-1, false],
+      [0.5, false],
+    ] as const) {
+      const read = OrderViewResponse.safeParse({ ...cancelled, refund_by_upi_paise })
+      expect(read.success).toBe(taken)
+      if (read.success) expect(read.data).toMatchObject({ refund_by_upi_paise })
+    }
+  })
+
+  // The store's own (ADR 0172), in the owner's words: a crash can cost an order its confirmation.
+  it("says that an order's confirmation is still to come, or that none comes, and nothing once it went", () => {
+    expect(OrderViewResponse.parse(view)).not.toHaveProperty("confirmation")
+    for (const confirmation of ["soon", "none"]) {
+      expect(OrderViewResponse.parse({ ...view, confirmation })).toMatchObject({ confirmation })
+    }
+    expect(OrderViewResponse.safeParse({ ...view, confirmation: "sent" }).success).toBe(false)
+  })
+
   it("marks a made-to-order piece, and one that cannot come back for a change of mind", () => {
     const items = [{ ...view.items[0]!, made_to_order: true, returnable: false }]
     expect(OrderViewResponse.parse({ ...view, items }).items[0]).toMatchObject({

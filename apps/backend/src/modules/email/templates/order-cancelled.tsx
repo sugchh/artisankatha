@@ -4,6 +4,7 @@ import {
   orderNumber,
   paise,
   refundOwedSentence,
+  refundPartsSentence,
 } from "@artisankatha/shared"
 import { z } from "@medusajs/framework/zod"
 import { Text } from "react-email"
@@ -16,7 +17,8 @@ import { paragraph } from "./parts"
 // The cancelled email (ADR 0144), laid out as DESIGN.md's order emails are: what was paid goes
 // back, or there is nothing to pay, and the pieces that won't be sent sit in the khadi panel. When
 // Razorpay didn't take the refund, the email says that the money goes back and hasn't started yet: the
-// store sends it by itself, and the refund email then says so (ADR 0170). Its pill is the order's
+// store sends it by itself, and the refund email then says so (ADR 0170). What was marked as paid came
+// by UPI, and the email says that it goes back that way, never that it went. Its pill is the order's
 // signed link, which opens the order without signing in for 7 days and says so under it (ADR 0145).
 
 const Data = ShopperOrderEmailData.extend({
@@ -27,6 +29,8 @@ const Data = ShopperOrderEmailData.extend({
   refund_paise: z.number().int().nonnegative().transform(paise),
   /** What was paid and hasn't started back yet. An email from before ADR 0170 doesn't say. */
   owed_paise: z.number().int().nonnegative().default(0).transform(paise),
+  /** What had been marked as paid, and the operator still sends back by UPI. */
+  by_upi_paise: z.number().int().nonnegative().transform(paise).optional(),
 })
 
 type Data = z.infer<typeof Data>
@@ -34,14 +38,17 @@ type Data = z.infer<typeof Data>
 export const orderCancelled: EmailTemplate<Data> = {
   data: Data,
   compose: (data) => {
-    const { refund_paise: started, owed_paise: owed } = data
+    const { refund_paise: started, owed_paise: owed, by_upi_paise: by_upi } = data
     const refund = formatINR(started)
-    const paid = started + owed > 0
-    const by = data.payment_method === "cod" ? "to you by UPI" : "to the account you paid from"
+    const paid = started + owed + (by_upi ?? 0) > 0
+    const cash = data.payment_method === "cod"
+    const back = cash
+      ? `${formatINR(paise(started + owed + (by_upi ?? 0)))} goes back to you by UPI`
+      : `${formatINR(paise(started + owed))} goes back to the account you paid from${by_upi ? `, and ${formatINR(by_upi)} to you by UPI` : ""}`
     return {
       subject: `We've cancelled your order ${orderNumber(data.display_id)}`,
       preheader: paid
-        ? `Nothing will be sent. Your ${formatINR(paise(started + owed))} goes back ${by}.`
+        ? `Nothing will be sent. Your ${back}.`
         : "Nothing will be sent, and there's nothing to pay.",
       heading: data.first_name
         ? `Your order is cancelled, ${data.first_name}`
@@ -52,11 +59,15 @@ export const orderCancelled: EmailTemplate<Data> = {
             We&apos;ve cancelled order {orderNumber(data.display_id)}, so nothing will be sent.
             {paid ? null : " There's nothing to pay."}
           </Text>
-          {owed > 0 ? (
+          {paid && by_upi !== undefined ? (
+            <Text style={paragraph}>
+              {refundPartsSentence(data.payment_method, { started, owed, by_upi })}
+            </Text>
+          ) : owed > 0 ? (
             <Text style={paragraph}>
               {refundOwedSentence(data.payment_method, { started, owed })}
             </Text>
-          ) : started > 0 && data.payment_method === "cod" ? (
+          ) : started > 0 && cash ? (
             <Text style={paragraph}>
               We&apos;ve sent everything you paid, {refund}, back to you by UPI.
             </Text>

@@ -72,7 +72,9 @@ A refund in part is another matter. Only the operator knows whether it is still 
 An order paid online can hold a second payment, for a piece that an edit added: the shopper paid by UPI, and the operator pressed Mark as paid (ADR 0171). Medusa's own provider keeps that one, and a refund by it writes a row and sends nobody anything. The shopper read that it was on its way to the account they had paid from.
 
 - Refund on such a payment is the operator's transfer by UPI, as on a cash order's: the press names its UTR as the note, or is refused. The email then says that it was sent by UPI, with the UTR, in the words a cash refund has.
-- Cancel order has Medusa write a refund of it too. The operator is told, as `refund_failed`, since only what Razorpay took goes back by itself. The cancelled email still names the whole sum as on its way to the account.
+- Cancel order has Medusa write a refund of it too. The operator is told, as `refund_failed`, since only what Razorpay took goes back by itself.
+- The cancelled email and the order's page tell the two apart, in the owner's words of 23 December 2026: "We've started a refund of ₹1,598 back to the account you paid from. We'll send the other ₹1,499 to you by UPI." While Razorpay's part hasn't started, its own sentence stands before the second. A part that the operator had sent back before the cancellation isn't named again: it had an email with its UTR. The refund that Medusa writes for the rest isn't shown as one, since it sent nobody anything. The view has `refund_by_upi_paise` for it.
+- A cash order that had been marked as paid before its parcel, which no order can be since ADR 0171, said "We've sent everything you paid … back to you by UPI" once it was cancelled, and nobody had. It says "You paid ₹1,150, and all of it goes back to you by UPI."
 - An order made in Admin has no payment of the store's own, and is left as it was.
 
 ## A refund before the piece is back

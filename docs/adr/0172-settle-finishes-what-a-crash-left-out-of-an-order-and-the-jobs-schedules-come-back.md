@@ -28,9 +28,17 @@ The first two are Medusa's, and as old as the store. Each needs a backend that d
 
 - `no_reservation`: an order that stands with something left to send that isn't reserved, or not enough of it. The follow-up job reports it like the other two, from 10 minutes after the order, once an hour for 3 days. It is read from the order as it stands, so a reservation that somebody deletes in Admin is reported too.
 - **Its confirmation and the operator's alert wait until its pieces are reserved.** The confirmation says "We've got your order" and when it arrives, which the store can't promise while somebody else may have the piece. Everything else of the order goes on: its payment is recorded, and a refund's email or a credit note goes.
-- What its shopper reads meanwhile is the order's own page, which says "Order placed." as it does for every order, and that its details were emailed. That second part isn't true yet. It is the same in the 10 minutes before the job sends any email that a crash lost. Once the operator has reserved the piece, the confirmation goes at the next run, within the order's 3 days. When the operator cancels the order instead, the cancelled email with the refund is the only one that comes.
+- What its shopper reads meanwhile is the order's own page. It says "Order placed.", and that the details come soon (below). Once the operator has reserved the piece, the confirmation goes at the next run, within the order's 3 days. When the operator cancels the order instead, the cancelled email with the refund is the only one that comes.
 - An order with no payment and no reservation is reported for its payment first. The guide has the operator look at its pieces before the repair ends.
 - **Create shipment refuses such an order** before the phone confirmation, the invoice and the courier, and names the pieces. It goes by what Medusa's own fulfilment needs, so it refuses nothing that would have shipped. An order whose money doesn't add up either (ADR 0171) is refused for that first: the way out can be to cancel it, and then there is nothing to reserve.
+
+## What the page says before the confirmation has gone
+
+The order's page said "We've emailed the details to …" of every order, also in the 10 minutes before the job sends an email that a crash lost, and for as long as a piece isn't reserved. The owner chose the words on 23 December 2026.
+
+- **"We'll email the details to asha@example.com soon."** An order that is two minutes old and whose confirmation hasn't gone says so, for as long as the job sends it: 3 days. The answer is Medusa's own row of the email, read as the page opens. An order's confirmation goes seconds after it, so a normal order never shows this, and its page asks nothing more in its first two minutes.
+- One that no confirmation comes for says "Order placed." alone: its notifications are off, it was made in Admin, or its 3 days are over.
+- Only the page that a shopper reaches from the checkout and from Your orders says any of this. The view has a field for it, `confirmation`, which the route adds.
 
 ## The jobs' schedules
 
@@ -44,6 +52,7 @@ The first two are Medusa's, and as old as the store. Each needs a backend that d
 - `half-made-order.spec.ts`: each state on the booted backend, put back from a whole order to the rows that a killed backend left. They failed first. `unreserved.unit.spec.ts` and `follow-ups-unreserved.unit.spec.ts` have the edges.
 - `events-and-locks.spec.ts` empties Redis under a scheduled job, and `backend-killed.spec.ts` under a real second backend.
 - The guide's steps were tried from its own text, its statements in Postgres and its presses through Admin's routes: an order with no payment and no reservation, one whose piece is gone, sent without it, and a copy linked to the bag's payment.
+- `follow-ups.spec.ts` has the page's words, before the job's run and after it, beside an ordinary order and one that gets no email.
 - No old case changes.
 
 ## Considered options

@@ -123,6 +123,22 @@ describe("ConfirmationContent", () => {
     expect(unread).toMatch(/<h1 class="[^"]*text-display[^"]*">Order AK-1042<\/h1>/)
   })
 
+  // The store's own (ADR 0172), in the owner's words: a crash can cost an order its confirmation, and
+  // the follow-up job sends it minutes later.
+  it("says that the details come soon while the confirmation is still to go, and claims no email when none comes", async () => {
+    vi.mocked(readOrderView).mockResolvedValue(orderView({ confirmation: "soon" }))
+    const waits = await content("1042")
+    expect(waits).toContain(
+      '<span class="font-bold">Order placed.</span> We&#x27;ll email the details to <span class="wrap-anywhere">asha@example.com</span> soon.'
+    )
+    expect(waits).not.toContain("emailed")
+
+    vi.mocked(readOrderView).mockResolvedValue(orderView({ confirmation: "none" }))
+    const none = await content("1042")
+    expect(none).toContain('<p class="font-bold">Order placed.</p>')
+    expect(none).not.toMatch(/email(ed)? the details/)
+  })
+
   it("draws the timeline with the day the order was placed and the days the rest are expected, packing current", async () => {
     const markup = await content("1042")
     expect(markup).toContain('<ol aria-label="Your order&#x27;s progress"')

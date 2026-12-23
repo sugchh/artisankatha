@@ -1,6 +1,6 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules, PaymentWebhookEvents } from "@medusajs/framework/utils"
-import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
+import { capturePaymentWorkflow, markPaymentCollectionAsPaid } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { noteCancelling } from "../../src/lib/cancelling-orders"
@@ -68,13 +68,15 @@ medusaIntegrationTestRunner({
         })
       }
       /** An order by an account of its own: ₹1,598 for one piece, ₹2,998 for two. */
-      const placedCod = async () =>
-        place.placedCod([{ piece: await piece() }], KOLKATA, await accountHolder(api, storefront))
+      const placedCod = async (email?: string) => {
+        const who = await accountHolder(api, storefront, email)
+        return place.placedCod([{ piece: await piece() }], KOLKATA, who)
+      }
       const placedPrepaid = async (quantity = 1) => {
         const { email } = shopper()
         const who = await accountHolder(api, storefront, email)
         const lines = [{ piece: await piece(), quantity }]
-        return { ...(await place.placedPrepaid(lines, KOLKATA, who)), email }
+        return { ...(await place.placedPrepaid(lines, KOLKATA, who)), email, who }
       }
 
       /** Create shipment or Resume shipment, whatever it answers, and the message of a refusal. */
@@ -578,6 +580,48 @@ medusaIntegrationTestRunner({
           expect(more).toEqual([])
         })
 
+        /** What the shopper reads once the order is cancelled: the email's words, and what the page gets. */
+        const toldOfCancelled = async (order: Awaited<ReturnType<typeof partByUpi>>) => {
+          const [sent] = (await inbox(order.email)).filter(({ subject }) => /cancel/.test(subject))
+          const headers = { ...storefront, ...order.who }
+          const path = `/store/customers/me/orders/${order.order_id}`
+          const { data } = await api.get(path, { headers })
+          return {
+            email: String(sent?.text).replace(/\s+/g, " "),
+            started: data.refunds.map((one: { amount_paise: number }) => one.amount_paise / 100),
+            owed: (data.refund_owed_paise ?? 0) / 100,
+            by_upi: data.refund_by_upi_paise / 100,
+          }
+        }
+
+        it("is told to the shopper of a cancelled order as money that comes by UPI, whether or not Razorpay's part has started, and no email says that it went", async () => {
+          for (const mode of ["processed", "refused"] as const) {
+            const went = mode === "processed"
+            const order = await partByUpi()
+            razorpay.refundMode(order.razorpay_order_id, mode)
+            expect(await cancel(order.order_id)).toMatchObject({ status: 200 })
+            const words = went
+              ? "We've started a refund of ₹1,598 back to the account you paid from. We'll send the other ₹1,499 to you by UPI."
+              : "The refund hasn't started yet: we'll email you as soon as it has. We'll send the other ₹1,499 to you by UPI."
+            expect(await toldOfCancelled(order)).toEqual({
+              email: expect.stringContaining(words),
+              started: went ? [1598] : [],
+              owed: went ? 0 : 1598,
+              by_upi: 1499,
+            })
+
+            razorpay.refundMode(order.razorpay_order_id, "processed")
+            later = 11 * MINUTE
+            await runFollowUpJob(container)
+            await eventsHaveRun()
+            expect((await emailsOf(order.email)).map(({ subject }) => subject)).toEqual(
+              went ? [] : [expect.stringMatching(/^We've started your ₹1,598 refund for order/)]
+            )
+            expect(givenBack(order.razorpay_order_id)).toEqual([1598])
+            later = 0
+          }
+        })
+
         it("is told to the operator when the order is cancelled, since only what Razorpay took goes back by itself", async () => {
           const { order_id, razorpay_order_id } = await partByUpi()
           expect(await cancel(order_id)).toMatchObject({ status: 200 })
@@ -593,6 +637,29 @@ medusaIntegrationTestRunner({
           await runFollowUpJob(container)
           expect(await sentry.reported(order_id, "order_id")).toHaveLength(1)
         })
+      })
+
+      it("a cancelled cash order that was marked as paid before its parcel says that the money goes back by UPI, never that it went", async () => {
+        const { email } = shopper()
+        const orderId = await placedCod(email)
+        await operator.edited(orderId, { quantity: 2 })
+        const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+          entity: "order",
+          fields: ["payment_collections.id", "payment_collections.status"],
+          filters: { id: orderId },
+        })
+        const open = data[0]?.payment_collections?.find(
+          (one: { status: string } | null) => one?.status === "not_paid"
+        )
+        // As Admin's Mark as paid did before it waited for the parcel.
+        await markPaymentCollectionAsPaid(container).run({
+          input: { order_id: orderId, payment_collection_id: String(open?.id) },
+        })
+        expect(await cancel(orderId)).toMatchObject({ status: 200 })
+        const [told] = (await inbox(email)).filter(({ subject }) => /cancel/.test(subject))
+        const text = String(told?.text).replace(/\s+/g, " ")
+        expect(text).toContain("You paid ₹3,097, and all of it goes back to you by UPI.")
+        expect(text).not.toMatch(/We've sent|we'll email/)
       })
 
       it("a cancelled cash order whose cash nobody ever paid asks for no transfer once undo-capture took it back", async () => {

@@ -225,6 +225,9 @@ export async function notifyOrderCancelled(
           first_name: order.account.first_name,
           refund_paise: order.refund_paise,
           ...(order.view.refund_owed_paise && { owed_paise: order.view.refund_owed_paise }),
+          ...(order.view.refund_by_upi_paise !== undefined && {
+            by_upi_paise: order.view.refund_by_upi_paise,
+          }),
           order_url: orderLinkUrl(storefrontUrl, orderId),
         },
         idempotencyKey: emailKey("order-cancelled", orderId),

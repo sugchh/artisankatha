@@ -449,6 +449,28 @@ describe("totalWords", () => {
       "You paid ₹4,912.63, and all of it goes back to you by UPI. The refund hasn't started yet: we'll email you as soon as it has."
     )
   })
+
+  // The store's own (ADR 0170), in the owner's words: a part of what was paid had come by UPI.
+  it("tells the refund to the account from the part that comes back by UPI, and counts none of that as started", () => {
+    const online = { amount_paise: 159_800 as never, started_on: "2026-10-31" }
+    const parted = (over: Partial<OrderViewDTO>) =>
+      totalWords(orderView({ stage: "cancelled", refund_by_upi_paise: 149_900 as never, ...over }))
+    expect(parted({ refunds: [online] })).toEqual({
+      label: "Total, cancelled",
+      owed: "We've started a refund of ₹1,598 back to the account you paid from. We'll send the other ₹1,499 to you by UPI.",
+    })
+    expect(parted({ refund_owed_paise: 159_800 as never }).owed).toBe(
+      "You paid ₹1,598, and all of it goes back to the account you paid from. The refund hasn't started yet: we'll email you as soon as it has. We'll send the other ₹1,499 to you by UPI."
+    )
+    const went = { amount_paise: 149_900 as never, started_on: "2026-10-20", by_upi: true as const }
+    expect(parted({ refunds: [went, online], refund_by_upi_paise: 0 as never }).owed).toBe(
+      "We've started a refund of ₹1,598 back to the account you paid from."
+    )
+    const marked = { stage: "cancelled" as const, refund_by_upi_paise: 115_000 as never }
+    expect(totalWords({ ...codOrderView(null), ...marked }).owed).toBe(
+      "You paid ₹1,150, and all of it goes back to you by UPI."
+    )
+  })
 })
 
 describe("orderSums", () => {

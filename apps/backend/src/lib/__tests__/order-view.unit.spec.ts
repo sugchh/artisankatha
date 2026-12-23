@@ -64,6 +64,64 @@ describe("paymentsOf", () => {
     })
   })
 
+  // The store's own cases (ADR 0170): Medusa cancels the part that was marked as paid by a refund that
+  // sends nobody anything, and one that the operator sent names its UTR.
+  describe("with a part that the operator had marked as paid", () => {
+    const at = "2026-12-23T06:00:00.000Z"
+    const refund = (amount: number, note?: string) => ({
+      ...{ amount, note, status: "succeeded", created_at: at },
+    })
+    const sums = (status: string, provider_id: string, ...byUpi: ReturnType<typeof refund>[]) =>
+      paymentsOf({
+        ...{ status, total: 3097 },
+        payment_collections: [
+          { payments: [{ provider_id, amount: 1598, refunds: [refund(1598)] }] },
+          { payments: [{ provider_id: "pp_system_default", amount: 1499, refunds: byUpi }] },
+        ],
+      })
+    const [online, day] = ["pp_razorpay_razorpay", "2026-12-23"]
+    const razorpays = { amount_paise: 159_800, started_on: day }
+
+    it("lists no refund of a cancelled order that nobody sent, and says what comes by UPI", () => {
+      expect(sums("canceled", online, refund(1499))).toEqual({
+        charged: 309_700,
+        refunds: [razorpays],
+        by_upi: 149_900,
+      })
+    })
+
+    it("lists the one that went by UPI, as such, and what is left of the part", () => {
+      const went = { amount_paise: 50_000, started_on: day, by_upi: true }
+      const sent = refund(500, " AXIS123456789012 ")
+      expect(sums("canceled", online, sent, refund(999))).toEqual({
+        charged: 309_700,
+        refunds: [razorpays, went],
+        by_upi: 99_900,
+      })
+      const whole = refund(1499, "AXIS123456789012")
+      expect(sums("canceled", online, whole).by_upi).toBe(0)
+      // The order stands, so nothing is still to send.
+      expect(sums("completed", online, sent)).toEqual({
+        charged: 309_700,
+        refunds: [razorpays, went],
+      })
+    })
+
+    it("says so of a cash order that was marked as paid, and lists what went by UPI as any cash refund", () => {
+      const cash = (...byUpi: ReturnType<typeof refund>[]) =>
+        sums("canceled", "pp_cod_cod", ...byUpi)
+      expect(cash(refund(1499))).toEqual({
+        charged: 309_700,
+        refunds: [razorpays],
+        by_upi: 149_900,
+      })
+      expect(cash(refund(1499, "AXIS123456789012"))).toEqual({
+        charged: 309_700,
+        refunds: [razorpays, { amount_paise: 149_900, started_on: day }],
+      })
+    })
+  })
+
   // The store's own cases (ADR 0168).
   describe("with a payment that was refunded before the order was made", () => {
     const madeAt = "2026-12-22T06:00:00.000Z"

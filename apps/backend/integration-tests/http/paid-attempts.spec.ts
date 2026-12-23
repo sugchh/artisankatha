@@ -12,15 +12,18 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideClock } from "../../src/lib/clock"
 import { reconcilePaymentAttempts } from "../../src/lib/reconcile-attempts"
+import { settlePaidOrder } from "../../src/lib/settle-paid-order"
 import { CHECKOUT_MODULE } from "../../src/modules/checkout"
 import { CHECKOUT_EVENTS } from "../../src/modules/checkout/attempt"
 import type CheckoutModuleService from "../../src/modules/checkout/service"
+import { runCompareRazorpay } from "../../src/scripts/compare-razorpay"
 import { runRefundAttempt } from "../../src/scripts/refund-attempt"
 import { setupStore } from "../../src/scripts/setup-store"
 import { checkoutAddress } from "../helpers/address"
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
-import { eventsHaveRun, forgetLater, runLaterNow } from "../helpers/events"
+import { eventsHaveRun, forgetLater, runLaterNow, tryAgainNow } from "../helpers/events"
+import { operatorOf } from "../helpers/operator"
 import { orderPlacer, recordedCaptures, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
 import { recordSentry } from "../helpers/sentry"
@@ -780,6 +783,34 @@ medusaIntegrationTestRunner({
           expect(await moneyOf(orderId!)).toEqual(TAKEN_ONCE)
         })
 
+        it("is told once, however many events and looks see it, and says whether it is the operator's to refund or goes back by itself", async () => {
+          for (const [status, says] of [
+            ["captured", /refund these in its dashboard/],
+            ["authorized", /only holds these.*go back by themselves/],
+          ] as const) {
+            const { as, started } = await pressedPay()
+            const { order_id } = started.razorpay
+            const paid = razorpay.pay({ order_id })
+            const second = razorpay.pay({ order_id, status })
+            await confirm(started.attempt_id, as)
+            for (const event of ["order.paid", "payment.captured", "payment.authorized"]) {
+              await deliver(event, event === "payment.captured" ? paid : second)
+              await storeHears()
+            }
+            await confirm(started.attempt_id, as)
+            expect(await sentry.reported(started.attempt_id)).toEqual([
+              { label: "razorpay_extra_payment", value: expect.stringMatching(says) },
+            ])
+            const third = razorpay.pay({ order_id })
+            await deliver("payment.captured", third)
+            await storeHears()
+            expect(await labels(started.attempt_id)).toHaveLength(2)
+            expect(errors.mock.calls.at(-1)).toEqual([
+              expect.stringContaining(`payments=${third.id} `),
+            ])
+          }
+        })
+
         it("is told when the bank answers it after the order was made: at Razorpay's event, or at the last look", async () => {
           for (const hears of [true, false]) {
             const { as, started } = await pressedPay()
@@ -806,6 +837,150 @@ medusaIntegrationTestRunner({
             expect(givenBack(order_id)).toEqual([])
             offset = 0
           }
+        })
+      })
+
+      // A database brought back from last night's dump lacks today's attempts, and Razorpay has their
+      // money (ADR 0169). A window that was open before the restore can still take one after it.
+      describe("a payment that no attempt names", () => {
+        const told = (orderId: string) => sentry.reported(orderId, "razorpay_order_id")
+
+        it("is told to the operator with its Razorpay order at Razorpay's word, and never given back by the store", async () => {
+          for (const [status, event] of [
+            ["captured", "payment.captured"],
+            ["authorized", "payment.authorized"],
+          ] as const) {
+            const { cartId, as, started } = await pressedPay()
+            const { order_id } = started.razorpay
+            await checkout.deletePaymentAttempts([started.attempt_id])
+            const { id } = razorpay.pay({ order_id, status })
+            await expect(confirm(started.attempt_id, as)).rejects.toThrow("answered 404")
+
+            errors.mockClear()
+            // Razorpay's events of one payment come twice or three times.
+            expect(await deliver(event)).toBe(200)
+            await storeHears()
+            expect(await deliver(event)).toBe(200)
+            await storeHears()
+            expect(await told(order_id)).toEqual([
+              {
+                label: "razorpay_unknown_payment",
+                value: expect.stringMatching(/^Razorpay holds a payment that no payment attempt/),
+              },
+            ])
+            expect(errors.mock.calls.map(([line]) => String(line))).toEqual([
+              expect.stringContaining(`payments=${id} started_as=${started.attempt_id}`),
+            ])
+            expect(givenBack(order_id)).toEqual([])
+            expect(capturesAsked()).toBe(0)
+            expect(await ordersOf(cartId)).toEqual([])
+          }
+        })
+
+        it("isn't told once it has gone back, and is asked about again while Razorpay can't say", async () => {
+          const { started } = await pressedPay()
+          const { order_id } = started.razorpay
+          // The stand-in numbers its orders anew for each case.
+          const before = await told(order_id)
+          await checkout.deletePaymentAttempts([started.attempt_id])
+          const { id, amount } = razorpay.pay({ order_id })
+          razorpay.outage(order_id, "down")
+          await deliver("order.paid")
+          await storeHears()
+          expect(await told(order_id)).toEqual(before)
+          expect(errors.mock.calls.map(([line]) => String(line))).toEqual([
+            expect.stringMatching(new RegExp(`^reconcile_failed razorpay_order_id=${order_id} `)),
+          ])
+
+          razorpay.outage(order_id, "up")
+          razorpay.made(id, amount)
+          await tryAgainNow(container, CHECKOUT_EVENTS.razorpay_paid, {
+            razorpay_order_id: order_id,
+          })
+          await eventsHaveRun()
+          expect(await told(order_id)).toEqual(before)
+        })
+      })
+
+      it("is no payment, and nothing to tell or to try again, when Razorpay knows no such order", async () => {
+        await expect(settlePaidOrder(container, "order_Nobodys")).resolves.toBeUndefined()
+        expect(await sentry.reported("order_Nobodys", "razorpay_order_id")).toEqual([])
+        expect(errors).not.toHaveBeenCalled()
+      })
+
+      // The store's rows are of an earlier moment than Razorpay's money, as after a dump was brought
+      // back: what Razorpay did since is there, and the store has no word of it (ADR 0169).
+      describe("a store whose rows are of an earlier moment", () => {
+        const at = Math.floor(Date.now() / 1000)
+        /** An order paid online this many seconds before now, and its payment. */
+        const paidAgo = async (seconds: number) => {
+          const { as, started } = await pressedPay()
+          const { order_id } = started.razorpay
+          const payment = razorpay.pay({ order_id, created_at: at - seconds })
+          const { order } = await confirm(started.attempt_id, as)
+          return { id: order!.id, payment }
+        }
+        /** What the comparison says of each payment: the kind, and in rupees what the order lacks. */
+        const compared = async () => {
+          const { differences } = await runCompareRazorpay(
+            container,
+            new Date((at - 2 * 3_600) * 1000)
+          )
+          return differences.map(({ kind, held, missing }) => [
+            held.payment_id,
+            kind,
+            missing / 100,
+          ])
+        }
+
+        it("has the operator read each payment and refund that it lacks, by its order, and asks Razorpay for no more than its lists", async () => {
+          const [, whole, part, old] = [
+            await paidAgo(0),
+            await paidAgo(0),
+            await paidAgo(0),
+            await paidAgo(3 * 3_600),
+          ]
+          razorpay.made(whole.payment.id, 159_800)
+          razorpay.made(part.payment.id, 50_000)
+          razorpay.made(old.payment.id, 50_000)
+          const again = await paidAgo(3_600)
+          const open = await pressedPay()
+          const waits = razorpay.pay({ order_id: open.started.razorpay.order_id, created_at: at })
+          const lost = await pressedPay()
+          const unknown = razorpay.pay({ order_id: lost.started.razorpay.order_id, created_at: at })
+          await checkout.deletePaymentAttempts([lost.started.attempt_id])
+
+          razorpay.asked.length = 0
+          const found = await compared()
+          expect(found).toHaveLength(7)
+          expect(found).toEqual(
+            expect.arrayContaining([
+              [whole.payment.id, "gone_back", 1598],
+              [part.payment.id, "refund", 500],
+              [old.payment.id, "refund", 500],
+              [old.payment.id, "made_again", 0],
+              [again.payment.id, "made_again", 0],
+              [waits.id, "waits", 0],
+              [unknown.id, "unknown", 0],
+            ])
+          )
+          expect(razorpay.asked.map(({ call }) => call.replace(/\?.*/, ""))).toEqual([
+            "GET /payments",
+            "GET /refunds",
+            `GET /payments/${old.payment.id}`,
+          ])
+
+          // What the guide has the operator do with the two: no money goes, and the store then knows.
+          const operator = operatorOf({ api, container, admin: admin.headers })
+          const refunds = [whole, part].map(({ payment }) => payment.order_id!).map(givenBack)
+          expect((await operator.press(`/admin/orders/${whole.id}/cancel`)).status).toBe(200)
+          expect((await operator.refund(part.id, 500)).status).toBe(200)
+          expect([whole, part].map(({ payment }) => payment.order_id!).map(givenBack)).toEqual(
+            refunds
+          )
+          const left = (await compared()).map(([payment]) => payment)
+          expect(left).not.toContain(whole.payment.id)
+          expect(left).not.toContain(part.payment.id)
         })
       })
 

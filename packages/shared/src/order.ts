@@ -178,6 +178,33 @@ export function refundOwedSentence(
     : `You paid ${formatINR(owed)}, and all of it goes back ${by}. The refund hasn't started yet: we'll email you as soon as it has.`
 }
 
+/**
+ * What a cancelled order gives back when the operator had marked some of it as paid (ADR 0170), which
+ * is theirs to send by UPI: `by_upi`. Of an order paid online, the refund to the account comes first,
+ * begun or not, in the owner's words. Of a part that went by UPI before the cancellation `by_upi` is
+ * nought, and nothing more is said: it had an email of its own. A cash order's money all goes back by
+ * UPI, and no email follows for what was marked as paid.
+ */
+export function refundPartsSentence(
+  method: PaymentProvider,
+  { started, owed, by_upi }: Readonly<{ started: Paise; owed: Paise; by_upi: Paise }>
+): string {
+  if (method === "cod") {
+    const back = paise(owed + by_upi)
+    return started > 0 || by_upi === 0 || owed > 0
+      ? refundOwedSentence(method, { started, owed: back })
+      : `You paid ${formatINR(back)}, and all of it goes back to you by UPI.`
+  }
+  if (started + owed === 0) return `We'll send ${formatINR(by_upi)} to you by UPI.`
+  const account =
+    owed > 0
+      ? refundOwedSentence(method, { started, owed })
+      : `We've started a refund of ${formatINR(started)} back to the account you paid from.`
+  return by_upi > 0
+    ? `${account} We'll send the other ${formatINR(by_upi)} to you by UPI.`
+    : account
+}
+
 /** What a line says under its title: its option, its count, made to order, and what comes with it. */
 type LineFacts = Readonly<{
   option: string | null
