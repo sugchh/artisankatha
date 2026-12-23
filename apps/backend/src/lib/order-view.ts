@@ -207,7 +207,7 @@ export async function readOrderView(
 export type OrderRecord = Readonly<{
   id: string
   view: OrderViewDTO
-  /** What was refunded of the payments that paid for the order (`paidForOrder`). */
+  /** What the view's refunds come to. */
   refund_paise: Paise
   /** Medusa's switch for an order that gets no email. */
   no_notification: boolean
@@ -251,16 +251,15 @@ export async function readOrderRecord(
   const order = data[0] as RecordRow | undefined
   if (!order) return null
   const { customer } = order
-  const payments = paymentRows(order).filter((payment) => paidForOrder(payment, order.created_at))
-  const { refunds } = paymentsOf({ ...order, payment_collections: [{ payments }] })
   const [[invoice], shipments] = await Promise.all([
     readOrderInvoices(scope.resolve<InvoicingModuleService>(INVOICING_MODULE), [order.id]),
     readOrderShipments(scope, [order.id]),
   ])
+  const view = viewOf(order, invoice, shipments)
   return {
     id: order.id,
-    view: viewOf(order, invoice, shipments),
-    refund_paise: paise(refunds.reduce((sum, { amount_paise }) => sum + amount_paise, 0)),
+    view,
+    refund_paise: paise(view.refunds.reduce((sum, { amount_paise }) => sum + amount_paise, 0)),
     no_notification: order.no_notification === true,
     account: hasAccount(customer)
       ? { email: customer.email, first_name: customer.first_name ?? "" }
@@ -452,7 +451,8 @@ export type PaymentCollections<Payment> = Readonly<{
 
 type PaymentRows = PaymentCollections<PaymentRow> &
   Readonly<{
-    /** Medusa's order total, which a refund lowers: read only for an order with no payment. */
+    created_at?: Date | string | null
+    /** Medusa's order total, which a refund lowers: read only for an order that no payment paid for. */
     total: unknown
   }>
 
@@ -505,13 +505,15 @@ export function payingPayments<Payment extends RefundedPayment>(
 }
 
 /**
- * What the buyer was charged, and each refund since. The charge is the payments' own amount, never
- * Medusa's order total, which every refund lowers. A refund is what Medusa recorded on a payment,
- * through Razorpay or the operator's UPI transfer, with the IST day it was started, the oldest
- * first. An order with no payment has no refund either, so its own total is what it charged.
+ * What the buyer was charged, and each refund since, of the payments that paid for the order alone
+ * (paidForOrder): the money of another came and went before there was an order. The charge is the
+ * payments' own amount, never Medusa's order total, which every refund lowers. A refund is what
+ * Medusa recorded on a payment, through Razorpay or the operator's UPI transfer, with the IST day it
+ * was started, the oldest first. An order that no payment paid for has no refund either, so its own
+ * total is what it charged.
  */
 export function paymentsOf(order: PaymentRows): Pick<OrderViewDTO, "refunds"> & { charged: Paise } {
-  const payments = paymentRows(order)
+  const payments = payingPayments(order)
   const refunds = payments
     .flatMap((payment) => (payment.refunds ?? []).flatMap((refund) => (refund ? [refund] : [])))
     .map((refund) => ({ amount: toPaise(Number(refund.amount)), at: new Date(refund.created_at) }))

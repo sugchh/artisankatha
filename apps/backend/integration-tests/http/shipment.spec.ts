@@ -96,6 +96,12 @@ medusaIntegrationTestRunner({
         return OrderOperationsResponse.parse(response.data)
       }
 
+      /** The order's view, as the page of the shopper whose token `who` carries reads it. */
+      const pageOf = async (orderId: string, who: Record<string, string>) => {
+        const headers = { ...storefront, ...who }
+        return (await api.get(`/store/customers/me/orders/${orderId}`, { headers })).data
+      }
+
       /** Create shipment or Resume shipment, as the dialog posts it. */
       const ship = (orderId: string, body: Partial<ShipmentBodyInput> = {}) =>
         shipOrder(api, admin, orderId, body)
@@ -349,20 +355,18 @@ medusaIntegrationTestRunner({
         expect(Number(sent.sub_total) + Number(sent.shipping_charges)).toBe(1598)
 
         expect(await invoicesOf(orderId)).toMatchObject([{ payment_method: "cod" }])
-        const page = await api.get(`/store/customers/me/orders/${orderId}`, {
-          headers: { ...storefront, ...asha },
-        })
-        expect(page.data).toMatchObject({
+        expect(await pageOf(orderId, asha)).toMatchObject({
           payment_method: "cod",
           cod_confirmed_at: START.toISOString(),
+          totals: { total_paise: 159_800 },
+          refunds: [],
         })
         const [confirmation, ...others] = await sentWith(email, "order-confirmed")
         expect(others).toEqual([])
-        expect(confirmation!.text).toContain("Cash on delivery. Pay ")
-        expect(confirmation!.text).not.toContain("Paid online.")
+        expect(confirmation!.text).toContain("Cash on delivery. Pay ₹1,598 to the courier")
       })
 
-      it("shows the payment that paid for the order, and no refund, when the bag was first paid online and refunded and then paid online again", async () => {
+      it("shows the payment that paid for the order, its amount and no refund, when the bag was first paid online and refunded and then paid online again", async () => {
         const lines = [{ piece: await piece(1499) }]
         const orderId = await placer.paidAgain(
           container,
@@ -376,6 +380,11 @@ medusaIntegrationTestRunner({
         expect((await operations(orderId)).payment).toMatchObject({
           method: "razorpay",
           razorpay_payment_id: expect.stringMatching(/^pay_Again/),
+          refunds: [],
+        })
+        expect(await pageOf(orderId, owner)).toMatchObject({
+          payment_method: "razorpay",
+          totals: { total_paise: 159_800 },
           refunds: [],
         })
       })

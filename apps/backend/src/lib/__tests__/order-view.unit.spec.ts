@@ -49,6 +49,41 @@ describe("paymentsOf", () => {
       })
     }
   })
+
+  // The store's own cases (ADR 0168).
+  describe("with a payment that was refunded before the order was made", () => {
+    const madeAt = "2026-12-22T06:00:00.000Z"
+    const refunded = (amount: number, created_at: string) => ({
+      amount: 1598,
+      refunds: [{ status: "succeeded", amount, created_at }],
+    })
+    const earlier = refunded(1598, "2026-12-22T05:59:59.000Z")
+    const sums = (...payments: { amount: number; refunds: typeof earlier.refunds }[]) =>
+      paymentsOf({ total: 1598, created_at: madeAt, payment_collections: [{ payments }] })
+
+    it("charges what the payment that paid took, and lists no refund of the other", () => {
+      expect(sums(earlier, { amount: 1598, refunds: [] })).toEqual({
+        charged: 159_800,
+        refunds: [],
+      })
+    })
+
+    it("still lists the refunds of the payment that paid, in part or in full, beside the whole charge", () => {
+      for (const [amount, amount_paise] of [
+        [100, 10_000],
+        [1598, 159_800],
+      ] as const) {
+        expect(sums(earlier, refunded(amount, "2026-12-23T06:00:00.000Z"))).toEqual({
+          charged: 159_800,
+          refunds: [{ amount_paise, started_on: "2026-12-23" }],
+        })
+      }
+    })
+
+    it("charges a half-made order that nothing paid for its own total, once, and lists no refund", () => {
+      expect(sums(earlier, earlier)).toEqual({ charged: 159_800, refunds: [] })
+    })
+  })
 })
 
 // The store's own cases (ADR 0168): a payment that was refunded before the order was made is left from
