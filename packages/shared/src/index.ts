@@ -289,6 +289,25 @@ export {
 } from "./contracts/product-details"
 export { CACHE_TAGS, type CacheTag } from "./cache-tags"
 export {
+  ABOUT_ALT_LIMIT,
+  ABOUT_PHOTOGRAPHS,
+  ABOUT_PLACES,
+  ABOUT_RELEASE_WORDS,
+  paragraphsOf,
+  type AboutPlace,
+  type AboutWords,
+} from "./pages/about"
+export {
+  AboutV1,
+  LiveAboutResponse,
+  type About,
+  type AboutPhotograph,
+  type AboutVersionAnswer,
+  type AboutVersionDTO,
+  type AboutVersionsDTO,
+  type LiveAboutDTO,
+} from "./contracts/about"
+export {
   BUSINESS,
   codUpTo,
   freeDeliveryFrom,

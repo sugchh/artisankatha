@@ -1,0 +1,80 @@
+import { z } from "zod"
+
+import { ABOUT_ALT_LIMIT, ABOUT_PHOTOGRAPHS, ABOUT_PLACES, type AboutPlace } from "../pages/about"
+
+// What the About editor saves and the storefront draws (ADR 0175): every word of the page, and its
+// six photographs. The editor, the save and the storefront's read all run this one schema, and the
+// refusals are the operator's sentences, each with the name of its place. Then what the routes
+// answer: GET and POST /admin/pages/about, whose body is an AboutV1, and GET /store/pages/about.
+
+/** Why a place can't take these words, or null when it can. */
+function problemOf(name: string, limit: number, words: string): string | null {
+  if (words === "") return `${name} is empty.`
+  if (words.includes("\0")) return `${name} holds a character the store can't keep.`
+  if (words.length > limit) {
+    return `${name} has ${words.length} letters, and takes ${limit} at most.`
+  }
+  return null
+}
+
+/** The words of one place, trimmed. */
+const wordsOf = (name: string, limit: number) =>
+  z
+    .string()
+    .trim()
+    .superRefine((words, context) => {
+      const message = problemOf(name, limit, words)
+      if (message) context.addIssue({ code: "custom", message })
+    })
+
+const isWebAddress = (address: string) =>
+  !address.includes("\0") && URL.canParse(address) && /^https?:$/.test(new URL(address).protocol)
+
+/** The six photographs in their order, each an address and its alt text. */
+const Photographs = z
+  .array(z.object({ url: z.string().trim(), alt: z.string().trim() }))
+  .superRefine((photographs, context) => {
+    if (photographs.length !== ABOUT_PHOTOGRAPHS) {
+      context.addIssue({
+        code: "custom",
+        message: `About shows ${ABOUT_PHOTOGRAPHS} photographs, and this has ${photographs.length}.`,
+      })
+    }
+    photographs.forEach(({ url, alt }, at) => {
+      const name = `Photograph ${at + 1}`
+      if (!isWebAddress(url)) {
+        context.addIssue({
+          code: "custom",
+          message: `${name} has no web address.`,
+          path: [at, "url"],
+        })
+      }
+      const message = problemOf(`${name}'s alt text`, ABOUT_ALT_LIMIT, alt)
+      if (message) context.addIssue({ code: "custom", message, path: [at, "alt"] })
+    })
+  })
+
+/** What one saved version of About holds. */
+export const AboutV1 = z.object({
+  words: z.object(
+    Object.fromEntries(
+      Object.entries(ABOUT_PLACES).map(([place, { name, limit }]) => [place, wordsOf(name, limit)])
+    ) as Record<AboutPlace, ReturnType<typeof wordsOf>>
+  ),
+  photographs: Photographs,
+})
+export type About = z.infer<typeof AboutV1>
+export type AboutPhotograph = About["photographs"][number]
+
+/** A saved version of About: what it holds, and when it was saved, as an ISO date and time. */
+export type AboutVersionDTO = Readonly<{ id: string; saved_at: string; content: About }>
+
+/** The saved versions, newest first, so the first is the live one. None before the first save. */
+export type AboutVersionsDTO = Readonly<{ versions: readonly AboutVersionDTO[] }>
+
+/** What a save answers: the version it made, which is now the live one. */
+export type AboutVersionAnswer = Readonly<{ version: AboutVersionDTO }>
+
+/** What the storefront reads: the live version's content, or null before the first save. */
+export const LiveAboutResponse = z.object({ about: AboutV1.nullable() })
+export type LiveAboutDTO = z.infer<typeof LiveAboutResponse>
