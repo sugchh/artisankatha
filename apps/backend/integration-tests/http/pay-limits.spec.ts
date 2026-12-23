@@ -21,7 +21,12 @@ import type LogisticsModuleService from "../../src/modules/logistics/service"
 import { setupStore } from "../../src/scripts/setup-store"
 import { checkoutAddress } from "../helpers/address"
 import { signInOperator } from "../helpers/admin"
-import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
+import {
+  catalogFixture,
+  createPiece,
+  type CatalogFixture,
+  type CreatedPiece,
+} from "../helpers/catalog"
 import { eventsHaveRun } from "../helpers/events"
 import { standInRazorpay } from "../helpers/razorpay"
 import { shipOrder } from "../helpers/orders"
@@ -62,6 +67,7 @@ medusaIntegrationTestRunner({
       let regionId: string
       let piece: CreatedPiece
       let other: CreatedPiece
+      let fixture: CatalogFixture
       let sentry: ReturnType<typeof recordSentry>
       let errors: jest.SpyInstance
       let restoreClock: () => void = () => {}
@@ -139,6 +145,16 @@ medusaIntegrationTestRunner({
         expect(answer).toMatchObject({ status: "refund_pending", refund_reason: "bag_changed" })
       }
 
+      /** A piece of which there is one, new for each case. */
+      let ones = 0
+      const onlyOne = () => {
+        ones += 1
+        return createPiece(container, fixture, {
+          ...{ handle: `limit-one-${ones}`, title: `Kantha Stole ${ones}`, price: 299 },
+          ...{ sku: `KANTHA-STO-${String(ones).padStart(3, "0")}`, stocked: 1 },
+        })
+      }
+
       /** What the checkout reads of paying online for the account. */
       const onlinePaymentOf = async (headers: Headers) =>
         OnlinePaymentResponse.parse(
@@ -178,7 +194,7 @@ medusaIntegrationTestRunner({
         admin = await signInOperator(container, api)
         const { data } = await query().graph({ entity: "region", fields: ["id"] })
         regionId = data[0]!.id
-        const fixture = await catalogFixture(container)
+        fixture = await catalogFixture(container)
         const stocked = { stocked: 400 }
         piece = await createPiece(container, fixture, {
           ...{ handle: "limit-diary", title: "Kantha Diary", sku: "KANTHA-DIA-001", price: 299 },
@@ -259,6 +275,37 @@ medusaIntegrationTestRunner({
           advance(wait * 1000 + MINUTE)
           expect(await onlinePaymentOf(headers)).toBeNull()
           expect((await press(await bag(headers), headers)).status).toBe(200)
+        })
+
+        it("keep the ones whose payment came once another bag held the piece, so that two bags can't take turns", async () => {
+          const headers = await newAccount()
+          const one = await onlyOne()
+          const bags = [
+            await bag(headers, { lines: [{ piece: one }] }),
+            await bag(headers, { lines: [{ piece: one }] }),
+          ]
+          let earlier: { attempt_id: string; razorpay: { order_id: string } } | null = null
+          const answers: string[] = []
+          for (let turn = 0; turn < 8; turn += 1) {
+            const answer = await press(bags[turn % 2]!, headers)
+            if (answer.status !== 200) {
+              answers.push(answer.data.code)
+              break
+            }
+            if (earlier) {
+              razorpay.pay({ order_id: earlier.razorpay.order_id, id: `pay_Turn${turn}0000000001` })
+              const { status, refund_reason } = await confirmed(earlier.attempt_id, headers)
+              answers.push(`${status} ${refund_reason}`)
+            }
+            earlier = answer.data
+            // The hour's three stand beside the day's six.
+            advance(21 * MINUTE)
+          }
+
+          const back = "refund_pending unavailable"
+          expect(answers).toEqual([back, back, back, back, back, "unpaid_limit"])
+          expect((await onlinePaymentOf(headers))!.reason).toBe("unpaid_limit")
+          expect(await kindsTold(headers)).toEqual(["unpaid_holds"])
         })
 
         it("don't close the checkout to the hold that runs, though it is the sixth", async () => {

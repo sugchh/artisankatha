@@ -40,6 +40,7 @@ How they are counted:
 - Under the lock that the hold allowance takes, and for cash one of the number beside it, taken in one go (ADR 0167). So two presses at the same moment are never both the third.
 - At a new press alone, before anything is held, charged or asked of Razorpay. A payment that is made, or whose window is open, is settled as always, and a second press on the same bag answers the hold it has.
 - A payment that went back counts only when the bag wasn't what was paid for any more. One that the store caused never does: a piece that was gone, or an order that couldn't be made. An unpaid hold counts whether it ran out or a changed bag replaced it, as the hour's do.
+- A hold that ran out stays one of the six when its payment comes later and goes back, since another bag was paying for the piece by then. It was unpaid when its ten minutes were over, and the shopper's count doesn't go up. When somebody had bought the piece by then, it isn't counted.
 - A cash order is on its way until it is delivered, came back to the warehouse or is cancelled.
 
 **What a shopper reads** comes before the press where the page can know it. The bag says over its lines that an online order has up to 10 pieces, and how many to take out. The checkout turns the card of paying online off and says why, and from when it opens again (`GET /store/customers/me/online-payment`). Cash on delivery's card does the same through the delivery check, where its other reasons are. The mobile number is known only at the press. No sentence says that the shopper did anything wrong, since most who meet one did nothing wrong.
@@ -73,6 +74,7 @@ The normal speed would save the second fee and cost the shopper up to a week wit
 - An order of more than ten pieces paid online becomes two. Each has its own delivery: of a bag of eleven that went free, the eleventh piece alone costs ₹99 to deliver when it is under ₹1,500.
 - Three people who have their cash orders sent to one number, such as an office's or a mother's, close cash to a fourth.
 - A cash order to a number that isn't the shopper's counts for that number until the operator cancels it, which the confirming call finds. Paying online stays open to the number's owner.
+- Each account has a count of its own. Two accounts whose bags hold one piece in turn have twelve holds a day between them, and the operator is told of both.
 - A payment whose bank answers after its ten minutes, when the shopper had pressed Pay again, goes back as one of a changed bag, and counts. Three in a day would close paying online.
 - A cash order whose parcel the courier lost stays on its way until somebody ends it. The guide says how.
 - This replaces ADR 0098's line that the payment sessions under a payment collection stay as Medusa has them, and, for cash orders alone, ADR 0137's that no typed number is counted.

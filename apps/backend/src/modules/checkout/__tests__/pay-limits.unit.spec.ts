@@ -75,14 +75,36 @@ describe("onlineClosed", () => {
   })
 
   it("never counts a payment that went back for the store's own sake", () => {
-    for (const last_error of [
-      "insufficient_inventory",
-      "temporarily_reserved",
-      "order_not_made",
-      null,
-    ]) {
+    for (const last_error of ["insufficient_inventory", "order_not_made", null]) {
       expect(onlineClosed([...three.slice(1), sentBack(5, { last_error })], now)).toBeNull()
     }
+  })
+
+  it("keeps a hold among the six when its payment came later and went back, since another bag held the piece", () => {
+    const heldElsewhere = (hours: number, status: LimitSource["status"] = "refunded") =>
+      unpaid(hours, {
+        status,
+        last_error: "temporarily_reserved",
+        refund_taken_at: ago(hours - 0.2),
+      })
+    const lost = [20, 16, 12].map((hours) => heldElsewhere(hours))
+
+    expect(onlineClosed([...lost, ...six.slice(3)], now)).toEqual({
+      reason: "unpaid_limit",
+      opens_at: new Date(ago(20).getTime() + 86_400_000),
+    })
+    for (const status of ["refund_pending", "refund_failed"] as const) {
+      expect(onlineClosed([heldElsewhere(20, status), ...six.slice(1)], now)).not.toBeNull()
+    }
+    // Never as a payment that went back, of which there are three at the most.
+    expect(onlineClosed(lost, now)).toBeNull()
+    expect(limitsReached({ provider: "razorpay", cash_orders: 0, attempts: lost }, now)).toEqual([])
+    expect(
+      limitsReached(
+        { provider: "razorpay", cash_orders: 0, attempts: [...lost, ...six.slice(4)] },
+        now
+      )
+    ).toEqual(["unpaid_holds"])
   })
 
   it("opens again only when both have room", () => {
