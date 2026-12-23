@@ -10,7 +10,7 @@ Slice 64 in round 3. Until now the store charged GST at the checkout (ADR 0117) 
 
 - `issueInvoiceWorkflow` (`workflows/invoicing/issue-invoice.ts`) wraps one step, `issueInvoiceStep`. In this lesson the operator runs it for one order with `npx medusa exec ./src/scripts/issue-invoice.ts <order number>`, which prints the number and the day it was issued, or why the order was refused.
 - Create shipment runs the same step first in lesson 126, so the invoice exists before the parcel leaves, as GST asks of goods: the invoice is issued at or before their removal. Issuing at the moment an order is placed was the other way; it would number orders that are later cancelled before they leave, and each would need its invoice cancelled (slice 67).
-- An order has one invoice. A second run, or a resumed workflow, returns the one it has and takes no number. A cancelled order and a draft order are refused before a number is taken.
+- An order has one invoice that stands, beside those that an edit before the parcel replaced (ADR 0171). A second run, or a resumed workflow, returns the one it has and takes no number. A cancelled order and a draft order are refused before a number is taken.
 - The step has no compensation: a number once issued is a legal record, and it is never taken back.
 
 ## The numbers

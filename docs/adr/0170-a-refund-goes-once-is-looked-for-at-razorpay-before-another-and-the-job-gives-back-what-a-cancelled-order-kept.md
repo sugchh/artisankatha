@@ -40,7 +40,7 @@ The follow-up job looks at the refunds of the last 30 days, from 10 minutes afte
 - **A refund that Razorpay failed** is reported and sent again. The order's books, its credit note and its email stay as they are: it is the same refund.
 - **Books that a fault left open** are finished: a refund's missing transaction with its own amount, and what it takes off the order's total. Medusa's next refund would have written it down with the amount of that next one, for a refund that never went as well. So a press finishes them too, before it sends anything.
 - **A cash refund whose backend died** is written down, since the operator sent the money by UPI before they pressed. The same UTR pressed again is the same refund.
-- **A Cancel order whose backend died** is finished, since the operator pressed it. Redis holds a note of each while it runs. One that fails is `cancel_unfinished`.
+- **A Cancel order whose backend died** is finished, since the operator pressed it. Redis holds a note of each while it runs. One that fails is `cancel_unfinished`. While the note is there the order still stands, with its pieces free and its money gone. So Create shipment refuses it, and the job neither reports it as an order with a piece that isn't reserved (ADR 0172) nor does anything else for it.
 
 The refunds go beside the job's other work, so an Amazon or a Razorpay that doesn't answer holds back only its own.
 
@@ -60,6 +60,14 @@ A refund in part is another matter. Only the operator knows whether it is still 
 - Neither runs while the order has an edit, a return or a claim open. Medusa sends the money first, and then can't write it down.
 - A refund of a cancelled order goes when it is for everything that is left, and at once. Another amount is refused, since the rest is owed too.
 - A refund of a payment that another attempt took is refused: its own attempt gives it back (ADR 0168).
+
+## What was marked as paid
+
+An order paid online can hold a second payment, for a piece that an edit added: the shopper paid by UPI, and the operator pressed Mark as paid (ADR 0171). Medusa's own provider keeps that one, and a refund by it writes a row and sends nobody anything. The shopper read that it was on its way to the account they had paid from.
+
+- Refund on such a payment is the operator's transfer by UPI, as on a cash order's: the press names its UTR as the note, or is refused. The email then says that it was sent by UPI, with the UTR, in the words a cash refund has.
+- Cancel order has Medusa write a refund of it too. The operator is told, as `refund_failed`, since only what Razorpay took goes back by itself. The cancelled email still names the whole sum as on its way to the account.
+- An order made in Admin has no payment of the store's own, and is left as it was.
 
 ## A refund made before the piece came back
 

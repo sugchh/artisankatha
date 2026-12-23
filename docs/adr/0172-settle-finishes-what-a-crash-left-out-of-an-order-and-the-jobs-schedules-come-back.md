@@ -30,7 +30,7 @@ The first two are Medusa's, and as old as the store. Each needs a backend that d
 - **Its confirmation and the operator's alert wait until its pieces are reserved.** The confirmation says "We've got your order" and when it arrives, which the store can't promise while somebody else may have the piece. Everything else of the order goes on: its payment is recorded, and a refund's email or a credit note goes.
 - What its shopper reads meanwhile is the order's own page, which says "Order placed." as it does for every order, and that its details were emailed. That second part isn't true yet. It is the same in the 10 minutes before the job sends any email that a crash lost. Once the operator has reserved the piece, the confirmation goes at the next run, within the order's 3 days. When the operator cancels the order instead, the cancelled email with the refund is the only one that comes.
 - An order with no payment and no reservation is reported for its payment first. The guide has the operator look at its pieces before the repair ends.
-- **Create shipment refuses such an order** before the phone confirmation, the invoice and the courier, and names the pieces. It goes by what Medusa's own fulfilment needs, so it refuses nothing that would have shipped.
+- **Create shipment refuses such an order** before the phone confirmation, the invoice and the courier, and names the pieces. It goes by what Medusa's own fulfilment needs, so it refuses nothing that would have shipped. An order whose money doesn't add up either (ADR 0171) is refused for that first: the way out can be to cancel it, and then there is nothing to reserve.
 
 ## The jobs' schedules
 

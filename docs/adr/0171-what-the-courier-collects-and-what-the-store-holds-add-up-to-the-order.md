@@ -11,10 +11,18 @@ The owner asked for every payment bug to be fixed, and decided one of these the 
 ## The rule
 
 - **What the parcel collects, plus what the store holds for the order, is what the order comes to.** It is said once, in `lib/parcel-money.ts`. The courier collects the whole of a cash order's invoice, and nothing of an order paid online. The store holds what was captured of the payments that paid for the order (ADR 0168), less what went back. The order comes to Medusa's own total: its pieces and its delivery, less the credit lines of refunds that nothing was owed for.
-- What the store holds is read from the payments' own captures and refunds, not from the order's transactions, which a crash can leave one short. A refund that is still `pending` may have gone, so it counts as gone. A paisa between the two is a rounding, since Medusa keeps the fractions that a discount leaves.
+- What the store holds is read from the payments' own captures and refunds, not from the order's transactions, which a crash can leave one short. A refund that is still `pending` may have gone, so it counts as gone. What a cancelled order owes its shopper is counted the other way round (ADR 0170): there a refund that may not have gone is still to give. When it is only such a refund that parts the two sums, the press says so and to try again once the store knows, usually within 15 minutes. A paisa between the two is a rounding, since Medusa keeps the fractions that a discount leaves.
 - Create shipment and Resume shipment refuse an order of which it isn't true, with both amounts, before the phone confirmation is kept, an invoice number is taken or anything is booked. The rule is held once more to the invoice itself, right before the courier is booked, for an edit that comes while the press runs.
 - An order whose pieces were all refunded isn't shipped, though nought and nought add up. One that a promotion made free is.
 - An order with a payment online of its own was paid online, whatever else it holds. Mark as paid writes the extra of an edit through Medusa's own provider, which alone means an old cash order (ADR 0008).
+
+## Cancel order beside Create shipment
+
+Pressed in the same second, both went through. Medusa cancels an order that has no fulfilment, and a parcel that is being booked has none yet. The order was cancelled, and the courier came for the parcel, to collect ₹2,998 for it. A Create shipment that had stopped halfway left the same behind with no second press at all: the courier was booked, Medusa knew of none, and Cancel order said nothing.
+
+- **One of the two runs at a time**, under the lock that Create shipment had already (`shipment:<order id>`). The second waits for the first, and reads what it left. After a parcel was booked, Cancel order is refused in Medusa's words, and the operator cancels the fulfilment first, which cancels the courier. After a cancellation, Create shipment is refused and books nothing. A Cancel order that has waited for 30 seconds cancels nothing, and says why.
+- **Cancel order cancels a courier that no fulfilment stands for**, at Shiprocket and before anything else of the order is touched. While Shiprocket can't or won't, nothing is cancelled and no money goes back, and the operator reads so. An order that is cancelled in Shiprocket's panel meanwhile lets the next press through.
+- The locks that one run holds beside each other are taken in one order, which `lib/locks.ts` has: an order's parcel, its refunds, its attempt, the cart, the pieces, its payment, its tax documents.
 
 ## A cash order edited before its parcel
 
@@ -51,6 +59,8 @@ The owner asked for every payment bug to be fixed, and decided one of these the 
 
 ## Considered options
 
+- Cancel order refused at once when a shipment is being created, or the other way round. Rejected: the first may fail a second later, and the operator would press again anyway.
+- Cancel order refused while a courier is booked with no fulfilment. Rejected: Admin has no button that cancels such a booking, so the operator would have to know Shiprocket's panel.
 - Ship a cash order that the store already holds the money of as Prepaid. Rejected: its invoice, its page and its emails say cash on delivery, and the owner's decision leaves no way into that state.
 - Refuse Resume for an edited order, and no more. Rejected: the only way on would be to cancel the order, for an edit that the shopper asked for.
 - A credit note in place of a new invoice. Rejected: it can't make an invoice larger, and the shopper would keep an invoice of an amount they never paid.

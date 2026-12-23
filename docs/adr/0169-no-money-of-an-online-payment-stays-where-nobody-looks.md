@@ -80,6 +80,6 @@ Medusa leaves the GST wrong on a bag in two ways (2.23.1). The same piece added 
 
 - The webhook in Razorpay's dashboard needs three events: `payment.authorized`, `payment.captured` and `order.paid`. Without the first, an account that doesn't capture by itself waits for the browser or the job.
 - Each paid event has settle read Razorpay once more. An order usually has three, so a second payment of it can be told more than once. Sentry emails the operator once while the issue is open.
-- An order whose money couldn't be taken stands until the operator acts. Create shipment doesn't know of it.
+- An order whose money couldn't be taken stands until the operator acts. Create shipment refuses it, since the store holds nothing for it (ADR 0171).
 - `last_error` also keeps what isn't an error, such as why a payment goes back. It did before.
 - This replaces ADR 0137's line that Pay answers a live attempt with the same contents, ADR 0138's on what the job visits once the 72 hours are over, and ADR 0103's on Razorpay's events. The rest of those records stands.
