@@ -63,6 +63,8 @@ function scripted(api: Partial<RazorpayApi>) {
     capture: record("capture", api.capture),
     refund: record("refund", api.refund),
     paymentRefunds: record("paymentRefunds", api.paymentRefunds),
+    paymentsMade: record("paymentsMade", api.paymentsMade),
+    refundsMade: record("refundsMade", api.refundsMade),
   }
   return { client, calls }
 }

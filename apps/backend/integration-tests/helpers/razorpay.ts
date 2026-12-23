@@ -24,6 +24,8 @@ type Refund = {
   speed_requested: string
   status: "pending" | "processed" | "failed"
   acquirer_data: { arn: string | null }
+  /** When it was asked for, in seconds. */
+  created_at: number
 }
 /**
  * What Razorpay does with the refunds of an order's payments: takes each `pending` and has
@@ -42,6 +44,9 @@ type Answer = Readonly<{ status: number; json: object; lost?: true }>
 
 /** What a webhook delivery is: its bytes as Razorpay signed them, and its headers. */
 export type Delivery = Readonly<{ body: string; headers: Record<string, string> }>
+
+/** The first payment's time, in seconds. Each later one is a second after it. */
+const PAID_FROM = 1_790_000_000
 
 /** Razorpay's own words for a refund that the store's account has no money for. */
 const LOW_BALANCE =
@@ -87,6 +92,7 @@ export function standInRazorpay() {
       speed_requested: typeof body.speed === "string" ? body.speed : "normal",
       status: "pending",
       acquirer_data: { arn: null },
+      created_at: Math.floor(Date.now() / 1000),
     })
     const payment = payments.find(({ id }) => id === payment_id)
     if (payment) asItStands(payment)
@@ -183,8 +189,28 @@ export function standInRazorpay() {
     return mode === "unheard" ? { ...made, lost: true } : made
   }
 
+  /** A page of one of the account's two lists, as Razorpay gives it: 100 at most, between two times. */
+  function listed(what: string): Answer {
+    const [list, query] = what.split("?")
+    const asked = Object.fromEntries(new URLSearchParams(query))
+    if (Number(asked.count) > 100) return refused("The count may not be greater than 100.")
+    const all =
+      list === "payments"
+        ? payments.map((payment) => ({
+            ...asItStands(payment),
+            amount_refunded: payment.amount - leftOf(payment),
+          }))
+        : refunds.map(settled)
+    const items = all.filter(
+      ({ created_at }) => created_at >= Number(asked.from) && created_at <= Number(asked.to)
+    )
+    const skip = Number(asked.skip)
+    return ok({ items: items.reverse().slice(skip, skip + Number(asked.count)) })
+  }
+
   function answer(call: string, body: Record<string, unknown>): Answer {
     if (call === "POST /orders") return ok(newOrder(body))
+    if (/^GET \/(payments|refunds)\?/.test(call)) return listed(call.slice("GET /".length))
     const [method, what, id, detail] = call.split(/ \/|\//)
     if (what === "orders" && detail === "payments") {
       return down(id) ? unavailable : ok({ items: payments.map(asItStands) })
@@ -245,7 +271,7 @@ export function standInRazorpay() {
         currency: order.currency,
         status: "captured",
         method: "upi",
-        created_at: 1_790_000_000 + payments.length,
+        created_at: PAID_FROM + payments.length,
         notes: order.notes,
         email: "asha@example.com",
         ...details,

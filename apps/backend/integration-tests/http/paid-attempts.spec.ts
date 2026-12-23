@@ -15,12 +15,14 @@ import { reconcilePaymentAttempts } from "../../src/lib/reconcile-attempts"
 import { CHECKOUT_MODULE } from "../../src/modules/checkout"
 import { CHECKOUT_EVENTS } from "../../src/modules/checkout/attempt"
 import type CheckoutModuleService from "../../src/modules/checkout/service"
+import { runCompareRazorpay } from "../../src/scripts/compare-razorpay"
 import { runRefundAttempt } from "../../src/scripts/refund-attempt"
 import { setupStore } from "../../src/scripts/setup-store"
 import { checkoutAddress } from "../helpers/address"
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
 import { eventsHaveRun, forgetLater, runLaterNow, tryAgainNow } from "../helpers/events"
+import { operatorOf } from "../helpers/operator"
 import { orderPlacer, recordedCaptures, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
 import { recordSentry } from "../helpers/sentry"
@@ -865,6 +867,75 @@ medusaIntegrationTestRunner({
           })
           await eventsHaveRun()
           expect(await told(order_id)).toEqual(before)
+        })
+      })
+
+      // The store's rows are of an earlier moment than Razorpay's money, as after a dump was brought
+      // back: what Razorpay did since is there, and the store has no word of it (ADR 0169).
+      describe("a store whose rows are of an earlier moment", () => {
+        const at = Math.floor(Date.now() / 1000)
+        /** An order paid online this many seconds before now, and its payment. */
+        const paidAgo = async (seconds: number) => {
+          const { as, started } = await pressedPay()
+          const { order_id } = started.razorpay
+          const payment = razorpay.pay({ order_id, created_at: at - seconds })
+          const { order } = await confirm(started.attempt_id, as)
+          return { id: order!.id, payment }
+        }
+        /** What the comparison says of each payment: the kind, and in rupees what the order lacks. */
+        const compared = async () => {
+          const { differences } = await runCompareRazorpay(
+            container,
+            new Date((at - 2 * 3_600) * 1000)
+          )
+          return Object.fromEntries(
+            differences.map(({ kind, held, missing }) => [held.payment_id, [kind, missing / 100]])
+          )
+        }
+
+        it("has the operator read each payment and refund that it lacks, by its order, and asks Razorpay for no more than its lists", async () => {
+          const [, whole, part, old] = [
+            await paidAgo(0),
+            await paidAgo(0),
+            await paidAgo(0),
+            await paidAgo(3 * 3_600),
+          ]
+          razorpay.made(whole.payment.id, 159_800)
+          razorpay.made(part.payment.id, 50_000)
+          razorpay.made(old.payment.id, 50_000)
+          const again = await paidAgo(3_600)
+          const open = await pressedPay()
+          const waits = razorpay.pay({ order_id: open.started.razorpay.order_id, created_at: at })
+          const lost = await pressedPay()
+          const unknown = razorpay.pay({ order_id: lost.started.razorpay.order_id, created_at: at })
+          await checkout.deletePaymentAttempts([lost.started.attempt_id])
+
+          razorpay.asked.length = 0
+          expect(await compared()).toEqual({
+            [whole.payment.id]: ["gone_back", 1598],
+            [part.payment.id]: ["refund", 500],
+            [old.payment.id]: ["refund", 500],
+            [again.payment.id]: ["made_again", 0],
+            [waits.id]: ["waits", 0],
+            [unknown.id]: ["unknown", 0],
+          })
+          expect(razorpay.asked.map(({ call }) => call.replace(/\?.*/, ""))).toEqual([
+            "GET /payments",
+            "GET /refunds",
+            `GET /payments/${old.payment.id}`,
+          ])
+
+          // What the guide has the operator do with the two: no money goes, and the store then knows.
+          const operator = operatorOf({ api, container, admin: admin.headers })
+          const refunds = [whole, part].map(({ payment }) => payment.order_id!).map(givenBack)
+          expect((await operator.press(`/admin/orders/${whole.id}/cancel`)).status).toBe(200)
+          expect((await operator.refund(part.id, 500)).status).toBe(200)
+          expect([whole, part].map(({ payment }) => payment.order_id!).map(givenBack)).toEqual(
+            refunds
+          )
+          const left = Object.keys(await compared())
+          expect(left).not.toContain(whole.payment.id)
+          expect(left).not.toContain(part.payment.id)
         })
       })
 
