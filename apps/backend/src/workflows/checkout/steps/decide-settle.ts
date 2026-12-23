@@ -17,6 +17,7 @@ import {
 } from "../../../modules/checkout/attempt"
 import {
   holdsSessionOf,
+  isOrderCancelled,
   makingFailed,
   readAttemptCart,
   readCartOrder,
@@ -168,12 +169,17 @@ async function decideOrdered(
   const payment = await readOrderPayment(query, order_id, attempt.id)
   if (money !== "unavailable") {
     // A payment that Medusa cancelled and never took isn't the order's, such as one that Razorpay
-    // captured by itself once the order was cancelled. With none recorded, the first made the order.
+    // captured by itself once the order was cancelled. With none recorded, the first made the order. An
+    // order that was cancelled before then gave nothing back, and nothing on it says so.
+    const unrecorded = !payment && (await isOrderCancelled(query, order_id))
     const own =
-      payment?.cancelled && !payment.captured
+      unrecorded || (payment?.cancelled && !payment.captured)
         ? null
         : (payment?.razorpay_payment_id ?? money.paying[0]?.id ?? null)
-    tell(container, attempt, money, own)
+    const why = unrecorded
+      ? "Razorpay took a payment for an order that was cancelled before it was recorded: refund it in its dashboard"
+      : undefined
+    tell(container, attempt, money, own, why)
   }
   return {
     attempt_id: attempt.id,
@@ -231,17 +237,13 @@ function tell(
   container: MedusaContainer,
   { id: attempt_id }: PaymentAttemptRow,
   { paying, unmatched }: GatewayMoney,
-  own: string | null
+  own: string | null,
+  why = "Razorpay took more than one payment: refund these in its dashboard"
 ): void {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const extra = paying.flatMap(({ id }) => (id === own ? [] : [id]))
   if (extra.length > 0) {
-    reportFailure(
-      logger,
-      "razorpay_extra_payment",
-      { attempt_id, payments: extra.join(", ") },
-      "Razorpay took more than one payment: refund these in its dashboard"
-    )
+    reportFailure(logger, "razorpay_extra_payment", { attempt_id, payments: extra.join(", ") }, why)
   }
   if (unmatched.length > 0) {
     reportFailure(

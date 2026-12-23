@@ -251,6 +251,16 @@ export async function readOrderPayment(
   return onlinePaymentOf(payments, attemptId)
 }
 
+/** Whether an order was cancelled. */
+export async function isOrderCancelled(query: Query, orderId: string): Promise<boolean> {
+  const { data } = await query.graph({
+    entity: "order",
+    fields: ["status"],
+    filters: { id: orderId },
+  })
+  return data[0]?.status === "canceled"
+}
+
 /**
  * Whether a making of the attempt's order had taken its payment and failed (ADR 0169). Medusa leaves
  * that payment on the bag, and deletes the session that it was made from.

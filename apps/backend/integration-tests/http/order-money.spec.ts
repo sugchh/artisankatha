@@ -377,6 +377,25 @@ medusaIntegrationTestRunner({
           expect(await sentry.reported(String(started.attempt_id))).toEqual([])
           expect(await sentry.reported(orderId, "order_id")).toEqual([])
         })
+
+        it("isn't the store's while settle hasn't taken it, so no parcel leaves on it", async () => {
+          const who = await accountHolder(api, storefront)
+          const pressed = await place.pressedPay([{ piece: await piece() }], KOLKATA, who)
+          razorpay.pay({ order_id: pressed.started.razorpay.order_id, status: "authorized" })
+          // Medusa's own route, which the storefront never calls, makes the order with it as it stands.
+          const complete = `/store/carts/${pressed.cartId}/complete`
+          const orderId = String((await api.post(complete, {}, pressed.as)).data.order.id)
+
+          expect(await ship(orderId)).toEqual({
+            status: 400,
+            message: expect.stringMatching(/the store holds ₹0 for it.*₹1,598 would never be paid/),
+          })
+          expect(await documentsOf(orderId)).toEqual([])
+          later = 3 * MINUTE
+          await reconcilePaymentAttempts(container)
+          expect(await ship(orderId)).toMatchObject({ status: 200 })
+          expect(await parcelsOf(orderId)).toEqual(["Prepaid NEW"])
+        })
       })
 
       describe("an order whose backend died before its reservation and its payment", () => {
@@ -419,6 +438,40 @@ medusaIntegrationTestRunner({
           expect(await documentsOf(order_id)).toEqual(["invoice issued 1598"])
           expect(givenBack(razorpay_order_id)).toEqual([])
           expect(await sentry.reported(order_id, "order_id")).toEqual([])
+        })
+
+        it("keeps no money in silence when the operator cancels it first, and gives it back once whoever does", async () => {
+          const { order_id, razorpay_order_id } = await placedPrepaid()
+          await eventsHaveRun()
+          const left = halfMade(container, dbConnection)
+          await left.unsettled(order_id)
+          await left.unpaid(order_id)
+          expect(await cancel(order_id)).toMatchObject({ status: 200 })
+          expect(givenBack(razorpay_order_id)).toEqual([])
+
+          const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+            ...{ entity: "order", fields: ["metadata"], filters: { id: order_id } },
+          })
+          const attempt = String(data[0]!.metadata!.attempt_id)
+          later = 3 * MINUTE
+          await reconcilePaymentAttempts(container)
+          expect(await sentry.reported(attempt)).toEqual([
+            {
+              label: "razorpay_extra_payment",
+              value:
+                "Razorpay took a payment for an order that was cancelled before it was recorded: refund it in its dashboard",
+            },
+          ])
+
+          // The operator refunds it there, and then Razorpay's event brings the payment after all.
+          const paid = razorpay.deliver("order.paid")
+          const { id } = JSON.parse(paid.body).payload.payment.entity
+          razorpay.made(id, 159_800)
+          await api.post("/hooks/payment/razorpay_razorpay", paid.body, { headers: paid.headers })
+          await runLaterNow(container, PaymentWebhookEvents.WebhookReceived)
+          later = 15 * MINUTE
+          await runFollowUpJob(container)
+          expect(givenBack(razorpay_order_id)).toEqual([1598])
         })
       })
 

@@ -45,6 +45,7 @@ Whether Razorpay captures a payment by itself is a setting of its account. One t
 ## Payments that pay for nothing
 
 - A second payment of one Razorpay order is the operator's to refund, as the owner chose (ADR 0138). It is now told whoever made the order, and when the bank answers it after the order was made. Until now it was told only when the shopper's own confirm made the order.
+- An order that a crash left with no payment, and that the operator cancelled before anything told them, gave nothing back: Medusa had no payment to refund, and settle took Razorpay's for the one that had made the order. It is told now, with the same label and words of its own. Should Razorpay's event still bring the payment, the follow-up job gives back what nobody has given back by then (ADR 0170).
 - A payment of another amount than the attempt's was never told. It is `razorpay_unmatched_payment` now, once when it is seen and again at the last look. The store doesn't give it back by itself. Such a payment can only come from a setting of the Razorpay account, such as fees charged to the customer, and then every payment is one: the operator has to put that right, and nobody has said what is owed.
 
 ## The deadline that passes while an order is made
