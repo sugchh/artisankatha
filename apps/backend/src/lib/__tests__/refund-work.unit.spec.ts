@@ -2,7 +2,7 @@ import type { RazorpayRefund } from "../../modules/razorpay/client"
 import type { RecordedRefund } from "../../modules/razorpay/payments"
 import {
   cancellationReceipt,
-  givenByHandAfter,
+  largerByHand,
   offerOf,
   recordsAfter,
   refundWork,
@@ -217,18 +217,18 @@ describe("recordsAfter", () => {
   })
 })
 
-describe("givenByHandAfter", () => {
-  it("adds up what went back from the dashboard after a refund that failed, and nothing from before it or by the store's own", () => {
+describe("largerByHand", () => {
+  it("is what the dashboard gave back after a failed refund when it is more than that one, and nothing from before it, of less, or by the store's own", () => {
     const failed = entry("rfnd_2", "ref_A", 500, "failed")
-    const recorded = [
-      entry("rfnd_1", "rfnd_1", 100, "processed"),
+    const larger = entry("rfnd_6", "rfnd_6", 700)
+    const others = [
       failed,
-      entry("rfnd_3", "ref_B", 200),
-      entry("rfnd_4", "rfnd_4", 700),
-      entry("rfnd_5", "rfnd_5", 50, "failed"),
+      entry("rfnd_3", "ref_B", 900),
+      entry("rfnd_4", "rfnd_4", 300),
+      entry("rfnd_5", "rfnd_5", 800, "failed"),
     ]
-    expect(givenByHandAfter(row("ref_A", 500), recorded)).toBe(70_000)
-    expect(givenByHandAfter(row("ref_A", 500), [recorded[0]!, failed])).toBe(0)
+    expect(largerByHand(row("ref_A", 500), [...others, larger])).toBe(larger)
+    expect(largerByHand(row("ref_A", 500), [larger, ...others])).toBeUndefined()
   })
 })
 

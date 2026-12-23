@@ -235,17 +235,21 @@ function sharedOut(rows: readonly RefundRow[], refunds: readonly RazorpayRefund[
 }
 
 /**
- * What went back from Razorpay's dashboard after a refund that Razorpay failed, in paise, and stands in
- * place of none by its amount. It may have been for the failed one too: only the operator knows.
+ * The refund of more than a failed one that was made in Razorpay's dashboard after it, if there is one.
+ * It may have been for the failed one too, and only the operator knows. One of the same amount is taken
+ * in its place, and one of less can't have been for all of it.
  */
-export function givenByHandAfter(row: RefundRow, recorded: readonly RecordedRefund[]): Paise {
+export function largerByHand(
+  row: RefundRow,
+  recorded: readonly RecordedRefund[]
+): RecordedRefund | undefined {
   const from = recorded.findIndex(({ receipt }) => receipt === receiptOf(row))
-  return paise(
-    recorded
-      .slice(from + 1)
-      .filter(({ receipt, status }) => isRefundId(receipt) && status !== "failed")
-      .reduce((sum, { amount }) => sum + amount, 0)
-  )
+  return recorded
+    .slice(from + 1)
+    .find(
+      ({ receipt, status, amount }) =>
+        isRefundId(receipt) && status !== "failed" && amount > amountOf(row)
+    )
 }
 
 /** What a payment's data records of its refunds after a look, and which Razorpay failed since the last. */

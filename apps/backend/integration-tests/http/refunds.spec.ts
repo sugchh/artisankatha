@@ -1130,7 +1130,7 @@ medusaIntegrationTestRunner({
           expect(await page(order)).toEqual({ started: [500, 300, 798], owed: 0 })
         })
 
-        it("is left to the operator's own press once they gave back another amount in the dashboard, which may be for it too", async () => {
+        it("is left to the operator's own press once they gave back more than it in the dashboard, which may be for it too, and sent again beside less", async () => {
           const order = await bounced()
           razorpay.made(order.razorpay_payment, 70_000)
           later(11 * MINUTE)
@@ -1146,6 +1146,13 @@ medusaIntegrationTestRunner({
           expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
           expect(givenBack(order)).toEqual([700, 500])
           expect(await books(order)).toMatchObject({ transactions: [-500, -700] })
+
+          offset = 0
+          const less = await bounced()
+          razorpay.made(less.razorpay_payment, 30_000)
+          later(11 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${less.id}`, outcome: "done" }])
+          expect(givenBack(less)).toEqual([300, 500])
         })
 
         it("is at its end with the rest, when the operator gives everything back in Razorpay's dashboard", async () => {

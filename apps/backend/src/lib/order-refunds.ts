@@ -44,9 +44,9 @@ import { redisClient } from "./redis"
 import {
   ANSWER_WITHIN_MS,
   cancellationReceipt,
-  givenByHandAfter,
   isCancelled,
   isMarkedAsPaid,
+  largerByHand,
   leftInRupees,
   offerOf,
   receiptOf,
@@ -1126,7 +1126,7 @@ export async function finishRefunds(
   return changed
 }
 
-/** Why the job sends a failed refund no second time: the operator gave money back beside it. */
+/** Why the job sends a failed refund no second time: the operator gave more than it back since. */
 const leftToOperator = (failed: number, byHand: number) =>
   new MedusaError(
     MedusaError.Types.UNEXPECTED_STATE,
@@ -1142,8 +1142,8 @@ async function finishAtRazorpay(
   let changed = taken.length + standing.failed.length > 0
   const recorded = standing.failed.length > 0 ? await recordsOf(container, payment.id) : []
   for (const row of standing.failed) {
-    const byHand = isCancelled(order) ? 0 : givenByHandAfter(row, recorded)
-    if (byHand > 0) throw leftToOperator(Number(row.amount), byHand / 100)
+    const byHand = isCancelled(order) ? undefined : largerByHand(row, recorded)
+    if (byHand) throw leftToOperator(Number(row.amount), byHand.amount / 100)
     await sendAgain(container, payment, row)
   }
   for (const row of standing.unanswered) {
