@@ -103,6 +103,12 @@ describe("differencesOf", () => {
     ])
     const inPlace = pay({ given_back: 50_000, refunds: [failed, refund("rfnd_2", 50_000)] })
     expect(kinds([inPlace], [on])).toEqual([])
+    // Everything went back there: the failed one is in it, and Refund finds the rest by its amount.
+    const whole = { status: "refunded", given_back: 159_800 } as const
+    const all = pay({ ...whole, refunds: [failed, refund("rfnd_2", 159_800)] })
+    expect(differencesOf([all], [on])).toMatchObject([
+      { kind: "gone_back", refund: { id: "rfnd_2", amount: 109_800 } },
+    ])
   })
 
   it("leaves a cancelled order's refund and an attempt that is still open to the store's own job, and says so", () => {
