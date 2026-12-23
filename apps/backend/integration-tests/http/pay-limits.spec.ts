@@ -19,6 +19,8 @@ import type CheckoutModuleService from "../../src/modules/checkout/service"
 import { LOGISTICS_MODULE } from "../../src/modules/logistics"
 import type LogisticsModuleService from "../../src/modules/logistics/service"
 import { setupStore } from "../../src/scripts/setup-store"
+import { settlePaymentAttemptWorkflow } from "../../src/workflows/checkout/settle-payment-attempt"
+import { startPaymentAttemptWorkflow } from "../../src/workflows/checkout/start-payment-attempt"
 import { checkoutAddress } from "../helpers/address"
 import { signInOperator } from "../helpers/admin"
 import {
@@ -501,6 +503,35 @@ medusaIntegrationTestRunner({
           expect(refused.data.code).toBe("cash_orders_open")
           expect((await press(await bag(headers), headers, "cod")).status).toBe(200)
           expect((await press(await bag(headers, { phone }), headers)).status).toBe(200)
+        })
+
+        it("go to the number they were counted for: one that is changed before the order is made makes none", async () => {
+          const headers = await newAccount()
+          /** A cash order stopped between its two halves, the count and the making (place-cod-order.ts). */
+          const counted = async (change: (cart: string) => Promise<unknown>) => {
+            const cart = await bag(headers)
+            const { data } = await api.get(`/store/carts/${cart}?fields=total`, { headers })
+            const total_paise = toPaise(Number(data.cart.total))
+            const { result: start } = await startPaymentAttemptWorkflow(container).run({
+              input: { cart_id: cart, provider: "cod", total_paise },
+            })
+            await change(cart)
+            const { result } = await settlePaymentAttemptWorkflow(container).run({
+              input: { attempt_id: start.attempt.id, place_cod_order: true },
+            })
+            return { status: result.attempt.status, refusal: result.refusal }
+          }
+
+          const moved = (cart: string) =>
+            api.post(
+              `/store/carts/${cart}`,
+              { shipping_address: checkoutAddress({ phone: newPhone() }) },
+              { headers }
+            )
+          expect(await counted(moved)).toEqual({
+            ...{ status: "expired", refusal: "attempt_superseded" },
+          })
+          expect(await counted(async () => {})).toEqual({ status: "converted", refusal: null })
         })
 
         it("take one of two accounts that order to one number at the same moment, and never both", async () => {

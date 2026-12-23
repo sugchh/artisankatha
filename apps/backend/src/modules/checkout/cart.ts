@@ -13,7 +13,10 @@ import type { StockNeed } from "./holds"
 // per inventory item, since a variant may need several units of one, so the hold and its lines
 // speak the inventory's own language: the keys Medusa's reserveInventoryStep locks.
 
-/** What a payment is for, as the content hash reads it: the cart's lines, amount, PIN code and state. */
+/**
+ * What a payment is for, as the content hash reads it: the cart's lines, amount, PIN code and state, and
+ * the mobile number, which counts for a cash order alone.
+ */
 export type AttemptContent = Parameters<typeof contentHashOfCart>[0]
 
 /** The fields of a cart that its content is read from, as Query and Medusa's order hook hand them. */
@@ -46,6 +49,7 @@ export function attemptContentOf(cart: ContentSource): AttemptContent {
     amount_paise: paiseOf(cart.total),
     postal_code: text("postal_code"),
     province: text("province"),
+    phone: text("phone") ?? undefined,
   }
 }
 

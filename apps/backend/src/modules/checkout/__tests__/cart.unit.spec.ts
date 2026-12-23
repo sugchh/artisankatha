@@ -69,6 +69,15 @@ describe("a cart's content", () => {
     })
   })
 
+  // The store's own (ADR 0174).
+  it("has the delivery address's mobile number, for the start and the hook alike", async () => {
+    const phone = "+919876543210"
+    const row = { ...ROW, shipping_address: { ...ROW.shipping_address, phone } }
+
+    expect(attemptContentOf(row).phone).toBe(phone)
+    expect((await readAttemptCart(answering([row]), ROW.id)).phone).toBe(phone)
+  })
+
   it("reads no PIN code or state while the cart has no address, for the start and the hook alike", async () => {
     const bare = { ...ROW, shipping_address: null }
     const read = await readAttemptCart(answering([bare]), ROW.id)
