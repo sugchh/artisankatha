@@ -242,6 +242,8 @@ export function CheckoutForm({
   const [, startTransition] = useTransition()
   const button = useRef<HTMLButtonElement>(null)
   const summary = useRef<HTMLDivElement>(null)
+  // Why neither way to pay is open.
+  const closedWords = useRef<HTMLParagraphElement>(null)
   const form = useRef<HTMLFormElement>(null)
   const [held, setHeld] = useState<Held>({ answer: null, sections: NO_SECTIONS })
   // The chosen saved address, or null for a new one. Both are the island's, so a refusal keeps them.
@@ -261,6 +263,11 @@ export function CheckoutForm({
     online: choices.online !== null && !choices.onlineClosed,
   })
   const { view, way } = pins
+  // While paying online is closed (ADR 0174), cash on delivery is the only way, and it waits for its PIN
+  // code's answer. Until then nothing can be pressed, and with cash refused too, nothing is left to choose.
+  const onlyCash = choices.online !== null && Boolean(choices.onlineClosed)
+  const noCash = onlyCash && !(choices.cod !== null && view.cod.offered)
+  const noWayToPay = noCash && view.answer !== null
   // The fields changed since the last answer: their sentences go, and the list goes with the first.
   const [editedSince, setEditedSince] = useState<{
     answer: PaymentState
@@ -290,8 +297,8 @@ export function CheckoutForm({
   const linksHidden = chosen !== null && problems.some(([name]) => name !== "phone")
   const listed =
     refused && problems.length > 0 && edited.size === 0 && !linksHidden ? refused : null
-  // A refusal with no field to mark says so under the button.
-  const failure = refused && !refused.errors ? refused : null
+  // A refusal with no field to mark says so under the button, while there is one.
+  const failure = refused && !refused.errors && !noWayToPay ? refused : null
   const started = answer?.ok ? answer : null
   const paymentHold = usePaymentHold({
     started,
@@ -306,6 +313,8 @@ export function CheckoutForm({
   // The payment-confirming page of the attempt whose payment the window handed back.
   const confirmingPage = confirming && started ? confirmingPagePath(started.attempt.id) : null
   useFocusOnAnswer(summary, listed)
+  // A press that left no way to pay took its button away, so the focus goes to why.
+  useFocusOnAnswer(closedWords, noWayToPay ? refused : null)
 
   // A phone folds a section the bag holds as the page opens and when a press of Pay is accepted.
   // Something to fix opens it, and so do Change and a press that found it open, until the next
@@ -552,35 +561,60 @@ export function CheckoutForm({
       <DeliverySection view={view} checking={pins.checking} delivery={delivery} />
       {labels ? (
         <>
-          <PaymentSection
-            choices={choices}
-            cod={view.cod}
-            way={way}
-            onChoose={(provider) => {
-              // A choice made while Pay waits goes back to the one sent.
-              if (waiting) return
-              pins.choose(provider)
-              // Cash on delivery has a courier's answer of its own.
-              if (provider === "cod") askDelivery(pins.pin, "cod")
-              // Back to paying online after the hold ran out: the dialog says so.
-              else paymentHold.onChooseOnline()
-            }}
-            codCheck={
-              // While ordering is paused nothing can be placed, so nothing is checked. The widget
-              // loads Cloudflare's script once it is drawn, so only when cash is chosen (ADR 0135).
-              turnstile && !pauseNotice ? (
-                <TurnstileWidget
-                  siteKey={turnstile.siteKey}
-                  action={turnstile.action}
-                  unavailable={COD_CHECK_UNAVAILABLE}
-                />
-              ) : null
-            }
-          >
-            {children}
-          </PaymentSection>
+          {noWayToPay ? null : (
+            <PaymentSection
+              choices={choices}
+              cod={view.cod}
+              way={way}
+              onChoose={(provider) => {
+                // A choice made while Pay waits goes back to the one sent.
+                if (waiting) return
+                pins.choose(provider)
+                // Cash on delivery has a courier's answer of its own.
+                if (provider === "cod") askDelivery(pins.pin, "cod")
+                // Back to paying online after the hold ran out: the dialog says so.
+                else paymentHold.onChooseOnline()
+              }}
+              codCheck={
+                // While ordering is paused nothing can be placed, so nothing is checked. The widget
+                // loads Cloudflare's script once it is drawn, so only when cash is chosen (ADR 0135).
+                turnstile && !pauseNotice ? (
+                  <TurnstileWidget
+                    siteKey={turnstile.siteKey}
+                    action={turnstile.action}
+                    unavailable={COD_CHECK_UNAVAILABLE}
+                  />
+                ) : null
+              }
+            >
+              {children}
+            </PaymentSection>
+          )}
           <div>
-            {pauseNotice ? (
+            {noWayToPay ? (
+              <>
+                <h2 className="text-h3">Payment</h2>
+                {pauseNotice ? (
+                  <div className="mt-4">
+                    <PauseNotice notice={pauseNotice} />
+                  </div>
+                ) : (
+                  <p ref={closedWords} tabIndex={-1} className="mt-4">
+                    {choices.onlineClosed}
+                  </p>
+                )}
+              </>
+            ) : noCash && !pauseNotice ? (
+              // Cash on delivery's own line says that the PIN code decides it.
+              <button
+                type="button"
+                aria-disabled="true"
+                aria-describedby={`${FORM}-cod-reason`}
+                className={rowButton()}
+              >
+                {label}
+              </button>
+            ) : pauseNotice ? (
               // No button submits the form, so neither a press nor Enter in a field sends anything.
               <div className="flex flex-col gap-3">
                 <PauseNotice id={PAUSE_NOTICE_ID} notice={pauseNotice} />

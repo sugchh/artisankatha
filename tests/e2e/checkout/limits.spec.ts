@@ -180,6 +180,33 @@ test("an account whose payments didn't go through reads from when it can pay onl
   await expectPageHeading(page, /^Order AK-\d+$/)
 })
 
+test("a press that leaves neither way to pay takes its button away, and the focus goes to when paying online opens again", async ({
+  page,
+}) => {
+  await installCheckoutFakes(page.context(), "dismiss")
+  const shopper = await newShopper(page.request)
+  for (let order = 0; order < 3; order += 1) await shopper.cashOrder()
+  for (let hold = 0; hold < 5; hold += 1) await shopper.unpaidHold()
+  await shopper.open(page, (await shopper.bag(1)).id)
+  const main = page.getByRole("main")
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto("/checkout")
+  await expectPageHeading(page, "Check out")
+  await expect(option(page, "Pay online")).toBeChecked()
+
+  // The sixth, on the shopper's other phone.
+  await shopper.unpaidHold()
+  await main.getByRole("button", { name: /^Pay ₹/ }).click()
+
+  const words = main.getByText(/^We can hold pieces for you 6 times a day while you pay\. You can/)
+  await expect(words).toBeFocused()
+  await expect(main.getByRole("radio", { name: "Pay online" })).toHaveCount(0)
+  await expect(main.getByRole("button", { name: /^(Pay|Place order)/ })).toHaveCount(0)
+  await expect(main.getByText(/pay online for this one/)).toHaveCount(0)
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+})
+
 test("an account with three cash orders on their way reads why the fourth can't be cash, and pays online", async ({
   page,
 }) => {

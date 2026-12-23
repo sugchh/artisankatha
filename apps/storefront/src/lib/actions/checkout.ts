@@ -1,6 +1,8 @@
 "use server"
 
 import {
+  CASH_ORDERS_RULE,
+  COD_REFUSAL_REASONS,
   attemptMaySettle,
   customerMessage,
   isIndianPin,
@@ -56,6 +58,7 @@ import {
 import { clearCartId, readSessionToken } from "@/lib/medusa/cookies"
 import { isMedusaId, isRateLimited, isUnauthorized, refusalCode } from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
+import { onlineClosedWords } from "@/lib/pay-limits"
 import { holdSecondsLeft, holdSentence, type PaymentHold } from "@/lib/payment-hold"
 import { readBag, type CartPath } from "@/lib/data/bag"
 import { bearer, type Bearer } from "@/lib/data/session"
@@ -275,6 +278,26 @@ async function placeCashOrder(
   return REFUSALS.order
 }
 
+/**
+ * A cash order's refusal, for a shopper who can't pay online just now either (ADR 0174). Its shared words
+ * send them there, so the words that say when paying online opens again go in their place. The wrong
+ * mobile number is theirs to put right, and its words send them nowhere.
+ */
+async function whileOnlineClosed(
+  refusal: PressRefusal,
+  count: number,
+  as: Bearer
+): Promise<PressRefusal> {
+  const { code } = refusal
+  if (code === "phone_invalid" || !COD_REFUSAL_REASONS.some((reason) => reason === code)) {
+    return refusal
+  }
+  const closed = onlineClosedWords(count, await readOnlineClosed(as), new Date())
+  if (closed === null) return refusal
+  const message = code === "cash_orders_open" ? `${CASH_ORDERS_RULE} ${closed}` : closed
+  return { ...refusal, message } as PressRefusal
+}
+
 /** What Pay's answer says of the hold it started: the deadline counted on this server's clock. */
 function holdOf(attempt: PaymentAttemptDTO): PaymentHold {
   return {
@@ -359,7 +382,8 @@ export async function startPayment(
   if (provider === "cod") {
     // The security check's token, empty where the page shows no check (ADR 0135).
     const turnstileToken = field(formData, "turnstile_token")
-    return refuse(await placeCashOrder(bag.id, body, due, as, turnstileToken))
+    const refusal = await placeCashOrder(bag.id, body, due, as, turnstileToken)
+    return refuse(await whileOnlineClosed(refusal, bag.count, as))
   }
 
   // Pay holds the pieces for the hold's minutes, and a second press answers the same attempt with

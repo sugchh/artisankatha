@@ -1,6 +1,6 @@
 import { BUSINESS } from "./business"
 import { formatINR } from "./money"
-import { ONLINE_CLOSED, ONLINE_PIECES_RULE } from "./pay-limits"
+import { CASH_ORDERS_RULE, ONLINE_CLOSED, ONLINE_PIECES_RULE } from "./pay-limits"
 import { PAYMENT_HOLD_MINUTES } from "./payment-attempt"
 
 const ONLINE_OPENS_IN_A_DAY = "You can pay online again once the first of those is a day old."
@@ -58,7 +58,8 @@ export const ERROR_CODES = {
     message: "That's a lot of tries. Wait a moment, then try again.",
   },
   // Why cash on delivery is refused (ADR 0100): the reasons of the shared rule, codBagOffer, each a
-  // code of its own, so its sentence reaches the page. Every reason leaves paying online open.
+  // code of its own, so its sentence reaches the page. Their words send the shopper to pay online. While
+  // that is closed to them too, the checkout says when it opens again in their place (ADR 0174).
   cod_disabled: {
     status: 422,
     message: "Cash on delivery isn't offered at the moment. Please pay online.",
@@ -88,7 +89,7 @@ export const ERROR_CODES = {
   // have at one time (ADR 0174). The words don't say which of the two.
   cash_orders_open: {
     status: 422,
-    message: `Up to ${BUSINESS.pay_limits.open_cash_orders} cash on delivery orders can be on their way to one account or mobile number. Please pay online for this one, or choose cash again once one has arrived.`,
+    message: `${CASH_ORDERS_RULE} Please pay online for this one, or choose cash again once one has arrived.`,
   },
   // The phone the operator confirms a cash order on is an Indian mobile number.
   phone_invalid: {
