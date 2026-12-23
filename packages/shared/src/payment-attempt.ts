@@ -4,6 +4,14 @@
 // that states the hold reads the number here, and so does the deadline, so the two never part.
 export const PAYMENT_HOLD_MINUTES = 10
 
+/** The least an order comes to: ₹1, the smallest amount that Razorpay takes (ADR 0173). */
+const LEAST_ORDER_PAISE = 100
+
+/** Whether an order of this total can be paid for, online or in cash. */
+export function isPayable(total_paise: number): boolean {
+  return total_paise >= LEAST_ORDER_PAISE
+}
+
 // The attempt's seven statuses: `active` holds its pieces until its deadline; `settling` is
 // becoming an order; `converted` has one; `expired` holds nothing any more, for one of the end
 // reasons below; the three refund statuses follow a payment the store couldn't honour, which the

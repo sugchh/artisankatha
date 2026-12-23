@@ -5,7 +5,7 @@ import {
   includedSentences,
   istDate,
   optionLine,
-  orderTotals,
+  orderAmounts,
   paise,
   readOrderMeta,
   toPaise,
@@ -17,8 +17,13 @@ import {
   type Paise,
   type PaymentProvider,
 } from "@artisankatha/shared"
-import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys, MedusaError, RefundStatus } from "@medusajs/framework/utils"
+import type { BigNumberInput, MedusaContainer } from "@medusajs/framework/types"
+import {
+  ContainerRegistrationKeys,
+  MathBN,
+  MedusaError,
+  RefundStatus,
+} from "@medusajs/framework/utils"
 
 import { INVOICING_MODULE } from "../modules/invoicing"
 import { readOrderInvoices, type OrderInvoice } from "../modules/invoicing/document"
@@ -92,7 +97,6 @@ const ORDER_FIELDS = [
   "display_id",
   "email",
   "status",
-  "original_item_total",
   "shipping_total",
   "total",
   "items.title",
@@ -100,7 +104,7 @@ const ORDER_FIELDS = [
   "items.product_handle",
   "items.quantity",
   "items.unit_price",
-  "items.total",
+  "items.adjustments.amount",
   "items.thumbnail",
   "items.product.variants.id",
   "items.product.product_details.whats_included",
@@ -302,6 +306,12 @@ function viewOf(
     )
   }
   const { charged, refunds } = paymentsOf(order)
+  const lines = (order.items ?? []).flatMap((item) => (item ? [item] : []))
+  const amounts = orderAmounts({
+    lines: lines.map(linePrice),
+    delivery: Number(order.shipping_total),
+    charged,
+  })
   const owed = refundOwed(order.status, payingPayments(order))
   const payment_method = paymentMethodOf(order)
   const meta = readOrderMeta(order.metadata)
@@ -319,32 +329,26 @@ function viewOf(
     display_id: Number(order.display_id),
     email,
     ...facts,
-    items: (order.items ?? [])
-      .flatMap((item) => (item ? [item] : []))
-      .map((item) => {
-        const title = item.product_title ?? item.title
-        const facts = lineFacts(item)
-        return {
-          title,
-          option: facts.option,
-          handle: item.product_handle ?? null,
-          // Query hands an order line's quantity and amounts as Medusa's BigNumber.
-          quantity: Number(item.quantity),
-          unit_paise: toPaise(Number(item.unit_price)),
-          total_paise: toPaise(Number(item.total)),
-          // The title beside the photograph names the piece, so a screen reader passes it by.
-          image: item.thumbnail ? { url: item.thumbnail, alt: "" } : null,
-          included: facts.included,
-          made_to_order: facts.made_to_order,
-          returnable: facts.returnable,
-        }
-      }),
+    items: lines.map((item, index) => {
+      const title = item.product_title ?? item.title
+      const facts = lineFacts(item)
+      return {
+        title,
+        option: facts.option,
+        handle: item.product_handle ?? null,
+        // Query hands an order line's quantity and amounts as Medusa's BigNumber.
+        quantity: Number(item.quantity),
+        unit_paise: toPaise(Number(item.unit_price)),
+        total_paise: amounts.lines[index]!,
+        // The title beside the photograph names the piece, so a screen reader passes it by.
+        image: item.thumbnail ? { url: item.thumbnail, alt: "" } : null,
+        included: facts.included,
+        made_to_order: facts.made_to_order,
+        returnable: facts.returnable,
+      }
+    }),
     address: orderAddress(address),
-    totals: orderTotals(
-      toPaise(Number(order.original_item_total)),
-      toPaise(Number(order.shipping_total)),
-      charged
-    ),
+    totals: amounts.totals,
     steps: orderSteps(facts, {
       packed_at: isoOrNull(fulfilment?.created_at),
       shipped_at: isoOrNull(fulfilment?.shipped_at),
@@ -366,6 +370,20 @@ function viewOf(
   }
 }
 
+/**
+ * What all the pieces of a line cost, and what a promotion takes off them, in rupees (ADR 0173).
+ * Medusa's own total of a line leaves out the pieces that came back, so that a line whose pieces all
+ * did would read ₹0 over a total that was paid. The store's discounts include GST as its prices do
+ * (ADR 0117), so one comes straight off the other.
+ */
+function linePrice({ unit_price, quantity, adjustments }: LineRow) {
+  const amounts = (adjustments ?? []).map((one) => (one?.amount ?? 0) as BigNumberInput)
+  return {
+    price: MathBN.mult(unit_price as BigNumberInput, quantity as BigNumberInput).toNumber(),
+    discount: MathBN.sum(...amounts).toNumber(),
+  }
+}
+
 /** An order line as ORDER_FIELDS reads it, with its piece and its variant through their links. */
 type LineRow = Readonly<{
   title: string
@@ -373,7 +391,8 @@ type LineRow = Readonly<{
   product_handle?: string | null
   quantity: unknown
   unit_price: unknown
-  total: unknown
+  /** What promotions take off the whole line, an amount each. */
+  adjustments?: readonly (Readonly<{ amount: unknown }> | null)[] | null
   thumbnail?: string | null
   product?: Readonly<{
     variants?: readonly unknown[] | null
@@ -440,7 +459,6 @@ type OrderRow = PaidOrder<PaymentRow & MethodPayment> &
     status: string
     metadata?: Record<string, unknown> | null
     total: unknown
-    original_item_total: unknown
     shipping_total: unknown
     items?: readonly (LineRow | null)[] | null
     shipping_address?: AddressRow | null

@@ -182,6 +182,8 @@ export type CheckoutFormProps = Readonly<{
   account: CheckoutAccount
   /** The button's words for each way to pay, or null when the bag can't be ordered. */
   labels: Readonly<{ pay: string; place: string }> | null
+  /** Why the bag can't be ordered, when the store knows more than that. */
+  noOrder?: string | null
   /** The way to deliver and its fee, which the Delivery panel names, or null without one. */
   delivery: DeliveryWay | null
   /** The line under each way to pay, null for one the store's region doesn't offer, and cash's fee. */
@@ -224,6 +226,7 @@ export function CheckoutForm({
   states,
   account,
   labels,
+  noOrder,
   delivery,
   choices,
   codBeforePin,
@@ -633,7 +636,7 @@ export function CheckoutForm({
       ) : (
         <div>
           <h2 className="text-h3">Payment</h2>
-          <p className="mt-4">We can&apos;t take an order for this bag just now.</p>
+          <p className="mt-4">{noOrder ?? "We can't take an order for this bag just now."}</p>
         </div>
       )}
     </form>

@@ -1306,3 +1306,19 @@ describe("CheckoutForm once Pay's answer lands", () => {
     expect(new FormData(form()).has("save_address")).toBe(false)
   })
 })
+
+// The store's own (ADR 0173): a bag that comes to nought, as when one promotion gives the pieces and
+// another the delivery.
+describe("a bag that can't be ordered", () => {
+  it("says why in place of the ways to pay and their button, when the store knows", () => {
+    const why = "Nothing is left to pay for this bag."
+
+    const html = render({}, { labels: null, noOrder: why })
+
+    expect(html).toContain(why)
+    expect(html).not.toContain("Pay ₹")
+    expect(render({}, { labels: null })).toContain(
+      "We can&#x27;t take an order for this bag just now."
+    )
+  })
+})

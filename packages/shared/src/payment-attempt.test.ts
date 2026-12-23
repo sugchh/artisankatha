@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 
+import { paise } from "./money"
 import { PAYMENT_PROVIDERS } from "./payment"
 import {
   ATTEMPT_END_REASONS,
@@ -9,6 +10,7 @@ import {
   REFUND_WORKING_DAYS,
   SETTLEABLE_STATUSES,
   attemptMaySettle,
+  isPayable,
 } from "./payment-attempt"
 
 // The old payment-attempt.test.ts. Its case for the ways of paying's names stays with the
@@ -57,5 +59,14 @@ describe("how long a refund takes", () => {
 
   it("records a refund in Razorpay's own three statuses", () => {
     expect([...REFUND_STATUSES]).toEqual(["pending", "processed", "failed"])
+  })
+})
+
+// The store's own (ADR 0173).
+describe("isPayable", () => {
+  it("is an order of ₹1 or more, the least that Razorpay takes", () => {
+    expect(isPayable(paise(100))).toBe(true)
+    expect(isPayable(paise(99))).toBe(false)
+    expect(isPayable(paise(0))).toBe(false)
   })
 })

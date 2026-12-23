@@ -3,7 +3,9 @@ import {
   COD_TURNSTILE_ACTION,
   STATE_CHOICES,
   RAZORPAY,
+  customerMessage,
   formatINR,
+  isPayable,
   pieces,
 } from "@artisankatha/shared"
 import type { Metadata } from "next"
@@ -56,8 +58,10 @@ export default async function CheckoutPage() {
   // What the order comes to, or null when Medusa offers no way to deliver it.
   const due = delivery ? orderTotal(bag.subtotal, delivery.fee) : null
   const total = due === null ? null : formatINR(due)
+  // Two promotions together can leave nothing to pay, which neither way to pay takes (ADR 0173).
+  const isFree = due !== null && !isPayable(due)
   // A way to pay this total: cash only while it is within cash's limit.
-  const canPay = due !== null && waysToPay(payments, due).length > 0
+  const canPay = due !== null && !isFree && waysToPay(payments, due).length > 0
   const offers = (id: string) => payments.some((payment) => payment.id === id)
   // Cash on delivery's security check, where the store has a site key (ADR 0135).
   const siteKey = env().public.turnstileSiteKey
@@ -103,6 +107,7 @@ export default async function CheckoutPage() {
           states={STATE_CHOICES}
           account={account}
           labels={canPay ? { pay: `Pay ${total}`, place: "Place order" } : null}
+          noOrder={isFree ? customerMessage("nothing_to_pay") : null}
           delivery={delivery ? { name: delivery.name, fee: formatFee(delivery.fee) } : null}
           choices={{
             online: offers(RAZORPAY) ? "A secure payment window opens over this page." : null,

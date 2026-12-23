@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import type { Paise } from "./money"
+import { toPaise, type Paise } from "./money"
 import {
   ORDER_EMAIL_LINK_DAYS,
   ORDER_STAGES,
@@ -10,6 +10,7 @@ import {
   displayIdOf,
   lineWords,
   orderNumber,
+  orderAmounts,
   orderTotals,
   paymentSentence,
   refundOwedSentence,
@@ -143,5 +144,101 @@ describe("lineWords", () => {
     expect(lineWords({ option: null, quantity: 1, made_to_order: false, included: [] })).toBe(
       "1 piece."
     )
+  })
+})
+
+// The store's own (ADR 0173): an order's lines and sums from what its lines cost, in Medusa's rupees,
+// and what the shopper was charged. The rows add up to the total, and the lines with the delivery too.
+describe("orderAmounts", () => {
+  const line = (price: number, discount = 0) => ({ price, discount })
+  /** Whether the lines and the rows each add up to what was charged. */
+  const addsUp = ({ lines, totals }: ReturnType<typeof orderAmounts>) => {
+    const { subtotal_paise, discount_paise, delivery_paise, total_paise } = totals
+    const later = (totals.taken_out_paise ?? 0) - (totals.unpaid_paise ?? 0)
+    const sum = lines.reduce<number>((all, one) => all + one, 0)
+    return [
+      sum + delivery_paise + later,
+      subtotal_paise - discount_paise + delivery_paise + later,
+    ].every((all) => all === total_paise)
+  }
+
+  it("rounds the order once, and puts what the lines' own rounding leaves on the largest", () => {
+    // 12.5% off ₹999 and ₹649 is ₹874.125 and ₹567.875, and ₹99 for the delivery: ₹1,541.
+    const amounts = orderAmounts({
+      lines: [line(999, 124.875), line(649, 81.125)],
+      delivery: 99,
+      charged: paise(154_100),
+    })
+
+    expect(amounts).toEqual({
+      lines: [87_412, 56_788],
+      totals: {
+        ...{ subtotal_paise: 164_800, discount_paise: 20_600 },
+        ...{ delivery_paise: 9_900, total_paise: 154_100 },
+      },
+    })
+    expect(addsUp(amounts)).toBe(true)
+  })
+
+  it("shows no discount for a paisa of rounding alone", () => {
+    // Two amounts with half a paisa and no promotion, such as a delivery at 12.5% off.
+    const amounts = orderAmounts({
+      lines: [line(999.005)],
+      delivery: 86.625,
+      charged: paise(108_563),
+    })
+
+    expect(amounts.totals.discount_paise).toBe(0)
+    expect(addsUp(amounts)).toBe(true)
+  })
+
+  it("names what was paid for pieces that an edit took out, so the rows still come to what was charged", () => {
+    // Three at 12.5% off, ₹2,622.38, of which one stays at ₹874.13.
+    const amounts = orderAmounts({
+      lines: [line(999, 124.875)],
+      delivery: 0,
+      charged: paise(262_238),
+    })
+
+    expect(amounts.totals).toMatchObject({ total_paise: 262_238, taken_out_paise: 174_825 })
+    expect(addsUp(amounts)).toBe(true)
+    expect(summaryRows(amounts.totals)).toEqual([
+      { label: "Subtotal", amount: "₹999" },
+      { label: "Discount", amount: "\u2212₹124.87" },
+      { label: "Delivery", amount: "Free" },
+      { label: "Pieces taken out", amount: "₹1,748.25" },
+    ])
+  })
+
+  it("names what isn't paid yet of a piece that an edit added, which is no discount", () => {
+    const amounts = orderAmounts({ lines: [line(2998)], delivery: 0, charged: paise(149_900) })
+
+    expect(amounts.totals).toMatchObject({ discount_paise: 0, unpaid_paise: 149_900 })
+    expect(addsUp(amounts)).toBe(true)
+    expect(summaryRows(amounts.totals).at(-1)).toEqual({
+      ...{ label: "Not paid yet", amount: "\u2212₹1,499" },
+    })
+  })
+
+  it("adds up for every small bag of prices with paise and percentages with fractions", () => {
+    const apart: string[] = []
+    for (const [first, second] of [
+      ...[
+        [1234.567, 0.99],
+        [333.33, 100.05],
+        [77.77, 0.01],
+        [999, 1199],
+      ],
+    ] as [number, number][]) {
+      for (const percent of [0, 2.5, 12.5, 33.33]) {
+        for (const delivery of [0, 99, 66.33, 86.625]) {
+          const lines = [first * 3, second].map((price) => line(price, (price * percent) / 100))
+          const sum = lines.reduce((all, { price, discount }) => all + price - discount, delivery)
+          const amounts = orderAmounts({ lines, delivery, charged: toPaise(sum) })
+          if (!addsUp(amounts)) apart.push(`${first} and ${second} at ${percent}%, ${delivery}`)
+        }
+      }
+    }
+    expect(apart).toEqual([])
   })
 })

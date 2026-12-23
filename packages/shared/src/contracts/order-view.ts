@@ -56,12 +56,16 @@ const OrderViewAddress = z.object({
 }) satisfies z.ZodType<AddressLike>
 
 // The sums as rows that add up: subtotal less the discount plus delivery is the total, which is
-// what the buyer was charged. A refund never lowers it: each is a line of its own.
+// what the buyer was charged. A refund never lowers it: each is a line of its own. An order that was
+// edited since has one amount more, there only while it is one (ADR 0173): what was paid for pieces
+// taken out, or what isn't paid yet.
 const OrderViewTotals = z.object({
   subtotal_paise: PaiseAmount,
   discount_paise: PaiseAmount,
   delivery_paise: PaiseAmount,
   total_paise: PaiseAmount,
+  taken_out_paise: PaiseAmount.refine((paise) => paise > 0).optional(),
+  unpaid_paise: PaiseAmount.refine((paise) => paise > 0).optional(),
 })
 
 // The delivery promise frozen on the order when it was paid, by the payment attempt (slice 58): the
