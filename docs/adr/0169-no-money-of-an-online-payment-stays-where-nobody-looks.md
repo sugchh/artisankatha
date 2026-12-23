@@ -48,6 +48,25 @@ Whether Razorpay captures a payment by itself is a setting of its account. One t
 - An order that a crash left with no payment, and that the operator cancelled before anything told them, gave nothing back: Medusa had no payment to refund, and settle took Razorpay's for the one that had made the order. It is told now, with the same label and words of its own. Should Razorpay's event still bring the payment, the follow-up job gives back what nobody has given back by then (ADR 0170).
 - A payment of another amount than the attempt's was never told. It is `razorpay_unmatched_payment` now, once when it is seen and again at the last look. The store doesn't give it back by itself. Such a payment can only come from a setting of the Razorpay account, such as fees charged to the customer, and then every payment is one: the operator has to put that right, and nobody has said what is owed.
 
+## A payment that no attempt names
+
+A database that was brought back from a dump has the attempts of that night, and Razorpay the payments of the day. A review and a restore on real processes showed it: ₹4,794 of three payments that no row named, one of them paid after the restore in a window that had been open before it. Razorpay's signed event was answered with 200, and the store said nothing.
+
+- **Razorpay's word of such a payment is told to the operator**, as `razorpay_unknown_payment`, with the Razorpay order, the payments it holds, and the attempt that had asked for it. Razorpay is asked first, as for any other: one whose money went back is silent, and while it can't be asked the event is tried again.
+- **The store never gives it back by itself.** The order it was for may have been made, and its parcel sent, before the restore. Only the operator can find that out.
+- A Razorpay order that isn't the store's own, such as a payment link's, is told too. `started_as` then isn't an attempt's id. Silence about a payment costs more than one email.
+- A payment for no Razorpay order at all stays out of it: Razorpay captures none, and gives it back.
+
+## When the database is of an earlier moment than the money
+
+A restore (ADR 0149) and a rewind (ADR 0166, as `main` has it) leave the same gap: the rows are of a moment, and Razorpay, Shiprocket and the shoppers are of now. No code can know what a dump doesn't hold, so the operator gets the means to find out.
+
+- **`compare-razorpay` asks Razorpay for every payment and refund since the moment** and holds them against the rows: money that no order has, orders that stand though their money went back, refunds that an order doesn't show, second payments, orders that the store has made again, and what its jobs still have in hand. It only reads. It prints ids, amounts and times, and no shopper: Razorpay's dashboard has them beside the payment.
+- It pages through both of Razorpay's lists over one fixed span, 100 at a time, which is the most the real one gives (it refuses 101). When Razorpay is too busy it waits 5, 20 and 60 seconds. When a page can't be had it compares nothing, since a part would read as if the rest agreed.
+- An order made more than five minutes after its payment is named, since the store makes an order again for an attempt that was still open at the moment. It may have had another number, and a parcel, that day.
+- **The guide has one section for both ways back**, "After the database went back to an earlier moment", in the order the steps have to be done. Ordering is paused and the numbers are moved on in the new database while `restore.sh` still waits for its word: the store's jobs make orders within two minutes of its start. The invoices of the time between come over whole from the database that is replaced, and the credit notes' numbers as skipped, since a refund that is written down again gets a new note. On a new server a hundred of each number are left out instead. This is the step that ADR 0149 left for later.
+- It was gone through once from the guide's own text, on a store that `restore.sh` had really restored, with real payments in Razorpay's test mode.
+
 ## The deadline that passes while an order is made
 
 Settle looked at the payment in time, and Medusa's check found the hold over a moment later. The payment went back as if the piece was gone. The hold now lasts for as long as settle can take. A hold that runs out all the same is no reason for a refund: the next settle takes the pieces again, as for a late payment.
@@ -75,6 +94,9 @@ Medusa leaves the GST wrong on a bag in two ways (2.23.1). The same piece added 
 - Making a new payment session for a bag that was put back, so that the first payment still makes the order. Rejected: a session comes with a Razorpay order of its own, which nobody paid.
 - Leaving an authorized payment that can't be honoured to go back by itself. Rejected: Razorpay's days are up to five, and an account that captures late would take it after all.
 - Refunding a payment of another amount by itself. Rejected, above.
+- Giving back a payment that no attempt names. Rejected, above.
+- Orders written afresh from Razorpay's payments after a restore. Rejected: Razorpay knows the amount and the shopper's phone, and neither the pieces nor the address.
+- The comparison as a job of the store's. Rejected: only a restore makes such a gap, and the operator is there then.
 - Visiting every finished attempt each hour. Rejected: one look and Razorpay's own events find the same payments.
 
 ## Consequences
