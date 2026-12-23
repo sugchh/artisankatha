@@ -33,6 +33,7 @@ import {
 } from "../modules/logistics/shipping"
 import { lastStatusOf } from "../modules/logistics/tracking"
 import { iso, isoOrNull } from "./dates"
+import { refundOwed } from "./refunds-owed"
 
 // The order view (ADR 0101): one read of the order through Query, shaped into the shared view that
 // the order's page renders. It belongs to no module: it reads the order, its lines and address, its
@@ -114,6 +115,7 @@ const ORDER_FIELDS = [
   "payment_collections.payments.amount",
   "payment_collections.payments.captured_at",
   "payment_collections.payments.canceled_at",
+  "payment_collections.payments.captures.amount",
   "payment_collections.payments.refunds.amount",
   ...PARCEL_FULFILMENT_FIELDS,
 ] as const
@@ -300,6 +302,7 @@ function viewOf(
     )
   }
   const { charged, refunds } = paymentsOf(order)
+  const owed = refundOwed(order.status, payingPayments(order))
   const payment_method = paymentMethodOf(order)
   const meta = readOrderMeta(order.metadata)
   const { shipment, fulfilment } = parcelOf(shipments, order.fulfillments ?? [])
@@ -359,6 +362,7 @@ function viewOf(
       ? { number: invoice.number, issued_at: iso(invoice.issued_at), status: invoice.status }
       : null,
     refunds,
+    ...(owed > 0 && { refund_owed_paise: owed }),
   }
 }
 
@@ -453,6 +457,7 @@ type PaymentRow = Readonly<{
   amount: unknown
   captured_at?: Date | string | null
   canceled_at?: Date | string | null
+  captures?: readonly ({ amount: unknown } | null)[] | null
   refunds?:
     | readonly ({ amount: unknown; created_at: string | Date; status?: string | null } | null)[]
     | null
@@ -550,7 +555,12 @@ export function payingPayments<Payment extends OrderPayment>(
 export function paymentsOf(order: PaymentRows): Pick<OrderViewDTO, "refunds"> & { charged: Paise } {
   const payments = payingPayments(order)
   const refunds = payments
-    .flatMap((payment) => (payment.refunds ?? []).flatMap((refund) => (refund ? [refund] : [])))
+    .flatMap((payment) =>
+      // One that Razorpay never answered for waits as `pending`: nobody knows that it went (ADR 0170).
+      (payment.refunds ?? []).flatMap((refund) =>
+        refund && refund.status !== "pending" ? [refund] : []
+      )
+    )
     .map((refund) => ({ amount: toPaise(Number(refund.amount)), at: new Date(refund.created_at) }))
     .sort((a, b) => a.at.getTime() - b.at.getTime())
   return {
