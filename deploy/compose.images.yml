@@ -1,8 +1,9 @@
 # The image check's differences (ADR 0162), layered on the production file, so a mistake in that file
 # fails the check of the pull request that makes it. `npm run test:images` runs it, on GitHub and on
 # the Mac: tests/e2e/images/run.mjs builds the images, starts the store, runs the Caddy cases
-# (tests/e2e/caddy.spec.ts) against it and removes it all again. Don't start this project by hand:
-# the command makes a fresh value for each secret at each run, and deletes them at the end.
+# (tests/e2e/caddy.spec.ts) and Admin's (tests/e2e/images/admin.spec.ts) against it and removes it
+# all again. Don't start this project by hand: the command makes a fresh value for each secret at
+# each run, and deletes them at the end.
 #
 # The containers run as the images are made, NODE_ENV=production, with APP_ENV=test, as on the Mac.
 # Production mode refuses the tests' fakes, so no outside service has an address or a key here, but
