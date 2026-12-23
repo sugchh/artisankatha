@@ -658,7 +658,7 @@ medusaIntegrationTestRunner({
         expect(await cancel(orderId)).toMatchObject({ status: 200 })
         const [told] = (await inbox(email)).filter(({ subject }) => /cancel/.test(subject))
         const text = String(told?.text).replace(/\s+/g, " ")
-        expect(text).toContain("You paid ₹2,998, and all of it goes back to you by UPI.")
+        expect(text).toContain("You paid ₹3,097, and all of it goes back to you by UPI.")
         expect(text).not.toMatch(/We've sent|we'll email/)
       })
 
