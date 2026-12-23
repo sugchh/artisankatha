@@ -3,7 +3,12 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
 import { CHECKOUT_MODULE } from "../modules/checkout"
-import { reconcileAction, type ReconcileAction } from "../modules/checkout/reconcile"
+import {
+  lastLook,
+  lastLookMadeBetween,
+  reconcileAction,
+  type ReconcileAction,
+} from "../modules/checkout/reconcile"
 import type CheckoutModuleService from "../modules/checkout/service"
 import { markAttemptReconciledWorkflow } from "../workflows/checkout/mark-attempt-reconciled"
 import { refreshAttemptRefundWorkflow } from "../workflows/checkout/refresh-attempt-refund"
@@ -18,7 +23,8 @@ import { reportFailure } from "./report"
 // attempts that aren't finished, decides for each from its row and the clock whether this run is
 // one of its tiers and what the visit does (modules/checkout/reconcile.ts), and acts through the
 // workflows: settle; a pending refund read again; a refund Razorpay has no answer for made under
-// its receipt; then the end of the visit (lapsed, given up, or as it is). Each visit can run twice
+// its receipt; the last look once an attempt's time is over, at those that had ended too (ADR 0169);
+// then the end of the visit (lapsed, given up, or as it is). Each visit can run twice
 // and does nothing twice. A visit that fails is reported with the attempt's id and never stops
 // the run; it ends nothing, but its time is still written, so a failing attempt keeps to its tier.
 // One run at a time, under a lock that a second run, finding it held, leaves rather than waits
@@ -36,12 +42,23 @@ export async function reconcilePaymentAttempts(
   const checkout = container.resolve<CheckoutModuleService>(CHECKOUT_MODULE)
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const at = now()
+  const ended = lastLookMadeBetween(at)
   const attempts = await checkout.listPaymentAttempts(
     {
-      status: [...SETTLEABLE_STATUSES, "refund_pending"],
-      // An abandoned attempt is finished. A "not abandoned" alone would leave out the attempts
-      // with no end reason at all.
-      $or: [{ end_reason: null }, { end_reason: { $ne: "abandoned" } }],
+      $or: [
+        {
+          status: [...SETTLEABLE_STATUSES, "refund_pending"],
+          // An abandoned attempt is finished. A "not abandoned" alone would leave out the attempts
+          // with no end reason at all.
+          $or: [{ end_reason: null }, { end_reason: { $ne: "abandoned" } }],
+        },
+        {
+          // Those that ended, once their window has closed (ADR 0169).
+          provider: "razorpay",
+          status: ["converted", "expired"],
+          created_at: { $gt: ended.after, $lt: ended.before },
+        },
+      ],
     },
     {
       select: [
@@ -53,25 +70,25 @@ export async function reconcilePaymentAttempts(
         "expires_at",
         "last_reconciled_at",
         "refund_id",
+        "late",
       ],
     }
   )
 
   const visits: ReconcileVisit[] = []
   for (const attempt of attempts) {
-    const action = reconcileAction(attempt, at)
+    const action = reconcileAction(attempt, at) ?? lastLook(attempt, at)
     if (!action) continue
     visits.push({ attempt_id: attempt.id, action })
     const failed = (cause: unknown) =>
       reportFailure(logger, "reconcile_failed", { attempt_id: attempt.id }, cause)
     const input = { attempt_id: attempt.id }
-    const done = await visit(container, action, input).then(
-      () => true,
-      (cause: unknown) => {
-        failed(cause)
-        return false
-      }
-    )
+    const done = await visit(container, action, input).catch((cause: unknown) => {
+      failed(cause)
+      return false
+    })
+    // An attempt that had ended is looked at once, and its time says that it was.
+    if (action === "look" && !done) continue
     await markAttemptReconciledWorkflow(container)
       .run({ input: { ...input, may_end: done } })
       .catch(failed)
@@ -83,26 +100,35 @@ export async function reconcilePaymentAttempts(
  * What the visit does before it ends. Settle places no cash order: a cash attempt still holding is
  * a placement that stopped, which the end of the visit gives up. A refund Razorpay has no answer
  * for is made again from `refund_pending` alone, never from `refund_failed`, which is the
- * operator's.
+ * operator's. Answers whether the visit may end the attempt: not while Razorpay couldn't be asked
+ * about it for the last time.
  */
 async function visit(
   container: MedusaContainer,
   action: ReconcileAction,
   input: Readonly<{ attempt_id: string }>
-): Promise<unknown> {
+): Promise<boolean> {
   switch (action) {
     case "settle":
-      return settlePaymentAttemptWorkflow(container).run({
+      await settlePaymentAttemptWorkflow(container).run({
         input: { ...input, place_cod_order: false },
       })
+      return true
+    case "close":
+    case "look": {
+      const { result } = await settlePaymentAttemptWorkflow(container).run({
+        input: { ...input, place_cod_order: false, closed_too: true },
+      })
+      return !result.unread
+    }
     case "redrive_refund":
-      return refundPaymentAttemptWorkflow(container).run({
+      await refundPaymentAttemptWorkflow(container).run({
         input: { ...input, from: "refund_pending" },
       })
+      return true
     case "refresh_refund":
-      return refreshAttemptRefundWorkflow(container).run({ input })
-    case "close":
-      return undefined
+      await refreshAttemptRefundWorkflow(container).run({ input })
+      return true
   }
 }
 

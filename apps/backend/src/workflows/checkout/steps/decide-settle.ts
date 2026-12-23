@@ -1,3 +1,4 @@
+import { SETTLEABLE_STATUSES, type PaymentAttemptStatus } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
@@ -7,12 +8,16 @@ import { reportFailure } from "../../../lib/report"
 import type { Query } from "../../../lib/warehouse"
 import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import {
+  ORDER_NOT_MADE,
+  PAYMENT_UNMATCHED,
   settleableAt,
   type PaymentAttemptRow,
   type SettlePlan,
+  type UnhonouredReason,
 } from "../../../modules/checkout/attempt"
 import {
   holdsSessionOf,
+  makingFailed,
   readAttemptCart,
   readCartOrder,
   readOrderPayment,
@@ -20,7 +25,7 @@ import {
   type CartOrder,
 } from "../../../modules/checkout/cart"
 import { contentHashOfCart } from "../../../modules/checkout/content-hash"
-import { readGatewayMoney, type GatewayMoney } from "../../../modules/checkout/gateway"
+import { readGatewayMoney, readReturn, type GatewayMoney } from "../../../modules/checkout/gateway"
 import { HOLDING_STATUSES } from "../../../modules/checkout/holds"
 import type CheckoutModuleService from "../../../modules/checkout/service"
 
@@ -28,6 +33,11 @@ export type DecideSettleInput = Readonly<{
   attempt_id: string
   /** False for the job, which places no cash order: it only finds one that exists. */
   place_cod_order: boolean
+  /**
+   * Whether an attempt that can't settle any more is looked at too: once more by the job when its 72
+   * hours are over, and whenever Razorpay says that its order was paid.
+   */
+  closed_too?: boolean
 }>
 
 // Settle's decision (ADR 0137), taken under the attempt's lock and the cart's. An attempt that
@@ -44,8 +54,10 @@ export type DecideSettleInput = Readonly<{
 // none, since the bag was changed and put back (ADR 0169). A paid attempt whose deadline passed takes
 // its pieces again before its order is made.
 //
-// A payment beside the one that makes the order, or made it, is told to the operator, who refunds it in
-// Razorpay's dashboard (ADR 0169).
+// No money stays where nobody looks (ADR 0169). `closed_too` looks at an attempt that is closed: it
+// makes no order any more, so a payment found there goes back, and one beside its order, or of
+// another amount, is told to the operator, who refunds it in Razorpay's dashboard. A payment that
+// went back before it made an order ends its attempt with that refund.
 //
 // A read, with the reads of Razorpay in it: nothing to undo.
 export const decideSettleStep = createStep(
@@ -56,9 +68,10 @@ export const decideSettleStep = createStep(
       .resolve<CheckoutModuleService>(CHECKOUT_MODULE)
       .retrievePaymentAttempt(input.attempt_id)
     const at = now()
-    if (!settleableAt(attempt, at)) return new StepResponse<SettlePlan>(as(attempt, "stored"))
+    const open = settleableAt(attempt, at)
+    if (!open && !input.closed_too) return new StepResponse<SettlePlan>(as(attempt, "stored"))
     const order = await readCartOrder(query, attempt.cart_id)
-    const facts: Facts = { attempt, at, order }
+    const facts: Facts = { attempt, at, open, order }
     return new StepResponse<SettlePlan>(
       attempt.provider === "cod"
         ? await decideCash(query, facts, input.place_cod_order)
@@ -67,19 +80,19 @@ export const decideSettleStep = createStep(
   }
 )
 
-/** What the decision starts from: the attempt, the instant, and its cart's order. */
+/** What the decision starts from: the attempt, the instant, whether it may still settle, and its cart's order. */
 type Facts = Readonly<{
   attempt: PaymentAttemptRow
   at: Date
+  open: boolean
   order: CartOrder | null
 }>
 
-/** The plan of an attempt that settle leaves as it stands. */
-const as = ({ id, provider }: PaymentAttemptRow, outcome: "stored" | "unpaid"): SettlePlan => ({
-  attempt_id: id,
-  provider,
-  outcome,
-})
+/** The plan of an attempt that settle leaves as it stands, or whose payment pays for nothing. */
+const as = (
+  { id, provider }: PaymentAttemptRow,
+  outcome: "stored" | "unpaid" | "unread" | "unmatched"
+): SettlePlan => ({ attempt_id: id, provider, outcome })
 
 const isLate = ({ attempt, at }: Facts) => new Date(attempt.expires_at).getTime() <= at.getTime()
 
@@ -90,12 +103,12 @@ const movedOn = ({ attempt, order }: Facts, cart: AttemptCart) =>
   contentHashOfCart(cart, attempt.provider) !== attempt.content_hash
 
 async function decideCash(query: Query, facts: Facts, place: boolean): Promise<SettlePlan> {
-  const { attempt, order } = facts
+  const { attempt, open, order } = facts
   const base = { attempt_id: attempt.id, provider: attempt.provider }
   if (order?.attempt_id === attempt.id) {
     return { ...base, outcome: "order_exists", order_id: order.order_id }
   }
-  if (!HOLDING_STATUSES.includes(attempt.status) || !place) return as(attempt, "unpaid")
+  if (!open || !HOLDING_STATUSES.includes(attempt.status) || !place) return as(attempt, "unpaid")
   const cart = await readAttemptCart(query, attempt.cart_id)
   const sessions = cart.payment_session_ids
   // Cash moved no money, so an attempt whose session is gone is the completion's to refuse.
@@ -114,19 +127,23 @@ async function decideOnline(
   const base = { attempt_id: attempt.id, provider: attempt.provider }
   const money = await readGatewayMoney(attempt)
   if (order?.attempt_id === attempt.id) {
-    return decideOrdered(container, query, attempt, order.order_id, money)
+    return decideOrdered(container, query, facts, order.order_id, money)
   }
-  if (money === "unavailable") return as(attempt, "unpaid")
+  if (money === "unavailable") return as(attempt, "unread")
+  if (!(SETTLEABLE_STATUSES as readonly PaymentAttemptStatus[]).includes(attempt.status)) {
+    // Its payment is on its way back, or arrived.
+    tell(container, attempt, money, attempt.razorpay_payment_id)
+    return as(attempt, "stored")
+  }
 
   // The first payment pays for the attempt. Any other Razorpay holds for it (a UPI retry can
   // pay twice) is the operator's to refund in Razorpay's dashboard.
   const [paid] = money.paying
-  if (!paid) return as(attempt, "unpaid")
+  if (!paid) return decideUnpaid(container, query, facts, money)
   tell(container, attempt, money, paid.id)
   const cart = await readAttemptCart(query, attempt.cart_id)
-  if (movedOn(facts, cart) || !holdsSessionOf(attempt, cart.payment_session_ids)) {
-    return { ...base, outcome: "unhonoured", reason: "attempt_superseded", payment_id: paid.id }
-  }
+  const reason = await whyNotHonoured(query, facts, cart)
+  if (reason) return { ...base, outcome: "unhonoured", reason, payment_id: paid.id }
   return {
     ...base,
     outcome: "complete",
@@ -141,10 +158,13 @@ async function decideOnline(
 async function decideOrdered(
   container: MedusaContainer,
   query: Query,
-  attempt: PaymentAttemptRow,
+  { attempt, open }: Facts,
   order_id: string,
   money: GatewayMoney | "unavailable"
 ): Promise<SettlePlan> {
+  const settled = attempt.status === "converted"
+  // A look at an attempt that is converted is for the other payments alone, so it has to be repeated.
+  if (money === "unavailable" && settled) return as(attempt, "unread")
   const payment = await readOrderPayment(query, order_id, attempt.id)
   if (money !== "unavailable") {
     // A payment that Medusa cancelled and never took isn't the order's, such as one that Razorpay
@@ -161,23 +181,74 @@ async function decideOrdered(
     outcome: "order_exists",
     order_id,
     ...(payment?.razorpay_payment_id && { payment_id: payment.razorpay_payment_id }),
+    ...(settled && { settled }),
+    ...(!open && { last: true }),
   }
 }
 
-/** Tells the operator of the payments Razorpay holds for the attempt beside its own. */
+/** Nothing pays for the attempt: its payment went back, or one of another amount came, or none did. */
+async function decideUnpaid(
+  container: MedusaContainer,
+  query: Query,
+  facts: Facts,
+  money: GatewayMoney
+): Promise<SettlePlan> {
+  const { attempt, open } = facts
+  const [returned] = money.returned
+  const refund = returned ? await readReturn(attempt, returned) : null
+  if (refund === "unavailable") return as(attempt, "unread")
+  if (returned && refund) {
+    const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+    const why = "No order was made, and the payment went back"
+    reportFailure(logger, "settle_failed", { attempt_id: attempt.id }, why)
+    const cart = await readAttemptCart(query, attempt.cart_id)
+    const reason = movedOn(facts, cart) ? "attempt_superseded" : ORDER_NOT_MADE
+    const { id: attempt_id, provider } = attempt
+    return { attempt_id, provider, outcome: "given_back", reason, payment_id: returned, refund }
+  }
+  if (money.unmatched.length === 0) return as(attempt, "unpaid")
+  // Told once while the attempt is open, and again when it closes, since nobody comes back then.
+  if (!open || attempt.last_error !== PAYMENT_UNMATCHED) tell(container, attempt, money, null)
+  return as(attempt, "unmatched")
+}
+
+/** Why the store can't make an order of a paid attempt, or null when it can. */
+async function whyNotHonoured(
+  query: Query,
+  facts: Facts,
+  cart: AttemptCart
+): Promise<UnhonouredReason | null> {
+  const { attempt, open } = facts
+  if (movedOn(facts, cart)) return "attempt_superseded"
+  if (!holdsSessionOf(attempt, cart.payment_session_ids)) {
+    return (await makingFailed(query, cart, attempt.id)) ? ORDER_NOT_MADE : "attempt_superseded"
+  }
+  return open ? null : ORDER_NOT_MADE
+}
+
+/** Tells the operator of the payments Razorpay holds for the attempt that pay for no order. */
 function tell(
   container: MedusaContainer,
   { id: attempt_id }: PaymentAttemptRow,
-  { paying }: GatewayMoney,
+  { paying, unmatched }: GatewayMoney,
   own: string | null
 ): void {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const extra = paying.flatMap(({ id }) => (id === own ? [] : [id]))
-  if (extra.length === 0) return
-  reportFailure(
-    logger,
-    "razorpay_extra_payment",
-    { attempt_id, payments: extra.join(", ") },
-    "Razorpay took more than one payment: refund these in its dashboard"
-  )
+  if (extra.length > 0) {
+    reportFailure(
+      logger,
+      "razorpay_extra_payment",
+      { attempt_id, payments: extra.join(", ") },
+      "Razorpay took more than one payment: refund these in its dashboard"
+    )
+  }
+  if (unmatched.length > 0) {
+    reportFailure(
+      logger,
+      "razorpay_unmatched_payment",
+      { attempt_id, payments: unmatched.join(", ") },
+      "Razorpay holds a payment of another amount than the attempt's: no order comes of it"
+    )
+  }
 }

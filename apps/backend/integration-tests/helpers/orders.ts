@@ -207,7 +207,9 @@ export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDep
       const write = jest
         .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
         .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
-      expect((await pay()).confirmed).toMatchObject({ status: "settling", order: null })
+      // Medusa's refund ends the attempt (ADR 0169). A refused one leaves it to the store's job.
+      const status = refund === "processed" ? "refund_pending" : "settling"
+      expect((await pay()).confirmed).toMatchObject({ status, order: null })
       write.mockRestore()
       const { data: again } = await api.post(
         `/store/carts/${cartId}/payment-attempts`,

@@ -1,4 +1,10 @@
-import { attemptEnding, reconcileAction, type ReconcileSource } from "../reconcile"
+import {
+  attemptEnding,
+  lastLook,
+  lastLookMadeBetween,
+  reconcileAction,
+  type ReconcileSource,
+} from "../reconcile"
 
 // The seam is the pure rule over one attempt row and the clock (04 D.4
 // `reconcile-payment-attempts`; 03 §3.7): which run visits an attempt (two
@@ -154,6 +160,79 @@ describe("attemptEnding", () => {
   it("leaves every other status as it is", () => {
     for (const status of ["converted", "refund_pending", "refunded", "refund_failed"] as const) {
       expect(attemptEnding(attempt({ status, expires_at: ago(80 * HOUR) }), now, false)).toBeNull()
+    }
+  })
+})
+
+// The store's own cases (ADR 0169): the last look once an attempt's 72 hours are over. An attempt
+// that `reconcileAction` leaves alone is never left for good.
+describe("the last look", () => {
+  /** An attempt whose window closed this long ago, visited last while it was open. */
+  const closed = (since: number, overrides: Partial<ReconcileSource> = {}) =>
+    attempt({
+      created_at: ago(72 * HOUR + 10 * MINUTE + since),
+      expires_at: ago(72 * HOUR + since),
+      last_reconciled_at: ago(HOUR + since),
+      ...overrides,
+    })
+
+  it("closes an attempt that is still active or settling, however long ago its window closed, once an hour until it ends", () => {
+    for (const status of ["active", "settling"] as const) {
+      expect(lastLook(closed(1, { status }), now)).toBe("close")
+      expect(lastLook(closed(30 * 24 * HOUR, { status }), now)).toBe("close")
+      expect(lastLook(closed(HOUR, { status, last_reconciled_at: null }), now)).toBe("close")
+      const visited = { status, last_reconciled_at: ago(59 * MINUTE) }
+      expect(lastLook(closed(2 * HOUR, visited), now)).toBeNull()
+      expect(lastLook(closed(-1, { status }), now)).toBeNull()
+      expect(attemptEnding(closed(1, { status }), now)).toEqual({
+        status: "expired",
+        end_reason: "abandoned",
+      })
+    }
+    expect(lastLook(closed(1, { provider: "cod" }), now)).toBe("close")
+  })
+
+  it("looks once at an attempt that became an order, or was given up, in the week after its window closed", () => {
+    for (const ended of [
+      { status: "converted" },
+      { status: "expired", end_reason: "abandoned" },
+    ] as const) {
+      expect(lastLook(closed(1, ended), now)).toBe("look")
+      expect(lastLook(closed(HOUR, { ...ended, last_reconciled_at: null }), now)).toBe("look")
+      expect(lastLook(closed(7 * 24 * HOUR, ended), now)).toBe("look")
+      expect(lastLook(closed(7 * 24 * HOUR + 1, ended), now)).toBeNull()
+      expect(lastLook(closed(HOUR, { ...ended, last_reconciled_at: ago(1) }), now)).toBeNull()
+      expect(lastLook(closed(-1, ended), now)).toBeNull()
+      expect(lastLook(closed(1, { ...ended, provider: "cod" }), now)).toBeNull()
+    }
+  })
+
+  it("leaves one whose payment goes back to its refund, and an expired one to its own closing", () => {
+    for (const status of ["refund_pending", "refunded", "refund_failed"] as const) {
+      expect(lastLook(closed(1, { status }), now)).toBeNull()
+    }
+    expect(lastLook(closed(1, { status: "expired", end_reason: "lapsed" }), now)).toBeNull()
+  })
+
+  it("comes 72 hours after the first deadline, though a late payment moves the deadline at each visit", () => {
+    const late = {
+      ...({ status: "settling", late: true, last_reconciled_at: ago(HOUR) } as const),
+      expires_at: ago(50 * MINUTE),
+    }
+    const over = attempt({ ...late, created_at: ago(72 * HOUR + 10 * MINUTE + 1) })
+    expect(reconcileAction(over, now)).toBeNull()
+    expect(lastLook(over, now)).toBe("close")
+    const under = attempt({ ...late, created_at: ago(72 * HOUR + 10 * MINUTE) })
+    expect(reconcileAction(under, now)).toBe("settle")
+    expect(lastLook(under, now)).toBeNull()
+  })
+
+  it("asks for every attempt that may be due it by when it was made", () => {
+    const { after, before } = lastLookMadeBetween(now)
+    const madeOf = (since: number) => new Date(closed(since).created_at)
+    for (const since of [1, 7 * 24 * HOUR]) {
+      expect(madeOf(since).getTime()).toBeGreaterThan(after.getTime())
+      expect(madeOf(since).getTime()).toBeLessThan(before.getTime())
     }
   })
 })

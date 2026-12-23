@@ -9,6 +9,7 @@ import {
   type PaymentAttemptStatus,
   type PaymentProvider,
   type RefundReason,
+  type RefundStatus,
 } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
@@ -16,6 +17,7 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { razorpayAccount } from "../razorpay/account"
 import type { AttemptCart } from "./cart"
 import { readCartOrder } from "./cart"
+import type { GatewayRefund } from "./gateway"
 import { HOLDING_STATUSES } from "./holds"
 import { CHECKOUT_MODULE } from "./index"
 import type CheckoutModuleService from "./service"
@@ -57,9 +59,28 @@ export const CHECKOUT_EVENTS = {
 // days. After that the attempt is never settled again.
 export const SETTLE_WINDOW_HOURS = 72
 
-/** Whether an attempt's deadline is further behind `now` than the settle window. */
-export function pastSettleWindow(expiresAt: Date | string, now: Date): boolean {
-  return now.getTime() - new Date(expiresAt).getTime() > SETTLE_WINDOW_HOURS * 3_600_000
+/** The columns of an attempt its settle window is counted from. */
+export type SettleWindowSource = Readonly<{
+  expires_at: Date | string
+  created_at?: Date | string
+  late?: boolean
+}>
+
+/**
+ * When the attempt's settle window closes: 72 hours after the deadline it was made with. Each settle
+ * of a late payment takes the pieces again and moves the deadline ten minutes ahead, so for such an
+ * attempt the first deadline is worked out from when it was made (ADR 0169). Counted from the moved
+ * one, a payment that can't become an order would be tried, and its pieces held, for ever.
+ */
+export function settleWindowEnd({ expires_at, created_at, late }: SettleWindowSource): Date {
+  const deadline = new Date(expires_at).getTime()
+  const first = late && created_at ? holdDeadline(new Date(created_at)).getTime() : deadline
+  return new Date(Math.min(first, deadline) + SETTLE_WINDOW_HOURS * 3_600_000)
+}
+
+/** Whether the attempt's settle window has closed. */
+export function pastSettleWindow(attempt: SettleWindowSource, now: Date): boolean {
+  return now.getTime() > settleWindowEnd(attempt).getTime()
 }
 
 /**
@@ -68,14 +89,11 @@ export function pastSettleWindow(expiresAt: Date | string, now: Date): boolean {
  * neither settles an attempt the other has closed.
  */
 export function settleableAt(
-  attempt: Readonly<{
-    status: PaymentAttemptStatus
-    end_reason: AttemptEndReason | null
-    expires_at: Date | string
-  }>,
+  attempt: SettleWindowSource &
+    Readonly<{ status: PaymentAttemptStatus; end_reason: AttemptEndReason | null }>,
   now: Date
 ): boolean {
-  return attemptMaySettle(attempt) && !pastSettleWindow(attempt.expires_at, now)
+  return attemptMaySettle(attempt) && !pastSettleWindow(attempt, now)
 }
 
 /** The one receipt a refund of the attempt ever carries, which keeps it to one refund at Razorpay. */
@@ -88,6 +106,12 @@ export function refundReceiptOf(attemptId: string): string {
  * making of the order failed, or nobody came for the payment while it could still make one.
  */
 export const ORDER_NOT_MADE = "order_not_made"
+
+/** What `last_error` says of an attempt whose Razorpay order holds a payment of another amount. */
+export const PAYMENT_UNMATCHED = "razorpay_unmatched_payment"
+
+/** Why a payment can't be honoured, as `last_error` keeps it: a refusal's code, or the store's own. */
+export type UnhonouredReason = ErrorCode | typeof ORDER_NOT_MADE
 
 /** Why a refunded attempt's money goes back, in the words the shopper's email and pages go by. */
 export function refundReasonOf(lastError: string | null): RefundReason {
@@ -105,11 +129,23 @@ export type AttemptColumns = Readonly<{
   last_error?: string | null
   settled_at?: Date | null
   refund_receipt?: string | null
+  refund_id?: string
+  refund_status?: RefundStatus
+  utr_or_arn?: string | null
+  refund_taken_at?: Date
 }>
 
 /** What settle does next, decided once from the attempt, its cart and Razorpay. */
 export type SettlePlan =
-  | Readonly<{ outcome: "stored" | "unpaid"; attempt_id: string; provider: PaymentProvider }>
+  | Readonly<{
+      /**
+       * `stored` answers it as it stands. `unread` is one whose payments Razorpay couldn't be asked
+       * about, and `unmatched` one that Razorpay holds a payment of another amount for.
+       */
+      outcome: "stored" | "unpaid" | "unread" | "unmatched"
+      attempt_id: string
+      provider: PaymentProvider
+    }>
   | Readonly<{
       outcome: "order_exists"
       attempt_id: string
@@ -117,14 +153,27 @@ export type SettlePlan =
       order_id: string
       /** The Razorpay payment that made it, when the order holds one. */
       payment_id?: string
+      /** The attempt named it already, so nothing of the attempt is written again. */
+      settled?: boolean
+      /** The attempt's window has closed, so nobody comes back to it. */
+      last?: boolean
     }>
   | Readonly<{
       outcome: "unhonoured"
       attempt_id: string
       provider: PaymentProvider
-      reason: ErrorCode
+      reason: UnhonouredReason
       /** The Razorpay payment its refund will give back. */
       payment_id: string | null
+    }>
+  | Readonly<{
+      /** Somebody gave the payment back before it became an order, such as Medusa after a failed making. */
+      outcome: "given_back"
+      attempt_id: string
+      provider: PaymentProvider
+      reason: UnhonouredReason
+      payment_id: string
+      refund: GatewayRefund
     }>
   | Readonly<{
       outcome: "complete"
@@ -145,7 +194,14 @@ export type ReacquireResult =
 export type CompletionResult =
   | Readonly<{ ok: true; order_id: string }>
   | Readonly<{ ok: false; unhonoured: true; code: ErrorCode }>
-  | Readonly<{ ok: false; unhonoured: false; message: string; code: ErrorCode | null }>
+  | Readonly<{
+      ok: false
+      unhonoured: false
+      message: string
+      code: ErrorCode | null
+      /** The refund with which the payment went back, when the making failed once it was taken. */
+      given_back?: GatewayRefund
+    }>
 
 /** Whether Medusa holds the money of an order's payment online, or why it couldn't be taken. */
 export type TakenResult = Readonly<{ ok: true }> | Readonly<{ ok: false; message: string }>
@@ -170,11 +226,12 @@ export function abandonedColumns(attemptId: string, why: string): AttemptColumns
  * Settle's outcome table (ADR 0137), from its plan, the late payment's re-take and the completion.
  * A cart whose order is the attempt's converts it. A payment online the store can't honour is
  * refunded at once (ADR 0138): settle writes the refund's obligation (`refund_pending`, why, the
- * payment and the receipt) before any money moves. A cash attempt moved no money, so any failure
- * before its order exists gives it up. Any other failure of a payment online is recorded and
- * leaves the attempt settling, for the job that finishes late payments to settle again. So does an
- * order whose money couldn't be taken: the attempt names it, and is converted only once it is
- * (`taken`, ADR 0169).
+ * payment and the receipt) before any money moves. One that went back already is never refunded
+ * again: the attempt takes that refund for its own, and the job follows it to its end (ADR 0169). A
+ * cash attempt moved no money, so any failure before its order exists gives it up. Any other failure
+ * of a payment online is recorded and leaves the attempt settling, for the job that finishes late
+ * payments to settle again. So does an order whose money couldn't be taken: the attempt names it, and
+ * is converted only once it is (`taken`), or at the store's last look.
  */
 export function settleOutcome(
   plan: SettlePlan,
@@ -185,22 +242,42 @@ export function settleOutcome(
 ): SettleOutcome {
   const id = plan.attempt_id
   const unchanged: SettleOutcome = { columns: null, refusal: null, refund: false }
-  const converted = (order_id: string, payment_id?: string): SettleOutcome => ({
-    columns: taken.ok
-      ? {
-          id,
-          status: "converted",
-          order_id,
-          settled_at: at,
-          ...(payment_id && { razorpay_payment_id: payment_id }),
-        }
-      : { id, status: "settling", order_id, last_error: taken.message },
+  const converted = (order_id: string, payment_id?: string, last = false): SettleOutcome => ({
+    columns:
+      taken.ok || last
+        ? {
+            id,
+            status: "converted",
+            order_id,
+            settled_at: at,
+            ...(payment_id && { razorpay_payment_id: payment_id }),
+          }
+        : { id, status: "settling", order_id, last_error: taken.message },
     refusal: null,
     refund: false,
   })
-  const unhonoured = (reason: ErrorCode, payment_id: string | null): SettleOutcome =>
+  const givenBack = (
+    reason: UnhonouredReason,
+    payment_id: string | null,
+    refund: GatewayRefund
+  ): SettleOutcome => ({
+    columns: {
+      id,
+      status: "refund_pending",
+      last_error: reason,
+      razorpay_payment_id: payment_id,
+      refund_receipt: refundReceiptOf(id),
+      refund_id: refund.refund_id,
+      refund_status: refund.status,
+      utr_or_arn: refund.utr_or_arn,
+      refund_taken_at: at,
+    },
+    refusal: null,
+    refund: false,
+  })
+  const unhonoured = (reason: UnhonouredReason, payment_id: string | null): SettleOutcome =>
     plan.provider === "cod"
-      ? { columns: abandonedColumns(id, reason), refusal: reason, refund: false }
+      ? { columns: abandonedColumns(id, reason), refusal: refusalOf(reason), refund: false }
       : {
           columns: {
             id,
@@ -209,23 +286,31 @@ export function settleOutcome(
             razorpay_payment_id: payment_id,
             refund_receipt: refundReceiptOf(id),
           },
-          refusal: reason,
+          refusal: refusalOf(reason),
           refund: true,
         }
 
   switch (plan.outcome) {
     case "stored":
     case "unpaid":
+    case "unread":
       return unchanged
+    case "unmatched":
+      return { ...unchanged, columns: { id, last_error: PAYMENT_UNMATCHED } }
     case "order_exists":
-      return converted(plan.order_id, plan.payment_id)
+      return plan.settled ? unchanged : converted(plan.order_id, plan.payment_id, plan.last)
     case "unhonoured":
       return unhonoured(plan.reason, plan.payment_id)
+    case "given_back":
+      return givenBack(plan.reason, plan.payment_id, plan.refund)
     case "complete":
       if (reacquired && !reacquired.ok) return unhonoured(reacquired.reason, plan.payment_id)
       if (!completion) return unchanged
       if (completion.ok) return converted(completion.order_id)
       if (completion.unhonoured) return unhonoured(completion.code, plan.payment_id)
+      if (completion.given_back) {
+        return givenBack(ORDER_NOT_MADE, plan.payment_id, completion.given_back)
+      }
       if (plan.provider === "cod") {
         return {
           columns: abandonedColumns(id, completion.message),
@@ -235,6 +320,11 @@ export function settleOutcome(
       }
       return { columns: { id, last_error: completion.message }, refusal: null, refund: false }
   }
+}
+
+/** The refusal a cash order answers with, which only the shared codes are. */
+function refusalOf(reason: UnhonouredReason): ErrorCode | null {
+  return reason === ORDER_NOT_MADE ? null : reason
 }
 
 /**

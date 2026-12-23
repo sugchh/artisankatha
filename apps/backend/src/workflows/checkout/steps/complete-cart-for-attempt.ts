@@ -11,7 +11,7 @@ import {
   type CompletionResult,
   type SettlePlan,
 } from "../../../modules/checkout/attempt"
-import { captureGatewayPayment } from "../../../modules/checkout/gateway"
+import { captureGatewayPayment, readReturn } from "../../../modules/checkout/gateway"
 import type CheckoutModuleService from "../../../modules/checkout/service"
 import { RazorpayError } from "../../../modules/razorpay/client"
 
@@ -36,8 +36,9 @@ const UNHONOURED_CODES: readonly ErrorCode[] = [
 //
 // A payment that Razorpay only authorized is captured first (ADR 0169): the store's checks have
 // passed, and no order is made while its money isn't the store's. One that can't be captured is
-// recorded and tried again. The attempt's hold is kept for as long as this can take, so a deadline
-// that passes meanwhile doesn't refuse its own order.
+// recorded and tried again. A completion that fails after Medusa took the payment has Medusa ask
+// Razorpay to refund it, so the answer says whether that refund stands. The attempt's hold is kept
+// for as long as this can take, so a deadline that passes meanwhile doesn't refuse its own order.
 export const completeCartForAttemptStep = createStep(
   "complete-cart-for-attempt",
   async ({ plan }: Readonly<{ plan: SettlePlan }>, context) => {
@@ -83,7 +84,11 @@ export const completeCartForAttemptStep = createStep(
     }
     // A completion that failed for a reason no refusal names is the operator's to look at.
     if (!code) reportFailure(logger, "settle_failed", { attempt_id }, failure)
-    return new StepResponse<CompletionResult>(failed(failure, code))
+    const refund = payment_id ? await readReturn(attempt, payment_id) : null
+    return new StepResponse<CompletionResult>({
+      ...failed(failure, code),
+      ...(refund && refund !== "unavailable" && { given_back: refund }),
+    })
   }
 )
 

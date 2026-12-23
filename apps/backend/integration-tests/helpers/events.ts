@@ -47,6 +47,7 @@ type WaitingEvent = Readonly<{
   data: Readonly<{ data: unknown }>
   delay: number
   promote: () => Promise<void>
+  remove: () => Promise<void>
 }>
 
 /** The queue, which Medusa's bus keeps to itself: nothing else names what waits or ends a wait. */
@@ -75,6 +76,16 @@ export async function runLaterNow(container: MedusaContainer, event: string): Pr
   if (later.length === 0) throw new Error(`no ${event} waits in Redis`)
   for (const one of later) await one.promote()
   await eventsHaveRun()
+}
+
+/**
+ * Loses each event of this name that Redis keeps for a later time: what a case does next must not
+ * race one that would run by itself in a moment.
+ */
+export async function forgetLater(container: MedusaContainer, event: string): Promise<void> {
+  for (const one of await queueOf(container).getDelayed()) {
+    if (one.name === event) await one.remove()
+  }
 }
 
 /**

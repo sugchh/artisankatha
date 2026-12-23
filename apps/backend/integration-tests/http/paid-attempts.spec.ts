@@ -7,7 +7,7 @@ import {
   type PaymentProvider,
 } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys, PaymentWebhookEvents } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules, PaymentWebhookEvents } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideClock } from "../../src/lib/clock"
@@ -15,11 +15,12 @@ import { reconcilePaymentAttempts } from "../../src/lib/reconcile-attempts"
 import { CHECKOUT_MODULE } from "../../src/modules/checkout"
 import { CHECKOUT_EVENTS } from "../../src/modules/checkout/attempt"
 import type CheckoutModuleService from "../../src/modules/checkout/service"
+import { runRefundAttempt } from "../../src/scripts/refund-attempt"
 import { setupStore } from "../../src/scripts/setup-store"
 import { checkoutAddress } from "../helpers/address"
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
-import { eventsHaveRun, runLaterNow } from "../helpers/events"
+import { eventsHaveRun, forgetLater, runLaterNow } from "../helpers/events"
 import { orderPlacer, recordedCaptures, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
 import { recordSentry } from "../helpers/sentry"
@@ -38,11 +39,18 @@ jest.setTimeout(300_000)
 
 const KOLKATA = "700029"
 const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+/** Past the 72 hours after its deadline in which a payment can still settle an attempt. */
+const AFTER_THE_WINDOW = 73 * HOUR
 
 const razorpay = standInRazorpay()
 standInShiprocket()
 
 type Caller = Readonly<{ headers: Record<string, string> }>
+type HttpError = {
+  config?: { method?: string; url?: string }
+  response?: { status?: number; data?: unknown }
+}
 type Pressed = Awaited<ReturnType<OrderPlacer["pressedPay"]>> & Readonly<{ email: string }>
 
 medusaIntegrationTestRunner({
@@ -158,14 +166,42 @@ medusaIntegrationTestRunner({
         const { body, headers } = razorpay.deliver(event, undefined, about)
         return (await api.post("/hooks/payment/razorpay_razorpay", body, { headers })).status
       }
-      /** The store's own answer to the deliveries that wait in Redis, now. */
-      const storeHears = () => runLaterNow(container, CHECKOUT_EVENTS.razorpay_paid)
       const medusaHears = () => runLaterNow(container, PaymentWebhookEvents.WebhookReceived)
+      /**
+       * The store's own answer to the deliveries that wait in Redis, now. It waits 2 seconds alone, so
+       * on a busy machine it may have run already.
+       */
+      async function storeHears(): Promise<void> {
+        await runLaterNow(container, CHECKOUT_EVENTS.razorpay_paid).catch((error: Error) => {
+          if (!/waits in Redis/.test(error.message)) throw error
+        })
+        await eventsHaveRun()
+      }
+      /** The deliveries so far are Medusa's alone to answer: the store's own answer is lost. */
+      const onlyMedusaHears = async () => {
+        await forgetLater(container, CHECKOUT_EVENTS.razorpay_paid)
+        await medusaHears()
+      }
+
+      /**
+       * The next making of an order fails once Razorpay's money was taken, as when the database goes
+       * away: Medusa undoes the order and asks Razorpay to give the payment back.
+       */
+      const failTheNextMaking = () =>
+        jest
+          .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
+          .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
 
       const labels = async (attemptId: string) =>
         (await sentry.reported(attemptId)).map(({ label }) => label)
 
       beforeAll(async () => {
+        // An answer a case didn't expect fails it in words: the client's own error holds its request and
+        // response, which Jest's worker can't pass to the runner.
+        api.interceptors.response.use(undefined, ({ config, response }: HttpError) => {
+          const said = JSON.stringify(response?.data)
+          throw new Error(`${config?.method} ${config?.url} answered ${response?.status}: ${said}`)
+        })
         container = getContainer()
         checkout = container.resolve<CheckoutModuleService>(CHECKOUT_MODULE)
         restoreClock = overrideClock(() => new Date(Date.now() + offset))
@@ -200,8 +236,13 @@ medusaIntegrationTestRunner({
         errors.mockClear()
       })
 
-      // An order's emails still on their way would meet the next case's database.
-      afterEach(() => eventsHaveRun())
+      // An order's emails still on their way would meet the next case's database, and a delivery that
+      // still waits would meet its attempt: the stand-in numbers its orders anew for each case.
+      afterEach(async () => {
+        await forgetLater(container, CHECKOUT_EVENTS.razorpay_paid)
+        await forgetLater(container, PaymentWebhookEvents.WebhookReceived)
+        await eventsHaveRun()
+      })
 
       afterAll(async () => {
         restoreClock()
@@ -300,10 +341,10 @@ medusaIntegrationTestRunner({
           await api.post(
             "/admin/promotions",
             {
-              ...{ code: "PUJO", type: "standard", status: "active", is_tax_inclusive: true },
+              ...{ code: "PUJO", type: "standard", status: "active" },
+              ...{ is_automatic: false, is_tax_inclusive: true },
               application_method: {
                 ...{ type: "percentage", target_type: "items", allocation: "across", value: 10 },
-                currency_code: "inr",
               },
             },
             admin
@@ -463,6 +504,260 @@ medusaIntegrationTestRunner({
         })
       })
 
+      describe("an order whose making failed after Razorpay's money was taken", () => {
+        it("ends its attempt with the refund that Medusa made, tells the shopper so, and is never given back twice", async () => {
+          const { cartId, as, started, email } = await pressedPay()
+          const { order_id } = started.razorpay
+          razorpay.pay({ order_id })
+          const write = failTheNextMaking()
+
+          const confirmed = await confirm(started.attempt_id, as)
+          write.mockRestore()
+          expect(confirmed).toMatchObject({
+            ...{ status: "refund_pending", order: null, refund_reason: "order_not_made" },
+          })
+          expect(await ordersOf(cartId)).toEqual([])
+          const medusas = [{ amount: 159800, receipt: expect.stringMatching(/^ref_/) }]
+          expect(givenBack(order_id)).toEqual(medusas)
+          expect(await labels(started.attempt_id)).toEqual(["settle_failed"])
+          await eventsHaveRun()
+          const [told, ...more] = await refundEmails(email)
+          expect(told!.text).toContain("We couldn't make your order")
+          expect(more).toEqual([])
+
+          advance(3 * MINUTE)
+          await visit(started.attempt_id)
+          expect(await row(started.attempt_id)).toMatchObject({
+            ...{ status: "refunded", refund_status: "processed", utr_or_arn: expect.any(String) },
+          })
+          expect(givenBack(order_id)).toEqual(medusas)
+          expect(await labels(started.attempt_id)).toEqual(["settle_failed"])
+        })
+
+        it("ends its attempt with a refund whose answer Medusa never got, and the shopper hears of it", async () => {
+          const { as, started, email } = await pressedPay()
+          const { order_id } = started.razorpay
+          razorpay.pay({ order_id })
+          razorpay.refundMode(order_id, "lost")
+          const write = failTheNextMaking()
+          const confirmed = await confirm(started.attempt_id, as)
+          write.mockRestore()
+
+          expect(confirmed).toMatchObject({
+            ...{ status: "refund_pending", refund_reason: "order_not_made" },
+          })
+          advance(3 * MINUTE)
+          await visit(started.attempt_id)
+          expect((await row(started.attempt_id)).status).toBe("refunded")
+          expect(givenBack(order_id)).toHaveLength(1)
+          await eventsHaveRun()
+          expect(await refundEmails(email)).toHaveLength(1)
+        })
+
+        it("ends its attempt too when Razorpay's event made the order, and the operator hears of it once", async () => {
+          const { cartId, started, email } = await pressedPay()
+          const payment = razorpay.pay({ order_id: started.razorpay.order_id })
+          const write = failTheNextMaking()
+          await deliver("order.paid")
+          await onlyMedusaHears()
+          write.mockRestore()
+          expect(await ordersOf(cartId)).toEqual([])
+          expect((await row(started.attempt_id)).status).toBe("active")
+
+          // Razorpay sends another event of the same payment. Medusa made a second Razorpay order for
+          // the bag meanwhile, so the payment is named.
+          await deliver("payment.captured", payment)
+          await storeHears()
+          expect((await row(started.attempt_id)).status).toBe("refund_pending")
+          expect(givenBack(started.razorpay.order_id)).toHaveLength(1)
+          expect(await labels(started.attempt_id)).toEqual(["settle_failed"])
+          await eventsHaveRun()
+          expect((await refundEmails(email))[0]!.text).toContain("We couldn't make your order")
+        })
+
+        it("is given back by the store when Medusa's refund was refused, and says that the order wasn't made", async () => {
+          const { as, started, email } = await pressedPay()
+          const { order_id } = started.razorpay
+          razorpay.pay({ order_id })
+          razorpay.refundMode(order_id, "refused")
+          const write = failTheNextMaking()
+          expect((await confirm(started.attempt_id, as)).status).toBe("settling")
+          write.mockRestore()
+
+          razorpay.refundMode(order_id, "processed")
+          advance(3 * MINUTE)
+          await visit(started.attempt_id)
+          expect(givenBack(order_id)).toEqual([
+            { amount: 159800, receipt: `late_${started.attempt_id}` },
+          ])
+          await eventsHaveRun()
+          const [told] = await refundEmails(email)
+          expect(told!.text).toContain("We couldn't make your order")
+          expect(told!.text).not.toContain("Your bag changed while you paid")
+        })
+
+        it("tells the operator when Razorpay fails Medusa's refund afterwards, and refund-attempt gives it back once", async () => {
+          const { as, started } = await pressedPay()
+          const { order_id } = started.razorpay
+          const paid = razorpay.pay({ order_id })
+          const write = failTheNextMaking()
+          expect((await confirm(started.attempt_id, as)).status).toBe("refund_pending")
+          write.mockRestore()
+
+          // The bank sends the money back to the store.
+          Object.assign(razorpay.refundsOf(order_id)[0]!, { status: "failed" })
+          paid.status = "captured"
+          advance(3 * MINUTE)
+          await visit(started.attempt_id)
+          expect((await row(started.attempt_id)).status).toBe("refund_failed")
+          expect(await labels(started.attempt_id)).toEqual(["settle_failed", "refund_failed"])
+
+          expect((await runRefundAttempt(container, started.attempt_id)).status).toBe(
+            "refund_pending"
+          )
+          const standing = razorpay.refundsOf(order_id).filter(({ status }) => status !== "failed")
+          expect(standing).toHaveLength(1)
+        })
+      })
+
+      describe("money on an attempt whose time is over", () => {
+        it("goes back when nobody came for it in all its 72 hours, whether it was settling or not", async () => {
+          for (const status of ["active", "settling"] as const) {
+            const { cartId, started, email } = await pressedPay()
+            const { order_id } = started.razorpay
+            razorpay.pay({ order_id })
+            await checkout.updatePaymentAttempts({ id: started.attempt_id, status })
+
+            advance(AFTER_THE_WINDOW)
+            expect(await visit(started.attempt_id)).toEqual([
+              { attempt_id: started.attempt_id, action: "close" },
+            ])
+            expect((await row(started.attempt_id)).status).toBe("refund_pending")
+            expect(await ordersOf(cartId)).toEqual([])
+            expect(givenBack(order_id)).toHaveLength(1)
+            await eventsHaveRun()
+            expect((await refundEmails(email))[0]!.text).toContain("We couldn't make your order")
+            offset = 0
+          }
+        })
+
+        // Seen by a trial on the real Razorpay: each visit of a late payment takes the pieces again and
+        // moves the deadline ten minutes ahead, which moved the end of the 72 hours with it.
+        it("goes back once its 72 hours are over, though every visit failed to make its order and held the piece again", async () => {
+          const { cartId, as, started } = await pressedPay()
+          const { order_id } = started.razorpay
+          razorpay.pay({ order_id })
+          const fail = jest
+            .spyOn(container.resolve(Modules.ORDER), "createOrders")
+            .mockRejectedValue(new Error("Connection terminated unexpectedly"))
+          try {
+            expect((await confirm(started.attempt_id, as)).status).toBe("settling")
+            for (const hours of [1, 24, 24, 23]) {
+              advance(hours * HOUR)
+              await visit(started.attempt_id)
+              expect(await row(started.attempt_id)).toMatchObject({
+                status: "settling",
+                late: true,
+              })
+            }
+            const { expires_at } = await row(started.attempt_id)
+            expect(new Date(expires_at).getTime()).toBeGreaterThan(Date.now() + 72 * HOUR)
+            expect(givenBack(order_id)).toEqual([])
+
+            advance(HOUR)
+            expect(await visit(started.attempt_id)).toEqual([
+              { attempt_id: started.attempt_id, action: "close" },
+            ])
+          } finally {
+            fail.mockRestore()
+          }
+          expect(await row(started.attempt_id)).toMatchObject({
+            ...{ status: "refund_pending", last_error: "order_not_made" },
+          })
+          expect(await ordersOf(cartId)).toEqual([])
+          expect(givenBack(order_id)).toHaveLength(1)
+        })
+
+        it("ends an attempt that nobody paid at its last look, and one that Razorpay can't be asked about waits", async () => {
+          const { started } = await pressedPay()
+          const { order_id } = started.razorpay
+          razorpay.outage(order_id, "down")
+          advance(AFTER_THE_WINDOW)
+          await visit(started.attempt_id)
+          expect((await row(started.attempt_id)).status).toBe("active")
+
+          razorpay.outage(order_id, "up")
+          advance(HOUR)
+          await visit(started.attempt_id)
+          expect(await row(started.attempt_id)).toMatchObject({
+            ...{ status: "expired", end_reason: "abandoned" },
+          })
+          advance(HOUR)
+          expect(await visit(started.attempt_id)).toEqual([])
+          expect(await labels(started.attempt_id)).toEqual([])
+        })
+
+        it.each([
+          ["Razorpay's event", true],
+          ["the last look", false],
+        ])(
+          "goes back when the bank answered after the attempt was given up: at %s",
+          async (_, hears) => {
+            const { cartId, started } = await pressedPay()
+            const { order_id } = started.razorpay
+            advance(11 * MINUTE)
+            await visit(started.attempt_id)
+            advance(25 * HOUR)
+            await visit(started.attempt_id)
+            expect(await row(started.attempt_id)).toMatchObject({ end_reason: "abandoned" })
+
+            razorpay.pay({ order_id })
+            if (hears) {
+              await deliver("order.paid")
+              await medusaHears()
+              await storeHears()
+            } else {
+              advance(2 * HOUR)
+              expect(await visit(started.attempt_id)).toEqual([])
+              advance(48 * HOUR)
+              expect(await visit(started.attempt_id)).toEqual([
+                { attempt_id: started.attempt_id, action: "look" },
+              ])
+            }
+            expect((await row(started.attempt_id)).status).toBe("refund_pending")
+            expect(await ordersOf(cartId)).toEqual([])
+            expect(givenBack(order_id)).toHaveLength(1)
+          }
+        )
+
+        it("is told and never given back when it isn't the attempt's amount: at once, once, and again at the last look", async () => {
+          const { as, started } = await pressedPay()
+          const { order_id } = started.razorpay
+          const paid = razorpay.pay({ order_id, amount: started.amount_paise + 3772 })
+
+          expect((await confirm(started.attempt_id, as)).status).toBe("active")
+          advance(3 * MINUTE)
+          await visit(started.attempt_id)
+          expect(await sentry.reported(started.attempt_id)).toEqual([
+            { label: "razorpay_unmatched_payment", value: expect.any(String) },
+          ])
+          expect(errors.mock.calls.map(([line]) => String(line))).toEqual([
+            expect.stringContaining(`payments=${paid.id}`),
+          ])
+
+          advance(AFTER_THE_WINDOW)
+          await visit(started.attempt_id)
+          advance(HOUR)
+          await visit(started.attempt_id)
+          expect(await row(started.attempt_id)).toMatchObject({ end_reason: "abandoned" })
+          expect(await labels(started.attempt_id)).toEqual([
+            "razorpay_unmatched_payment",
+            "razorpay_unmatched_payment",
+          ])
+          expect(givenBack(order_id)).toEqual([])
+        })
+      })
+
       describe("a payment beside the one that made the order", () => {
         it("is told when Razorpay's event made the order, as when the shopper's own confirm did", async () => {
           const { cartId, as, started } = await pressedPay()
@@ -470,7 +765,7 @@ medusaIntegrationTestRunner({
           razorpay.pay({ order_id })
           const second = razorpay.pay({ order_id })
           await deliver("order.paid")
-          await medusaHears()
+          await onlyMedusaHears()
           const [orderId] = await ordersOf(cartId)
 
           const confirmed = await confirm(started.attempt_id, as)
@@ -483,6 +778,34 @@ medusaIntegrationTestRunner({
           ])
           expect(givenBack(order_id)).toEqual([])
           expect(await moneyOf(orderId!)).toEqual(TAKEN_ONCE)
+        })
+
+        it("is told when the bank answers it after the order was made: at Razorpay's event, or at the last look", async () => {
+          for (const hears of [true, false]) {
+            const { as, started } = await pressedPay()
+            const { order_id } = started.razorpay
+            const waiting = razorpay.pay({ order_id, status: "created" })
+            razorpay.pay({ order_id })
+            expect((await confirm(started.attempt_id, as)).status).toBe("converted")
+            expect(await labels(started.attempt_id)).toEqual([])
+
+            waiting.status = "captured"
+            if (hears) {
+              await deliver("payment.captured", waiting)
+              await medusaHears()
+              await storeHears()
+            } else {
+              advance(AFTER_THE_WINDOW)
+              expect(await visit(started.attempt_id)).toEqual([
+                { attempt_id: started.attempt_id, action: "look" },
+              ])
+              advance(HOUR)
+              expect(await visit(started.attempt_id)).toEqual([])
+            }
+            expect(await labels(started.attempt_id)).toEqual(["razorpay_extra_payment"])
+            expect(givenBack(order_id)).toEqual([])
+            offset = 0
+          }
         })
       })
 
