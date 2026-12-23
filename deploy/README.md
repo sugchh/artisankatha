@@ -234,7 +234,7 @@ One account can hold, order in cash and get back only so much at one time (ADR 0
 
 | `kind`          | What the account did                                                                                     | What it can still do                                            |
 | --------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `unpaid_holds`  | Pressed Pay 6 times in 24 hours and paid for none of them. Each held its pieces for ten minutes.         | Order in cash. Pay online once the first is a day old.          |
+| `unpaid_holds`  | Pressed Pay 6 times in 24 hours, and paid none within the ten minutes that its pieces are held.          | Order in cash. Pay online once the first is a day old.          |
 | `payments_back` | Pays online for the third time in 24 hours, after two payments that went back since the bag had changed. | Order in cash. After a third, pay online a day after the first. |
 | `cash_orders`   | Has 3 cash orders on their way, or its mobile number has, from whichever accounts.                       | Pay online. Order in cash again once one arrives.               |
 

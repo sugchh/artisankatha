@@ -365,6 +365,29 @@ medusaIntegrationTestRunner({
           expect((await press(await bag(headers), headers)).status).toBe(200)
         })
 
+        it("count one that goes back today, though its hold is from before yesterday", async () => {
+          const headers = await newAccount()
+          const attempts: { attempt_id: string; razorpay: { order_id: string } }[] = []
+          for (let at = 0; at < 3; at += 1) {
+            const cart = await bag(headers)
+            attempts.push(await pressed(cart, headers))
+            const line = { variant_id: other.variant_id, quantity: 1 }
+            await api.post(`/store/carts/${cart}/line-items`, line, { headers })
+            advance(21 * MINUTE)
+          }
+          advance(25 * HOUR)
+          expect(await onlinePaymentOf(headers)).toBeNull()
+
+          for (const { attempt_id, razorpay: handoff } of attempts) {
+            razorpay.pay({ order_id: handoff.order_id })
+            expect((await confirmed(attempt_id, headers)).refund_reason).toBe("bag_changed")
+          }
+
+          expect((await onlinePaymentOf(headers))!.reason).toBe("payments_back_limit")
+          const refused = await press(await bag(headers), headers)
+          expect(refused.data.code).toBe("payments_back_limit")
+        })
+
         it("never count one that went back for the store's own sake, though the shopper ordered the bag again since", async () => {
           const headers = await newAccount()
           await paidForAChangedBag(headers)
@@ -435,6 +458,31 @@ medusaIntegrationTestRunner({
           expect(await attemptsOf(cart)).toEqual([])
           expect((await press(cart, headers)).status).toBe(200)
           expect(await told(headers)).toHaveLength(1)
+        })
+
+        it("take one of an account's presses at the same moment, whatever number each goes to", async () => {
+          const headers = await newAccount()
+          await cashOrder(headers)
+          await cashOrder(headers)
+          const bags: string[] = []
+          for (let at = 0; at < 4; at += 1) bags.push(await bag(headers))
+
+          const answers = await Promise.all(bags.map((cart) => press(cart, headers, "cod")))
+
+          expect(answers.map(({ status }) => status).sort()).toEqual([200, 422, 422, 422])
+        })
+
+        it("never count an order that was paid online", async () => {
+          const headers = await newAccount()
+          for (let at = 0; at < 3; at += 1) {
+            const { attempt_id, razorpay: handoff } = await pressed(await bag(headers), headers)
+            razorpay.pay({ order_id: handoff.order_id })
+            expect((await confirmed(attempt_id, headers)).status).toBe("converted")
+          }
+
+          const cart = await bag(headers)
+          expect((await cashAtCheckout(cart, headers)).cod_available).toBe(true)
+          expect((await press(cart, headers, "cod")).status).toBe(200)
         })
 
         it("are no longer on their way once one is delivered, came back or was cancelled", async () => {
@@ -566,6 +614,9 @@ medusaIntegrationTestRunner({
           )
 
           for (let at = 0; at < 4; at += 1) await cashOrder(headers)
+          expect(await cashAtCheckout(await bag(headers), headers)).toEqual({
+            ...{ cod_available: true, cod_reason: null },
+          })
           await leaveUnpaid(7, headers)
 
           expect(await onlinePaymentOf(headers)).toBeNull()

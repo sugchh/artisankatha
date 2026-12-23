@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path"
 
 import { TURNSTILE_TOKEN_HEADER } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { setupStore } from "../../src/scripts/setup-store"
@@ -85,9 +85,9 @@ medusaIntegrationTestRunner({
       })
 
       /** What a caller gets for a route, whatever it is: its status and its body. */
-      async function answerOf(route: string, { headers }: Caller) {
+      async function answerOf(route: string, { headers }: Caller, id = NOBODYS) {
         const [method, path] = route.split(" ") as [string, string]
-        const url = path.replace(/:\w+/g, NOBODYS)
+        const url = path.replace(/:\w+/g, id)
         const body = method === "DELETE" ? {} : { data: {} }
         const asked = { method, url, headers, validateStatus: () => true, ...body }
         const { status, data } = await api.request(asked)
@@ -95,13 +95,17 @@ medusaIntegrationTestRunner({
       }
 
       /** Which of the routes answer something else than a path the store doesn't have. */
-      async function openOf(routes: readonly string[], caller: Caller): Promise<string[]> {
+      async function openOf(
+        routes: readonly string[],
+        caller: Caller,
+        id?: string
+      ): Promise<string[]> {
         const open: string[] = []
         for (const route of routes) {
           const [method] = route.split(" ")
           const nowhere = await answerOf(`${method} /store/nowhere/at/all`, caller)
           expect(nowhere.status).toBe(404)
-          const answer = await answerOf(route, caller)
+          const answer = await answerOf(route, caller, id)
           if (JSON.stringify(answer) !== JSON.stringify(nowhere)) open.push(route)
         }
         return open
@@ -132,6 +136,24 @@ medusaIntegrationTestRunner({
       it("are all of the store's own", async () => {
         expect(THE_STORES.length).toBeGreaterThan(0)
         expect(await openOf(THE_STORES, { headers: storefront })).toEqual(THE_STORES)
+      })
+
+      it("take an id where one stands and never a word, so a later route beside it stays shut", async () => {
+        const withAnId = OPEN.filter((route) => route.includes(":"))
+        expect(await openOf(withAnId, { headers: await account() }, "merge")).toEqual([])
+      })
+
+      it("leave the payment sessions of a collection with no bag to the operator", async () => {
+        const collection = await container
+          .resolve(Modules.PAYMENT)
+          .createPaymentCollections({ currency_code: "inr", amount: 100 })
+        const sessions = `/store/payment-collections/${collection.id}/payment-sessions`
+
+        for (const headers of [storefront, await account()]) {
+          const body = { provider_id: "pp_razorpay_razorpay" }
+          const { status } = await api.post(sessions, body, { headers, validateStatus: () => true })
+          expect(status).toBe(404)
+        }
       })
 
       it("leave a payment that is under way to the shopper who started it", async () => {

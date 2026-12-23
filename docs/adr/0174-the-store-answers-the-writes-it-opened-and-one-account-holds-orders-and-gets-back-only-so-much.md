@@ -66,8 +66,8 @@ A lower number would need one of two things. The store could refuse a payment wh
 
 ## What a case showed
 
-- `doors.spec.ts` reads Medusa's own route files, asks each write as a stranger and as an account, and holds the open ones to its list. A payment under way survives what others send. Both failed first.
-- `pay-limits.spec.ts` has each limit on the booted backend: the press past it, the way to pay that stays open, the day that passes, the parcel that arrives, two accounts that press for one number at once, and what the operator hears. A payment that is under way makes its order at a full limit.
+- `doors.spec.ts` reads Medusa's own route files, asks each write as a stranger and as an account, and holds the open ones to its list. A payment under way survives what others send. Both failed first. An open path with a word where an id stands answers as nothing, and a collection with no cart answers nobody.
+- `pay-limits.spec.ts` has each limit on the booted backend: the press past it, the way to pay that stays open, the day that passes, the parcel that arrives, one account that presses four times at once, two that press for one number at once, two bags that take turns at one piece, and what the operator hears. A payment that is under way makes its order at a full limit. Each of these goes red on a copy with its rule taken out.
 
 ## Considered options
 
