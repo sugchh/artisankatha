@@ -132,13 +132,17 @@ export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDep
   }
 
   return {
-    /** A cash-on-delivery order by the account whose token `owner` carries; its id. */
+    /**
+     * A cash-on-delivery order by the account whose token `owner` carries, with the promotion `code`
+     * when there is one; its id.
+     */
     async placedCod(
       lines: readonly Line[],
       pin: DeliveryPin,
-      owner: Record<string, string>
+      owner: Record<string, string>,
+      code?: string
     ): Promise<string> {
-      const { cartId, as, total } = await deliveredBag(lines, pin, owner)
+      const { cartId, as, total } = await deliveredBag(lines, pin, owner, code)
       // The total the checkout page shows, as Place order sends it, from an address of its own,
       // with the security check's token (ADR 0135).
       const body = { provider: "cod", total_paise: toPaise(total) }
