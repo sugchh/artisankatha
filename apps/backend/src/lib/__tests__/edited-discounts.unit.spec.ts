@@ -33,6 +33,24 @@ describe("the discount of the pieces that an edit leaves", () => {
     expect(amounts(line(off(100)), 4, FIXED)).toEqual([100])
   })
 
+  it("grows no further than the promotion goes", () => {
+    const upTo = (max_quantity: number, over = {}) => [
+      {
+        ...{ code: "MONSOON", type: "standard" },
+        application_method: { type: "percentage", allocation: "each", max_quantity },
+        ...over,
+      },
+    ]
+    // Off two of the three pieces, off all three with one more to go, and off as many as there are.
+    expect(amounts(line(off(300)), 5, upTo(2))).toEqual([300])
+    expect(amounts(line(off(300)), 5, upTo(4))).toEqual([400])
+    expect(amounts(line(off(300)), 5, upTo(5))).toEqual([500])
+    expect(amounts(line(off(300)), 5, upTo(5, { type: "buyget" }))).toEqual([300])
+    const once = { application_method: { type: "percentage", allocation: "once", max_quantity: 5 } }
+    expect(amounts(line(off(300)), 5, upTo(5, once))).toEqual([300])
+    expect(amounts(line(off(300)), 2, upTo(2, once))).toEqual([200])
+  })
+
   it("stays what it was for an added piece when the promotion is gone", () => {
     expect(amounts(line(off(374.625)), 4, [])).toEqual([374.625])
   })

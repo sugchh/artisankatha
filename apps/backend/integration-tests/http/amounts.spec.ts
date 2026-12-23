@@ -22,7 +22,7 @@ import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece, type CatalogFixture } from "../helpers/catalog"
 import { eventsHaveRun } from "../helpers/events"
 import { operatorOf } from "../helpers/operator"
-import { orderPlacer, shipOrder, type OrderPlacer } from "../helpers/orders"
+import { orderPlacer, shipOrder, type Line, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
 import { readCourierOrder, standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, clientIp } from "../helpers/shopper"
@@ -614,6 +614,34 @@ medusaIntegrationTestRunner({
           for (const quantity of [6, 7]) await operator.edited(more.order_id, { quantity })
           expect((await operator.moneyOf(more.order_id)).outstanding).toBe(0)
           expect((await pageOf(more.order_id, owner)).totals.total_paise).toBe(480_000)
+        })
+
+        it("gives an added piece a discount no further than the promotion goes", async () => {
+          const onOne = { ...percentOffPieces(50), max_quantity: 1 }
+          expect((await promotion("HALFONONE", onOne)).status).toBe(200)
+          const both = await piece(900)
+          const freeThird = {
+            ...{ type: "percentage", target_type: "items", allocation: "each", value: 100 },
+            ...{ max_quantity: 10, apply_to_quantity: 1, buy_rules_min_quantity: 2 },
+            buy_rules: [
+              { attribute: "items.product.id", operator: "eq", values: [both.product_id] },
+            ],
+            target_rules: [
+              { attribute: "items.product.id", operator: "eq", values: [both.product_id] },
+            ],
+          }
+          const made = await promotion("TWOGETONE", freeThird, { type: "buyget" })
+          expect(made).toMatchObject({ status: 200 })
+          const totalOf = async (code: string, line: Line, quantity: number) => {
+            const orderId = await place.placedCod([line], KOLKATA, await buyer(), code)
+            await operator.edited(orderId, { quantity })
+            return (await operator.moneyOf(orderId)).outstanding
+          }
+
+          // ₹1,500 at half, two more at ₹1,500, and ₹99.
+          expect(await totalOf("HALFONONE", { piece: await piece(1500) }, 3)).toBe(3849)
+          // Two of ₹900 and one free, and a fourth at ₹900.
+          expect(await totalOf("TWOGETONE", { piece: both, quantity: 3 }, 4)).toBe(2700)
         })
 
         it("asks a cash order's courier for the discounted price of the pieces that stay", async () => {

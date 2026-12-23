@@ -50,7 +50,7 @@ After a crash, settle's next try follows the same rule, on whichever backend. It
 
 - **Each piece keeps the discount that the shopper paid it at.** Medusa keeps a line's discount as one amount, and leaves it whole on the pieces that stay. The store's own route for the number of pieces in an edit, in place of Medusa's, writes the part of the pieces that stay into the open edit. It works that out from the line as it was bought, the first version that Medusa keeps of it, whatever edits came since. So a piece that is added and taken out again leaves the order at what was paid, and its parcel can go.
 - A fixed amount off the order is shared the same way: ₹100 off three pieces is ₹33.33 on each.
-- A piece added to a line costs what the others do when the promotion is a percentage. A fixed amount isn't given a second time.
+- A piece added to a line costs what the others do when the promotion is a percentage, as far as the promotion's maximum quantity goes. A fixed amount isn't given a second time. Nor is Buy X Get Y, whose free piece takes others to go with it, or a promotion that is given once in an order, since another line may have had it.
 - **The page names what an edit changed.** "Pieces taken out" is what was paid for pieces that are no longer in the order, over the total that was paid, with the refund under it. "Not paid yet" is what an added piece still costs. Until now that was passed off as a discount, which ADR 0171 names among its consequences.
 - A line shows the pieces that were bought and what was paid for them, though some came back since. The refund says the rest.
 

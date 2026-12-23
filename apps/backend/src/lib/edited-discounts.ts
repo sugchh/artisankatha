@@ -1,11 +1,13 @@
 import type { BigNumberInput, MedusaContainer } from "@medusajs/framework/types"
 import {
+  ApplicationMethodAllocation,
   ApplicationMethodType,
   ChangeActionType,
   ContainerRegistrationKeys,
   MathBN,
   Modules,
   OrderChangeStatus,
+  PromotionType,
 } from "@medusajs/framework/utils"
 
 // The discount of an order that the operator edits (ADR 0173). Medusa keeps a line's discount as one
@@ -37,13 +39,19 @@ export type BoughtLine = Readonly<{
 /** A promotion of an order, as far as an edit needs it. */
 export type EditedPromotion = Readonly<{
   code?: string | null
-  application_method?: Readonly<{ type?: string }> | null
+  type?: string
+  application_method?: Readonly<{
+    type?: string
+    allocation?: string | null
+    max_quantity?: number | null
+  }> | null
 }>
 
 /**
  * What the discounts of a line come to for another number of its pieces. The pieces that stay keep
  * what was taken off each of them. One that is added costs what the others do when the promotion is
- * a percentage. An amount off was for the order that was placed, so it isn't given again.
+ * a percentage, as far as the promotion goes. An amount off was for the order that was placed, so it
+ * isn't given again.
  */
 export function discountsOfPieces(
   { quantity, adjustments }: BoughtLine,
@@ -56,13 +64,28 @@ export function discountsOfPieces(
     if (!discount) return []
     const { code, promotion_id, description, provider_id, is_tax_inclusive } = discount
     const promotion = promotions.find((one) => one?.code && one.code === code)
-    const grows = promotion?.application_method?.type === ApplicationMethodType.PERCENTAGE
-    const given = now <= bought || grows ? now : bought
+    const most = now > bought ? mostPieces(promotion, bought) : Infinity
+    const [given, of] = [Math.min(now, most), Math.min(bought, most)]
     // Three times a third of it is all of it, so the product comes first.
-    const amount = MathBN.div(MathBN.mult(discount.amount, given), bought).toNumber()
+    const amount = MathBN.div(MathBN.mult(discount.amount, given), of).toNumber()
     const kept = { code, promotion_id, description, provider_id, is_tax_inclusive }
     return [{ ...withoutGaps(kept), amount }]
   })
+}
+
+/**
+ * On how many pieces of a line that grows a promotion gives its discount: a percentage on as many as
+ * its maximum quantity, and any other on the ones that were bought. An amount is one of those, a Buy
+ * X Get Y, whose free piece takes others to go with it, and one that is given once in an order, since
+ * other lines may have had it.
+ */
+function mostPieces(promotion: EditedPromotion | null | undefined, bought: number): number {
+  const { type, allocation, max_quantity } = promotion?.application_method ?? {}
+  const grows =
+    type === ApplicationMethodType.PERCENTAGE &&
+    promotion?.type !== PromotionType.BUYGET &&
+    allocation !== ApplicationMethodAllocation.ONCE
+  return grows ? (max_quantity ?? Infinity) : bought
 }
 
 /** An object without what it has no value for: Medusa's row takes no null where it had none. */
@@ -145,7 +168,13 @@ export async function shareEditedDiscounts(
   const [{ data: found }, bought] = await Promise.all([
     query.graph({
       entity: "order",
-      fields: ["promotions.code", "promotions.application_method.type"],
+      fields: [
+        "promotions.code",
+        "promotions.type",
+        "promotions.application_method.type",
+        "promotions.application_method.allocation",
+        "promotions.application_method.max_quantity",
+      ],
       filters: { id: orderId },
     }),
     linesAsBought(orders, [...new Set(updates.map(({ reference_id }) => reference_id))]),
