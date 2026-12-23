@@ -107,6 +107,15 @@ describe("onlineClosed", () => {
     ).toEqual(["unpaid_holds"])
   })
 
+  it("gives a day eight holds that make no order, and no more: six unpaid, beside two whose payment went back", () => {
+    const back = three.slice(1)
+    expect(onlineClosed([...six.slice(1), ...back], now)).toBeNull()
+    expect(onlineClosed([...six, ...back], now)).toMatchObject({ reason: "unpaid_limit" })
+    expect(onlineClosed([...six.slice(1), ...three], now)).toMatchObject({
+      reason: "payments_back_limit",
+    })
+  })
+
   it("opens again only when both have room", () => {
     expect(onlineClosed([...six, sentBack(10), sentBack(9), sentBack(2)], now)).toEqual({
       reason: "payments_back_limit",

@@ -53,7 +53,15 @@ How they are counted:
 
 A payment that can't become its order goes back at Razorpay's `optimum` speed (ADR 0138): at once where the shopper's bank can, and in 5 to 7 working days where it can't. Razorpay keeps the fee of the payment either way, and asks a second one for an instant refund, together about 2.4% of the bag at its prices of December 2026.
 
-The normal speed would save the second fee and cost the shopper up to a week without the money. They pressed Pay, paid, and have no order. They may want to pay for the same pieces again now, and may not have the sum twice. So the speed stays. The limit of three a day bounds what it can cost the store.
+The normal speed would save the second fee and cost the shopper up to a week without the money. They pressed Pay, paid, and have no order. They may want to pay for the same pieces again now, and may not have the sum twice. So the speed stays. What it can cost the store has an end: eight payments of an account in a day at the most ("How many can go back" below).
+
+## How many can go back in a day
+
+Three, for a shopper who pays, changes the bag and pays again: the fourth press is refused. Eight at the most.
+
+The count is taken at a press, and a payment is never refused once it is made. Razorpay's order can be paid after our ten minutes, and it can't be closed. So a hold of this morning can be paid tonight. An account can have six unpaid holds, and two more once two payments went back, before the third closes paying online. Each of those eight can still be paid, and go back.
+
+A lower number would need one of two things. The store could refuse a payment whose money it holds, which it never does. Or it could count a payment that went back among the six holds too, which makes six of the eight: a shopper whose bank said no five times, and who once changed the bag after paying, would then be refused a press earlier. The owner's six are for that shopper, so it stays at eight.
 
 ## What a case showed
 
