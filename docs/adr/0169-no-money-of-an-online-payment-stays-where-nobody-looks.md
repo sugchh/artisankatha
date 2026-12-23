@@ -57,6 +57,7 @@ Medusa leaves the GST wrong on a bag in two ways (2.23.1). The same piece added 
 
 - The start of an attempt has Medusa work the tax out again, then reads the bag again. It does so after every refusal that needs no tax and before the hold, so a bag that takes no cash still hears that. The amount, the content hash and Razorpay's order all come from that second read. It runs for every new attempt, online and in cash. A press that is answered with the attempt it had changes nothing.
 - The total doesn't move, since prices include GST. If it did, the press is refused as any moved total is.
+- It costs a start about 0.15 s, 0.32 s in place of 0.18 on the machine it was measured on. It is done before the pieces' locks are taken, so shoppers who press Pay for the same pieces at once wait no longer: 0.68 s for four of them, and 0.63 before (16 tries each).
 - A bag whose tax can't be worked out, such as one with a piece that lost its GST class, starts nothing and holds nothing. The shopper reads that the payment couldn't start, and Sentry has the error with its route.
 - Until now an order with SGST twice couldn't be shipped or invoiced, and one with the old rate was invoiced with too little GST. The guide finds and repairs both.
 
