@@ -79,14 +79,15 @@ export const sameMoney = (a: number, b: number) => Math.abs(a - b) <= ROUNDING_P
 
 /**
  * Whether nothing is left of the price of an order's pieces, since refunds took it, whether or not the
- * delivery went back too. One that a promotion made free had no refund.
+ * delivery went back too. A paisa that the rounding of a refund left is no price (ADR 0173). One that a
+ * promotion made free had no refund.
  */
 export const isRefundedWhole = ({
   credited_paise,
   order_paise,
   delivery_paise,
 }: Pick<ParcelMoney, "credited_paise" | "order_paise" | "delivery_paise">) =>
-  credited_paise > 0 && order_paise <= delivery_paise
+  credited_paise > 0 && order_paise <= delivery_paise + ROUNDING_PAISE
 
 const GUIDE = "“An order that Create shipment refuses” in deploy/README.md says what to do."
 
