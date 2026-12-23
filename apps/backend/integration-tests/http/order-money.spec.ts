@@ -3,12 +3,12 @@ import { ContainerRegistrationKeys, Modules, PaymentWebhookEvents } from "@medus
 import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
+import { noteCancelling } from "../../src/lib/cancelling-orders"
 import { overrideClock } from "../../src/lib/clock"
 import { runFollowUpJob } from "../../src/lib/finish-follow-ups"
 import { reconcilePaymentAttempts } from "../../src/lib/reconcile-attempts"
 import { runUndoCapture } from "../../src/lib/undo-capture"
 import { LOCK_HELD } from "../../src/lib/locks"
-import { redisClient } from "../../src/lib/redis"
 import { INVOICING_MODULE } from "../../src/modules/invoicing"
 import type InvoicingModuleService from "../../src/modules/invoicing/service"
 import { LOGISTICS_MODULE } from "../../src/modules/logistics"
@@ -319,7 +319,15 @@ medusaIntegrationTestRunner({
           ]
           expect((await cancel(order_id)).status).toBe(500)
           for (const spy of spies) spy.mockRestore()
-          await redisClient().hset("cancelling-orders", order_id, "user_operator")
+          await noteCancelling({ order_id, by: "user_operator" })
+          // An error gave the pieces back to the order, and a dead backend doesn't.
+          const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+            ...{ entity: "order", fields: ["items.id"], filters: { id: order_id } },
+          })
+          const lines = data[0]!.items!.flatMap((item: { id: string } | null) =>
+            item ? [item.id] : []
+          )
+          await container.resolve(Modules.INVENTORY).deleteReservationItemsByLineItem(lines)
 
           expect(await ship(order_id)).toEqual({
             status: 400,
