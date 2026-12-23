@@ -10,16 +10,25 @@ const ASIDES = {
   searchNoMatch: "Kuch nahi mila",
   confirmation: "Shukriya ji!",
   help: "Poochhiye ji!",
-  about: "Namaskar!",
   // Not a page's but the shell's: the footer's sign-off, under every page.
   footer: "Phir milenge!",
 } as const
 
+const CHALK = "font-hand text-chalk text-neem"
+
 /** The aside for a page state, marked as Hinglish written in Latin letters. */
 export function ChalkAside({ state }: { state: keyof typeof ASIDES }) {
   return (
-    <p lang="hi-Latn" className="font-hand text-chalk text-neem">
+    <p lang="hi-Latn" className={CHALK}>
       {ASIDES[state]}
     </p>
   )
+}
+
+/**
+ * About's greeting, the one aside that is the operator's to type and so on no list. It may greet in
+ * any language, such as "Vanakkam!", so it carries no language mark (ADR 0175).
+ */
+export function ChalkGreeting({ words }: { words: string }) {
+  return <p className={CHALK}>{words}</p>
 }

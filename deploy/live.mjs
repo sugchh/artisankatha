@@ -104,6 +104,10 @@ const RULES = {
       const policy = answer.headers["content-security-policy"] ?? ""
       if (!policy.includes(` ${MEDIA} `)) throw new Error(`the policy doesn't let ${MEDIA} in`)
     },
+    // The image holds About with the release's words. The first visit once a minute has passed still
+    // gets those, and makes the storefront read the saved version for the next (ADR 0175). After a
+    // release that first visit is this one, so no shopper's is.
+    "About opens": async () => want((await ask(SHOP, "/about")).status, 200),
     "http goes to https": async () => {
       const answer = await ask(SHOP, "/shop", { plain: true })
       want(answer.status, 301)

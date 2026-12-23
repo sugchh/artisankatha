@@ -35,7 +35,11 @@ export default async function Home() {
       <Plate plate={plate} />
       <JustInSection pieces={justIn} first={plate.kind === "store"} />
       <CraftTilesSection rows={crafts} photos={craftPhotos} />
-      <StallStatements statements={statements} className="mt-12 lg:mt-16 xl:mt-24" />
+      <StallStatements
+        heading="How the stall works"
+        statements={statements}
+        className="mt-12 lg:mt-16 xl:mt-24"
+      />
     </div>
   )
 }
