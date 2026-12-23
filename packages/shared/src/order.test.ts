@@ -166,6 +166,10 @@ describe("refundPartsSentence", () => {
     )
   })
 
+  it("promises no email for the rest of a cash order of which a part went back before", () => {
+    expect(sentence(50_000, 0, 65_000, "cod")).toBe("We'll send the other ₹650 to you by UPI.")
+  })
+
   it("speaks of UPI alone when Razorpay never took the online part, and of no refund of nothing", () => {
     expect(sentence(0, 0, 149_900)).toBe("We'll send ₹1,499 to you by UPI.")
   })

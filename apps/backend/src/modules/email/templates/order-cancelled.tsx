@@ -42,9 +42,11 @@ export const orderCancelled: EmailTemplate<Data> = {
     const refund = formatINR(started)
     const paid = started + owed + (by_upi ?? 0) > 0
     const cash = data.payment_method === "cod"
-    const back = cash
-      ? `${formatINR(paise(started + owed + (by_upi ?? 0)))} goes back to you by UPI`
-      : `${formatINR(paise(started + owed))} goes back to the account you paid from${by_upi ? `, and ${formatINR(by_upi)} to you by UPI` : ""}`
+    // Of an order paid online whose money Razorpay never took, only what came by UPI goes back.
+    const back =
+      cash || started + owed === 0
+        ? `${formatINR(paise(started + owed + (by_upi ?? 0)))} goes back to you by UPI`
+        : `${formatINR(paise(started + owed))} goes back to the account you paid from${by_upi ? `, and ${formatINR(by_upi)} to you by UPI` : ""}`
     return {
       subject: `We've cancelled your order ${orderNumber(data.display_id)}`,
       preheader: paid
