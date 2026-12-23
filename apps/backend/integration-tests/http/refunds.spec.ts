@@ -735,6 +735,7 @@ medusaIntegrationTestRunner({
           expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
           expect(givenBack(order)).toEqual([500])
           expect(await books(order)).toEqual(books500)
+          await eventsHaveRun()
           later(2 * HOUR)
           expect(await job()).toEqual([])
           expect(givenBack(order)).toEqual([500])
@@ -835,6 +836,7 @@ medusaIntegrationTestRunner({
             refunds: ["succeeded 500", "succeeded 300"],
           })
 
+          await eventsHaveRun()
           later(11 * MINUTE)
           expect(await job()).toEqual([{ key: `refunds:${nobody.id}`, outcome: "done" }])
           expect(await books(nobody)).toEqual(books500)
