@@ -3,16 +3,16 @@ import type { CatalogImageDTO } from "@artisankatha/shared"
 import { PhotoWell } from "@/components/piece/photo-well"
 import { cn } from "@/lib/utils"
 
-// Three photographs as one group (DESIGN.md, "The plate"): a lead at 3:4 and the 24 px corner
+// Three photographs as one group (DESIGN.md, "About's opening"): a lead at 3:4 and the 24 px corner
 // beside a stacked pair at 4:3 and the 20 px corner, 16 px apart, nothing set on any of them. The
 // pair sets the row's height and the lead fills it, so the columns' shares keep the lead about 3:4,
 // and the group stands about 248 px tall at 390 px, 324 px at 1,024 px and 452 px once the page
 // container is full. From 768 to 1,023 px the three stand in one row instead, each 3:4 at the 20 px
 // corner and each photograph whole in its khadi well. With one photograph the lead stands alone,
-// at 3:4 in the lead's own track, so it is never taller than the three would stand. The plate
+// at 3:4 in the lead's own track, so it is never taller than the three would stand. About
 // places the group in its own grid (trioTracks): beside the words from 640 to
 // 767 px, 7 parts of the width to their 5, and in columns 7 to 12 from 1,024 px. The lead is the
-// home's LCP image: fetched first, at high priority.
+// page's LCP image: fetched first, at high priority.
 const PHOTO_GRID = "grid gap-4"
 
 /**
@@ -45,7 +45,7 @@ const PAIR_SIZES =
 
 /**
  * The trio: the lead beside the stacked pair, the three in one row from 768 to 1,023 px, or the
- * lead alone in its track when the plate has one photograph.
+ * lead alone in its track when there is one photograph.
  */
 export function PhotoTrio({
   photos,

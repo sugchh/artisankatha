@@ -209,8 +209,16 @@ The one label a card carries under its photograph, chosen in a fixed order: Sold
 _Avoid_: Tag, sticker, chip (a chip is an applied filter)
 
 **Plate**:
-The head of the home: the newest arrival batch in three of its own photographs, the day it was unpacked and "See the new batch"; with no batch, the store's own headline and "Shop all pieces". In code `lib/home.ts` chooses it and `components/editorial/plate.tsx` draws it.
+The head of the home: the newest arrival batch in four of its own photographs, the day it was unpacked and "See the new batch"; with no batch, the store's own headline and "Shop all pieces". In code `lib/home.ts` chooses it and `components/editorial/plate.tsx` draws it.
 _Avoid_: Hero, banner
+
+**Showcase**:
+A section that sets a heading, a line and one way to the pieces beside four of their photographs, for any craft. The plate is the home's. In code it is `components/editorial/showcase.tsx` (ADR 0169).
+_Avoid_: Feature (the Blog's newest post), hero, banner
+
+**Maker's thread**:
+The one line that joins a showcase's words to its photographs, drawn as the craft is made: a running stitch and its needle for kantha, the wound wax wire for dokra, and the mark's own stitch for the rest. In code it is `components/editorial/makers-thread.tsx`.
+_Avoid_: Squiggle, connector, divider
 
 **Item type**:
 What a piece is as an object: a saree, a diary, a hand fan. Every piece has one. In code it is Medusa's product type.

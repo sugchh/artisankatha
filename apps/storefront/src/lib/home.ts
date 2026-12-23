@@ -13,8 +13,10 @@ import type { CraftRow } from "@/lib/crafts"
 // each section shows is tested without a backend. readHome in lib/data/home.ts reads the answers
 // and calls these, and the sections in components/editorial draw what they return.
 
-/** The plate shows its batch's lead photograph and two beside it, or the lead alone. */
-export const PLATE_PHOTOS = 3
+/** The plate shows four of its batch's photographs, or three, or the first alone. */
+export const PLATE_PHOTOS = 4
+/** The fewest its thread joins, and as many as a phone shows (ADR 0169). */
+const PLATE_PHOTOS_LEAST = 3
 /** "Just in at the stall" holds six pieces, of which four show where its rows are not three across. */
 export const JUST_IN_PIECES = 6
 
@@ -33,6 +35,8 @@ export type HomePlate = Readonly<
       photos: readonly CatalogImageDTO[]
       /** The batch's craft, with the count of every piece its page lists; null for no link. */
       craft: Readonly<{ handle: string; name: string; count: number }> | null
+      /** The handle of the craft whose thread joins the photographs; null for a batch of several. */
+      line: string | null
     }
   | { kind: "store" }
 >
@@ -72,6 +76,7 @@ export function selectPlate(
       way && top && way.count > top.count
         ? { handle: way.craft.handle, name: way.craft.name, count: way.count }
         : null,
+    line: tradition?.craft.handle ?? null,
   }
 }
 
@@ -82,8 +87,8 @@ function mostHeld(crafts: readonly CatalogPhotoFacetValueDTO[]) {
 
 /**
  * The batch's photographs: the newest piece's of each of its item types, then its newest pieces' to
- * fill three, so the plate shows the batch's range rather than the pieces "Just in" opens with. One
- * photograph once; and with fewer than three, the first alone: the trio has no shape for two.
+ * fill four, so the plate shows the batch's range rather than the pieces "Just in" opens with. One
+ * photograph once; and with fewer than three, the first alone: the thread has no way round two.
  */
 function platePhotos({
   cards,
@@ -96,7 +101,7 @@ function platePhotos({
   ]) {
     if (image && !byAddress.has(image.url)) byAddress.set(image.url, image)
   }
-  return [...byAddress.values()].slice(0, byAddress.size < PLATE_PHOTOS ? 1 : PLATE_PHOTOS)
+  return [...byAddress.values()].slice(0, byAddress.size < PLATE_PHOTOS_LEAST ? 1 : PLATE_PHOTOS)
 }
 
 /** What a tile could show: a craft's or an item type's photographs, its newest piece's first. */
@@ -111,7 +116,8 @@ type TilePhotos = ReadonlyMap<string, CatalogImageDTO | null>
  * in", then the craft tiles, then Shop by type, which stands first on the page and chooses last: its
  * tiles are the smallest. Just in takes the six newest pieces that the plate doesn't show, and only
  * then the plate's own, so it keeps its six. A tile takes its first photograph that no section before
- * it shows, and its newest of all rather than an empty well.
+ * it shows, and its newest of all rather than an empty well. A craft's value carries ten, which the
+ * plate and Just in can show between them, so a craft's tile looks on through the page's cards.
  */
 export function chooseHomePhotos({
   plate,
@@ -141,7 +147,11 @@ export function chooseHomePhotos({
         return [key, photo]
       })
     )
+  const cardsOf = (handle: string) =>
+    cards.flatMap(({ craft, image }) => (craft.handle === handle && image ? [image] : []))
   // The craft tiles choose before Shop by type.
-  const craftPhotos = choose(crafts)
+  const craftPhotos = choose(
+    crafts.map(({ key, images }) => ({ key, images: [...images, ...cardsOf(key)] }))
+  )
   return { justIn, crafts: craftPhotos, types: choose(types) }
 }
