@@ -36,6 +36,7 @@ type Held = Readonly<{
   item_total: number
   total: number
   shipping_methods: readonly Readonly<{ shipping_option_id: string; amount: number }>[]
+  payment_collection?: Readonly<{ payment_sessions: readonly Readonly<{ id: string }>[] }>
 }>
 
 const HELD: Held = {
@@ -110,6 +111,14 @@ describe("what delivering a bag costs", () => {
     cart.addShippingMethod.mockResolvedValue({ cart: HELD })
 
     expect(await deliveryOf(BAG)).toMatchObject({ fee: 9_900 })
+  })
+
+  it("leaves a bag that is being paid for as it is, though its price moved, since a new total would end the payment", async () => {
+    // The operator made delivery ₹120 while Razorpay's window was open, and this is another tab.
+    medusaHas({ ...HELD, payment_collection: { payment_sessions: [{ id: "payses_1" }] } }, 120)
+
+    expect(await deliveryOf(BAG)).toMatchObject({ fee: 9_900 })
+    expect(cart.addShippingMethod).not.toHaveBeenCalled()
   })
 
   it("falls back to the price of the way to deliver when the bag can't be given it, and reports it", async () => {

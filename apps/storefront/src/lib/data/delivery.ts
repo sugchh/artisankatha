@@ -13,13 +13,16 @@ import { reportFailure } from "@/lib/report"
 /** What the Store API answers for a cart's ways to deliver, as far as the store reads it. */
 const ShippingOptions = z.object({ shipping_options: z.array(StoreOption) })
 
-/** A cart's own sums, in rupees, with the delivery that they count. */
+/** A cart's own sums, in rupees, with the delivery that they count and what would pay for them. */
 const StoreSums = z.object({
   cart: z.object({
     item_total: z.number(),
     total: z.number(),
     shipping_methods: z
       .array(z.object({ shipping_option_id: z.string().nullish(), amount: z.number() }))
+      .nullish(),
+    payment_collection: z
+      .object({ payment_sessions: z.array(z.object({ id: z.string() })).nullish() })
       .nullish(),
   }),
 })
@@ -33,6 +36,7 @@ const SUMS_FIELDS = (
     "total",
     "shipping_methods.shipping_option_id",
     "shipping_methods.amount",
+    "payment_collection.payment_sessions.id",
   ] satisfies CartPath[]
 ).join(",")
 
@@ -69,10 +73,13 @@ export async function deliveryOf(cart_id: string): Promise<Delivery | null> {
     const [option] = shipping_options
     const delivery = toDelivery(shipping_options)
     if (!option || !delivery) return null
-    const holdsIt = sums.cart.shipping_methods?.some(
-      ({ shipping_option_id, amount }) =>
-        shipping_option_id === option.id && amount === option.amount
+    const held = sums.cart.shipping_methods?.find(
+      ({ shipping_option_id }) => shipping_option_id === option.id
     )
+    // Medusa ends a payment whose bag comes to another total. So a bag that Pay was pressed for keeps
+    // the price it was held at, whichever tab reads it: the next press of Pay gives it the new one.
+    const isBeingPaid = Boolean(sums.cart.payment_collection?.payment_sessions?.length)
+    const holdsIt = held && (held.amount === option.amount || isBeingPaid)
     if (holdsIt) return { ...delivery, fee: feeOf(sums.cart) }
     return { ...delivery, fee: (await feeOnceGiven(cart_id, option.id, as)) ?? delivery.fee }
   } catch (error) {
