@@ -3,6 +3,7 @@ import type { SubscriberArgs, SubscriberConfig } from "@medusajs/framework"
 import {
   InventoryItemWorkflowEvents,
   InventoryLevelWorkflowEvents,
+  PriceListWorkflowEvents,
   ProductCategoryWorkflowEvents,
   ProductCollectionWorkflowEvents,
   ProductOptionValueWorkflowEvents,
@@ -22,6 +23,8 @@ import { refreshCatalogue } from "../modules/catalog/load"
 // - Admin's routes run workflows that emit these events, named by Medusa's own constants. A price
 //   changes in the bulk price editor, which emits product-variant.updated. Adding pieces from a
 //   collection's page, a category's page or a sales channel emits product.updated.
+// - A sale is a price list, whose workflows emit events of their own since Medusa 2.21.3. One that starts
+//   or ends by its own date emits none: no workflow runs then.
 // - A change to the store emits no workflow event, so the store module's own event stands in:
 //   store.store.updated, with no constant to import.
 //
@@ -44,6 +47,7 @@ const CATALOG_EVENTS = [
   ProductCollectionWorkflowEvents,
   InventoryItemWorkflowEvents,
   InventoryLevelWorkflowEvents,
+  PriceListWorkflowEvents,
 ].flatMap((events) => Object.values(events))
 
 export default async function storefrontRevalidate({ event, container }: SubscriberArgs) {
