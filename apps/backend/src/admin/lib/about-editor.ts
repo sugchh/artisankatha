@@ -49,9 +49,11 @@ const isSame = (one: EditedAbout, other: EditedAbout) =>
 
 /** The id of a place's words on the page. */
 export const wordsId = (place: AboutPlace) => `about-${place}`
+/** The id of a photograph's frame on the page, the first of the six at 0. */
+export const photographId = (at: number) => `about-photograph-${at}`
 
-/** Something that stops a save: the operator's sentence, and the place whose words it is about. */
-type Problem = Readonly<{ sentence: string; place?: AboutPlace }>
+/** Something that stops a save: the operator's sentence, and the id of what it is about. */
+type Problem = Readonly<{ sentence: string; about: string }>
 
 /** Stands in an empty frame while the schema reads the rest of the page. */
 const ANY_PHOTOGRAPH: AboutPhotograph = { url: "https://example.com/", alt: "Any photograph" }
@@ -66,14 +68,14 @@ function problemsOf({ words, photographs }: EditedAbout): Problem[] {
   })
   const problems = (error?.issues ?? []).map(({ message, path: [part, which] }): Problem => ({
     sentence: message,
-    ...(part === "words" && { place: which as AboutPlace }),
+    about: part === "words" ? wordsId(which as AboutPlace) : photographId(which as number),
   }))
-  const empty = photographs.flatMap((photograph, at) => (photograph ? [] : [`${at + 1}`]))
+  const empty = photographs.flatMap((photograph, at) => (photograph ? [] : [at]))
   if (empty.length === 0) return problems
-  const numbers = listed.format(empty)
+  const numbers = listed.format(empty.map((at) => `${at + 1}`))
   const missing =
     empty.length === 1 ? `Photograph ${numbers} is missing.` : `Photographs ${numbers} are missing.`
-  return [...problems, { sentence: missing }]
+  return [...problems, { sentence: missing, about: photographId(empty[0]) }]
 }
 
 export function useAboutEditor() {
@@ -92,9 +94,10 @@ export function useAboutEditor() {
     mutationFn: (page: EditedAbout) =>
       sdk.client.fetch<AboutVersionAnswer>(ROUTE, { method: "POST", body: page }),
     onSuccess: ({ version }, saved) => {
-      queryClient.setQueryData<AboutVersionsDTO>(QUERY_KEY, (before) => ({
-        versions: [version, ...(before?.versions ?? [])],
-      }))
+      queryClient.setQueryData<AboutVersionsDTO>(
+        QUERY_KEY,
+        (before) => before && { ...before, versions: [version, ...before.versions] }
+      )
       // The answer to a read that was under way could be from before the save.
       void queryClient.invalidateQueries({ queryKey: QUERY_KEY })
       // What was typed while the save was on its way stays to be saved.
@@ -104,18 +107,19 @@ export function useAboutEditor() {
     onError: (error) => toast.error(error.message),
   })
 
-  /** Saves the page, or says what stops it and goes to the first place that does. */
+  /** Saves the page, or says what stops it and goes to the first of what does. */
   const trySave = (page: EditedAbout) => {
     const problems = problemsOf(page)
     if (problems.length === 0) return save.mutate(page)
     toast.error(problems.map(({ sentence }) => sentence).join(" "))
-    const first = problems.find(({ place }) => place)?.place
-    if (first) document.getElementById(wordsId(first))?.focus()
+    document.getElementById(problems[0].about)?.focus()
   }
 
   return {
     /** The page as the editor shows it, once it has loaded. */
     about,
+    /** What goes before a photograph's address for its small copy, or nothing (AboutVersionsDTO). */
+    copiesAt: data?.small_copies_at ?? "",
     /** The page didn't load. It stays so while the editor tries again, until it does. */
     failed: !about && errorUpdateCount > 0,
     trying: isFetching,

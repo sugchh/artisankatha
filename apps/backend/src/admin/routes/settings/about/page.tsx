@@ -14,10 +14,11 @@ import { useAboutEditor } from "../../../lib/about-editor"
 
 // Settings, About page: the About editor (ADR 0175). It draws the store's About page as a shopper
 // sees it, at a laptop's width or a phone's. The operator types over any of its words where they
-// stand, and one Save puts the whole page live.
+// stand, presses a photograph to change it, and one Save puts the whole page live.
 
 const AboutEditorPage = () => {
-  const { about, failed, trying, tryAgain, edit, changed, save, saving } = useAboutEditor()
+  const { about, copiesAt, failed, trying, tryAgain, edit, changed, save, saving } =
+    useAboutEditor()
   const [shown, setShown] = useState(firstScreen)
 
   return (
@@ -45,7 +46,14 @@ const AboutEditorPage = () => {
                     />
                   )}
                   photograph={(at) => (
-                    <Photograph at={at} photograph={about.photographs[at] ?? null} />
+                    <Photograph
+                      at={at}
+                      photograph={about.photographs[at] ?? null}
+                      copiesAt={copiesAt}
+                      onChange={(change) =>
+                        edit((now) => ({ ...now, photographs: change(now.photographs) }))
+                      }
+                    />
                   )}
                 />
               </ShrunkToFit>

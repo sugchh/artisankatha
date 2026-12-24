@@ -121,6 +121,11 @@ test("the keyboard alone reaches every place by its name, changes it and saves, 
   await openEditor(page, request)
   const places = page.getByRole("main").getByRole("textbox")
   await expect(places).toHaveCount(PLACES.length)
+  // The six photographs stand after the first button, as on the page, and take no letter.
+  const photographs = page
+    .getByRole("tabpanel")
+    .getByRole("button", { name: /^Photograph [1-6], / })
+  await expect(photographs).toHaveCount(6)
 
   await page.getByRole("tab", { name: "Phone" }).focus()
   await page.keyboard.press("Tab")
@@ -134,6 +139,14 @@ test("the keyboard alone reaches every place by its name, changes it and saves, 
     const before = await place.innerText()
     await page.keyboard.type("A ")
     expect(await place.innerText()).toBe(`A ${before}`)
+    if (name !== "First button") continue
+    for (const photograph of await photographs.all()) {
+      const alt = await photograph.getByRole("img").getAttribute("alt")
+      await page.keyboard.press("Tab")
+      await expect(photograph).toBeFocused()
+      await page.keyboard.type("Nothing")
+      await expect(photograph.getByRole("img")).toHaveAccessibleName(alt!)
+    }
   }
   /** The bar at the top covers no line of the place that has the focus. */
   const inSight = () =>
@@ -150,6 +163,12 @@ test("the keyboard alone reaches every place by its name, changes it and saves, 
       await expect(places.nth(at)).toBeFocused()
       expect(await inSight(), PLACES[at]![0]).toBe(true)
       await page.keyboard.press("Shift+Tab")
+      if (PLACES[at]![0] !== "First section's heading") continue
+      for (const photograph of (await photographs.all()).reverse()) {
+        await expect(photograph).toBeFocused()
+        expect(await inSight(), "a photograph").toBe(true)
+        await page.keyboard.press("Shift+Tab")
+      }
     }
     await page.keyboard.press("Shift+Tab")
     await expect(saveButton(page)).toBeFocused()
