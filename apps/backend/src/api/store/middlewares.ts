@@ -14,6 +14,8 @@ import {
   validateAndTransformQuery,
   type MiddlewareRoute,
 } from "@medusajs/framework/http"
+import { retrieveTransformQueryConfig } from "@medusajs/medusa/api/store/carts/query-config"
+import { StoreGetCartsCart } from "@medusajs/medusa/api/store/carts/validators"
 
 import { refuseOddAccountAddresses, refuseOddCartAddresses } from "../../lib/addresses"
 import {
@@ -45,7 +47,8 @@ import { requireCashSessionTurnstile, requireCodTurnstile } from "../../lib/turn
 // a method, Medusa matches that path alone: a new payment collection names its cart in the body (ADR
 // 0098), and each write that holds an address is read by the checkout's rule after the cart's owner is
 // checked (ADR 0099). A bag with a piece that the shop doesn't sell any more takes no new address, and
-// moves to no account (ADR 0173). The store's own cash route takes a signed-in
+// moves to no account, and the store's own read of a bag as its page opens takes the fields that
+// Medusa's takes (ADR 0173). The store's own cash route takes a signed-in
 // account's cart alone, counts each press by the shopper's address and by the cart, reads its body
 // (ADR 0100), then asks Cloudflare about the security check's token, solved for the cart in the
 // path, before anything is held (ADR 0135); paying online starts there too (ADR 0137). Confirming a
@@ -164,6 +167,11 @@ export const storeMiddlewares: MiddlewareRoute[] = [
     middlewares: [refuseCartMetadata, refuseOddCartAddresses, refuseUnsoldPieces],
   },
   { matcher: "/store/carts/:id/customer", method: ["POST"], middlewares: [refuseUnsoldPieces] },
+  {
+    matcher: "/store/carts/:id/today",
+    method: ["POST"],
+    middlewares: [validateAndTransformQuery(StoreGetCartsCart, retrieveTransformQueryConfig)],
+  },
   {
     matcher: "/store/carts/:id/line-items",
     method: ["POST"],

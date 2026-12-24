@@ -3,7 +3,7 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
-import { readLinePrices } from "../../../lib/bag-prices"
+import { allForSale, readLinePrices } from "../../../lib/bag-prices"
 import { now } from "../../../lib/clock"
 import { reportFailure } from "../../../lib/report"
 import { notToldYet } from "../../../lib/report-once"
@@ -301,7 +301,7 @@ async function whyNotToday(
   const deadline = firstDeadlineOf(attempt)
   if (at <= deadline || (await readPaidAt(paymentId)) <= deadline) return null
   const prices = await readLinePrices(container, cart.id)
-  if (!prices) return "insufficient_inventory"
+  if (!allForSale(prices)) return "insufficient_inventory"
   const dearerBy = prices.reduce(
     (sum, { quantity, held, today }) => sum + quantity * (today - held),
     0

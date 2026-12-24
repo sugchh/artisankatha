@@ -12,6 +12,7 @@ const OPEN_WRITES = [
   "POST /carts",
   "POST /carts/:id",
   "POST /carts/:id/customer",
+  "POST /carts/:id/today",
   "POST /carts/:id/line-items",
   "POST /carts/:id/line-items/:id",
   "DELETE /carts/:id/line-items/:id",

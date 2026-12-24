@@ -30,10 +30,26 @@ const hasDiscount = (rows: Discounted) => (rows ?? []).some((row) => row?.adjust
  * is right from then on, and the shopper's page reads what it comes to. A bag without a discount has
  * nothing to work out.
  */
-export async function reworkPromotions(
-  { container, idempotencyKey, transactionId }: RunningStep,
+export async function reworkPromotions(running: RunningStep, cart_id: string): Promise<void> {
+  const cart = await readDiscounts(running, cart_id)
+  if (!cart || cart.completed_at) return
+  if (!hasDiscount(cart.items) && !hasDiscount(cart.shipping_methods)) return
+  await workPromotionsOut(running, cart_id, cart)
+}
+
+/**
+ * The same for a bag whether it has a discount or not, so that it also gets a promotion that began since
+ * for every bag that it matches.
+ */
+export async function givePromotions(running: RunningStep, cart_id: string): Promise<void> {
+  const cart = await readDiscounts(running, cart_id)
+  if (cart && !cart.completed_at) await workPromotionsOut(running, cart_id, cart)
+}
+
+async function readDiscounts(
+  { container }: RunningStep,
   cart_id: string
-): Promise<void> {
+): Promise<CartRow | undefined> {
   const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
     entity: "cart",
     fields: [
@@ -45,11 +61,16 @@ export async function reworkPromotions(
     filters: { id: cart_id },
   })
   // Typed by hand, so the code reads the same with or without Medusa's generated types.
-  const cart = data[0] as unknown as CartRow | undefined
-  if (!cart || cart.completed_at) return
-  if (!hasDiscount(cart.items) && !hasDiscount(cart.shipping_methods)) return
+  return data[0] as unknown as CartRow | undefined
+}
+
+async function workPromotionsOut(
+  { container, idempotencyKey, transactionId }: RunningStep,
+  cart_id: string,
+  { promotions }: CartRow
+): Promise<void> {
   await unlinkDeletedPromotions(container, cart_id)
-  const promo_codes = (cart.promotions ?? []).flatMap((one) => (one?.code ? [one.code] : []))
+  const promo_codes = (promotions ?? []).flatMap((one) => (one?.code ? [one.code] : []))
   await updateCartPromotionsWorkflow(container).run({
     input: {
       cart_id,

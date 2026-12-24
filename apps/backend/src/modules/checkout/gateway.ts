@@ -219,6 +219,23 @@ export async function hasGatewayPayment(
 }
 
 /**
+ * Whether the attempt's Razorpay order has a payment that can still pay for it: one that the bank hasn't
+ * answered yet, or whose money Razorpay holds. True too while Razorpay can't be read, since there may be
+ * one.
+ */
+export async function mayBePaid(
+  attempt: Readonly<{ razorpay_order_id: string | null }>,
+  account: RazorpayAccount | null = razorpayAccount() ?? null
+): Promise<boolean> {
+  const orderId = attempt.razorpay_order_id
+  if (!orderId) return false
+  const payments = await readGateway(account, async (api) => api.orderPayments(orderId))
+  if (payments === "unavailable") return true
+  const over = ["failed", "refunded"]
+  return payments.some(({ order_id, status }) => order_id === orderId && !over.includes(status))
+}
+
+/**
  * The attempt's refund as Razorpay holds it now, found by its id among the payment's refunds; null
  * when Razorpay holds no refund of that id, or "unavailable" while Razorpay can't be read.
  */

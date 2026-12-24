@@ -1,6 +1,6 @@
 import { refreshCartItemsWorkflow } from "@medusajs/medusa/core-flows"
 
-import { readLinePrices } from "../../lib/bag-prices"
+import { allForSale, movedLines, readLinePrices } from "../../lib/bag-prices"
 import { pieceGone } from "../../lib/errors"
 import { reworkPromotions, type RunningStep } from "./rework-promotions"
 
@@ -17,11 +17,17 @@ import { reworkPromotions, type RunningStep } from "./rework-promotions"
  * each start, which have Medusa work both out again.
  */
 export async function bringBagToDate(running: RunningStep, cart_id: string): Promise<void> {
-  const { container, idempotencyKey, transactionId } = running
-  const prices = await readLinePrices(container, cart_id)
-  if (!prices) throw pieceGone()
+  const lines = await readLinePrices(running.container, cart_id)
+  if (!allForSale(lines)) throw pieceGone()
   await reworkPromotions(running, cart_id)
-  if (prices.every(({ held, today }) => held === today)) return
+  if (movedLines(lines).length > 0) await refreshPrices(running, cart_id)
+}
+
+/** Has Medusa write today's price on every line of a bag, and work out all that follows from it. */
+export async function refreshPrices(
+  { container, idempotencyKey, transactionId }: RunningStep,
+  cart_id: string
+): Promise<void> {
   await refreshCartItemsWorkflow(container).run({
     input: { cart_id, force_refresh: true },
     context: {

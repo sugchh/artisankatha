@@ -12,6 +12,7 @@ import { overrideClock } from "../../src/lib/clock"
 import { CHECKOUT_MODULE } from "../../src/modules/checkout"
 import type CheckoutModuleService from "../../src/modules/checkout/service"
 import { runSetupStore } from "../../src/scripts/setup-store"
+import { openBagWorkflow } from "../../src/workflows/checkout/open-bag"
 import { startPaymentAttemptWorkflow } from "../../src/workflows/checkout/start-payment-attempt"
 import { checkoutAddress } from "../helpers/address"
 import { signInOperator } from "../helpers/admin"
@@ -22,6 +23,7 @@ import {
   type CreatedPiece,
 } from "../helpers/catalog"
 import { eventsHaveRun } from "../helpers/events"
+import { holdLock } from "../helpers/locks"
 import { operatorOf } from "../helpers/operator"
 import { orderPlacer, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
@@ -435,6 +437,181 @@ medusaIntegrationTestRunner({
           later = AFTER
           expect((await paying.pay()).confirmed.status).toBe("converted")
           later = 0
+        })
+      })
+
+      describe("as its page opens", () => {
+        /** The storefront's ask as /bag or /checkout opens: the bag, brought to today's prices. */
+        const opened = async ({ cartId, as }: Bag) => {
+          const path = `/store/carts/${cartId}/today?fields=total,items.id,items.unit_price`
+          const { status, data } = await api.post(path, {}, { ...as, validateStatus: () => true })
+          return { status, total: data?.cart?.total, items: data?.cart?.items }
+        }
+        const tenPercentOff = (code: string, is_automatic = false) =>
+          operator.pressed("/admin/promotions", {
+            ...{ code, type: "standard", status: "active", is_automatic, is_tax_inclusive: true },
+            application_method: {
+              ...{ type: "percentage", target_type: "items", allocation: "each" },
+              ...{ max_quantity: 1000, value: 10, currency_code: "inr" },
+            },
+          })
+        /** Every row of a bag's, with when it was written. */
+        const rowsOf = async ({ cartId }: Bag) => {
+          const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+          const lines = `select id from cart_line_item where cart_id = :cartId`
+          const ways = `select id from cart_shipping_method where cart_id = :cartId`
+          const { rows } = await pg.raw(
+            `select 'cart' kind, id, updated_at::text from cart where id = :cartId
+             union all select 'line', id, updated_at::text from cart_line_item where cart_id = :cartId
+             union all select 'way', id, updated_at::text from cart_shipping_method where cart_id = :cartId
+             union all select 'off', id, updated_at::text from cart_line_item_adjustment where item_id in (${lines})
+             union all select 'gst', id, updated_at::text from cart_line_item_tax_line where item_id in (${lines})
+             union all select 'way off', id, updated_at::text from cart_shipping_method_adjustment where shipping_method_id in (${ways})
+             union all select 'way gst', id, updated_at::text from cart_shipping_method_tax_line where shipping_method_id in (${ways})
+             order by 1, 2`,
+            { cartId }
+          )
+          return rows as unknown[]
+        }
+
+        it("comes to today's price, dearer, cheaper or after a sale, and the first press goes through at the total it shows", async () => {
+          for (const provider of WAYS) {
+            for (const [then, now] of [
+              [799, 1499],
+              [1499, 799],
+            ] as const) {
+              const one = await piece(then)
+              const bag = await bagOf({ piece: one })
+              await priced(one, now)
+
+              expect(await opened(bag)).toMatchObject({ status: 200, total: now + 99 })
+              const taken = await press(bag, provider, now + 99)
+              expect([taken.status, taken.data.amount_paise]).toEqual([200, toPaise(now + 99)])
+            }
+            const one = await piece(1499)
+            const ended = await onSale(one, 799)
+            const bag = await bagOf({ piece: one })
+            await ended()
+            expect(await opened(bag)).toMatchObject({ status: 200, total: 1598 })
+            expect((await press(bag, provider, 1598)).status).toBe(200)
+          }
+        })
+
+        it("writes nothing while nothing moved, with a promotion on it or without", async () => {
+          await tenPercentOff("STANDING")
+          const plain = await bagOf({ piece: await piece(999) }, { piece: await piece(1200) })
+          const owner = await accountHolder(api, storefront)
+          const lines = [{ piece: await piece(999), quantity: 2 }]
+          const less = await place.deliveredBag(lines, KOLKATA, owner, "STANDING")
+          for (const bag of [plain, less]) {
+            const before = await rowsOf(bag)
+            expect(await opened(bag)).toMatchObject({ status: 200, total: bag.total })
+            expect(await rowsOf(bag)).toEqual(before)
+          }
+        })
+
+        it("loses a promotion that ended, and has one that began for every bag", async () => {
+          const { promotion } = await tenPercentOff("ENDSSOON")
+          const owner = await accountHolder(api, storefront)
+          const lines = [{ piece: await piece(1000) }]
+          const less = await place.deliveredBag(lines, KOLKATA, owner, "ENDSSOON")
+          expect(less.total).toBe(999)
+          await operator.pressed(`/admin/promotions/${promotion.id}`, { status: "inactive" })
+          expect(await opened(less)).toMatchObject({ total: 1099 })
+          expect((await press(less, "cod", 1099)).status).toBe(200)
+
+          const bag = await bagOf({ piece: await piece(1000) })
+          const { promotion: begun } = await tenPercentOff("FORALL", true)
+          expect(await opened(bag)).toMatchObject({ total: 999 })
+          await api.delete(`/admin/promotions/${begun.id}`, { headers: admin })
+        })
+
+        it("keeps its price and its payment while somebody pays for it, in this tab or another", async () => {
+          const one = await piece(999)
+          const owner = await accountHolder(api, storefront)
+          const paying = await place.pressedPay([{ piece: one }], KOLKATA, owner)
+          await priced(one, 1499)
+          const before = await rowsOf(paying)
+
+          expect(await opened(paying)).toMatchObject({ status: 200, total: 1098 })
+          expect(await rowsOf(paying)).toEqual(before)
+          // As when Pay starts between the page's look and its write.
+          await openBagWorkflow(container).run({ input: { cart_id: paying.cartId } })
+          expect(await rowsOf(paying)).toEqual(before)
+          expect((await paying.pay()).confirmed.status).toBe("converted")
+          // It is an order by now, and stays what it was paid at.
+          expect(await opened(paying)).toMatchObject({ status: 200, total: 1098 })
+        })
+
+        it("keeps them after the hold for a payment that is on its way, or while nobody can say so, and comes to today's price without one", async () => {
+          for (const [what, total] of [
+            ["on its way", 1098],
+            ["unread", 1098],
+            ["failed", 1598],
+            ["none", 1598],
+          ] as const) {
+            const one = await piece(999)
+            const owner = await accountHolder(api, storefront)
+            const paying = await place.pressedPay([{ piece: one }], KOLKATA, owner)
+            await priced(one, 1499)
+            const order_id = paying.started.razorpay.order_id
+            if (what === "on its way") razorpay.pay({ order_id, status: "created" })
+            if (what === "failed") razorpay.pay({ order_id, status: "failed" })
+            if (what === "unread") razorpay.outage(order_id, "down")
+            later = AFTER
+            const asked = await opened(paying)
+            later = 0
+            expect({ what, ...asked }).toMatchObject({ what, status: 200, total })
+          }
+        })
+
+        it("comes to one price in two tabs that open at once", async () => {
+          const one = await piece(1499)
+          const ended = await onSale(one, 799)
+          const bag = await bagOf({ piece: one })
+          await ended()
+          const both = await Promise.all([opened(bag), opened(bag)])
+          expect(both).toMatchObject([{ total: 1598 }, { total: 1598 }])
+        })
+
+        it("shows the other pieces at today's price beside one that the shop took off", async () => {
+          for (const way of EVERY_WAY_OFF) {
+            const [gone, dearer] = [await piece(500), await piece(700)]
+            const bag = await bagOf({ piece: gone }, { piece: dearer })
+            await takenOff[way](gone)
+            await priced(dearer, 900)
+            const { status, total, items } = await opened(bag)
+            const prices = items.map((item: { unit_price: number }) => item.unit_price).sort()
+            // ₹500, ₹900 and ₹99 for the delivery.
+            expect({ way, status, total, prices }).toEqual({
+              ...{ way, status: 200, total: 1499, prices: [500, 900] },
+            })
+          }
+        })
+
+        it("is answered as it stands, and soon, while something else has the bag", async () => {
+          const one = await piece(799)
+          const bag = await bagOf({ piece: one })
+          await priced(one, 1499)
+          const release = await holdLock(container, bag.cartId)
+          const since = Date.now()
+          expect(await opened(bag)).toMatchObject({ status: 200, total: 898 })
+          expect(Date.now() - since).toBeLessThan(2_500)
+          await release()
+          expect(await opened(bag)).toMatchObject({ status: 200, total: 1598 })
+        })
+
+        it("is nobody else's to open", async () => {
+          const one = await piece(799)
+          const bag = await bagOf({ piece: one })
+          await priced(one, 1499)
+          const stranger = { headers: { ...storefront, ...(await accountHolder(api, storefront)) } }
+          for (const as of [stranger, { headers: storefront }]) {
+            expect(await opened({ ...bag, as })).toEqual({
+              ...{ status: 404, total: undefined, items: undefined },
+            })
+          }
+          expect(await totalOf(bag)).toBe(898)
         })
       })
 

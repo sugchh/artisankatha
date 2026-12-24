@@ -7,10 +7,33 @@ import { paiseOf } from "./money"
 // What the pieces of a bag cost today (ADR 0173). Medusa writes a piece's price on the bag's line as the
 // piece goes in, and keeps it there: a sale that ended, or a price that the operator put right, reaches
 // a bag that has the piece only when that line changes, or the place that the bag goes to. The start of
-// a payment asks here first, and settle does for a payment that came after its hold.
+// a payment asks here first, the bag's pages do as they open, and settle for a payment that came after
+// its hold.
 
-/** A line of a bag: how many pieces, and what one costs on the line and in the shop today. */
-export type LinePrice = Readonly<{ quantity: number; held: Paise; today: Paise }>
+/**
+ * A line of a bag: how many pieces, and what one costs on the line and in the shop today, or null for a
+ * piece that the shop doesn't sell any more.
+ */
+export type LinePrice = Readonly<{
+  id: string
+  quantity: number
+  held: Paise
+  today: Paise | null
+}>
+
+/** Whether the shop still sells every piece of a bag, so that each line has a price of today. */
+export function allForSale(
+  lines: readonly LinePrice[]
+): lines is readonly (LinePrice & Readonly<{ today: Paise }>)[] {
+  return lines.every(({ today }) => today !== null)
+}
+
+/** The lines whose piece costs something else today than the bag has it at. */
+export function movedLines(lines: readonly LinePrice[]) {
+  return lines.flatMap(({ id, held, today }) =>
+    today === null || today === held ? [] : [{ id, today }]
+  )
+}
 
 /** What Medusa picks a price by, beside how many of the piece a line has: the cart's own values. */
 const PRICED_BY = [
@@ -33,6 +56,7 @@ const PRICED_BY = [
 type Linked<T> = T | null | undefined
 
 type CartLine = Readonly<{
+  id: string
   quantity: number
   unit_price: number
   variant?: Linked<
@@ -56,19 +80,20 @@ type CartRow = Readonly<{
 }>
 
 /**
- * The prices of a bag's lines, or null when the shop doesn't sell one of its pieces any more: the
- * operator unpublished it, took it out of the shop's sales channel, deleted it or the variant in the
- * bag, or left it without a price. Medusa's pricing module picks each price, from what Medusa itself
- * gives it when it writes one on a line. A read: nothing in the bag changes.
+ * The prices of a bag's lines. A line has none of today when the operator unpublished its piece, took it
+ * out of the shop's sales channel, deleted it or the variant in the bag, or left it without a price.
+ * Medusa's pricing module picks each price, from what Medusa itself gives it when it writes one on a
+ * line. A read: nothing in the bag changes.
  */
 export async function readLinePrices(
   container: MedusaContainer,
   cartId: string
-): Promise<LinePrice[] | null> {
+): Promise<readonly LinePrice[]> {
   const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
     entity: "cart",
     fields: [
       ...PRICED_BY,
+      "items.id",
       "items.quantity",
       "items.unit_price",
       "items.variant.price_set.id",
@@ -80,22 +105,24 @@ export async function readLinePrices(
   // Typed by hand, so the code reads the same with or without Medusa's generated types.
   const { items, ...cart } = (data[0] ?? {}) as unknown as CartRow
   const pricing = container.resolve(Modules.PRICING)
-  const lines = await Promise.all(
-    (items ?? []).map(async ({ quantity, unit_price, variant }) => {
-      const product = variant?.product
-      const isShown =
-        product?.status === ProductStatus.PUBLISHED &&
-        product.sales_channels?.some((channel) => channel?.id === cart.sales_channel_id)
-      if (!variant?.price_set || !isShown) return null
-      const [price] = await pricing.calculatePrices(
-        { id: [variant.price_set.id] },
-        { context: { ...cart, quantity } as Record<string, string | number> }
-      )
-      const today = price?.calculated_amount
-      return today == null
-        ? null
-        : { quantity: Number(quantity), held: paiseOf(unit_price), today: paiseOf(today) }
-    })
+  const priceToday = async ({ quantity, variant }: CartLine): Promise<Paise | null> => {
+    const product = variant?.product
+    const isShown =
+      product?.status === ProductStatus.PUBLISHED &&
+      product.sales_channels?.some((channel) => channel?.id === cart.sales_channel_id)
+    if (!variant?.price_set || !isShown) return null
+    const [price] = await pricing.calculatePrices(
+      { id: [variant.price_set.id] },
+      { context: { ...cart, quantity } as Record<string, string | number> }
+    )
+    return price?.calculated_amount == null ? null : paiseOf(price.calculated_amount)
+  }
+  return Promise.all(
+    (items ?? []).map(async (line) => ({
+      id: line.id,
+      quantity: Number(line.quantity),
+      held: paiseOf(line.unit_price),
+      today: await priceToday(line),
+    }))
   )
-  return lines.every((line) => line !== null) ? lines : null
 }

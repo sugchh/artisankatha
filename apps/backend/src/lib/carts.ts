@@ -10,7 +10,7 @@ import { CHECKOUT_MODULE } from "../modules/checkout"
 import { readAttemptCart } from "../modules/checkout/cart"
 import { HOLDING_STATUSES } from "../modules/checkout/holds"
 import type CheckoutModuleService from "../modules/checkout/service"
-import { readLinePrices } from "./bag-prices"
+import { allForSale, readLinePrices } from "./bag-prices"
 import { now } from "./clock"
 import { Refusal, pieceGone } from "./errors"
 
@@ -188,7 +188,7 @@ export async function refuseUnsoldPieces(
   const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
   const isSold = held
     ? !(await readAttemptCart(query, id)).has_deleted_piece
-    : (await readLinePrices(req.scope, id)) !== null
+    : allForSale(await readLinePrices(req.scope, id))
   if (!isSold) throw pieceGone()
   next()
 }
