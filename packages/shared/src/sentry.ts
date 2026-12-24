@@ -118,6 +118,7 @@ export const STORE_LABELS = [
   "capture_not_recorded",
   "delivered_then_returned",
   "half_made_order",
+  "order_gone",
   "checkout_confirm_failed",
   "tax_correction_failed",
   "parcel_outgrown",

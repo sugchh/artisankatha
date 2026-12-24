@@ -21,6 +21,7 @@ import type { Run } from "./tries"
 //                                                           whatever holds that
 //   a payment attempt            payment-attempt:<attempt>  settle, the refund of an attempt
 //   its cart                     the cart's id              settle, Pay, Medusa's completion
+//   the making of its order      making-order:<cart>        settle
 //   the account that pays        hold-allowance:<account>   Pay
 //   a cash order's number        cash-orders:<sha256>       Pay, with the account's, in one go (ADR 0174)
 //   its pieces                   the inventory items' ids   settle, Pay, Medusa's own steps

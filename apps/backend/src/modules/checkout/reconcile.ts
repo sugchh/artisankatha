@@ -60,9 +60,11 @@ export type ReconcileSource = Readonly<{
 
 /**
  * What one visit does: settle, and end it when that left nothing to wait for; take the last look at an
- * attempt that is still open and close it, or at one that had ended; or move a pending refund on.
+ * attempt that is still open and close it, or at one that had ended; move a pending refund on; or make an
+ * order again that isn't there any more (lib/orderless.ts), which no rule over the attempt alone can tell.
  */
-export type ReconcileAction = "settle" | "close" | "look" | "refresh_refund" | "redrive_refund"
+export type ReconcileAction =
+  "settle" | "close" | "look" | "refresh_refund" | "redrive_refund" | "remake"
 
 const time = (value: Date | string) => new Date(value).getTime()
 

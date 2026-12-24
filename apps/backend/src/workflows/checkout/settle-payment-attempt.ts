@@ -26,7 +26,9 @@ import { completeCartForAttemptStep } from "./steps/complete-cart-for-attempt"
 import { decideSettleStep } from "./steps/decide-settle"
 import { finishMakingOrderStep } from "./steps/finish-making-order"
 import { reacquireHoldStep } from "./steps/reacquire-hold"
+import { reopenOrderlessStep } from "./steps/reopen-orderless"
 import { takeOrderPaymentStep } from "./steps/take-order-payment"
+import { waitForTheMakingStep } from "./steps/wait-for-the-making"
 
 // Settle (ADR 0137): where a paid attempt becomes an order, whoever asks. The confirm route asks
 // after Razorpay's window, the start when Razorpay's webhook made the order first, a cash order in
@@ -77,7 +79,10 @@ export const settlePaymentAttemptWorkflow = createWorkflow(
       name: "acquire-cart-lock",
     })
 
-    // An order that a dead backend left half made is finished before settle looks for it (ADR 0172).
+    waitForTheMakingStep({ cart_id: cartKey })
+    // An attempt whose order isn't there any more is open again (ADR 0167), and an order that a dead
+    // backend left half made is finished before settle looks for it (ADR 0172).
+    reopenOrderlessStep({ attempt_id: input.attempt_id })
     finishMakingOrderStep({ attempt_id: input.attempt_id })
 
     const plan = decideSettleStep(input)

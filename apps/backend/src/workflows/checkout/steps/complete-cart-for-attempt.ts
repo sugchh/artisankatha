@@ -1,8 +1,9 @@
 import { isErrorCode, type ErrorCode } from "@artisankatha/shared"
-import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, MedusaError, Modules } from "@medusajs/framework/utils"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 import { completeCartWorkflow } from "@medusajs/medusa/core-flows"
 
+import { askingFirst } from "../../../lib/asking-first"
 import { now } from "../../../lib/clock"
 import {
   PROMOTION_GONE,
@@ -12,9 +13,11 @@ import {
 import { reportFailure } from "../../../lib/report"
 import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import {
+  ATTEMPT_LOCK_TIMEOUT_S,
   ATTEMPT_LOCK_TTL_S,
   ORDER_NOT_MADE,
   firstDeadlineOf,
+  makingLockKey,
   type CompletionResult,
   type SettlePlan,
 } from "../../../modules/checkout/attempt"
@@ -47,6 +50,11 @@ const UNHONOURED_CODES: readonly ErrorCode[] = [
 // recorded and tried again. A completion that fails after Medusa took the payment has Medusa ask
 // Razorpay to refund it, so the answer says whether that refund stands. The attempt's hold is kept
 // for as long as this can take, so a deadline that passes meanwhile doesn't refuse its own order.
+//
+// It runs under a lock of its own, which is renewed until the order is made or undone (ADR 0167), since
+// settle's two go after two minutes and no other settle may take over an order that can still be undone. A
+// completion that takes longer than any run may is given up, and settle fails with it as if the backend had
+// died: the completion neither goes on nor undoes anything, and the next settle finishes the order.
 //
 // A promotion that went while the shopper's hold ran is kept for them when they paid in time, by the
 // deadline that the attempt was made with, which a try after a crash reads the same (ADR 0173).
@@ -82,21 +90,28 @@ export const completeCartForAttemptStep = createStep(
     }
     const cart_id = plan.cart.id
     await unlinkDeletedPromotions(container, cart_id)
-    const scope = holdingPromotions(container, {
+    const scope = holdingPromotions(askingFirst(container), {
       attempt_id,
       keptUntil: async () => {
         const deadline = firstDeadlineOf(attempt)
         return payment_id && (await readPaidAt(payment_id)) <= deadline ? deadline : null
       },
     })
-    const { result, errors } = await completeCartWorkflow(scope).run({
-      input: { id: cart_id },
-      throwOnError: false,
-      context: {
-        parentStepIdempotencyKey: context.idempotencyKey,
-        transactionId: `${context.transactionId}-complete-cart`,
-      },
-    })
+    const complete = () =>
+      completeCartWorkflow(scope).run({
+        input: { id: cart_id },
+        throwOnError: false,
+        context: {
+          parentStepIdempotencyKey: context.idempotencyKey,
+          transactionId: `${context.transactionId}-complete-cart`,
+        },
+      })
+    const { result, errors } = await container
+      .resolve(Modules.LOCKING)
+      .execute(makingLockKey(cart_id), complete, {
+        timeout: ATTEMPT_LOCK_TIMEOUT_S,
+        expire: ATTEMPT_LOCK_TTL_S,
+      })
     const failure = errors?.[0]?.error as
       Readonly<{ code?: unknown; message?: unknown }> | undefined
     if (!failure) return new StepResponse<CompletionResult>({ ok: true, order_id: result.id })
