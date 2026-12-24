@@ -190,7 +190,6 @@ medusaIntegrationTestRunner({
         checkout = container.resolve<CheckoutModuleService>(CHECKOUT_MODULE)
         restoreClock = overrideClock(() => new Date(Date.now() + offset))
         errors = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), "error")
-        sentry = recordSentry()
         const { publishableKey } = await setupStore(container)
         storefront = { "x-publishable-api-key": String(publishableKey) }
         admin = await signInOperator(container, api)
@@ -210,12 +209,16 @@ medusaIntegrationTestRunner({
 
       beforeEach(() => {
         errors.mockClear()
+        // A client of its own for each case: one sends 12 reports of a kind in an hour and no more.
+        sentry = recordSentry()
       })
-      afterEach(() => eventsHaveRun())
-      afterAll(async () => {
+      afterEach(async () => {
+        await eventsHaveRun()
+        await sentry.close()
+      })
+      afterAll(() => {
         restoreClock()
         errors.mockRestore()
-        await sentry.close()
       })
 
       describe("the pieces of an order paid online", () => {

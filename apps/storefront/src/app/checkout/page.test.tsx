@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { CheckoutForm } from "@/components/commerce/checkout-form"
 import { readCheckout, readPayments, type Checkout } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
+import { readOnlineClosed } from "@/lib/data/online-payment"
 
 import CheckoutPage from "./page"
 
@@ -20,15 +21,16 @@ vi.mock("@/lib/data/checkout", () => ({
   readBagFacts: vi.fn(async () => []),
 }))
 vi.mock("@/lib/data/delivery", () => ({ readDelivery: vi.fn() }))
+vi.mock("@/lib/data/online-payment", () => ({ readOnlineClosed: vi.fn(async () => null) }))
 vi.mock("@/lib/data/saved-pin", () => ({ readSavedPinAnswer: vi.fn(async () => null) }))
 vi.mock("@/lib/data/storefront", () => ({ readPauseNotice: vi.fn(async () => null) }))
 vi.mock("@/lib/env", () => ({ env: () => ({ public: {} }) }))
 
-/** What the page hands its form for a bag of one piece that comes to these. */
-async function formOf(subtotal: Paise, fee: Paise) {
+/** What the page hands its form for a bag of one piece, or of so many, that comes to these. */
+async function formOf(subtotal: Paise, fee: Paise, count = 1) {
   vi.mocked(readCheckout).mockResolvedValue({
     customer: { email: "asha@example.in", first_name: "Asha", last_name: "Das", phone: null },
-    bag: { id: "cart_01", count: 1, subtotal, lines: [] },
+    bag: { id: "cart_01", count, subtotal, lines: [] },
     address: null,
     saved: [],
   } as unknown as Checkout)
@@ -42,6 +44,7 @@ async function formOf(subtotal: Paise, fee: Paise) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.mocked(readOnlineClosed).mockResolvedValue(null)
   vi.mocked(readPayments).mockResolvedValue([
     { id: "pp_razorpay_razorpay" },
     { id: "pp_cod_cod" },
@@ -54,6 +57,16 @@ describe("the checkout of a bag that promotions leave nothing to pay for", () =>
     ["less than ₹1", paise(99), paise(0)],
   ])("offers no way to pay and says why, at %s", async (_what, subtotal, fee) => {
     expect(await formOf(subtotal, fee)).toMatchObject({
+      labels: null,
+      noOrder: customerMessage("nothing_to_pay"),
+    })
+  })
+
+  it("says that and not when paying online opens again, which wouldn't help (ADR 0174)", async () => {
+    vi.mocked(readOnlineClosed).mockResolvedValue({
+      ...{ reason: "unpaid_limit", opens_at: "2026-12-25T03:30:00.000Z" },
+    })
+    expect(await formOf(paise(0), paise(0), 12)).toMatchObject({
       labels: null,
       noOrder: customerMessage("nothing_to_pay"),
     })
