@@ -751,13 +751,7 @@ medusaIntegrationTestRunner({
             })
             // The two are one write (lib/parcel-pieces.ts), so neither was done.
             await inventory.adjustInventory(piece.inventory_item_id, fixture.warehouse_id, 1)
-            await inventory.createReservationItems([
-              {
-                ...{ line_item_id: data.order.items[0].id, quantity: 1 },
-                ...{ inventory_item_id: piece.inventory_item_id },
-                location_id: fixture.warehouse_id,
-              },
-            ])
+            await inventory.restoreReservationItemsByLineItem(data.order.items[0].id)
             const [row] = await desk.shipmentsOf(orderId)
             await dbConnection.raw(
               `update shipment set fulfillment_id = null where id = '${row!.id}'`

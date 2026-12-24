@@ -83,9 +83,9 @@ medusaIntegrationTestRunner({
       const reports = () => errors.mock.calls.map(([line]) => String(line))
 
       /** An order in cash of two of a piece: ₹2,998. */
-      const ordered = async () => {
+      const ordered = async (quantity = 2) => {
         const piece = await desk.piece()
-        return { piece, orderId: await desk.placedCod({ lines: [{ piece, quantity: 2 }] }) }
+        return { piece, orderId: await desk.placedCod({ lines: [{ piece, quantity }] }) }
       }
       type Ordered = Awaited<ReturnType<typeof ordered>>
 
@@ -499,6 +499,85 @@ medusaIntegrationTestRunner({
           `${reference} COD 2998 CANCELED`,
           `${reference}-2 COD 2998 NEW`,
         ])
+      })
+
+      describe("and whose order an edit then changed", () => {
+        const shelfOf = async (order: Ordered) => (await heldOf(order)).shelf
+        /** An order of so many, booked, and then edited to each of these numbers. */
+        const edited = async (from: number, ...to: number[]) => {
+          const order = await ordered(from)
+          const { awb } = await desk.shipped(order.orderId)
+          for (const quantity of to) await operator.edited(order.orderId, { quantity })
+          return { order, awb }
+        }
+        const delivered = async ({ order, awb }: Awaited<ReturnType<typeof edited>>) => {
+          await desk.scanned(awb, "PICKED UP")
+          await desk.scanned(awb, "DELIVERED")
+          return heldOf(order)
+        }
+
+        it("keeps reserved what is left to send, and takes no piece off the shelf twice", async () => {
+          for (const [from, to, sent, reserved] of [
+            [1, [2], 1, 1],
+            [2, [3], 2, 1],
+            [1, [2, 1], 1, 0],
+          ] as const) {
+            const booked = await edited(from, ...to)
+            const shelf = { stocked: 10 - sent, reserved }
+            expect(await shelfOf(booked.order)).toEqual(shelf)
+            expect(await delivered(booked)).toEqual({
+              lines: [{ sent, shipped: sent, delivered: sent }],
+              shelf,
+            })
+          }
+        })
+
+        it("has all of its pieces back when it is cancelled, and gone once when it is booked anew", async () => {
+          const { order } = await edited(1, 2)
+          expect(await cancelParcel(order.orderId)).toEqual(OK)
+          expect(await shelfOf(order)).toEqual({ stocked: 10, reserved: 2 })
+          await desk.shipped(order.orderId)
+          expect(await heldOf(order)).toEqual(SENT)
+        })
+
+        it("is counted right too when the edit was confirmed before this release, with too much reserved", async () => {
+          const inventory = container.resolve(Modules.INVENTORY)
+          const reservedTwice = async () => {
+            const booked = await edited(1, 2)
+            const { data } = await api.get(`/admin/orders/${booked.order.orderId}?fields=*items`, {
+              headers: admin,
+            })
+            const [row] = await inventory.listReservationItems({
+              line_item_id: data.order.items[0].id,
+            })
+            await inventory.updateReservationItems([{ id: row!.id, quantity: 2 }])
+            expect(await shelfOf(booked.order)).toEqual({ stocked: 9, reserved: 2 })
+            return booked
+          }
+          expect((await delivered(await reservedTwice())).shelf).toEqual({
+            stocked: 9,
+            reserved: 1,
+          })
+          const { order } = await reservedTwice()
+          expect(await cancelParcel(order.orderId)).toEqual(OK)
+          expect(await shelfOf(order)).toEqual({ stocked: 10, reserved: 2 })
+        })
+
+        it("has its pieces off the shelf once though a run had died before the edit, whatever it had written", async () => {
+          for (const when of ["before", "after"] as const) {
+            const order = await ordered(1)
+            const { orderId } = order
+            await dies([service(Modules.ORDER), "registerFulfillment"], when, () =>
+              desk.ship(orderId)
+            )
+            await operator.edited(orderId, { quantity: 2 })
+            await desk.ship(orderId)
+            expect(await heldOf(order)).toEqual({
+              lines: [{ sent: 1, shipped: 0, delivered: 0 }],
+              shelf: { stocked: 9, reserved: 1 },
+            })
+          }
+        })
       })
 
       describe("by a courier's scan", () => {

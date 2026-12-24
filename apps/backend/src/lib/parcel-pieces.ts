@@ -24,6 +24,10 @@ import { standIn, type Method } from "./stand-in"
 // makes it again: one that is still reserved hasn't left. Each write shows whether it was done, so a
 // parcel goes on from wherever a run left it, forwards by Create shipment, a courier's scan or Admin's
 // marks, and backwards by Admin's Cancel.
+//
+// A reservation is of a parcel's pieces only when it is older than the parcel. An edit of the order makes
+// a new one, and Medusa reserves the line's whole new number then, the pieces that have gone too (2.23.1
+// reads their number where it isn't). `settleShelf` puts that right as the edit is confirmed.
 
 type Quantity = "quantity" | "fulfilled_quantity" | "shipped_quantity" | "delivered_quantity"
 
@@ -43,6 +47,7 @@ export type PieceLine = Readonly<{
 /** A fulfilment of an order with its pieces, as `PIECES_FIELDS` reads it. */
 export type PieceParcel = Readonly<{
   id: string
+  created_at?: string | Date
   canceled_at?: string | Date | null
   items?:
     | readonly (Readonly<{
@@ -67,6 +72,7 @@ export const PIECES_FIELDS = [
   "items.variant.inventory_items.inventory_item_id",
   "items.variant.inventory_items.required_quantity",
   "fulfillments.id",
+  "fulfillments.created_at",
   "fulfillments.canceled_at",
   "fulfillments.items.line_item_id",
   "fulfillments.items.inventory_item_id",
@@ -74,17 +80,28 @@ export const PIECES_FIELDS = [
 ] as const
 
 /** How many of a line there are, how many the line says went, and how many its standing parcels have. */
-type LinePieces = Readonly<{ line: PieceLine; all: number; sent: number; held: number }>
+type LinePieces = Readonly<{
+  line: PieceLine
+  all: number
+  sent: number
+  held: number
+  /** When its newest parcel was made that isn't cancelled yet, in ms: `Infinity` when there is none. */
+  parcelAt: number
+}>
 
 const count = ({ detail }: PieceLine, key: Quantity) => Number(detail?.[key] ?? 0)
 
 /** The pieces of an order's lines. A parcel that is `leaving` counts as cancelled already. */
 export function piecesOfLines(order: PiecesOrder, leaving?: string): LinePieces[] {
-  const standing = (order.fulfillments ?? []).filter(
-    (parcel): parcel is PieceParcel => !!parcel && !parcel.canceled_at && parcel.id !== leaving
+  const booked = (order.fulfillments ?? []).filter(
+    (parcel): parcel is PieceParcel => !!parcel && !parcel.canceled_at
   )
+  const standing = booked.filter(({ id }) => id !== leaving)
   return (order.items ?? []).flatMap((line) => {
     if (!line) return []
+    const own = booked.filter(({ items }) => items?.some((one) => one?.line_item_id === line.id))
+    const made = own.flatMap(({ created_at }) => (created_at ? new Date(created_at).getTime() : []))
+    const parcelAt = made.length > 0 ? Math.max(...made) : Infinity
     const held = standing.reduce((sum, { items }) => {
       // A piece made of several of a kind has one of these for each, all sent together.
       const item = (items ?? []).find((one) => one?.line_item_id === line.id)
@@ -94,7 +111,8 @@ export function piecesOfLines(order: PiecesOrder, leaving?: string): LinePieces[
       )
       return sum + Number(item.quantity) / (Number(unit?.required_quantity) || 1)
     }, 0)
-    return [{ line, all: count(line, "quantity"), sent: count(line, "fulfilled_quantity"), held }]
+    const [all, sent] = [count(line, "quantity"), count(line, "fulfilled_quantity")]
+    return [{ line, all, sent, held, parcelAt }]
   })
 }
 
@@ -104,6 +122,32 @@ export const isHalfSent = (order: PiecesOrder): boolean =>
 
 const refuse = (words: string, code?: string): never => {
   throw new MedusaError(MedusaError.Types.NOT_ALLOWED, words, code)
+}
+
+/** An order with what the rules here read of it, or null when there is nothing to send of it any more. */
+async function readPieces(container: MedusaContainer, orderId: string) {
+  const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "order",
+    fields: ["id", "display_id", "status", ...PIECES_FIELDS],
+    filters: { id: orderId },
+  })
+  // Typed by hand, so the code reads the same with or without Medusa's generated types.
+  const order = data[0] as unknown as
+    (PiecesOrder & Readonly<{ display_id: unknown; status: string }>) | undefined
+  if (!order || order.status === "canceled") return null
+  assertHeld()
+  return order
+}
+
+/**
+ * Has the shelf and the reservations say what went of an order's lines, as far as the lines say it. Before
+ * an edit of the order is confirmed, since it makes the reservations anew that would show what a dead run
+ * left on the shelf, and after it, since Medusa reserves the pieces that have gone once more.
+ */
+export async function settleShelf(container: MedusaContainer, orderId: string): Promise<void> {
+  const order = await readPieces(container, orderId)
+  const went = piecesOfLines(order ?? {}).filter(({ sent, held }) => held > 0 && sent >= held)
+  await moveStock(container, went, "out")
 }
 
 /**
@@ -116,16 +160,8 @@ export async function settlePieces(
   orderId: string,
   leaving?: string
 ): Promise<void> {
-  const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
-    entity: "order",
-    fields: ["id", "display_id", "status", ...PIECES_FIELDS],
-    filters: { id: orderId },
-  })
-  // Typed by hand, so the code reads the same with or without Medusa's generated types.
-  const order = data[0] as unknown as
-    (PiecesOrder & Readonly<{ display_id: unknown; status: string }>) | undefined
-  if (!order || order.status === "canceled") return
-  assertHeld()
+  const order = await readPieces(container, orderId)
+  if (!order) return
 
   const name = `Order #${Number(order.display_id)}`
   const lines = piecesOfLines(order, leaving)
@@ -176,6 +212,7 @@ type PieceReservation = Readonly<{
   inventory_item_id: string
   location_id: string
   quantity: unknown
+  created_at: string | Date
   deleted_at?: unknown
 }>
 
@@ -186,22 +223,27 @@ type StockMove = Readonly<{
   location_id: string
   /** What the shelf gets, below nothing when it goes: nothing when only the reservation is over. */
   shelf: number
-  /** What is reserved for the line from then on, and the reservations that it has now. */
+  /** What is reserved for the line from then on, by which of its reservations, and the rest of those. */
   reserved: number
-  live: readonly string[]
+  by: PieceReservation | null
+  over: readonly string[]
 }>
 
 /**
  * What is left to move for the parcels of these lines: off the shelf with what they have, or back on it
  * with what the lines say more. `reservations` are the lines' own, the newest first, deleted ones too.
- * A line that has as much reserved as it should was moved already.
+ * What a reservation from before the parcel says of its pieces is so: they are on the shelf while it has
+ * them. One from after it is an edit's and says nothing, but for a line that doesn't say yet that its
+ * pieces went, since they leave the shelf last. The two disagree only when a run died that sent such a line
+ * after an edit: its pieces then stay on the count. Taken off, every order that was edited after its parcel
+ * would lose them twice, which happens without a crash.
  */
 export function stockMoves(
   lines: readonly LinePieces[],
   reservations: readonly PieceReservation[],
   way: "out" | "back"
 ): StockMove[] {
-  return lines.flatMap(({ line, all, sent, held }) =>
+  return lines.flatMap(({ line, all, sent, held, parcelAt }) =>
     (line.variant?.manage_inventory ? (line.variant.inventory_items ?? []) : []).flatMap((unit) => {
       const own = reservations.filter(
         (row) => row.line_item_id === line.id && row.inventory_item_id === unit?.inventory_item_id
@@ -209,20 +251,26 @@ export function stockMoves(
       // Nothing was ever reserved of it, so Medusa took nothing off the shelf for it either.
       if (!unit || !own[0]) return []
       const live = own.filter(({ deleted_at }) => !deleted_at)
-      const now = live.reduce((sum, { quantity }) => sum + Number(quantity), 0)
+      const older = own.filter(({ created_at }) => new Date(created_at).getTime() < parcelAt)
+      const sum = (rows: readonly PieceReservation[]) =>
+        rows.reduce((total, { quantity }) => total + Number(quantity), 0)
+      const kept = sum(live.filter((row) => older.includes(row)))
       const each = Number(unit.required_quantity) || 1
       const rest = (all - held) * each
-      const move = {
+      const move = (shelf: number, reserved: number, by: PieceReservation | null) => ({
         ...{ line_item_id: line.id, inventory_item_id: unit.inventory_item_id },
-        ...{ location_id: own[0].location_id, live: live.map(({ id }) => id) },
-      }
+        ...{ location_id: own[0]!.location_id, shelf, reserved, by },
+        over: live.flatMap(({ id }) => (id === by?.id ? [] : [id])),
+      })
       if (way === "back") {
+        // On the reservation from before the parcel again, which shows that they came back.
         const pieces = (sent - held) * each
-        return now < rest ? [{ ...move, shelf: pieces, reserved: now + pieces }] : []
+        const reserved = Math.min(rest, sum(live) + pieces)
+        return kept < rest ? [move(pieces, reserved, older[0] ?? null)] : []
       }
-      // Less over than the parcel has is no sign that it wasn't taken: an edit was cut short, and left it.
-      const taken = now - rest < held * each
-      return now > rest ? [{ ...move, shelf: taken ? 0 : -held * each, reserved: rest }] : []
+      if (sum(live) <= rest) return []
+      const gone = sent >= held && kept - rest < held * each
+      return [move(gone ? 0 : -held * each, rest, rest > 0 ? live[0]! : null)]
     })
   )
 }
@@ -245,22 +293,21 @@ async function moveStock(
       { withDeleted: true, order: { created_at: "DESC" }, take: null as never }
     )
     for (const move of stockMoves(lines, reservations as PieceReservation[], way)) {
-      const { line_item_id, inventory_item_id, location_id, shelf, reserved } = move
-      const [first, ...others] = move.live
+      const { line_item_id, inventory_item_id, location_id, shelf, reserved, by, over } = move
       await inOneWrite(inventory, async (context) => {
         if (shelf !== 0) {
           await inventory.adjustInventory(inventory_item_id, location_id, shelf, context)
         }
+        if (over.length > 0) await inventory.softDeleteReservationItems([...over], {}, context)
+        if (reserved === 0) return
         // What comes back is kept for its order, whatever else the shelf is short of.
         const kept = { quantity: reserved, ...(shelf > 0 && { allow_backorder: true }) }
-        if (first && reserved > 0) {
-          await inventory.updateReservationItems([{ id: first, ...kept }], context)
-        } else if (reserved > 0) {
+        if (!by) {
           const row = { line_item_id, inventory_item_id, location_id }
-          await inventory.createReservationItems([{ ...row, ...kept }], context)
+          return void (await inventory.createReservationItems([{ ...row, ...kept }], context))
         }
-        const over = reserved > 0 ? others : [...move.live]
-        if (over.length > 0) await inventory.softDeleteReservationItems(over, {}, context)
+        if (by.deleted_at) await inventory.restoreReservationItems([by.id], {}, context)
+        await inventory.updateReservationItems([{ id: by.id, ...kept }], context)
       })
     }
   })
