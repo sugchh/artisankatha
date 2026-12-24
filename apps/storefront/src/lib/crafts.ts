@@ -71,7 +71,7 @@ type WithCrafts = Readonly<{
   facets: Readonly<{ craft: readonly CatalogPhotoFacetValueDTO[] }>
 }>
 
-/** One craft of a list: the crafts index, the menu and the home draw their crafts from these. */
+/** One craft of a list: the crafts index, the menu and the craft tiles draw their crafts from these. */
 export type CraftRow = Readonly<{
   craft: Craft
   /** How many of its pieces are for sale. */
@@ -82,10 +82,7 @@ export type CraftRow = Readonly<{
   place: string
   /** What the craft is, in one sentence, from its content file. */
   summary: string
-  /**
-   * The photographs it could show, the first of them the one it shows; the home passes over one it
-   * shows already. None when none of its pieces has one.
-   */
+  /** Its photographs, the first of them the one a list shows. None when none of its pieces has one. */
   images: readonly CatalogImageDTO[]
 }>
 

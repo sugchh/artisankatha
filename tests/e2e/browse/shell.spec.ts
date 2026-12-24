@@ -783,7 +783,7 @@ const BLOG_POST = "/blog/kantha-began-with-worn-out-saris"
 // Each page's own content at 150 and 200 %, at 768 and 1024 px on the
 // desktop run and at 360 and 390 px on the phone's (#275, ADR-190): a long
 // word in a heading or a craft's name breaks, the plate's actions wrap, a
-// phone's toolbar pills and craft tiles take a row each, a fact's value goes
+// phone's toolbar pills take a row each, a fact's value goes
 // under its term, a card's side padding on a phone stays near its default,
 // and Help's channel cards drop to fewer across. The basket's title
 // holds "Multicolour", wider than a phone in text-h1 at 200 %. A policy's

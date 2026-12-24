@@ -213,8 +213,8 @@ test("a craft page opens with its trail, aside, names, figures and history, then
   await expect(form).not.toHaveAttribute("method", /post/i)
   const items = form.getByRole("article")
   await expect(items).toHaveCount(Math.min(count, 24))
-  // Four across at 1280 px and two on a phone (ADR-243).
-  await expectCardsPerRow(items, Math.min(count, isMobile ? 2 : 4))
+  // Five across at 1280 px (ADR 0176) and two on a phone (ADR-243).
+  await expectCardsPerRow(items, Math.min(count, isMobile ? 2 : 5))
   await expect(items.first().getByRole("heading", { level: 3 })).toHaveText(/\S/)
   await expect(items.first().getByRole("link")).toHaveAttribute("href", /^\/products\/[a-z0-9-]+$/)
   // The page names its craft, so its cards leave the craft and district out (ADR-244).

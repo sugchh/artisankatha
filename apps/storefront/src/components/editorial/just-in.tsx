@@ -9,18 +9,22 @@ import { pageContainer } from "@/lib/layout"
 import { withoutArrivalBadge, withoutCraftLine, type Piece } from "@/lib/piece"
 import { cn } from "@/lib/utils"
 
-// "Just in at the stall": the newest pieces as cards, one row of four from 768 px, two rows of
-// three from 640 px and two by two below it, as every row of pieces turns four across at 768 px
-// (ADR 0073). So the fifth and sixth cards are hidden outside 640 to 767 px, and their photographs,
-// which wait until a card nears the screen, are never fetched. Its cards leave out the arrival
-// badge, and the craft and district (DESIGN.md, Piece card).
+// "Just in at the stall": the newest pieces as cards, one row of five from 1,024 px (ADR 0176), one
+// of four from 768 px, as every row of pieces (ADR 0073), two rows of three from 640 px and two by
+// two below it. A card with no place in its rows is hidden, and its photograph, which waits until
+// the card nears the screen, is never fetched. Its cards leave out the arrival badge, and the craft
+// and district (DESIGN.md, Piece card).
 // While the plate shows a batch, its photographs fill the first screen, so every photograph here
 // waits until it nears the screen. With no batch, Just in's first row sits in a phone's first
 // screen, and its photographs are fetched as the shop's are: the first of them is the home's LCP.
 const SEE_ALL = "See everything new"
 
-/** The fifth and sixth cards show only where the rows are three across. */
-const shownAt = (index: number) => (index >= 4 ? "max-sm:hidden md:hidden" : undefined)
+/**
+ * The fifth and sixth cards show where the rows are three across, from 640 to 767 px, and the fifth
+ * also where the row is five, from 1,024 px.
+ */
+const shownAt = (index: number) =>
+  index < 4 ? undefined : index === 4 ? "max-sm:hidden md:max-lg:hidden" : "max-sm:hidden md:hidden"
 
 /** A piece as Just in draws it: its name, its price, and a badge that says more than "just in". */
 const asJustIn = (piece: Piece) => withoutCraftLine(withoutArrivalBadge(piece))
@@ -70,7 +74,7 @@ export function JustInSection({
         as="h3"
         className="mt-6 lg:mt-8"
         cellClassName={shownAt}
-        layout="four"
+        layout="five"
         photoFetch={first ? firstRowFetch : () => "lazy"}
       />
       <Link href={NEW_IN.href} className={cn(rowButton("outline"), "mt-8 md:hidden")}>
