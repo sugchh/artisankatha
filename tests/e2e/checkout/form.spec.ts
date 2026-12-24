@@ -3,15 +3,17 @@ import { expect, test } from "@playwright/test"
 import { expectAccessible, expectPageHeading } from "../browse/checks"
 import { freshMobile, signInCiShopper } from "../ci-shopper"
 import { installCheckoutFakes, installTurnstileFake } from "./fakes"
+import { checkoutFrom, fillAddress } from "./journey"
 
 // The checkout's refusals by field (ADR 0095) and its saved addresses (ADR 0096), the store's own
 // cases. The old checkout.spec.ts reads the hold and the email, and comes with them
 // in round 4. Its case "a failed submit lists what to fix and moves focus to the list, keeping every
 // field" is the first here, with the landmark kept as well. Each case signs a shopper of its own in.
-// The second orders a diary twice, which no other case reads, in cash.
+// The second orders a diary twice, which no other case reads, in cash, and the third a spectacle case.
 
 const PIECE = "/products/sky-blue-floral-diary"
 const ORDERED = "/products/black-terracotta-pattern-diary"
+const PRESSED = "/products/scarlet-spiral-spectacle-case"
 
 test("a failed submit lists what to fix and moves focus to the list, keeping every field", async ({
   page,
@@ -106,4 +108,35 @@ test("an address saved at one order is chosen at the next, which asks for nothin
   await placeOrder()
   // The order went to the saved address. Next.js keeps the checkout in the document, hidden.
   await expect(main.getByText("Opposite the lake").filter({ visible: true })).toBeVisible()
+})
+
+// One press reads the bag while another turns it into an order, wherever the two meet (ADR 0100).
+test("Place order sent four times within half a second makes one order, and each of them opens it", async ({
+  page,
+}) => {
+  await installTurnstileFake(page.context())
+  await checkoutFrom(page, PRESSED)
+  await fillAddress(page)
+  const main = page.getByRole("main")
+  await main.getByRole("radio", { name: /^Cash on delivery/ }).check()
+
+  // The page's own press is kept back, and sent on four times as the browser would have sent it.
+  const presses = page.waitForRequest((sent) => (sent.postData() ?? "").includes("payment_mode"))
+  await page.route("**/checkout", (route) =>
+    (route.request().postData() ?? "").includes("payment_mode") ? undefined : route.continue()
+  )
+  await main.getByRole("button", { name: "Place order" }).click()
+  const press = await presses
+  const { ":authority": _, "content-length": __, ...headers } = await press.allHeaders()
+  const data = press.postDataBuffer()!
+  const answers = await Promise.all(
+    Array.from({ length: 4 }, async (_press, at) => {
+      await new Promise((ok) => setTimeout(ok, at * 150))
+      const answer = await page.request.post(press.url(), { headers, data, maxRedirects: 0 })
+      return answer.headers()["x-action-redirect"] ?? `${answer.status()}`
+    })
+  )
+
+  expect(answers[0]).toMatch(/^\/order\/confirmed\/order_\w+/)
+  expect(answers).toEqual(Array(4).fill(answers[0]))
 })

@@ -1084,6 +1084,23 @@ medusaIntegrationTestRunner({
         expect((await cartOf(cartId)).metadata).toEqual(before)
       })
 
+      // The store's own case: each piece of a new cart's body takes metadata of its own at Medusa.
+      it("refuses metadata on a piece of a new cart too, wherever it stands among them", async () => {
+        const stole = await oneOfAKind("items-metadata")
+        const piece = { variant_id: stole.variant_id, quantity: 1 }
+        const noted = { ...piece, metadata: { note: "gift" } }
+        const open = (items: object[]) =>
+          api.post(
+            "/store/carts",
+            { region_id: regionId, items },
+            { headers, validateStatus: () => true }
+          )
+
+        expect((await open([noted])).status).toBe(400)
+        expect((await open([piece, noted])).status).toBe(400)
+        expect((await open([piece])).status).toBe(200)
+      })
+
       it("settles a paid attempt into its order, idempotently, with the attempt id and the promise on the order", async () => {
         const stole = await oneOfAKind("settle")
         const cartId = await bag({ lines: [{ piece: stole }] })

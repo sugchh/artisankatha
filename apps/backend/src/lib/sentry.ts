@@ -1,6 +1,6 @@
 import { setSourceMapsSupport } from "node:module"
 
-import { sentryServerOptions, type SentryRuntime } from "@artisankatha/shared"
+import { sentryServerOptions, type BackendLabel, type SentryRuntime } from "@artisankatha/shared"
 import * as Sentry from "@sentry/node"
 
 import { config } from "../config/env"
@@ -36,11 +36,14 @@ export function startSentry(): void {
  */
 const AN_ISSUE_EACH: readonly string[] = ["limit_reached"]
 
+/** The tags of a report. Its label has a place in the shared lists, or is the script's that tries Sentry. */
+type Tags = Readonly<Record<string, string>> & Readonly<{ label?: BackendLabel | "error_check" }>
+
 /**
  * Sends an error to Sentry under fixed tags: a label, ids, a route's pattern, a status. Never a
  * path or a shopper's words.
  */
-export function captureError(error: unknown, tags: Readonly<Record<string, string>>): void {
+export function captureError(error: unknown, tags: Tags): void {
   startSentry()
   const own = AN_ISSUE_EACH.includes(tags.label ?? "") && { fingerprint: Object.values(tags) }
   Sentry.captureException(asError(error, tags.label), { tags, ...own })

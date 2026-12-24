@@ -1631,13 +1631,18 @@ medusaIntegrationTestRunner({
           expect(await sentry.reported(order.id, "order_id")).toEqual([])
           later(5 * MINUTE)
           expect(await job()).toEqual(inHand)
-          expect(await sentry.reported(order.id, "order_id")).toEqual([
-            {
-              label: "refund_failed",
-              value:
-                "Another run has had this order's refunds in hand for 10 minutes, which is longer than any may, so nothing of them is done. Restart the backend",
-            },
-          ])
+          const told = {
+            label: "refund_failed",
+            value:
+              "Another run has had this order's refunds in hand for longer than any may, so nothing of them is done. Restart the backend",
+          }
+          expect(await sentry.reported(order.id, "order_id")).toEqual([told])
+          // It is found every five minutes, and heard of twice a day.
+          for (let run = 0; run < 7; run += 1) {
+            later(5 * MINUTE)
+            expect(await job()).toEqual(inHand)
+          }
+          expect(await sentry.reported(order.id, "order_id")).toEqual([told, told])
           await release()
           later(5 * MINUTE)
           expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])

@@ -1,3 +1,4 @@
+import { customerMessage } from "@artisankatha/shared"
 import { FetchError } from "@medusajs/js-sdk"
 import { redirect } from "next/navigation"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -130,6 +131,39 @@ describe("finishPayment", () => {
 
     expect(await finishPayment(ATTEMPT_ID, CLAIM)).toBe("unconfirmed")
     expect(reportFailure).toHaveBeenCalledWith("checkout_confirm_failed", expect.any(FetchError))
+  })
+
+  // The store's own (ADR 0150): a browser can send any fields for any attempt, as often as it likes, and
+  // each report takes one of the month's.
+  it("reports no confirm that the backend refused for what the browser sent", async () => {
+    for (const [status, message] of [
+      [401, "Unauthorized"],
+      [429, customerMessage("rate_limited")],
+      [404, `Payment attempt with id '${ATTEMPT_ID}' not found`],
+      [400, "Invalid Razorpay payment signature"],
+    ] as const) {
+      client.fetch.mockRejectedValue(new FetchError(message, "Refused", status))
+      expect(await finishPayment(ATTEMPT_ID, CLAIM)).toBe("unconfirmed")
+    }
+    expect(reportFailure).not.toHaveBeenCalled()
+  })
+
+  it("reports a refusal that is the store's own fault, and a confirm that got no answer", async () => {
+    const failures = [
+      new FetchError("A valid publishable key is required to proceed.", "Bad Request", 400),
+      new FetchError("Invalid request: Unrecognized fields", "Bad Request", 400),
+      new FetchError("Not Found", "Not Found", 404),
+      new FetchError("Cart with id 'cart_1' not found", "Not Found", 404),
+      new FetchError("The request conflicted with another request.", "Conflict", 409),
+      new FetchError("An unknown error occurred.", "Internal Server Error", 500),
+      new TypeError("fetch failed"),
+    ]
+    for (const failure of failures) {
+      client.fetch.mockRejectedValue(failure)
+      expect(await finishPayment(ATTEMPT_ID, CLAIM)).toBe("unconfirmed")
+      expect(reportFailure).toHaveBeenLastCalledWith("checkout_confirm_failed", failure)
+    }
+    expect(reportFailure).toHaveBeenCalledTimes(failures.length)
   })
 
   it("leaves a payment whose session the backend no longer takes, or that has none, not confirmed yet, so the payment-confirming page asks for a sign-in", async () => {

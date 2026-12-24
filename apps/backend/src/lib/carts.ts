@@ -1,3 +1,4 @@
+import { attemptNotFound } from "@artisankatha/shared"
 import type {
   MedusaNextFunction,
   MedusaResponse,
@@ -84,7 +85,7 @@ export async function refuseOthersAttempts(
     : { data: [] }
   const owner = data[0]?.customer_id
   if (!owner || owner !== req.auth_context?.actor_id) {
-    throw new MedusaError(MedusaError.Types.NOT_FOUND, `Payment attempt with id '${id}' not found`)
+    throw new MedusaError(MedusaError.Types.NOT_FOUND, attemptNotFound(String(id)))
   }
   next()
 }
@@ -118,19 +119,46 @@ export async function refuseOthersCollections(
   next()
 }
 
+/** What a request says of a line. */
+type LineBody = Readonly<{ metadata?: unknown; quantity?: unknown }>
+type LinesRequest = MedusaStoreRequest<LineBody & Readonly<{ items?: unknown }>>
+
+/** Whatever a body says of lines: itself, on a line's own routes, and each piece of a new cart's. */
+function linesIn(body: LinesRequest["body"] | undefined): readonly (LineBody | null | undefined)[] {
+  return [body, ...(Array.isArray(body?.items) ? body.items : [])]
+}
+
 /**
- * Refuses a cart or line write on Medusa's own store routes that carries `metadata` (ADR 0137).
- * Medusa copies a cart's metadata, and each line's, onto the order, and the payment attempt's id and
- * its frozen delivery promise ride there: the store writes them, and a shopper never does. The
- * storefront sends none, so the refusal names no field for a shopper to fix.
+ * Refuses a cart or line write on Medusa's own store routes that carries `metadata`, on the cart or on
+ * one of its pieces (ADR 0137). Medusa copies a cart's metadata, and each line's, onto the order, and
+ * the payment attempt's id and its frozen delivery promise ride there: the store writes them, and a
+ * shopper never does. The storefront sends none, so the refusal names no field for a shopper to fix.
  */
 export function refuseCartMetadata(
-  req: MedusaStoreRequest<{ metadata?: unknown }>,
+  req: LinesRequest,
   _res: MedusaResponse,
   next: MedusaNextFunction
 ) {
-  if (req.body?.metadata !== undefined) {
+  if (linesIn(req.body).some((line) => line?.metadata !== undefined)) {
     throw new MedusaError(MedusaError.Types.INVALID_DATA, "A cart's metadata is the store's own.")
+  }
+  next()
+}
+
+/**
+ * Refuses a number of pieces that isn't a whole one, or is less than 1, wherever a request names one
+ * (ADR 0174). Medusa takes a part of a piece and rounds it, so less than half of one is a line of none,
+ * whose total the checkout can't count. The storefront sends whole numbers alone, and takes a line out
+ * by its own route.
+ */
+export function refusePartPieces(
+  req: LinesRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const numbers = linesIn(req.body).map((line) => line?.quantity)
+  if (numbers.some((one) => one !== undefined && !(Number.isInteger(one) && Number(one) >= 1))) {
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, "A bag holds whole pieces only.")
   }
   next()
 }

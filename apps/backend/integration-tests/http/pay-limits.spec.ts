@@ -679,6 +679,74 @@ medusaIntegrationTestRunner({
         })
       })
 
+      describe("the cash parcels that came back", () => {
+        const DAY = 24 * HOUR
+        /** What the operator read of the account, in the store's own sentences. */
+        const read = async (headers: Headers) =>
+          (await sentry.reported(await customerOf(headers), "customer_id")).map(
+            ({ value }) => value
+          )
+
+        /** An order whose parcel the courier brought back to the warehouse. */
+        async function bringBack(orderId: string): Promise<void> {
+          expect((await shipOrder(api, admin, orderId, { cod_confirmed: true })).status).toBe(200)
+          const [row] = await container
+            .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
+            .listShipments({ order_id: orderId })
+          const body = await courierScan(row!.awb!, "RTO DELIVERED")
+          const token = String(process.env.SHIPROCKET_WEBHOOK_TOKEN)
+          await api.post("/webhooks/courier-events", body, { headers: { "x-api-key": token } })
+          await eventsHaveRun()
+        }
+
+        it("are told with the press that fills the cash orders, the account's or its number's, whichever are more", async () => {
+          const [headers, others] = [await newAccount(), await newAccount()]
+          const phone = newPhone()
+          await bringBack(await cashOrder(headers))
+          await bringBack(await cashOrder(others, phone))
+          await bringBack(await cashOrder(others, phone))
+          await cashOrder(headers, phone)
+          await cashOrder(headers)
+          expect(await read(headers)).toEqual([])
+
+          await cashOrder(headers, phone)
+
+          expect(await kindsTold(headers)).toEqual(["cash_orders"])
+          expect(await read(headers)).toEqual([
+            "An account, or its mobile number, has as many cash orders on their way as it can. 2 cash parcels of theirs came back to the warehouse in the last 90 days",
+          ])
+        })
+
+        it("are told from the third on with the next cash order, once, though the account is at no limit", async () => {
+          const headers = await newAccount()
+          for (let at = 0; at < 3; at += 1) await bringBack(await cashOrder(headers))
+          await pressed(await bag(headers), headers)
+          expect(await read(headers)).toEqual([])
+          advance(11 * MINUTE)
+
+          await cashOrder(headers)
+          await cashOrder(headers)
+
+          expect(await kindsTold(headers)).toEqual(["parcels_back"])
+          expect(await read(headers)).toEqual([
+            "An account, or its mobile number, orders in cash again. 3 cash parcels of theirs came back to the warehouse in the last 90 days",
+          ])
+        })
+
+        it("are forgotten after 90 days", async () => {
+          const headers = await newAccount()
+          for (let at = 0; at < 3; at += 1) await bringBack(await cashOrder(headers))
+          advance(91 * DAY)
+
+          for (let at = 0; at < 3; at += 1) await cashOrder(headers)
+
+          expect(await read(headers)).toEqual([
+            "An account, or its mobile number, has as many cash orders on their way as it can. No cash parcels of theirs came back to the warehouse in the last 90 days",
+          ])
+          advance(-91 * DAY)
+        })
+      })
+
       describe("a customer whom the operator let through", () => {
         it("orders in cash and pays online past the limits of a day, and nobody is told", async () => {
           const headers = await newAccount()

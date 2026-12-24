@@ -67,6 +67,12 @@ export async function readCart(more: readonly string[] = [], as?: Bearer) {
   return cart?.completed_at ? null : cart
 }
 
+/** The id of the cart that the cookie names once it is an order, or null. */
+export async function readOrderedBagId(): Promise<string | null> {
+  const cart = await readStoredCart()
+  return cart?.completed_at ? cart.id : null
+}
+
 /**
  * The shopper's bag, or null when the cookie names no open cart. React's cache keeps the answer for
  * the rest of one server render, so the header's count and the page read the cart once.

@@ -77,6 +77,8 @@ const inHandKey = (orderId: string) => `refunds-in-hand:${orderId}`
 /** Longer than a run can last (lease.ts), and one that the job met near its end is over by then. */
 const LONG_MS = 10 * 60_000
 const FORGET_MS = 24 * 60 * 60_000
+const IN_HAND =
+  "Another run has had this order's refunds in hand for longer than any may, so nothing of them is done. Restart the backend"
 
 /**
  * Tells of an order whose refunds another run has had in hand for longer than any run may. Each run ends
@@ -96,9 +98,10 @@ async function tellOfLongRun(
   await redisClient().set(key, at.getTime(), "PX", FORGET_MS, "NX")
   const minutes = Math.round((at.getTime() - Number(await redisClient().get(key))) / 60_000)
   if (minutes * 60_000 < LONG_MS) return
-  const why = `Another run has had this order's refunds in hand for ${minutes} minutes, which is longer than any may, so nothing of them is done. Restart the backend`
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
-  reportFailure(logger, "refund_failed", { order_id }, why)
+  // The same words each time, which Sentry hears twice a day (ADR 0150). The log says for how long.
+  const why = `${IN_HAND}. ${minutes} minutes by now`
+  reportFailure(logger, "refund_failed", { order_id }, IN_HAND, why)
 }
 
 /** The orders that were refunded or cancelled in the last 30 days. */

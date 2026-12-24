@@ -3,8 +3,10 @@ import { FetchError } from "@medusajs/js-sdk"
 import { headers } from "next/headers"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { readOrderedBagId } from "@/lib/data/bag"
 import { readCheckout } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
+import { transferBag } from "@/lib/sign-in"
 
 import { startPayment } from "./checkout"
 
@@ -28,7 +30,7 @@ vi.mock("next/navigation", async (importOriginal) => ({
 }))
 vi.mock("@/lib/data/checkout", () => ({ readCheckout: vi.fn() }))
 vi.mock("@/lib/data/delivery", () => ({ readDelivery: vi.fn() }))
-vi.mock("@/lib/data/bag", () => ({ readBag: vi.fn() }))
+vi.mock("@/lib/data/bag", () => ({ readBag: vi.fn(), readOrderedBagId: vi.fn(async () => null) }))
 vi.mock("@/lib/sign-in", () => ({ transferBag: vi.fn() }))
 vi.mock("@/lib/report", () => ({ reportFailure: vi.fn() }))
 vi.mock("@/lib/medusa/cookies", () => ({
@@ -313,5 +315,85 @@ describe("startPayment and the payment hold", () => {
       message: customerMessage("phone_invalid"),
     })
     expect(client.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  // The store's own (ADR 0100): Medusa changes no bag that is an order, so a press whose twin placed it
+  // meanwhile was refused on its way to the start, which would have answered the order.
+  describe("of a bag that another press ordered", () => {
+    const CASH = { payment_mode: "cod", total: "134900", turnstile_token: "a-token" }
+    const ordered = new FetchError(`Cart ${CART_ID} is already completed.`, "Bad Request", 400)
+    const placed = { ...attempt, provider: "cod", status: "converted", razorpay: null }
+
+    beforeEach(() => {
+      vi.mocked(readOrderedBagId).mockResolvedValue(CART_ID)
+      client.fetch.mockResolvedValue({ ...placed, order: { id: "order_1" } })
+    })
+    afterEach(() => {
+      vi.mocked(readOrderedBagId).mockResolvedValue(null)
+      vi.mocked(transferBag).mockResolvedValue(undefined)
+    })
+
+    it("opens the order, wherever the press had got to", async () => {
+      for (const write of [vi.mocked(transferBag), cart.update, cart.addShippingMethod]) {
+        write.mockRejectedValueOnce(ordered)
+        await expect(startPayment(null, press(CASH))).rejects.toThrow(
+          "NEXT_REDIRECT;/order/confirmed/order_1"
+        )
+      }
+      // The press itself again: its way to pay, its total and its token.
+      expect(client.fetch).toHaveBeenCalledTimes(3)
+      expect(client.fetch).toHaveBeenLastCalledWith(
+        `/store/carts/${CART_ID}/payment-attempts`,
+        expect.objectContaining({
+          body: { provider: "cod", total_paise: 134_900 },
+          headers: expect.objectContaining({ "x-turnstile-token": "a-token" }),
+        })
+      )
+    })
+
+    it("opens the order when the bag was one before the press read it", async () => {
+      const read = await vi.mocked(readCheckout)()
+      vi.mocked(readCheckout).mockResolvedValueOnce({ ...read!, bag: null })
+
+      await expect(startPayment(null, press(CASH))).rejects.toThrow(
+        "NEXT_REDIRECT;/order/confirmed/order_1"
+      )
+      expect(cart.update).not.toHaveBeenCalled()
+    })
+
+    it("waits while another press has the bag, for 15 seconds or eight tries at the most, and then goes on", async () => {
+      vi.mocked(readOrderedBagId).mockResolvedValue(null)
+      const busy = new FetchError("The request conflicted with another request.", "Conflict", 409)
+      cart.update.mockRejectedValueOnce(busy).mockRejectedValueOnce(busy)
+      await expect(startPayment(null, press(CASH))).rejects.toThrow(
+        "NEXT_REDIRECT;/order/confirmed/order_1"
+      )
+      expect(cart.update).toHaveBeenCalledTimes(3)
+
+      cart.update.mockClear().mockRejectedValue(busy)
+      await expect(startPayment(null, press(CASH))).rejects.toBe(busy)
+      expect(cart.update).toHaveBeenCalledTimes(8)
+
+      vi.useFakeTimers({ now: new Date("2026-10-03T08:52:30.000Z"), toFake: ["Date"] })
+      cart.update.mockClear().mockImplementation(async () => {
+        vi.setSystemTime(Date.now() + 6_000)
+        throw busy
+      })
+      await expect(startPayment(null, press(CASH))).rejects.toBe(busy)
+      expect(cart.update).toHaveBeenCalledTimes(3)
+      expect(client.fetch).toHaveBeenCalledTimes(1)
+    })
+
+    it("leaves a press that got no answer to the error page, and asks for no order of a bag that is still open", async () => {
+      const away = new FetchError("Service Unavailable", "Service Unavailable", 503)
+      vi.mocked(readOrderedBagId).mockResolvedValue(null)
+      cart.update.mockRejectedValueOnce(away)
+      await expect(startPayment(null, press(CASH))).rejects.toBe(away)
+
+      vi.mocked(readOrderedBagId).mockRejectedValue(new TypeError("fetch failed"))
+      cart.update.mockRejectedValueOnce(away)
+      await expect(startPayment(null, press(CASH))).rejects.toBe(away)
+      expect(client.fetch).not.toHaveBeenCalled()
+    })
   })
 })
