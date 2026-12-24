@@ -1368,10 +1368,22 @@ medusaIntegrationTestRunner({
 
       // The courier delivered the order: the operator's Mark as delivered, or
       // the tracking webhook from M8, emits `delivery.created` for the
-      // fulfilment. Fulfilments are created through the Shiprocket provider
-      // from M8, so the order is linked to a fulfilment id of its own here.
+      // fulfilment, which says when it was delivered. Nothing was booked for
+      // it here, so it has a booking of its own making.
       const delivered = async (orderId: string) => {
-        const fulfillmentId = `ful_${randomUUID().replaceAll("-", "")}`
+        const fulfillments = container.resolve(Modules.FULFILLMENT)
+        const { id: fulfillmentId } = await fulfillments.createFulfillment({
+          ...{ location_id: fixture.warehouse_id, provider_id: "shiprocket_shiprocket" },
+          ...{ delivery_address: {}, items: [], labels: [], order: {} },
+          additional_data: {
+            shipment: {
+              ...{ sr_order_ref: orderId, sr_order_id: "1", sr_shipment_id: "1", awb: orderId },
+              tracking_url: "https://shiprocket.co/tracking/1",
+              label_url: "https://shiprocket.co/label/1",
+            },
+          },
+        })
+        await fulfillments.updateFulfillment(fulfillmentId, { delivered_at: new Date() })
         await container.resolve(ContainerRegistrationKeys.LINK).create({
           [Modules.ORDER]: { order_id: orderId },
           [Modules.FULFILLMENT]: { fulfillment_id: fulfillmentId },
