@@ -1,0 +1,261 @@
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { beginReturnOrderWorkflow } from "@medusajs/medusa/core-flows"
+import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+
+import { runUndoCapture } from "../../src/lib/undo-capture"
+import { runSetupStore } from "../../src/scripts/setup-store"
+import { signInOperator } from "../helpers/admin"
+import { catalogFixture, type CatalogFixture, type CreatedPiece } from "../helpers/catalog"
+import { eventsHaveRun } from "../helpers/events"
+import { holdLock } from "../helpers/locks"
+import { operatorOf } from "../helpers/operator"
+import { orderPlacer } from "../helpers/orders"
+import { packingDesk, type PackingDesk } from "../helpers/parcels"
+import { standInRazorpay } from "../helpers/razorpay"
+import { standInShiprocket } from "../helpers/shiprocket"
+
+jest.setTimeout(300_000)
+
+// A parcel that the courier brought back to the warehouse, taken in again from Order operations (ADR
+// 0171), on the booted backend: Receive the parcel opens Medusa's own return, and Medusa's own Receive
+// items finishes it. Admin's Create return is grey for such a parcel, since none of it was delivered.
+
+const razorpay = standInRazorpay()
+standInShiprocket()
+
+medusaIntegrationTestRunner({
+  moduleName: "parcel-back",
+  testSuite: ({ api, getContainer }) => {
+    describe("a parcel that came back to the warehouse", () => {
+      let container: MedusaContainer
+      let fixture: CatalogFixture
+      let desk: PackingDesk
+      let operator: ReturnType<typeof operatorOf>
+      let headers: Record<string, string>
+
+      beforeAll(async () => {
+        container = getContainer()
+        const { publishableKey } = await runSetupStore(container, { appEnv: "test", check: false })
+        const storefront = { "x-publishable-api-key": String(publishableKey) }
+        headers = await signInOperator(container, api)
+        operator = operatorOf({ api, container, admin: headers })
+        const { data: regions } = await container
+          .resolve(ContainerRegistrationKeys.QUERY)
+          .graph({ entity: "region", fields: ["id"] })
+        const regionId = regions[0]!.id
+        const place = orderPlacer({ api, headers: storefront, regionId, razorpay })
+        fixture = await catalogFixture(container)
+        desk = packingDesk({ api, container, admin: headers, storefront, fixture, place })
+      })
+      beforeEach(() => razorpay.reset())
+      afterEach(() => eventsHaveRun())
+
+      type Way = "cod" | "online"
+      /** An order whose parcel left and came back. Its piece, for the count in stock. */
+      const cameBack = async (way: Way, quantity = 1) => {
+        const piece = await desk.piece()
+        const lines = [{ piece, quantity }]
+        const id =
+          way === "cod" ? await desk.placedCod({ lines }) : await desk.placedPrepaid({ lines })
+        const { awb, fulfilment } = await desk.shipped(id)
+        await desk.scanned(awb, "PICKED UP")
+        await desk.scanned(awb, "RTO DELIVERED")
+        return { id, piece, awb, fulfilment }
+      }
+
+      /** What Order operations says is to be received. */
+      const toReceive = async (orderId: string) =>
+        (await api.get(`/admin/orders/${orderId}/shipments`, { headers })).data.came_back
+      const pressReceive = async (orderId: string) => {
+        const { status, data } = await operator.press(`/admin/orders/${orderId}/parcel-return`)
+        return { status, id: data.return_id as string, said: data.message as string | undefined }
+      }
+      const returnsOf = async (orderId: string) => {
+        const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+          entity: "return",
+          fields: ["id", "status", "items.quantity", "items.reason.value"],
+          filters: { order_id: orderId },
+        })
+        return data as any[]
+      }
+      /** Medusa's Receive items as its page sends it: so many whole, and so many damaged. */
+      const received = async (returnId: string, whole: number, damaged = 0) => {
+        const path = `/admin/returns/${returnId}`
+        const [{ id }] = (await operator.pressed(`${path}/receive`)).order.items
+        if (whole > 0) {
+          await operator.pressed(`${path}/receive-items`, { items: [{ id, quantity: whole }] })
+        }
+        if (damaged > 0) {
+          await operator.pressed(`${path}/dismiss-items`, { items: [{ id, quantity: damaged }] })
+        }
+        await operator.pressed(`${path}/receive/confirm`)
+      }
+      const stockOf = async (piece: CreatedPiece) => {
+        const [level] = await container
+          .resolve(Modules.INVENTORY)
+          .listInventoryLevels({ inventory_item_id: piece.inventory_item_id })
+        return Number(level!.stocked_quantity)
+      }
+
+      it("is received by one press and Medusa's own form: a cash order's pieces are in stock again, nobody owes anything, and one credit note says why", async () => {
+        const { id, piece } = await cameBack("cod", 3)
+        expect(await stockOf(piece)).toBe(7)
+        expect(await toReceive(id)).toEqual({ pieces: 3 })
+
+        const pressed = await pressReceive(id)
+        expect(pressed.status).toBe(200)
+        expect(await returnsOf(id)).toEqual([
+          {
+            ...{ id: pressed.id, status: "requested" },
+            items: [expect.objectContaining({ quantity: 3, reason: { value: "rto" } })],
+          },
+        ])
+        // It waits for its pieces, and a second tab goes on with the same return.
+        expect(await toReceive(id)).toEqual({ pieces: 3 })
+        expect(await pressReceive(id)).toMatchObject({ status: 200, id: pressed.id })
+
+        await received(pressed.id, 2, 1)
+        expect(await stockOf(piece)).toBe(9)
+        expect(await desk.documentsOf(id)).toEqual([
+          "invoice issued 4497 cod",
+          "credit_note issued 4497 rto",
+        ])
+        expect(await operator.moneyOf(id)).toMatchObject({ recorded: [], outstanding: 0 })
+        expect(await toReceive(id)).toBeUndefined()
+        expect(await pressReceive(id)).toMatchObject({
+          status: 400,
+          said: expect.stringMatching(
+            /^Nothing was opened\. Order #\d+ has no parcel that came back/
+          ),
+        })
+        expect(await returnsOf(id)).toHaveLength(1)
+      })
+
+      it("of an order paid online is received the same way, and the shopper then gets the whole payment back once, with one credit note", async () => {
+        const { id, piece } = await cameBack("online")
+        const pressed = await pressReceive(id)
+        await received(pressed.id, 1)
+        expect(await stockOf(piece)).toBe(10)
+
+        expect((await operator.refund(id, 1598)).status).toBe(200)
+        expect(await desk.documentsOf(id)).toEqual([
+          "invoice issued 1598 razorpay",
+          "credit_note issued 1598 rto",
+        ])
+        expect((await operator.moneyOf(id)).recorded).toEqual(["capture 1598", "refund -1598"])
+      })
+
+      it("is received though its shopper has had the whole payment back already, with no second credit note and nothing more to refund", async () => {
+        const { id, piece } = await cameBack("online")
+        expect((await operator.refund(id, 1598)).status).toBe(200)
+        expect(await toReceive(id)).toEqual({ pieces: 1 })
+        const pressed = await pressReceive(id)
+        await received(pressed.id, 1)
+        expect(await stockOf(piece)).toBe(10)
+        expect(await toReceive(id)).toBeUndefined()
+
+        expect((await operator.refund(id, 1499)).status).toBe(400)
+        expect(await desk.documentsOf(id)).toEqual([
+          "invoice issued 1598 razorpay",
+          expect.stringMatching(/^credit_note issued 1598 /),
+        ])
+        expect((await operator.moneyOf(id)).recorded).toEqual(["capture 1598", "refund -1598"])
+      })
+
+      it("has one return, though two tabs press at once", async () => {
+        const { id } = await cameBack("cod")
+        const presses = await Promise.all([pressReceive(id), pressReceive(id)])
+        expect(presses.map(({ status }) => status)).toEqual([200, 200])
+        const returns = await returnsOf(id)
+        expect(returns).toHaveLength(1)
+        expect(presses.map((press) => press.id)).toEqual([returns[0].id, returns[0].id])
+      })
+
+      it("is received in two goes when some of its pieces are found later", async () => {
+        const { id, piece } = await cameBack("cod", 2)
+        const pressed = await pressReceive(id)
+        await received(pressed.id, 1)
+        expect(await toReceive(id)).toEqual({ pieces: 1 })
+        expect(await pressReceive(id)).toMatchObject({ status: 200, id: pressed.id })
+        await received(pressed.id, 1)
+        expect(await stockOf(piece)).toBe(10)
+        expect(await toReceive(id)).toBeUndefined()
+        expect(await desk.documentsOf(id)).toEqual([
+          "invoice issued 2998 cod",
+          "credit_note issued 1499 rto",
+          "credit_note issued 1499 rto",
+        ])
+      })
+
+      it("waits while the order has an edit open or a refund under way, and says so", async () => {
+        const { id } = await cameBack("online")
+        await operator.pressed("/admin/order-edits", { order_id: id })
+        expect(await pressReceive(id)).toMatchObject({
+          status: 400,
+          said: expect.stringMatching(
+            /^Order #\d+ has an edit that isn't finished, so its parcel can't be received\. Confirm it or cancel it first, and press Receive the parcel again\.$/
+          ),
+        })
+        await api.delete(`/admin/order-edits/${id}`, { headers })
+
+        const release = await holdLock(container, `order-refunds:${id}`)
+        const press = pressReceive(id).finally(release)
+        expect(await press).toMatchObject({
+          status: 400,
+          said: expect.stringContaining("The store is working on this order's parcel right now."),
+        })
+        expect(await returnsOf(id)).toEqual([])
+        expect((await pressReceive(id)).status).toBe(200)
+      })
+
+      it("is received by the next press when a backend died as it opened the return", async () => {
+        const { id } = await cameBack("cod")
+        // What it leaves: a return that was begun, and is a change of the order that stays open.
+        await beginReturnOrderWorkflow(container).run({
+          input: { order_id: id, metadata: { parcel_came_back: true } },
+        })
+        const pressed = await pressReceive(id)
+        expect(pressed.status).toBe(200)
+        expect(await returnsOf(id)).toEqual([
+          expect.objectContaining({ id: pressed.id, status: "requested" }),
+        ])
+        await received(pressed.id, 1)
+        expect(await desk.documentsOf(id)).toContain("credit_note issued 1598 rto")
+      })
+
+      it("leaves out the pieces that a return has already", async () => {
+        const { id } = await cameBack("cod", 3)
+        await operator.returned(id, { goes: [1], locationId: fixture.warehouse_id })
+        expect(await toReceive(id)).toEqual({ pieces: 2 })
+        const pressed = await pressReceive(id)
+        await received(pressed.id, 2)
+        expect(await toReceive(id)).toBeUndefined()
+      })
+
+      it("that the courier had said was delivered has its cash taken back first, and is then received like any other", async () => {
+        const orderId = await desk.placedCod()
+        const { awb } = await desk.shipped(orderId)
+        for (const status of ["PICKED UP", "DELIVERED", "RTO DELIVERED"]) {
+          await desk.scanned(awb, status)
+        }
+        expect(await toReceive(orderId)).toEqual({ pieces: 1 })
+        expect(await pressReceive(orderId)).toMatchObject({
+          status: 400,
+          said: expect.stringMatching(
+            /^Order #\d+ records its cash as paid, and the courier brought its parcel back\. Have the store take that cash back first/
+          ),
+        })
+
+        await runUndoCapture(container, orderId)
+        const pressed = await pressReceive(orderId)
+        await received(pressed.id, 1)
+        expect(await desk.documentsOf(orderId)).toEqual([
+          "invoice issued 1598 cod",
+          "credit_note issued 1598 rto",
+        ])
+        expect((await operator.moneyOf(orderId)).recorded).toEqual([])
+      })
+    })
+  },
+})

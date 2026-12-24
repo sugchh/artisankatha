@@ -32,6 +32,7 @@ import { lastStatusOf } from "../modules/logistics/tracking"
 import { razorpayAccount } from "../modules/razorpay/account"
 import { readRecordedPayment } from "../modules/razorpay/payments"
 import { iso, isoOrNull } from "./dates"
+import { piecesToReceive } from "./parcel-back"
 import {
   PAYMENT_METHOD_FIELDS,
   payingPayments,
@@ -121,6 +122,7 @@ export async function readOrderOperations(
   )
   const { current, shipment, fulfilment } = currentParcel(shipments, fulfilments)
   const label = fulfilment?.labels?.[0]
+  const pieces = await piecesToReceive(scope, orderId, shipments)
 
   return {
     display_id: Number(order.display_id),
@@ -176,6 +178,7 @@ export async function readOrderOperations(
         : current.row
           ? "resume"
           : "create",
+    ...(pieces > 0 && { came_back: { pieces } }),
     parcel: parcelPreset(
       (order.items ?? []).flatMap((item) =>
         item ? [{ quantity: Number(item.quantity), variant: item.variant ?? null }] : []

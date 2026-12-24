@@ -45,6 +45,14 @@ type OrderAsLoaded = AsLoaded<Pick<HttpTypes.AdminOrder, "status">> &
   Readonly<{
     /** The page loads it, though HttpTypes' AdminOrder leaves it out. */
     canceled_at?: Instant
+    items?: readonly Readonly<{
+      detail?: Partial<
+        Record<
+          "return_requested_quantity" | "return_received_quantity" | "return_dismissed_quantity",
+          unknown
+        >
+      > | null
+    }>[]
     fulfillments?: readonly (Pick<HttpTypes.AdminOrderFulfillment, "id"> &
       AsLoaded<
         Pick<HttpTypes.AdminOrderFulfillment, "shipped_at" | "delivered_at" | "canceled_at">
@@ -59,8 +67,8 @@ const instantOf = (at: Instant) => (at ? new Date(at).toISOString() : null)
 /**
  * What the widget reads its order again on: the parts of the order that Medusa's order page loads
  * and its own actions change, so a native Cancel on a fulfilment, Mark as delivered, Cancel order,
- * a new fulfilment or a refund reads the widget again when the page reads the order again. The
- * page never loads the order's updated_at.
+ * a new fulfilment, a refund or a received return reads the widget again when the page reads the order
+ * again. The page never loads the order's updated_at.
  */
 export function orderStateOf(order: OrderAsLoaded) {
   return {
@@ -72,6 +80,13 @@ export function orderStateOf(order: OrderAsLoaded) {
       instantOf(fulfilment.delivered_at),
       instantOf(fulfilment.canceled_at),
     ]),
+    returned: (order.items ?? []).map(({ detail }) =>
+      [
+        detail?.return_requested_quantity,
+        detail?.return_received_quantity,
+        detail?.return_dismissed_quantity,
+      ].map((pieces) => Number(pieces ?? 0))
+    ),
     refunds: (order.payment_collections ?? []).flatMap((collection) =>
       (collection.payments ?? []).flatMap((payment) =>
         (payment.refunds ?? []).map((refund) => refund.id)
@@ -94,6 +109,28 @@ export function cancelledLineOf(dto: OrderOperationsDTO): string | null {
   return dto.cancelled_at
     ? `This order was cancelled on ${formatDay(istDate(new Date(dto.cancelled_at)))}, so there's nothing to ship.`
     : null
+}
+
+/**
+ * What to do about a parcel that the courier brought back, until its pieces are received, or null (ADR
+ * 0171). An order paid online has its money to give back then, or what of it hasn't gone back yet. A
+ * cash order's nobody paid.
+ */
+export function cameBackLineOf({ came_back, payment }: OrderOperationsDTO): string | null {
+  if (!came_back) return null
+  const pieces = came_back.pieces === 1 ? "piece" : `${came_back.pieces} pieces`
+  const refund = payment.refunds.length > 0 ? "what the shopper hasn't had back" : "the shopper"
+  const then = payment.method === "razorpay" ? `, then refund ${refund}` : ""
+  return `The courier brought this parcel back to the warehouse. Receive its ${pieces}${then}.`
+}
+
+/**
+ * Admin's own page that receives a return, from the address of the order's page, which a drawer can have
+ * added to.
+ */
+export function receiveReturnPath(page: string, orderId: string, returnId: string): string {
+  const [orders] = page.split(`/${orderId}`)
+  return `${orders}/${orderId}/returns/${returnId}/receive`
 }
 
 /**

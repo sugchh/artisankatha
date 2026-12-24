@@ -8,7 +8,8 @@ import { PaiseAmount } from "./paise"
 // The Order operations widget's routes (ADR 0141). POST /admin/orders/:id/shipments starts or
 // resumes the order's shipment with the packed parcel, the e-way bill number once one is needed and,
 // for cash on delivery, the operator's "Confirmed by phone". It and GET /admin/orders/:id/shipments
-// answer what the widget shows. GET /admin/orders/:id/documents/:kind serves a tax document's PDF:
+// answer what the widget shows. POST /admin/orders/:id/parcel-return opens the return of a parcel that
+// came back (ADR 0171). GET /admin/orders/:id/documents/:kind serves a tax document's PDF:
 // the invoice, or a credit note named by its number (ADR 0144). The backend parses the body, the
 // kind and the query with these schemas and types its answer with the DTO.
 
@@ -143,6 +144,11 @@ export const OrderOperationsResponse = z.object({
   fulfilment: Fulfilment.nullable(),
   /** What Create shipment does now: start, resume, or nothing for a cancelled or shipped order. */
   action: z.enum(["create", "resume"]).nullable(),
+  /**
+   * The pieces of a parcel that the courier brought back to the warehouse, until they are received (ADR
+   * 0171). Left out for every other order.
+   */
+  came_back: z.object({ pieces: z.int().positive() }).optional(),
   parcel: ParcelPreset,
   /**
    * The consignment is worth ₹50,000 or more, by the invoice's total once it is issued, so the
@@ -152,3 +158,8 @@ export const OrderOperationsResponse = z.object({
 })
 
 export type OrderOperationsDTO = z.infer<typeof OrderOperationsResponse>
+
+/** What Receive the parcel answers: Medusa's return of the pieces, which its Receive items goes on with. */
+export const ParcelReturnResponse = z.object({ return_id: z.string() })
+
+export type ParcelReturnDTO = z.infer<typeof ParcelReturnResponse>
