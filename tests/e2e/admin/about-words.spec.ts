@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test"
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test"
 
 import { adminApi, signInToAdmin } from "../admin-api"
 import { waitForStreamedSections } from "../browse/checks"
@@ -177,6 +177,47 @@ test("the keyboard alone reaches every place by its name, changes it and saves, 
   } finally {
     await saveAbout(await adminApi(request))
   }
+})
+
+test("words that are Admin's own shortcuts go in as they are typed, and take the operator nowhere", async ({
+  page,
+  request,
+}) => {
+  await openEditor(page, request)
+  /** Types over a field as a hand does: letter by letter, then a rest, when a shortcut would run. */
+  const typeByHand = async (field: Locator, words: string) => {
+    await field.click()
+    await page.keyboard.press("ControlOrMeta+A")
+    await page.waitForTimeout(600)
+    await page.keyboard.type(words, { delay: 120 })
+    await page.waitForTimeout(600)
+    await expect(page.getByRole("alertdialog")).toHaveCount(0)
+    await expect(page).toHaveURL(/\/app\/settings\/about$/)
+    expect((await page.request.get("/admin/users/me")).status()).toBe(200)
+  }
+  // Admin goes to Orders for the first, to Inventory for the second, and signs out for the third.
+  for (const words of ["go", "gi", "bye"]) {
+    await typeByHand(wordsAt(page, "Closing line"), words)
+    await expect(wordsAt(page, "Closing line")).toHaveText(words)
+  }
+  await typeByHand(wordsAt(page, PARAGRAPHS), "bye")
+  await expect(wordsAt(page, PARAGRAPHS)).toHaveText("bye")
+
+  // Nor do the two fields that a photograph opens.
+  await page.getByRole("tabpanel").getByRole("button", { name: "Photograph 1, " }).click()
+  const altText = page.getByRole("textbox", { name: "Alt text" })
+  await typeByHand(altText, "bye")
+  await expect(altText).toHaveValue("bye")
+  await page.getByRole("button", { name: "Replace" }).click()
+  const search = page.getByRole("textbox", { name: "Search pieces" })
+  await typeByHand(search, "bye")
+  await expect(search).toHaveValue("bye")
+  await page.keyboard.press("Escape")
+
+  // A shortcut with Ctrl or Cmd held still runs from a place: this one opens Admin's search.
+  await wordsAt(page, "Closing line").click()
+  await page.keyboard.press("ControlOrMeta+k")
+  await expect(page.getByRole("dialog")).toBeVisible()
 })
 
 test("a place takes no letter past its limit, and the caret stays where it is", async ({

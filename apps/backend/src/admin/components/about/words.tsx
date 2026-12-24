@@ -55,6 +55,9 @@ export function Words({
       data-empty={words === "" || undefined}
       contentEditable={paragraphs ? true : "plaintext-only"}
       spellCheck={false}
+      // Admin's own shortcuts are letters, such as G then O for Orders, and the dashboard doesn't know
+      // a plaintext-only box for a field. So it hears a key from here only with Ctrl or Cmd held.
+      onKeyDown={(event) => event.ctrlKey || event.metaKey || event.stopPropagation()}
       onInput={(event) => onChange(typedIn(event.currentTarget, rules))}
       onCompositionEnd={(event) => cutToLimit(event.currentTarget, rules)}
       onClick={({ detail }) => paragraphs && detail === 3 && chooseOne()}
