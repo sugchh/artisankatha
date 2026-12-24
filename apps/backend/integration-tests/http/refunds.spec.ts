@@ -969,8 +969,8 @@ medusaIntegrationTestRunner({
           later(30 * MINUTE)
           expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "failed" }])
           expect(await sentry.reported(order.id, "order_id")).toEqual([lowBalance, lowBalance])
-          const [, second, third] = receipts()
-          expect([second, third]).toEqual([`cancel_${order.payment}`, `cancel_${order.payment}`])
+          const [first] = receipts()
+          expect(receipts()).toEqual([first, first, first])
 
           razorpay.refundMode(order.razorpay_order, "processed")
           later(HOUR)

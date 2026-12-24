@@ -508,6 +508,16 @@ medusaIntegrationTestRunner({
           ])
         })
 
+        it("comes to nothing when it is cancelled after an edit took a piece off, so Admin offers no more than went back", async () => {
+          const { order_id, razorpay_order_id } = await placedPrepaid(2)
+          await operator.edited(order_id, { quantity: 1 })
+          expect((await cancel(order_id)).status).toBe(200)
+          expect(givenBack(razorpay_order_id)).toEqual([2998])
+          expect(await operator.moneyOf(order_id)).toMatchObject({
+            ...{ outstanding: 0, recorded: ["capture 2998", "refund -2998"] },
+          })
+        })
+
         it("gives back the price of a piece once, though a part of it went before the parcel, and credits what the invoice charged", async () => {
           const { order_id, razorpay_order_id } = await placedPrepaid()
           expect((await operator.refund(order_id, 200)).status).toBe(200)

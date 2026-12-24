@@ -495,22 +495,6 @@ export function leftInRupees(payment: RefundPayment): number {
   return total(present(payment.captures)) - total(present(payment.refunds).filter(succeeded))
 }
 
-/**
- * The one receipt under which a cancelled order's payment gives back what it has left, however often
- * it is tried. A receipt with another amount, or one that went, is used up: the next has a number.
- */
-export function cancellationReceipt(
-  paymentId: string,
-  rows: readonly RefundRow[],
-  rupees: number
-): string {
-  for (let n = 1; ; n += 1) {
-    const receipt = `cancel${n > 1 ? n : ""}_${paymentId}`
-    const used = rows.find((row) => receiptOf(row) === receipt)
-    if (!used || (!succeeded(used) && Number(used.amount) === rupees)) return receipt
-  }
-}
-
 export const isCancelled = ({ status }: Pick<RefundOrder, "status">) =>
   status === OrderStatus.CANCELED
 export { leftOf }

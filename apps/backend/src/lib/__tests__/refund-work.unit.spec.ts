@@ -1,7 +1,6 @@
 import type { RazorpayRefund } from "../../modules/razorpay/client"
 import type { RecordedRefund } from "../../modules/razorpay/payments"
 import {
-  cancellationReceipt,
   largerByHand,
   madeByHandSince,
   neverSeen,
@@ -454,28 +453,6 @@ describe("refundsToFinish", () => {
     const looked = new Map([["order_1", new Date(DAY.getTime() + HOUR)]])
     const now = new Date(DAY.getTime() + 3 * HOUR)
     expect(refundsToFinish([owed, other], looked, now)).toEqual(["order_2", "order_1"])
-  })
-})
-
-describe("cancellationReceipt", () => {
-  it("keeps one receipt for a payment however often it is tried, in the 40 characters that Razorpay takes", () => {
-    const id = `pay_${"0".repeat(26)}`
-    const receipt = `cancel_${id}`
-    expect(cancellationReceipt(id, [], 1598)).toBe(receipt)
-    const refused = row("ref_A", 1598, {
-      idempotency_key: receipt,
-      status: "failed",
-      deleted_at: DAY,
-    })
-    expect(cancellationReceipt(id, [refused], 1598)).toBe(receipt)
-    expect(`${cancellationReceipt(id, [refused], 1098)}_2`).toHaveLength(40)
-  })
-
-  it("takes the next once one went or was for another amount", () => {
-    const went = row("ref_A", 500, { idempotency_key: "cancel_pay_01A" })
-    const other = row("ref_B", 700, { idempotency_key: "cancel2_pay_01A", status: "failed" })
-    expect(cancellationReceipt("pay_01A", [went], 500)).toBe("cancel2_pay_01A")
-    expect(cancellationReceipt("pay_01A", [went, other], 1098)).toBe("cancel3_pay_01A")
   })
 })
 

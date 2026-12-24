@@ -52,7 +52,6 @@ import { PAID_FOR_ORDER_FIELDS, payingPayments } from "./order-view"
 import { redisClient } from "./redis"
 import {
   ANSWER_WITHIN_MS,
-  cancellationReceipt,
   isCancelled,
   isMarkedAsPaid,
   largerByHand,
@@ -837,7 +836,9 @@ async function takeOver(
     idempotency_key,
     note: "Made at Razorpay, and written down here afterwards",
   })
-  await recordByReceipt(container, order, payment, idempotency_key)
+  const rows = await rowsOf(container, payment.id)
+  const row = rows.find((one) => receiptOf(one) === idempotency_key)
+  if (row) await record(container, order, payment, row)
   return idempotency_key
 }
 
@@ -865,16 +866,6 @@ async function record(
       currency_code: order.currency_code,
     },
   })
-}
-
-async function recordByReceipt(
-  container: MedusaContainer,
-  order: Order,
-  payment: RefundPayment,
-  receipt: string
-): Promise<void> {
-  const row = (await rowsOf(container, payment.id)).find((one) => receiptOf(one) === receipt)
-  if (row) await record(container, order, payment, row)
 }
 
 /** Puts a refund that nobody answered for back to `pending`: Medusa has written it down as failed. */
@@ -957,25 +948,18 @@ async function sendAgain(
 }
 
 /**
- * Gives back everything that a payment of a cancelled order has left, under the cancellation's own
- * receipt. Medusa's workflow would refuse the order once the money had gone.
+ * Gives back everything that a payment of a cancelled order has left: under the receipt that Cancel order
+ * asked for it with, when that one didn't go. Medusa's workflow would refuse the order once the money had
+ * gone.
  */
-async function giveBack(
+function giveBack(
   container: MedusaContainer,
   order: Order,
   payment: RefundPayment,
   { note, refund_reason_id, created_by }: RefundPress = {}
 ): Promise<void> {
   const amount = leftInRupees(payment)
-  const asked = { payment_id: payment.id, amount, note, refund_reason_id, created_by }
-  if (payment.provider_id !== RAZORPAY) {
-    // The cash provider reads the UTR from the row, by the row's own id, so it gets no key.
-    await refundNow(container, order, payment, { amount, note, refund_reason_id, created_by })
-    return
-  }
-  const receipt = cancellationReceipt(payment.id, await rowsOf(container, payment.id), amount)
-  await paymentModule(container).refundPayment({ ...asked, idempotency_key: receipt })
-  await recordByReceipt(container, order, payment, receipt)
+  return refundNow(container, order, payment, { amount, note, refund_reason_id, created_by })
 }
 
 /** The changes of an order that Medusa has open: it takes no other until they are confirmed. */
@@ -1026,8 +1010,13 @@ async function mendBooks(container: MedusaContainer, order: Order): Promise<bool
   }
   const missing = refundsNotRecorded(order)
   for (const { payment, refund } of missing) await record(container, order, payment, refund)
-  const freed = isCancelled(order) && (await freePieces(container, order.id))
-  return stopped.length + twice.length + missing.length > 0 || freed
+  const found = stopped.length + twice.length + missing.length > 0
+  if (!isCancelled(order)) return found
+  const [freed, closed] = [
+    await freePieces(container, order.id),
+    await closeBooks(container, order.id),
+  ]
+  return found || freed || closed
 }
 
 /** Frees the pieces of a cancelled order, if any are reserved. Answers whether any were. */
@@ -1190,9 +1179,7 @@ async function endCancellation(container: MedusaContainer, id: string): Promise<
   if (open.length > 0) {
     await paymentModule(container).updatePaymentCollections({ id: open }, { status })
   }
-  const closed = (await readOrder(container, id)) ?? order
-  await closeBooks(container, closed)
-  await tellOfMarkedAsPaid(container, closed)
+  await tellOfMarkedAsPaid(container, (await readOrder(container, id)) ?? order)
 }
 
 /** How long it is known that the operator was told what of a cancelled order is theirs to send. */
@@ -1238,13 +1225,21 @@ export async function finishCancellation(
 export const isRazorpayAway = (error: unknown): boolean =>
   [REFUND_NOT_ASKED, REFUND_UNANSWERED].includes(String(codeOf(error)))
 
-/** A cancelled order asks for nothing in place of what it gave back. */
-async function closeBooks(container: MedusaContainer, order: Order): Promise<void> {
-  const given = (order.transactions ?? []).reduce(
+/**
+ * A cancelled order asks for nothing in place of what it gave back, and offers nothing more. Answers
+ * whether it did.
+ */
+async function closeBooks(container: MedusaContainer, orderId: string): Promise<boolean> {
+  const order = await readOrder(container, orderId)
+  const given = (order?.transactions ?? []).reduce(
     (sum, one) => sum + (one?.reference === "refund" ? Math.abs(Number(one.amount)) : 0),
     0
   )
-  if (given > 0) await credit(container, order.id, given)
+  if (given === 0) return false
+  assertHeld()
+  const input = { order_id: orderId, amount: given, closes: true }
+  const { result } = await creditRefundWorkflow(container).run({ input })
+  return result !== null
 }
 
 /**
