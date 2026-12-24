@@ -7,7 +7,7 @@ import type {
 import { MedusaError } from "@medusajs/framework/utils"
 
 // Routes of Medusa's own Admin API that the store has shut, since each goes round a rule of its orders'
-// money (ADRs 0170 and 0173). Some have a button in Admin, so what a refusal says is what the
+// money (ADRs 0170, 0173 and 0174). Some have a button in Admin, so what a refusal says is what the
 // operator reads there. What Medusa's own workflows do from inside, such as the credit line of a refund,
 // passes none of these.
 
@@ -53,4 +53,21 @@ export const shutRoutes: MiddlewareRoute[] = [
     method: ["POST"],
     middlewares: [refuseCarriedPromotions],
   },
+  // An order made of a draft has no payment, and no shopper placed it.
+  shut(
+    "/admin/draft-orders",
+    "Nothing was saved. The store makes no draft orders, since one could become an order that nobody " +
+      "has paid for. Have the shopper order in the shop, online or in cash."
+  ),
+  shut(
+    "/admin/draft-orders/:id/convert-to-order",
+    "Nothing was saved. The store makes no order of a draft, since nobody has paid for it. Delete the " +
+      "draft, and have the shopper order in the shop, online or in cash."
+  ),
+  // Every write under it: any workflow run by its name, and a step of one ended.
+  shut(
+    "/admin/workflows-executions/*",
+    "Nothing was run. The store runs its workflows by itself, and one that is run or finished by hand " +
+      "goes round the store's checks. Use Admin's own button for what you want to do."
+  ),
 ]

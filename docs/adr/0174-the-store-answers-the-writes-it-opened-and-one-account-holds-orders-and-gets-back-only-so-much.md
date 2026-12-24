@@ -16,6 +16,13 @@ The owner asked for all of it to be closed, and chose the three limits and their
 - **The payment sessions under a payment collection keep to the customer of its cart** (`refuseOthersCollections`), as the cart itself does since ADR 0098, which had left them as Medusa has them. A stranger gets 404. A collection with no cart, such as the rest of an edited order, answers nobody in the shop: the operator takes that.
 - Reads stay as they were, each under its own rule.
 
+## Two writes of Admin's own
+
+An operator's session could go round the store's rules by two of Medusa's routes. Each refuses in words (`lib/shut-routes.ts`).
+
+- **No workflow is run by hand, and no step of one ended** (`/admin/workflows-executions`). Any could be, by its name, such as the one that gives store credit, which ADR 0170 refuses. Reading what ran stays.
+- **No draft order is made, and none becomes an order.** One that did had no payment and could have no address, so it never shipped, and its pieces stayed reserved. Medusa's page for drafts stays in Admin, and shows the words. A draft from before can be deleted.
+
 ## The three limits
 
 The numbers stand once, as `pay_limits` in the business record, beside cash on delivery's limit. A change of one changes the rule, the pages and the sentences.

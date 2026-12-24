@@ -1,7 +1,11 @@
 import { CatalogProductResponse, CatalogResult, type CatalogResultDTO } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
-import { createProductTypesWorkflow, updateProductsWorkflow } from "@medusajs/medusa/core-flows"
+import {
+  convertDraftOrderWorkflow,
+  createProductTypesWorkflow,
+  updateProductsWorkflow,
+} from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { forgetShownPieces } from "../../src/modules/catalog/load"
@@ -9,7 +13,7 @@ import { soldLately } from "../../src/modules/catalog/sales"
 import { setupStore } from "../../src/scripts/setup-store"
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
-import { orderPlacer, shipOrder, type OrderPlacer } from "../helpers/orders"
+import { draftOrder, orderPlacer, shipOrder, type OrderPlacer } from "../helpers/orders"
 import { standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder } from "../helpers/shopper"
 
@@ -192,14 +196,14 @@ medusaIntegrationTestRunner({
       })
 
       it("leaves out a draft order until it becomes an order", async () => {
-        const { draft_order: draft } = await operator("/draft-orders", {
+        const id = await draftOrder(container, {
           region_id: regionId,
           email: "asha@example.com",
           items: [{ variant_id: basket.variant_id, quantity: 2 }],
         })
         expect(await soldLately(query())).toEqual({ craft: {}, type: {} })
 
-        await operator(`/draft-orders/${draft.id}/convert-to-order`)
+        await convertDraftOrderWorkflow(container).run({ input: { id } })
         expect(await soldLately(query())).toEqual({ craft: { sabai: 2 }, type: { basket: 2 } })
       })
 

@@ -7,9 +7,10 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { setupStore } from "../../src/scripts/setup-store"
+import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
 import { eventsHaveRun } from "../helpers/events"
-import { orderPlacer, type OrderPlacer } from "../helpers/orders"
+import { draftOrder, orderPlacer, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
 import { standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder } from "../helpers/shopper"
@@ -181,6 +182,64 @@ medusaIntegrationTestRunner({
 
         const { confirmed } = await pay()
         expect(confirmed).toMatchObject({ attempt_id: started.attempt_id, status: "converted" })
+      })
+    })
+
+    describe("the writes of Medusa's Admin API that would go round the store's rules", () => {
+      let container: MedusaContainer
+      let headers: Record<string, string>
+
+      beforeAll(async () => {
+        container = getContainer()
+        await setupStore(container)
+        headers = await signInOperator(container, api)
+      })
+
+      const pressed = async (path: string, body: object = {}) => {
+        const { status, data } = await api.post(path, body, {
+          ...{ headers, validateStatus: () => true },
+        })
+        return { status, said: data.message }
+      }
+
+      it("run no workflow by hand, and end no step of one, while its runs can still be read", async () => {
+        const refused = {
+          status: 400,
+          said:
+            "Nothing was run. The store runs its workflows by itself, and one that is run or " +
+            "finished by hand goes round the store's checks. Use Admin's own button for what you want to do.",
+        }
+        const workflow = "/admin/workflows-executions/create-order-credit-lines"
+        const step = { transaction_id: "none", step_id: "none", response: {} }
+
+        expect(await pressed(`${workflow}/run`, { input: {} })).toEqual(refused)
+        expect(await pressed(`${workflow}/steps/success`, step)).toEqual(refused)
+        expect(await pressed(`${workflow}/steps/failure`, step)).toEqual(refused)
+        expect((await api.get("/admin/workflows-executions", { headers })).status).toBe(200)
+      })
+
+      it("make no draft order, and no order of one from before, which can be deleted", async () => {
+        const { data } = await container
+          .resolve(ContainerRegistrationKeys.QUERY)
+          .graph({ entity: "region", fields: ["id"] })
+        const draft = { region_id: data[0]!.id, email: "asha@example.com" }
+
+        expect(await pressed("/admin/draft-orders", draft)).toEqual({
+          status: 400,
+          said:
+            "Nothing was saved. The store makes no draft orders, since one could become an order " +
+            "that nobody has paid for. Have the shopper order in the shop, online or in cash.",
+        })
+
+        const path = `/admin/draft-orders/${await draftOrder(container, draft)}`
+        expect(await pressed(`${path}/convert-to-order`)).toEqual({
+          status: 400,
+          said:
+            "Nothing was saved. The store makes no order of a draft, since nobody has paid for it. " +
+            "Delete the draft, and have the shopper order in the shop, online or in cash.",
+        })
+        expect((await api.get(path, { headers })).data.draft_order.status).toBe("draft")
+        expect((await api.delete(path, { headers })).status).toBe(200)
       })
     })
   },

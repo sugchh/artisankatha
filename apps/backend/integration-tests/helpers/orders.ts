@@ -10,6 +10,7 @@ import {
 } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { createOrderWorkflow, type CreateOrderWorkflowInput } from "@medusajs/medusa/core-flows"
 
 import { checkoutAddress } from "./address"
 import { PIECE_PARCEL, type CreatedPiece } from "./catalog"
@@ -242,6 +243,25 @@ export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDep
       return again.order.id
     },
   }
+}
+
+/**
+ * A draft order as Medusa's own route made one, before the store refused that (ADR 0174): its id.
+ */
+export async function draftOrder(
+  container: MedusaContainer,
+  draft: Readonly<{
+    region_id: string
+    email: string
+    items?: readonly Readonly<{ variant_id: string; quantity: number }>[]
+  }>
+): Promise<string> {
+  // As Medusa's route sends it. The workflow's type asks for a title and a price, and has no draft.
+  const input = { ...draft, currency_code: "inr", status: "draft", is_draft_order: true }
+  const { result } = await createOrderWorkflow(container).run({
+    input: input as unknown as CreateOrderWorkflowInput,
+  })
+  return result.id
 }
 
 /**
