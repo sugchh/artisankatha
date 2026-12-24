@@ -25,7 +25,8 @@ import {
   openOverPinnedRow,
   waitForStreamedSections,
 } from "./browse/checks"
-import { installCheckoutFakes } from "./checkout/fakes"
+import { installCheckoutFakes, installTurnstileFake } from "./checkout/fakes"
+import { fillAddress } from "./checkout/journey"
 import { BACKEND as BACKEND_URL } from "./stack/addresses"
 
 // Brought whole from the old repo in lesson 74 (ADR 0011), with checkout/fakes.ts, which one of its
@@ -929,6 +930,113 @@ test("a piece that sells while it is in a bag says so, stays in the list, and st
     await expect(page.getByRole("heading", { level: 1, name: "Your bag is empty" })).toBeVisible()
   } finally {
     await stock.set(1)
+  }
+})
+
+// The store's own, for a bag that waited (ADRs 0083 and 0173): two spectacle cases, ₹550 each, that no
+// other journey reads. The operator changes one through Admin while the other shopper's checkout is open.
+const CASES = [
+  { handle: "terracotta-floral-spectacle-case", title: "Terracotta Floral Spectacle Case" },
+  { handle: "scarlet-spiral-spectacle-case", title: "Scarlet Spiral Spectacle Case" },
+] as const
+
+/** What the operator does to a spectacle case in Admin. */
+async function operatorOf(handle: string) {
+  const api = await adminApi(backend)
+  const { products } = (await api.get(`/admin/products?handle=${handle}&fields=variants.id`)) as {
+    products: { id: string; variants: { id: string }[] }[]
+  }
+  const { id, variants } = products[0]!
+  return {
+    price: (amount: number) =>
+      api.post(`/admin/products/${id}/variants/${variants[0]!.id}`, {
+        prices: [{ currency_code: "inr", amount }],
+      }),
+    status: (status: "published" | "draft") => api.post(`/admin/products/${id}`, { status }),
+  }
+}
+
+/** The checkout with these pieces in the bag, the address filled in and cash chosen. */
+async function cashCheckoutOf(page: Page, pieces: readonly (typeof CASES)[number][]) {
+  await installCheckoutFakes(page.context(), "dismiss")
+  await installTurnstileFake(page.context())
+  const main = page.getByRole("main")
+  for (const { handle } of pieces) {
+    await page.goto(`/products/${handle}`)
+    await addToBag(page)
+  }
+  await page.goto("/checkout")
+  await expectPageHeading(page, "Check out")
+  await fillAddress(page)
+  await main.getByRole("radio", { name: /^Cash on delivery/ }).check()
+  return {
+    main,
+    /** The order's total, as the summary over the form says it. */
+    total: main
+      .getByRole("region", { name: "Your order" })
+      .getByText(/^Total/)
+      .locator(".."),
+    place: main.getByRole("button", { name: "Place order" }),
+  }
+}
+
+test("a bag that waited while its price moved is told the new total at Place order, by the words and the summary, and is ordered at it", async ({
+  page,
+}) => {
+  const operator = await operatorOf(CASES[0].handle)
+  const { main, total, place } = await cashCheckoutOf(page, [CASES[0]])
+  await expect(total).toHaveText("Total₹649")
+  try {
+    // The first press gives the bag its address, and the second gives it the same one again.
+    for (const [amount, due] of [
+      [750, "₹849"],
+      [450, "₹549"],
+    ] as const) {
+      await operator.price(amount)
+      await place.click()
+      await expect(
+        main.getByText(`Your total is now ${due}. Check it, then press Place order again.`)
+      ).toBeVisible()
+      await expect(total).toHaveText(`Total${due}`)
+    }
+    await place.click()
+    await expectPageHeading(page, /^Order AK-\d+$/)
+    await expect(page.getByRole("main").getByText("₹549").first()).toBeVisible()
+  } finally {
+    await operator.price(550)
+  }
+})
+
+test("a piece that the operator took off the shop is refused at Place order as a sold one is, and the rest of the bag is ordered once it is out", async ({
+  page,
+}) => {
+  const operator = await operatorOf(CASES[1].handle)
+  const { main, total, place } = await cashCheckoutOf(page, CASES)
+  await expect(total).toHaveText("Total₹1,199")
+  try {
+    await operator.status("draft")
+    await place.click()
+    await expect(main.getByText(REFUSED)).toBeVisible()
+
+    await main.getByRole("link", { name: "Edit bag" }).click()
+    await expectPageHeading(page, "Your bag")
+    const { line } = bagLine(page, CASES[1].title)
+    await expect(line).toContainText("No longer available.")
+    await page.getByRole("button", { name: "Update my bag" }).click()
+    await expect(line).toHaveCount(0)
+    await page
+      .getByRole("region", { name: "Order summary" })
+      .getByRole("link", { name: "Checkout" })
+      .click()
+
+    await expectPageHeading(page, "Check out")
+    await fillAddress(page)
+    await main.getByRole("radio", { name: /^Cash on delivery/ }).check()
+    await expect(total).toHaveText("Total₹649")
+    await place.click()
+    await expectPageHeading(page, /^Order AK-\d+$/)
+  } finally {
+    await operator.status("published")
   }
 })
 

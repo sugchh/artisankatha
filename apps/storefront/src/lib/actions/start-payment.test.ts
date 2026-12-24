@@ -199,10 +199,8 @@ describe("startPayment and the payment hold", () => {
     })
   })
 
-  // The start itself brings the bag to today's prices (ADR 0173), so only a read after it knows the total.
-  it("says the total the bag comes to once the start brought it to today's prices, naming the button that was pressed", async () => {
+  it("says the total the bag comes to now when it moved since the page, naming Pay", async () => {
     client.fetch.mockRejectedValue(refusal("total_changed"))
-    cart.addShippingMethod.mockResolvedValue({ cart: { id: CART_ID, total: 1349 } })
     cart.retrieve.mockResolvedValue({ cart: { id: CART_ID, total: 1449 } })
 
     expect(await startPayment(null, press(PAY))).toEqual({
@@ -211,10 +209,19 @@ describe("startPayment and the payment hold", () => {
       message: "Your total is now ₹1,449. Check it, then press Pay again.",
       fields: ADDRESS,
     })
+  })
+
+  // The store's own (ADR 0173): the start itself brings the bag to today's prices.
+  it("names the total that the bag comes to after the start, not the one before it, for Place order too", async () => {
+    client.fetch.mockRejectedValue(refusal("total_changed"))
+    cart.addShippingMethod.mockResolvedValue({ cart: { id: CART_ID, total: 1349 } })
+    cart.retrieve.mockResolvedValue({ cart: { id: CART_ID, total: 1449 } })
+
     expect(await startPayment(null, press({ ...PAY, payment_mode: "cod" }))).toMatchObject({
+      code: "total_changed",
       message: "Your total is now ₹1,449. Check it, then press Place order again.",
     })
-    expect(cart.retrieve).toHaveBeenLastCalledWith(
+    expect(cart.retrieve).toHaveBeenCalledWith(
       CART_ID,
       { fields: "id,total" },
       { authorization: "Bearer a-token" }
