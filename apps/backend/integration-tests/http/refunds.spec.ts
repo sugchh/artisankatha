@@ -59,7 +59,9 @@ medusaIntegrationTestRunner({
       let sentry: ReturnType<typeof recordSentry>
 
       const later = (ms: number) => (offset += ms)
-      const job = () => runFollowUpJob(container)
+      /** A run of the job. The email of a refund goes by its event or by the run, whichever comes first. */
+      const job = async () =>
+        (await runFollowUpJob(container))?.filter(({ key }) => !key.startsWith("refund:"))
 
       /** An order paid online, by an account of its own: its ids, and how to read what became of it. */
       async function paidOrder(quantity = 1) {
@@ -783,10 +785,43 @@ medusaIntegrationTestRunner({
           expect(await creditNotes(order)).toEqual([500])
           expect(await emails(order)).toEqual(["We've sent your ₹500 refund for order AK-1"])
 
-          // The rest of the same transfer, which was written down as less than it was.
-          expect(await refund(order, 300, { note: utr })).toEqual({ status: 200, said: "" })
           expect(await refund(order, 500, { note: other })).toEqual({ status: 200, said: "" })
-          expect(await books(order)).toMatchObject({ transactions: [-500, -300, -500] })
+          expect(await books(order)).toMatchObject({ transactions: [-500, -500] })
+        })
+
+        it("in cash of which the first was typed wrong come to what the transfer was, and no press writes more of it down", async () => {
+          const { data } = await api.get("/admin/refund-reasons", admin)
+          const refund_reason_id = data.refund_reasons[0].id
+          const [utr, other] = ["AXIS123456789012", "AXIS987654321098"]
+          const order = await cashOrder()
+          await invoiced(order)
+          expect(await refund(order, 149, { note: utr })).toEqual({ status: 200, said: "" })
+          const missing = {
+            status: 400,
+            said: "₹149 with the UTR AXIS123456789012 is on this order already, so nothing was written down now. Another transfer has a UTR of its own. If this one came to ₹1,499 in all, choose a refund reason and press Refund for the missing ₹1,350 alone.",
+          }
+          expect(await refund(order, 1499, { note: utr })).toEqual(missing)
+          expect(await refund(order, 1499, { note: utr, refund_reason_id })).toEqual(missing)
+          expect(await books(order)).toMatchObject({ transactions: [-149] })
+          expect(await refund(order, 1350, { note: utr, refund_reason_id })).toEqual({
+            ...{ status: 200, said: "" },
+          })
+          expect((await refund(order, 1499, { note: utr })).said).toMatch(
+            /^The ₹1,499 you sent with the UTR AXIS123456789012 is on this order already/
+          )
+          await eventsHaveRun()
+          expect(await books(order)).toMatchObject({ transactions: [-149, -1350] })
+          expect(await creditNotes(order)).toEqual([149, 1350])
+
+          // Less than what is there can only be a part beside it.
+          const parts = await cashOrder()
+          await refund(parts, 500, { note: other })
+          expect((await refund(parts, 300, { note: other })).said).toMatch(
+            /If this one came to ₹800 in all, choose a refund reason and press Refund for the missing ₹300 alone\.$/
+          )
+          const again = { note: other, refund_reason_id }
+          expect(await refund(parts, 300, again)).toEqual({ status: 200, said: "" })
+          expect(await books(parts)).toMatchObject({ transactions: [-500, -300] })
         })
 
         it("are one when the second press began before the first had its answer, however late, also when the first only read what had gone", async () => {
@@ -2068,7 +2103,7 @@ medusaIntegrationTestRunner({
 
           const refused = {
             status: 400,
-            said: "Nothing was sent. ₹1,499 of this order went back before anything was owed, and Admin leaves that out when it offers ₹1,499: nothing more is owed. If you mean to give more than the shopper is owed, choose a refund reason and press Refund again.",
+            said: "Nothing was sent. ₹1,499 of this order went back before anything was owed, and Admin leaves that out when it offers ₹1,499: nothing more is owed. If you mean to give more than that, such as the delivery, choose a refund reason and press Refund again.",
           }
           expect(await refund(order, 1499)).toEqual(refused)
           expect(await refund(order, 1499)).toEqual(refused)
@@ -2093,6 +2128,8 @@ medusaIntegrationTestRunner({
           })
           expect(await refund(order, 999)).toEqual({ status: 200, said: "" })
           expect(givenBack(order)).toEqual([500, 999])
+          // Now the ₹500 were for the piece, so Admin offers nothing more.
+          expect(await books(order)).toMatchObject({ outstanding: 0 })
         })
 
         it("isn't made for a piece that is asked back and isn't here yet, unless the operator says that it is meant", async () => {

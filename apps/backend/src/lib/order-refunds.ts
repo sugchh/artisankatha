@@ -182,12 +182,14 @@ const WORDS = {
     `This payment was marked as paid, so nobody sends it back by itself. Send the shopper the ${rupees(amount)} by UPI first, if you haven't yet, then press Refund with only the transfer's UTR (12 to 22 letters and digits) as the note. Nothing was written down.`,
   sameUtr: (amount: number, utr: string) =>
     `The ${rupees(amount)} you sent with the UTR ${utr} is on this order already, so nothing was written down now. Another transfer has a UTR of its own.`,
+  partOfTransfer: (written: Paise, utr: string, missing: Paise) =>
+    `${formatINR(written)} with the UTR ${utr} is on this order already, so nothing was written down now. Another transfer has a UTR of its own. If this one came to ${formatINR(paise(written + missing))} in all, choose a refund reason and press Refund for the missing ${formatINR(missing)} alone.`,
   notOwed: ({ offered, before, away, left }: Offer, byHand: boolean) => {
     // The operator sends a cash refund before the press, which only writes it down.
     const nothing = byHand ? "Nothing was written down." : "Nothing was sent."
     const back = `${formatINR(before)} of this order went back before anything was owed, and Admin leaves that out`
     if (away === 0) {
-      return `${nothing} ${back} when it offers ${formatINR(offered)}: ${left > 0 ? `refund ${formatINR(left)}` : "nothing more is owed"}. If you mean to give more than the shopper is owed, choose a refund reason and press Refund again.`
+      return `${nothing} ${back} when it offers ${formatINR(offered)}: ${left > 0 ? `refund ${formatINR(left)}` : "nothing more is owed"}. If you mean to give more than that, such as the delivery, choose a refund reason and press Refund again.`
     }
     const now = left > 0 ? `refund ${formatINR(left)} now, and the rest` : "nothing is owed until"
     const then = left > 0 ? "once you have received them" : "you have received them"
@@ -444,6 +446,7 @@ async function refundUnderLock(
     if (written.some(again)) return
     const before = rows.find((row) => isLive(row) && again(row))
     if (before) throw refusal(WORDS.sameUtr(Number(before.amount), utr!))
+    if (utr) await refuseSameTransfer(container, orderId, payment, amount, utr, press)
   }
 
   const order = (await readOrder(container, orderId)) ?? found
@@ -452,10 +455,11 @@ async function refundUnderLock(
     return
   }
   await refuseOpenChange(container, orderId)
-  await refuseNotOwed(container, order, payment, amount, press)
-  await sent(container, order, payment, amount, told, () =>
-    refundNow(container, order, payment, press)
-  )
+  const counted = await refuseNotOwed(container, order, payment, amount, press)
+  await sent(container, order, payment, amount, told, async () => {
+    await refundNow(container, order, payment, press)
+    if (counted > 0) await credit(container, orderId, -toRupees(counted))
+  })
 }
 
 /**
@@ -530,14 +534,46 @@ function utrOf({ note }: Readonly<{ note?: string | null }>): string | null {
   return UTR.test(utr) ? utr : null
 }
 
-/** How long the operator has to say that a refund beyond what is owed is meant. */
+/** How long the operator has to say that a refund beyond what is owed, or under a known UTR, is meant. */
 const MEANT_FOR_MS = 60 * 60_000
+
+/**
+ * Stops a refund by UPI under a UTR that is on the payment already. A transfer has one UTR and one amount,
+ * so a second amount under it is most often the whole of a transfer whose first amount was typed wrong,
+ * and both would be written down. What is missing of it goes with a refund reason, once this has named it.
+ */
+async function refuseSameTransfer(
+  container: MedusaContainer,
+  orderId: string,
+  { id }: RefundPayment,
+  amount: number,
+  utr: string,
+  { refund_reason_id }: RefundPress
+): Promise<void> {
+  const under = (await rowsOf(container, id)).filter((row) => isLive(row) && utrOf(row) === utr)
+  if (under.length === 0) return
+  const written = paise(under.reduce((sum, row) => sum + amountOf(row), 0))
+  const asked = toPaise(amount)
+  if (asked === written) throw refusal(WORDS.sameUtr(amount, utr))
+  const key = `rest-of-transfer:${orderId}:${utr}`
+  if (refund_reason_id && (await redisClient().get(key)) === String(asked)) {
+    await redisClient().del(key)
+    return
+  }
+  // Less than what is there can only be a part beside it.
+  const missing = asked > written ? paise(asked - written) : asked
+  await redisClient().set(key, missing, "PX", MEANT_FOR_MS)
+  throw refusal(WORDS.partOfTransfer(written, utr, missing))
+}
 
 /**
  * Stops a refund of more than the shopper is owed now, which Admin offers all the same: one made before
  * the piece came back is offered again once it has, and a piece is offered as soon as it is asked back.
  * The operator may mean to give more, so a press that carries a refund reason goes through once this has
  * been said of the same amount.
+ *
+ * Answers what had gone back before anything was owed, in paise, when this refund is for the last of what
+ * is left: then that was for the same pieces after all, and is no longer off the order's total beside them.
  */
 async function refuseNotOwed(
   container: MedusaContainer,
@@ -545,7 +581,7 @@ async function refuseNotOwed(
   { provider_id }: RefundPayment,
   amount: number,
   { refund_reason_id }: RefundPress
-): Promise<void> {
+): Promise<Paise> {
   const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
     entity: "order",
     // With its totals, as Admin reads what it offers (`offerOf`).
@@ -555,12 +591,13 @@ async function refuseNotOwed(
   // Typed by hand, so the code reads the same with or without Medusa's generated types.
   const [read] = data as unknown as (RefundSums & { items?: (ReturnLine | null)[] | null })[]
   const offer = offerOf(read ?? order, read?.items ?? [])
-  if (!offer || toPaise(amount) <= offer.left) return
+  if (!offer || toPaise(amount) < offer.left) return paise(0)
+  if (toPaise(amount) === offer.left) return offer.away === 0 ? offer.before : paise(0)
   const key = `refund-beyond-owed:${order.id}`
   const said = await redisClient().get(key)
   if (refund_reason_id && said === String(toPaise(amount))) {
     await redisClient().del(key)
-    return
+    return paise(0)
   }
   await redisClient().set(key, toPaise(amount), "PX", MEANT_FOR_MS)
   throw refusal(WORDS.notOwed(offer, provider_id !== RAZORPAY))

@@ -399,7 +399,7 @@ Refund an order's payment in Admin, under Payments on its page. The store asks R
 - **"Razorpay had failed the ₹… refund that the order shows already, so this press sent that one again"**: the shopper gets that one now. If you meant another of the same amount beside it, press Refund again.
 - **"Something stopped this refund halfway"**: as for "Razorpay gave no clear answer".
 - **"Another refund or cancellation of this order, or a shipment of it, was under way"**, and **"A refund, a cancellation or a shipment of this order is under way"** when you open an edit or a return, can last for a minute after the backend has crashed. Reload the order, and press again.
-- **"… is on this order already"**: you have written down this UPI transfer before. Each transfer has a UTR of its own.
+- **"… is on this order already"**: you have written down this UPI transfer before. Each transfer has a UTR of its own. When its first amount was typed too low, press Refund with what the transfer came to in all. Admin then names what is missing. Press Refund for that alone, with a refund reason and the same UTR.
 - **"This payment was marked as paid"**: the shopper sent you that part by UPI, so you send it back the same way. Then press Refund on that payment with only the transfer's UTR as the note. The shopper gets an email with the UTR.
 - **"This order has an edit, a return or a claim that isn't finished"**: confirm it or cancel it on the order's page, and press Refund or Cancel order again.
 
@@ -577,7 +577,7 @@ What the courier collects, plus what the store holds for the order, has to be wh
 
 - **"… would never be paid"**, on an order paid online. You added something with Edit order and the shopper hasn't paid for it. The courier can't collect a part. Take the added piece out again with Edit order, and ship the order as it was paid. Or cancel it, and have the shopper order everything again and pay online. When neither will do, as an exception: ask the shopper to send you the rest by UPI, press **Mark as paid** under Summary once it has come, and create the shipment. That part is then yours to send back, should the order be cancelled or refunded. With "the store holds ₹0", the payment isn't captured: press **Capture payment** under Payments, which takes what Razorpay holds, or writes down that Razorpay took it already.
 
-- **"Refund the shopper … in Admin, then create the shipment"**. You took something off with Edit order. The refund goes out by the button it names, and no credit note follows, since the invoice will say the new amount. Always edit first and refund second. The other way round, Medusa takes the money off the order twice, and Create shipment says that the order comes to too little: don't refund it again. Cancel the order, and have the shopper order again.
+- **"Refund the shopper … in Admin, then create the shipment"**. You took something off with Edit order. The refund goes out by the button it names, and no credit note follows, since the invoice will say the new amount. Always edit first and refund second. The other way round, Medusa takes the money off the order twice, and Create shipment says that the order comes to too little. Press Refund for what Admin offers: it names what is still owed. Refund that, and the order adds up again. When it says that nothing more is owed, don't refund it again: cancel the order, and have the shopper order again.
 
 - **"A refunded order is not shipped"**. Nothing is left of what the shopper paid for the pieces. Cancel the order.
 
@@ -623,7 +623,7 @@ You edited the order, or corrected its address, once its parcel was booked (`par
 
 The courier's Delivered was wrong, and the shopper has neither the parcel nor, for cash, paid for it (`delivered_then_returned`).
 
-- **Paid online**: receive the return in Admin with the reason "Returned to origin", then refund the order's total, as for any parcel that comes back.
+- **Paid online**: receive the return in Admin with the reason "Returned to origin", then refund all that is left of what the shopper paid, the delivery too. When a part had gone back before, Admin names less than that and leaves the delivery out: choose a refund reason, and press Refund again for all of it.
 
 - **Cash on delivery**: at the Delivered, the store recorded cash that nobody paid. Admin offers it to the shopper once the return is received: don't press Refund. Ask Shiprocket whether the courier collected anything. If not, have the store take it back with `undo-capture.js`, as above, and only then receive the return with the reason "Returned to origin". Its credit note then goes out by itself, and nobody owes anything.
 

@@ -508,6 +508,22 @@ medusaIntegrationTestRunner({
           ])
         })
 
+        it("adds up when a part had gone back before the edit, and the refund is for what Admin says is left", async () => {
+          const { order_id, razorpay_order_id } = await placedPrepaid(2)
+          expect((await operator.refund(order_id, 200)).status).toBe(200)
+          await operator.edited(order_id, { quantity: 1 })
+          expect(await operator.refund(order_id, 1499)).toMatchObject({
+            status: 400,
+            data: { message: expect.stringContaining("when it offers ₹1,499: refund ₹1,299.") },
+          })
+          expect((await operator.refund(order_id, 1000)).status).toBe(200)
+          expect((await operator.refund(order_id, 299)).status).toBe(200)
+          expect(givenBack(razorpay_order_id)).toEqual([200, 1000, 299])
+          expect(await operator.moneyOf(order_id)).toMatchObject({ outstanding: 0 })
+          expect(await ship(order_id)).toMatchObject({ status: 200 })
+          expect(await documentsOf(order_id)).toEqual(["invoice issued 1499"])
+        })
+
         it("comes to nothing when it is cancelled after an edit took a piece off, so Admin offers no more than went back", async () => {
           const { order_id, razorpay_order_id } = await placedPrepaid(2)
           await operator.edited(order_id, { quantity: 1 })

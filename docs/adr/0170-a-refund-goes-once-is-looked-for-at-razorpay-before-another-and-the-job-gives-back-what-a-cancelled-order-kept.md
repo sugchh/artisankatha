@@ -65,7 +65,7 @@ A refund in part is another matter. Only the operator knows whether it is still 
 
 - What a refusal says is what Admin shows, so it is written for the operator, and answers 400. Sentry isn't told of it: the operator is there.
 - Neither runs while the order has an edit, a return or a claim open. Medusa sends the money first, and then can't write it down. One that opened in another tab just after that look had the same end. So Medusa's routes that open one wait under the lock of the order's refunds (`lib/wait-for-refunds.ts`), 20 seconds at most. So does the confirm of an edit (ADR 0173): Medusa closes the change first and reserves the pieces after it, and an order that was cancelled in between kept them reserved. One whose browser went away meanwhile opens nothing, and confirms nothing. The lock is held until Medusa has answered, and a minute at most: it is renewed for as long as it is held, so nothing under it may wait for a browser alone. Every other lock of the store ends with its own work.
-- A refund by UPI is written once for each transfer: the same UTR and amount on the same payment is refused. Another amount under it goes, since the first may have been typed wrong. The same UTR on another order goes too, since one transfer can pay for two.
+- A refund by UPI is written once for each transfer: the same UTR and amount on the same payment is refused. So is another amount under it, at first. Typed ₹149 for a transfer of ₹1,499 and then put right with ₹1,499, it was written down as ₹1,648, with emails and credit notes to match, and Admin takes no refund back (24 December 2026). The refusal names what is missing of the transfer, and that alone goes, with a refund reason and within the hour. The same UTR on another order goes, since one transfer can pay for two.
 - A refund of a cancelled order goes when it is for everything that is left, and at once. Another amount is refused, since the rest is owed too.
 - A refund of a payment that another attempt took is refused: its own attempt gives it back (ADR 0168).
 
@@ -87,7 +87,7 @@ Medusa also takes a piece's price off as soon as a return asks for it. So Admin 
 
 The store takes both off what Admin says is owed: what was refunded before it was owed, and the price, as it was paid, of the pieces that are asked back and aren't here (`offerOf`, `lib/refund-work.ts`). A refund of more than that is refused, and the operator reads what is really left. It goes through when they choose a refund reason and press again within the hour, such as for a broken piece whose price goes back before it does. The ordinary order of things, the piece first and then its refund, never meets this, and neither does a refund for goodwill on an order with no return.
 
-What Admin offers stays wrong all the same, since the sum is Medusa's. The guide says to receive first.
+The refund of the last of what is left says that the early one was for the same pieces after all. The store then takes it back from what it had taken off the total, so the order adds up: Admin offers nothing more, and Create shipment takes an order that was edited down after a part had gone back. Before, Refund named ₹1,299 and Create shipment then refused the order for ₹200 too much. When the early refund was for all of it, nothing is left to press for, and what Admin offers stays wrong. The guide says to receive or edit first.
 
 ## What the shopper reads
 
