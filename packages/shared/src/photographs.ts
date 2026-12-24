@@ -14,14 +14,15 @@ export const IMAGE_QUALITY = 75
 export type ImageWidth = (typeof IMAGE_WIDTHS)[number]
 
 /**
- * Whether Cloudflare's edge resizes the photographs served from these addresses: every one is https
- * on a public host, and none is on r2.dev. A local name is the backend's folder, which no zone
- * serves, and r2.dev is Cloudflare's own name, outside any zone of the store's.
+ * Whether Cloudflare's edge resizes a store's photographs, by the addresses they are served from, and
+ * the shop's own where the caller adds it: every one is https on a public host, and none is on r2.dev.
+ * A local name is the backend's folder, which no zone serves, and r2.dev is Cloudflare's own name,
+ * outside any zone of the store's.
  */
-export function behindCloudflare(media: readonly URL[]): boolean {
+export function behindCloudflare(addresses: readonly URL[]): boolean {
   return (
-    media.length > 0 &&
-    media.every((url) => isPublicHttpsUrl(url.href) && !url.hostname.endsWith(".r2.dev"))
+    addresses.length > 0 &&
+    addresses.every((url) => isPublicHttpsUrl(url.href) && !url.hostname.endsWith(".r2.dev"))
   )
 }
 

@@ -4,9 +4,10 @@ import { config, type BackendConfig } from "../config/env"
 
 /**
  * What Admin puts before a photograph's address for its 480 px copy: the shop's own resizer, or
- * nothing on a store that has none, whose originals Admin loads (ADR 0175). The shop decides the same
- * at its build (ADR 0115). Admin is built before anybody knows which store it is for, so the backend
- * says it, from the two addresses it runs with.
+ * nothing on a store that has none, whose originals Admin loads (ADR 0175). The shop decides at its
+ * build, from its photographs' addresses alone (ADR 0115). The backend reads the shop's own address as
+ * well, since the copies stand there, and a shop on a Mac has none. Admin is built before anybody
+ * knows which store it is for, so the backend says it as it runs.
  */
 export function smallCopiesAt(settings: BackendConfig = config): string {
   if (settings.phase !== "run" || !settings.s3) return ""

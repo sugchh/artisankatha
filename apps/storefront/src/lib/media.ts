@@ -5,7 +5,7 @@ import type { NextConfig } from "next"
 // NEXT_PUBLIC_MEDIA_URL holds one address, or several parted by commas: on your Mac, the backend's
 // own folder, which keeps the photographs saved before R2, and the bucket's r2.dev address, where
 // new uploads go. The security policy names each (security-headers.ts). The shared rule says whether
-// Cloudflare resizes a build's photographs.
+// Cloudflare resizes a build's photographs. The re-export is for the old cases in media.test.ts.
 export { behindCloudflare }
 
 /** Each address in NEXT_PUBLIC_MEDIA_URL, in order; none when it is unset. */

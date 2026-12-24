@@ -12,7 +12,7 @@ import { readStore, storePath } from "@/lib/medusa/request"
 import { reportFailure } from "@/lib/report"
 
 /** What About shows: its words, and the saved version's six photographs or none. */
-export type AboutContent = Readonly<{ words: AboutWords; photographs: readonly AboutPhotograph[] }>
+type AboutContent = Readonly<{ words: AboutWords; photographs: readonly AboutPhotograph[] }>
 
 /**
  * About as it stands (ADR 0175): the live saved version, or the release's words with no photographs

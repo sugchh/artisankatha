@@ -6,7 +6,8 @@ import type { ImageLoaderProps } from "next/image"
 // through the zone's own image path with the photograph's address after it, at one of five widths
 // and one quality. The path and the widths are the shared package's, since Admin's About editor
 // loads the same copies (ADR 0175). next.config.ts turns this loader on only for such a build
-// (lib/media.ts). On your Mac and on GitHub, Next.js's own resizer does the work.
+// (lib/media.ts). On your Mac and on GitHub, Next.js's own resizer does the work. The re-export
+// is for the old cases in image-loader.test.ts.
 export { IMAGE_QUALITY, IMAGE_WIDTHS }
 
 /** The smallest of the five widths that is at least the one asked for. */

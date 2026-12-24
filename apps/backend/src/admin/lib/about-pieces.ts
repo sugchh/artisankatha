@@ -17,7 +17,7 @@ type Piece = Pick<HttpTypes.AdminProduct, "id" | "title" | "images"> &
 const FIELDS = "id,title,images.id,images.url,images.rank,product_details.image_notes"
 
 /** One photograph of a piece: which it is among the piece's, and what About takes from it. */
-export type PiecePhotograph = Readonly<{
+type PiecePhotograph = Readonly<{
   id: string
   title: string
   position: number
