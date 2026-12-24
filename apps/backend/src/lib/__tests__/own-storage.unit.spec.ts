@@ -25,6 +25,16 @@ describe("the store's own files", () => {
     }
   })
 
+  it("have the address the storage wrote, so nothing in it is read another way inside a copy's", () => {
+    for (const other of [
+      "https://media.artisankatha.test/../../../https://example.com/x.png",
+      "https://media.artisankatha.test/%2e%2e/%2e%2e/https://example.com/x.png",
+      "https://media.artisankatha.test/a 1x, https://example.com/x.png 2x",
+    ]) {
+      expect([other, isOwnFile(other, LIVE)]).toEqual([other, false])
+    }
+  })
+
   it("are the backend's own folder's too outside production, from before R2", () => {
     const mac = ownStorage(settings("development", "https://pub-1.r2.dev"))
     expect(isOwnFile("https://pub-1.r2.dev/dev/saree.webp", mac)).toBe(true)

@@ -22,9 +22,12 @@ export function ownStorage(settings: BackendConfig = config): string[] {
   ]
 }
 
-/** Whether the store's own storage gave this address, as the browser that opens it reads it. */
+/**
+ * Whether the store's own storage gave this address. It writes one as a browser reads it, so an address
+ * a browser would read as another, such as one with "..", isn't the storage's: inside a small copy's
+ * address (small-copies.ts) it could lead to another file.
+ */
 export function isOwnFile(address: string, storage: readonly string[] = ownStorage()): boolean {
-  if (!URL.canParse(address)) return false
-  const { href } = new URL(address)
-  return storage.some((start) => href.startsWith(start))
+  if (!URL.canParse(address) || new URL(address).href !== address) return false
+  return storage.some((start) => address.startsWith(start))
 }
