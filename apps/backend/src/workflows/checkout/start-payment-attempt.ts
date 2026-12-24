@@ -19,26 +19,26 @@ import { payLockKeys } from "../../lib/pay-limits"
 import { answerStartStep } from "./steps/answer-start"
 import { assertHoldAllowanceStep } from "./steps/assert-hold-allowance"
 import { assertPayLimitsStep } from "./steps/assert-pay-limits"
+import { bringBagToDateStep } from "./steps/bring-bag-to-date"
 import { checkServiceabilityStep } from "./steps/check-serviceability"
 import { holdStockStep } from "./steps/hold-stock"
 import { paymentSessionInputStep } from "./steps/payment-session-input"
 import { readStartContextStep } from "./steps/read-start-context"
 import { readTaxedCartStep } from "./steps/read-taxed-cart"
 import { recordPaymentSessionStep } from "./steps/record-payment-session"
-import { reworkPromotionsStep } from "./steps/rework-promotions"
 import { supersedeAttemptsStep } from "./steps/supersede-attempts"
 
 // The start of a payment (ADR 0137), under Medusa's cart lock, whose key is the cart's id, so no
-// change to the bag lands in the middle. The bag's promotions are worked out again first, so one that
-// has ended is off it before the total is compared (ADR 0173). The cart's live attempt for the same
-// contents is answered as it is, its deadline never moving. Otherwise the cart's earlier attempts end,
-// the account's limits, the hold allowance and the courier are asked, the bag's GST is worked out
-// afresh and the bag read again, the pieces are held under the inventory keys, the attempt's id and the
-// frozen delivery promise go into
-// the cart's metadata (which Medusa's completion copies onto the order), and the payment session is
-// made: Razorpay's order for paying online, the store's cash provider for cash. The limits,
-// the allowance and the hold run under the account's own lock, so two carts of one account starting at
-// once wait in turn, and a cash order under its mobile number's too (ADR 0174).
+// change to the bag lands in the middle. The bag is brought to today's prices and promotions first, so
+// the total that is compared is what the order would come to, and one with a piece that the shop
+// doesn't sell any more is refused there (ADR 0173). The cart's live attempt for the same contents is
+// answered as it is, its deadline never moving. Otherwise the cart's earlier attempts end, the
+// account's limits, the hold allowance and the courier are asked, the bag's GST is worked out afresh and
+// the bag read again, the pieces are held under the inventory keys, the attempt's id and the frozen
+// delivery promise go into the cart's metadata (which Medusa's completion copies onto the order), and
+// the payment session is made: Razorpay's order for paying online, the store's cash provider for cash.
+// The limits, the allowance and the hold run under the account's own lock, so two carts of one account
+// starting at once wait in turn, and a cash order under its mobile number's too (ADR 0174).
 // Each write is undone when a later step fails, so a start that fails leaves no hold behind. Medusa's
 // own cart workflows run as steps here, and skip their own lock under the one this holds.
 //
@@ -65,7 +65,7 @@ export const startPaymentAttemptWorkflow = createWorkflow(
   function (input: StartPaymentAttemptInput) {
     acquireLockStep({ key: input.cart_id, timeout: LOCK_TIMEOUT_S, ttl: LOCK_TTL_S })
 
-    reworkPromotionsStep(input)
+    bringBagToDateStep(input)
     const context = readStartContextStep(input)
 
     // A cart that has answered an attempt before has its collection already.

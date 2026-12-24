@@ -46,6 +46,15 @@ How far can a limit be passed? By one order at most for each account that was pa
 
 After a crash, settle's next try follows the same rule, on whichever backend. It reads nothing that the dead one kept to itself: the hold's end comes from when the attempt was made, since settle moves `expires_at`, the payment's time from Razorpay, and the promotion's end from Medusa's rows. Medusa keeps no moment for a last use or a change in Admin, so the last write to the promotion, its campaign or its budget stands for it. It is never too early. A later write, such as a change to an ended promotion, can only send a payment back that the store heard of late.
 
+## The bag that waited
+
+Medusa writes a piece's price on the bag's line as the piece goes in, and keeps it there. A bag can wait for weeks, and the sale it was filled in, or the piece itself, can be gone by then.
+
+- **The start brings the bag to today's prices**, dearer or cheaper, beside its look at the promotions and under the same lock, online and in cash (`bring-bag-to-date.ts`). Medusa's own workflow writes them, and works the GST, the promotions and the delivery out from them. The press is refused with `total_changed`, once. The page's words and its summary name the new total, which the storefront reads after the refusal, and the next press goes through at it.
+- **The hold keeps a price as it keeps a promotion.** A press that the shopper's own live attempt answers changes nothing. A payment made inside the hold makes its order at the price it was asked, whenever the store hears of it. One made after it goes back as `order_not_made` when the pieces cost more by then, and makes its order when they don't. It goes back as the same when a press after the hold had been refused with the new total: the store changed that bag, not the shopper, so it isn't one of the three that ADR 0174 counts.
+- **A piece that the shop doesn't sell any more is refused** as one that sold out is, with `insufficient_inventory`, before anything is held: one that was unpublished, taken out of the shop's sales channel, deleted, or left without a price. So is the address that Pay writes first, since Medusa prices the bag again there. `/bag` names the piece and takes it out, and the rest can be ordered.
+- **Inside a hold the piece stays the shopper's**: the payment makes the order, and the operator cancels it when the piece can't go. A payment made after the hold goes back, as for a piece that had gone. Medusa can make no order of a deleted piece, so its payment goes back at once, and another press for it is refused.
+
 ## An order that is edited
 
 - **Each piece keeps the discount that the shopper paid it at.** Medusa keeps a line's discount as one amount, and leaves it whole on the pieces that stay. The store's own route for the number of pieces in an edit, in place of Medusa's, writes the part of the pieces that stay into the open edit. It works that out from the line as it was bought, the first version that Medusa keeps of it, whatever edits came since. So a piece that is added and taken out again leaves the order at what was paid, and its parcel can go. Medusa does its part itself for a piece that comes back in a return. Admin shows the right difference before the operator confirms, offers the right refund, and the courier, the invoice and the page follow.
@@ -77,11 +86,14 @@ Your orders names it in its place, by its number, and says to message the store.
 - Refund every shopper who paid with a use that had gone. Rejected: one who paid in time paid the total that the store had held for them, and their pieces are there. A limit that must never be passed would need the uses held at Pay, as the pieces are.
 - Let a use go for every payment that the store still takes, up to 72 hours late. Built first and rejected: one account used a code of one use for each customer nine times, by pressing Pay for nine bags and paying for them all at the end.
 - Share a line's discount from what the last edit left. Built first and rejected: ₹100 off one piece stayed ₹100 on two and was halved as the second went out again, so an order paid at ₹1,499 came to ₹1,549, and its parcel was refused.
+- Tell the shopper of a new price as `/bag` or `/checkout` opens. Left out: it would write on the bag at a page's read, and end a payment that another tab has open unless each read looked for one.
 - Medusa's own "carry over promotions" for an edit (2.12 and later). Rejected: Admin has no switch for it on an edit. It works the promotions out afresh, so it gives a fixed amount whole to the pieces that stay, and nothing once the promotion has ended.
 
 ## Consequences
 
 - Reading a bag asks Medusa for the cart's sums beside its delivery, at the same time. The first add of a bag writes the delivery too, one request more.
+- `/bag`, the drawer and `/checkout` show the prices that the bag holds until Pay or Place order is pressed.
+- The start asks whether Medusa sells a piece, not the publish gate. A piece that is published and that the gate hides, such as one whose facts were emptied, can still be ordered from a bag that has it.
 - An order that was edited before this release keeps the discount that Medusa left on it, until it is edited again.
 - `POST /admin/order-edits/:id/items/item/:item_id` and `POST /admin/order-edits/:id/confirm` are the store's own files: look at them when Medusa is upgraded, with the two routes of ADR 0170.
 - Adding a new piece with Edit order, and an exchange or a claim with a replacement, still answer an error before any money moves (ADR 0117).

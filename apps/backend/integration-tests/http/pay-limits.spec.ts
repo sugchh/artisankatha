@@ -156,6 +156,21 @@ medusaIntegrationTestRunner({
           ...{ sku: `KANTHA-STO-${String(ones).padStart(3, "0")}`, stocked: 1 },
         })
       }
+      /** The operator gives a piece another price in Admin. */
+      const priced = ({ product_id, variant_id }: CreatedPiece, amount: number) =>
+        api.post(
+          `/admin/products/${product_id}/variants/${variant_id}`,
+          { prices: [{ currency_code: "inr", amount }] },
+          { headers: admin }
+        )
+      /** Pay pressed at the store's own time, which the database, whose clock isn't moved, stamps wrong. */
+      const pressedNow = async (cart: string, headers: Headers) => {
+        const answer = await pressed(cart, headers)
+        await dbConnection.raw(`update payment_attempt set created_at = ? where id = ?`, [
+          ...[new Date(Date.now() + offset), answer.attempt_id],
+        ])
+        return answer
+      }
 
       /** What the checkout reads of paying online for the account. */
       const onlinePaymentOf = async (headers: Headers) =>
@@ -361,11 +376,7 @@ medusaIntegrationTestRunner({
             const cart = await bag(headers)
             const promo_codes = [code]
             await api.post(`/store/carts/${cart}/promotions`, { promo_codes }, { headers })
-            const { attempt_id, razorpay: handoff } = await pressed(cart, headers)
-            // The database stamps the row by its own clock.
-            await dbConnection.raw(`update payment_attempt set created_at = ? where id = ?`, [
-              ...[new Date(Date.now() + offset), attempt_id],
-            ])
+            const { attempt_id, razorpay: handoff } = await pressedNow(cart, headers)
             await api.post(
               `/admin/promotions/${data.promotion.id}`,
               { status: "inactive" },
@@ -388,6 +399,29 @@ medusaIntegrationTestRunner({
 
           expect((await press(await bag(late), late)).data.code).toBe("unpaid_limit")
           expect((await press(await bag(inTime), inTime)).status).toBe(200)
+        })
+
+        it("keep one whose late payment goes back since the operator made its piece dearer or took it off the shop, and never one paid in time", async () => {
+          const deleted = ({ product_id }: CreatedPiece) =>
+            api.delete(`/admin/products/${product_id}`, { headers: admin })
+          for (const [change, minutes, refund_reason, sixth] of [
+            [(one: CreatedPiece) => priced(one, 499), 11, "order_not_made", "unpaid_limit"],
+            [deleted, 11, "unavailable", "unpaid_limit"],
+            [deleted, 5, "unavailable", undefined],
+          ] as const) {
+            const headers = await newAccount()
+            await leaveUnpaid(5, headers)
+            const one = await onlyOne()
+            const cart = await bag(headers, { lines: [{ piece: one }] })
+            const { attempt_id, razorpay: handoff } = await pressedNow(cart, headers)
+            await change(one)
+            advance(minutes * MINUTE)
+            razorpay.pay({ order_id: handoff.order_id })
+            expect(await confirmed(attempt_id, headers)).toMatchObject({
+              ...{ status: "refund_pending", refund_reason },
+            })
+            expect((await press(await bag(headers), headers)).data.code).toBe(sixth)
+          }
         })
 
         it("don't close the checkout to the hold that runs, though it is the sixth", async () => {
@@ -493,6 +527,63 @@ medusaIntegrationTestRunner({
           const [row] = await checkout.listPaymentAttempts({ id: first.attempt_id })
           expect(row).toMatchObject({ status: "refund_pending", last_error: "order_not_made" })
           expect(await onlinePaymentOf(headers)).toBeNull()
+        })
+
+        it("never count one whose bag the store itself brought to today's price once the hold was over, and count one that the shopper pressed for again or changed the total of in it", async () => {
+          const headers = await newAccount()
+          for (let turn = 0; turn < 3; turn += 1) {
+            const one = await onlyOne()
+            const cart = await bag(headers, { lines: [{ piece: one }] })
+            const { attempt_id, razorpay: handoff } = await pressedNow(cart, headers)
+            await priced(one, 499)
+            advance(11 * MINUTE)
+            expect((await press(cart, headers)).data.code).toBe("total_changed")
+            // The window of the first press is open still, or its bank answers now.
+            razorpay.pay({ order_id: handoff.order_id })
+            expect(await confirmed(attempt_id, headers)).toMatchObject({
+              ...{ status: "refund_pending", refund_reason: "order_not_made" },
+            })
+            advance(10 * MINUTE)
+          }
+          expect(await onlinePaymentOf(headers)).toBeNull()
+          expect(await kindsTold(headers)).toEqual([])
+
+          // Pressed again at the new total, and then paid in the first window all the same.
+          const again = await newAccount()
+          const one = await onlyOne()
+          const twice = await bag(again, { lines: [{ piece: one }] })
+          const first = await pressedNow(twice, again)
+          await priced(one, 499)
+          advance(11 * MINUTE)
+          expect((await press(twice, again)).data.code).toBe("total_changed")
+          await pressedNow(twice, again)
+          razorpay.pay({ order_id: first.razorpay.order_id })
+          expect((await confirmed(first.attempt_id, again)).refund_reason).toBe("bag_changed")
+
+          const code = "TAKENOFF"
+          await api.post(
+            "/admin/promotions",
+            {
+              ...{ code, type: "standard", status: "active", is_automatic: false },
+              is_tax_inclusive: true,
+              application_method: {
+                ...{ type: "percentage", target_type: "items", allocation: "each" },
+                ...{ max_quantity: 10, value: 20, currency_code: "inr" },
+              },
+            },
+            { headers: admin }
+          )
+          const theirs = await newAccount()
+          const cart = await bag(theirs)
+          const promo_codes = [code]
+          await api.post(`/store/carts/${cart}/promotions`, { promo_codes }, { headers: theirs })
+          const { attempt_id, razorpay: handoff } = await pressedNow(cart, theirs)
+          await api.delete(`/store/carts/${cart}/promotions`, {
+            headers: theirs,
+            data: { promo_codes },
+          })
+          razorpay.pay({ order_id: handoff.order_id })
+          expect((await confirmed(attempt_id, theirs)).refund_reason).toBe("bag_changed")
         })
 
         it("never stop a payment that is under way: it still makes its order", async () => {

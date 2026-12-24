@@ -5,7 +5,7 @@ import { updateCartPromotionsWorkflow } from "@medusajs/medusa/core-flows"
 import { unlinkDeletedPromotions } from "../../lib/held-promotions"
 
 /** The step this runs in, so that Medusa's workflow keeps to the cart lock that the step's run holds. */
-type RunningStep = Readonly<{
+export type RunningStep = Readonly<{
   container: MedusaContainer
   idempotencyKey: string
   transactionId: string

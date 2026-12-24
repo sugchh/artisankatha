@@ -21,7 +21,7 @@ import {
 import { captureGatewayPayment, readPaidAt, readReturn } from "../../../modules/checkout/gateway"
 import type CheckoutModuleService from "../../../modules/checkout/service"
 import { RazorpayError } from "../../../modules/razorpay/client"
-import { reworkPromotions } from "../rework-promotions"
+import { bringBagToDate } from "../bring-bag-to-date"
 
 /**
  * The refusals that mean the pieces can't be had for this payment, which then waits for its refund.
@@ -51,7 +51,7 @@ const UNHONOURED_CODES: readonly ErrorCode[] = [
 // A promotion that went while the shopper's hold ran is kept for them when they paid in time, by the
 // deadline that the attempt was made with, which a try after a crash reads the same (ADR 0173).
 // Otherwise its order isn't made: a payment goes back, and a cash press, which nothing was held for,
-// is refused with the new total, the promotion taken off the bag.
+// is refused with the new total, the bag brought to today's prices as by the start.
 export const completeCartForAttemptStep = createStep(
   "complete-cart-for-attempt",
   async ({ plan }: Readonly<{ plan: SettlePlan }>, context) => {
@@ -109,7 +109,7 @@ export const completeCartForAttemptStep = createStep(
         })
       }
       const { idempotencyKey, transactionId } = context
-      await reworkPromotions(
+      await bringBagToDate(
         { container, idempotencyKey, transactionId: String(transactionId) },
         cart_id
       )

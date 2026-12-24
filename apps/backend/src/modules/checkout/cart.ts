@@ -68,6 +68,8 @@ export type AttemptCart = AttemptContent &
     /** The payment sessions the cart would be completed with. */
     payment_session_ids: readonly string[]
     needs: readonly StockNeed[]
+    /** Whether a piece in it was deleted since, which Medusa can make no order of. */
+    has_deleted_piece: boolean
     metadata: Record<string, unknown> | null
   }>
 
@@ -137,8 +139,10 @@ export async function readAttemptCart(query: Query, cartId: string): Promise<Att
   }
 
   const needed = new Map<string, { quantity: number; allow_backorder: boolean }>()
+  let has_deleted_piece = false
   for (const item of cart.items ?? []) {
     const variant = item?.variant
+    if (item && !variant) has_deleted_piece = true
     if (!item || !variant?.manage_inventory) continue
     for (const link of variant.inventory_items ?? []) {
       if (!link) continue
@@ -166,6 +170,7 @@ export async function readAttemptCart(query: Query, cartId: string): Promise<Att
     needs: [...needed.entries()]
       .map(([inventory_item_id, need]) => ({ inventory_item_id, ...need }))
       .sort((a, b) => a.inventory_item_id.localeCompare(b.inventory_item_id)),
+    has_deleted_piece,
     metadata: cart.metadata ?? null,
   }
 }

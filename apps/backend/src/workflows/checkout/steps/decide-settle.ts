@@ -3,6 +3,7 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
+import { readLinePrices } from "../../../lib/bag-prices"
 import { now } from "../../../lib/clock"
 import { reportFailure } from "../../../lib/report"
 import { notToldYet } from "../../../lib/report-once"
@@ -11,6 +12,7 @@ import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import {
   ORDER_NOT_MADE,
   PAYMENT_UNMATCHED,
+  firstDeadlineOf,
   ranOutUnpaid,
   settleableAt,
   type PaymentAttemptRow,
@@ -28,7 +30,12 @@ import {
   type CartOrder,
 } from "../../../modules/checkout/cart"
 import { contentHashOfCart } from "../../../modules/checkout/content-hash"
-import { readGatewayMoney, readReturn, type GatewayMoney } from "../../../modules/checkout/gateway"
+import {
+  readGatewayMoney,
+  readPaidAt,
+  readReturn,
+  type GatewayMoney,
+} from "../../../modules/checkout/gateway"
 import { HOLDING_STATUSES } from "../../../modules/checkout/holds"
 import type CheckoutModuleService from "../../../modules/checkout/service"
 
@@ -54,8 +61,9 @@ export type DecideSettleInput = Readonly<{
 // paid attempt can't be honoured when the cart's order is another attempt's, when a new start
 // replaced it, when the cart's contents are no longer what it paid for, or when the cart wouldn't be
 // completed with the attempt's own payment session: it holds another, such as a newer start's, or
-// none, since the bag was changed and put back (ADR 0169). A paid attempt whose deadline passed takes
-// its pieces again before its order is made.
+// none, since the bag was changed and put back (ADR 0169). Nor can one that was paid after its hold be,
+// once its pieces cost more or the shop doesn't sell one of them any more (ADR 0173). A paid attempt
+// whose deadline passed takes its pieces again before its order is made.
 //
 // No money stays where nobody looks (ADR 0169). `closed_too` looks at an attempt that is closed: it
 // makes no order any more, so a payment found there goes back, and one beside its order, or of
@@ -145,7 +153,9 @@ async function decideOnline(
   if (!paid) return decideUnpaid(container, query, facts, money)
   await tell(container, attempt, money, paid.id)
   const cart = await readAttemptCart(query, attempt.cart_id)
-  const reason = await whyNotHonoured(query, facts, cart)
+  const reason =
+    (await whyNotHonoured(query, facts, cart)) ??
+    (await whyNotToday(container, facts, cart, paid.id))
   const lapsed = ranOutUnpaid(attempt, facts.at)
   if (reason) return { ...base, outcome: "unhonoured", reason, payment_id: paid.id, lapsed }
   return {
@@ -228,14 +238,36 @@ async function decideUnpaid(
 
 /**
  * Why a bag isn't what the attempt is for any more: the making of its order failed, and the shopper went
- * on from there, or else they changed it while they paid. Only the second counts against them (ADR 0174).
+ * on from there; the store brought it to today's prices; or else they changed it while they paid. Only the
+ * last counts against them (ADR 0174).
  */
 async function whyMovedOn(
   query: Query,
-  { attempt }: Facts,
+  facts: Facts,
   cart: AttemptCart
 ): Promise<UnhonouredReason> {
-  return (await makingFailed(query, cart, attempt.id)) ? ORDER_NOT_MADE : "attempt_superseded"
+  if (isBroughtToDate(facts, cart)) return ORDER_NOT_MADE
+  const failed = await makingFailed(query, cart, facts.attempt.id)
+  return failed ? ORDER_NOT_MADE : "attempt_superseded"
+}
+
+/**
+ * Whether a bag is what the attempt is for in everything but what it comes to, since a press after the
+ * hold brought it to today's prices and promotions, and was refused with the new total (ADR 0173). While
+ * a hold runs the store changes nothing of its bag, so another total is the shopper's doing then.
+ */
+function isBroughtToDate({ attempt, order, at }: Facts, cart: AttemptCart): boolean {
+  const { provider, content_hash, amount_paise, payment_session_id } = attempt
+  const isAnothers =
+    order !== null ||
+    attempt.end_reason === "superseded" ||
+    cart.payment_session_ids.some((id) => id !== payment_session_id)
+  return (
+    !isAnothers &&
+    ranOutUnpaid(attempt, at) &&
+    cart.amount_paise !== amount_paise &&
+    contentHashOfCart({ ...cart, amount_paise }, provider) === content_hash
+  )
 }
 
 /** Why the store can't make an order of a paid attempt, or null when it can. */
@@ -249,6 +281,32 @@ async function whyNotHonoured(
     return whyMovedOn(query, facts, cart)
   }
   return open ? null : ORDER_NOT_MADE
+}
+
+/**
+ * Why a payment for a bag that is as it was can't become an order all the same, or null when it can (ADR
+ * 0173). The hold keeps its pieces and their prices for a shopper who paid before it was over, by the
+ * deadline that the attempt was made with, whatever the operator changed since. A payment made after it
+ * gets what the shop offers today: no piece that the shop doesn't sell any more, and no order at a
+ * price that is gone, so none for less than its pieces cost now. Of a piece that was deleted Medusa can
+ * make no order, whenever it was paid.
+ */
+async function whyNotToday(
+  container: MedusaContainer,
+  { attempt, at }: Facts,
+  cart: AttemptCart,
+  paymentId: string
+): Promise<UnhonouredReason | null> {
+  if (cart.has_deleted_piece) return "insufficient_inventory"
+  const deadline = firstDeadlineOf(attempt)
+  if (at <= deadline || (await readPaidAt(paymentId)) <= deadline) return null
+  const prices = await readLinePrices(container, cart.id)
+  if (!prices) return "insufficient_inventory"
+  const dearerBy = prices.reduce(
+    (sum, { quantity, held, today }) => sum + quantity * (today - held),
+    0
+  )
+  return dearerBy > 0 ? ORDER_NOT_MADE : null
 }
 
 const REFUND_THESE =

@@ -16,7 +16,7 @@ import { startPayment } from "./checkout"
 // pause, a piece another shopper is paying for, a total that moved. The checkout's reads, the bag's
 // move to the account and Medusa's calls are stubbed: each case says what the backend answers.
 
-const cart = { update: vi.fn(), addShippingMethod: vi.fn() }
+const cart = { update: vi.fn(), addShippingMethod: vi.fn(), retrieve: vi.fn() }
 const client = { fetch: vi.fn() }
 
 vi.mock("server-only", () => ({}))
@@ -202,7 +202,7 @@ describe("startPayment and the payment hold", () => {
 
   it("says the total the bag comes to now when it moved since the page, naming Pay", async () => {
     client.fetch.mockRejectedValue(refusal("total_changed"))
-    cart.addShippingMethod.mockResolvedValue({ cart: { id: CART_ID, total: 1449 } })
+    cart.retrieve.mockResolvedValue({ cart: { id: CART_ID, total: 1449 } })
 
     expect(await startPayment(null, press(PAY))).toEqual({
       ok: false,
@@ -210,6 +210,53 @@ describe("startPayment and the payment hold", () => {
       message: "Your total is now ₹1,449. Check it, then press Pay again.",
       fields: ADDRESS,
     })
+  })
+
+  // The store's own (ADR 0173): the start itself brings the bag to today's prices.
+  it("names the total that the bag comes to after the start, not the one before it, for Place order too", async () => {
+    client.fetch.mockRejectedValue(refusal("total_changed"))
+    cart.addShippingMethod.mockResolvedValue({ cart: { id: CART_ID, total: 1349 } })
+    cart.retrieve.mockResolvedValue({ cart: { id: CART_ID, total: 1449 } })
+
+    expect(await startPayment(null, press({ ...PAY, payment_mode: "cod" }))).toMatchObject({
+      code: "total_changed",
+      message: "Your total is now ₹1,449. Check it, then press Place order again.",
+    })
+    expect(cart.retrieve).toHaveBeenCalledWith(
+      CART_ID,
+      { fields: "id,total" },
+      { authorization: "Bearer a-token" }
+    )
+  })
+
+  it("says that the total has changed without naming one when nobody answers for it", async () => {
+    client.fetch.mockRejectedValue(refusal("total_changed"))
+    cart.retrieve.mockRejectedValue(new Error("no answer"))
+
+    expect(await startPayment(null, press(PAY))).toMatchObject({
+      code: "total_changed",
+      message: "Your total has changed. Check it, then place your order again.",
+    })
+  })
+
+  it("answers a bag with a piece that the shop took off as one that sold out, and starts nothing, wherever the backend refuses it", async () => {
+    const gone = {
+      ok: false,
+      code: "insufficient_inventory",
+      message: "We don't have that many of this piece. Try a smaller number.",
+      fields: ADDRESS,
+    }
+
+    // The bag of a shopper who signed in with it, then the address.
+    vi.mocked(transferBag).mockRejectedValueOnce(refusal("insufficient_inventory"))
+    expect(await startPayment(null, press(PAY))).toEqual(gone)
+    expect(cart.update).not.toHaveBeenCalled()
+    cart.update.mockRejectedValueOnce(refusal("insufficient_inventory"))
+    expect(await startPayment(null, press(PAY))).toEqual(gone)
+    expect(client.fetch).not.toHaveBeenCalled()
+
+    client.fetch.mockRejectedValueOnce(refusal("insufficient_inventory"))
+    expect(await startPayment(null, press(PAY))).toEqual(gone)
   })
 
   it("holds nothing for a Pay posted before the page's script ran, which has no window to open", async () => {

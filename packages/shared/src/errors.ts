@@ -11,7 +11,8 @@ const ONLINE_OPENS_IN_A_DAY = "You can pay online again once the first of those 
 // code back from those two. The words never name a service. A code joins the table in the lesson
 // that first needs it, as the old store's table has them.
 export const ERROR_CODES = {
-  // Medusa's own check refuses a cart that would hold more of a piece than the stall has.
+  // Medusa's own check refuses a cart that would hold more of a piece than the stall has, and the start
+  // of a payment a bag with a piece that the shop doesn't sell any more (ADR 0173).
   insufficient_inventory: {
     status: 400,
     message: "We don't have that many of this piece. Try a smaller number.",
