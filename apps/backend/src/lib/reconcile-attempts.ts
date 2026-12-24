@@ -3,6 +3,7 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
 import { CHECKOUT_MODULE } from "../modules/checkout"
+import { REFUND_ATTEMPT_STATUSES, SETTLE_WINDOW_HOURS } from "../modules/checkout/attempt"
 import {
   lastLook,
   lastLookMadeBetween,
@@ -16,6 +17,7 @@ import { refundPaymentAttemptWorkflow } from "../workflows/checkout/refund-payme
 import { settlePaymentAttemptWorkflow } from "../workflows/checkout/settle-payment-attempt"
 import { now } from "./clock"
 import { runJob } from "./locks"
+import { findOrderless } from "./orderless"
 import { reportFailure } from "./report"
 
 // The job that finishes late payments (ADR 0138): every two minutes it finishes what a closed
@@ -24,7 +26,8 @@ import { reportFailure } from "./report"
 // one of its tiers and what the visit does (modules/checkout/reconcile.ts), and acts through the
 // workflows: settle; a pending refund read again; a refund Razorpay has no answer for made under
 // its receipt; the last look once an attempt's time is over, at those that had ended too (ADR 0169);
-// then the end of the visit (lapsed, given up, or as it is). Each visit can run twice
+// then the end of the visit (lapsed, given up, or as it is). It also has settle make an order again that
+// its attempt names and that isn't there any more (ADR 0167). Each visit can run twice
 // and does nothing twice. A visit that fails is reported with the attempt's id and never stops
 // the run; it ends nothing, but its time is still written, so a failing attempt keeps to its tier.
 // One run at a time, under a lock that a second run, finding it held, leaves rather than waits
@@ -55,7 +58,7 @@ export async function reconcilePaymentAttempts(
         {
           // Those that ended, once their window has closed (ADR 0169).
           provider: "razorpay",
-          status: ["converted", "expired"],
+          status: ["converted", "expired", ...REFUND_ATTEMPT_STATUSES],
           created_at: { $gt: ended.after, $lt: ended.before },
         },
       ],
@@ -75,14 +78,25 @@ export async function reconcilePaymentAttempts(
     }
   )
 
-  const visits: ReconcileVisit[] = []
-  for (const attempt of attempts) {
-    const action = reconcileAction(attempt, at) ?? lastLook(attempt, at)
-    if (!action) continue
-    visits.push({ attempt_id: attempt.id, action })
+  const settledSince = new Date(at.getTime() - SETTLE_WINDOW_HOURS * 3_600_000)
+  const converted = await checkout.listPaymentAttempts(
+    { status: "converted", settled_at: { $gt: settledSince } },
+    { select: ["id", "status", "order_id"] }
+  )
+  const visits: ReconcileVisit[] = [
+    ...(await findOrderless(container, converted)).map(({ id }): ReconcileVisit => ({
+      attempt_id: id,
+      action: "remake",
+    })),
+    ...attempts.flatMap((attempt): ReconcileVisit[] => {
+      const action = lastLook(attempt, at) ?? reconcileAction(attempt, at)
+      return action ? [{ attempt_id: attempt.id, action }] : []
+    }),
+  ]
+  for (const { attempt_id, action } of visits) {
     const failed = (cause: unknown) =>
-      reportFailure(logger, "reconcile_failed", { attempt_id: attempt.id }, cause)
-    const input = { attempt_id: attempt.id }
+      reportFailure(logger, "reconcile_failed", { attempt_id }, cause)
+    const input = { attempt_id }
     const done = await visit(container, action, input).catch((cause: unknown) => {
       failed(cause)
       return false
@@ -112,6 +126,12 @@ async function visit(
     case "settle":
       await settlePaymentAttemptWorkflow(container).run({
         input: { ...input, place_cod_order: false },
+      })
+      return true
+    // Its shopper has read that the order was placed, in cash too.
+    case "remake":
+      await settlePaymentAttemptWorkflow(container).run({
+        input: { ...input, place_cod_order: true },
       })
       return true
     case "close":

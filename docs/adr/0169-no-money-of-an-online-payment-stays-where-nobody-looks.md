@@ -39,6 +39,7 @@ Whether Razorpay captures a payment by itself is a setting of its account. One t
   - Money that made no order goes back.
   - An attempt that nobody paid ends as `abandoned`.
   - One that had become an order, or was given up a day after its deadline, is looked at once too, for a payment that its bank answered late. That look is taken in the week after its 72 hours.
+  - One whose payment went back, or is still on its way, is looked at once like that too (24 December 2026). A second payment that its bank answers after the first went back is told to the operator then.
   - When Razorpay can't be asked, the look is taken again.
 - Razorpay's own word brings the store back too, at any time: a paid event settles its attempt, whether or not it has ended. The job covers an event that is lost.
 

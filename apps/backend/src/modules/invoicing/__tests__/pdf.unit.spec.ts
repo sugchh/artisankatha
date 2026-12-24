@@ -165,6 +165,30 @@ describe("renderInvoicePdf", () => {
     expect(declaration).not.toContain("Tax invoice")
   })
 
+  // The store's own (ADR 0140): an address from before the checkout refused such a field stays on its
+  // order, and React PDF can't draw a line of soft hyphens alone.
+  it("draws an address that has a line with nothing to see in it, and leaves the line out", async () => {
+    const lines = async (address: Partial<AddressLike>) => {
+      const buyer = { ...KOLKATA, ...address }
+      const document = invoice({ billing_address: buyer, shipping_address: buyer })
+      const [first] = await pagesOf(await renderInvoicePdf(document))
+      return first!.slice(first!.indexOf("Buyer"))
+    }
+
+    expect(await lines({ landmark: "\u00AD" })).toMatch(
+      /^Buyer Asha Sen 12 Lake Road Southern Avenue Kolkata, West Bengal 700029/
+    )
+    expect(await lines({ address_2: "\u00AD\u200B" })).toMatch(
+      /^Buyer Asha Sen 12 Lake Road Kolkata, West Bengal 700029/
+    )
+    expect(await lines({ first_name: "\u00AD", last_name: "\u00AD" })).toMatch(
+      /^Buyer 12 Lake Road Southern Avenue/
+    )
+    expect(await lines({ city: "\u00AD", landmark: "Near \u00ADthe lake" })).toMatch(
+      /Southern Avenue Near the lake , West Bengal 700029/
+    )
+  })
+
   it("states the month and year of packing on the declaration page, the invoice's issue month in IST", async () => {
     // 20:00 UTC on 30 September is 01:30 IST on 1 October: the invoice is
     // issued at Create shipment, while the parcel is packed.

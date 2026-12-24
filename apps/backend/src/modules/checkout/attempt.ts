@@ -47,6 +47,14 @@ export const ATTEMPT_LOCK_TIMEOUT_S = 30
 export const ATTEMPT_LOCK_TTL_S = 120
 
 /**
+ * The lock of the making of a bag's order. Nobody renews settle's own two, and this one is renewed until
+ * the order is made or undone (ADR 0167).
+ */
+export function makingLockKey(cartId: string): string {
+  return `making-order:${cartId}`
+}
+
+/**
  * The attempt's own events. Razorpay took the refund of a payment the store couldn't honour, and
  * Razorpay says that an attempt's Razorpay order was paid (lib/razorpay-webhook.ts).
  */

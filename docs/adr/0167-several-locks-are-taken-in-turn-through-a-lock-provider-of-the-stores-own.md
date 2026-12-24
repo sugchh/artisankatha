@@ -28,6 +28,9 @@ Medusa's provider renews a lock for as long as its job goes on, and a job can go
 - So a run that was given up while it had an order's refunds is noted in Redis, by whoever waited for it and by the run itself if it ends after all. The follow-up job looks at each such order in its next run, and takes back what is there twice (`mendBooks`, ADR 0170). Until then, some five minutes, the order's sums in Admin can be out by that refund. No money moves by it.
 - A workflow's steps run inside the call that started it, on Medusa's Redis engine too, so they ask of the run they are a part of. A step that the engine took up from its queue would have no run to ask of, and `assertHeld` would let it pass. The store has none: no step of its own waits, or is tried again later.
 - The locks that a workflow takes by Medusa's own steps, settle's and an edit's among them, aren't runs of this kind. Each has a time of its own in Redis, renewed by nobody.
+- **The making of an order is a run of this kind** (24 December 2026). Settle makes it under a third lock, of the bag's making, which is renewed until the order is made or undone, and another settle waits for that lock before it looks for an order, as it waits for any. With settle's two locks alone, which go after two minutes, another settle could take over an order that was still being made. When the first was given up after five, Medusa undid the order, though its shopper had read that it was placed.
+- A making that is given up counts as one whose backend died. Whatever its completion writes with refuses it (`askingFirst`, `lib/asking-first.ts`), so it neither goes on nor undoes anything. The next settle finishes the order, and its payment is recorded by Razorpay's event, or for a cash order by the operator (ADR 0172). A backend that does die still holds up its shopper for two minutes and no longer.
+- **An attempt whose order isn't there any more is open again.** Medusa can also make an order without settle, on Razorpay's word, and nothing holds up what it undoes then. So the job that finishes late payments asks at each run whether the orders of the attempts that became one in the last 72 hours still have a row, a cancelled or a hidden one too. For one that has none settle makes the order again, under a new number, in cash as well, or gives the payment back when its piece has gone. The operator is told, as `order_gone`.
 
 ## Measured
 
@@ -50,6 +53,7 @@ In a cloud session on 22 December 2026, on Medusa 2.23.1: the booted backend, it
 
 ## Tests
 
+- `order-taken-over.spec.ts` has the orders that two settles meet at, and those that aren't there any more. A write of the first settle gets no answer there, and its locks are taken out of Redis.
 - `events-and-locks.spec.ts` has the provider's own cases, on the booted backend's Locking module, and `checkout.spec.ts` the orders': four cash orders, four payments confirmed, and six whose bags share only some pieces. They failed first on Medusa's provider.
 - What Medusa's provider does already went red on broken copies: a wait for each lock, a wait a second too long, other words for a held lock, a lock not renewed, a job that hears of its last lock alone, and an owner that loses the locks it had.
 - The three cases of Pay's first fix stay and pass. No old case changes.
@@ -61,6 +65,8 @@ In a cloud session on 22 December 2026, on Medusa 2.23.1: the booted backend, it
 - Pay's hold alone, in turn. Rejected: a hold that has the first piece and wants the second meets a Medusa step that has the second and wants the first. Two shoppers are enough for that.
 - All or none for every caller. Rejected: Medusa renews a lock only inside its own `execute`, so the store would have to renew them itself.
 - A patch to Medusa's package. Rejected: every upgrade would need it again.
+- A longer life for settle's two locks. Rejected: a shopper whose payment met a backend that died would wait as much longer.
+- Time for Medusa to undo a making that is given up. Rejected: Razorpay's event has mostly recorded the payment on the order by then, and Medusa would send it back.
 
 ## Consequences
 

@@ -1,6 +1,12 @@
 import type { AttemptEndReason, PaymentAttemptStatus, PaymentProvider } from "@artisankatha/shared"
 
-import { SETTLE_WINDOW_HOURS, pastSettleWindow, settleWindowEnd, settleableAt } from "./attempt"
+import {
+  REFUND_ATTEMPT_STATUSES,
+  SETTLE_WINDOW_HOURS,
+  pastSettleWindow,
+  settleWindowEnd,
+  settleableAt,
+} from "./attempt"
 
 // The rule of the job that finishes late payments, over one attempt (ADR 0138): which run visits
 // it, what the visit does, and how a visit ends an attempt no payment reached. The job is needed,
@@ -15,13 +21,13 @@ import { SETTLE_WINDOW_HOURS, pastSettleWindow, settleWindowEnd, settleableAt } 
 // order that already exists. Once the window has closed the attempt gets one last look (ADR 0169),
 // whatever its status: Razorpay's payments are read once more, a payment that made no order goes
 // back, one beside the order is told to the operator, and an attempt that was still open ends as
-// abandoned, or as refunded. A look that Razorpay doesn't answer is taken again. A pending
+// abandoned, or as refunded. A look that Razorpay doesn't answer is taken again. One whose payment
+// went back, or is still on its way, gets the look too, since a second payment can have come after. A pending
 // refund is read again on the same tiers until Razorpay says processed or failed, past the 72 hours
 // too, since a refund at normal speed takes 5 to 7 working days. One Razorpay has no answer for
 // (the process stopped after the refund's obligation was written, or Razorpay couldn't be reached)
-// is made again under its receipt. An abandoned or converted attempt is never visited again but for
-// that last look, and a refunded or failed refund attempt never: `refund_failed` is the operator's,
-// through refund-attempt.
+// is made again under its receipt. An attempt that has ended is never visited again but for that last
+// look: a refund that Razorpay failed is the operator's, through refund-attempt.
 
 const MINUTE_MS = 60_000
 const HOUR_MS = 60 * MINUTE_MS
@@ -37,6 +43,9 @@ const ABANDON_UNPAID_HOURS = 24
 /** How long after its window closed an attempt that had ended still gets its last look. */
 const LAST_LOOK_WITHIN_MS = 7 * 24 * HOUR_MS
 
+/** The statuses of an attempt whose payment made its order, or goes back, or went. */
+const LOOKED_AT_ONCE: readonly PaymentAttemptStatus[] = ["converted", ...REFUND_ATTEMPT_STATUSES]
+
 /** The columns of an attempt the rule reads. */
 export type ReconcileSource = Readonly<{
   status: PaymentAttemptStatus
@@ -51,9 +60,11 @@ export type ReconcileSource = Readonly<{
 
 /**
  * What one visit does: settle, and end it when that left nothing to wait for; take the last look at an
- * attempt that is still open and close it, or at one that had ended; or move a pending refund on.
+ * attempt that is still open and close it, or at one that had ended; move a pending refund on; or make an
+ * order again that isn't there any more (lib/orderless.ts), which no rule over the attempt alone can tell.
  */
-export type ReconcileAction = "settle" | "close" | "look" | "refresh_refund" | "redrive_refund"
+export type ReconcileAction =
+  "settle" | "close" | "look" | "refresh_refund" | "redrive_refund" | "remake"
 
 const time = (value: Date | string) => new Date(value).getTime()
 
@@ -82,16 +93,17 @@ export function reconcileAction(attempt: ReconcileSource, now: Date): ReconcileA
 /**
  * The last look at an attempt whose settle window has closed (ADR 0169), or null when it isn't due.
  * One that is still active or settling is closed whenever this is asked, once an hour until it is: a
- * backend that was away for days comes back to it too. One that converted or was abandoned is looked
- * at once, in the days after its window: nobody else would find a payment that its bank answered
- * late. A cash attempt that ended has no payment to look for.
+ * backend that was away for days comes back to it too. One that converted, was abandoned or gave its
+ * payment back is looked at once, in the days after its window: nobody else would find a payment that its
+ * bank answered late. One whose refund is still on its way has that look before its next visit, whose
+ * time would say that it had been. A cash attempt that ended has no payment to look for.
  */
 export function lastLook(attempt: ReconcileSource, now: Date): "close" | "look" | null {
   if (!pastSettleWindow(attempt, now)) return null
   if (attempt.status === "active" || attempt.status === "settling") {
     return due(attempt, now) ? "close" : null
   }
-  const ended = attempt.status === "converted" || attempt.end_reason === "abandoned"
+  const ended = LOOKED_AT_ONCE.includes(attempt.status) || attempt.end_reason === "abandoned"
   if (attempt.provider !== "razorpay" || !ended) return null
   const closed = settleWindowEnd(attempt).getTime()
   if (now.getTime() - closed > LAST_LOOK_WITHIN_MS) return null

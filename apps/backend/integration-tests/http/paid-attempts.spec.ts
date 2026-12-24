@@ -853,6 +853,41 @@ medusaIntegrationTestRunner({
             offset = 0
           }
         })
+
+        it("is told at the last look when the bank answers it after the first went back, whatever became of that refund", async () => {
+          for (const [status, mode] of [
+            ["refunded", "processed"],
+            ["refund_failed", "failed"],
+            // Its own visits would come first, each hour until the bank has it.
+            ["refund_pending", null],
+          ] as const) {
+            const { as, started, cartId } = await pressedPay()
+            const { order_id } = started.razorpay
+            const waiting = razorpay.pay({ order_id, status: "created" })
+            razorpay.pay({ order_id })
+            if (mode) razorpay.refundMode(order_id, mode)
+            const line = { variant_id: other.variant_id, quantity: 1 }
+            await api.post(`/store/carts/${cartId}/line-items`, line, as)
+            expect((await confirm(started.attempt_id, as)).status).toBe("refund_pending")
+            advance(3 * MINUTE)
+            if (mode) await visit(started.attempt_id)
+            expect((await row(started.attempt_id)).status).toBe(status)
+
+            waiting.status = "captured"
+            advance(AFTER_THE_WINDOW)
+            expect(await visit(started.attempt_id)).toEqual([
+              { attempt_id: started.attempt_id, action: "look" },
+            ])
+            const told = errors.mock.calls.map(([said]) => String(said))
+            expect(told.filter((said) => said.startsWith("razorpay_extra_payment "))).toEqual([
+              expect.stringMatching(new RegExp(`payments=${waiting.id} .*refund these in`)),
+            ])
+            expect((await row(started.attempt_id)).status).toBe(status)
+            expect(givenBack(order_id)).toHaveLength(1)
+            errors.mockClear()
+            offset = 0
+          }
+        })
       })
 
       // A database brought back from last night's dump lacks today's attempts, and Razorpay has their

@@ -25,6 +25,7 @@ export {
   NAME_MAX,
   addressLines,
   formatIndianMobile,
+  isSeen,
   phoneText,
   indianMobileDigits,
   type AddressLike,
