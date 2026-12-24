@@ -1,11 +1,17 @@
 import { readFileSync } from "node:fs"
 import path from "node:path"
 
-import { expect, test } from "@playwright/test"
+import { expect, test, type Page } from "@playwright/test"
 
 import { adminApi } from "../admin-api"
 import { expectAccessible, expectNoOverflow } from "../browse/checks"
-import { RELEASE_WORDS, saveAbout, sixPhotographs } from "../stack/about"
+import {
+  RELEASE_WORDS,
+  changeGreetingUnheard,
+  saveAbout,
+  sixPhotographs,
+  whileAboutCannotBeRead,
+} from "../stack/about"
 import { STOREFRONT } from "../stack/addresses"
 
 // About follows the operator's saves (ADR 0175): a page the build writes as HTML, and that a save
@@ -112,4 +118,58 @@ test("a save shows on About at the next visit, its words, its photographs and it
   }
   await page.goto(`${STOREFRONT}/about`)
   await expect(main.getByRole("heading", { level: 1 })).toHaveText(RELEASE_WORDS.title)
+})
+
+/** Visits About, which answers 200 whatever happens behind it, and reads its greeting. */
+async function greetingAtVisit(page: Page) {
+  const answer = await page.goto(`${STOREFRONT}/about`)
+  expect(answer!.status()).toBe(200)
+  const main = page.getByRole("main")
+  await expect(main.getByRole("heading", { level: 1 })).toBeVisible()
+  return main.getByRole("paragraph").first().innerText()
+}
+
+test("the visits after a save's first one ask Medusa for nothing", async ({ page, request }) => {
+  const api = await adminApi(request)
+  try {
+    await saveAbout(api, { greeting: "Vanakkam!" })
+    expect(await greetingAtVisit(page)).toBe("Vanakkam!")
+
+    await changeGreetingUnheard("Nomoshkar!")
+    const { versions } = (await api.get("/admin/pages/about")) as {
+      versions: { content: { words: { greeting: string } } }[]
+    }
+    expect(versions[0]!.content.words.greeting).toBe("Nomoshkar!")
+    // A visit that asked Medusa again would show the row's words, or the one after it would.
+    for (let visit = 1; visit <= 3; visit += 1) {
+      expect(await greetingAtVisit(page)).toBe("Vanakkam!")
+      await page.waitForTimeout(1_000)
+    }
+  } finally {
+    await saveAbout(api)
+  }
+})
+
+test("while Medusa can't answer About shows the release's words, and a minute later the saved version by itself", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(150_000)
+  const api = await adminApi(request)
+  const photographs = page.getByRole("main").getByRole("img")
+  try {
+    await saveAbout(api, { greeting: "Vanakkam!" })
+    await whileAboutCannotBeRead(async () => {
+      expect(await greetingAtVisit(page)).toBe(RELEASE_WORDS.greeting)
+      await expect(photographs).toHaveCount(0)
+    })
+
+    // The release's words last a minute. The first visit after it has Next.js ask Medusa again.
+    await page.waitForTimeout(60_000)
+    await greetingAtVisit(page)
+    await expect.poll(() => greetingAtVisit(page)).toBe("Vanakkam!")
+    await expect(photographs).toHaveCount(6)
+  } finally {
+    await saveAbout(api)
+  }
 })

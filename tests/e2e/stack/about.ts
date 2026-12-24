@@ -64,12 +64,10 @@ export async function saveAbout(
 }
 
 /**
- * Leaves About with no saved version, as before the first save, which no route does. The save drops
- * the storefront's copy of the page, and the rows go from the stack's database before anybody asks
- * for the next one. So it is for the `admin` project, whose cases run one at a time.
+ * Runs one statement in the stack's database, for what no route does. It changes About for the whole
+ * stack, so it is for the `admin` project, whose cases run one at a time.
  */
-export async function forgetAbout(api: AdminApi) {
-  await saveAbout(api)
+async function inDatabase(statement: string) {
   // Compose finds compose.yaml, which names the stack's Postgres, from any folder of the repo.
   await promisify(execFile)(
     "docker",
@@ -82,8 +80,33 @@ export async function forgetAbout(api: AdminApi) {
       "--username=postgres",
       "--dbname=artisankatha_e2e",
       "--set=ON_ERROR_STOP=1",
-      "--command=DELETE FROM saved_version WHERE page = 'about'",
+      `--command=${statement}`,
     ],
     { cwd: __dirname }
   )
+}
+
+/**
+ * Leaves About with no saved version, as before the first save. The save drops the storefront's copy
+ * of the page, and the rows go before anybody asks for the next one.
+ */
+export async function forgetAbout(api: AdminApi) {
+  await saveAbout(api)
+  await inDatabase("DELETE FROM saved_version WHERE page = 'about'")
+}
+
+/** Changes the greeting of every saved version in its row, so that no save tells the storefront. */
+export const changeGreetingUnheard = (greeting: string) =>
+  inDatabase(
+    `UPDATE saved_version SET content = jsonb_set(content, '{words,greeting}', '"${greeting}"')`
+  )
+
+/** Does something while Medusa can't read any version of About, and its route answers an error. */
+export async function whileAboutCannotBeRead(act: () => Promise<void>) {
+  await inDatabase("ALTER TABLE saved_version RENAME TO saved_version_away")
+  try {
+    await act()
+  } finally {
+    await inDatabase("ALTER TABLE saved_version_away RENAME TO saved_version")
+  }
 }
