@@ -10,7 +10,7 @@ import { readAbout } from "./about"
 
 // What About draws, and how long the storefront keeps it (ADR 0175), with the Store API read and
 // Next.js's cache stubbed. "use cache" does nothing under Vitest, so these cases read the calls that
-// name the tag and the lifetime: "max" until the tag is dropped, "minutes" for a minute.
+// name the tag and the lifetime: "hours" for an hour, "minutes" for a minute.
 
 const { cacheLife, cacheTag } = vi.hoisted(() => ({ cacheLife: vi.fn(), cacheTag: vi.fn() }))
 vi.mock("next/cache", () => ({ cacheLife, cacheTag }))
@@ -38,14 +38,14 @@ beforeEach(() => {
 })
 
 describe("readAbout", () => {
-  it("reads the live version, and keeps it until a save drops About's tag", async () => {
+  it("reads the live version, and keeps it for an hour or until a save drops About's tag", async () => {
     store.mockResolvedValue({ about: SAVED })
 
     expect(await readAbout()).toEqual(SAVED)
 
     expect(store.mock.calls).toEqual([[LiveAboutResponse, storePath`/store/pages/about`]])
     expect(cacheTag.mock.calls).toEqual([["about"]])
-    expect(cacheLife.mock.calls).toEqual([["max"]])
+    expect(cacheLife.mock.calls).toEqual([["hours"]])
   })
 
   it("answers the release's words with no photographs before the first save, for a minute", async () => {

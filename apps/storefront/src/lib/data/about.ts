@@ -19,9 +19,10 @@ type AboutContent = Readonly<{ words: AboutWords; photographs: readonly AboutPho
  * before the first save and when Medusa doesn't answer. It waits for no request, so Next.js writes
  * the page to disk as HTML, and a save draws it again by dropping the tag.
  *
- * A saved version is kept until then. The release's words are kept for a minute wherever they come
- * from, so the page finds the saved version by itself after a release and after a backend that was
- * away. A build is one of those places: it never asks Medusa, so no page of an image holds what some
+ * A saved version is kept until then, and for an hour at most, as the catalogue is: so a save that the
+ * storefront never heard of, or a database put back to an earlier time, shows within the hour. The
+ * release's words are kept for a minute wherever they come from, so the page finds the saved version
+ * by itself after a release and after a backend that was away. A build is one of those places: it never asks Medusa, so no page of an image holds what some
  * backend on the building machine had saved.
  */
 export async function readAbout(): Promise<AboutContent> {
@@ -29,7 +30,7 @@ export async function readAbout(): Promise<AboutContent> {
   cacheTag(CACHE_TAGS.about)
   const saved = env().phase === "build" ? null : await readSaved()
   if (saved) {
-    cacheLife("max")
+    cacheLife("hours")
     return saved
   }
   cacheLife("minutes")

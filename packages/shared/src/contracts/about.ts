@@ -89,7 +89,7 @@ export type AboutVersionsDTO = Readonly<{
 
 /**
  * What a save answers: the version it made, which is now the live one, and whether the storefront was
- * told of it. One that wasn't can show the version before for as long as Next.js keeps it.
+ * told of it. One that wasn't can show the version before for about an hour.
  */
 export type AboutVersionAnswer = Readonly<{ version: AboutVersionDTO; storefront_told: boolean }>
 

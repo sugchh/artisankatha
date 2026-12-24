@@ -40,13 +40,13 @@ The editor can't show the storefront's own page. That page is drawn on the Next.
 
 ## A static page that follows a save
 
-- The storefront reads the saved page inside `"use cache"`, under a tag of its own, `about`, for as long as Next.js keeps anything (`cacheLife("max")`). It no longer waits for a request, so Next.js writes the page to disk as HTML. The bag, the sign-in and the pause notice still come with each visit, and a direct visit still opens on the loader (ADR 0159).
+- The storefront reads the saved page inside `"use cache"`, under a tag of its own, `about`, for an hour at most (`cacheLife("hours")`), as it reads the catalogue. It no longer waits for a request, so Next.js writes the page to disk as HTML. The bag, the sign-in and the pause notice still come with each visit, and a direct visit still opens on the loader (ADR 0159).
 - About asks the catalogue for nothing. That is why "What we sell" and the count of pieces go: with either, the page would be redrawn each time stock moves.
 - The save's last step drops the tag through `POST /api/revalidate` (ADR 0050), and the next visit draws the page again.
-- **The storefront may not hear of a save.** The save is kept all the same, and the store can show the version before for up to 30 days, which is how long Next.js keeps it. So the save's answer says whether the storefront was told. When it wasn't, the editor says that the store doesn't show the page yet, and Save stays on to send it again. Nothing is unsaved then, so leaving asks nothing.
+- **The storefront may not hear of a save**, and it never hears of a rewind (ADR 0166). The save is kept all the same, and the store can show the version before for about an hour: the first visit after the hour still gets it and makes Next.js ask Medusa again, and the next visit has the new one. The owner chose the hour on 24 December 2026, over keeping a saved version until the next save, which could leave an old page up for 30 days. An operator needn't wait for it, so the save's answer says whether the storefront was told. When it wasn't, the editor says that the store doesn't show the page yet, and Save stays on to send it again. Nothing is unsaved then, so leaving asks nothing.
 - **A build can't know what was saved.** The image is built with the network off (ADR 0146). It holds the page with the release's words and no photographs.
-- **The backend may not answer just after a save.** The page then shows the release's words too, and not an error.
-- **So the release's words last a minute, wherever they come from**, while a saved version lasts until the next save. The first visit after that minute still gets the release's words, and it makes Next.js ask Medusa again. The next visit has the saved ones. After a release that first visit is meant to be the release's own: the check of the live store (`deploy/live.mjs`) opens About.
+- **The backend may not answer just after a save, or when the hour is up.** The page then shows the release's words too, and not an error.
+- **So the release's words last a minute, wherever they come from**, while a saved version lasts an hour. The first visit after that minute still gets the release's words, and it makes Next.js ask Medusa again. The next visit has the saved ones. After a release that first visit is meant to be the release's own: the check of the live store (`deploy/live.mjs`) opens About.
 - The same words show before the first save.
 
 ## The page
@@ -96,11 +96,21 @@ With `npm run test:lhci` on the owner's Mac on 24 December 2026, on the row for 
 - Part of the gain is the static page's and not the design's. The two weren't measured apart.
 - The bytes hang on the six that the operator chooses. These are the seed's. The row allows 500 KB in all, and no photograph over 120 KB.
 
+The hour, on the built storefront with its clock moved on, after a change in the database that nobody told it of:
+
+| Visit                                     | What it shows                                    | Time          |
+| ----------------------------------------- | ------------------------------------------------ | ------------- |
+| Two, 30 minutes on                        | The version before                               | 88 and 107 ms |
+| The first, 62 minutes on, and the next    | The version before, then the new one             | 120 and 98 ms |
+| The next, once the hour is up, no backend | The release's words, with no photographs         | 82 ms         |
+| Two, 2 minutes later, the backend back    | The release's words, then the saved version      | 95 and 84 ms  |
+| The first after a day with no visit       | The new one at once, since nothing older is kept | 134 ms        |
+
 ## What it changes in older records
 
 - ADR 0125: About's words are the operator's and no longer a content file's, and its opening, "What we sell" and its count go. The rest stands: Help and the policies are files, and a pull request changes them, since they are promises.
 - ADR 0050: a third tag beside `catalog` and `settings`.
-- ADR 0051: "A missed call heals within the hour anyway" isn't true of About, whose next save heals it. So the editor says when a call was missed.
+- ADR 0051: "A missed call heals within the hour anyway" is true of About too. The editor also says when a call was missed, so the operator can send it again at once.
 - ADR 0162: the image check runs a case of Admin's beside the Caddy cases, and a fifth thing starts it, `tests/e2e/admin-api.ts`, whose sign-in that case calls.
 - DESIGN.md's Chalk Is Warmth Rule: About's greeting is no longer from the closed list, and it has no language mark.
 
@@ -110,7 +120,8 @@ With `npm run test:lhci` on the owner's Mac on 24 December 2026, on the row for 
 - **A form beside a preview.** It needs the second drawing too, and it was recommended. The owner tried it and chose the page itself.
 - **A language beside the greeting**, so that a screen reader says "Vanakkam!" as Tamil. It was in the trial, and the owner took it out.
 - **The storefront's health check dropping the tag at its first call**, so that not one visit gets the release's words. It worked in the trial. At a release, though, the old Caddy sends shoppers to the new storefront some seconds before that call, and a storefront that nobody checks, as in the tests, would never mend.
-- **A page redrawn on a timer.** An edit would wait for the timer, and the page would be redrawn when nothing had changed.
+- **A page redrawn on a timer alone.** An edit would wait for the timer. The hour stands behind the save's call and not in its place.
+- **A saved version kept until the next save**, for as long as Next.js keeps anything (`cacheLife("max")`). It was built first. It asks Medusa for nothing between two saves, where the hour asks for one small read an hour at most, and only while somebody visits. But it left a missed call or a rewind on the store for up to 30 days.
 - **A plain static page from the build.** An edit would wait for a release.
 - **Markdown in the form**, as the content files have. The design has no bold, link or list on this page, and a pasted one could break it.
 - **The store's metadata**, where the pause lives. Medusa writes it whole, so an old editor could undo a save, and it keeps no versions.
@@ -118,6 +129,7 @@ With `npm run test:lhci` on the owner's Mac on 24 December 2026, on the row for 
 ## Consequences
 
 - One visit after each release can read the release's words. Until the six are chosen, every visit does.
+- A backend that is away when the hour is up puts the release's words on About, with no photographs, until about a minute after it is back. With a saved version kept until the next save, a page already drawn would have stood through it.
 - The operator can publish a mistake. The saves before it are the way back.
 - A save that is sent again is a version of its own, and takes one of the last 10.
 - Two people who save at once: the later save wins, and the earlier one is among the last 10. One person edits the store.
