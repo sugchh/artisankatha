@@ -604,6 +604,8 @@ What the courier collects, plus what the store holds for the order, has to be wh
 
 An edited order's shipment starts afresh by itself, with a new invoice and as AK-…-2, when the first press had failed or you had cancelled the parcel. So does one whose address you corrected. An e-way bill made from the first invoice is no good for the new one: the press stops again, and you make another from the new invoice. Once its parcel is booked, cancel the parcel before you edit the order or its address: the courier goes on to where, and collects what, it was booked for.
 
+Edit order itself refuses a number with **"With 2 of them, each … would cost …, which is taxed at 18%"**. The added piece costs the full price, so each piece would cost more than ₹2,625, where a saree's GST goes from 5% to 18%, and the invoice would still say 5%. Leave the number as it was bought, and have the shopper order the other pieces in an order of their own. If Confirm says so, the edit was open already: cancel it.
+
 ### A parcel that no longer matches its order
 
 You edited the order, or corrected its address, once its parcel was booked (`parcel_outgrown`). The courier knows nothing of it. The report says how many pieces it has, and what it collects.
