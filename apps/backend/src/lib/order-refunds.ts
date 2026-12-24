@@ -136,6 +136,9 @@ const WORDS = {
     `Razorpay had failed the ${rupees(amount)} refund that the order shows already, so this press sent that one again, and no other. If you meant another ${rupees(amount)}, press Refund again.`,
   givenUp:
     "The database or a service stopped answering in the middle of this, so it was given up. Reload the order and look at its refunds under Payments before you press again.",
+  /** Said after any of the three below. */
+  failedBefore: (amounts: readonly number[]) =>
+    ` The ${amounts.map(rupees).join(" and the ")} ${amounts.length > 1 ? "are" : "is"} what Razorpay had failed before, and no new refund${amounts.length > 1 ? "s" : ""}.`,
   wentAfterAll: (amount: number) =>
     `The ${rupees(amount)} refund that hadn't gone through went after all, and the order shows it. Nothing was sent now. Reload the order, and press Refund again if you want to send another ${rupees(amount)}.`,
   notWritten: (amount: number) =>
@@ -330,7 +333,8 @@ async function refundUnderLock(
       throw isRazorpayAway(error) ? refusal(WORDS.away) : error
     })
     // A cancelled order's press sends only what is left of it, so it has nothing to be told first.
-    const untold = isCancelled(found) ? [] : await untoldOf(container, paymentId)
+    const records = isCancelled(found) ? [] : await recordsOf(container, paymentId)
+    const untold = records.filter(isUntold)
     // What this press found just now is the answer to it, one refund or all of them together: it was
     // pressed for that, as when a restored database lacks them.
     const foundNow = untold.filter(({ receipt }) => look.taken.includes(receipt))
@@ -343,11 +347,15 @@ async function refundUnderLock(
     if (untold.length > 0) {
       told.push(...untold.map(({ refund_id }) => refund_id))
       const amounts = untold.map((entry) => entry.amount / 100)
+      // One that was failed and went again is none of the refunds that the operator pressed since.
+      const old = untold.filter(({ receipt }) =>
+        records.some((entry) => entry.receipt === receipt && entry.status === "failed")
+      )
+      const tail = old.length > 0 ? WORDS.failedBefore(old.map(({ amount }) => amount / 100)) : ""
       const news = foundNow.length > 0 || untold.some(({ receipt }) => isRefundId(receipt))
-      if (news) throw refusal(WORDS.found(amounts))
-      const [only] = untold
-      const again = untold.length === 1 && isAsked(only!.amount)
-      throw refusal(again ? WORDS.wentAfterAll(amounts[0]!) : WORDS.untold(amounts))
+      if (news) throw refusal(WORDS.found(amounts) + tail)
+      const own = untold.length === 1 && isAsked(untold[0]!.amount)
+      throw refusal((own ? WORDS.wentAfterAll(amounts[0]!) : WORDS.untold(amounts)) + tail)
     }
     // Razorpay failed one that the order has already: this press sends that one again.
     // Admin shows nothing new of it, and the operator may have meant another, so the answer is in words.
@@ -415,13 +423,15 @@ async function refundNow(
   if (row) await record(container, order, payment, row)
 }
 
+/** Whether a refund went, and no press was answered about it. */
+const isUntold = ({ status, told_at }: RecordedRefund) => status !== "failed" && !told_at
+
 /** The refunds of a payment that went and that no press was answered about. */
 async function untoldOf(
   container: MedusaContainer,
   paymentId: string
 ): Promise<readonly RecordedRefund[]> {
-  const records = await recordsOf(container, paymentId)
-  return records.filter(({ status, told_at }) => status !== "failed" && !told_at)
+  return (await recordsOf(container, paymentId)).filter(isUntold)
 }
 
 /** What a payment's data records of its refunds now. */

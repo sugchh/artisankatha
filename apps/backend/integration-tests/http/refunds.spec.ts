@@ -1058,7 +1058,7 @@ medusaIntegrationTestRunner({
         }
         const went = {
           status: 400,
-          said: "The ₹500 refund that hadn't gone through went after all, and the order shows it. Nothing was sent now. Reload the order, and press Refund again if you want to send another ₹500.",
+          said: "The ₹500 refund that hadn't gone through went after all, and the order shows it. Nothing was sent now. Reload the order, and press Refund again if you want to send another ₹500. The ₹500 is what Razorpay had failed before, and no new refund.",
         }
         /** The refund goes, and neither its answer nor the list that follows it reaches the store. */
         function unheard({ razorpay_order }: Placed) {
