@@ -1,7 +1,7 @@
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
 import { PAGES_MODULE } from "../../../modules/pages"
-import { ABOUT_PAGE, readAboutVersions } from "../../../modules/pages/about"
+import { ABOUT_PAGE, listAboutRows } from "../../../modules/pages/about"
 import type PagesModuleService from "../../../modules/pages/service"
 
 /** How many saves of a page are kept, the live one among them. */
@@ -14,7 +14,7 @@ export const removeOldVersionsStep = createStep(
   "remove-old-versions",
   async (_: void, { container }) => {
     const pages = container.resolve<PagesModuleService>(PAGES_MODULE)
-    const old = (await readAboutVersions(pages)).slice(KEPT)
+    const old = (await listAboutRows(pages)).slice(KEPT)
     if (old.length > 0) await pages.deleteSavedVersions(old.map(({ id }) => id))
     return new StepResponse(undefined, old)
   },

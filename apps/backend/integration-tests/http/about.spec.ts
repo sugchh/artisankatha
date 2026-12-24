@@ -9,11 +9,14 @@ import {
   type AboutWords,
 } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { createStep, createWorkflow } from "@medusajs/framework/workflows-sdk"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { config } from "../../src/config/env"
 import { png } from "../../src/lib/__tests__/photos"
+import { PAGES_MODULE } from "../../src/modules/pages"
+import type PagesModuleService from "../../src/modules/pages/service"
 import { setupStore } from "../../src/scripts/setup-store"
 import { saveAboutWorkflow } from "../../src/workflows/pages/save-about"
 import { signInOperator } from "../helpers/admin"
@@ -74,6 +77,26 @@ medusaIntegrationTestRunner({
         ((await api.get(ADMIN, operator)) as { data: AboutVersionsDTO }).data.versions
       const greetings = async () => (await versions()).map(({ content }) => content.words.greeting)
       const live = async () => (await api.get(STORE, shopper)).data.about as About | null
+
+      /** Keeps a version from another release, whose About had no lead. It answers the version's id. */
+      const savedInAnotherShape = async () => {
+        const { lead: _, ...words } = ABOUT_RELEASE_WORDS
+        const content = { ...page("Vanakkam!"), words } as About
+        const { id } = await container
+          .resolve<PagesModuleService>(PAGES_MODULE)
+          .createSavedVersions({ page: "about", content, saved_at: new Date() })
+        return id
+      }
+      /** The lines the backend logs from here on that name a version. */
+      const linesNaming = (id: string) => {
+        const { mock } = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), "warn")
+        const from = mock.calls.length
+        return () =>
+          mock.calls
+            .slice(from)
+            .map(([line]) => String(line))
+            .filter((line) => line.includes(id))
+      }
 
       /** Waits until the storefront hears nothing more, and answers what it heard. */
       const heard = async () => {
@@ -231,6 +254,21 @@ medusaIntegrationTestRunner({
         // The next save finds nothing in its way.
         await saved("Nomoshkar!")
         expect(await greetings()).toHaveLength(10)
+      })
+
+      it("leave out one whose shape the store no longer reads, and name it in the log", async () => {
+        const first = await saved("Vanakkam!")
+        const odd = await savedInAnotherShape()
+        const named = linesNaming(odd)
+
+        // It is the newest, so the one before it is live, in the editor and on the store.
+        expect(await versions()).toEqual([first])
+        expect(named()).toEqual([expect.stringMatching(/^about version left out: .*words\.lead/)])
+        expect(await live()).toEqual(first.content)
+        expect(named()).toHaveLength(2)
+
+        const next = await saved("Nomoshkar!")
+        expect(await versions()).toEqual([next, first])
       })
 
       it("tell the storefront to drop About's tag alone, before the save answers", async () => {
