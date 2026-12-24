@@ -1,7 +1,12 @@
+import { setTimeout as sleep } from "node:timers/promises"
+
 import { Modules } from "@medusajs/framework/utils"
 
 import { untilItsEnd } from "../lease"
 import { labelsShipped, markParcel } from "../parcel-marks"
+
+const mockSadd = jest.fn(async () => 1)
+jest.mock("../redis", () => ({ redisClient: () => ({ sadd: mockSadd }) }))
 
 // What Mark as shipped leaves on a parcel of the labels that Admin's form sends (ADR 0171): Medusa puts
 // them in place of the parcel's own, and the form sends "#" for a link that nobody typed.
@@ -43,7 +48,7 @@ describe("labelsShipped", () => {
   })
 })
 
-it("says that a press which moves a parcel was given up when Medusa's route never ends", async () => {
+it("says that a press which moves a parcel was given up when Medusa's route never ends, and has the job look at its order", async () => {
   const execute = (_key: string, job: () => Promise<unknown>) => untilItsEnd(job, { longestMs: 20 })
   const container = {
     resolve: (name: string) => (name === Modules.LOCKING ? { execute } : undefined),
@@ -51,4 +56,7 @@ it("says that a press which moves a parcel was given up when Medusa's route neve
   await expect(markParcel(container, "order_1", () => new Promise(() => {}))).rejects.toMatchObject(
     { type: "not_allowed", message: expect.stringMatching(/so it was given up\. Reload the order/) }
   )
+  // The refunds' lock is inside the parcel's, whose run ends first.
+  await sleep(50)
+  expect(mockSadd).toHaveBeenCalledWith("refunds-given-up", "order_1")
 })
