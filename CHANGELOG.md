@@ -10,6 +10,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ### Fixed
 
+- Typing in the header's search no longer moves the page behind it. From 1,024 px wide, each letter had moved a scrolled page up a little.
 - Back returns to the place a shopper left after another search, a listing's next page or a phone's search screen. It had stopped short, or gone too far, whenever the page they left was shorter or held some of the same pieces.
 
 ### Removed
