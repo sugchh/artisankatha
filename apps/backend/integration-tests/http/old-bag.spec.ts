@@ -12,6 +12,7 @@ import { overrideClock } from "../../src/lib/clock"
 import { CHECKOUT_MODULE } from "../../src/modules/checkout"
 import type CheckoutModuleService from "../../src/modules/checkout/service"
 import { runSetupStore } from "../../src/scripts/setup-store"
+import { startPaymentAttemptWorkflow } from "../../src/workflows/checkout/start-payment-attempt"
 import { checkoutAddress } from "../helpers/address"
 import { signInOperator } from "../helpers/admin"
 import {
@@ -84,6 +85,16 @@ medusaIntegrationTestRunner({
           prices: [{ currency_code: "inr", amount, variant_id }],
         })
         return () => api.delete(`/admin/price-lists/${price_list.id}`, { headers: admin })
+      }
+      /** An account that the operator put in a group. */
+      const friend = async (groupId: string) => {
+        const owner = await accountHolder(api, storefront)
+        const { data } = await api.get("/store/customers/me", {
+          headers: { ...storefront, ...owner },
+        })
+        const add = { add: [data.customer.id] }
+        await operator.pressed(`/admin/customer-groups/${groupId}/customers`, add)
+        return owner
       }
       const cartModule = () => container.resolve(Modules.CART)
 
@@ -322,6 +333,32 @@ medusaIntegrationTestRunner({
           later = 0
         })
 
+        it("in cash is refused with today's total when its order wasn't made and its promotion ended meanwhile", async () => {
+          const { promotion } = await operator.pressed("/admin/promotions", {
+            ...{ code: "INCASH", type: "standard", status: "active", is_automatic: false },
+            is_tax_inclusive: true,
+            application_method: {
+              ...{ type: "percentage", target_type: "items", allocation: "each" },
+              ...{ max_quantity: 1000, value: 10, currency_code: "inr" },
+            },
+          })
+          const one = await piece(999)
+          const owner = await accountHolder(api, storefront)
+          const bag = await place.deliveredBag([{ piece: one }], KOLKATA, owner, "INCASH")
+          // What a backend that died between the hold and the order leaves: ₹899.10 and ₹99, held.
+          await startPaymentAttemptWorkflow(container).run({
+            input: { cart_id: bag.cartId, provider: "cod", total_paise: 99_810 },
+          })
+          await operator.pressed(`/admin/promotions/${promotion.id}`, { status: "inactive" })
+          await priced(one, 1299)
+
+          expect((await press(bag, "cod", 998.1)).code).toBe("total_changed")
+          expect(await totalOf(bag)).toBe(1398)
+          expect(await press(bag, "cod", 1398)).toMatchObject({
+            ...{ status: 200, data: { status: "converted", amount_paise: 139_800 } },
+          })
+        })
+
         it("makes the order at the price it was asked when it was paid in the hold, whatever the price is by then", async () => {
           for (const amount of [1499, 799]) {
             const changed = (one: CreatedPiece) => priced(one, amount)
@@ -343,6 +380,21 @@ medusaIntegrationTestRunner({
               late: true,
             })
           }
+          // A price that only the shopper's group has is theirs still.
+          const { customer_group } = await operator.pressed("/admin/customer-groups", {
+            name: "Friends of the stall",
+          })
+          const one = await piece(1499)
+          await onSale(one, 799, { "customer.groups.id": [customer_group.id] })
+          const paying = await place.pressedPay(
+            [{ piece: one }],
+            KOLKATA,
+            await friend(customer_group.id)
+          )
+          expect(paying.total).toBe(898)
+          later = AFTER
+          expect((await paying.pay()).confirmed.status).toBe("converted")
+          later = 0
         })
       })
 
