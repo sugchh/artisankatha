@@ -399,7 +399,6 @@ Refund an order's payment in Admin, under Payments on its page. The store asks R
 - **"… is on this order already"**: you have written down this UPI transfer before. Each transfer has a UTR of its own.
 - **"This payment was marked as paid"**: the shopper sent you that part by UPI, so you send it back the same way. Then press Refund on that payment with only the transfer's UTR as the note. The shopper gets an email with the UTR.
 - **"This order has an edit, a return or a claim that isn't finished"**: confirm it or cancel it on the order's page, and press Refund or Cancel order again.
-- **"The store has no store credit"**: Admin's form offers Store credit beside Payment method. It would send nobody anything. Choose Payment method, select the payment, and press Save.
 
 `refund_failed` with an `order_id` is one of these:
 
@@ -410,6 +409,12 @@ Refund an order's payment in Admin, under Payments on its page. The store asks R
 - **Part of a cancelled order had been marked as paid**: Admin shows a refund of it, and nobody sent it. Their cancelled email and the order's page say "We'll send the other ₹1,499 to you by UPI". So if the shopper paid it, send it, and write to them with the UTR: no email of the store's follows. You are told of this one once.
 
 You can also make a refund in Razorpay's dashboard. On a cancelled order that still owes money the store finds it within the hour, and on any other the next time you press Refund, Cancel order or Create shipment. It then writes it on the order and emails the shopper.
+
+### What Admin offers and the store refuses
+
+Admin is Medusa's own, and offers a few things that would put an order's money wrong. Each says so and changes nothing.
+
+- **"The store has no store credit"** comes only to a program that uses Admin's API. Use Admin's own buttons.
 
 ### An order that won't cancel
 

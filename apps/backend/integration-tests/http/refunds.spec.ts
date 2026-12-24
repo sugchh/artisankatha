@@ -1495,7 +1495,7 @@ medusaIntegrationTestRunner({
         })
       })
 
-      describe("store credit, which Admin's refund form offers beside the payment", () => {
+      describe("store credit, which the store hasn't got", () => {
         /** The order's credit lines, in rupees, each of which Medusa takes off its total. */
         async function creditLines({ id }: Placed) {
           const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
@@ -1516,11 +1516,11 @@ medusaIntegrationTestRunner({
           expect(await press(`${edit}/confirm`, {})).toMatchObject({ status: 200 })
           expect(await books(order)).toMatchObject({ outstanding: -1499 })
 
-          // As the form posts it.
+          // As Admin's form would post it beside Medusa's loyalty plugin.
           const credit = { amount: -1499, reference: "refund", reference_id: order.id }
           expect(await press(`/admin/orders/${order.id}/credit-lines`, credit)).toEqual({
             status: 400,
-            said: "Nothing was saved. The store has no store credit, and this would end what the order owes with no money going back. Choose Payment method in the same form, select the payment, and press Save.",
+            said: "Nothing was saved. The store has no store credit, and this would end what the order owes with no money going back. Refund the order's payment instead, under Payments on its page.",
           })
 
           expect(await books(order)).toMatchObject({ outstanding: -1499 })
