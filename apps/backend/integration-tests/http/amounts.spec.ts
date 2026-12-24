@@ -850,6 +850,37 @@ medusaIntegrationTestRunner({
         })
       })
 
+      it("keeps its prices in an edit, a return, a claim and an exchange: none has its promotions worked out again", async () => {
+        const { order_id } = await paidOnline([{ piece: await piece(1500) }], await buyer())
+        for (const [path, body] of [
+          ["/admin/order-edits", {}],
+          ["/admin/returns", {}],
+          ["/admin/claims", { type: "refund" }],
+          ["/admin/exchanges", {}],
+        ] as const) {
+          const opened = await operator.pressed(path, { order_id, ...body })
+          const { data } = await api.get(`/admin/orders/${order_id}/preview`, { headers: admin })
+          const change = `/admin/order-changes/${data.order.order_change.id}`
+
+          // The form's switch, as it sends it: on, and off.
+          expect(await operator.press(change, { carry_over_promotions: true })).toMatchObject({
+            status: 400,
+            data: {
+              message:
+                "Nothing was saved. An order keeps the prices that it was placed at. With Carry over " +
+                "promotions on, Medusa works its promotions out again, and one that has ended would " +
+                "take its discount back from the shopper. Switch it off again.",
+            },
+          })
+          expect((await operator.press(change, { carry_over_promotions: false })).status).toBe(200)
+          expect((await operator.press(change, { internal_note: "Asha rang" })).status).toBe(200)
+
+          const made = opened.return ?? opened.claim ?? opened.exchange
+          const giveUp = made ? `${path}/${made.id}/request` : `${path}/${order_id}`
+          await api.delete(giveUp, { headers: admin })
+        }
+      })
+
       it("lists an account's other orders beside one that can't be shown, and tells the operator which", async () => {
         const owner = await buyer()
         const placed = [

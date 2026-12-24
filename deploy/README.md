@@ -414,6 +414,7 @@ You can also make a refund in Razorpay's dashboard. On a cancelled order that st
 
 Admin is Medusa's own, and offers a few things that would put an order's money wrong. Each says so and changes nothing.
 
+- **"With Carry over promotions on …"**, in a claim or an exchange: switch it off again. The order keeps the prices that it was placed at.
 - **"The store has no store credit"** comes only to a program that uses Admin's API. Use Admin's own buttons.
 
 ### An order that won't cancel

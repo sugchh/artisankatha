@@ -1,8 +1,13 @@
-import type { MiddlewareRoute } from "@medusajs/framework/http"
+import type {
+  MedusaNextFunction,
+  MedusaRequest,
+  MedusaResponse,
+  MiddlewareRoute,
+} from "@medusajs/framework/http"
 import { MedusaError } from "@medusajs/framework/utils"
 
 // Routes of Medusa's own Admin API that the store has shut, since each goes round a rule of its orders'
-// money (ADR 0170). Some have a button in Admin, so what a refusal says is what the
+// money (ADRs 0170 and 0173). Some have a button in Admin, so what a refusal says is what the
 // operator reads there. What Medusa's own workflows do from inside, such as the credit line of a refund,
 // passes none of these.
 
@@ -18,6 +23,23 @@ const shut = (matcher: string, words: string): MiddlewareRoute => ({
   ],
 })
 
+/**
+ * Refuses the switch "Carry over promotions" of Admin's claim and exchange forms, which Medusa takes on
+ * an edit and a return too. Switched off, it goes through, and so does anything else of the change.
+ */
+function refuseCarriedPromotions(
+  req: MedusaRequest<Readonly<{ carry_over_promotions?: boolean | null }>>,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  if (!req.validatedBody.carry_over_promotions) return next()
+  throw refuse(
+    "Nothing was saved. An order keeps the prices that it was placed at. With Carry over promotions " +
+      "on, Medusa works its promotions out again, and one that has ended would take its discount back " +
+      "from the shopper. Switch it off again."
+  )
+}
+
 export const shutRoutes: MiddlewareRoute[] = [
   // Adds what is owed back to the order's total, and nobody gets any money. Admin's refund form offers it
   // only beside Medusa's loyalty plugin, which the store hasn't got.
@@ -26,4 +48,9 @@ export const shutRoutes: MiddlewareRoute[] = [
     "Nothing was saved. The store has no store credit, and this would end what the order owes with " +
       "no money going back. Refund the order's payment instead, under Payments on its page."
   ),
+  {
+    matcher: "/admin/order-changes/:id",
+    method: ["POST"],
+    middlewares: [refuseCarriedPromotions],
+  },
 ]
