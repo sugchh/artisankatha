@@ -4,6 +4,7 @@ import {
   ABOUT_ALT_LIMIT,
   ABOUT_PHOTOGRAPH_COUNT,
   ABOUT_PLACES,
+  isBlank,
   type AboutPlace,
 } from "../pages/about"
 
@@ -14,7 +15,7 @@ import {
 
 /** Why a place can't take these words, or null when it can. */
 function problemOf(name: string, limit: number, words: string): string | null {
-  if (words === "") return `${name} is empty.`
+  if (isBlank(words)) return `${name} is empty.`
   if (words.includes("\0")) return `${name} holds a character the store can't keep.`
   if (words.length > limit) {
     return `${name} has ${words.length} letters, and takes ${limit} at most.`

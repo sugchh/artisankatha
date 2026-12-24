@@ -111,6 +111,17 @@ describe("why an Admin action failed", () => {
     }
   })
 
+  // Medusa's own answer once the operator's session is over, on this machine and on the live store.
+  it("is that the sign-in has ended, and what to do, when Medusa doesn't know the operator", async () => {
+    for (const statusText of ["Unauthorized", ""]) {
+      expect(
+        await reasonFor(async () =>
+          Response.json({ message: "Unauthorized" }, { status: 401, statusText })
+        )
+      ).toBe("Your sign-in to Admin has ended. Sign in again in another tab, then try again here.")
+    }
+  })
+
   it("is the action's own when the answer says nothing the operator can read", async () => {
     for (const answer of [
       new Response("", { status: 502, statusText: "" }),

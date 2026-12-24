@@ -72,6 +72,32 @@ describe("AboutV1", () => {
     }
   )
 
+  // Each is one character that draws nothing and that trim() leaves, as a page or a chat gives it with
+  // the words that are copied from it.
+  it.each([
+    ["a zero-width space", "\u200b"],
+    ["a joiner", "\u200d"],
+    ["a word joiner", "\u2060"],
+    ["a soft hyphen", "\u00ad"],
+    ["a mark for the direction of a text", "\u200e"],
+    ["Hangul's filler", "\u3164"],
+    ["a blank of Braille", "\u2800"],
+    ["a control character", "\u0007"],
+  ])("refuses a place or an alt text that holds only %s, as an empty one", (_, unseen) => {
+    for (const words of [unseen, ` ${unseen} ${unseen}`]) {
+      expect(refusals({ title: words })).toEqual(["Title is empty."])
+      expect(refusals({ owner_text: `${words}\n\n${words}` })).toEqual([
+        "First section's text is empty.",
+      ])
+      expect(refusalsOfThird({ alt: words })).toEqual(["Photograph 3's alt text is empty."])
+    }
+    expect(refusals({ title: `Our${unseen} stall` })).toEqual([])
+  })
+
+  it("takes a place that holds one emoji and no letter", () => {
+    expect(refusals({ greeting: "\u{1f64f}\u{1f3fd}", title: "\u2764\ufe0f" })).toEqual([])
+  })
+
   it("refuses a page with a place missing, at that place", () => {
     const { greeting: _, ...rest } = ABOUT_RELEASE_WORDS
     const { error } = AboutV1.safeParse({ words: rest, photographs: SIX })

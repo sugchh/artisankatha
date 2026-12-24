@@ -274,6 +274,56 @@ test("a paste brings its plain words alone, as many as there is room for", async
   await expect(paragraphs).toHaveText([`${"a".repeat(790)}1234`, "5678"])
 })
 
+/** Drags a word of a place to the start of another place, or of its own, as a hand does. */
+async function dragWord(page: Page, word: string, from: string, to: string) {
+  /** Where words stand on the screen, once they are chosen. */
+  const choose = (place: string, words: string) =>
+    wordsAt(page, place).evaluate((box, words) => {
+      const text = box.firstChild as Text
+      const start = text.data.indexOf(words)
+      getSelection()!.setBaseAndExtent(text, start, text, start + words.length)
+      const { x, y, width, height } = getSelection()!.getRangeAt(0).getBoundingClientRect()
+      return { left: x, centre: x + width / 2, middle: y + height / 2 }
+    }, words)
+  const end = await choose(to, (await wordsAt(page, to).innerText())[0]!)
+  const start = await choose(from, word)
+  await page.mouse.move(start.centre, start.middle)
+  await page.mouse.down()
+  // On a Mac Chrome picks words up only once they have been held for a moment.
+  await page.waitForTimeout(400)
+  await page.mouse.move(start.centre + 10, start.middle, { steps: 5 })
+  await page.mouse.move(end.left + 1, end.middle, { steps: 10 })
+  await page.mouse.up()
+}
+
+test("a word dragged to another place goes there whole, or stays where it was", async ({
+  page,
+  request,
+}) => {
+  await openEditor(page, request)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const text = wordsAt(page, "First statement's text")
+  const title = wordsAt(page, "First statement's title")
+  const drag = () => dragWord(page, "every", "First statement's text", "First statement's title")
+  await fill(page, "First statement's text", "We buy every piece.")
+  // The title takes 40 letters. The first has no room, and the second has some for a part of the word.
+  for (const letters of [40, 37]) {
+    await fill(page, "First statement's title", "a".repeat(letters))
+    await drag()
+    await expect(text).toHaveText("We buy every piece.")
+    await expect(title).toHaveText("a".repeat(letters))
+  }
+  await fill(page, "First statement's title", "a".repeat(35))
+  await drag()
+  await expect(title).toHaveText(`every${"a".repeat(35)}`)
+  await expect(text).toHaveText("We buy piece.")
+
+  // A word that moves inside a full place needs no more room.
+  await fill(page, "First statement's title", `${"a".repeat(35)}every`)
+  await dragWord(page, "every", "First statement's title", "First statement's title")
+  await expect(title).toHaveText(`every${"a".repeat(35)}`)
+})
+
 test("Enter starts a paragraph in the one text that has them, and nowhere else", async ({
   page,
   request,
@@ -555,6 +605,27 @@ test("a save is refused while a place is empty, says which, and goes to the firs
   }
 })
 
+test("a place that holds only characters nobody sees is an empty one", async ({
+  page,
+  request,
+}) => {
+  await openEditor(page, request)
+  const sent = savesOf(page)
+  for (const place of ["Title", PARAGRAPHS]) {
+    await wordsAt(page, place).click()
+    await page.keyboard.press("ControlOrMeta+A")
+    await paste(page, "\u200b")
+    // It shows its name, as any empty place does.
+    await expect(wordsAt(page, place)).toHaveAttribute("data-empty")
+  }
+  await saveButton(page).click()
+  await expect(says(page, "Title is empty. First section's text is empty.")).toBeVisible()
+  await expect(wordsAt(page, "Title")).toBeFocused()
+  expect(sent).toEqual([])
+  await page.keyboard.type("Our stall")
+  await expect(wordsAt(page, "Title")).toHaveText("Our stall")
+})
+
 test("a save that fails says so and keeps what was typed, and the next one goes through", async ({
   page,
   request,
@@ -602,6 +673,34 @@ test("a save that fails says so and keeps what was typed, and the next one goes 
   }
 })
 
+test("a save after the sign-in has ended says so, and goes through once the operator signs in in another tab", async ({
+  page,
+  request,
+}) => {
+  await openEditor(page, request)
+  try {
+    await typeOver(page, "Greeting", "Vanakkam!")
+    await page.context().clearCookies()
+    await saveButton(page).click()
+    await expect(
+      says(
+        page,
+        "Your sign-in to Admin has ended. Sign in again in another tab, then try again here."
+      )
+    ).toBeVisible()
+
+    const other = await page.context().newPage()
+    await signInToAdmin(other)
+    await other.close()
+    await expect(wordsAt(page, "Greeting")).toHaveText("Vanakkam!")
+    await saveButton(page).click()
+    await expect(says(page, "The About page is saved")).toBeVisible()
+    await expect(saveButton(page)).toBeDisabled()
+  } finally {
+    await saveAbout(await adminApi(request))
+  }
+})
+
 test("a save that nobody answers says so in words, and keeps what was typed", async ({
   page,
   request,
@@ -611,13 +710,17 @@ test("a save that nobody answers says so in words, and keeps what was typed", as
   const failures = {
     // As Caddy answers while the backend restarts: no JSON, and over HTTP/2 no status text either.
     "an answer with no words": (route: Route) => route.fulfill({ status: 502, body: "" }),
+    // The browser says the same once the sign-in that Cloudflare asks for on the live store has ended.
     "a lost connection": (route: Route) => route.abort(),
   }
   for (const [what, fail] of Object.entries(failures)) {
     await test.step(what, async () => {
       await page.route(ROUTE, fail)
       await saveButton(page).click()
-      const answer = says(page, "The About page didn't save. Try again in a minute.")
+      const answer = says(
+        page,
+        "The About page didn't save. Try again in a minute. If it still doesn't, sign in to Admin again in another tab."
+      )
       await expect(answer).toBeVisible()
       await expect(wordsAt(page, "Greeting")).toHaveText("Vanakkam!")
       await expect(saveButton(page)).toBeEnabled()
@@ -669,6 +772,13 @@ test("a change that is put back while a save is on its way stays, and is there t
   }
 })
 
+/** The save goes through, and the backend's answer says that nobody told the storefront. */
+const untold = async (route: Route) => {
+  if (route.request().method() !== "POST") return route.continue()
+  const answer = await route.fetch()
+  return route.fulfill({ json: { ...(await answer.json()), storefront_told: false } })
+}
+
 test("a save that the store wasn't told of says so, and Save sends it again until it was", async ({
   page,
   request,
@@ -677,12 +787,6 @@ test("a save that the store wasn't told of says so, and Save sends it again unti
   await page.setViewportSize({ width: 1280, height: 800 })
   const sentence =
     "The About page is saved, but the store doesn't show it yet. Press Save again in a minute."
-  /** The save goes through, and the backend's answer says that nobody told the storefront. */
-  const untold = async (route: Route) => {
-    if (route.request().method() !== "POST") return route.continue()
-    const answer = await route.fetch()
-    return route.fulfill({ json: { ...(await answer.json()), storefront_told: false } })
-  }
   try {
     const sent = savesOf(page)
     await page.route(ROUTE, untold)
@@ -699,8 +803,15 @@ test("a save that the store wasn't told of says so, and Save sends it again unti
     await page.goBack()
     await expect(wordsAt(page, "Greeting")).toHaveText("Vanakkam!")
 
+    // The store still shows the version before, so the editor still says so.
+    await expect(page.getByRole("alert")).toHaveText(sentence)
+
     await typeOver(page, "Greeting", "Nomoshkar!")
+    const answered = page.waitForResponse(
+      (response) => response.request().method() === "POST" && response.url().endsWith("/about")
+    )
     await saveButton(page).click()
+    await answered
     await expect(page.getByRole("alert")).toHaveText(sentence)
     await page.unroute(ROUTE)
     await saveButton(page).click()
@@ -709,6 +820,50 @@ test("a save that the store wasn't told of says so, and Save sends it again unti
     await expect(saveButton(page)).toBeDisabled()
     await expect(wordsAt(page, "Greeting")).toHaveText("Nomoshkar!")
     expect(sent).toHaveLength(3)
+
+    await page.reload()
+    await expect(wordsAt(page, "Greeting")).toHaveText("Nomoshkar!")
+    await expect(page.getByRole("alert")).toHaveCount(0)
+    await expect(saveButton(page)).toBeDisabled()
+  } finally {
+    await saveAbout(await adminApi(request))
+  }
+})
+
+test("a save that the store wasn't told of can be sent again after a reload and in a new tab, for the hour that the store can take", async ({
+  page,
+  context,
+  request,
+}) => {
+  await openEditor(page, request)
+  /** Whether an editor that was just opened says that the store doesn't show the live version. */
+  const expectToSaySo = async (editor: Page, says: boolean) => {
+    await expect(wordsAt(editor, "Greeting")).toHaveText("Vanakkam!")
+    await expect(editor.getByRole("alert")).toHaveCount(says ? 1 : 0)
+    await expect(saveButton(editor)).toBeEnabled({ enabled: says })
+  }
+  try {
+    await page.route(ROUTE, untold)
+    await typeOver(page, "Greeting", "Vanakkam!")
+    await saveButton(page).click()
+    await expectToSaySo(page, true)
+    await page.reload()
+    await expectToSaySo(page, true)
+
+    const other = await context.newPage()
+    await page.close()
+    await other.goto(EDITOR)
+    await expectToSaySo(other, true)
+    // The store asks for the live version by itself once the hour is up.
+    const now = Date.now()
+    for (const [minutes, says] of [
+      [55, true],
+      [61, false],
+    ] as const) {
+      await other.clock.setFixedTime(now + minutes * 60_000)
+      await other.reload()
+      await expectToSaySo(other, says)
+    }
   } finally {
     await saveAbout(await adminApi(request))
   }

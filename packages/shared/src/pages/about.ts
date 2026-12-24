@@ -65,10 +65,17 @@ export const ABOUT_RELEASE_WORDS: AboutWords = {
   last_button: "See what's new",
 }
 
-/** A text's paragraphs: each line break starts a new one, and an empty line is none. */
+// Spaces, and the characters that draw nothing: Unicode's own list of those, the control characters,
+// and Braille's blank, which neither names.
+const NOTHING_TO_SEE = /^[\s\p{Default_Ignorable_Code_Point}\p{Cc}\u2800]*$/u
+
+/** Whether a text shows nothing, such as a zero-width space that came with a paste. */
+export const isBlank = (text: string) => NOTHING_TO_SEE.test(text)
+
+/** A text's paragraphs: each line break starts a new one, and a line that shows nothing is none. */
 export function paragraphsOf(text: string): string[] {
   return text
     .split(/[\r\n]+/)
     .map((paragraph) => paragraph.trim())
-    .filter((paragraph) => paragraph !== "")
+    .filter((paragraph) => !isBlank(paragraph))
 }

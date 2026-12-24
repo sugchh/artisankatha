@@ -1,4 +1,4 @@
-import { paragraphsOf } from "@artisankatha/shared"
+import { isBlank, paragraphsOf } from "@artisankatha/shared"
 
 // Typing over a text where it stands on the page (ADR 0175): only plain text goes in, it is never
 // longer than its place takes, and it has paragraphs only where the place does. The browser types,
@@ -19,10 +19,13 @@ const textIn = (inside: Node, { paragraphs }: TextRules): string =>
     ? [...inside.childNodes].map((paragraph) => paragraph.textContent).join(BETWEEN_PARAGRAPHS)
     : (inside.textContent ?? "")
 
-/** A text as the store shows it: no space at its ends, none beside another, no empty paragraph. */
+/**
+ * A text as the store shows it: no space at its ends, none beside another, no empty paragraph, and
+ * nothing at all where it holds only characters that nobody sees.
+ */
 const asShown = (text: string, { paragraphs }: TextRules): string =>
   (paragraphs ? paragraphsOf(text) : [text])
-    .map((words) => words.replace(/\s+/g, " ").trim())
+    .map((words) => (isBlank(words) ? "" : words.replace(/\s+/g, " ").trim()))
     .join(BETWEEN_PARAGRAPHS)
 
 /** What was typed in a box, as it is saved. */
@@ -109,6 +112,18 @@ export function holdTo(event: InputEvent, rules: TextRules) {
   if (typed && words === text) return
   event.preventDefault()
   putIn(words)
+}
+
+/**
+ * Whether a box has room for all the words that are dropped on it. The browser takes words out of the
+ * place they are dragged from before holdTo hears of them, so what didn't fit would be lost. Words that
+ * move inside their own box, where they are still the chosen ones, take no more room.
+ */
+export function hasRoomFor(dropped: string, box: HTMLElement, rules: TextRules): boolean {
+  const { anchorNode, isCollapsed } = getSelection()!
+  if (!isCollapsed && box.contains(anchorNode)) return true
+  const words = plain(dropped, rules)
+  return fitting(words, rules.limit - textIn(box, rules).length) === words
 }
 
 /** Takes back, from the caret, what an input method wrote past a box's limit. */

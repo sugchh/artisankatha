@@ -105,14 +105,37 @@ export function useSmallCopy(): (photograph: AboutPhotograph) => string {
   return ({ url }) => (data?.small_copies_at ?? "") + url
 }
 
+/** Where the browser keeps the id of the version that the storefront wasn't told of, and since when. */
+const UNTOLD = "artisankatha-about-untold"
+/** How long the storefront can show the version before: it asks for the live one within the hour. */
+const HOUR = 60 * 60_000
+
+const keepUntold = (id: string | null) =>
+  id ? localStorage.setItem(UNTOLD, `${id} ${Date.now()}`) : localStorage.removeItem(UNTOLD)
+
+function keptUntold(): string | null {
+  const [id, since] = localStorage.getItem(UNTOLD)?.split(" ") ?? []
+  return id && Date.now() - Number(since) < HOUR ? id : null
+}
+
+/**
+ * What the operator reads when a save fails and nobody said why. On the live store that is also how
+ * the end of Cloudflare's own sign-in to Admin looks to the browser.
+ */
+const NO_REASON =
+  "The About page didn't save. Try again in a minute. If it still doesn't, sign in to Admin again in another tab."
+
 export function useAboutEditor() {
   const queryClient = useQueryClient()
   const { data, isFetching, errorUpdateCount, refetch } = useQuery(SAVED_VERSIONS)
   // The page as the operator changed it stands beside the one that was read, which may be read again
   // at any time. It is null while nothing is changed.
   const [edited, setEdited] = useState<EditedAbout | null>(null)
-  /** The id of the version that a save here made and the storefront wasn't told of. */
-  const [untold, setUntold] = useState<string | null>(null)
+  /**
+   * The id of the version that a save in this browser made and the storefront wasn't told of. It is
+   * kept through a reload and a closed tab, or the operator couldn't send it again.
+   */
+  const [untold, setUntold] = useState(keptUntold)
   const live = data && openingOn(data.versions[0]?.content)
   const about = live && (edited ?? live)
 
@@ -128,11 +151,12 @@ export function useAboutEditor() {
       void queryClient.invalidateQueries({ queryKey: QUERY_KEY })
       // What was typed while the save was on its way stays to be saved.
       setEdited((now) => (now && isSame(now, saved) ? null : now))
-      setUntold(storefront_told ? null : version.id)
+      const missed = storefront_told ? null : version.id
+      setUntold(missed)
+      keepUntold(missed)
       if (storefront_told) toast.success("The About page is saved")
     },
-    onError: (error) =>
-      toast.error(reasonOf(error, "The About page didn't save. Try again in a minute.")),
+    onError: (error) => toast.error(reasonOf(error, NO_REASON)),
   })
 
   /** Saves the page, or says what stops it and goes to the first of what does. */

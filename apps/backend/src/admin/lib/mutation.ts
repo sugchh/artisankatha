@@ -47,13 +47,19 @@ export function useAdminMutation<TData, TVariables = void, TContext = unknown>(
   return useMutation(adminMutation(options))
 }
 
+/** What a custom Admin action says once the operator's session is over: Medusa says "Unauthorized". */
+const SIGNED_OUT_MESSAGE =
+  "Your sign-in to Admin has ended. Sign in again in another tab, then try again here."
+
 /**
- * Why a custom action failed: the route's own sentence, or the offline message. Any other failure
+ * Why a custom action failed: the route's own sentence, the offline message, or that the sign-in has
+ * ended, which another tab mends for this one, so nothing typed here is lost. Any other failure
  * says nothing the operator can read, such as an answer with no JSON while the backend restarts,
  * whose status has no words over HTTP/2, or a lost connection. Then it is `otherwise`, the action's
  * own sentence.
  */
 export function reasonOf(error: Error, otherwise: string): string {
+  if (error instanceof FetchError && error.status === 401) return SIGNED_OUT_MESSAGE
   const said =
     error instanceof FetchError
       ? error.message !== (error.statusText ?? "")

@@ -58,4 +58,8 @@ describe("paragraphsOf", () => {
     ])
     expect(paragraphsOf("One line.")).toEqual(["One line."])
   })
+
+  it("leaves out a line that holds only characters nobody sees", () => {
+    expect(paragraphsOf("One.\n\n\u200b\n\nTwo.")).toEqual(["One.", "Two."])
+  })
 })
