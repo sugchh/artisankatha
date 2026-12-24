@@ -322,6 +322,12 @@
       --header-row-needs: 44em;
     }
   }
+  /* The header's search field stands in the room kept for the row, so while a shopper types there the
+     browser would take the caret for hidden and scroll the page up at each letter (ADR 0178). The 1em
+     stays: with enlarged text the row isn't pinned, and a letter brings the field back under it. */
+  html:has(body > header input:focus) {
+    scroll-padding-top: 1em;
+  }
   /* A toast never covers the end of the page: the body keeps its room while it shows. */
   body {
     font-size: var(--text-body);

@@ -2,10 +2,12 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { checkoutFrom } from "../checkout/journey"
 import {
+  enlargeText,
   expectNoOverflow,
   filterSheet,
   filtersButton,
   headerRow,
+  waitForStillPage,
   waitForStreamedSections,
 } from "./checks"
 
@@ -179,6 +181,49 @@ test("the page under the header's row takes every press, at the page's top and s
   await page.mouse.wheel(0, -40)
   await expectTop(headerRow(page), 0)
   expect(await covered()).toEqual([])
+})
+
+// The field stands in the room that the root's scroll padding keeps for the row, so the browser took
+// the caret for hidden and scrolled the page up 61 px at each letter (ADR 0178).
+test("a word typed in the header's search leaves the page where it stands", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "below 1,024 px the header's search is an icon")
+  await openShop(page)
+  await page.mouse.wheel(0, 1200)
+  await page.mouse.wheel(0, -40)
+  await expectTop(headerRow(page), 0)
+  const place = await page.evaluate(() => window.scrollY)
+  const field = page.getByRole("banner").getByRole("searchbox", { name: "Search the stall" })
+  // By the mouse and the keyboard themselves: a locator's own click first brings its field to the
+  // middle of the screen.
+  const box = (await field.boundingBox())!
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await page.keyboard.type("Dhokra")
+  await expect(field).toHaveValue("Dhokra")
+  await waitForStillPage(page)
+  expect(await page.evaluate(() => window.scrollY)).toBe(place)
+})
+
+// With the text at twice its size the header scrolls away with the page, so the first letter brings
+// the field back, whole and with room for its focus ring.
+test("at twice the text's size a word typed after a scroll brings the header's search back whole", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "below 1,024 px the header's search is an icon")
+  await openShop(page)
+  await enlargeText(page, 200)
+  const field = page.getByRole("banner").getByRole("searchbox", { name: "Search the stall" })
+  await field.click()
+  await page.mouse.move(200, 400)
+  await page.mouse.wheel(0, 900)
+  await expect(field).not.toBeInViewport()
+  await page.keyboard.type("Dhokra")
+  await expect(field).toHaveValue("Dhokra")
+  await waitForStillPage(page)
+  expect((await field.boundingBox())!.y).toBeGreaterThan(5)
 })
 
 test("a sheet opened while the header's row is away leaves it away", async ({ page, isMobile }) => {
