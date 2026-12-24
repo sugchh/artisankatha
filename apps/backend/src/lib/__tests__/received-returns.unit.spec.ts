@@ -22,3 +22,7 @@ it("a return is in once its goes add up to what it asked back, the damaged piece
 it("a return is in when Medusa says so", () => {
   expect(isAllIn(asked(2, "received"), [])).toBe(true)
 })
+
+it("a return whose own row a run that died never wrote is received once more", () => {
+  expect(isAllIn(asked(2, "requested"), [go(2)])).toBe(false)
+})

@@ -36,12 +36,16 @@ const piecesOf = (rows: readonly (Readonly<{ quantity?: unknown }> | null)[]) =>
  * Whether every piece of a return is in. Its status alone doesn't tell: Medusa writes the last go of a
  * return over those before it (2.23.1), so one that came in two goes reads as partly received for good.
  * Each go is a change of the order, so those are added up.
+ *
+ * One that reads as asked for has a go that a run died in, after the order had its pieces and before the
+ * return's own row said so. It isn't in: receiving it once more ends it, and gives its credit note.
  */
 export function isAllIn(
   { status, items }: Pick<ReturnRow, "status" | "items">,
   receipts: readonly ReceiptRow[]
 ): boolean {
   if (status === ReturnStatus.RECEIVED) return true
+  if (status === ReturnStatus.REQUESTED) return false
   const came = receipts
     .flatMap(({ actions }) => actions ?? [])
     .flatMap((one) => (one && RECEIVES.includes(one.action) ? [one.details ?? null] : []))
