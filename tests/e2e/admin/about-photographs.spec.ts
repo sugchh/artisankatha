@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 
 import { adminApi, signInToAdmin, type AdminApi } from "../admin-api"
 import { enlargeText, expectTextInsideBoxes, waitForStreamedSections } from "../browse/checks"
-import { forgetAbout, saveAbout } from "../stack/about"
+import { forgetAbout, saveAbout, sixPhotographs } from "../stack/about"
 import { STOREFRONT } from "../stack/addresses"
 import { adminsDrawing, differences, storesDrawing } from "./about-drawings"
 import { expectAdminAccessible, expectNoSidewaysScroll } from "./checks"
@@ -90,6 +90,25 @@ async function altTextOnPiece(api: AdminApi, address: string) {
 const addressOn = async (box: ReturnType<typeof photographAt>) =>
   (await box.locator("img").getAttribute("src"))!
 
+/** The store's About shows these six in their order, each from its file, in a page that it answers. */
+async function expectOnTheStore(page: Page, six: readonly { url: string; alt: string }[]) {
+  const shopper = await page.context().newPage()
+  await shopper.goto(`${STOREFRONT}/about`)
+  await waitForStreamedSections(shopper)
+  const shown = shopper.getByRole("main").getByRole("img")
+  await expect(shown).toHaveCount(6)
+  for (const [at, { url, alt }] of six.entries()) {
+    await expect(shown.nth(at)).toHaveAccessibleName(alt)
+    const address = new URL((await shown.nth(at).getAttribute("src"))!, STOREFRONT)
+    expect(address.searchParams.get("url")).toBe(url)
+    await shown.nth(at).scrollIntoViewIfNeeded()
+    await expect
+      .poll(() => shown.nth(at).evaluate((photo: HTMLImageElement) => photo.naturalWidth))
+      .toBeGreaterThan(0)
+  }
+  return shopper
+}
+
 /** Every page of pieces the picker asks Medusa for from here on: what it searches for, and which. */
 function asksOf(page: Page) {
   const asked: { search: string; limit: string | null; offset: string }[] = []
@@ -162,20 +181,7 @@ test("before the first save the operator chooses six photographs, saves, and the
     await saveButton(page).click()
     await expect(says(page, "The About page is saved")).toBeVisible()
 
-    const shopper = await page.context().newPage()
-    await shopper.goto(`${STOREFRONT}/about`)
-    await waitForStreamedSections(shopper)
-    const shown = shopper.getByRole("main").getByRole("img")
-    await expect(shown).toHaveCount(6)
-    for (const [at, { url, alt }] of chosen.entries()) {
-      await expect(shown.nth(at)).toHaveAccessibleName(alt)
-      const address = new URL((await shown.nth(at).getAttribute("src"))!, STOREFRONT)
-      expect(address.searchParams.get("url")).toBe(url)
-      await shown.nth(at).scrollIntoViewIfNeeded()
-      await expect
-        .poll(() => shown.nth(at).evaluate((photo: HTMLImageElement) => photo.naturalWidth))
-        .toBeGreaterThan(0)
-    }
+    const shopper = await expectOnTheStore(page, chosen)
     for (const screen of ["Laptop", "Phone"] as const) {
       const store = await storesDrawing(shopper, screen)
       expect(differences(store, await adminsDrawing(page, screen))).toEqual([])
@@ -338,7 +344,7 @@ test("the alt text is changed on About alone, and the piece keeps its own", asyn
   request,
 }) => {
   const api = await adminApi(request)
-  const [first, second] = await openEditor(page, request)
+  const [first, ...rest] = await openEditor(page, request)
   const own = await altTextOnPiece(api, first!.url)
   try {
     await photographAt(page, 1).click()
@@ -360,11 +366,7 @@ test("the alt text is changed on About alone, and the piece keeps its own", asyn
     await saveButton(page).click()
     await expect(says(page, "The About page is saved")).toBeVisible()
 
-    const shopper = await page.context().newPage()
-    await shopper.goto(`${STOREFRONT}/about`)
-    const shown = shopper.getByRole("main").getByRole("img")
-    await expect(shown.first()).toHaveAccessibleName("Two sarees on the stall's table")
-    await expect(shown.nth(1)).toHaveAccessibleName(second!.alt)
+    await expectOnTheStore(page, [{ ...first!, alt: "Two sarees on the stall's table" }, ...rest])
     expect(await altTextOnPiece(api, first!.url)).toBe(own)
   } finally {
     await saveAbout(api)
@@ -409,15 +411,52 @@ test("the keyboard moves a photograph a place earlier or later, and the focus go
 
     await saveButton(page).click()
     await expect(says(page, "The About page is saved")).toBeVisible()
-    const shopper = await page.context().newPage()
-    await shopper.goto(`${STOREFRONT}/about`)
-    const shown = shopper.getByRole("main").getByRole("img")
-    await expect(shown).toHaveCount(6)
-    for (const [at, { alt }] of [second!, third!, first!, ...rest].entries()) {
-      await expect(shown.nth(at)).toHaveAccessibleName(alt)
-    }
+    await expectOnTheStore(page, [second!, third!, first!, ...rest])
   } finally {
     await saveAbout(await adminApi(request))
+  }
+})
+
+test("a version that is brought back brings its own six over photographs that were changed", async ({
+  page,
+  request,
+}) => {
+  const api = await adminApi(request)
+  const earlier = (await sixPhotographs(api)).reverse()
+  await saveAbout(api, {}, earlier)
+  await openEditor(page, request)
+  try {
+    // One is replaced, one has another alt text, and two changed places.
+    await openPicker(page, 2)
+    await tilesOf(page).first().click()
+    await expect(photographAt(page, 2)).toBeFocused()
+    await photographAt(page, 5).click()
+    await altTextOf(page, 5).fill("Another alt text")
+    await popoverOf(page, 5).getByRole("button", { name: "Later" }).click()
+    await expect(photographAt(page, 6)).toHaveAccessibleName("Photograph 6, Another alt text")
+
+    await page.getByRole("button", { name: "Saved versions" }).click()
+    await page
+      .getByRole("dialog", { name: "Saved versions" })
+      .getByRole("listitem")
+      .nth(1)
+      .getByRole("button", { name: /^Bring back/ })
+      .click()
+    await page.getByRole("alertdialog").getByRole("button", { name: "Bring back" }).click()
+
+    for (const [at, { url, alt }] of earlier.entries()) {
+      await expect(photographAt(page, at + 1)).toHaveAccessibleName(`Photograph ${at + 1}, ${alt}`)
+      expect(await addressOn(photographAt(page, at + 1))).toBe(url)
+    }
+    await photographAt(page, 6).click()
+    await expect(altTextOf(page, 6)).toHaveValue(earlier[5]!.alt)
+    await page.keyboard.press("Escape")
+
+    await saveButton(page).click()
+    await expect(says(page, "The About page is saved")).toBeVisible()
+    await expectOnTheStore(page, earlier)
+  } finally {
+    await saveAbout(api)
   }
 })
 
