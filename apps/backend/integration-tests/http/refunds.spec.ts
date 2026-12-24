@@ -1493,6 +1493,20 @@ medusaIntegrationTestRunner({
           }) as never)
         }
 
+        it("isn't needed for that either: a Cancel order whose finishing by the job failed too is finished by the next run", async () => {
+          const order = await paidOrder()
+          const orders = container.resolve(Modules.ORDER)
+          const gone = new Error("Connection terminated unexpectedly")
+          jest.spyOn(orders, "addOrderTransactions").mockRejectedValueOnce(gone)
+          expect((await cancel(order)).status).toBe(500)
+          jest.spyOn(orders, "cancel").mockRejectedValueOnce(gone)
+          expect(await job()).toEqual([{ key: `cancel:${order.id}`, outcome: "failed" }])
+          expect((await books(order)).status).toBe("pending")
+          expect(await job()).toEqual([{ key: `cancel:${order.id}`, outcome: "done" }])
+          expect(await books(order)).toMatchObject({ status: "canceled", outstanding: 0 })
+          expect(givenBack(order)).toEqual([1598])
+        })
+
         it("of Cancel order, whose last write went and wasn't heard, leaves the order cancelled, its pieces free and its books right", async () => {
           const order = await paidOrder(2)
           await invoiced(order)

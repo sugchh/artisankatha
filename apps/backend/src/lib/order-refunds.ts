@@ -997,8 +997,7 @@ async function cancelUnderLock(
     })
     const ended = order && !isCancelled(order) && left && isCancelled(left)
     if (!ended) {
-      // An order whose money has gone can't stand, so the note stays then too.
-      if (!order || !left || heldOf(left) >= heldOf(order)) await forgetCancelling(orderId)
+      if (!left || !mustEnd(error, order, left)) await forgetCancelling(orderId)
       throw error
     }
     await endCancellation(container, orderId)
@@ -1006,6 +1005,18 @@ async function cancelUnderLock(
   if (order) tellOfMarkedAsPaid(container, order)
   await closeBooks(container, orderId)
   await forgetCancelling(orderId)
+}
+
+/**
+ * Whether a cancellation that failed has to be finished all the same: an order whose money has gone back
+ * can't stand. It went in this try, or in one before it that failed too. Medusa's own refusal, as of an
+ * order whose parcel is booked, comes before any money.
+ */
+function mustEnd(error: unknown, before: Order | null, left: Order): boolean {
+  if (before && heldOf(left) < heldOf(before)) return true
+  const took = payingPayments(left).some(({ captures }) => (captures ?? []).length > 0)
+  const refused = (error as MedusaError | null)?.type === MedusaError.Types.NOT_ALLOWED
+  return took && heldOf(left) === 0 && !refused
 }
 
 /** What an order's payments took and haven't given back. */
