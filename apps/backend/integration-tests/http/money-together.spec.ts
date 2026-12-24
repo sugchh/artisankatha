@@ -290,7 +290,7 @@ medusaIntegrationTestRunner({
         )
       })
 
-      describe("is never written on by an edit that another tab opens", () => {
+      describe("is never written on by an edit in another tab", () => {
         /**
          * Edit order opened in another tab as something is under way, which it must wait for: what the
          * other then answers, and how the parcel stood once the edit had opened.
@@ -347,6 +347,30 @@ medusaIntegrationTestRunner({
             ...{ status: 200, parcel: { last_status_label: "PICKED UP" } },
           })
           expect((await desk.pageOf(orderId)).stage).toBe("shipped")
+        })
+
+        it("nor cancelled while one is being confirmed: Cancel order waits, and none of the pieces stays reserved", async () => {
+          const orderId = await desk.placedPrepaid()
+          const inventory = container.resolve(Modules.INVENTORY)
+          const reserve = inventory.createReservationItems.bind(inventory)
+          let cancelled: ReturnType<typeof operator.press> | undefined
+          const meanwhile = jest
+            .spyOn(inventory, "createReservationItems")
+            .mockImplementationOnce((async (...asked: Parameters<typeof reserve>) => {
+              cancelled = operator.press(`/admin/orders/${orderId}/cancel`)
+              await new Promise((resolve) => setTimeout(resolve, 1_500))
+              return reserve(...asked)
+            }) as typeof reserve)
+          await operator.edited(orderId, { quantity: 2 })
+          meanwhile.mockRestore()
+          expect((await cancelled)!.status).toBe(200)
+          const { data } = await api.get(`/admin/orders/${orderId}?fields=status,items.id`, {
+            headers: admin,
+          })
+          expect(data.order.status).toBe("canceled")
+          expect(givenBack(orderId)).toEqual([1598])
+          const line_item_id = data.order.items.map(({ id }: { id: string }) => id)
+          expect(await inventory.listReservationItems({ line_item_id })).toEqual([])
         })
       })
     })

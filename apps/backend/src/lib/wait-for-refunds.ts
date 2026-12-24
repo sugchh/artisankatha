@@ -15,10 +15,12 @@ import { underRefundLock } from "./order-refunds"
 // the order as one. A Cancel order that met an edit opened in another tab had given everything back by
 // then, and was refused, so the order stood with its money gone. So each of these waits for a refund or
 // a cancellation of its order, whose lock it holds until Medusa has answered. Refund and Cancel order
-// then find the change open, and refuse before any money goes.
+// then find the change open, and refuse before any money goes. An edit's confirm waits the same way:
+// Medusa closes the change first, and reserves its pieces and asks for its money after that, which a
+// cancellation or a parcel in between would miss.
 
-const WORDS =
-  "A refund, a cancellation or a shipment of this order is under way, so nothing was opened. Reload the order, and try again if it still stands."
+const words = (wasnt: string) =>
+  `A refund, a cancellation or a shipment of this order is under way, so ${wasnt}. Reload the order, and try again if it still stands.`
 
 /** How long one waits, in seconds. Admin's page waits with it. */
 const WAIT_S = 20
@@ -37,7 +39,11 @@ async function orderOf(container: MedusaContainer, { order, returned }: Named) {
   return data[0]?.order_id ?? null
 }
 
-const waiting = (matcher: string, named: (req: MedusaRequest) => Named): MiddlewareRoute => ({
+const waiting = (
+  matcher: string,
+  named: (req: MedusaRequest) => Named,
+  wasnt = "nothing was opened"
+): MiddlewareRoute => ({
   matcher,
   method: ["POST"],
   middlewares: [
@@ -51,7 +57,7 @@ const waiting = (matcher: string, named: (req: MedusaRequest) => Named): Middlew
         await answered
       }).catch((error: unknown) => {
         if (!isUnderWay(error)) throw error
-        next(new MedusaError(MedusaError.Types.NOT_ALLOWED, WORDS))
+        next(new MedusaError(MedusaError.Types.NOT_ALLOWED, words(wasnt)))
       })
     },
   ],
@@ -63,6 +69,11 @@ const inBody = ({ body }: MedusaRequest): Named => ({
 
 export const waitingForRefunds: MiddlewareRoute[] = [
   waiting("/admin/order-edits", inBody),
+  waiting(
+    "/admin/order-edits/:id/confirm",
+    ({ params }) => ({ order: params["id"] }),
+    "the edit wasn't confirmed"
+  ),
   waiting("/admin/returns", inBody),
   waiting("/admin/returns/:id/receive", ({ params }) => ({ returned: params["id"] })),
   waiting("/admin/claims", inBody),
