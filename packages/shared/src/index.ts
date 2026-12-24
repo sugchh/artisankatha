@@ -289,6 +289,13 @@ export {
 } from "./contracts/product-details"
 export { CACHE_TAGS, type CacheTag } from "./cache-tags"
 export {
+  IMAGE_QUALITY,
+  IMAGE_WIDTHS,
+  behindCloudflare,
+  copiesPath,
+  type ImageWidth,
+} from "./photographs"
+export {
   ABOUT_ALT_LIMIT,
   ABOUT_PHOTOGRAPHS,
   ABOUT_PLACES,

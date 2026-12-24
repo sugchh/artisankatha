@@ -69,8 +69,15 @@ export type AboutPhotograph = About["photographs"][number]
 /** A saved version of About: what it holds, and when it was saved, as an ISO date and time. */
 export type AboutVersionDTO = Readonly<{ id: string; saved_at: string; content: About }>
 
-/** The saved versions, newest first, so the first is the live one. None before the first save. */
-export type AboutVersionsDTO = Readonly<{ versions: readonly AboutVersionDTO[] }>
+/**
+ * The saved versions, newest first, so the first is the live one, and none before the first save. And
+ * what goes before a photograph's address for its 480 px copy, which is all that the editor loads: the
+ * shop's own resizer, or nothing on a store that has none.
+ */
+export type AboutVersionsDTO = Readonly<{
+  versions: readonly AboutVersionDTO[]
+  small_copies_at: string
+}>
 
 /** What a save answers: the version it made, which is now the live one. */
 export type AboutVersionAnswer = Readonly<{ version: AboutVersionDTO }>

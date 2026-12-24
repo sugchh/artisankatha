@@ -120,6 +120,11 @@ medusaIntegrationTestRunner({
         expect(await live()).toBeNull()
       })
 
+      it("come with where the editor loads small copies from, which is nowhere on a store with no resizer", async () => {
+        const { data } = await api.get(ADMIN, operator)
+        expect(data).toEqual({ versions: [], small_copies_at: "" })
+      })
+
       it("go live at the save, trimmed, and list newest first", async () => {
         const before = Date.now()
         const first = await saved(" Vanakkam! ")
