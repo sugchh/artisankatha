@@ -300,6 +300,16 @@ test("Order operations follows Medusa's own Cancel on a fulfilment and Mark as d
     await expect(row("Delivered")).toHaveCount(0)
   })
 
+  // A cash parcel that hasn't left can't be marked as delivered (ADR 0192).
+  await test.step("marks it shipped in Medusa's own form: the widget gains its Shipped row", async () => {
+    await page.getByRole("button", { name: "Mark as shipped", exact: true }).click()
+    const form = page.getByRole("dialog").filter({ hasText: "Mark fulfillment shipped" })
+    await form.getByRole("button", { name: "Save", exact: true }).click()
+    await expect(form).toBeHidden()
+    await expect(row("Shipped").locator("dd")).toHaveText(/^\d{1,2}\s\S+ \d{4}, \d{2}:\d{2}$/)
+    await expect(row("Delivered")).toHaveCount(0)
+  })
+
   await test.step("marks it delivered in Medusa's own card: the widget gains its Delivered row", async () => {
     await page.getByRole("button", { name: "Mark as delivered", exact: true }).click()
     await confirmPrompt(page)
