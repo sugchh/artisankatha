@@ -147,6 +147,11 @@ export type Standing = Readonly<{
   /** Asked for with no answer, and Razorpay's list doesn't have them. */
   unanswered: readonly RefundRow[]
   /**
+   * The same, of more than Razorpay still has of the payment, so they can't land any more. Beside such a
+   * row Medusa has no room for the refunds that took the money instead.
+   */
+  lost: readonly RefundRow[]
+  /**
    * Razorpay has them, and nothing of the store's asked for them: made in its dashboard. The amount is
    * the part that is in place of no failed one.
    */
@@ -186,6 +191,14 @@ export function standingOf(
     taken.add(refund.id)
     return true
   })
+  const back = held.reduce((sum, { amount, status }) => sum + (status === "failed" ? 0 : amount), 0)
+  let room = captured - back
+  const waiting = others.filter((row) => asked(row) && !landed.includes(row))
+  const lost = waiting.filter((row) => {
+    if (amountOf(row) > room) return true
+    room -= amountOf(row)
+    return false
+  })
   const unknown = held.filter(
     (one) => one.status !== "failed" && !rows.some((row) => answersOf(row).includes(one))
   )
@@ -202,11 +215,9 @@ export function standingOf(
   const bounced = went
     .filter((row) => answersOf(row).length > 0 && short(row) >= LEAST_REFUND_PAISE)
     .map((row) => ({ row, left: short(row) }))
-  const back = held.reduce((sum, { amount, status }) => sum + (status === "failed" ? 0 : amount), 0)
-  const all = back >= captured
   // Medusa takes no more refunds than the payment took. Those from the dashboard that don't fit beside
   // the rows are for what failed: Razorpay took no more than there was.
-  const live = rows.filter(({ deleted_at }) => !deleted_at)
+  const live = rows.filter((row) => !row.deleted_at && !lost.includes(row))
   const total = [...live.map(amountOf), ...unknown.map(({ amount }) => amount)]
   const fits = total.reduce<number>((sum, amount) => sum + amount, 0) <= captured
   const { replaced, rest } = fits ? oneForOne(bounced, unknown) : sharedOut(bounced, unknown)
@@ -215,9 +226,10 @@ export function standingOf(
     LEAST_REFUND_PAISE
   return {
     landed,
-    unanswered: others.filter((row) => asked(row) && !landed.includes(row)),
+    unanswered: waiting.filter((row) => !lost.includes(row)),
+    lost,
     unknown: rest,
-    failed: all ? [] : bounced.filter((one) => !isPaid(one)).map(({ row }) => row),
+    failed: back >= captured ? [] : bounced.filter((one) => !isPaid(one)).map(({ row }) => row),
     replaced,
   }
 }
@@ -270,6 +282,25 @@ export function largerByHand(
       ({ receipt, status, amount }) =>
         isRefundId(receipt) && status !== "failed" && amount > amountOf(row)
     )
+}
+
+/**
+ * What went back from Razorpay's dashboard since a refund was asked for in Admin, in paise. Any of it
+ * may have been made in that one's place, when nobody knew what had become of it.
+ */
+export function madeByHandSince(asked: RefundRow, rows: readonly RefundRow[]): Paise[] {
+  return rows
+    .filter((row) => isRefundId(receiptOf(row)))
+    .filter(({ created_at }) => time(created_at) > time(asked.created_at))
+    .map(amountOf)
+}
+
+/** The last refund of an amount, in rupees, that the store asked for and that hasn't gone, as far as it knows. */
+export function neverSeen(rows: readonly RefundRow[], rupees: unknown): RefundRow | undefined {
+  return rows
+    .filter((row) => row.deleted_at && !succeeded(row) && !isRefundId(receiptOf(row)))
+    .filter((row) => amountOf(row) === amountOf({ amount: rupees }))
+    .sort((a, b) => time(b.created_at) - time(a.created_at))[0]
 }
 
 /** What is still to go of a refund that Razorpay failed, by what the payment's data records of it. */
@@ -389,10 +420,13 @@ export function refundWork(order: RefundOrder): Readonly<{ since: Instant }>[] {
     const recorded = recordedRefunds(payment.data)
     work.push(...rows.filter(asked).map(({ created_at }) => ({ since: created_at })))
     if (payment.provider_id === RAZORPAY) {
-      // One that Razorpay has processed is at its end. One without an entry is from another account.
+      // One of which nothing is short or on its way is at its end. The dashboard can have given a part of
+      // one that failed (recordsAfter). One without an entry is from another account.
       const open = rows.filter(succeeded).filter((row) => {
         const entries = recorded.filter(({ receipt }) => receipt === receiptOf(row))
-        return entries.length > 0 && !entries.some(({ status }) => status === "processed")
+        const isOnItsWay = entries.some(({ status }) => status === "pending")
+        const isShort = shortOf(row, recorded) >= LEAST_REFUND_PAISE
+        return entries.length > 0 && (isOnItsWay || isShort)
       })
       work.push(...open.map(({ created_at }) => ({ since: created_at })))
     }
