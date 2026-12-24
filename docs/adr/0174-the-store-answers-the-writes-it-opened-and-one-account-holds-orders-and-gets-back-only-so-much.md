@@ -14,6 +14,7 @@ The owner asked for all of it to be closed, and chose the three limits and their
 - An id in a path is an id, never a word. A new route that stands where a cart's id stands isn't let through by the cart's.
 - Shut by this: returns, an order's transfer to another account, a search by `POST`, the price of a way to deliver, and a cart's taxes. The store's pages call none of them. The edge answers 404 to the whole of `/store` as well (ADR 0146), so no shopper sees a change.
 - **The payment sessions under a payment collection keep to the customer of its cart** (`refuseOthersCollections`), as the cart itself does since ADR 0098, which had left them as Medusa has them. A stranger gets 404. A collection with no cart, such as the rest of an edited order, answers nobody in the shop: the operator takes that.
+- **An open write of a bag takes whole pieces alone, one or more, and no metadata**, on the cart or on any of its pieces: each piece of a new cart's body is read as a line's own is. Medusa takes both. A part of a piece became a line of none, and a piece's metadata reached the order.
 - Reads stay as they were, each under its own rule.
 
 ## The three limits
