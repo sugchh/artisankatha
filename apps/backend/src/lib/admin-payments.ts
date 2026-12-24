@@ -1,5 +1,6 @@
-import { CASH_ON_DELIVERY } from "@artisankatha/shared"
-import type { MedusaContainer } from "@medusajs/framework/types"
+import { CASH_ON_DELIVERY, formatINR, type Paise } from "@artisankatha/shared"
+import type { MedusaNextFunction, MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import type { BigNumberInput, MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
 
 import { LOGISTICS_MODULE } from "../modules/logistics"
@@ -7,6 +8,7 @@ import type LogisticsModuleService from "../modules/logistics/service"
 import { awaitsItsCash, type CashOrder, type CashParcels, type CashPayment } from "./cash-owed"
 import { underCaptureLock } from "./cod-capture"
 import { isUnderWay } from "./locks"
+import { paiseOf } from "./money"
 import { PAID_FOR_ORDER_FIELDS } from "./order-view"
 
 // The rules of the store on Admin's own buttons that record a payment on an order (ADR 0171): Capture
@@ -22,6 +24,9 @@ import { PAID_FOR_ORDER_FIELDS } from "./order-view"
 // the door, or offered to the shopper as a refund when the parcel came back. Mark as paid leads to the
 // same place on a cash order that was edited before its parcel. After the delivery both work as they
 // did, for cash that the store couldn't record by itself, or the rest of an order after a return.
+//
+// Nor does Mark as paid write down more than the order owes: Medusa takes whatever amount the payment
+// was opened with, and leaves that as it was when an edit makes the order cheaper than what was paid.
 
 /** What the button's route names. */
 type RouteRecord = Readonly<{ entity: "payment" | "payment_collection" | "order"; id: string }>
@@ -32,12 +37,13 @@ export async function recordPayment(
   record: RouteRecord,
   route: () => Promise<void>
 ): Promise<void> {
-  const { orderId, cash } = await whatItRecords(container, record)
+  const { orderId, cash, amount } = await whatItRecords(container, record)
   // A payment of no order yet records nothing on one, and a record that is gone is Medusa's to refuse.
   if (!orderId) return route()
   try {
     await underCaptureLock(container, orderId, undefined, async () => {
       if (cash) await refuseBeforeDelivery(container, orderId)
+      if (amount) await refuseMoreThanOwed(container, orderId, paiseOf(amount))
       await route()
     })
   } catch (error) {
@@ -51,18 +57,25 @@ export async function recordPayment(
 
 type Linked = Readonly<{ order?: Readonly<{ id: string }> | null }>
 type RecordRow = Linked &
-  Readonly<{ provider_id?: string | null; payment_collection?: Linked | null }>
+  Readonly<{
+    provider_id?: string | null
+    amount?: BigNumberInput
+    payment_collection?: Linked | null
+  }>
 
-/** The order whose payment the route records, if it has one, and whether that can be its cash. */
+/**
+ * The order whose payment the route records, if it has one, whether that can be its cash, and the
+ * amount that Mark as paid writes down.
+ */
 async function whatItRecords(
   container: MedusaContainer,
   { entity, id }: RouteRecord
-): Promise<Readonly<{ orderId?: string; cash: boolean }>> {
+): Promise<Readonly<{ orderId?: string; cash: boolean; amount?: BigNumberInput }>> {
   // Check status asks a payment's provider, and cash has none to ask.
   if (entity === "order") return { orderId: id, cash: false }
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const fields =
-    entity === "payment" ? ["provider_id", "payment_collection.order.id"] : ["order.id"]
+    entity === "payment" ? ["provider_id", "payment_collection.order.id"] : ["amount", "order.id"]
   const { data } = await query.graph({ entity, fields, filters: { id } })
   // Typed by hand, so the code reads the same with or without Medusa's generated types.
   const row = data[0] as unknown as RecordRow | undefined
@@ -71,7 +84,7 @@ async function whatItRecords(
         orderId: row?.payment_collection?.order?.id,
         cash: row?.provider_id === CASH_ON_DELIVERY,
       }
-    : { orderId: row?.order?.id, cash: true }
+    : { orderId: row?.order?.id, cash: true, amount: row?.amount }
 }
 
 /** Refuses to record the cash of an order that the courier has yet to collect. */
@@ -103,5 +116,55 @@ async function refuseBeforeDelivery(container: MedusaContainer, orderId: string)
   throw new MedusaError(
     MedusaError.Types.NOT_ALLOWED,
     `Order #${Number(order.display_id)} is cash on delivery: the courier collects the cash, and the store records it by itself once the parcel is delivered. If the shopper wants to pay before that, cancel the order and have them order again online.`
+  )
+}
+
+/** What an order owes now, as Admin shows it, and the words for it. */
+async function owedBy(container: MedusaContainer, orderId: string) {
+  // With its total, which is how Admin reads an order's sums, and Medusa for the rest of an edit.
+  const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "order",
+    fields: ["display_id", "total", "summary.*"],
+    filters: { id: orderId },
+  })
+  const order = data[0] as unknown as
+    | Readonly<{ display_id: unknown; summary?: { pending_difference?: BigNumberInput } | null }>
+    | undefined
+  if (!order) return null
+  const owed = Math.max(0, paiseOf(order.summary?.pending_difference ?? 0)) as Paise
+  const owes = `order #${Number(order.display_id)} owes ${owed > 0 ? formatINR(owed) : "nothing"}`
+  return { owed, owes }
+}
+
+/** Refuses to mark a payment as paid that is for more than its order owes. */
+async function refuseMoreThanOwed(
+  container: MedusaContainer,
+  orderId: string,
+  amount: Paise
+): Promise<void> {
+  const order = await owedBy(container, orderId)
+  if (!order || amount <= order.owed) return
+  throw new MedusaError(
+    MedusaError.Types.NOT_ALLOWED,
+    `Nothing was saved. This payment is for ${formatINR(amount)}, and ${order.owes} now. Reload the page: Admin then shows what is still to be paid.`
+  )
+}
+
+/**
+ * Refuses to open a payment of an order for another amount than it owes, on Medusa's own route for it.
+ * No page of Admin and none of the store's code uses that route: an edit opens its own rest from inside.
+ */
+export async function refuseOtherThanOwed(
+  req: MedusaRequest<Readonly<{ order_id: string; amount: number }>>,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+): Promise<void> {
+  const { order_id, amount } = req.validatedBody
+  const order = await owedBy(req.scope, order_id)
+  // Medusa says that an order isn't there.
+  if (!order || (order.owed > 0 && paiseOf(amount) === order.owed)) return next()
+  throw new MedusaError(
+    MedusaError.Types.NOT_ALLOWED,
+    `Nothing was saved. A payment is opened for exactly what the order still owes, and ${order.owes}.`
   )
 }
