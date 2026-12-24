@@ -1,7 +1,7 @@
 import { ABOUT_PLACES, type AboutPlace } from "@artisankatha/shared"
 import { useLayoutEffect, useMemo, useRef } from "react"
 
-import { drawIn, holdTo, typedIn, type TextRules } from "../../lib/typing"
+import { cutToLimit, drawIn, holdTo, tidy, typedIn, type TextRules } from "../../lib/typing"
 
 import "./words.css"
 
@@ -45,6 +45,8 @@ export function Words({
       suppressContentEditableWarning
       spellCheck={false}
       onInput={(event) => onChange(typedIn(event.currentTarget, rules))}
+      onCompositionEnd={(event) => cutToLimit(event.currentTarget, rules)}
+      onBlur={(event) => tidy(event.currentTarget, rules)}
     />
   )
 }

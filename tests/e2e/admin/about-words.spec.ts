@@ -3,6 +3,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 import { adminApi, signInToAdmin } from "../admin-api"
 import { saveAbout } from "../stack/about"
 import { STOREFRONT } from "../stack/addresses"
+import { adminsDrawing, differences, storesDrawing } from "./about-drawings"
 
 // The operator types over About's words in Admin and saves (ADR 0175). A case that saves a version
 // leaves the release's words saved, as every case of About's does.
@@ -102,7 +103,8 @@ async function fill(page: Page, place: string, words: string) {
 
 /** Moves the caret so many letters left of the end of the place that is typed in. */
 async function lettersFromTheEnd(page: Page, letters: number) {
-  await page.keyboard.press("ControlOrMeta+ArrowDown")
+  await page.keyboard.press("ControlOrMeta+A")
+  await page.keyboard.press("ArrowRight")
   for (let at = 0; at < letters; at++) await page.keyboard.press("ArrowLeft")
 }
 
@@ -165,5 +167,252 @@ test("a place takes no letter past its limit, and the caret stays where it is", 
         `${full.slice(0, limit - 7)}12${full.slice(limit - 5)}`
       )
     })
+  }
+})
+
+const PARAGRAPHS = "First section's text"
+
+/** Pastes a text over what is chosen, as a page or a letter gives it: its words, and its look. */
+async function paste(page: Page, words: string) {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
+  await page.evaluate(async (words) => {
+    const look = `<h1 style="color: red">${words.replaceAll("\n", "<br>")}</h1><img src="x.png">`
+    const as = (type: string, text: string) => ({ [type]: new Blob([text], { type }) })
+    await navigator.clipboard.write([
+      new ClipboardItem({ ...as("text/plain", words), ...as("text/html", look) }),
+    ])
+  }, words)
+  await page.keyboard.press("ControlOrMeta+V")
+}
+
+test("a paste brings its plain words alone, as many as there is room for", async ({
+  page,
+  request,
+}) => {
+  await openEditor(page, request)
+  const title = wordsAt(page, "Title")
+  await title.click()
+  await page.keyboard.press("ControlOrMeta+A")
+  await paste(page, "Our\n\n  stall\n")
+  await expect(title).toHaveText("Our stall", { useInnerText: true })
+  await expect(title.locator("*")).toHaveCount(0)
+  await page.keyboard.type("!")
+  await expect(title).toHaveText("Our stall!")
+
+  // In the middle of a paragraph it brings paragraphs, and one undo takes it all back.
+  const paragraphs = wordsAt(page, PARAGRAPHS).getByRole("paragraph")
+  await fill(page, PARAGRAPHS, "We sell crafts.")
+  await lettersFromTheEnd(page, 7)
+  await paste(page, "pots.\r\n\r\nAnd we sell ")
+  await expect(paragraphs).toHaveText(["We sell pots.", "And we sell crafts."])
+  await page.keyboard.press("ControlOrMeta+Z")
+  await expect(paragraphs).toHaveText(["We sell crafts."])
+  await paste(page, "pots.\r\n\r\nAnd we sell ")
+  await page.keyboard.type("old ")
+  await expect(paragraphs).toHaveText(["We sell pots.", "And we sell old crafts."])
+  await expect(paragraphs.locator("*")).toHaveCount(0)
+
+  // Past the limit the rest stays out, and the caret stands after what went in.
+  await fill(page, "Greeting", "Hello, all of you")
+  await lettersFromTheEnd(page, 10)
+  await paste(page, "there and everywhere")
+  await expect(wordsAt(page, "Greeting")).toHaveText("Hello, there aall of you")
+  await page.keyboard.press("Backspace")
+  await expect(wordsAt(page, "Greeting")).toHaveText("Hello, there all of you")
+  await fill(page, PARAGRAPHS, "a".repeat(790))
+  await paste(page, "\n1234\n5678\n")
+  await expect(paragraphs).toHaveText([`${"a".repeat(790)}1234`, "5678"])
+})
+
+test("Enter starts a paragraph in the one text that has them, and nowhere else", async ({
+  page,
+  request,
+}) => {
+  await openEditor(page, request)
+  for (const [name] of PLACES.filter(([name]) => name !== PARAGRAPHS)) {
+    const before = await wordsAt(page, name).innerText()
+    await wordsAt(page, name).click()
+    await page.keyboard.press("Enter")
+    await page.keyboard.press("Shift+Enter")
+    expect(await wordsAt(page, name).innerText()).toBe(before)
+  }
+  await expect(saveButton(page)).toBeDisabled()
+
+  const paragraphs = wordsAt(page, PARAGRAPHS).getByRole("paragraph")
+  await fill(page, PARAGRAPHS, "One and two")
+  await lettersFromTheEnd(page, 3)
+  await page.keyboard.press("Enter")
+  await expect(paragraphs).toHaveText(["One and ", "two"])
+  await lettersFromTheEnd(page, 0)
+  await page.keyboard.press("Shift+Enter")
+  await page.keyboard.type("three")
+  await expect(paragraphs).toHaveText(["One and ", "two", "three"])
+  await lettersFromTheEnd(page, 5)
+  await page.keyboard.press("Backspace")
+  await expect(paragraphs).toHaveText(["One and ", "twothree"])
+
+  // Two paragraphs are saved with two line breaks between them, which count as the schema counts.
+  await fill(page, PARAGRAPHS, "a".repeat(799))
+  await page.keyboard.press("Enter")
+  await expect(paragraphs).toHaveCount(1)
+})
+
+test("an emoji and a letter of an input method count as the save counts them, and none is cut in two", async ({
+  page,
+  request,
+}) => {
+  await openEditor(page, request)
+  const greeting = wordsAt(page, "Greeting")
+  await fill(page, "Greeting", "a".repeat(22))
+  await page.keyboard.insertText("🙏")
+  await expect(greeting).toHaveText(`${"a".repeat(22)}🙏`)
+  await fill(page, "Greeting", "a".repeat(23))
+  await page.keyboard.insertText("🙏")
+  await expect(greeting).toHaveText("a".repeat(23))
+  await page.keyboard.press("ControlOrMeta+A")
+  await paste(page, `a${"🙏".repeat(12)}`)
+  await expect(greeting).toHaveText(`a${"🙏".repeat(11)}`)
+
+  // An input method writes its letters where they stand and changes them until it is done, and no
+  // page can stop it on the way. What it wrote past the limit goes once it is done.
+  const browser = await page.context().newCDPSession(page)
+  const composing = (text: string) =>
+    browser.send("Input.imeSetComposition", {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    })
+  for (const [name, letters] of [
+    ["Greeting", 21],
+    [PARAGRAPHS, 797],
+  ] as const) {
+    const before = "b".repeat(letters - 1)
+    await fill(page, name, `${before}b`)
+    await lettersFromTheEnd(page, 1)
+    await composing("n")
+    await composing("na")
+    await composing("nam")
+    await composing("namas")
+    await browser.send("Input.insertText", { text: "namask" })
+    await expect(wordsAt(page, name)).toHaveText(`${before}namb`)
+    await page.keyboard.press("Backspace")
+    await page.keyboard.type("e")
+    await expect(wordsAt(page, name)).toHaveText(`${before}naeb`)
+  }
+})
+
+test("a place emptied shows its name, and takes words again", async ({ page, request }) => {
+  await openEditor(page, request)
+  /** What the page shows in a place with no words. */
+  const shownIn = (place: string) =>
+    wordsAt(page, place).evaluate((box) => getComputedStyle(box, "::before").content)
+  for (const [name] of PLACES) {
+    expect(await shownIn(name)).toBe("none")
+    await wordsAt(page, name).click()
+    await page.keyboard.press("ControlOrMeta+A")
+    await page.keyboard.press("Backspace")
+    await page.keyboard.press("Backspace")
+    await page.keyboard.press("Delete")
+    await expect(wordsAt(page, name)).toHaveText("")
+    expect(await shownIn(name)).toBe(`"${name}"`)
+    await expect(wordsAt(page, name)).toBeVisible()
+    await page.keyboard.type("Words")
+    expect(await shownIn(name)).toBe("none")
+    await expect(wordsAt(page, name)).toHaveText("Words")
+  }
+  const paragraphs = wordsAt(page, PARAGRAPHS).getByRole("paragraph")
+  await expect(paragraphs).toHaveText(["Words"])
+  await lettersFromTheEnd(page, 0)
+})
+
+test("undo takes back what was typed, and with nothing changed Save is off", async ({
+  page,
+  request,
+}) => {
+  await openEditor(page, request)
+  const save = saveButton(page)
+  await wordsAt(page, "Closing line").click()
+  await lettersFromTheEnd(page, 0)
+  await page.keyboard.type(" Here")
+  await expect(save).toBeEnabled()
+  await page.keyboard.press("ControlOrMeta+Z")
+  await expect(wordsAt(page, "Closing line")).toHaveText("Every piece in the stall, newest first.")
+  await expect(save).toBeDisabled()
+  await page.keyboard.press("ControlOrMeta+Shift+Z")
+  await expect(wordsAt(page, "Closing line")).toHaveText(
+    "Every piece in the stall, newest first. Here"
+  )
+  await expect(save).toBeEnabled()
+
+  // A space at an end is no change, and a paragraph with no words is none.
+  for (let letter = 0; letter < 5; letter++) await page.keyboard.press("Backspace")
+  await expect(save).toBeDisabled()
+  await page.keyboard.type(" ")
+  await wordsAt(page, PARAGRAPHS).click()
+  await lettersFromTheEnd(page, 0)
+  await page.keyboard.press("Enter")
+  await expect(wordsAt(page, PARAGRAPHS).getByRole("paragraph")).toHaveCount(3)
+  await expect(save).toBeDisabled()
+
+  // The look is the page's: no key makes a letter bold.
+  await page.keyboard.press("ControlOrMeta+B")
+  await page.keyboard.type("Bold")
+  await expect(wordsAt(page, PARAGRAPHS).getByRole("paragraph").last()).toHaveText("Bold")
+  await expect(wordsAt(page, PARAGRAPHS).getByRole("paragraph").locator("*")).toHaveCount(0)
+})
+
+test("what is typed stays from Laptop to Phone, and stands where the store draws it", async ({
+  page,
+  request,
+}) => {
+  const api = await adminApi(request)
+  await openEditor(page, request)
+  try {
+    await page.setViewportSize({ width: 1800, height: 900 })
+    await page.getByRole("tab", { name: "Laptop" }).click()
+    await typeOver(page, "Greeting", "Nomoshkar!")
+    await typeOver(page, "Title", "A stall for the crafts of India")
+    await typeOver(page, "Lead", "<b>Every piece</b> is by hand &amp; from one of India's crafts.")
+    await typeOver(page, "Last button", "Look around the stall")
+
+    // Paragraphs typed, joined and parted again, with a space and a paragraph too many.
+    await wordsAt(page, PARAGRAPHS).click()
+    await page.keyboard.press("ControlOrMeta+A")
+    await page.keyboard.type("We are a small team in Kolkata.  We buy from the people who make the ")
+    await page.keyboard.type("pieces, and we pack each parcel ourselves, in paper and a card box.")
+    await page.keyboard.press("Enter")
+    await page.keyboard.press("Enter")
+    await page.keyboard.type("Write to us about any piece, before you buy it or after.")
+    await page.keyboard.press("Enter")
+    await page.keyboard.type("We answer in English, Bengali and Hindi. ")
+    await wordsAt(page, "First statement's text").click()
+    await page.keyboard.type("Now ")
+
+    await page.getByRole("tab", { name: "Phone" }).click()
+    await expect(wordsAt(page, "Greeting")).toHaveText("Nomoshkar!")
+    await wordsAt(page, "Closing line").click()
+    await lettersFromTheEnd(page, 0)
+    await page.keyboard.type(" Come in.")
+    await saveButton(page).click()
+    await expect(page.getByText("The About page is saved")).toBeVisible()
+
+    const shopper = await page.context().newPage()
+    for (const screen of ["Laptop", "Phone"] as const) {
+      const store = await storesDrawing(shopper, screen)
+      expect(differences(store, await adminsDrawing(page, screen))).toEqual([])
+    }
+    const main = shopper.getByRole("main")
+    await expect(
+      main.getByText("<b>Every piece</b> is by hand &amp; from one of India's crafts.")
+    ).toBeVisible()
+    await expect(
+      main.getByRole("region", { name: "Who runs the stall" }).getByRole("paragraph")
+    ).toHaveText([
+      "We are a small team in Kolkata. We buy from the people who make the pieces, and we pack each parcel ourselves, in paper and a card box.",
+      "Write to us about any piece, before you buy it or after.",
+      "We answer in English, Bengali and Hindi.",
+    ])
+  } finally {
+    await saveAbout(api)
   }
 })

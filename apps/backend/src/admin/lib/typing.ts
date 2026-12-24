@@ -1,35 +1,42 @@
+import { paragraphsOf } from "@artisankatha/shared"
+
 // Typing over a text where it stands on the page (ADR 0175): only plain text goes in, it is never
 // longer than its place takes, and it has paragraphs only where the place does. The browser types,
-// moves the caret and undoes. These read its box, draw it, and stop or change what would go in.
+// moves the caret and undoes. These read a text's box, draw it, and decide what may go in.
 //
-// `document.execCommand` is the one way to change such a box that the browser can undo. The standards
-// call it obsolete, and every browser has it.
+// What goes in from here goes through `document.execCommand`, which leaves the caret after it and
+// which the browser can undo. The standards call it obsolete and name nothing in its place.
 
 /** What a text may be: how many letters it takes, and whether it has paragraphs, each a `p`. */
 export type TextRules = Readonly<{ limit: number; paragraphs: boolean }>
 
-const LINE_BREAK = "\n"
-/** What stands between two paragraphs of a text. */
+/** What stands between two paragraphs of a text, and counts among its letters. */
 const BETWEEN_PARAGRAPHS = "\n\n"
 
-/** What stands inside a box, or inside a part of one, as text. */
-function textIn(inside: Node, { paragraphs }: TextRules): string {
-  return paragraphs
+/** What stands inside a box, or inside a part of one, to its last space. */
+const textIn = (inside: Node, { paragraphs }: TextRules): string =>
+  paragraphs
     ? [...inside.childNodes].map((paragraph) => paragraph.textContent).join(BETWEEN_PARAGRAPHS)
     : (inside.textContent ?? "")
-}
+
+/** A text as the store shows it: no space at its ends, none beside another, no empty paragraph. */
+const asShown = (text: string, { paragraphs }: TextRules): string =>
+  (paragraphs ? paragraphsOf(text) : [text])
+    .map((words) => words.replace(/\s+/g, " ").trim())
+    .join(BETWEEN_PARAGRAPHS)
 
 /** What was typed in a box, as it is saved. */
-export const typedIn = (box: HTMLElement, rules: TextRules) => textIn(box, rules)
+export const typedIn = (box: HTMLElement, rules: TextRules) => asShown(textIn(box, rules), rules)
 
 /** Draws a text in its box. An empty one with paragraphs has an empty paragraph to type in. */
-export function drawIn(box: HTMLElement, text: string, { paragraphs }: TextRules) {
-  if (!paragraphs) {
-    box.textContent = text
+export function drawIn(box: HTMLElement, text: string, rules: TextRules) {
+  const shown = asShown(text, rules)
+  if (!rules.paragraphs) {
+    box.textContent = shown
     return
   }
   box.replaceChildren(
-    ...text.split(BETWEEN_PARAGRAPHS).map((words) => {
+    ...shown.split(BETWEEN_PARAGRAPHS).map((words) => {
       const paragraph = document.createElement("p")
       paragraph.append(words || document.createElement("br"))
       return paragraph
@@ -39,16 +46,71 @@ export function drawIn(box: HTMLElement, text: string, { paragraphs }: TextRules
 
 /** How many letters there is room for, once those that are chosen are typed over. */
 function roomIn(box: HTMLElement, rules: TextRules): number {
-  const chosen = getSelection()?.getRangeAt(0).cloneContents()
-  chosen?.normalize()
-  const freed = chosen ? textIn(chosen, rules).length : 0
-  return rules.limit - textIn(box, rules).length + freed
+  const chosen = getSelection()!.getRangeAt(0).cloneContents()
+  chosen.normalize()
+  return rules.limit - textIn(box, rules).length + textIn(chosen, rules).length
 }
 
-/** Holds what the operator is about to type to the rules of its place. */
+/** The plain words of what is put in. A line break in them stands only where a paragraph may start. */
+function plain(text: string, { paragraphs }: TextRules): string {
+  const lines = text
+    .replace(/\s+/g, (space) => (/[\r\n]/.test(space) ? "\n" : " "))
+    .replace(/^\n|\n$/g, "")
+  return paragraphs ? lines : lines.replaceAll("\n", " ")
+}
+
+/** As much of plain words as there is room for. No letter is cut in two, nor an emoji. */
+function fitting(words: string, room: number): string {
+  let fits = ""
+  let length = 0
+  for (const { segment } of new Intl.Segmenter().segment(words)) {
+    length += segment === "\n" ? BETWEEN_PARAGRAPHS.length : segment.length
+    if (length > room) break
+    fits += segment
+  }
+  return fits.replace(/\n$/, "")
+}
+
+/**
+ * Holds what is about to go in a box to its rules. It runs at the box's `beforeinput`: a letter that
+ * keeps to them is the browser's to put in, and anything else is refused, or put in from here.
+ */
 export function holdTo(event: InputEvent, rules: TextRules) {
   const box = event.currentTarget as HTMLElement
-  if (event.inputType === "insertText" && (event.data ?? "").length <= roomIn(box, rules)) return
-  if (/^(delete|history)/.test(event.inputType)) return
+  const { inputType } = event
+  // A composition can't be refused. cutToLimit takes back what it put in too much.
+  if (inputType.startsWith("history") || inputType === "insertCompositionText") return
+  if (inputType.startsWith("delete")) {
+    // The last paragraph stays, or what is typed next would stand in none.
+    if (rules.paragraphs && box.childNodes.length === 1 && !box.textContent) event.preventDefault()
+    return
+  }
+  const room = roomIn(box, rules)
+  if (inputType === "insertParagraph" || inputType === "insertLineBreak") {
+    event.preventDefault()
+    if (rules.paragraphs && room >= BETWEEN_PARAGRAPHS.length) {
+      document.execCommand("insertParagraph")
+    }
+    return
+  }
+  // A paste holds its words in one of the two, by whether the box takes plain text alone.
+  const text = event.dataTransfer?.getData("text/plain") ?? event.data ?? ""
+  const words = fitting(plain(text, rules), room)
+  if (inputType === "insertText" && words === text) return
   event.preventDefault()
+  if (words) document.execCommand("insertText", false, words)
+}
+
+/** Takes back, from the caret, what an input method wrote past a box's limit. */
+export function cutToLimit(box: HTMLElement, rules: TextRules) {
+  const over = () => textIn(box, rules).length - rules.limit
+  for (let letters = over(); letters > 0 && over() > 0; letters--) document.execCommand("delete")
+}
+
+/** Draws a box again once it is left, if spaces or empty paragraphs were typed that the store doesn't show. */
+export function tidy(box: HTMLElement, rules: TextRules) {
+  // The browser's window can lose the focus and give it back, with the caret where it was.
+  if (document.activeElement === box) return
+  const typed = textIn(box, rules)
+  if (typed !== asShown(typed, rules)) drawIn(box, typed, rules)
 }
