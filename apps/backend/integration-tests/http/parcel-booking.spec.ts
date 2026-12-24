@@ -211,7 +211,9 @@ medusaIntegrationTestRunner({
           const failing = jest
             .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
             .mockRejectedValue(new Error("Connection terminated unexpectedly"))
-          const unwritten = new RegExp(`${found} Writing it on the order failed\\.`)
+          const unwritten = new RegExp(
+            `${found} Something of this order's refunds couldn't be finished`
+          )
           await refused(orderId, unwritten)
           await refused(orderId, unwritten)
           failing.mockRestore()

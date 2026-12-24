@@ -1006,6 +1006,29 @@ medusaIntegrationTestRunner({
           expect(left).not.toContain(whole.payment.id)
           expect(left).not.toContain(part.payment.id)
         })
+
+        it("takes one press for the refunds that it lacks of a payment, for one of them or for their sum, and sends nothing for a second press for the one", async () => {
+          const operator = operatorOf({ api, container, admin: admin.headers })
+          const [one, sum] = [await paidAgo(0), await paidAgo(0)]
+          for (const { payment } of [one, sum]) {
+            for (const amount of [20_000, 30_000]) razorpay.made(payment.id, amount)
+          }
+          expect((await operator.refund(sum.id, 500)).status).toBe(200)
+          expect((await operator.refund(one.id, 300)).status).toBe(200)
+          expect(await operator.refund(one.id, 300)).toMatchObject({
+            status: 400,
+            data: { message: expect.stringMatching(/^Nothing was sent now\. .*₹200/) },
+          })
+          for (const { id, payment } of [one, sum]) {
+            expect(givenBack(payment.order_id!)).toHaveLength(2)
+            expect((await operator.moneyOf(id)).recorded.slice(1).sort()).toEqual([
+              ...["refund -200", "refund -300"],
+            ])
+          }
+          const left = (await compared()).map(([payment]) => payment)
+          expect(left).not.toContain(one.payment.id)
+          expect(left).not.toContain(sum.payment.id)
+        })
       })
 
       it("makes the order when its deadline passes between the store's look at the payment and Medusa's check", async () => {

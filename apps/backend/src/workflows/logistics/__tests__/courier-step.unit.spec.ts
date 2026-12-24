@@ -1,5 +1,6 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 
+import { untilItsEnd } from "../../../lib/lease"
 import type { ShipmentRow } from "../../../modules/logistics/service"
 import {
   ShiprocketError,
@@ -196,4 +197,25 @@ describe("advanceShipment", () => {
     ).rejects.toMatchObject({ message: expect.stringMatching(/unavailable/) })
     expect(lookups).toEqual([])
   })
+})
+
+it("keeps nothing on the row of an answer that came once its press was given up: the next press looks it up", async () => {
+  for (const comes of ["done", "refused"] as const) {
+    const { container, courier, writes, lookups } = harness()
+    let answer: () => void = () => {}
+    const late = awbStep(
+      () =>
+        new Promise((done, refuse) => {
+          const no = new ShiprocketError("refused", "AWB is already assigned")
+          answer = () => (comes === "done" ? done({ awb: "1", stage: "awb_assigned" }) : refuse(no))
+        })
+    )
+    const press = untilItsEnd(() => advanceShipment(container, courier, row(), late), {
+      longestMs: 20,
+    })
+    await expect(press).rejects.toThrow(/^given up/)
+    answer()
+    await new Promise((done) => setImmediate(done))
+    expect({ writes, lookups }).toEqual({ writes: [], lookups: [] })
+  }
 })

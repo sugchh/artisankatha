@@ -7,6 +7,7 @@ import type {
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
 
+import { isGone, untilAnswered } from "./answered"
 import { isUnderWay } from "./locks"
 import { underRefundLock } from "./order-refunds"
 
@@ -52,7 +53,10 @@ const waiting = (
       // Medusa says what a request without its order lacks.
       if (!orderId) return next()
       await underRefundLock(req.scope, orderId, { wait: WAIT_S }, async () => {
-        const answered = new Promise((done) => res.once("close", done))
+        // Its tab was closed while it waited. Nobody would see what it opened, and an open change
+        // refuses every refund, so it opens nothing. An edit that isn't confirmed stays open in Admin.
+        if (isGone(res)) return
+        const answered = untilAnswered(res)
         next()
         await answered
       }).catch((error: unknown) => {

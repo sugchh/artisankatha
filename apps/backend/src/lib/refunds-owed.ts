@@ -5,7 +5,7 @@ import { RefundStatus } from "@medusajs/framework/utils"
 import { paiseOf } from "./money"
 
 /** Razorpay's least refund, ₹1. Less than that is the rounding of a total with fractions of a paisa. */
-const LEAST_REFUND_PAISE = 100
+export const LEAST_REFUND_PAISE = 100
 
 /** What a payment took and gave back, as Query reads them. */
 export type PaymentMoney = Readonly<{

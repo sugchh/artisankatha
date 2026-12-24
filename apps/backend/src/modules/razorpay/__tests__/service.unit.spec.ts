@@ -719,6 +719,14 @@ describe("the razorpay payment provider", () => {
       expect(sent()).toBe(0)
     })
 
+    it("records what it was asked to write down of one, which can be a part of what the dashboard gave back", async () => {
+      // ₹1,598 went back, ₹1,098 of it in place of a refund that failed. This is the rest.
+      const { ask } = beside([], held({ receipt: null, amount: 159_800 }))
+      expect((await ask("rfnd_Lost01")).data?.refunds).toEqual([
+        expect.objectContaining({ refund_id: "rfnd_Lost01", amount: 50_000 }),
+      ])
+    })
+
     it("tells by its code a refund that nobody answered for from one that Razorpay refused, or failed at once", async () => {
       const known = [{ id: "ref_01LOST", idempotency_key: null, status: "succeeded" }]
       const failing = (error: RazorpayError) => async (): Promise<RazorpayRefund> => {

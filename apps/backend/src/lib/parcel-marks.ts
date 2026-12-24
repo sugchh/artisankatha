@@ -3,6 +3,7 @@ import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/util
 import { z } from "@medusajs/framework/zod"
 
 import { orderShipmentLock } from "../modules/logistics/shipping"
+import { isGivenUp } from "./lease"
 import { isUnderWay, workUnderLock, type LockedRun } from "./locks"
 import { underRefundLock } from "./order-refunds"
 
@@ -31,6 +32,12 @@ export function underParcelLock<Answer>(
   )
 }
 
+const WORDS = {
+  busy: "The store is working on this order's parcel right now. Reload the page in a minute, and press again only if it's still needed.",
+  givenUp:
+    "The database or a service stopped answering in the middle of this, so it was given up. Reload the order, and press again only if it's still needed.",
+} as const
+
 /** Runs one of Admin's routes that move a parcel, or refuses the press in words. */
 export async function markParcel(
   container: MedusaContainer,
@@ -38,11 +45,9 @@ export async function markParcel(
   route: () => Promise<void>
 ): Promise<void> {
   await underParcelLock(container, orderId, undefined, route).catch((error: unknown) => {
-    if (!isUnderWay(error)) throw error
-    throw new MedusaError(
-      MedusaError.Types.NOT_ALLOWED,
-      "The store is working on this order's parcel right now. Reload the page in a minute, and press again only if it's still needed."
-    )
+    if (!isUnderWay(error) && !isGivenUp(error)) throw error
+    const words = isUnderWay(error) ? WORDS.busy : WORDS.givenUp
+    throw new MedusaError(MedusaError.Types.NOT_ALLOWED, words)
   })
 }
 

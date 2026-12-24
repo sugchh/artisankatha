@@ -1,12 +1,18 @@
-import { CASH_ON_DELIVERY, RAZORPAY, toPaise, type Paise } from "@artisankatha/shared"
+import { CASH_ON_DELIVERY, RAZORPAY, paise, toPaise, type Paise } from "@artisankatha/shared"
 import type { BigNumberInput } from "@medusajs/framework/types"
 import { OrderStatus, RefundStatus } from "@medusajs/framework/utils"
 
+import { UTR } from "../modules/cod/service"
 import type { RazorpayRefund } from "../modules/razorpay/client"
-import { isTheRefundOf, recordedRefunds, type RecordedRefund } from "../modules/razorpay/payments"
+import {
+  isRefundId,
+  isTheRefundOf,
+  recordedRefunds,
+  type RecordedRefund,
+} from "../modules/razorpay/payments"
 import type { OrderOfPayment, PaymentCollections } from "./order-view"
 import { payingPayments } from "./order-view"
-import { amountOf, leftOf, refundOwed } from "./refunds-owed"
+import { LEAST_REFUND_PAISE, amountOf, leftOf, refundOwed } from "./refunds-owed"
 
 // The rules of an order's refunds (ADR 0170). A refund is in three places: Medusa's row, which the
 // order's books, its credit note and its email go by; the order's transaction; and Razorpay, which
@@ -76,6 +82,24 @@ export function isMarkedAsPaid(order: RefundOrder, { provider_id }: RefundPaymen
   return (
     !THE_STORES.includes(provider_id) &&
     payingPayments(order).some((payment) => THE_STORES.includes(payment.provider_id))
+  )
+}
+
+/**
+ * What of a cancelled order was marked as paid and went back to nobody, as far as the store knows, in
+ * paise. Cancel order has Medusa write a refund of it, which sent nothing: one that was sent names the
+ * transfer's UTR.
+ */
+export function unsentByHand(order: RefundOrder): Paise {
+  const parts = payingPayments(order).filter((payment) => isMarkedAsPaid(order, payment))
+  return paise(
+    parts.reduce(
+      (sum, payment) =>
+        present(payment.refunds)
+          .filter((row) => succeeded(row) && !UTR.test(row.note?.trim() ?? ""))
+          .reduce((unsent, row) => unsent + amountOf(row), sum + leftOf(payment)),
+      0
+    )
   )
 }
 
@@ -165,36 +189,56 @@ export function standingOf(
   const unknown = held.filter(
     (one) => one.status !== "failed" && !rows.some((row) => answersOf(row).includes(one))
   )
+  // What is still short of a row: one from the dashboard can be for a part of it alone (recordsAfter).
+  const partOf = (row: RefundRow, one: RazorpayRefund) =>
+    recorded.find((entry) => entry.refund_id === one.id && entry.receipt === receiptOf(row))
+      ?.amount ?? one.amount
+  const short = (row: RefundRow) =>
+    answersOf(row)
+      .filter(({ status }) => status !== "failed")
+      .reduce((left, one) => left - partOf(row, one), Number(amountOf(row)))
   // One that Razorpay's list leaves out is taken for gone: only its own word that one failed has it
-  // sent again.
-  const bounced = went.filter((row) => !goesTo(row) && answersOf(row).length > 0)
+  // sent again. Less than its least refund can't be.
+  const bounced = went
+    .filter((row) => answersOf(row).length > 0 && short(row) >= LEAST_REFUND_PAISE)
+    .map((row) => ({ row, left: short(row) }))
   const back = held.reduce((sum, { amount, status }) => sum + (status === "failed" ? 0 : amount), 0)
   const all = back >= captured
-  const { replaced, rest } = all ? sharedOut(bounced, unknown) : oneForOne(bounced, unknown)
+  // Medusa takes no more refunds than the payment took. Those from the dashboard that don't fit beside
+  // the rows are for what failed: Razorpay took no more than there was.
+  const live = rows.filter(({ deleted_at }) => !deleted_at)
+  const total = [...live.map(amountOf), ...unknown.map(({ amount }) => amount)]
+  const fits = total.reduce<number>((sum, amount) => sum + amount, 0) <= captured
+  const { replaced, rest } = fits ? oneForOne(bounced, unknown) : sharedOut(bounced, unknown)
+  const isPaid = ({ row, left }: Bounced) =>
+    replaced.reduce((sum, one) => sum - (one.row === row ? one.by.amount : 0), left) <
+    LEAST_REFUND_PAISE
   return {
     landed,
     unanswered: others.filter((row) => asked(row) && !landed.includes(row)),
     unknown: rest,
-    failed: all ? [] : bounced.filter((row) => !replaced.some((one) => one.row === row)),
+    failed: all ? [] : bounced.filter((one) => !isPaid(one)).map(({ row }) => row),
     replaced,
   }
 }
 
+/** A refund that Razorpay failed, and how much of it is still to go. */
+type Bounced = Readonly<{ row: RefundRow; left: number }>
 type Shared = Readonly<{ replaced: Standing["replaced"]; rest: readonly RazorpayRefund[] }>
 
 /** Takes each of the dashboard's refunds for the failed one of its amount. */
-function oneForOne(rows: readonly RefundRow[], refunds: readonly RazorpayRefund[]): Shared {
+function oneForOne(rows: readonly Bounced[], refunds: readonly RazorpayRefund[]): Shared {
   const rest = [...refunds]
-  const replaced = rows.flatMap((row) => {
-    const at = rest.findIndex(({ amount }) => amount === amountOf(row))
+  const replaced = rows.flatMap(({ row, left }) => {
+    const at = rest.findIndex(({ amount }) => amount === left)
     return at < 0 ? [] : [{ row, by: rest.splice(at, 1)[0]! }]
   })
   return { replaced, rest }
 }
 
 /** Takes the dashboard's refunds for what failed first, whatever their amounts. The rest is new. */
-function sharedOut(rows: readonly RefundRow[], refunds: readonly RazorpayRefund[]): Shared {
-  const short = rows.map((row) => ({ row, left: Number(amountOf(row)) }))
+function sharedOut(rows: readonly Bounced[], refunds: readonly RazorpayRefund[]): Shared {
+  const short = rows.map((one) => ({ ...one }))
   const replaced: Standing["replaced"][number][] = []
   const rest = refunds.flatMap((refund) => {
     let { amount } = refund
@@ -208,6 +252,32 @@ function sharedOut(rows: readonly RefundRow[], refunds: readonly RazorpayRefund[
     return amount > 0 ? [{ ...refund, amount }] : []
   })
   return { replaced, rest }
+}
+
+/**
+ * The refund of more than a failed one that was made in Razorpay's dashboard after it, if there is one.
+ * It may have been for the failed one too, and only the operator knows. One of the same amount is taken
+ * in its place, and one of less can't have been for all of it.
+ */
+export function largerByHand(
+  row: RefundRow,
+  recorded: readonly RecordedRefund[]
+): RecordedRefund | undefined {
+  const from = recorded.findIndex(({ receipt }) => receipt === receiptOf(row))
+  return recorded
+    .slice(from + 1)
+    .find(
+      ({ receipt, status, amount }) =>
+        isRefundId(receipt) && status !== "failed" && amount > amountOf(row)
+    )
+}
+
+/** What is still to go of a refund that Razorpay failed, by what the payment's data records of it. */
+export function shortOf(row: RefundRow, recorded: readonly RecordedRefund[]): Paise {
+  const given = recorded
+    .filter(({ receipt, status }) => receipt === receiptOf(row) && status !== "failed")
+    .reduce((sum, { amount }) => sum + amount, 0)
+  return paise(Math.max(amountOf(row) - given, 0))
 }
 
 /** What a payment's data records of its refunds after a look, and which Razorpay failed since the last. */

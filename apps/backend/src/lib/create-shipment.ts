@@ -7,6 +7,7 @@ import {
   type PrepareShipmentInput,
 } from "../workflows/logistics/prepare-shipment"
 import { causeOf } from "./errors"
+import { isGivenUp } from "./lease"
 import { isUnderWay, workUnderLock } from "./locks"
 import { finishRefunds, underRefundLock } from "./order-refunds"
 import { tellOfOutgrownParcel } from "./parcel-outgrown"
@@ -33,9 +34,13 @@ const WORDS = {
   refunding:
     "A refund of this order was under way, so nothing was booked now. Reload the order, and press again if the parcel should still go.",
   written: "The order shows it now. If the parcel should still go, press Create shipment again.",
-  notWritten: "Writing it on the order failed. Try again in a few minutes.",
+  // The refunds' own report says what failed: the writing, or a refund that Razorpay had failed before.
+  notSettled:
+    "Something of this order's refunds couldn't be finished just now, and Sentry says what. Try again in a few minutes.",
   notCredited:
     "The credit note of a refund of this order couldn't be issued just now, so nothing was booked. Try again in a few minutes.",
+  givenUp:
+    "The database or a service stopped answering in the middle of this, so it was given up. Reload the order, and press again if its parcel isn't booked: the store finds what the courier has of it already.",
 } as const
 
 const refused = (words: string) => new MedusaError(MedusaError.Types.NOT_ALLOWED, words)
@@ -57,7 +62,7 @@ async function book(
     if (code === REFUNDS_TO_WRITE) {
       const outcome = await finishRefunds(container, order_id).then(
         () => WORDS.written,
-        () => WORDS.notWritten
+        () => WORDS.notSettled
       )
       throw refused(`${message} ${outcome}`)
     }
@@ -75,6 +80,7 @@ export async function pressCreateShipment(
 ): Promise<void> {
   const { order_id } = input
   const inWords = (words: string) => (error: unknown) => {
+    if (isGivenUp(error)) throw refused(WORDS.givenUp)
     throw isUnderWay(error) ? refused(words) : error
   }
   const lock = { ...orderShipmentLock(order_id), expire: DEAD_AFTER_S }

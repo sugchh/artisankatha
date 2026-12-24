@@ -1,3 +1,4 @@
+import { assertHeld } from "./lease"
 import { redisClient } from "./redis"
 
 // The Cancel orders that are under way (ADR 0170), each with who pressed it. The press keeps a note of
@@ -20,9 +21,12 @@ export async function isCancelling(orderId: string): Promise<boolean> {
 }
 
 export async function noteCancelling({ order_id, by }: Cancelling): Promise<void> {
+  assertHeld()
   await redisClient().hset(KEY, order_id, by)
 }
 
+/** The run that has the order in hand alone says that it is over (lease.ts). */
 export async function forgetCancelling(orderId: string): Promise<void> {
+  assertHeld()
   await redisClient().hdel(KEY, orderId)
 }

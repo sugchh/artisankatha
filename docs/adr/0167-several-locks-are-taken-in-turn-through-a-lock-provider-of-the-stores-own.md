@@ -18,6 +18,16 @@ Pay's own hold was fixed first: it took all its locks or none. That left Medusa'
 - It wraps Medusa's provider and doesn't extend it. It asks Medusa's for one lock at a time, each inside the job of the one before, through the calls every locking provider has. To extend it would mean replacing `acquire_`, a method inside Medusa's class. That is shorter, but once an upgrade renamed the method, the fault would be back without an error. One read still knows Medusa's insides: which locks an owner has already, from the loader's connection and the start of the keys' names.
 - Pay's hold is one plain `execute` again (`underInventoryLocks`).
 
+## Every run ends
+
+Medusa's provider renews a lock for as long as its job goes on, and a job can go on for ever. Postgres ends a connection in the middle of a transaction, as when it is restarted, and what waits for its answer never hears. On 23 December 2026 a Refund and a Cancel order that met this never answered, and the order's refunds stayed locked until the backend was restarted (ADR 0170).
+
+- The store's provider gives up a run after 5 minutes, whoever took the lock, and lets go of it. A job of the store has 15, since it takes the locks of one order after another. The longest runs that still go on need two, a Cancel order beside a Razorpay that never answers, and four, a Create shipment whose every call to Razorpay and Shiprocket is answered at its second try.
+- Nothing stops the code of a run that was given up: it goes on where it was if its answer comes after all. So whatever sends money or a parcel asks first whether its run still has its locks (`assertHeld`, `lib/lease.ts`): each write to Razorpay and to Shiprocket, each write of an order's refunds, what a courier's step keeps on the shipment, and the start of its fulfilment. A lock that Redis gave to another ends a run in the same way.
+- What such a run may still write is Medusa's own, in the workflow it was in. Each of those writes is one that the next run finds done or does itself.
+- A workflow's steps run inside the call that started it, on Medusa's Redis engine too, so they ask of the run they are a part of. A step that the engine took up from its queue would have no run to ask of, and `assertHeld` would let it pass. The store has none: no step of its own waits, or is tried again later.
+- The locks that a workflow takes by Medusa's own steps, settle's and an edit's among them, aren't runs of this kind. Each has a time of its own in Redis, renewed by nobody.
+
 ## Measured
 
 In a cloud session on 22 December 2026, on Medusa 2.23.1: the booted backend, its real routes, Postgres and Redis, 30 rounds for each row, new pieces and bags in each. A round fails when any shopper in it fails. "Before" is Medusa's provider with Pay's hold all or none.

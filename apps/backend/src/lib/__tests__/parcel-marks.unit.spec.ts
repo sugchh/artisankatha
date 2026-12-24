@@ -1,4 +1,7 @@
-import { labelsShipped } from "../parcel-marks"
+import { Modules } from "@medusajs/framework/utils"
+
+import { untilItsEnd } from "../lease"
+import { labelsShipped, markParcel } from "../parcel-marks"
 
 // What Mark as shipped leaves on a parcel of the labels that Admin's form sends (ADR 0171): Medusa puts
 // them in place of the parcel's own, and the form sends "#" for a link that nobody typed.
@@ -38,4 +41,14 @@ describe("labelsShipped", () => {
       ])
     }
   })
+})
+
+it("says that a press which moves a parcel was given up when Medusa's route never ends", async () => {
+  const execute = (_key: string, job: () => Promise<unknown>) => untilItsEnd(job, { longestMs: 20 })
+  const container = {
+    resolve: (name: string) => (name === Modules.LOCKING ? { execute } : undefined),
+  } as never
+  await expect(markParcel(container, "order_1", () => new Promise(() => {}))).rejects.toMatchObject(
+    { type: "not_allowed", message: expect.stringMatching(/so it was given up\. Reload the order/) }
+  )
 })

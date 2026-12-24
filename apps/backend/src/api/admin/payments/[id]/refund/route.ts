@@ -1,6 +1,11 @@
-import type { AuthenticatedMedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import type {
+  AuthenticatedMedusaRequest,
+  MedusaNextFunction,
+  MedusaResponse,
+} from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
+import { goesOut } from "../../../../../lib/answered"
 import { pressRefund, type RefundPress } from "../../../../../lib/order-refunds"
 
 // POST /admin/payments/:id/refund, in place of Medusa's own route of this address (ADR 0170), which
@@ -9,12 +14,20 @@ import { pressRefund, type RefundPress } from "../../../../../lib/order-refunds"
 // it reads now, or in words that Admin shows as they are.
 export async function POST(
   req: AuthenticatedMedusaRequest<Omit<RefundPress, "created_by">>,
-  res: MedusaResponse
+  res: MedusaResponse,
+  next: MedusaNextFunction
 ) {
   const id = req.params.id!
-  await pressRefund(req.scope, id, { created_by: req.auth_context.actor_id, ...req.validatedBody })
-  const { data } = await req.scope
-    .resolve(ContainerRegistrationKeys.QUERY)
-    .graph({ entity: "payment", fields: req.queryConfig.fields, filters: { id } })
-  res.status(200).json({ payment: data[0] })
+  const press = { created_by: req.auth_context.actor_id, ...req.validatedBody }
+  await pressRefund(req.scope, id, press, async (error) => {
+    const out = goesOut(res)
+    if (error) next(error)
+    else {
+      const { data } = await req.scope
+        .resolve(ContainerRegistrationKeys.QUERY)
+        .graph({ entity: "payment", fields: req.queryConfig.fields, filters: { id } })
+      res.status(200).json({ payment: data[0] })
+    }
+    return out
+  })
 }

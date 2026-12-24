@@ -1,6 +1,8 @@
 import type { Logger } from "@medusajs/framework/types"
 import { z } from "@medusajs/framework/zod"
 
+import { assertHeld } from "../../lib/lease"
+
 /** Razorpay's API. The tests give the client another address. */
 export const RAZORPAY_API = "https://api.razorpay.com/v1"
 const TIMEOUT_MS = 10_000
@@ -175,6 +177,8 @@ export function createRazorpayClient({
 
   /** Asks Razorpay, and reads its answer in the shape the store expects, or throws. */
   async function ask<T extends z.ZodType>(call: Call, answer: T): Promise<z.output<T>> {
+    // A run that lost its lock moves no money any more: another may be at the same.
+    if (call.body) assertHeld()
     let response = await once(call)
     // A read can be asked again. A write can't: a second order, capture or refund isn't the same
     // request. After too many requests either can, once Razorpay's wait is over: it did nothing.
@@ -182,6 +186,7 @@ export function createRazorpayClient({
     if (busy(response) && (!call.body || refusedUnread)) {
       warn(call, `retry after ${statusOf(response)}`)
       if (response && refusedUnread) await wait(waitAfter(response))
+      if (call.body) assertHeld()
       response = await once(call)
     }
     if (!response || busy(response)) {

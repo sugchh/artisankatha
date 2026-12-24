@@ -3,13 +3,14 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
+import { overrideLongestRun } from "../../src/lib/lease"
 import { shiprocketClient } from "../../src/modules/shiprocket/client"
 import { runSetupStore } from "../../src/scripts/setup-store"
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, type CatalogFixture } from "../helpers/catalog"
 import { eventsHaveRun } from "../helpers/events"
 import { operatorOf } from "../helpers/operator"
-import { orderPlacer } from "../helpers/orders"
+import { orderPlacer, shipOrder } from "../helpers/orders"
 import { packingDesk, type PackingDesk } from "../helpers/parcels"
 import { standInRazorpay } from "../helpers/razorpay"
 import { inbox } from "../helpers/ses"
@@ -83,15 +84,18 @@ medusaIntegrationTestRunner({
       const bankFails = (orderId: string) => {
         razorpay.refundsOf(desk.razorpayOrderOf(orderId)).at(-1)!.status = "failed"
       }
-      /** The operator gives money back in Razorpay's dashboard. */
-      const dashboardGivesBack = async (orderId: string, rupees: number) => {
+      const paymentOf = async (orderId: string) => {
         const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
           entity: "order",
-          fields: ["payment_collections.payments.data"],
+          fields: ["payment_collections.payments.id", "payment_collections.payments.data"],
           filters: { id: orderId },
         })
-        const payment = data[0]!.payment_collections![0]!.payments![0]!
-        razorpay.made(String(payment.data!.razorpay_payment_id), rupees * 100)
+        return data[0]!.payment_collections![0]!.payments![0]!
+      }
+      /** The operator gives money back in Razorpay's dashboard. */
+      const dashboardGivesBack = async (orderId: string, rupees: number) => {
+        const { data } = await paymentOf(orderId)
+        razorpay.made(String(data!.razorpay_payment_id), rupees * 100)
       }
       /** What Admin says of a refund: its status, and its words when it is refused. */
       const refund = async (...press: Parameters<typeof operator.refund>) => {
@@ -111,11 +115,9 @@ medusaIntegrationTestRunner({
           expect(givenBack(orderId)).toEqual([874.13])
 
           bankFails(orderId)
-          expect(await refund(orderId, 874.13)).toEqual({ status: 200 })
-          expect(givenBack(orderId)).toEqual([874.13])
           expect(await refund(orderId, 874.13)).toEqual({
             status: 400,
-            said: "The ₹874.13 refund that hadn't gone through went after all, and the order shows it. Nothing was sent now. Reload the order, and press Refund again if you want to send another ₹874.13.",
+            said: "Razorpay had failed the ₹874.13 refund that the order shows already, so this press sent that one again, and no other. If you meant another ₹874.13, press Refund again.",
           })
           expect(givenBack(orderId)).toEqual([874.13])
           expect((await operator.moneyOf(orderId)).recorded).toEqual([
@@ -237,17 +239,31 @@ medusaIntegrationTestRunner({
           expect((await operator.moneyOf(orderId)).recorded).toEqual([
             ...["capture 1598", "refund -500", "refund -300"],
           ])
-          for (const amount of [300, 500]) {
-            expect(await refund(orderId, amount)).toEqual({
-              status: 400,
-              said: expect.stringContaining("Nothing was sent now."),
-            })
-          }
+          expect(await refund(orderId, 300)).toEqual({
+            status: 400,
+            said: "Nothing was sent now. Razorpay already held a refund of ₹300 and one of ₹500 that the store didn't know of, and the order shows it now. Press Refund again if you still want to send yours. The ₹500 is what Razorpay had failed before, and no new refund.",
+          })
 
           const { reference } = await desk.shipped(orderId)
           expect(await desk.parcelsOf(orderId)).toEqual([`${reference} Prepaid 798 NEW`])
           expect(givenBack(orderId)).toEqual([300, 500])
           expect(await desk.documentsOf(orderId)).toEqual(["invoice issued 798 razorpay"])
+        })
+
+        it("of more than the failed one stops the parcel once: it is written on the order, and whether the failed one is still to go is the operator's to say", async () => {
+          const orderId = await desk.placedPrepaid()
+          expect(await refund(orderId, 500)).toEqual({ status: 200 })
+          bankFails(orderId)
+          await dashboardGivesBack(orderId, 700)
+          expect((await desk.ship(orderId)).message).toMatch(
+            /^Razorpay has given back ₹700 of order #\d+ that the store didn't know of, so nothing was booked\. Something of this order's refunds couldn't be finished just now, and Sentry says what\. Try again in a few minutes\.$/
+          )
+          expect((await operator.moneyOf(orderId)).recorded).toEqual([
+            ...["capture 1598", "refund -500", "refund -700"],
+          ])
+          const { reference } = await desk.shipped(orderId)
+          expect(await desk.parcelsOf(orderId)).toEqual([`${reference} Prepaid 398 NEW`])
+          expect(givenBack(orderId)).toEqual([700])
         })
 
         it("in its place stops nothing: the store knows of it", async () => {
@@ -288,6 +304,54 @@ medusaIntegrationTestRunner({
         expect(String(told?.text).replace(/\s+/g, " ")).toContain(
           "We've started a refund of ₹2,998 back to the account you paid from. We'll send the other ₹1,499 to you by UPI."
         )
+      })
+
+      it("is free to go back once a Create shipment that never ended was given up, which makes no parcel of it when its answer comes after all", async () => {
+        const courier = shiprocketClient()
+        const label = courier.generateLabel.bind(courier)
+        const query = container.resolve(ContainerRegistrationKeys.QUERY)
+        const graph = query.graph.bind(query) as (...asked: unknown[]) => Promise<never>
+        for (const silent of ["courier", "database"] as const) {
+          const orderId = await desk.placedPrepaid()
+          let comeBack: () => void = () => {}
+          const back = new Promise<void>((done) => (comeBack = done))
+          let booked = false
+          const labels = jest.spyOn(courier, "generateLabel").mockImplementationOnce(async (id) => {
+            const made = await label(id)
+            if (silent === "courier") await back
+            booked = true
+            return made
+          })
+          // The last read before Medusa's fulfilment, of what the order has open.
+          const reads = jest.spyOn(query, "graph").mockImplementation((async (...asked) => {
+            const isLast = booked && (asked[0] as { entity: string }).entity === "order_change"
+            if (isLast && silent === "database") {
+              booked = false
+              await back
+            }
+            return graph(...asked)
+          }) as typeof query.graph)
+          // The press that waits has events of its own that wait with it, so nobody waits for those yet.
+          const restore = overrideLongestRun(3_000)
+          const given = await shipOrder(api, admin, orderId).finally(restore)
+          expect(given).toMatchObject({
+            status: 400,
+            data: {
+              message:
+                "The database or a service stopped answering in the middle of this, so it was given up. Reload the order, and press again if its parcel isn't booked: the store finds what the courier has of it already.",
+            },
+          })
+          const path = `/admin/payments/${(await paymentOf(orderId)).id}/refund`
+          expect((await api.post(path, { amount: 1598 }, { headers: admin })).status).toBe(200)
+          comeBack()
+          await new Promise((resolve) => setTimeout(resolve, 2_000))
+          labels.mockRestore()
+          reads.mockRestore()
+          const [row] = await desk.shipmentsOf(orderId)
+          expect(row).toMatchObject({ awb: expect.any(String), fulfillment_id: null })
+          expect((await desk.ship(orderId)).message).toMatch(/^Order #\d+ was refunded/)
+          expect(givenBack(orderId)).toEqual([1598])
+        }
       })
 
       describe("is never written on by an edit in another tab", () => {

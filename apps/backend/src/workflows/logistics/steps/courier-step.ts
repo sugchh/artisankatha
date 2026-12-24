@@ -2,6 +2,7 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { MedusaError } from "@medusajs/framework/utils"
 import { StepResponse } from "@medusajs/framework/workflows-sdk"
 
+import { assertHeld } from "../../../lib/lease"
 import { LOGISTICS_MODULE } from "../../../modules/logistics"
 import type LogisticsModuleService from "../../../modules/logistics/service"
 import type { ShipmentRow } from "../../../modules/logistics/service"
@@ -59,7 +60,8 @@ export async function advanceShipment(
   const logistics = container.resolve<LogisticsModuleService>(LOGISTICS_MODULE)
   let result: CourierStepResult
   try {
-    result = await step.call(courier, row)
+    // An answer that comes once the press was given up is the next one's to look up.
+    result = await step.call(courier, row).finally(assertHeld)
   } catch (error) {
     const over = async (another: string) => {
       const failure = `${step.name} failed: ${another}`

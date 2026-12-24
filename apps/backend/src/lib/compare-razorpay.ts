@@ -156,7 +156,7 @@ const HEADINGS: Readonly<Record<DifferenceKind, string>> = {
     "MONEY THAT RAZORPAY ONLY HOLDS, and no order has. It goes back by itself within days. Don't capture it:",
   gone_back: "ORDERS WHOSE MONEY WENT BACK, and that still stand in the store. Don't ship them:",
   refund:
-    "REFUNDS THAT THE ORDER DOESN'T SHOW. Press Refund once for a payment, for the amount of one line, never for their sum: every refund of it is written down, and nothing is sent. Don't press again:",
+    "REFUNDS THAT THE ORDER DOESN'T SHOW. Press Refund once for a payment, for the amount of one line: every refund of it is written down, and nothing is sent. Don't press again:",
   second: "SECOND PAYMENTS OF AN ORDER. Refund each in Razorpay's dashboard:",
   made_again:
     "ORDERS MADE LONG AFTER THEIR PAYMENT. The parcel may have left before, under another number. Look for the buyer in Shiprocket before you ship:",

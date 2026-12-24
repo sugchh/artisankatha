@@ -654,6 +654,23 @@ medusaIntegrationTestRunner({
           later = 11 * MINUTE
           await runFollowUpJob(container)
           expect(await sentry.reported(order_id, "order_id")).toHaveLength(1)
+
+          // Either payment's Refund says what is still the operator's to send, and what has gone.
+          const note = "AXIS123456789012"
+          for (const [amount, more] of [
+            [1598, {}],
+            [1499, { provider: "pp_system_default" }],
+            [1499, { provider: "pp_system_default", note }],
+          ] as const) {
+            expect(await operator.refund(order_id, amount, more)).toMatchObject({
+              status: 400,
+              data: {
+                message:
+                  "This order is cancelled, and everything that was paid online for it has gone back. The other ₹1,499 had been marked as paid, and nobody sends that by itself: if you haven't yet, send it to the shopper by UPI, and write to them with the UTR. Nothing was sent now.",
+              },
+            })
+          }
+          expect(givenBack(razorpay_order_id)).toEqual([1598])
         })
       })
 

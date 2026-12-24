@@ -1,6 +1,7 @@
 import { MedusaError } from "@medusajs/framework/utils"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
+import { assertHeld } from "../../../lib/lease"
 import { openChangeOf } from "../../../lib/open-changes"
 import { LOGISTICS_MODULE } from "../../../modules/logistics"
 import type LogisticsModuleService from "../../../modules/logistics/service"
@@ -29,6 +30,8 @@ export const holdBookingStep = createStep(
         `Order #${plan.display_id} has ${open} that isn't finished, so its parcel isn't either. The courier is booked as ${shipment.sr_order_ref}. Confirm it or cancel it in Admin first, then press Resume shipment.`
       )
     }
+    // Its money may have gone back since, and another press may be making the same fulfilment.
+    assertHeld()
     return new StepResponse(undefined, shipment)
   },
   async (shipment, { container }) => {

@@ -83,6 +83,16 @@ describe("refundOnce", () => {
     expect(held).toEqual([])
   })
 
+  it("says that nobody knows when Razorpay turned it away and its list can't be read either", async () => {
+    const { api } = razorpay(["turns away"])
+    let reads = 0
+    api.paymentRefunds = async () => {
+      if (reads++ > 0) throw new RazorpayError("unavailable", "Razorpay is unavailable")
+      return []
+    }
+    await expect(refundOnce(api, PAYMENT, ask)).rejects.toBeInstanceOf(RefundUnanswered)
+  })
+
   it("takes the refund that another request under the receipt made first, which Razorpay calls a duplicate", async () => {
     const { api, held } = razorpay(["takes"])
     const list = api.paymentRefunds

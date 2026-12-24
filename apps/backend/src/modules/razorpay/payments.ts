@@ -16,8 +16,8 @@ export const RecordedRefund = z.object({
   amount: z.number().int(),
   status: z.string(),
   utr_or_arn: z.string().nullable(),
-  /** It went, or was sent again, and the operator is still to read so (lib/order-refunds.ts). */
-  unread: z.boolean().optional(),
+  /** When a press of Admin's Refund was answered about it, if one was (lib/order-refunds.ts). */
+  told_at: z.string().optional(),
 })
 
 export type RecordedRefund = z.infer<typeof RecordedRefund>
@@ -146,7 +146,7 @@ export async function takeRefund(
  * With no answer, or a refusal that may be of a receipt used a moment ago, Razorpay is asked for its
  * list again before anything is said (ADR 0170): the refund found there is the answer. A timeout
  * whose refund isn't there says neither that it went nor that it didn't (`RefundUnanswered`). A busy
- * Razorpay that turned the refund away unread made none.
+ * Razorpay that turned the refund away unread made none, when its list says so too.
  *
  * Once Razorpay says that the refund under a receipt failed, the next goes under the receipt with the
  * number of the try. Razorpay takes a receipt once, and nobody could learn whether one that failed
@@ -179,7 +179,7 @@ export async function refundOnce(
     const landed = now && madeIn(now)
     if (landed) return landed
     const taken = /duplicate receipt/i.test(error.message)
-    const unheard = error.kind === "unavailable" && !error.turnedAway
+    const unheard = error.kind === "unavailable" && !(error.turnedAway && now)
     if (unheard || (taken && !now)) throw new RefundUnanswered()
     throw error
   }

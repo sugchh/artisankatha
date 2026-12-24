@@ -2,11 +2,13 @@ import type { RazorpayRefund } from "../../modules/razorpay/client"
 import type { RecordedRefund } from "../../modules/razorpay/payments"
 import {
   cancellationReceipt,
+  largerByHand,
   offerOf,
   recordsAfter,
   refundWork,
   refundsNotRecorded,
   refundsToFinish,
+  shortOf,
   standingOf,
   type RefundOrder,
   type RefundPayment,
@@ -155,6 +157,32 @@ describe("standingOf", () => {
     expect(standing([went, bounced, rest], [], [all, failed, kept])).toEqual(nothing)
   })
 
+  it("takes the dashboard's refunds for what failed when they don't fit beside it: with more, and in part", () => {
+    const [bounced, whole] = [row("ref_A", 500), row("ref_B", 1000)]
+    const failed = held("rfnd_1", 500, "ref_A", { status: "failed" })
+    // ₹500 and ₹1,200 are more than the ₹1,598 that was paid.
+    expect(standing([bounced], [], [held("rfnd_9", 1200, null), failed])).toEqual({
+      ...nothing,
+      unknown: [held("rfnd_9", 700, null)],
+      replaced: [{ row: bounced, by: held("rfnd_9", 500, null) }],
+    })
+    const [part, other] = [
+      held("rfnd_9", 800, null),
+      held("rfnd_2", 1000, "ref_B", { status: "failed" }),
+    ]
+    expect(standing([whole], [], [part, other])).toEqual({
+      ...nothing,
+      failed: [whole],
+      replaced: [{ row: whole, by: part }],
+    })
+    // The next look, once the records say so, and the one after the rest was sent.
+    const recorded = [entry("rfnd_2", "ref_B", 1000, "failed"), entry("rfnd_9", "ref_B", 800)]
+    expect(standing([whole], recorded, [part, other])).toEqual({ ...nothing, failed: [whole] })
+    expect(shortOf(whole, recorded)).toBe(20_000)
+    const rest = held("rfnd_3", 200, "ref_B_2")
+    expect(standing([whole], recorded, [rest, part, other])).toEqual(nothing)
+  })
+
   it("sends nothing again that Razorpay's list leaves out: only its own word that one failed counts", () => {
     expect(standing([row("ref_A", 500)], [entry("rfnd_1", "ref_A", 500)], [])).toEqual(nothing)
   })
@@ -185,8 +213,11 @@ describe("recordsAfter", () => {
     })
   })
 
-  it("keeps the mark of one that the operator is still to read of", () => {
-    const marked = { ...entry("rfnd_1", "ref_A", 500, "failed"), unread: true }
+  it("keeps the mark of one that a press was answered about", () => {
+    const marked = {
+      ...entry("rfnd_1", "ref_A", 500, "failed"),
+      told_at: "2026-12-21T09:00:00.000Z",
+    }
     const list = [held("rfnd_1", 500, "ref_A", { status: "failed" })]
     expect(recordsAfter([row("ref_A", 500)], [marked], list, []).records).toEqual([marked])
   })
@@ -213,6 +244,21 @@ describe("recordsAfter", () => {
     expect(recordsAfter([], [], [held("rfnd_9", 1598, null)], replaced).records).toEqual([
       entry("rfnd_9", "ref_A", 500, "processed"),
     ])
+  })
+})
+
+describe("largerByHand", () => {
+  it("is what the dashboard gave back after a failed refund when it is more than that one, and nothing from before it, of less, or by the store's own", () => {
+    const failed = entry("rfnd_2", "ref_A", 500, "failed")
+    const larger = entry("rfnd_6", "rfnd_6", 700)
+    const others = [
+      failed,
+      entry("rfnd_3", "ref_B", 900),
+      entry("rfnd_4", "rfnd_4", 300),
+      entry("rfnd_5", "rfnd_5", 800, "failed"),
+    ]
+    expect(largerByHand(row("ref_A", 500), [...others, larger])).toBe(larger)
+    expect(largerByHand(row("ref_A", 500), [larger, ...others])).toBeUndefined()
   })
 })
 
