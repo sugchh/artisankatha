@@ -79,8 +79,11 @@ export type AboutVersionsDTO = Readonly<{
   small_copies_at: string
 }>
 
-/** What a save answers: the version it made, which is now the live one. */
-export type AboutVersionAnswer = Readonly<{ version: AboutVersionDTO }>
+/**
+ * What a save answers: the version it made, which is now the live one, and whether the storefront was
+ * told of it. One that wasn't can show the version before for as long as Next.js keeps it.
+ */
+export type AboutVersionAnswer = Readonly<{ version: AboutVersionDTO; storefront_told: boolean }>
 
 /** What the storefront reads: the live version's content, or null before the first save. */
 export const LiveAboutResponse = z.object({ about: AboutV1.nullable() })

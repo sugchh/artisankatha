@@ -12,7 +12,8 @@ const PAGES_WRITE_LOCK = { key: "pages-write", timeout: 30, ttl: 120 } as const
 
 /**
  * Saves a version of About, which is live at once, and answers it (ADR 0175). `about` is what the
- * shared AboutV1 took. The storefront is told last, once the versions are as they will stay.
+ * shared AboutV1 took. The storefront is told last, once the versions are as they will stay, and the
+ * answer says whether it was.
  */
 export const saveAboutWorkflow = createWorkflow("save-about", function (about: About) {
   checkPhotographsStep(about.photographs)
@@ -20,6 +21,6 @@ export const saveAboutWorkflow = createWorkflow("save-about", function (about: A
   const version = saveVersionStep(about)
   removeOldVersionsStep()
   releaseLockStep({ key: PAGES_WRITE_LOCK.key })
-  tellStorefrontStep()
-  return new WorkflowResponse(version)
+  const storefront_told = tellStorefrontStep()
+  return new WorkflowResponse({ version, storefront_told })
 })

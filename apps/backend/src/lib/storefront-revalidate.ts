@@ -7,8 +7,10 @@ import { config } from "../config/env"
 
 // Asks the storefront to drop the cache tags a change touched (ADR 0051). It posts them to the
 // storefront's POST /api/revalidate with the store's secret, which the route asks for (ADR 0050).
-// A call that fails is one warning, never an error: the change is saved either way, and every
-// cached read refreshes within the hour. So nothing retries it, and nothing is undone for it.
+// A call that fails is one warning, never an error: the change is saved either way, and nothing is
+// undone for it. Nothing retries it either, since the cached reads of the catalogue and the settings
+// refresh within the hour. About is the exception: a saved version stays until its tag is dropped
+// (ADR 0175), so its save says whether the storefront was told, and the operator sends it again.
 
 type RevalidateDeps = Readonly<{
   /** The storefront's address on the store's own network. */

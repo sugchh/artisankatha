@@ -317,6 +317,15 @@ medusaIntegrationTestRunner({
         expect(await live()).toEqual(page("Vanakkam!"))
       })
 
+      it("answer a save with whether the storefront was told of it", async () => {
+        const { data: first } = await save(page("Vanakkam!"))
+        storefrontIsDown = true
+        const { data: second } = await save(page("Nomoshkar!"))
+
+        expect(await versions()).toEqual([second.version, first.version])
+        expect([first.storefront_told, second.storefront_told]).toEqual([true, false])
+      })
+
       it("keep a piece's photograph after the piece is deleted, and its file with it", async () => {
         const piece = await createPiece(container, await catalogFixture(container), {
           handle: "kantha-saree",

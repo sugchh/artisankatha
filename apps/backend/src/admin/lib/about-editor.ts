@@ -102,13 +102,15 @@ export function useAboutEditor() {
   // The page as the operator changed it stands beside the one that was read, which may be read again
   // at any time. It is null while the two are the same.
   const [edited, setEdited] = useState<EditedAbout | null>(null)
+  /** The id of the version that a save here made and the storefront wasn't told of. */
+  const [untold, setUntold] = useState<string | null>(null)
   const live = data && openingOn(data.versions[0]?.content)
   const about = live && (edited ?? live)
 
   const save = useAdminMutation({
     mutationFn: (page: EditedAbout) =>
       sdk.client.fetch<AboutVersionAnswer>(ROUTE, { method: "POST", body: page }),
-    onSuccess: ({ version }, saved) => {
+    onSuccess: ({ version, storefront_told }, saved) => {
       queryClient.setQueryData<AboutVersionsDTO>(
         QUERY_KEY,
         (before) => before && { ...before, versions: [version, ...before.versions] }
@@ -117,7 +119,8 @@ export function useAboutEditor() {
       void queryClient.invalidateQueries({ queryKey: QUERY_KEY })
       // What was typed while the save was on its way stays to be saved.
       setEdited((now) => (now && isSame(now, saved) ? null : now))
-      toast.success("The About page is saved")
+      setUntold(storefront_told ? null : version.id)
+      if (storefront_told) toast.success("The About page is saved")
     },
     onError: (error) => toast.error(error.message),
   })
@@ -152,6 +155,11 @@ export function useAboutEditor() {
      * Another tab may have saved the same since.
      */
     changed: Boolean(edited && live && !isSame(edited, live)),
+    /**
+     * Whether the storefront wasn't told of the live version, so it can show the one before it. It is
+     * saved, so there is nothing to lose, and one more save tells the storefront again.
+     */
+    untold: untold !== null && untold === data?.versions[0]?.id,
     save: () => about && trySave(about),
     saving: save.isPending,
   }

@@ -1,4 +1,11 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test"
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+  type Route,
+} from "@playwright/test"
 
 import { adminApi, signInToAdmin } from "../admin-api"
 import { waitForStreamedSections } from "../browse/checks"
@@ -639,6 +646,51 @@ test("a save that fails says so and keeps what was typed, and the next one goes 
     await page.reload()
     await expect(wordsAt(page, "Greeting")).toHaveText("Vanakkam!")
     await expect(wordsAt(page, "Last button")).toHaveText("See what's new")
+  } finally {
+    await saveAbout(await adminApi(request))
+  }
+})
+
+test("a save that the store wasn't told of says so, and Save sends it again until it was", async ({
+  page,
+  request,
+}) => {
+  await openEditor(page, request)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const sentence =
+    "The About page is saved, but the store doesn't show it yet. Press Save again in a minute."
+  /** The save goes through, and the backend's answer says that nobody told the storefront. */
+  const untold = async (route: Route) => {
+    if (route.request().method() !== "POST") return route.continue()
+    const answer = await route.fetch()
+    return route.fulfill({ json: { ...(await answer.json()), storefront_told: false } })
+  }
+  try {
+    const sent = savesOf(page)
+    await page.route(ROUTE, untold)
+    await typeOver(page, "Greeting", "Vanakkam!")
+    await saveButton(page).click()
+    await expect(page.getByRole("alert")).toHaveText(sentence)
+    await expect(saveButton(page)).toBeEnabled()
+    await expect(says(page, "The About page is saved")).toHaveCount(0)
+    await expectAdminAccessible(page)
+
+    // Nothing here is unsaved, so leaving asks nothing.
+    await page.getByRole("link", { name: "Listing values", exact: true }).click()
+    await expect(page.getByRole("heading", { name: "Listing values", level: 1 })).toBeVisible()
+    await page.goBack()
+    await expect(wordsAt(page, "Greeting")).toHaveText("Vanakkam!")
+
+    await typeOver(page, "Greeting", "Nomoshkar!")
+    await saveButton(page).click()
+    await expect(page.getByRole("alert")).toHaveText(sentence)
+    await page.unroute(ROUTE)
+    await saveButton(page).click()
+    await expect(says(page, "The About page is saved")).toBeVisible()
+    await expect(page.getByRole("alert")).toHaveCount(0)
+    await expect(saveButton(page)).toBeDisabled()
+    await expect(wordsAt(page, "Greeting")).toHaveText("Nomoshkar!")
+    expect(sent).toHaveLength(3)
   } finally {
     await saveAbout(await adminApi(request))
   }

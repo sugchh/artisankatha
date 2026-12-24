@@ -18,5 +18,5 @@ export async function POST(
   res: MedusaResponse<AboutVersionAnswer>
 ) {
   const { result } = await saveAboutWorkflow(req.scope).run({ input: req.validatedBody })
-  res.json({ version: result })
+  res.json(result)
 }

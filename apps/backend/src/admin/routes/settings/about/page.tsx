@@ -18,7 +18,7 @@ import { useAboutEditor } from "../../../lib/about-editor"
 // stand, presses a photograph to change it, and one Save puts the whole page live.
 
 const AboutEditorPage = () => {
-  const { about, copiesAt, failed, trying, tryAgain, edit, changed, save, saving } =
+  const { about, copiesAt, failed, trying, tryAgain, edit, changed, untold, save, saving } =
     useAboutEditor()
   const [shown, setShown] = useState(firstScreen)
 
@@ -29,7 +29,7 @@ const AboutEditorPage = () => {
       className="isolate flex flex-col gap-y-3"
     >
       <AskBeforeLeaving changed={changed} />
-      <EditorHeader changed={changed} saving={saving} onSave={save}>
+      <EditorHeader changed={changed} untold={untold} saving={saving} onSave={save}>
         <SavedVersions
           disabled={!about || saving}
           changed={changed}
