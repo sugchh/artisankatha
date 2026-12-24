@@ -66,7 +66,7 @@ export function isLiveHold(attempt: Pick<HoldSource, "status" | "expires_at">, n
 // for at most thirty minutes of any hour, however often they press Pay. A hold counts from its
 // start, its deadline less the hold's minutes, while it holds, lapses or is replaced; one a
 // payment reached was paid for, and one given up before its order existed failed on the store's
-// side.
+// side. The three are asked for a payment online alone: cash has a limit of its own (ADR 0174).
 export const HOLD_ALLOWANCE = { holds: 3, minutes: 60 } as const
 
 const MINUTE_MS = 60_000
