@@ -10,8 +10,8 @@ import type { ParcelShipmentRow } from "./shipping"
 // standing fulfilment set the shipment's stage: a standing fulfilment records its own cancellation,
 // which the operator makes in Admin. A parcel that comes back to origin after a scan said delivered is
 // told to the operator (ADR 0171). Every other label is only kept as the last status, never
-// guessed from a word it contains. A label that repeats the last status is ignored, and the last
-// status never moves back in time, though an older event still moves the fulfilment, so an event
+// guessed from a word it contains. A label that repeats the last status is ignored, unless the fulfilment
+// has nothing of what it says, and the last status never moves back in time, though an older event still moves the fulfilment, so an event
 // that arrives late is not lost.
 
 /** What a courier status label means for the store. Every other label is only kept. */
@@ -105,15 +105,26 @@ export type TrackingPlan =
 /** What a courier event that is not ignored does. */
 export type AppliedTrackingPlan = Extract<TrackingPlan, Readonly<{ kind: "apply" }>>
 
+/**
+ * Whether the fulfilment has nothing of what the last status said: the answer to the write of that status
+ * was lost, so Medusa undid what the scan had moved, and the status stayed (ADR 0171).
+ */
+const isUndone = (family: CourierStatusFamily | null, fulfilment: TrackedFulfilment | null) =>
+  !!fulfilment &&
+  !fulfilment.delivered_at &&
+  (family === "delivered" || (family === "shipped" && !fulfilment.shipped_at))
+
 /** What a courier event does to a shipment and its standing fulfilment (null when it has none). */
 export function planTrackingEvent(
   shipment: TrackedShipment,
   fulfilment: TrackedFulfilment | null,
   event: TrackingEvent
 ): TrackingPlan {
+  const family = courierStatusFamily(event.label)
   if (
     shipment.last_status_label !== null &&
-    courierLabelKey(shipment.last_status_label) === courierLabelKey(event.label)
+    courierLabelKey(shipment.last_status_label) === courierLabelKey(event.label) &&
+    !isUndone(family, fulfilment)
   ) {
     return { kind: "repeat" }
   }
@@ -122,7 +133,7 @@ export function planTrackingEvent(
     event.at.getTime() >= new Date(shipment.last_status_at).getTime()
   const none = { kind: "apply", action: null, confirm: null, stage: null, record } as const
 
-  switch (courierStatusFamily(event.label)) {
+  switch (family) {
     case "shipped":
       if (!fulfilment) return { kind: "unfulfilled" }
       return fulfilment.shipped_at || fulfilment.delivered_at ? none : { ...none, action: "ship" }

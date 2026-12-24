@@ -1,10 +1,10 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
 
 import { LOGISTICS_MODULE } from "../modules/logistics"
 import type LogisticsModuleService from "../modules/logistics/service"
 import type { ShipmentRow } from "../modules/logistics/service"
-import type { CourierEvent } from "../modules/logistics/tracking"
+import { courierStatusFamily, type CourierEvent } from "../modules/logistics/tracking"
 import {
   afterFailure,
   isDue,
@@ -14,16 +14,17 @@ import {
 } from "../modules/logistics/waiting-scans"
 import { applyTrackingEventWorkflow } from "../workflows/logistics/apply-tracking-event"
 import { now } from "./clock"
+import { goOnWithParcel } from "./courier-booking"
 import { causeOf } from "./errors"
 import type { FollowUpTry } from "./finish-follow-ups"
 import { isUnderWay, runUnderLock } from "./locks"
 import { openChangeOf } from "./open-changes"
 import { underParcelLock } from "./parcel-marks"
 import { reportFailure } from "./report"
-import { releaseSent } from "./unreserved"
 
 // The courier's scans of the store's parcels (ADR 0143). Shiprocket tells of a scan once, whatever the
-// store answers, so each is kept on its shipment first and let go once it is taken (ADR 0171). One that
+// store answers, so each is kept on its shipment first and let go once it is taken (ADR 0171). While the
+// database is away the store tries that again for half a minute, and says so when it couldn't. One that
 // can't be taken stays: the operator has a change of the order open, beside which Medusa writes neither
 // a parcel's leaving nor its arrival, or the database, or Shiprocket's tracking, doesn't answer, or the
 // backend died. The follow-up job takes it once it can. The operator is told of each once, as
@@ -33,19 +34,50 @@ const logistics = (container: MedusaContainer) =>
   container.resolve<LogisticsModuleService>(LOGISTICS_MODULE)
 const loggerOf = (container: MedusaContainer) => container.resolve(ContainerRegistrationKeys.LOGGER)
 
+/**
+ * How long the store waits before each further try to keep a scan, in ms: 35 seconds in all, longer than
+ * Postgres is away for when it is restarted. Shiprocket hangs up after 5, and reads no answer.
+ */
+const KEEP_AGAIN_MS = [500, 1_500, 3_000, 5_000, 10_000, 15_000]
+
 /** Takes a scan that Shiprocket told of just now, after those of the same parcel that wait. */
-export async function takeScan(container: MedusaContainer, event: CourierEvent): Promise<void> {
-  const { awb, label, timestamp } = event
-  const [row] = await logistics(container).listShipments({ awb })
-  if (!row) {
+export async function takeScan(
+  container: MedusaContainer,
+  event: CourierEvent,
+  waits: readonly number[] = KEEP_AGAIN_MS
+): Promise<void> {
+  const kept = await keep(container, event, waits)
+  if (!kept) {
     // A parcel that the store never booked changes nothing.
     const { result } = await applyTrackingEventWorkflow(container).run({ input: event })
-    loggerOf(container).info(`courier event ${result.outcome} awb=${awb}`)
+    loggerOf(container).info(`courier event ${result.outcome} awb=${event.awb}`)
     return
   }
-  const scan = { label, timestamp, received: now().toISOString() }
-  const scans = await change(container, row, (kept) => withScan(kept, scan))
-  for (const one of scans) await tryScan(container, row, one)
+  for (const one of kept.scans) await tryScan(container, kept.row, one)
+}
+
+/** Keeps a scan on its shipment, or answers null for one of a parcel that the store never booked. */
+async function keep(
+  container: MedusaContainer,
+  { awb, label, timestamp }: CourierEvent,
+  [wait, ...later]: readonly number[],
+  received = now().toISOString()
+): Promise<{ row: ShipmentRow; scans: WaitingScan[] } | null> {
+  try {
+    const [row] = await logistics(container).listShipments({ awb })
+    if (!row) return null
+    const scan = { label, timestamp, received }
+    return { row, scans: await change(container, row, (kept) => withScan(kept, scan)) }
+  } catch (cause) {
+    if (wait === undefined) {
+      throw new MedusaError(
+        MedusaError.Types.UNEXPECTED_STATE,
+        `The store couldn't keep this scan, and Shiprocket tells of it once, so nothing takes it later. Look at the parcel in Shiprocket, and press Mark as shipped or Mark as delivered on its order. ${causeOf(cause)}`
+      )
+    }
+    await new Promise((resolve) => setTimeout(resolve, wait))
+    return keep(container, { awb, label, timestamp }, later, received)
+  }
 }
 
 /** The follow-up job's part: takes every scan that waits and whose turn it is. What it took up. */
@@ -82,11 +114,14 @@ async function tryScan(
     )
   try {
     const input = { awb, label: scan.label, timestamp: scan.timestamp, received: scan.received }
-    const { result } = await underParcelLock(container, row.order_id, undefined, () =>
-      applyTrackingEventWorkflow(container).run({ input })
-    )
+    const family = courierStatusFamily(scan.label)
+    const { result } = await underParcelLock(container, row.order_id, undefined, async () => {
+      // The courier has the parcel, so whatever a run left halfway goes on forwards.
+      const went = family !== null && family !== "cancelled"
+      const scope = went ? await goOnWithParcel(container, row.order_id) : container
+      return applyTrackingEventWorkflow(scope).run({ input })
+    })
     logger.info(`courier event ${result.outcome} awb=${awb}`)
-    await releaseSent(container, row.order_id)
     if (result.undelivered) {
       const why = "The courier brought the parcel back to the warehouse after it had said delivered"
       reportFailure(logger, "delivered_then_returned", { order_id: result.order_id, awb }, why)

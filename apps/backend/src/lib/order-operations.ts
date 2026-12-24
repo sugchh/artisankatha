@@ -39,6 +39,7 @@ import {
   type MethodPayment,
   type PaidOrder,
 } from "./order-view"
+import { PIECES_FIELDS, isHalfSent, type PieceLine, type PieceParcel } from "./parcel-pieces"
 
 // What the Order operations widget shows of an order (ADR 0141), shaped once into the shared DTO
 // that GET and POST /admin/orders/:id/shipments answer: when it was cancelled, how it was paid and
@@ -56,7 +57,7 @@ const ORDER_FIELDS = [
   "status",
   "canceled_at",
   "total",
-  "items.quantity",
+  ...PIECES_FIELDS,
   "items.variant.weight",
   "items.variant.length",
   "items.variant.width",
@@ -72,8 +73,12 @@ type OrderRow = PaidOrder<MethodPayment> &
     status: string
     canceled_at?: string | Date | null
     total: unknown
-    items?: readonly ({ quantity: unknown; variant?: VariantMeasures | null } | null)[] | null
-    fulfillments?: readonly (FulfilmentRow | null)[] | null
+    items?:
+      | readonly (
+          (PieceLine & { variant?: (PieceLine["variant"] & VariantMeasures) | null }) | null
+        )[]
+      | null
+    fulfillments?: readonly ((FulfilmentRow & PieceParcel) | null)[] | null
   }>
 
 /** The order's operations, or null when there is no such order. */
@@ -166,10 +171,11 @@ export async function readOrderOperations(
         }
       : null,
     // Nothing for a cancelled or shipped order, one fulfilled in Admin outside Create shipment, or
-    // one returned to origin. A parcel the courier cancelled may be shipped again.
+    // one returned to origin. A parcel the courier cancelled may be shipped again, and one that a run
+    // left before its order said that its pieces went is to go on with (ADR 0171).
     action:
       order.status === "canceled" ||
-      fulfilment ||
+      (fulfilment && !isHalfSent(order)) ||
       current.outcome?.stage === "rto" ||
       fulfilledOutside(shipments, fulfilments.map(fulfilmentFacts))
         ? null
@@ -178,7 +184,7 @@ export async function readOrderOperations(
           : "create",
     parcel: parcelPreset(
       (order.items ?? []).flatMap((item) =>
-        item ? [{ quantity: Number(item.quantity), variant: item.variant ?? null }] : []
+        item ? [{ quantity: Number(item.detail?.quantity), variant: item.variant ?? null }] : []
       )
     ),
     ewaybill_required: needsEwayBill(

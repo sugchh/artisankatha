@@ -6,14 +6,15 @@ import {
   prepareShipmentWorkflow,
   type PrepareShipmentInput,
 } from "../workflows/logistics/prepare-shipment"
+import { resumeParcel } from "./courier-booking"
 import { causeOf } from "./errors"
 import { isGivenUp } from "./lease"
 import { isUnderWay, workUnderLock } from "./locks"
 import { finishRefunds, underRefundLock } from "./order-refunds"
 import { tellOfOutgrownParcel } from "./parcel-outgrown"
+import { settlePieces, withoutPieces } from "./parcel-pieces"
 import { NOTES_TO_ISSUE, REFUNDS_TO_WRITE } from "./shipment-refusals"
 import { correctEveryTaxDocument } from "./tax-corrections"
-import { releaseSent } from "./unreserved"
 
 // A press of Create shipment or Resume shipment (ADR 0141), and everything it throws is what Admin
 // shows. It holds two locks of the order for as long as it runs, in the order that lib/locks.ts has:
@@ -39,6 +40,8 @@ const WORDS = {
     "Something of this order's refunds couldn't be finished just now, and Sentry says what. Try again in a few minutes.",
   notCredited:
     "The credit note of a refund of this order couldn't be issued just now, so nothing was booked. Try again in a few minutes.",
+  notWritten:
+    "The courier's part is done, but the order couldn't be written just now. Reload it in a minute, and press Resume shipment if it's there.",
   givenUp:
     "The database or a service stopped answering in the middle of this, so it was given up. Reload the order, and press again if its parcel isn't booked: the store finds what the courier has of it already.",
 } as const
@@ -54,7 +57,9 @@ async function book(
   const { order_id } = input
   try {
     await underRefundLock(container, order_id, undefined, async () => {
-      await prepareShipmentWorkflow(container).run({ input })
+      await resumeParcel(container, order_id)
+      await prepareShipmentWorkflow(withoutPieces(container)).run({ input })
+      await writeSent(container, order_id)
     })
   } catch (error) {
     // A workflow rejects with a plain copy of its error, which keeps the code.
@@ -74,6 +79,22 @@ async function book(
   }
 }
 
+/**
+ * Writes on the order that its pieces went, and takes them off the shelf. The courier is booked by now,
+ * so nothing is undone: a write whose answer was lost shows, and the second go does what is left.
+ * Whatever stays undone is done by the next press, or by the courier's first scan.
+ */
+async function writeSent(container: MedusaContainer, orderId: string): Promise<void> {
+  const write = () => settlePieces(container, orderId)
+  await write()
+    .catch(write)
+    .catch((error: unknown) => {
+      const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+      logger.warn(`a parcel isn't written on its order order_id=${orderId}: ${causeOf(error)}`)
+      throw refused(WORDS.notWritten)
+    })
+}
+
 export async function pressCreateShipment(
   container: MedusaContainer,
   input: PrepareShipmentInput
@@ -88,12 +109,12 @@ export async function pressCreateShipment(
   await workUnderLock(container, lock, work, undefined, () =>
     book(container, input).catch(inWords(WORDS.refunding))
   ).catch(inWords(WORDS.booking))
-  // The parcel is booked, whatever comes of these: a dead press can have left its pieces reserved, and
-  // the operator can have corrected the address while the courier was being booked for the old one.
-  for (const last of [releaseSent, tellOfOutgrownParcel]) {
-    await last(container, order_id).catch((error: unknown) => {
-      const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
-      logger.warn(`${last.name} failed after a shipment order_id=${order_id}: ${causeOf(error)}`)
-    })
-  }
+  // The parcel is booked, whatever comes of this: the operator can have corrected the address while the
+  // courier was being booked for the old one.
+  await tellOfOutgrownParcel(container, order_id).catch((error: unknown) => {
+    const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+    logger.warn(
+      `tellOfOutgrownParcel failed after a shipment order_id=${order_id}: ${causeOf(error)}`
+    )
+  })
 }

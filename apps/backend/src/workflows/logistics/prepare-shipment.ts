@@ -23,22 +23,25 @@ import { requestPickupStep } from "./steps/request-pickup"
 
 // Create shipment (ADR 0141): one order of steps for every shipment, started or resumed when the
 // operator presses Create shipment or Resume shipment in the Order operations widget. For cash on
-// delivery, "Confirmed by phone" is kept on the order; the GST invoice is issued (or the one the
-// order has is taken); the shipment row is opened; a consignment of ₹50,000 or more stops until the
-// e-way bill number made from that invoice is entered; then come Shiprocket's adhoc order with the
-// invoice's number, the AWB, the pickup and the label; and only then Medusa's own
+// delivery, "Confirmed by phone" is kept on the order; the GST invoice is issued (or the one the order
+// has is taken); the shipment row is opened; a consignment of ₹50,000 or more stops until the e-way
+// bill number made from that invoice is entered; then come Shiprocket's adhoc order with the invoice's
+// number, the AWB, the pickup and the label; and only then Medusa's own
 // `createOrderFulfillmentWorkflow`, whose Shiprocket provider returns the kept AWB and label as the
 // fulfilment's data and label. Each step stores its id on the row and is skipped on resume, so a
 // failure costs no second invoice number, courier order or AWB. Whatever can be known to refuse the
-// parcel is asked in the first step, before anything is written or booked. Nothing before the fulfilment
-// is compensated: the invoice keeps its number, and a step outside the store is never rolled back. But a
-// fulfilment that fails is undone by Medusa, which cancels the courier, and the row is then ended
-// (`hold-booking`). An order that was edited since its first press, or whose address was corrected,
-// starts again, with a new invoice and courier order in place of those it has outgrown, and a cash order
-// edited before its parcel gets the payment that its cash is recorded on (ADR 0171).
+// parcel is asked in the first step, before anything is written or booked. Nothing before the
+// fulfilment is compensated: the invoice keeps its number, and a step outside the store is never
+// rolled back. But a fulfilment that fails, or that can't be linked to its order, is undone by Medusa,
+// which cancels the courier, and the row is then ended (`hold-booking`). What Medusa's workflow writes
+// of the order's lines and of the shelf the press writes after this one, and undoes nothing
+// (lib/parcel-pieces.ts). An order that was edited since its first press, or whose address was
+// corrected, starts again, with a new invoice and courier order in place of those it has outgrown, and
+// a cash order edited before its parcel gets the payment that its cash is recorded on (ADR 0171).
 //
-// It takes no lock. One press at a time for an order, and none beside Cancel order or a refund, is
-// `pressCreateShipment`'s to hold (lib/create-shipment.ts), which is the one way to run it.
+// It takes no lock, and it runs in a container that leaves those writes out. One press at a time for
+// an order, and none beside Cancel order or a refund, is `pressCreateShipment`'s to hold
+// (lib/create-shipment.ts), which is the one way to run it.
 
 export type PrepareShipmentInput = {
   order_id: string

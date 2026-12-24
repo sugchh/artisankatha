@@ -13,6 +13,7 @@ import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 import { config } from "../../../config/env"
 import { isCancelling } from "../../../lib/cancelling-orders"
 import { now } from "../../../lib/clock"
+import { isGone } from "../../../lib/courier-booking"
 import { A_REFUND, openChangeOf } from "../../../lib/open-changes"
 import { piecesOf } from "../../../lib/parcel-outgrown"
 import {
@@ -52,9 +53,9 @@ import {
   fulfilledOutside,
   fulfilmentFacts,
   shipmentReference,
+  type FulfilmentFacts,
 } from "../../../modules/logistics/shipping"
 import { RazorpayError } from "../../../modules/razorpay/client"
-import { ShiprocketError, shiprocketClient } from "../../../modules/shiprocket/client"
 
 export type ReadShipmentPlanInput = { order_id: string }
 
@@ -246,6 +247,16 @@ export const readShipmentPlanStep = createStep(
       )
     }
 
+    // Asked before anything is booked: Medusa makes no fulfilment of no pieces.
+    if (!shipped && more <= 0) {
+      const has = (facts as FulfilmentFacts[]).some(({ canceled_at }) => !canceled_at)
+      refuse(
+        has
+          ? `Order #${displayId} has nothing left to send: its pieces are in the fulfilment of ${current.outcome?.sr_order_ref}, whose courier is cancelled. Cancel that fulfilment, then press Create shipment again.`
+          : `Order #${displayId} has no pieces left to send, so there is nothing to book.`
+      )
+    }
+
     let outgrownInvoice: string | null = null
     let over: ShipmentRow | null = null
     if (!shipped) {
@@ -351,21 +362,3 @@ const unasked = (displayId: number, { kind, message }: RazorpayError) =>
 /** Whether an unfinished shipment was booked for an address that the operator has corrected since. */
 const isElsewhere = ({ address_key }: ShipmentRow, address: AddressLike) =>
   address_key !== null && address_key !== addressKey(address)
-
-/**
- * Whether Shiprocket has cancelled the order that an unfinished shipment goes on with: a run undid the
- * fulfilment and died before it said so on the row, or somebody cancelled it in Shiprocket's panel. Its
- * label would be stuck on a parcel that nobody comes for.
- */
-async function isGone({ sr_order_id, sr_order_ref }: ShipmentRow): Promise<boolean> {
-  if (!sr_order_id) return false
-  try {
-    return await shiprocketClient().isCancelled(sr_order_ref, sr_order_id)
-  } catch (error) {
-    if (!(error instanceof ShiprocketError)) throw error
-    throw new MedusaError(
-      MedusaError.Types.NOT_ALLOWED,
-      `Shiprocket couldn't say whether the courier booked as ${sr_order_ref} still stands: ${error.message}. Press Resume shipment to try again.`
-    )
-  }
-}

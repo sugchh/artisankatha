@@ -1,5 +1,6 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
+import { cancelFulfillmentWorkflow } from "@medusajs/medusa/core-flows"
 
 import { INVOICING_MODULE } from "../modules/invoicing"
 import { printableInvoice, readOrderInvoices } from "../modules/invoicing/document"
@@ -9,12 +10,37 @@ import type LogisticsModuleService from "../modules/logistics/service"
 import type { ShipmentRow } from "../modules/logistics/service"
 import { currentShipment, fulfilmentFacts, isBookedFrom } from "../modules/logistics/shipping"
 import { ShiprocketError, shiprocketClient } from "../modules/shiprocket/client"
+import { causeOf } from "./errors"
+import {
+  PIECES_FIELDS,
+  isHalfSent,
+  settlePieces,
+  withoutPieces,
+  type PiecesOrder,
+} from "./parcel-pieces"
 import { reportFailure } from "./report"
 
 // A courier that Create shipment booked for a parcel that Medusa holds no fulfilment of, since the
 // press stopped halfway. Nothing in Admin cancels such a booking: Medusa's own Cancel is the
 // fulfilment's. So whatever takes the ground from under it cancels it at Shiprocket itself: an edit
 // that outgrew it (ADR 0171), and Cancel order.
+
+/** The order's parcel as `currentShipment` finds it, and whether its order's lines say less than it has. */
+async function currentOf(container: MedusaContainer, orderId: string) {
+  const rows = await container
+    .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
+    .listShipments({ order_id: orderId })
+  if (rows.length === 0) return null
+  const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "order",
+    fields: [...PIECES_FIELDS, "fulfillments.data"],
+    filters: { id: orderId },
+  })
+  // Typed by hand, so the code reads the same with or without Medusa's generated types.
+  const order = (data[0] ?? {}) as unknown as PiecesOrder
+  const facts = (order.fulfillments ?? []).flatMap((one) => (one ? [fulfilmentFacts(one)] : []))
+  return { ...currentShipment(rows, facts), half: isHalfSent(order) }
+}
 
 /**
  * The order's shipment that a press left unfinished, or none. Shiprocket can have its order though the
@@ -24,21 +50,87 @@ export async function unfinishedBooking(
   container: MedusaContainer,
   orderId: string
 ): Promise<ShipmentRow | null> {
-  const rows = await container
-    .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
-    .listShipments({ order_id: orderId })
-  if (rows.length === 0) return null
+  const current = await currentOf(container, orderId)
+  return current && !current.fulfillment_id ? current.row : null
+}
+
+/**
+ * Goes on with a parcel that a run left halfway, and leaves any other as it is: its order's lines and
+ * the shelf then say what the parcel has. A cancel that died can have reached Shiprocket, and nobody
+ * comes for that parcel any more: its fulfilment is cancelled too, and the next one is booked anew.
+ */
+export async function resumeParcel(container: MedusaContainer, orderId: string): Promise<void> {
+  const current = await currentOf(container, orderId)
+  if (current?.row && current.fulfillment_id && current.half && (await isGone(current.row))) {
+    const id = current.fulfillment_id
+    await cancelFulfillmentWorkflow(container).run({ input: { id } })
+  }
+  await settlePieces(container, orderId)
+}
+
+/**
+ * Cancels a parcel by Medusa's own route, its pieces first: back on the shelf, and unsent on the order.
+ * Whatever a cancel that stopped halfway did already isn't done again. When the route fails, the parcel
+ * is as Shiprocket says: it stands, with its pieces, or its courier is cancelled and so is the rest.
+ */
+export async function cancelParcel(
+  container: MedusaContainer,
+  orderId: string,
+  fulfillmentId: string,
+  route: (container: MedusaContainer) => Promise<void>
+): Promise<void> {
   const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
     entity: "order",
-    fields: ["fulfillments.id", "fulfillments.canceled_at", "fulfillments.data"],
+    fields: ["fulfillments.id", "fulfillments.shipped_at"],
     filters: { id: orderId },
   })
   // Typed by hand, so the code reads the same with or without Medusa's generated types.
   const order = data[0] as unknown as
-    Readonly<{ fulfillments?: (Parameters<typeof fulfilmentFacts>[0] | null)[] | null }> | undefined
-  const facts = (order?.fulfillments ?? []).flatMap((one) => (one ? [fulfilmentFacts(one)] : []))
-  const { row, fulfillment_id } = currentShipment(rows, facts)
-  return row && !fulfillment_id ? row : null
+    Readonly<{ fulfillments?: ({ id: string; shipped_at?: unknown } | null)[] | null }> | undefined
+  const parcel = order?.fulfillments?.find((one) => one?.id === fulfillmentId)
+  // Medusa's route refuses one that has left, or that is no parcel of this order.
+  if (parcel && !parcel.shipped_at) await settlePieces(container, orderId, fulfillmentId)
+  try {
+    await route(withoutPieces(container))
+  } catch (error) {
+    await resumeParcel(container, orderId).catch((cause: unknown) => {
+      const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+      logger.warn(`a parcel is half cancelled order_id=${orderId}: ${causeOf(cause)}`)
+    })
+    throw error
+  }
+}
+
+/**
+ * The container that Medusa's own workflow marks a parcel as shipped or delivered in, once the order
+ * says what the parcel has. A parcel that came back to the warehouse is left as Medusa has it.
+ */
+export async function goOnWithParcel(
+  container: MedusaContainer,
+  orderId: string
+): Promise<MedusaContainer> {
+  const current = await currentOf(container, orderId)
+  if (current?.outcome?.stage === "rto") return container
+  await settlePieces(container, orderId)
+  return withoutPieces(container)
+}
+
+/**
+ * Whether Shiprocket has cancelled the order that an unfinished shipment goes on with: a run undid the
+ * fulfilment and died before it said so on the row, or somebody cancelled it in Shiprocket's panel. Its
+ * label would be stuck on a parcel that nobody comes for.
+ */
+export async function isGone({ sr_order_id, sr_order_ref }: ShipmentRow): Promise<boolean> {
+  if (!sr_order_id) return false
+  try {
+    return await shiprocketClient().isCancelled(sr_order_ref, sr_order_id)
+  } catch (error) {
+    if (!(error instanceof ShiprocketError)) throw error
+    throw new MedusaError(
+      MedusaError.Types.NOT_ALLOWED,
+      `Shiprocket couldn't say whether the courier booked as ${sr_order_ref} still stands: ${error.message}. Press Resume shipment to try again.`
+    )
+  }
 }
 
 /**

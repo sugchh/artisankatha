@@ -2,6 +2,7 @@ import type { AuthenticatedMedusaRequest, MedusaResponse } from "@medusajs/frame
 import type { AdditionalData, HttpTypes } from "@medusajs/framework/types"
 import { POST as markAsShipped } from "@medusajs/medusa/api/admin/orders/[id]/fulfillments/[fulfillment_id]/shipments/route"
 
+import { goOnWithParcel } from "../../../../../../../lib/courier-booking"
 import { labelsOf, labelsShipped, markParcel } from "../../../../../../../lib/parcel-marks"
 
 // POST /admin/orders/:id/fulfillments/:fulfillment_id/shipments: Medusa's own route for Admin's Mark as
@@ -14,9 +15,11 @@ export async function POST(
   >,
   res: MedusaResponse<HttpTypes.AdminOrderResponse>
 ) {
-  await markParcel(req.scope, req.params.id!, async () => {
-    const own = await labelsOf(req.scope, req.params.fulfillment_id!)
+  const { scope, params } = req
+  await markParcel(scope, params.id!, async () => {
+    const own = await labelsOf(scope, params.fulfillment_id!)
     req.validatedBody.labels = labelsShipped(req.validatedBody.labels ?? [], own)
+    req.scope = await goOnWithParcel(scope, params.id!)
     await markAsShipped(req, res)
   })
 }

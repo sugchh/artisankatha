@@ -22,6 +22,7 @@ import {
   type PaidOrder,
 } from "./order-view"
 import { collectedPaise } from "./parcel-money"
+import { PIECES_FIELDS, piecesOfLines, type PieceLine, type PieceParcel } from "./parcel-pieces"
 import { redisClient } from "./redis"
 import { reportFailure } from "./report"
 
@@ -38,12 +39,8 @@ type OrderRow = PaidOrder<MethodPayment> &
     status: string
     total: unknown
     shipping_address?: Parameters<typeof orderAddress>[0] | null
-    items?:
-      | readonly (Readonly<{
-          detail?: Readonly<{ quantity?: unknown; fulfilled_quantity?: unknown }> | null
-        }> | null)[]
-      | null
-    fulfillments?: readonly (FulfilmentRow | null)[] | null
+    items?: readonly (PieceLine | null)[] | null
+    fulfillments?: readonly ((FulfilmentRow & PieceParcel) | null)[] | null
   }>
 
 /** A number of pieces, in words. */
@@ -62,10 +59,7 @@ export async function tellOfOutgrownParcel(
         "display_id",
         "status",
         "total",
-        "items.detail.quantity",
-        "items.detail.fulfilled_quantity",
-        "fulfillments.id",
-        "fulfillments.canceled_at",
+        ...PIECES_FIELDS,
         "fulfillments.delivered_at",
         "fulfillments.data",
         ...addressFields("shipping_address"),
@@ -86,12 +80,9 @@ export async function tellOfOutgrownParcel(
   )
   if (!shipment || !fulfilment || fulfilment.delivered_at) return
 
-  const count = (key: "quantity" | "fulfilled_quantity") =>
-    (order.items ?? []).reduce((sum, item) => sum + Number(item?.detail?.[key] ?? 0), 0)
-  const [sent, more] = [
-    count("fulfilled_quantity"),
-    count("quantity") - count("fulfilled_quantity"),
-  ]
+  const lines = piecesOfLines(order)
+  const sent = lines.reduce((sum, { held }) => sum + held, 0)
+  const more = lines.reduce((sum, { all, held }) => sum + all - held, 0)
   const address = order.shipping_address && addressKey(orderAddress(order.shipping_address))
   const moved = shipment.address_key !== null && address !== shipment.address_key
   if (!moved && more <= 0) return

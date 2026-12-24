@@ -99,6 +99,23 @@ describe("planTrackingEvent", () => {
     ).toEqual({ kind: "repeat" })
   })
 
+  it("takes no scan for a repeat that the fulfilment has nothing of: its status was saved, and what it moved undone", () => {
+    const said = (label: string) => shipment({ last_status_label: label, last_status_at: earlier })
+    const shipped = fulfilment({ shipped_at: earlier })
+    expect(planTrackingEvent(said("PICKED UP"), fulfilment(), event("PICKED UP"))).toMatchObject({
+      action: "ship",
+    })
+    expect(planTrackingEvent(said("DELIVERED"), shipped, event("Delivered"))).toMatchObject({
+      ...{ action: "deliver", confirm: "delivered" },
+    })
+    const repeat = { kind: "repeat" }
+    const delivered = fulfilment({ shipped_at: earlier, delivered_at: earlier })
+    expect(planTrackingEvent(said("PICKED UP"), shipped, event("PICKED UP"))).toEqual(repeat)
+    expect(planTrackingEvent(said("DELIVERED"), delivered, event("DELIVERED"))).toEqual(repeat)
+    expect(planTrackingEvent(said("SHIPPED"), delivered, event("SHIPPED"))).toEqual(repeat)
+    expect(planTrackingEvent(said("DELIVERED"), null, event("DELIVERED"))).toEqual(repeat)
+  })
+
   it("ships a picked-up parcel once: the fulfilment that is already shipped or delivered is left alone", () => {
     expect(planTrackingEvent(shipment(), fulfilment(), event("PICKED UP"))).toEqual({
       kind: "apply",

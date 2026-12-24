@@ -13,6 +13,7 @@ import {
 } from "@medusajs/framework/utils"
 
 import { now } from "./clock"
+import { standIn, type Method } from "./stand-in"
 
 // The promotions of a bag that is being paid for (ADR 0173). Pay shows a total with the discount in
 // it and holds that total for the hold's minutes, as it holds the pieces. Medusa counts a promotion's
@@ -69,7 +70,7 @@ export function holdingPromotions(
     if (counted.length > 0) await service.revertUsage(counted.splice(0), shopper)
   }
 
-  const held = {
+  const held: Partial<Record<string | symbol, Method>> = {
     async registerUsage(uses: Use[], shopper: Shopper) {
       if (await count(uses, shopper)) return
       const until = await keptUntil()
@@ -92,18 +93,7 @@ export function holdingPromotions(
     revertUsage: (_uses: Use[], shopper: Shopper) => takeBack(shopper),
   }
   const scope = container.createScope()
-  scope.register(
-    Modules.PROMOTION,
-    asValue(
-      new Proxy(service, {
-        get(target, key) {
-          if (Object.hasOwn(held, key)) return held[key as keyof typeof held]
-          const value: unknown = Reflect.get(target, key)
-          return typeof value === "function" ? value.bind(target) : value
-        },
-      })
-    )
-  )
+  scope.register(Modules.PROMOTION, asValue(standIn(service, (key) => held[key])))
   return scope as MedusaContainer
 }
 
