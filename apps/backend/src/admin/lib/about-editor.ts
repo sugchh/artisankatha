@@ -79,12 +79,11 @@ export function useAboutEditor() {
     queryKey: QUERY_KEY,
     queryFn: () => sdk.client.fetch<AboutVersionsDTO>(ROUTE),
   })
-  // What the operator changed stands beside the page that was read, which may be read again at any
-  // time. It is null until the first change, and again after a save.
+  // The page as the operator changed it stands beside the one that was read, which may be read again
+  // at any time. It is null while the two are the same.
   const [edited, setEdited] = useState<EditedAbout | null>(null)
   const live = data && openingOn(data.versions[0]?.content)
   const about = live && (edited ?? live)
-  const changed = !!live && !!edited && !isSame(edited, live)
 
   const save = useAdminMutation({
     mutationFn: (page: EditedAbout) =>
@@ -93,7 +92,10 @@ export function useAboutEditor() {
       queryClient.setQueryData<AboutVersionsDTO>(QUERY_KEY, (before) => ({
         versions: [version, ...(before?.versions ?? [])],
       }))
-      setEdited((now) => (now === saved ? null : now))
+      // The answer to a read that was under way could be from before the save.
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEY })
+      // What was typed while the save was on its way stays to be saved.
+      setEdited((now) => (now && isSame(now, saved) ? null : now))
       toast.success("The About page is saved")
     },
     onError: (error) => toast.error(error.message),
@@ -115,11 +117,16 @@ export function useAboutEditor() {
     failed: !about && errorUpdateCount > 0,
     trying: isFetching,
     tryAgain: () => void refetch(),
-    /** Changes the page in the editor, which the store shows at the next save. */
-    edit: (change: (now: EditedAbout) => EditedAbout) =>
-      live && setEdited((now) => change(now ?? live)),
-    /** Whether the page in the editor is another than the live one. */
-    changed,
+    /** Puts another page in the editor, made from the one that is there. The store shows it at a save. */
+    edit: (change: (now: EditedAbout) => EditedAbout) => {
+      if (!live) return
+      setEdited((now) => {
+        const next = change(now ?? live)
+        return isSame(next, live) ? null : next
+      })
+    },
+    /** Whether the page in the editor is another than the live one, so there is something to save. */
+    changed: edited !== null,
     save: () => about && trySave(about),
     saving: save.isPending,
   }

@@ -71,6 +71,14 @@ function fitting(words: string, room: number): string {
   return fits.replace(/\n$/, "")
 }
 
+/** Puts plain words in at the caret, or over what is chosen. */
+function putIn(words: string) {
+  for (const [at, line] of words.split("\n").entries()) {
+    if (at > 0) document.execCommand("insertParagraph")
+    if (line) document.execCommand("insertText", false, line)
+  }
+}
+
 /**
  * Holds what is about to go in a box to its rules. It runs at the box's `beforeinput`: a letter that
  * keeps to them is the browser's to put in, and anything else is refused, or put in from here.
@@ -87,18 +95,20 @@ export function holdTo(event: InputEvent, rules: TextRules) {
   }
   const room = roomIn(box, rules)
   if (inputType === "insertParagraph" || inputType === "insertLineBreak") {
+    const starts = rules.paragraphs && room >= BETWEEN_PARAGRAPHS.length
+    if (starts && inputType === "insertParagraph") return
     event.preventDefault()
-    if (rules.paragraphs && room >= BETWEEN_PARAGRAPHS.length) {
-      document.execCommand("insertParagraph")
-    }
+    if (starts) document.execCommand("insertParagraph")
     return
   }
   // A paste holds its words in one of the two, by whether the box takes plain text alone.
   const text = event.dataTransfer?.getData("text/plain") ?? event.data ?? ""
   const words = fitting(plain(text, rules), room)
-  if (inputType === "insertText" && words === text) return
+  // Safari puts a composition in whole, once it is done.
+  const typed = inputType === "insertText" || inputType === "insertFromComposition"
+  if (typed && words === text) return
   event.preventDefault()
-  if (words) document.execCommand("insertText", false, words)
+  putIn(words)
 }
 
 /** Takes back, from the caret, what an input method wrote past a box's limit. */
@@ -109,14 +119,15 @@ export function cutToLimit(box: HTMLElement, rules: TextRules) {
 
 /**
  * Takes out of a box that is left the spaces and the empty paragraphs that the store doesn't show. A
- * space at an end goes from where it stands, so the browser can still undo. The rest is drawn again.
+ * space at an end is cut off, so the browser still undoes what was typed and knows where the caret
+ * stood. For any other the box is drawn again.
  */
 export function tidy(box: HTMLElement, rules: TextRules) {
   // The browser's window can lose the focus and give it back, with the caret where it was.
   if (document.activeElement === box) return
   for (const paragraph of rules.paragraphs ? box.children : [box]) {
     const last = paragraph.lastChild
-    if (last instanceof Text) last.data = last.data.trimEnd()
+    if (last instanceof Text) last.deleteData(last.data.trimEnd().length, last.length)
   }
   const typed = textIn(box, rules)
   if (typed !== asShown(typed, rules)) drawIn(box, typed, rules)

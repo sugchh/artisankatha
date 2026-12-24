@@ -29,6 +29,7 @@ export function Words({
   onChange: (words: string) => void
 }) {
   const { name, limit } = ABOUT_PLACES[place]
+  // The one text with paragraphs, as the store draws it.
   const paragraphs = place === "owner_text"
   const rules = useMemo<TextRules>(() => ({ limit, paragraphs }), [limit, paragraphs])
   const box = useRef<HTMLSpanElement & HTMLDivElement>(null)
@@ -53,7 +54,6 @@ export function Words({
       aria-multiline={paragraphs}
       data-empty={words === "" || undefined}
       contentEditable={paragraphs ? true : "plaintext-only"}
-      suppressContentEditableWarning
       spellCheck={false}
       onInput={(event) => onChange(typedIn(event.currentTarget, rules))}
       onCompositionEnd={(event) => cutToLimit(event.currentTarget, rules)}

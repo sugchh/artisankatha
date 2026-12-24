@@ -562,8 +562,10 @@ test("a save that fails says so and keeps what was typed, and the next one goes 
 
     // What is typed while a save is on its way isn't in it, and stays to be saved.
     await page.route(ROUTE, async (route) => {
-      await wordsAt(page, "Last button").click()
-      await page.keyboard.type("Come: ")
+      if (route.request().method() === "POST") {
+        await wordsAt(page, "Last button").click()
+        await page.keyboard.type("Come: ")
+      }
       await route.continue()
     })
     await saveButton(page).click()
