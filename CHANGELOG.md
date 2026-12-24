@@ -8,6 +8,10 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 - From 1,024 px wide, the shop, each kind of piece, a craft's pieces, a search's results and the home's "Just in at the stall" show five pieces in a row where they showed four, so the photographs are smaller. On a screen of 1,440 px or more, a listing with its filters beside it stays at four.
 
+### Fixed
+
+- Back returns to the place a shopper left after another search, a listing's next page or a phone's search screen. It had stopped short, or gone too far, whenever the page they left was shorter or held some of the same pieces.
+
 ### Removed
 
 - The home no longer has a Crafts of India section. The crafts are still a press away: Crafts of India stays in the header, the menu and the footer, and a search that finds nothing still shows them.

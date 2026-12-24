@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto"
+
 import {
   listingSearch,
   type CatalogSort,
@@ -16,6 +18,7 @@ import { FacetChips } from "@/components/listing/facet-chips"
 import { FacetPanel } from "@/components/listing/facet-panel"
 import { FacetPanelLive } from "@/components/listing/facet-panel-live"
 import { Filters } from "@/components/listing/filters"
+import { KeepPlace } from "@/components/listing/keep-place"
 import { ListingPagination } from "@/components/listing/listing-pagination"
 import { ScopeEmpty, type WayOn } from "@/components/listing/scope-empty"
 import { Sort } from "@/components/listing/sort"
@@ -199,6 +202,7 @@ export function ListingForm({
       action={path}
       className={panel ? "xl:grid xl:grid-cols-12 xl:grid-rows-[auto_1fr] xl:gap-x-6" : undefined}
     >
+      <KeepPlace key={randomUUID()} />
       {/* A search's term and the batch are fields of the form too, so a sort or a tick keeps the
           search's or the batch's pieces. */}
       {term === undefined ? null : <input type="hidden" name="q" value={term} />}
