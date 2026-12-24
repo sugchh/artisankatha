@@ -6,7 +6,7 @@ import { moreFixedDeliveryDiscount, type SavedPromotion } from "../modules/gst/c
 /**
  * Refuses promotions that take a fixed amount off the delivery, each named by its problem, with what
  * to do in their place: Medusa takes such an amount off before GST, and so more than it says (ADR
- * 0173).
+ * 0194).
  */
 export function refuseFixedDeliveryDiscounts(problems: readonly string[]): void {
   if (problems.length === 0) return

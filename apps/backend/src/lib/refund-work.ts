@@ -14,7 +14,7 @@ import type { OrderOfPayment, PaymentCollections } from "./order-view"
 import { payingPayments } from "./order-view"
 import { LEAST_REFUND_PAISE, amountOf, leftOf, refundOwed } from "./refunds-owed"
 
-// The rules of an order's refunds (ADR 0170). A refund is in three places: Medusa's row, which the
+// The rules of an order's refunds (ADR 0191). A refund is in three places: Medusa's row, which the
 // order's books, its credit note and its email go by; the order's transaction; and Razorpay, which
 // has the money. They come apart when an answer is lost, when the backend dies, and when Razorpay
 // fails a refund it had taken. What is asked here is where they stand apart. The run that puts them
@@ -415,8 +415,8 @@ export function offerOf(
   lines: readonly (ReturnLine | null)[]
 ): Offer | null {
   const offered = Math.max(-Number(summary?.pending_difference ?? 0), 0)
-  // Less than a paisa is what a refund's own rounding left (ADR 0173): nobody was sent it twice. A line
-  // below nought takes back what a later refund turned out to be for (ADR 0170).
+  // Less than a paisa is what a refund's own rounding left (ADR 0194): nobody was sent it twice. A line
+  // below nought takes back what a later refund turned out to be for (ADR 0191).
   const credited = present(credit_lines)
     .map(({ amount }) => Number(amount))
     .filter((amount) => Math.abs(amount) >= 0.01)

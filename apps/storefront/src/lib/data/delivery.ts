@@ -54,7 +54,7 @@ export async function readDelivery(): Promise<Delivery | null> {
  * has just written to, before the cookie names it. Null when Medusa no longer has the cart or
  * offers no way to deliver it.
  *
- * Its fee is what the cart's own total adds to its pieces (ADR 0173). A promotion can take it down,
+ * Its fee is what the cart's own total adds to its pieces (ADR 0194). A promotion can take it down,
  * and only the cart knows, so the pieces and the fee add up to the total that Pay asks for, to the
  * paisa. The way to deliver names its price before any promotion.
  */

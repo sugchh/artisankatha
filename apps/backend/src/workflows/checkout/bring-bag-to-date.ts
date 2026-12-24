@@ -5,7 +5,7 @@ import { pieceGone } from "../../lib/errors"
 import { reworkPromotions, type RunningStep } from "./rework-promotions"
 
 /**
- * Brings a bag to what it comes to today (ADR 0173): the promotions that ended come off it, and each
+ * Brings a bag to what it comes to today (ADR 0194): the promotions that ended come off it, and each
  * line takes the price that its piece has now, dearer or cheaper. Medusa's own workflow writes the
  * prices, and works the GST, the promotions and the delivery's price out from them. A bag with a piece
  * that the shop doesn't sell any more is refused, in the words for one that sold out, and nothing is

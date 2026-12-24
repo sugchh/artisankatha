@@ -28,7 +28,7 @@ export const ACCOUNT_ORDERS_PAGE_SIZE = 10
 // GET /store/customers/me/orders?page=: one page of the account's orders, newest first, each as
 // its order page shows it, so a card and its page say the same about an order. `has_older` says
 // whether a later page holds more. An order whose view can't be made, such as one that a draft in
-// Admin left without an address, is named in `unread` and shuts none of the others (ADR 0173).
+// Admin left without an address, is named in `unread` and shuts none of the others (ADR 0194).
 export const AccountOrdersQuery = z.object({
   page: z.coerce.number().int().min(1).max(10_000).default(1),
 })

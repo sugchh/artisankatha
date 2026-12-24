@@ -158,7 +158,7 @@ medusaIntegrationTestRunner({
         await diedBeforePayment(order_id)
         await api.post("/hooks/payment/razorpay_razorpay", body, { headers })
         // The store's own answer to the delivery is lost with the backend: 2 seconds later it would
-        // record the payment, in this case or, on a busy machine, in the next (ADR 0169).
+        // record the payment, in this case or, on a busy machine, in the next (ADR 0190).
         await forgetLater(container, CHECKOUT_EVENTS.razorpay_paid)
         await runLaterNow(container, PaymentWebhookEvents.WebhookReceived)
         expect(await moneyOf(order_id)).toEqual({ payment_status: "captured", outstanding: 1598 })
@@ -392,7 +392,7 @@ medusaIntegrationTestRunner({
         expect(await emailsAbout(container, order)).toEqual(BOTH_SENT)
       })
 
-      // The owner's words (ADR 0172): the page says that the details were emailed, or that they come soon.
+      // The owner's words (ADR 0193): the page says that the details were emailed, or that they come soon.
       it("has the page of an order say that its confirmation is still to come for as long as it is, and never of an ordinary order", async () => {
         const who = await owner()
         const placing = () => placer.placedCod([{ piece }], KOLKATA, who)
@@ -757,7 +757,7 @@ medusaIntegrationTestRunner({
         await scanned((await booked(back)).awb, "PICKED UP")
         await returnedInPart(back)
         await eventsHaveRun()
-        // The first look keeps that Razorpay has processed the refunds, and none looks again (ADR 0170).
+        // The first look keeps that Razorpay has processed the refunds, and none looks again (ADR 0191).
         advance(11 * MINUTE)
         expect(await run()).toEqual([])
         const documents = await Promise.all([inPart, inFull, cash, back].map(documentsOf))
@@ -1011,7 +1011,7 @@ medusaIntegrationTestRunner({
         for (const order of [cancelled, byHand, beingMade]) {
           expect(await recordedCaptures(container, order)).toEqual([])
         }
-        // That look kept that Razorpay has processed the cancellation's refund (ADR 0170), once.
+        // That look kept that Razorpay has processed the cancellation's refund (ADR 0191), once.
         const before = await everything()
         advance(2 * MINUTE)
         expect(await run()).toEqual([])
@@ -1089,7 +1089,7 @@ medusaIntegrationTestRunner({
         expect(await sentry.reported(byJob.order, "order_id")).toEqual([])
 
         // The operator tries to give the first payment back in Admin, which would write it on this
-        // order: it is the reconciler's (ADR 0170).
+        // order: it is the reconciler's (ADR 0191).
         const fields = "fields=*payment_collections.payments"
         const { data } = await api.get(`/admin/orders/${byJob.order}?${fields}`, admin)
         const payments: { id: string; canceled_at: string | null }[] =

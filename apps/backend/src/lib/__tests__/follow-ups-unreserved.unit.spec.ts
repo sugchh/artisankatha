@@ -1,6 +1,6 @@
 import { followUpsOwed, type FollowUpOrder, type FollowUpRows } from "../follow-ups"
 
-// The store's own cases (ADR 0172): what the follow-up job says and does of an order with a piece
+// The store's own cases (ADR 0193): what the follow-up job says and does of an order with a piece
 // that nothing keeps for it. Which orders those are is unreserved.unit.spec.ts's.
 
 const MINUTE = 60_000

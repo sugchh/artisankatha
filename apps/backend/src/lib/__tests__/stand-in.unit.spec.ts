@@ -9,7 +9,7 @@ import {
 
 import { standIn } from "../stand-in"
 
-// A service that stands in for one of Medusa's modules while one of its workflows runs (ADRs 0171, 0173).
+// A service that stands in for one of Medusa's modules while one of its workflows runs (ADRs 0192, 0194).
 
 /** A module as Medusa builds one: its class says that it is, and where each method takes its context. */
 class Shelf {

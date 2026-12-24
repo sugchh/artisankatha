@@ -156,7 +156,7 @@ describe("the Razorpay client", () => {
     ])
   })
 
-  // The store's own (ADR 0169): the account's two lists, a page at a time, for compare-razorpay.
+  // The store's own (ADR 0190): the account's two lists, a page at a time, for compare-razorpay.
   it("reads a page of the account's payments and of its refunds, between two times and past what was read", async () => {
     const refund = {
       ...{ id: "rfnd_Test01", entity: "refund", payment_id: "pay_Test01", amount: 50_000 },

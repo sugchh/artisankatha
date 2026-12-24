@@ -9,7 +9,7 @@ import {
   type ParcelMoney,
 } from "../parcel-money"
 
-// What the store holds of an order, and whether its parcel may leave (ADR 0171): what the courier
+// What the store holds of an order, and whether its parcel may leave (ADR 0192): what the courier
 // collects, plus what the store holds, is what the order comes to.
 
 const paise = (value: number) => value as Paise
@@ -146,7 +146,7 @@ describe("parcelRefusal", () => {
     expect(refusal({ ...back(paise(0)) })).toBe(refused)
     // Free delivery: the pieces are the whole order.
     expect(online({ ...back(paise(0)), delivery_paise: paise(0) })).toBe(refused)
-    // ₹874.125 for the piece, of which ₹874.12 went back (ADR 0173).
+    // ₹874.125 for the piece, of which ₹874.12 went back (ADR 0194).
     expect(online(back(paise(9_901)))).toBe(refused)
     expect(online(back(paise(9_902)))).toBeNull()
     expect(online(back(paise(10_000)))).toBeNull()

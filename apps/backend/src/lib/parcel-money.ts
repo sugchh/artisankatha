@@ -1,7 +1,7 @@
 import { formatINR, paise, toPaise, type Paise, type PaymentProvider } from "@artisankatha/shared"
 import { RefundStatus } from "@medusajs/framework/utils"
 
-// The money of a parcel (ADR 0171), said once: what the courier collects at the door, plus what the
+// The money of a parcel (ADR 0192), said once: what the courier collects at the door, plus what the
 // store holds for the order, is what the order comes to. Create shipment and Resume shipment refuse
 // an order of which that isn't true, before anything is written, issued or booked, with both amounts
 // in the operator's words. An edit, a refund, Capture payment and Mark as paid can each part the two.
@@ -40,7 +40,7 @@ export function heldPaise(payments: readonly HeldPayment[]): Paise {
   return toPaise(held)
 }
 
-/** What was asked back of an order's payments that nobody has answered for yet (ADR 0170). */
+/** What was asked back of an order's payments that nobody has answered for yet (ADR 0191). */
 export function waitingPaise(payments: readonly HeldPayment[]): Paise {
   const waiting = payments
     .flatMap(({ refunds }) => refunds ?? [])
@@ -79,7 +79,7 @@ export const sameMoney = (a: number, b: number) => Math.abs(a - b) <= ROUNDING_P
 
 /**
  * Whether nothing is left of the price of an order's pieces, since refunds took it, whether or not the
- * delivery went back too. A paisa that the rounding of a refund left is no price (ADR 0173). One that a
+ * delivery went back too. A paisa that the rounding of a refund left is no price (ADR 0194). One that a
  * promotion made free had no refund.
  */
 export const isRefundedWhole = ({

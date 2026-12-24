@@ -42,7 +42,7 @@ const rtoReturn = {
   items: [{ item_id: "ordli_saree", quantity: 1, reason: "rto" }],
 }
 
-// The store's own cases (ADR 0171): an invoice says what its order came to when it was issued, so money
+// The store's own cases (ADR 0192): an invoice says what its order came to when it was issued, so money
 // that had gone back by then is not in it, and a note for that would take its tax back twice.
 describe("refundsToCredit", () => {
   const refund = (id: string, rupees: number, created_at: string) => ({
@@ -172,7 +172,7 @@ describe("invoicedOfReturned", () => {
 })
 
 describe("taxCorrections", () => {
-  // The store's own case (ADR 0171): the next press of Create shipment replaces the invoice.
+  // The store's own case (ADR 0192): the next press of Create shipment replaces the invoice.
   it("credits no refund while nothing has left and the invoice is to be replaced, and cancels it with its order", () => {
     const refunds = [{ id: "ref_1", amount_paise: paise(39_900), created_at: at("2026-10-06") }]
     const stopped = { shipped: false, refunds }
@@ -431,7 +431,7 @@ describe("taxCorrections", () => {
     })
   })
 
-  // The store's own cases (ADR 0171): the courier can bring an unpaid order back in two boxes, or the
+  // The store's own cases (ADR 0192): the courier can bring an unpaid order back in two boxes, or the
   // operator receive it in two goes, and Medusa keeps one return.
   describe("a return received in more than one go", () => {
     const trigger = { event: "return_received", return_id: "return_rto" } as const

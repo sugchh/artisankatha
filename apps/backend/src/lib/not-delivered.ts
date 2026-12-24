@@ -11,7 +11,7 @@ import {
   type PaidOrder,
 } from "./order-view"
 
-// Admin's Mark as delivered on a parcel that wasn't (ADR 0171). It has the store record a cash order's
+// Admin's Mark as delivered on a parcel that wasn't (ADR 0192). It has the store record a cash order's
 // cash, which nobody paid, and Admin then offers it to the shopper as a refund. The button stays for a
 // parcel that did arrive and whose scan was lost.
 

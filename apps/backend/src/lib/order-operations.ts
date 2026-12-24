@@ -174,7 +174,7 @@ export async function readOrderOperations(
       : null,
     // Nothing for a cancelled or shipped order, one fulfilled in Admin outside Create shipment, or
     // one returned to origin. A parcel the courier cancelled may be shipped again, and one that a run
-    // left before its order said that its pieces went is to go on with (ADR 0171).
+    // left before its order said that its pieces went is to go on with (ADR 0192).
     action:
       order.status === "canceled" ||
       (fulfilment && !isHalfSent(order)) ||

@@ -1,6 +1,6 @@
 import { whyAnotherGstRate, type EditedLine } from "../edited-gst"
 
-// The store's own (ADR 0173): an edit that would move a piece to another GST rate. Apparel is taxed at
+// The store's own (ADR 0194): an edit that would move a piece to another GST rate. Apparel is taxed at
 // 5% while a piece costs at most ₹2,625 after its discount, and at 18% above that (ADR 0117).
 
 const PLACED = new Date("2026-12-24T06:30:00Z")

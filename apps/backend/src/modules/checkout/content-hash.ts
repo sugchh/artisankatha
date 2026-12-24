@@ -6,7 +6,7 @@ import type { PaymentProvider } from "@artisankatha/shared"
 // stores it, and the check before an order recomputes it from the cart, so a payment never completes
 // a bag that changed under it: a piece added or removed, a quantity, the amount, the delivery PIN or
 // state (the courier and the tax), or the way to pay. For a cash order it holds the mobile number too:
-// the start counted the order for it (ADR 0174), so another number is another order. The lines are
+// the start counted the order for it (ADR 0195), so another number is another order. The lines are
 // sorted, so the hash doesn't depend on the order the cart lists them.
 
 export type ContentHashInput = Readonly<{

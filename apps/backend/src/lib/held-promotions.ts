@@ -15,7 +15,7 @@ import {
 import { now } from "./clock"
 import { standIn, type Method } from "./stand-in"
 
-// The promotions of a bag that is being paid for (ADR 0173). Pay shows a total with the discount in
+// The promotions of a bag that is being paid for (ADR 0194). Pay shows a total with the discount in
 // it and holds that total for the hold's minutes, as it holds the pieces. Medusa counts a promotion's
 // use only as it makes the order, and refuses the order when the last use has gone to another shopper
 // meanwhile, or the operator ended the promotion. So a promotion that went while a shopper's hold ran

@@ -111,7 +111,7 @@ describe("paymentSentence", () => {
   })
 })
 
-// The store's own (ADR 0170): a cancelled order whose refund Razorpay didn't take.
+// The store's own (ADR 0191): a cancelled order whose refund Razorpay didn't take.
 describe("refundOwedSentence", () => {
   it("says that everything paid goes back, where to, and that an email follows once it has started", () => {
     expect(refundOwedSentence("razorpay", { started: paise(0), owed: paise(159_800) })).toBe(
@@ -129,7 +129,7 @@ describe("refundOwedSentence", () => {
   })
 })
 
-// The store's own (ADR 0170), in the owner's words of 23 December 2026: a cancelled order paid online,
+// The store's own (ADR 0191), in the owner's words of 23 December 2026: a cancelled order paid online,
 // of which the shopper had sent a part by UPI. And a cash order that was marked as paid, whose sentence
 // is the first of the owed refund's own.
 describe("refundPartsSentence", () => {
@@ -202,7 +202,7 @@ describe("lineWords", () => {
   })
 })
 
-// The store's own (ADR 0173): an order's lines and sums from what its lines cost, in Medusa's rupees,
+// The store's own (ADR 0194): an order's lines and sums from what its lines cost, in Medusa's rupees,
 // and what the shopper was charged. The rows add up to the total, and the lines with the delivery too.
 describe("orderAmounts", () => {
   const line = (price: number, discount = 0) => ({ price, discount })

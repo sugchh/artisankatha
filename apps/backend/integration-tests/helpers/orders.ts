@@ -59,7 +59,7 @@ export type OrderPlacerDeps = Readonly<{
 export type OrderPlacer = ReturnType<typeof orderPlacer>
 
 export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDeps) {
-  // An account has three cash orders on their way at the most (ADR 0174). A suite that places more with
+  // An account has three cash orders on their way at the most (ADR 0195). A suite that places more with
   // one account stands for a shopper whose earlier orders arrived, so that limit is out of its way.
   // pay-limits.spec.ts holds the store to the limit, and places its orders itself.
   jest.replaceProperty(BUSINESS.pay_limits, "open_cash_orders", 1_000)
@@ -225,7 +225,7 @@ export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDep
       const write = jest
         .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
         .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
-      // Medusa's refund ends the attempt (ADR 0169). A refused one leaves it to the store's job.
+      // Medusa's refund ends the attempt (ADR 0190). A refused one leaves it to the store's job.
       const status = refund === "processed" ? "refund_pending" : "settling"
       expect((await pay()).confirmed).toMatchObject({ status, order: null })
       write.mockRestore()
@@ -246,7 +246,7 @@ export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDep
 }
 
 /**
- * A draft order as Medusa's own route made one, before the store refused that (ADR 0174): its id.
+ * A draft order as Medusa's own route made one, before the store refused that (ADR 0195): its id.
  */
 export async function draftOrder(
   container: MedusaContainer,

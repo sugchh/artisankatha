@@ -87,7 +87,7 @@ export type OrderPrices = Readonly<{
 const ROUNDING_PAISE = 1
 
 /**
- * An order's lines and its sums, worked out once from what its pieces cost (ADR 0173). The order is
+ * An order's lines and its sums, worked out once from what its pieces cost (ADR 0194). The order is
  * rounded to paise once, as its payment was, and its lines and its delivery add up to it. When it
  * comes to something else than the buyer was charged, an edit changed it since, and the difference
  * is named for what it is: no page passes it off as a discount.
@@ -166,7 +166,7 @@ export function paymentSentence(method: PaymentProvider, total: Paise): string {
 /**
  * What a cancelled order still owes the shopper, on its page and in the cancelled email: what has
  * gone back already, when some has, what hasn't, and that an email says so once it has. The store
- * sends it again by itself (ADR 0170), so it asks nothing of the shopper.
+ * sends it again by itself (ADR 0191), so it asks nothing of the shopper.
  */
 export function refundOwedSentence(
   method: PaymentProvider,
@@ -179,7 +179,7 @@ export function refundOwedSentence(
 }
 
 /**
- * What a cancelled order gives back when the operator had marked some of it as paid (ADR 0170), which
+ * What a cancelled order gives back when the operator had marked some of it as paid (ADR 0191), which
  * is theirs to send by UPI: `by_upi`. Of an order paid online, the refund to the account comes first,
  * begun or not, in the owner's words. Of a part that went by UPI before the cancellation `by_upi` is
  * nought, and nothing more is said: it had an email of its own. A cash order's money all goes back by

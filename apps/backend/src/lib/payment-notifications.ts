@@ -16,7 +16,7 @@ import type { Run } from "./tries"
 // a cart's email to anyone's. It goes once for each attempt, under its key, so an event that comes
 // twice, or the operator's rerun after a refused refund, sends it once. Its words follow the reason
 // settle wrote on the attempt (`refundReasonOf`): a bag that changed while the shopper paid, pieces
-// that had gone by the time the payment came, or an order the store couldn't make (ADR 0169). The
+// that had gone by the time the payment came, or an order the store couldn't make (ADR 0190). The
 // amount is the attempt's, and the pieces are the ones it held.
 //
 // The follow-up job calls it too (ADR 0168), and its rule leaves out a cart with no account as this

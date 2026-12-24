@@ -94,7 +94,7 @@ export function taxExclusiveDiscount(promotion: SavedPromotion): string | undefi
 
 /**
  * Why a promotion would take more off the delivery than it says, or undefined when it wouldn't (ADR
- * 0173). Medusa takes a fixed amount off the delivery's price before GST, whatever the promotion says
+ * 0194). Medusa takes a fixed amount off the delivery's price before GST, whatever the promotion says
  * of taxes: ₹50 off takes ₹52.50, or ₹59 beside a piece at 18%, and ₹50 before the shopper gave an
  * address. So the total moves under the shopper as they press Pay. A percentage takes the same part
  * of the price with GST as without.
@@ -108,7 +108,7 @@ export function fixedDeliveryDiscount(promotion: SavedPromotion): string | undef
 
 /**
  * Why an update would make a promotion take a fixed amount off the delivery, or take more, or start
- * again, or undefined when it does none of these. One from before the store refused them (ADR 0173)
+ * again, or undefined when it does none of these. One from before the store refused them (ADR 0194)
  * can so be ended, renamed or made smaller, though it still is one.
  */
 export function moreFixedDeliveryDiscount(

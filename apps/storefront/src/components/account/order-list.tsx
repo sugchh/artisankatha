@@ -19,7 +19,7 @@ import { orderRowWords } from "@/lib/order"
 // do, the photo slot, the chevron and a phone's side padding keep their px sizes, and the words go
 // under the photo slot when they can't have 8rem beside it, the chevron still at the card's right.
 // An order that can't be shown keeps its place among the others: a card with its number and what to do
-// about it, with no page to open (ADR 0173).
+// about it, with no page to open (ADR 0194).
 
 /**
  * The order's one photograph: its first piece that has one, decorative since the words name the

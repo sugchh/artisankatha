@@ -23,7 +23,7 @@ export type IssueInvoiceInput = {
 // series AK and the year, under its lock (withNextNumber). An order has one invoice that stands: a
 // second run, or a resume of the workflow that ran it, answers the one it has and takes no second
 // number. Create shipment names the invoice that an edit before the parcel outgrew, and it is then
-// cancelled, which keeps its number, before the new one is issued (ADR 0171). A run that stopped
+// cancelled, which keeps its number, before the new one is issued (ADR 0192). A run that stopped
 // between the two leaves none that stands, and the next issues it. A cancelled or a draft order is
 // never invoiced (readInvoiceSource). Nothing is compensated: an issued number is never taken back,
 // and a later step's failure leaves the invoice for the next run to find.

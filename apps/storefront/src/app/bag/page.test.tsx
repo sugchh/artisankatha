@@ -239,7 +239,7 @@ beforeEach(() => {
 })
 
 describe("the bag page", () => {
-  it("shows the bag at today's prices as it opens (ADR 0173)", async () => {
+  it("shows the bag at today's prices as it opens (ADR 0194)", async () => {
     bag.mockResolvedValue(null)
     newest.mockResolvedValue([])
     await render()
@@ -567,7 +567,7 @@ describe("the bag page", () => {
     expect(markup).toContain("Free pickup if you return within 7 days")
   })
 
-  // The store's own (ADR 0174).
+  // The store's own (ADR 0195).
   const manyBaskets = (quantity: number) => {
     stock.mockResolvedValue(new Map([["variant_b", { state: "in_stock", available_quantity: 40 }]]))
     bag.mockResolvedValue(bagOf(baskets(quantity)))

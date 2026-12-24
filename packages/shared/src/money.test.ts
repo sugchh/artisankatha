@@ -52,7 +52,7 @@ describe("toPaise", () => {
   })
 })
 
-// The store's own (ADR 0173).
+// The store's own (ADR 0194).
 describe("splitPaise", () => {
   it("adds up to the total, with what the rounding leaves on the largest", () => {
     // Three thirds of ₹100, and two halves of a paisa.

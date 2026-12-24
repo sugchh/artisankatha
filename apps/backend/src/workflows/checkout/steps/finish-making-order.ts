@@ -24,7 +24,7 @@ type OrderLink = Readonly<{
 
 const LINK_FIELDS = ["order_id", "order.status", "order.metadata"] as const
 
-// What a dead backend left out of the order it was making (ADR 0172). Medusa writes four things side
+// What a dead backend left out of the order it was making (ADR 0193). Medusa writes four things side
 // by side once it has saved an order: its link to its cart, its link to the cart's payment, the
 // cart's end and the reservation of its pieces. A backend that dies then leaves some of them and not
 // the others, and once the cart's link is there Medusa's completion makes none of the rest. So settle

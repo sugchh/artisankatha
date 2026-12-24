@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import { manyPieces, onlineClosedWords } from "./pay-limits"
 
-// The limits' words in the bag and at the checkout (ADR 0174).
+// The limits' words in the bag and at the checkout (ADR 0195).
 
 describe("manyPieces", () => {
   it("counts what to take out of a bag that has more than one online order can", () => {

@@ -16,7 +16,7 @@ import { redisClient } from "./redis"
 import { reportFailure } from "./report"
 import { REFUND_LOOK_BACK_MS, refundsToFinish, type RefundOrder } from "./refund-work"
 
-// The follow-up job's part for refunds (ADR 0170): it finds the orders of the last 30 days whose
+// The follow-up job's part for refunds (ADR 0191): it finds the orders of the last 30 days whose
 // refunds aren't at their end, asks the rule which of them this run looks at (refund-work.ts), and has
 // each put right under its own lock (order-refunds.ts). It also finishes a Cancel order that died.
 //

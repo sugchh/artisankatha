@@ -5,7 +5,7 @@ import { ERROR_CODES, customerMessage } from "./errors"
 import { OnlinePaymentResponse } from "./contracts/online-payment"
 import { fitsOneOnlineOrder, onlineClosedSentence, opensAgain } from "./pay-limits"
 
-// The store's own (ADR 0174): how much an account can hold, order in cash and have given back at one
+// The store's own (ADR 0195): how much an account can hold, order in cash and have given back at one
 // time, and what a shopper reads who meets one of the three.
 
 describe("the numbers", () => {

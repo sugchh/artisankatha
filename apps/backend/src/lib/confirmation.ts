@@ -11,7 +11,7 @@ import { readEmailRows } from "./send-email"
 const ON_ITS_WAY_MS = 2 * 60_000
 
 /**
- * What an order's page says of its confirmation when that hasn't gone (ADR 0172), in the owner's words:
+ * What an order's page says of its confirmation when that hasn't gone (ADR 0193), in the owner's words:
  * that the details come `soon`, for as long as the follow-up job sends the email that a crash or Amazon
  * cost it, or nothing of an email when `none` comes. An order whose confirmation went, or that is so new
  * that it is on its way, answers nothing, and its page says that the details were emailed.

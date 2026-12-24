@@ -6,7 +6,7 @@ import { recordPayment } from "../../../../../lib/admin-payments"
 
 // POST /admin/payment-collections/:id/mark-as-paid: Medusa's own route for Admin's Mark as paid,
 // behind Medusa's own middlewares on it, run while nothing else records a payment on the same order
-// (ADR 0171): two presses at once made two payments of the same money. A cash order whose parcel
+// (ADR 0192): two presses at once made two payments of the same money. A cash order whose parcel
 // wasn't delivered is refused.
 export async function POST(
   req: AuthenticatedMedusaRequest<

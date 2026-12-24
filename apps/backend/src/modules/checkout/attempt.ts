@@ -85,7 +85,7 @@ export function firstDeadlineOf({ created_at }: Readonly<{ created_at: Date | st
 /**
  * When the attempt's settle window closes: 72 hours after the deadline it was made with. Each settle
  * of a late payment takes the pieces again and moves the deadline ten minutes ahead, so for such an
- * attempt the first deadline is worked out from when it was made (ADR 0169). Counted from the moved
+ * attempt the first deadline is worked out from when it was made (ADR 0190). Counted from the moved
  * one, a payment that can't become an order would be tried, and its pieces held, for ever.
  */
 export function settleWindowEnd({ expires_at, created_at, late }: SettleWindowSource): Date {
@@ -114,7 +114,7 @@ export function settleableAt(
 
 /**
  * Whether an attempt's hold ran out before the store had a payment for it. A payment that comes after
- * that and goes back leaves the hold what it was, one that nobody paid for (ADR 0174). An attempt that is
+ * that and goes back leaves the hold what it was, one that nobody paid for (ADR 0195). An attempt that is
  * settling was paid while it held. One whose pieces were taken again kept which of the two it is.
  *
  * It goes by what the store saw. Razorpay says when a payment was begun and not when the bank gave the
@@ -134,7 +134,7 @@ export function refundReceiptOf(attemptId: string): string {
 }
 
 /**
- * Why a payment is given back that nothing of the shopper's kept from its order (ADR 0169): the
+ * Why a payment is given back that nothing of the shopper's kept from its order (ADR 0190): the
  * making of the order failed, or nobody came for the payment while it could still make one.
  */
 export const ORDER_NOT_MADE = "order_not_made"
@@ -263,7 +263,7 @@ export function abandonedColumns(attemptId: string, why: string): AttemptColumns
  * A cart whose order is the attempt's converts it. A payment online the store can't honour is
  * refunded at once (ADR 0138): settle writes the refund's obligation (`refund_pending`, why, the
  * payment and the receipt) before any money moves. One that went back already is never refunded
- * again: the attempt takes that refund for its own, and the job follows it to its end (ADR 0169). A
+ * again: the attempt takes that refund for its own, and the job follows it to its end (ADR 0190). A
  * cash attempt moved no money, so any failure before its order exists gives it up. Any other failure
  * of a payment online is recorded and leaves the attempt settling, for the job that finishes late
  * payments to settle again. So does an order whose money couldn't be taken: the attempt names it, and
@@ -416,7 +416,7 @@ export const REFUND_ATTEMPT_STATUSES: readonly PaymentAttemptStatus[] = [
 /**
  * The answer of the attempt routes: the attempt, Razorpay's fields while a prepaid attempt is live
  * and has its Razorpay order, the order once the attempt became one (ADR 0137), and why its payment
- * goes back once it does (ADR 0169). An attempt that is settling is becoming an order, and one that
+ * goes back once it does (ADR 0190). An attempt that is settling is becoming an order, and one that
  * ended has nothing to pay, so neither opens Razorpay's window.
  */
 export function attemptAnswer(attempt: AttemptSource): PaymentAttemptDTO {

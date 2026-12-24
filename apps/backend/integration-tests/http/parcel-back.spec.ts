@@ -19,7 +19,7 @@ import { standInShiprocket } from "../helpers/shiprocket"
 jest.setTimeout(300_000)
 
 // A parcel that the courier brought back to the warehouse, taken in again from Order operations (ADR
-// 0171), on the booted backend: Receive the parcel opens Medusa's own return, and Medusa's own Receive
+// 0192), on the booted backend: Receive the parcel opens Medusa's own return, and Medusa's own Receive
 // items finishes it. Admin's Create return is grey for such a parcel, since none of it was delivered.
 
 const razorpay = standInRazorpay()

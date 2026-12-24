@@ -6,7 +6,7 @@ import { RazorpayError, type RazorpayApi, type RazorpayRefund } from "../razorpa
 import { matchingPayments, refundOnce } from "../razorpay/payments"
 import type { RazorpayAccount } from "../razorpay/service"
 
-// The checkout's calls to the payment gateway (ADR 0137, ADR 0138, ADR 0169): settle's read of the
+// The checkout's calls to the payment gateway (ADR 0137, ADR 0138, ADR 0190): settle's read of the
 // payments of an attempt's Razorpay order, made before any order is, so Medusa holds no payment
 // until the hold and the paid contents have been checked; the capture of a payment that Razorpay
 // only authorized, once those checks passed; the refund of a payment the store can't honour, under
@@ -94,7 +94,7 @@ export async function readPaidAt(
 }
 
 /**
- * Takes the money of a payment that Razorpay only authorized (ADR 0169). Whether Razorpay captures by
+ * Takes the money of a payment that Razorpay only authorized (ADR 0190). Whether Razorpay captures by
  * itself is a setting of the account, and one that it doesn't goes back to the shopper after some
  * days. A capture that Razorpay made by itself meanwhile, or whose answer was lost, is found by
  * reading the payment again. Throws while the money isn't taken, in Razorpay's words.
@@ -151,7 +151,7 @@ const lastToArrive = (refunds: readonly RazorpayRefund[]) =>
  * attempt's id in the notes. The same receipt never refunds twice: a refund Razorpay already holds
  * under it is answered instead, unless Razorpay failed it.
  *
- * Razorpay never gives back more than it took, so its refusal is where another hand shows (ADR 0169),
+ * Razorpay never gives back more than it took, so its refusal is where another hand shows (ADR 0190),
  * such as Medusa's after a making that failed, or the operator's in Razorpay's dashboard: what is left
  * is then refunded, and with nothing left the refund that stands is the answer. It also refuses to
  * refund a payment that is only authorized. That one is captured first, and then goes back at once

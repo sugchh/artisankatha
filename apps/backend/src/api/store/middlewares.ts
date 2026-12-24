@@ -41,14 +41,14 @@ import { refuseUnopenedWrites } from "../../lib/store-writes"
 import { requireCashSessionTurnstile, requireCodTurnstile } from "../../lib/turnstile"
 
 // The store's rules on Medusa's own Store API routes. The first shuts every write that the store
-// didn't open, Medusa's returns and order transfers among them (ADR 0174). A matcher without a method
+// didn't open, Medusa's returns and order transfers among them (ADR 0195). A matcher without a method
 // covers every route under it, so the cart's own rule reaches its read, its update, its lines, its
 // delivery, its transfer and its order, and a payment collection's the payment sessions under it. With
 // a method, Medusa matches that path alone: a new payment collection names its cart in the body (ADR
 // 0098), and each write that holds an address is read by the checkout's rule after the cart's owner is
 // checked (ADR 0099). A bag with a piece that the shop doesn't sell any more takes no new address, and
 // moves to no account, and the store's own read of a bag as its page opens takes the fields that
-// Medusa's takes (ADR 0173). The store's own cash route takes a signed-in
+// Medusa's takes (ADR 0194). The store's own cash route takes a signed-in
 // account's cart alone, counts each press by the shopper's address and by the cart, reads its body
 // (ADR 0100), then asks Cloudflare about the security check's token, solved for the cart in the
 // path, before anything is held (ADR 0135); paying online starts there too (ADR 0137). Confirming a
@@ -57,7 +57,7 @@ import { requireCashSessionTurnstile, requireCodTurnstile } from "../../lib/turn
 // can't spend an attempt's count. Reading an attempt, as the page that waits for a payment does,
 // counts by the address alone and answers the same customer alone (ADR 0138). A cart's metadata
 // and a line's reach the order, and the payment attempt's own ride there, so Medusa's cart and
-// line writes take none, and they take whole pieces alone (ADR 0174). A cash session on Medusa's
+// line writes take none, and they take whole pieces alone (ADR 0195). A cash session on Medusa's
 // own route needs the token too. An order answers its own customer alone (ADR 0101). The catalogue's own route checks its query
 // against the shared schema, and answers 400 for a query outside it (ADR 0110), as the
 // availability route does, whose viewer's cart must be the caller's own (ADR 0137). The delivery

@@ -5,7 +5,7 @@ import { ContainerRegistrationKeys, MedusaError, Modules } from "@medusajs/frame
 import { overrideClock } from "../clock"
 import { PROMOTION_GONE, holdingPromotions } from "../held-promotions"
 
-// The store's own (ADR 0173): the discount of a bag that Pay holds is the shopper's, though the last
+// The store's own (ADR 0194): the discount of a bag that Pay holds is the shopper's, though the last
 // use of its promotion went to somebody else, or the operator ended it, while they paid. The stand-in
 // answers as Medusa's promotion module does: it counts all the uses it is given, or refuses them all.
 

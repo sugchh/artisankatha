@@ -13,7 +13,7 @@ import { underRefundLock } from "./order-refunds"
 import { refuseReceived } from "./received-returns"
 
 // The routes of Medusa's own that open a change of an order: an edit, a return, a claim, an exchange, a
-// transfer (ADR 0170). Medusa takes no second change while one is open, and a refund writes itself on
+// transfer (ADR 0191). Medusa takes no second change while one is open, and a refund writes itself on
 // the order as one. A Cancel order that met an edit opened in another tab had given everything back by
 // then, and was refused, so the order stood with its money gone. So each of these waits for a refund or
 // a cancellation of its order, whose lock it holds until Medusa has answered. Refund and Cancel order

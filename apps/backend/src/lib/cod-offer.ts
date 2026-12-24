@@ -11,7 +11,7 @@ import {
 // The cash rules over the courier's answer, in the order they run. First the bag's own, the shared
 // codBagOffer that the bag and the checkout read too: the business record offers cash on
 // delivery, every piece allows it, and the total is within the ceiling. Then the account has room for
-// another cash order (ADR 0174), which the delivery check asks and the start counts by itself, under its
+// another cash order (ADR 0195), which the delivery check asks and the start counts by itself, under its
 // locks. Then a courier collects
 // cash at the delivery PIN code, and a courier that can't be asked vouches for nothing, so cash
 // waits. Then the phone is an Indian mobile number the operator can confirm the order on. The

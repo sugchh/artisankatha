@@ -29,7 +29,7 @@ export function startSentry(): void {
 }
 
 /**
- * The labels whose every record is an issue of its own in Sentry (ADR 0174). Any other label is one
+ * The labels whose every record is an issue of its own in Sentry (ADR 0195). Any other label is one
  * issue, as Sentry makes one of what has one stack: what it names fails again until it is put right, and
  * the issue's latest events have the ids. These are told once, and an issue that is still open for one
  * account would take the next one's in without an email.

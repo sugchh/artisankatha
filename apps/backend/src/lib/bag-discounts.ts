@@ -3,7 +3,7 @@ import { ComputedActions, ContainerRegistrationKeys, Modules } from "@medusajs/f
 
 import { paiseOf } from "./money"
 
-// Whether a bag has the discounts that Medusa would give it now (ADR 0173). Medusa works a bag's
+// Whether a bag has the discounts that Medusa would give it now (ADR 0194). Medusa works a bag's
 // promotions out only as the bag changes, and writes each discount again as it does, the same or not. A
 // page that opens asks here first, so it writes nothing while nothing moved.
 

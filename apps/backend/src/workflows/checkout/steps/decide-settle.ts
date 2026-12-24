@@ -61,11 +61,11 @@ export type DecideSettleInput = Readonly<{
 // paid attempt can't be honoured when the cart's order is another attempt's, when a new start
 // replaced it, when the cart's contents are no longer what it paid for, or when the cart wouldn't be
 // completed with the attempt's own payment session: it holds another, such as a newer start's, or
-// none, since the bag was changed and put back (ADR 0169). Nor can one that was paid after its hold be,
-// once its pieces cost more or the shop doesn't sell one of them any more (ADR 0173). A paid attempt
+// none, since the bag was changed and put back (ADR 0190). Nor can one that was paid after its hold be,
+// once its pieces cost more or the shop doesn't sell one of them any more (ADR 0194). A paid attempt
 // whose deadline passed takes its pieces again before its order is made.
 //
-// No money stays where nobody looks (ADR 0169). `closed_too` looks at an attempt that is closed: it
+// No money stays where nobody looks (ADR 0190). `closed_too` looks at an attempt that is closed: it
 // makes no order any more, so a payment found there goes back, and one beside its order, or of
 // another amount, is told to the operator, who refunds it in Razorpay's dashboard. A payment that
 // went back before it made an order ends its attempt with that refund.
@@ -239,7 +239,7 @@ async function decideUnpaid(
 /**
  * Why a bag isn't what the attempt is for any more: the making of its order failed, and the shopper went
  * on from there; the store brought it to today's prices; or else they changed it while they paid. Only the
- * last counts against them (ADR 0174).
+ * last counts against them (ADR 0195).
  */
 async function whyMovedOn(
   query: Query,
@@ -254,7 +254,7 @@ async function whyMovedOn(
 /**
  * Whether a bag is what the attempt is for in everything but what it comes to, since a press after the
  * hold brought it to today's prices and promotions, and was refused with the new total, or the bag's page
- * did as it opened (ADR 0173). While
+ * did as it opened (ADR 0194). While
  * a hold runs the store changes nothing of its bag, so another total is the shopper's doing then.
  */
 function isBroughtToDate({ attempt, order, at }: Facts, cart: AttemptCart): boolean {
@@ -286,7 +286,7 @@ async function whyNotHonoured(
 
 /**
  * Why a payment for a bag that is as it was can't become an order all the same, or null when it can (ADR
- * 0173). The hold keeps its pieces and their prices for a shopper who paid before it was over, by the
+ * 0194). The hold keeps its pieces and their prices for a shopper who paid before it was over, by the
  * deadline that the attempt was made with, whatever the operator changed since. A payment made after it
  * gets what the shop offers today: no piece that the shop doesn't sell any more, and no order at a
  * price that is gone, so none for less than its pieces cost now. Of a piece that was deleted Medusa can

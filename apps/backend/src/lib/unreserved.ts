@@ -3,7 +3,7 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 
 import type { StockNeed } from "../modules/checkout/holds"
 
-// Which pieces of an order nothing keeps for it (ADR 0172). Medusa reserves an order's pieces once,
+// Which pieces of an order nothing keeps for it (ADR 0193). Medusa reserves an order's pieces once,
 // as it makes the order, and Create shipment then ships what is reserved. A piece that is neither
 // reserved nor shipped can be sold to somebody else, and the order can't be shipped. Settle reserves
 // the ones whose reservation was never made, the follow-up job reports the rest, and Create shipment

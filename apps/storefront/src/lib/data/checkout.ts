@@ -46,7 +46,7 @@ export type Checkout = Readonly<{
 
 /**
  * The checkout of the shopper who is signed in, or null when nobody is. The page reads the bag as of
- * today as it opens (ADR 0173). A press of Pay reads it as it stands, and the backend looks again.
+ * today as it opens (ADR 0194). A press of Pay reads it as it stands, and the backend looks again.
  */
 export async function readCheckout(asOf?: BagAsOf): Promise<Checkout | null> {
   // Three reads that don't wait for each other.

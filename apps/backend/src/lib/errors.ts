@@ -42,7 +42,7 @@ export class Refusal extends MedusaError {
 
 /**
  * The refusal of a bag at the checkout for a piece that none is left of, or that the shop doesn't sell any
- * more (ADR 0173): its words send the shopper to the bag to take it out.
+ * more (ADR 0194): its words send the shopper to the bag to take it out.
  */
 export const pieceGone = () => new Refusal("insufficient_inventory", { reason: "gone" })
 

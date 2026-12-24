@@ -1,7 +1,7 @@
 import { assertHeld } from "./lease"
 import { redisClient } from "./redis"
 
-// The Cancel orders that are under way (ADR 0170), each with who pressed it. The press keeps a note of
+// The Cancel orders that are under way (ADR 0191), each with who pressed it. The press keeps a note of
 // itself in Redis from before the money moves until the order is cancelled, so a note that is still
 // there once the press is over is of one whose backend died. The follow-up job finishes that one. Until
 // then the order's pieces can be free and its money gone while it still stands, so Create shipment

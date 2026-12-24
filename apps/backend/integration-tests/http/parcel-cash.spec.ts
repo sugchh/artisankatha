@@ -23,7 +23,7 @@ import { standInShiprocket } from "../helpers/shiprocket"
 
 jest.setTimeout(300_000)
 
-// A parcel's cash (ADR 0171), on the booted backend: what the courier collects at the door is what the
+// A parcel's cash (ADR 0192), on the booted backend: what the courier collects at the door is what the
 // store records as paid, and nothing is recorded that nobody paid. An edit, a crash, a press in Admin
 // and the operator's script can each part the two.
 

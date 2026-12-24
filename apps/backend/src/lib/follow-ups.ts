@@ -44,7 +44,7 @@ import type { EmailRow } from "./send-email"
 // each from 10 minutes on, once an hour, until it is repaired, cancelled or 3 days old. An order
 // made in Admin names no attempt, and is left alone.
 //
-// An order with its payment and a piece that nothing keeps for it is half made too (ADR 0172): the
+// An order with its payment and a piece that nothing keeps for it is half made too (ADR 0193): the
 // piece can be sold to somebody else. The operator hears of it the same way, and its confirmation and
 // alert wait until its pieces are reserved. Everything else of it is followed as any order's is.
 
@@ -363,7 +363,7 @@ function emailsOfOrder(order: FollowUpOrder, alerts: boolean): Expected[] {
       })
     )
   // A cancelled order gets no other email: "We've got your order" would come after its end, and the
-  // cancelled email tells of its refunds, but for one that Razorpay took only later (ADR 0170).
+  // cancelled email tells of its refunds, but for one that Razorpay took only later (ADR 0191).
   if (order.status === "canceled") {
     const { canceled_at } = order
     if (!buyer || !canceled_at) return []

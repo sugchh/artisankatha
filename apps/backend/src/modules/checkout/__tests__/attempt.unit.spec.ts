@@ -117,7 +117,7 @@ describe("settle's outcome", () => {
     })
   })
 
-  // ADR 0174: such a hold stays one of the day's six.
+  // ADR 0195: such a hold stays one of the day's six.
   it("keeps that the hold ran out before the payment came, with every way that one goes back", () => {
     const refund = { refund_id: "rfnd_01", status: "pending", utr_or_arn: null } as const
     const taken: ReacquireResult = { ok: false, reason: "temporarily_reserved" }
@@ -167,7 +167,7 @@ describe("settle's outcome", () => {
   })
 })
 
-// ADR 0169: the money of an attempt, wherever it went.
+// ADR 0190: the money of an attempt, wherever it went.
 describe("settle's outcome for money that moved without it", () => {
   const refund = { refund_id: "rfnd_01", status: "pending", utr_or_arn: null } as const
   const TAKEN_BACK = {
@@ -265,7 +265,7 @@ describe("settle's outcome for money that moved without it", () => {
   })
 })
 
-// ADR 0174.
+// ADR 0195.
 describe("whether a hold ran out before its payment came", () => {
   const passed = new Date(AT.getTime() - 60_000)
   const row = { status: "active", late: false, end_reason: null, expires_at: passed } as const

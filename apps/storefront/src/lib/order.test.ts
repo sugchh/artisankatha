@@ -429,7 +429,7 @@ describe("totalWords", () => {
     })
   })
 
-  // The store's own (ADR 0170): Razorpay didn't take the refund, and the store sends it by itself.
+  // The store's own (ADR 0191): Razorpay didn't take the refund, and the store sends it by itself.
   it("never says that a cancelled order's refund has started while Razorpay hasn't taken it, in whole or in part", () => {
     const owed = 491_263 as never
     expect(totalWords(orderView({ stage: "cancelled", refund_owed_paise: owed }))).toEqual({
@@ -450,7 +450,7 @@ describe("totalWords", () => {
     )
   })
 
-  // The store's own (ADR 0170), in the owner's words: a part of what was paid had come by UPI.
+  // The store's own (ADR 0191), in the owner's words: a part of what was paid had come by UPI.
   it("tells the refund to the account from the part that comes back by UPI, and counts none of that as started", () => {
     const online = { amount_paise: 159_800 as never, started_on: "2026-10-31" }
     const parted = (over: Partial<OrderViewDTO>) =>

@@ -10,7 +10,7 @@ import {
   PromotionType,
 } from "@medusajs/framework/utils"
 
-// The discount of an order that the operator edits (ADR 0173). Medusa keeps a line's discount as one
+// The discount of an order that the operator edits (ADR 0194). Medusa keeps a line's discount as one
 // amount for all its pieces, and an edit leaves that amount on however many stay: of three pieces of
 // ₹999 at 12.5% off, one would then cost ₹624.38, and Admin offers ₹1,998 for the other two. What the
 // shopper paid for the piece that stays is ₹874.13, so ₹1,748.25 is owed. The store writes each

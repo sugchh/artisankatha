@@ -317,7 +317,7 @@ describe("addToBag", () => {
     expect(writeCartId).toHaveBeenCalledWith("cart_open")
   })
 
-  // The store's own (ADR 0173): Medusa gives today's price to the piece that goes in, and to it alone.
+  // The store's own (ADR 0194): Medusa gives today's price to the piece that goes in, and to it alone.
   it("shows the drawer's subtotal with the bag's other pieces at today's price, or as Medusa answered while nobody can say", async () => {
     const both = (basket: number) => {
       const { cart: added } = answer("cart_open")

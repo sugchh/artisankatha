@@ -39,10 +39,10 @@ async function validateFacts(req: MedusaRequest, res: MedusaResponse, next: Medu
 // (ADR 0141), and a document's download has its query checked (ADR 0144). Medusa's own upload
 // route, after Medusa has read its files, checks each photograph and keeps only a copy with nothing
 // hidden in it (ADR 0115). A change to a promotion on Medusa's own route is refused when it would take
-// a fixed amount off the delivery, or a bigger one (ADR 0173). Medusa's routes that open a change of an
-// order, or confirm an edit, wait for a refund or a cancellation of that order (ADR 0170). Its route that
-// opens a payment takes only what the order owes (ADR 0171), and those that would go round the store's
-// rules are shut (ADR 0174).
+// a fixed amount off the delivery, or a bigger one (ADR 0194). Medusa's routes that open a change of an
+// order, or confirm an edit, wait for a refund or a cancellation of that order (ADR 0191). Its route that
+// opens a payment takes only what the order owes (ADR 0192), and those that would go round the store's
+// rules are shut (ADR 0195).
 export const adminMiddlewares: MiddlewareRoute[] = [
   { matcher: "/admin/products/:id/details", middlewares: [refuseNul] },
   {

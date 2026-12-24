@@ -50,7 +50,7 @@ import {
 // photographs nor the timeline and the call: its line says it is cancelled. The email address, one
 // long word, breaks rather than widen "Order placed"; without one the notice says "Order placed."
 // alone. While the confirmation hasn't gone, as after a crash, it says that the details come soon, and
-// for an order that none comes for it claims no email (ADR 0172).
+// for an order that none comes for it claims no email (ADR 0193).
 
 /** The head's photographs turn -5, 3 and -2 degrees, the second a little lower. */
 const TILTS = ["-rotate-5", "translate-y-4 rotate-3", "-rotate-2"] as const

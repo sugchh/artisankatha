@@ -183,7 +183,7 @@ describe("planTrackingEvent", () => {
     })
   })
 
-  // The store's own case (ADR 0171): the first scan was wrong, or this one is.
+  // The store's own case (ADR 0192): the first scan was wrong, or this one is.
   it("says so when a parcel comes back to origin that a scan had delivered, once", () => {
     const delivered = fulfilment({ shipped_at: earlier, delivered_at: earlier })
     expect(planTrackingEvent(shipment(), delivered, event("RTO DELIVERED"))).toMatchObject({

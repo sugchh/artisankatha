@@ -17,7 +17,7 @@ import { paragraph } from "./parts"
 // The cancelled email (ADR 0144), laid out as DESIGN.md's order emails are: what was paid goes
 // back, or there is nothing to pay, and the pieces that won't be sent sit in the khadi panel. When
 // Razorpay didn't take the refund, the email says that the money goes back and hasn't started yet: the
-// store sends it by itself, and the refund email then says so (ADR 0170). What was marked as paid came
+// store sends it by itself, and the refund email then says so (ADR 0191). What was marked as paid came
 // by UPI, and the email says that it goes back that way, never that it went. Its pill is the order's
 // signed link, which opens the order without signing in for 7 days and says so under it (ADR 0145).
 
@@ -27,7 +27,7 @@ const Data = ShopperOrderEmailData.extend({
    * left, so after a cancel it is everything paid: nought for a cash order, which nobody paid yet.
    */
   refund_paise: z.number().int().nonnegative().transform(paise),
-  /** What was paid and hasn't started back yet. An email from before ADR 0170 doesn't say. */
+  /** What was paid and hasn't started back yet. An email from before ADR 0191 doesn't say. */
   owed_paise: z.number().int().nonnegative().default(0).transform(paise),
   /** What had been marked as paid, and the operator still sends back by UPI. */
   by_upi_paise: z.number().int().nonnegative().transform(paise).optional(),

@@ -1,6 +1,6 @@
 import { awaitsItsCash, cashNotRecorded } from "../cash-owed"
 
-// The cash that an order edited before its parcel still has to record (ADR 0171): Medusa cancelled the
+// The cash that an order edited before its parcel still has to record (ADR 0192): Medusa cancelled the
 // payment it was placed with, and Create shipment opened another for what the courier collects.
 
 const cash = (id: string, changes: object = {}) => ({

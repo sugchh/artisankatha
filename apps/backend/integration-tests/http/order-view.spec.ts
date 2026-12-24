@@ -186,7 +186,7 @@ medusaIntegrationTestRunner({
         const { id, asha } = await ashasOrder()
         const payment = await paymentOf(id)
         const admin = await operator()
-        // The store records the cash itself at the delivery. Admin's button waits for it (ADR 0171).
+        // The store records the cash itself at the delivery. Admin's button waits for it (ADR 0192).
         await capturePaymentWorkflow(getContainer()).run({ input: { payment_id: payment } })
 
         await api.post(
@@ -246,7 +246,7 @@ medusaIntegrationTestRunner({
           order: { stage: "packed", parcel: packed.order.parcel },
         })
 
-        // A parcel that no scan told of is marked as shipped first (ADR 0171).
+        // A parcel that no scan told of is marked as shipped first (ADR 0192).
         const parcel = `/admin/orders/${id}/fulfillments/${await fulfilmentOf(id)}`
         const { data: lines } = await api.get(`/admin/orders/${id}?fields=items.id`, admin)
         const items = [{ id: lines.order.items[0].id, quantity: 1 }]

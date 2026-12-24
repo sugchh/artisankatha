@@ -2,7 +2,7 @@ import { BUSINESS } from "./business"
 import { addCalendarDays, formatISTTime, istDate } from "./dates"
 import { HOLDS_AN_HOUR } from "./payment-attempt"
 
-// The limits on what one account can hold, order in cash and have sent back (ADR 0174), in the words a
+// The limits on what one account can hold, order in cash and have sent back (ADR 0195), in the words a
 // shopper reads. The numbers are the business record's (business.ts), and the backend counts by them.
 
 const { online_pieces, unpaid_holds_a_day, payments_back_a_day, open_cash_orders } =

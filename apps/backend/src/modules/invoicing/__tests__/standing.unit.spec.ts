@@ -4,7 +4,7 @@ import type { OrderInvoice, TaxDocumentRow } from "../document"
 import { invoiceStanding, type InvoicedOrder } from "../standing"
 
 // Whether an order's invoice still says what the order comes to, once the operator has edited the
-// order in Admin (ADR 0171).
+// order in Admin (ADR 0192).
 
 const paise = (value: number) => value as Paise
 const KOLKATA = {

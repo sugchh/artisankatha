@@ -217,7 +217,7 @@ describe("startPayment and the payment hold", () => {
     })
   })
 
-  // The store's own (ADR 0173): the start itself brings the bag to today's prices.
+  // The store's own (ADR 0194): the start itself brings the bag to today's prices.
   it("names the total that the bag comes to after the start, not the one before it, for Place order too", async () => {
     client.fetch.mockRejectedValue(refusal("total_changed"))
     cart.addShippingMethod.mockResolvedValue({ cart: { id: CART_ID, total: 1349 } })
@@ -245,7 +245,7 @@ describe("startPayment and the payment hold", () => {
   })
 
   // The backend says that none of a piece is left. When it only says that the bag asks for too many, the
-  // checkout has no number to change, and the bag's page names the piece (ADR 0173).
+  // checkout has no number to change, and the bag's page names the piece (ADR 0194).
   it.each([
     [
       "none is left of",
@@ -307,7 +307,7 @@ describe("startPayment and the payment hold", () => {
     })
   })
 
-  // The store's own (ADR 0174). The backend's refusal comes with no time in it, so the press asks.
+  // The store's own (ADR 0195). The backend's refusal comes with no time in it, so the press asks.
   it("says from when an account at a day's limit can pay online again, every field kept", async () => {
     vi.useFakeTimers({ now: new Date("2026-12-23T12:50:00.000Z"), toFake: ["Date"] })
     const closed = { reason: "unpaid_limit", opens_at: "2026-12-24T03:30:00.000Z" }

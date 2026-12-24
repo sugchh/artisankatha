@@ -9,7 +9,7 @@ import type { Run } from "./tries"
 // that is sending it (ADR 0164). Medusa's locking module says "held" with an error alone, which is
 // read here and nowhere else.
 //
-// The order that locks are taken in, for whoever holds one and asks for another (ADR 0171). Each only
+// The order that locks are taken in, for whoever holds one and asks for another (ADR 0192). Each only
 // ever waits for one further down its line, so no two wait for each other. A new one goes in here.
 //
 //   a job's own                  finish-follow-ups, reconcile-payment-attempts
@@ -24,7 +24,7 @@ import type { Run } from "./tries"
 //   its cart                     the cart's id              settle, Pay, Medusa's completion
 //   the making of its order      making-order:<cart>        settle
 //   the account that pays        hold-allowance:<account>   Pay
-//   a cash order's number        cash-orders:<sha256>       Pay, with the account's, in one go (ADR 0174)
+//   a cash order's number        cash-orders:<sha256>       Pay, with the account's, in one go (ADR 0195)
 //   its pieces                   the inventory items' ids   settle, Pay, Medusa's own steps, whatever
 //                                                           moves an order's parcel
 //   a payment on an order        cod-capture:<order>        settle, Create shipment, Admin's buttons,

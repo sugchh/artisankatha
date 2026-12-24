@@ -25,7 +25,7 @@ import {
 // fulfilment's AWB, label, tracking link and dates, and the courier's last status (ADR 0143). Only
 // what the order has is listed. A cancelled order says so first, in place of the promise, the phone
 // confirmation and an e-way bill still needed: there is nothing to ship. A parcel that came back says
-// first that its pieces are to be received (ADR 0171).
+// first that its pieces are to be received (ADR 0192).
 
 type Row = Readonly<{ label: string; value: ReactNode }>
 

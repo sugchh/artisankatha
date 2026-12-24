@@ -23,7 +23,7 @@ import { underParcelLock } from "./parcel-marks"
 import { reportFailure } from "./report"
 
 // The courier's scans of the store's parcels (ADR 0143). Shiprocket tells of a scan once, whatever the
-// store answers, so each is kept on its shipment first and let go once it is taken (ADR 0171). While the
+// store answers, so each is kept on its shipment first and let go once it is taken (ADR 0192). While the
 // database is away the store tries that again for half a minute, and says so when it couldn't. One that
 // can't be taken stays: the operator has a change of the order open, beside which Medusa writes neither
 // a parcel's leaving nor its arrival, or the database, or Shiprocket's tracking, doesn't answer, or the

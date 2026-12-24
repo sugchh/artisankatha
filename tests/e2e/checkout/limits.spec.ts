@@ -18,7 +18,7 @@ import {
 } from "../stack/addresses"
 import { installCheckoutFakes, installTurnstileFake } from "./fakes"
 
-// The payment limits as a shopper meets them (ADR 0174), the store's own cases: a bag of more pieces than
+// The payment limits as a shopper meets them (ADR 0195), the store's own cases: a bag of more pieces than
 // one online order can have, and an account with as many cash orders on their way as it can. Each says so
 // before a press, on the page that knows it, with the other way to pay still open. The cases buy a piece
 // that no other case reads, and give it stock enough through Admin.

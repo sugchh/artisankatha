@@ -83,7 +83,7 @@ const AMOUNT = `ml-auto text-right tabular-nums ${MUTED_WHILE_LINE_BUSY}`
 const CHANGED_AMOUNT = `${AMOUNT} group-has-[form[data-bag-update][aria-busy=true]]/bag:text-dust`
 /** The id of the changed bag's words, which Checkout names as its reason while it waits. */
 const CHANGED_ID = "bag-changed"
-/** The id of the words for a bag of more pieces than one online order can have (ADR 0174). */
+/** The id of the words for a bag of more pieces than one online order can have (ADR 0195). */
 const PIECES_ID = "bag-pieces"
 /** The id of a line's notice of what changed, which a stopped plus names as its reason. */
 const noticeId = (lineId: string) => `notice-${lineId}`
@@ -291,7 +291,7 @@ function ChangedBag({ change }: { change: BagChange }) {
 }
 
 /**
- * What a bag of more pieces than one online order can have does next (ADR 0174), over the lines as the
+ * What a bag of more pieces than one online order can have does next (ADR 0195), over the lines as the
  * changed bag's notice is. Its words are Checkout's reason when cash can't pay for the bag either.
  */
 function ManyPieces({ lead, rest }: { lead: string; rest: string }) {
@@ -327,7 +327,7 @@ function KeepBrowsing({ className }: { className: string }) {
  * removal or a failure shows in the toast, whose Undo puts a removed piece back (ADR 0086). While a
  * line can't be bought as it stands, the changed bag's notice says so over the lines, and both
  * Checkouts wait for its Update my bag (ADR 0087). A bag of more pieces than one online order can have
- * says so there too (ADR 0174). They wait too while ordering is paused, with the
+ * says so there too (ADR 0195). They wait too while ordering is paused, with the
  * pause notice in the summary (ADR 0126). Under the summary's Checkout the note says a bag holds
  * nothing until Pay (ADR 0137); then the card while cash on delivery isn't offered, and the stall's
  * promises, cash on delivery's left out while the card shows.
@@ -336,7 +336,7 @@ export default async function BagPage() {
   // The line forms' state, the status region and the toast hold the page whichever the bag shows,
   // so they stay in place as the last line goes, and a removal that empties the bag is said. The
   // toast takes the focus when the line pressed for it is no longer among the lines drawn.
-  // At today's prices, so the delivery and the lines are read after it (ADR 0173).
+  // At today's prices, so the delivery and the lines are read after it (ADR 0194).
   const bag = await readBag("today")
   if (!bag || bag.count === 0) {
     return (

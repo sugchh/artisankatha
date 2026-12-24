@@ -10,7 +10,7 @@ import { webhookMiddlewares } from "./webhooks/middlewares"
 
 // Medusa reads the backend's middlewares from this file: a NUL refused on every route a shopper's
 // request reaches (ADR 0099), a webhook delivery refused unless Razorpay signed it (ADR 0103) and
-// a paid one heard by the store itself (ADR 0169),
+// a paid one heard by the store itself (ADR 0190),
 // each domain's routes, the store's own Admin routes and the courier's webhook among them
 // (ADR 0143), and an error handler that answers a refusal with a shared code in the shared words
 // (ADR 0075).

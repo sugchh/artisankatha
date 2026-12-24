@@ -35,7 +35,7 @@ import type { Run } from "./tries"
 // `refund:<refund id>`. Admin's Refund emits `payment.refunded` with the payment's id; Medusa's
 // cancel raises no refund event of its own, and the refunds of the cancellation are the cancelled
 // email's to tell. One that Razorpay didn't take then, and takes later, gets the refund email that the
-// cancelled email promised (ADR 0170).
+// cancelled email promised (ADR 0191).
 //
 // The follow-up job calls the same functions for the one email it found owed (ADR 0168). Its rule
 // leaves out an order that a function here would send nothing for (follow-ups.ts), so a check that

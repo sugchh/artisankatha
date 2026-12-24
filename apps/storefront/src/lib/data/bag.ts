@@ -79,7 +79,7 @@ export async function readOrderedBagId(): Promise<string | null> {
 export type BagAsOf = "today" | undefined
 
 /**
- * The open cart that the cookie names, as readCart answers it, at today's prices (ADR 0173): the backend
+ * The open cart that the cookie names, as readCart answers it, at today's prices (ADR 0194): the backend
  * brings a bag that nobody is paying for up to date and answers it. /bag and /checkout read it so as they
  * open. When that fails, or takes longer than a page may wait, the cart is read as it stands: Pay says a
  * total that moved all the same.

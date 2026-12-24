@@ -10,7 +10,7 @@ import { fixedDeliveryDiscount, taxExclusiveDiscount } from "../../modules/gst/c
 // every cart it matches, so a promotion that would give one is refused where the operator saves
 // it, in Admin, and not at every shopper's cart. These run after Medusa's own create and update
 // steps and read the promotions as saved. A new one that takes a fixed amount off the delivery is
-// refused there too, since Medusa takes it off before GST, and so more than it says (ADR 0173); an
+// refused there too, since Medusa takes it off before GST, and so more than it says (ADR 0194); an
 // update's is refused before Medusa's route (lib/delivery-discounts.ts). Throwing fails the workflow,
 // whose compensation deletes a new promotion or puts a changed one back.
 

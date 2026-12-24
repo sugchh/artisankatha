@@ -18,7 +18,7 @@ import {
 // attempt younger than 2 minutes is the shopper's own confirm's. Settle runs while a payment can
 // still settle the attempt (`settleableAt`: active, settling or expired and not given up, until its
 // settle window of 72 hours after its first deadline closes), and only converts a cash attempt to an
-// order that already exists. Once the window has closed the attempt gets one last look (ADR 0169),
+// order that already exists. Once the window has closed the attempt gets one last look (ADR 0190),
 // whatever its status: Razorpay's payments are read once more, a payment that made no order goes
 // back, one beside the order is told to the operator, and an attempt that was still open ends as
 // abandoned, or as refunded. A look that Razorpay doesn't answer is taken again. One whose payment
@@ -91,7 +91,7 @@ export function reconcileAction(attempt: ReconcileSource, now: Date): ReconcileA
 }
 
 /**
- * The last look at an attempt whose settle window has closed (ADR 0169), or null when it isn't due.
+ * The last look at an attempt whose settle window has closed (ADR 0190), or null when it isn't due.
  * One that is still active or settling is closed whenever this is asked, once an hour until it is: a
  * backend that was away for days comes back to it too. One that converted, was abandoned or gave its
  * payment back is looked at once, in the days after its window: nobody else would find a payment that its
@@ -127,7 +127,7 @@ const ABANDONED: AttemptEnding = { status: "expired", end_reason: "abandoned" }
  * places an order the shopper didn't see go through. An active attempt whose deadline passed
  * lapses, so its hold stops counting; a payment that still comes takes the pieces again as a late
  * one. One still active or settling once its settle window has closed is given up: its last look
- * found no money (ADR 0169). An expired one is given up once its settle window has passed, or a day
+ * found no money (ADR 0190). An expired one is given up once its settle window has passed, or a day
  * after its deadline when its Razorpay order has no payment at all. That last one needs Razorpay's
  * word: without `hasPayment` the answer is "ask_razorpay", and with it (whether the order has any
  * payment, failed ones included, or "unavailable" when Razorpay couldn't be asked, which decides

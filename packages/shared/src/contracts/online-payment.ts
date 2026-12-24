@@ -8,7 +8,7 @@ const Closed = z.object({
   opens_at: z.iso.datetime(),
 })
 
-// GET /store/customers/me/online-payment (ADR 0174): whether the signed-in account can pay online now,
+// GET /store/customers/me/online-payment (ADR 0195): whether the signed-in account can pay online now,
 // for the checkout to say. `closed` is what it says before a press of Pay: a limit of a day, null while
 // none stands. `press` is what a press would be refused for just now, the pause after three unpaid holds
 // in an hour among them, for the words of one that was. With several, each is the one that ends last.

@@ -109,7 +109,7 @@ describe("codEligibility", () => {
     })
   })
 
-  // The store's own (ADR 0174).
+  // The store's own (ADR 0195).
   it("says that enough cash orders are on their way, after the bag's own rules and before the courier's", () => {
     const full = { ...eligible, cash_full: true }
     const away: ServiceabilityAnswer = {

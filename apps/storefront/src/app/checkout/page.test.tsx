@@ -9,7 +9,7 @@ import { readOnlineClosed } from "@/lib/data/online-payment"
 
 import CheckoutPage from "./page"
 
-// The store's own (ADR 0173): what the checkout page gives its form to say when promotions leave a bag
+// The store's own (ADR 0194): what the checkout page gives its form to say when promotions leave a bag
 // nothing to pay for. The form's own words and ways to pay are checkout-form.test.tsx's. The page's
 // reads are stubbed, and the form too, so that a case reads what the page hands it.
 
@@ -62,7 +62,7 @@ describe("the checkout of a bag that promotions leave nothing to pay for", () =>
     })
   })
 
-  it("says that and not when paying online opens again, which wouldn't help (ADR 0174)", async () => {
+  it("says that and not when paying online opens again, which wouldn't help (ADR 0195)", async () => {
     vi.mocked(readOnlineClosed).mockResolvedValue({
       ...{ reason: "unpaid_limit", opens_at: "2026-12-25T03:30:00.000Z" },
     })
@@ -81,7 +81,7 @@ describe("the checkout of a bag that promotions leave nothing to pay for", () =>
 })
 
 describe("the checkout as it opens", () => {
-  it("shows today's bag, and reads the delivery once the bag has come to today's prices (ADR 0173)", async () => {
+  it("shows today's bag, and reads the delivery once the bag has come to today's prices (ADR 0194)", async () => {
     const order: string[] = []
     const { promise, resolve } = Promise.withResolvers<null>()
     vi.mocked(readCheckout).mockReturnValueOnce(promise)

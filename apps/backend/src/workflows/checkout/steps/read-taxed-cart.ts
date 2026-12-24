@@ -16,7 +16,7 @@ export type ReadTaxedCartInput = Readonly<{
 /** The bag a new attempt is for, as it stands once its tax was worked out. */
 export type TaxedCart = Readonly<{ cart: AttemptCart; content_hash: string }>
 
-// The bag read again once its tax was worked out afresh (ADR 0169): what the attempt holds, its
+// The bag read again once its tax was worked out afresh (ADR 0190): what the attempt holds, its
 // amount and its content hash all come from this read, and Razorpay is asked for that amount. Prices
 // include GST, so its total stays what the page showed. One that moved all the same is refused, as
 // before the tax. A read: nothing to undo.

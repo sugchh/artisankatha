@@ -252,7 +252,7 @@ type TotalWords = Readonly<{ label: string; owed: string | null }>
  * what the courier collects until the parcel arrives, and the cash paid once it has. Once
  * cancelled, the total is named so, with nothing to pay for cash on delivery, and for an online
  * payment the refund of all of it, which Medusa's Cancel order starts through Razorpay. While part
- * of it hasn't started, as when Razorpay refused it, that is said instead (ADR 0170). So is what
+ * of it hasn't started, as when Razorpay refused it, that is said instead (ADR 0191). So is what
  * was marked as paid, and goes back by UPI.
  */
 export function totalWords(order: OrderViewDTO): TotalWords {

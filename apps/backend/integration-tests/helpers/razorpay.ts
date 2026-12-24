@@ -59,7 +59,7 @@ const LOW_BALANCE =
  * the test, but for one to the fakes service, such as the security check's, a Google sign-in's or
  * Shiprocket's, which goes on to the fake Cloudflare, Google or Shiprocket there.
  *
- * What it does with a refund is what the real one did in test mode on 23 December 2026 (ADR 0170):
+ * What it does with a refund is what the real one did in test mode on 23 December 2026 (ADR 0191):
  * it takes a receipt once, whatever the amount, never gives back more than it took, says no in the
  * words here, and lists the newest refund first, 100 at most. While it makes one it takes no other of the
  * same payment (24 December 2026). Two things of a refund that its bank fails are

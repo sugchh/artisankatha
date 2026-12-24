@@ -69,7 +69,7 @@ describe("a cart's content", () => {
     })
   })
 
-  // The store's own (ADR 0174).
+  // The store's own (ADR 0195).
   it("has the delivery address's mobile number, for the start and the hook alike", async () => {
     const phone = "+919876543210"
     const row = { ...ROW, shipping_address: { ...ROW.shipping_address, phone } }
@@ -116,7 +116,7 @@ describe("the order a cart became", () => {
   })
 })
 
-// ADR 0169: Medusa deletes a bag's payment session when its total changes, and never brings it back.
+// ADR 0190: Medusa deletes a bag's payment session when its total changes, and never brings it back.
 describe("whose payment session a cart holds", () => {
   it("is the attempt's own while the cart holds that one alone, and never while it holds none", () => {
     const attempt = { payment_session_id: "payses_01" }

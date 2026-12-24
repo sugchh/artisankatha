@@ -1,6 +1,6 @@
 import { isAllIn } from "../received-returns"
 
-// Whether every piece of a return is in (ADR 0171). Medusa writes the last go of a return over those
+// Whether every piece of a return is in (ADR 0192). Medusa writes the last go of a return over those
 // before it, so its own status says "partially_received" of one that came in two goes.
 
 const go = (quantity: number, action = "RECEIVE_RETURN_ITEM") => ({

@@ -13,7 +13,7 @@ import { givePromotions } from "../rework-promotions"
 
 export type OpenBagInput = Readonly<{ cart_id: string }>
 
-// A bag brought to today's prices and promotions as its page opens (ADR 0173), under the cart's lock. Pay
+// A bag brought to today's prices and promotions as its page opens (ADR 0194), under the cart's lock. Pay
 // can have started since the caller looked, so a live hold is looked for again here: such a bag stays as
 // it is, and so does an order. Medusa's own workflow writes the prices and all that follows from them, but
 // refuses a whole bag for one piece that the shop doesn't sell any more. Beside such a piece the others get

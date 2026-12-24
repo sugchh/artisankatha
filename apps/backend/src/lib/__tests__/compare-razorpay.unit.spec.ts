@@ -9,7 +9,7 @@ import {
 } from "../compare-razorpay"
 
 // The comparison of the store with Razorpay after its database went back to an earlier moment
-// (ADR 0169): what Razorpay's two lists say, page by page and at its own pace, and each difference by
+// (ADR 0190): what Razorpay's two lists say, page by page and at its own pace, and each difference by
 // the order it is about. What the operator reads names payments, orders and amounts, and nobody.
 
 const refund = (id: string, amount: number, over: Partial<HeldRefund> = {}): HeldRefund => ({

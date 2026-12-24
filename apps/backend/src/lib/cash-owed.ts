@@ -45,7 +45,7 @@ export const recordsCapture = ({ transactions }: Pick<CashOrder<unknown>, "trans
  * whose payment is cancelled the same way, is never asked about.
  *
  * An edit before the parcel cancels the payment too, and nobody was ever asked for that one: Create
- * shipment opened another for what the courier collects (ADR 0171). So a cancelled payment stands here
+ * shipment opened another for what the courier collects (ADR 0192). So a cancelled payment stands here
  * only while no other cash payment took its place.
  */
 export function cashNotRecorded<Payment extends CashPayment>(order: CashOrder<Payment>): Payment[] {
@@ -72,7 +72,7 @@ export type CashParcels = Readonly<{
 }>
 
 /**
- * Whether an order's cash is still the courier's to collect (ADR 0171): it is paid in cash, and no
+ * Whether an order's cash is still the courier's to collect (ADR 0192): it is paid in cash, and no
  * parcel of it was delivered. One that came back to origin never was, whatever an earlier scan said.
  * Of two parcels one delivered is enough. The courier collects the whole invoice with it, and the
  * store records the whole at that delivery, so the operator may do so too when it fails.
@@ -101,7 +101,7 @@ export function awaitsItsCash(
  * died before its payment: Medusa then adds the captured payment, and no transaction (2.23.1). A
  * payment captured in part has no time of capture, so it isn't one. A cancelled order has none here:
  * what it kept, a payment that Razorpay's event added after the cancellation among it, is the job's to
- * give back and not to record (ADR 0170).
+ * give back and not to record (ADR 0191).
  *
  * One that Medusa cancelled after its capture stands here too, as when Admin's Check status fails at
  * the transaction and Razorpay has the money all the same. No try records it, and the operator hears

@@ -1,6 +1,6 @@
 import { Migration } from "@medusajs/framework/mikro-orm/migrations";
 
-// An order has one issued invoice, beside those that an edit before its parcel had replaced (ADR 0171).
+// An order has one issued invoice, beside those that an edit before its parcel had replaced (ADR 0192).
 // Written by hand: medusa db:generate sees no change in an index whose name stays.
 export class Migration20261223070000 extends Migration {
 

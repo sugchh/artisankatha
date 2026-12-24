@@ -7,13 +7,13 @@ import { recordedRefunds } from "../modules/razorpay/payments"
 import { standingOf, type RefundPayment } from "./refund-work"
 import { amountOf } from "./refunds-owed"
 
-// What Razorpay itself says of the money that the store's rows say it holds (ADR 0171). The two part
+// What Razorpay itself says of the money that the store's rows say it holds (ADR 0192). The two part
 // where nothing tells the store: a refund made in Razorpay's dashboard, and every refund and
 // cancellation of a day that a restored dump lacks. The rows would send such a parcel for nothing.
 
 /**
  * What went back of a payment, by Razorpay's own list of its refunds, that the store's rows don't have.
- * Which refund is known is said once, by the rule that writes the others down (`standingOf`, ADR 0170):
+ * Which refund is known is said once, by the rule that writes the others down (`standingOf`, ADR 0191):
  * one that the store asked for is, whatever became of it, since its money isn't the parcel's either way,
  * and so is one that the operator made in the dashboard in place of a failed one. Any other isn't, though
  * a refund that Razorpay failed leaves the store with as much.

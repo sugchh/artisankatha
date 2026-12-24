@@ -602,7 +602,7 @@ describe("notifyOrderCancelled", () => {
     expect(nameless.notifications).toEqual([cancelledEmail(159_800, "asha@example.com", "")])
   })
 
-  // The store's own (ADR 0170): Medusa cancels an order whether or not Razorpay takes its refund.
+  // The store's own (ADR 0191): Medusa cancels an order whether or not Razorpay takes its refund.
   it("says what hasn't gone back yet when Razorpay didn't take the refund, and counts none that nobody answered for", async () => {
     const paid = {
       ...{ provider_id: "pp_razorpay_razorpay", amount: 1598, captures: [{ amount: 1598 }] },
@@ -621,7 +621,7 @@ describe("notifyOrderCancelled", () => {
     expect(notifications).toEqual([{ ...email, data: { ...email.data, owed_paise: 109_800 } }])
   })
 
-  // The store's own (ADR 0170): what was marked as paid is the operator's to send, whether or not Medusa
+  // The store's own (ADR 0191): what was marked as paid is the operator's to send, whether or not Medusa
   // wrote a refund of it, and none of it is Razorpay's to give back.
   it("counts what was marked as paid as money that comes by UPI, though no refund of it was written, and not as owed by Razorpay", async () => {
     const payment = (provider_id: string, amount: number, refunds: object[]) => ({
@@ -819,7 +819,7 @@ describe("notifyRefunds", () => {
     }
   })
 
-  // The store's own (ADR 0170): the cancelled email said that this one hadn't started yet.
+  // The store's own (ADR 0191): the cancelled email said that this one hadn't started yet.
   it("sends the refund email of a cancelled order for the refund that went after the cancellation alone", async () => {
     const canceled_at = "2026-10-05T06:00:00.000Z"
     const went = (id: string, updated_at: string) => ({ ...REFUND, id, updated_at })

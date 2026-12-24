@@ -17,7 +17,7 @@ import { removeTransactions } from "./order-transactions"
 import { underParcelLock } from "./parcel-marks"
 import { correctEveryTaxDocument } from "./tax-corrections"
 
-// What an order records as paid and nobody paid (ADR 0171), taken back by the operator's script
+// What an order records as paid and nobody paid (ADR 0192), taken back by the operator's script
 // (scripts/undo-capture.ts). It moves no money, and it is one of two things:
 //
 // - One payment written down twice, by two that recorded it in the same second, before Admin's buttons

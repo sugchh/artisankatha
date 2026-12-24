@@ -30,7 +30,7 @@ import { accountHolder, shopper } from "../helpers/shopper"
 jest.setTimeout(300_000)
 
 // The money of an order from its making to its parcel and its end, where two rules of the store meet on
-// it (ADRs 0169 to 0172), on the booted backend: what settle leaves for a cancellation, what a refund
+// it (ADRs 0190 to 0193), on the booted backend: what settle leaves for a cancellation, what a refund
 // leaves for the parcel, and Cancel order beside Create shipment. What each rule does alone is in
 // paid-attempts, refunds, parcel-money and half-made-order.
 

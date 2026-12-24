@@ -8,7 +8,7 @@ import { reportFailure } from "@/lib/report"
 
 import { deliveryOf, readDelivery } from "./delivery"
 
-// The store's own (ADR 0173): what delivering a bag costs is what Medusa's own total of the bag adds
+// The store's own (ADR 0194): what delivering a bag costs is what Medusa's own total of the bag adds
 // to its pieces, a discount on the delivery included, never the price that the way to deliver has
 // before it. Medusa counts a delivery that the bag holds, so a bag without one is given it. The Store
 // API and the cookie are stubbed.

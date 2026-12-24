@@ -11,7 +11,7 @@ export type ReturnedPiece = Readonly<{ id: string; quantity: number }>
 /** The mark on a return that this opened, by which a later press knows one that a crash left half done. */
 export const CAME_BACK = "parcel_came_back"
 
-// Medusa's own return for the pieces of a parcel that the courier brought back (ADR 0171): begun, its
+// Medusa's own return for the pieces of a parcel that the courier brought back (ADR 0192): begun, its
 // pieces asked back for the reason of a return to origin, and confirmed, as Admin's Create return does
 // it. It waits then for Medusa's Receive items. What fails takes back what came before it, and what a
 // dead backend leaves is taken back by the next press (lib/parcel-back.ts).

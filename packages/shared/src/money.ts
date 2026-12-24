@@ -43,7 +43,7 @@ export function toRupees(amount: Paise): number {
 }
 
 /**
- * Amounts in rupees as whole paise that add up to a total in whole paise (ADR 0173). Each is rounded
+ * Amounts in rupees as whole paise that add up to a total in whole paise (ADR 0194). Each is rounded
  * by itself, and what that leaves over goes on the largest, the first of equals: an order's lines
  * come to what it was charged, as its invoice's do.
  */

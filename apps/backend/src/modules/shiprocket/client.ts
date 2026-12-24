@@ -130,7 +130,7 @@ export type CourierOrder = Readonly<{
   weight: number
   invoice_number: string
   ewaybill_no?: string
-  /** Kept with the order and listed with it: the store's own id of the order it is for (ADR 0171). */
+  /** Kept with the order and listed with it: the store's own id of the order it is for (ADR 0192). */
   comment?: string
 }>
 

@@ -32,7 +32,7 @@ import { waitForTheMakingStep } from "./steps/wait-for-the-making"
 
 // Settle (ADR 0137): where a paid attempt becomes an order, whoever asks. The confirm route asks
 // after Razorpay's window, the start when Razorpay's webhook made the order first, a cash order in
-// the same request as its start, Razorpay's word that the order was paid (ADR 0169), and the job that
+// the same request as its start, Razorpay's word that the order was paid (ADR 0190), and the job that
 // finishes late payments every few minutes (ADR 0138); every call ends in one of the same results,
 // under the attempt's lock and Medusa's cart lock. The plan decides what happens: a paid attempt
 // whose deadline passed takes its pieces again first, with a fresh promise for the cart, and a paid
@@ -51,7 +51,7 @@ export type SettlePaymentAttemptInput = Readonly<{
    * for the job, which only finds an order that already exists.
    */
   place_cod_order: boolean
-  /** Whether an attempt that is closed is looked at too, for money that came to it (ADR 0169). */
+  /** Whether an attempt that is closed is looked at too, for money that came to it (ADR 0190). */
   closed_too?: boolean
 }>
 
@@ -81,7 +81,7 @@ export const settlePaymentAttemptWorkflow = createWorkflow(
 
     waitForTheMakingStep({ cart_id: cartKey })
     // An attempt whose order isn't there any more is open again (ADR 0167), and an order that a dead
-    // backend left half made is finished before settle looks for it (ADR 0172).
+    // backend left half made is finished before settle looks for it (ADR 0193).
     reopenOrderlessStep({ attempt_id: input.attempt_id })
     finishMakingOrderStep({ attempt_id: input.attempt_id })
 

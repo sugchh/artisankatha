@@ -10,7 +10,7 @@ import { notToldYet } from "./report-once"
 import type { Run } from "./tries"
 
 /**
- * Settles the attempt of a Razorpay order that Razorpay says was paid (ADR 0169): into its order, or
+ * Settles the attempt of a Razorpay order that Razorpay says was paid (ADR 0190): into its order, or
  * into a refund, and it tells the operator of a payment beside the one that made the order. An
  * attempt that has ended is looked at too. A payment that no attempt names is told to the operator.
  *

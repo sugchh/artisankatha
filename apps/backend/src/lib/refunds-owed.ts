@@ -22,7 +22,7 @@ const sum = (rows: PaymentMoney["captures"]) =>
 
 /**
  * What a payment took and hasn't given back. A refund counts once Razorpay, or the operator's UPI
- * transfer, has it: one that nobody answered for is still owed (ADR 0170). A parcel is another
+ * transfer, has it: one that nobody answered for is still owed (ADR 0191). A parcel is another
  * matter, and counts such a refund as gone (`heldPaise`, lib/parcel-money.ts).
  */
 export function leftOf({ captures, refunds }: PaymentMoney): Paise {
@@ -31,7 +31,7 @@ export function leftOf({ captures, refunds }: PaymentMoney): Paise {
 }
 
 /**
- * What a press of Refund asks for, in rupees and whole paise (ADR 0173). Admin offers what Medusa has
+ * What a press of Refund asks for, in rupees and whole paise (ADR 0194). Admin offers what Medusa has
  * worked out, a third of an order as 1465.6666666666667. Razorpay sends whole paise, so the parts,
  * each rounded, can come to a paisa more than was paid, and Razorpay refused the last of them. A cash
  * order's was written down, and its credit note never came. The last part is what is left.

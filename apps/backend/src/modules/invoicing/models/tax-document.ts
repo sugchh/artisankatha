@@ -12,7 +12,7 @@ const TAX_DOCUMENT_STATUSES = ["issued", "cancelled", "skipped"] as const
 // partial unique index on `refund_ref` holds. A `skipped` row carries a number and nothing else, so
 // the snapshot's columns can be null; an issued invoice always has them. An order has one issued
 // invoice at most, beside those that an edit before its parcel had replaced, which are cancelled
-// (ADR 0171). Nothing deletes a tax document, and the numbering reads deleted rows too, so a number once used is never used again.
+// (ADR 0192). Nothing deletes a tax document, and the numbering reads deleted rows too, so a number once used is never used again.
 const TaxDocument = model
   .define(
     { name: "TaxDocument", tableName: "tax_document" },

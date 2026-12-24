@@ -27,7 +27,7 @@ export type CreateCourierOrderInput = {
 // answers with the order it has, as it is, and a cancelled one too
 // (https://apidocs.shiprocket.in/api/v1/ops/createOrder.md). So the step looks first. An order there
 // that is this booking, whose answer was lost, is taken. Any other is never taken, whoever's it is and
-// whether or not it was cancelled, and the next press books under the next reference (ADR 0171). An
+// whether or not it was cancelled, and the next press books under the next reference (ADR 0192). An
 // order that comes in between the look and the booking shows in the answer, when it has an AWB or isn't
 // new, and is looked at the same way. So is one that Shiprocket refuses for, if it ever does.
 export const createCourierOrderStep = createStep(

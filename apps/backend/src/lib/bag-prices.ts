@@ -4,7 +4,7 @@ import { ContainerRegistrationKeys, Modules, ProductStatus } from "@medusajs/fra
 
 import { paiseOf } from "./money"
 
-// What the pieces of a bag cost today (ADR 0173). Medusa writes a piece's price on the bag's line as the
+// What the pieces of a bag cost today (ADR 0194). Medusa writes a piece's price on the bag's line as the
 // piece goes in, and keeps it there: a sale that ended, or a price that the operator put right, reaches
 // a bag that has the piece only when that line changes, or the place that the bag goes to. The start of
 // a payment asks here first, the bag's pages do as they open, and settle for a payment that came after

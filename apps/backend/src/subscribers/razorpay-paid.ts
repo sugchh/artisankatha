@@ -4,7 +4,7 @@ import { settlePaidOrder } from "../lib/settle-paid-order"
 import { isLastTry } from "../lib/tries"
 import { CHECKOUT_EVENTS } from "../modules/checkout/attempt"
 
-// Razorpay says that a Razorpay order was paid (ADR 0169). Its attempt is settled then and there,
+// Razorpay says that a Razorpay order was paid (ADR 0190). Its attempt is settled then and there,
 // whether it can still make an order or has ended. One that fails throws, so Medusa's event bus tries
 // it again (src/lib/tries.ts).
 export default async function razorpayPaid({

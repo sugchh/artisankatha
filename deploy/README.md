@@ -40,7 +40,7 @@ node deploy/live.mjs
 
 Its images, by the digests its release left, its `compose.prod.yml` and its `Caddyfile` come back, and a commit that has run healthy takes no backup. A commit the Mac's deploy command put on the server has no digests, and runs by its tag. The database keeps the newer commit's changes, so a migration only ever adds what the commit before can live with. Once GitHub is back, the button goes forward again.
 
-**Back to v0.4.0 or before, ship none of the orders that this lists, and refund none, until you are forward again.** v0.4.0 knows one invoice for an order, and ships by the first it finds. The list has the orders that were edited or had their address corrected after their invoice, and got a new one (ADR 0171), and those with an invoice and no parcel, whose invoice an edit may have left out of date. The courier would collect the old amount, and a refund would get no credit note. As `deploy`, in the store's folder, before you go back or after it. `(0 rows)` means there is none:
+**Back to v0.4.0 or before, ship none of the orders that this lists, and refund none, until you are forward again.** v0.4.0 knows one invoice for an order, and ships by the first it finds. The list has the orders that were edited or had their address corrected after their invoice, and got a new one (ADR 0192), and those with an invoice and no parcel, whose invoice an edit may have left out of date. The courier would collect the old amount, and a refund would get no credit note. As `deploy`, in the store's folder, before you go back or after it. `(0 rows)` means there is none:
 
 ```sh
 docker compose exec -T postgres psql -U artisankatha -X <<'SQL'
@@ -355,7 +355,7 @@ Each email is one kind of failure, from the project `backend` or `storefront`. O
 | `tax_correction_failed`             | A credit note is missing, or a cancelled order's invoice still stands. Put right what the error says. The store then issues it by itself, within the hour, until 3 days after the refund, the return or the cancellation. To do it now, or later, read the order's number at `/app/orders/<order_id>` in Admin and run `tax-corrections.js -- --order <number>` the same way as `refund-attempt.js`. "More than its invoice has left" never clears by itself: ask the accountant.                                                                                                    |
 | `email_not_sent`                    | Nobody got that email. `template` says which it is, and `order`, when there is one, opens in Admin at `/app/orders/<order>`. SES's dashboard says why. An order's or refund's is tried again every hour for 3 days, as below. Write to the shopper yourself if it can't wait. A code (`email-code`) or a password link (`password-reset`) has one try. Many with `email-code` mean nobody can register.                                                                                                                                                                              |
 | `order_gone`                        | An order that its shopper paid for, or read was placed, isn't there any more: a database that stops answering while an order is made can do that. The store makes it again within minutes, under a new number, or gives the payment back, and the shopper gets an email of either. There is nothing to do for an order paid online. A cash one whose piece was sold meanwhile isn't made again: when Admin has no new order of that shopper, tell them. `order_id` is the order that went.                                                                                           |
-| `half_made_order`                   | An order isn't whole. The backend died while it made it, or a piece of it isn't reserved. The store finishes what it can by itself (ADR 0172), and this is what it can't. The reports stop after 3 days, repaired or not. `kind` says which of three it is: go through "A half-made order" below with an agent.                                                                                                                                                                                                                                                                      |
+| `half_made_order`                   | An order isn't whole. The backend died while it made it, or a piece of it isn't reserved. The store finishes what it can by itself (ADR 0193), and this is what it can't. The reports stop after 3 days, repaired or not. `kind` says which of three it is: go through "A half-made order" below with an agent.                                                                                                                                                                                                                                                                      |
 | `order_unreadable`                  | An order (`order_id`) can't be shown on its shopper's pages, and Your orders names it by its number alone. The cause says what is missing. Without an address, give it one in Admin, at `/app/orders/<order_id>`. With no pieces, as after an edit that took out the last, cancel the order. For anything else, go through it with an agent. The report comes each time the shopper opens the list.                                                                                                                                                                                  |
 | `follow_ups_failed`                 | The job that does what orders are still owed stopped before its first, or couldn't note that one failed or was reported. It runs again five minutes later, so once is nothing to act on. If it keeps coming, nothing sends an email that a crash lost: read its error, and the log at that minute.                                                                                                                                                                                                                                                                                   |
 | `redis_emptied`                     | Redis lost all it kept while the backend ran, and with it the schedules of the store's two jobs. The backend has scheduled them again by itself, and within about 15 minutes they do what the lost events left. Find out why Redis was emptied. If you had just refunded or cancelled an order that you made in Admin, or received its return, run `tax-corrections.js` for it, as below.                                                                                                                                                                                            |
@@ -375,7 +375,7 @@ Sentry's plan takes 5,000 a month, so each server sends only so many (ADR 0150).
 
 ### An account at its limit
 
-One account can hold, order in cash and get back only so much at one time (ADR 0174). `limit_reached` comes with the press that fills a limit, once a day for each account and each `kind`. The account isn't stopped yet: the next press is, and its shopper reads why, from when it goes again, and what else they can do. Each account has an issue of its own for each limit, so an open one never hides the next account. More than 12 in a day are in the log alone.
+One account can hold, order in cash and get back only so much at one time (ADR 0195). `limit_reached` comes with the press that fills a limit, once a day for each account and each `kind`. The account isn't stopped yet: the next press is, and its shopper reads why, from when it goes again, and what else they can do. Each account has an issue of its own for each limit, so an open one never hides the next account. More than 12 in a day are in the log alone.
 
 | `kind`          | What the account did                                                                                     | What it can still do                                            |
 | --------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
@@ -393,7 +393,7 @@ To let an honest shopper through, put them into the customer group **No payment 
 
 ### Refunds
 
-Refund an order's payment in Admin, under Payments on its page. The store asks Razorpay first what it holds already, and sends nothing that would go twice (ADR 0170). When a press sends nothing, Admin says why.
+Refund an order's payment in Admin, under Payments on its page. The store asks Razorpay first what it holds already, and sends nothing that would go twice (ADR 0191). When a press sends nothing, Admin says why.
 
 - **A parcel that the courier brought back**: go through "A parcel that came back to the warehouse" below.
 - **When a piece comes back, receive it first, then refund it.** Admin offers the money as soon as you ask for the piece back. Refunded then, it offers the same money again once you receive the piece. The store refuses both, and names what is really owed now. To give more than that all the same, choose a refund reason and press Refund again.
@@ -441,7 +441,7 @@ Cancel order says why, and nothing was cancelled or given back:
 
 ### A half-made order
 
-The backend died in the moment between saving an order and recording its payment, or a piece of an order isn't reserved (`half_made_order`, ADRs 0164 and 0172). Go through it with an agent. Go by the order's newest report: the store finishes some by itself within a few minutes, and the next report may then name another `kind`. The database's statements run as `deploy`, in the store's folder, and each answers `UPDATE 1`. Any other answer means that the order isn't what this page says: stop there.
+The backend died in the moment between saving an order and recording its payment, or a piece of an order isn't reserved (`half_made_order`, ADRs 0164 and 0193). Go through it with an agent. Go by the order's newest report: the store finishes some by itself within a few minutes, and the next report may then name another `kind`. The database's statements run as `deploy`, in the store's folder, and each answers `UPDATE 1`. Any other answer means that the order isn't what this page says: stop there.
 
 **`kind` is `no_payment`**: the order is real, and nothing on it says how it was paid. Until something does, its shopper's Your orders page doesn't open. If it was paid online, Razorpay holds the money, and its event may still add the payment, which the store then records. Admin may list an earlier payment of the same bag under Payments, Captured or Refunded. It isn't this order's, and the store gives it back by itself. Create shipment refuses the order until it has a payment of its own. Don't press Mark as paid, which writes the payment down as cash, so that a refund would send nobody anything. Don't cancel it yet either: with no payment on it, no money would go back.
 
@@ -510,7 +510,7 @@ The backend died in the moment between saving an order and recording its payment
 
 ### An order whose GST is wrong
 
-Until ADR 0169 a bag could keep the wrong GST, and its order with it. No order placed since then can. An order with SGST twice, in place of CGST and SGST, can't be shipped or invoiced: Create shipment shows an error. One with the old rate, after a piece's price crossed ₹2,625, ships as any other, and its invoice names too little GST. What the shopper paid is right in both.
+Until ADR 0190 a bag could keep the wrong GST, and its order with it. No order placed since then can. An order with SGST twice, in place of CGST and SGST, can't be shipped or invoiced: Create shipment shows an error. One with the old rate, after a piece's price crossed ₹2,625, ships as any other, and its invoice names too little GST. What the shopper paid is right in both.
 
 These statements run as `deploy`, in the store's folder. The first two only read. Take a backup before the third (`sudo systemctl start artisankatha-backup`).
 
@@ -579,7 +579,7 @@ For any other order on either list, go through it with an agent before you ship 
 
 ### An order that Create shipment refuses
 
-What the courier collects, plus what the store holds for the order, has to be what the order comes to (ADR 0171). When it isn't, Create shipment and Resume shipment say both amounts, and book nothing. They refuse a few other orders too. Find the words it used:
+What the courier collects, plus what the store holds for the order, has to be what the order comes to (ADR 0192). When it isn't, Create shipment and Resume shipment say both amounts, and book nothing. They refuse a few other orders too. Find the words it used:
 
 - **"The store holds … for it already"**, on a cash order. Its cash reads as paid, and the courier would collect it again. If the shopper did pay you by UPI, send it back by UPI first. Then have the store take the payment back, as `deploy` in the store's folder. It moves no money, and refuses an order whose parcel the courier delivered:
 
@@ -664,7 +664,7 @@ Somebody pressed Mark as delivered on a cash order's parcel that is still on its
 
 ### A payment written down twice
 
-Before the release with ADR 0171, a Capture payment pressed in the very second of a delivery could write the cash down twice. Admin then shows the order's whole amount as owed to the shopper, and offers to refund it: don't. Look for such orders once, as `deploy` in the store's folder. `(0 rows)` means there is none:
+Before the release with ADR 0192, a Capture payment pressed in the very second of a delivery could write the cash down twice. Admin then shows the order's whole amount as owed to the shopper, and offers to refund it: don't. Look for such orders once, as `deploy` in the store's folder. `(0 rows)` means there is none:
 
 ```sh
 docker compose exec -T postgres psql -U artisankatha -X <<'SQL'
@@ -710,7 +710,7 @@ An order that was paid still shows an Outstanding amount under Summary, and Admi
   1. Open the order in Admin and press **Mark as paid** under Summary, for what is still outstanding. The hourly reports stop.
   2. Send the shopper the price of what came back by UPI, and tell them. Don't press Refund for it: its credit note went out with the return, and a refund in Admin writes a second one.
 
-  An order that somebody edited in Admin once its parcel was booked says the same though nothing came back. The courier collected what the parcel was booked for, which the invoice says. If the order comes to more than that now, take the added pieces out with Edit order first: Mark as paid writes down the whole amount that is outstanding, and nobody paid for those. Then press **Mark as paid**, and that is all. One edited before its parcel, and booked before the release with ADR 0171, needs Mark as paid alone.
+  An order that somebody edited in Admin once its parcel was booked says the same though nothing came back. The courier collected what the parcel was booked for, which the invoice says. If the order comes to more than that now, take the added pieces out with Edit order first: Mark as paid writes down the whole amount that is outstanding, and nobody paid for those. Then press **Mark as paid**, and that is all. One edited before its parcel, and booked before the release with ADR 0192, needs Mark as paid alone.
 
   If every piece came back, the credit note took back the delivery too. Leave out the first step, and send the shopper the whole sum. The reports end 3 days after the delivery.
 

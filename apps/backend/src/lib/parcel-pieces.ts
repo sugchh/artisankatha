@@ -12,7 +12,7 @@ import { assertHeld } from "./lease"
 import { A_REFUND, openChangeOf } from "./open-changes"
 import { standIn, type Method } from "./stand-in"
 
-// What an order's lines and the shelf say of its parcel (ADR 0171). Medusa writes the two beside the
+// What an order's lines and the shelf say of its parcel (ADR 0192). Medusa writes the two beside the
 // fulfilment, each by itself, and undoes what it can when one fails. A backend that died in it, or an
 // answer that was lost, left an order that read as sent and had no parcel, or a parcel whose order said
 // that nothing was sent, and nobody could go on from either. And nothing told whether the pieces had been

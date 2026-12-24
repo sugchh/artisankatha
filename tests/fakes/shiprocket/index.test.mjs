@@ -5,7 +5,7 @@ import { startFakes } from "../server.mjs"
 
 // What the fake Shiprocket does with an order id that it has had, as Shiprocket's documentation has it
 // (https://apidocs.shiprocket.in/api/v1/ops/createOrder.md): the store must never take another
-// shopper's order for its own (ADR 0171).
+// shopper's order for its own (ADR 0192).
 
 let server
 let base

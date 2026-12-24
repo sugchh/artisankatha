@@ -7,7 +7,7 @@ import { isGivenUp } from "./lease"
 import { isUnderWay, workUnderLock, type LockedRun } from "./locks"
 import { underRefundLock } from "./order-refunds"
 
-// What moves an order's parcel once it is booked (ADR 0171): the courier's scans, and Admin's Mark as
+// What moves an order's parcel once it is booked (ADR 0192): the courier's scans, and Admin's Mark as
 // shipped, Mark as delivered and cancel of a fulfilment, which are Medusa's routes. Medusa reads the
 // order's lines and writes them anew for each, with nothing between two that read at once: a Mark as
 // delivered pressed as the courier's Delivered came in wrote every line twice, and a cash order of

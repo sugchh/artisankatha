@@ -350,7 +350,7 @@ describe("order-cancelled", () => {
     expect(email.text).not.toContain("refund")
   })
 
-  // The store's own (ADR 0170): Razorpay didn't take the refund, and the store sends it by itself.
+  // The store's own (ADR 0191): Razorpay didn't take the refund, and the store sends it by itself.
   it("says that a refund hasn't started while Razorpay hasn't taken it, in whole or in part, and never that there is nothing to pay", async () => {
     const written = async (given: object) => {
       const content = orderCancelled.compose(orderCancelled.data.parse({ ...data, ...given }))
@@ -373,7 +373,7 @@ describe("order-cancelled", () => {
     )
   })
 
-  // The store's own (ADR 0170), in the owner's words of 23 December 2026.
+  // The store's own (ADR 0191), in the owner's words of 23 December 2026.
   it("tells the refund to the account from the part the shopper had sent by UPI, in its preview line too", async () => {
     const written = async (given: object) => {
       const content = orderCancelled.compose(orderCancelled.data.parse({ ...data, ...given }))
@@ -424,7 +424,7 @@ describe("order-cancelled", () => {
     expect(preheader).toBe("Nothing will be sent. Your ₹1,499 goes back to you by UPI.")
   })
 
-  // Medusa's cancellation of what was marked as paid sends nobody anything (ADR 0170).
+  // Medusa's cancellation of what was marked as paid sends nobody anything (ADR 0191).
   it("never says that a cash order's money went when it was marked as paid and nobody has sent it back", async () => {
     const given = { payment_method: "cod", refund_paise: 0, by_upi_paise: 115_000 }
     const content = orderCancelled.compose(orderCancelled.data.parse({ ...data, ...given }))

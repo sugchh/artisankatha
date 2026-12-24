@@ -1,6 +1,6 @@
 import { unreservedLines, type OrderStock, type ReservationRow } from "../unreserved"
 
-// The store's own cases (ADR 0172): which pieces of an order nothing keeps for it, from the order's
+// The store's own cases (ADR 0193): which pieces of an order nothing keeps for it, from the order's
 // lines and Medusa's reservations. Medusa deletes a reservation once its piece is shipped, cancelled
 // or edited, and the row stays, so a line with no row at all is one whose reservation was never made.
 

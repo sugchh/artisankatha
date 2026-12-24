@@ -18,7 +18,7 @@ import { PASSING_TOKEN } from "../helpers/turnstile"
 
 jest.setTimeout(300_000)
 
-// Which of Medusa's own routes under /store may change something (ADR 0174): the ones the storefront
+// Which of Medusa's own routes under /store may change something (ADR 0195): the ones the storefront
 // calls, and the few the store's own cases go through, each kept to its cart's customer. The routes
 // are read from the files that Medusa loads them from. So an upgrade that brings a new one that an
 // open path would let through turns the first case red until somebody decides about it.

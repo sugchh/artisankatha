@@ -35,7 +35,7 @@ import { PASSING_TOKEN } from "../helpers/turnstile"
 
 jest.setTimeout(300_000)
 
-// One amount, worked out once (ADR 0173), on the booted backend: what a discount leaves of an order is
+// One amount, worked out once (ADR 0194), on the booted backend: what a discount leaves of an order is
 // the same at the checkout, at Razorpay, on the order's page, on its invoice and with the courier, and
 // so is what an edit or a refund leaves of it. A discount is the operator's, made in Admin.
 

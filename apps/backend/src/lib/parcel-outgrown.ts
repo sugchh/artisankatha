@@ -26,7 +26,7 @@ import { PIECES_FIELDS, piecesOfLines, type PieceLine, type PieceParcel } from "
 import { redisClient } from "./redis"
 import { reportFailure } from "./report"
 
-// An order that the operator changed in Admin once its parcel was booked (ADR 0171). Medusa lets the
+// An order that the operator changed in Admin once its parcel was booked (ADR 0192). Medusa lets the
 // address change and pieces be added at any time, and the courier hears of neither: the parcel went to
 // the old address, or a second piece was paid for that nothing could send. The store can't tell which of
 // the two the operator wants to change, so it tells what the courier has, once for each change.

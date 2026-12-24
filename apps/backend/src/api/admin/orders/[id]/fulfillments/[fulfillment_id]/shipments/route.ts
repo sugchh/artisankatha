@@ -7,7 +7,7 @@ import { labelsOf, labelsShipped, markParcel } from "../../../../../../../lib/pa
 
 // POST /admin/orders/:id/fulfillments/:fulfillment_id/shipments: Medusa's own route for Admin's Mark as
 // shipped, behind Medusa's own middlewares on it, run while nothing else moves the order's parcel. The
-// parcel keeps its own tracking page and label where the form sends none (ADR 0171).
+// parcel keeps its own tracking page and label where the form sends none (ADR 0192).
 export async function POST(
   req: AuthenticatedMedusaRequest<
     HttpTypes.AdminCreateOrderShipment & AdditionalData,

@@ -4,7 +4,7 @@ import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 import { withdrawBooking } from "../../../lib/courier-booking"
 import type { ShipmentPlan } from "./read-shipment-plan"
 
-// The unfinished shipment that a press can't go on with (ADR 0171). Of an order that was edited since,
+// The unfinished shipment that a press can't go on with (ADR 0192). Of an order that was edited since,
 // Shiprocket's order was made from the invoice of then, so its courier would collect that amount: it is
 // cancelled at Shiprocket, with its AWB, and the row with it, before the invoice is replaced. One that
 // Shiprocket has cancelled already ends the same way. The next step books a new one under the next

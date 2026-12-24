@@ -190,7 +190,7 @@ describe("OrderViewResponse", () => {
     }
   })
 
-  // The store's own (ADR 0170).
+  // The store's own (ADR 0191).
   it("accepts what a cancelled order still owes the shopper, and never nought or a fraction of a paisa", () => {
     const cancelled = { ...view, stage: "cancelled" }
     expect(OrderViewResponse.parse(cancelled)).not.toHaveProperty("refund_owed_paise")
@@ -202,7 +202,7 @@ describe("OrderViewResponse", () => {
     }
   })
 
-  // The store's own (ADR 0173).
+  // The store's own (ADR 0194).
   it("accepts what an edit changed since the order was paid, and never nought of it", () => {
     for (const name of ["taken_out_paise", "unpaid_paise"]) {
       const edited = (amount: number) => ({ ...view, totals: { ...view.totals, [name]: amount } })
@@ -211,7 +211,7 @@ describe("OrderViewResponse", () => {
     }
   })
 
-  // The store's own (ADR 0170): the part of an order paid online that the shopper had sent by UPI.
+  // The store's own (ADR 0191): the part of an order paid online that the shopper had sent by UPI.
   it("accepts what comes back by UPI of an order paid online, nought once it went, and which refund did", () => {
     const refunds = [{ amount_paise: 149_900, started_on: "2026-10-20", by_upi: true }]
     const cancelled = { ...view, stage: "cancelled", refunds }
@@ -229,7 +229,7 @@ describe("OrderViewResponse", () => {
     }
   })
 
-  // The store's own (ADR 0172), in the owner's words: a crash can cost an order its confirmation.
+  // The store's own (ADR 0193), in the owner's words: a crash can cost an order its confirmation.
   it("says that an order's confirmation is still to come, or that none comes, and nothing once it went", () => {
     expect(OrderViewResponse.parse(view)).not.toHaveProperty("confirmation")
     for (const confirmation of ["soon", "none"]) {

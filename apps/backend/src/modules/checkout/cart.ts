@@ -116,7 +116,7 @@ type CartRow = ContentSource & {
 
 /**
  * Whether a cart would be completed with the attempt's own payment session, and with no other (ADR
- * 0169). Medusa deletes a cart's sessions when its total changes, and never brings one back, so a bag
+ * 0190). Medusa deletes a cart's sessions when its total changes, and never brings one back, so a bag
  * that was changed and put back holds what the attempt is for and no session to pay for it with.
  */
 export function holdsSessionOf(
@@ -271,7 +271,7 @@ export async function isOrderCancelled(query: Query, orderId: string): Promise<b
 }
 
 /**
- * Whether a making of the attempt's order had taken its payment and failed (ADR 0169). Medusa leaves
+ * Whether a making of the attempt's order had taken its payment and failed (ADR 0190). Medusa leaves
  * that payment on the bag, and deletes the session that it was made from.
  */
 export async function makingFailed(

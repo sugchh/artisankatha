@@ -5,7 +5,7 @@ import { causeOf } from "./errors"
 import { redisClient } from "./redis"
 import { reportFailure } from "./report"
 
-// The schedules of the store's jobs, kept (ADR 0172). Medusa writes them into Redis as the backend
+// The schedules of the store's jobs, kept (ADR 0193). Medusa writes them into Redis as the backend
 // starts, and nothing writes them again (2.23.1). A Redis that was emptied or replaced under a
 // running backend has none, so both jobs would stop until the next restart, and with them what makes
 // up for the events that were lost. So the backend looks for each schedule while it runs, and writes

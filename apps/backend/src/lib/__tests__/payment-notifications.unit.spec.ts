@@ -149,7 +149,7 @@ describe("notifyLateRefund", () => {
     }
   )
 
-  // ADR 0169.
+  // ADR 0190.
   it("tells a shopper whose order the store couldn't make, and gives no link to a bag that became an order", async () => {
     const { container, notifications } = standIn({
       attempt: { ...ATTEMPT, last_error: "order_not_made" },

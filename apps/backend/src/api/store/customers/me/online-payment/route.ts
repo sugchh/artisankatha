@@ -4,7 +4,7 @@ import type { AuthenticatedMedusaRequest, MedusaResponse } from "@medusajs/frame
 import { readOnlineClosed } from "../../../../../lib/pay-limits"
 import type { ClosedUntil } from "../../../../../modules/checkout/pay-limits"
 
-// GET /store/customers/me/online-payment (ADR 0174): whether the signed-in account can pay online now, or
+// GET /store/customers/me/online-payment (ADR 0195): whether the signed-in account can pay online now, or
 // why not and from when, so the checkout says it before a press of Pay, or in the words of one that was
 // refused. The press is refused by the same rule. Medusa's own check on /store/customers/me stands in
 // front of it, so the customer is the token's.

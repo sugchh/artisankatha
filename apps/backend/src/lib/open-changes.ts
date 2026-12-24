@@ -5,7 +5,7 @@ import { openChanges } from "./order-refunds"
 
 // A change of an order that the operator began in Admin and neither confirmed nor cancelled. Medusa
 // takes no other change meanwhile, and writes a parcel's fulfilment, its leaving and its arrival as a
-// change each. So what a parcel does waits for it (ADR 0171).
+// change each. So what a parcel does waits for it (ADR 0192).
 
 /**
  * The store's own, open for the moment that a refund is written on its order. Under the lock of the

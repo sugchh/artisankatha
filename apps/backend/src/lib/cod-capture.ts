@@ -26,7 +26,7 @@ type FulfilmentLink = Readonly<{
 // transaction and emits `payment.captured`. A payment already recorded, or of another provider, is
 // left alone, so a second delivery of the same order, a prepaid order and an event delivered twice
 // capture nothing. Nor does a parcel that the courier brought back to the warehouse, whoever says that
-// it was delivered: nobody paid for it (ADR 0171, `awaitsItsCash`). One run at a time works on an
+// it was delivered: nobody paid for it (ADR 0192, `awaitsItsCash`). One run at a time works on an
 // order, under a lock: nothing in Medusa stops two that finish the same half-made capture from
 // recording the cash twice. Admin's own buttons take the same lock (admin-payments.ts).
 //

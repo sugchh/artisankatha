@@ -383,7 +383,7 @@ type OrderFacts = FoundOrder | OrderUnderReference
 
 /**
  * Whether the order that Shiprocket already holds under a reference is the one that was being booked,
- * its answer lost, and not another's (ADR 0171). Two orders can come to share a reference: the account
+ * its answer lost, and not another's (ADR 0192). Two orders can come to share a reference: the account
  * holds the old store's, numbered alike, and a database brought back from a backup gives a number out
  * again. Taken for ours, the parcel would go to another shopper, and this one's would never leave.
  *
@@ -409,7 +409,7 @@ export function isThisBooking(found: OrderFacts, sent: CourierOrder): boolean {
 
 /**
  * Whether an order at Shiprocket is the one that this order was booked as from this invoice, once
- * nothing else of the booking is left: the order has been edited or cancelled since (ADR 0171).
+ * nothing else of the booking is left: the order has been edited or cancelled since (ADR 0192).
  */
 export function isBookedFrom(
   found: OrderFacts,
@@ -457,7 +457,7 @@ function orderDate(placedAt: string | Date): string {
 
 /**
  * An order's delivery address as a shipment keeps it, to find that the operator has corrected it in
- * Admin since the courier was told of it (ADR 0171). It only ever answers whether two are the same, so
+ * Admin since the courier was told of it (ADR 0192). It only ever answers whether two are the same, so
  * it is kept as a hash.
  */
 export function addressKey(address: AddressLike): string {

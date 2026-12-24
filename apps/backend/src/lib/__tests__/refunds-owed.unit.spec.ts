@@ -1,6 +1,6 @@
 import { leftOf, refundInPaise, refundOwed, wentAfter } from "../refunds-owed"
 
-// What a cancelled order still owes the shopper (ADR 0170), from its payments' rows, in rupees.
+// What a cancelled order still owes the shopper (ADR 0191), from its payments' rows, in rupees.
 
 const refund = (amount: number, status = "succeeded") => ({ amount, status })
 const paid = (amount: number, ...refunds: ReturnType<typeof refund>[]) => ({
@@ -43,7 +43,7 @@ describe("wentAfter", () => {
   })
 })
 
-// The store's own (ADR 0173): Medusa offers a third of ₹4,397 as 1465.6666666666667, three times.
+// The store's own (ADR 0194): Medusa offers a third of ₹4,397 as 1465.6666666666667, three times.
 describe("refundInPaise", () => {
   it("is whole paise, and the last part is what the payment has left", () => {
     const third = 4397 / 3

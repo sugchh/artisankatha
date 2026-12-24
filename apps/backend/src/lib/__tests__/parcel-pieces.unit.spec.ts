@@ -1,6 +1,6 @@
 import { isHalfSent, piecesOfLines, stockMoves, type PieceLine } from "../parcel-pieces"
 
-// The rules of an order's pieces that need no database (ADR 0171): what a line's standing parcels have,
+// The rules of an order's pieces that need no database (ADR 0192): what a line's standing parcels have,
 // and what is left to move on the shelf, each read from what was written.
 
 /** A line of three, each made of two of the same thing on the shelf unless a case says otherwise. */

@@ -1,6 +1,6 @@
 import type { MedusaNextFunction, MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 
-// Every write under /store that stands open (ADR 0174). Medusa brings routes of its own that this
+// Every write under /store that stands open (ADR 0195). Medusa brings routes of its own that this
 // store has no use for, and an upgrade can bring more. A route that isn't here answers as a path that
 // the store doesn't have, so a new one of Medusa's is shut until somebody opens it, and so is a new one
 // of the store's own. Reads aren't counted: each keeps to its own rule (api/store/middlewares.ts).

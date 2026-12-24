@@ -7,7 +7,7 @@ export const PAYMENT_HOLD_MINUTES = 10
 /** How many of an account's holds can run out unpaid in an hour before paying online pauses (ADR 0137). */
 export const HOLDS_AN_HOUR = 3
 
-/** The least an order comes to: ₹1, the smallest amount that Razorpay takes (ADR 0173). */
+/** The least an order comes to: ₹1, the smallest amount that Razorpay takes (ADR 0194). */
 const LEAST_ORDER_PAISE = 100
 
 /** Whether an order of this total can be paid for, online or in cash. */
@@ -59,7 +59,7 @@ export function attemptMaySettle(
 export const REFUND_STATUSES = ["pending", "processed", "failed"] as const
 export type RefundStatus = (typeof REFUND_STATUSES)[number]
 
-// Why the store gives a payment back that made no order (ADR 0138, ADR 0169): the bag, its address or
+// Why the store gives a payment back that made no order (ADR 0138, ADR 0190): the bag, its address or
 // the way to pay changed while the shopper paid; a piece was gone when the payment came; or the store
 // couldn't make the order, though nothing the shopper did was in its way. The shopper's email and the
 // checkout word it.

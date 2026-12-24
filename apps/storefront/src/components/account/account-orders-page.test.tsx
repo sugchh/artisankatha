@@ -123,7 +123,7 @@ const NBSP = "\u00a0"
 describe("the account's orders", () => {
   beforeEach(() => vi.clearAllMocks())
 
-  // The store's own (ADR 0173).
+  // The store's own (ADR 0194).
   it("lists an order that can't be shown in its place, by its number and with what to do, and the others as ever", async () => {
     vi.mocked(readAccountOrders).mockResolvedValue({
       orders: [

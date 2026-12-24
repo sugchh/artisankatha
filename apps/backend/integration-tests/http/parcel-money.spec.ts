@@ -33,7 +33,7 @@ import { accountHolder } from "../helpers/shopper"
 
 jest.setTimeout(300_000)
 
-// The money of an order and of its parcel (ADR 0171), on the booted backend: what the courier
+// The money of an order and of its parcel (ADR 0192), on the booted backend: what the courier
 // collects, plus what the store holds for the order, is what the order comes to, and the shopper's
 // page, the invoice and the parcel say so alike. The operator's own presses in Admin are what makes
 // the two part.

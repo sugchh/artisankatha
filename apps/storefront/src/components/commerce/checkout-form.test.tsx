@@ -1223,7 +1223,7 @@ describe("CheckoutForm once Razorpay's Checkout returns paid", () => {
     expect(pay().hasAttribute("aria-disabled")).toBe(false)
   })
 
-  // The store's own (ADR 0173): the words stand under Pay, below a laptop's screen, and money is going
+  // The store's own (ADR 0194): the words stand under Pay, below a laptop's screen, and money is going
   // back. The focus stays on Pay, so they are scrolled into view, and Pay is described by them.
   it("brings the words that the bag changed into view as a warning, and Pay is described by them", async () => {
     const intoView = vi.spyOn(Element.prototype, "scrollIntoView")
@@ -1327,7 +1327,7 @@ describe("CheckoutForm once Pay's answer lands", () => {
   })
 })
 
-// The store's own (ADR 0173): a bag that comes to nought, as when one promotion gives the pieces and
+// The store's own (ADR 0194): a bag that comes to nought, as when one promotion gives the pieces and
 // another the delivery.
 describe("a bag that can't be ordered", () => {
   it("says why in place of the ways to pay and their button, when the store knows", () => {

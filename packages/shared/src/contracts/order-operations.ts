@@ -9,7 +9,7 @@ import { PaiseAmount } from "./paise"
 // resumes the order's shipment with the packed parcel, the e-way bill number once one is needed and,
 // for cash on delivery, the operator's "Confirmed by phone". It and GET /admin/orders/:id/shipments
 // answer what the widget shows. POST /admin/orders/:id/parcel-return opens the return of a parcel that
-// came back (ADR 0171). GET /admin/orders/:id/documents/:kind serves a tax document's PDF:
+// came back (ADR 0192). GET /admin/orders/:id/documents/:kind serves a tax document's PDF:
 // the invoice, or a credit note named by its number (ADR 0144). The backend parses the body, the
 // kind and the query with these schemas and types its answer with the DTO.
 
@@ -146,7 +146,7 @@ export const OrderOperationsResponse = z.object({
   action: z.enum(["create", "resume"]).nullable(),
   /**
    * The pieces of a parcel that the courier brought back to the warehouse, until they are received (ADR
-   * 0171). Left out for every other order.
+   * 0192). Left out for every other order.
    */
   came_back: z.object({ pieces: z.int().positive() }).optional(),
   parcel: ParcelPreset,

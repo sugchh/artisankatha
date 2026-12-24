@@ -55,7 +55,7 @@ describe("error codes", () => {
     expect(errorCodeOf(400, "This email signs in with Google.")).toBeUndefined()
   })
 
-  // The store's own case (ADR 0173), in the owner's words of 24 December 2026.
+  // The store's own case (ADR 0194), in the owner's words of 24 December 2026.
   it("says that a piece is gone where none of it is left, and keeps the smaller number for where one can be typed", () => {
     const gone =
       "A piece in your bag is no longer available. Go back to your bag to take it out, then order the rest."
@@ -131,7 +131,7 @@ describe("error codes", () => {
     )
   })
 
-  // The store's own case (ADR 0173): two promotions together can leave nothing to pay.
+  // The store's own case (ADR 0194): two promotions together can leave nothing to pay.
   it("refuses a bag that nothing is left to pay of with 422, and says what to do", () => {
     expect(ERROR_CODES.nothing_to_pay.status).toBe(422)
     expect(customerMessage("nothing_to_pay")).toBe(

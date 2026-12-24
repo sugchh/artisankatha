@@ -8,7 +8,7 @@ import { labelsShipped, markParcel } from "../parcel-marks"
 const mockSadd = jest.fn(async () => 1)
 jest.mock("../redis", () => ({ redisClient: () => ({ sadd: mockSadd }) }))
 
-// What Mark as shipped leaves on a parcel of the labels that Admin's form sends (ADR 0171): Medusa puts
+// What Mark as shipped leaves on a parcel of the labels that Admin's form sends (ADR 0192): Medusa puts
 // them in place of the parcel's own, and the form sends "#" for a link that nobody typed.
 
 const own = {

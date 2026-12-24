@@ -619,7 +619,7 @@ describe("the razorpay payment provider", () => {
     })
   })
 
-  // The store's own cases (ADR 0170): Razorpay holds a refund that the store may know nothing of.
+  // The store's own cases (ADR 0191): Razorpay holds a refund that the store may know nothing of.
   describe("refunding beside a refund that Razorpay holds already", () => {
     const data = sessionData({ razorpay_payment_id: PAYMENT_ID, status: "captured", method: "upi" })
     const held = (over: Partial<RazorpayRefund> = {}): RazorpayRefund => ({

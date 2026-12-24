@@ -40,7 +40,7 @@ const SUM = "flex flex-wrap items-baseline justify-between gap-x-4 py-3"
  */
 export default async function CheckoutPage() {
   // Five reads. The delivery's alone waits for another: the bag comes to today's prices as it is read,
-  // and the delivery's price follows from them (ADR 0173).
+  // and the delivery's price follows from them (ADR 0194).
   const opened = readCheckout("today")
   const deliveryAfter = opened.then(() => readDelivery())
   const reads = [opened, deliveryAfter, readPayments(), readPauseNotice()] as const
@@ -66,13 +66,13 @@ export default async function CheckoutPage() {
   // What the order comes to, or null when Medusa offers no way to deliver it.
   const due = delivery ? orderTotal(bag.subtotal, delivery.fee) : null
   const total = due === null ? null : formatINR(due)
-  // Two promotions together can leave nothing to pay, which neither way to pay takes (ADR 0173).
+  // Two promotions together can leave nothing to pay, which neither way to pay takes (ADR 0194).
   const isFree = due !== null && !isPayable(due)
   // A way to pay this total: cash only while it is within cash's limit.
   const canPay = due !== null && !isFree && waysToPay(payments, due).length > 0
   const offers = (id: string) => payments.some((payment) => payment.id === id)
   const cash = bagCashOffer(due ?? bag.subtotal, facts)
-  // Why the shopper can't pay online just now (ADR 0174). Without cash too, the bag can't be ordered.
+  // Why the shopper can't pay online just now (ADR 0195). Without cash too, the bag can't be ordered.
   const onlineClosed = offers(RAZORPAY) ? onlineClosedWords(bag.count, closed, new Date()) : null
   const noOrder = offers(CASH_ON_DELIVERY) && cash.eligible ? null : onlineClosed
   // Cash on delivery's security check, where the store has a site key (ADR 0135).

@@ -136,7 +136,7 @@ const WORDS = {
 type Step = keyof typeof WORDS
 
 // Each of these brings the shopper back from the window, so the focus goes to the button, and its
-// words, which stand under the button, come into view with it (ADR 0173).
+// words, which stand under the button, come into view with it (ADR 0194).
 const BACK: readonly Step[] = ["closed", "blocked", "changed"]
 // What these say holds only while the hold runs: once it has run out, the dialog says what happened.
 const WHILE_HELD: readonly Step[] = ["opening", "paying", "closed"]
@@ -271,7 +271,7 @@ export function CheckoutForm({
     online: choices.online !== null && !choices.onlineClosed,
   })
   const { view, way } = pins
-  // While paying online is closed (ADR 0174), cash on delivery is the only way, and it waits for its PIN
+  // While paying online is closed (ADR 0195), cash on delivery is the only way, and it waits for its PIN
   // code's answer. Until then nothing can be pressed, and with cash refused too, nothing is left to choose.
   const onlyCash = choices.online !== null && Boolean(choices.onlineClosed)
   const noCash = onlyCash && !(choices.cod !== null && view.cod.offered)

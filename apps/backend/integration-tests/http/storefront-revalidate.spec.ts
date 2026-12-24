@@ -216,7 +216,7 @@ medusaIntegrationTestRunner({
         await told(CATALOG)
       })
 
-      // This store's own case (ADR 0173): a card and a piece's page show the price of a sale.
+      // This store's own case (ADR 0194): a card and a piece's page show the price of a sale.
       it("expires the catalogue when a sale is made, changed, ended or deleted as a price list", async () => {
         const { data } = await api.post(
           "/admin/price-lists",

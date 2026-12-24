@@ -1,6 +1,6 @@
 import { hourClosed, laterOf, limitsReached, onlineClosed, type LimitSource } from "../pay-limits"
 
-// The arithmetic of the limits on one account (ADR 0174), over its payment attempts of the last day: when
+// The arithmetic of the limits on one account (ADR 0195), over its payment attempts of the last day: when
 // paying online is closed to it, until when, and when the operator is told.
 
 const now = new Date("2026-12-23T12:00:00.000Z")

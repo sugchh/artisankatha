@@ -50,7 +50,7 @@ describe("paymentsOf", () => {
     }
   })
 
-  // The store's own case (ADR 0170).
+  // The store's own case (ADR 0191).
   it("lists no refund that Razorpay never answered for, since nobody knows that it went", () => {
     const refund = (status: string, amount: number) => ({
       ...{ status, amount, created_at: "2026-10-31T06:00:00.000Z" },
@@ -64,7 +64,7 @@ describe("paymentsOf", () => {
     })
   })
 
-  // The store's own cases (ADR 0170): Medusa cancels the part that was marked as paid by a refund that
+  // The store's own cases (ADR 0191): Medusa cancels the part that was marked as paid by a refund that
   // sends nobody anything, and one that the operator sent names its UTR.
   describe("with a part that the operator had marked as paid", () => {
     const at = "2026-12-23T06:00:00.000Z"
@@ -203,7 +203,7 @@ describe("paymentsOf", () => {
       expect(charged([parcel(booked)], cancelled(2998))).toBe(299_800)
     })
 
-    // ADR 0171: Medusa has no payment for the new total until Create shipment opens one.
+    // ADR 0192: Medusa has no payment for the new total until Create shipment opens one.
     it("charges an order edited before its parcel its own total, which the courier will ask for, however often it was edited", () => {
       for (const fulfillments of [[], [parcel(booked, changed)]]) {
         expect(charged(fulfillments, cancelled(2998))).toBe(149_900)

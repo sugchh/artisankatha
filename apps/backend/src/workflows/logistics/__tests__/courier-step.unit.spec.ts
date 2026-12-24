@@ -131,7 +131,7 @@ describe("advanceShipment", () => {
     }
   })
 
-  // The store's own cases (ADR 0171): the account holds the old store's orders, numbered alike.
+  // The store's own cases (ADR 0192): the account holds the old store's orders, numbered alike.
   describe("with an order of another's under the reference", () => {
     const found: FoundOrder = {
       ...{ orderId: "9", shipmentId: "8", awb: null, pickupBooked: false },

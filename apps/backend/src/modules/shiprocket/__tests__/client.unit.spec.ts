@@ -661,7 +661,7 @@ describe("createOrder", () => {
     })
   })
 
-  // The store's own case (ADR 0171): Shiprocket answers an order id it has had with the order it has.
+  // The store's own case (ADR 0192): Shiprocket answers an order id it has had with the order it has.
   it("says when the order that Shiprocket answers with isn't a new one", async () => {
     const answered = (more: object): Scripted => ({
       status: 200,
@@ -920,7 +920,7 @@ describe("findOrder", () => {
     })
   })
 
-  // The store's own case (ADR 0171): what tells a booking whose answer was lost from another's order.
+  // The store's own case (ADR 0192): what tells a booking whose answer was lost from another's order.
   it("answers the order's way to pay, its total and its PIN code, whichever way Shiprocket writes them, and none it leaves out", async () => {
     const { client: c } = await authed([
       listed([order({ payment_method: "cod", total: "1598.00", customer_pincode: "700029" })]),
@@ -945,7 +945,7 @@ describe("findOrder", () => {
     expect(await c.findOrder("AK-1042")).toBeNull()
   })
 
-  // The store's own cases (ADR 0171).
+  // The store's own cases (ADR 0192).
   it("answers its buyer and the minute it was placed, in either writing of a time, and none in another", async () => {
     const buyer = { customer_name: "Asha Sen", customer_phone: 9876543210 }
     const at = (channel_created_at: unknown) => listed([order({ ...buyer, channel_created_at })])

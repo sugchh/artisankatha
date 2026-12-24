@@ -199,7 +199,7 @@ medusaIntegrationTestRunner({
         })
       })
 
-      // The store's own (ADR 0174): Medusa takes any number above nought and rounds it, so a part of a
+      // The store's own (ADR 0195): Medusa takes any number above nought and rounds it, so a part of a
       // piece can become a line of none, whose total no checkout can count.
       it("takes whole pieces alone, one or more, wherever a request says how many", async () => {
         const { variant_id } = await createPiece(container, fixture, {

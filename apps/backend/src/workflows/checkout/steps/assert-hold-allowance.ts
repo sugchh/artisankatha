@@ -24,9 +24,9 @@ export type AssertHoldAllowanceInput = Readonly<{
 // hour, this cart's and those of every cart of the account counted together. Both are read in
 // memory from the handful of attempts of the last hour and their carts. A start past either is
 // refused with rate_limited and the seconds until it can go through, the hour's three with why, since the
-// checkout has words for them (ADR 0174). The same cart starting again
+// checkout has words for them (ADR 0195). The same cart starting again
 // while its hold is live is no second hold. The hour's three are asked for a payment online alone: a
-// shopper whose payments fail can order in cash at once, which has a limit of its own (ADR 0174). A read
+// shopper whose payments fail can order in cash at once, which has a limit of its own (ADR 0195). A read
 // and a rule: nothing to undo.
 export const assertHoldAllowanceStep = createStep(
   "assert-hold-allowance",

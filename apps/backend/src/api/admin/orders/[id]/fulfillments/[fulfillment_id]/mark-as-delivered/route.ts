@@ -8,7 +8,7 @@ import { markParcel } from "../../../../../../../lib/parcel-marks"
 
 // POST /admin/orders/:id/fulfillments/:fulfillment_id/mark-as-delivered: Medusa's own route for Admin's
 // Mark as delivered, behind Medusa's own middlewares on it, run while nothing else moves the order's
-// parcel (ADR 0171). Medusa refuses it once the courier's scan has delivered the parcel, and the store
+// parcel (ADR 0192). Medusa refuses it once the courier's scan has delivered the parcel, and the store
 // for a parcel that came back, or a cash order's that hasn't left (lib/not-delivered.ts). What a run left
 // halfway of any other parcel goes on first.
 export async function POST(

@@ -113,7 +113,7 @@ export function cancelledLineOf(dto: OrderOperationsDTO): string | null {
 
 /**
  * What to do about a parcel that the courier brought back, until its pieces are received, or null (ADR
- * 0171). An order paid online has its money to give back then, or what of it hasn't gone back yet. A
+ * 0192). An order paid online has its money to give back then, or what of it hasn't gone back yet. A
  * cash order's nobody paid.
  */
 export function cameBackLineOf({ came_back, payment }: OrderOperationsDTO): string | null {

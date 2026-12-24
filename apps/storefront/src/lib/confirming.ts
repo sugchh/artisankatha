@@ -14,7 +14,7 @@ import type { TimelineStepView } from "@/lib/order"
 // outcome that stops the poll has words of its own and the page never loads into another poll.
 // A payment that may still become an order (the shared rule, attemptMaySettle: holding, or
 // expired but not given up) is confirming, here and at the checkout; an attempt with an order is
-// placed, with its order's page, even while the store still takes its money (ADR 0169); a refund is refunding until Razorpay has made it (one Razorpay
+// placed, with its order's page, even while the store still takes its money (ADR 0190); a refund is refunding until Razorpay has made it (one Razorpay
 // refused is the operator's to run again, so it is still refunding to the shopper), then
 // refunded; an attempt given up didn't complete; and one that isn't the shopper's, or doesn't
 // exist, is missing. Every word the page and its island show is here, and none says the payment

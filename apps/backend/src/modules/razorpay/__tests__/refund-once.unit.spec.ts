@@ -1,7 +1,7 @@
 import { RazorpayError, type RazorpayApi, type RazorpayRefund } from "../client"
 import { RefundUnanswered, refundOnce } from "../payments"
 
-// One refund under one receipt, beside a Razorpay whose answer gets lost (ADR 0170). The stand-in
+// One refund under one receipt, beside a Razorpay whose answer gets lost (ADR 0191). The stand-in
 // holds refunds as the real one was seen to in test mode on 23 December 2026: it takes a receipt
 // once, whatever the amount, and lists the newest first.
 

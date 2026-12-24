@@ -1,6 +1,6 @@
 import { z } from "@medusajs/framework/zod"
 
-// The courier's scans that wait on their shipment (ADR 0171): each from the moment that Shiprocket told
+// The courier's scans that wait on their shipment (ADR 0192): each from the moment that Shiprocket told
 // of it until the store has taken it. Shiprocket tells of a scan once, whatever the store answers.
 
 const WaitingScan = z.object({

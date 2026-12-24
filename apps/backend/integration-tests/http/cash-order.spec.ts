@@ -349,7 +349,7 @@ medusaIntegrationTestRunner({
         const payment = order.payment_collections![0]!.payments![0]!
         const operator = { headers: await signInOperator(getContainer(), api) }
         const admin = { ...operator, validateStatus: () => true }
-        // The store records the cash itself at the delivery. Admin's button waits for it (ADR 0171).
+        // The store records the cash itself at the delivery. Admin's button waits for it (ADR 0192).
         await capturePaymentWorkflow(getContainer()).run({ input: { payment_id: payment.id } })
 
         const upiId = await api.post(

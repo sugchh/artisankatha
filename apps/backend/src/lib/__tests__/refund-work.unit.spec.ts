@@ -18,7 +18,7 @@ import {
   type RefundRow,
 } from "../refund-work"
 
-// Where an order's refunds stand apart (ADR 0170): Medusa's rows, the order's transactions and what
+// Where an order's refunds stand apart (ADR 0191): Medusa's rows, the order's transactions and what
 // Razorpay holds, and when the job looks at them. Amounts of rows are rupees, Razorpay's are paise.
 
 const HOUR = 3_600_000
@@ -525,7 +525,7 @@ describe("offerOf", () => {
     expect(offerOf(sums(-2698.2, 500), [asked(1349.1)])).toMatchObject({ left: 84_910 })
   })
 
-  // ADR 0173: ₹874.125 goes back as ₹874.13, and Medusa writes the rest as money nothing was owed for.
+  // ADR 0194: ₹874.125 goes back as ₹874.13, and Medusa writes the rest as money nothing was owed for.
   it("is nothing for what the rounding of a refund to whole paise leaves", () => {
     expect(offer(-874.12, 0.005)).toBeNull()
     expect(offer(-874.12, 0.005, 0.0033, 0.005)).toBeNull()
@@ -534,7 +534,7 @@ describe("offerOf", () => {
     })
   })
 
-  // ADR 0170: ₹200 went back before a piece came back, and the piece's own refund, of ₹800, took them in.
+  // ADR 0191: ₹200 went back before a piece came back, and the piece's own refund, of ₹800, took them in.
   it("leaves out what a later refund turned out to be for", () => {
     expect(offer(-1000, 200, -200)).toBeNull()
     expect(offer(-1000, 200, -200, 300)).toMatchObject({ before: 30_000, left: 70_000 })

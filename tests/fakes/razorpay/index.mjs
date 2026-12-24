@@ -39,7 +39,7 @@
 //        with no answer) or `away` (503, and no refund is made).
 //
 //        A refund is answered as the real Razorpay answered in test mode on
-//        23 December 2026 (ADR 0170): a receipt is taken once, whatever the
+//        23 December 2026 (ADR 0191): a receipt is taken once, whatever the
 //        amount, no more is given back than was captured, the words of each
 //        refusal are its own, and a list has the newest refund first, 100 of
 //        them at most, though Razorpay's documents say 10 by default. While

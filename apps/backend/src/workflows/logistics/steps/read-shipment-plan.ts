@@ -138,7 +138,7 @@ const refuse = (words: string): never => {
 // and which of its shipment rows the press works on (`currentShipment`).
 //
 // Everything that can refuse the parcel is asked here, from top to bottom and the cheapest first, while
-// nothing is written, issued or booked yet (ADR 0171):
+// nothing is written, issued or booked yet (ADR 0192):
 //
 //  1. outside production, a press that would book the real Shiprocket;
 //  2. an order that is cancelled, or whose cancellation a dead backend left for the job to finish;
@@ -149,7 +149,7 @@ const refuse = (words: string): never => {
 //  5. one that Medusa has a change open on, which it writes no fulfilment beside;
 //  6. one with a refund that isn't written on it yet, or of which the courier's cash and the store's
 //     money don't add up to what it comes to;
-//  7. one with a piece that isn't reserved, which the shop may have sold to somebody else (ADR 0172);
+//  7. one with a piece that isn't reserved, which the shop may have sold to somebody else (ADR 0193);
 //  8. one whose invoice can't be replaced, or couldn't be written;
 //  9. one whose money Razorpay itself has given back since, or can't be asked about;
 // 10. a courier of a first press that Shiprocket can't be asked about.

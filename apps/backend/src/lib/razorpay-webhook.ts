@@ -40,7 +40,7 @@ export function refuseUnsignedDelivery(
 const OWN_ANSWER_DELAY_MS = 2_000
 
 /**
- * Has the store itself look at a Razorpay order that Razorpay says was paid (ADR 0169), beside what
+ * Has the store itself look at a Razorpay order that Razorpay says was paid (ADR 0190), beside what
  * Medusa does with the delivery: Medusa makes the order and says nothing when it can't, and a payment
  * that comes to an attempt that has ended reaches nobody. Runs once the delivery's signature was
  * checked. The event carries the Razorpay order's id alone, nothing about the payer.

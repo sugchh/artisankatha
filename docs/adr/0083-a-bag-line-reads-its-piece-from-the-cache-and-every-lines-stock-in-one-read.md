@@ -26,4 +26,4 @@ The old bag page draws each line from the piece in its cached catalogue and from
 
 - A bag page with pieces reads Medusa three times at the request: the cart, then its delivery and the stock side by side. A cold cache adds one read for each piece, once an hour.
 - A bag of more than about 170 lines would make the stock read's address longer than a proxy's default 8 KB, and the read would fail, reported: no stock line, and the stall decides at the press. The lesson's Issue asks to read the ids in chunks.
-- A piece unpublished in Admin keeps its line's words for up to an hour, or until `POST /api/revalidate` drops the cache. Its stock is left out of the answer, so the line shows no count, and the stall refuses it at checkout: the start of the payment does, before anything is held (ADR 0173).
+- A piece unpublished in Admin keeps its line's words for up to an hour, or until `POST /api/revalidate` drops the cache. Its stock is left out of the answer, so the line shows no count, and the stall refuses it at checkout: the start of the payment does, before anything is held (ADR 0194).

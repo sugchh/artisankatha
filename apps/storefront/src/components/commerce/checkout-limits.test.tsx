@@ -9,7 +9,7 @@ import { EMPTY_ADDRESS_VALUES } from "@/lib/addresses"
 import { CheckoutForm, type CheckoutFormProps } from "./checkout-form"
 import { PaymentSection } from "./checkout-sections"
 
-// The checkout while paying online is closed to the shopper (ADR 0174): its card stays, turned off, and
+// The checkout while paying online is closed to the shopper (ADR 0195): its card stays, turned off, and
 // says why, as cash on delivery's does. With cash closed too there is nothing to press, and the words
 // that say when paying online opens again stand in place of the ways to pay.
 

@@ -96,7 +96,7 @@ export async function refuseOthersAttempts(
 
 /**
  * Keeps a payment collection, and the payment sessions under it, to the customer of its cart (ADR
- * 0174), as refuseOthersCarts keeps the cart. Medusa asks nobody whose it is, and a new session takes
+ * 0195), as refuseOthersCarts keeps the cart. Medusa asks nobody whose it is, and a new session takes
  * the place of the one its shopper is paying with. A collection of a cart with no customer stays open to
  * its id, as that cart does. One with no cart, such as the rest of an order that was edited, answers
  * nobody here: the operator takes that.
@@ -151,7 +151,7 @@ export function refuseCartMetadata(
 
 /**
  * Refuses a number of pieces that isn't a whole one, or is less than 1, wherever a request names one
- * (ADR 0174). Medusa takes a part of a piece and rounds it, so less than half of one is a line of none,
+ * (ADR 0195). Medusa takes a part of a piece and rounds it, so less than half of one is a line of none,
  * whose total the checkout can't count. The storefront sends whole numbers alone, and takes a line out
  * by its own route.
  */
@@ -169,7 +169,7 @@ export function refusePartPieces(
 
 /**
  * Refuses a new address for a bag, or its move to the account that signs in, while it has a piece that
- * the shop doesn't sell any more (ADR 0173), as the start of its payment does. Medusa prices every line
+ * the shop doesn't sell any more (ADR 0194), as the start of its payment does. Medusa prices every line
  * again at both. For such a piece it has only an error of its own, which no shopper can read, and Pay
  * writes the address before it asks for the start. The shopper who is paying for this very bag writes
  * it as before, since the hold keeps its pieces, unless one was deleted: no order can be made of that.

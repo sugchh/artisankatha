@@ -47,7 +47,7 @@ describe("attemptOutcome", () => {
 })
 
 describe("an attempt whose order exists while its money is still being taken", () => {
-  // The store's own (ADR 0169): Razorpay only authorized the payment, and the order stands.
+  // The store's own (ADR 0190): Razorpay only authorized the payment, and the order stands.
   it("is placed, though the attempt is still settling", () => {
     const settling = attempt({ status: "settling", order: { id: "order_1" } })
     expect(attemptOutcome(settling)).toEqual({

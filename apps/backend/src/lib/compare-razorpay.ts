@@ -22,7 +22,7 @@ import { recordedRefunds, type RecordedRefund } from "../modules/razorpay/paymen
 import type { PaymentCollections } from "./order-view"
 import { standingOf, type RefundPayment, type RefundRow } from "./refund-work"
 
-// What Razorpay did since a moment, held against what the store knows of it (ADR 0169). A store whose
+// What Razorpay did since a moment, held against what the store knows of it (ADR 0190). A store whose
 // database was brought back from a dump, or rewound, has the rows of that moment, while Razorpay has
 // the money of now: payments that no attempt names, and refunds that no order shows. Nothing in the
 // database can say what it lacks, so Razorpay is asked for all it did since, and the operator reads
@@ -130,7 +130,7 @@ export function differencesOf(
 
 /**
  * The refunds of a payment that the store doesn't have, each by itself. Which one it has is said once,
- * by the rule that writes the others down (`standingOf`, ADR 0170): amounts added up can't tell, since
+ * by the rule that writes the others down (`standingOf`, ADR 0191): amounts added up can't tell, since
  * one that Razorpay failed is on the order and gave nothing back.
  */
 function lackingRefunds(
@@ -199,7 +199,7 @@ const clock = (seconds: number) => {
 
 /** Between two pages, so that a long list doesn't meet Razorpay's limit by itself. */
 const PAGE_WAIT_MS = 300
-/** After Razorpay was too busy, or didn't answer. Its limit has lasted for seconds (ADR 0170). */
+/** After Razorpay was too busy, or didn't answer. Its limit has lasted for seconds (ADR 0191). */
 const BUSY_WAITS_MS = [5_000, 20_000, 60_000]
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -342,7 +342,7 @@ function orderRowsOf(order: OrderRow): NonNullable<StoreRows["order"]> {
       }>
       if (!payment || typeof payment_id !== "string") return []
       // One that is still `pending` is the store's own to find out about, and one that was refused went
-      // nowhere as far as the store knows (ADR 0170).
+      // nowhere as far as the store knows (ADR 0191).
       const rows = (payment.refunds ?? []).flatMap((row) =>
         row && row.status !== RefundStatus.FAILED ? [row] : []
       )

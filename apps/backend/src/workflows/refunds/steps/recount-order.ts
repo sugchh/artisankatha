@@ -24,7 +24,7 @@ type OrderSums = Readonly<{
   softDeleteOrderSummaries: (ids: string[]) => Promise<unknown>
 }>
 
-// Has the order's newest summary say what its transactions come to (ADR 0170). Medusa adds each
+// Has the order's newest summary say what its transactions come to (ADR 0191). Medusa adds each
 // transaction to the summary of the version that the order has at that moment, and takes it off the
 // same one. So a refund that was undone after its credit had made a new version, and is then written
 // again, counts twice in the newest: Admin showed its amount as outstanding.

@@ -27,7 +27,7 @@ import { courierScan, readCourierOrder, standInShiprocket } from "../helpers/shi
 jest.setTimeout(300_000)
 
 // What Create shipment finds out before it books a courier, and what it leaves when something undoes a
-// booking (ADR 0171), on the booted backend.
+// booking (ADR 0192), on the booted backend.
 
 /** The fake Shiprocket fails the first AWB request of every shipment to this PIN code. */
 const PUNE = "411001"

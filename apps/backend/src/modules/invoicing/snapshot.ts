@@ -28,7 +28,7 @@ import { layOver } from "./credit-note"
 // it. Every amount is what the order charged: the rates are the order's own tax lines, never
 // worked out again, and the residual of rounding each line goes on the largest line, so the lines
 // add up to the paise the order's total charged, which are the payment attempt's (ADR 0137), less
-// what was given back before the invoice (ADR 0171). The PDF reads only this.
+// what was given back before the invoice (ADR 0192). The PDF reads only this.
 
 /** A tax line as the order keeps it: Medusa's code, with its percentage in basis points. */
 export type SourceTaxLine = Readonly<{ code: string; rate_bp: RateBp }>
@@ -246,7 +246,7 @@ export function invoiceSnapshot(source: InvoiceSource): InvoiceSnapshot {
 
 /**
  * The lines' totals, the pieces' and then the delivery's, less what refunds took off the order before
- * its invoice (ADR 0171). It comes off the pieces first, in proportion, and then off the delivery, as
+ * its invoice (ADR 0192). It comes off the pieces first, in proportion, and then off the delivery, as
  * the credit note of a refund after the invoice would take it, so the register says the same of both.
  */
 function lessCredited(

@@ -19,7 +19,7 @@ import { sameMoney } from "../../../lib/parcel-money"
 import type { ShipmentPlan } from "./read-shipment-plan"
 
 // The payment that the courier's cash is recorded on, for a cash order that was edited in Admin
-// before its parcel (ADR 0171). Medusa cancels the payment that the order was placed with, and asks for
+// before its parcel (ADR 0192). Medusa cancels the payment that the order was placed with, and asks for
 // the whole of the new total in a payment collection with no payment in it. The delivery would then
 // find a cancelled payment, which nothing can capture, and the cash would read unpaid until the operator
 // marked it. So the parcel's own payment is opened here, at what the order has outstanding, and the

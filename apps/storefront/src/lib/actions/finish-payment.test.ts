@@ -97,7 +97,7 @@ describe("finishPayment", () => {
     expect(redirect).not.toHaveBeenCalled()
   })
 
-  // The store's own (ADR 0169): "Your bag changed" would send a shopper to look for a change that
+  // The store's own (ADR 0190): "Your bag changed" would send a shopper to look for a change that
   // nobody made. The payment-confirming page says that the payment goes back, and the email says why.
   it("leaves a payment that goes back for another reason than the bag to the payment-confirming page", async () => {
     for (const refund_reason of ["unavailable", "order_not_made"]) {

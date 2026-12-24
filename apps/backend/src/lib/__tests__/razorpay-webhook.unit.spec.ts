@@ -2,7 +2,7 @@ import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 
 import { hearPaidOrders } from "../razorpay-webhook"
 
-// The store's own answer to a delivery that Razorpay signed (ADR 0169): which ones it hears, what it
+// The store's own answer to a delivery that Razorpay signed (ADR 0190): which ones it hears, what it
 // keeps of them, and which it doesn't pass on to Medusa. What comes of one, on the booted backend, is
 // integration-tests/http/paid-attempts.spec.ts's.
 

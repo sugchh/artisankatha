@@ -1,6 +1,6 @@
 import { MedusaError } from "@medusajs/framework/utils"
 
-// The two refusals of Create shipment that the store can do something about itself (ADR 0171). The plan
+// The two refusals of Create shipment that the store can do something about itself (ADR 0192). The plan
 // finds them while it holds the lock that the work for them needs, so it refuses the press with a code,
 // and the press does the work once the lock is free (create-shipment.ts).
 

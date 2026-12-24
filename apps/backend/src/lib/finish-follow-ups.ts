@@ -47,7 +47,7 @@ import { readUnreserved } from "./unreserved"
 // the run: the attempt's `follow_up_failed_at` keeps the time, and the job leaves the order for an
 // hour. What another run has in hand is no failure, and the next run looks again. A half-made order is
 // reported once an hour, and nothing is done to it. The courier's scans that the store couldn't take
-// go beside them (lib/courier-scans.ts, ADR 0171). One run at a time, under a lock that a second run,
+// go beside them (lib/courier-scans.ts, ADR 0192). One run at a time, under a lock that a second run,
 // finding it held, leaves rather than waits for.
 
 /** The lock one run of the job holds. */

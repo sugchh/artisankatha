@@ -4,7 +4,7 @@ import { creditRefundStep, type CreditRefundInput } from "./steps/credit-refund"
 import { recountOrderStep } from "./steps/recount-order"
 
 // Takes a refund off an order's total whose transaction is written, where the run that wrote it
-// stopped before this (ADR 0170).
+// stopped before this (ADR 0191).
 export const creditRefundWorkflow = createWorkflow(
   "credit-refund",
   function (input: CreditRefundInput) {

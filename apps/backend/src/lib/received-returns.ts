@@ -8,7 +8,7 @@ import {
   ReturnStatus,
 } from "@medusajs/framework/utils"
 
-// Medusa's Receive items, begun on a return that is in already (ADR 0171). Medusa takes the receive and
+// Medusa's Receive items, begun on a return that is in already (ADR 0192). Medusa takes the receive and
 // refuses its pieces, so a change of the order stays open that Admin has no button for, and Refund and
 // Cancel order refuse the order for good.
 

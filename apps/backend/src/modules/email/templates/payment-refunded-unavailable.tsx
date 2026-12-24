@@ -9,7 +9,7 @@ import type { EmailTemplate } from "."
 // accepted the refund. Its words follow why. The bag, its address or the way to pay changed while
 // the shopper paid, so the bag waits for them and the email links to it. The pieces had gone by the
 // time the payment came. Or the store couldn't make the order, though the bag was as it was and the
-// pieces were there (ADR 0169), so the email links to the bag again. It names the amount, where it goes back and how long a refund can
+// pieces were there (ADR 0190), so the email links to the bag again. It names the amount, where it goes back and how long a refund can
 // take, and apologises once. It never says the money is refunded: the job says so only once a
 // later read finds the refund processed.
 

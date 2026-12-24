@@ -23,7 +23,7 @@ import { reportFailure } from "./report"
 // A courier that Create shipment booked for a parcel that Medusa holds no fulfilment of, since the
 // press stopped halfway. Nothing in Admin cancels such a booking: Medusa's own Cancel is the
 // fulfilment's. So whatever takes the ground from under it cancels it at Shiprocket itself: an edit
-// that outgrew it (ADR 0171), and Cancel order.
+// that outgrew it (ADR 0192), and Cancel order.
 
 /** The order's parcel as `currentShipment` finds it, and whether its order's lines say less than it has. */
 async function currentOf(container: MedusaContainer, orderId: string) {

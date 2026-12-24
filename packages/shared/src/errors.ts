@@ -13,7 +13,7 @@ const ONLINE_OPENS_IN_A_DAY = "You can pay online again once the first of those 
 export const ERROR_CODES = {
   // Medusa's own check refuses a cart that would hold more of a piece than the stall has, and the start
   // of a payment a bag that asks for more than is left. These words stand where a number can be typed.
-  // Where none is left, or the shop took the piece off, the start says so, in words of their own (ADR 0173).
+  // Where none is left, or the shop took the piece off, the start says so, in words of their own (ADR 0194).
   insufficient_inventory: {
     status: 400,
     message: "We don't have that many of this piece. Try a smaller number.",
@@ -61,7 +61,7 @@ export const ERROR_CODES = {
   },
   // Why cash on delivery is refused (ADR 0100): the reasons of the shared rule, codBagOffer, each a
   // code of its own, so its sentence reaches the page. Their words send the shopper to pay online. While
-  // that is closed to them too, the checkout says when it opens again in their place (ADR 0174).
+  // that is closed to them too, the checkout says when it opens again in their place (ADR 0195).
   cod_disabled: {
     status: 422,
     message: "Cash on delivery isn't offered at the moment. Please pay online.",
@@ -88,7 +88,7 @@ export const ERROR_CODES = {
       "We can't check cash on delivery for this PIN code just now. Pay online, or try again in a few minutes.",
   },
   // The account, or the mobile number the parcel goes to, has as many cash orders on their way as it can
-  // have at one time (ADR 0174). The words don't say which of the two.
+  // have at one time (ADR 0195). The words don't say which of the two.
   cash_orders_open: {
     status: 422,
     message: `${CASH_ORDERS_RULE} Please pay online for this one, or choose cash again once one has arrived.`,
@@ -125,7 +125,7 @@ export const ERROR_CODES = {
     message: "Your total has changed. Check it, then place your order again.",
   },
   // The bag comes to less than ₹1, as when one promotion gives the pieces and another the delivery
-  // (ADR 0173). Razorpay takes no such order, and a courier collects none. The checkout says it in
+  // (ADR 0194). Razorpay takes no such order, and a courier collects none. The checkout says it in
   // place of the ways to pay, so a shopper meets it at the press only when the total moved meanwhile.
   nothing_to_pay: {
     status: 422,
@@ -138,13 +138,13 @@ export const ERROR_CODES = {
     status: 400,
     message: `Someone is paying for the last one right now. If their payment doesn't go through, it's back within ${PAYMENT_HOLD_MINUTES} minutes.`,
   },
-  // More pieces than an order paid online can have (ADR 0174). The bag and the checkout say it first, so
+  // More pieces than an order paid online can have (ADR 0195). The bag and the checkout say it first, so
   // a shopper meets it at the press only when the bag grew meanwhile.
   too_many_pieces: {
     status: 422,
     message: `${ONLINE_PIECES_RULE} Take some out of your bag, and order them once this one is placed.`,
   },
-  // Paying online is closed to the account until a day after the first of these (ADR 0174). The checkout
+  // Paying online is closed to the account until a day after the first of these (ADR 0195). The checkout
   // says from when it opens again (onlineClosedSentence).
   unpaid_limit: { status: 429, message: `${ONLINE_CLOSED.unpaid_limit} ${ONLINE_OPENS_IN_A_DAY}` },
   payments_back_limit: {
@@ -196,8 +196,8 @@ export function isErrorCode(value: unknown): value is ErrorCode {
 
 // The codes whose words turn on a detail: the shopper does something else for each answer, and the SDK's
 // error keeps only the words. Register's plain answer for an email whose account signs in with Google. A
-// bag at the checkout with a piece that is gone for good, in the owner's words (ADR 0173). A press of Pay
-// after three unpaid holds in an hour, whose storefront adds from when it can go through (ADR 0174).
+// bag at the checkout with a piece that is gone for good, in the owner's words (ADR 0194). A press of Pay
+// after three unpaid holds in an hour, whose storefront adds from when it can go through (ADR 0195).
 const WORDS_BY_DETAIL: readonly Readonly<{
   code: ErrorCode
   detail: "sign_in" | "reason"

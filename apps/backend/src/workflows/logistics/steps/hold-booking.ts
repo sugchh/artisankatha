@@ -11,7 +11,7 @@ import type { ShipmentPlan } from "./read-shipment-plan"
 
 export type HoldBookingInput = { plan: ShipmentPlan; shipment: ShipmentRow }
 
-// Between the courier's booking and Medusa's fulfilment (ADR 0171). The operator can open a change of
+// Between the courier's booking and Medusa's fulfilment (ADR 0192). The operator can open a change of
 // the order while the courier is being booked, and Medusa refuses the fulfilment then. Asked first, the
 // press stops with the courier kept, and the next one goes on with it.
 //

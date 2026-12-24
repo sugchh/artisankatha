@@ -6,7 +6,7 @@ import {
   type OnlineClosed,
 } from "@artisankatha/shared"
 
-// The limits on one account (ADR 0174) as the bag and the checkout say them before a press of Pay. The
+// The limits on one account (ADR 0195) as the bag and the checkout say them before a press of Pay. The
 // backend refuses the press by the same numbers, which are the business record's.
 
 /**

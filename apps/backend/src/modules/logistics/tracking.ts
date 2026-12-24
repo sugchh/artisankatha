@@ -9,7 +9,7 @@ import type { ParcelShipmentRow } from "./shipping"
 // delivers it once. RTO delivered, confirmed the same way, and Cancelled for a shipment with no
 // standing fulfilment set the shipment's stage: a standing fulfilment records its own cancellation,
 // which the operator makes in Admin. A parcel that comes back to origin after a scan said delivered is
-// told to the operator (ADR 0171). Every other label is only kept as the last status, never
+// told to the operator (ADR 0192). Every other label is only kept as the last status, never
 // guessed from a word it contains. A label that repeats the last status is ignored, unless the fulfilment
 // has nothing of what it says, and the last status never moves back in time, though an older event still moves the fulfilment, so an event
 // that arrives late is not lost.
@@ -107,7 +107,7 @@ export type AppliedTrackingPlan = Extract<TrackingPlan, Readonly<{ kind: "apply"
 
 /**
  * Whether the fulfilment has nothing of what the last status said: the answer to the write of that status
- * was lost, so Medusa undid what the scan had moved, and the status stayed (ADR 0171).
+ * was lost, so Medusa undid what the scan had moved, and the status stayed (ADR 0192).
  */
 const isUndone = (family: CourierStatusFamily | null, fulfilment: TrackedFulfilment | null) =>
   !!fulfilment &&

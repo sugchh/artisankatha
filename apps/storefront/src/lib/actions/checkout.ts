@@ -218,7 +218,7 @@ const PIECE_GONE = customerMessage("insufficient_inventory", { reason: "gone" })
  * What the shopper reads for a refusal of the backend's: its shared words. Another failure is thrown on.
  * The checkout has no number to make smaller, so a bag that asks for more of a piece than is left is sent
  * back to the bag, whose page says how many there are. So is one with a piece that is gone, in words that
- * say so (ADR 0173).
+ * say so (ADR 0194).
  */
 function backendRefusal(error: unknown): PressRefusal {
   const code = refusalCode(error)
@@ -230,7 +230,7 @@ function backendRefusal(error: unknown): PressRefusal {
 
 /**
  * A press's answer when the bag comes to another total than the page showed. The start itself brings
- * the bag to today's prices (ADR 0173), so what it comes to is read after the start refused. A read that
+ * the bag to today's prices (ADR 0194), so what it comes to is read after the start refused. A read that
  * fails is reported, and the words then name no total: the page draws the bag again either way.
  */
 async function movedTotal(
@@ -251,7 +251,7 @@ async function movedTotal(
 const HOLDS_AN_HOUR = customerMessage("rate_limited", { reason: "holds_an_hour" })
 
 /**
- * What a press of Pay says while paying online is closed to the account (ADR 0174): why, and from when it
+ * What a press of Pay says while paying online is closed to the account (ADR 0195): why, and from when it
  * opens again, which the refusal doesn't say, so the store is asked. The hour's pause is short, and cash
  * on delivery goes on beside it, so it is named where this bag can have it now. When nobody answers, the
  * refusal's own words stand.
@@ -310,7 +310,7 @@ async function start(
     return { attempt: await startAttempt(cartId, body, as, turnstileToken) }
   } catch (error) {
     const code = refusalCode(error)
-    // The account is at a limit of its day, or has left three holds of the last hour unpaid (ADR 0174).
+    // The account is at a limit of its day, or has left three holds of the last hour unpaid (ADR 0195).
     const isPause = error instanceof FetchError && error.message === HOLDS_AN_HOUR
     if (code === "unpaid_limit" || code === "payments_back_limit" || (code && isPause)) {
       const refused = isPause ? HOLDS_AN_HOUR : customerMessage(code)
@@ -354,7 +354,7 @@ async function placeCashOrder(
 }
 
 /**
- * A cash order's refusal, for a shopper who can't pay online just now either (ADR 0174). Its shared words
+ * A cash order's refusal, for a shopper who can't pay online just now either (ADR 0195). Its shared words
  * send them there, so the words that say when paying online opens again go in their place. The wrong
  * mobile number is theirs to put right, and its words send them nowhere.
  */
@@ -487,7 +487,7 @@ async function pressed(formData: FormData): Promise<PaymentState> {
       ])
     }
   } catch (error) {
-    // Medusa prices the bag again at both, so a piece the shop took off is refused here (ADR 0173).
+    // Medusa prices the bag again at both, so a piece the shop took off is refused here (ADR 0194).
     return refuse(backendRefusal(error))
   }
   if (!isTheirs) redirect(signInPath("/checkout"))
@@ -543,7 +543,7 @@ type Unsettled = "changed" | "unconfirmed"
  * attempt can't take it, since the bag changed while the shopper paid, and the payment is refunded
  * (ADR 0138). The page decides by the same shared rule. A payment refunded for any other reason, as
  * when a piece went to another shopper or the store couldn't make the order, goes to that page too,
- * which says so without a word of the bag (ADR 0169).
+ * which says so without a word of the bag (ADR 0190).
  */
 async function confirm(attemptId: string, body: PaymentAttemptConfirmBody): Promise<Unsettled> {
   const token = await readSessionToken()

@@ -27,7 +27,7 @@ export const openBagWorkflow = createWorkflow("open-bag", function (input: OpenB
 })
 
 /**
- * What /bag and /checkout ask as they open (ADR 0173): a bag that nobody pays for comes to today's prices
+ * What /bag and /checkout ask as they open (ADR 0194): a bag that nobody pays for comes to today's prices
  * and promotions, before the shopper reads it. Pay looks again by itself, whatever this did.
  *
  * It writes nothing, and takes no lock, while nothing moved. A bag that is being paid for stays as it is,

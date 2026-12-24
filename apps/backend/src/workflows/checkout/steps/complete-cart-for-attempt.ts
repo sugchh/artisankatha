@@ -28,7 +28,7 @@ import { bringBagToDate } from "../bring-bag-to-date"
 
 /**
  * The refusals that mean the pieces can't be had for this payment, which then waits for its refund.
- * `attempt_expired` isn't one (ADR 0169): the payment came in time and the deadline passed since, so
+ * `attempt_expired` isn't one (ADR 0190): the payment came in time and the deadline passed since, so
  * the next settle takes the pieces again as for a late one, and refunds it only if they are gone.
  */
 const UNHONOURED_CODES: readonly ErrorCode[] = [
@@ -45,7 +45,7 @@ const UNHONOURED_CODES: readonly ErrorCode[] = [
 // and anything else is a failure settle records. Medusa's own steps have already undone what the
 // failed completion did, and the settling mark stays: once money has moved, nothing is rolled back.
 //
-// A payment that Razorpay only authorized is captured first (ADR 0169): the store's checks have
+// A payment that Razorpay only authorized is captured first (ADR 0190): the store's checks have
 // passed, and no order is made while its money isn't the store's. One that can't be captured is
 // recorded and tried again. A completion that fails after Medusa took the payment has Medusa ask
 // Razorpay to refund it, so the answer says whether that refund stands. The attempt's hold is kept
@@ -57,7 +57,7 @@ const UNHONOURED_CODES: readonly ErrorCode[] = [
 // died: the completion neither goes on nor undoes anything, and the next settle finishes the order.
 //
 // A promotion that went while the shopper's hold ran is kept for them when they paid in time, by the
-// deadline that the attempt was made with, which a try after a crash reads the same (ADR 0173).
+// deadline that the attempt was made with, which a try after a crash reads the same (ADR 0194).
 // Otherwise its order isn't made: a payment goes back, and a cash press, which nothing was held for,
 // is refused with the new total, the bag brought to today's prices as by the start.
 export const completeCartForAttemptStep = createStep(

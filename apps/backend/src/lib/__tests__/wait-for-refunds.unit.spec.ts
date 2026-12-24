@@ -6,7 +6,7 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 
 import { waitingForRefunds } from "../wait-for-refunds"
 
-// How long an edit holds the lock of its order's refunds (ADR 0170). A lock is renewed for as long as
+// How long an edit holds the lock of its order's refunds (ADR 0191). A lock is renewed for as long as
 // its work goes on, so one that waited for an answer nobody would give was held until the next restart.
 
 afterEach(() => void jest.useRealTimers())

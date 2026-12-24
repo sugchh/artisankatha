@@ -198,7 +198,7 @@ describe("isSignedIn", () => {
   })
 })
 
-// The store's own (ADR 0173).
+// The store's own (ADR 0194).
 describe("readAccountOrders", () => {
   it("hands on the orders of the page that can't be shown, and names none while there are none", async () => {
     const shopper = { token: signedIn, customerId: "cus_1" }

@@ -39,7 +39,7 @@ import { PASSING_TOKEN } from "../helpers/turnstile"
 
 jest.setTimeout(300_000)
 
-// The three limits on what one account can hold, order in cash and have sent back (ADR 0174), on the
+// The three limits on what one account can hold, order in cash and have sent back (ADR 0195), on the
 // booted backend with its real routes: each is refused at the press that passes it, before anything is
 // held or asked of Razorpay, with the other way to pay still open; the checkout can read that paying
 // online is closed, and until when; and the operator hears of an account at its limit once a day.
@@ -659,7 +659,7 @@ medusaIntegrationTestRunner({
           expect((await confirmed(attempt_id, theirs)).refund_reason).toBe("bag_changed")
         })
 
-        // As above, with the bag's page in place of the press: it writes the same (ADR 0173).
+        // As above, with the bag's page in place of the press: it writes the same (ADR 0194).
         it("never count one whose bag its page brought to date once the hold was over: a price, a promotion that began or ended, or a price beside a piece that is off the shop", async () => {
           const headers = await newAccount()
           const forAll = async () => {

@@ -106,7 +106,7 @@ describe("taxExclusiveDiscount", () => {
   })
 })
 
-// The store's own (ADR 0173).
+// The store's own (ADR 0194).
 describe("fixedDeliveryDiscount", () => {
   const off = (type: string, target_type: string): SavedPromotion => ({
     code: "MONSOON",
@@ -127,7 +127,7 @@ describe("fixedDeliveryDiscount", () => {
   })
 })
 
-// The store's own (ADR 0173): one from before the refusal can be ended, and never comes back.
+// The store's own (ADR 0194): one from before the refusal can be ended, and never comes back.
 describe("moreFixedDeliveryDiscount", () => {
   const forty = { target_type: "shipping_methods", type: "fixed", value: 40 }
   const old = (over: Partial<SavedPromotion> = {}): SavedPromotion => ({

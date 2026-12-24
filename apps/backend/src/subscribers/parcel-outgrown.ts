@@ -3,7 +3,7 @@ import { OrderEditWorkflowEvents, OrderWorkflowEvents } from "@medusajs/framewor
 
 import { tellOfOutgrownParcel } from "../lib/parcel-outgrown"
 
-// An order that was edited, or whose address was corrected, once its parcel was booked (ADR 0171): the
+// An order that was edited, or whose address was corrected, once its parcel was booked (ADR 0192): the
 // operator is told what the courier has. One that fails throws, so Medusa's event bus tries it again
 // (src/lib/tries.ts).
 export default async function parcelOutgrown({

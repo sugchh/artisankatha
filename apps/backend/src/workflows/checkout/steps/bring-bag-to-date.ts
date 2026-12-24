@@ -12,7 +12,7 @@ import { findLiveAttempt } from "./read-start-context"
 
 export type BringBagToDateInput = Readonly<{ cart_id: string; provider: PaymentProvider }>
 
-// The start's own look at the bag (ADR 0173), before the total is held to the one that the page showed:
+// The start's own look at the bag (ADR 0194), before the total is held to the one that the page showed:
 // its promotions, and the price of each of its pieces today. The storefront writes the address and the
 // delivery before each press, which has Medusa look as well, but at the prices only when the place
 // changed, and a request to the route alone comes without either. The shopper who is paying for this

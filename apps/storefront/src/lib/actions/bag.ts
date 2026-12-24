@@ -132,7 +132,7 @@ export async function addToBag(
 
 /**
  * The bag an add answered, with its other pieces at today's price too, as the bag's page shows them (ADR
- * 0173): Medusa prices only the piece that went in. The piece is in the bag by then, so a read that fails
+ * 0194): Medusa prices only the piece that went in. The piece is in the bag by then, so a read that fails
  * leaves the add's own answer.
  */
 async function withTodaysPrices(added: Bag, variantId: string): Promise<Bag> {

@@ -126,7 +126,7 @@ describe("the paths a cart read asks for", () => {
   })
 })
 
-// The store's own (ADR 0173): /bag and /checkout show what the bag comes to today as they open.
+// The store's own (ADR 0194): /bag and /checkout show what the bag comes to today as they open.
 describe("readBag as its page opens", () => {
   const path = `/store/carts/${CART_ID}`
 

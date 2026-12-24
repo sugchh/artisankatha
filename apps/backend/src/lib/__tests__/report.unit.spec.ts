@@ -120,7 +120,7 @@ describe("reportFailure", () => {
     )
   })
 
-  // The store's own (ADR 0174). A limit is told once a day, so an open issue would keep the next account's
+  // The store's own (ADR 0195). A limit is told once a day, so an open issue would keep the next account's
   // from the operator. What fails again and again stays one issue, as Sentry groups it by its stack.
   it("makes an issue of its own of each account at each of its limits, and of no other label's record", async () => {
     const { logger } = recordingLogger()

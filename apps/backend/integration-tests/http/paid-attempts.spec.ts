@@ -34,7 +34,7 @@ import { PASSING_TOKEN } from "../helpers/turnstile"
 
 jest.setTimeout(300_000)
 
-// What becomes of the money of a payment attempt, however its payment and its bag met (ADR 0169):
+// What becomes of the money of a payment attempt, however its payment and its bag met (ADR 0190):
 // the booted backend, a bag and an account of its own for each case, and Razorpay's stand-in in the
 // process, whose books say what the store holds. Each case ends with an order that the money stands
 // for, or with the money given back once, or with the operator told. The job that finishes late
@@ -891,7 +891,7 @@ medusaIntegrationTestRunner({
       })
 
       // A database brought back from last night's dump lacks today's attempts, and Razorpay has their
-      // money (ADR 0169). A window that was open before the restore can still take one after it.
+      // money (ADR 0190). A window that was open before the restore can still take one after it.
       describe("a payment that no attempt names", () => {
         const told = (orderId: string) => sentry.reported(orderId, "razorpay_order_id")
 
@@ -959,7 +959,7 @@ medusaIntegrationTestRunner({
       })
 
       // The store's rows are of an earlier moment than Razorpay's money, as after a dump was brought
-      // back: what Razorpay did since is there, and the store has no word of it (ADR 0169).
+      // back: what Razorpay did since is there, and the store has no word of it (ADR 0190).
       describe("a store whose rows are of an earlier moment", () => {
         const at = Math.floor(Date.now() / 1000)
         /** An order paid online this many seconds before now, and its payment. */

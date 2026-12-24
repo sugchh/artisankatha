@@ -33,7 +33,7 @@ import { accountHolder } from "../helpers/shopper"
 
 jest.setTimeout(300_000)
 
-// An order whose making a dead backend cut short, on the booted backend (ADR 0172): settle gives it
+// An order whose making a dead backend cut short, on the booted backend (ADR 0193): settle gives it
 // the link and the reservation it lacks, the follow-up job reports what settle couldn't give it, and
 // Create shipment refuses it until then. Each order is placed whole through the store's own routes,
 // then put back to the rows that the crash left (helpers/half-made.ts). The suite runs the jobs

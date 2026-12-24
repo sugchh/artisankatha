@@ -6,7 +6,7 @@ import { recordPayment } from "../../../../../../lib/admin-payments"
 
 // POST /admin/orders/:id/payment-sessions/authorize: Medusa's own route for Admin's Check status,
 // which asks Razorpay for a payment and records what it finds, behind Medusa's own middlewares on it,
-// run while nothing else records a payment on the same order (ADR 0171).
+// run while nothing else records a payment on the same order (ADR 0192).
 export async function POST(
   req: AuthenticatedMedusaRequest<HttpTypes.AdminAuthorizeOrderPaymentSession>,
   res: MedusaResponse<HttpTypes.AdminAuthorizeOrderPaymentSessionResponse>

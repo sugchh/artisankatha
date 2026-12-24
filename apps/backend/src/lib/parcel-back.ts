@@ -27,7 +27,7 @@ import { openChangeOf } from "./open-changes"
 import { markParcel } from "./parcel-marks"
 import { findWarehouseId } from "./warehouse"
 
-// A parcel that the courier brought back to the warehouse, taken in again (ADR 0171). Admin's own Create
+// A parcel that the courier brought back to the warehouse, taken in again (ADR 0192). Admin's own Create
 // return counts the pieces that were delivered, and none of these ever was, so it stays grey. The one
 // button left, Mark as delivered, had the store record cash that nobody paid. So Order operations has a
 // press of its own while the pieces of such a parcel aren't received: it opens Medusa's own return for

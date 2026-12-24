@@ -12,7 +12,7 @@ export type OpenShipmentInput = { plan: ShipmentPlan; ewaybill_no: string | null
 // plan's reference. The number is kept only until the courier order exists, which already carries
 // it. It is of the invoice it was made from: a press that replaces the invoice leaves out the number
 // typed for the one before, and stops for a new one, while a shipment booked anew on the same invoice
-// takes it over (ADR 0171). The row keeps the address too, from before Shiprocket is told of it: a booking
+// takes it over (ADR 0192). The row keeps the address too, from before Shiprocket is told of it: a booking
 // whose answer was lost went to the address of then. Not compensated: the row is what a resume reads.
 export const openShipmentStep = createStep(
   "open-shipment",

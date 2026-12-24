@@ -81,7 +81,7 @@ import {
 import { amountOf, leftOf, refundInPaise, refundOwed } from "./refunds-owed"
 import { reportFailure } from "./report"
 
-// An order's refunds, from Admin's Refund and Cancel order and from the follow-up job (ADR 0170). The
+// An order's refunds, from Admin's Refund and Cancel order and from the follow-up job (ADR 0191). The
 // money is Razorpay's to send and Medusa's to write down, and the two are asked one after the other,
 // so anything can stop in between: Razorpay's answer, the database, the backend. Three rules hold.
 //
@@ -363,7 +363,7 @@ async function refundUnderLock(
     asked.amount === undefined ? asked : { ...asked, amount: refundInPaise(asked.amount, payment) }
   const amount = press.amount ?? Number(payment.amount)
   // One that is known already is found by what was typed too. The last part of a payment is a paisa
-  // less than the parts before it (ADR 0173), and the press may be for one of those.
+  // less than the parts before it (ADR 0194), and the press may be for one of those.
   const asks = [amount, asked.amount ?? amount].map(toPaise)
   const isAsked = (paise: number) => asks.some((one) => one === paise)
   if (isMarkedAsPaid(found, payment) && utrOf(press) === null && !isSettled(found, payment)) {

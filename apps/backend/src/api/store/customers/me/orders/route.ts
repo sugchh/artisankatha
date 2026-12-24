@@ -12,7 +12,7 @@ import { readOrderViews } from "../../../../../lib/order-view"
 // holds older ones. Medusa's own authenticate("customer") stands in front of every route under
 // /store/customers/me, so the customer is always the token's, and the middleware has checked the
 // page against the shared query. A page past the last holds no orders. One that can't be shown is
-// named beside the others (ADR 0173).
+// named beside the others (ADR 0194).
 export async function GET(
   req: AuthenticatedMedusaRequest<unknown, AccountOrdersQueryInput>,
   res: MedusaResponse<AccountOrdersDTO>

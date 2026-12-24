@@ -3,7 +3,7 @@ import { MathBN, decorateCartTotals } from "@medusajs/framework/utils"
 
 import { paiseOf } from "../money"
 
-// The store's own (ADR 0173): an amount of Medusa's in paise. Medusa works a price that includes GST
+// The store's own (ADR 0194): an amount of Medusa's in paise. Medusa works a price that includes GST
 // out through the tax, with 20 decimals, so half a paisa comes back as 1148.12499999999999999. The
 // Store API sends the shopper's page the number nearest to it, 1148.125. The backend has to round
 // what the page rounds: a paisa between them is a total that "changed" at every press of Pay.

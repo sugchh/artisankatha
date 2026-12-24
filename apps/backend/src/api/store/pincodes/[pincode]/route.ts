@@ -21,7 +21,7 @@ import { shiprocketClient } from "../../../../modules/shiprocket/client"
 // longest dispatch lead time among the pieces asked about: the variant chosen on a piece's page,
 // read from the catalogue's shown pieces, so a hidden piece's variant counts for nothing; or the
 // checkout's bag, whose cash on delivery is then the cash offer's answer over its pieces, its total and
-// the cash orders its account has on their way (ADR 0174). With neither, a piece ready to ship.
+// the cash orders its account has on their way (ADR 0195). With neither, a piece ready to ship.
 export async function GET(
   req: MedusaStoreRequest<unknown, PincodeQueryInput>,
   res: MedusaResponse<PincodeDTO>

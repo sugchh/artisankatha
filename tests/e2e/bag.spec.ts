@@ -938,7 +938,7 @@ test("a piece that sells while it is in a bag says so, stays in the list, and st
   }
 })
 
-// The store's own, for a bag that waited (ADRs 0083 and 0173): three spectacle cases, ₹550 each and three
+// The store's own, for a bag that waited (ADRs 0083 and 0194): three spectacle cases, ₹550 each and three
 // in stock, that no other journey reads. The operator changes one through Admin while the other shopper's checkout is open.
 const CASES = [
   { handle: "terracotta-floral-spectacle-case", title: "Terracotta Floral Spectacle Case" },

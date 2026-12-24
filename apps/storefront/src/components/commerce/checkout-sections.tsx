@@ -19,7 +19,7 @@ export type DeliveryWay = Readonly<{ name: string; fee: string }>
 
 /**
  * The line under each way to pay, null for one the store's region doesn't offer, and cash's fee; and why
- * paying online is closed to the shopper just now, when it is (ADR 0174).
+ * paying online is closed to the shopper just now, when it is (ADR 0195).
  */
 export type PaymentChoices = Readonly<{
   online: string | null

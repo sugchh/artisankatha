@@ -7,7 +7,7 @@ import type {
 import { MedusaError } from "@medusajs/framework/utils"
 
 // Routes of Medusa's own Admin API that the store has shut, since each goes round a rule of its orders'
-// money or parcels (ADRs 0170, 0171, 0173 and 0174). Some have a button in Admin, so what a refusal says
+// money or parcels (ADRs 0191, 0192, 0194 and 0195). Some have a button in Admin, so what a refusal says
 // is what the operator reads there. What Medusa's own workflows do from inside, such as the credit line
 // of a refund, passes none of these.
 

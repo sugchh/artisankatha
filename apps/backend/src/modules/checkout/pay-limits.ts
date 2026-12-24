@@ -9,7 +9,7 @@ import {
   type AllowanceSource,
 } from "./holds"
 
-// The limits on one account (ADR 0174), over its payment attempts of the last day and its cash orders on
+// The limits on one account (ADR 0195), over its payment attempts of the last day and its cash orders on
 // their way. The numbers are the business record's. The reads, the refusals and the operator's word are
 // lib/pay-limits.ts's.
 

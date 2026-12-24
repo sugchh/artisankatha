@@ -36,7 +36,7 @@ import { PAYMENT_METHOD_FIELDS, payingPayments } from "./order-view"
 import { reportFailure } from "./report"
 import { notToldYet } from "./report-once"
 
-// The limits on what one account can hold, order in cash and have sent back (ADR 0174): what they are
+// The limits on what one account can hold, order in cash and have sent back (ADR 0195): what they are
 // counted from, their refusals, and the operator's word. The arithmetic is modules/checkout's
 // (pay-limits.ts), and the numbers are the business record's.
 //

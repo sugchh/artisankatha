@@ -30,7 +30,7 @@ const isOrderInvoice = (row: TaxDocumentRow): row is OrderInvoice =>
 /**
  * The invoice of each of these orders that has one, in one read: the issued one, or else the latest
  * that was cancelled. An order has one issued invoice at most. One that an edit before its parcel
- * outgrew is cancelled for a new one, and keeps its number (ADR 0171). A `skipped` row is a number
+ * outgrew is cancelled for a new one, and keeps its number (ADR 0192). A `skipped` row is a number
  * with no order.
  */
 export async function readOrderInvoices(

@@ -46,7 +46,7 @@ export class ReferenceTaken extends Error {}
 // answer was lost (a timeout, or the client's retry) is refused when it is asked again: a refused step
 // first looks the order up under the row's reference, and when Shiprocket already did what the step
 // asks, stores that. When the order there is another's, the row is over, since Shiprocket will never
-// make an order under its reference (ADR 0171). Any other failure stores which step
+// make an order under its reference (ADR 0192). Any other failure stores which step
 // failed and Shiprocket's words as the last error, which the Order operations widget shows beside
 // Resume shipment, and refuses the press with the same words. Nothing is compensated: a step
 // outside the store is never rolled back.

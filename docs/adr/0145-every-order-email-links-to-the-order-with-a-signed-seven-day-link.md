@@ -4,7 +4,7 @@ status: accepted
 
 # Every order email links to the order with a signed seven-day link
 
-Slice 68 in round 3, Issue 58. Every order in this store is placed by an account (ADR 0098), and until now its emails linked to the account's order page, `/account/orders/<id>`, which asks a shopper who isn't signed in to sign in first (ADR 0139). The help page already promised more: a link that opens the order without signing in, for 7 days from the latest email. The old store built that link (its ADRs 0174 and 0176). This store does the same, with the changes below.
+Slice 68 in round 3, Issue 58. Every order in this store is placed by an account (ADR 0098), and until now its emails linked to the account's order page, `/account/orders/<id>`, which asks a shopper who isn't signed in to sign in first (ADR 0139). The help page already promised more: a link that opens the order without signing in, for 7 days from the latest email. The old store built that link (its ADRs 0195 and 0176). This store does the same, with the changes below.
 
 ## The token
 

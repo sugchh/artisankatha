@@ -37,7 +37,7 @@ import { requestPickupStep } from "./steps/request-pickup"
 // of the order's lines and of the shelf the press writes after this one, and undoes nothing
 // (lib/parcel-pieces.ts). An order that was edited since its first press, or whose address was
 // corrected, starts again, with a new invoice and courier order in place of those it has outgrown, and
-// a cash order edited before its parcel gets the payment that its cash is recorded on (ADR 0171).
+// a cash order edited before its parcel gets the payment that its cash is recorded on (ADR 0192).
 //
 // It takes no lock, and it runs in a container that leaves those writes out. One press at a time for
 // an order, and none beside Cancel order or a refund, is `pressCreateShipment`'s to hold

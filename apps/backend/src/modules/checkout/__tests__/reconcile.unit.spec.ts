@@ -164,7 +164,7 @@ describe("attemptEnding", () => {
   })
 })
 
-// The store's own cases (ADR 0169): the last look once an attempt's 72 hours are over. An attempt
+// The store's own cases (ADR 0190): the last look once an attempt's 72 hours are over. An attempt
 // that `reconcileAction` leaves alone is never left for good.
 describe("the last look", () => {
   /** An attempt whose window closed this long ago, visited last while it was open. */

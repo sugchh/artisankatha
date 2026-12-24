@@ -294,7 +294,7 @@ describe("courierOrderOf", () => {
     expect(order.billing_city).toBe("Thiruvananthapuram Corporation")
   })
 
-  // The store's own cases (ADR 0171).
+  // The store's own cases (ADR 0192).
   describe("beside an order that Shiprocket holds under the same reference", () => {
     const sent = courierOrderOf({
       ...{ ...input, invoice: { ...input.invoice, shipping } },
@@ -397,7 +397,7 @@ describe("courierOrderOf", () => {
   })
 })
 
-// The store's own case (ADR 0171): the operator can correct the address in Admin after the courier was
+// The store's own case (ADR 0192): the operator can correct the address in Admin after the courier was
 // told of it.
 describe("addressKey", () => {
   const address = {

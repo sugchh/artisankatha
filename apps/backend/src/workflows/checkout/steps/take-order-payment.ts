@@ -13,7 +13,7 @@ export type TakeOrderPaymentInput = Readonly<{ attempt_id: string; order_id: str
 const stillToTake = (payment: OnlinePayment | null): payment is OnlinePayment =>
   payment !== null && !payment.captured && !payment.cancelled
 
-// The money of an order that exists (ADR 0169). Settle captures a payment before it makes an order,
+// The money of an order that exists (ADR 0190). Settle captures a payment before it makes an order,
 // but Medusa's own completion makes one with a payment that Razorpay only authorized, and nothing
 // would take that money or hear that Razorpay took it. So the order's payment is captured here
 // through Medusa's own capture workflow, which asks Razorpay how it stands, takes it if Razorpay

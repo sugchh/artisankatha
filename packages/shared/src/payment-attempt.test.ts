@@ -62,7 +62,7 @@ describe("how long a refund takes", () => {
   })
 })
 
-// The store's own (ADR 0173).
+// The store's own (ADR 0194).
 describe("isPayable", () => {
   it("is an order of ₹1 or more, the least that Razorpay takes", () => {
     expect(isPayable(paise(100))).toBe(true)

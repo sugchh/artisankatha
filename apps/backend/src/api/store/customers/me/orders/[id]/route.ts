@@ -9,7 +9,7 @@ import { readOrderView } from "../../../../../../lib/order-view"
 // (ADR 0101). Medusa's own authenticate("customer") stands in front of every route under
 // /store/customers/me, so a request without a customer's token answers 401 before this runs.
 // Another customer's order and an id that names none answer 404 alike, so an id tells a caller
-// nothing. The page opens with where the order's confirmation is (ADR 0172), which this route adds.
+// nothing. The page opens with where the order's confirmation is (ADR 0193), which this route adds.
 export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse<OrderViewDTO>) {
   const { id } = req.params
   const view = await readOrderView(req.scope, { id, customer_id: req.auth_context.actor_id })

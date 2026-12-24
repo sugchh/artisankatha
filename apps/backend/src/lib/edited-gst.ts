@@ -11,7 +11,7 @@ import { ContainerRegistrationKeys, MedusaError, Modules } from "@medusajs/frame
 
 import { linesAsBought } from "./edited-discounts"
 
-// An edit that would move a piece to another GST rate (ADR 0173). Apparel is taxed at 5% up to a price
+// An edit that would move a piece to another GST rate (ADR 0194). Apparel is taxed at 5% up to a price
 // and at 18% above it, by what one piece costs after its discount (ADR 0117). A piece that an edit adds
 // can cost the full price, and lift what each costs past that limit. The order keeps the tax lines that
 // it was placed with, so its invoice would say 5% where 18% is due, and the store would owe the rest.

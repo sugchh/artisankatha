@@ -24,7 +24,7 @@ type Discounted =
 const hasDiscount = (rows: Discounted) => (rows ?? []).some((row) => row?.adjustments?.length)
 
 /**
- * Has Medusa work a bag's promotions out again (ADR 0173): one that has ended, was used up, is over
+ * Has Medusa work a bag's promotions out again (ADR 0194): one that has ended, was used up, is over
  * its budget, was switched off or deleted comes off the bag, and its total follows. It runs under the
  * cart's lock, which its caller holds, and isn't undone when the caller refuses the press: the bag
  * is right from then on, and the shopper's page reads what it comes to. A bag without a discount has

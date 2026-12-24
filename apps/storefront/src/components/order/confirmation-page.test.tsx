@@ -123,7 +123,7 @@ describe("ConfirmationContent", () => {
     expect(unread).toMatch(/<h1 class="[^"]*text-display[^"]*">Order AK-1042<\/h1>/)
   })
 
-  // The store's own (ADR 0172), in the owner's words: a crash can cost an order its confirmation, and
+  // The store's own (ADR 0193), in the owner's words: a crash can cost an order its confirmation, and
   // the follow-up job sends it minutes later.
   it("says that the details come soon while the confirmation is still to go, and claims no email when none comes", async () => {
     vi.mocked(readOrderView).mockResolvedValue(orderView({ confirmation: "soon" }))

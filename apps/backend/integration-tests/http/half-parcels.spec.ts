@@ -23,7 +23,7 @@ import { standInShiprocket } from "../helpers/shiprocket"
 jest.setTimeout(300_000)
 
 // A parcel that a run left half made or half cancelled, since the backend died in it or the answer to
-// one of its writes was lost (ADR 0171), on the booted backend. Each case has an order in cash of two of
+// one of its writes was lost (ADR 0192), on the booted backend. Each case has an order in cash of two of
 // a piece, of which ten are on the shelf.
 
 const HOUR = 3_600_000

@@ -7,7 +7,7 @@ import {
   type WaitingScan,
 } from "../waiting-scans"
 
-// The courier's scans that wait on their shipment (ADR 0171): Shiprocket tells of each once.
+// The courier's scans that wait on their shipment (ADR 0192): Shiprocket tells of each once.
 
 const NOW = new Date("2026-10-06T06:00:00.000Z")
 const at = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000)

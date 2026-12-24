@@ -38,7 +38,7 @@ export type StartContext =
       kind: "new"
       /** The account that holds the bag. */
       customer_id: string
-      /** The pieces in the bag, and the mobile number of its delivery address (ADR 0174). */
+      /** The pieces in the bag, and the mobile number of its delivery address (ADR 0195). */
       pieces: number
       phone: string
       payment_collection_id: string | null
@@ -71,10 +71,10 @@ export function findLiveAttempt<
 // turn: ordering paused (ADR 0126); paying online on a backend without Razorpay's keys; a bag no
 // account holds, which the route's own rule should already have refused (ADR 0100); an empty bag;
 // a bag without the address the checkout writes (ADR 0099) or without its delivery; a total that
-// moved since the page showed it; a bag that nothing is left to pay of (ADR 0173). A cart that is already an order answers with the attempt its
+// moved since the page showed it; a bag that nothing is left to pay of (ADR 0194). A cart that is already an order answers with the attempt its
 // order names, so a second press, or a press that waited for the lock behind its twin, gets the
 // order and never a refusal. A live attempt whose payment session is gone can't become an order, so
-// it is never answered: the shopper would pay for nothing (ADR 0169). A read: nothing to undo.
+// it is never answered: the shopper would pay for nothing (ADR 0190). A read: nothing to undo.
 export const readStartContextStep = createStep(
   "read-start-context",
   async ({ cart_id, provider, total_paise }: ReadStartContextInput, { container }) => {

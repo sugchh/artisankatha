@@ -16,7 +16,7 @@ export type RecordRefundInput = Readonly<{
   captures: readonly Readonly<{ id: string; amount: number }>[]
 }>
 
-// Writes a refund that went on its order (ADR 0170), as Medusa's own workflow does after the money
+// Writes a refund that went on its order (ADR 0191), as Medusa's own workflow does after the money
 // has gone: what it takes off the order's total, the transaction, and the event that its credit note
 // and its email follow. It moves no money and asks Razorpay for nothing. Each part finds what an
 // earlier run did, so a second run writes nothing twice.

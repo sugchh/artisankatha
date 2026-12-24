@@ -36,7 +36,7 @@ describe("contentHashOf", () => {
     expect(new Set(changed.map(contentHashOf)).size).toBe(changed.length)
   })
 
-  // The store's own (ADR 0174): a cash order counts for the number that it goes to.
+  // The store's own (ADR 0195): a cash order counts for the number that it goes to.
   it("changes with the mobile number of a cash order, and never with one of a payment online", () => {
     const to = (phone: string, provider: "razorpay" | "cod") =>
       contentHashOfCart({ ...bag, phone }, provider)

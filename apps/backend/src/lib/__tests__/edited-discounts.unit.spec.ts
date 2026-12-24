@@ -1,6 +1,6 @@
 import { discountsOfPieces, type BoughtLine } from "../edited-discounts"
 
-// The store's own (ADR 0173): what is left of a line's discount once an edit changes its number of
+// The store's own (ADR 0194): what is left of a line's discount once an edit changes its number of
 // pieces. Medusa keeps the rupees of all the pieces on the ones that stay, so the shopper would get
 // the full price back for a piece that they paid less for.
 

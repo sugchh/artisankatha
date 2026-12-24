@@ -25,7 +25,7 @@ import { reportFailure } from "./report"
 // attempts that aren't finished, decides for each from its row and the clock whether this run is
 // one of its tiers and what the visit does (modules/checkout/reconcile.ts), and acts through the
 // workflows: settle; a pending refund read again; a refund Razorpay has no answer for made under
-// its receipt; the last look once an attempt's time is over, at those that had ended too (ADR 0169);
+// its receipt; the last look once an attempt's time is over, at those that had ended too (ADR 0190);
 // then the end of the visit (lapsed, given up, or as it is). It also has settle make an order again that
 // its attempt names and that isn't there any more (ADR 0167). Each visit can run twice
 // and does nothing twice. A visit that fails is reported with the attempt's id and never stops
@@ -56,7 +56,7 @@ export async function reconcilePaymentAttempts(
           $or: [{ end_reason: null }, { end_reason: { $ne: "abandoned" } }],
         },
         {
-          // Those that ended, once their window has closed (ADR 0169).
+          // Those that ended, once their window has closed (ADR 0190).
           provider: "razorpay",
           status: ["converted", "expired", ...REFUND_ATTEMPT_STATUSES],
           created_at: { $gt: ended.after, $lt: ended.before },

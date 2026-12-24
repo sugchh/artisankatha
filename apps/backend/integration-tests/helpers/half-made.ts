@@ -1,7 +1,7 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { Modules } from "@medusajs/framework/utils"
 
-// What a backend leaves that dies while it makes an order (ADRs 0164 and 0172). Medusa writes the
+// What a backend leaves that dies while it makes an order (ADRs 0164 and 0193). Medusa writes the
 // order's link to its cart, its link to the payment, the cart's end and the reservation side by side,
 // each in a table of its own, and only then the payment. So a whole order that a suite placed is put
 // back to each of these by taking away what the backend hadn't written yet. The rows are those that a

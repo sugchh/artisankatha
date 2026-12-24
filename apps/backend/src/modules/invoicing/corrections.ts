@@ -28,7 +28,7 @@ import type { EarlierCreditNote } from "./document"
 // - A received return of an invoiced order nobody paid for (cash on delivery returned to origin,
 //   never captured) gets one for what came back, because no refund will follow. A paid order's
 //   return waits for its refund. Pieces that come in at a later go of the same return get a note of
-//   their own (ADR 0171).
+//   their own (ADR 0192).
 //
 // A credit note answers one refund or one return, by its id, or one cancellation, by the order's
 // id, and an id already answered is never answered again. A later go of a return is answered by the
@@ -50,7 +50,7 @@ export type TaxFacts = Readonly<{
   shipped: boolean
   /**
    * Nothing has left, something is left to ship, and the next press of Create shipment writes the order
-   * a new invoice, which says what is left of it by then (ADR 0171).
+   * a new invoice, which says what is left of it by then (ADR 0192).
    */
   to_replace?: boolean
   invoice: Readonly<{ status: "issued" | "cancelled"; issued_at: Date }> | null
@@ -152,7 +152,7 @@ export function taxCorrections(facts: TaxFacts, trigger: TaxTrigger): TaxCorrect
 
 /**
  * The refunds of an invoiced order that ask for a credit note, each with the amount it asks for (ADR
- * 0171). An invoice states what its order came to when it was issued. So it leaves out money that had
+ * 0192). An invoice states what its order came to when it was issued. So it leaves out money that had
  * gone back by then, and the difference of an order that was edited down, whose refund can come just
  * after it. A note for that money would take its tax back a second time.
  *

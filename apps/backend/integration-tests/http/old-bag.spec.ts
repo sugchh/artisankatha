@@ -33,7 +33,7 @@ import { PASSING_TOKEN } from "../helpers/turnstile"
 
 jest.setTimeout(300_000)
 
-// A bag that waited (ADRs 0083 and 0173), on the booted backend: what Pay and Place order do with one
+// A bag that waited (ADRs 0083 and 0194), on the booted backend: what Pay and Place order do with one
 // whose prices moved since it was filled, or whose piece the operator took off the shop. Medusa keeps on
 // each line the price it was put in the bag at.
 

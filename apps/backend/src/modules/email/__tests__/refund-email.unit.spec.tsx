@@ -93,7 +93,7 @@ describe("payment-refunded-unavailable", () => {
     }
   })
 
-  // The store's own cases (ADR 0169).
+  // The store's own cases (ADR 0190).
   it("says that the store couldn't make the order, that the fault is its own, and that the bag waits", async () => {
     const content = paymentRefundedUnavailable.compose(
       paymentRefundedUnavailable.data.parse({ ...data, reason: "order_not_made" })

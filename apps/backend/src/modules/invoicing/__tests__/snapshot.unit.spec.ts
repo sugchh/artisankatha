@@ -285,7 +285,7 @@ describe("invoiceSnapshot", () => {
     ).toThrow("Order order_1's delivery was taxed at 18%, the rate of none of its pieces")
   })
 
-  // The store's own case (ADR 0171): Edit order took out the piece whose rate the delivery had taken.
+  // The store's own case (ADR 0192): Edit order took out the piece whose rate the delivery had taken.
   it("states the delivery at the highest rate of what the parcel carries once the piece at its own rate was taken out, at the price that was paid", () => {
     const left = [item(), item({ item_id: "ordli_2", total: 499, tax_lines: intra(3) })]
     const order = { items: left, total: 1499 + 499 + 99 }
@@ -305,7 +305,7 @@ describe("invoiceSnapshot", () => {
     )
   })
 
-  // The store's own case (ADR 0171): Admin's Edit shipping address across the seller's state line.
+  // The store's own case (ADR 0192): Admin's Edit shipping address across the seller's state line.
   it("refuses an order whose address has crossed the line that its GST was charged by, and takes one inside it", () => {
     const why = (tax: string, where: string, now: string) =>
       `Order #1042 was charged ${tax}, as a delivery ${where} West Bengal is, and its address is in ${now} now. No invoice could state both, so it isn't shipped. “An order that Create shipment refuses” in deploy/README.md says what to do.`
@@ -339,7 +339,7 @@ describe("invoiceSnapshot", () => {
   })
 })
 
-// The store's own cases (ADR 0171): money given back before the invoice, as for goodwill, lowers the
+// The store's own cases (ADR 0192): money given back before the invoice, as for goodwill, lowers the
 // order's total and leaves its lines as they were (Medusa's credit lines). The invoice states what the
 // order comes to, so no credit note follows it.
 describe("an invoice after money was given back", () => {

@@ -20,10 +20,10 @@ import { correctEveryTaxDocument } from "./tax-corrections"
 // shows. It holds two locks of the order for as long as it runs, in the order that lib/locks.ts has:
 // its parcel's, so that one press runs at a time and none beside Cancel order, and its refunds', so
 // that no money goes back while the courier is told what to collect, and no refund has a change of the
-// order open when Medusa writes the fulfilment (ADR 0171).
+// order open when Medusa writes the fulfilment (ADR 0192).
 //
 // A press that finds money gone back that the order doesn't show books nothing, and has it written on the
-// order as the follow-up job does (ADR 0170), once the refunds' lock is free for that. One whose invoice
+// order as the follow-up job does (ADR 0191), once the refunds' lock is free for that. One whose invoice
 // can't be replaced any more has the credit notes issued that are missing, and looks again.
 
 /** How long a dead press's lock lasts. */

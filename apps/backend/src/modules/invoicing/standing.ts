@@ -5,7 +5,7 @@ import { printableInvoice, stillInvoiced, type OrderInvoice, type TaxDocumentRow
 import type { PartySnapshot } from "./snapshot"
 
 // Whether an order's invoice still says what the order comes to, as a press of Create shipment or
-// Resume shipment finds it (ADR 0171). The operator can edit the order after its invoice, or correct
+// Resume shipment finds it (ADR 0192). The operator can edit the order after its invoice, or correct
 // its address: between a first press that failed at the courier and Resume, or once its parcel was
 // cancelled. No piece has
 // left by then, so the invoice is cancelled under its number, as that of an order cancelled before its

@@ -10,7 +10,7 @@ type EditedItem = Omit<
 >
 
 // POST /admin/order-edits/:id/items/item/:item_id, in place of Medusa's own route of this address
-// (ADR 0173): the number of a line's pieces in an open edit, which left the whole line's discount on
+// (ADR 0194): the number of a line's pieces in an open edit, which left the whole line's discount on
 // the pieces that stay. Medusa's middlewares still run before it, and its own workflow makes the
 // change. It answers as Medusa's does: the order as the edit would leave it.
 export async function POST(req: AuthenticatedMedusaRequest<EditedItem>, res: MedusaResponse) {

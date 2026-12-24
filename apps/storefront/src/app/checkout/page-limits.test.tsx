@@ -9,7 +9,7 @@ import { readOnlineClosed } from "@/lib/data/online-payment"
 
 import CheckoutPage from "./page"
 
-// What the checkout page hands its form of the ways to pay (ADR 0174): why paying online is closed to
+// What the checkout page hands its form of the ways to pay (ADR 0195): why paying online is closed to
 // the shopper, and why the bag can't be ordered at all when cash can't pay for it either.
 
 vi.mock("server-only", () => ({}))

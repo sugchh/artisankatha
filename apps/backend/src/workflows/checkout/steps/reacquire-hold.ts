@@ -39,7 +39,7 @@ export const reacquireHoldStep = createStep(
         await checkout.updatePaymentAttempts({
           id: attempt_id,
           status: "active",
-          // Whether the hold had run out unpaid, for a payment that goes back after all (ADR 0174).
+          // Whether the hold had run out unpaid, for a payment that goes back after all (ADR 0195).
           end_reason: plan.lapsed ? "lapsed" : null,
           late: true,
           expires_at: holdDeadline(at),

@@ -11,7 +11,7 @@ import { isUnderWay } from "./locks"
 import { paiseOf } from "./money"
 import { PAID_FOR_ORDER_FIELDS } from "./order-view"
 
-// The rules of the store on Admin's own buttons that record a payment on an order (ADR 0171): Capture
+// The rules of the store on Admin's own buttons that record a payment on an order (ADR 0192): Capture
 // payment, Mark as paid and Check status, which are Medusa's routes.
 //
 // One run at a time records a payment on an order. Medusa looks for the order's transaction and then

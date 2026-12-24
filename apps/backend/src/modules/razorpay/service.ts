@@ -250,7 +250,7 @@ export default class RazorpayProvider extends AbstractPaymentProvider {
    * dashboard, which has no receipt: that one is taken, and nothing is sent.
    *
    * No money goes while Razorpay holds a refund of the payment that the store has no row of, whoever
-   * asks (ADR 0170): it can be the one that is asked for now, whose answer was lost. An answer that
+   * asks (ADR 0191): it can be the one that is asked for now, whose answer was lost. An answer that
    * doesn't come is told apart from a refusal by its code (`REFUND_UNANSWERED`).
    */
   async refundPayment(input: RefundPaymentInput): Promise<RefundPaymentOutput> {

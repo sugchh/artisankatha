@@ -1,9 +1,9 @@
 import { unknownRefunds } from "../razorpay-holds"
 import type { RefundRow } from "../refund-work"
 
-// What Razorpay has given back of a payment and the store's rows don't say (ADR 0171): its parcel would
+// What Razorpay has given back of a payment and the store's rows don't say (ADR 0192): its parcel would
 // leave as Prepaid with less than the order's price held for it. A refund that the store asked for is
-// known by its receipt, and one from the dashboard has none (ADR 0170).
+// known by its receipt, and one from the dashboard has none (ADR 0191).
 
 type Status = "pending" | "processed" | "failed"
 

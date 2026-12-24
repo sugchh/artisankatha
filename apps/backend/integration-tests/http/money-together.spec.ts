@@ -19,8 +19,8 @@ import { standInShiprocket } from "../helpers/shiprocket"
 
 jest.setTimeout(300_000)
 
-// Where the rules of an order's money meet, on the booted backend: a refund's own (ADR 0170), what a
-// parcel leaves for (ADR 0171) and the one amount of a discount, an edit or a return (ADR 0173). Each
+// Where the rules of an order's money meet, on the booted backend: a refund's own (ADR 0191), what a
+// parcel leaves for (ADR 0192) and the one amount of a discount, an edit or a return (ADR 0194). Each
 // has cases of its own. These hold two or three of them to one order at a time.
 
 /** The fake Shiprocket fails the first AWB request of every shipment to this PIN code. */

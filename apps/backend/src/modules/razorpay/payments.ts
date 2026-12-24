@@ -151,7 +151,7 @@ const ANOTHER_IS_THERE = /duplicate receipt|invalid request sent/i
  * and no second one is made. A refund that failed gave the money back to the store, so it doesn't
  * count.
  *
- * With no answer, or a refusal, Razorpay is asked for its list again before anything is said (ADR 0170):
+ * With no answer, or a refusal, Razorpay is asked for its list again before anything is said (ADR 0191):
  * the refund found there is the answer. A timeout whose refund isn't there says neither that it went nor
  * that it didn't (`RefundUnanswered`), and so does a refusal beside another that is on its way. A busy
  * Razorpay that turned the refund away unread made none, when its list says so too.

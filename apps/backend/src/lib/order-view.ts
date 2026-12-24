@@ -152,7 +152,7 @@ type FoundOrders = Readonly<{
  * With a page, the read takes that page alone. Medusa's own order routes leave out a draft the
  * operator makes in Admin, and so does the view.
  *
- * An order that can't be shown is named in `unread`, and shuts none of the others (ADR 0173): one
+ * An order that can't be shown is named in `unread`, and shuts none of the others (ADR 0194): one
  * without an address, as a draft leaves it, or one that its page wouldn't take, such as one edited to
  * no pieces. The operator is told of it.
  */
@@ -418,7 +418,7 @@ function viewOf(
 }
 
 /**
- * What all the pieces of a line cost, and what a promotion takes off them, in rupees (ADR 0173).
+ * What all the pieces of a line cost, and what a promotion takes off them, in rupees (ADR 0194).
  * Medusa's own total of a line leaves out the pieces that came back, so that a line whose pieces all
  * did would read ₹0 over a total that was paid. The store's discounts include GST as its prices do
  * (ADR 0117), so one comes straight off the other.
@@ -623,7 +623,7 @@ export function payingPayments<Payment extends OrderPayment>(
  * started, the oldest first. An order that no payment paid for has no refund either, so its own total
  * is what it charged.
  *
- * What was marked as paid goes back by the operator's UPI transfer alone (ADR 0170). A refund of it
+ * What was marked as paid goes back by the operator's UPI transfer alone (ADR 0191). A refund of it
  * that names a UTR went that way. Cancel order has Medusa write one that names none, which sent nobody
  * anything: it is no refund yet, and `by_upi` has what is still to send.
  */
@@ -635,7 +635,7 @@ export function paymentsOf(
   const cancelled = order.status === "canceled"
   const written = payments.flatMap((payment) => {
     const marked = isMarkedAsPaid(payment)
-    // One that Razorpay never answered for waits as `pending`: nobody knows that it went (ADR 0170).
+    // One that Razorpay never answered for waits as `pending`: nobody knows that it went (ADR 0191).
     return (payment.refunds ?? []).flatMap((refund) => {
       if (!refund || refund.status === "pending") return []
       const sent = !marked || !cancelled || UTR.test(refund.note?.trim() ?? "")
@@ -662,7 +662,7 @@ export function paymentsOf(
   }
 }
 
-/** Whether the operator marked a payment as paid, which Medusa's own provider keeps (ADR 0171). */
+/** Whether the operator marked a payment as paid, which Medusa's own provider keeps (ADR 0192). */
 const isMarkedAsPaid = ({ provider_id }: Readonly<{ provider_id?: string | null }>) =>
   provider_id === SYSTEM_PROVIDER
 
@@ -679,7 +679,7 @@ const isMarkedAsPaid = ({ provider_id }: Readonly<{ provider_id?: string | null 
  *
  * With no payment but such a one, as on a parcel that came back to origin, its amount is what the
  * order was for. Before a parcel it is the order's own total: an edit has moved that, Medusa has no
- * payment for it yet, and it is what the courier will ask for (ADR 0171). An edit that was cut short
+ * payment for it yet, and it is what the courier will ask for (ADR 0192). An edit that was cut short
  * leaves the payment of before standing, which nobody is ever asked for either.
  */
 function chargedBy(
@@ -827,7 +827,7 @@ export type PaidOrder<Payment extends MethodPayment> = PaymentCollections<Paymen
  *
  * An order with a payment online of its own was paid online, whatever else it holds: Mark as paid
  * writes down what an edit added through Medusa's system provider, and read as cash, the courier
- * would collect the whole order a second time (ADR 0171). Alone, that provider is an old cash order's.
+ * would collect the whole order a second time (ADR 0192). Alone, that provider is an old cash order's.
  */
 export function paymentMethodOf(order: PaidOrder<MethodPayment>): PaymentProvider {
   const paying = payingPayments(order)

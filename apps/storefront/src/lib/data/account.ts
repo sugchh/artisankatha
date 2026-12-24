@@ -170,7 +170,7 @@ export async function readSignInMethods(
 /** An order on Your orders: its id, for its page's address, and its view. */
 export type AccountOrder = AccountOrderDTO
 
-/** An order of a page of Your orders that can't be shown just now (ADR 0173). */
+/** An order of a page of Your orders that can't be shown just now (ADR 0194). */
 export type UnreadOrder = UnreadOrderDTO
 
 /**

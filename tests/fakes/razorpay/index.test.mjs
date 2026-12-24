@@ -1,6 +1,6 @@
 // npm test: the Razorpay fake's calls that the store's own code adds to the old store's (ADR 0118).
 // The store reads Razorpay's order before it takes a payment. Then what it says of a refund, held to
-// what the real Razorpay answered in test mode on 23 December 2026 (ADR 0170). Runs under node:test,
+// what the real Razorpay answered in test mode on 23 December 2026 (ADR 0191). Runs under node:test,
 // with no dependency.
 import assert from "node:assert/strict"
 import { createServer } from "node:http"
@@ -49,7 +49,7 @@ test("refuses to read an order it never made, as Razorpay does", async () => {
   assert.equal((await response.json()).error.description, "The id provided does not exist")
 })
 
-// ADR 0169: so a payment's own event names the payment session too, and makes the order alone.
+// ADR 0190: so a payment's own event names the payment session too, and makes the order alone.
 test("a payment carries its order's notes when the checkout sends none, as a real one does", async () => {
   const notes = { attempt_id: "pa_test", medusa_session_id: "payses_test" }
   const order = { amount: 75_000, currency: "INR", receipt: "pa_test", notes }

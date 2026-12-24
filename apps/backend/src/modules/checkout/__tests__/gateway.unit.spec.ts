@@ -248,7 +248,7 @@ describe("the gateway reads", () => {
   })
 })
 
-// The store's own cases (ADR 0169): what became of the money, whoever moved it, and the payment that
+// The store's own cases (ADR 0190): what became of the money, whoever moved it, and the payment that
 // Razorpay only authorized. What Razorpay answers was read from the real one in test mode.
 describe("what became of an attempt's money", () => {
   const down = async () => {

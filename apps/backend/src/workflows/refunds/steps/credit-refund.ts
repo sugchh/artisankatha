@@ -20,7 +20,7 @@ export type CreditRefundInput = Readonly<{
   refund_id?: string
 }>
 
-// What Medusa's own refund does to an order's total (ADR 0170): a refund that wasn't owed lowers the
+// What Medusa's own refund does to an order's total (ADR 0191): a refund that wasn't owed lowers the
 // total by its amount, so that the order asks for nothing in its place. Medusa's step refuses a
 // cancelled order, once the money has gone, so the order module is asked itself.
 //
