@@ -7,6 +7,8 @@ import {
 } from "@medusajs/framework/utils"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
+import { assertHeld } from "../../../lib/lease"
+
 /** In rupees. Less than this is no money. */
 const HALF_A_PAISA = 0.005
 
@@ -37,6 +39,7 @@ export const creditRefundStep = createStep(
         "transactions.amount",
         "transactions.reference",
         "transactions.reference_id",
+        "items.return_requested_total",
         "payment_collections.id",
       ],
       filters: { id: order_id },
@@ -44,6 +47,7 @@ export const creditRefundStep = createStep(
     // Typed by hand: the check runs without Medusa's generated types too.
     const order = data[0] as unknown as {
       total: number
+      items?: { return_requested_total?: number }[]
       transactions?: { amount: number; reference?: string; reference_id?: string }[]
       payment_collections?: { id: string }[]
     }
@@ -52,12 +56,16 @@ export const creditRefundStep = createStep(
         !refund_id || reference !== "refund" || reference_id !== refund_id
     )
     const held = MathBN.sum(0, ...others.map((one) => one.amount), refund_id ? -amount : 0)
-    const outstanding = MathBN.sub(order.total, held)
+    // A piece that is asked back is owed already, as Medusa counts it: its price comes off the total
+    // once it is here.
+    const askedBack = (order.items ?? []).map((item) => item.return_requested_total ?? 0)
+    const outstanding = MathBN.sub(order.total, held, ...askedBack)
     // The total is worked out through its GST, so it can be a hair off what the pieces cost.
     if (MathBN.lt(outstanding, HALF_A_PAISA)) return new StepResponse<string | null, string>(null)
     const all = MathBN.gt(outstanding, MathBN.sub(amount, HALF_A_PAISA))
     const credit = all ? MathBN.convert(amount) : outstanding
 
+    assertHeld()
     const orders = container.resolve(Modules.ORDER)
     const change = await orders.createOrderChange({
       order_id,

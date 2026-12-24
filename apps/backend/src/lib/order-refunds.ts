@@ -392,9 +392,26 @@ async function refundUnderLock(
   }
   await refuseOpenChange(container, orderId)
   await refuseNotOwed(container, order, payment, amount, press)
-  await sent(container, order, payment, amount, told, async () => {
-    await refundPaymentWorkflow(container).run({ input: { payment_id: paymentId, ...press } })
-  })
+  await sent(container, order, payment, amount, told, () =>
+    refundNow(container, order, payment, press)
+  )
+}
+
+/**
+ * Asks Medusa for a new refund, and writes it on the order. Medusa's own workflow does the same, but
+ * writes the transaction before what the refund takes off the total. A backend that died between the two
+ * left an order that asked the shopper for its own refund, with nothing to tell that it did.
+ */
+async function refundNow(
+  container: MedusaContainer,
+  order: Order,
+  payment: RefundPayment,
+  press: RefundPress
+): Promise<void> {
+  const before = new Set((await rowsOf(container, payment.id)).map(({ id }) => id))
+  await paymentModule(container).refundPayment({ payment_id: payment.id, ...press })
+  const row = (await rowsOf(container, payment.id)).find(({ id }) => !before.has(id))
+  if (row) await record(container, order, payment, row)
 }
 
 /** The refunds of a payment that went and that no press was answered about. */
@@ -845,10 +862,7 @@ async function giveBack(
   const asked = { payment_id: payment.id, amount, note, refund_reason_id, created_by }
   if (payment.provider_id !== RAZORPAY) {
     // The cash provider reads the UTR from the row, by the row's own id, so it gets no key.
-    const before = new Set((await rowsOf(container, payment.id)).map(({ id }) => id))
-    await paymentModule(container).refundPayment(asked)
-    const row = (await rowsOf(container, payment.id)).find(({ id }) => !before.has(id))
-    if (row) await record(container, order, payment, row)
+    await refundNow(container, order, payment, { amount, note, refund_reason_id, created_by })
     return
   }
   const receipt = cancellationReceipt(payment.id, await rowsOf(container, payment.id), amount)
