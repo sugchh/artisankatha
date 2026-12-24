@@ -10,7 +10,7 @@ import {
   readOrderMeta,
   type PaymentProvider,
 } from "@artisankatha/shared"
-import type { MedusaContainer } from "@medusajs/framework/types"
+import type { MedusaContainer, OrderStatus } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
 import { CHECKOUT_MODULE } from "../modules/checkout"
@@ -246,7 +246,7 @@ type CashOrderRow = CashOrder<CashPayment> &
 async function readCashOrders(
   container: MedusaContainer,
   { customer_id, phone }: Whose,
-  filters: Readonly<{ status?: string[]; id?: string[] }>
+  filters: Readonly<{ status?: OrderStatus[]; id?: string[] }>
 ): Promise<(CashOrderRow & Whose)[]> {
   const theirs = [
     { customer_id },
