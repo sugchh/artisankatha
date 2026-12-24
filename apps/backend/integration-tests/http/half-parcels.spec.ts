@@ -1,0 +1,372 @@
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+
+import { overrideClock } from "../../src/lib/clock"
+import { runFollowUpJob } from "../../src/lib/finish-follow-ups"
+import { ShiprocketError, shiprocketClient } from "../../src/modules/shiprocket/client"
+import { runSetupStore } from "../../src/scripts/setup-store"
+import { signInOperator } from "../helpers/admin"
+import { catalogFixture, type CatalogFixture } from "../helpers/catalog"
+import { buryTheDead, diesAt, losesTheAnswer } from "../helpers/dying"
+import { eventsHaveRun } from "../helpers/events"
+import { operatorOf } from "../helpers/operator"
+import { orderPlacer } from "../helpers/orders"
+import { packingDesk, type PackingDesk } from "../helpers/parcels"
+import { standInRazorpay } from "../helpers/razorpay"
+import { standInShiprocket } from "../helpers/shiprocket"
+
+jest.setTimeout(300_000)
+
+// A parcel that a run left half made or half cancelled, since the backend died in it or the answer to
+// one of its writes was lost (ADR 0171), on the booted backend. Each case has an order in cash of two of
+// a piece, of which ten are on the shelf.
+
+const HOUR = 3_600_000
+
+const razorpay = standInRazorpay()
+standInShiprocket()
+
+/** The order's two pieces sent, on the shelf no more, and nothing kept for it. */
+const SENT = { lines: [{ sent: 2, shipped: 0, delivered: 0 }], shelf: { stocked: 8, reserved: 0 } }
+/** Nothing sent: the two pieces lie on the shelf, kept for the order. */
+const UNSENT = {
+  lines: [{ sent: 0, shipped: 0, delivered: 0 }],
+  shelf: { stocked: 10, reserved: 2 },
+}
+
+medusaIntegrationTestRunner({
+  moduleName: "half-parcels",
+  testSuite: ({ api, getContainer, dbConnection }) => {
+    describe("a parcel that a run left half done", () => {
+      let container: MedusaContainer
+      let admin: Record<string, string>
+      let fixture: CatalogFixture
+      let desk: PackingDesk
+      let operator: ReturnType<typeof operatorOf>
+      let errors: jest.SpyInstance
+      let restoreClock: () => void
+      let later = 0
+
+      beforeAll(async () => {
+        container = getContainer()
+        restoreClock = overrideClock(() => new Date(Date.now() + later))
+        errors = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), "error")
+        const { publishableKey } = await runSetupStore(container, { appEnv: "test", check: false })
+        const storefront = { "x-publishable-api-key": String(publishableKey) }
+        admin = await signInOperator(container, api)
+        operator = operatorOf({ api, container, admin })
+        const { data: regions } = await container
+          .resolve(ContainerRegistrationKeys.QUERY)
+          .graph({ entity: "region", fields: ["id"] })
+        const place = orderPlacer({ api, headers: storefront, regionId: regions[0]!.id, razorpay })
+        fixture = await catalogFixture(container)
+        desk = packingDesk({ api, container, admin, storefront, fixture, place })
+      })
+
+      beforeEach(() => {
+        later = 0
+        errors.mockClear()
+      })
+
+      afterAll(async () => {
+        await buryTheDead()
+        restoreClock()
+        errors.mockRestore()
+      })
+
+      /** What the store has reported to the operator since the case began. */
+      const reports = () => errors.mock.calls.map(([line]) => String(line))
+
+      /** An order in cash of two of a piece: ₹2,998. */
+      const ordered = async () => {
+        const piece = await desk.piece()
+        return { piece, orderId: await desk.placedCod({ lines: [{ piece, quantity: 2 }] }) }
+      }
+      type Ordered = Awaited<ReturnType<typeof ordered>>
+
+      /** What the order's own lines say went, and what the shelf has of its piece. */
+      const heldOf = async ({ orderId, piece }: Ordered) => {
+        const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+          entity: "order",
+          fields: ["items.detail.*"],
+          filters: { id: orderId },
+        })
+        const [level] = await container
+          .resolve(Modules.INVENTORY)
+          .listInventoryLevels({ inventory_item_id: piece.inventory_item_id })
+        return {
+          lines: data[0]!.items!.map((item: any) => ({
+            sent: Number(item.detail.fulfilled_quantity),
+            shipped: Number(item.detail.shipped_quantity),
+            delivered: Number(item.detail.delivered_quantity),
+          })),
+          shelf: {
+            stocked: Number(level!.stocked_quantity),
+            reserved: Number(level!.reserved_quantity),
+          },
+        }
+      }
+      /** The button that Order operations shows in Admin. */
+      const actionOf = async (orderId: string) => {
+        const { data } = await api.get(`/admin/orders/${orderId}/shipments`, { headers: admin })
+        return data.action as string | null
+      }
+      /** The order's fulfilments that stand. */
+      const standing = async (orderId: string): Promise<string[]> => {
+        const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+          entity: "order",
+          fields: ["fulfillments.id", "fulfillments.canceled_at"],
+          filters: { id: orderId },
+        })
+        return (data[0]!.fulfillments ?? []).flatMap((one: any) =>
+          one && !one.canceled_at ? [one.id] : []
+        )
+      }
+      /** Admin's Cancel on the order's fulfilment that stands. */
+      const cancelParcel = async (orderId: string) => {
+        const [fulfilment] = await standing(orderId)
+        const any = { headers: admin, validateStatus: () => true }
+        const path = `/admin/orders/${orderId}/fulfillments/${fulfilment}/cancel`
+        const { status, data } = await api.post(path, {}, any)
+        return { status, message: data?.message as string | undefined }
+      }
+      const OK = { status: 200, message: undefined }
+
+      const service = (module: string) => container.resolve(module) as object
+      const dies = (
+        call: Parameters<typeof diesAt>[1],
+        when: Parameters<typeof diesAt>[2],
+        run: () => Promise<unknown>
+      ) => diesAt({ api, database: dbConnection }, call, when, run)
+
+      describe("by Create shipment", () => {
+        it.each([
+          [
+            "before the order says that its pieces went",
+            Modules.ORDER,
+            "registerFulfillment",
+            "before",
+          ],
+          [
+            "once the order says that its pieces went",
+            Modules.ORDER,
+            "registerFulfillment",
+            "after",
+          ],
+          ["once the pieces left the shelf", Modules.INVENTORY, "adjustInventory", "after"],
+        ] as const)(
+          "which died %s, is finished by the next press: one parcel, and each piece counted once",
+          async (_, module, method, when) => {
+            const order = await ordered()
+            const { orderId } = order
+            await dies([service(module), method], when, () => desk.ship(orderId))
+            // Admin offers to go on while the order says that nothing went.
+            const unsent = (await heldOf(order)).lines[0]!.sent === 0
+            expect(await actionOf(orderId)).toBe(unsent ? "resume" : null)
+
+            expect(await desk.ship(orderId)).toEqual(OK)
+            expect(await actionOf(orderId)).toBeNull()
+            expect(await heldOf(order)).toEqual(SENT)
+            expect(await standing(orderId)).toHaveLength(1)
+            expect(await desk.parcelsOf(orderId)).toEqual([
+              expect.stringMatching(/^AK-\d+ COD 2998 NEW$/),
+            ])
+            // And one more changes nothing.
+            expect(await desk.ship(orderId)).toEqual(OK)
+            expect(await heldOf(order)).toEqual(SENT)
+          }
+        )
+
+        it("which died before the order said that its pieces went, is finished by the courier's scans, and its cash is recorded", async () => {
+          const order = await ordered()
+          const { orderId } = order
+          await dies([service(Modules.ORDER), "registerFulfillment"], "before", () =>
+            desk.ship(orderId)
+          )
+          const [row] = await desk.shipmentsOf(orderId)
+          await desk.scanned(row!.awb!, "PICKED UP")
+          expect(await heldOf(order)).toEqual({
+            ...SENT,
+            lines: [{ sent: 2, shipped: 2, delivered: 0 }],
+          })
+          await desk.scanned(row!.awb!, "DELIVERED")
+          expect(await heldOf(order)).toEqual({
+            ...SENT,
+            lines: [{ sent: 2, shipped: 2, delivered: 2 }],
+          })
+          expect(await operator.moneyOf(orderId)).toMatchObject({
+            ...{ total: 2998, outstanding: 0, recorded: ["capture 2998"] },
+          })
+          expect(reports()).toEqual([])
+        })
+
+        it("which lost the answer to one of its writes, has its parcel all the same, and books no second courier", async () => {
+          for (const [module, method] of [
+            [Modules.ORDER, "registerFulfillment"],
+            [Modules.INVENTORY, "adjustInventory"],
+          ] as const) {
+            const order = await ordered()
+            const { orderId } = order
+            const restore = losesTheAnswer(service(module), method)
+            const { status } = await desk.ship(orderId)
+            restore()
+            if (status !== 200) expect(await desk.ship(orderId)).toEqual(OK)
+            expect(await heldOf(order)).toEqual(SENT)
+            expect(await desk.parcelsOf(orderId)).toEqual([
+              expect.stringMatching(/^AK-\d+ COD 2998 NEW$/),
+            ])
+          }
+        })
+
+        it("which died before the order said that its pieces went, can be cancelled, and booked again", async () => {
+          const order = await ordered()
+          const { orderId } = order
+          await dies([service(Modules.ORDER), "registerFulfillment"], "before", () =>
+            desk.ship(orderId)
+          )
+          expect(await cancelParcel(orderId)).toEqual(OK)
+          expect(await standing(orderId)).toEqual([])
+          expect(await heldOf(order)).toEqual(UNSENT)
+
+          const { reference } = await desk.shipped(orderId)
+          expect(await heldOf(order)).toEqual(SENT)
+          expect(await desk.parcelsOf(orderId)).toEqual([
+            expect.stringMatching(/^AK-\d+ COD 2998 CANCELED$/),
+            `${reference} COD 2998 NEW`,
+          ])
+        })
+      })
+
+      describe("by Admin's Cancel", () => {
+        type Cut = [at: string, of: () => object, method: string, when: "before" | "after"]
+        const CUTS: Cut[] = [
+          [
+            ...["once the pieces were back on the shelf", () => service(Modules.INVENTORY)],
+            ...["adjustInventory", "after"],
+          ] as Cut,
+          ["before the courier was cancelled", () => shiprocketClient(), "cancelOrder", "before"],
+          ["once the courier was cancelled", () => shiprocketClient(), "cancelOrder", "after"],
+        ]
+        const dead = async (order: Ordered, [, of, method, when]: Cut) => {
+          await desk.shipped(order.orderId)
+          await dies([of(), method], when, () => cancelParcel(order.orderId))
+        }
+
+        it.each(CUTS)(
+          "which died %s, is finished by the next press: no parcel, and each piece on the shelf once",
+          async (...cut: Cut) => {
+            const order = await ordered()
+            await dead(order, cut)
+
+            expect(await cancelParcel(order.orderId)).toEqual(OK)
+            expect(await standing(order.orderId)).toEqual([])
+            expect(await heldOf(order)).toEqual(UNSENT)
+            expect(await desk.parcelsOf(order.orderId)).toEqual([
+              expect.stringMatching(/^AK-\d+ COD 2998 CANCELED$/),
+            ])
+            await operator.pressed(`/admin/orders/${order.orderId}/cancel`)
+            expect((await heldOf(order)).shelf).toEqual({ stocked: 10, reserved: 0 })
+          }
+        )
+
+        it.each(CUTS)(
+          "which died %s, goes out all the same when Create shipment is pressed: one parcel, and each piece counted once",
+          async (...cut: Cut) => {
+            const order = await ordered()
+            const { orderId } = order
+            await dead(order, cut)
+
+            expect(await desk.ship(orderId)).toEqual(OK)
+            expect(await standing(orderId)).toHaveLength(1)
+            expect(await heldOf(order)).toEqual(SENT)
+            const parcels = await desk.parcelsOf(orderId)
+            expect(parcels.filter((one) => one.endsWith("COD 2998 NEW"))).toHaveLength(1)
+            const [row] = (await desk.shipmentsOf(orderId)).slice(-1)
+            await desk.scanned(row!.awb!, "PICKED UP")
+            await desk.scanned(row!.awb!, "DELIVERED")
+            expect(await operator.moneyOf(orderId)).toMatchObject({
+              ...{ total: 2998, outstanding: 0, recorded: ["capture 2998"] },
+            })
+            expect(reports()).toEqual([])
+          }
+        )
+
+        it("which Shiprocket refused, stands with its pieces as before", async () => {
+          const order = await ordered()
+          const { orderId } = order
+          const { reference } = await desk.shipped(orderId)
+          const refusing = jest
+            .spyOn(shiprocketClient(), "cancelOrder")
+            .mockRejectedValueOnce(new ShiprocketError("refused", "Cannot cancel this order now."))
+          expect((await cancelParcel(orderId)).status).not.toBe(200)
+          refusing.mockRestore()
+          expect(await heldOf(order)).toEqual(SENT)
+          expect(await standing(orderId)).toHaveLength(1)
+          expect(await actionOf(orderId)).toBeNull()
+          expect(await desk.parcelsOf(orderId)).toEqual([`${reference} COD 2998 NEW`])
+        })
+      })
+
+      it("by the release before, whose order reads as sent and has no parcel, gets its pieces back and one parcel", async () => {
+        /** The order's lines say that all of it went, and no fulfilment of it stands. */
+        const saysSent = async ({ orderId }: Ordered) => {
+          const { data } = await api.get(`/admin/orders/${orderId}?fields=*items`, {
+            headers: admin,
+          })
+          const items = [{ id: data.order.items[0].id as string, quantity: 2 }]
+          await container.resolve(Modules.ORDER).registerFulfillment({ order_id: orderId, items })
+        }
+        // Medusa took back all but the lines, whose answer was lost.
+        const lost = await ordered()
+        await saysSent(lost)
+        // Medusa's own cancel of a fulfilment by itself, which wrote nothing on the order.
+        const cancelled = await ordered()
+        const { fulfilment } = await desk.shipped(cancelled.orderId)
+        await container.resolve(Modules.FULFILLMENT).cancelFulfillment(fulfilment)
+
+        for (const order of [lost, cancelled]) {
+          const { reference } = await desk.shipped(order.orderId)
+          expect(await heldOf(order)).toEqual(SENT)
+          expect(await standing(order.orderId)).toHaveLength(1)
+          expect((await desk.parcelsOf(order.orderId)).slice(-1)).toEqual([
+            `${reference} COD 2998 NEW`,
+          ])
+        }
+      })
+
+      describe("by a courier's scan", () => {
+        const DELIVERED = { ...SENT, lines: [{ sent: 2, shipped: 2, delivered: 2 }] }
+        const PAID = { total: 2998, outstanding: 0, recorded: ["capture 2998"] }
+        const pickedUp = async () => {
+          const order = await ordered()
+          const { awb, fulfilment } = await desk.shipped(order.orderId)
+          await desk.scanned(awb, "PICKED UP")
+          return { order, awb, fulfilment }
+        }
+
+        it("which lost the answer when the order's own lines had it, is delivered by the job or by Mark as delivered, and its cash is recorded", async () => {
+          for (const by of ["the job", "the operator"]) {
+            const { order, awb, fulfilment } = await pickedUp()
+            const { orderId } = order
+            const restore = losesTheAnswer(service(Modules.ORDER), "registerDelivery")
+            await desk.scanned(awb, "DELIVERED")
+            restore()
+            if (by === "the operator") {
+              await operator.pressed(
+                `/admin/orders/${orderId}/fulfillments/${fulfilment}/mark-as-delivered`
+              )
+            } else {
+              later = HOUR
+              await runFollowUpJob(container)
+            }
+            await eventsHaveRun()
+            expect(await heldOf(order)).toEqual(DELIVERED)
+            expect(await operator.moneyOf(orderId)).toMatchObject(PAID)
+            later = 0
+          }
+        })
+      })
+    })
+  },
+})

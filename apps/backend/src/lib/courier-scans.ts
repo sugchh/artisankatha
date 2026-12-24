@@ -4,7 +4,7 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { LOGISTICS_MODULE } from "../modules/logistics"
 import type LogisticsModuleService from "../modules/logistics/service"
 import type { ShipmentRow } from "../modules/logistics/service"
-import type { CourierEvent } from "../modules/logistics/tracking"
+import { courierStatusFamily, type CourierEvent } from "../modules/logistics/tracking"
 import {
   afterFailure,
   isDue,
@@ -14,13 +14,13 @@ import {
 } from "../modules/logistics/waiting-scans"
 import { applyTrackingEventWorkflow } from "../workflows/logistics/apply-tracking-event"
 import { now } from "./clock"
+import { goOnWithParcel } from "./courier-booking"
 import { causeOf } from "./errors"
 import type { FollowUpTry } from "./finish-follow-ups"
 import { isUnderWay, runUnderLock } from "./locks"
 import { openChangeOf } from "./open-changes"
 import { underParcelLock } from "./parcel-marks"
 import { reportFailure } from "./report"
-import { releaseSent } from "./unreserved"
 
 // The courier's scans of the store's parcels (ADR 0143). Shiprocket tells of a scan once, whatever the
 // store answers, so each is kept on its shipment first and let go once it is taken (ADR 0171). One that
@@ -82,11 +82,14 @@ async function tryScan(
     )
   try {
     const input = { awb, label: scan.label, timestamp: scan.timestamp, received: scan.received }
-    const { result } = await underParcelLock(container, row.order_id, undefined, () =>
-      applyTrackingEventWorkflow(container).run({ input })
-    )
+    const family = courierStatusFamily(scan.label)
+    const { result } = await underParcelLock(container, row.order_id, undefined, async () => {
+      // The courier has the parcel, so whatever a run left halfway goes on forwards.
+      const went = family !== null && family !== "cancelled"
+      const scope = went ? await goOnWithParcel(container, row.order_id) : container
+      return applyTrackingEventWorkflow(scope).run({ input })
+    })
     logger.info(`courier event ${result.outcome} awb=${awb}`)
-    await releaseSent(container, row.order_id)
     if (result.undelivered) {
       const why = "The courier brought the parcel back to the warehouse after it had said delivered"
       reportFailure(logger, "delivered_then_returned", { order_id: result.order_id, awb }, why)

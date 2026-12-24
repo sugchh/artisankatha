@@ -104,29 +104,6 @@ const ORDER_STOCK_FIELDS = [
   "items.variant.inventory_items.required_quantity",
 ] as const
 
-/**
- * Lets go of what is still reserved for pieces of an order that have been sent. Medusa ships a piece and
- * then deletes its reservation, so a backend that died between the two left it: the piece had gone, and
- * another of its kind couldn't be sold (ADR 0171).
- */
-export async function releaseSent(container: MedusaContainer, orderId: string): Promise<void> {
-  const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
-    entity: "order",
-    fields: ["id", "items.id", "items.detail.quantity", "items.detail.fulfilled_quantity"],
-    filters: { id: orderId },
-  })
-  // Typed by hand, so the code reads the same with or without Medusa's generated types.
-  const [order] = data as unknown as Pick<OrderStock, "items">[]
-  const line_item_id = (order?.items ?? []).flatMap((item) => {
-    const [all, sent] = [item?.detail?.quantity, item?.detail?.fulfilled_quantity].map(Number)
-    return item && sent! > 0 && sent! >= all! ? [item.id] : []
-  })
-  if (line_item_id.length === 0) return
-  const inventory = container.resolve(Modules.INVENTORY)
-  const kept = await inventory.listReservationItems({ line_item_id })
-  if (kept.length > 0) await inventory.deleteReservationItems(kept.map(({ id }) => id))
-}
-
 /** The unreserved lines of these orders, by the order's id. One that has none isn't there. */
 export async function readUnreserved(
   container: MedusaContainer,

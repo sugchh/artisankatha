@@ -618,6 +618,10 @@ What the courier collects, plus what the store holds for the order, has to be wh
 
 - **"Shiprocket already has another order AK-…"**. Shiprocket holds an order of another buyer under this number, such as one of the old store's or of a day that a restore lost, or a cancelled one. It never makes a second order under a number. Look at it in Shiprocket's panel. If it is this order after all, with the same buyer and pieces, and isn't cancelled, cancel it there, or two couriers come for one parcel. Then press Create shipment: it is booked as AK-…-2.
 
+- **"The courier's part is done, but the order couldn't be written just now"**. The backend or its database stopped in the middle. Reload the order. While it says that nothing was sent though the parcel is booked, Order operations shows **Resume shipment**: press it, and no second courier is booked. If you'd rather not send it, press Cancel on the fulfilment. Each finishes what the other left, and the courier's first scan does the same as Resume shipment.
+
+- **"… the parcel has more pieces than the order"**. You took a piece out while the parcel was in that state. Cancel the fulfilment, then press Create shipment again.
+
 An edited order's shipment starts afresh by itself, with a new invoice and as AK-…-2, when the first press had failed or you had cancelled the parcel. So does one whose address you corrected. An e-way bill made from the first invoice is no good for the new one: the press stops again, and you make another from the new invoice. Once its parcel is booked, cancel the parcel before you edit the order or its address: the courier goes on to where, and collects what, it was booked for.
 
 Edit order itself refuses a number with **"With 2 of them, each … would cost …, which is taxed at 18%"**. The added piece costs the full price, so each piece would cost more than ₹2,625, where a saree's GST goes from 5% to 18%, and the invoice would still say 5%. Leave the number as it was bought, and have the shopper order the other pieces in an order of their own. If Confirm says so, the edit was open already: cancel it.

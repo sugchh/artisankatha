@@ -749,6 +749,8 @@ medusaIntegrationTestRunner({
             const { data } = await api.get(`/admin/orders/${orderId}?fields=*items`, {
               headers: admin,
             })
+            // The two are one write (lib/parcel-pieces.ts), so neither was done.
+            await inventory.adjustInventory(piece.inventory_item_id, fixture.warehouse_id, 1)
             await inventory.createReservationItems([
               {
                 ...{ line_item_id: data.order.items[0].id, quantity: 1 },
@@ -760,21 +762,21 @@ medusaIntegrationTestRunner({
             await dbConnection.raw(
               `update shipment set fulfillment_id = null where id = '${row!.id}'`
             )
-            const free = async () => {
+            const shelf = async () => {
               const [level] = await inventory.listInventoryLevels({
                 inventory_item_id: piece.inventory_item_id,
               })
-              return Number(level!.stocked_quantity) - Number(level!.reserved_quantity)
+              return [Number(level!.stocked_quantity), Number(level!.reserved_quantity)]
             }
-            expect(await free()).toBe(8)
-            return { orderId, awb, free }
+            expect(await shelf()).toEqual([10, 1])
+            return { orderId, awb, shelf }
           }
           const pressed = await sentAndReserved()
           expect((await desk.ship(pressed.orderId)).status).toBe(200)
-          expect(await pressed.free()).toBe(9)
+          expect(await pressed.shelf()).toEqual([9, 0])
           const scanned = await sentAndReserved()
           await desk.scanned(scanned.awb, "PICKED UP")
-          expect(await scanned.free()).toBe(9)
+          expect(await scanned.shelf()).toEqual([9, 0])
         })
 
         it("is delivered once when the operator marks it so as the courier's Delivered comes in", async () => {
@@ -1067,7 +1069,7 @@ medusaIntegrationTestRunner({
       it("starts again with another courier when Medusa cancelled the first with the fulfilment it couldn't finish", async () => {
         const orderId = await desk.placedCod()
         const failing = jest
-          .spyOn(container.resolve(Modules.ORDER), "registerFulfillment")
+          .spyOn(container.resolve(ContainerRegistrationKeys.LINK), "create")
           .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
         expect((await desk.ship(orderId)).status).toBe(500)
         failing.mockRestore()

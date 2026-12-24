@@ -23,7 +23,8 @@ import type { Run } from "./tries"
 //   its cart                     the cart's id              settle, Pay, Medusa's completion
 //   the account that pays        hold-allowance:<account>   Pay
 //   a cash order's number        cash-orders:<sha256>       Pay, with the account's, in one go (ADR 0174)
-//   its pieces                   the inventory items' ids   settle, Pay, Medusa's own steps
+//   its pieces                   the inventory items' ids   settle, Pay, Medusa's own steps, whatever
+//                                                           moves an order's parcel
 //   a payment on an order        cod-capture:<order>        settle, Create shipment, Admin's buttons
 //   an order's tax documents     tax:<order>                Create shipment, the corrections
 //   the numbers of a year        invoice:<series>:<year>    whatever issues a document
