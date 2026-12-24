@@ -32,13 +32,13 @@ const run = promisify(execFile)
 type Json = Record<string, unknown>
 
 /**
- * Moves these bags' holds an hour and a half back in the stack's database, as hold.spec.ts ends one: the
- * backend counts them by their deadlines, and takes no more than three an hour.
+ * Moves these bags' holds back in the stack's database, as hold.spec.ts ends one: the backend counts them
+ * by their deadlines, and takes no more than three an hour.
  */
-async function moveHoldsBack(bags: readonly string[]) {
+async function moveHoldsBack(bags: readonly string[], minutes: number) {
   for (const id of bags) expect(id).toMatch(/^cart_[0-9A-Z]{26}$/)
   const named = bags.map((id) => `'${id}'`).join(", ")
-  const set = "expires_at = expires_at - interval '90 minutes'"
+  const set = `expires_at = expires_at - interval '${minutes} minutes'`
   const psql = ["psql", "--username=postgres", "--dbname=artisankatha_e2e", "--set=ON_ERROR_STOP=1"]
   const command = `--command=UPDATE payment_attempt SET ${set} WHERE cart_id IN (${named})`
   await run("docker", ["compose", "exec", "-T", "postgres", ...psql, command], { cwd: ROOT })
@@ -99,13 +99,13 @@ async function newShopper(request: APIRequestContext) {
       const body = { provider: "cod", total_paise: Math.round(total * 100) }
       await store(`/store/carts/${id}/payment-attempts`, body)
     },
-    /** A press of Pay that nobody pays, an hour and a half ago by the backend's clock. */
-    async unpaidHold() {
+    /** A press of Pay that nobody pays, so many minutes ago by the backend's clock. */
+    async unpaidHold(minutes = 90) {
       const { id, total } = await bag(1)
       const body = { provider: "razorpay", total_paise: Math.round(total * 100) }
       await store(`/store/carts/${id}/payment-attempts`, body)
       bags.push(id)
-      await moveHoldsBack(bags)
+      await moveHoldsBack(bags, minutes)
     },
     /** Signs the page's browser in as the shopper, with this bag. */
     async open(page: Page, cartId: string) {
@@ -176,6 +176,32 @@ test("an account whose payments didn't go through reads from when it can pay onl
   await expectNoOverflow(page)
   await expectAccessible(page)
 
+  await main.getByRole("button", { name: "Place order" }).click()
+  await expectPageHeading(page, /^Order AK-\d+$/)
+})
+
+test("an account whose payments failed three times within the hour is told to wait at Pay, and orders in cash at once", async ({
+  page,
+}) => {
+  await installCheckoutFakes(page.context(), "dismiss")
+  const shopper = await newShopper(page.request)
+  for (let hold = 0; hold < 3; hold += 1) await shopper.unpaidHold(15)
+  await shopper.open(page, (await shopper.bag(1)).id)
+  const main = page.getByRole("main")
+
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.goto("/checkout")
+  await expectPageHeading(page, "Check out")
+  await expect(option(page, "Pay online")).toBeChecked()
+  await main.getByRole("button", { name: /^Pay ₹/ }).click()
+  await expect(main.getByText(/^That's a lot of tries\./)).toBeVisible()
+  await expect(page.locator("[data-hold-bar]")).toHaveCount(0)
+
+  const cash = option(page, "Cash on delivery")
+  await expect(cash).not.toHaveAttribute("aria-disabled", "true")
+  await cash.check()
+  await expectNoOverflow(page)
+  await expectAccessible(page)
   await main.getByRole("button", { name: "Place order" }).click()
   await expectPageHeading(page, /^Order AK-\d+$/)
 })

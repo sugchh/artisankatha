@@ -388,7 +388,7 @@ One account can hold, order in cash and get back only so much at one time (ADR 0
 - **For cash orders, look at the three in Admin.** Cancel one that the shopper didn't mean, or whose number doesn't answer or says that it isn't theirs. It stops counting at once. So does one that you mark as delivered. A parcel that the courier lost counts for as long as its order stands: when it can't be cancelled any more, use the group below.
 - **Many accounts in a few hours**, with new email addresses and the same pieces, are no shoppers. Pause ordering if they keep the shop's pieces off sale, and go through it with an agent.
 
-To let an honest shopper through, put them into the customer group **No payment limits**: in Admin, Customers, then Customer Groups, and make the group once, under exactly that name. The three limits stop counting for them from their next press. Take them out again once their orders are placed. An order of more than 10 pieces, and more than 3 holds in one hour, are refused to them too.
+To let an honest shopper through, put them into the customer group **No payment limits**: in Admin, Customers, then Customer Groups, and make the group once, under exactly that name. The three limits stop counting for them from their next press. Take them out again once their orders are placed. An online order of more than 10 pieces, and a payment online after 3 in one hour that nobody paid, are refused to them too. Cash on delivery stays open.
 
 ### Refunds
 
