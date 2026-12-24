@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test"
 
 import { adminApi, signInToAdmin } from "../admin-api"
+import { waitForStreamedSections } from "../browse/checks"
 import { forgetAbout, saveAbout } from "../stack/about"
 import { STOREFRONT } from "../stack/addresses"
 import { adminsDrawing, differences, storesDrawing } from "./about-drawings"
@@ -37,6 +38,9 @@ const PLACES = [
 
 const saveButton = (page: Page) => page.getByRole("button", { name: "Save", exact: true })
 
+/** What Admin says in a corner of the page, which goes once it is read. */
+const says = (page: Page, sentence: string) => page.getByText(sentence, { exact: true })
+
 /** Types over a place's words, letter by letter. */
 async function typeOver(page: Page, place: string, words: string) {
   await wordsAt(page, place).click()
@@ -56,6 +60,7 @@ test("the operator changes the greeting and a button, and the store shows both a
   /** All that the home and the footer say. */
   const elsewhere = async () => {
     await shopper.goto(STOREFRONT)
+    await waitForStreamedSections(shopper)
     await expect(main.getByRole("region", { name: "How the stall works" })).toBeVisible()
     return [await main.innerText(), await shopper.getByRole("contentinfo").innerText()]
   }
@@ -69,7 +74,7 @@ test("the operator changes the greeting and a button, and the store shows both a
     await typeOver(page, "Greeting", "Vanakkam!")
     await typeOver(page, "First button", "Look around")
     await saveButton(page).click()
-    await expect(page.getByText("The About page is saved")).toBeVisible()
+    await expect(says(page, "The About page is saved")).toBeVisible()
     await expect(saveButton(page)).toBeDisabled()
 
     await shopper.goto(`${STOREFRONT}/about`)
@@ -149,7 +154,7 @@ test("the keyboard alone reaches every place by its name, changes it and saves, 
     await page.keyboard.press("Shift+Tab")
     await expect(saveButton(page)).toBeFocused()
     await page.keyboard.press("Enter")
-    await expect(page.getByText("The About page is saved")).toBeVisible()
+    await expect(says(page, "The About page is saved")).toBeVisible()
   } finally {
     await saveAbout(await adminApi(request))
   }
@@ -475,9 +480,6 @@ function savesOf(page: Page) {
   })
   return sent
 }
-
-/** What Admin says in a corner of the page, which goes once it is read. */
-const says = (page: Page, sentence: string) => page.getByText(sentence, { exact: true })
 
 test("before the first save Save says that the photographs are missing, and keeps what was typed", async ({
   page,
