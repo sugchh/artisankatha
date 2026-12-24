@@ -637,8 +637,8 @@ You edited the order, or corrected its address, once its parcel was booked (`par
 
 The shopper refused it, or couldn't be reached. Order operations says "Returned to origin", and has the button **Receive the parcel** until its pieces are in. Admin's own Create return stays grey, since the parcel was never delivered, and Mark as delivered is refused.
 
-1. Press **Receive the parcel** once you have the parcel. Admin opens its Receive items page, with every piece filled in. Take the damaged ones out by the button beside the number, and press Save. The pieces go back in stock, but for the damaged ones, and the credit note goes out by itself.
-2. **Paid online**: now refund what the order was paid with, less what went back already. **Cash on delivery**: press nothing more. Nobody paid, and nobody owes anything. Admin can go on showing the delivery's ₹99 as outstanding, with Mark as paid beside it: leave both.
+1. Press **Receive the parcel** once you have the parcel. Admin opens its Receive items page, with every piece filled in. If some are damaged, lower the number to the whole ones, and type how many are damaged behind the button beside it. Press Save. The whole ones go back in stock, and the credit note goes out by itself.
+2. **Paid online**: now refund what the order was paid with, less what went back already. Admin fills in the price of the pieces alone: type the amount with the delivery. The credit note goes out with it. **Cash on delivery**: press nothing more. Nobody paid, and nobody owes anything. Admin can go on offering Capture payment, or Mark as paid for the delivery's ₹99: leave them, the store refuses both.
 
 If you leave the page before Save, press Receive the parcel again: it goes on with the same return.
 

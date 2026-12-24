@@ -17,7 +17,7 @@ import {
 
 const WORDS = {
   cameBack:
-    "Nothing was saved. The courier brought this parcel back to the warehouse, so it wasn't delivered. Press Receive the parcel under Order operations.",
+    "Nothing was saved. The courier brought this parcel back to the warehouse, so it wasn't delivered. Press Receive the parcel under Order operations, if its pieces aren't in yet.",
   notLeft:
     "Nothing was saved. This parcel hasn't left yet, as far as the store knows. If the courier has delivered it, press Mark as shipped first, and then Mark as delivered.",
 } as const

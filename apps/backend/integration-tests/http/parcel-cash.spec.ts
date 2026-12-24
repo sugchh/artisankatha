@@ -210,7 +210,7 @@ medusaIntegrationTestRunner({
             status: 400,
             data: {
               message:
-                "Nothing was saved. The courier brought this parcel back to the warehouse, so it wasn't delivered. Press Receive the parcel under Order operations.",
+                "Nothing was saved. The courier brought this parcel back to the warehouse, so it wasn't delivered. Press Receive the parcel under Order operations, if its pieces aren't in yet.",
             },
           })
           expect(await operator.moneyOf(orderId)).toMatchObject(none)
