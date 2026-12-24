@@ -344,7 +344,7 @@ medusaIntegrationTestRunner({
             {
               label: "refund_failed",
               value:
-                "The ₹500 refund pressed in Admin never reached Razorpay, so nothing went. Press Refund again if it is still to go",
+                "The ₹500 refund pressed in Admin never reached Razorpay, so nothing went. Press Refund again if it is still to go, unless you have pressed it since",
             },
           ])
           expect(await refund(order, 300)).toEqual({ status: 200, said: "" })

@@ -908,7 +908,7 @@ const byHandSince = async (container: MedusaContainer, payment: RefundPayment, r
 function neverWent(amount: Paise, byHand: readonly Paise[]): string {
   const [its, back] = [formatINR(amount), byHand.map(formatINR).join(" and ")]
   if (byHand.length === 0) {
-    return `The ${its} refund pressed in Admin never reached Razorpay, so nothing went. Press Refund again if it is still to go`
+    return `The ${its} refund pressed in Admin never reached Razorpay, so nothing went. Press Refund again if it is still to go, unless you have pressed it since`
   }
   if (byHand.includes(amount)) {
     return `The ${its} refund made in Razorpay's dashboard is taken for the one of ${its} pressed in Admin before it, which never reached Razorpay. Nothing is left to do, unless you meant both: then press Refund for the other ${its}`
