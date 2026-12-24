@@ -520,8 +520,9 @@ medusaIntegrationTestRunner({
         const whole = await shipped()
         await none()
 
-        const at = `/admin/orders/${order}/fulfillments/${whole}/mark-as-delivered`
-        await api.post(at, {}, admin)
+        const at = `/admin/orders/${order}/fulfillments/${whole}`
+        await api.post(`${at}/shipments`, { ...items(2), labels: [] }, admin)
+        await api.post(`${at}/mark-as-delivered`, {}, admin)
         await eventsHaveRun()
         const back = await api.post(
           "/admin/returns",

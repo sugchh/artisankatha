@@ -1,9 +1,8 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
-import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
 
 import { onlineNotRecorded, recordsCapture, type CashOrder, type CashPayment } from "./cash-owed"
-import { underCaptureLock } from "./cod-capture"
+import { recordCapture, underCaptureLock } from "./cod-capture"
 import type { LockedRun } from "./locks"
 import { PAID_FOR_ORDER_FIELDS, payingPayments } from "./order-view"
 import { reportFollowUp } from "./report"
@@ -75,9 +74,7 @@ function recordCaptured(
     const payments = missing(await readOrder(container, orderId)).map(({ id }) => id)
     const failures: unknown[] = []
     for (const payment_id of payments) {
-      await capturePaymentWorkflow(container)
-        .run({ input: { payment_id } })
-        .catch((error: unknown) => failures.push(error))
+      await recordCapture(container, payment_id).catch((error: unknown) => failures.push(error))
     }
     if (failures.length > 0) throw failures[0]
     return payments

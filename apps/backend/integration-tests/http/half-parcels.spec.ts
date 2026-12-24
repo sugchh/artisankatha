@@ -211,6 +211,75 @@ medusaIntegrationTestRunner({
           expect(reports()).toEqual([])
         })
 
+        it("which died before the order said that its pieces went, and which the courier brought back, is received whole", async () => {
+          const order = await ordered()
+          const { orderId } = order
+          await dies([service(Modules.ORDER), "registerFulfillment"], "before", () =>
+            desk.ship(orderId)
+          )
+          const [row] = await desk.shipmentsOf(orderId)
+          await desk.scanned(row!.awb!, "RTO DELIVERED")
+          expect(await heldOf(order)).toEqual(SENT)
+          const widget = await api.get(`/admin/orders/${orderId}/shipments`, { headers: admin })
+          expect(widget.data).toMatchObject({ action: null, came_back: { pieces: 2 } })
+
+          const { return_id } = await operator.pressed(`/admin/orders/${orderId}/parcel-return`)
+          const receive = `/admin/returns/${return_id}/receive`
+          const [line] = (await operator.pressed(receive)).order.items
+          await operator.pressed(`${receive}-items`, { items: [{ id: line.id, quantity: 2 }] })
+          await operator.pressed(`${receive}/confirm`)
+          await eventsHaveRun()
+          expect((await heldOf(order)).shelf).toEqual({ stocked: 10, reserved: 0 })
+          expect(await desk.documentsOf(orderId)).toEqual([
+            "invoice issued 2998 cod",
+            "credit_note issued 2998 rto",
+          ])
+          expect(await operator.moneyOf(orderId)).toMatchObject({ outstanding: 0, recorded: [] })
+        })
+
+        it("which died before the order said that its pieces went, is finished by Mark as shipped and never by Mark as delivered, and a delivery that undo-capture took back is recorded once", async () => {
+          const order = await ordered()
+          const { orderId } = order
+          await dies([service(Modules.ORDER), "registerFulfillment"], "before", () =>
+            desk.ship(orderId)
+          )
+          const [fulfilment] = await standing(orderId)
+          const parcel = `/admin/orders/${orderId}/fulfillments/${fulfilment}`
+          expect(await operator.press(`${parcel}/mark-as-delivered`)).toMatchObject({
+            status: 400,
+            data: { message: expect.stringContaining("This parcel hasn't left yet") },
+          })
+          expect(await heldOf(order)).toEqual(UNSENT)
+
+          const { data } = await api.get(`/admin/orders/${orderId}?fields=items.id`, {
+            headers: admin,
+          })
+          const items = [{ id: data.order.items[0].id, quantity: 2 }]
+          await operator.pressed(`${parcel}/shipments`, { items, labels: [] })
+          const onItsWay = { ...SENT, lines: [{ sent: 2, shipped: 2, delivered: 0 }] }
+          expect(await heldOf(order)).toEqual(onItsWay)
+
+          const arrived = { ...SENT, lines: [{ sent: 2, shipped: 2, delivered: 2 }] }
+          await operator.pressed(`${parcel}/mark-as-delivered`)
+          await eventsHaveRun()
+          expect(await heldOf(order)).toEqual(arrived)
+          expect((await operator.moneyOf(orderId)).recorded).toEqual(["capture 2998"])
+
+          await runUndoCapture(container, orderId)
+          expect(await heldOf(order)).toEqual(onItsWay)
+          expect((await operator.moneyOf(orderId)).recorded).toEqual([])
+
+          const [row] = await desk.shipmentsOf(orderId)
+          for (let scan = 0; scan < 2; scan += 1) {
+            await desk.scanned(row!.awb!, "DELIVERED")
+            await eventsHaveRun()
+            expect(await heldOf(order)).toEqual(arrived)
+            expect(await operator.moneyOf(orderId)).toMatchObject({
+              ...{ total: 2998, outstanding: 0, recorded: ["capture 2998"] },
+            })
+          }
+        })
+
         it("which lost the answer to one of its writes, has its parcel all the same, and books no second courier", async () => {
           for (const [module, method] of [
             [Modules.ORDER, "registerFulfillment"],

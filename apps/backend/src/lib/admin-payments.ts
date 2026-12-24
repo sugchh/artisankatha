@@ -123,10 +123,11 @@ async function refuseBeforeDelivery(container: MedusaContainer, orderId: string)
     (CashOrder<CashPayment> & CashParcels & Readonly<{ display_id: unknown }>) | undefined
   // A cancelled order is Medusa's to refuse.
   if (!order || order.status === "canceled" || !awaitsItsCash(order, shipments)) return
-  throw new MedusaError(
-    MedusaError.Types.NOT_ALLOWED,
-    `Order #${Number(order.display_id)} is cash on delivery: the courier collects the cash, and the store records it by itself once the parcel is delivered. If the shopper wants to pay before that, cancel the order and have them order again online.`
-  )
+  const number = `Order #${Number(order.display_id)}`
+  const words = shipments.some(({ stage }) => stage === "rto")
+    ? `${number}'s parcel came back to the warehouse, so the courier collected no cash for it. Press Receive the parcel under Order operations, if its pieces aren't in yet.`
+    : `${number} is cash on delivery: the courier collects the cash, and the store records it by itself once the parcel is delivered. If the shopper wants to pay before that, cancel the order and have them order again online.`
+  throw new MedusaError(MedusaError.Types.NOT_ALLOWED, words)
 }
 
 /**

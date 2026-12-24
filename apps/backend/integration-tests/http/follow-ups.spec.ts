@@ -1234,13 +1234,10 @@ medusaIntegrationTestRunner({
         const line = { variant_id: piece.variant_id, quantity: 1 }
         await api.post(`/store/carts/${cartId}/line-items`, line, as)
         const placed: string = (await cash(299_800)).data.order.id
-        // What a delivery of the order runs.
-        const fulfillment_id = "ful_delivered"
-        await container.resolve(ContainerRegistrationKeys.LINK).create({
-          [Modules.ORDER]: { order_id: placed },
-          [Modules.FULFILLMENT]: { fulfillment_id },
-        })
-        await captureDeliveredCash(container, fulfillment_id)
+        const { awb } = await booked(placed)
+        await scanned(awb, "PICKED UP")
+        await scanned(awb, "DELIVERED")
+        await eventsHaveRun()
         expect(await recordedCaptures(container, placed)).toEqual([2998])
       })
 

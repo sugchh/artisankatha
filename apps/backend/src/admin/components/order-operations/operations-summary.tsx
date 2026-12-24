@@ -11,6 +11,7 @@ import type { ReactNode } from "react"
 import {
   EWAY_BILL_THRESHOLD,
   STAGE_LABELS,
+  cameBackLineOf,
   cancelledLineOf,
   creditNoteLineOf,
   documentHref,
@@ -23,7 +24,8 @@ import {
 // stage and the step that failed while its steps are unfinished, then its Shiprocket order and the
 // fulfilment's AWB, label, tracking link and dates, and the courier's last status (ADR 0143). Only
 // what the order has is listed. A cancelled order says so first, in place of the promise, the phone
-// confirmation and an e-way bill still needed: there is nothing to ship.
+// confirmation and an e-way bill still needed: there is nothing to ship. A parcel that came back says
+// first that its pieces are to be received (ADR 0171).
 
 type Row = Readonly<{ label: string; value: ReactNode }>
 
@@ -189,13 +191,13 @@ function rowsOf(orderId: string, dto: OrderOperationsDTO): Row[] {
 }
 
 export function OperationsSummary({ orderId, dto }: { orderId: string; dto: OrderOperationsDTO }) {
-  const cancelled = cancelledLineOf(dto)
+  const said = cancelledLineOf(dto) ?? cameBackLineOf(dto)
   return (
     <>
-      {cancelled ? (
+      {said ? (
         <div className="px-6 py-4">
           <Text size="small" leading="compact">
-            {cancelled}
+            {said}
           </Text>
         </div>
       ) : null}

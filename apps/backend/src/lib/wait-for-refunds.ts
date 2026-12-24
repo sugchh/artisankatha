@@ -10,6 +10,7 @@ import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/util
 import { isGone, untilAnswered } from "./answered"
 import { isUnderWay } from "./locks"
 import { underRefundLock } from "./order-refunds"
+import { refuseReceived } from "./received-returns"
 
 // The routes of Medusa's own that open a change of an order: an edit, a return, a claim, an exchange, a
 // transfer (ADR 0170). Medusa takes no second change while one is open, and a refund writes itself on
@@ -19,6 +20,9 @@ import { underRefundLock } from "./order-refunds"
 // then find the change open, and refuse before any money goes. An edit's confirm waits the same way:
 // Medusa closes the change first, and reserves its pieces and asks for its money after that, which a
 // cancellation or a parcel in between would miss.
+//
+// A receive of a return that is in already is refused (received-returns.ts). A receive's confirm waits
+// too, so that one begun beside it finds the return as the confirm leaves it.
 
 const words = (wasnt: string) =>
   `A refund, a cancellation or a shipment of this order is under way, so ${wasnt}. Reload the order, and try again if it still stands.`
@@ -43,7 +47,8 @@ async function orderOf(container: MedusaContainer, { order, returned }: Named) {
 const waiting = (
   matcher: string,
   named: (req: MedusaRequest) => Named,
-  wasnt = "nothing was opened"
+  wasnt = "nothing was opened",
+  before?: (req: MedusaRequest) => Promise<void>
 ): MiddlewareRoute => ({
   matcher,
   method: ["POST"],
@@ -56,6 +61,7 @@ const waiting = (
         // Its tab was closed while it waited. Nobody would see what it opened, and an open change
         // refuses every refund, so it opens nothing. An edit that isn't confirmed stays open in Admin.
         if (isGone(res)) return
+        await before?.(req)
         const answered = untilAnswered(res)
         next()
         await answered
@@ -79,7 +85,17 @@ export const waitingForRefunds: MiddlewareRoute[] = [
     "the edit wasn't confirmed"
   ),
   waiting("/admin/returns", inBody),
-  waiting("/admin/returns/:id/receive", ({ params }) => ({ returned: params["id"] })),
+  waiting(
+    "/admin/returns/:id/receive",
+    ({ params }) => ({ returned: params["id"] }),
+    undefined,
+    ({ scope, params }) => refuseReceived(scope, params["id"]!)
+  ),
+  waiting(
+    "/admin/returns/:id/receive/confirm",
+    ({ params }) => ({ returned: params["id"] }),
+    "nothing was received"
+  ),
   waiting("/admin/claims", inBody),
   waiting("/admin/exchanges", inBody),
   waiting("/admin/orders/:id/transfer", ({ params }) => ({ order: params["id"] })),

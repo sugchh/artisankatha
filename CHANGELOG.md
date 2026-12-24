@@ -101,6 +101,10 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - The parts of an order that you give back one by one come to exactly what was paid. Until now the last of three could be a paisa too much, and was refused, or its credit note was never made.
 - One order that can't be shown, such as one made from a draft without an address, no longer shuts the shopper's whole Your orders. It is listed by its number, with a line to message the store, and `order_unreadable` tells you which it is.
 - "Your bag changed while you paid" at the checkout comes into view and stands out as a warning. Until now it could sit under the edge of a laptop's screen while the money was on its way back.
+- A parcel that the courier brought back is received from its order in Admin: **Receive the parcel** under Order operations opens Medusa's own page for it, puts the pieces back in stock and issues the credit note. Until now Create return stayed grey for such a parcel, and the way round it, Mark as delivered, wrote down cash that nobody had paid.
+- Mark as delivered is refused for a parcel that came back, and for a cash order's that hasn't left. `undo-capture` takes back the cash of a parcel that was marked as delivered by mistake, once Shiprocket says that the courier hasn't delivered it, and issues a credit note that is missing.
+- What a cash order records as paid is what the courier collected, also after an edit that Admin had to be asked twice to confirm. Until now it could record ₹2,998 where the courier had collected ₹1,499, and offer the shopper the rest as a refund.
+- A cash or online payment whose capture lost its answer halfway is written on its order by the next try. Until now the order showed its whole amount as outstanding for good, and nobody was told.
 
 ## [0.4.0] - 2026-12-22
 

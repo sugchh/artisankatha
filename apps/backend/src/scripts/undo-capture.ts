@@ -5,9 +5,10 @@ import { scriptArguments } from "../config/env"
 import { runUndoCapture } from "../lib/undo-capture"
 
 // The operator's way to take back what an order records as paid and nobody paid (ADR 0171): a payment
-// written down twice, or the cash of a parcel that came back undelivered after a scan said delivered.
-// It moves no money and tells the shopper nothing (lib/undo-capture.ts). An order whose parcel was
-// delivered, or whose cash was refunded since, is refused. Run it from apps/backend:
+// written down twice, or the cash of a parcel that came back undelivered after a scan said delivered, or
+// that only Admin's Mark as delivered said had arrived. It moves no money and tells the shopper nothing
+// (lib/undo-capture.ts). An order whose parcel the courier delivered, or whose cash was refunded since,
+// is refused. Run it from apps/backend:
 //
 //   npx medusa exec ./src/scripts/undo-capture.ts order_01K…
 

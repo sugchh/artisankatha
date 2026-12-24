@@ -397,7 +397,8 @@ medusaIntegrationTestRunner({
         /** The cash that the courier collected, whose recording the store missed. */
         const deliveredUnrecorded = async (quantity = 1) => {
           const orderId = await placedCod(quantity)
-          const { fulfilment } = await shipped(orderId)
+          const { awb, fulfilment } = await shipped(orderId)
+          await scanned(awb, "PICKED UP")
           const found = loseEvents(container, FulfillmentWorkflowEvents.DELIVERY_CREATED)
           const path = `/admin/orders/${orderId}/fulfillments/${fulfilment}/mark-as-delivered`
           await operator.pressed(path).finally(found)
@@ -420,7 +421,14 @@ medusaIntegrationTestRunner({
           await scanned(awb, "PICKED UP")
           expect(await (await operator.capturePayment(orderId))()).toMatchObject(refusal)
           await scanned(awb, "RTO DELIVERED")
-          expect(await (await operator.capturePayment(orderId))()).toMatchObject(refusal)
+          expect(await (await operator.capturePayment(orderId))()).toMatchObject({
+            status: 400,
+            data: {
+              message: expect.stringMatching(
+                /^Order #\d+'s parcel came back to the warehouse, so the courier collected no cash for it\. Press Receive the parcel under Order operations, if its pieces aren't in yet\.$/
+              ),
+            },
+          })
           expect(await operator.moneyOf(orderId)).toEqual(before)
 
           // An edit leaves its new total to mark as paid.

@@ -1,0 +1,24 @@
+import { isAllIn } from "../received-returns"
+
+// Whether every piece of a return is in (ADR 0171). Medusa writes the last go of a return over those
+// before it, so its own status says "partially_received" of one that came in two goes.
+
+const go = (quantity: number, action = "RECEIVE_RETURN_ITEM") => ({
+  actions: [{ action, details: { quantity } }],
+})
+const asked = (quantity: number, status = "partially_received") => ({
+  ...{ status, items: [{ quantity }] },
+})
+
+it("a return is in once its goes add up to what it asked back, the damaged pieces too", () => {
+  expect(isAllIn(asked(3, "requested"), [])).toBe(false)
+  expect(isAllIn(asked(3), [go(1)])).toBe(false)
+  expect(isAllIn(asked(3), [go(1), go(1, "RECEIVE_DAMAGED_RETURN_ITEM")])).toBe(false)
+  expect(isAllIn(asked(3), [go(1), go(2, "RECEIVE_DAMAGED_RETURN_ITEM")])).toBe(true)
+  // A return's fee is no piece of it.
+  expect(isAllIn(asked(1), [go(1, "SHIPPING_ADD")])).toBe(false)
+})
+
+it("a return is in when Medusa says so", () => {
+  expect(isAllIn(asked(2, "received"), [])).toBe(true)
+})
