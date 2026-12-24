@@ -408,7 +408,7 @@ Refund an order's payment in Admin, under Payments on its page. The store asks R
 - **"Another refund or cancellation of this order, or a shipment of it, was under way"**, and **"A refund, a cancellation or a shipment of this order is under way"** when you open an edit or a return, can last for a minute after the backend has crashed. Reload the order, and press again.
 - **"… is on this order already"**: you have written down this UPI transfer before. Each transfer has a UTR of its own. When its first amount was typed too low, press Refund with what the transfer came to in all. Admin then names what is missing. Press Refund for that alone, with a refund reason and the same UTR.
 - **"This payment was marked as paid"**: the shopper sent you that part by UPI, so you send it back the same way. Then press Refund on that payment with only the transfer's UTR as the note. The shopper gets an email with the UTR.
-- **"This order has an edit, a return or a claim that isn't finished"**: confirm it or cancel it on the order's page, and press Refund or Cancel order again.
+- **"This order has an edit, a return or a claim that isn't finished"**: confirm it or cancel it on the order's page, and press Refund or Cancel order again. Just after you confirm a return or a claim, Admin's page sometimes opens a second one by itself, with no pieces in it. The box at the order's top then asks you to go on with it, and Receive items says that a change is in progress. Press Cancel Return, or Cancel Claim, in that box: the one you confirmed stays.
 
 `refund_failed` with an `order_id` is one of these:
 
@@ -603,7 +603,7 @@ What the courier collects, plus what the store holds for the order, has to be wh
 
 - **"… so it was given up"**, also from Mark as shipped, Mark as delivered and the fulfilment's Cancel. The database or a service stopped answering for 5 minutes. Reload the order, and press again if the step isn't done. The store finds what the courier has already, and books no second one.
 
-- **"… that isn't finished"**. Admin has an edit, a return, a claim, an exchange or a transfer of this order open, perhaps in another tab. Open the order: the box at its top has Confirm and Cancel. Then press again. If the courier was booked by then, the words name it, and Resume shipment goes on with it.
+- **"… that isn't finished"**. Admin has an edit, a return, a claim, an exchange or a transfer of this order open, perhaps in another tab. Open the order: the box at its top has Continue and Cancel, and a transfer has its Cancel under Activity. Then press again. If the courier was booked by then, the words name it, and Resume shipment goes on with it.
 
 - **"Shiprocket couldn't say whether the courier … still stands"**. Press Resume shipment again in a few minutes.
 
