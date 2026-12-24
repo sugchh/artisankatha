@@ -107,10 +107,31 @@ export function cutToLimit(box: HTMLElement, rules: TextRules) {
   for (let letters = over(); letters > 0 && over() > 0; letters--) document.execCommand("delete")
 }
 
-/** Draws a box again once it is left, if spaces or empty paragraphs were typed that the store doesn't show. */
+/**
+ * Takes out of a box that is left the spaces and the empty paragraphs that the store doesn't show. A
+ * space at an end goes from where it stands, so the browser can still undo. The rest is drawn again.
+ */
 export function tidy(box: HTMLElement, rules: TextRules) {
   // The browser's window can lose the focus and give it back, with the caret where it was.
   if (document.activeElement === box) return
+  for (const paragraph of rules.paragraphs ? box.children : [box]) {
+    const last = paragraph.lastChild
+    if (last instanceof Text) last.data = last.data.trimEnd()
+  }
   const typed = textIn(box, rules)
   if (typed !== asShown(typed, rules)) drawIn(box, typed, rules)
+}
+
+/**
+ * Ends what three presses choose where their paragraph ends. The browser ends it at the start of the
+ * next one, and what is typed over it would join the two.
+ */
+export function chooseOne() {
+  const selection = getSelection()!
+  const { startContainer, startOffset, endContainer, endOffset } = selection.getRangeAt(0)
+  const end = endContainer instanceof Element ? endContainer : endContainer.parentElement
+  const next = end?.closest("p")
+  const chosen = next?.previousElementSibling
+  if (endOffset > 0 || !chosen || next.contains(startContainer)) return
+  selection.setBaseAndExtent(startContainer, startOffset, chosen, chosen.childNodes.length)
 }

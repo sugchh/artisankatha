@@ -7,5 +7,8 @@ export function Photograph({ at, photograph }: { at: number; photograph: AboutPh
       <div role="img" aria-label={`Photograph ${at + 1}, empty`} className="about-photograph" />
     )
   }
-  return <img src={photograph.url} alt={photograph.alt} className="about-photograph" />
+  // Dragged onto a place's words, it would leave its address among them.
+  return (
+    <img src={photograph.url} alt={photograph.alt} draggable={false} className="about-photograph" />
+  )
 }

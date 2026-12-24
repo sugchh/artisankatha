@@ -130,8 +130,23 @@ test("the keyboard alone reaches every place by its name, changes it and saves, 
     await page.keyboard.type("A ")
     expect(await place.innerText()).toBe(`A ${before}`)
   }
+  /** The bar at the top covers no line of the place that has the focus. */
+  const inSight = () =>
+    page.evaluate(() => {
+      const place = document.activeElement!
+      const { x, y, width, height } = place.getBoundingClientRect()
+      const shown = [y + 1, y + height - 1].map((y) =>
+        place.contains(document.elementFromPoint(x + width / 2, y))
+      )
+      return shown.every(Boolean)
+    })
   try {
-    for (let back = 0; back <= PLACES.length; back++) await page.keyboard.press("Shift+Tab")
+    for (const at of [...PLACES.keys()].reverse()) {
+      await expect(places.nth(at)).toBeFocused()
+      expect(await inSight(), PLACES[at]![0]).toBe(true)
+      await page.keyboard.press("Shift+Tab")
+    }
+    await page.keyboard.press("Shift+Tab")
     await expect(saveButton(page)).toBeFocused()
     await page.keyboard.press("Enter")
     await expect(page.getByText("The About page is saved")).toBeVisible()
@@ -252,6 +267,17 @@ test("Enter starts a paragraph in the one text that has them, and nowhere else",
   await page.keyboard.press("Backspace")
   await expect(paragraphs).toHaveText(["One and ", "twothree"])
 
+  // Three presses choose one paragraph, and what goes over it leaves the next one alone.
+  await page.keyboard.press("ControlOrMeta+A")
+  await paste(page, "One\nTwo\nThree")
+  await expect(paragraphs).toHaveText(["One", "Two", "Three"])
+  await paragraphs.nth(1).click({ clickCount: 3 })
+  await page.keyboard.type("Second")
+  await expect(paragraphs).toHaveText(["One", "Second", "Three"])
+  await paragraphs.first().click({ clickCount: 3 })
+  await paste(page, "First")
+  await expect(paragraphs).toHaveText(["First", "Second", "Three"])
+
   // Two paragraphs are saved with two line breaks between them, which count as the schema counts.
   await fill(page, PARAGRAPHS, "a".repeat(799))
   await page.keyboard.press("Enter")
@@ -346,9 +372,17 @@ test("undo takes back what was typed, and with nothing changed Save is off", asy
   )
   await expect(save).toBeEnabled()
 
-  // A space at an end is no change, and a paragraph with no words is none.
-  for (let letter = 0; letter < 5; letter++) await page.keyboard.press("Backspace")
+  // It does so after the operator went elsewhere and came back.
+  await page.keyboard.type(" ")
+  await wordsAt(page, "Greeting").click()
+  await wordsAt(page, "Closing line").click()
+  await page.keyboard.press("ControlOrMeta+Z")
+  await page.keyboard.press("ControlOrMeta+Z")
+  await expect(wordsAt(page, "Closing line")).toHaveText("Every piece in the stall, newest first.")
   await expect(save).toBeDisabled()
+
+  // A space at an end is no change, and a paragraph with no words is none.
+  await lettersFromTheEnd(page, 0)
   await page.keyboard.type(" ")
   await wordsAt(page, PARAGRAPHS).click()
   await lettersFromTheEnd(page, 0)
@@ -381,7 +415,7 @@ test("what is typed stays from Laptop to Phone, and stands where the store draws
       await typeOver(page, "Greeting", "Nomoshkar!")
       await typeOver(page, "Title", title)
       await typeOver(page, "Lead", "<b>Every piece</b> is by hand &amp; from one of our crafts.")
-      await typeOver(page, "Last button", "Look around the stall")
+      await typeOver(page, "Last button", "Look around the stall ")
       await wordsAt(page, "First statement's text").click()
       await lettersFromTheEnd(page, 20)
       await page.keyboard.type("more and more ")
@@ -396,8 +430,11 @@ test("what is typed stays from Laptop to Phone, and stands where the store draws
       await page.keyboard.type("Write to us about any piece, before you buy it or after.")
       await page.keyboard.press("Enter")
       await page.keyboard.type("We answer in English, Bengali and Hindi. ")
+      const saved = page.waitForResponse(
+        (answer) => answer.url().endsWith("/admin/pages/about") && answer.ok()
+      )
       await saveButton(page).click()
-      await expect(saveButton(page)).toBeDisabled()
+      await saved
 
       // The same drawing that was typed in, which nothing drew again since.
       const store = await storesDrawing(shopper, screen)

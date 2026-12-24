@@ -8,6 +8,8 @@
   overflow-wrap: anywhere;
   /* A typed space is a plain one, where the browser would put one that never breaks a line. */
   white-space: pre-wrap;
+  /* The page scrolls clear of the editor's bar for the place that the keyboard goes to. */
+  scroll-margin-top: calc(112px / var(--zoom));
 }
 
 /* The place under the pointer has a dashed line round it, and the one typed in a solid blue one. A
@@ -16,7 +18,7 @@
   --typed-in: #1d4ed8;
 
   border-radius: 4px;
-  outline: 2px dashed transparent;
+  outline: calc(2px / var(--zoom)) dashed transparent;
   outline-offset: 4px;
 }
 .about-works .about-words {
@@ -26,7 +28,8 @@
   outline-color: color-mix(in srgb, currentColor 50%, transparent);
 }
 .about-words:focus {
-  outline: 2px solid var(--typed-in);
+  outline-style: solid;
+  outline-color: var(--typed-in);
 }
 
 /* A place with no words shows its name, which takes no room from the caret. */
