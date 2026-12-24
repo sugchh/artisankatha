@@ -881,9 +881,15 @@ medusaIntegrationTestRunner({
             refunds: [],
           })
 
+          // Nor can one from the dashboard be written down, which a press finds first.
+          razorpay.made(order.razorpay_payment, 20_000)
+          expect(await refund(order, 500)).toEqual({ status: 400, said })
+
           await api.delete(`/admin/order-edits/${order.id}`, admin)
+          expect((await refund(order, 500)).said).toMatch(/already held a refund of ₹200/)
           expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
-          expect(givenBack(order)).toEqual([500])
+          expect(givenBack(order)).toEqual([200, 500])
+          expect(await books(order)).toMatchObject({ outstanding: 0, transactions: [-200, -500] })
         })
       })
 

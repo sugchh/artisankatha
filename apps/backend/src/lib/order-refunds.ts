@@ -378,11 +378,12 @@ async function refundUnderLock(
   ) {
     throw refusal(WORDS.busy)
   }
-  await mendBooks(container, found)
+  await mendBooks(container, found).catch(orOpenChange(container, orderId))
 
   if (payment.provider_id === RAZORPAY && razorpayIdOf(payment)) {
     const look = await settle(container, found, payment).catch((error: unknown) => {
-      throw isRazorpayAway(error) ? refusal(WORDS.away) : error
+      if (isRazorpayAway(error)) throw refusal(WORDS.away)
+      return orOpenChange(container, orderId)(error)
     })
     // A cancelled order's press sends only what is left of it, so it has nothing to be told first.
     const records = isCancelled(found) ? [] : await recordsOf(container, paymentId)
@@ -990,6 +991,17 @@ async function refuseOpenChange(container: MedusaContainer, orderId: string): Pr
 }
 
 /**
+ * For what failed as it was written on an order. Medusa takes nothing beside an open change, and says so
+ * in words of its own, so the operator reads the store's.
+ */
+const orOpenChange =
+  (container: MedusaContainer, orderId: string) =>
+  async (error: unknown): Promise<never> => {
+    await refuseOpenChange(container, orderId)
+    throw error
+  }
+
+/**
  * Finishes what a run left that stopped after the money went: a refund that the order's transactions
  * don't have, and a change of the order's total that was opened and never confirmed, which would have
  * every later refund and cancellation of the order refused. It also takes back what a run wrote that was
@@ -1128,7 +1140,7 @@ async function cancelUnderLock(
     return
   }
   if (order && !isCancelled(order)) {
-    await mendBooks(container, order)
+    await mendBooks(container, order).catch(orOpenChange(container, orderId))
     await refuseOpenChange(container, orderId)
     await withdrawCourier(container, orderId)
     // Medusa gives back what its rows say is left, so they say first what went. The order is
