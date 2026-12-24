@@ -63,6 +63,7 @@ export type RefundOrder = OrderOfPayment &
     canceled_at?: Instant | null
     transactions?:
       | readonly (Readonly<{
+          id?: string
           reference?: string | null
           reference_id?: string | null
           amount: unknown
@@ -137,6 +138,29 @@ export function refundsNotRecorded(
         return answer < 0
       })
       .map((refund) => ({ payment, refund }))
+  })
+}
+
+/**
+ * The transactions that write a refund on its order a second time, by their ids. A run that was given up
+ * can write one after the next run has: under the refund's id, or for a Cancel order under the payment's.
+ */
+export function refundsWrittenTwice(order: RefundOrder): string[] {
+  const written = present(order.transactions).filter(({ reference }) => reference === "refund")
+  return payingPayments(order).flatMap((payment) => {
+    const ofCancel = written.filter(({ reference_id }) => reference_id === payment.id)
+    const takeFor = (row: RefundRow) => {
+      const at = ofCancel.findIndex((one) => Math.abs(amountOf(one)) === amountOf(row))
+      return at < 0 ? [] : ofCancel.splice(at, 1)
+    }
+    const rows = present(payment.refunds)
+      .filter(succeeded)
+      .map((row) => ({ row, own: written.filter(({ reference_id }) => reference_id === row.id) }))
+    // Those that are the only word of their refund are taken first, so what is left is of another.
+    for (const { row, own } of rows) if (own.length === 0) takeFor(row)
+    return rows.flatMap(({ row, own }) =>
+      own.length === 0 ? [] : [...own.slice(1), ...takeFor(row)].flatMap(({ id }) => id ?? [])
+    )
   })
 }
 

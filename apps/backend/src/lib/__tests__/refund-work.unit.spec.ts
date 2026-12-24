@@ -10,6 +10,7 @@ import {
   refundWork,
   refundsNotRecorded,
   refundsToFinish,
+  refundsWrittenTwice,
   shortOf,
   standingOf,
   type RefundOrder,
@@ -310,6 +311,29 @@ describe("neverSeen", () => {
     ]
     expect(neverSeen([last, first, ...others], 500)).toBe(last)
     expect(neverSeen(others, 500)).toBeUndefined()
+  })
+})
+
+describe("refundsWrittenTwice", () => {
+  const ids = (refunds: RefundRow[], transactions: ReturnType<typeof transaction>[]) =>
+    refundsWrittenTwice(
+      order([payment({ refunds })], {
+        transactions: transactions.map((one, index) => ({ id: `trx_${index}`, ...one })),
+      })
+    )
+
+  it("names every transaction of a refund but the first, under the refund's id or, as a Cancel order writes it, the payment's", () => {
+    const rows = [row("ref_A", 500), row("ref_B", 1098)]
+    const once = [transaction("ref_A", 500), transaction("ref_B", 1098)]
+    expect(ids(rows, once)).toEqual([])
+    expect(ids(rows, [...once, transaction("ref_A", 500)])).toEqual(["trx_2"])
+    expect(ids(rows, [transaction("pay_01A", 1098), ...once])).toEqual(["trx_0"])
+  })
+
+  it("leaves a cancellation's transaction that is the only word of its refund, though another of its amount is written", () => {
+    const rows = [row("ref_A", 500), row("ref_B", 500)]
+    expect(ids(rows, [transaction("ref_A", 500), transaction("pay_01A", 500)])).toEqual([])
+    expect(ids([row("ref_A", 500)], [transaction("pay_01A", 1098)])).toEqual([])
   })
 })
 

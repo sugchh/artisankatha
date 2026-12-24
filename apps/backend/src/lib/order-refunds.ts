@@ -41,12 +41,13 @@ import {
 } from "../modules/razorpay/payments"
 import { recordRefundWorkflow } from "../workflows/refunds/record-refund"
 import { creditRefundWorkflow } from "../workflows/refunds/credit-refund"
-import { forgetCancelling, noteCancelling } from "./cancelling-orders"
+import { forgetCancelling, isCancelling, noteCancelling, noteGivenUp } from "./cancelling-orders"
 import { now } from "./clock"
 import { unfinishedBooking, withdrawBooking } from "./courier-booking"
 import { causeOf } from "./errors"
-import { assertHeld, isGivenUp } from "./lease"
+import { assertHeld, isGivenUp, isHeld } from "./lease"
 import { isUnderWay, workUnderLock, type LockedRun } from "./locks"
+import { removeTransactions } from "./order-transactions"
 import { PAID_FOR_ORDER_FIELDS, payingPayments } from "./order-view"
 import { redisClient } from "./redis"
 import {
@@ -63,6 +64,7 @@ import {
   recordOf,
   recordsAfter,
   refundsNotRecorded,
+  refundsWrittenTwice,
   neverSeen,
   standingOf,
   unsentByHand,
@@ -98,7 +100,7 @@ const PRESS_WAIT_S = 5
 /** How long Cancel order waits for a shipment that is being created, and how long a dead one's lock lasts. */
 const BOOKING_LOCK = { timeout: 30, expire: 60 } as const
 
-type Order = RefundOrder & RefundSums & Readonly<{ currency_code: string }>
+type Order = RefundOrder & RefundSums & Readonly<{ currency_code: string; version: number }>
 
 /** Medusa's payment module as it runs. Its type leaves out what it has for each of its records. */
 type PaymentRows = Omit<IPaymentModuleService, "listRefunds" | "updatePayment"> &
@@ -175,7 +177,7 @@ const WORDS = {
   anothers:
     "This payment was for an earlier try of the same bag, which made no order. The store gives it back by itself, so nothing was sent now.",
   markedAsPaid: (amount: number) =>
-    `This payment was marked as paid, so nobody sends it back by itself. Send the shopper the ${rupees(amount)} by UPI first, then press Refund with only the transfer's UTR (12 to 22 letters and digits) as the note. Nothing was written down.`,
+    `This payment was marked as paid, so nobody sends it back by itself. Send the shopper the ${rupees(amount)} by UPI first, if you haven't yet, then press Refund with only the transfer's UTR (12 to 22 letters and digits) as the note. Nothing was written down.`,
   sameUtr: (amount: number, utr: string) =>
     `The ${rupees(amount)} you sent with the UTR ${utr} is on this order already, so nothing was written down now. Another transfer has a UTR of its own.`,
   notOwed: ({ offered, before, away, left }: Offer, byHand: boolean) => {
@@ -197,12 +199,21 @@ const WORDS = {
 async function readOrder(container: MedusaContainer, orderId: string): Promise<Order | null> {
   const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
     entity: "order",
-    fields: [...REFUND_ORDER_FIELDS, "currency_code", "summary.*", "credit_lines.amount"],
+    fields: [...REFUND_ORDER_FIELDS, ...SUM_FIELDS],
     filters: { id: orderId },
   })
   // Typed by hand, so the code reads the same with or without Medusa's generated types.
   return (data[0] as unknown as Order | undefined) ?? null
 }
+
+const SUM_FIELDS = [
+  "currency_code",
+  "version",
+  "summary.*",
+  "credit_lines.amount",
+  "payment_collections.id",
+  "payment_collections.status",
+] as const
 
 /** What the rules read of an order (refund-work.ts), for Query. */
 export const REFUND_ORDER_FIELDS = [
@@ -210,6 +221,7 @@ export const REFUND_ORDER_FIELDS = [
   "status",
   "canceled_at",
   ...PAID_FOR_ORDER_FIELDS,
+  "transactions.id",
   "transactions.reference",
   "transactions.reference_id",
   "transactions.amount",
@@ -245,7 +257,10 @@ const rowsOf = (container: MedusaContainer, paymentId: string) =>
 /** Where Redis has when the job last looked at an order's refunds (refund-job.ts). */
 export const lookedKey = (orderId: string) => `refunds-looked:${orderId}`
 
-/** Works on an order's refunds while nothing else does. */
+/**
+ * Works on an order's refunds while nothing else does. A run that was given up is noted, so that the job
+ * looks at its order: once when it is given up, and once more if it goes on after all and ends.
+ */
 export function underRefundLock<Answer>(
   container: MedusaContainer,
   orderId: string,
@@ -253,7 +268,17 @@ export function underRefundLock<Answer>(
   job: () => Promise<Answer>
 ): Promise<Answer> {
   const lock = { key: `order-refunds:${orderId}`, ...REFUND_LOCK }
-  return workUnderLock(container, lock, { name: "refunds", ids: { order_id: orderId } }, run, job)
+  const note = () =>
+    noteGivenUp(orderId).catch((error: unknown) => {
+      const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+      logger.warn(`a run that was given up isn't noted order_id=${orderId}: ${causeOf(error)}`)
+    })
+  const noted = () => job().finally(() => (isHeld() ? undefined : note()))
+  const work = { name: "refunds", ids: { order_id: orderId } }
+  return workUnderLock(container, lock, work, run, noted).catch(async (error: unknown) => {
+    if (isGivenUp(error)) await note()
+    throw error
+  })
 }
 
 /** What Admin's Refund sends. */
@@ -978,8 +1003,9 @@ async function refuseOpenChange(container: MedusaContainer, orderId: string): Pr
 /**
  * Finishes what a run left that stopped after the money went: a refund that the order's transactions
  * don't have, and a change of the order's total that was opened and never confirmed, which would have
- * every later refund and cancellation of the order refused. It moves no money. Answers whether it
- * found anything to finish.
+ * every later refund and cancellation of the order refused. It also takes back what a run wrote that was
+ * given up and went on after the next: a transaction that is there twice, and the pieces that Medusa
+ * reserved again of an order that is cancelled. It moves no money. Answers whether it found anything.
  */
 async function mendBooks(container: MedusaContainer, order: Order): Promise<boolean> {
   // Only a refund and a cancellation open one of this kind, and both hold the lock that this run holds.
@@ -993,9 +1019,32 @@ async function mendBooks(container: MedusaContainer, order: Order): Promise<bool
     const amount = actions?.[0]?.amount ?? newest?.amount
     if (amount) await credit(container, order.id, Number(amount))
   }
+  const twice = refundsWrittenTwice(order)
+  if (twice.length > 0) {
+    assertHeld()
+    await removeTransactions(container, order, twice)
+  }
   const missing = refundsNotRecorded(order)
   for (const { payment, refund } of missing) await record(container, order, payment, refund)
-  return stopped.length + missing.length > 0
+  const freed = isCancelled(order) && (await freePieces(container, order.id))
+  return stopped.length + twice.length + missing.length > 0 || freed
+}
+
+/** Frees the pieces of a cancelled order, if any are reserved. Answers whether any were. */
+async function freePieces(container: MedusaContainer, id: string): Promise<boolean> {
+  const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "order",
+    fields: ["items.id"],
+    filters: { id },
+  })
+  // Typed by hand, so the code reads the same with or without Medusa's generated types.
+  const [order] = data as unknown as { items: { id: string }[] }[]
+  const line_item_id = order!.items.map((item) => item.id)
+  const reserved = await container.resolve(Modules.INVENTORY).listReservationItems({ line_item_id })
+  if (reserved.length === 0) return false
+  assertHeld()
+  await deleteReservationsByLineItemsWorkflow(container).run({ input: { ids: line_item_id } })
+  return true
 }
 
 const newestRefund = (order: Order): RefundRow | undefined =>
@@ -1030,7 +1079,7 @@ export async function pressCancel(
   const work = { name: "shipment", ids: { order_id: orderId } }
   await workUnderLock(container, { key, ...BOOKING_LOCK }, work, run, () =>
     underRefundLock(container, orderId, run, () =>
-      cancelUnderLock(container, orderId, canceled_by)
+      cancelUnderLock(container, orderId, canceled_by, run !== undefined)
     ).catch(inWords(WORDS.busy))
   )
     .catch(inWords(WORDS.booking))
@@ -1053,12 +1102,22 @@ async function withdrawCourier(container: MedusaContainer, orderId: string): Pro
   if (said) throw refusal(said)
 }
 
+/** `finishing` is the job's, which goes on with what a press left and begins nothing. */
 async function cancelUnderLock(
   container: MedusaContainer,
   orderId: string,
-  canceled_by: string
+  canceled_by: string,
+  finishing: boolean
 ): Promise<void> {
   const order = await readOrder(container, orderId)
+  // The note as it stands now: the press that the job found under way has ended by itself since then.
+  const noted = await isCancelling(orderId)
+  if (finishing && !noted) return
+  if (noted && (!order || isCancelled(order))) {
+    if (order) await endCancellation(container, orderId)
+    await forgetCancelling(orderId)
+    return
+  }
   if (order && !isCancelled(order)) {
     await mendBooks(container, order)
     await refuseOpenChange(container, orderId)
@@ -1087,10 +1146,8 @@ async function cancelUnderLock(
       if (!left || !mustEnd(error, order, left)) await forgetCancelling(orderId)
       throw error
     }
-    await endCancellation(container, orderId)
   }
-  if (order) tellOfMarkedAsPaid(container, order)
-  await closeBooks(container, orderId)
+  await endCancellation(container, orderId)
   await forgetCancelling(orderId)
 }
 
@@ -1112,53 +1169,55 @@ const heldOf = (order: Order): number =>
   payingPayments(order).reduce((sum, payment) => sum + leftOf(payment), 0)
 
 /**
- * Finishes an order that Medusa wrote down as cancelled and then took for one that isn't, since the
- * answer to that last write was lost. It put back what it had undone before: the pieces were reserved
- * again, for good, and the refund was taken out of the order's transactions. The email and the tax
- * documents, whose event it took back, are the follow-up job's to send and to issue.
+ * Does what is left of a cancellation once the order's own row says that it is cancelled. Mostly that is
+ * to ask for nothing in place of what went back, and to tell of what was marked as paid. But Medusa can
+ * have taken the order for one that isn't cancelled, since the answer to its last write was lost. It put
+ * back what it had undone before: the pieces were reserved again, for good, and the refund was taken out
+ * of the order's transactions. The email and the tax documents, whose event it took back, are the
+ * follow-up job's to send and to issue. Each part finds what an earlier run did.
  */
 async function endCancellation(container: MedusaContainer, id: string): Promise<void> {
-  const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
-    entity: "order",
-    fields: ["items.id", "payment_collections.id"],
-    filters: { id },
-  })
-  // Typed by hand, so the code reads the same with or without Medusa's generated types.
-  const [order] = data as unknown as {
-    items: { id: string }[]
-    payment_collections: { id: string }[]
+  const order = await readOrder(container, id)
+  if (!order) return
+  await mendBooks(container, order)
+  const status = PaymentCollectionStatus.CANCELED
+  // What the rules read of a collection is its payments, and they alone are in its type.
+  const collections = (order.payment_collections ?? []) as unknown as {
+    id: string
+    status: string
   }[]
-  await deleteReservationsByLineItemsWorkflow(container).run({
-    input: { ids: order!.items.map((item) => item.id) },
-  })
-  await container
-    .resolve(Modules.PAYMENT)
-    .updatePaymentCollections(
-      { id: order!.payment_collections.map((one) => one.id) },
-      { status: PaymentCollectionStatus.CANCELED }
-    )
-  const read = await readOrder(container, id)
-  if (read) await mendBooks(container, read)
+  const open = collections.filter((one) => one.status !== status).map((one) => one.id)
+  if (open.length > 0) {
+    await paymentModule(container).updatePaymentCollections({ id: open }, { status })
+  }
+  const closed = (await readOrder(container, id)) ?? order
+  await closeBooks(container, closed)
+  await tellOfMarkedAsPaid(container, closed)
 }
 
+/** How long it is known that the operator was told what of a cancelled order is theirs to send. */
+const TOLD_FOR_MS = 30 * 24 * 60 * 60_000
+
 /**
- * Tells of what had been marked as paid on an order that was cancelled just now. Medusa writes a refund
- * of it too, by its own provider, which sends nobody anything.
+ * Tells once of what had been marked as paid on a cancelled order. Medusa writes a refund of it too, by
+ * its own provider, which sends nobody anything. It is read from the order as it stands: the run that
+ * cancelled it may be another than the one that had that refund written.
  */
-function tellOfMarkedAsPaid(container: MedusaContainer, order: Order): void {
-  for (const payment of payingPayments(order).filter((one) => isMarkedAsPaid(order, one))) {
-    const left = leftInRupees(payment)
-    if (left <= 0) continue
-    const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
-    const why = `${rupees(left)} of this cancelled order had been marked as paid, and nobody sends that back by itself. If the shopper paid it, send it to them by UPI`
-    reportFailure(logger, "refund_failed", { order_id: order.id }, why)
-  }
+async function tellOfMarkedAsPaid(container: MedusaContainer, order: Order): Promise<void> {
+  const unsent = unsentByHand(order)
+  const key = `told-of-marked-as-paid:${order.id}`
+  if (unsent === 0 || (await redisClient().get(key))) return
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  const why = `${formatINR(unsent)} of this cancelled order had been marked as paid, and nobody sends that back by itself. If the shopper paid it, send it to them by UPI`
+  reportFailure(logger, "refund_failed", { order_id: order.id }, why)
+  await redisClient().set(key, "1", "PX", TOLD_FOR_MS)
 }
 
 /**
  * Finishes a Cancel order that the operator pressed and whose end nobody saw: its backend died in the
  * middle, or the database went away. One that had got as far as the order's own row has only the rest
- * to put right. A failure is reported, and the operator presses Cancel order again.
+ * to put right, and one that has ended since the job read of it nothing. A failure is reported, and the
+ * operator presses Cancel order again.
  */
 export async function finishCancellation(
   container: MedusaContainer,
@@ -1166,19 +1225,7 @@ export async function finishCancellation(
   canceled_by: string,
   run: LockedRun
 ): Promise<void> {
-  const order = await readOrder(container, orderId)
-  if (!order) {
-    await forgetCancelling(orderId)
-    return
-  }
-  const finish = isCancelled(order)
-    ? underRefundLock(container, orderId, run, async () => {
-        await endCancellation(container, orderId)
-        await closeBooks(container, orderId)
-        await forgetCancelling(orderId)
-      })
-    : pressCancel(container, orderId, canceled_by, run)
-  await finish.catch((cause: unknown) => {
+  await pressCancel(container, orderId, canceled_by, run).catch((cause: unknown) => {
     if (!isUnderWay(cause)) {
       const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
       reportFailure(logger, "cancel_unfinished", { order_id: orderId }, cause)
@@ -1192,13 +1239,12 @@ export const isRazorpayAway = (error: unknown): boolean =>
   [REFUND_NOT_ASKED, REFUND_UNANSWERED].includes(String(codeOf(error)))
 
 /** A cancelled order asks for nothing in place of what it gave back. */
-async function closeBooks(container: MedusaContainer, orderId: string): Promise<void> {
-  const order = await readOrder(container, orderId)
-  const given = (order?.transactions ?? []).reduce(
+async function closeBooks(container: MedusaContainer, order: Order): Promise<void> {
+  const given = (order.transactions ?? []).reduce(
     (sum, one) => sum + (one?.reference === "refund" ? Math.abs(Number(one.amount)) : 0),
     0
   )
-  if (given > 0) await credit(container, orderId, given)
+  if (given > 0) await credit(container, order.id, given)
 }
 
 /**
@@ -1249,7 +1295,7 @@ export async function finishRefunds(
         await trying(async () => {
           throw new MedusaError(
             MedusaError.Types.UNEXPECTED_STATE,
-            `The order is cancelled, and its ${left} of cash is still with the store. Send it by UPI, then press Refund in Admin with the UTR as the note`
+            `The order is cancelled, and its ${left} of cash is still with the store. Send it by UPI if you haven't yet, then press Refund in Admin with the UTR as the note`
           )
         })
       } else if (payment.provider_id === RAZORPAY && failures.length === 0) {
@@ -1288,11 +1334,16 @@ async function finishAtRazorpay(
     await sendAgain(container, payment, row)
   }
   for (const row of standing.unanswered) {
+    // Everything that a cancelled order has left goes back, whatever was asked for before: first what
+    // waits, under its own receipt, and never the same money under another beside it.
+    if (isCancelled(order)) {
+      await askAgain(container, order, payment, row)
+      changed = true
+      continue
+    }
     if (now().getTime() - new Date(row.created_at).getTime() < ANSWER_WITHIN_MS) continue
     changed = true
-    // Everything that a cancelled order has left goes back, whatever was asked for before.
-    if (isCancelled(order)) await askAgain(container, order, payment, row)
-    else await drop(container, order, row, await byHandSince(container, payment, row))
+    await drop(container, order, row, await byHandSince(container, payment, row))
   }
   return changed
 }

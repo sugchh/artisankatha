@@ -2,7 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises"
 
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
-import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
+import { cancelOrderWorkflow, capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideClock } from "../../src/lib/clock"
@@ -1085,7 +1085,7 @@ medusaIntegrationTestRunner({
             {
               label: "refund_failed",
               value:
-                "The order is cancelled, and its ₹1,598 of cash is still with the store. Send it by UPI, then press Refund in Admin with the UTR as the note",
+                "The order is cancelled, and its ₹1,598 of cash is still with the store. Send it by UPI if you haven't yet, then press Refund in Admin with the UTR as the note",
             },
           ])
 
@@ -1649,6 +1649,69 @@ medusaIntegrationTestRunner({
           }
         })
 
+        /** A call of Medusa's that waits until `goOn`, before or after its work, and then goes on as it was. */
+        function heldBack(module: string, method: string, when: "before" | "after") {
+          type Call = (...asked: unknown[]) => Promise<unknown>
+          const service = container.resolve(module) as unknown as { call: Call }
+          const name = method as "call"
+          const work = service[name].bind(service)
+          let goOn = () => {}
+          const gate = new Promise<void>((done) => (goOn = done))
+          jest.spyOn(service, name).mockImplementationOnce(async (...asked) => {
+            if (when === "before") await gate
+            const answer = await work(...asked)
+            if (when === "after") await gate
+            return answer
+          })
+          return async () => {
+            goOn()
+            await sleep(1_500)
+          }
+        }
+
+        it("isn't needed for the books: what a run wrote that was given up and went on after the next is put right by the job", async () => {
+          const order = await paidOrder()
+          const restore = overrideLongestRun(1_200)
+          const goOn = heldBack(Modules.ORDER, "addOrderTransactions", "before")
+          try {
+            expect((await refund(order, 500)).said).toMatch(/so it was given up\./)
+            expect((await refund(order, 500)).said).toMatch(/went after all.* Nothing was sent now/)
+            expect(await books(order)).toEqual(books500)
+            await goOn()
+            expect((await books(order)).transactions).toEqual([-500, -500])
+            expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+            expect(await books(order)).toEqual(books500)
+            expect(await job()).toEqual([])
+            expect(givenBack(order)).toEqual([500])
+          } finally {
+            restore()
+            await goOn()
+          }
+        })
+
+        it("of Cancel order, given up and gone on after another had cancelled it, leaves no piece reserved and no refund written twice", async () => {
+          for (const when of ["before", "after"] as const) {
+            const order = await paidOrder(2)
+            const restore = overrideLongestRun(1_200)
+            const goOn = heldBack(Modules.PAYMENT, "refundPayment", when)
+            try {
+              expect((await cancel(order)).said).toMatch(/so it was given up\./)
+              expect(await cancel(order)).toEqual({ status: 200, said: "" })
+            } finally {
+              restore()
+              await goOn()
+            }
+            await job()
+            expect(await reserved(order)).toBe(0)
+            expect(await books(order)).toEqual({
+              ...{ status: "canceled", outstanding: 0, transactions: [-2998] },
+              refunds: ["succeeded 2998"],
+            })
+            expect(givenBack(order)).toEqual([2998])
+            expect(await redisClient().hgetall("cancelling-orders")).toEqual({})
+          }
+        })
+
         /** How many of the order's pieces are reserved. */
         async function reserved({ id }: Placed) {
           const { data } = await api.get(`/admin/orders/${id}?fields=items.id`, admin)
@@ -1753,6 +1816,26 @@ medusaIntegrationTestRunner({
           expect(await reserved(order)).toBe(0)
           expect(await books(order)).toMatchObject({ outstanding: 0, transactions: [-2998] })
           expect(givenBack(order)).toEqual([2998])
+        })
+
+        it("isn't what the job meets when the press ends while the job waits for it: nothing is reported, and one that was refused isn't pressed by the job", async () => {
+          const [ended, refusedOne] = [await paidOrder(), await paidOrder()]
+          for (const { id } of [ended, refusedOne]) {
+            await redisClient().hset("cancelling-orders", id, "user_operator")
+            const release = await holdLock(container, `shipment:${id}`)
+            const looking = job()
+            await sleep(400)
+            if (id === ended.id) {
+              await cancelOrderWorkflow(container).run({ input: { order_id: id } })
+            }
+            await redisClient().hdel("cancelling-orders", id)
+            await release()
+            await looking
+            expect(await sentry.reported(id, "order_id")).toEqual([])
+          }
+          expect((await books(ended)).status).toBe("canceled")
+          expect((await books(refusedOne)).status).toBe("pending")
+          expect(givenBack(refusedOne)).toEqual([])
         })
 
         it("of Cancel order is finished by the job, when nobody presses it again", async () => {

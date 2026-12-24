@@ -567,7 +567,7 @@ medusaIntegrationTestRunner({
             status: 400,
             data: {
               message:
-                "This payment was marked as paid, so nobody sends it back by itself. Send the shopper the ₹1,499 by UPI first, then press Refund with only the transfer's UTR (12 to 22 letters and digits) as the note. Nothing was written down.",
+                "This payment was marked as paid, so nobody sends it back by itself. Send the shopper the ₹1,499 by UPI first, if you haven't yet, then press Refund with only the transfer's UTR (12 to 22 letters and digits) as the note. Nothing was written down.",
             },
           })
           expect(await emailsOf(email)).toEqual([])
@@ -671,6 +671,31 @@ medusaIntegrationTestRunner({
             })
           }
           expect(givenBack(razorpay_order_id)).toEqual([1598])
+        })
+
+        it("is told to the operator once too when Cancel order stopped after Medusa had written its refund, whoever finishes it", async () => {
+          for (const finishes of ["the job", "a second press"] as const) {
+            const { order_id, razorpay_order_id } = await partByUpi()
+            jest
+              .spyOn(container.resolve(Modules.ORDER), "createOrderChange")
+              .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
+            expect((await cancel(order_id)).status).toBe(500)
+            expect(givenBack(razorpay_order_id)).toEqual([1598])
+            expect(await sentry.reported(order_id, "order_id")).toEqual([])
+            if (finishes === "a second press") {
+              expect((await cancel(order_id)).status).toBe(200)
+            }
+            await runFollowUpJob(container)
+            await runFollowUpJob(container)
+            expect(await sentry.reported(order_id, "order_id")).toEqual([
+              {
+                label: "refund_failed",
+                value: expect.stringMatching(
+                  /^₹1,499 of this cancelled order had been marked as paid/
+                ),
+              },
+            ])
+          }
         })
       })
 
