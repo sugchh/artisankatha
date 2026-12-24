@@ -16,8 +16,8 @@ export const RecordedRefund = z.object({
   amount: z.number().int(),
   status: z.string(),
   utr_or_arn: z.string().nullable(),
-  /** Whether a press of Admin's Refund was answered about it (lib/order-refunds.ts). */
-  told: z.boolean().optional(),
+  /** When a press of Admin's Refund was answered about it, if one was (lib/order-refunds.ts). */
+  told_at: z.string().optional(),
 })
 
 export type RecordedRefund = z.infer<typeof RecordedRefund>

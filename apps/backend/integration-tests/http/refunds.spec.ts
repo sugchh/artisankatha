@@ -628,6 +628,40 @@ medusaIntegrationTestRunner({
           expect(await books(order)).toMatchObject({ transactions: [-500, -300, -500] })
         })
 
+        it("are one when the second press began before the first had its answer, however late, also when the first only read what had gone", async () => {
+          const busy = expect.stringMatching(/^Another refund or cancellation/)
+          const slow = await paidOrder()
+          const orders = container.resolve(Modules.ORDER)
+          const added = orders.addOrderTransactions.bind(orders) as (rows: unknown) => unknown
+          jest.spyOn(orders, "addOrderTransactions").mockImplementationOnce((async (
+            rows: unknown
+          ) => {
+            // Razorpay has answered by now, and Medusa's row says so.
+            await sleep(900)
+            return added(rows)
+          }) as never)
+          const first = refund(slow, 500)
+          await sleep(700)
+          expect(await refund(slow, 500)).toEqual({ status: 400, said: busy })
+          expect(await first).toEqual({ status: 200, said: "" })
+          expect(givenBack(slow)).toEqual([500])
+
+          const found = await paidOrder()
+          razorpay.refundMode(found.razorpay_order, "unheard")
+          razorpay.outage(found.razorpay_order, "down", 2)
+          await refund(found, 500)
+          razorpay.refundMode(found.razorpay_order, "processed")
+          razorpay.outage(found.razorpay_order, "up")
+          later(11 * MINUTE)
+          await job()
+          const both = await Promise.all([refund(found, 500), refund(found, 500)])
+          expect(both.map(({ said }) => said).sort()).toEqual([
+            busy,
+            expect.stringMatching(/went after all/),
+          ])
+          expect(givenBack(found)).toEqual([500])
+        })
+
         it("and a cancellation in the same second give back everything once, and the order is cancelled", async () => {
           const order = await paidOrder()
           await invoiced(order)

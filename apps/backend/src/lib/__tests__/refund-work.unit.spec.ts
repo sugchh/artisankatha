@@ -187,7 +187,10 @@ describe("recordsAfter", () => {
   })
 
   it("keeps the mark of one that a press was answered about", () => {
-    const marked = { ...entry("rfnd_1", "ref_A", 500, "failed"), told: true }
+    const marked = {
+      ...entry("rfnd_1", "ref_A", 500, "failed"),
+      told_at: "2026-12-21T09:00:00.000Z",
+    }
     const list = [held("rfnd_1", 500, "ref_A", { status: "failed" })]
     expect(recordsAfter([row("ref_A", 500)], [marked], list, []).records).toEqual([marked])
   })

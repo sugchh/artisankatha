@@ -313,8 +313,13 @@ async function refundUnderLock(
   }
   const same = (row: Readonly<{ amount: unknown }>) => isAsked(amountOf(row))
   const rows = await rowsOf(container, paymentId)
-  // The second of two presses in the same second waits for the first, whose refund it would repeat.
-  if (rows.some((row) => isLive(row) && new Date(row.updated_at) >= pressedAt)) {
+  // A press that began before another had its answer knows nothing of that answer, and may be for the
+  // same money. The records say when each was given. By hand nothing is recorded, and the row tells.
+  const isLater = (at?: Date | string) => at !== undefined && new Date(at) >= pressedAt
+  if (
+    rows.some((row) => isLive(row) && isLater(row.updated_at)) ||
+    recordedRefunds(payment.data).some(({ told_at }) => isLater(told_at))
+  ) {
     throw refusal(WORDS.busy)
   }
   await mendBooks(container, found)
@@ -396,7 +401,7 @@ async function untoldOf(
   paymentId: string
 ): Promise<readonly RecordedRefund[]> {
   const records = await recordsOf(container, paymentId)
-  return records.filter(({ status, told }) => status !== "failed" && !told)
+  return records.filter(({ status, told_at }) => status !== "failed" && !told_at)
 }
 
 /** What a payment's data records of its refunds now. */
@@ -416,15 +421,17 @@ const untoldIds = (container: MedusaContainer, paymentId: string): Promise<reado
     () => []
   )
 
-/** Writes down that a press was answered about these refunds. */
-const markTold = (
+/** Writes down that a press was answered about these refunds just now. */
+function markTold(
   container: MedusaContainer,
   paymentId: string,
   ids: readonly string[]
-): Promise<void> =>
-  changeRecords(container, paymentId, (records) =>
-    records.map((one) => (ids.includes(one.refund_id) ? { ...one, told: true } : one))
+): Promise<void> {
+  const told_at = now().toISOString()
+  return changeRecords(container, paymentId, (records) =>
+    records.map((one) => (ids.includes(one.refund_id) ? { ...one, told_at } : one))
   )
+}
 
 /** The UTR that a refund by UPI has as its note, written one way, or null for any other note. */
 function utrOf({ note }: Readonly<{ note?: string | null }>): string | null {
