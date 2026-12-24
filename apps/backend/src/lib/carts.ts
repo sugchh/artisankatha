@@ -6,7 +6,10 @@ import type {
 import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
 
 import { CHECKOUT_MODULE } from "../modules/checkout"
+import { HOLDING_STATUSES } from "../modules/checkout/holds"
 import type CheckoutModuleService from "../modules/checkout/service"
+import { readLinePrices } from "./bag-prices"
+import { now } from "./clock"
 import { Refusal } from "./errors"
 
 /** A store request after Medusa's own check of the customer's token, which may find none. */
@@ -132,5 +135,27 @@ export function refuseCartMetadata(
   if (req.body?.metadata !== undefined) {
     throw new MedusaError(MedusaError.Types.INVALID_DATA, "A cart's metadata is the store's own.")
   }
+  next()
+}
+
+/**
+ * Refuses a new address for a bag, or its move to the account that signs in, while it has a piece that
+ * the shop doesn't sell any more (ADR 0173), as the start of its payment does. Medusa prices every line
+ * again at both. For such a piece it has only an error of its own, which no shopper can read, and Pay
+ * writes the address before it asks for the start. The shopper who is paying for this very bag writes
+ * it as before: the hold keeps its pieces.
+ */
+export async function refuseUnsoldPieces(
+  req: CartRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const { id } = req.params
+  const checkout = req.scope.resolve<CheckoutModuleService>(CHECKOUT_MODULE)
+  const [held] = await checkout.listPaymentAttempts(
+    { cart_id: id, status: [...HOLDING_STATUSES], expires_at: { $gt: now() } },
+    { select: ["id"], take: 1 }
+  )
+  if (!held && !(await readLinePrices(req.scope, id!))) throw new Refusal("insufficient_inventory")
   next()
 }
