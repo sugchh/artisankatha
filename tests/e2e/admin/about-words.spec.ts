@@ -320,9 +320,10 @@ test("a place emptied shows its name, and takes words again", async ({ page, req
     expect(await shownIn(name)).toBe("none")
     await expect(wordsAt(page, name)).toHaveText("Words")
   }
-  const paragraphs = wordsAt(page, PARAGRAPHS).getByRole("paragraph")
-  await expect(paragraphs).toHaveText(["Words"])
-  await lettersFromTheEnd(page, 0)
+  await wordsAt(page, PARAGRAPHS).click()
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("More")
+  await expect(wordsAt(page, PARAGRAPHS).getByRole("paragraph")).toHaveText(["Words", "More"])
 })
 
 test("undo takes back what was typed, and with nothing changed Save is off", async ({
@@ -367,51 +368,58 @@ test("what is typed stays from Laptop to Phone, and stands where the store draws
 }) => {
   const api = await adminApi(request)
   await openEditor(page, request)
+  const shopper = await page.context().newPage()
+  const main = shopper.getByRole("main")
+  await page.setViewportSize({ width: 1800, height: 900 })
   try {
-    await page.setViewportSize({ width: 1800, height: 900 })
-    await page.getByRole("tab", { name: "Laptop" }).click()
-    await typeOver(page, "Greeting", "Nomoshkar!")
-    await typeOver(page, "Title", "A stall for the crafts of India")
-    await typeOver(page, "Lead", "<b>Every piece</b> is by hand &amp; from one of India's crafts.")
-    await typeOver(page, "Last button", "Look around the stall")
+    for (const { screen, other, title } of [
+      { screen: "Laptop", other: "Phone", title: "A stall for the crafts of India" },
+      { screen: "Phone", other: "Laptop", title: "The crafts of India in one stall" },
+    ] as const) {
+      await page.getByRole("tab", { name: screen }).click()
+      await typeOver(page, "Greeting", "Nomoshkar!")
+      await typeOver(page, "Title", title)
+      await typeOver(page, "Lead", "<b>Every piece</b> is by hand &amp; from one of our crafts.")
+      await typeOver(page, "Last button", "Look around the stall")
+      await wordsAt(page, "First statement's text").click()
+      await lettersFromTheEnd(page, 20)
+      await page.keyboard.type("more and more ")
 
-    // Paragraphs typed, joined and parted again, with a space and a paragraph too many.
-    await wordsAt(page, PARAGRAPHS).click()
-    await page.keyboard.press("ControlOrMeta+A")
-    await page.keyboard.type("We are a small team in Kolkata.  We buy from the people who make the ")
-    await page.keyboard.type("pieces, and we pack each parcel ourselves, in paper and a card box.")
-    await page.keyboard.press("Enter")
-    await page.keyboard.press("Enter")
-    await page.keyboard.type("Write to us about any piece, before you buy it or after.")
-    await page.keyboard.press("Enter")
-    await page.keyboard.type("We answer in English, Bengali and Hindi. ")
-    await wordsAt(page, "First statement's text").click()
-    await page.keyboard.type("Now ")
+      // Paragraphs, with a space and a paragraph too many, as a hand types them.
+      await wordsAt(page, PARAGRAPHS).click()
+      await page.keyboard.press("ControlOrMeta+A")
+      await page.keyboard.type("We are a small team in Kolkata.  We buy from the people who make ")
+      await page.keyboard.type("the pieces, and we pack each parcel ourselves in a card box.")
+      await page.keyboard.press("Enter")
+      await page.keyboard.press("Enter")
+      await page.keyboard.type("Write to us about any piece, before you buy it or after.")
+      await page.keyboard.press("Enter")
+      await page.keyboard.type("We answer in English, Bengali and Hindi. ")
+      await saveButton(page).click()
+      await expect(saveButton(page)).toBeDisabled()
 
-    await page.getByRole("tab", { name: "Phone" }).click()
-    await expect(wordsAt(page, "Greeting")).toHaveText("Nomoshkar!")
-    await wordsAt(page, "Closing line").click()
-    await lettersFromTheEnd(page, 0)
-    await page.keyboard.type(" Come in.")
-    await saveButton(page).click()
-    await expect(page.getByText("The About page is saved")).toBeVisible()
-
-    const shopper = await page.context().newPage()
-    for (const screen of ["Laptop", "Phone"] as const) {
+      // The same drawing that was typed in, which nothing drew again since.
       const store = await storesDrawing(shopper, screen)
+      await expect(main.getByRole("heading", { level: 1 })).toHaveText(title)
       expect(differences(store, await adminsDrawing(page, screen))).toEqual([])
+      // The words are text on both sides, and never a page's code.
+      await expect(
+        main.getByText("<b>Every piece</b> is by hand &amp; from one of our crafts.")
+      ).toBeVisible()
+      await expect(
+        main.getByRole("region", { name: "Who runs the stall" }).getByRole("paragraph")
+      ).toHaveText([
+        "We are a small team in Kolkata. We buy from the people who make the pieces, and we pack each parcel ourselves in a card box.",
+        "Write to us about any piece, before you buy it or after.",
+        "We answer in English, Bengali and Hindi.",
+      ])
+
+      // Not saved yet, and there on the other screen.
+      await typeOver(page, "Closing line", `Typed on the ${screen}`)
+      await page.getByRole("tab", { name: other }).click()
+      await expect(wordsAt(page, "Closing line")).toHaveText(`Typed on the ${screen}`)
+      await expect(saveButton(page)).toBeEnabled()
     }
-    const main = shopper.getByRole("main")
-    await expect(
-      main.getByText("<b>Every piece</b> is by hand &amp; from one of India's crafts.")
-    ).toBeVisible()
-    await expect(
-      main.getByRole("region", { name: "Who runs the stall" }).getByRole("paragraph")
-    ).toHaveText([
-      "We are a small team in Kolkata. We buy from the people who make the pieces, and we pack each parcel ourselves, in paper and a card box.",
-      "Write to us about any piece, before you buy it or after.",
-      "We answer in English, Bengali and Hindi.",
-    ])
   } finally {
     await saveAbout(api)
   }

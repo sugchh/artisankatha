@@ -41,6 +41,7 @@ export function Words({
       role="textbox"
       aria-label={name}
       aria-multiline={paragraphs}
+      data-empty={words === "" || undefined}
       contentEditable={paragraphs ? true : "plaintext-only"}
       suppressContentEditableWarning
       spellCheck={false}
