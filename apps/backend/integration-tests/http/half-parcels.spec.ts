@@ -4,6 +4,7 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideClock } from "../../src/lib/clock"
 import { runFollowUpJob } from "../../src/lib/finish-follow-ups"
+import { LOGISTICS_MODULE } from "../../src/modules/logistics"
 import { ShiprocketError, shiprocketClient } from "../../src/modules/shiprocket/client"
 import { runSetupStore } from "../../src/scripts/setup-store"
 import { signInOperator } from "../helpers/admin"
@@ -344,6 +345,31 @@ medusaIntegrationTestRunner({
           await desk.scanned(awb, "PICKED UP")
           return { order, awb, fulfilment }
         }
+
+        it("which lost the answer to its last write, is delivered by the job, and its cash is recorded", async () => {
+          const { order, awb } = await pickedUp()
+          const logistics = service(LOGISTICS_MODULE) as Record<string, any>
+          const update = logistics.updateShipments!.bind(logistics)
+          const lost = jest
+            .spyOn(logistics, "updateShipments")
+            .mockImplementation(async (...asked) => {
+              const answer = await update(...asked)
+              if ((asked[0] as any).last_status_label) throw new Error("Connection terminated")
+              return answer
+            })
+          await desk.scanned(awb, "DELIVERED")
+          lost.mockRestore()
+          expect((await desk.shipmentsOf(order.orderId))[0]).toMatchObject({
+            last_status_label: "DELIVERED",
+          })
+          expect(await operator.moneyOf(order.orderId)).toMatchObject({ recorded: [] })
+
+          later = HOUR
+          await runFollowUpJob(container)
+          await eventsHaveRun()
+          expect(await heldOf(order)).toEqual(DELIVERED)
+          expect(await operator.moneyOf(order.orderId)).toMatchObject(PAID)
+        })
 
         it("which lost the answer when the order's own lines had it, is delivered by the job or by Mark as delivered, and its cash is recorded", async () => {
           for (const by of ["the job", "the operator"]) {

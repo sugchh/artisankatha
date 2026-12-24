@@ -11,7 +11,8 @@ export type RecordTrackingStatusInput = Pick<AppliedTrackingPlan, "record" | "st
   at: string
 }
 
-// No compensation: this is the workflow's last write, and nothing after it can fail.
+// No compensation: this is the workflow's last write, and nothing after it can fail. When its own answer
+// is lost, Medusa undoes what the scan moved and the status stays, which `planTrackingEvent` looks for.
 export const recordTrackingStatusStep = createStep(
   "record-tracking-status",
   async (input: RecordTrackingStatusInput, { container }) => {
