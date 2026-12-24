@@ -455,7 +455,9 @@ export function refundWork(order: RefundOrder): Readonly<{ since: Instant }>[] {
   for (const payment of payingPayments(order)) {
     const rows = present(payment.refunds)
     const recorded = recordedRefunds(payment.data)
-    work.push(...rows.filter(asked).map(({ created_at }) => ({ since: created_at })))
+    // Its last change is the last press for it. A cancelled order's is asked for again by the job itself.
+    const sinceOf = (row: RefundRow) => (isCancelled(order) ? row.created_at : row.updated_at)
+    work.push(...rows.filter(asked).map((row) => ({ since: sinceOf(row) })))
     if (payment.provider_id === RAZORPAY) {
       // One of which nothing is short or on its way is at its end. The dashboard can have given a part of
       // one that failed (recordsAfter). One without an entry is from another account.

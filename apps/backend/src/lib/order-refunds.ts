@@ -430,8 +430,7 @@ async function refundUnderLock(
       return
     }
     for (const row of waiting) {
-      const age = now().getTime() - new Date(row.created_at).getTime()
-      if (age < ANSWER_WITHIN_MS) throw refusal(WORDS.stillUnanswered(Number(row.amount)))
+      if (canStillLand(row)) throw refusal(WORDS.stillUnanswered(Number(row.amount)))
       await drop(container, found, row, await byHandSince(container, payment, row))
     }
   } else {
@@ -686,6 +685,9 @@ const isLive = ({ status, deleted_at }: RefundRow) =>
 /** Asked for, and nobody knows yet whether it went. */
 const isWaiting = ({ status, deleted_at }: RefundRow) =>
   status !== RefundStatus.SUCCEEDED && !deleted_at
+/** Whether a refund was asked for so lately that its answer can be on its way. Each press asks once more. */
+const canStillLand = ({ updated_at }: RefundRow) =>
+  now().getTime() - new Date(updated_at).getTime() < ANSWER_WITHIN_MS
 
 const razorpayIdOf = ({ data }: RefundPayment): string | null => {
   const { razorpay_payment_id: id } = (data ?? {}) as Readonly<{ razorpay_payment_id?: unknown }>
@@ -1340,7 +1342,7 @@ async function finishAtRazorpay(
       changed = true
       continue
     }
-    if (now().getTime() - new Date(row.created_at).getTime() < ANSWER_WITHIN_MS) continue
+    if (canStillLand(row)) continue
     changed = true
     await drop(container, order, row, await byHandSince(container, payment, row))
   }

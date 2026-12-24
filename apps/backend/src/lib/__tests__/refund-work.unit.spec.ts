@@ -420,6 +420,16 @@ describe("refundWork", () => {
     ])
   })
 
+  it("has one that nobody answered for from its last press on, and of a cancelled order from its first: the job asks for that one itself", () => {
+    const again = at("21T10:00")
+    const refunds = [row("ref_A", 1598, { status: "pending", updated_at: again })]
+    expect(refundWork(order([payment({ refunds })]))).toEqual([{ since: again }])
+    expect(refundWork(order([payment({ refunds })], cancelled))).toContainEqual({ since: DAY })
+    expect(refundWork(order([payment({ refunds })], cancelled))).not.toContainEqual({
+      since: again,
+    })
+  })
+
   it("has one that failed for as long as a part of it is still to go, or is on its way", () => {
     const refunds = [row("ref_A", 1598)]
     const transactions = [transaction("ref_A", 1598)]

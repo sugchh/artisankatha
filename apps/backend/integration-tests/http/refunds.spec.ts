@@ -702,6 +702,23 @@ medusaIntegrationTestRunner({
           expect(await sentry.reported(order.id, "order_id")).toHaveLength(1)
         })
 
+        it("can still land for 10 minutes after the last press for it, however long ago the first was", async () => {
+          const order = await paidOrder()
+          await neverArrived(order, 500)
+          await dbConnection.raw(
+            "update refund set created_at = now() - interval '9 minutes' where payment_id = ?",
+            [order.payment]
+          )
+          await neverArrived(order, 500)
+          later(2 * MINUTE)
+          expect(await job()).toEqual([])
+          expect((await refund(order, 300)).said).toMatch(/^Nobody knows yet/)
+          expect((await books(order)).refunds).toEqual(["pending 500"])
+          later(9 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          expect((await books(order)).refunds).toEqual([])
+        })
+
         it("says why when Razorpay refuses, keeps nothing of it, and goes once it is put right", async () => {
           const order = await paidOrder()
           razorpay.refundMode(order.razorpay_order, "refused")
