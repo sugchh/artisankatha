@@ -1,9 +1,10 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test"
 
 import { adminApi, signInToAdmin } from "../admin-api"
-import { saveAbout } from "../stack/about"
+import { forgetAbout, saveAbout } from "../stack/about"
 import { STOREFRONT } from "../stack/addresses"
 import { adminsDrawing, differences, storesDrawing } from "./about-drawings"
+import { expectAdminAccessible } from "./checks"
 
 // The operator types over About's words in Admin and saves (ADR 0175). A case that saves a version
 // leaves the release's words saved, as every case of About's does.
@@ -422,5 +423,122 @@ test("what is typed stays from Laptop to Phone, and stands where the store draws
     }
   } finally {
     await saveAbout(api)
+  }
+})
+
+const ROUTE = "**/admin/pages/about"
+
+/** Every save the editor sends from here on. */
+function savesOf(page: Page) {
+  const sent: string[] = []
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/admin/pages/about")) {
+      sent.push(request.url())
+    }
+  })
+  return sent
+}
+
+/** What Admin says in a corner of the page, which goes once it is read. */
+const says = (page: Page, sentence: string) => page.getByText(sentence, { exact: true })
+
+test("before the first save Save says that the photographs are missing, and keeps what was typed", async ({
+  page,
+  request,
+}) => {
+  const api = await adminApi(request)
+  await forgetAbout(api)
+  try {
+    await signInToAdmin(page)
+    await page.goto(EDITOR)
+    const sent = savesOf(page)
+    await typeOver(page, "Greeting", "Vanakkam!")
+    await saveButton(page).click()
+    await expect(says(page, "Photographs 1, 2, 3, 4, 5 and 6 are missing.")).toBeVisible()
+    await expect(wordsAt(page, "Greeting")).toHaveText("Vanakkam!")
+    await expect(saveButton(page)).toBeEnabled()
+    expect(sent).toEqual([])
+    await expectAdminAccessible(page)
+  } finally {
+    await saveAbout(api)
+  }
+})
+
+test("a save is refused while a place is empty, says which, and goes to the first", async ({
+  page,
+  request,
+}) => {
+  await openEditor(page, request)
+  const sent = savesOf(page)
+  try {
+    await typeOver(page, "Greeting", "Vanakkam!")
+    for (const place of ["Closing line", "Third statement's title"]) {
+      await wordsAt(page, place).click()
+      await page.keyboard.press("ControlOrMeta+A")
+      await page.keyboard.press("Backspace")
+    }
+    await page.keyboard.type("  ")
+    await saveButton(page).click()
+    await expect(
+      says(page, "Third statement's title is empty. Closing line is empty.")
+    ).toBeVisible()
+    await expect(wordsAt(page, "Third statement's title")).toBeFocused()
+    await expect(wordsAt(page, "Third statement's title")).toBeInViewport()
+    await expect(wordsAt(page, "Greeting")).toHaveText("Vanakkam!")
+    expect(sent).toEqual([])
+    await expectAdminAccessible(page)
+
+    await page.keyboard.type("Wrapped")
+    await typeOver(page, "Closing line", "Newest first.")
+    await saveButton(page).click()
+    await expect(says(page, "The About page is saved")).toBeVisible()
+    expect(sent).toHaveLength(1)
+  } finally {
+    await saveAbout(await adminApi(request))
+  }
+})
+
+test("a save that fails says so and keeps what was typed, and the next one goes through", async ({
+  page,
+  request,
+}) => {
+  await openEditor(page, request)
+  try {
+    const sent = savesOf(page)
+    await typeOver(page, "Greeting", "Vanakkam!")
+    const refusal = "Photograph 1 isn't one of the store's own."
+    await page.route(ROUTE, (route) => route.fulfill({ status: 400, json: { message: refusal } }))
+    await saveButton(page).click()
+    await expect(says(page, refusal)).toBeVisible()
+    await expect(wordsAt(page, "Greeting")).toHaveText("Vanakkam!")
+    await expect(saveButton(page)).toBeEnabled()
+    await page.unroute(ROUTE)
+
+    await page.context().setOffline(true)
+    await saveButton(page).click()
+    await expect(
+      says(page, "You're offline, so nothing was sent. Try again once you're back online.")
+    ).toBeVisible()
+    await page.context().setOffline(false)
+    expect(sent).toHaveLength(1)
+    await expect(wordsAt(page, "Greeting")).toHaveText("Vanakkam!")
+
+    // What is typed while a save is on its way isn't in it, and stays to be saved.
+    await page.route(ROUTE, async (route) => {
+      await wordsAt(page, "Last button").click()
+      await page.keyboard.type("Come: ")
+      await route.continue()
+    })
+    await saveButton(page).click()
+    await expect(says(page, "The About page is saved")).toBeVisible()
+    await page.unroute(ROUTE)
+    await expect(wordsAt(page, "Last button")).toHaveText(/Come: /)
+    await expect(wordsAt(page, "Last button")).toBeFocused()
+    await expect(saveButton(page)).toBeEnabled()
+    await page.reload()
+    await expect(wordsAt(page, "Greeting")).toHaveText("Vanakkam!")
+    await expect(wordsAt(page, "Last button")).toHaveText("See what's new")
+  } finally {
+    await saveAbout(await adminApi(request))
   }
 })

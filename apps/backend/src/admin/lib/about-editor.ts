@@ -2,6 +2,7 @@ import {
   ABOUT_PHOTOGRAPHS,
   ABOUT_PLACES,
   ABOUT_RELEASE_WORDS,
+  AboutV1,
   type About,
   type AboutPhotograph,
   type AboutPlace,
@@ -46,6 +47,32 @@ const isSame = (one: EditedAbout, other: EditedAbout) =>
     return photograph?.url === twin?.url && photograph?.alt === twin?.alt
   })
 
+/** The id of a place's words on the page. */
+export const wordsId = (place: AboutPlace) => `about-${place}`
+
+/** Something that stops a save: the operator's sentence, and the place whose words it is about. */
+type Problem = Readonly<{ sentence: string; place?: AboutPlace }>
+
+const listed = new Intl.ListFormat("en-GB")
+
+/** All that stops a save of this page. The save's own schema says it, but for an empty frame. */
+function problemsOf({ words, photographs }: EditedAbout): Problem[] {
+  const empty = photographs.flatMap((photograph, at) => (photograph ? [] : [at]))
+  const { error } = AboutV1.safeParse({
+    words,
+    photographs: photographs.map((photograph) => photograph ?? { url: "", alt: "" }),
+  })
+  const problems = (error?.issues ?? []).flatMap(({ message, path: [part, which] }): Problem[] => {
+    if (part === "words") return [{ sentence: message, place: which as AboutPlace }]
+    return empty.includes(which as number) ? [] : [{ sentence: message }]
+  })
+  if (empty.length === 0) return problems
+  const numbers = listed.format(empty.map((at) => String(at + 1)))
+  const missing =
+    empty.length === 1 ? `Photograph ${numbers} is missing.` : `Photographs ${numbers} are missing.`
+  return [...problems, { sentence: missing }]
+}
+
 export function useAboutEditor() {
   const queryClient = useQueryClient()
   const { data, isFetching, errorUpdateCount, refetch } = useQuery({
@@ -72,6 +99,15 @@ export function useAboutEditor() {
     onError: (error) => toast.error(error.message),
   })
 
+  /** Saves the page, or says what stops it and goes to the first place that does. */
+  const trySave = (page: EditedAbout) => {
+    const problems = problemsOf(page)
+    if (problems.length === 0) return save.mutate(page)
+    toast.error(problems.map(({ sentence }) => sentence).join(" "))
+    const first = problems.find(({ place }) => place)?.place
+    if (first) document.getElementById(wordsId(first))?.focus()
+  }
+
   return {
     /** The page as the editor shows it, once it has loaded. */
     about,
@@ -84,7 +120,7 @@ export function useAboutEditor() {
       live && setEdited((now) => change(now ?? live)),
     /** Whether the page in the editor is another than the live one. */
     changed,
-    save: () => about && save.mutate(about),
+    save: () => about && trySave(about),
     saving: save.isPending,
   }
 }

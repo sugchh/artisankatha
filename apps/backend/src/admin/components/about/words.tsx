@@ -1,6 +1,7 @@
 import { ABOUT_PLACES, type AboutPlace } from "@artisankatha/shared"
 import { useLayoutEffect, useMemo, useRef } from "react"
 
+import { wordsId } from "../../lib/about-editor"
 import { cutToLimit, drawIn, holdTo, tidy, typedIn, type TextRules } from "../../lib/typing"
 
 import "./words.css"
@@ -37,6 +38,7 @@ export function Words({
   return (
     <Box
       ref={box}
+      id={wordsId(place)}
       className="about-words"
       role="textbox"
       aria-label={name}
