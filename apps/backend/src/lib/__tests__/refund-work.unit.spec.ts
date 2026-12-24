@@ -1,6 +1,7 @@
 import type { RazorpayRefund } from "../../modules/razorpay/client"
 import type { RecordedRefund } from "../../modules/razorpay/payments"
 import {
+  creditedTwice,
   largerByHand,
   madeByHandSince,
   neverSeen,
@@ -333,6 +334,28 @@ describe("refundsWrittenTwice", () => {
     const rows = [row("ref_A", 500), row("ref_B", 500)]
     expect(ids(rows, [transaction("ref_A", 500), transaction("pay_01A", 500)])).toEqual([])
     expect(ids([row("ref_A", 500)], [transaction("pay_01A", 1098)])).toEqual([])
+  })
+})
+
+describe("creditedTwice", () => {
+  const twice = (refunds: number[], lines: number[]) =>
+    creditedTwice({
+      ...order([payment({ refunds: refunds.map((amount, at) => row(`ref_${at}`, amount)) })]),
+      credit_lines: lines.map((amount) => ({ amount })),
+    })
+
+  it("is the line that is there twice when more was credited than went back, until it was taken back", () => {
+    expect(twice([500], [500, 500])).toBe(50_000)
+    expect(twice([500, 200], [200, 500, 200])).toBe(20_000)
+    // Of ₹500 that went, ₹200 was owed.
+    expect(twice([500], [300, 300])).toBe(30_000)
+    expect(twice([500], [500, 500, -500])).toBe(0)
+  })
+
+  it("is nothing for refunds of one amount, nor for a credit that no refund explains", () => {
+    expect(twice([500, 500], [500, 500])).toBe(0)
+    expect(twice([1000], [300, 300])).toBe(0)
+    expect(twice([500], [800])).toBe(0)
   })
 })
 

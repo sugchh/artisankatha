@@ -1,7 +1,12 @@
 import { setTimeout as sleep } from "node:timers/promises"
 
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import {
+  ChangeActionType,
+  ContainerRegistrationKeys,
+  Modules,
+  OrderChangeType,
+} from "@medusajs/framework/utils"
 import { cancelOrderWorkflow, capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
@@ -1687,6 +1692,25 @@ medusaIntegrationTestRunner({
             restore()
             await goOn()
           }
+        })
+
+        it("isn't needed when such a run took the refund off the order's total a second time either: Admin offers it to nobody", async () => {
+          const order = await paidOrder()
+          await refund(order, 500)
+          const orders = container.resolve(Modules.ORDER)
+          const change = { order_id: order.id, change_type: OrderChangeType.CREDIT_LINE }
+          const { id } = await orders.createOrderChange(change)
+          await orders.addOrderAction({
+            ...{ order_change_id: id, order_id: order.id, amount: 500 },
+            ...{ action: ChangeActionType.CREDIT_LINE_ADD, reference: "payment_collection" },
+          })
+          await orders.confirmOrderChange(id)
+          expect(await books(order)).toMatchObject({ outstanding: -500 })
+          await redisClient().sadd("refunds-given-up", order.id)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          expect(await books(order)).toEqual(books500)
+          expect(await job()).toEqual([])
+          expect(givenBack(order)).toEqual([500])
         })
 
         it("of Cancel order, given up and gone on after another had cancelled it, leaves no piece reserved and no refund written twice", async () => {

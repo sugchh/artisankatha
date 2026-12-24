@@ -164,6 +164,19 @@ export function refundsWrittenTwice(order: RefundOrder): string[] {
   })
 }
 
+/**
+ * What an order was credited a second time, in paise: a run that was given up can write the line after the
+ * next run has. No order is credited more than went back of it, so then one of its lines is there twice.
+ */
+export function creditedTwice(order: RefundOrder & RefundSums): Paise {
+  const lines = present(order.credit_lines).map(amountOf)
+  const went = payingPayments(order).flatMap(({ refunds }) => present(refunds).filter(succeeded))
+  const sum = (amounts: readonly number[]) => amounts.reduce((total, one) => total + one, 0)
+  const over = sum(lines) - sum(went.map(amountOf))
+  const twice = lines.filter((one, at) => one >= over && lines.indexOf(one) !== at)
+  return paise(over > 0 ? Math.max(0, ...twice) : 0)
+}
+
 /** Where a payment's refunds stand apart from what Razorpay holds. */
 export type Standing = Readonly<{
   /** Asked for with no answer, or taken for refused, and Razorpay has them. */

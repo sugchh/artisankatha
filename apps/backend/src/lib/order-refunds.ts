@@ -6,6 +6,7 @@ import {
   formatINR,
   paise,
   toPaise,
+  toRupees,
   type Paise,
 } from "@artisankatha/shared"
 import type { IPaymentModuleService, MedusaContainer } from "@medusajs/framework/types"
@@ -52,6 +53,7 @@ import { PAID_FOR_ORDER_FIELDS, payingPayments } from "./order-view"
 import { redisClient } from "./redis"
 import {
   ANSWER_WITHIN_MS,
+  creditedTwice,
   isCancelled,
   isMarkedAsPaid,
   largerByHand,
@@ -988,8 +990,8 @@ async function refuseOpenChange(container: MedusaContainer, orderId: string): Pr
  * Finishes what a run left that stopped after the money went: a refund that the order's transactions
  * don't have, and a change of the order's total that was opened and never confirmed, which would have
  * every later refund and cancellation of the order refused. It also takes back what a run wrote that was
- * given up and went on after the next: a transaction that is there twice, and the pieces that Medusa
- * reserved again of an order that is cancelled. It moves no money. Answers whether it found anything.
+ * given up and went on after the next: a transaction or a credit that is there twice, and the pieces that
+ * Medusa reserved again of an order that is cancelled. It moves no money. Answers whether it found anything.
  */
 async function mendBooks(container: MedusaContainer, order: Order): Promise<boolean> {
   // Only a refund and a cancellation open one of this kind, and both hold the lock that this run holds.
@@ -1008,9 +1010,11 @@ async function mendBooks(container: MedusaContainer, order: Order): Promise<bool
     assertHeld()
     await removeTransactions(container, order, twice)
   }
+  const over = creditedTwice(order)
+  if (over > 0) await credit(container, order.id, -toRupees(over))
   const missing = refundsNotRecorded(order)
   for (const { payment, refund } of missing) await record(container, order, payment, refund)
-  const found = stopped.length + twice.length + missing.length > 0
+  const found = stopped.length + twice.length + over + missing.length > 0
   if (!isCancelled(order)) return found
   const [freed, closed] = [
     await freePieces(container, order.id),
@@ -1042,9 +1046,11 @@ const newestRefund = (order: Order): RefundRow | undefined =>
     .filter((row): row is RefundRow => row?.status === RefundStatus.SUCCEEDED)
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0]
 
-function credit(container: MedusaContainer, order_id: string, amount: number) {
+/** Credits an order with this much at the most, in rupees, or takes it back. Answers whether it had to. */
+async function credit(container: MedusaContainer, order_id: string, amount: number) {
   assertHeld()
-  return creditRefundWorkflow(container).run({ input: { order_id, amount } })
+  const { result } = await creditRefundWorkflow(container).run({ input: { order_id, amount } })
+  return result !== null
 }
 
 /**
@@ -1231,15 +1237,13 @@ export const isRazorpayAway = (error: unknown): boolean =>
  */
 async function closeBooks(container: MedusaContainer, orderId: string): Promise<boolean> {
   const order = await readOrder(container, orderId)
-  const given = (order?.transactions ?? []).reduce(
-    (sum, one) => sum + (one?.reference === "refund" ? Math.abs(Number(one.amount)) : 0),
-    0
-  )
+  const amounts = (order?.transactions ?? []).flatMap((one) => (one ? [Number(one.amount)] : []))
+  const total = (rows: readonly number[]) => rows.reduce((sum, amount) => sum + amount, 0)
+  const given = -total(amounts.filter((amount) => amount < 0))
   if (given === 0) return false
-  assertHeld()
-  const input = { order_id: orderId, amount: given, closes: true }
-  const { result } = await creditRefundWorkflow(container).run({ input })
-  return result !== null
+  if (await credit(container, orderId, given)) return true
+  // While it still has something to give back, less than nothing is what it owes.
+  return toPaise(total(amounts)) === 0 && (await credit(container, orderId, -given))
 }
 
 /**
