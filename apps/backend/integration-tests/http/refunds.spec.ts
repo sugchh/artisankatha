@@ -802,6 +802,8 @@ medusaIntegrationTestRunner({
           }
           expect(await refund(order, 1499, { note: utr })).toEqual(missing)
           expect(await refund(order, 1499, { note: utr, refund_reason_id })).toEqual(missing)
+          // The amount that the words named, without the reason that they asked for.
+          expect(await refund(order, 1350, { note: utr })).toEqual(missing)
           expect(await books(order)).toMatchObject({ transactions: [-149] })
           expect(await refund(order, 1350, { note: utr, refund_reason_id })).toEqual({
             ...{ status: 200, said: "" },

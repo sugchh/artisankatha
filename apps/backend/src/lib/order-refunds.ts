@@ -541,6 +541,7 @@ const MEANT_FOR_MS = 60 * 60_000
  * Stops a refund by UPI under a UTR that is on the payment already. A transfer has one UTR and one amount,
  * so a second amount under it is most often the whole of a transfer whose first amount was typed wrong,
  * and both would be written down. What is missing of it goes with a refund reason, once this has named it.
+ * Pressed without one, that amount gets the same words again: it isn't another reading of the transfer.
  */
 async function refuseSameTransfer(
   container: MedusaContainer,
@@ -556,12 +557,13 @@ async function refuseSameTransfer(
   const asked = toPaise(amount)
   if (asked === written) throw refusal(WORDS.sameUtr(amount, utr))
   const key = `rest-of-transfer:${orderId}:${utr}`
-  if (refund_reason_id && (await redisClient().get(key)) === String(asked)) {
+  const isNamed = (await redisClient().get(key)) === String(asked)
+  if (isNamed && refund_reason_id) {
     await redisClient().del(key)
     return
   }
   // Less than what is there can only be a part beside it.
-  const missing = asked > written ? paise(asked - written) : asked
+  const missing = !isNamed && asked > written ? paise(asked - written) : asked
   await redisClient().set(key, missing, "PX", MEANT_FOR_MS)
   throw refusal(WORDS.partOfTransfer(written, utr, missing))
 }
