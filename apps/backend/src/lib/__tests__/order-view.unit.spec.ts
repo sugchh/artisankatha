@@ -211,6 +211,21 @@ describe("paymentsOf", () => {
       }
     })
 
+    it("charges an order in cash its own total until its parcel, though an edit that was cut short left the payment of before standing", () => {
+      const standing = { amount: 2998, captured_at: null, provider_id: "pp_cod_cod" }
+      const asked = (fulfillments: ReturnType<typeof parcel>[], provider_id: string) =>
+        paymentsOf({
+          ...{ total: 1499, fulfillments },
+          payment_collections: [{ payments: [{ ...standing, provider_id }] }],
+        }).charged
+      expect(asked([], "pp_cod_cod")).toBe(149_900)
+      expect(asked([parcel(booked, changed)], "pp_cod_cod")).toBe(149_900)
+      // The parcel's payment is what the courier collects, whatever an edit does after it. One online
+      // goes by what it is for.
+      expect(asked([parcel(booked)], "pp_cod_cod")).toBe(299_800)
+      expect(asked([], "pp_razorpay_razorpay")).toBe(299_800)
+    })
+
     it("adds the payment for what an edit added to one that was captured, cancelled since or not", () => {
       expect(charged([parcel(booked)], captured(1598), captured(1499))).toBe(309_700)
       expect(charged([parcel(booked)], captured(1598, later), captured(1499))).toBe(309_700)

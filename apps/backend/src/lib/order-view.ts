@@ -1,4 +1,5 @@
 import {
+  CASH_ON_DELIVERY,
   PAYMENT_PROVIDERS,
   PAYMENT_PROVIDER_IDS,
   OrderViewResponse,
@@ -678,7 +679,8 @@ const isMarkedAsPaid = ({ provider_id }: Readonly<{ provider_id?: string | null 
  *
  * With no payment but such a one, as on a parcel that came back to origin, its amount is what the
  * order was for. Before a parcel it is the order's own total: an edit has moved that, Medusa has no
- * payment for it yet, and it is what the courier will ask for (ADR 0171).
+ * payment for it yet, and it is what the courier will ask for (ADR 0171). An edit that was cut short
+ * leaves the payment of before standing, which nobody is ever asked for either.
  */
 function chargedBy(
   payments: readonly PaymentRow[],
@@ -690,6 +692,10 @@ function chargedBy(
   /** When Medusa cancelled a payment that nobody had captured, or none for any other. */
   const replacedAt = ({ captured_at, canceled_at }: PaymentRow) =>
     canceled_at && !captured_at ? new Date(canceled_at) : null
+  const isPacked = parcels.some((parcel) => parcel && !parcel.canceled_at)
+  const isUncollected = ({ provider_id, captured_at }: PaymentRow) =>
+    provider_id === CASH_ON_DELIVERY && !captured_at
+  if (!isPacked && payments.every(isUncollected)) return total
   const others = payments.filter((payment) => !replacedAt(payment))
   const collected = payments.filter((payment) => {
     const at = replacedAt(payment)

@@ -1,0 +1,162 @@
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
+import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+
+import { overrideClock } from "../../src/lib/clock"
+import { runUndoCapture } from "../../src/lib/undo-capture"
+import { runSetupStore } from "../../src/scripts/setup-store"
+import { signInOperator } from "../helpers/admin"
+import { catalogFixture, type CatalogFixture } from "../helpers/catalog"
+import { eventsHaveRun } from "../helpers/events"
+import { operatorOf } from "../helpers/operator"
+import { orderPlacer } from "../helpers/orders"
+import { packingDesk, type PackingDesk } from "../helpers/parcels"
+import { standInRazorpay } from "../helpers/razorpay"
+import { sentWith } from "../helpers/ses"
+import { standInShiprocket } from "../helpers/shiprocket"
+
+jest.setTimeout(300_000)
+
+// A parcel's cash (ADR 0171), on the booted backend: what the courier collects at the door is what the
+// store records as paid, and nothing is recorded that nobody paid. An edit, a crash, a press in Admin
+// and the operator's script can each part the two.
+
+const razorpay = standInRazorpay()
+standInShiprocket()
+
+medusaIntegrationTestRunner({
+  moduleName: "parcel-cash",
+  testSuite: ({ api, getContainer }) => {
+    describe("the cash of a parcel", () => {
+      let container: MedusaContainer
+      let fixture: CatalogFixture
+      let desk: PackingDesk
+      let operator: ReturnType<typeof operatorOf>
+      let errors: jest.SpyInstance
+      let restoreClock: () => void
+      let later = 0
+
+      beforeAll(async () => {
+        container = getContainer()
+        restoreClock = overrideClock(() => new Date(Date.now() + later))
+        errors = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), "error")
+        const { publishableKey } = await runSetupStore(container, { appEnv: "test", check: false })
+        const storefront = { "x-publishable-api-key": String(publishableKey) }
+        const admin = await signInOperator(container, api)
+        operator = operatorOf({ api, container, admin })
+        const { data: regions } = await container
+          .resolve(ContainerRegistrationKeys.QUERY)
+          .graph({ entity: "region", fields: ["id"] })
+        const regionId = regions[0]!.id
+        const place = orderPlacer({ api, headers: storefront, regionId, razorpay })
+        fixture = await catalogFixture(container)
+        desk = packingDesk({ api, container, admin, storefront, fixture, place })
+      })
+
+      beforeEach(() => {
+        later = 0
+        errors.mockClear()
+      })
+      afterEach(() => eventsHaveRun())
+      afterAll(() => {
+        restoreClock()
+        errors.mockRestore()
+      })
+
+      /** What the store has reported to the operator since the case began. */
+      const reports = () => errors.mock.calls.map(([line]) => String(line))
+      /** A cash order of this many of one piece at ₹1,499: ₹1,598 for one, ₹2,998 for two. */
+      const ordered = async (quantity = 1) =>
+        desk.placedCod({ lines: [{ piece: await desk.piece(), quantity }] })
+      const rowOf = async (orderId: string, ...fields: string[]) => {
+        const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+          entity: "order",
+          fields,
+          filters: { id: orderId },
+        })
+        return data[0] as any
+      }
+      const shippedEmail = async (orderId: string) => {
+        const { customer } = await rowOf(orderId, "customer.email")
+        const [sent] = await sentWith(customer.email, "order-shipped")
+        return sent?.text ?? ""
+      }
+      const delivered = async (orderId: string) => {
+        const parcel = await desk.shipped(orderId)
+        await desk.scanned(parcel.awb, "PICKED UP")
+        await desk.scanned(parcel.awb, "DELIVERED")
+        return parcel
+      }
+
+      describe("of an order edited before it", () => {
+        /** Edit order's number confirmed while one of Medusa's writes on a payment fails, and again. */
+        const editedWhileFailing = async (orderId: string, quantity: number, write: string) => {
+          const { items } = await rowOf(orderId, "items.id")
+          const edit = `/admin/order-edits/${orderId}`
+          await operator.pressed("/admin/order-edits", { order_id: orderId })
+          await operator.pressed(`${edit}/items/item/${items[0].id}`, { quantity })
+          const payments = container.resolve(Modules.PAYMENT) as unknown as Record<string, any>
+          const failing = jest
+            .spyOn(payments, write)
+            .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
+          const first = await operator.press(`${edit}/confirm`)
+          failing.mockRestore()
+          // The operator presses again, which goes through or finds nothing left to confirm.
+          const second = await operator.press(`${edit}/confirm`)
+          return [first.status, second.status]
+        }
+
+        it("is what the courier collects, though the edit's Confirm was cut short before it had asked for the new amount", async () => {
+          for (const [from, to, total] of [
+            [2, 1, 1499],
+            [1, 2, 3097],
+          ] as const) {
+            // Medusa only logs the second of the two, and answers that all is well.
+            for (const [write, answered] of [
+              ["createPaymentCollections", 500],
+              ["cancelPayment", 200],
+            ] as const) {
+              const orderId = await ordered(from)
+              const [first] = await editedWhileFailing(orderId, to, write)
+              expect(first).toBe(answered)
+              errors.mockClear()
+              // What the shopper reads until the parcel leaves.
+              expect((await desk.pageOf(orderId)).totals.total_paise).toBe(total * 100)
+
+              await delivered(orderId)
+              expect(await desk.parcelsOf(orderId)).toEqual([
+                expect.stringMatching(new RegExp(`COD ${total} NEW$`)),
+              ])
+              expect(await desk.documentsOf(orderId)).toEqual([`invoice issued ${total} cod`])
+              const amount = `₹${total.toLocaleString("en-IN")}`
+              expect(await shippedEmail(orderId)).toContain(`Please keep ${amount} ready`)
+              expect((await desk.pageOf(orderId)).totals.total_paise).toBe(total * 100)
+              expect(await operator.moneyOf(orderId)).toMatchObject({
+                ...{ recorded: [`capture ${total}`], outstanding: 0 },
+              })
+              expect(reports()).toEqual([])
+            }
+          }
+        })
+
+        it("is what the courier collects, though somebody had captured the first amount before the edit and undo-capture took it back", async () => {
+          const orderId = await ordered()
+          const { payment_collections } = await rowOf(orderId, "payment_collections.payments.id")
+          const payment_id = payment_collections[0].payments[0].id
+          await capturePaymentWorkflow(container).run({ input: { payment_id } })
+          await eventsHaveRun()
+          await operator.edited(orderId, { quantity: 2 })
+          await runUndoCapture(container, orderId)
+
+          await delivered(orderId)
+          expect(await desk.parcelsOf(orderId)).toEqual([expect.stringMatching(/COD 3097 NEW$/)])
+          expect((await desk.pageOf(orderId)).totals.total_paise).toBe(309_700)
+          expect(await operator.moneyOf(orderId)).toMatchObject({
+            ...{ recorded: ["capture 3097"], outstanding: 0 },
+          })
+        })
+      })
+    })
+  },
+})
