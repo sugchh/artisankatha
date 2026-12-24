@@ -1,5 +1,5 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
 
 import { cashNotRecorded, type CashOrder, type CashPayment } from "./cash-owed"
@@ -57,7 +57,7 @@ export async function captureDeliveredCash(
       // Read again: a run that held the lock may have recorded it.
       const again = await readFulfilmentLink(container, fulfilmentId)
       for (const { id } of cashNotRecorded(again?.order ?? {})) {
-        await capturePaymentWorkflow(container).run({ input: { payment_id: id } })
+        await recordCapture(container, id)
         logger.info(`cod captured on delivery order_id=${orderId} payment_id=${id}`)
       }
     })
@@ -66,6 +66,30 @@ export async function captureDeliveredCash(
     reportFollowUp(logger, "cod_capture_failed", ids, error, run)
     throw error
   }
+}
+
+/**
+ * Captures a payment and records it on its order, by Medusa's own workflow, or records alone one that is
+ * captured already. Its caller holds the order's lock.
+ *
+ * Medusa writes the capture, then the payment, and deletes the capture when the second write fails. When
+ * only the answer to it was lost, the payment stays captured with no capture. The order's transaction is
+ * written from the capture, so every later try then wrote nothing and said nothing. So the capture is
+ * put back first, for the whole of the payment, as the store captures every payment.
+ */
+export async function recordCapture(container: MedusaContainer, payment_id: string): Promise<void> {
+  const payments = container.resolve(Modules.PAYMENT)
+  const { captured_at, captures, amount } = await payments.retrievePayment(payment_id, {
+    relations: ["captures"],
+  })
+  if (captured_at && (captures ?? []).length === 0) {
+    // Medusa's type leaves out what it has for each of its records.
+    const { createCaptures } = payments as unknown as {
+      createCaptures: (row: { payment: string; amount: unknown }) => Promise<unknown>
+    }
+    await createCaptures.call(payments, { payment: payment_id, amount })
+  }
+  await capturePaymentWorkflow(container).run({ input: { payment_id } })
 }
 
 async function readFulfilmentLink(

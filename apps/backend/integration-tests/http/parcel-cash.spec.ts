@@ -4,6 +4,7 @@ import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideClock } from "../../src/lib/clock"
+import { captureDeliveredCash } from "../../src/lib/cod-capture"
 import { runUndoCapture } from "../../src/lib/undo-capture"
 import { runSetupStore } from "../../src/scripts/setup-store"
 import { signInOperator } from "../helpers/admin"
@@ -156,6 +157,33 @@ medusaIntegrationTestRunner({
             ...{ recorded: ["capture 3097"], outstanding: 0 },
           })
         })
+      })
+
+      it("is recorded by the next try when the first one's answer was lost, and Medusa took its own half of it back", async () => {
+        const orderId = await ordered(2)
+        const { awb, fulfilment } = await desk.shipped(orderId)
+        await desk.scanned(awb, "PICKED UP")
+        // The write of the payment is done, and its answer never comes: Medusa deletes the capture.
+        const payments = container.resolve(Modules.PAYMENT) as unknown as {
+          paymentService_: { update: (...asked: unknown[]) => Promise<unknown> }
+        }
+        const update = payments.paymentService_.update.bind(payments.paymentService_)
+        const losing = jest
+          .spyOn(payments.paymentService_, "update")
+          .mockImplementationOnce(async (...asked) => {
+            await update(...asked)
+            throw new Error("Connection terminated unexpectedly")
+          })
+        await desk.scanned(awb, "DELIVERED")
+        losing.mockRestore()
+
+        await captureDeliveredCash(container, fulfilment)
+        expect(await operator.moneyOf(orderId)).toMatchObject({
+          ...{ recorded: ["capture 2998"], outstanding: 0 },
+          payments: ["cod_cod 2998 captured"],
+        })
+        await captureDeliveredCash(container, fulfilment)
+        expect((await operator.moneyOf(orderId)).recorded).toEqual(["capture 2998"])
       })
     })
   },
