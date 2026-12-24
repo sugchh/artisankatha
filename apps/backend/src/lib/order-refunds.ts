@@ -1076,14 +1076,15 @@ async function dropSecondOnes(container: MedusaContainer, order: Order): Promise
     assertHeld()
     await removeTransactions(container, order, transactions)
   }
+  // An order whose capture nobody wrote has two lines for its refund, and comes to what it should.
   const over = creditedTwice(order)
-  if (over > 0) await credit(container, order.id, -toRupees(over))
+  const uncredited = over > 0 && (await credit(container, order.id, -toRupees(over)))
   const summaries = await hasTwoSummaries(container, order)
   if (summaries) {
     assertHeld()
     await recountOrderWorkflow(container).run({ input: { order_id: order.id } })
   }
-  return summaries || transactions.length + over > 0
+  return transactions.length > 0 || uncredited || summaries
 }
 
 /** Frees the pieces of a cancelled order, if any are reserved. Answers whether any were. */
