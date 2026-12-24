@@ -35,6 +35,25 @@ describe("the store's own files", () => {
     }
   })
 
+  it("are never behind a slash the address hides, nor Cloudflare's resizer on the same host", () => {
+    for (const other of [
+      "https://media.artisankatha.test/live%2fsaree.webp",
+      "https://media.artisankatha.test/%2E%2E%2F%2E%2E%2Fhttps:%2F%2Fexample.com%2Fx.png",
+      "https://media.artisankatha.test/live/..%5csaree.webp",
+      "https://media.artisankatha.test/cdn-cgi/image/width=480/https://example.com/x.png",
+      "https://media.artisankatha.test/%63dn-cgi/image/width=480/https://example.com/x.png",
+      "https://media.artisankatha.test//CDN-CGI/image/width=480/https://example.com/x.png",
+      "https://media.artisankatha.test/live/100%.webp",
+    ]) {
+      expect([other, isOwnFile(other, LIVE)]).toEqual([other, false])
+    }
+  })
+
+  it("keep the name the operator's file had, as the storage writes it", () => {
+    const named = "https://media.artisankatha.test/live/100%25%20silk%2C%20blue%20(1)-01KD.webp"
+    expect(isOwnFile(named, LIVE)).toBe(true)
+  })
+
   it("are the backend's own folder's too outside production, from before R2", () => {
     const mac = ownStorage(settings("development", "https://pub-1.r2.dev"))
     expect(isOwnFile("https://pub-1.r2.dev/dev/saree.webp", mac)).toBe(true)
