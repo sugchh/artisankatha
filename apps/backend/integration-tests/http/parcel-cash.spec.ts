@@ -1,10 +1,14 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
-import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
+import {
+  capturePaymentWorkflow,
+  markOrderFulfillmentAsDeliveredWorkflow,
+} from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideClock } from "../../src/lib/clock"
 import { captureDeliveredCash } from "../../src/lib/cod-capture"
+import { runFollowUpJob } from "../../src/lib/finish-follow-ups"
 import { runUndoCapture } from "../../src/lib/undo-capture"
 import { runSetupStore } from "../../src/scripts/setup-store"
 import { signInOperator } from "../helpers/admin"
@@ -22,6 +26,8 @@ jest.setTimeout(300_000)
 // A parcel's cash (ADR 0171), on the booted backend: what the courier collects at the door is what the
 // store records as paid, and nothing is recorded that nobody paid. An edit, a crash, a press in Admin
 // and the operator's script can each part the two.
+
+const HOUR = 3_600_000
 
 const razorpay = standInRazorpay()
 standInShiprocket()
@@ -184,6 +190,69 @@ medusaIntegrationTestRunner({
         })
         await captureDeliveredCash(container, fulfilment)
         expect((await operator.moneyOf(orderId)).recorded).toEqual(["capture 2998"])
+      })
+
+      describe("that nobody paid", () => {
+        const mark = (orderId: string, fulfilment: string, as: string) =>
+          operator.press(`/admin/orders/${orderId}/fulfillments/${fulfilment}/${as}`, {
+            ...(as === "shipments" && { items: [], labels: [] }),
+          })
+
+        it("isn't recorded for a parcel that came back to the warehouse, whoever says that it was delivered", async () => {
+          const orderId = await ordered()
+          const { awb, fulfilment } = await desk.shipped(orderId)
+          await desk.scanned(awb, "PICKED UP")
+          await desk.scanned(awb, "RTO DELIVERED")
+          const none = { recorded: [], outstanding: 1598, payments: ["cod_cod 1598"] }
+
+          expect(await mark(orderId, fulfilment, "mark-as-delivered")).toMatchObject({
+            status: 400,
+            data: {
+              message:
+                "Nothing was saved. The courier brought this parcel back to the warehouse, so it wasn't delivered. Press Receive the parcel under Order operations.",
+            },
+          })
+          expect(await operator.moneyOf(orderId)).toMatchObject(none)
+
+          // One that somebody had marked before the store refused it.
+          await markOrderFulfillmentAsDeliveredWorkflow(container).run({
+            input: { orderId, fulfillmentId: fulfilment },
+          })
+          await eventsHaveRun()
+          later = 4 * HOUR
+          await runFollowUpJob(container)
+          expect(await (await operator.capturePayment(orderId))()).toMatchObject({
+            status: 400,
+            data: {
+              message: expect.stringMatching(
+                /^Order #\d+'s parcel came back to the warehouse, so the courier collected no cash for it\. Press Receive the parcel/
+              ),
+            },
+          })
+          expect(await operator.moneyOf(orderId)).toMatchObject(none)
+        })
+
+        it("isn't recorded for a parcel that hasn't left: Mark as delivered waits until it is marked as shipped", async () => {
+          const orderId = await ordered()
+          const { fulfilment } = await desk.shipped(orderId)
+
+          expect(await mark(orderId, fulfilment, "mark-as-delivered")).toMatchObject({
+            status: 400,
+            data: {
+              message:
+                "Nothing was saved. This parcel hasn't left yet, as far as the store knows. If the courier has delivered it, press Mark as shipped first, and then Mark as delivered.",
+            },
+          })
+          expect((await operator.moneyOf(orderId)).recorded).toEqual([])
+
+          const { items } = await rowOf(orderId, "items.id")
+          const shipments = `/admin/orders/${orderId}/fulfillments/${fulfilment}/shipments`
+          await operator.pressed(shipments, {
+            ...{ items: [{ id: items[0].id, quantity: 1 }], labels: [] },
+          })
+          expect((await mark(orderId, fulfilment, "mark-as-delivered")).status).toBe(200)
+          expect((await operator.moneyOf(orderId)).recorded).toEqual(["capture 1598"])
+        })
       })
     })
   },

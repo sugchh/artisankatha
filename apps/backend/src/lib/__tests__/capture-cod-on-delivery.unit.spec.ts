@@ -83,6 +83,15 @@ describe("a cash payment at the courier's Delivered", () => {
     expect([thrown, errors, events]).toEqual([undefined, [], []])
   })
 
+  // Somebody marked it as delivered in Admin all the same (ADR 0171).
+  it("isn't captured for a parcel that the courier brought back to the warehouse", async () => {
+    const run = jest.fn().mockResolvedValue({})
+    const { thrown, errors } = await deliver(async () => ({ data: [DELIVERED] }), run, 0, "rto")
+
+    expect(run).not.toHaveBeenCalled()
+    expect([thrown, errors, events]).toEqual([undefined, [], []])
+  })
+
   it("is reported with its order and its fulfilment when the capture fails on the last try, and still throws", async () => {
     const gone = new Error("Connection terminated unexpectedly")
     const { thrown, errors } = await deliver(

@@ -2,7 +2,15 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
 
-import { cashNotRecorded, type CashOrder, type CashPayment } from "./cash-owed"
+import { LOGISTICS_MODULE } from "../modules/logistics"
+import type LogisticsModuleService from "../modules/logistics/service"
+import {
+  awaitsItsCash,
+  cashNotRecorded,
+  type CashOrder,
+  type CashParcels,
+  type CashPayment,
+} from "./cash-owed"
 import { workUnderLock, type LockedRun } from "./locks"
 import { PAID_FOR_ORDER_FIELDS } from "./order-view"
 import { reportFollowUp } from "./report"
@@ -10,16 +18,17 @@ import { reportFollowUp } from "./report"
 /** The order a fulfilment belongs to, with its payments and transactions, as Query reads the link. */
 type FulfilmentLink = Readonly<{
   order_id: string
-  order?: CashOrder<CashPayment> | null
+  order?: (CashOrder<CashPayment> & CashParcels) | null
 }>
 
 // The courier collected the cash (ADR 0141): a delivered fulfilment captures its order's
 // cash-on-delivery payment through Medusa's own capture workflow, which records the order's
 // transaction and emits `payment.captured`. A payment already recorded, or of another provider, is
 // left alone, so a second delivery of the same order, a prepaid order and an event delivered twice
-// capture nothing. One run at a time works on an order, under a lock: nothing in Medusa stops two
-// that finish the same half-made capture from recording the cash twice. Admin's own buttons take the
-// same lock (admin-payments.ts).
+// capture nothing. Nor does a parcel that the courier brought back to the warehouse, whoever says that
+// it was delivered: nobody paid for it (ADR 0171, `awaitsItsCash`). One run at a time works on an
+// order, under a lock: nothing in Medusa stops two that finish the same half-made capture from
+// recording the cash twice. Admin's own buttons take the same lock (admin-payments.ts).
 //
 // A capture that fails throws, and is reported once no try is left, since the courier holds the cash
 // and the order would read unpaid until someone looks (the old store's Issue 366). So does one of a
@@ -55,8 +64,14 @@ export async function captureDeliveredCash(
     if (!orderId || cashNotRecorded(link?.order ?? {}).length === 0) return
     await underCaptureLock(container, orderId, run, async () => {
       // Read again: a run that held the lock may have recorded it.
-      const again = await readFulfilmentLink(container, fulfilmentId)
-      for (const { id } of cashNotRecorded(again?.order ?? {})) {
+      const [again, shipments] = await Promise.all([
+        readFulfilmentLink(container, fulfilmentId),
+        container
+          .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
+          .listShipments({ order_id: orderId! }),
+      ])
+      if (!again?.order || awaitsItsCash(again.order, shipments)) return
+      for (const { id } of cashNotRecorded(again.order)) {
         await recordCapture(container, id)
         logger.info(`cod captured on delivery order_id=${orderId} payment_id=${id}`)
       }
@@ -107,6 +122,10 @@ async function readFulfilmentLink(
       "order.payment_collections.payments.captured_at",
       "order.payment_collections.payments.canceled_at",
       "order.transactions.reference",
+      "order.fulfillments.id",
+      "order.fulfillments.canceled_at",
+      "order.fulfillments.delivered_at",
+      "order.fulfillments.data",
     ],
     filters: { fulfillment_id: fulfilmentId },
   })
