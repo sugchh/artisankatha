@@ -155,13 +155,11 @@ export async function expectBrandCard(page: Page) {
 // After a client navigation Next keeps the page left mounted but hidden
 // (Cache Components, ADR-115). A loaded machine can read the DOM in the
 // moment both pages' headings are there, and a locator that finds two
-// throws at once (release run 37320873368). The count waits for the one
-// heading, then its text is read, so a page that really shows two still
-// fails.
+// throws at once (release run 37320873368). A list of one text waits for
+// the one heading and its text together, so neither is read from the page
+// that is leaving, and a page that really shows two still fails.
 export async function expectPageHeading(scope: Page | Locator, text: string | RegExp) {
-  const heading = scope.getByRole("heading", { level: 1 })
-  await expect(heading).toHaveCount(1)
-  await expect(heading).toHaveText(text)
+  await expect(scope.getByRole("heading", { level: 1 })).toHaveText([text])
 }
 
 /**
