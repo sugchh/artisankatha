@@ -4,10 +4,17 @@ import { ContainerRegistrationKeys, MedusaError, Modules } from "@medusajs/frame
 
 import { LOGISTICS_MODULE } from "../modules/logistics"
 import type LogisticsModuleService from "../modules/logistics/service"
+import type { ShipmentRow } from "../modules/logistics/service"
 import { fulfilmentFacts, fulfilmentsOf } from "../modules/logistics/shipping"
+import { courierStatusFamily } from "../modules/logistics/tracking"
+import { waitingScans } from "../modules/logistics/waiting-scans"
+import { shiprocketClient } from "../modules/shiprocket/client"
 import { awaitsItsCash, type CashOrder, type CashParcels, type CashPayment } from "./cash-owed"
 import { underCaptureLock } from "./cod-capture"
+import { causeOf } from "./errors"
 import { PAID_FOR_ORDER_FIELDS, payingPayments } from "./order-view"
+import { underParcelLock } from "./parcel-marks"
+import { correctEveryTaxDocument } from "./tax-corrections"
 
 // What an order records as paid and nobody paid (ADR 0171), taken back by the operator's script
 // (scripts/undo-capture.ts). It moves no money, and it is one of two things:
@@ -16,10 +23,17 @@ import { PAID_FOR_ORDER_FIELDS, payingPayments } from "./order-view"
 //   took the store's lock. The lines beside the first go.
 // - The cash of a parcel that was never delivered: the courier said delivered, and then brought it back
 //   to the warehouse, or somebody pressed Capture payment before the parcel, when Admin still let
-//   them. The payment is then open again, as before, and the order has no parcel delivered.
+//   them. Or a hand pressed Mark as delivered, and the courier hasn't: no scan of its says so, nor
+//   Shiprocket's tracking, which is asked now, since a scan can be lost. The payment is then open again,
+//   as before, and the order has no parcel delivered, so its cash is recorded once it does arrive.
 //
-// Everything runs under the lock that a capture is recorded under. Each write leaves the order in a
-// state that this reads the same way, so a run that stopped halfway is finished by the next.
+// A return that was received while the order read as paid asked for no credit note, since a paid order's
+// waits for its refund. So what the tax documents lack once nobody has paid is issued at the end (ADR
+// 0144), however long ago the parcel came back.
+//
+// Everything else runs under the parcel's locks, since a scan writes the order's lines too, and the lock
+// that a capture is recorded under. Each write leaves the order in a state that this reads the same way,
+// so a run that stopped halfway is finished by the next.
 
 type TransactionRow = Readonly<{
   id: string
@@ -32,12 +46,23 @@ type PaymentRow = CashPayment &
     payment_collection_id: string
     captures?: readonly (Readonly<{ id: string }> | null)[] | null
   }>
+type ParcelRow = NonNullable<NonNullable<CashParcels["fulfillments"]>[number]> &
+  Readonly<{
+    items?: readonly (Readonly<{ line_item_id?: string | null; quantity: unknown }> | null)[] | null
+  }>
 type OrderRow = Omit<CashOrder<PaymentRow>, "transactions"> &
-  CashParcels &
-  Readonly<{ version: number; transactions?: readonly (TransactionRow | null)[] | null }>
+  Readonly<{
+    version: number
+    transactions?: readonly (TransactionRow | null)[] | null
+    fulfillments?: readonly (ParcelRow | null)[] | null
+  }>
 
 /** Medusa's services with the writes that its types leave out. */
 type Orders = {
+  listOrderItems: (
+    filters: Readonly<{ order_id: string; version: number }>
+  ) => Promise<{ id: string; item_id: string }[]>
+  updateOrderItems: (rows: { id: string; delivered_quantity: number }[]) => Promise<unknown>
   updateOrderTransactions: (rows: { id: string; version: number }[]) => Promise<unknown>
   softDeleteOrderTransactions: (ids: string[]) => Promise<unknown>
 }
@@ -51,7 +76,19 @@ type Payments = {
 }
 
 /** Takes back what the order records and nobody paid, and answers what it took back, in words. */
-export function runUndoCapture(container: MedusaContainer, orderId: string): Promise<string> {
+export async function runUndoCapture(container: MedusaContainer, orderId: string): Promise<string> {
+  const done = await underParcelLock(container, orderId, undefined, () =>
+    takeBack(container, orderId)
+  )
+  try {
+    await correctEveryTaxDocument(container, orderId)
+    return done
+  } catch (cause) {
+    return `${done}. Its tax documents couldn't be put right (${causeOf(cause)}): run tax-corrections for this order`
+  }
+}
+
+function takeBack(container: MedusaContainer, orderId: string): Promise<string> {
   return underCaptureLock(container, orderId, undefined, async () => {
     const order = await readOrder(container, orderId)
     const repeated = repeatedCaptures(order)
@@ -78,7 +115,11 @@ async function undoUncollected(
       provider_id === CASH_ON_DELIVERY && (captured_at || (captures ?? []).length > 0)
   )
   if (cash.length === 0) throw refused("records no cash as paid, and no payment twice")
-  if (!awaitsItsCash(order, shipments)) {
+  const byHand = await markedByHand(order, shipments)
+  const isStillOut = (parcel: ParcelRow | null) =>
+    parcel && byHand.includes(parcel.id) ? { ...parcel, delivered_at: null } : parcel
+  const known = { ...order, fulfillments: order.fulfillments?.map(isStillOut) }
+  if (!awaitsItsCash(known, shipments)) {
     throw refused("has a parcel that was delivered, so its cash was collected")
   }
   if (cash.some(({ refunds }) => (refunds ?? []).length > 0)) {
@@ -90,7 +131,8 @@ async function undoUncollected(
   const cameBack = shipments
     .filter(({ stage }) => stage === "rto")
     .flatMap((row) => fulfilmentsOf(row, parcels))
-  for (const { id } of cameBack) {
+  await takeBackDelivery(container, orderId, order, byHand)
+  for (const id of [...cameBack.map((parcel) => parcel.id), ...byHand]) {
     await container.resolve(Modules.FULFILLMENT).updateFulfillment(id, { delivered_at: null })
   }
   const captures = cash.flatMap((one) =>
@@ -110,7 +152,63 @@ async function undoUncollected(
     })
     await payments.updatePayment({ id, captured_at: null })
   }
-  return "took back the cash it recorded as paid: nothing was collected for it"
+  return byHand.length > 0
+    ? "took back the cash it recorded as paid: Admin's Mark as delivered had said that the parcel arrived, and the courier hasn't"
+    : "took back the cash it recorded as paid: nothing was collected for it"
+}
+
+/**
+ * The parcels that read as delivered by a hand alone: no scan that the store took or keeps says so, and
+ * neither does Shiprocket's tracking now. One that Shiprocket didn't book has no courier to ask, so the
+ * hand's word stands.
+ */
+async function markedByHand(
+  { fulfillments }: OrderRow,
+  shipments: readonly ShipmentRow[]
+): Promise<string[]> {
+  const isDelivered = (label: string | null) =>
+    label !== null && courierStatusFamily(label) === "delivered"
+  const byHand: string[] = []
+  for (const parcel of fulfillments ?? []) {
+    if (!parcel?.delivered_at || parcel.canceled_at) continue
+    const row = shipments.find((one) => fulfilmentsOf(one, [fulfilmentFacts(parcel)]).length > 0)
+    if (!row?.awb || row.stage === "rto" || isDelivered(row.last_status_label)) continue
+    if (waitingScans(row.scans_waiting).some(({ label }) => isDelivered(label))) continue
+    if (isDelivered(await shiprocketClient().trackingStatus(row.awb))) continue
+    byHand.push(parcel.id)
+  }
+  return byHand
+}
+
+/**
+ * Has the order's lines say again that these parcels' pieces are on their way, as they do once the others
+ * are counted alone. Medusa has no way back from a delivery, and refuses the real one for a piece that
+ * reads as delivered. The lines go before the parcels, so that a run that stopped between the two finds
+ * the same parcels again.
+ */
+async function takeBackDelivery(
+  container: MedusaContainer,
+  orderId: string,
+  { version, fulfillments }: OrderRow,
+  byHand: readonly string[]
+): Promise<void> {
+  if (byHand.length === 0) return
+  const orders = container.resolve(Modules.ORDER) as unknown as Orders
+  const parcels = (fulfillments ?? []).flatMap((one) => (one ? [one] : []))
+  const piecesOf = (some: readonly ParcelRow[], line: string) =>
+    some
+      .flatMap(({ items }) => items ?? [])
+      .reduce((sum, one) => sum + (one?.line_item_id === line ? Number(one.quantity) : 0), 0)
+  const arrived = parcels.filter(
+    ({ id, delivered_at, canceled_at }) => delivered_at && !canceled_at && !byHand.includes(id)
+  )
+  const marked = parcels.filter(({ id }) => byHand.includes(id))
+  const lines = await orders.listOrderItems({ order_id: orderId, version })
+  await orders.updateOrderItems(
+    lines
+      .filter(({ item_id }) => piecesOf(marked, item_id) > 0)
+      .map(({ id, item_id }) => ({ id, delivered_quantity: piecesOf(arrived, item_id) }))
+  )
 }
 
 /** The transactions of one capture, but for the oldest of each. */
@@ -164,6 +262,8 @@ async function readOrder(container: MedusaContainer, orderId: string): Promise<O
       "fulfillments.canceled_at",
       "fulfillments.delivered_at",
       "fulfillments.data",
+      "fulfillments.items.line_item_id",
+      "fulfillments.items.quantity",
     ],
     filters: { id: orderId, is_draft_order: false },
   })

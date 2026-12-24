@@ -28,6 +28,7 @@ jest.setTimeout(300_000)
 // and the operator's script can each part the two.
 
 const HOUR = 3_600_000
+const DAY = 24 * HOUR
 
 const razorpay = standInRazorpay()
 standInShiprocket()
@@ -252,6 +253,53 @@ medusaIntegrationTestRunner({
           })
           expect((await mark(orderId, fulfilment, "mark-as-delivered")).status).toBe(200)
           expect((await operator.moneyOf(orderId)).recorded).toEqual(["capture 1598"])
+        })
+
+        it("is taken back by undo-capture when a hand marked the parcel as delivered and the courier hadn't, and recorded once when it then arrives", async () => {
+          const orderId = await ordered()
+          const { awb, fulfilment } = await desk.shipped(orderId)
+          await desk.scanned(awb, "PICKED UP")
+          expect((await mark(orderId, fulfilment, "mark-as-delivered")).status).toBe(200)
+          expect((await operator.moneyOf(orderId)).recorded).toEqual(["capture 1598"])
+
+          expect(await runUndoCapture(container, orderId)).toBe(
+            "took back the cash it recorded as paid: Admin's Mark as delivered had said that the parcel arrived, and the courier hasn't"
+          )
+          expect(await operator.moneyOf(orderId)).toMatchObject({
+            ...{ recorded: [], outstanding: 1598, payments: ["cod_cod 1598"] },
+          })
+          const onItsWay = await rowOf(
+            orderId,
+            "fulfillments.delivered_at",
+            "items.detail.delivered_quantity"
+          )
+          expect(onItsWay.fulfillments[0].delivered_at).toBeNull()
+          expect(Number(onItsWay.items[0].detail.delivered_quantity)).toBe(0)
+
+          await desk.scanned(awb, "DELIVERED")
+          expect(await operator.moneyOf(orderId)).toMatchObject({
+            ...{ recorded: ["capture 1598"], outstanding: 0 },
+          })
+          await expect(runUndoCapture(container, orderId)).rejects.toThrow(
+            `Order ${orderId} has a parcel that was delivered, so its cash was collected`
+          )
+        })
+
+        it("leaves its credit note missing no longer when undo-capture comes days after the parcel was received", async () => {
+          const orderId = await ordered()
+          const { awb } = await delivered(orderId)
+          await desk.scanned(awb, "RTO DELIVERED")
+          const back = { goes: [1], locationId: fixture.warehouse_id, reason: "rto" }
+          await operator.returned(orderId, back)
+          expect(await desk.documentsOf(orderId)).toEqual(["invoice issued 1598 cod"])
+
+          later = 5 * DAY
+          await runUndoCapture(container, orderId)
+          expect(await desk.documentsOf(orderId)).toEqual([
+            "invoice issued 1598 cod",
+            "credit_note issued 1598 rto",
+          ])
+          expect((await operator.moneyOf(orderId)).recorded).toEqual([])
         })
       })
     })
