@@ -2,7 +2,7 @@ import { IncomingMessage, ServerResponse } from "node:http"
 import { Socket } from "node:net"
 
 import type { MedusaNextFunction, MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { Modules } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 
 import { waitingForRefunds } from "../wait-for-refunds"
 
@@ -51,6 +51,39 @@ it("opens nothing for a browser that had gone by the time the lock was free, and
   await pressed
   expect(opened).not.toHaveBeenCalled()
   expect(isHeld()).toBe(false)
+})
+
+it("is how every route of Medusa's that opens a change of an order begins, under the lock of that order", async () => {
+  const asked: [route: string, lock: string][] = []
+  const parts: Record<string, unknown> = {
+    [Modules.LOCKING]: { execute: async (key: string) => void asked.push([matcher, key]) },
+    // A return names its order, and Admin receives it by its own id.
+    [ContainerRegistrationKeys.QUERY]: {
+      graph: async ({ entity, filters }: { entity: string; filters: { id: string } }) => ({
+        data:
+          entity === "return" && filters.id === "of_url" ? [{ order_id: "order_returned" }] : [],
+      }),
+    },
+  }
+  let matcher = ""
+  for (const route of waitingForRefunds) {
+    matcher = String(route.matcher)
+    expect(route.method).toEqual(["POST"])
+    const req = {
+      scope: { resolve: (name: string) => parts[name] },
+      body: { order_id: "order_of_body" },
+      params: { id: "of_url" },
+    } as unknown as MedusaRequest
+    await route.middlewares![0]!(req, {} as MedusaResponse, jest.fn())
+  }
+  expect(asked).toEqual([
+    ["/admin/order-edits", "order-refunds:order_of_body"],
+    ["/admin/returns", "order-refunds:order_of_body"],
+    ["/admin/returns/:id/receive", "order-refunds:order_returned"],
+    ["/admin/claims", "order-refunds:order_of_body"],
+    ["/admin/exchanges", "order-refunds:order_of_body"],
+    ["/admin/orders/:id/transfer", "order-refunds:of_url"],
+  ])
 })
 
 it("lets go after a minute of an answer that never comes", async () => {
