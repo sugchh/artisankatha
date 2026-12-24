@@ -13,8 +13,8 @@ The same day they answered two rounds of questions, tried three layouts of the f
 - **Every word**: the greeting, the title, the lead, both buttons, the headings, "Who runs the stall", the three statements of "How the stall works", and the closing line. Both buttons always lead to the newest pieces.
 - **The six photographs**: which they are, their order and their alt text. Each is one of a piece's photographs or an upload.
 - Nothing else. The layout, the colours and the number of photographs are the design's, so no edit can break the page.
-- Text is plain, with paragraphs only in "Who runs the stall". Each place has a limit on its length, so the layout holds on a small phone.
-- A save is refused while a place is empty, a photograph has no alt text, or there are not six. No claim word is looked for: these are the owner's words about the stall and not about a piece (ADR 0112).
+- Text is plain, with paragraphs only in "Who runs the stall". Each place has a limit on its length, so the layout holds on a small phone. A word that is dragged to another place goes there whole, or stays where it was.
+- A save is refused while a place is empty, a photograph has no alt text, or there are not six. Characters that draw nothing, such as a zero-width space that came with a paste, count as none. No claim word is looked for: these are the owner's words about the stall and not about a piece (ADR 0112).
 - The greeting is typed in Latin letters, "Vanakkam!" as well as "Namaskar!". The chalk font's file holds no others.
 
 ## The About editor
@@ -23,6 +23,7 @@ The same day they answered two rounds of questions, tried three layouts of the f
 - There is one Save for the whole page, and it is live at once, with no draft. The last 10 saves are kept whole, the live one among them. Bringing one back puts it in the editor, and Save makes it live.
 - The form holds no hints and no reminders, by the owner's wish.
 - Leaving it with unsaved changes asks first, through the `useBlocker` of the dashboard's own router. So the backend names `react-router-dom`, held to the version Medusa's dashboard pins as ADR 0113 holds the others. The owner said yes to it on 24 December 2026.
+- A save after the operator's sign-in has ended says so, and that a sign-in in another tab lets Save go through, since what was typed stays in this one. The end of Cloudflare Access's sign-in looks to the browser like a lost connection, so the message for a save that nobody answered gives that hint too.
 - It is built from Medusa's own parts wherever there is one: its popover, its full-screen window, its drawer, its tabs for the two widths and its table's pager. Medusa 2.23.1 has no image picker, and its dashboard doesn't share its upload box, so the grid of photographs and the typing on the page are the store's own.
 - The picker asks Medusa for 12 pieces at a time, the newest first, and searches once the typing stops. An upload goes through Medusa's own route, so it is cleaned as a piece's photograph is (ADR 0115). On the live store a tile, and each of the six in the drawing, loads the 480 px copy the shop already uses, and not the original. Admin is built before anybody knows which store it is for, so the backend's About route says where the copies are (`small_copies_at`).
 
@@ -42,8 +43,9 @@ The editor can't show the storefront's own page. That page is drawn on the Next.
 
 - The storefront reads the saved page inside `"use cache"`, under a tag of its own, `about`, for an hour at most (`cacheLife("hours")`), as it reads the catalogue. It no longer waits for a request, so Next.js writes the page to disk as HTML. The bag, the sign-in and the pause notice still come with each visit, and a direct visit still opens on the loader (ADR 0159).
 - About asks the catalogue for nothing. That is why "What we sell" and the count of pieces go: with either, the page would be redrawn each time stock moves.
-- The save's last step drops the tag through `POST /api/revalidate` (ADR 0050), and the next visit draws the page again.
-- **The storefront may not hear of a save**, and it never hears of a rewind (ADR 0166). The save is kept all the same, and the store can show the version before for about an hour: the first visit after the hour still gets it and makes Next.js ask Medusa again, and the next visit has the new one. The owner chose the hour on 24 December 2026, over keeping a saved version until the next save, which could leave an old page up for 30 days. An operator needn't wait for it, so the save's answer says whether the storefront was told. When it wasn't, the editor says that the store doesn't show the page yet, and Save stays on to send it again. Nothing is unsaved then, so leaving asks nothing.
+- The save's last step drops the tag through `POST /api/revalidate` (ADR 0050), and the next visit draws the page again, but for the two rare cases below.
+- **The storefront may not hear of a save**, and it never hears of a rewind (ADR 0166). The save is kept all the same, and the store can show the version before for about an hour: the first visit after the hour still gets it and makes Next.js ask Medusa again, and the next visit has the new one. The owner chose the hour on 24 December 2026, over keeping a saved version until the next save, which could leave an old page up for 30 days. An operator needn't wait for it, so the save's answer says whether the storefront was told. When it wasn't, the editor says that the store doesn't show the page yet, and Save stays on to send it again. That browser remembers it for the hour, through a reload and a closed tab. Nothing is unsaved then, so leaving asks nothing.
+- **Two rare cases put the version before back after the storefront was told**, for about an hour, and nothing in the editor says so. One is a storefront that starts again after a save and before anybody opens About: Next.js keeps the drawn page on the disk, and which tags were dropped only in memory. The other is a save that lands while a visit is drawing About again, such as the first visit after another save: Next.js dates a page by when it was finished, so one that was read before the save counts as newer than it. Both were tried, and are under "Measured". They mend by themselves as a missed call does, or at the next save. Asking Medusa each minute would mend them in a minute or two, for up to 60 small reads an hour in place of one, so the hour stays.
 - **A build can't know what was saved.** The image is built with the network off (ADR 0146). It holds the page with the release's words and no photographs.
 - **The backend may not answer just after a save, or when the hour is up.** The page then shows the release's words too, and not an error.
 - **So the release's words last a minute, wherever they come from**, while a saved version lasts an hour. The first visit after that minute still gets the release's words, and it makes Next.js ask Medusa again. The next visit has the saved ones. After a release that first visit is meant to be the release's own: the check of the live store (`deploy/live.mjs`) opens About.
@@ -105,6 +107,15 @@ The hour, on the built storefront with its clock moved on, after a change in the
 | The next, once the hour is up, no backend | The release's words, with no photographs         | 82 ms         |
 | Two, 2 minutes later, the backend back    | The release's words, then the saved version      | 95 and 84 ms  |
 | The first after a day with no visit       | The new one at once, since nothing older is kept | 134 ms        |
+
+The two rare cases, on the same build with a stand-in for the backend that answers in 5 ms:
+
+| What                                                             | What About shows                                                         |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| A save, then a new start, then visits at once and 31 minutes on  | The version before                                                       |
+| The same, the first visit 62 minutes on, and the next            | The version before, then the new one                                     |
+| A visit and a save within 12 ms, with About in the cache         | The new one at the next visit, 60 times of 60                            |
+| The same, with About being drawn again as after a save just made | The version before in 15 of 60; one was followed, and the hour mended it |
 
 ## What it changes in older records
 

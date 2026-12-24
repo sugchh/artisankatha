@@ -22,8 +22,8 @@ type AboutContent = Readonly<{ words: AboutWords; photographs: readonly AboutPho
  * A saved version is kept until then, and for an hour at most, as the catalogue is: so a save that the
  * storefront never heard of, or a database put back to an earlier time, shows within the hour. The
  * release's words are kept for a minute wherever they come from, so the page finds the saved version
- * by itself after a release and after a backend that was away. A build is one of those places: it never asks Medusa, so no page of an image holds what some
- * backend on the building machine had saved.
+ * by itself after a release and after a backend that was away. A build is one of those places: it
+ * never asks Medusa, so no page of an image holds what some backend on the building machine had saved.
  */
 export async function readAbout(): Promise<AboutContent> {
   "use cache"
