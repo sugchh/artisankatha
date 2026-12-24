@@ -12,49 +12,11 @@ import { waitForStreamedSections } from "../browse/checks"
 import { forgetAbout, saveAbout } from "../stack/about"
 import { STOREFRONT } from "../stack/addresses"
 import { adminsDrawing, differences, storesDrawing } from "./about-drawings"
+import { EDITOR, PLACES, savesOf, saveButton, says, typeOver, wordsAt } from "./about-editor"
 import { expectAdminAccessible } from "./checks"
 
 // The operator types over About's words in Admin and saves (ADR 0175). A case that saves a version
 // leaves the release's words saved, as every case of About's does.
-
-const EDITOR = "/app/settings/about"
-
-/** The words of one place, by its name, in the drawing that is shown. */
-const wordsAt = (page: Page, place: string) =>
-  page.getByRole("tabpanel").getByRole("textbox", { name: place, exact: true })
-
-/** Every place's name and the most letters it takes, in the page's order (issue 379's table). */
-const PLACES = [
-  ["Greeting", 24],
-  ["Title", 40],
-  ["Lead", 200],
-  ["First button", 24],
-  ["First section's heading", 40],
-  ["First section's text", 800],
-  ["Second section's heading", 40],
-  ["First statement's title", 40],
-  ["First statement's text", 260],
-  ["Second statement's title", 40],
-  ["Second statement's text", 260],
-  ["Third statement's title", 40],
-  ["Third statement's text", 260],
-  ["Last section's heading", 40],
-  ["Closing line", 120],
-  ["Last button", 24],
-] as const
-
-const saveButton = (page: Page) => page.getByRole("button", { name: "Save", exact: true })
-
-/** What Admin says in a corner of the page, which goes once it is read. */
-const says = (page: Page, sentence: string) => page.getByText(sentence, { exact: true })
-
-/** Types over a place's words, letter by letter. */
-async function typeOver(page: Page, place: string, words: string) {
-  await wordsAt(page, place).click()
-  await page.keyboard.press("ControlOrMeta+A")
-  await page.keyboard.type(words)
-  await expect(wordsAt(page, place)).toHaveText(words)
-}
 
 test("the operator changes the greeting and a button, and the store shows both at the next visit", async ({
   page,
@@ -536,17 +498,6 @@ test("what is typed stays from Laptop to Phone, and stands where the store draws
 })
 
 const ROUTE = "**/admin/pages/about"
-
-/** Every save the editor sends from here on. */
-function savesOf(page: Page) {
-  const sent: string[] = []
-  page.on("request", (request) => {
-    if (request.method() === "POST" && request.url().endsWith("/admin/pages/about")) {
-      sent.push(request.url())
-    }
-  })
-  return sent
-}
 
 test("before the first save Save says that the photographs are missing, and keeps what was typed", async ({
   page,

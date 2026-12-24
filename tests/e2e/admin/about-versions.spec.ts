@@ -4,6 +4,7 @@ import { adminApi, signInToAdmin } from "../admin-api"
 import { enlargeText, expectTextInsideBoxes } from "../browse/checks"
 import { forgetAbout, saveAbout, sixPhotographs } from "../stack/about"
 import { STOREFRONT } from "../stack/addresses"
+import { EDITOR, saveButton, typeOver, wordsAt } from "./about-editor"
 import { expectAdminAccessible, expectNoSidewaysScroll } from "./checks"
 import { createDraftFan } from "./listing-details"
 
@@ -11,13 +12,6 @@ import { createDraftFan } from "./listing-details"
 // Bring back puts one in the editor, and Save makes it live. A case that saves a version leaves the
 // release's words saved, as every case of About's does.
 
-const EDITOR = "/app/settings/about"
-
-/** The words of one place, by its name, in the drawing that is shown. */
-const wordsAt = (page: Page, place: string) =>
-  page.getByRole("tabpanel").getByRole("textbox", { name: place, exact: true })
-
-const saveButton = (page: Page) => page.getByRole("button", { name: "Save", exact: true })
 const versionsButton = (page: Page) => page.getByRole("button", { name: "Saved versions" })
 const drawer = (page: Page) => page.getByRole("dialog", { name: "Saved versions" })
 /** The versions in the drawer, in their order. */
@@ -26,13 +20,6 @@ const bringBack = (page: Page, at: number) =>
   listed(page)
     .nth(at)
     .getByRole("button", { name: /^Bring back/ })
-
-async function typeOver(page: Page, place: string, words: string) {
-  await wordsAt(page, place).click()
-  await page.keyboard.press("ControlOrMeta+A")
-  await page.keyboard.type(words)
-  await expect(wordsAt(page, place)).toHaveText(words)
-}
 
 /** Saves what the editor holds, and waits until the store has it. */
 async function save(page: Page) {
@@ -351,6 +338,7 @@ test.describe("on a computer set to another time zone", () => {
       route.fulfill({
         json: {
           versions: SAVES.map(([saved_at], at) => ({ id: `sver_${at}`, saved_at, content })),
+          small_copies_at: "",
         },
       })
     )

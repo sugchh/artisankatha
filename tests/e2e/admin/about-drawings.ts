@@ -3,6 +3,7 @@ import { expect, type Locator, type Page } from "@playwright/test"
 import { waitForStreamedSections } from "../browse/checks"
 import { RELEASE_WORDS } from "../stack/about"
 import { STOREFRONT } from "../stack/addresses"
+import { PLACES } from "./about-editor"
 
 // About is drawn twice (ADR 0175): the storefront's page, and Admin's drawing of it in the About
 // editor. This reads what each one draws and says where they differ: every word, photograph, icon
@@ -168,30 +169,10 @@ export function differences(store: readonly Part[], admin: readonly Part[]): str
   })
 }
 
-/** How many letters each place takes (ADR 0175's prototype; issue 379). */
-const LIMITS = {
-  greeting: 24,
-  title: 40,
-  lead: 200,
-  first_button: 24,
-  owner_heading: 40,
-  owner_text: 800,
-  works_heading: 40,
-  first_statement_title: 40,
-  first_statement_text: 260,
-  second_statement_title: 40,
-  second_statement_text: 260,
-  third_statement_title: 40,
-  third_statement_text: 260,
-  close_heading: 40,
-  close_line: 120,
-  last_button: 24,
-}
-
 /** Every place filled to its last letter with these words, over and over. */
 const filledWith = (words: string) =>
   Object.fromEntries(
-    Object.entries(LIMITS).map(([place, limit]) => [
+    PLACES.map(([, limit, place]) => [
       place,
       // A space at the end would go as the save trims it.
       words.repeat(limit).slice(0, limit).replace(/ $/, "m"),

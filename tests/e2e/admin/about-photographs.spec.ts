@@ -5,14 +5,13 @@ import { enlargeText, expectTextInsideBoxes, waitForStreamedSections } from "../
 import { forgetAbout, saveAbout, sixPhotographs } from "../stack/about"
 import { STOREFRONT } from "../stack/addresses"
 import { adminsDrawing, differences, storesDrawing } from "./about-drawings"
+import { EDITOR, savesOf, saveButton, says } from "./about-editor"
 import { expectAdminAccessible, expectNoSidewaysScroll } from "./checks"
 import { PIXEL_PNG } from "./listing-details"
 
 // The operator chooses About's six photographs in Admin (ADR 0175): a piece's or an upload, their
 // order and their alt text. A case that saves a version leaves the release's words saved, as every
 // case of About's does.
-
-const EDITOR = "/app/settings/about"
 
 /** A photograph on the page, or an empty frame, by its place among the six. */
 const photographAt = (page: Page, n: number) =>
@@ -29,11 +28,6 @@ const searchOf = (page: Page) => pickerOf(page).getByRole("textbox", { name: "Se
 const tilesOf = (page: Page) => pickerOf(page).getByRole("listitem").getByRole("button")
 const pagerButton = (page: Page, name: "Previous" | "Next") =>
   pickerOf(page).getByRole("button", { name })
-
-const saveButton = (page: Page) => page.getByRole("button", { name: "Save", exact: true })
-
-/** What Admin says in a corner of the page, which goes once it is read. */
-const says = (page: Page, sentence: string) => page.getByText(sentence, { exact: true })
 
 /** Opens the editor on six photographs of the seed's, and answers them. */
 async function openEditor(page: Page, request: APIRequestContext) {
@@ -469,12 +463,7 @@ test("a save is refused while a frame is empty or a photograph has no alt text, 
   try {
     await signInToAdmin(page)
     await page.goto(EDITOR)
-    const sent: string[] = []
-    page.on("request", (request) => {
-      if (request.method() === "POST" && request.url().endsWith("/admin/pages/about")) {
-        sent.push(request.url())
-      }
-    })
+    const sent = savesOf(page)
     // An empty frame has no alt text to write.
     await photographAt(page, 5).click()
     await expect(altTextOf(page, 5)).toBeDisabled()

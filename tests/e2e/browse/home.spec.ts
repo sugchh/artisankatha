@@ -142,8 +142,8 @@ test("the home shows Shop by type, the plate, Just in, the craft tiles and How t
   ).map(({ label, src }) => ({ label, photograph: photographOf(src) }))
   expect(new Set(railTiles.map((tile) => tile.photograph)).size).toBe(railTiles.length)
 
-  // "How the stall works" (05 §7.44): About's three statements, which every
-  // stack shows since the owner confirmed them (ADR-211).
+  // "How the stall works" (05 §7.44): the home's own three statements, which
+  // every stack shows since the owner confirmed them (ADR-211).
   const stall = main.getByRole("region", { name: "How the stall works" })
   await expect(stall.getByRole("heading", { level: 3 })).toHaveCount(3)
   // The home's band keeps the short photography statement; About says it in full (ADR-247).

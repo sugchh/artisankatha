@@ -12,12 +12,11 @@ import {
   storesDrawing,
   type Screen,
 } from "./about-drawings"
+import { EDITOR } from "./about-editor"
 import { expectAdminAccessible, expectNoSidewaysScroll } from "./checks"
 
 // The About editor (ADR 0175): the page in Admin's Settings that draws About as a shopper sees it.
 // A case that saves a version leaves the release's words saved, as every case of About's does.
-
-const EDITOR = "/app/settings/about"
 
 /** All that a drawing says, in the page's order: a paragraph is a line of its own. */
 const saidBy = (words: typeof RELEASE_WORDS) => Object.values(words).join("").replaceAll("\n\n", "")
