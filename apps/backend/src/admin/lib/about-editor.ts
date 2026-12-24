@@ -22,6 +22,11 @@ import { sdk } from "./sdk"
 
 const ROUTE = "/admin/pages/about"
 const QUERY_KEY = ["about"]
+/** The read of the saved versions, which the editor opens on and its drawer lists. */
+const SAVED_VERSIONS = {
+  queryKey: QUERY_KEY,
+  queryFn: () => sdk.client.fetch<AboutVersionsDTO>(ROUTE),
+}
 
 /** About as the editor holds it: every place's words, and the six frames in their order. */
 export type EditedAbout = Readonly<{
@@ -76,12 +81,22 @@ function problemsOf({ words, photographs }: EditedAbout): Problem[] {
   return [...problems, { sentence: missing }]
 }
 
+/**
+ * The saved versions as the drawer lists them, newest first, so the first is the live one. It reads
+ * them again when it opens, and when the operator comes back from another tab, where one may be saved.
+ */
+export function useSavedVersions(): AboutVersionsDTO["versions"] {
+  const { data } = useQuery({
+    ...SAVED_VERSIONS,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+  })
+  return data?.versions ?? []
+}
+
 export function useAboutEditor() {
   const queryClient = useQueryClient()
-  const { data, isFetching, errorUpdateCount, refetch } = useQuery({
-    queryKey: QUERY_KEY,
-    queryFn: () => sdk.client.fetch<AboutVersionsDTO>(ROUTE),
-  })
+  const { data, isFetching, errorUpdateCount, refetch } = useQuery(SAVED_VERSIONS)
   // The page as the operator changed it stands beside the one that was read, which may be read again
   // at any time. It is null while the two are the same.
   const [edited, setEdited] = useState<EditedAbout | null>(null)
@@ -128,8 +143,11 @@ export function useAboutEditor() {
         return isSame(next, live) ? null : next
       })
     },
-    /** Whether the page in the editor is another than the live one, so there is something to save. */
-    changed: edited !== null,
+    /**
+     * Whether the page in the editor is another than the live one, so there is something to save.
+     * Another tab may have saved the same since.
+     */
+    changed: Boolean(edited && live && !isSame(edited, live)),
     save: () => about && trySave(about),
     saving: save.isPending,
   }

@@ -271,6 +271,19 @@ medusaIntegrationTestRunner({
         expect(await versions()).toEqual([next, first])
       })
 
+      it("count one the store can't read among the last 10, so it goes as it gets old", async () => {
+        const odd = await savedInAnotherShape()
+        const named = linesNaming(odd)
+        for (let n = 1; n <= 9; n += 1) await saved(`Save ${n}`)
+        expect(await versions()).toHaveLength(9)
+        expect(named()).toHaveLength(1)
+
+        await saved("Save 10")
+
+        expect(await versions()).toHaveLength(10)
+        expect(named()).toHaveLength(1)
+      })
+
       it("tell the storefront to drop About's tag alone, before the save answers", async () => {
         await quiet()
 
