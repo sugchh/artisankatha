@@ -13,6 +13,10 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - `limit_reached` tells you of an account that has filled one of the last three, once a day for each. `deploy/README.md` says what each means, and how to let an honest shopper through: the customer group "No payment limits".
 - For cash on delivery `limit_reached` also says how many of the account's cash parcels came back to the warehouse in the last 90 days. From the third on it tells you of an account at no limit too, with its next cash order, at most once a week.
 
+### Changed
+
+- From 1,024 px wide, the shop, each kind of piece, a craft's pieces, a search's results and the home's "Just in at the stall" show five pieces in a row where they showed four, so the photographs are smaller. On a screen of 1,440 px or more, a listing with its filters beside it stays at four.
+
 ### Fixed
 
 - Sentry tells you of an order, a payment or a parcel that the store can't put right whatever else fails that day, and repeats the same words at most twice a day while it lasts. What a page's visitors set off has a limit of its own by the day.
@@ -105,6 +109,11 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - Mark as delivered is refused for a parcel that came back, and for a cash order's that hasn't left. `undo-capture` takes back the cash of a parcel that was marked as delivered by mistake, once Shiprocket says that the courier hasn't delivered it, and issues a credit note that is missing.
 - What a cash order records as paid is what the courier collected, also after an edit that Admin had to be asked twice to confirm. Until now it could record ₹2,998 where the courier had collected ₹1,499, and offer the shopper the rest as a refund.
 - A cash or online payment whose capture lost its answer halfway is written on its order by the next try. Until now the order showed its whole amount as outstanding for good, and nobody was told.
+- Typing in the header's search no longer moves the page behind it. From 1,024 px wide, each letter had moved a scrolled page up a little.
+
+### Removed
+
+- The home no longer has a Crafts of India section. The crafts are still a press away: Crafts of India stays in the header, the menu and the footer, and a search that finds nothing still shows them.
 
 ## [0.4.0] - 2026-12-22
 

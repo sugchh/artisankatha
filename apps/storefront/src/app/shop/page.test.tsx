@@ -71,6 +71,10 @@ const answer = (cards: Piece[], total: number, page = 1, facets: CatalogFacets =
 /** Twelve cards, the fewest a listing shows its filters for. */
 const twelve = Array.from({ length: 12 }, (_, index) => piece(index + 1))
 
+/** The classes of the grid of cards: the one list that says it is one, as its rows are subgrids. */
+const gridOf = (markup: string) =>
+  markup.match(/<ul role="list" class="(grid [^"]*)"/)?.[1]?.split(" ") ?? []
+
 const shop = async (params: Record<string, string | string[]> = {}) =>
   renderToStaticMarkup(await ShopPage({ searchParams: Promise.resolve(params) }))
 
@@ -258,8 +262,13 @@ describe("the shop", () => {
     // A band with no pieces is drawn, disabled, with its 0.
     expect(panel).toMatch(/<input type="checkbox"[^>]* disabled="" name="price" value="3000-9999"/)
     expect(panel).toMatch(/<button type="submit"[^>]*>Show pieces<\/button><\/search>$/)
-    // From 1,440 px a card beside the panel is 227 px wide, so the browser picks a smaller photograph.
-    expect(form).toMatch(/sizes="\(min-width: 90rem\) 227px, /)
+    // Five across from 1,024 px, and four beside the panel, where a card is 227 px wide (ADR 0176).
+    expect(gridOf(form)).toEqual(
+      expect.arrayContaining(["sm:grid-cols-3", "lg:grid-cols-5", "xl:grid-cols-4"])
+    )
+    expect(form).toContain(
+      'sizes="(min-width: 90rem) 227px, (min-width: 64rem) calc(20vw - 35px), (min-width: 40rem) 30vw, 44vw"'
+    )
   })
 
   it("filters by craft in a group between Item type and Price, each craft with its count", async () => {
@@ -292,7 +301,12 @@ describe("the shop", () => {
     const eleven = await shop()
     expect(eleven).not.toContain("data-filters-toggle")
     expect(eleven).not.toContain("<search")
-    expect(eleven).toMatch(/sizes="\(min-width: 90rem\) 310px, /)
+    // With no panel beside them the cards stay five across at the widest too (ADR 0176).
+    expect(gridOf(eleven)).toContain("lg:grid-cols-5")
+    expect(gridOf(eleven)).not.toContain("xl:grid-cols-4")
+    expect(eleven).toMatch(
+      /sizes="\(min-width: 90rem\) 243px, \(min-width: 64rem\) calc\(20vw - 35px\), /
+    )
 
     read.mockResolvedValue(answer(twelve.slice(0, 3), 3, 1, facets))
     const narrowed = await shop({ price: "under-1000" })
@@ -445,6 +459,9 @@ describe("the shop's end", () => {
     expect(markup).toMatch(/<h2 id="newest-heading"[^>]*>Newest pieces<\/h2>/)
     expect(newest.match(/<article\b/g)).toHaveLength(4)
     expect(newest.match(/<h3\b/g)).toHaveLength(4)
+    // One row of four that fills it: a fifth column would stand empty (ADR 0176).
+    expect(gridOf(newest)).toContain("md:grid-cols-4")
+    expect(gridOf(newest)).not.toContain("lg:grid-cols-5")
     expect(markup).not.toContain("That&#x27;s every")
   })
 })

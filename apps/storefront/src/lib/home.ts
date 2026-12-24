@@ -17,7 +17,7 @@ import type { CraftRow } from "@/lib/crafts"
 export const PLATE_PHOTOS = 4
 /** The fewest its thread joins, and as many as a phone shows (ADR 0169). */
 const PLATE_PHOTOS_LEAST = 3
-/** "Just in at the stall" holds six pieces, of which four show where its rows are not three across. */
+/** "Just in at the stall" holds six pieces: two rows of three show them all, and a row of four or five the newest. */
 export const JUST_IN_PIECES = 6
 
 /**
@@ -104,34 +104,31 @@ function platePhotos({
   return [...byAddress.values()].slice(0, byAddress.size < PLATE_PHOTOS_LEAST ? 1 : PLATE_PHOTOS)
 }
 
-/** What a tile could show: a craft's or an item type's photographs, its newest piece's first. */
+/** What a tile of Shop by type could show: its item type's photographs, its newest piece's first. */
 type TileCandidates = Readonly<{ key: string; images: readonly CatalogImageDTO[] }>
 
-/** The photograph each tile shows, by its craft's or its type's key; null for an empty well. */
+/** The photograph each tile shows, by its type's key; null for an empty well. */
 type TilePhotos = ReadonlyMap<string, CatalogImageDTO | null>
 
 /**
  * The home shows each photograph once, as the old store does (its ADR-300). The sections choose in
  * their order of importance: the plate first, whose lead is the home's largest paint, then "Just
- * in", then the craft tiles, then Shop by type, which stands first on the page and chooses last: its
- * tiles are the smallest. Just in takes the six newest pieces that the plate doesn't show, and only
- * then the plate's own, so it keeps its six. A tile takes its first photograph that no section before
- * it shows, and its newest of all rather than an empty well. A craft's value carries ten, which the
- * plate and Just in can show between them, so a craft's tile looks on through the page's cards.
+ * in", then Shop by type, which stands first on the page and chooses last: its tiles are the
+ * smallest. Just in takes the six newest pieces that the plate doesn't show, and only then the
+ * plate's own, so it keeps its six. A tile takes its first photograph that no section before it
+ * shows, and its newest of all rather than an empty well.
  */
 export function chooseHomePhotos({
   plate,
   cards,
-  crafts,
   types,
 }: Readonly<{
   /** The photographs the plate shows; none for the store's own words. */
   plate: readonly CatalogImageDTO[]
   /** The stall's first page, newest first. */
   cards: readonly CatalogCardDTO[]
-  crafts: readonly TileCandidates[]
   types: readonly TileCandidates[]
-}>): Readonly<{ justIn: readonly CatalogCardDTO[]; crafts: TilePhotos; types: TilePhotos }> {
+}>): Readonly<{ justIn: readonly CatalogCardDTO[]; types: TilePhotos }> {
   const shown = new Set(plate.map(({ url }) => url))
   const onPlate = ({ image }: CatalogCardDTO) => image !== null && shown.has(image.url)
   const justIn = [...cards.filter((card) => !onPlate(card)), ...cards.filter(onPlate)].slice(
@@ -139,19 +136,12 @@ export function chooseHomePhotos({
     JUST_IN_PIECES
   )
   for (const { image } of justIn) if (image) shown.add(image.url)
-  const choose = (tiles: readonly TileCandidates[]): TilePhotos =>
-    new Map(
-      tiles.map(({ key, images }) => {
-        const photo = images.find(({ url }) => !shown.has(url)) ?? images[0] ?? null
-        if (photo) shown.add(photo.url)
-        return [key, photo]
-      })
-    )
-  const cardsOf = (handle: string) =>
-    cards.flatMap(({ craft, image }) => (craft.handle === handle && image ? [image] : []))
-  // The craft tiles choose before Shop by type.
-  const craftPhotos = choose(
-    crafts.map(({ key, images }) => ({ key, images: [...images, ...cardsOf(key)] }))
+  const photos = new Map(
+    types.map(({ key, images }) => {
+      const photo = images.find(({ url }) => !shown.has(url)) ?? images[0] ?? null
+      if (photo) shown.add(photo.url)
+      return [key, photo]
+    })
   )
-  return { justIn, crafts: craftPhotos, types: choose(types) }
+  return { justIn, types: photos }
 }
