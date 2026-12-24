@@ -1,8 +1,14 @@
-import { CLIENT_IP_HEADER, TURNSTILE_TOKEN_HEADER, toPaise } from "@artisankatha/shared"
+import {
+  CLIENT_IP_HEADER,
+  TURNSTILE_TOKEN_HEADER,
+  toPaise,
+  type ProductDetailsInput,
+} from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
+import { overrideClock } from "../../src/lib/clock"
 import { CHECKOUT_MODULE } from "../../src/modules/checkout"
 import type CheckoutModuleService from "../../src/modules/checkout/service"
 import { runSetupStore } from "../../src/scripts/setup-store"
@@ -46,16 +52,18 @@ medusaIntegrationTestRunner({
       let regionId: string
       let place: OrderPlacer
       let operator: ReturnType<typeof operatorOf>
+      let restoreClock: () => void
+      /** How far ahead of the wall clock the store is, in milliseconds. */
+      let later = 0
       let pieces = 0
 
-      const piece = async (price: number) => {
+      const piece = async (price: number, details: Partial<ProductDetailsInput> = {}) => {
         pieces += 1
         return createPiece(container, fixture, {
           handle: `waiting-piece-${pieces}`,
           title: `Kantha stole ${pieces}`,
           sku: `KANTHA-OLD-${String(pieces).padStart(3, "0")}`,
-          price,
-          stocked: 10,
+          ...{ price, stocked: 10, details },
         })
       }
       /** The operator gives a piece another price in Admin. */
@@ -63,6 +71,21 @@ medusaIntegrationTestRunner({
         operator.pressed(`/admin/products/${one.product_id}/variants/${one.variant_id}`, {
           prices: [{ currency_code: "inr", amount }],
         })
+
+      /** A price list with one piece in it, for every shopper or for some; answers what ends it. */
+      const onSale = async (
+        { variant_id }: CreatedPiece,
+        amount: number,
+        rules?: Readonly<Record<string, string[]>>
+      ) => {
+        const { price_list } = await operator.pressed("/admin/price-lists", {
+          ...{ title: "Puja sale", description: "Pieces of the season", type: "sale" },
+          ...{ status: "active", rules },
+          prices: [{ currency_code: "inr", amount, variant_id }],
+        })
+        return () => api.delete(`/admin/price-lists/${price_list.id}`, { headers: admin })
+      }
+      const cartModule = () => container.resolve(Modules.CART)
 
       type Bag = Awaited<ReturnType<OrderPlacer["deliveredBag"]>>
       const bagOf = async (...lines: Parameters<OrderPlacer["deliveredBag"]>[0]) =>
@@ -89,6 +112,7 @@ medusaIntegrationTestRunner({
 
       beforeAll(async () => {
         container = getContainer()
+        restoreClock = overrideClock(() => new Date(Date.now() + later))
         const { publishableKey } = await runSetupStore(container, { appEnv: "test", check: false })
         storefront = { "x-publishable-api-key": String(publishableKey) }
         admin = await signInOperator(container, api)
@@ -105,6 +129,8 @@ medusaIntegrationTestRunner({
 
       // The emails and the alert of an order, before the runner takes the database away.
       afterEach(() => eventsHaveRun())
+
+      afterAll(() => restoreClock())
 
       /** The payment attempts of a bag, each of which held its pieces. */
       const attemptsOf = ({ cartId }: Bag) =>
@@ -128,6 +154,38 @@ medusaIntegrationTestRunner({
           operator.pressed(`/admin/products/${product_id}/variants/${variant_id}`, { prices: [] }),
       } as const
       const EVERY_WAY_OFF = Object.keys(takenOff) as (keyof typeof takenOff)[]
+
+      /** The first second of the payments that Razorpay made after the hold was over. */
+      const AFTER = 11 * 60_000
+      /** Pay pressed for one piece, which the operator then changes, and what became of the payment. */
+      const paidFor = async (
+        change: (one: CreatedPiece) => Promise<unknown>,
+        when: "in the hold" | "in the hold, heard of late" | "after the hold"
+      ) => {
+        const one = await piece(999)
+        const owner = await accountHolder(api, storefront)
+        const paying = await place.pressedPay([{ piece: one }], KOLKATA, owner)
+        await change(one)
+        const inTime = razorpay.now()
+        razorpay.asked.length = 0
+        later = when === "in the hold" ? 0 : AFTER
+        try {
+          const { confirmed } = await paying.pay(when === "after the hold" ? {} : inTime)
+          const refunds = razorpay.asked.filter(({ call }) => call.startsWith("POST /payments/"))
+          const [attempt] = await attemptsOf(paying)
+          return {
+            ...{ order: Boolean(confirmed.order), why: confirmed.refund_reason ?? null },
+            ...{ amount: confirmed.amount_paise, late: attempt!.late },
+            back: refunds.map(({ body }) => body.amount),
+          }
+        } finally {
+          later = 0
+        }
+      }
+      const ORDERED = { order: true, why: null, amount: 109_800, back: [] }
+      const givenBack = (why: string) => ({
+        ...{ order: false, why, amount: 109_800, back: [109_800], late: false },
+      })
 
       describe("while its prices moved", () => {
         it("is refused once with today's total, dearer or cheaper, online and in cash, and the next press goes through at it", async () => {
@@ -157,7 +215,140 @@ medusaIntegrationTestRunner({
         })
       })
 
+      describe("from a sale that ended", () => {
+        it("pays the full price for each line, though two are of one piece, with the GST, the discount and the delivery that go with it", async () => {
+          await operator.pressed("/admin/promotions", {
+            ...{ code: "TENTH", type: "standard", status: "active", is_automatic: false },
+            is_tax_inclusive: true,
+            application_method: {
+              ...{ type: "percentage", target_type: "items", allocation: "each" },
+              ...{ max_quantity: 1000, value: 10, currency_code: "inr" },
+            },
+          })
+          const one = await piece(3200, { gst_rate_class: "apparel_threshold" })
+          const ended = await onSale(one, 799)
+          const owner = await accountHolder(api, storefront)
+          const bag = await place.deliveredBag([{ piece: one }], KOLKATA, owner, "TENTH")
+          // Medusa puts another of a piece on the line that has it. Two lines of one piece are from before that.
+          const [line] = await cartModule().listLineItems({ cart_id: bag.cartId })
+          const { id: _id, ...second } = JSON.parse(JSON.stringify(line))
+          await cartModule().addLineItems(bag.cartId, [second])
+          await written(bag, "/promotions", { promo_codes: ["TENTH"] })
+          // Twice ₹719.10, and ₹99 for the delivery, which is free from ₹1,500.
+          expect(await totalOf(bag)).toBe(1537.2)
+
+          await ended()
+          const refused = await press(bag, "razorpay", 1537.2)
+
+          // Twice ₹2,880.
+          expect({ code: refused.code, total: await totalOf(bag) }).toEqual({
+            ...{ code: "total_changed", total: 5760 },
+          })
+          const { data: started } = await press(bag, "razorpay", 5760)
+          razorpay.pay({ order_id: started.razorpay.order_id })
+          const { data: confirmed } = await api.post(
+            `/store/payment-attempts/${started.attempt_id}/confirm`,
+            {},
+            bag.as
+          )
+          const fields = "total,items.unit_price,items.tax_lines.rate"
+          const { data } = await api.get(`/admin/orders/${confirmed.order.id}?fields=${fields}`, {
+            headers: admin,
+          })
+          // Dearer than ₹2,500 a piece, so at 18%: half to the state and half to the centre.
+          expect(data.order).toMatchObject({
+            total: 5760,
+            items: [
+              { unit_price: 3200, tax_lines: [{ rate: 9 }, { rate: 9 }] },
+              { unit_price: 3200, tax_lines: [{ rate: 9 }, { rate: 9 }] },
+            ],
+          })
+        })
+
+        it("is refused twice when two tabs press at once, never at two totals", async () => {
+          const one = await piece(1499)
+          const ended = await onSale(one, 799)
+          const bag = await bagOf({ piece: one })
+          await ended()
+
+          const both = await Promise.all([press(bag, "cod", 898), press(bag, "razorpay", 898)])
+
+          expect(both.map(({ code }) => code)).toEqual(["total_changed", "total_changed"])
+          expect(await attemptsOf(bag)).toEqual([])
+          expect(await press(bag, "cod", 1598)).toMatchObject({
+            ...{ status: 200, data: { amount_paise: 159_800, status: "converted" } },
+          })
+        })
+
+        it("keeps every price as it was when bringing it to date fails on the way, and is brought to date by the next press", async () => {
+          const [one, two] = [await piece(1499), await piece(1499)]
+          const ends = [await onSale(one, 799), await onSale(two, 799)]
+          const bag = await bagOf({ piece: one }, { piece: two })
+          for (const ended of ends) await ended()
+          const fails = jest
+            .spyOn(cartModule(), "setLineItemTaxLines")
+            .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
+
+          const failed = await press(bag, "cod", bag.total)
+          fails.mockRestore()
+
+          expect({ status: failed.status, total: await totalOf(bag) }).toEqual({
+            ...{ status: 500, total: bag.total },
+          })
+          expect(await attemptsOf(bag)).toEqual([])
+          expect((await press(bag, "cod", bag.total)).code).toBe("total_changed")
+          expect(await totalOf(bag)).toBe(2998)
+        })
+      })
+
+      describe("that Pay was pressed for", () => {
+        it("answers another press with the same attempt while its hold runs, and says the new total once it is over", async () => {
+          const one = await piece(999)
+          const owner = await accountHolder(api, storefront)
+          const paying = await place.pressedPay([{ piece: one }], KOLKATA, owner)
+          await priced(one, 1499)
+
+          const again = await press(paying, "razorpay", 1098)
+          expect(again).toMatchObject({
+            ...{ status: 200, data: { attempt_id: paying.started.attempt_id } },
+          })
+          expect(await totalOf(paying)).toBe(1098)
+
+          later = AFTER
+          expect((await press(paying, "razorpay", 1098)).code).toBe("total_changed")
+          expect(await press(paying, "razorpay", 1598)).toMatchObject({
+            ...{ status: 200, data: { amount_paise: 159_800 } },
+          })
+          later = 0
+        })
+
+        it("makes the order at the price it was asked when it was paid in the hold, whatever the price is by then", async () => {
+          for (const amount of [1499, 799]) {
+            const changed = (one: CreatedPiece) => priced(one, amount)
+            expect(await paidFor(changed, "in the hold")).toEqual({ ...ORDERED, late: false })
+            expect(await paidFor(changed, "in the hold, heard of late")).toEqual({
+              ...ORDERED,
+              late: true,
+            })
+          }
+        })
+
+        it("gives a payment back that came after the hold when the piece is dearer by then, and makes the order when it isn't", async () => {
+          expect(await paidFor((one) => priced(one, 1499), "after the hold")).toEqual(
+            givenBack("order_not_made")
+          )
+          for (const amount of [999, 799]) {
+            expect(await paidFor((one) => priced(one, amount), "after the hold")).toEqual({
+              ...ORDERED,
+              late: true,
+            })
+          }
+        })
+      })
+
       describe("with a piece that the operator took off the shop", () => {
+        const REFUSED = { status: 400, code: "insufficient_inventory" }
+
         it("is refused before anything is held, online and in cash, and pays for the rest once the piece is out of it", async () => {
           for (const way of EVERY_WAY_OFF) {
             for (const provider of WAYS) {
@@ -187,7 +378,6 @@ medusaIntegrationTestRunner({
         })
 
         it("is refused in the same words where the shopper gives it another address, or signs in with it", async () => {
-          const REFUSED = { status: 400, code: "insufficient_inventory" }
           for (const way of EVERY_WAY_OFF) {
             const gone = await piece(999)
             const bag = await bagOf({ piece: gone })
@@ -229,6 +419,37 @@ medusaIntegrationTestRunner({
             }).toEqual({
               ...{ way, kept: 200, again: paying.started.attempt_id, then: "converted" },
               amount: 109_800,
+            })
+          }
+        })
+
+        it("is refused to the shopper who is paying for it too once the piece is deleted, since no order can be made of it", async () => {
+          for (const way of ["deleted", "without its variant"] as const) {
+            const gone = await piece(999)
+            const owner = await accountHolder(api, storefront)
+            const paying = await place.pressedPay([{ piece: gone }], KOLKATA, owner)
+            await takenOff[way](gone)
+
+            const address = checkoutAddress({ city: "Kolkata", postal_code: KOLKATA })
+            const { status, code } = await press(paying, "razorpay", paying.total)
+            expect({
+              ...{ way, pressed: { status, code } },
+              address: await written(paying, "", { shipping_address: address }),
+            }).toEqual({ way, pressed: REFUSED, address: REFUSED })
+          }
+        })
+
+        it("gives a payment back that came after the hold, and at once when Medusa can make no order of a deleted piece", async () => {
+          for (const way of EVERY_WAY_OFF) {
+            expect({ way, ...(await paidFor(takenOff[way], "after the hold")) }).toEqual({
+              way,
+              ...givenBack("unavailable"),
+            })
+          }
+          for (const way of ["deleted", "without its variant"] as const) {
+            expect({ way, ...(await paidFor(takenOff[way], "in the hold")) }).toEqual({
+              way,
+              ...givenBack("unavailable"),
             })
           }
         })
