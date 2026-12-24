@@ -6,6 +6,7 @@ import { useState } from "react"
 import { Drawing } from "../../../components/about/drawing"
 import { EditorHeader } from "../../../components/about/editor-header"
 import { Photograph } from "../../../components/about/photograph"
+import { SavedVersions } from "../../../components/about/saved-versions"
 import { SCREENS, firstScreen, type Screen } from "../../../components/about/screens"
 import { ShrunkToFit } from "../../../components/about/shrunk-to-fit"
 import { Words } from "../../../components/about/words"
@@ -28,7 +29,13 @@ const AboutEditorPage = () => {
       className="isolate flex flex-col gap-y-3"
     >
       <AskBeforeLeaving changed={changed} />
-      <EditorHeader changed={changed} saving={saving} onSave={save} />
+      <EditorHeader changed={changed} saving={saving} onSave={save}>
+        <SavedVersions
+          disabled={!about || saving}
+          changed={changed}
+          onBringBack={(version) => edit(() => version)}
+        />
+      </EditorHeader>
       {(Object.keys(SCREENS) as Screen[]).map((screen) => (
         <Tabs.Content key={screen} value={screen} asChild>
           <Container className="bg-ui-bg-subtle focus-visible:shadow-borders-focus overflow-hidden p-0">
