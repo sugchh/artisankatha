@@ -373,7 +373,7 @@ The courier's latest word on a shipment's parcel, in its own label (Picked up, I
 _Avoid_: Shipment status, tracking status, order status when the courier's word is meant
 
 **Return to origin**:
-A parcel the courier brings back to the store undelivered, for example after a refused cash-on-delivery order. The shipment ends there, and the order offers no Create shipment.
+A parcel the courier brings back to the store undelivered, for example after a refused cash-on-delivery order. The shipment ends there, and the order offers no Create shipment but Receive the parcel, which opens the return for its pieces (ADR 0171).
 _Avoid_: RTO in customer copy, failed delivery
 
 **Image**:

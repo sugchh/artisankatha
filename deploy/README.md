@@ -348,7 +348,7 @@ Each email is one kind of failure, from the project `backend` or `storefront`. O
 | `limit_reached`                     | An account has filled one of its limits, or orders in cash again after several of its parcels came back. Nothing is broken, and the store refuses what is past a limit by itself. `kind` says which it is, and `customer_id` whose: open `/app/customers/<customer_id>` in Admin, and go through "An account at its limit" below.                                                                                                                                                                                                                                                    |
 | `cod_capture_failed`                | The courier holds the cash, and `/app/orders/<order_id>` in Admin still shows it as Outstanding amount. Put right what the error says. The store then records it by itself, within the hour, until 3 days after the delivery. Press Capture payment if it can't wait, when Admin offers it. It offers none for a payment that reads Captured or Canceled: "Money that stays outstanding" below has those, and the error that no try gets past.                                                                                                                                       |
 | `capture_not_recorded`              | An order paid online reads Captured at `/app/orders/<order_id>` in Admin, with its whole amount Outstanding. Razorpay has the money. Put right what the error says. The store then records the payment by itself, within the hour, until 3 days after the order. "Money that stays outstanding" below is for after that. Receive no return of it before: Admin would reckon it wrongly. "Has been canceled" never clears by itself: go through it with an agent (ADR 0168).                                                                                                          |
-| `courier_event_failed`              | A scan of the parcel (`awb`) couldn't be written on its order. The store keeps it and takes it by itself: within five minutes once you confirm or cancel a change that the report says is open, and otherwise within the hour, for three days. If it reports that it gives the scan up, compare the parcel in Shiprocket with its order in Admin, and use Mark as delivered.                                                                                                                                                                                                         |
+| `courier_event_failed`              | A scan of the parcel (`awb`) couldn't be written on its order. The store keeps it and takes it by itself: within five minutes once you confirm or cancel a change that the report says is open, and otherwise within the hour, for three days. If it reports that it gives the scan up, compare the parcel in Shiprocket with its order in Admin, and use Mark as shipped and Mark as delivered.                                                                                                                                                                                     |
 | `delivered_then_returned`           | The courier said it had delivered the parcel (`awb`), and has now brought it back to the warehouse. Look in Shiprocket which is true. If the parcel is back, go through "A parcel that came back after it was delivered" below: Admin offers the shopper money that nobody paid.                                                                                                                                                                                                                                                                                                     |
 | `parcel_outgrown`                   | The order was edited, or its address corrected, once its parcel (`awb`) was booked, and the courier knows nothing of it. The report says what the courier has. Go through "A parcel that no longer matches its order" below.                                                                                                                                                                                                                                                                                                                                                         |
 | `courier_order_unknown`             | Shiprocket has, or may have, an order under the number that the report names: the store booked it and never had an answer, and the order was then cancelled, or booked under another number. It has no courier, and costs nothing as it stands. Look at it in Shiprocket's panel, and if its buyer is this order's, cancel it there, so that nobody ships it from the panel.                                                                                                                                                                                                         |
@@ -394,6 +394,7 @@ To let an honest shopper through, put them into the customer group **No payment 
 
 Refund an order's payment in Admin, under Payments on its page. The store asks Razorpay first what it holds already, and sends nothing that would go twice (ADR 0170). When a press sends nothing, Admin says why.
 
+- **A parcel that the courier brought back**: go through "A parcel that came back to the warehouse" below.
 - **When a piece comes back, receive it first, then refund it.** Admin offers the money as soon as you ask for the piece back. Refunded then, it offers the same money again once you receive the piece. The store refuses both, and names what is really owed now. To give more than that all the same, choose a refund reason and press Refund again.
 - **"Razorpay didn't answer"** says neither that the refund went nor that it didn't. Leave it. Admin lists it under Payments as if it had gone. Within about 15 minutes the store finds out. If it went, it stays there, and its shopper gets the email. If not, it goes from the list, Sentry emails you `refund_failed`, and the refund is yours to press again.
 - **"… went after all"**, **"Razorpay already held a refund of …"** or **"… went back already, and you may not have read so yet"**: that money has gone, by an earlier press, by the store's own doing or from Razorpay's dashboard. Press Refund again only if you want to send another.
@@ -578,7 +579,7 @@ For any other order on either list, go through it with an agent before you ship 
 
 What the courier collects, plus what the store holds for the order, has to be what the order comes to (ADR 0171). When it isn't, Create shipment and Resume shipment say both amounts, and book nothing. They refuse a few other orders too. Find the words it used:
 
-- **"The store holds … for it already"**, on a cash order. Its cash reads as paid, and the courier would collect it again. If the shopper did pay you by UPI, send it back by UPI first. Then have the store take the payment back, as `deploy` in the store's folder. It moves no money, and refuses an order whose parcel was delivered:
+- **"The store holds … for it already"**, on a cash order. Its cash reads as paid, and the courier would collect it again. If the shopper did pay you by UPI, send it back by UPI first. Then have the store take the payment back, as `deploy` in the store's folder. It moves no money, and refuses an order whose parcel the courier delivered:
 
   ```sh
   docker compose run --rm -T migrate npx --no-install medusa exec ./src/scripts/undo-capture.js <order_id> </dev/null
@@ -632,13 +633,26 @@ You edited the order, or corrected its address, once its parcel was booked (`par
 
 - **It is on its way, and pieces were added.** No second parcel can take them: the store books one for an order. Take them out again with Edit order, and have the shopper order them on their own. If they had paid for them and you had marked that as paid, send it back by UPI, and press Refund on that payment with the UTR as the note. No credit note follows, since no invoice had them. Do this before the parcel arrives if you can.
 
+### A parcel that came back to the warehouse
+
+The shopper refused it, or couldn't be reached. Order operations says "Returned to origin", and has the button **Receive the parcel** until its pieces are in. Admin's own Create return stays grey, since the parcel was never delivered, and Mark as delivered is refused.
+
+1. Press **Receive the parcel** once you have the parcel. Admin opens its Receive items page, with every piece filled in. Take the damaged ones out by the button beside the number, and press Save. The pieces go back in stock, but for the damaged ones, and the credit note goes out by itself.
+2. **Paid online**: now refund what the order was paid with, less what went back already. **Cash on delivery**: press nothing more. Nobody paid, and nobody owes anything. Admin can go on showing the delivery's ₹99 as outstanding, with Mark as paid beside it: leave both.
+
+If you leave the page before Save, press Receive the parcel again: it goes on with the same return.
+
 ### A parcel that came back after it was delivered
 
 The courier's Delivered was wrong, and the shopper has neither the parcel nor, for cash, paid for it (`delivered_then_returned`).
 
-- **Paid online**: receive the return in Admin with the reason "Returned to origin", then refund the order's total, as for any parcel that comes back.
+- **Paid online**: press Receive the parcel, then refund, as above.
 
-- **Cash on delivery**: at the Delivered, the store recorded cash that nobody paid. Admin offers it to the shopper once the return is received: don't press Refund. Ask Shiprocket whether the courier collected anything. If not, have the store take it back with `undo-capture.js`, as above, and only then receive the return with the reason "Returned to origin". Its credit note then goes out by itself, and nobody owes anything.
+- **Cash on delivery**: at the Delivered, the store recorded cash that nobody paid. Admin offers it to the shopper once the pieces are received: don't press Refund. Ask Shiprocket whether the courier collected anything. If not, have the store take it back with `undo-capture.js`, as under "An order that Create shipment refuses", and only then press Receive the parcel. Its credit note goes out by itself, and nobody owes anything. If the pieces were received before that, run `undo-capture.js` all the same: it issues the credit note too.
+
+### A parcel marked as delivered by mistake
+
+Somebody pressed Mark as delivered on a cash order's parcel that is still on its way, and the store recorded its cash. Run `undo-capture.js` for the order, as under "An order that Create shipment refuses". It asks Shiprocket first, and takes the cash back only when the courier hasn't delivered the parcel. The order reads as on its way again, and the real delivery records the cash. The shopper's page says so too.
 
 ### A payment written down twice
 

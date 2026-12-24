@@ -56,7 +56,7 @@ Slice 67 in round 3. Since lesson 125 (ADR 0140) an order can have a GST invoice
 ## Medusa's own parts
 
 - A cash order returned to origin: Medusa's return confirmation cancels the authorised payment and opens a new collection for the delivery charge, which a return does not give back, so Admin reads Not paid with that amount outstanding. Nobody will pay it, and the credit note already reverses it: leave it, and never use Mark as paid. The tests pin both collections, so a Medusa upgrade that changes this fails them.
-- The operator's return to origin in Admin: Create return with the reason "Returned to origin", then Receive items, then, for a prepaid order only, Refund the order's total. The return is received before the refund, so the note's reason is `rto`.
+- The operator's return to origin in Admin: Receive the parcel under Order operations, then Medusa's Receive items, then, for a prepaid order only, Refund the order's total. This said Create return with the reason "Returned to origin", which Admin keeps grey for a parcel that never was delivered (ADR 0171, "What comes back"). The return is received before the refund, so the note's reason is `rto`.
 
 ## The old tests
 
