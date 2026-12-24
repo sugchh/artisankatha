@@ -29,20 +29,29 @@ What the shopper sees, what Razorpay is asked for, what the courier collects and
 Each kind works to the end or is refused where the operator saves it.
 
 - **A percentage off the delivery** works, free delivery among them, by a code or automatic.
-- **A fixed amount off the delivery is refused**, with words that name the percentage in its place. Medusa takes it off before GST whatever the promotion says: ₹50 off took ₹52.50, or ₹59 beside a piece at 18%, and ₹50 until the bag had an address, so the total moved as the shopper pressed Pay. One that was saved before this still works, with that one extra press.
+- **A fixed amount off the delivery is refused**, with words that name the percentage in its place. Medusa takes it off before GST whatever the promotion says: ₹50 off took ₹52.50, or ₹59 beside a piece at 18%, and ₹50 until the bag had an address, so the total moved as the shopper pressed Pay. One that was saved before this still works, with that one extra press. The operator can end it, make it smaller or change anything else about it. Making it bigger or starting it again is refused, as making a new one is. Medusa's hook on an update sees only what was saved, so this is checked before its route (`lib/delivery-discounts.ts`).
 - **Two promotions together can leave nothing to pay**, such as ₹500 off and free delivery on a bag of ₹399. Neither of them is wrong, so Admin can't refuse it. Razorpay takes no order under ₹1, and a cash order of nought had no payment: no emails, a page that answered an error, and no parcel. The checkout says so in place of the ways to pay, before Pay, and the start refuses it (`nothing_to_pay`).
 
 ## The promotion that ends while a shopper pays
 
-Pay holds the pieces and the total for ten minutes, and the total has the discount in it. A price that the operator raises meanwhile doesn't reach that shopper. A promotion does the same now: when its last use has gone, or it was ended, the order is made at the price that was paid (`lib/held-promotions.ts`). Medusa makes the order in a container whose promotion module lets such a use go, and counts the others.
+Pay holds the pieces and the total for ten minutes, and the total has the discount in it. A price that the operator raises meanwhile doesn't reach that shopper. A promotion does the same now, for the shopper who was paying as it went, and for nobody else. It goes when its last use does, its budget is spent, its campaign's days are over, or the operator switches it off or deletes it.
 
-So a promotion for "the first 100" can be used once more for each shopper who was paying as the hundredth use went. The log says so.
+- **The start looks for itself.** Under the cart's lock, online and in cash, the backend has Medusa work the bag's promotions out again before it compares the total (`rework-promotions.ts`). One that has gone comes off the bag, the press is refused with `total_changed`, and the bag stays right. Until now that hung on the storefront's writes of the address and the delivery before each press. A press that the shopper's own live attempt answers changes nothing.
+- **Kept for who paid in time.** The order is made at the price that was paid when the promotion went before the shopper's hold was over, and Razorpay made the payment before then, by its `created_at`. When the store hears of the payment doesn't matter. Medusa makes the order in a container whose promotion module lets such a use go, counts the others, and says so in the log (`lib/held-promotions.ts`).
+- **Otherwise the money goes back.** No order is made at a price that is gone. The payment is refunded as `order_not_made`, with the words "We couldn't make your order", and not as `attempt_superseded`, which would name the shopper as the cause.
+- **Cash keeps nothing.** Nothing waits between the press and the order. Of two presses for the last use, one makes the order, and the other reads that the total has changed.
+- **A deleted promotion** ends as one that is switched off does. Medusa couldn't make an order of a bag that was linked to one, so the store takes that link off first. The discount stays on the lines.
+
+How far can a limit be passed? By one order at most for each account that was paying at the moment the last use went, since an account has one hold at a time (ADR 0137). With twenty shoppers in Razorpay's window as the hundredth use of "the first 100" goes, that is 120. A limit on what each shopper may use is never passed: only the shopper's own order can have taken that use, so the second payment goes back.
+
+After a crash, settle's next try follows the same rule, on whichever backend. It reads nothing that the dead one kept to itself: the hold's end comes from when the attempt was made, since settle moves `expires_at`, the payment's time from Razorpay, and the promotion's end from Medusa's rows. Medusa keeps no moment for a last use or a change in Admin, so the last write to the promotion, its campaign or its budget stands for it. It is never too early. A later write, such as a change to an ended promotion, can only send a payment back that the store heard of late.
 
 ## An order that is edited
 
-- **Each piece keeps the discount that the shopper paid it at.** Medusa keeps a line's discount as one amount, and leaves it whole on the pieces that stay. The store's own route for the number of pieces in an edit, in place of Medusa's, writes the part of the pieces that stay into the open edit. Medusa already does so for a piece that comes back in a return. So Admin shows the right difference before the operator confirms, offers the right refund, and the courier, the invoice and the page follow.
+- **Each piece keeps the discount that the shopper paid it at.** Medusa keeps a line's discount as one amount, and leaves it whole on the pieces that stay. The store's own route for the number of pieces in an edit, in place of Medusa's, writes the part of the pieces that stay into the open edit. It works that out from the line as it was bought, the first version that Medusa keeps of it, whatever edits came since. So a piece that is added and taken out again leaves the order at what was paid, and its parcel can go. Medusa does its part itself for a piece that comes back in a return. Admin shows the right difference before the operator confirms, offers the right refund, and the courier, the invoice and the page follow.
+- **Confirm works it out once more**, under the order's lock, before Medusa's own workflow. A backend that died between Medusa's write of the number and the store's of the discount leaves nothing that a confirm would keep.
 - A fixed amount off the order is shared the same way: ₹100 off three pieces is ₹33.33 on each.
-- A piece added to a line costs what the others do when the promotion is a percentage. A fixed amount isn't given a second time.
+- A piece added to a line costs what the others do when the promotion is a percentage, as far as the promotion's maximum quantity goes. A fixed amount isn't given a second time. Nor is Buy X Get Y, whose free piece takes others to go with it, or a promotion that is given once in an order, since another line may have had it.
 - **The page names what an edit changed.** "Pieces taken out" is what was paid for pieces that are no longer in the order, over the total that was paid, with the refund under it. "Not paid yet" is what an added piece still costs. Until now that was passed off as a discount, which ADR 0171 names among its consequences.
 - A line shows the pieces that were bought and what was paid for them, though some came back since. The refund says the rest.
 
@@ -65,13 +74,15 @@ Your orders names it in its place, by its number, and says to message the store.
 - Round half a paisa in the storefront as the backend did. Rejected: the page only has the number that the API sends, and the shopper would read a total that is a paisa below the right one.
 - A route of the store's own that works a bag's total out without writing its delivery. Rejected: it would do Medusa's promotions and tax a second time, and the two could part again.
 - Give every order that comes to nought. Rejected: its invoice, its parcel and its way to pay would each need a rule of their own, for a bag that is as likely an operator's mistake.
-- Refund the shopper who paid with a use that had gone. Rejected: they paid the total that the store had held for them, and their pieces are there. A limit that must never be passed would need the uses held at Pay, as the pieces are.
+- Refund every shopper who paid with a use that had gone. Rejected: one who paid in time paid the total that the store had held for them, and their pieces are there. A limit that must never be passed would need the uses held at Pay, as the pieces are.
+- Let a use go for every payment that the store still takes, up to 72 hours late. Built first and rejected: one account used a code of one use for each customer nine times, by pressing Pay for nine bags and paying for them all at the end.
+- Share a line's discount from what the last edit left. Built first and rejected: ₹100 off one piece stayed ₹100 on two and was halved as the second went out again, so an order paid at ₹1,499 came to ₹1,549, and its parcel was refused.
 - Medusa's own "carry over promotions" for an edit (2.12 and later). Rejected: Admin has no switch for it on an edit. It works the promotions out afresh, so it gives a fixed amount whole to the pieces that stay, and nothing once the promotion has ended.
 
 ## Consequences
 
 - Reading a bag asks Medusa for the cart's sums beside its delivery, at the same time. The first add of a bag writes the delivery too, one request more.
-- An order that was edited before this release keeps the discount that Medusa left on it.
-- `POST /admin/order-edits/:id/items/item/:item_id` is the store's own file: look at it when Medusa is upgraded, with the two routes of ADR 0170.
+- An order that was edited before this release keeps the discount that Medusa left on it, until it is edited again.
+- `POST /admin/order-edits/:id/items/item/:item_id` and `POST /admin/order-edits/:id/confirm` are the store's own files: look at them when Medusa is upgraded, with the two routes of ADR 0170.
 - Adding a new piece with Edit order, and an exchange or a claim with a replacement, still answer an error before any money moves (ADR 0117).
 - A promotion's budget isn't given back when its order is cancelled, which is Medusa's own rule.

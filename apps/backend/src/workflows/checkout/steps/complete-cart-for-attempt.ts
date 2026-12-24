@@ -4,17 +4,24 @@ import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 import { completeCartWorkflow } from "@medusajs/medusa/core-flows"
 
 import { now } from "../../../lib/clock"
-import { holdingPromotions } from "../../../lib/held-promotions"
+import {
+  PROMOTION_GONE,
+  holdingPromotions,
+  unlinkDeletedPromotions,
+} from "../../../lib/held-promotions"
 import { reportFailure } from "../../../lib/report"
 import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import {
   ATTEMPT_LOCK_TTL_S,
+  ORDER_NOT_MADE,
+  firstDeadlineOf,
   type CompletionResult,
   type SettlePlan,
 } from "../../../modules/checkout/attempt"
-import { captureGatewayPayment, readReturn } from "../../../modules/checkout/gateway"
+import { captureGatewayPayment, readPaidAt, readReturn } from "../../../modules/checkout/gateway"
 import type CheckoutModuleService from "../../../modules/checkout/service"
 import { RazorpayError } from "../../../modules/razorpay/client"
+import { reworkPromotions } from "../rework-promotions"
 
 /**
  * The refusals that mean the pieces can't be had for this payment, which then waits for its refund.
@@ -39,8 +46,12 @@ const UNHONOURED_CODES: readonly ErrorCode[] = [
 // passed, and no order is made while its money isn't the store's. One that can't be captured is
 // recorded and tried again. A completion that fails after Medusa took the payment has Medusa ask
 // Razorpay to refund it, so the answer says whether that refund stands. The attempt's hold is kept
-// for as long as this can take, so a deadline that passes meanwhile doesn't refuse its own order. The
-// promotions of the bag are kept too, though one was used up or ended since (ADR 0173).
+// for as long as this can take, so a deadline that passes meanwhile doesn't refuse its own order.
+//
+// A promotion that went while the shopper's hold ran is kept for them when they paid in time, by the
+// deadline that the attempt was made with, which a try after a crash reads the same (ADR 0173).
+// Otherwise its order isn't made: a payment goes back, and a cash press, which nothing was held for,
+// is refused with the new total, the promotion taken off the bag.
 export const completeCartForAttemptStep = createStep(
   "complete-cart-for-attempt",
   async ({ plan }: Readonly<{ plan: SettlePlan }>, context) => {
@@ -69,10 +80,17 @@ export const completeCartForAttemptStep = createStep(
         return new StepResponse<CompletionResult>(failed(error, null))
       }
     }
-    const { result, errors } = await completeCartWorkflow(
-      holdingPromotions(container, attempt_id)
-    ).run({
-      input: { id: plan.cart.id },
+    const cart_id = plan.cart.id
+    await unlinkDeletedPromotions(container, cart_id)
+    const scope = holdingPromotions(container, {
+      attempt_id,
+      keptUntil: async () => {
+        const deadline = firstDeadlineOf(attempt)
+        return payment_id && (await readPaidAt(payment_id)) <= deadline ? deadline : null
+      },
+    })
+    const { result, errors } = await completeCartWorkflow(scope).run({
+      input: { id: cart_id },
       throwOnError: false,
       context: {
         parentStepIdempotencyKey: context.idempotencyKey,
@@ -82,6 +100,25 @@ export const completeCartForAttemptStep = createStep(
     const failure = errors?.[0]?.error as
       Readonly<{ code?: unknown; message?: unknown }> | undefined
     if (!failure) return new StepResponse<CompletionResult>({ ok: true, order_id: result.id })
+    if (failure.code === PROMOTION_GONE) {
+      if (payment_id) {
+        return new StepResponse<CompletionResult>({
+          ok: false,
+          unhonoured: true,
+          code: ORDER_NOT_MADE,
+        })
+      }
+      const { idempotencyKey, transactionId } = context
+      await reworkPromotions(
+        { container, idempotencyKey, transactionId: String(transactionId) },
+        cart_id
+      )
+      return new StepResponse<CompletionResult>({
+        ok: false,
+        unhonoured: true,
+        code: "total_changed",
+      })
+    }
     const code = isErrorCode(failure.code) ? failure.code : null
     if (code && UNHONOURED_CODES.includes(code)) {
       return new StepResponse<CompletionResult>({ ok: false, unhonoured: true, code })

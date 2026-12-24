@@ -10,6 +10,7 @@ import {
   findGatewayPayments,
   hasGatewayPayment,
   readGatewayMoney,
+  readPaidAt,
   readGatewayRefund,
   readReturn,
   refundGatewayPayment,
@@ -291,6 +292,15 @@ describe("what became of an attempt's money", () => {
     expect(calls).toHaveLength(1)
     expect(await readGatewayMoney(attempt, account({ orderPayments: down }).razorpay)).toBe(
       "unavailable"
+    )
+  })
+
+  it("reads when a payment was made, and says so when Razorpay can't be read", async () => {
+    const made = async () => payment({ created_at: 1_790_000_000 })
+    const { razorpay } = account({ payment: made })
+    expect(await readPaidAt("pay_Captured01", razorpay)).toEqual(new Date(1_790_000_000_000))
+    await expect(readPaidAt("pay_Captured01", account({ payment: down }).razorpay)).rejects.toThrow(
+      RazorpayError
     )
   })
 

@@ -127,12 +127,13 @@ export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDep
     const from = { headers: { ...as.headers, [CLIENT_IP_HEADER]: clientIp() } }
     const body = { provider: "razorpay", total_paise: toPaise(total) }
     const { data: started } = await api.post(`/store/carts/${cartId}/payment-attempts`, body, from)
-    const pay = async () => {
+    const pay = async (details: Readonly<{ created_at?: number }> = {}) => {
       // A payment id of its own, so the stand-in never reads another order's payment for this one.
       // And the order of its own press, though another shopper pressed Pay since.
       const paid = razorpay.pay({
         id: `pay_${randomUUID().replaceAll("-", "").slice(0, 14)}`,
         order_id: started.razorpay.order_id,
+        ...details,
       })
       const confirm = `/store/payment-attempts/${started.attempt_id}/confirm`
       const { data: confirmed } = await api.post(confirm, {}, from)
@@ -166,6 +167,8 @@ export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDep
       const { data: placed } = await api.post(`/store/carts/${cartId}/payment-attempts`, body, from)
       return placed.order.id
     },
+
+    deliveredBag,
 
     pressedPay,
 

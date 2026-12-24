@@ -82,6 +82,18 @@ export async function findGatewayPayments(
 }
 
 /**
+ * When a payment was made at Razorpay, to the second: when the shopper paid, whenever the store hears
+ * of it. Throws while Razorpay can't be read.
+ */
+export async function readPaidAt(
+  paymentId: string,
+  account: RazorpayAccount | null = razorpayAccount() ?? null
+): Promise<Date> {
+  if (!account) throw notConfigured()
+  return new Date((await account.api.payment(paymentId)).created_at * 1000)
+}
+
+/**
  * Takes the money of a payment that Razorpay only authorized (ADR 0169). Whether Razorpay captures by
  * itself is a setting of the account, and one that it doesn't goes back to the shopper after some
  * days. A capture that Razorpay made by itself meanwhile, or whose answer was lost, is found by

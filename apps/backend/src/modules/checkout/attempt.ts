@@ -67,6 +67,14 @@ export type SettleWindowSource = Readonly<{
 }>
 
 /**
+ * The deadline an attempt was made with. Settle moves `expires_at` ahead as it makes an order, and
+ * again for each late payment, so a try after a crash can't go by that.
+ */
+export function firstDeadlineOf({ created_at }: Readonly<{ created_at: Date | string }>): Date {
+  return holdDeadline(new Date(created_at))
+}
+
+/**
  * When the attempt's settle window closes: 72 hours after the deadline it was made with. Each settle
  * of a late payment takes the pieces again and moves the deadline ten minutes ahead, so for such an
  * attempt the first deadline is worked out from when it was made (ADR 0169). Counted from the moved
@@ -74,7 +82,7 @@ export type SettleWindowSource = Readonly<{
  */
 export function settleWindowEnd({ expires_at, created_at, late }: SettleWindowSource): Date {
   const deadline = new Date(expires_at).getTime()
-  const first = late && created_at ? holdDeadline(new Date(created_at)).getTime() : deadline
+  const first = late && created_at ? firstDeadlineOf({ created_at }).getTime() : deadline
   return new Date(Math.min(first, deadline) + SETTLE_WINDOW_HOURS * 3_600_000)
 }
 
@@ -193,7 +201,7 @@ export type ReacquireResult =
 /** Medusa's completion of the cart, answered rather than thrown. */
 export type CompletionResult =
   | Readonly<{ ok: true; order_id: string }>
-  | Readonly<{ ok: false; unhonoured: true; code: ErrorCode }>
+  | Readonly<{ ok: false; unhonoured: true; code: UnhonouredReason }>
   | Readonly<{
       ok: false
       unhonoured: false

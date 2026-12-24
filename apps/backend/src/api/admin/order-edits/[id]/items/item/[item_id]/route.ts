@@ -1,8 +1,7 @@
 import type { AuthenticatedMedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import type { OrderWorkflow } from "@medusajs/framework/types"
-import { orderEditUpdateItemQuantityWorkflow } from "@medusajs/medusa/core-flows"
 
-import { shareEditedDiscounts } from "../../../../../../../lib/edited-discounts"
+import { changeEditedQuantityWorkflow } from "../../../../../../../workflows/orders/change-edited-quantity"
 
 /** What Edit order sends of a line, once Medusa's own middlewares have checked it. */
 type EditedItem = Omit<
@@ -15,8 +14,9 @@ type EditedItem = Omit<
 // the pieces that stay. Medusa's middlewares still run before it, and its own workflow makes the
 // change. It answers as Medusa's does: the order as the edit would leave it.
 export async function POST(req: AuthenticatedMedusaRequest<EditedItem>, res: MedusaResponse) {
-  const order_id = req.params.id!
   const item = { ...req.validatedBody, id: req.params.item_id! }
-  await orderEditUpdateItemQuantityWorkflow(req.scope).run({ input: { order_id, items: [item] } })
-  res.json({ order_preview: await shareEditedDiscounts(req.scope, order_id) })
+  const { result } = await changeEditedQuantityWorkflow(req.scope).run({
+    input: { order_id: req.params.id!, items: [item] },
+  })
+  res.json({ order_preview: result })
 }

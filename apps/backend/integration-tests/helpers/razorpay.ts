@@ -1,3 +1,4 @@
+import { now } from "../../src/lib/clock"
 import { createHmac } from "node:crypto"
 
 import type { RazorpayPayment } from "../../src/modules/razorpay/client"
@@ -45,9 +46,6 @@ type Answer = Readonly<{ status: number; json: object; lost?: true }>
 /** What a webhook delivery is: its bytes as Razorpay signed them, and its headers. */
 export type Delivery = Readonly<{ body: string; headers: Record<string, string> }>
 
-/** The first payment's time, in seconds. Each later one is a second after it. */
-const PAID_FROM = 1_790_000_000
-
 /** Razorpay's own words for a refund that the store's account has no money for. */
 const LOW_BALANCE =
   "Your account does not have enough balance to carry out the refund operation. You can add funds to your account from your Razorpay dashboard or capture new payments."
@@ -93,7 +91,7 @@ export function standInRazorpay() {
       speed_requested: typeof body.speed === "string" ? body.speed : "normal",
       status: "pending",
       acquirer_data: { arn: null },
-      created_at: Math.floor(Date.now() / 1000),
+      created_at: Math.floor(now().getTime() / 1000),
     })
     const payment = payments.find(({ id }) => id === payment_id)
     if (payment) asItStands(payment)
@@ -268,6 +266,8 @@ export function standInRazorpay() {
 
   return {
     asked,
+    /** This second as a payment's `created_at`, for one that the store hears of later. */
+    now: () => ({ created_at: Math.floor(now().getTime() / 1000) }),
     /**
      * The shopper pays in Razorpay's window: the last order, or the one `order_id` names, its whole
      * amount unless a test says less. The payment carries its order's notes, as a real one does when
@@ -283,7 +283,11 @@ export function standInRazorpay() {
         currency: order.currency,
         status: "captured",
         method: "upi",
-        created_at: PAID_FROM + payments.length,
+        // As Razorpay has it: the second it was made, by the store's clock, and none twice.
+        created_at: Math.max(
+          Math.floor(now().getTime() / 1000),
+          (payments.at(-1)?.created_at ?? 0) + 1
+        ),
         notes: order.notes,
         email: "asha@example.com",
         ...details,

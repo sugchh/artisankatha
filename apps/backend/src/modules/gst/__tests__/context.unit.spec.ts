@@ -1,5 +1,6 @@
 import {
   fixedDeliveryDiscount,
+  moreFixedDeliveryDiscount,
   piecePricePaise,
   taxExclusiveDiscount,
   type SavedPromotion,
@@ -123,5 +124,38 @@ describe("fixedDeliveryDiscount", () => {
     expect(fixedDeliveryDiscount(off("percentage", "shipping_methods"))).toBeUndefined()
     expect(fixedDeliveryDiscount(off("fixed", "items"))).toBeUndefined()
     expect(fixedDeliveryDiscount(off("fixed", "order"))).toBeUndefined()
+  })
+})
+
+// The store's own (ADR 0173): one from before the refusal can be ended, and never comes back.
+describe("moreFixedDeliveryDiscount", () => {
+  const forty = { target_type: "shipping_methods", type: "fixed", value: 40 }
+  const old = (over: Partial<SavedPromotion> = {}): SavedPromotion => ({
+    ...{ code: "OLDFORTY", is_tax_inclusive: true, status: "active", application_method: forty },
+    ...over,
+  })
+  const worth = (value: number, over = {}) =>
+    old({ application_method: { ...forty, value, ...over } })
+  const REFUSED = "Promotion OLDFORTY takes a fixed amount off the delivery"
+
+  it.each([
+    ["is ended", old(), old({ status: "inactive" })],
+    ["is renamed", old(), old({ code: "OLDER" })],
+    ["is made smaller", old(), worth(30)],
+    ["is changed while it is off", old({ status: "inactive" }), old({ status: "inactive" })],
+    ["becomes a percentage", old(), worth(100, { type: "percentage" })],
+    ["was never one", worth(10, { type: "percentage" }), worth(20, { type: "percentage" })],
+  ])("passes one that %s", (_what, before, after) => {
+    expect(moreFixedDeliveryDiscount(before, after)).toBeUndefined()
+  })
+
+  it.each([
+    ["makes one of a percentage", worth(40, { type: "percentage" }), old()],
+    ["makes one of a discount on the pieces", worth(40, { target_type: "items" }), old()],
+    ["makes one bigger", old(), worth(41)],
+    ["starts one again", old({ status: "inactive" }), old()],
+    ["starts one from a draft, though smaller", old({ status: "draft" }), worth(30)],
+  ])("refuses an update that %s", (_what, before, after) => {
+    expect(moreFixedDeliveryDiscount(before, after)).toBe(REFUSED)
   })
 })

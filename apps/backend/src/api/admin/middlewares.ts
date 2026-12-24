@@ -16,6 +16,7 @@ import {
 } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
+import { refuseMoreOffDelivery } from "../../lib/delivery-discounts"
 import { validateUploadedImages } from "../../lib/media-validation"
 import { refuseNul } from "../../lib/nul"
 import { waitingForRefunds } from "../../lib/wait-for-refunds"
@@ -35,8 +36,9 @@ async function validateFacts(req: MedusaRequest, res: MedusaResponse, next: Medu
 // routes refuse a NUL in their addresses too, a press of Create shipment has its body checked
 // (ADR 0141), and a document's download has its query checked (ADR 0144). Medusa's own upload
 // route, after Medusa has read its files, checks each photograph and keeps only a copy with nothing
-// hidden in it (ADR 0115). Its routes that open a change of an order wait for a refund or a
-// cancellation of that order (ADR 0170).
+// hidden in it (ADR 0115). A change to a promotion on Medusa's own route is refused when it would take
+// a fixed amount off the delivery, or a bigger one (ADR 0173). Medusa's routes that open a change of an
+// order, or confirm an edit, wait for a refund or a cancellation of that order (ADR 0170).
 export const adminMiddlewares: MiddlewareRoute[] = [
   { matcher: "/admin/products/:id/details", middlewares: [refuseNul] },
   {
@@ -73,5 +75,6 @@ export const adminMiddlewares: MiddlewareRoute[] = [
     middlewares: [validateAndTransformQuery(OrderDocumentQuery, {})],
   },
   { matcher: "/admin/uploads", method: ["POST"], middlewares: [validateUploadedImages] },
+  { matcher: "/admin/promotions/:id", method: ["POST"], middlewares: [refuseMoreOffDelivery] },
   ...waitingForRefunds,
 ]

@@ -10,6 +10,7 @@ import {
   isSignedIn,
   readAccountEmail,
   readAccountInvoice,
+  readAccountOrders,
   readCustomer,
   readHeaderAccount,
 } from "./account"
@@ -194,6 +195,23 @@ describe("isSignedIn", () => {
     session.mockResolvedValue(signedIn)
     store.mockRejectedValue(new FetchError("Service Unavailable", "Service Unavailable", 503))
     expect(await isSignedIn()).toBe(false)
+  })
+})
+
+// The store's own (ADR 0173).
+describe("readAccountOrders", () => {
+  it("hands on the orders of the page that can't be shown, and names none while there are none", async () => {
+    const shopper = { token: signedIn, customerId: "cus_1" }
+    const unread = [{ id: "order_02", display_id: 1043 }]
+    store.mockResolvedValueOnce({ orders: [], has_older: true, unread })
+    expect(await readAccountOrders(shopper, 2)).toEqual({
+      ...{ orders: [], hasOlder: true, unread },
+    })
+
+    store.mockResolvedValueOnce({ orders: [], has_older: false })
+    expect(await readAccountOrders(shopper, 1)).toEqual({
+      ...{ orders: [], hasOlder: false },
+    })
   })
 })
 
