@@ -195,6 +195,27 @@ medusaIntegrationTestRunner({
           ])
         })
 
+        it("is the whole price of the second piece that comes back, once the first one's refund took in what had gone back before", async () => {
+          const piece = await desk.piece({ price: 1000 })
+          const orderId = await desk.placedPrepaid({ lines: [{ piece, quantity: 3 }] })
+          await desk.shipped(orderId)
+          expect(await refund(orderId, 200)).toEqual({ status: 200 })
+          await operator.returned(orderId, { goes: [1], locationId: fixture.warehouse_id })
+          expect((await refund(orderId, 1000)).said).toContain("refund ₹800.")
+          expect(await refund(orderId, 800)).toEqual({ status: 200 })
+          expect((await operator.moneyOf(orderId)).outstanding).toBe(0)
+
+          await operator.returned(orderId, { goes: [1], locationId: fixture.warehouse_id })
+          expect(await refund(orderId, 1000)).toEqual({ status: 200 })
+          expect(givenBack(orderId)).toEqual([200, 800, 1000])
+          expect(await operator.moneyOf(orderId)).toMatchObject({ total: 1000, outstanding: 0 })
+          expect(await desk.documentsOf(orderId)).toEqual([
+            "invoice issued 3000 razorpay",
+            ...["credit_note issued 200 refund", "credit_note issued 800 return"],
+            "credit_note issued 1000 return",
+          ])
+        })
+
         it("is the price of the pieces that an edit took out after a first press had stopped, and the parcel then leaves with one invoice for the rest", async () => {
           const piece = await desk.piece({ price: 999 })
           const lines = [{ piece, quantity: 3 }]
@@ -294,7 +315,7 @@ medusaIntegrationTestRunner({
           ])
           expect(await refund(orderId, 300)).toEqual({
             status: 400,
-            said: "Nothing was sent now. Razorpay already held a refund of ₹300 and one of ₹500 that the store didn't know of, and the order shows it now. Press Refund again if you still want to send yours. The ₹500 is what Razorpay had failed before, and no new refund.",
+            said: "Nothing was sent now. Razorpay already held a refund of ₹300 and one of ₹500 that the store didn't know of, and the order shows it now. Press Refund again only if you want to send another ₹300. The ₹500 is what Razorpay had failed before, and no new refund.",
           })
 
           const { reference } = await desk.shipped(orderId)

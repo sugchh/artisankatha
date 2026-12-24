@@ -120,6 +120,19 @@ describe("refundOnce", () => {
     expect(held).toHaveLength(1)
   })
 
+  it("says that nobody knows when Razorpay calls the receipt a duplicate, or meets another refund in the same moment, and its list shows none", async () => {
+    for (const words of [
+      "Duplicate receipt found for this refund request.",
+      "invalid request sent",
+    ]) {
+      const { api } = razorpay([])
+      api.refund = async () => {
+        throw new RazorpayError("refused", `Razorpay refused the request (refund): ${words}`)
+      }
+      await expect(refundOnce(api, PAYMENT, ask)).rejects.toBeInstanceOf(RefundUnanswered)
+    }
+  })
+
   it("passes a refusal on, and makes nothing", async () => {
     const { api, held } = razorpay(["refuses"])
     await expect(refundOnce(api, PAYMENT, ask)).rejects.toMatchObject({ kind: "refused" })

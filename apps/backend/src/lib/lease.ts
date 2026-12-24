@@ -48,11 +48,17 @@ export const isGivenUp = (error: unknown): boolean =>
 type Lease = { over: boolean; readonly signal?: AbortSignal; readonly outer?: Lease }
 const leases = new AsyncLocalStorage<Lease>()
 
+/** Whether this run still has its locks. One that was given up, or whose lock went to another, hasn't. */
+export function isHeld(): boolean {
+  for (let lease = leases.getStore(); lease; lease = lease.outer) {
+    if (lease.over || lease.signal?.aborted) return false
+  }
+  return true
+}
+
 /** Throws in a run that was given up, or whose lock went to another. Outside of any it does nothing. */
 export function assertHeld(): void {
-  for (let lease = leases.getStore(); lease; lease = lease.outer) {
-    if (lease.over || lease.signal?.aborted) throw new GivenUp()
-  }
+  if (!isHeld()) throw new GivenUp()
 }
 
 /** Runs a job that holds a lock, and gives it up when it takes too long. `signal` says that the lock was lost. */

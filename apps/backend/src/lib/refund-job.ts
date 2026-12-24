@@ -1,7 +1,7 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
-import { readCancelling } from "./cancelling-orders"
+import { forgetGivenUp, noteGivenUp, readCancelling, readGivenUp } from "./cancelling-orders"
 import { now } from "./clock"
 import type { FollowUpTry } from "./finish-follow-ups"
 import { isUnderWay } from "./locks"
@@ -50,8 +50,11 @@ export async function finishEveryRefund(
 
   const orders = await readOrders(container, at)
   const looked = await readLooked(orders.map(({ id }) => id))
-  for (const order_id of refundsToFinish(orders, looked, at)) {
+  const givenUp = await readGivenUp()
+  for (const order_id of new Set([...givenUp, ...refundsToFinish(orders, looked, at)])) {
     if (!onTime()) break
+    // Before the look: the run that was given up can note the order again while this goes on.
+    if (givenUp.includes(order_id)) await forgetGivenUp(order_id)
     const key = `refunds:${order_id}`
     let away = false
     const outcome = await finishRefunds(container, order_id, run).then(
@@ -62,6 +65,7 @@ export async function finishEveryRefund(
       }
     )
     if (outcome) tries.push({ key, outcome })
+    if (givenUp.includes(order_id) && outcome && outcome !== "done") await noteGivenUp(order_id)
     await tellOfLongRun(container, order_id, outcome, at)
     if (outcome !== "under_way") {
       await redisClient().set(lookedKey(order_id), at.getTime(), "PX", REFUND_LOOK_BACK_MS)

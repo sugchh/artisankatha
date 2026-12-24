@@ -63,6 +63,7 @@ export type RefundOrder = OrderOfPayment &
     canceled_at?: Instant | null
     transactions?:
       | readonly (Readonly<{
+          id?: string
           reference?: string | null
           reference_id?: string | null
           amount: unknown
@@ -140,12 +141,53 @@ export function refundsNotRecorded(
   })
 }
 
+/**
+ * The transactions that write a refund on its order a second time, by their ids. A run that was given up
+ * can write one after the next run has: under the refund's id, or for a Cancel order under the payment's.
+ */
+export function refundsWrittenTwice(order: RefundOrder): string[] {
+  const written = present(order.transactions).filter(({ reference }) => reference === "refund")
+  return payingPayments(order).flatMap((payment) => {
+    const ofCancel = written.filter(({ reference_id }) => reference_id === payment.id)
+    const takeFor = (row: RefundRow) => {
+      const at = ofCancel.findIndex((one) => Math.abs(amountOf(one)) === amountOf(row))
+      return at < 0 ? [] : ofCancel.splice(at, 1)
+    }
+    const rows = present(payment.refunds)
+      .filter(succeeded)
+      .map((row) => ({ row, own: written.filter(({ reference_id }) => reference_id === row.id) }))
+    // Those that are the only word of their refund are taken first, so what is left is of another.
+    for (const { row, own } of rows) if (own.length === 0) takeFor(row)
+    return rows.flatMap(({ row, own }) =>
+      own.length === 0 ? [] : [...own.slice(1), ...takeFor(row)].flatMap(({ id }) => id ?? [])
+    )
+  })
+}
+
+/**
+ * What an order was credited a second time, in paise: a run that was given up can write the line after the
+ * next run has. No order is credited more than went back of it, so then one of its lines is there twice.
+ */
+export function creditedTwice(order: RefundOrder & RefundSums): Paise {
+  const lines = present(order.credit_lines).map(amountOf)
+  const went = payingPayments(order).flatMap(({ refunds }) => present(refunds).filter(succeeded))
+  const sum = (amounts: readonly number[]) => amounts.reduce((total, one) => total + one, 0)
+  const over = sum(lines) - sum(went.map(amountOf))
+  const twice = lines.filter((one, at) => one >= over && lines.indexOf(one) !== at)
+  return paise(over > 0 ? Math.max(0, ...twice) : 0)
+}
+
 /** Where a payment's refunds stand apart from what Razorpay holds. */
 export type Standing = Readonly<{
   /** Asked for with no answer, or taken for refused, and Razorpay has them. */
   landed: readonly RefundRow[]
   /** Asked for with no answer, and Razorpay's list doesn't have them. */
   unanswered: readonly RefundRow[]
+  /**
+   * The same, of more than Razorpay still has of the payment, so they can't land any more. Beside such a
+   * row Medusa has no room for the refunds that took the money instead.
+   */
+  lost: readonly RefundRow[]
   /**
    * Razorpay has them, and nothing of the store's asked for them: made in its dashboard. The amount is
    * the part that is in place of no failed one.
@@ -186,6 +228,14 @@ export function standingOf(
     taken.add(refund.id)
     return true
   })
+  const back = held.reduce((sum, { amount, status }) => sum + (status === "failed" ? 0 : amount), 0)
+  let room = captured - back
+  const waiting = others.filter((row) => asked(row) && !landed.includes(row))
+  const lost = waiting.filter((row) => {
+    if (amountOf(row) > room) return true
+    room -= amountOf(row)
+    return false
+  })
   const unknown = held.filter(
     (one) => one.status !== "failed" && !rows.some((row) => answersOf(row).includes(one))
   )
@@ -202,11 +252,9 @@ export function standingOf(
   const bounced = went
     .filter((row) => answersOf(row).length > 0 && short(row) >= LEAST_REFUND_PAISE)
     .map((row) => ({ row, left: short(row) }))
-  const back = held.reduce((sum, { amount, status }) => sum + (status === "failed" ? 0 : amount), 0)
-  const all = back >= captured
   // Medusa takes no more refunds than the payment took. Those from the dashboard that don't fit beside
   // the rows are for what failed: Razorpay took no more than there was.
-  const live = rows.filter(({ deleted_at }) => !deleted_at)
+  const live = rows.filter((row) => !row.deleted_at && !lost.includes(row))
   const total = [...live.map(amountOf), ...unknown.map(({ amount }) => amount)]
   const fits = total.reduce<number>((sum, amount) => sum + amount, 0) <= captured
   const { replaced, rest } = fits ? oneForOne(bounced, unknown) : sharedOut(bounced, unknown)
@@ -215,9 +263,10 @@ export function standingOf(
     LEAST_REFUND_PAISE
   return {
     landed,
-    unanswered: others.filter((row) => asked(row) && !landed.includes(row)),
+    unanswered: waiting.filter((row) => !lost.includes(row)),
+    lost,
     unknown: rest,
-    failed: all ? [] : bounced.filter((one) => !isPaid(one)).map(({ row }) => row),
+    failed: back >= captured ? [] : bounced.filter((one) => !isPaid(one)).map(({ row }) => row),
     replaced,
   }
 }
@@ -270,6 +319,25 @@ export function largerByHand(
       ({ receipt, status, amount }) =>
         isRefundId(receipt) && status !== "failed" && amount > amountOf(row)
     )
+}
+
+/**
+ * What went back from Razorpay's dashboard since a refund was asked for in Admin, in paise. Any of it
+ * may have been made in that one's place, when nobody knew what had become of it.
+ */
+export function madeByHandSince(asked: RefundRow, rows: readonly RefundRow[]): Paise[] {
+  return rows
+    .filter((row) => isRefundId(receiptOf(row)))
+    .filter(({ created_at }) => time(created_at) > time(asked.created_at))
+    .map(amountOf)
+}
+
+/** The last refund of an amount, in rupees, that the store asked for and that hasn't gone, as far as it knows. */
+export function neverSeen(rows: readonly RefundRow[], rupees: unknown): RefundRow | undefined {
+  return rows
+    .filter((row) => row.deleted_at && !succeeded(row) && !isRefundId(receiptOf(row)))
+    .filter((row) => amountOf(row) === amountOf({ amount: rupees }))
+    .sort((a, b) => time(b.created_at) - time(a.created_at))[0]
 }
 
 /** What is still to go of a refund that Razorpay failed, by what the payment's data records of it. */
@@ -347,11 +415,13 @@ export function offerOf(
   lines: readonly (ReturnLine | null)[]
 ): Offer | null {
   const offered = Math.max(-Number(summary?.pending_difference ?? 0), 0)
-  // Less than a paisa is what a refund's own rounding left (ADR 0173): nobody was sent it twice.
-  const before = present(credit_lines)
+  // Less than a paisa is what a refund's own rounding left (ADR 0173): nobody was sent it twice. A line
+  // below nought takes back what a later refund turned out to be for (ADR 0170).
+  const credited = present(credit_lines)
     .map(({ amount }) => Number(amount))
-    .filter((amount) => amount >= 0.01)
+    .filter((amount) => Math.abs(amount) >= 0.01)
     .reduce((sum, amount) => sum + amount, 0)
+  const before = Math.max(credited, 0)
   const away = present(lines).reduce(
     (sum, line) => sum + Number(line.return_requested_total ?? 0),
     0
@@ -387,12 +457,17 @@ export function refundWork(order: RefundOrder): Readonly<{ since: Instant }>[] {
   for (const payment of payingPayments(order)) {
     const rows = present(payment.refunds)
     const recorded = recordedRefunds(payment.data)
-    work.push(...rows.filter(asked).map(({ created_at }) => ({ since: created_at })))
+    // Its last change is the last press for it. A cancelled order's is asked for again by the job itself.
+    const sinceOf = (row: RefundRow) => (isCancelled(order) ? row.created_at : row.updated_at)
+    work.push(...rows.filter(asked).map((row) => ({ since: sinceOf(row) })))
     if (payment.provider_id === RAZORPAY) {
-      // One that Razorpay has processed is at its end. One without an entry is from another account.
+      // One of which nothing is short or on its way is at its end. The dashboard can have given a part of
+      // one that failed (recordsAfter). One without an entry is from another account.
       const open = rows.filter(succeeded).filter((row) => {
         const entries = recorded.filter(({ receipt }) => receipt === receiptOf(row))
-        return entries.length > 0 && !entries.some(({ status }) => status === "processed")
+        const isOnItsWay = entries.some(({ status }) => status === "pending")
+        const isShort = shortOf(row, recorded) >= LEAST_REFUND_PAISE
+        return entries.length > 0 && (isOnItsWay || isShort)
       })
       work.push(...open.map(({ created_at }) => ({ since: created_at })))
     }
@@ -435,22 +510,6 @@ export function leftInRupees(payment: RefundPayment): number {
   const total = (rows: readonly Readonly<{ amount: unknown }>[]) =>
     rows.reduce((sum, { amount }) => sum + Number(amount), 0)
   return total(present(payment.captures)) - total(present(payment.refunds).filter(succeeded))
-}
-
-/**
- * The one receipt under which a cancelled order's payment gives back what it has left, however often
- * it is tried. A receipt with another amount, or one that went, is used up: the next has a number.
- */
-export function cancellationReceipt(
-  paymentId: string,
-  rows: readonly RefundRow[],
-  rupees: number
-): string {
-  for (let n = 1; ; n += 1) {
-    const receipt = `cancel${n > 1 ? n : ""}_${paymentId}`
-    const used = rows.find((row) => receiptOf(row) === receipt)
-    if (!used || (!succeeded(used) && Number(used.amount) === rupees)) return receipt
-  }
 }
 
 export const isCancelled = ({ status }: Pick<RefundOrder, "status">) =>

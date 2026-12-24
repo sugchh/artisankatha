@@ -83,12 +83,13 @@ export function choosePayment(
 }
 
 /**
- * Nobody answered when a refund was asked for, and Razorpay's list doesn't show it: it may still go.
- * What asked for it must not say that it failed, and asks again under the same receipt alone.
+ * Razorpay didn't answer when a refund was asked for, or answered that one is under way, and its list
+ * doesn't show it: it may still go. What asked for it must not say that it failed, and asks again under
+ * the same receipt alone.
  */
 export class RefundUnanswered extends RazorpayError {
   constructor() {
-    super("unavailable", "Razorpay didn't answer when it was asked for the refund")
+    super("unavailable", "Razorpay gave no clear answer when it was asked for the refund")
     this.name = "RefundUnanswered"
   }
 }
@@ -138,14 +139,21 @@ export async function takeRefund(
 }
 
 /**
+ * Razorpay's no to a refund while another is on its way, which takes it some 2 seconds. A duplicate is
+ * its word that it has one under the receipt, or is making it. The other comes when two refunds of a
+ * payment meet in the same moment, and one of them is made.
+ */
+const ANOTHER_IS_THERE = /duplicate receipt|invalid request sent/i
+
+/**
  * Refunds a payment once for each receipt. Medusa's id for the refund is the receipt, so when
  * Razorpay's answer was lost and Medusa asks again, Razorpay's refund under that receipt is taken
  * and no second one is made. A refund that failed gave the money back to the store, so it doesn't
  * count.
  *
- * With no answer, or a refusal that may be of a receipt used a moment ago, Razorpay is asked for its
- * list again before anything is said (ADR 0170): the refund found there is the answer. A timeout
- * whose refund isn't there says neither that it went nor that it didn't (`RefundUnanswered`). A busy
+ * With no answer, or a refusal, Razorpay is asked for its list again before anything is said (ADR 0170):
+ * the refund found there is the answer. A timeout whose refund isn't there says neither that it went nor
+ * that it didn't (`RefundUnanswered`), and so does a refusal beside another that is on its way. A busy
  * Razorpay that turned the refund away unread made none, when its list says so too.
  *
  * Once Razorpay says that the refund under a receipt failed, the next goes under the receipt with the
@@ -178,9 +186,8 @@ export async function refundOnce(
     const now = await api.paymentRefunds(paymentId).catch(() => null)
     const landed = now && madeIn(now)
     if (landed) return landed
-    const taken = /duplicate receipt/i.test(error.message)
     const unheard = error.kind === "unavailable" && !(error.turnedAway && now)
-    if (unheard || (taken && !now)) throw new RefundUnanswered()
+    if (unheard || ANOTHER_IS_THERE.test(error.message)) throw new RefundUnanswered()
     throw error
   }
 }

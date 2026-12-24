@@ -14,6 +14,7 @@ const HALF_A_PAISA = 0.005
 
 export type CreditRefundInput = Readonly<{
   order_id: string
+  /** The most to credit. Below nought it is the most to take back of what was credited. */
   amount: number
   /** The refund it is for, when that one's transaction may not be written yet. */
   refund_id?: string
@@ -28,6 +29,10 @@ export type CreditRefundInput = Readonly<{
 // credit, so a second run writes nothing, whichever of the two the first had got to. The order's
 // summary doesn't say it: Medusa keeps one for each version of an order, and one that was undone
 // halfway is out by the refund.
+//
+// An order can have been credited too much, and Admin then offers to give back more: two runs have credited
+// one refund (ADR 0167), or Medusa credited all that a cancelled order gave back, also what an edit had
+// taken off before. What takes that back is a negative line.
 export const creditRefundStep = createStep(
   "credit-refund",
   async ({ order_id, amount, refund_id }: CreditRefundInput, { container }) => {
@@ -60,9 +65,11 @@ export const creditRefundStep = createStep(
     // once it is here.
     const askedBack = (order.items ?? []).map((item) => item.return_requested_total ?? 0)
     const outstanding = MathBN.sub(order.total, held, ...askedBack)
+    const [left, most] =
+      amount < 0 ? [MathBN.mult(outstanding, -1), -amount] : [outstanding, amount]
     // The total is worked out through its GST, so it can be a hair off what the pieces cost.
-    if (MathBN.lt(outstanding, HALF_A_PAISA)) return new StepResponse<string | null, string>(null)
-    const all = MathBN.gt(outstanding, MathBN.sub(amount, HALF_A_PAISA))
+    if (MathBN.lt(left, HALF_A_PAISA)) return new StepResponse<string | null, string>(null)
+    const all = MathBN.gt(left, MathBN.sub(most, HALF_A_PAISA))
     const credit = all ? MathBN.convert(amount) : outstanding
 
     assertHeld()

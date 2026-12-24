@@ -42,7 +42,9 @@
 //        23 December 2026 (ADR 0170): a receipt is taken once, whatever the
 //        amount, no more is given back than was captured, the words of each
 //        refusal are its own, and a list has the newest refund first, 100 of
-//        them at most, though Razorpay's documents say 10 by default. That a
+//        them at most, though Razorpay's documents say 10 by default. While
+//        it makes one, which took the real one some 2 seconds, another of the
+//        same payment is "invalid request sent" (24 December 2026). That a
 //        failed refund keeps its receipt is a guess, the harder way: test
 //        mode never fails one.
 //   POST /_fake/orders/:id/outage { reads, after? }
@@ -65,6 +67,7 @@
 // is.
 
 import { createHmac, randomBytes } from "node:crypto"
+import { setTimeout } from "node:timers/promises"
 
 const orders = new Map()
 const payments = new Map()
@@ -82,6 +85,8 @@ const OUTAGE_RUPEES = 503
 const REFUND_MODES = ["processed", "failed", "refused", "unheard", "away"]
 
 const MOST_REFUNDS = 100
+/** Long enough for a second request of the same moment to meet the first. */
+const MAKING_MS = 25
 
 const LOW_BALANCE =
   "Your account does not have enough balance to carry out the refund operation. You can add funds to your account from your Razorpay dashboard or capture new payments."
@@ -209,7 +214,7 @@ function capture(response, paymentId, body) {
   return json(response, 200, payment)
 }
 
-function refund(response, paymentId, body) {
+async function refund(response, paymentId, body) {
   const payment = payments.get(paymentId)
   if (!payment) return error(response, 400, "BAD_REQUEST_ERROR", "The id provided does not exist")
   const entry = orders.get(payment.order_id)
@@ -238,6 +243,10 @@ function refund(response, paymentId, body) {
         : "The total refund amount is greater than the refund payment amount"
     )
   }
+  if (entry.making) return refused("invalid request sent")
+  entry.making = true
+  await setTimeout(MAKING_MS)
+  entry.making = false
   const created = {
     id: `rfnd_${token()}`,
     entity: "refund",

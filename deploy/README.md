@@ -395,13 +395,14 @@ To let an honest shopper through, put them into the customer group **No payment 
 Refund an order's payment in Admin, under Payments on its page. The store asks Razorpay first what it holds already, and sends nothing that would go twice (ADR 0170). When a press sends nothing, Admin says why.
 
 - **When a piece comes back, receive it first, then refund it.** Admin offers the money as soon as you ask for the piece back. Refunded then, it offers the same money again once you receive the piece. The store refuses both, and names what is really owed now. To give more than that all the same, choose a refund reason and press Refund again.
-- **"Razorpay didn't answer"** says neither that the refund went nor that it didn't. Leave it. Admin lists it under Payments as if it had gone. Within about 15 minutes the store finds out. If it went, it stays there, and its shopper gets the email. If not, it goes from the list, Sentry emails you `refund_failed`, and the refund is yours to press again.
+- **"Razorpay gave no clear answer"** says neither that the refund went nor that it didn't. Leave it, and don't make it in Razorpay's dashboard as well: both could go. Admin lists it under Payments as if it had gone. Within about 15 minutes the store finds out. If it went, it stays there, and its shopper gets the email. If not, it goes from the list, and Sentry emails you `refund_failed`, which says whether to press again.
+- **"An earlier press for the same amount had no answer"**: Razorpay refused this press, and says why first, such as a low balance. Of the press before it nobody knows yet, as above.
 - **"… went after all"**, **"Razorpay already held a refund of …"** or **"… went back already, and you may not have read so yet"**: that money has gone, by an earlier press, by the store's own doing or from Razorpay's dashboard. Press Refund again only if you want to send another.
 - **"An unknown error occurred."**, **"… so it was given up"**, or no answer at all from Admin: reload the order and look at its refunds under Payments before you press again. What went is there.
 - **"Razorpay had failed the ₹… refund that the order shows already, so this press sent that one again"**: the shopper gets that one now. If you meant another of the same amount beside it, press Refund again.
-- **"Something stopped this refund halfway"**: as for "Razorpay didn't answer".
+- **"Something stopped this refund halfway"**: as for "Razorpay gave no clear answer".
 - **"Another refund or cancellation of this order, or a shipment of it, was under way"**, and **"A refund, a cancellation or a shipment of this order is under way"** when you open an edit or a return, can last for a minute after the backend has crashed. Reload the order, and press again.
-- **"… is on this order already"**: you have written down this UPI transfer before. Each transfer has a UTR of its own.
+- **"… is on this order already"**: you have written down this UPI transfer before. Each transfer has a UTR of its own. When its first amount was typed too low, press Refund with what the transfer came to in all. Admin then names what is missing. Press Refund for that alone, with a refund reason and the same UTR.
 - **"This payment was marked as paid"**: the shopper sent you that part by UPI, so you send it back the same way. Then press Refund on that payment with only the transfer's UTR as the note. The shopper gets an email with the UTR.
 - **"This order has an edit, a return or a claim that isn't finished"**: confirm it or cancel it on the order's page, and press Refund or Cancel order again.
 
@@ -409,12 +410,12 @@ Refund an order's payment in Admin, under Payments on its page. The store asks R
 
 - **Razorpay refused it, or couldn't be reached.** A refusal is in Razorpay's own words. The order is cancelled, or Razorpay had failed the refund before. Put it right, such as a low balance. The store tries again each hour for 3 days, then once a day until 30 days after the cancellation. To send it now, press Refund on the order's payment for what is left. The cancelled email has told the shopper that the refund hasn't started, and they get another when it has.
 - **Razorpay took it and failed it afterwards.** The store sends it again by itself, and Razorpay's reasons are in its dashboard. Don't make it again there. If you gave back more than its amount there, the store can't tell whether that was for this one too, and leaves it to you: press Refund for it if it is still to go. To send it now, press Refund for its amount. The press says that it sent that one. The shopper has read that it started, so write to them if it goes on failing.
-- **It never reached Razorpay**: press Refund again if it is still to go.
+- **It never reached Razorpay**. Its error says what else went back since. Nothing: press Refund again if it is still to go, unless you have pressed it since. The same amount, made in Razorpay's dashboard: that is taken for it, and there is nothing to do unless you meant both. Another amount from the dashboard: only you know whether that was for this one too, so press Refund for it only if it is still to go as well.
 - **"Another run has had this order's refunds in hand for longer than any may"**: nothing of them is done until you restart the backend. No run should last that long, so go through it with an agent afterwards.
 - **A cancelled order's cash is still with the store**: send it by UPI, then press Refund with the UTR as the note. The shopper gets an email with the UTR. If nobody ever paid it, since somebody pressed Capture payment before the parcel, send nothing: have the store take the payment back with `undo-capture.js`, as in "An order that Create shipment refuses" below. The reports then stop.
 - **Part of a cancelled order had been marked as paid**: Admin shows a refund of it, and nobody sent it. Their cancelled email and the order's page say "We'll send the other ₹1,499 to you by UPI". So if the shopper paid it, send it, and write to them with the UTR: no email of the store's follows. You are told of this one once.
 
-You can also make a refund in Razorpay's dashboard. On a cancelled order that still owes money the store finds it within the hour, and on any other the next time you press Refund, Cancel order or Create shipment. It then writes it on the order and emails the shopper.
+You can also make a refund in Razorpay's dashboard, but not one that Admin was asked for and that nobody knows of yet: press Refund again for that. On a cancelled order that still owes money the store finds it within the hour, and on any other the next time you press Refund, Cancel order or Create shipment. It then writes it on the order and emails the shopper.
 
 ### What Admin offers and the store refuses
 
@@ -588,7 +589,7 @@ What the courier collects, plus what the store holds for the order, has to be wh
 
 - **"… would never be paid"**, on an order paid online. You added something with Edit order and the shopper hasn't paid for it. The courier can't collect a part. Take the added piece out again with Edit order, and ship the order as it was paid. Or cancel it, and have the shopper order everything again and pay online. When neither will do, as an exception: ask the shopper to send you the rest by UPI, press **Mark as paid** under Summary once it has come, and create the shipment. That part is then yours to send back, should the order be cancelled or refunded. With "the store holds ₹0", the payment isn't captured: press **Capture payment** under Payments, which takes what Razorpay holds, or writes down that Razorpay took it already.
 
-- **"Refund the shopper … in Admin, then create the shipment"**. You took something off with Edit order. The refund goes out by the button it names, and no credit note follows, since the invoice will say the new amount. Always edit first and refund second. The other way round, Medusa takes the money off the order twice, and Create shipment says that the order comes to too little: don't refund it again. Cancel the order, and have the shopper order again.
+- **"Refund the shopper … in Admin, then create the shipment"**. You took something off with Edit order. The refund goes out by the button it names, and no credit note follows, since the invoice will say the new amount. Always edit first and refund second. The other way round, Medusa takes the money off the order twice, and Create shipment says that the order comes to too little. Press Refund for what Admin offers: it names what is still owed. Refund that, and the order adds up again. When it says that nothing more is owed, don't refund it again: cancel the order, and have the shopper order again.
 
 - **"A refunded order is not shipped"**. Nothing is left of what the shopper paid for the pieces. Cancel the order.
 
@@ -636,7 +637,7 @@ You edited the order, or corrected its address, once its parcel was booked (`par
 
 The courier's Delivered was wrong, and the shopper has neither the parcel nor, for cash, paid for it (`delivered_then_returned`).
 
-- **Paid online**: receive the return in Admin with the reason "Returned to origin", then refund the order's total, as for any parcel that comes back.
+- **Paid online**: receive the return in Admin with the reason "Returned to origin", then refund all that is left of what the shopper paid, the delivery too. When a part had gone back before, Admin names less than that and leaves the delivery out: choose a refund reason, and press Refund again for all of it.
 
 - **Cash on delivery**: at the Delivered, the store recorded cash that nobody paid. Admin offers it to the shopper once the return is received: don't press Refund. Ask Shiprocket whether the courier collected anything. If not, have the store take it back with `undo-capture.js`, as above, and only then receive the return with the reason "Returned to origin". Its credit note then goes out by itself, and nobody owes anything.
 

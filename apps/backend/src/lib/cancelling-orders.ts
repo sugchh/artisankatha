@@ -6,8 +6,12 @@ import { redisClient } from "./redis"
 // there once the press is over is of one whose backend died. The follow-up job finishes that one. Until
 // then the order's pieces can be free and its money gone while it still stands, so Create shipment
 // refuses it, and the job says and sends nothing else about it.
+//
+// Beside them are the orders whose refunds a run was working on when it was given up (lib/lease.ts). A
+// write that it had begun can still come through after the next run, so the job looks at each once more.
 
 const KEY = "cancelling-orders"
+const GIVEN_UP = "refunds-given-up"
 
 export type Cancelling = Readonly<{ order_id: string; by: string }>
 
@@ -29,4 +33,15 @@ export async function noteCancelling({ order_id, by }: Cancelling): Promise<void
 export async function forgetCancelling(orderId: string): Promise<void> {
   assertHeld()
   await redisClient().hdel(KEY, orderId)
+}
+
+/** Said by the run itself, or by whoever waited for it, so it asks for no lock. */
+export async function noteGivenUp(orderId: string): Promise<void> {
+  await redisClient().sadd(GIVEN_UP, orderId)
+}
+
+export const readGivenUp = (): Promise<readonly string[]> => redisClient().smembers(GIVEN_UP)
+
+export async function forgetGivenUp(orderId: string): Promise<void> {
+  await redisClient().srem(GIVEN_UP, orderId)
 }

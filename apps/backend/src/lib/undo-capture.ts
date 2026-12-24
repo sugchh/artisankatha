@@ -8,6 +8,7 @@ import { fulfilmentFacts, fulfilmentsOf } from "../modules/logistics/shipping"
 import { awaitsItsCash, type CashOrder, type CashParcels, type CashPayment } from "./cash-owed"
 import { underCaptureLock } from "./cod-capture"
 import { PAID_FOR_ORDER_FIELDS, payingPayments } from "./order-view"
+import { removeTransactions } from "./order-transactions"
 
 // What an order records as paid and nobody paid (ADR 0171), taken back by the operator's script
 // (scripts/undo-capture.ts). It moves no money, and it is one of two things:
@@ -37,10 +38,6 @@ type OrderRow = Omit<CashOrder<PaymentRow>, "transactions"> &
   Readonly<{ version: number; transactions?: readonly (TransactionRow | null)[] | null }>
 
 /** Medusa's services with the writes that its types leave out. */
-type Orders = {
-  updateOrderTransactions: (rows: { id: string; version: number }[]) => Promise<unknown>
-  softDeleteOrderTransactions: (ids: string[]) => Promise<unknown>
-}
 type Payments = {
   softDeleteCaptures: (ids: string[]) => Promise<unknown>
   updatePayment: (row: { id: string; captured_at: null }) => Promise<unknown>
@@ -125,22 +122,6 @@ function repeatedCaptures(order: OrderRow): string[] {
       seen.add(reference_id!)
       return []
     })
-}
-
-/**
- * Removes transactions of an order, and their amounts from its summary. Medusa keeps a summary for each
- * version of an order and takes the amount off that of the transaction's own, which the order may have
- * left behind, so each is moved to the order's version first.
- */
-async function removeTransactions(
-  container: MedusaContainer,
-  { version }: OrderRow,
-  ids: readonly string[]
-): Promise<void> {
-  if (ids.length === 0) return
-  const orders = container.resolve(Modules.ORDER) as unknown as Orders
-  await orders.updateOrderTransactions(ids.map((id) => ({ id, version })))
-  await orders.softDeleteOrderTransactions([...ids])
 }
 
 async function readOrder(container: MedusaContainer, orderId: string): Promise<OrderRow> {
