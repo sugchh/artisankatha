@@ -5,6 +5,7 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { overrideClock } from "../../src/lib/clock"
 import { takeScan } from "../../src/lib/courier-scans"
 import { runFollowUpJob } from "../../src/lib/finish-follow-ups"
+import { runUndoCapture } from "../../src/lib/undo-capture"
 import { LOGISTICS_MODULE } from "../../src/modules/logistics"
 import { ShiprocketError, shiprocketClient } from "../../src/modules/shiprocket/client"
 import { runSetupStore } from "../../src/scripts/setup-store"
@@ -211,9 +212,8 @@ medusaIntegrationTestRunner({
             const order = await ordered()
             const { orderId } = order
             const restore = losesTheAnswer(service(module), method)
-            const { status } = await desk.ship(orderId)
+            expect(await desk.ship(orderId)).toEqual(OK)
             restore()
-            if (status !== 200) expect(await desk.ship(orderId)).toEqual(OK)
             expect(await heldOf(order)).toEqual(SENT)
             expect(await desk.parcelsOf(orderId)).toEqual([
               expect.stringMatching(/^AK-\d+ COD 2998 NEW$/),
@@ -237,6 +237,40 @@ medusaIntegrationTestRunner({
             expect.stringMatching(/^AK-\d+ COD 2998 CANCELED$/),
             `${reference} COD 2998 NEW`,
           ])
+        })
+
+        it("which died before the order said that its pieces went, waits for the operator's change of the order, and never sends more than it has", async () => {
+          const order = await ordered()
+          const { orderId } = order
+          await dies([service(Modules.ORDER), "registerFulfillment"], "before", () =>
+            desk.ship(orderId)
+          )
+          await operator.pressed("/admin/order-edits", { order_id: orderId })
+          expect(await desk.ship(orderId)).toEqual({
+            status: 400,
+            message: expect.stringMatching(
+              /^Order #\d+ has an edit that isn't finished, so its parcel can't go on\. Confirm it or cancel it in Admin first\.$/
+            ),
+          })
+          await api.delete(`/admin/order-edits/${orderId}`, { headers: admin })
+
+          await operator.edited(orderId, { quantity: 1 })
+          expect(await desk.ship(orderId)).toEqual({
+            status: 400,
+            message: expect.stringMatching(
+              /^Order #\d+ was changed after its parcel was booked, and the parcel has more pieces than the order\. Cancel its fulfilment, then press Create shipment again\.$/
+            ),
+          })
+          expect(await cancelParcel(orderId)).toEqual(OK)
+          const { reference } = await desk.shipped(orderId)
+          expect(await desk.parcelsOf(orderId)).toEqual([
+            expect.stringMatching(/^AK-\d+ COD 2998 CANCELED$/),
+            `${reference} COD 1499 NEW`,
+          ])
+          expect(await heldOf(order)).toEqual({
+            lines: [{ sent: 1, shipped: 0, delivered: 0 }],
+            shelf: { stocked: 9, reserved: 0 },
+          })
         })
       })
 
@@ -392,6 +426,17 @@ medusaIntegrationTestRunner({
             expect(await operator.moneyOf(orderId)).toMatchObject(PAID)
             later = 0
           }
+        })
+
+        it("which came back to the warehouse, and whose cash was taken back, isn't marked as delivered again", async () => {
+          const { order, awb, fulfilment } = await pickedUp()
+          const { orderId } = order
+          await desk.scanned(awb, "DELIVERED")
+          await desk.scanned(awb, "RTO DELIVERED")
+          await runUndoCapture(container, orderId)
+          const mark = `/admin/orders/${orderId}/fulfillments/${fulfilment}/mark-as-delivered`
+          expect((await operator.press(mark)).status).toBe(400)
+          expect(await operator.moneyOf(orderId)).toMatchObject({ outstanding: 2998, recorded: [] })
         })
 
         it("which couldn't be kept at first is kept once the database answers, and one that never could says what to press", async () => {
