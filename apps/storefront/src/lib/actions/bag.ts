@@ -96,12 +96,13 @@ export async function addToBag(
       ? await cart.createLineItem(open.id, line, query, as)
       : await cart.create({ region_id: await regionId(), items: [line] }, query, as)
     // An answer the cart routes don't promise, or one without the piece, sets no cookie.
-    const bag = toBag(StoreCart.parse(answer.cart))
-    if (quantityIn(bag, variantId) === 0) {
+    const added = toBag(StoreCart.parse(answer.cart))
+    if (quantityIn(added, variantId) === 0) {
       throw new Error("The cart's answer holds no line for the piece just added.")
     }
     // The cookie names the bag before the next read, so a slow read can't lose a new bag.
-    await writeCartId(bag.id)
+    await writeCartId(added.id)
+    const bag = await withTodaysPrices(added, variantId)
     // The drawer's notes come from how Medusa delivers the bag now. The piece is in the bag by then,
     // so a failed read costs the notes alone, never the add (ADR 0084).
     const delivery = await deliveryOf(bag.id).catch((error: unknown) => {
@@ -127,6 +128,20 @@ export async function addToBag(
     reportFailure("bag_add_failed", error)
     return { ok: false, code: "add_failed", message: ADD_FAILED }
   }
+}
+
+/**
+ * The bag an add answered, with its other pieces at today's price too, as the bag's page shows them (ADR
+ * 0173): Medusa prices only the piece that went in. The piece is in the bag by then, so a read that fails
+ * leaves the add's own answer.
+ */
+async function withTodaysPrices(added: Bag, variantId: string): Promise<Bag> {
+  if (added.lines.every((line) => line.variantId === variantId)) return added
+  const today = await readBag("today").catch((error: unknown) => {
+    reportFailure("drawer_bag_unavailable", error)
+    return null
+  })
+  return today && quantityIn(today, variantId) > 0 ? today : added
 }
 
 /**
