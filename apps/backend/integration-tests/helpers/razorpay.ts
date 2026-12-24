@@ -1,5 +1,6 @@
 import { now } from "../../src/lib/clock"
 import { createHmac } from "node:crypto"
+import { setTimeout as sleep } from "node:timers/promises"
 
 import type { RazorpayPayment } from "../../src/modules/razorpay/client"
 import { fakesOrigin } from "./fakes"
@@ -32,9 +33,10 @@ type Refund = {
  * What Razorpay does with the refunds of an order's payments: takes each `pending` and has
  * processed it, with the bank's ARN, by the next read (`processed`, the default) or failed it
  * (`failed`), or refuses every one (`refused`). It can also leave the store without its answer: it
- * makes the refund and the answer is lost (`unheard`), or it is away and makes none (`away`).
+ * makes the refund and the answer is lost (`unheard`), and its list doesn't have it either for as long as
+ * that lasts (`unlisted`), or it is away and makes none (`away`).
  */
-export type RefundMode = "processed" | "failed" | "refused" | "unheard" | "away"
+export type RefundMode = "processed" | "failed" | "refused" | "unheard" | "unlisted" | "away"
 /**
  * What Razorpay does with the next capture of an order's payment: refuses it, takes it and its answer
  * is lost (`unheard`), or is away and takes nothing (`away`).
@@ -59,7 +61,8 @@ const LOW_BALANCE =
  *
  * What it does with a refund is what the real one did in test mode on 23 December 2026 (ADR 0170):
  * it takes a receipt once, whatever the amount, never gives back more than it took, says no in the
- * words here, and lists the newest refund first, 100 at most. Two things of a refund that its bank fails are
+ * words here, and lists the newest refund first, 100 at most. While it makes one it takes no other of the
+ * same payment (24 December 2026). Two things of a refund that its bank fails are
  * guesses, since test mode never fails one: it gives its amount back, as Razorpay's documents say,
  * and its receipt stays taken, the harder of the two ways.
  */
@@ -72,6 +75,8 @@ export function standInRazorpay() {
   const refundModes = new Map<string, RefundMode>()
   const outages = new Map<string, { after: number }>()
   const captureFaults = new Map<string, CaptureFault>()
+  const making = new Set<string>()
+  const unlisted = new Set<string>()
   let busyFor = { end: "", times: 0 }
 
   function newOrder({ amount, receipt, notes }: Record<string, unknown>): Order {
@@ -189,8 +194,9 @@ export function standInRazorpay() {
           : "The total refund amount is greater than the refund payment amount"
       )
     }
-    const made = ok(newRefund(payment.id, body))
-    return mode === "unheard" ? { ...made, lost: true } : made
+    const refund = newRefund(payment.id, body)
+    if (mode === "unlisted") unlisted.add(refund.id)
+    return mode === "unheard" || mode === "unlisted" ? { ...ok(refund), lost: true } : ok(refund)
   }
 
   /** A payment as Razorpay answers it, with what went back of it. */
@@ -229,12 +235,27 @@ export function standInRazorpay() {
     const payment = asItStands(made)
     if (detail === "refunds") {
       if (down(payment.order_id ?? "")) return unavailable
-      const items = refunds.filter((made) => made.payment_id === id).map(settled)
+      const hides = refundModes.get(payment.order_id ?? "") === "unlisted"
+      const items = refunds
+        .filter((made) => made.payment_id === id && !(hides && unlisted.has(made.id)))
+        .map(settled)
       return ok({ items: [...items].reverse().slice(0, Number(count ?? 100)) })
     }
     if (detail === "refund") return refund(payment, body)
     if (method === "POST" && detail === "capture") return capture(payment)
     return ok(asListed(payment))
+  }
+
+  /** Two refunds of one payment that meet in the same moment: one is made, and the other is refused. */
+  async function refundInTurn(call: string, body: Record<string, unknown>): Promise<Answer> {
+    if (making.has(call)) return refused("invalid request sent")
+    making.add(call)
+    try {
+      await sleep(5)
+      return answer(call, body)
+    } finally {
+      making.delete(call)
+    }
   }
 
   // A call to the fakes service that the HTTP tests start goes on to it: the security check's to the
@@ -259,7 +280,9 @@ export function standInRazorpay() {
       meanwhile = null
       await race()
     }
-    const { status, json, lost } = answer(call, body)
+    const { status, json, lost } = call.endsWith("/refund")
+      ? await refundInTurn(call, body)
+      : answer(call, body)
     if (lost) throw new Error("The operation was aborted due to timeout")
     return Response.json(json, { status })
   }
@@ -375,6 +398,7 @@ export function standInRazorpay() {
       refundModes.clear()
       outages.clear()
       captureFaults.clear()
+      unlisted.clear()
       busyFor.times = 0
     },
   }

@@ -100,6 +100,16 @@ test("takes a receipt once, whatever the amount, and lists the newest refund fir
   ])
 })
 
+test("makes one of two refunds of a payment that meet in the same moment, and the other is no valid request", async () => {
+  const { refund, refunds } = await paid()
+  const two = await Promise.all([refund(10_000, "A"), refund(20_000, "B")])
+  assert.deepEqual(two.sort(), [
+    [200, "pending"],
+    [400, "invalid request sent"],
+  ])
+  assert.equal((await refunds()).length, 1)
+})
+
 test("gives back no more than it took, in Razorpay's words", async () => {
   const { refund, payment } = await paid()
   await refund(100_000, "A")
