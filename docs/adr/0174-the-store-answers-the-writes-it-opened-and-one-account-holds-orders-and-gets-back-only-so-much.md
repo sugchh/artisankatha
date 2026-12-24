@@ -14,7 +14,7 @@ The owner asked for all of it to be closed, and chose the three limits and their
 - An id in a path is an id, never a word. A new route that stands where a cart's id stands isn't let through by the cart's.
 - Shut by this: returns, an order's transfer to another account, a search by `POST`, the price of a way to deliver, and a cart's taxes. The store's pages call none of them. The edge answers 404 to the whole of `/store` as well (ADR 0146), so no shopper sees a change.
 - **The payment sessions under a payment collection keep to the customer of its cart** (`refuseOthersCollections`), as the cart itself does since ADR 0098, which had left them as Medusa has them. A stranger gets 404. A collection with no cart, such as the rest of an edited order, answers nobody in the shop: the operator takes that.
-- **An open write of a bag takes whole pieces alone, one or more, and no metadata**, on the cart or on any of its pieces: each piece of a new cart's body is read as a line's own is. Medusa takes both. A part of a piece became a line of none, and a piece's metadata reached the order.
+- **An open write of a bag takes whole pieces alone, one or more, and no metadata**, on the cart or on any of its pieces: each piece of a new cart's body is read as a line's own is. Medusa itself refuses neither, and an order's metadata is the store's own (ADR 0137).
 - Reads stay as they were, each under its own rule.
 
 ## The three limits
@@ -49,6 +49,8 @@ How they are counted:
 **What a shopper reads** comes before the press where the page can know it. The bag says over its lines that an online order has up to 10 pieces, and how many to take out. The checkout turns the card of paying online off and says why, and from when it opens again (`GET /store/customers/me/online-payment`). Cash on delivery's card does the same through the delivery check, where its other reasons are. With neither open there is nothing to press: the words that say when paying online opens again stand in place of the ways to pay, and no sentence sends the shopper to pay online meanwhile. Until the PIN code says whether cash is offered, the button is off. The mobile number is known only at the press. No sentence says that the shopper did anything wrong, since most who meet one did nothing wrong.
 
 **The operator is told** (`limit_reached`) with the press that fills a limit of the last three, once a day for each account and each limit. It is told at the filling and not at the first refusal, which may never come. Pieces aren't told: that is a large order, and the page says what to do. Each account and limit is an issue of its own in Sentry. Every other label is one issue, since what it names comes again until it is put right, and this comes once.
+
+**The operator reads how many cash parcels came back**, too, since one that is back is no longer on its way. The report of `cash_orders` says how many came back in the last 90 days, the account's or its number's, whichever is more. An account at no limit is told of with its next cash order once 3 came back, as `parcels_back`, at most once a week. Neither stops a shopper or shows them anything: the operator's confirming call decides.
 
 **An honest shopper is let through** by putting them into the customer group "No payment limits" in Admin (`deploy/README.md`). The three of the account then stop counting for them. The ten pieces and the three holds an hour stay. The shop has no route that writes a group.
 
@@ -89,4 +91,4 @@ A lower number would need one of two things. The store could refuse a payment wh
 - A payment whose bank answers after its ten minutes, when the shopper had pressed Pay again, goes back as one of a changed bag, and counts. Three in a day would close paying online.
 - A cash order whose parcel the courier lost stays on its way until somebody ends it. The guide says how.
 - This replaces ADR 0098's line that the payment sessions under a payment collection stay as Medusa has them, and, for cash orders alone, ADR 0137's that no typed number is counted.
-- Each new press of Pay or Place order makes three more reads, and a load of the checkout one more request.
+- Each new press of Pay or Place order makes three more reads, one for cash one or two more, and a load of the checkout one more request.

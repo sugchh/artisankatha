@@ -89,8 +89,10 @@ export async function refusePastLimits(container: MedusaContainer, press: PayPre
   const attempts = day.filter((one) => one.cart_id === cart_id || one.customer_id === customer_id)
   const cash_orders = provider === "cod" ? await countCashOrders(container, press, day, at) : 0
 
-  const reached = limitsReached({ provider, attempts, cash_orders }, at)
-  await Promise.all(reached.map((kind) => tellOnce(container, kind, customer_id)))
+  const back = provider === "cod" ? await countParcelsBack(container, press, at) : 0
+  const reached: ToldKind[] = limitsReached({ provider, attempts, cash_orders }, at)
+  if (reached.length === 0 && back >= PARCELS_BACK.told_from) reached.push("parcels_back")
+  await Promise.all(reached.map((kind) => tellOnce(container, kind, customer_id, back)))
 
   if (provider === "cod") {
     if (cash_orders >= BUSINESS.pay_limits.open_cash_orders) throw new Refusal("cash_orders_open")
@@ -215,34 +217,37 @@ async function countCashOrders(
       isLiveHold(one, at) &&
       !made.includes(one.id)
   )
-  const all = [
-    ...orders.map((order) => ({ ...order, phone: order.shipping_address?.phone })),
-    ...placing,
-  ]
-  return Math.max(
-    all.filter((one) => one.customer_id === customer_id).length,
-    all.filter((one) => sameNumber(one.phone, number)).length
-  )
+  return moreOf([...orders, ...placing], { customer_id, phone: number })
 }
 
-/** An order as the count of the cash orders on their way reads it. */
-type OpenOrder = CashOrder<CashPayment> &
+/** How many of these are the account's, or go to the mobile number: the more of the two. */
+const moreOf = (all: readonly Partial<Whose>[], { customer_id, phone }: Whose) =>
+  Math.max(
+    all.filter((one) => one.customer_id === customer_id).length,
+    all.filter((one) => sameNumber(one.phone, phone)).length
+  )
+
+/** The account and the mobile number that cash orders count for, where there are any. */
+type Whose = Readonly<{ customer_id: string | null; phone: string | null }>
+
+/** A cash order as the counts read it. */
+type CashOrderRow = CashOrder<CashPayment> &
   CashParcels &
   Readonly<{
     id: string
-    customer_id?: string | null
+    customer_id: string | null
     shipping_address?: Readonly<{ phone?: string | null }> | null
   }>
 
 /**
- * The cash orders of an account, or to a mobile number, that are placed and neither delivered, returned
- * to the warehouse nor cancelled. The number is found by its last four digits, since the operator can
- * have written it another way in Admin, and then compared whole.
+ * The cash orders of an account, or to a mobile number. The number is found by its last four digits, since
+ * the operator can have written it another way in Admin, and then compared whole.
  */
-async function readOpenCashOrders(
+async function readCashOrders(
   container: MedusaContainer,
-  { customer_id, phone }: Readonly<{ customer_id: string; phone: string | null }>
-): Promise<OpenOrder[]> {
+  { customer_id, phone }: Whose,
+  filters: Readonly<{ status?: string[]; id?: string[] }>
+): Promise<(CashOrderRow & Whose)[]> {
   const theirs = [
     { customer_id },
     ...(phone ? [{ shipping_address: { phone: { $like: `%${phone.slice(-4)}` } } }] : []),
@@ -261,13 +266,19 @@ async function readOpenCashOrders(
       "fulfillments.delivered_at",
       "fulfillments.data",
     ],
-    filters: { status: ["pending", "requires_action"], $or: theirs },
+    filters: { ...filters, $or: theirs },
   })
-  const orders = (data as unknown as OpenOrder[]).filter(
-    (order) =>
-      isPaidInCash(order) &&
-      (order.customer_id === customer_id || sameNumber(order.shipping_address?.phone, phone))
-  )
+  return (data as unknown as CashOrderRow[])
+    .map((order) => ({ ...order, phone: order.shipping_address?.phone ?? null }))
+    .filter(
+      (order) =>
+        isPaidInCash(order) && (order.customer_id === customer_id || sameNumber(order.phone, phone))
+    )
+}
+
+/** The ones that are placed and neither delivered, returned to the warehouse nor cancelled. */
+async function readOpenCashOrders(container: MedusaContainer, whose: Whose) {
+  const orders = await readCashOrders(container, whose, { status: ["pending", "requires_action"] })
   if (orders.length === 0) return []
   const shipments: readonly ParcelShipmentRow[] = await container
     .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
@@ -278,7 +289,36 @@ async function readOpenCashOrders(
   )
 }
 
-function isPaidInCash(order: OpenOrder): boolean {
+/**
+ * How far back the operator reads of cash parcels that came back, and from how many on an account that is
+ * at no limit is told of too. Neither stops a shopper.
+ */
+const PARCELS_BACK = { days: 90, told_from: 3 } as const
+
+/**
+ * The cash parcels that the courier brought back to the warehouse lately, whatever became of their
+ * orders since: the account's, or those to the mobile number, the more of the two.
+ */
+async function countParcelsBack(
+  container: MedusaContainer,
+  { customer_id, phone }: Pick<PayPress, "customer_id" | "phone">,
+  at: Date
+): Promise<number> {
+  const since = new Date(at.getTime() - PARCELS_BACK.days * 24 * 60 * 60_000)
+  const back = await container
+    .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
+    .listShipments({ stage: "rto", last_status_at: { $gt: since } }, { select: ["order_id"] })
+  if (back.length === 0) return 0
+  const whose = { customer_id, phone: normalizeIndianMobile(phone) }
+  const ids = back.map(({ order_id }) => order_id)
+  const orders = await readCashOrders(container, whose, { id: [...new Set(ids)] })
+  return moreOf(
+    ids.flatMap((id) => orders.filter((order) => order.id === id)),
+    whose
+  )
+}
+
+function isPaidInCash(order: CashOrderRow): boolean {
   const providers = payingPayments(order).map(({ provider_id }) => provider_id)
   return providers.includes(CASH_ON_DELIVERY) && !providers.includes(RAZORPAY)
 }
@@ -290,22 +330,35 @@ const isDelivered = ({ fulfillments }: CashParcels) =>
 const cameBack = (shipments: readonly ParcelShipmentRow[]) =>
   currentShipment(shipments, []).outcome?.stage === "rto"
 
+/** What the operator is told of: a limit that is filled, or an account at none whose parcels come back. */
+type ToldKind = LimitKind | "parcels_back"
+
+const parcelsBack = (count: number) =>
+  `${count || "No"} cash ${count === 1 ? "parcel" : "parcels"} of theirs came back to the warehouse in the last ${PARCELS_BACK.days} days`
+
 /** What the operator reads of each. deploy/README.md says what to do. */
-const SENTENCES: Readonly<Record<LimitKind, string>> = {
-  unpaid_holds:
+const SENTENCES: Readonly<Record<ToldKind, (back: number) => string>> = {
+  unpaid_holds: () =>
     "An account has held pieces as often as it can in a day, and paid for none of them in time",
-  payments_back:
+  payments_back: () =>
     "As many of an account's payments as a day allows went back, since the bag had changed",
-  cash_orders: "An account, or its mobile number, has as many cash orders on their way as it can",
+  cash_orders: (back) =>
+    `An account, or its mobile number, has as many cash orders on their way as it can. ${parcelsBack(back)}`,
+  parcels_back: (back) =>
+    `An account, or its mobile number, orders in cash again. ${parcelsBack(back)}`,
 }
 
-/** Tells the operator of an account at a limit, once a day for each limit, however often it presses. */
+/**
+ * Tells the operator of an account, however often it presses: once a day for each limit it is at, and once
+ * a week of parcels that came back.
+ */
 async function tellOnce(
   container: MedusaContainer,
-  kind: LimitKind,
-  customer_id: string
+  kind: ToldKind,
+  customer_id: string,
+  back: number
 ): Promise<void> {
-  if (!(await notToldYet(`limit:${kind}:${customer_id}`))) return
+  if (!(await notToldYet(`limit:${kind}:${customer_id}`, kind === "parcels_back" ? 7 : 1))) return
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
-  reportFailure(logger, "limit_reached", { kind, customer_id }, SENTENCES[kind])
+  reportFailure(logger, "limit_reached", { kind, customer_id }, SENTENCES[kind](back))
 }
