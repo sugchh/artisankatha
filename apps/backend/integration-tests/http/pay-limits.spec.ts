@@ -659,6 +659,66 @@ medusaIntegrationTestRunner({
           expect((await confirmed(attempt_id, theirs)).refund_reason).toBe("bag_changed")
         })
 
+        // As above, with the bag's page in place of the press: it writes the same (ADR 0173).
+        it("never count one whose bag its page brought to date once the hold was over: a price, a promotion that began or ended, or a price beside a piece that is off the shop", async () => {
+          const headers = await newAccount()
+          const forAll = async () => {
+            const body = {
+              ...{ code: `FORALL${Date.now()}`, type: "standard", status: "active" },
+              ...{ is_automatic: true, is_tax_inclusive: true },
+              application_method: {
+                ...{ type: "percentage", target_type: "items", allocation: "each" },
+                ...{ max_quantity: 10, value: 20, currency_code: "inr" },
+              },
+            }
+            const { data } = await api.post("/admin/promotions", body, { headers: admin })
+            return () => api.delete(`/admin/promotions/${data.promotion.id}`, { headers: admin })
+          }
+          /** Pay pressed, something moved once its hold was over, the bag's page opened, and then paid. */
+          const paidAfter = async (
+            lines: Line[],
+            move: () => Promise<unknown>,
+            total: number
+          ): Promise<void> => {
+            const cart = await bag(headers, { lines })
+            const { attempt_id, razorpay: handoff } = await pressedNow(cart, headers)
+            advance(11 * MINUTE)
+            await move()
+            const opened = await api.post(
+              `/store/carts/${cart}/today?fields=total`,
+              {},
+              { headers }
+            )
+            expect(opened.data.cart.total).toBe(total)
+            razorpay.pay({ order_id: handoff.order_id })
+            expect(await confirmed(attempt_id, headers)).toMatchObject({
+              ...{ status: "refund_pending", refund_reason: "order_not_made", order: null },
+            })
+            advance(15 * MINUTE)
+          }
+
+          const [dearer, beside, gone] = [await onlyOne(), await onlyOne(), await onlyOne()]
+          await paidAfter([{ piece: dearer }], () => priced(dearer, 499), 598)
+
+          let ended = async (): Promise<unknown> => null
+          const begins = async () => {
+            ended = await forAll()
+          }
+          // ₹299 less a fifth, and ₹99.
+          await paidAfter([{ piece: await onlyOne() }], begins, 338.2)
+          await paidAfter([{ piece: await onlyOne() }], () => ended(), 398)
+
+          const unpublished = async () => {
+            const path = `/admin/products/${gone.product_id}`
+            await api.post(path, { status: "draft" }, { headers: admin })
+            await priced(beside, 499)
+          }
+          await paidAfter([{ piece: beside }, { piece: gone }], unpublished, 897)
+
+          expect(await onlinePaymentOf(headers)).toBeNull()
+          expect(await kindsTold(headers)).not.toContain("payments_back")
+        })
+
         it("never stop a payment that is under way: it still makes its order", async () => {
           const headers = await newAccount()
           await paidForAChangedBag(headers)
