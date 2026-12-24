@@ -140,7 +140,7 @@ type DayAttempt = Pick<
   PaymentAttemptRow,
   "id" | "cart_id" | "provider" | "status" | "end_reason" | "late" | "expires_at"
 > &
-  Pick<PaymentAttemptRow, "last_error" | "refund_taken_at"> &
+  Pick<PaymentAttemptRow, "last_error" | "refund_taken_at" | "created_at"> &
   Readonly<{ customer_id: string | null; phone: string | null }>
 
 const DAY_COLUMNS = [
@@ -153,6 +153,7 @@ const DAY_COLUMNS = [
   "expires_at",
   "last_error",
   "refund_taken_at",
+  "created_at",
 ] as const
 
 /**

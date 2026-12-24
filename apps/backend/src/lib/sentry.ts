@@ -29,12 +29,21 @@ export function startSentry(): void {
 }
 
 /**
+ * The labels whose every record is an issue of its own in Sentry (ADR 0174). Any other label is one
+ * issue, as Sentry makes one of what has one stack: what it names fails again until it is put right, and
+ * the issue's latest events have the ids. These are told once, and an issue that is still open for one
+ * account would take the next one's in without an email.
+ */
+const AN_ISSUE_EACH: readonly string[] = ["limit_reached"]
+
+/**
  * Sends an error to Sentry under fixed tags: a label, ids, a route's pattern, a status. Never a
  * path or a shopper's words.
  */
 export function captureError(error: unknown, tags: Readonly<Record<string, string>>): void {
   startSentry()
-  Sentry.captureException(asError(error, tags.label), { tags })
+  const own = AN_ISSUE_EACH.includes(tags.label ?? "") && { fingerprint: Object.values(tags) }
+  Sentry.captureException(asError(error, tags.label), { tags, ...own })
 }
 
 /** Waits until every report has gone, 10 seconds at most: whether they all went. For a script. */

@@ -4,7 +4,8 @@ import { addCalendarDays, formatISTTime, istDate } from "./dates"
 // The limits on what one account can hold, order in cash and have sent back (ADR 0174), in the words a
 // shopper reads. The numbers are the business record's (business.ts), and the backend counts by them.
 
-const { online_pieces, unpaid_holds_a_day, payments_back_a_day } = BUSINESS.pay_limits
+const { online_pieces, unpaid_holds_a_day, payments_back_a_day, open_cash_orders } =
+  BUSINESS.pay_limits
 
 /** Whether a bag of this many pieces can be paid for online in one order. */
 export function fitsOneOnlineOrder(pieces: number): boolean {
@@ -12,6 +13,9 @@ export function fitsOneOnlineOrder(pieces: number): boolean {
 }
 
 export const ONLINE_PIECES_RULE = `An order paid online can have up to ${online_pieces} pieces.`
+
+/** What a refused cash order says of the ones on their way, before what to do next. */
+export const CASH_ORDERS_RULE = `Up to ${open_cash_orders} cash on delivery orders can be on their way to one account or mobile number.`
 
 /** Why paying online is closed to an account for now. Each is a refusal's code too (errors.ts). */
 export const ONLINE_CLOSED_REASONS = ["unpaid_limit", "payments_back_limit"] as const

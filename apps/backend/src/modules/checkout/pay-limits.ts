@@ -14,7 +14,11 @@ export const LIMITS_LOOK_BACK_MS = DAY_MINUTES * 60_000
 
 /** The columns of an attempt the limits read. */
 export type LimitSource = AllowanceSource &
-  Readonly<{ last_error: string | null; refund_taken_at: Date | string | null }>
+  Readonly<{
+    last_error: string | null
+    refund_taken_at: Date | string | null
+    created_at: Date | string
+  }>
 
 /** Paying online closed to an account: why, and when it opens again. */
 export type ClosedUntil = Readonly<{ reason: OnlineClosedReason; opens_at: Date }>
@@ -37,6 +41,22 @@ function sentBackAt(attempts: readonly LimitSource[]): number[] {
 }
 
 /**
+ * When each hold started that nobody paid for in its ten minutes. One whose payment came later and went
+ * back, for whatever reason, stays what it was when it ran out (`ranOutUnpaid`). Without that, each such
+ * payment would free a hold: two bags with the same piece could take turns, and never meet the six. Its
+ * own start is the row's, since taking its pieces again moves the deadline.
+ */
+function holdsOfTheDay(attempts: readonly LimitSource[]): number[] {
+  const lost = attempts.filter(
+    ({ status, end_reason }) => REFUND_ATTEMPT_STATUSES.includes(status) && end_reason === "lapsed"
+  )
+  const starts = lost.map((one) =>
+    one.late ? Math.min(holdStart(one), new Date(one.created_at).getTime()) : holdStart(one)
+  )
+  return [...unpaidHoldStarts(attempts), ...starts]
+}
+
+/**
  * Whether paying online is closed to the account now, and until when: its unpaid holds of a day are used
  * up, or as many payments of a day went back for a changed bag. With both, the later one says.
  */
@@ -47,7 +67,7 @@ export function onlineClosed(attempts: readonly LimitSource[], now: Date): Close
     return opens_at ? [{ reason, opens_at }] : []
   }
   const closed = [
-    ...until("unpaid_limit", unpaidHoldStarts(attempts), unpaid_holds_a_day),
+    ...until("unpaid_limit", holdsOfTheDay(attempts), unpaid_holds_a_day),
     ...until("payments_back_limit", sentBackAt(attempts), payments_back_a_day),
   ]
   return closed.sort((a, b) => b.opens_at.getTime() - a.opens_at.getTime())[0] ?? null
@@ -76,7 +96,7 @@ export function limitsReached(
   const inTheDay = (times: number[]) =>
     times.filter((time) => time > now.getTime() - LIMITS_LOOK_BACK_MS).length
   return [
-    ...(inTheDay(unpaidHoldStarts(attempts)) + 1 >= unpaid_holds_a_day
+    ...(inTheDay(holdsOfTheDay(attempts)) + 1 >= unpaid_holds_a_day
       ? ["unpaid_holds" as const]
       : []),
     ...(inTheDay(sentBackAt(attempts)) + 1 >= payments_back_a_day

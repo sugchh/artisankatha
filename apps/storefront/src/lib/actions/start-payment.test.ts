@@ -290,4 +290,28 @@ describe("startPayment and the payment hold", () => {
       message: customerMessage("cash_orders_open"),
     })
   })
+
+  it("never sends a refused cash order to pay online while that is closed too, and says when it opens", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-23T12:50:00.000Z"), toFake: ["Date"] })
+    const closed = { reason: "unpaid_limit", opens_at: "2026-12-23T14:35:00.000Z" }
+    const cash = press({ ...PAY, payment_mode: "cod" })
+    const opens =
+      "We can hold pieces for you 6 times a day while you pay. You can pay online again from 8:05 pm."
+    const refusedAs = async (code: ErrorCode) => {
+      client.fetch.mockRejectedValueOnce(refusal(code)).mockResolvedValueOnce({ closed })
+      return startPayment(null, cash)
+    }
+
+    expect(await refusedAs("cash_orders_open")).toMatchObject({
+      code: "cash_orders_open",
+      message: `Up to 3 cash on delivery orders can be on their way to one account or mobile number. ${opens}`,
+    })
+    expect(await refusedAs("cod_unavailable_at_pincode")).toMatchObject({ message: opens })
+    // The number is the shopper's to put right, and its words send nobody anywhere.
+    client.fetch.mockReset().mockRejectedValueOnce(refusal("phone_invalid"))
+    expect(await startPayment(null, cash)).toMatchObject({
+      message: customerMessage("phone_invalid"),
+    })
+    expect(client.fetch).toHaveBeenCalledTimes(1)
+  })
 })

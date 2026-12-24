@@ -136,6 +136,7 @@ export {
   type RefundStatus,
 } from "./payment-attempt"
 export {
+  CASH_ORDERS_RULE,
   ONLINE_CLOSED_REASONS,
   ONLINE_PIECES_RULE,
   fitsOneOnlineOrder,
@@ -318,7 +319,13 @@ export { EMAIL_MARK_PATH } from "./email-mark"
 export { OrderingBody, type OrderingBodyOutput, type OrderingDTO } from "./contracts/ordering"
 export { StorefrontResponse, type StorefrontDTO } from "./contracts/storefront"
 export { scrubForSentry, sentryServerOptions, type SentryRuntime } from "./sentry"
-export { cashAllowed, codBagOffer, type CodBag, type CodOfferVerdict } from "./cod"
+export {
+  COD_REFUSAL_REASONS,
+  cashAllowed,
+  codBagOffer,
+  type CodBag,
+  type CodOfferVerdict,
+} from "./cod"
 export { CLIENT_IP_HEADER, UNKNOWN_CLIENT_IP } from "./client-ip"
 export {
   ERROR_CODES,

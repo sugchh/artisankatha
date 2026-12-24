@@ -373,11 +373,11 @@ Each server sends at most 12 of one kind in an hour, and 60 a day with no label.
 
 ### An account at its limit
 
-One account can hold, order in cash and get back only so much at one time (ADR 0174). `limit_reached` comes with the press that fills a limit, once a day for each account and each `kind`. The account isn't stopped yet: the next press is, and its shopper reads why, from when it goes again, and what else they can do.
+One account can hold, order in cash and get back only so much at one time (ADR 0174). `limit_reached` comes with the press that fills a limit, once a day for each account and each `kind`. The account isn't stopped yet: the next press is, and its shopper reads why, from when it goes again, and what else they can do. Each account has an issue of its own for each limit, so an open one never hides the next account. More than 12 in an hour are in the log alone.
 
 | `kind`          | What the account did                                                                                     | What it can still do                                            |
 | --------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `unpaid_holds`  | Pressed Pay 6 times in 24 hours and paid for none of them. Each held its pieces for ten minutes.         | Order in cash. Pay online once the first is a day old.          |
+| `unpaid_holds`  | Pressed Pay 6 times in 24 hours, and paid none within the ten minutes that its pieces are held.          | Order in cash. Pay online once the first is a day old.          |
 | `payments_back` | Pays online for the third time in 24 hours, after two payments that went back since the bag had changed. | Order in cash. After a third, pay online a day after the first. |
 | `cash_orders`   | Has 3 cash orders on their way, or its mobile number has, from whichever accounts.                       | Pay online. Order in cash again once one arrives.               |
 

@@ -28,8 +28,8 @@ export const PAYMENT_ATTEMPT_STATUSES = [
 export type PaymentAttemptStatus = (typeof PAYMENT_ATTEMPT_STATUSES)[number]
 
 // Why an attempt expired: a new start replaced it after the bag, the address or the way to pay
-// changed; its deadline passed with no payment; or it was given up (a cash order that failed before
-// it existed).
+// changed; its deadline passed with no payment, which it keeps when one comes later; or it was given up
+// (a cash order that failed before it existed).
 export const ATTEMPT_END_REASONS = ["superseded", "lapsed", "abandoned"] as const
 export type AttemptEndReason = (typeof ATTEMPT_END_REASONS)[number]
 
