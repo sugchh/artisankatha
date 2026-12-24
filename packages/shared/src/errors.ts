@@ -13,7 +13,7 @@ const ONLINE_OPENS_IN_A_DAY = "You can pay online again once the first of those 
 export const ERROR_CODES = {
   // Medusa's own check refuses a cart that would hold more of a piece than the stall has, and the start
   // of a payment a bag that asks for more than is left. These words stand where a number can be typed.
-  // Where none is left, or the shop took the piece off, the start says PIECE_GONE (ADR 0173).
+  // Where none is left, or the shop took the piece off, the start says so, in words of their own (ADR 0173).
   insufficient_inventory: {
     status: 400,
     message: "We don't have that many of this piece. Try a smaller number.",
@@ -194,25 +194,44 @@ export function isErrorCode(value: unknown): value is ErrorCode {
   return typeof value === "string" && Object.hasOwn(ERROR_CODES, value)
 }
 
-// Two codes have words that turn on a detail: the shopper does something else for each answer, and the
-// SDK's error keeps only the words. Register's plain answer for an email whose account signs in with
-// Google is account_exists, with `details.sign_in` "google". A bag at the checkout with a piece that is
-// gone for good gets insufficient_inventory, with `details.reason` "gone", in the owner's words.
-const SIGNS_IN_WITH_GOOGLE = "This email signs in with Google."
-const PIECE_GONE =
-  "A piece in your bag is no longer available. Go back to your bag to take it out, then order the rest."
+// The codes whose words turn on a detail: the shopper does something else for each answer, and the SDK's
+// error keeps only the words. Register's plain answer for an email whose account signs in with Google. A
+// bag at the checkout with a piece that is gone for good, in the owner's words (ADR 0173). A press of Pay
+// after three unpaid holds in an hour, whose storefront adds from when it can go through (ADR 0174).
+const WORDS_BY_DETAIL: readonly Readonly<{
+  code: ErrorCode
+  detail: "sign_in" | "reason"
+  is: string
+  message: string
+}>[] = [
+  {
+    code: "account_exists",
+    detail: "sign_in",
+    is: "google",
+    message: "This email signs in with Google.",
+  },
+  {
+    code: "insufficient_inventory",
+    detail: "reason",
+    is: "gone",
+    message:
+      "A piece in your bag is no longer available. Go back to your bag to take it out, then order the rest.",
+  },
+  {
+    code: "rate_limited",
+    detail: "reason",
+    is: "holds_an_hour",
+    message: ONLINE_CLOSED.holds_an_hour,
+  },
+]
 
-/**
- * The sentence a shopper reads for a code. For account_exists, how the account signs in picks it, and
- * for insufficient_inventory, whether the piece is gone.
- */
+/** The sentence a shopper reads for a code, which a detail of the refusal can pick. */
 export function customerMessage(
   code: ErrorCode,
   details?: Readonly<{ sign_in?: string; reason?: string }>
 ): string {
-  if (code === "account_exists" && details?.sign_in === "google") return SIGNS_IN_WITH_GOOGLE
-  if (code === "insufficient_inventory" && details?.reason === "gone") return PIECE_GONE
-  return ERROR_CODES[code].message
+  const own = WORDS_BY_DETAIL.find((one) => one.code === code && details?.[one.detail] === one.is)
+  return own?.message ?? ERROR_CODES[code].message
 }
 
 /**
@@ -221,12 +240,8 @@ export function customerMessage(
  * answer, Medusa's own wording included, names none.
  */
 export function errorCodeOf(status: number, message: string): ErrorCode | undefined {
-  if (status === ERROR_CODES.account_exists.status && message === SIGNS_IN_WITH_GOOGLE) {
-    return "account_exists"
-  }
-  if (status === ERROR_CODES.insufficient_inventory.status && message === PIECE_GONE) {
-    return "insufficient_inventory"
-  }
+  const own = WORDS_BY_DETAIL.find((one) => one.message === message)
+  if (own && ERROR_CODES[own.code].status === status) return own.code
   return (Object.keys(ERROR_CODES) as ErrorCode[]).find(
     (code) => ERROR_CODES[code].status === status && ERROR_CODES[code].message === message
   )

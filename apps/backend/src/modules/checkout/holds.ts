@@ -1,4 +1,5 @@
 import {
+  HOLDS_AN_HOUR,
   PAYMENT_HOLD_MINUTES,
   type AttemptEndReason,
   type PaymentAttemptStatus,
@@ -67,7 +68,7 @@ export function isLiveHold(attempt: Pick<HoldSource, "status" | "expires_at">, n
 // start, its deadline less the hold's minutes, while it holds, lapses or is replaced; one a
 // payment reached was paid for, and one given up before its order existed failed on the store's
 // side. The three are asked for a payment online alone: cash has a limit of its own (ADR 0174).
-export const HOLD_ALLOWANCE = { holds: 3, minutes: 60 } as const
+export const HOLD_ALLOWANCE = { holds: HOLDS_AN_HOUR, minutes: 60 } as const
 
 const MINUTE_MS = 60_000
 

@@ -178,6 +178,12 @@ medusaIntegrationTestRunner({
           (await api.get("/store/customers/me/online-payment", { headers })).data
         ).closed
 
+      /** What a press of Pay would be refused for, which the press reads to say from when. */
+      const pressClosedOf = async (headers: Headers) =>
+        OnlinePaymentResponse.parse(
+          (await api.get("/store/customers/me/online-payment", { headers })).data
+        ).press
+
       const cashAtCheckout = async (cart: string, headers: Headers) => {
         const path = `/store/pincodes/700029?mode=prepaid&cart_id=${cart}`
         const { data } = await api.get(path, {
@@ -451,6 +457,54 @@ medusaIntegrationTestRunner({
           expect((await press(await bag(neighbour), neighbour, "cod")).data.code).toBe(
             "rate_limited"
           )
+        })
+
+        // The three holds an hour of ADR 0137, whose words name the minute that a press goes through again.
+        it("are paused after three in an hour until the first of them is an hour old, and a press at that minute goes through", async () => {
+          const headers = await newAccount()
+          for (let at = 0; at < 3; at += 1) {
+            await pressed(await bag(headers), headers)
+            advance(12 * MINUTE)
+          }
+          const cart = await bag(headers)
+
+          expect(await press(cart, headers)).toMatchObject({
+            status: 429,
+            data: {
+              ...{ code: "rate_limited", details: { reason: "holds_an_hour" } },
+              message: "We can hold pieces for you 3 times an hour while you pay.",
+            },
+          })
+          // The page itself still offers paying online: the press alone says it.
+          expect(await onlinePaymentOf(headers)).toBeNull()
+          const paused = (await pressClosedOf(headers))!
+          expect(paused.reason).toBe("holds_an_hour")
+          const left = Date.parse(paused.opens_at) - (Date.now() + offset)
+          expect(Math.abs(left - 24 * MINUTE)).toBeLessThan(MINUTE)
+
+          advance(left - MINUTE)
+          expect((await press(cart, headers)).data.code).toBe("rate_limited")
+          advance(MINUTE)
+          expect((await press(cart, headers)).status).toBe(200)
+        })
+
+        it("say the later of the two when the hour's three stand beside the day's six", async () => {
+          const headers = await newAccount()
+          await leaveUnpaid(3, headers)
+          // The first of the six is a day old in ten minutes, and the first of the three an hour old later.
+          advance(24 * 60 * MINUTE - (3 * 21 + 3 * 11 + 10) * MINUTE)
+          for (let at = 0; at < 3; at += 1) {
+            await pressed(await bag(headers), headers)
+            advance(11 * MINUTE)
+          }
+          expect((await press(await bag(headers), headers)).data.code).toBe("unpaid_limit")
+          const later = { reason: "holds_an_hour", opens_at: expect.any(String) }
+          expect(await pressClosedOf(headers)).toEqual(later)
+          expect(await onlinePaymentOf(headers)).toEqual(later)
+
+          const { opens_at } = (await pressClosedOf(headers))!
+          advance(Date.parse(opens_at) - (Date.now() + offset))
+          expect((await press(await bag(headers), headers)).status).toBe(200)
         })
 
         it("tell the operator once, as the sixth starts, however often the account presses after", async () => {

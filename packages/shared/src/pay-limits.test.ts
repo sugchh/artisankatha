@@ -79,6 +79,22 @@ describe("onlineClosedSentence", () => {
     )
   })
 
+  // The owner's words of 24 December 2026, for the three holds an hour of ADR 0137.
+  it("says when the hour's pause is over, and names cash on delivery only where the bag can have it", () => {
+    const paused = { reason: "holds_an_hour", opens_at: "2026-12-23T14:35:00.000Z" } as const
+    expect(onlineClosedSentence(paused, now, true)).toBe(
+      "We can hold pieces for you 3 times an hour while you pay. You can pay online again from 8:05 pm, or choose cash on delivery now."
+    )
+    expect(onlineClosedSentence(paused, now)).toBe(
+      "We can hold pieces for you 3 times an hour while you pay. You can pay online again from 8:05 pm."
+    )
+    const late = new Date("2026-12-23T18:10:00.000Z")
+    const past = { ...paused, opens_at: "2026-12-23T18:49:00.000Z" }
+    expect(onlineClosedSentence(past, late, true)).toContain(
+      "from 12:19 am tomorrow, or choose cash on delivery now."
+    )
+  })
+
   it("counts the day in India", () => {
     // 11:59 pm on the 23rd, then midnight, which is tomorrow.
     expect(opensAgain(new Date("2026-12-23T18:29:00.000Z"), now)).toBe("11:59 pm")
@@ -94,5 +110,10 @@ describe("OnlinePaymentResponse", () => {
     expect(
       OnlinePaymentResponse.safeParse({ closed: { ...closed, reason: "other" } }).success
     ).toBe(false)
+  })
+
+  it("says beside it what a press of Pay would be refused for", () => {
+    const press = { reason: "holds_an_hour", opens_at: "2026-12-23T14:35:00.000Z" }
+    expect(OnlinePaymentResponse.parse({ closed: null, press })).toEqual({ closed: null, press })
   })
 })

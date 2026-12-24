@@ -1,6 +1,7 @@
 "use server"
 
 import {
+  CASH_ON_DELIVERY,
   CASH_ORDERS_RULE,
   COD_REFUSAL_REASONS,
   attemptMaySettle,
@@ -45,9 +46,9 @@ import {
 } from "@/lib/checkout"
 import { orderPagePath } from "@/lib/confirming"
 import { confirmAttempt, isBrowsersFault, startAttempt } from "@/lib/data/attempt"
-import { readCheckout } from "@/lib/data/checkout"
+import { readCheckout, readPayments } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
-import { readOnlineClosed } from "@/lib/data/online-payment"
+import { readPressClosed } from "@/lib/data/online-payment"
 import {
   invalidPin,
   pinLookupFailure,
@@ -246,6 +247,43 @@ async function movedTotal(
   }
 }
 
+/** How the backend words the pause after three unpaid holds in an hour, which names no time. */
+const HOLDS_AN_HOUR = customerMessage("rate_limited", { reason: "holds_an_hour" })
+
+/**
+ * What a press of Pay says while paying online is closed to the account (ADR 0174): why, and from when it
+ * opens again, which the refusal doesn't say, so the store is asked. The hour's pause is short, and cash
+ * on delivery goes on beside it, so it is named where this bag can have it now. When nobody answers, the
+ * refusal's own words stand.
+ */
+async function closedSentence(
+  refused: string,
+  { cartId, pincode, as }: Readonly<{ cartId: string; pincode: string; as: Bearer }>
+): Promise<string> {
+  const closed = await readPressClosed(as)
+  if (!closed) return refused
+  const isPause = closed.reason === "holds_an_hour"
+  return onlineClosedSentence(closed, new Date(), isPause && (await takesCash(cartId, pincode)))
+}
+
+/**
+ * Whether the checkout offers cash on delivery for the bag at a PIN code now, as its card does: by the
+ * store's ways to pay, the pieces and their total, the courier and the account's cash orders. No while
+ * nobody can say.
+ */
+async function takesCash(cartId: string, pincode: string): Promise<boolean> {
+  try {
+    const [answer, payments] = await Promise.all([
+      readPincode(pincode, { kind: "bag", cartId, mode: "prepaid" }),
+      readPayments(),
+    ])
+    return answer.cod_available && payments.some(({ id }) => id === CASH_ON_DELIVERY)
+  } catch (error) {
+    reportFailure("checkout_cash_unread", error)
+    return false
+  }
+}
+
 /** The bag is an order now: this browser forgets the cart, and the order's page opens. */
 async function openOrder(orderId: string): Promise<never> {
   await clearCartId()
@@ -266,16 +304,17 @@ async function start(
   cartId: string,
   body: PaymentAttemptBody,
   as: Bearer,
-  turnstileToken?: string
+  { pincode, turnstileToken }: Readonly<{ pincode: string; turnstileToken?: string }>
 ): Promise<Started> {
   try {
     return { attempt: await startAttempt(cartId, body, as, turnstileToken) }
   } catch (error) {
     const code = refusalCode(error)
-    // The account is at a limit of its day (ADR 0174). The refusal names no time, so the store is asked.
-    if (code === "unpaid_limit" || code === "payments_back_limit") {
-      const closed = await readOnlineClosed(as)
-      const message = closed ? onlineClosedSentence(closed, new Date()) : customerMessage(code)
+    // The account is at a limit of its day, or has left three holds of the last hour unpaid (ADR 0174).
+    const isPause = error instanceof FetchError && error.message === HOLDS_AN_HOUR
+    if (code === "unpaid_limit" || code === "payments_back_limit" || (code && isPause)) {
+      const refused = isPause ? HOLDS_AN_HOUR : customerMessage(code)
+      const message = await closedSentence(refused, { cartId, pincode, as })
       return { refusal: { code, message } }
     }
     if (isRateLimited(error)) return { refusal: REFUSALS.presses }
@@ -304,9 +343,9 @@ async function placeCashOrder(
   cartId: string,
   body: PaymentAttemptBody,
   as: Bearer,
-  turnstileToken: string
+  check: Readonly<{ pincode: string; turnstileToken: string }>
 ): Promise<PressRefusal> {
-  const started = await start(cartId, body, as, turnstileToken)
+  const started = await start(cartId, body, as, check)
   if ("refusal" in started) return started.refusal
   if (started.attempt.order) await openOrder(started.attempt.order.id)
   // A cash start that answered no order: nothing is ordered, and the press can be tried again.
@@ -328,7 +367,7 @@ async function whileOnlineClosed(
   if (code === "phone_invalid" || !COD_REFUSAL_REASONS.some((reason) => reason === code)) {
     return refusal
   }
-  const closed = onlineClosedWords(count, await readOnlineClosed(as), new Date())
+  const closed = onlineClosedWords(count, await readPressClosed(as), new Date())
   if (closed === null) return refusal
   const message = code === "cash_orders_open" ? `${CASH_ORDERS_RULE} ${closed}` : closed
   return { ...refusal, message } as PressRefusal
@@ -466,16 +505,17 @@ async function pressed(formData: FormData): Promise<PaymentState> {
   // A page left open since before the checkout sent its total: the page reads it again.
   if (shown === null) return refuse(totalChanged(due, provider))
   const body: PaymentAttemptBody = { provider, total_paise: shown }
+  const pincode = parsed.data.postal_code
   if (provider === "cod") {
     // The security check's token, empty where the page shows no check (ADR 0135).
     const turnstileToken = field(formData, "turnstile_token")
-    const refusal = await placeCashOrder(bag.id, body, as, turnstileToken)
+    const refusal = await placeCashOrder(bag.id, body, as, { pincode, turnstileToken })
     return refuse(await whileOnlineClosed(refusal, bag.count, as))
   }
 
   // Pay holds the pieces for the hold's minutes, and a second press answers the same attempt with
   // the same deadline while nothing has changed (ADR 0137).
-  const started = await start(bag.id, body, as)
+  const started = await start(bag.id, body, as, { pincode })
   if ("refusal" in started) return refuse(started.refusal)
   const { attempt } = started
   // Razorpay's webhook made the order before this press (ADR 0103).

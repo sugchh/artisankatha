@@ -792,7 +792,7 @@ medusaIntegrationTestRunner({
         expect(refused.status).toBe(429)
         expect(refused.data).toMatchObject({
           code: "rate_limited",
-          message: customerMessage("rate_limited"),
+          message: customerMessage("rate_limited", { reason: "holds_an_hour" }),
         })
         expect(refused.headers["retry-after"]).toBe(String(36 * 60))
         expect(await availability([stole.variant_id])).toEqual([

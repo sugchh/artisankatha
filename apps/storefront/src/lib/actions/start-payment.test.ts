@@ -4,7 +4,7 @@ import { headers } from "next/headers"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { readOrderedBagId } from "@/lib/data/bag"
-import { readCheckout } from "@/lib/data/checkout"
+import { readCheckout, readPayments } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
 import { transferBag } from "@/lib/sign-in"
 
@@ -22,13 +22,14 @@ const client = { fetch: vi.fn() }
 vi.mock("server-only", () => ({}))
 vi.mock("next/cache", () => ({ refresh: vi.fn() }))
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers({ "next-action": "a" })) }))
+vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }))
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
   redirect: vi.fn((path: string) => {
     throw new Error(`NEXT_REDIRECT;${path}`)
   }),
 }))
-vi.mock("@/lib/data/checkout", () => ({ readCheckout: vi.fn() }))
+vi.mock("@/lib/data/checkout", () => ({ readCheckout: vi.fn(), readPayments: vi.fn() }))
 vi.mock("@/lib/data/delivery", () => ({ readDelivery: vi.fn() }))
 vi.mock("@/lib/data/bag", () => ({ readBag: vi.fn(), readOrderedBagId: vi.fn(async () => null) }))
 vi.mock("@/lib/sign-in", () => ({ transferBag: vi.fn() }))
@@ -110,6 +111,10 @@ beforeEach(() => {
   cart.update.mockResolvedValue({ cart: { id: CART_ID } })
   cart.addShippingMethod.mockResolvedValue({ cart: { id: CART_ID, total: 1349 } })
   client.fetch.mockResolvedValue(attempt)
+  vi.mocked(readPayments).mockResolvedValue([
+    { id: "pp_razorpay_razorpay" },
+    { id: "pp_cod_cod" },
+  ] as Awaited<ReturnType<typeof readPayments>>)
 })
 
 afterEach(() => {
@@ -335,6 +340,82 @@ describe("startPayment and the payment hold", () => {
     expect(await startPayment(null, press(PAY))).toMatchObject({
       code: "rate_limited",
       message: "That's a lot of tries. Wait up to 10 minutes, then try again.",
+    })
+  })
+
+  // The owner's words of 24 December 2026, for the pause after three unpaid holds in an hour.
+  describe("while paying online pauses after three holds in an hour", () => {
+    const paused = { reason: "holds_an_hour", opens_at: "2026-12-23T14:35:00.000Z" }
+    const PIN = "/store/pincodes/794001"
+    const pinAnswer = (cod_available: boolean) => ({
+      ...{ state_code: "in-ml", state_name: "Meghalaya", district_suggestion: "West Garo Hills" },
+      ...{ serviceable: true, cod_available, promise: null },
+      cod_reason: cod_available ? null : "cod_unavailable_at_pincode",
+    })
+    /** Pay pressed, refused, and what the store answers of the pause and of cash at the PIN code. */
+    const refusedFor = async (
+      closed: Readonly<{ reason: string; opens_at: string }> | null,
+      cash: boolean | "unread",
+      error = new FetchError(
+        customerMessage("rate_limited", { reason: "holds_an_hour" }),
+        "Too Many Requests",
+        429
+      )
+    ) => {
+      vi.useFakeTimers({ now: new Date("2026-12-23T13:58:00.000Z"), toFake: ["Date"] })
+      client.fetch.mockImplementation(async (path: string) => {
+        if (path.endsWith("/payment-attempts")) throw error
+        if (path.endsWith("/online-payment") && closed) return { closed: null, press: closed }
+        if (path === PIN && cash !== "unread") return pinAnswer(cash)
+        throw new Error("no answer")
+      })
+      return startPayment(null, press(PAY))
+    }
+
+    it("says from when, and offers cash on delivery where the bag can have it now", async () => {
+      expect(await refusedFor(paused, true)).toEqual({
+        ok: false,
+        code: "rate_limited",
+        message:
+          "We can hold pieces for you 3 times an hour while you pay. You can pay online again from 8:05 pm, or choose cash on delivery now.",
+        fields: ADDRESS,
+      })
+      // Of this bag, at the PIN code that was typed.
+      expect(client.fetch).toHaveBeenCalledWith(
+        PIN,
+        expect.objectContaining({ query: { mode: "prepaid", cart_id: CART_ID } })
+      )
+    })
+
+    it("ends after the time where cash isn't offered for the bag, isn't one of the store's ways to pay, or nobody can say", async () => {
+      const without =
+        "We can hold pieces for you 3 times an hour while you pay. You can pay online again from 8:05 pm."
+      expect(await refusedFor(paused, false)).toMatchObject({ message: without })
+      expect(await refusedFor(paused, "unread")).toMatchObject({ message: without })
+      vi.mocked(readPayments).mockResolvedValue([{ id: "pp_razorpay_razorpay" }] as Awaited<
+        ReturnType<typeof readPayments>
+      >)
+      expect(await refusedFor(paused, true)).toMatchObject({ message: without })
+    })
+
+    it("says a day's limit in its own words when that one ends later, and the pause when it does", async () => {
+      const day = { reason: "unpaid_limit", opens_at: "2026-12-24T03:30:00.000Z" }
+      expect(await refusedFor(day, true)).toMatchObject({
+        message:
+          "We can hold pieces for you 6 times a day while you pay. You can pay online again from 9 am tomorrow.",
+      })
+      expect(await refusedFor(paused, true, refusal("unpaid_limit"))).toMatchObject({
+        message: expect.stringMatching(
+          /^We can hold pieces for you 3 times an hour .+ delivery now\.$/
+        ),
+      })
+    })
+
+    it("names no time when nobody answers for it", async () => {
+      expect(await refusedFor(null, true)).toMatchObject({
+        code: "rate_limited",
+        message: "We can hold pieces for you 3 times an hour while you pay.",
+      })
     })
   })
 

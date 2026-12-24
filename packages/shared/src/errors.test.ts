@@ -67,6 +67,15 @@ describe("error codes", () => {
     )
   })
 
+  it("tells the pause after three holds an hour from a limit on tries, though nobody can say from when", () => {
+    const paused = "We can hold pieces for you 3 times an hour while you pay."
+    expect(customerMessage("rate_limited", { reason: "holds_an_hour" })).toBe(paused)
+    expect(errorCodeOf(429, paused)).toBe("rate_limited")
+    expect(customerMessage("rate_limited")).toBe(
+      "That's a lot of tries. Wait a moment, then try again."
+    )
+  })
+
   // The store's own case (ADR 0100). The old store answers every reason as cod_not_available, with
   // the reason in details that the SDK drops (the old store's Issue 368). Here each reason is a
   // code, so its sentence reaches the page.

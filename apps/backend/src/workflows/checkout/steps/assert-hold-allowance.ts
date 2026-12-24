@@ -23,7 +23,8 @@ export type AssertHoldAllowanceInput = Readonly<{
 // anyone's. One live hold for each account across its carts, and at most three unpaid holds an
 // hour, this cart's and those of every cart of the account counted together. Both are read in
 // memory from the handful of attempts of the last hour and their carts. A start past either is
-// refused with rate_limited and the seconds until it can go through. The same cart starting again
+// refused with rate_limited and the seconds until it can go through, the hour's three with why, since the
+// checkout has words for them (ADR 0174). The same cart starting again
 // while its hold is live is no second hold. The hour's three are asked for a payment online alone: a
 // shopper whose payments fail can order in cash at once, which has a limit of its own (ADR 0174). A read
 // and a rule: nothing to undo.
@@ -61,7 +62,9 @@ export const assertHoldAllowanceStep = createStep(
       throw new Refusal("rate_limited", { retry_after: Math.max(1, Math.ceil(until / 1000)) })
     }
     const wait = provider === "cod" ? 0 : holdAllowanceWait(accounts, at)
-    if (wait > 0) throw new Refusal("rate_limited", { retry_after: wait })
+    if (wait > 0) {
+      throw new Refusal("rate_limited", { retry_after: wait, reason: "holds_an_hour" })
+    }
     return new StepResponse(undefined)
   }
 )
