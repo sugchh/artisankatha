@@ -2,6 +2,7 @@ import type { Context, ILockingProvider } from "@medusajs/framework/types"
 import { MedusaError } from "@medusajs/framework/utils"
 import lockingRedis from "@medusajs/medusa/locking-redis"
 
+import { untilItsEnd } from "../../lib/lease"
 import { LOCK_HELD } from "../../lib/locks"
 
 // The store's locks (ADR 0167). Medusa's Redis provider does the work: the lease, its renewal while
@@ -56,7 +57,8 @@ export default class InTurnLockingProvider implements ILockingProvider {
   /**
    * Runs `job` while holding every key: Medusa's `execute` on the first, whose job is its `execute`
    * on the next, and so on. So a key is renewed while the caller waits for a later one, and a wait
-   * that runs out gives back what it had got.
+   * that runs out gives back what it had got. A job that takes too long is given up (lib/lease.ts),
+   * after `longestMs` when the caller names it.
    */
   async execute<T>(
     keys: Keys,
@@ -65,7 +67,14 @@ export default class InTurnLockingProvider implements ILockingProvider {
     context?: Context
   ): Promise<T> {
     const inTurn = inOrder(keys)
-    if (inTurn.length < 2) return this.locks.execute(inTurn, job, args, context)
+    // Every run ends, for whoever takes a lock: Medusa's provider renews one while its job goes on.
+    const { longestMs } = (args ?? {}) as Readonly<{ longestMs?: number }>
+    const run = (signal?: AbortSignal) =>
+      untilItsEnd(() => job(signal), {
+        ...(signal && { signal }),
+        ...(longestMs !== undefined && { longestMs }),
+      })
+    if (inTurn.length < 2) return this.locks.execute(inTurn, run, args, context)
 
     // One wait for the whole request. Each key gets what is left of it, but Medusa's provider never
     // waits less than a second, so the end of the wait is kept here too.
@@ -85,7 +94,7 @@ export default class InTurnLockingProvider implements ILockingProvider {
       if (gaveUp) throw timedOut()
       if (index === inTurn.length) {
         clearTimeout(timer)
-        return job(AbortSignal.any(signals))
+        return run(AbortSignal.any(signals))
       }
       return this.locks.execute(
         inTurn[index]!,

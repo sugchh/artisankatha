@@ -6,6 +6,7 @@ import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideClock } from "../../src/lib/clock"
+import { overrideLongestRun } from "../../src/lib/lease"
 import { runFollowUpJob } from "../../src/lib/finish-follow-ups"
 import { INVOICING_MODULE } from "../../src/modules/invoicing"
 import type InvoicingModuleService from "../../src/modules/invoicing/service"
@@ -1375,6 +1376,42 @@ medusaIntegrationTestRunner({
           expect(await page(order)).toEqual({ started: [1598], owed: 0 })
         })
 
+        it("isn't needed for its run to end: one whose database never answers is given up, and does nothing more when it comes back", async () => {
+          const order = await paidOrder()
+          const restore = overrideLongestRun(1_200)
+          const payments = container.resolve(Modules.PAYMENT) as unknown as {
+            listRefunds: (...asked: unknown[]) => Promise<unknown>
+          }
+          const listed = payments.listRefunds.bind(payments)
+          let asked = 0
+          let comeBack: () => void = () => {}
+          const back = new Promise<void>((done) => (comeBack = done))
+          const spy = jest.spyOn(payments, "listRefunds").mockImplementation(async (...args) => {
+            asked += 1
+            // Read as the press begins, and again just before it would send.
+            if (asked === 3) await back
+            return listed(...args)
+          })
+          try {
+            expect(await refund(order, 500)).toEqual({
+              status: 400,
+              said: "The database or a service stopped answering in the middle of this, so it was given up. Reload the order and look at its refunds under Payments before you press again.",
+            })
+            spy.mockRestore()
+            expect(givenBack(order)).toEqual([])
+            // The order is free again, and what was given up sends nothing once it can go on.
+            comeBack()
+            await sleep(800)
+            expect(givenBack(order)).toEqual([])
+            expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
+            expect(givenBack(order)).toEqual([500])
+            expect(await books(order)).toEqual(books500)
+          } finally {
+            restore()
+            comeBack()
+          }
+        })
+
         /** How many of the order's pieces are reserved. */
         async function reserved({ id }: Placed) {
           const { data } = await api.get(`/admin/orders/${id}?fields=items.id`, admin)
@@ -1486,6 +1523,32 @@ medusaIntegrationTestRunner({
           razorpay.refundMode(order.razorpay_order, "processed")
           return order
         }
+
+        it("reports an order that another run has had in hand for longer than any run may", async () => {
+          const order = await owed()
+          later(11 * MINUTE)
+          const release = await holdLock(container, `order-refunds:${order.id}`)
+          const inHand = [{ key: `refunds:${order.id}`, outcome: "under_way" }]
+          expect(await job()).toEqual(inHand)
+          expect(await sentry.reported(order.id, "order_id")).toEqual([])
+          later(5 * MINUTE)
+          expect(await job()).toEqual(inHand)
+          // The run it met first may have been at its very end then.
+          expect(await sentry.reported(order.id, "order_id")).toEqual([])
+          later(5 * MINUTE)
+          expect(await job()).toEqual(inHand)
+          expect(await sentry.reported(order.id, "order_id")).toEqual([
+            {
+              label: "refund_failed",
+              value:
+                "Another run has had this order's refunds in hand for 10 minutes, which is longer than any may, so nothing of them is done. Restart the backend",
+            },
+          ])
+          await release()
+          later(5 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          expect(givenBack(order)).toEqual([1598])
+        })
 
         it("leaves an order that a press has in hand to that press, and a press that finds the job at it reads so", async () => {
           const order = await owed()

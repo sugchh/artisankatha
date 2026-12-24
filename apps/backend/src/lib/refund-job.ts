@@ -13,6 +13,7 @@ import {
   lookedKey,
 } from "./order-refunds"
 import { redisClient } from "./redis"
+import { reportFailure } from "./report"
 import { REFUND_LOOK_BACK_MS, refundsToFinish, type RefundOrder } from "./refund-work"
 
 // The follow-up job's part for refunds (ADR 0170): it finds the orders of the last 30 days whose
@@ -44,6 +45,7 @@ export async function finishEveryRefund(
       outcomeOf
     )
     tries.push({ key, outcome })
+    await tellOfLongRun(container, order_id, outcome, at)
   }
 
   const orders = await readOrders(container, at)
@@ -60,6 +62,7 @@ export async function finishEveryRefund(
       }
     )
     if (outcome) tries.push({ key, outcome })
+    await tellOfLongRun(container, order_id, outcome, at)
     if (outcome !== "under_way") {
       await redisClient().set(lookedKey(order_id), at.getTime(), "PX", REFUND_LOOK_BACK_MS)
     }
@@ -67,6 +70,35 @@ export async function finishEveryRefund(
     if (away) break
   }
   return tries
+}
+
+/** Since when the job has found an order's refunds in other hands, run after run. */
+const inHandKey = (orderId: string) => `refunds-in-hand:${orderId}`
+/** Longer than a run can last (lease.ts), and one that the job met near its end is over by then. */
+const LONG_MS = 10 * 60_000
+const FORGET_MS = 24 * 60 * 60_000
+
+/**
+ * Tells of an order whose refunds another run has had in hand for longer than any run may. Each run ends
+ * by itself, so this is one that doesn't, and until it does nobody gives the order's money back.
+ */
+async function tellOfLongRun(
+  container: MedusaContainer,
+  order_id: string,
+  outcome: FollowUpTry["outcome"] | null,
+  at: Date
+): Promise<void> {
+  const key = inHandKey(order_id)
+  if (outcome !== "under_way") {
+    await redisClient().del(key)
+    return
+  }
+  await redisClient().set(key, at.getTime(), "PX", FORGET_MS, "NX")
+  const minutes = Math.round((at.getTime() - Number(await redisClient().get(key))) / 60_000)
+  if (minutes * 60_000 < LONG_MS) return
+  const why = `Another run has had this order's refunds in hand for ${minutes} minutes, which is longer than any may, so nothing of them is done. Restart the backend`
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  reportFailure(logger, "refund_failed", { order_id }, why)
 }
 
 /** The orders that were refunded or cancelled in the last 30 days. */

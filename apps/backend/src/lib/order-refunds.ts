@@ -38,6 +38,7 @@ import { forgetCancelling, noteCancelling } from "./cancelling-orders"
 import { now } from "./clock"
 import { unfinishedBooking, withdrawBooking } from "./courier-booking"
 import { causeOf } from "./errors"
+import { assertHeld, isGivenUp } from "./lease"
 import { isUnderWay, workUnderLock, type LockedRun } from "./locks"
 import { PAID_FOR_ORDER_FIELDS, payingPayments } from "./order-view"
 import { redisClient } from "./redis"
@@ -102,8 +103,11 @@ type PaymentRows = Omit<IPaymentModuleService, "listRefunds" | "updatePayment"> 
     updatePayment: (payment: Readonly<{ id: string; data: object }>) => Promise<unknown>
   }>
 
-const paymentModule = (container: MedusaContainer) =>
-  container.resolve(Modules.PAYMENT) as unknown as PaymentRows
+/** The payment module, for a run that still has its lock: one that was given up writes nothing more. */
+function paymentModule(container: MedusaContainer): PaymentRows {
+  assertHeld()
+  return container.resolve(Modules.PAYMENT) as unknown as PaymentRows
+}
 
 /** What the operator reads in Admin, in place of a refund. */
 const refusal = (words: string) => new MedusaError(MedusaError.Types.NOT_ALLOWED, words)
@@ -127,6 +131,10 @@ const WORDS = {
     `Nothing was sent now. Razorpay already held a refund of ${amounts.map(rupees).join(" and one of ")} that the store didn't know of, and the order shows it now. Press Refund again if you still want to send yours.`,
   untold: (amounts: readonly number[]) =>
     `Nothing was sent now. ${amounts.map(rupees).join(" and ")} of this payment went back already, and you may not have read so yet: the order shows it. Reload the order, and press Refund again if you still want to send yours.`,
+  sentFailed: (amount: number) =>
+    `Razorpay had failed the ${rupees(amount)} refund that the order shows already, so this press sent that one again, and no other. If you meant another ${rupees(amount)}, press Refund again.`,
+  givenUp:
+    "The database or a service stopped answering in the middle of this, so it was given up. Reload the order and look at its refunds under Payments before you press again.",
   wentAfterAll: (amount: number) =>
     `The ${rupees(amount)} refund that hadn't gone through went after all, and the order shows it. Nothing was sent now. Reload the order, and press Refund again if you want to send another ${rupees(amount)}.`,
   notWritten: (amount: number) =>
@@ -269,11 +277,14 @@ export async function pressRefund(
       () => null,
       (cause: unknown) => ({ cause })
     )
+    // One that was given up has been answered so already.
+    assertHeld()
     const read = await (failure ? answer(failure.cause) : answer())
     answered = true
     if (read && told.length > 0) await markTold(container, paymentId, told)
   }).catch((error: unknown) => {
-    if (!answered) throw isUnderWay(error) ? refusal(WORDS.busy) : error
+    if (isUnderWay(error)) throw refusal(WORDS.busy)
+    if (!answered) throw isGivenUp(error) ? refusal(WORDS.givenUp) : error
     // The next press reads of it once more than it had to.
     const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
     logger.warn(`a refund that was told isn't marked so order_id=${orderId}: ${causeOf(error)}`)
@@ -728,6 +739,7 @@ async function record(
   payment: RefundPayment,
   { id, amount }: Pick<RefundRow, "id" | "amount">
 ): Promise<void> {
+  assertHeld()
   await recordRefundWorkflow(container).run({
     input: {
       // Razorpay's event can add a payment to an order that was cancelled by then, and Medusa writes
@@ -867,6 +879,7 @@ async function mendBooks(container: MedusaContainer, order: Order): Promise<bool
     ({ change_type }) => change_type === OrderChangeType.CREDIT_LINE
   )
   for (const { id, actions } of stopped) {
+    assertHeld()
     await container.resolve(Modules.ORDER).deleteOrderChanges(id)
     const newest = newestRefund(order)
     const amount = actions?.[0]?.amount ?? newest?.amount
@@ -883,8 +896,10 @@ const newestRefund = (order: Order): RefundRow | undefined =>
     .filter((row): row is RefundRow => row?.status === RefundStatus.SUCCEEDED)
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0]
 
-const credit = (container: MedusaContainer, order_id: string, amount: number) =>
-  creditRefundWorkflow(container).run({ input: { order_id, amount } })
+function credit(container: MedusaContainer, order_id: string, amount: number) {
+  assertHeld()
+  return creditRefundWorkflow(container).run({ input: { order_id, amount } })
+}
 
 /**
  * Admin's Cancel order. What Razorpay doesn't give back now, the follow-up job gives back.
@@ -1084,6 +1099,8 @@ export async function finishRefunds(
         changed ||= did
       },
       (cause: unknown) => {
+        // One that was given up is told once, by whoever waited for it.
+        if (isGivenUp(cause)) throw cause
         tell(cause)
         failures.push(cause)
       }

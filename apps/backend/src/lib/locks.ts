@@ -1,6 +1,7 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 
+import { LONGEST_JOB_MS } from "./lease"
 import type { Run } from "./tries"
 
 // A job under a lock that another run may hold, where "held" is an answer and no failure: the
@@ -41,6 +42,8 @@ export type LockTimes = Readonly<{
    * this soon. A run renews its lock for as long as it lasts, so a long job keeps it.
    */
   expire: number
+  /** How long a run may take at the most, where that isn't what lib/lease.ts says for all. */
+  longestMs?: number
 }>
 
 /** What came of a run: the job's answer, or that another run held the lock past the wait. */
@@ -73,7 +76,7 @@ export async function runUnderLock<Answer>(
 }
 
 /** A second run leaves after a second. A process that dies frees the lock within 2 minutes. */
-const JOB_LOCK: LockTimes = { timeout: 1, expire: 120 }
+const JOB_LOCK: LockTimes = { timeout: 1, expire: 120, longestMs: LONGEST_JOB_MS }
 
 /**
  * One run of a scheduled job, under a lock of the job's name: Medusa may start a run while another

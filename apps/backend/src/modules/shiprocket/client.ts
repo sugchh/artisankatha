@@ -6,6 +6,7 @@ import { z } from "@medusajs/framework/zod"
 import type Redis from "ioredis"
 
 import { config } from "../../config/env"
+import { assertHeld } from "../../lib/lease"
 import { redisClient } from "../../lib/redis"
 
 // Shiprocket's API, as its published API collection shapes it: the login and its token; for the
@@ -427,6 +428,8 @@ export function createShiprocketClient(deps: ShiprocketClientDeps): ShiprocketCl
 
   /** A call with the kept token, or a fresh login, and on a 401 a fresh login and one repeat. */
   async function authenticated(call: Call, url: URL, body?: unknown): Promise<Reply> {
+    // A run that lost its lock books and cancels nothing any more: another may be at the same.
+    if (body !== undefined) assertHeld()
     const request = (token: string) =>
       send(call, url, {
         method: body === undefined ? "GET" : "POST",
